@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.72.0] - 2026-11-30
+
+Help on SQL scripts in the editor (WP-89), a dock on the right with a column inspector (WP-92), and favorites and recently
+opened objects (WP-91).
+
 ### Added
 - Help on SQL scripts (WP-89):
   - The SQL editor completes a script’s header lines after `-- @`: the directives, the types of `@param` and `list`, the binds of the SQL, and the tables and columns of a `@target`.
