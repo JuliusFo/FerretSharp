@@ -1,6 +1,6 @@
-# WP-89 Hilfe in der App, zuerst für SQL-Skripte → noch ohne Release
+# WP-89 Hilfe in der App, zuerst für SQL-Skripte → Release 3.72.0
 
-Branch `wp/89-in-app-help` (von `main`), 2026-11-13, noch ohne Release. ADR 0051.
+Branch `wp/89-in-app-help` (von `main`), 2026-11-13, Release 3.72.0. ADR 0051.
 
 ## Planung
 Wunsch des Nutzers (2026-11-13), als eigenes Paket gewollt („ich finde das wichtig“): Anlass war ein `-- @target`, das im SQL-Editor getippt nie wirkte (`fix-script-header-in-editor.md`). Eine Hilfe gab es in FerretSharp bisher nirgends – was hier entsteht, ist das Muster für andere Bereiche. Braucht den Fix der Kopfzeilen im Editor (3.71.1).

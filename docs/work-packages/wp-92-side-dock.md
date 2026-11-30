@@ -1,6 +1,6 @@
-# WP-92 Dock rechts mit Spalten-Inspektor → noch ohne Release
+# WP-92 Dock rechts mit Spalten-Inspektor → Release 3.72.0
 
-Branch `wp/92-side-dock` (von `main`), 2026-11-19, noch ohne Release. ADR 0052.
+Branch `wp/92-side-dock` (von `main`), 2026-11-19, Release 3.72.0. ADR 0052.
 
 ## Planung
 Aus der UX-Ideensammlung vom 2026-11-19 (`docs/roadmap.md`, „Pakete aus der UX-Ideensammlung“). Mockup `docs/images/mockups/wp-92-dock-inspector.png`; der Nutzer fand es gut.

@@ -1,6 +1,6 @@
-# WP-91 Explorer-Favoriten und „Zuletzt geöffnet“ → noch ohne Release
+# WP-91 Explorer-Favoriten und „Zuletzt geöffnet“ → Release 3.72.0
 
-Branch `wp/91-favorites-recent` (von `main`), 2026-11-20, noch ohne Release.
+Branch `wp/91-favorites-recent` (von `main`), 2026-11-20, Release 3.72.0.
 
 ## Planung
 Aus der UX-Ideensammlung (2026-11-19) und dem Backlog („Schema und Explorer“: Favoriten; Schnellsuche: „Zuletzt geöffnet“). Favoriten setzt der Nutzer, „Zuletzt geöffnet“ füllt sich von selbst. Favoriten wollte der Nutzer ausdrücklich („steht auch auf meiner Liste“, 2026-11-19).

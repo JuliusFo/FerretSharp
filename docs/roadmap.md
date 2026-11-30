@@ -104,12 +104,6 @@ Branch `wp/90-preview-tabs`. Backlog „Grid, Filter, Formular, Editieren“ (Vo
 - Vorschlag (nicht bestätigt): „Angefasst“ heißt Filter angewendet, Zelle bearbeitet, angeheftet oder Doppelklick auf den Titel; Standard der Einstellung an; einige geschlossene Tabs je Workspace, nur für die Laufzeit; die Rückfrage beim Schließen eines SQL-/LINQ-Tabs nur wegen Text entfällt, bei ausstehenden Änderungen bleibt sie.
 - Offen: zählt ein Wechsel der Ansicht als „angefasst“; Spur auch bei ausgeschalteten Vorschau-Tabs; Sprünge aus Formular, SQL-Ergebnis und LINQ-Konsole.
 
-### WP-91 Explorer-Favoriten und „Zuletzt geöffnet“
-In Arbeit: Planung und Entscheidungen in `docs/work-packages/wp-91-favorites-recent.md`.
-
-### WP-92 Dock rechts mit Spalten-Inspektor
-Gebaut und in `main` gemergt (PR #185), noch nicht released (`CHANGELOG.md`, „Unreleased“). Planung und Entscheidungen in `docs/work-packages/wp-92-side-dock.md`, ADR 0052; der Abschnitt hier entfällt mit dem Release.
-
 ### WP-93 Datensatz-Akte im Formular
 Branch `wp/93-record-file`. Backlog „Grid, Filter, Formular, Editieren“ (Datensatz-Akte). Mockup: `docs/images/mockups/wp-93-record-file.png`.
 - Unter den Feldern des Formulars Abschnitte „Verweist auf“ (Eltern mit Anzeigenamen, optional eine zweite Zeile mit deren Anzeigespalten) und „Referenziert von“ (je Kindtabelle die Anzahl, aufklappbar zu einer kleinen Liste, „Als Tab öffnen“ mit Filter).
