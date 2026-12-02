@@ -37,6 +37,7 @@ public sealed class RowChange
     internal RowChange(RowKey key, IReadOnlyList<object?>? original)
     {
         Key = key;
+        LoadedKey = key;
         Original = original;
     }
 
@@ -44,6 +45,9 @@ public sealed class RowChange
 
     /// <summary>Row key; <see cref="RowKey.None"/> for a new row that is not inserted yet.</summary>
     public RowKey Key { get; internal set; }
+
+    /// <summary>The key the row was loaded with; differs from <see cref="Key"/> after a written change of the primary key.</summary>
+    internal RowKey LoadedKey { get; }
 
     /// <summary>Values as loaded; null for new rows.</summary>
     public IReadOnlyList<object?>? Original { get; }
@@ -822,13 +826,16 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// The transaction ended outside of the grid (WP-94: dynamic SQL in a PL/SQL block): whether its writes were committed
     /// or rolled back is not known, so they are no longer tracked – a reload shows what the database holds. Pending edits of
     /// rows that were only updated stay; their write compares with the values as loaded, so a row the ended transaction
-    /// changed is a conflict, not overwritten unseen. Pending edits of a row that was inserted or deleted are dropped with it.
+    /// changed is a conflict, not overwritten unseen. Pending edits of a row that was inserted, deleted or given another
+    /// primary key are dropped with it.
     /// </summary>
     /// <returns>Rows whose pending edits were dropped.</returns>
     public int ForgetFlushed()
     {
         var all = _byKey.Values.Concat(_displaced).ToList();
-        var kept = all.Where(c => c.HasPending && !c.IsInserted && c.Deleted != ChangeStage.Flushed).ToList();
+        // A written change of the primary key goes as well (review WP-94, second pass B): which key the row has now is not
+        // known, and its pending edits would hang on a key the reloaded row may not have.
+        var kept = all.Where(c => c.HasPending && !c.IsInserted && c.Deleted != ChangeStage.Flushed && Equals(c.Key, c.LoadedKey)).ToList();
         var dropped = all.Count(c => c.HasPending) - kept.Count;
         _byKey.Clear();
         _displaced.Clear();
