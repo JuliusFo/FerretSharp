@@ -361,6 +361,7 @@ changes, and a new build is picked up automatically:
 - Oracle Database 19c or later (12.2 should work). Plain TCP connections (host/port with service name or SID, or a TNS
   alias); no Oracle client installation needed.
 - Optional, for the .NET features: an EF Core 8+ project that builds, and the .NET SDK.
+- Third-party components and their licenses: `THIRD-PARTY-NOTICES.txt` next to `FerretSharp.exe`.
 
 **Install**
 

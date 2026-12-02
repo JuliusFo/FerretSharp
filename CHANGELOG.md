@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+- The page now draws into its own window (WP-95): FerretSharp uses the classic HWND-based WebView2 again, through a community fork of Blazor's WPF control, instead of Microsoft's capture-based one. Hover and clicks show about twice as fast, and the workarounds for a frozen or late picture (after sleep, over Remote Desktop, while typing) are gone with the capture they worked around.
+- Double-click and triple-click in the SQL editor select a word and a line without the filter for the host's repeated mouse-down, which the new control no longer sends (WP-95).
+- The package is about 24 MB smaller: the app no longer needs the Windows SDK projection (WP-95).
+
+### Added
+- `THIRD-PARTY-NOTICES.txt` next to `FerretSharp.exe` lists every third-party component in the package with its version and license (WP-95).
+
+
 ## [3.72.0] - 2026-11-30
 
 Help on SQL scripts in the editor (WP-89), a dock on the right with a column inspector (WP-92), and favorites and recently

@@ -9,7 +9,7 @@ Die erste App-Hülle (WPF + WPF-UI + AvalonDock) wirkte uneinheitlich: AvalonDoc
 
 ## Entscheidung
 
-- **`FerretSharp.App`** ist ein schlanker WPF-Host: Generic Host, Serilog, globale Exception-Handler, Fenster-Chrome (dunkle Titelleiste per DWM), `BlazorWebView`. TFM `net10.0-windows10.0.19041.0` – das `WebView2CompositionControl` von BlazorWebView braucht die WinRT-Projektion, mit `net10.0-windows` stürzt die App beim Start ab.
+- **`FerretSharp.App`** ist ein schlanker WPF-Host: Generic Host, Serilog, globale Exception-Handler, Fenster-Chrome (dunkle Titelleiste per DWM), `BlazorWebView`. TFM `net10.0-windows10.0.19041.0` – das `WebView2CompositionControl` von BlazorWebView braucht die WinRT-Projektion, mit `net10.0-windows` stürzt die App beim Start ab. **Geändert durch [ADR 0053](0053-hwnd-webview.md) (WP-95):** BlazorWebView aus dem Scarlet-Fork mit dem HWND-basierten `WebView2`, TFM `net10.0-windows`.
 - **`FerretSharp.UI`** ist eine plattformneutrale Razor Class Library (`net10.0`) mit allen Komponenten, CSS (Design-Tokens, hell/dunkel über `prefers-color-scheme`) und JS-Interop. Keine WPF-/Windows-Referenzen.
 - **Grid:** AG Grid Community (MIT) über JS-Interop, Infinite Row Model; Datenblöcke und Sortierung kommen aus .NET. AG Grid wird lokal im Repo mitgeliefert (kein CDN) – Einführung in WP-04.
 - **SQL-Anzeige:** eigener schlanker Highlighter in Razor; ein vollwertiger Editor (Monaco) erst mit dem freien SQL-Editor (Backlog).

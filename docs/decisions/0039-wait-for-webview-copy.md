@@ -1,6 +1,6 @@
 # ADR 0039: Auf die GPU-Kopie eines WebView-Bildes warten
 
-- Status: akzeptiert (Entscheidung des Nutzers zum Weg, 2026-11-12, Review 3.70.0, D12)
+- Status: **ersetzt durch [0053](0053-hwnd-webview.md)** (WP-95, 2026-12-03: ohne Aufnahme keine GPU-Kopie; `CopyFence` ist entfernt). Vorher akzeptiert (Entscheidung des Nutzers zum Weg, 2026-11-12, Review 3.70.0, D12)
 - Datum: 2026-10-30
 - Paket: Fix `fix/typing-delay`
 

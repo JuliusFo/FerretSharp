@@ -1,6 +1,6 @@
 # ADR 0038: Bild der WebView aktuell halten (Ruhezustand, verlorene Bilder)
 
-- Status: akzeptiert (Entscheidung des Nutzers zum Weg, 2026-11-12, Review 3.70.0, D12)
+- Status: **ersetzt durch [0053](0053-hwnd-webview.md)** (WP-95, 2026-12-03: das HWND-basierte WebView2 hat keine Aufnahme mehr; `WebViewCapture` ist entfernt). Vorher akzeptiert (Entscheidung des Nutzers zum Weg, 2026-11-12, Review 3.70.0, D12)
 - Datum: 2026-10-30
 - Paket: Fix `fix/webview-frozen-after-sleep`
 
