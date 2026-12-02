@@ -1,4 +1,4 @@
-# ADR 0053: BlazorWebView mit dem HWND-WebView2 (Scarlet-Fork) statt Microsofts Composition-Control
+# ADR 0054: BlazorWebView mit dem HWND-WebView2 (Scarlet-Fork) statt Microsofts Composition-Control
 
 - Status: akzeptiert. Der Nutzer hat das Paket in Auftrag gegeben („Ja, Paket planen“, 2026-12-02) und auf Plan und offene Fragen geantwortet: „Ja, alle Vorschläge“ (2026-12-02).
 - Datum: 2026-12-03

@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
     Measures how long a hover or a click takes to show in the window of a test instance - what the user sees, not what
-    the page did (ADR 0039, 0053). Taken over from RepoBoard (its ADR 0009, 0020, WP-26) in WP-95.
+    the page did (ADR 0039, 0054). Taken over from RepoBoard (its ADR 0009, 0020, WP-26) in WP-95.
 
 .DESCRIPTION
     Written in RepoBoard for Microsoft's BlazorWebView, which showed the page as a captured picture: a frame WPF did not
-    show stayed unseen until the next change of the page (FerretSharp ADR 0039). Since ADR 0053 the page draws into its
+    show stayed unseen until the next change of the page (FerretSharp ADR 0039). Since ADR 0054 the page draws into its
     own child window; the script checks that hover and clicks show at once. It moves the mouse alternately onto the first
     and fifth element matching -Selector (hover), or with -Click clicks the first one, always through
     Invoke-RealClick.ps1. Meanwhile one thread polls the cursor (or the left button) every millisecond and another takes

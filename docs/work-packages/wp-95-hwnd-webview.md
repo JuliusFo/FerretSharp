@@ -1,6 +1,6 @@
 # WP-95 WebView ohne Aufnahme (HWND-WebView2 aus dem Scarlet-Fork)
 
-Branch `wp/95-hwnd-webview` (von `main`), 2026-12-02/03. ADR 0053 (ersetzt ADR 0038 und 0039). Vorbild: RepoBoard ADR 0020, Protokoll `wp-26-hwnd-webview.md` im RepoBoard-Repo (seit RepoBoard 1.2.0).
+Branch `wp/95-hwnd-webview` (von `main`), 2026-12-02/03. ADR 0054 (ersetzt ADR 0038 und 0039). Vorbild: RepoBoard ADR 0020, Protokoll `wp-26-hwnd-webview.md` im RepoBoard-Repo (seit RepoBoard 1.2.0).
 
 ## Planung
 Auftrag des Nutzers: „Ja, Paket planen“ (2026-12-02), nach dem Vergleich mit RepoBoard. Plan bis dahin in `docs/roadmap.md`, mit dem Paket hierher verschoben.
@@ -11,7 +11,7 @@ Auftrag des Nutzers: „Ja, Paket planen“ (2026-12-02), nach dem Vergleich mit
   - **`THIRD-PARTY-NOTICES.txt`** in diesem Paket, mit Test, einschließlich der Bibliotheken unter `wwwroot/lib`.
   - **`WebViewSizeWatch` ganz entfernen**; `DisplayWatch` loggt die Anzeigewechsel weiter.
   - **Leeres erstes Bild** (Seite nach `Hide` auf `hidden`): falls es auftritt, gilt dieselbe bekannte Grenze wie in RepoBoard.
-  - **TFM `net10.0-windows`** über ADR 0053.
+  - **TFM `net10.0-windows`** über ADR 0054.
 
 ## Gebaut
 - **Pakete** (`Directory.Packages.props`): `Scarlet.AspNetCore.Components.WebView.Wpf` 1.3.0 statt `Microsoft.AspNetCore.Components.WebView.Wpf` 10.0.120; `Microsoft.AspNetCore.Components.WebView` selbst auf 10.0.14 gepinnt (der Fork referenziert 9.0.23); `Microsoft.Web.WebView2` 1.0.4370.26 (Mindestversion des Forks, darunter NU1109). Namespace und Assemblyname bleiben die von Microsoft: `MainWindow.xaml` und `AddWpfBlazorWebView` unverändert.
@@ -20,7 +20,7 @@ Auftrag des Nutzers: „Ja, Paket planen“ (2026-12-02), nach dem Vergleich mit
 - **TFM** `net10.0-windows` statt `net10.0-windows10.0.19041.0`: die WinRT-Projektion (rund 24 MB) fällt aus dem Paket.
 - **`THIRD-PARTY-NOTICES.txt`** im Repo-Wurzelordner, per csproj neben `FerretSharp.exe` (Build, Publish, Zip, installierte App): alle ausgelieferten Pakete mit Version und Lizenz, dazu AG Grid, Monaco (mit Verweis auf seine `ThirdPartyNotices.txt`) und Lucide; Volltexte der Lizenzen am Ende. `ThirdPartyNoticesTests` verlangt jedes ausgelieferte Paket aus `Directory.Packages.props` (ohne `Label="Tests"`) mit Version und jede Bibliothek unter `wwwroot/lib` mit eigener `LICENSE.txt`. README › License verweist darauf.
 - **E2E-Werkzeuge aus RepoBoard:** `tools/e2e/Measure-PictureDelay.ps1` (Hover/Klick bis zum geänderten Fensterbild, `-Selector` Pflicht) und die erweiterte `Invoke-RealClick.ps1` (`-GapMs`, `-ViaX/-ViaY`, `-Shift`, `-Key`).
-- **Doku:** ADR 0053; ADR 0038/0039 „ersetzt durch 0053“, ADR 0004 (TFM) und 0043 (wirkt nur noch auf WPF) mit Hinweis; `CLAUDE.md` §3/§4; `.claude/rules/app-host.md` (Kindfenster, Airspace, Prüfliste beim Heben), `ui.md` (Doppelklick, Ziehen aus dem Fenster, `auxclick`), `ui-monaco.md`, `ui-grid.md` (AltGr noch nicht nachgeprüft); `docs/e2e-testing.md` und `tools/e2e/README.md`; Backlog-Einträge zur Aufnahme.
+- **Doku:** ADR 0054; ADR 0038/0039 „ersetzt durch 0054“, ADR 0004 (TFM) und 0043 (wirkt nur noch auf WPF) mit Hinweis; `CLAUDE.md` §3/§4; `.claude/rules/app-host.md` (Kindfenster, Airspace, Prüfliste beim Heben), `ui.md` (Doppelklick, Ziehen aus dem Fenster, `auxclick`), `ui-monaco.md`, `ui-grid.md` (AltGr noch nicht nachgeprüft); `docs/e2e-testing.md` und `tools/e2e/README.md`; Backlog-Einträge zur Aufnahme.
 
 ## Geprüft (E2E, 2026-12-03)
 Testinstanz mit `--data-dir` im Scratchpad und eigenem Test-DB-Container `ferret-wp95`; Mausaktionen mit echter Windows-Eingabe (`SendInput`, `Test-InjectedInput.ps1` vorher grün), Zustand per CDP. Vergleich mit einem Build von `main` (ADR 0039).

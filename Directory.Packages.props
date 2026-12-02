@@ -8,7 +8,7 @@
 
   <ItemGroup Label="UI">
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.14" />
-    <!-- BlazorWebView for WPF from ScarletKuro's fork (ADR 0053, as in RepoBoard ADR 0020): Microsoft's package shows the page
+    <!-- BlazorWebView for WPF from ScarletKuro's fork (ADR 0054, as in RepoBoard ADR 0020): Microsoft's package shows the page
          through the composition control, whose captured picture froze, lagged and lost frames (ADR 0038/0039). The fork
          uses the HWND-based WebView2 control and keeps Microsoft's namespace and assembly name. Before raising it: read its
          release notes and run the checklist in docs/work-packages/wp-95-hwnd-webview.md; raise it in RepoBoard too. -->

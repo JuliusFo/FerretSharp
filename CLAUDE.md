@@ -47,7 +47,7 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 |---|---|---|
 | Runtime | **.NET 10 (LTS)**, C# 14 | SDK per `global.json` (`rollForward: latestFeature`). |
 | Solution | **`FerretSharp.slnx`**, Central Package Management (`Directory.Packages.props`) | Repo-lokales `nuget.config` (nur nuget.org; Source Mapping: `build-release.md`). |
-| UI | **Blazor Hybrid**: WPF-Host mit `BlazorWebView` aus dem Fork **`Scarlet.AspNetCore.Components.WebView.Wpf`** (HWND-basiertes WebView2, ADR 0053), Komponenten in einer Razor Class Library (ADR 0004) | App-TFM `net10.0-windows`. Über der WebView kann WPF nichts zeichnen (Airspace). Fork nur mit Release-Notizen und Prüfliste heben (`app-host.md`). |
+| UI | **Blazor Hybrid**: WPF-Host mit `BlazorWebView` aus dem Fork **`Scarlet.AspNetCore.Components.WebView.Wpf`** (HWND-basiertes WebView2, ADR 0054), Komponenten in einer Razor Class Library (ADR 0004) | App-TFM `net10.0-windows`. Über der WebView kann WPF nichts zeichnen (Airspace). Fork nur mit Release-Notizen und Prüfliste heben (`app-host.md`). |
 | Theme, UI-Zustand | eigenes CSS mit Design-Tokens (`ferretsharp.css`); Komponenten + schlanke State-/Service-Klassen | **Nicht verwenden:** WPF-UI, AvalonDock, CommunityToolkit.Mvvm, AvalonEdit, CSS-Frameworks, MVVM- oder Docking-Frameworks. |
 | JS-Interop | ein ES-Modul pro Thema in `wwwroot/js` | JS bleibt dünn. **Keine Geschäftslogik in JS.** |
 | Hosting, Logging | `Microsoft.Extensions.Hosting`; **Serilog** (Datei unter `%APPDATA%\FerretSharp\logs`) | Die BlazorWebView nutzt den Service Provider des Hosts. |

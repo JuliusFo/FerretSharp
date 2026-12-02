@@ -5,7 +5,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <!-- Without the WinRT projection (~24 MB in every package): only Microsoft's BlazorWebView with its composition control
-         needed it, and crashed at startup with plain net10.0-windows; the HWND-based fork does not (ADR 0053). -->
+         needed it, and crashed at startup with plain net10.0-windows; the HWND-based fork does not (ADR 0054). -->
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <RootNamespace>FerretSharp.App</RootNamespace>

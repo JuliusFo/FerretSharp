@@ -1,6 +1,6 @@
 # ADR 0043: WPF rendert auch in einer Remote-Sitzung auf der GPU
 
-- Status: akzeptiert. Seit [ADR 0053](0053-hwnd-webview.md) (WP-95) rendert die Seite der WebView2-Prozess in ein eigenes Kindfenster: Der Schalter wirkt nur noch auf das, was WPF selbst zeichnet (Fensterhintergrund, Rahmen); er bleibt (Entscheidung des Nutzers, 2026-12-02).
+- Status: akzeptiert. Seit [ADR 0054](0054-hwnd-webview.md) (WP-95) rendert die Seite der WebView2-Prozess in ein eigenes Kindfenster: Der Schalter wirkt nur noch auf das, was WPF selbst zeichnet (Fensterhintergrund, Rahmen); er bleibt (Entscheidung des Nutzers, 2026-12-02).
 - Datum: 2026-11-03
 - Paket: Fix `fix/rdp-gpu` (Protokoll `fix-rdp-gpu.md`)
 

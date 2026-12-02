@@ -131,7 +131,7 @@ public sealed class WindowTheme
                 return;
             }
 
-            // The background behind the page (ADR 0053: the HWND control shows it until the first frame after it was hidden)
+            // The background behind the page (ADR 0054: the HWND control shows it until the first frame after it was hidden)
             // in the mode shown now: WEBVIEW2_DEFAULT_BACKGROUND_COLOR is read once, at the start.
             var c = IsDark ? DarkBackground : LightBackground;
             _webView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
