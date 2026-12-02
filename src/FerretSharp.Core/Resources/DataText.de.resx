@@ -177,4 +177,7 @@
   <data name="PointAheadOfDatabase" xml:space="preserve">
     <value>Der gespeicherte Zeitpunkt liegt vor dem Stand der Datenbank (sie wurde seitdem neu aufgesetzt): er wurde verworfen.</value>
   </data>
+  <data name="PlSqlBlockAction" xml:space="preserve">
+    <value>PL/SQL-Block</value>
+  </data>
 </root>

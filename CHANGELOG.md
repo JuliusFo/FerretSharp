@@ -5,14 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- PL/SQL in the SQL editor (WP-94): anonymous blocks (`BEGIN`/`DECLARE` … `END;`) and `CALL` run in the workspace's transaction like a statement that writes – with bind variables, on Prod only when unlocked and after the usual confirmation.
+  - Before a block runs, its text is checked: `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `SET TRANSACTION`, `TRUNCATE` and DDL as statements of the block are refused and marked in the editor. A block ending with `COMMIT;` right before its last `END;` is offered *Run without COMMIT* – committing stays the status bar's button.
+  - Stored procedures, functions and triggers the block calls can't commit or roll back (ORA-00034); the block fails and is taken back.
+  - If dynamic SQL ends the transaction anyway (`EXECUTE IMMEDIATE 'COMMIT'`, DDL), the editor notices it afterwards and says so; the undo history ends there, the schema and open table tabs reload, and what the grid had written before no longer counts as written. Pending edits stay – except on rows that were inserted, deleted or given another key, which the editor counts in its notice.
+  - A block that fails or is cancelled is taken back to the point before it. `DBMS_OUTPUT` lines show below the result, also after an error (up to 10,000 lines and 1,000,000 characters), and can be copied.
+  - A block is one action in the undo history: ↶ takes it back, ↷ does not run it again.
+  - A help topic *PL/SQL blocks* explains what is checked and the gap of dynamic SQL; it opens next to the output and next to a refused block.
+  - `EXEC`/`EXECUTE` stays refused, now with a hint to write `BEGIN name; END;` or `CALL name()`.
+- `THIRD-PARTY-NOTICES.txt` next to `FerretSharp.exe` lists every third-party component in the package with its version and license (WP-95).
+
 ### Changed
 - The page now draws into its own window (WP-95): FerretSharp uses the classic HWND-based WebView2 again, through a community fork of Blazor's WPF control, instead of Microsoft's capture-based one. Hover and clicks show about twice as fast, and the workarounds for a frozen or late picture (after sleep, over Remote Desktop, while typing) are gone with the capture they worked around.
 - Double-click and triple-click in the SQL editor select a word and a line without the filter for the host's repeated mouse-down, which the new control no longer sends (WP-95).
 - The package is about 24 MB smaller: the app no longer needs the Windows SDK projection (WP-95).
 
-### Added
-- `THIRD-PARTY-NOTICES.txt` next to `FerretSharp.exe` lists every third-party component in the package with its version and license (WP-95).
-
+### Fixed
+- After running a statement with Ctrl+Enter, the SQL editor’s *Run* and *Script* buttons stayed disabled until something else redrew the tab.
 
 ## [3.72.0] - 2026-11-30
 

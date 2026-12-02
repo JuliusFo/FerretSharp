@@ -164,7 +164,8 @@ public sealed class SqlEditorExecutionTests(OracleContainerFixture oracle) : IAs
     [InlineData("TRUNCATE TABLE sx_neu")]
     [InlineData("CREATE OR REPLACE PROCEDURE sx_p AS BEGIN DELETE FROM sx_neu; END;")]
     [InlineData("ALTER TABLE sx_neu MODIFY name DEFAULT :n")]
-    [InlineData("BEGIN DELETE FROM sx_neu; END;")]
+    [InlineData("BEGIN DELETE FROM sx_neu; COMMIT; END;")] // WP-94: a block runs, one that ends the transaction does not
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'TRUNCATE TABLE sx_neu'; ROLLBACK; END;")]
     [InlineData("COMMIT")]
     public async Task What_the_editor_rejects_the_session_refuses_too(string sql)
     {
@@ -174,6 +175,7 @@ public sealed class SqlEditorExecutionTests(OracleContainerFixture oracle) : IAs
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.Data.ReadSqlAsync(new QuerySpec(sql, []), 0, 1, Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.Editor.ExecuteDdlAsync(sql, Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.Editor.ExecuteAsync(new QuerySpec(sql, []), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.Editor.ExecutePlSqlAsync(new QuerySpec(sql, []), Ct));
         await connection.Editor.RollbackAsync(Ct); // ExecuteAsync began a transaction before the guard refused
     }
 

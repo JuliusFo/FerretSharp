@@ -42,7 +42,22 @@ public sealed record SqlStatementInfo(
     /// </summary>
     public bool RunsIntoBlock { get; init; }
 
+    /// <summary>
+    /// A PL/SQL block: the first statement in it that would end the workspace's transaction (WP-94, <see cref="SqlPlSql"/>);
+    /// null if there is none.
+    /// </summary>
+    public SqlBlockProblem? BlockProblem { get; init; }
+
     public bool IsQuery => Kind == SqlStatementKind.Query && !ForUpdate;
+
+    /// <summary>
+    /// A PL/SQL block (<c>BEGIN</c>/<c>DECLARE</c>) or a <c>CALL</c>: runs in the workspace's transaction behind a savepoint
+    /// (WP-94, ADR 0053). <c>EXEC</c> is SQL*Plus and is not run.
+    /// </summary>
+    public bool IsPlSql => Kind == SqlStatementKind.PlSql || (Kind == SqlStatementKind.Call && FirstWord == "CALL");
+
+    /// <summary>Changes data in the workspace's transaction: DML or PL/SQL (asked before on Prod, never before DDL in a script).</summary>
+    public bool Writes => IsDml || IsPlSql;
 
     public bool IsDml => Kind is SqlStatementKind.Insert or SqlStatementKind.Update or SqlStatementKind.Delete or SqlStatementKind.Merge;
 
@@ -65,7 +80,11 @@ public sealed record SqlStatementInfo(
         SqlStatementKind.Truncate => QueryText.SqlRejectDataLoss,
         SqlStatementKind.PlSqlObject => QueryText.SqlRejectPlSqlObject,
         SqlStatementKind.SystemTrigger => QueryText.SqlRejectSystemTrigger,
-        SqlStatementKind.PlSql or SqlStatementKind.Call => QueryText.SqlRejectPlSql,
+        SqlStatementKind.PlSql when BlockProblem is { ClosingCommit: true } => QueryText.SqlRejectClosingCommit,
+        SqlStatementKind.PlSql when BlockProblem is { } problem => TextFormat.Format(QueryText.SqlRejectBlockEndsTransaction, problem.Word),
+        SqlStatementKind.PlSql => null,
+        SqlStatementKind.Call when FirstWord == "CALL" => null,
+        SqlStatementKind.Call => TextFormat.Format(QueryText.SqlRejectExec, FirstWord),
         SqlStatementKind.TransactionControl => TextFormat.Format(QueryText.SqlRejectTransactionControl, FirstWord),
         SqlStatementKind.SessionControl => QueryText.SqlRejectSessionControl,
         SqlStatementKind.Lock => QueryText.SqlRejectLock,
@@ -166,7 +185,12 @@ public static class SqlAnalysis
             && tokens.SkipLast(1).Any(t => t.IsSymbol(";"));
         return kind is SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger
             ? new SqlStatementInfo(kind, first, [], hasWhere, forUpdate, tables, []) { InlineViews = inlineViews }
-            : new SqlStatementInfo(kind, first, binds, hasWhere, forUpdate, tables, BindUsesOf(tokens)) { InlineViews = inlineViews, RunsIntoBlock = runsIntoBlock };
+            : new SqlStatementInfo(kind, first, binds, hasWhere, forUpdate, tables, BindUsesOf(tokens))
+            {
+                InlineViews = inlineViews,
+                RunsIntoBlock = runsIntoBlock,
+                BlockProblem = kind == SqlStatementKind.PlSql ? SqlPlSql.ProblemOf(tokens) : null,
+            };
     }
 
     /// <summary>

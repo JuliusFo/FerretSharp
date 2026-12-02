@@ -114,8 +114,17 @@
   <data name="SqlRejectDdlBinds" xml:space="preserve">
     <value>DDL nimmt keine Bind-Variablen (:{0}) – den Wert direkt ins Statement schreiben.</value>
   </data>
-  <data name="SqlRejectPlSql" xml:space="preserve">
-    <value>PL/SQL-Blöcke und Prozeduraufrufe führt der SQL-Editor nicht aus – sie können selbst committen.</value>
+  <data name="SqlRejectClosingCommit" xml:space="preserve">
+    <value>Der Block endet mit COMMIT – das würde die ganze Transaktion des Workspaces festschreiben. Ohne das COMMIT ausführen und danach über die Statusleiste committen.</value>
+  </data>
+  <data name="SqlRejectBlockEndsTransaction" xml:space="preserve">
+    <value>{0} im Block würde die Transaktion des Workspaces beenden (DDL committet implizit) oder die Session ändern – der Block läuft nicht. Commit und Rollback über die Statusleiste.</value>
+  </data>
+  <data name="SqlRejectExec" xml:space="preserve">
+    <value>{0} ist ein SQL*Plus-Befehl – als Block (BEGIN … END;) oder als CALL name(…) schreiben.</value>
+  </data>
+  <data name="SqlPlanReadOnlyPlSql" xml:space="preserve">
+    <value>Ein PL/SQL-Block läuft nur in einem beschreibbaren Workspace – dieser ist schreibgeschützt.</value>
   </data>
   <data name="SqlRejectTransactionControl" xml:space="preserve">
     <value>{0} läuft über die Statusleiste (Commit, Rollback).</value>

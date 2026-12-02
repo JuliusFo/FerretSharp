@@ -144,9 +144,20 @@
     <value>DDL takes no bind variables (:{0}) – write the value into the statement.</value>
     <comment>Why the SQL editor does not run a statement. {0} = name of the first bind variable, without the colon</comment>
   </data>
-  <data name="SqlRejectPlSql" xml:space="preserve">
-    <value>The SQL editor does not run PL/SQL blocks or procedure calls – they can commit on their own.</value>
-    <comment>Why the SQL editor does not run a statement</comment>
+  <data name="SqlRejectClosingCommit" xml:space="preserve">
+    <value>The block ends with COMMIT – it would commit the workspace’s whole transaction. Run it without the COMMIT and commit afterwards through the status bar.</value>
+    <comment>Why the SQL editor does not run a PL/SQL block; the editor offers a button "Run without COMMIT" next to it</comment>
+  </data>
+  <data name="SqlRejectBlockEndsTransaction" xml:space="preserve">
+    <value>{0} in the block would end the workspace’s transaction (DDL commits implicitly) or change the session – the block is not run. Commit and roll back through the status bar.</value>
+    <comment>Why the SQL editor does not run a PL/SQL block. {0} = the statement's first word in the block, e.g. ROLLBACK, CREATE</comment>
+  </data>
+  <data name="SqlRejectExec" xml:space="preserve">
+    <value>{0} is a SQL*Plus command – write a block (BEGIN … END;) or CALL name(…) instead.</value>
+    <comment>Why the SQL editor does not run a statement. {0} = EXEC or EXECUTE</comment>
+  </data>
+  <data name="SqlPlanReadOnlyPlSql" xml:space="preserve">
+    <value>A PL/SQL block only runs in a writable workspace – this one is read-only.</value>
   </data>
   <data name="SqlRejectTransactionControl" xml:space="preserve">
     <value>Use the status bar for {0} (Commit, Rollback).</value>

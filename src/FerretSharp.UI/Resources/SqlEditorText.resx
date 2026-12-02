@@ -159,11 +159,11 @@
     <value>SQL in the workspace</value>
   </data>
   <data name="SqlView_EmptyText" xml:space="preserve">
-    <value>Write statements, separate them with ; or a line with only / and run the statement at the cursor – {0} runs the whole script. SELECT always runs; INSERT, UPDATE, DELETE and MERGE only on writable workspaces, in their transaction; DDL (CREATE, ALTER, DROP …) only there too, after a confirmation, and committed at once. Ctrl+Space suggests tables and columns.</value>
+    <value>Write statements, separate them with ; or a line with only / and run the statement at the cursor – {0} runs the whole script. SELECT always runs; INSERT, UPDATE, DELETE, MERGE and PL/SQL blocks (BEGIN … END;, CALL) only on writable workspaces, in their transaction; DDL (CREATE, ALTER, DROP …) only there too, after a confirmation, and committed at once. Ctrl+Space suggests tables and columns.</value>
     <comment>Empty SQL tab, running a statement has no shortcut. {0} = shortcut or button that runs the whole script</comment>
   </data>
   <data name="SqlView_EmptyTextWithKey" xml:space="preserve">
-    <value>Write statements, separate them with ; or a line with only / and run the statement at the cursor with {0} – {1} runs the whole script. SELECT always runs; INSERT, UPDATE, DELETE and MERGE only on writable workspaces, in their transaction; DDL (CREATE, ALTER, DROP …) only there too, after a confirmation, and committed at once. Ctrl+Space suggests tables and columns.</value>
+    <value>Write statements, separate them with ; or a line with only / and run the statement at the cursor with {0} – {1} runs the whole script. SELECT always runs; INSERT, UPDATE, DELETE, MERGE and PL/SQL blocks (BEGIN … END;, CALL) only on writable workspaces, in their transaction; DDL (CREATE, ALTER, DROP …) only there too, after a confirmation, and committed at once. Ctrl+Space suggests tables and columns.</value>
     <comment>Empty SQL tab. {0} = shortcut that runs the statement, e.g. Ctrl+Enter; {1} = shortcut or button that runs the whole script</comment>
   </data>
   <data name="SqlView_ConfirmAllRowsTitle" xml:space="preserve">
@@ -821,5 +821,51 @@ Double-click to rename the result.</value>
   </data>
   <data name="Result_HeldTitle" xml:space="preserve">
     <value>The rows are held in memory as they were read – they are not read again.</value>
+  </data>
+  <data name="PlSql_RunWithoutCommit" xml:space="preserve">
+    <value>Run without COMMIT</value>
+    <comment>Link button next to the refusal of a PL/SQL block that ends with COMMIT</comment>
+  </data>
+  <data name="PlSql_RunWithoutCommitTitle" xml:space="preserve">
+    <value>Runs the block without its closing COMMIT, in the workspace’s transaction. Commit afterwards through the status bar.</value>
+  </data>
+  <data name="PlSql_TransactionEnded" xml:space="preserve">
+    <value>The block ended the workspace’s transaction through dynamic SQL (COMMIT, ROLLBACK or DDL in EXECUTE IMMEDIATE, DBMS_SQL, DBMS_TRANSACTION). What was written before it is committed or rolled back and can’t be undone; whatever the block wrote after that is in a new transaction.</value>
+  </data>
+  <data name="PlSql_Ran" xml:space="preserve">
+    <value>PL/SQL block run</value>
+    <comment>Start of the outcome sentence after a PL/SQL block or CALL ran in the workspace’s transaction</comment>
+  </data>
+  <data name="PlSql_NoOutput" xml:space="preserve">
+    <value>No output (DBMS_OUTPUT)</value>
+    <comment>Heading of the output area when a PL/SQL block wrote nothing</comment>
+  </data>
+  <data name="PlSql_OutputLinesOne" xml:space="preserve">
+    <value>DBMS_OUTPUT · {0} line</value>
+    <comment>Heading of the output area of a PL/SQL block; {0} = number of lines</comment>
+  </data>
+  <data name="PlSql_OutputLinesOther" xml:space="preserve">
+    <value>DBMS_OUTPUT · {0:N0} lines</value>
+    <comment>Heading of the output area of a PL/SQL block; {0} = number of lines</comment>
+  </data>
+  <data name="PlSql_OutputCut" xml:space="preserve">
+    <value>Only the first {0:N0} lines are shown – the rest was dropped (at most {1:N0} lines and {2:N0} characters are read).</value>
+    <comment>{0} = lines shown, {1} = limit of lines, {2} = limit of characters</comment>
+  </data>
+  <data name="PlSql_CopyOutput" xml:space="preserve">
+    <value>Copy output</value>
+    <comment>Tooltip of the copy button of a PL/SQL block’s output</comment>
+  </data>
+  <data name="Run_PlSqlDone" xml:space="preserve">
+    <value>run</value>
+    <comment>Outcome of a PL/SQL block or CALL (result chip)</comment>
+  </data>
+  <data name="Run_PlSqlTransactionEnded" xml:space="preserve">
+    <value>transaction ended</value>
+    <comment>Outcome of a PL/SQL block that ended the transaction through dynamic SQL (result chip)</comment>
+  </data>
+  <data name="PlSql_Help" xml:space="preserve">
+    <value>About PL/SQL blocks</value>
+    <comment>Link to the help on PL/SQL blocks, next to their output or refusal</comment>
   </data>
 </root>

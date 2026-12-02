@@ -201,6 +201,52 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         return Locked(() => Execute(statement, null));
     }
 
+    /// <summary>What the next PL/SQL block writes to DBMS_OUTPUT (WP-94).</summary>
+    public IReadOnlyList<string?> PlSqlOutput { get; set; } = [];
+
+    /// <summary>The next PL/SQL block ends the transaction (dynamic SQL past the text check): the actions are gone.</summary>
+    public bool PlSqlEndsTransaction { get; set; }
+
+    /// <summary>A PL/SQL block fails with this; null runs it.</summary>
+    public Func<string, Exception?>? FailPlSql { get; set; }
+
+    public async Task<PlSqlRun> ExecutePlSqlAsync(QuerySpec statement, CancellationToken cancellationToken)
+    {
+        if (!StatementGuard.IsPlSql(statement.Sql))
+        {
+            throw new InvalidOperationException("The PL/SQL path only takes a single block or CALL that does not end the transaction.");
+        }
+
+        if (ReadOnly)
+        {
+            throw new RefusedException(OracleText.WorkspaceReadOnly);
+        }
+
+        await (onExecute?.Invoke()?.Invoke() ?? Task.CompletedTask);
+        if (FailPlSql?.Invoke(statement.Sql) is { } failure)
+        {
+            throw failure;
+        }
+
+        return Locked(() =>
+        {
+            _written = true;
+            if (PlSqlEndsTransaction)
+            {
+                _log.Clear();
+                Ended = true; // like a dynamic COMMIT at the end of the block: no transaction open any more
+                return new PlSqlRun(null, PlSqlOutput, false, TransactionEnded: true);
+            }
+
+            var action = new WriteAction(Guid.NewGuid(), WriteActionKind.PlSql, OracleDataEditor.DescribePlSql(statement.Sql), 0, DateTimeOffset.Now)
+            {
+                Statements = [statement],
+            };
+            _log.Add(action, Savepoint());
+            return new PlSqlRun(action, PlSqlOutput, false, TransactionEnded: false);
+        });
+    }
+
     public Task ExecuteDdlAsync(string statement, CancellationToken cancellationToken)
     {
         if (!StatementGuard.IsDdl(statement))

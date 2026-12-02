@@ -1484,6 +1484,13 @@ table.columns td.clr-type .converter { display: block; color: var(--muted); font
 .linq-write { padding: 14px 16px; font-size: 13px; }
 .linq-write p { margin: 0 0 10px; max-width: 760px; }
 .linq-write p.muted { color: var(--muted); }
+/* WP-94: DBMS_OUTPUT of a PL/SQL block, below its outcome or its error */
+.plsql-output { padding: 0 16px 14px; min-height: 0; display: flex; flex-direction: column; }
+.plsql-output-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+.plsql-output-text {
+  margin: 0; padding: 8px 10px; font: 12px/1.45 var(--mono); background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 6px; overflow: auto; max-height: 50vh; white-space: pre; user-select: text;
+}
 
 /* ---------- SQL editor (WP-17) ---------- */
 .tab.sql .icon { color: var(--accent); }

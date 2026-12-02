@@ -104,6 +104,15 @@
                 {
                     <button class="link-btn" @onclick="() => Shell.RequestUnlock(Tab.WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
                 }
+                @if (_withoutCommit is not null)
+                {
+                    @* WP-94, decision of the user: a block that ends with COMMIT runs without it; committing stays the user's step. *@
+                    <button class="link-btn" disabled="@Busy" title="@SqlEditorText.PlSql_RunWithoutCommitTitle" @onclick="RunWithoutCommitAsync">@SqlEditorText.PlSql_RunWithoutCommit</button>
+                }
+                @if (_plSqlRefused)
+                {
+                    <button class="link-btn" @onclick="Shell.ShowPlSqlHelp">@SqlEditorText.PlSql_Help</button>
+                }
             </div>
         }
 
@@ -162,6 +171,28 @@
                         <LockHolderList Holders="tableLock.Holders" Note="@SqlEditorText.SqlView_DdlLockHoldersNote" />
                     </div>
                 }
+                @if (run.TransactionEnded)
+                {
+                    <div class="tab-error">@SqlEditorText.PlSql_TransactionEnded</div>
+                }
+                @if (run.Output is { } failedOutput)
+                {
+                    <PlSqlOutput Lines="failedOutput" Cut="run.OutputCut" />
+                }
+            }
+            else if (run.Info.IsPlSql)
+            {
+                @if (run.TransactionEnded)
+                {
+                    <div class="tab-error">@SqlEditorText.PlSql_TransactionEnded</div>
+                }
+                else
+                {
+                    <div class="linq-write">
+                        <WriteOutcome Rows="0" Label="@SqlEditorText.PlSql_Ran" Fate="FateOf(run)" Detail="@($" ({run.Info.FirstWord}{Duration(run)})")" />
+                    </div>
+                }
+                <PlSqlOutput Lines="@(run.Output ?? [])" Cut="run.OutputCut" />
             }
             else if (run.Info.IsQuery)
             {
@@ -201,7 +232,7 @@
 @if (_confirm is { } pending)
 {
     var allRows = pending.Where(r => r.Info.AffectsAllRows).ToList();
-    var writes = pending.Where(r => r.Info.IsDml).ToList();
+    var writes = pending.Where(r => r.Info.Writes).ToList();
     var ddl = pending.Where(r => r.Info.IsDdl).ToList();
     @* WP-22: DDL would commit the workspace's open transaction – it is rolled back first, so show what it holds. *@
     var discard = ddl.Count > 0 ? Lifecycle.OpenTransactionOf(Tab.WorkspaceId) : null;
@@ -479,6 +510,9 @@
     {
         Tab.Text = text;
         Shell.MarkDirty();
+
+        // WP-94: the offer to run without COMMIT holds the statements as they were – edited, they are no longer what it says.
+        _withoutCommit = null;
         Fire(() => UpdateHeaderMarkersAsync(text)); // may read table structures: typing goes on meanwhile
         await UpdateVariablesAsync(text);
     }
@@ -657,7 +691,10 @@
         }
         finally
         {
+            // Started from a shortcut, the last render happened while still starting: without this, everything that
+            // follows Busy (Run, "Run without COMMIT") stayed disabled until something else rendered (E2E WP-94).
             _starting = false;
+            StateHasChanged();
         }
     }
 
@@ -717,6 +754,8 @@
         await UpdateVariablesAsync(context.Text);
         _error = null;
         _needsUnlock = false;
+        _withoutCommit = null;
+        _plSqlRefused = false;
         _notice = null;
         await _editor.SetOffsetMarkersAsync([]);
         return context;
@@ -732,7 +771,12 @@
         if (plan.Problem is { } problem)
         {
             (_error, _needsUnlock) = (problem.Message, problem.NeedsUnlock);
-            await _editor!.SetOffsetMarkersAsync([new MonacoEditor.EditorMarker(problem.Statement.Start, problem.Statement.Length, "warning", problem.Message)]);
+            _withoutCommit = problem.WithoutClosingCommit is { } without
+                ? ([.. statements.Select(s => s == problem.Statement ? s with { Text = without } : s)], single)
+                : null;
+            _plSqlRefused = SqlAnalysis.Analyze(problem.Statement.Text).Kind is SqlStatementKind.PlSql or SqlStatementKind.Call;
+            var (start, length) = problem.Mark ?? (problem.Statement.Start, problem.Statement.Length);
+            await _editor!.SetOffsetMarkersAsync([new MonacoEditor.EditorMarker(start, length, "warning", problem.Message)]);
             StateHasChanged();
             return;
         }
@@ -806,7 +850,8 @@
             }
         }
 
-        var wrote = results.Any(r => r.Changed is not null);
+        // WP-94: a block wrote (as far as anyone can tell) when it ran, or ended the transaction before it failed.
+        var wrote = results.Any(r => r.Changed is not null || (r.Info.IsPlSql && (r.Error is null || r.TransactionEnded)));
         var changedSchema = results.Any(r => r.SchemaChanged);
         if (results.Count < runs.Count)
         {
@@ -821,7 +866,9 @@
             StateHasChanged(); // the results first; explorer, completion, open tabs and the C# model follow the new schema
         }
 
-        await Lifecycle.Statements.FinishAsync(Tab.WorkspaceId, wrote, changedSchema);
+        // A block that ended the transaction may have done so with DDL (EXECUTE IMMEDIATE): the schema is reloaded, or open
+        // tabs would read with columns that are gone (review WP-94, 4).
+        await Lifecycle.Statements.FinishAsync(Tab.WorkspaceId, wrote, changedSchema || results.Any(r => r.TransactionEnded));
         StateHasChanged();
     }
 
@@ -838,6 +885,7 @@
         run = run with { Variables = log.Variables };
         var outcome = run.Info.IsQuery ? await Lifecycle.Statements.ReadAsync(Tab.WorkspaceId, run.Query, SqlResultGrid.PageSize, log, token)
             : run.Info.IsDdl ? await Lifecycle.Statements.DdlAsync(Tab.WorkspaceId, run.Query.Sql, log, token)
+            : run.Info.IsPlSql ? await Lifecycle.Statements.PlSqlAsync(Tab, run.Query, log, token)
             : await Lifecycle.Statements.WriteAsync(Tab, run.Query, log, token);
         _history = outcome.History ?? _history;
         run = run with { Elapsed = outcome.Elapsed };
@@ -858,8 +906,17 @@
                 await MarkAsync(run, error);
             }
 
-            // A trigger that does not compile exists all the same (WP-26): the schema is reloaded after the run.
-            return run with { Error = error, Lock = outcome.Lock, SchemaChanged = outcome.SchemaChanged };
+            // A trigger that does not compile exists all the same (WP-26): the schema is reloaded after the run. A PL/SQL
+            // block brings its output up to the error (WP-94).
+            return run with
+            {
+                Error = error,
+                Lock = outcome.Lock,
+                SchemaChanged = outcome.SchemaChanged,
+                Output = (error as PlSqlException)?.Output,
+                OutputCut = error is PlSqlException { OutputCut: true },
+                TransactionEnded = error is PlSqlException { TransactionEnded: true },
+            };
         }
 
         return run with
@@ -869,9 +926,12 @@
             // WP-81: rows read with uncommitted writes in the session – a kept result says so.
             ReadInTransaction = run.Info.IsQuery ? OpenTransactionStart : null,
             SchemaChanged = outcome.SchemaChanged,
-            Changed = outcome.Written?.Rows,
+            Changed = outcome.PlSql is null ? outcome.Written?.Rows : null,
             Transaction = outcome.Transaction,
             Action = outcome.Written?.Id,
+            Output = outcome.PlSql?.Output,
+            OutputCut = outcome.PlSql?.OutputCut == true,
+            TransactionEnded = outcome.PlSql?.TransactionEnded == true,
         };
     }
 
@@ -1143,6 +1203,8 @@
         { Cancelled: true } => SqlEditorText.Run_OutcomeCanceled,
         { Error: not null } => CommonText.Error,
         { SchemaChanged: true } => SqlEditorText.Run_DdlDone,
+        { TransactionEnded: true } => SqlEditorText.Run_PlSqlTransactionEnded,
+        { Info.IsPlSql: true } => SqlEditorText.Run_PlSqlDone,
         { Changed: { } changed } => TextFormat.Format(SqlEditorText.Run_Changed, changed),
         { FirstPage: { IsLastPage: true, Rows.Count: 1 } } => SqlEditorText.Run_OneRow,
         { FirstPage: { } page } => TextFormat.Format(page.IsLastPage ? SqlEditorText.Run_Rows : SqlEditorText.Run_RowsAtLeast, page.Rows.Count),
@@ -1226,6 +1288,29 @@
         run.Action is { } action ? WorkspaceEditing.FateOf(Workspaces, Tab.WorkspaceId, action, run.Transaction) : WriteFate.Ended;
 
     private void Cancel() => _cts?.Cancel();
+
+    /// <summary>
+    /// WP-94: the statements of the last start with the block's closing COMMIT left out – offered when that COMMIT was the only
+    /// problem; null otherwise. The editor's text stays as written.
+    /// </summary>
+    private (IReadOnlyList<SqlStatement> Statements, bool Single)? _withoutCommit;
+
+    /// <summary>The refusal is about a PL/SQL block or a CALL/EXEC (WP-94): the help on blocks is linked beside it.</summary>
+    private bool _plSqlRefused;
+
+    /// <summary>Runs the block without its closing COMMIT (the user's choice); committing stays a step of its own.</summary>
+    private Task RunWithoutCommitAsync() => StartOnceAsync(async () =>
+    {
+        if (_withoutCommit is not { } start)
+        {
+            return;
+        }
+
+        _withoutCommit = null;
+        (_error, _needsUnlock) = (null, false);
+        await _editor!.SetOffsetMarkersAsync([]);
+        await StartAsync(start.Statements, start.Single);
+    });
 
     public void Dispose()
     {

@@ -57,7 +57,7 @@ public enum SqlStatementKind
 /// </summary>
 public static class SqlClassifier
 {
-    private static readonly HashSet<string> DdlWords = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> DdlWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "CREATE", "ALTER", "DROP", "RENAME", "COMMENT", "GRANT", "REVOKE", "ANALYZE", "AUDIT", "NOAUDIT", "FLASHBACK", "PURGE",
         "ASSOCIATE", "DISASSOCIATE",
