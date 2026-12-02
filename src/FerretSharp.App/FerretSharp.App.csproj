@@ -4,8 +4,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- BlazorWebView's WebView2CompositionControl needs the WinRT projection (Microsoft.Windows.SDK.NET). -->
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <!-- Without the WinRT projection (~24 MB in every package): only Microsoft's BlazorWebView with its composition control
+         needed it, and crashed at startup with plain net10.0-windows; the HWND-based fork does not (ADR 0053). -->
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <RootNamespace>FerretSharp.App</RootNamespace>
     <AssemblyName>FerretSharp</AssemblyName>
@@ -27,7 +28,7 @@
 
   <ItemGroup>
     <PackageReference Include="Meziantou.Framework.Win32.CredentialManager" />
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" />
+    <PackageReference Include="Scarlet.AspNetCore.Components.WebView.Wpf" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Serilog.Extensions.Hosting" />
     <PackageReference Include="Serilog.Sinks.File" />

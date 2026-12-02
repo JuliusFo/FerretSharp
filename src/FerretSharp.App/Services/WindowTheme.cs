@@ -21,7 +21,7 @@ public sealed class WindowTheme
     private static readonly Color LightBackground = Color.FromRgb(0xf4, 0xf4, 0xf6);
 
     private Window? _window;
-    private CoreWebView2? _webView;
+    private Microsoft.Web.WebView2.Wpf.WebView2? _webView;
 
     private WindowTheme(bool? sessionOverride, ThemeMode mode)
     {
@@ -70,16 +70,25 @@ public sealed class WindowTheme
         {
             if (e.Category == UserPreferenceCategory.General)
             {
-                window.Dispatcher.Invoke(ApplyWindow);
+                window.Dispatcher.Invoke(() =>
+                {
+                    ApplyWindow();
+                    ApplyWebView(); // the background behind the page follows Windows too (System mode)
+                });
             }
         };
         SystemEvents.UserPreferenceChanged += handler;
         window.Closed += (_, _) => SystemEvents.UserPreferenceChanged -= handler;
     }
 
-    public void AttachWebView(CoreWebView2 webView)
+    /// <summary>The control, not only its <see cref="CoreWebView2"/>: its background follows a mode chosen at runtime.</summary>
+    public void AttachWebView(Microsoft.Web.WebView2.Wpf.WebView2 webView)
     {
         _webView = webView;
+        // Read once, when the environment was created: every program started afterwards would inherit it – the code editor,
+        // the ModelHost, a terminal opened from the app (as in RepoBoard, review 1.3.0, A20). From here on
+        // DefaultBackgroundColor sets it.
+        Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", null);
         ApplyWebView();
     }
 
@@ -109,24 +118,39 @@ public sealed class WindowTheme
         }
     }
 
+    /// <summary>
+    /// Also from a change of Windows' settings, which may come while the app ends: a WebView already gone (or whose browser
+    /// process crashed) is left alone – the exception would go back into the thread of <see cref="SystemEvents"/>.
+    /// </summary>
     private void ApplyWebView()
     {
-        if (_webView is null)
+        try
         {
-            return;
-        }
-
-        _webView.Profile.PreferredColorScheme = SessionOverride switch
-        {
-            true => CoreWebView2PreferredColorScheme.Dark,
-            false => CoreWebView2PreferredColorScheme.Light,
-            null => Mode switch
+            if (_webView?.CoreWebView2 is not { } core)
             {
-                ThemeMode.Dark => CoreWebView2PreferredColorScheme.Dark,
-                ThemeMode.Light => CoreWebView2PreferredColorScheme.Light,
-                _ => CoreWebView2PreferredColorScheme.Auto,
-            },
-        };
+                return;
+            }
+
+            // The background behind the page (ADR 0053: the HWND control shows it until the first frame after it was hidden)
+            // in the mode shown now: WEBVIEW2_DEFAULT_BACKGROUND_COLOR is read once, at the start.
+            var c = IsDark ? DarkBackground : LightBackground;
+            _webView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
+            core.Profile.PreferredColorScheme = SessionOverride switch
+            {
+                true => CoreWebView2PreferredColorScheme.Dark,
+                false => CoreWebView2PreferredColorScheme.Light,
+                null => Mode switch
+                {
+                    ThemeMode.Dark => CoreWebView2PreferredColorScheme.Dark,
+                    ThemeMode.Light => CoreWebView2PreferredColorScheme.Light,
+                    _ => CoreWebView2PreferredColorScheme.Auto,
+                },
+            };
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or COMException)
+        {
+            Serilog.Log.Warning(ex, "Applying the theme to the WebView failed");
+        }
     }
 
     private static bool IsSystemDark()

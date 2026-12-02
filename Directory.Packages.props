@@ -8,11 +8,16 @@
 
   <ItemGroup Label="UI">
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.14" />
-    <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.120" />
-    <!-- BlazorWebView brings 1.0.3179.45, whose composition control never rebuilds its Direct3D devices: after sleep the
-         picture froze. Pinned (transitively) to a version that recovers after a display change; App's WebViewCapture starts
-         that recovery by reflection – check it still finds the members when updating. -->
-    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+    <!-- BlazorWebView for WPF from ScarletKuro's fork (ADR 0053, as in RepoBoard ADR 0020): Microsoft's package shows the page
+         through the composition control, whose captured picture froze, lagged and lost frames (ADR 0038/0039). The fork
+         uses the HWND-based WebView2 control and keeps Microsoft's namespace and assembly name. Before raising it: read its
+         release notes and run the checklist in docs/work-packages/wp-95-hwnd-webview.md; raise it in RepoBoard too. -->
+    <PackageVersion Include="Scarlet.AspNetCore.Components.WebView.Wpf" Version="1.3.0" />
+    <!-- The fork references the core at 9.0.23: held at the servicing version of Components.Web, so fixes in the core do not
+         wait for the fork. -->
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.14" />
+    <!-- The fork's minimum (lower: NU1109). -->
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
 
   <ItemGroup Label="Windows">

@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Input;
 using FerretSharp.App.Services;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.Logging;
@@ -10,7 +9,7 @@ public partial class MainWindow : Window
 {
     private bool _exitApproved;
 
-    public MainWindow(IServiceProvider services, WindowTheme theme, WebViewCapture capture, WebViewSizeWatch sizes, ExitGuard exitGuard,
+    public MainWindow(IServiceProvider services, WindowTheme theme, ExitGuard exitGuard,
         WebViewCrashGuard crashes, ILogger<MainWindow> logger)
     {
         theme.PrepareWebViewBackground();
@@ -20,24 +19,9 @@ public partial class MainWindow : Window
         theme.Attach(this);
         WebView.BlazorWebViewInitialized += (_, e) =>
         {
-            theme.AttachWebView(e.WebView.CoreWebView2);
-            HoldMouseWhileDragging(e.WebView);
-            capture.Attach(e.WebView);
-            sizes.Attach(this, e.WebView);
+            theme.AttachWebView(e.WebView);
             crashes.Attach(e.WebView.CoreWebView2);
         };
-        // Back from minimized, the picture is captured anew: the way out should it have frozen after all (2026-10-30).
-        var minimized = false;
-        StateChanged += (_, _) =>
-        {
-            if (minimized && WindowState != WindowState.Minimized)
-            {
-                capture.Restart("back from minimized");
-            }
-
-            minimized = WindowState == WindowState.Minimized;
-        };
-
         // Only web links leave the app (release notes, GitHub): BlazorWebView opens every other URL with the system's default
         // handler – a file dropped on the window would be opened or run (review 3.31.0, A39).
         WebView.UrlLoading += (_, e) =>
@@ -108,24 +92,4 @@ public partial class MainWindow : Window
 
     /// <summary>Set while <see cref="ExitGuard.RequestClose"/> closes the window, to tell it from the user's close.</summary>
     private bool _closeFromApp;
-
-    /// <summary>
-    /// While the left button is down the WebView holds the mouse, so a drag goes on beyond the window like in a browser:
-    /// the composition control does not, and neither the moves out there nor the release reached the page. Marking cells
-    /// (WP-58) scrolled on until the mouse came back (seen in the E2E with real input).
-    /// Released only after the control has passed the button's release on (its class handler, <c>OnMouseUp</c>, runs before
-    /// this one): released in the preview, the page lost its pointer capture before the <c>pointerup</c>, and dragging a
-    /// group head or a connection (WP-66) ended without a drop target.
-    /// </summary>
-    private static void HoldMouseWhileDragging(UIElement view)
-    {
-        view.PreviewMouseLeftButtonDown += (_, _) => view.CaptureMouse();
-        view.AddHandler(UIElement.MouseUpEvent, new MouseButtonEventHandler((_, e) =>
-        {
-            if (e.ChangedButton == MouseButton.Left && view.IsMouseCaptured)
-            {
-                view.ReleaseMouseCapture();
-            }
-        }), handledEventsToo: true);
-    }
 }
