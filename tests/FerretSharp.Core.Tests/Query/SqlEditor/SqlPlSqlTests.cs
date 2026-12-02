@@ -41,6 +41,8 @@ public sealed class SqlPlSqlTests
     [InlineData("BEGIN <<again>> TRUNCATE TABLE t; END;", "TRUNCATE")]
     [InlineData("BEGIN NULL; ELSE GRANT SELECT ON t TO u; END;", "GRANT")]
     [InlineData("BEGIN COMMIT; INSERT INTO t VALUES (1); END;", "COMMIT")]
+    [InlineData("BEGIN $IF TRUE $THEN NULL; $END COMMIT; NULL; END;", "COMMIT")] // review WP-94, 2: after conditional compilation
+    [InlineData("BEGIN $IF a $THEN NULL; $ELSE ROLLBACK; $END NULL; END;", "ROLLBACK")]
     public void A_statement_that_ends_the_transaction_is_found(string block, string word)
     {
         var problem = SqlPlSql.ProblemOf(block);

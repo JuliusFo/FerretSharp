@@ -75,13 +75,15 @@ public static class SqlPlSql
 
     /// <summary>
     /// A PL/SQL statement starts at <paramref name="i"/>: after <c>;</c>, a label (<c>&lt;&lt;name&gt;&gt;</c>) or a word that
-    /// opens a statement list. Not after a dot – <c>pkg.commit</c> is a call.
+    /// opens a statement list, also <c>$END</c> of conditional compilation (review WP-94, 2: <c>$IF … $THEN NULL; $END
+    /// COMMIT;</c> got through). Not after a dot – <c>pkg.commit</c> is a call.
     /// </summary>
     private static bool StartsStatement(IReadOnlyList<SqlToken> tokens, int i)
     {
         var before = tokens[i - 1];
         return before.IsSymbol(";")
                || (before.Kind == SqlTokenKind.Word && StatementStarts.Contains(before.Value))
+               || (before.IsWord("END") && i > 1 && tokens[i - 2].IsSymbol("$"))
                || (before.IsSymbol(">") && i > 1 && tokens[i - 2].IsSymbol(">"));
     }
 

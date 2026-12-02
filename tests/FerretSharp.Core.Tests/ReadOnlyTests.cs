@@ -174,6 +174,7 @@ public class ReadOnlyTests
     [InlineData("BEGIN IF 1 = 1 THEN ALTER SESSION SET CURRENT_SCHEMA = x; END IF; END;")]
     [InlineData("BEGIN <<l>> DROP TABLE t; END;")]
     [InlineData("BEGIN LOOP TRUNCATE TABLE t; END LOOP; END;")]
+    [InlineData("BEGIN $IF TRUE $THEN NULL; $END COMMIT; END;")] // review WP-94, 2
     [InlineData("CALL p();")]
     [InlineData("CALL p(); DROP TABLE t")]
     [InlineData("EXEC p(1)")]
