@@ -20,6 +20,12 @@
     <Resource Include="Assets\ferretsharp.ico" />
   </ItemGroup>
 
+  <!-- The licenses of the components in the package (Apache-2.0 and MIT ask for a copy with every distribution); next to
+       FerretSharp.exe in the build, the portable zip and the installed app. ThirdPartyNoticesTests keeps the list complete. -->
+  <ItemGroup>
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Own entry point (Program.Main, WP-32): Velopack runs before WPF starts. -->
   <ItemGroup>
     <ApplicationDefinition Remove="App.xaml" />
