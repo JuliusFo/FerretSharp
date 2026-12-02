@@ -6,6 +6,7 @@
 <div class="plsql-output">
     <div class="plsql-output-head">
         <span>@Heading</span>
+        <button class="link-btn" @onclick="Shell.ShowPlSqlHelp">@SqlEditorText.PlSql_Help</button>
         @if (Lines.Count > 0)
         {
             <button class="icon-btn ghost" title="@SqlEditorText.PlSql_CopyOutput" @onclick="CopyAsync">@Icons.Copy</button>

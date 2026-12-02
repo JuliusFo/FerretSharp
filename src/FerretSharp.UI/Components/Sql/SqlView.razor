@@ -109,6 +109,10 @@
                     @* WP-94, decision of the user: a block that ends with COMMIT runs without it; committing stays the user's step. *@
                     <button class="link-btn" disabled="@Busy" title="@SqlEditorText.PlSql_RunWithoutCommitTitle" @onclick="RunWithoutCommitAsync">@SqlEditorText.PlSql_RunWithoutCommit</button>
                 }
+                @if (_plSqlRefused)
+                {
+                    <button class="link-btn" @onclick="Shell.ShowPlSqlHelp">@SqlEditorText.PlSql_Help</button>
+                }
             </div>
         }
 
@@ -748,6 +752,7 @@
         _error = null;
         _needsUnlock = false;
         _withoutCommit = null;
+        _plSqlRefused = false;
         _notice = null;
         await _editor.SetOffsetMarkersAsync([]);
         return context;
@@ -766,6 +771,7 @@
             _withoutCommit = problem.WithoutClosingCommit is { } without
                 ? ([.. statements.Select(s => s == problem.Statement ? s with { Text = without } : s)], single)
                 : null;
+            _plSqlRefused = SqlAnalysis.Analyze(problem.Statement.Text).Kind is SqlStatementKind.PlSql or SqlStatementKind.Call;
             var (start, length) = problem.Mark ?? (problem.Statement.Start, problem.Statement.Length);
             await _editor!.SetOffsetMarkersAsync([new MonacoEditor.EditorMarker(start, length, "warning", problem.Message)]);
             StateHasChanged();
@@ -1283,6 +1289,9 @@
     /// problem; null otherwise. The editor's text stays as written.
     /// </summary>
     private (IReadOnlyList<SqlStatement> Statements, bool Single)? _withoutCommit;
+
+    /// <summary>The refusal is about a PL/SQL block or a CALL/EXEC (WP-94): the help on blocks is linked beside it.</summary>
+    private bool _plSqlRefused;
 
     /// <summary>Runs the block without its closing COMMIT (the user's choice); committing stays a step of its own.</summary>
     private Task RunWithoutCommitAsync() => StartOnceAsync(async () =>

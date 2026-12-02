@@ -112,4 +112,60 @@
     <value>-- @target name TABLE.COLUMN</value>
     <comment>Syntax line in the help; translate only the placeholders</comment>
   </data>
+  <data name="PlSql_Title" xml:space="preserve">
+    <value>PL/SQL blocks</value>
+    <comment>Topic of the help panel</comment>
+  </data>
+  <data name="PlSql_Intro" xml:space="preserve">
+    <value>The SQL editor runs an anonymous block (BEGIN … END; or DECLARE … END;) and CALL of a procedure like a statement that writes. Binds (:name) are asked for like in any statement.</value>
+    <comment>Help on PL/SQL blocks</comment>
+  </data>
+  <data name="PlSql_TransactionTitle" xml:space="preserve">
+    <value>In the workspace’s transaction</value>
+    <comment>Heading in the help</comment>
+  </data>
+  <data name="PlSql_Transaction" xml:space="preserve">
+    <value>Whatever the block writes stays open in the workspace’s transaction, like an UPDATE from the editor: check it, then commit or roll back through the status bar. A block that fails or is cancelled is taken back to the point before it – what ran before the block stays.</value>
+    <comment>Help on PL/SQL blocks</comment>
+  </data>
+  <data name="PlSql_ClosingCommit" xml:space="preserve">
+    <value>A block ending with COMMIT; right before its last END; is refused with the offer “Run without COMMIT”: the block runs without it, committing stays your step.</value>
+    <comment>Help on PL/SQL blocks</comment>
+  </data>
+  <data name="PlSql_RefusedTitle" xml:space="preserve">
+    <value>What is refused</value>
+    <comment>Heading in the help</comment>
+  </data>
+  <data name="PlSql_Refused" xml:space="preserve">
+    <value>Before it runs, the text of a block is checked: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE and DDL as statements of the block are refused, as is EXEC (run the procedure as BEGIN name; END; or with CALL). Words in strings, comments and names don’t count. A read-only workspace runs no blocks.</value>
+    <comment>Help on PL/SQL blocks</comment>
+  </data>
+  <data name="PlSql_StoredCode" xml:space="preserve">
+    <value>Procedures, functions and triggers the block calls can’t commit or roll back either: the database refuses it (ORA-00034), the block fails and is taken back.</value>
+    <comment>Help on PL/SQL blocks</comment>
+  </data>
+  <data name="PlSql_DynamicTitle" xml:space="preserve">
+    <value>The gap: dynamic SQL</value>
+    <comment>Heading in the help</comment>
+  </data>
+  <data name="PlSql_Dynamic" xml:space="preserve">
+    <value>What the block builds at run time can’t be seen in its text: COMMIT, ROLLBACK or DDL in EXECUTE IMMEDIATE, DBMS_SQL or DBMS_TRANSACTION, and DDL in a called procedure. The app notices afterwards that the transaction ended and says so – what was written before is then committed or rolled back and can’t be undone. On a production connection: use a user with SELECT grants only.</value>
+    <comment>Help on PL/SQL blocks</comment>
+  </data>
+  <data name="PlSql_OutputTitle" xml:space="preserve">
+    <value>Output</value>
+    <comment>Heading in the help</comment>
+  </data>
+  <data name="PlSql_Output" xml:space="preserve">
+    <value>What the block writes with DBMS_OUTPUT appears below the editor, also after an error; up to 10,000 lines, the rest is dropped.</value>
+    <comment>Help on PL/SQL blocks</comment>
+  </data>
+  <data name="PlSql_UndoTitle" xml:space="preserve">
+    <value>Undo</value>
+    <comment>Heading in the help</comment>
+  </data>
+  <data name="PlSql_Undo" xml:space="preserve">
+    <value>↶ takes a block back like a statement. A block is not redone – run it again in the editor.</value>
+    <comment>Help on PL/SQL blocks</comment>
+  </data>
 </root>

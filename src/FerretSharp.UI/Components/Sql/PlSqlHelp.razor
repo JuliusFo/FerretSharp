@@ -1,0 +1,38 @@
+@* The help on PL/SQL blocks in the SQL editor (WP-94, ADR 0053) in the help panel: they run in the workspace's transaction,
+   what is refused, the output, undo – and the gap the text check can't close (dynamic SQL), which the app only notices
+   afterwards. The example is code and stays as it is (docs/localization.md); the rest is HelpText. *@
+
+<p>@HelpText.PlSql_Intro</p>
+<SqlCode Sql="@Example" Class="help-example" />
+
+<h3>@HelpText.PlSql_TransactionTitle</h3>
+<p>@HelpText.PlSql_Transaction</p>
+<p>@HelpText.PlSql_ClosingCommit</p>
+
+<h3>@HelpText.PlSql_RefusedTitle</h3>
+<p>@HelpText.PlSql_Refused</p>
+<p>@HelpText.PlSql_StoredCode</p>
+
+<h3>@HelpText.PlSql_DynamicTitle</h3>
+<p>@HelpText.PlSql_Dynamic</p>
+
+<h3>@HelpText.PlSql_OutputTitle</h3>
+<p>@HelpText.PlSql_Output</p>
+
+<h3>@HelpText.PlSql_UndoTitle</h3>
+<p>@HelpText.PlSql_Undo</p>
+
+@code {
+    /// <summary>Code, not text: the same in every language (neutral names, no customer schema).</summary>
+    private const string Example = """
+        DECLARE
+          v_id orders.order_id%TYPE;
+        BEGIN
+          INSERT INTO orders (customer_id, status)
+          VALUES (:customer_id, 'NEW')
+          RETURNING order_id INTO v_id;
+
+          DBMS_OUTPUT.PUT_LINE('Order ' || v_id);
+        END;
+        """;
+}

@@ -719,4 +719,7 @@ Doppelklick benennt das Ergebnis um.</value>
   <data name="Run_PlSqlTransactionEnded" xml:space="preserve">
     <value>Transaktion beendet</value>
   </data>
+  <data name="PlSql_Help" xml:space="preserve">
+    <value>Zu PL/SQL-Blöcken</value>
+  </data>
 </root>

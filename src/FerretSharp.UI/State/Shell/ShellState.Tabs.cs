@@ -333,6 +333,13 @@ public sealed partial class ShellState
         ShowDock(DockPanel.Help);
     }
 
+    /// <summary>The help on PL/SQL blocks in the SQL editor (WP-94) in the dock.</summary>
+    public void ShowPlSqlHelp()
+    {
+        Set(() => HelpTopic = HelpTopic.PlSql);
+        ShowDock(DockPanel.Help);
+    }
+
     /// <summary>
     /// Inserts a script of the library into the active SQL tab at its cursor (WP-77, explorer menu); false if the active
     /// tab is no SQL tab. The tab's view reads the file and inserts it.

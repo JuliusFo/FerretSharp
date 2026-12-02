@@ -16,6 +16,9 @@
             case HelpTopic.Scripts:
                 <ScriptHelp />
                 break;
+            case HelpTopic.PlSql:
+                <PlSqlHelp />
+                break;
         }
     </div>
 </aside>
@@ -30,6 +33,7 @@
     private string TopicTitle => Topic switch
     {
         HelpTopic.Scripts => HelpText.Scripts_Title,
+        HelpTopic.PlSql => HelpText.PlSql_Title,
         _ => HelpText.Panel_Title,
     };
 }

@@ -8,4 +8,7 @@ public enum HelpTopic
 {
     /// <summary>SQL scripts: folders, the header, the cell menu, saving.</summary>
     Scripts,
+
+    /// <summary>PL/SQL blocks and CALL in the SQL editor (WP-94): the transaction, what is refused, output, the gap of dynamic SQL.</summary>
+    PlSql,
 }

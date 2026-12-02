@@ -87,4 +87,46 @@
   <data name="Scripts_TargetSyntax" xml:space="preserve">
     <value>-- @target Name TABELLE.SPALTE</value>
   </data>
+  <data name="PlSql_Title" xml:space="preserve">
+    <value>PL/SQL-Blöcke</value>
+  </data>
+  <data name="PlSql_Intro" xml:space="preserve">
+    <value>Der SQL-Editor führt einen anonymen Block (BEGIN … END; oder DECLARE … END;) und CALL einer Prozedur aus wie ein schreibendes Statement. Binds (:name) werden abgefragt wie bei jedem Statement.</value>
+  </data>
+  <data name="PlSql_TransactionTitle" xml:space="preserve">
+    <value>In der Transaktion des Workspaces</value>
+  </data>
+  <data name="PlSql_Transaction" xml:space="preserve">
+    <value>Was der Block schreibt, bleibt offen in der Transaktion des Workspaces, wie ein UPDATE aus dem Editor: prüfen, dann über die Statusleiste committen oder zurückrollen. Ein Block, der scheitert oder abgebrochen wird, wird bis vor ihn zurückgenommen – was vor dem Block lief, bleibt.</value>
+  </data>
+  <data name="PlSql_ClosingCommit" xml:space="preserve">
+    <value>Ein Block, der mit COMMIT; direkt vor seinem letzten END; endet, wird abgelehnt mit dem Angebot „Ohne COMMIT ausführen“: Der Block läuft ohne, das Committen bleibt Ihr Schritt.</value>
+  </data>
+  <data name="PlSql_RefusedTitle" xml:space="preserve">
+    <value>Was abgelehnt wird</value>
+  </data>
+  <data name="PlSql_Refused" xml:space="preserve">
+    <value>Vor dem Ausführen wird der Text des Blocks geprüft: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE und DDL als Anweisungen des Blocks werden abgelehnt, ebenso EXEC (die Prozedur als BEGIN name; END; oder mit CALL ausführen). Wörter in Strings, Kommentaren und Namen zählen nicht. Ein schreibgeschützter Workspace führt keine Blöcke aus.</value>
+  </data>
+  <data name="PlSql_StoredCode" xml:space="preserve">
+    <value>Prozeduren, Funktionen und Trigger, die der Block aufruft, können ebenfalls nicht committen oder zurückrollen: Die Datenbank verweigert es (ORA-00034), der Block scheitert und wird zurückgenommen.</value>
+  </data>
+  <data name="PlSql_DynamicTitle" xml:space="preserve">
+    <value>Die Lücke: dynamisches SQL</value>
+  </data>
+  <data name="PlSql_Dynamic" xml:space="preserve">
+    <value>Was der Block erst zur Laufzeit baut, steht nicht in seinem Text: COMMIT, ROLLBACK oder DDL in EXECUTE IMMEDIATE, DBMS_SQL oder DBMS_TRANSACTION und DDL in einer aufgerufenen Prozedur. Die App merkt danach, dass die Transaktion endete, und sagt es – was davor geschrieben war, ist dann festgeschrieben oder verworfen und lässt sich nicht zurücknehmen. Auf einer Produktionsverbindung: einen User mit reinen SELECT-Grants verwenden.</value>
+  </data>
+  <data name="PlSql_OutputTitle" xml:space="preserve">
+    <value>Ausgabe</value>
+  </data>
+  <data name="PlSql_Output" xml:space="preserve">
+    <value>Was der Block mit DBMS_OUTPUT schreibt, erscheint unter dem Editor, auch nach einem Fehler; bis 10.000 Zeilen, der Rest wird verworfen.</value>
+  </data>
+  <data name="PlSql_UndoTitle" xml:space="preserve">
+    <value>Rückgängig</value>
+  </data>
+  <data name="PlSql_Undo" xml:space="preserve">
+    <value>↶ nimmt einen Block zurück wie ein Statement. Ein Block wird nicht wiederholt – im Editor neu ausführen.</value>
+  </data>
 </root>

@@ -864,4 +864,8 @@ Double-click to rename the result.</value>
     <value>transaction ended</value>
     <comment>Outcome of a PL/SQL block that ended the transaction through dynamic SQL (result chip)</comment>
   </data>
+  <data name="PlSql_Help" xml:space="preserve">
+    <value>About PL/SQL blocks</value>
+    <comment>Link to the help on PL/SQL blocks, next to their output or refusal</comment>
+  </data>
 </root>
