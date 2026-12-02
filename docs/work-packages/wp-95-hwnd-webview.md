@@ -40,7 +40,7 @@ Testinstanz mit `--data-dir` im Scratchpad und eigenem Test-DB-Container `ferret
 - Ein Update mit gepackter Testversion (Velopack).
 
 ## Prüfliste beim Heben von Fork oder WebView2
-Release-Notizen des Forks lesen, dann in einer Testinstanz mit echter Eingabe: Start hell und dunkel; Maximieren, Wiederherstellen, Minimieren (Viewport = Client-Größe); Hover und Klick mit `Measure-PictureDelay.ps1` gegen den Stand davor; Doppel- und Dreifachklick (Grid, Monaco); Ziehen über den Fensterrand (Zellen, Tabs); Kontextmenü, Datei-Dialog, Renderer-Absturz. RepoBoard mit heben (gleiche Versionen).
+Release-Notizen des Forks lesen, dann in einer Testinstanz mit echter Eingabe: Start hell und dunkel; Maximieren, Wiederherstellen, Minimieren (Viewport = Client-Größe); Hover und Klick mit `Measure-PictureDelay.ps1` gegen den Stand davor; Doppel- und Dreifachklick (Grid, Monaco); Ziehen über den Fensterrand (Zellen, Tabs); Kontextmenü, Datei-Dialog, Renderer-Absturz und Ende des Browser-Prozesses (`msedgewebview2` ohne `--type` beenden: nur die Frage nach dem Neustart, keine Fehlerdialoge); ein Abbruch in per `Fire` gestarteter Arbeit bleibt still. Das Verhalten des Forks außer dem Zeichnen (ADR 0054, „Folgen und Risiken“) im Dekompilat gegen die vorige Version vergleichen. RepoBoard mit heben (gleiche Versionen).
 
 ## Gefunden, nicht Teil des Pakets (Backlog)
 - Nach einem Neuladen durch `WebViewCrashGuard` öffnet sich kein Tab mehr („+ SQL“, Doppelklick auf eine Tabelle); auf `main` genauso.

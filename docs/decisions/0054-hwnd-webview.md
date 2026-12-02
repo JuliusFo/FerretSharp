@@ -62,6 +62,12 @@ Diese Punkte prüft der Nutzer am eigenen Rechner:
 
 ## Folgen und Risiken
 
+- **Verhalten außer dem Zeichnen** (Dekompilat von 1.3.0 gegen Microsofts 10.0.120, Code-Review WP-95):
+  - Der `WpfDispatcher` des Forks wirft jede Ausnahme aus `InvokeAsync` zusätzlich per `BeginInvoke` auf dem WPF-Dispatcher neu, wie vor .NET 10 (Microsofts 10.0.120 legt sie nur in die Task). Darauf baut die Regel „ein Abbruch nie aus `Fire`“ (`.claude/rules/ui.md`): Mit dem Fork führt eine durchgelassene Ausnahme zum Dialog „Unerwarteter Fehler“, mit Microsofts aktuellem Paket nur ins Log.
+  - `SendMessage` liest `CoreWebView2` außerhalb seines `try` und fängt nur `ObjectDisposedException` (Microsoft: `InvalidOperationException`). Nach dem Ende des Browser-Prozesses wirft so jedes Rendern; `DeadWebViewErrors` schluckt diese Fehler, solange `WebViewCrashGuard.BrowserGone` gilt.
+  - `NavigateCore` und das Ändern der Root-Komponenten beobachten ihre Tasks nicht mehr selbst: Fehler dort landen nur als „Unobserved task exception“ im Log.
+  - `HostPageLocator` sucht die Host-Seite zusätzlich im Ordner der exe.
+  - Beim Heben des Forks oder bei einem Rückweg zu Microsofts Paket diese Punkte erneut prüfen (Prüfliste im Protokoll).
 - **Ein Maintainer.** Der Fork muss jeder .NET-Version von `BlazorWebView` folgen. Bleibt er stehen, ist der Rückweg ein Revert dieses Pakets; die Umgehungen bleiben in der Git-Historie. Beim Heben des Forks seine Release-Notizen lesen und die Prüfliste aus WP-95 abarbeiten; RepoBoard mit heben (gleiche Versionen).
 - **Airspace auch für Werkzeuge:** `PrintWindow` (`PW_RENDERFULLCONTENT`) zeigt das Fenster mit dem Kindfenster. CDP `Page.captureScreenshot` zeigt nur die Seite. Für „was sieht der Nutzer“ zählt eine Bildschirmaufnahme mit dem Fenster vorn (`docs/e2e-testing.md`).
 - **Leeres erstes Bild:** In RepoBoard erscheint beim Zeigen aus dem Infobereich ein Bild in Themenfarbe, weil WebView2 die Seite beim Verstecken des Fensters auf `hidden` setzt. FerretSharp versteckt sein Fenster nicht; falls es doch auftritt (etwa nach dem Sperren), gilt dieselbe bekannte Grenze (Entscheidung des Nutzers, 2026-12-02).
