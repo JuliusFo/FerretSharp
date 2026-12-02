@@ -57,6 +57,10 @@ jobs:
           if ($declared -ne $version) { throw "Tag $env:TAG does not match <Version>$declared</Version> in Directory.Build.props." }
           "VERSION=$version" >> $env:GITHUB_ENV
 
+      # ThirdPartyNoticesTests reads the packages the app resolves (code review of WP-95): restore it before the tests.
+      - name: Restore the app
+        run: dotnet restore src/FerretSharp.App
+
       - name: Unit tests
         run: dotnet test tests/FerretSharp.Core.Tests
 

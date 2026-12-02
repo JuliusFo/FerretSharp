@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FerretSharp.Testing;
@@ -23,8 +24,50 @@ public sealed class ThirdPartyNoticesTests
             .ToList();
 
         Assert.NotEmpty(packages);
-        // As a whole version: "X 10.0.1" is not in "X 10.0.14" (RepoBoard review 1.3.0, B11).
-        Assert.All(packages, package => Assert.Matches(new Regex($@"(?<![\w.]){Regex.Escape(package)}(?![\d.]*\d)"), Notices));
+        Assert.All(packages, AssertListed);
+    }
+
+    /// <summary>
+    /// What the app really ships, transitive packages included (Serilog under Serilog.Extensions.Hosting): read from the
+    /// restore of the app and the ModelHost (code review of WP-95, finding 3). Packages of Microsoft and .NET are covered
+    /// as a whole in section 3 ("their dependencies"); those with a license of their own stand in the props and in the test
+    /// above. The app (net10.0-windows) is restored only on Windows: the Windows CI job and the release check this.
+    /// </summary>
+    [Fact]
+    public void Every_resolved_package_of_the_app_is_listed_with_its_version()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The app (net10.0-windows) is restored only on Windows.");
+
+        var packages = new[] { "FerretSharp.App", "FerretSharp.ModelHost" }
+            .SelectMany(Resolved)
+            .Where(p => !p.StartsWith("Microsoft.", StringComparison.Ordinal) && !p.StartsWith("System.", StringComparison.Ordinal)
+                && !p.StartsWith("runtime.", StringComparison.Ordinal))
+            .Distinct()
+            .ToList();
+
+        Assert.Contains("Serilog 4.3.0", packages); // the transitive one the test is for
+        Assert.All(packages, AssertListed);
+    }
+
+    // As a whole version: "X 10.0.1" is not in "X 10.0.14" (RepoBoard review 1.3.0, B11).
+    private static void AssertListed(string package) =>
+        Assert.Matches(new Regex($@"(?<![\w.]){Regex.Escape(package)}(?![\d.]*\d)"), Notices);
+
+    /// <summary>The packages (<c>Name Version</c>) a project's restore resolved, for every target.</summary>
+    private static IEnumerable<string> Resolved(string project)
+    {
+        var path = Path.Combine(Repository.Root, "src", project, "obj", "project.assets.json");
+        Assert.True(File.Exists(path), $"{path} is missing: restore the app first (dotnet restore src/FerretSharp.App).");
+        using var assets = JsonDocument.Parse(File.ReadAllText(path));
+        var packages = new List<string>();
+        foreach (var target in assets.RootElement.GetProperty("targets").EnumerateObject())
+        {
+            packages.AddRange(target.Value.EnumerateObject()
+                .Where(library => library.Value.GetProperty("type").GetString() == "package")
+                .Select(library => library.Name.Replace('/', ' ')));
+        }
+
+        return packages;
     }
 
     [Fact]

@@ -12,7 +12,8 @@ Components
    BlazorWebView for WPF on the classic WebView2 control, a fork of Microsoft's
    Microsoft.AspNetCore.Components.WebView.Wpf.
    Author: ScarletKuro
-   License: Apache License 2.0 (section A)
+   License: Apache License 2.0 (section A); contains code from dotnet/maui,
+   Copyright (c) .NET Foundation and Contributors, MIT (section B)
    https://github.com/ScarletKuro/Scarlet.AspNetCore.Components.WebView
 
 2. Serilog 4.3.0, Serilog.Extensions.Hosting 10.0.0,
@@ -25,7 +26,8 @@ Components
    Microsoft.AspNetCore.Components.Web 10.0.14,
    Microsoft.AspNetCore.Components.WebView 10.0.14,
    Microsoft.Extensions.Hosting 10.0.14,
-   System.Security.Cryptography.Pkcs 8.0.2,
+   System.Security.Cryptography.Pkcs 8.0.2 (pinned; only if a package brings
+   it in transitively),
    Microsoft.CodeAnalysis.CSharp 5.9.0 (Roslyn, in FerretSharp.Core),
    Microsoft.CodeAnalysis.CSharp.Scripting 4.11.0 (Roslyn, in the folder
    "modelhost"),
