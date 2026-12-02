@@ -35,7 +35,20 @@ public enum WriteActionKind
 
     /// <summary>Rows copied from another connection (WP-42): inserts and updates of several tables as one action.</summary>
     Copy,
+
+    /// <summary>A PL/SQL block or CALL of the SQL editor (WP-94): undone through its savepoint, never redone (it may do anything).</summary>
+    PlSql,
 }
+
+/// <summary>What a PL/SQL block or CALL of the SQL editor did (WP-94, ADR 0053).</summary>
+/// <param name="Action">The block as one of the transaction's writes; null if it ended the transaction (nothing to undo).</param>
+/// <param name="Output">The lines of <c>DBMS_OUTPUT</c>; a null line is an empty <c>PUT_LINE</c>.</param>
+/// <param name="OutputCut">More lines than are read: the rest was dropped.</param>
+/// <param name="TransactionEnded">
+/// The block ended the workspace's transaction (dynamic SQL past the text check): what was written before is committed or
+/// rolled back, the undo stack is empty.
+/// </param>
+public sealed record PlSqlRun(WriteAction? Action, IReadOnlyList<string?> Output, bool OutputCut, bool TransactionEnded);
 
 /// <summary>One step of a copy (<see cref="IDataEditor.CopyAsync"/>) in one target table.</summary>
 public abstract record CopyStep(TableDetails Table);
@@ -98,7 +111,7 @@ public sealed record WriteAction(Guid Id, WriteActionKind Kind, string Descripti
     public override string ToString() => $"{Kind} {Description} ({Rows}, {At:HH:mm:ss})";
 
     /// <summary>"UPDATE ORDERS · 12 rows"; a grid write and a copy count their rows in the description already.</summary>
-    public string Display => Kind is WriteActionKind.Grid or WriteActionKind.Copy
+    public string Display => Kind is WriteActionKind.Grid or WriteActionKind.Copy or WriteActionKind.PlSql
         ? Description
         : TextFormat.Plural(ValueCulture.German, Rows, DataText.WriteActionRowsOne, DataText.WriteActionRowsOther, Description);
 }
@@ -243,6 +256,14 @@ public interface IDataEditor
     /// after asking the user), never in a locked workspace. Oracle commits it at once: no action, nothing to undo.
     /// </summary>
     Task ExecuteDdlAsync(string statement, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// One PL/SQL block or CALL from the SQL editor (WP-94, ADR 0053) in the workspace's transaction, begun if there is none,
+    /// behind its own savepoint: stored code may not commit, a failure or a cancel goes back to the savepoint. Becomes one of
+    /// <see cref="Actions"/> – unless the block ended the transaction all the same (dynamic SQL), which empties them.
+    /// </summary>
+    /// <exception cref="Connections.PlSqlException">The block failed; with its output up to the error.</exception>
+    Task<PlSqlRun> ExecutePlSqlAsync(QuerySpec statement, CancellationToken cancellationToken);
 }
 
 /// <summary>A session holding locks on a table (<c>V$LOCKED_OBJECT</c>/<c>V$SESSION</c>), for the lock conflict dialog.</summary>

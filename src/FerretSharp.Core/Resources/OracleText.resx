@@ -198,4 +198,7 @@
     <value>({0} more errors)</value>
     <comment>After the listed compile errors of a trigger. {0} = count</comment>
   </data>
+  <data name="PlSqlCancelledAfterTransactionEnded" xml:space="preserve">
+    <value>Cancelled – but the block had already ended the workspace’s transaction (COMMIT, ROLLBACK or DDL through dynamic SQL). What was written before it is committed or rolled back; nothing can be undone.</value>
+  </data>
 </root>
