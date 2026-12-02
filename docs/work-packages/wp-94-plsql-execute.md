@@ -59,6 +59,7 @@ Eigener Reviewer-Agent über den Branch, zwei Durchgänge über die Fixes. Entsc
 - **A (zweiter Durchgang, aus Fix 3) Emoji in der Ausgabe:** `WRITEAPPEND` zählt auf dem CLOB UTF-16-Einheiten, `LENGTH` Zeichen – die Zeile `a😀b` kam als `a😀` an (Integrationstest nachgestellt, kein Fehler, nur abgeschnitten). Behoben: `LENGTH2`, die Zeichengrenze zählt UTF-16-Einheiten wie .NET.
 - **B (zweiter Durchgang, aus Fix 1) geschrieben geänderter Primärschlüssel:** Die Zeile blieb unter dem neuen Schlüssel mit Ausstehendem – nach einem Rollback unsichtbar, aber gezählt. Behoben: `RowChange.LoadedKey`, solche Zeilen werden verworfen und gezählt (Text der Meldung ergänzt).
 - **C (zweiter Durchgang, aus Fix 1) doppeltes Neuladen:** Die Tabs luden in `TransactionEndedOutside` und im `FinishAsync` danach. Behoben: nur noch im `FinishAsync`; `StatementRunnerTests` zählt die Reload-Befehle.
+- Vorher schon da (Redo-Sperre nur an den Knöpfen, kein Abbruch über ein hängendes VPN nach dem Block, Oracle-Fehlertext mit Werten im Prod-Log, `FinishAsync` fällt bei einer unerwarteten Ausnahme aus): auf Wunsch des Nutzers in `docs/backlog.md`.
 - Nicht in der App geprüft: das Grid-Szenario von 1/B/C (nur Core- und UI-Tests); in der App geprüft: 4 und der Hinweis von 3.
 
 ## Offen
