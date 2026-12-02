@@ -121,7 +121,7 @@
     <value>Ausgabe</value>
   </data>
   <data name="PlSql_Output" xml:space="preserve">
-    <value>Was der Block mit DBMS_OUTPUT schreibt, erscheint unter dem Editor, auch nach einem Fehler; bis 10.000 Zeilen, der Rest wird verworfen.</value>
+    <value>Was der Block mit DBMS_OUTPUT schreibt, erscheint unter dem Editor, auch nach einem Fehler; bis 10.000 Zeilen und 1.000.000 Zeichen, der Rest wird verworfen.</value>
   </data>
   <data name="PlSql_UndoTitle" xml:space="preserve">
     <value>Rückgängig</value>

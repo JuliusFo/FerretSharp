@@ -157,7 +157,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="PlSql_Output" xml:space="preserve">
-    <value>What the block writes with DBMS_OUTPUT appears below the editor, also after an error; up to 10,000 lines, the rest is dropped.</value>
+    <value>What the block writes with DBMS_OUTPUT appears below the editor, also after an error; up to 10,000 lines and 1,000,000 characters, the rest is dropped.</value>
     <comment>Help on PL/SQL blocks</comment>
   </data>
   <data name="PlSql_UndoTitle" xml:space="preserve">

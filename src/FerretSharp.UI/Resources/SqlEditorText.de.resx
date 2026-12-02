@@ -708,7 +708,7 @@ Doppelklick benennt das Ergebnis um.</value>
     <value>DBMS_OUTPUT · {0:N0} Zeilen</value>
   </data>
   <data name="PlSql_OutputCut" xml:space="preserve">
-    <value>Nur die ersten {0:N0} Zeilen – der Rest wurde verworfen.</value>
+    <value>Nur die ersten {0:N0} Zeilen – der Rest wurde verworfen (gelesen werden höchstens {1:N0} Zeilen und {2:N0} Zeichen).</value>
   </data>
   <data name="PlSql_CopyOutput" xml:space="preserve">
     <value>Ausgabe kopieren</value>

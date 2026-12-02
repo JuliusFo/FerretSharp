@@ -230,6 +230,23 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         await a.Editor.RollbackAsync(Ct);
     }
 
+    /// <summary>Review WP-94, 3: long lines passed the line limit – up to ~300 MB through a round trip nobody can cancel.</summary>
+    [Fact]
+    public async Task Output_beyond_the_character_limit_is_cut_at_a_whole_line()
+    {
+        await using var a = await OpenAsync("PL/SQL output chars");
+        const int length = 32_767;
+        var fitting = PlSqlRun.MaxOutputChars / (length + 1);
+
+        var run = await a.Editor.ExecutePlSqlAsync(new QuerySpec(
+            $"BEGIN FOR i IN 1 .. {fitting + 5} LOOP DBMS_OUTPUT.PUT_LINE(RPAD('x', {length}, 'x')); END LOOP; END;", []), Ct);
+
+        Assert.Equal(fitting, run.Output.Count);
+        Assert.All(run.Output, line => Assert.Equal(length, line!.Length));
+        Assert.True(run.OutputCut);
+        await a.Editor.RollbackAsync(Ct);
+    }
+
     [Fact]
     public async Task A_locked_session_refuses_a_block()
     {

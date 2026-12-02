@@ -10,7 +10,7 @@ namespace FerretSharp.Core.Oracle;
 
 /// <summary>What a PL/SQL block did (WP-94): its <c>DBMS_OUTPUT</c> and whether it ended the transaction.</summary>
 /// <param name="Output">The lines of <c>DBMS_OUTPUT</c>; a null line is an empty <c>PUT_LINE</c>.</param>
-/// <param name="OutputCut">More than <see cref="OracleSession.MaxOutputLines"/> lines: the rest was dropped.</param>
+/// <param name="OutputCut">More than <see cref="OracleSession.MaxOutputLines"/> lines or <see cref="PlSqlRun.MaxOutputChars"/> characters: the rest was dropped.</param>
 /// <param name="TransactionEnded">
 /// The block ended the transaction it ran in (dynamic SQL past the text check): its transaction ID changed or is gone.
 /// </param>
@@ -40,14 +40,16 @@ public sealed partial class OracleSession
 
     /// <summary>
     /// After the block, also after a failure or a cancel, one round trip: commits allowed again (grid writes may fire triggers
-    /// with their own transaction), the transaction ID now (null: none open), the output up to <c>:max_lines</c> as one
-    /// text – then <c>DBMS_OUTPUT</c> off, which drops what was not read.
+    /// with their own transaction), the transaction ID now (null: none open), the output up to <c>:max_lines</c> lines and
+    /// <c>:max_chars</c> characters as one text, appended in place – then <c>DBMS_OUTPUT</c> off, which drops what was not read.
     /// </summary>
     private const string AfterBlockSql = """
         DECLARE
           line VARCHAR2(32767);
           status INTEGER;
           lines PLS_INTEGER := 0;
+          chars PLS_INTEGER := 0;
+          len PLS_INTEGER;
           text CLOB;
         BEGIN
           EXECUTE IMMEDIATE 'ALTER SESSION ENABLE COMMIT IN PROCEDURE';
@@ -56,12 +58,20 @@ public sealed partial class OracleSession
           LOOP
             DBMS_OUTPUT.GET_LINE(line, status);
             EXIT WHEN status <> 0;
-            IF lines = :max_lines THEN
+            len := NVL(LENGTH(line), 0);
+            IF lines = :max_lines OR chars + len + 1 > :max_chars THEN
               :cut := 1;
               EXIT;
             END IF;
+            IF text IS NULL THEN
+              DBMS_LOB.CREATETEMPORARY(text, TRUE);
+            END IF;
+            IF len > 0 THEN
+              DBMS_LOB.WRITEAPPEND(text, len, line);
+            END IF;
+            DBMS_LOB.WRITEAPPEND(text, 1, CHR(10));
             lines := lines + 1;
-            text := text || line || CHR(10);
+            chars := chars + len + 1;
           END LOOP;
           DBMS_OUTPUT.DISABLE;
           :lines := lines;
@@ -157,6 +167,7 @@ public sealed partial class OracleSession
             var id = command.Parameters.Add(new OracleParameter("txid", OracleDbType.Varchar2, 200) { Direction = ParameterDirection.Output });
             var cut = command.Parameters.Add(new OracleParameter("cut", OracleDbType.Int32) { Direction = ParameterDirection.Output });
             command.Parameters.Add(new OracleParameter("max_lines", OracleDbType.Int32) { Value = MaxOutputLines });
+            command.Parameters.Add(new OracleParameter("max_chars", OracleDbType.Int32) { Value = PlSqlRun.MaxOutputChars });
             var lines = command.Parameters.Add(new OracleParameter("lines", OracleDbType.Int32) { Direction = ParameterDirection.Output });
             var output = command.Parameters.Add(new OracleParameter("output", OracleDbType.Clob) { Direction = ParameterDirection.Output });
             await command.ExecuteNonQueryAsync(ct);

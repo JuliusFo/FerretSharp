@@ -18,7 +18,7 @@
     }
     @if (Cut)
     {
-        <div class="hint small">@TextFormat.Format(SqlEditorText.PlSql_OutputCut, Core.Data.PlSqlRun.MaxOutputLines)</div>
+        <div class="hint small">@TextFormat.Format(SqlEditorText.PlSql_OutputCut, Lines.Count, Core.Data.PlSqlRun.MaxOutputLines, Core.Data.PlSqlRun.MaxOutputChars)</div>
     }
 </div>
 

@@ -50,8 +50,15 @@ public enum WriteActionKind
 /// </param>
 public sealed record PlSqlRun(WriteAction? Action, IReadOnlyList<string?> Output, bool OutputCut, bool TransactionEnded)
 {
-    /// <summary>Lines of <c>DBMS_OUTPUT</c> read after a block; the rest is dropped (proposal, not confirmed by the user).</summary>
+    /// <summary>Lines of <c>DBMS_OUTPUT</c> read after a block; the rest is dropped (confirmed by the user, 2026-12-02).</summary>
     public const int MaxOutputLines = 10_000;
+
+    /// <summary>
+    /// Characters of <c>DBMS_OUTPUT</c> read after a block, line ends included: a line may hold 32,767 bytes, so the line limit
+    /// alone allowed some 300 MB through a round trip nobody can cancel (review WP-94, 3). The line that would pass it and
+    /// the rest are dropped.
+    /// </summary>
+    public const int MaxOutputChars = 1_000_000;
 }
 
 /// <summary>One step of a copy (<see cref="IDataEditor.CopyAsync"/>) in one target table.</summary>

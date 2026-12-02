@@ -849,8 +849,8 @@ Double-click to rename the result.</value>
     <comment>Heading of the output area of a PL/SQL block; {0} = number of lines</comment>
   </data>
   <data name="PlSql_OutputCut" xml:space="preserve">
-    <value>Only the first {0:N0} lines are shown – the rest was dropped.</value>
-    <comment>{0} = the limit of lines read</comment>
+    <value>Only the first {0:N0} lines are shown – the rest was dropped (at most {1:N0} lines and {2:N0} characters are read).</value>
+    <comment>{0} = lines shown, {1} = limit of lines, {2} = limit of characters</comment>
   </data>
   <data name="PlSql_CopyOutput" xml:space="preserve">
     <value>Copy output</value>

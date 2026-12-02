@@ -225,7 +225,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   <kbd>Alt</kbd>+<kbd>X</kbd> the whole script, with progress and cancel; queries everywhere, `INSERT`/`UPDATE`/`DELETE`/
   `MERGE` only in writable workspaces, inside their transaction (and part of its undo history).
 - **PL/SQL blocks and `CALL`** run in the workspace's transaction like a statement that writes: binds as usual, the
-  `DBMS_OUTPUT` lines below the result (also after an error, up to 10,000), undo back to before the block. A block that
+  `DBMS_OUTPUT` lines below the result (also after an error, up to 10,000 lines and 1,000,000 characters), undo back to before the block. A block that
   would commit, roll back or run DDL itself is refused before it runs; one that ends with `COMMIT;` can run without it,
   so committing stays your step. Procedures and triggers it calls can't commit either. If dynamic SQL ends the
   transaction anyway, the editor says so. A help topic explains what is checked and what isn't.

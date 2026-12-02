@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   - Before a block runs, its text is checked: `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `SET TRANSACTION`, `TRUNCATE` and DDL as statements of the block are refused and marked in the editor. A block ending with `COMMIT;` right before its last `END;` is offered *Run without COMMIT* – committing stays the status bar's button.
   - Stored procedures, functions and triggers the block calls can't commit or roll back (ORA-00034); the block fails and is taken back.
   - If dynamic SQL ends the transaction anyway (`EXECUTE IMMEDIATE 'COMMIT'`, DDL), the editor notices it afterwards and says so; the undo history ends there.
-  - A block that fails or is cancelled is taken back to the point before it. `DBMS_OUTPUT` lines show below the result, also after an error (up to 10,000), and can be copied.
+  - A block that fails or is cancelled is taken back to the point before it. `DBMS_OUTPUT` lines show below the result, also after an error (up to 10,000 lines and 1,000,000 characters), and can be copied.
   - A block is one action in the undo history: ↶ takes it back, ↷ does not run it again.
   - A help topic *PL/SQL blocks* explains what is checked and the gap of dynamic SQL; it opens next to the output and next to a refused block.
   - `EXEC`/`EXECUTE` stays refused, now with a hint to write `BEGIN name; END;` or `CALL name()`.

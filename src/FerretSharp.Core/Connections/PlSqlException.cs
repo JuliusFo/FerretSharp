@@ -20,7 +20,7 @@ public sealed class PlSqlException : DatabaseException
     /// <summary>The lines of <c>DBMS_OUTPUT</c> up to the error; a null line is an empty <c>PUT_LINE</c>.</summary>
     public IReadOnlyList<string?> Output { get; }
 
-    /// <summary>More lines than are read (<c>OracleSession.MaxOutputLines</c>): the rest was dropped.</summary>
+    /// <summary>More output than is read (<see cref="Data.PlSqlRun.MaxOutputLines"/>, <see cref="Data.PlSqlRun.MaxOutputChars"/>): the rest was dropped.</summary>
     public bool OutputCut { get; }
 
     /// <summary>
