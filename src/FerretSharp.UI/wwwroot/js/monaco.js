@@ -216,7 +216,6 @@ export async function create(elementId, dotnet, text, options) {
       send();
     }
   });
-  dropRepeatedMouseDown(element, editor);
   // Own entries ('0_ferret' sorts before Monaco's groups); .NET runs them (OnContextAction) and reports its own errors.
   (options.contextActions ?? []).forEach((action, index) => editor.addAction({
     id: `ferretsharp.${action.id}`,
@@ -272,26 +271,6 @@ function makeField(element, editor, enter) {
   editor.addCommand(window.monaco.KeyMod.Shift | keys.Enter, () => editor.trigger('keyboard', 'type', { text: '\n' }), when);
 }
 let fieldCount = 0;
-
-/**
- * The WPF host passes the second mouse-down of a double click twice (.claude/rules/ui.md): Monaco counts three and selects
- * the line instead of the word. The copy comes before any mouse-up, a fraction of a millisecond later; it is dropped before
- * Monaco sees it. Monaco keeps its own count, so a real triple click still selects the line.
- */
-function dropRepeatedMouseDown(element, editor) {
-  const listening = new AbortController();
-  let last = null; // { button, time } of the mouse-down still waiting for its mouse-up
-  element.addEventListener('mousedown', e => {
-    if (last && last.button === e.button && e.timeStamp - last.time < 50) {
-      e.stopImmediatePropagation();
-      e.preventDefault();
-      return;
-    }
-    last = { button: e.button, time: e.timeStamp };
-  }, { capture: true, signal: listening.signal });
-  element.addEventListener('mouseup', () => { last = null; }, { capture: true, signal: listening.signal });
-  editor.onDidDispose(() => listening.abort());
-}
 
 /** One provider per language; it asks the .NET side of the editor whose model is being edited. */
 function registerProvider(monaco, language) {
