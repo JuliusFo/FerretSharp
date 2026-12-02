@@ -68,10 +68,19 @@ public sealed partial class WorkspaceEditing
         return true;
     });
 
-    /// <summary>Why the next redo cannot run (a grid write whose rows were edited since, or whose tab is closed); null if it can.</summary>
+    /// <summary>
+    /// Why the next redo cannot run (a grid write whose rows were edited since, or whose tab is closed; a PL/SQL block, which
+    /// is never redone – WP-94); null if it can.
+    /// </summary>
     public string? RedoBlocker(WorkspaceTabs workspace)
     {
-        if (WorkspacesOf(workspace.WorkspaceId).UndoneOf(workspace.WorkspaceId) is not [{ Kind: WriteActionKind.Grid } next, ..])
+        var undone = WorkspacesOf(workspace.WorkspaceId).UndoneOf(workspace.WorkspaceId);
+        if (undone is [{ Kind: WriteActionKind.PlSql }, ..])
+        {
+            return GridText.Editing_RedoPlSql;
+        }
+
+        if (undone is not [{ Kind: WriteActionKind.Grid } next, ..])
         {
             return null;
         }

@@ -434,4 +434,19 @@ public sealed record SqlRun(
 
     /// <summary>A name of the user's for a kept result; null for the label of table and time (<see cref="ResultShelf.Label"/>).</summary>
     public string? Name { get; init; }
+
+    /// <summary>
+    /// A PL/SQL block or CALL (WP-94): what it wrote to DBMS_OUTPUT – also up to its error; null for other statements and
+    /// for a block that never reached the database.
+    /// </summary>
+    public IReadOnlyList<string?>? Output { get; init; }
+
+    /// <summary>The block wrote more lines than are read: the rest was dropped.</summary>
+    public bool OutputCut { get; init; }
+
+    /// <summary>
+    /// The block ended the workspace's transaction through dynamic SQL (WP-94): what was written before is committed or rolled
+    /// back, nothing can be undone.
+    /// </summary>
+    public bool TransactionEnded { get; init; }
 }

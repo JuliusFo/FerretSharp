@@ -1,6 +1,7 @@
 using System.Data;
 using System.Runtime.ExceptionServices;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using Oracle.ManagedDataAccess.Client;
 using Oracle.ManagedDataAccess.Types;
@@ -21,8 +22,8 @@ internal sealed record PlSqlResult(IReadOnlyList<string?> Output, bool OutputCut
 /// </summary>
 public sealed partial class OracleSession
 {
-    /// <summary>Lines of <c>DBMS_OUTPUT</c> read after a block; the rest is dropped (proposal, not confirmed by the user).</summary>
-    internal const int MaxOutputLines = 10_000;
+    /// <summary>Lines of <c>DBMS_OUTPUT</c> read after a block (<see cref="PlSqlRun.MaxOutputLines"/>).</summary>
+    internal const int MaxOutputLines = PlSqlRun.MaxOutputLines;
 
     /// <summary>
     /// Before the block, one round trip: stored code may not commit or roll back (ORA-00034 – also autonomous transactions

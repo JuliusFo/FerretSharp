@@ -18,6 +18,12 @@ public sealed record StatementOutcome(DateTimeOffset At, TimeSpan Elapsed)
     /// <summary>INSERT, UPDATE, DELETE, MERGE: the write in the workspace's transaction.</summary>
     public WriteAction? Written { get; init; }
 
+    /// <summary>
+    /// A PL/SQL block or CALL that ran (WP-94): its output, its write (null if it ended the transaction) and whether it did.
+    /// A failed one is a <see cref="PlSqlException"/> in <see cref="Error"/>, with its output up to the error.
+    /// </summary>
+    public PlSqlRun? PlSql { get; init; }
+
     /// <summary>Start of the transaction <see cref="Written"/> ran in (tells undo from commit or rollback, <see cref="WorkspaceEditing.FateOf"/>).</summary>
     public DateTimeOffset? Transaction { get; init; }
 
@@ -74,7 +80,7 @@ public sealed record DdlRunResult(
 /// <summary>
 /// The one way statements run in a workspace's session (R4b) – for the SQL editor, the table designer and the LINQ
 /// console, which each did it on their own before: a query reads its first page through the read path; a write goes into
-/// the workspace's transaction and the change overview learns its tab; DDL takes the schema path (an open write
+/// the workspace's transaction and the change overview learns its tab, as does a PL/SQL block (WP-94); DDL takes the schema path (an open write
 /// transaction rolled back first after the confirmation, WP-22), and a table another session holds is named. What ran
 /// goes into the SQL history if the caller says how, and afterwards the schema is reloaded and the tabs follow
 /// (<see cref="FinishAsync"/>). Failures come back in the outcome, never as exceptions. Owned by the lifecycle.
@@ -130,6 +136,49 @@ public sealed class StatementRunner(
         return new StatementOutcome(at, DateTimeOffset.Now - at)
         {
             Written = action,
+            Transaction = scope.Workspaces.TransactionOf(tab.WorkspaceId)?.StartedAt,
+            History = logged,
+        };
+    }
+
+    /// <summary>
+    /// A PL/SQL block or CALL in the workspace's transaction (WP-94, ADR 0053), behind its own savepoint; like a write, the
+    /// change overview learns it came from <paramref name="tab"/>. A block that ended the transaction through dynamic SQL
+    /// comes back with <see cref="PlSqlRun.TransactionEnded"/> (or a <see cref="PlSqlException"/> saying so).
+    /// </summary>
+    public async Task<StatementOutcome> PlSqlAsync(WorkspaceTab tab, QuerySpec statement, StatementLog? log, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        var scope = hub.ScopeOfWorkspace(tab.WorkspaceId);
+        var at = DateTimeOffset.Now;
+        if (editing.IsBusy(tab.WorkspaceId))
+        {
+            return new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(GridText.Editing_Busy), Refused = true };
+        }
+
+        if (editing.RefusedByExport(tab.WorkspaceId) is { } exporting)
+        {
+            return new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(exporting), Refused = true };
+        }
+
+        using var running = editing.StatementRunning(tab.WorkspaceId);
+        var ran = await shell.RunDbAsync(logger, scope.Active, async () =>
+            await scope.Workspaces.ExecutePlSqlAsync(tab.WorkspaceId, statement, cancellationToken), cancellationToken);
+        if (ran.Value is not { } run)
+        {
+            return await FailedAsync(scope, at, ran, log, ddl: null);
+        }
+
+        if (run.Action is { } action)
+        {
+            editing.NoteStatement(tab, action);
+        }
+
+        var logged = await LogAsync(scope, log, at, DateTimeOffset.Now - at, changed: true);
+        return new StatementOutcome(at, DateTimeOffset.Now - at)
+        {
+            PlSql = run,
+            Written = run.Action,
             Transaction = scope.Workspaces.TransactionOf(tab.WorkspaceId)?.StartedAt,
             History = logged,
         };

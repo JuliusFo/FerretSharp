@@ -822,4 +822,46 @@ Double-click to rename the result.</value>
   <data name="Result_HeldTitle" xml:space="preserve">
     <value>The rows are held in memory as they were read – they are not read again.</value>
   </data>
+  <data name="PlSql_RunWithoutCommit" xml:space="preserve">
+    <value>Run without COMMIT</value>
+    <comment>Link button next to the refusal of a PL/SQL block that ends with COMMIT</comment>
+  </data>
+  <data name="PlSql_RunWithoutCommitTitle" xml:space="preserve">
+    <value>Runs the block without its closing COMMIT, in the workspace’s transaction. Commit afterwards through the status bar.</value>
+  </data>
+  <data name="PlSql_TransactionEnded" xml:space="preserve">
+    <value>The block ended the workspace’s transaction through dynamic SQL (COMMIT, ROLLBACK or DDL in EXECUTE IMMEDIATE, DBMS_SQL, DBMS_TRANSACTION). What was written before it is committed or rolled back and can’t be undone; whatever the block wrote after that is in a new transaction.</value>
+  </data>
+  <data name="PlSql_Ran" xml:space="preserve">
+    <value>PL/SQL block run</value>
+    <comment>Start of the outcome sentence after a PL/SQL block or CALL ran in the workspace’s transaction</comment>
+  </data>
+  <data name="PlSql_NoOutput" xml:space="preserve">
+    <value>No output (DBMS_OUTPUT)</value>
+    <comment>Heading of the output area when a PL/SQL block wrote nothing</comment>
+  </data>
+  <data name="PlSql_OutputLinesOne" xml:space="preserve">
+    <value>DBMS_OUTPUT · {0} line</value>
+    <comment>Heading of the output area of a PL/SQL block; {0} = number of lines</comment>
+  </data>
+  <data name="PlSql_OutputLinesOther" xml:space="preserve">
+    <value>DBMS_OUTPUT · {0:N0} lines</value>
+    <comment>Heading of the output area of a PL/SQL block; {0} = number of lines</comment>
+  </data>
+  <data name="PlSql_OutputCut" xml:space="preserve">
+    <value>Only the first {0:N0} lines are shown – the rest was dropped.</value>
+    <comment>{0} = the limit of lines read</comment>
+  </data>
+  <data name="PlSql_CopyOutput" xml:space="preserve">
+    <value>Copy output</value>
+    <comment>Tooltip of the copy button of a PL/SQL block’s output</comment>
+  </data>
+  <data name="Run_PlSqlDone" xml:space="preserve">
+    <value>run</value>
+    <comment>Outcome of a PL/SQL block or CALL (result chip)</comment>
+  </data>
+  <data name="Run_PlSqlTransactionEnded" xml:space="preserve">
+    <value>transaction ended</value>
+    <comment>Outcome of a PL/SQL block that ended the transaction through dynamic SQL (result chip)</comment>
+  </data>
 </root>

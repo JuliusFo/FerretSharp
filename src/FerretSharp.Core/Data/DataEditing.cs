@@ -48,7 +48,11 @@ public enum WriteActionKind
 /// The block ended the workspace's transaction (dynamic SQL past the text check): what was written before is committed or
 /// rolled back, the undo stack is empty.
 /// </param>
-public sealed record PlSqlRun(WriteAction? Action, IReadOnlyList<string?> Output, bool OutputCut, bool TransactionEnded);
+public sealed record PlSqlRun(WriteAction? Action, IReadOnlyList<string?> Output, bool OutputCut, bool TransactionEnded)
+{
+    /// <summary>Lines of <c>DBMS_OUTPUT</c> read after a block; the rest is dropped (proposal, not confirmed by the user).</summary>
+    public const int MaxOutputLines = 10_000;
+}
 
 /// <summary>One step of a copy (<see cref="IDataEditor.CopyAsync"/>) in one target table.</summary>
 public abstract record CopyStep(TableDetails Table);

@@ -114,6 +114,75 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.Null(_app.Shell.Notice); // no DDL: the schema stays
     }
 
+    /// <summary>WP-94: a PL/SQL block runs like a write – its output comes along, ↶ takes it back, it is never redone.</summary>
+    [Fact]
+    public async Task A_plsql_block_runs_in_the_transaction_with_its_output_and_is_undone_but_not_redone()
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var workspace = _app.WorkspaceOf(scope);
+        var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
+        workspace.Tabs.Add(sql);
+        const string block = "BEGIN p(:id); END;";
+        await Runner.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, Ct); // opens the session
+        _app.Editors[^1].PlSqlOutput = ["done", null];
+
+        var outcome = await Runner.PlSqlAsync(sql, new QuerySpec(block, [new QueryParameter("id", 4711m)]), Log(block), Ct);
+
+        var run = Assert.IsType<PlSqlRun>(outcome.PlSql);
+        Assert.Equal(["done", null], run.Output);
+        Assert.False(run.TransactionEnded);
+        var written = Assert.IsType<WriteAction>(outcome.Written);
+        Assert.Equal((WriteActionKind.PlSql, "PL/SQL-Block"), (written.Kind, written.Description));
+        Assert.Same(sql, _app.Editing.SourceOf(workspace, written));
+        Assert.Equal(WriteFate.Open, WorkspaceEditing.FateOf(scope.Workspaces, workspace.WorkspaceId, written.Id, outcome.Transaction));
+        var entry = Assert.Single(outcome.History!, h => h.Sql == block);
+        Assert.Equal((null, true), (entry.Rows, entry.Changed));
+
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        Assert.Equal(WriteFate.Undone, WorkspaceEditing.FateOf(scope.Workspaces, workspace.WorkspaceId, written.Id, outcome.Transaction));
+        Assert.Equal("Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.", _app.Editing.RedoBlocker(workspace));
+    }
+
+    [Fact]
+    public async Task A_plsql_block_that_ended_the_transaction_leaves_nothing_to_undo()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
+        workspace.Tabs.Add(sql);
+        await Runner.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, Ct);
+        _app.Editors[^1].PlSqlEndsTransaction = true;
+
+        var outcome = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN EXECUTE IMMEDIATE 'COMMIT'; END;", []), null, Ct);
+
+        Assert.True(outcome.PlSql!.TransactionEnded);
+        Assert.Null(outcome.Written);
+        Assert.Empty(scope.Workspaces.ActionsOf(workspace.WorkspaceId));
+    }
+
+    [Fact]
+    public async Task A_failed_plsql_block_brings_its_output_and_a_locked_workspace_refuses_it()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
+        workspace.Tabs.Add(sql);
+        await Runner.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, Ct);
+        _app.Editors[^1].FailPlSql = _ => new PlSqlException(new DatabaseException("stop here", "ORA-20001"), ["before"], false, transactionEnded: false);
+
+        var failed = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN p; END;", []), null, Ct);
+
+        var error = Assert.IsType<PlSqlException>(failed.Error);
+        Assert.Equal("ORA-20001", error.ErrorCode);
+        Assert.Equal(["before"], error.Output);
+        Assert.False(failed.Refused);
+
+        _app.Editors[^1].ReadOnly = true;
+        var refused = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN p; END;", []), null, Ct);
+        Assert.True(refused.Refused);
+    }
+
     [Fact]
     public async Task Ddl_changes_the_schema_and_finishing_reloads_it()
     {

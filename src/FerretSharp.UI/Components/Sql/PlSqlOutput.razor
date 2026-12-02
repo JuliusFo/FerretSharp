@@ -1,0 +1,47 @@
+@* WP-94: what a PL/SQL block wrote to DBMS_OUTPUT – after it ran, and up to its error when it failed. A null line is an
+   empty PUT_LINE. Selectable as text; more lines than are read are said, not shown. *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="plsql-output">
+    <div class="plsql-output-head">
+        <span>@Heading</span>
+        @if (Lines.Count > 0)
+        {
+            <button class="icon-btn ghost" title="@SqlEditorText.PlSql_CopyOutput" @onclick="CopyAsync">@Icons.Copy</button>
+        }
+    </div>
+    @if (Lines.Count > 0)
+    {
+        <pre class="plsql-output-text">@Text</pre>
+    }
+    @if (Cut)
+    {
+        <div class="hint small">@TextFormat.Format(SqlEditorText.PlSql_OutputCut, Core.Data.PlSqlRun.MaxOutputLines)</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string?> Lines { get; set; } = [];
+
+    [Parameter]
+    public bool Cut { get; set; }
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    private DomModule? _dom;
+
+    private DomModule Dom => _dom ??= new(JS);
+
+    private string Heading => Lines.Count == 0
+        ? SqlEditorText.PlSql_NoOutput
+        : TextFormat.Plural(Lines.Count, SqlEditorText.PlSql_OutputLinesOne, SqlEditorText.PlSql_OutputLinesOther);
+
+    private string Text => string.Join("\n", Lines.Select(l => l ?? ""));
+
+    private Task CopyAsync() => Dom.CopyTextAsync(Shell, Text);
+
+    public ValueTask DisposeAsync() => _dom?.DisposeAsync() ?? ValueTask.CompletedTask;
+}

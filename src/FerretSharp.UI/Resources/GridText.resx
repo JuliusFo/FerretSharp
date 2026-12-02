@@ -1978,4 +1978,7 @@
   <data name="Inspector_ViewNoIndexes" xml:space="preserve">
     <value>A view has no indexes or statistics of its own – those of its tables count.</value>
   </data>
+  <data name="Editing_RedoPlSql" xml:space="preserve">
+    <value>Can’t redo a PL/SQL block – run it again in the SQL editor.</value>
+  </data>
 </root>
