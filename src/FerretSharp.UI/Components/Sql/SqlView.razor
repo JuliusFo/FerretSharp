@@ -866,7 +866,9 @@
             StateHasChanged(); // the results first; explorer, completion, open tabs and the C# model follow the new schema
         }
 
-        await Lifecycle.Statements.FinishAsync(Tab.WorkspaceId, wrote, changedSchema);
+        // A block that ended the transaction may have done so with DDL (EXECUTE IMMEDIATE): the schema is reloaded, or open
+        // tabs would read with columns that are gone (review WP-94, 4).
+        await Lifecycle.Statements.FinishAsync(Tab.WorkspaceId, wrote, changedSchema || results.Any(r => r.TransactionEnded));
         StateHasChanged();
     }
 

@@ -164,6 +164,13 @@ public sealed class StatementRunner(
         using var running = editing.StatementRunning(tab.WorkspaceId);
         var ran = await shell.RunDbAsync(logger, scope.Active, async () =>
             await scope.Workspaces.ExecutePlSqlAsync(tab.WorkspaceId, statement, cancellationToken), cancellationToken);
+        // Ended through dynamic SQL: grid writes are no longer tracked (review WP-94, 1).
+        var ended = ran.Value is { TransactionEnded: true } || ran.Error is PlSqlException { TransactionEnded: true };
+        if (ended)
+        {
+            editing.TransactionEndedOutside(tab.WorkspaceId);
+        }
+
         if (ran.Value is not { } run)
         {
             return await FailedAsync(scope, at, ran, log, ddl: null);

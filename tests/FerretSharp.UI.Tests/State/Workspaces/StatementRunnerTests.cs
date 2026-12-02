@@ -161,6 +161,30 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.Empty(scope.Workspaces.ActionsOf(workspace.WorkspaceId));
     }
 
+    /// <summary>
+    /// Review WP-94, 1: after a block committed through dynamic SQL, the grid still showed its write as written – a commit
+    /// then made it pending again ("transaction ended without commit"), and writing it again inserted the row twice.
+    /// </summary>
+    [Fact]
+    public async Task Grid_writes_are_forgotten_when_a_plsql_block_ended_the_transaction_and_a_commit_keeps_them_out()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var table = _app.AddPendingWork(scope);
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        table.Changes!.AddRow(); // pending, not written: stays
+        var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
+        workspace.Tabs.Add(sql);
+        _app.Editors[^1].PlSqlEndsTransaction = true;
+
+        var outcome = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN EXECUTE IMMEDIATE 'COMMIT'; END;", []), null, Ct);
+
+        Assert.True(outcome.PlSql!.TransactionEnded);
+        Assert.Equal((1, 0), (table.Changes.PendingCount, table.Changes.FlushedCount));
+        Assert.True(await _app.Editing.CommitAsync(workspace));
+        Assert.Equal("Änderungen committet.", _app.Shell.Notice?.Text);
+    }
+
     [Fact]
     public async Task A_failed_plsql_block_brings_its_output_and_a_locked_workspace_refuses_it()
     {

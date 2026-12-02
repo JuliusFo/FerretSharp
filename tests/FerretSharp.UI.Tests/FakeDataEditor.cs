@@ -234,6 +234,7 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
             if (PlSqlEndsTransaction)
             {
                 _log.Clear();
+                Ended = true; // like a dynamic COMMIT at the end of the block: no transaction open any more
                 return new PlSqlRun(null, PlSqlOutput, false, TransactionEnded: true);
             }
 
