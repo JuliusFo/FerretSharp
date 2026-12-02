@@ -127,5 +127,48 @@ Branch `wp/94-plsql-execute`. Feature-Wunsch an den Nutzer (2026-12-02); Backlog
   - Kompilieren (`CREATE OR REPLACE PROCEDURE/PACKAGE…`) läuft über den Schemaweg ohne Transaktion und bleibt eine eigene Stufe im Backlog.
 - Offen: Ergebnis des Spikes; wie die Aktion in den Undo-Stapel passt; eine Grenze für die Zeilen von `DBMS_OUTPUT`.
 
+### WP-95 WebView ohne Aufnahme (HWND-WebView2 aus dem Scarlet-Fork)
+Branch `wp/95-hwnd-webview`. Auftrag des Nutzers: „Ja, Paket planen“ (2026-12-02), nach dem Vergleich mit RepoBoard. Dort seit 1.2.0 umgesetzt: RepoBoard ADR 0020, Protokoll `wp-26-hwnd-webview.md` im RepoBoard-Repo. RepoBoard ADR 0020 sieht für FerretSharp einen eigenen ADR vor, „erst nachdem RepoBoard eine Weile so gelaufen ist“. Wann das Paket startet, entscheidet der Nutzer.
+- **Ausgangslage:** Microsofts `BlazorWebView` (10.0.120) zeigt die Seite über `WebView2CompositionControl`, also über Aufnahme, geteilte Textur und `D3DImage`. Davon kommen die Umgehungen:
+  - `WebViewCapture` (Neustart der Aufnahme, Front Buffer über RDP, private Member per Reflection) und `CopyFence`; dazu ADR 0038/0039 und WebView2, transitiv auf 1.0.4258.31 gepinnt;
+  - `WebViewSizeWatch` (Größenkette der Aufnahme über RDP);
+  - `HoldMouseWhileDragging` und die Neustart-Haken in `MainWindow` (aus minimiert) und `App.WatchSleep`.
+
+  Offen im Backlog: die Render-Fehler am Dock (`UCEERR_RENDERTHREADFAILURE`), das RDP-Bild eine Größe hinterher, die Aufnahme, die im Leerlauf fortlaufend Bilder liefert. Der Fork `Scarlet.AspNetCore.Components.WebView.Wpf` (ScarletKuro, Apache-2.0) nimmt das HWND-basierte `WebView2`, ohne Aufnahme. Er behält Namespace und Assemblynamen, `MainWindow.xaml` bleibt also gleich. ADR 0038 hatte das HWND-Control verworfen, weil BlazorWebView es nicht anbietet; diesen Grund räumt der Fork aus.
+- **Airspace geprüft (2026-12-02):** `MainWindow.xaml` enthält nur die `BlazorWebView`. In `FerretSharp.App` gibt es keine `Popup`s, Adorner oder transparenten Overlay-Fenster; Dialoge sind Blazor, Datei-Dialoge eigene Fenster.
+- Vorschlag (nicht bestätigt), Plan:
+  1. **Pakete** wie in RepoBoard:
+     - den Fork statt `Microsoft.AspNetCore.Components.WebView.Wpf`;
+     - `Microsoft.AspNetCore.Components.WebView` selbst auf den Stand von `Components.Web` gepinnt, weil der Fork nur 9.0.22 referenziert;
+     - WebView2 auf die Mindestversion des Forks; der Pin auf 1.0.4258.31 fällt mit `WebViewCapture` weg.
+  2. **Entfernen:** `WebViewCapture`, `CopyFence`, `WebViewSizeWatch`, `HoldMouseWhileDragging`, den Neustart aus minimiert und in `App.WatchSleep` den Teil für die Aufnahme. `ConnectionKeepAlive` nach dem Aufwachen bleibt.
+  3. **Bleibt:**
+     - `WindowTheme` (über `CoreWebView2`, `WEBVIEW2_DEFAULT_BACKGROUND_COLOR` gilt auch fürs HWND-Control; nach dem Erzeugen löschen wie in RepoBoard, damit von FerretSharp gestartete Prozesse sie nicht erben);
+     - `DisplayWatch`, `UiHangWatch`, `UiStallMonitor`;
+     - `WebViewCrashGuard`, prüfen mit dem anderen Control;
+     - `RenderFailureNotice`; ob der Render-Fehler am Dock damit wegfällt, beobachten;
+     - GPU-Schalter über RDP und `--rdp-software` (ADR 0043), wie in RepoBoard; sie wirken dann nur noch auf das, was WPF selbst zeichnet.
+  4. **TFM `net10.0-windows`** statt `net10.0-windows10.0.19041.0`: WinRT nutzen nur `WebViewCapture` und `WebViewSizeWatch` (`Windows.Graphics`), beide fallen weg. Die Projektion (~24 MB) fällt aus jedem Paket; `CLAUDE.md` §3 und der Kommentar im csproj ändern sich mit.
+  5. **Fallen des Hosts neu prüfen**, mit echter Eingabe, ob sie mit dem HWND-Control noch gelten:
+     - das doppelte Mouse-down beim Doppelklick (`ui.md`: kein `@ondblclick`, Monaco-Dreifachklick in `ui-monaco.md`);
+     - das fehlende `auxclick`;
+     - AltGr im WebView (`e2e-testing.md`, nur mit echter Tastatur durch den Nutzer).
+
+     Die Umgehungen schaden nicht: Sie bleiben, bis eine Prüfung zeigt, dass die Falle weg ist; die Regeln ändern sich nur mit Befund.
+  6. **ADR 0053** (ersetzt ADR 0038/0039, ändert ADR 0004 und §3). Doku: `.claude/rules/app-host.md` (Absatz „Das Bild ist eine Aufnahme“), `ui.md`, `e2e-testing.md` (`PrintWindow` zeigt das Fenster mit Kindfenster, CDP nur die Seite), Backlog-Einträge zur Aufnahme, `CHANGELOG.md`.
+- **Prüfliste** (aus RepoBoard WP-26, erweitert um das, was FerretSharp mehr hat; Testinstanz mit `--data-dir`, eigener Test-DB-Container):
+  - Start hell und dunkel ohne Aufblitzen; Maximieren, Wiederherstellen, Minimieren (Viewport gleich Client-Größe); das erste Bild nach dem Wiederherstellen aus minimiert;
+  - Hover und Klick (`Measure-PictureDelay` oder Vergleichbares) gegen den Stand mit ADR 0039, Tippen im Monaco im großen Fenster;
+  - Ziehen mit echter Maus: Zellen markieren über den Fensterrand hinaus (WP-58), Gruppenköpfe und Verbindungen (WP-66), Spaltenbreite und -reihenfolge im AG Grid;
+  - Monaco: Fokus, Tab, Tastenkürzel, Vorschlagsliste, Doppel-/Dreifachklick; Kontextmenüs und Auswahlfelder;
+  - Datei-Dialoge, Zwischenablage, Absturz des Renderers (`WebViewCrashGuard`);
+  - Ruhezustand, Sperren/Entsperren, RDP trennen und verbinden, Dock bzw. Monitorwechsel und DPI (soweit am Rechner des Nutzers möglich, sonst durch den Nutzer);
+  - Neustart nach einem Update (Velopack-Testpaket).
+- **Offen:**
+  - **Version des Forks:** RepoBoard hat 1.2.2, 1.3.0 ist verfügbar (Backlog von RepoBoard, B13). Laut RepoBoard ADR 0001 haben beide Repos dieselben Versionen. Vorschlag: mit der Version starten, die RepoBoard dann hat; 1.3.0 in beiden zusammen heben, mit Release-Notizen und Prüfliste.
+  - **Lizenzhinweise:** FerretSharp legt bisher keine `THIRD-PARTY-NOTICES.txt` ins Paket. Der Fork ist Apache-2.0 und verlangt eine Kopie der Lizenz; dasselbe gilt schon heute für Serilog (Apache-2.0) und die MIT-Teile (AG Grid, Monaco, Lucide, SpreadCheetah, .NET-Pakete …). Vorschlag: wie in RepoBoard, also eine Datei neben `FerretSharp.exe` und ein Test, der jedes ausgelieferte Paket mit Version darin verlangt. Die JS-Bibliotheken unter `wwwroot/lib` kommen mit dazu.
+  - Soll `WebViewSizeWatch` ganz gehen, oder eine kleine Diagnose der Größen (Fenster → Controller → Seite) bleiben? Vorschlag: ganz entfernen, `DisplayWatch` loggt die Anzeigewechsel weiter.
+  - Leeres erstes Bild: In RepoBoard kommt beim Zeigen aus dem Infobereich ein Bild in Themenfarbe, weil WebView2 die Seite beim Verstecken des Fensters auf `hidden` setzt; dort hingenommen. FerretSharp hat keinen Infobereich, beim Minimieren blieb die Seite in RepoBoard `visible`. Vermutlich also kein Thema; falls doch (z. B. nach dem Sperren), gilt dieselbe Grenze?
+
 ## Offene UX-Fragen
 (keine)
