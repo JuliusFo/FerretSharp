@@ -25,6 +25,12 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
     public bool PageDead { get; private set; }
 
     /// <summary>
+    /// The browser process has ended: the control throws from now on, and the app swallows those errors instead of opening a
+    /// dialog for each (<see cref="DeadWebViewErrors"/>, code review of WP-95). Only a restart brings the WebView back.
+    /// </summary>
+    public bool BrowserGone { get; private set; }
+
+    /// <summary>
     /// Changes are being written before a reload, or committed or rolled back before closing: a close meanwhile waits
     /// instead of asking again and closing in the middle (code review of R9, finding 2 and its second pass).
     /// </summary>
@@ -59,6 +65,7 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
         }
 
         PageDead = true;
+        BrowserGone |= browserGone;
         var now = _time.GetUtcNow();
         if (!browserGone && (_reloadedAt is not { } at || now - at > AgainWithin))
         {

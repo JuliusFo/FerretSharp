@@ -30,6 +30,7 @@ public partial class App : Application
 {
     private readonly AppPaths _paths;
     private readonly RenderFailureNotice _renderFailures = new();
+    private readonly DeadWebViewErrors _deadWebView = new();
     private readonly string[] _args;
     private IHost? _host;
     private ILogger<App>? _logger;
@@ -362,6 +363,18 @@ public partial class App : Application
         {
             e.Handled = true;
             OnRenderThreadFailure(e.Exception);
+            return;
+        }
+
+        // After the browser process ended, every render throws from the dead control (code review of WP-95, finding 1).
+        if (_host?.Services.GetService<WebViewCrashGuard>() is { BrowserGone: true } && DeadWebViewErrors.Matches(e.Exception))
+        {
+            e.Handled = true;
+            if (_deadWebView.Report(out var skipped))
+            {
+                Log.Warning(e.Exception, "WebView call after its browser process ended ({Skipped} more since the last line)", skipped);
+            }
+
             return;
         }
 
