@@ -1564,6 +1564,6 @@
     <value>Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.</value>
   </data>
   <data name="Editing_PendingDroppedWithTransaction" xml:space="preserve">
-    <value>Der PL/SQL-Block hat die Transaktion beendet: ausstehende Änderungen an {0} geschriebenen Zeile(n) (eingefügt oder gelöscht) wurden mit verworfen.</value>
+    <value>Der PL/SQL-Block hat die Transaktion beendet: ausstehende Änderungen an {0} geschriebenen Zeile(n) (eingefügt, gelöscht oder mit geändertem Schlüssel) wurden mit verworfen.</value>
   </data>
 </root>
