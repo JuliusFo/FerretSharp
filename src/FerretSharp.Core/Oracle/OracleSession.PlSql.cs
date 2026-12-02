@@ -58,7 +58,7 @@ public sealed partial class OracleSession
           LOOP
             DBMS_OUTPUT.GET_LINE(line, status);
             EXIT WHEN status <> 0;
-            len := NVL(LENGTH(line), 0);
+            len := NVL(LENGTH2(line), 0); -- UTF-16 code units: what WRITEAPPEND counts on a CLOB, and what .NET counts
             IF lines = :max_lines OR chars + len + 1 > :max_chars THEN
               :cut := 1;
               EXIT;

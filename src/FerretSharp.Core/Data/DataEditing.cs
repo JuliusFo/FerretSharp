@@ -54,7 +54,7 @@ public sealed record PlSqlRun(WriteAction? Action, IReadOnlyList<string?> Output
     public const int MaxOutputLines = 10_000;
 
     /// <summary>
-    /// Characters of <c>DBMS_OUTPUT</c> read after a block, line ends included: a line may hold 32,767 bytes, so the line limit
+    /// Characters (UTF-16 code units, as .NET counts them) of <c>DBMS_OUTPUT</c> read after a block, line ends included: a line may hold 32,767 bytes, so the line limit
     /// alone allowed some 300 MB through a round trip nobody can cancel (review WP-94, 3). The line that would pass it and
     /// the rest are dropped.
     /// </summary>

@@ -247,6 +247,23 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         await a.Editor.RollbackAsync(Ct);
     }
 
+    /// <summary>
+    /// Review WP-94, second pass A: the amount of <c>DBMS_LOB.WRITEAPPEND</c> on a CLOB counts UTF-16 code units, not the
+    /// characters <c>LENGTH</c> counts – a character outside the BMP is two of them.
+    /// </summary>
+    [Fact]
+    public async Task Lines_with_characters_outside_the_bmp_arrive_whole()
+    {
+        await using var a = await OpenAsync("PL/SQL output surrogates");
+
+        var run = await a.Editor.ExecutePlSqlAsync(new QuerySpec(
+            @"BEGIN DBMS_OUTPUT.PUT_LINE(UNISTR('a\D83D\DE00b')); DBMS_OUTPUT.PUT_LINE(UNISTR('\00E4\D83D\DE00\D83D\DE00')); DBMS_OUTPUT.PUT_LINE('end'); END;", []), Ct);
+
+        Assert.Equal(["a😀b", "ä😀😀", "end"], run.Output);
+        Assert.False(run.OutputCut);
+        await a.Editor.RollbackAsync(Ct);
+    }
+
     [Fact]
     public async Task A_locked_session_refuses_a_block()
     {
