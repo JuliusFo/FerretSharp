@@ -46,6 +46,21 @@ Feature-Wunsch an den Nutzer (2026-12-02); Backlog „SQL-Editor, PL/SQL, Explai
 - ↷ wiederholt keinen PL/SQL-Block.
 - `EXEC`/`EXECUTE` abgelehnt statt umgeschrieben.
 
+## Nachtrag: Code-Review (2026-12-02)
+Eigener Reviewer-Agent über den Branch, zwei Durchgänge über die Fixes. Entscheidung des Nutzers zu beiden Runden: „Alle beheben“ bzw. „Alle drei beheben“ – damit auch die Vorschläge zu 1 (Grid-Schreibvorgänge vergessen, Ausstehendes bleibt) und 3 (Grenze 1.000.000 Zeichen) angenommen.
+
+- **1 (M) Grid-Schreibvorgänge nach dynamischem Ende der Transaktion:** Sie blieben als „geschrieben“ gezählt, obwohl offen ist, ob Oracle sie committet oder zurückgerollt hat – der nächste Commit arbeitete mit diesem falschen Stand weiter. Behoben: `ChangeTracker.ForgetFlushed`, `WorkspaceEditing.TransactionEndedOutside`; Ausstehendes an nur geänderten Zeilen bleibt (prüft gegen den geladenen Wert), an eingefügten und gelöschten Zeilen wird es verworfen und gezählt (`Editing_PendingDroppedWithTransaction`).
+- **2 (M) `$END` der bedingten Kompilierung:** Ein `COMMIT` direkt danach wurde nicht erkannt. Behoben in `SqlPlSql.StartsStatement`, Fälle in `SqlPlSqlTests` und `ReadOnlyTests`.
+- **3 (M) Zeilengrenze allein reichte nicht:** 10.000 Zeilen à 32.767 Byte ≈ 300 MB in einem nicht abbrechbaren Roundtrip. Behoben: zusätzlich 1.000.000 Zeichen (`PlSqlRun.MaxOutputChars`), abgeschnitten an einer ganzen Zeile, Hinweis nennt beide Grenzen.
+- **4 (K) DDL über dynamisches SQL:** Explorer und Tabs kannten das neue Schema nicht. Behoben: Endet die Transaktion, lädt `SqlView` das Schema neu (`FinishAsync`). E2E: `CREATE TABLE` im Block → „Schema neu geladen“, Tabelle im Explorer.
+- **5 (K) Doku:** ADR 0053 und Hilfe nennen Session-Einstellungen über dynamisches SQL (`ALTER SESSION`, `DBMS_APPLICATION_INFO`) als Lücke.
+- **6 (K) Kommentar zu `MaxOutputLines`:** nannte die Grenze noch Vorschlag – korrigiert.
+- Verdacht `\r` als Zeilenende in einem `--`-Kommentar: nicht geändert, Monaco vereinheitlicht Zeilenenden.
+- **A (zweiter Durchgang, aus Fix 3) Emoji in der Ausgabe:** `WRITEAPPEND` zählt auf dem CLOB UTF-16-Einheiten, `LENGTH` Zeichen – die Zeile `a😀b` kam als `a😀` an (Integrationstest nachgestellt, kein Fehler, nur abgeschnitten). Behoben: `LENGTH2`, die Zeichengrenze zählt UTF-16-Einheiten wie .NET.
+- **B (zweiter Durchgang, aus Fix 1) geschrieben geänderter Primärschlüssel:** Die Zeile blieb unter dem neuen Schlüssel mit Ausstehendem – nach einem Rollback unsichtbar, aber gezählt. Behoben: `RowChange.LoadedKey`, solche Zeilen werden verworfen und gezählt (Text der Meldung ergänzt).
+- **C (zweiter Durchgang, aus Fix 1) doppeltes Neuladen:** Die Tabs luden in `TransactionEndedOutside` und im `FinishAsync` danach. Behoben: nur noch im `FinishAsync`; `StatementRunnerTests` zählt die Reload-Befehle.
+- Nicht in der App geprüft: das Grid-Szenario von 1/B/C (nur Core- und UI-Tests); in der App geprüft: 4 und der Hinweis von 3.
+
 ## Offen
 - Stufe 2 (Prozedur aufrufen: Parameter-Dialog, OUT-Werte, `SYS_REFCURSOR`) und Kompilieren über den Schemaweg: `docs/roadmap.md`.
 - Bekannte Lücke dynamisches SQL (ADR 0053, Hilfe).

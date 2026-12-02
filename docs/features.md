@@ -228,7 +228,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   `DBMS_OUTPUT` lines below the result (also after an error, up to 10,000 lines and 1,000,000 characters), undo back to before the block. A block that
   would commit, roll back or run DDL itself is refused before it runs; one that ends with `COMMIT;` can run without it,
   so committing stays your step. Procedures and triggers it calls can't commit either. If dynamic SQL ends the
-  transaction anyway, the editor says so. A help topic explains what is checked and what isn't.
+  transaction anyway, the editor says so, reloads the schema and open tables and forgets what the grid had written
+  (pending edits stay). A help topic explains what is checked and what isn't.
 - Bind variables (`:kundeId`) become typed input fields – values are bound, never pasted into the SQL.
 - Completion for tables, views, synonyms and columns (with their C# names), history per connection, export of results.
 - **What is it waiting for?** A statement that runs longer says when it waits for a lock – on which table, held by whom
