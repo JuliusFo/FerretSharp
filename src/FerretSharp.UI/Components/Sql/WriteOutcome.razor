@@ -25,6 +25,10 @@
     [Parameter]
     public string Detail { get; set; } = "";
 
+    /// <summary>What ran instead of the rows it changed ("PL/SQL block run", WP-94: Oracle reports no rows for a block).</summary>
+    [Parameter]
+    public string? Label { get; set; }
+
     /// <summary>"3 rows changed".</summary>
-    private string RowsText => TextFormat.Plural(Rows, GridText.Outcome_RowsChangedOne, GridText.Outcome_RowsChangedOther);
+    private string RowsText => Label ?? TextFormat.Plural(Rows, GridText.Outcome_RowsChangedOne, GridText.Outcome_RowsChangedOther);
 }

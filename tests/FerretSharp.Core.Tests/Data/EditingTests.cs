@@ -243,6 +243,38 @@ public class EditingTests
         Assert.Equal(3, tracker.PendingIn([I("BETRAG"), I("NAME")]));
     }
 
+    /// <summary>
+    /// Review WP-94, 1: a PL/SQL block ended the transaction – committed or rolled back, nobody knows. Written changes are no
+    /// longer tracked (never pending again: rows twice); pending edits stay where the row was only updated, and compare
+    /// with the values as loaded; with an inserted or deleted row they go and are counted.
+    /// </summary>
+    [Fact]
+    public void After_a_transaction_ended_outside_written_changes_are_forgotten_and_pending_edits_of_updated_rows_stay()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Müller", 10m), I("BETRAG"), "20");
+        tracker.SetValue(Row(2, "Meier", 10m), I("BETRAG"), "30");
+        tracker.Delete(Row(4, "Weber"));
+        var inserted = tracker.AddRow();
+        tracker.SetValue(inserted, I("ID"), "7");
+        tracker.SetValue(inserted, I("NAME"), "Neu");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [inserted.Id] = new RowKey.PrimaryKey([7m]) });
+        tracker.SetValue(Row(2, "Meier", 30m), I("NAME"), "Maier"); // pending on top of a written update
+        tracker.SetValue(new RowData(new RowKey.PrimaryKey([7m]), [7m, "Neu", null, null, null, null, null, null, 1m, "NEU"]), I("BETRAG"), "1");
+        tracker.SetValue(Row(5, "Schulz"), I("NAME"), "Schultz");
+        var fresh = tracker.AddRow();
+
+        var dropped = tracker.ForgetFlushed();
+
+        Assert.Equal(1, dropped); // the edit of the inserted row 7
+        Assert.Equal(0, tracker.FlushedCount);
+        Assert.Equal(3, tracker.PendingCount); // rows 2 and 5, the new row not inserted
+        var meier = tracker.Changes.Single(c => Equals(c.Key, new RowKey.PrimaryKey([2m])));
+        Assert.Equal([I("NAME")], meier.PendingColumns);
+        Assert.Equal(10m, meier.ExpectedOf(I("BETRAG"))); // as loaded: the write finds a conflict if the block committed 30
+        Assert.Same(fresh, Assert.Single(tracker.NewRows));
+    }
+
     [Fact]
     public void Invalid_or_not_editable_input_changes_nothing()
     {

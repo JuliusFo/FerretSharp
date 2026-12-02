@@ -244,6 +244,71 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
     public Task<WriteAction> ExecuteAsync(QuerySpec statement, CancellationToken cancellationToken) =>
         OneAtATimeAsync(() => ExecuteCoreAsync(statement, redone: null, cancellationToken), cancellationToken);
 
+    public Task<PlSqlRun> ExecutePlSqlAsync(QuerySpec statement, CancellationToken cancellationToken) =>
+        OneAtATimeAsync(async () =>
+        {
+            if (session.Transaction.Mode == TransactionMode.ReadOnly)
+            {
+                throw new RefusedException(OracleText.WorkspaceReadOnly);
+            }
+
+            await BeginIfNeededAsync(cancellationToken);
+            var savepoint = NextSavepoint("FS_PLSQL_");
+            await session.SavepointAsync(savepoint, cancellationToken);
+            var started = session.Transaction.StartedAt;
+            PlSqlResult result;
+            try
+            {
+                result = await session.ExecutePlSqlAsync(statement.Sql, statement.Parameters, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                if (session.Transaction is not { Mode: TransactionMode.ReadWrite, StartedAt: var now } || now != started)
+                {
+                    // The block ended the transaction before it failed or was stopped: its savepoint is gone with it (ORA-01086).
+                    _log.Clear();
+                    if (ex is OperationCanceledException)
+                    {
+                        throw new PlSqlException(new DatabaseException(OracleText.PlSqlCancelledAfterTransactionEnded), [], false, transactionEnded: true);
+                    }
+
+                    throw;
+                }
+
+                // Measured (PlSqlBehaviorTests): ORA-01013 does not say what is left – a block that ignored the break ran to
+                // its end and kept its work. Back to before it in every case.
+                await RollBackFlushAsync(savepoint);
+                throw;
+            }
+
+            if (result.TransactionEnded)
+            {
+                _log.Clear();
+                return new PlSqlRun(null, result.Output, result.OutputCut, TransactionEnded: true);
+            }
+
+            var action = new WriteAction(Guid.NewGuid(), WriteActionKind.PlSql, DescribePlSql(statement.Sql), 0, DateTimeOffset.Now)
+            {
+                Statements = [statement],
+            };
+            _log.Add(action, savepoint);
+            return new PlSqlRun(action, result.Output, result.OutputCut, TransactionEnded: false);
+        }, cancellationToken);
+
+    /// <summary>"CALL PKG.PROC" or "PL/SQL block": what the change overview names.</summary>
+    internal static string DescribePlSql(string sql)
+    {
+        var tokens = SqlTokenizer.Significant(sql);
+        if (tokens is not [var call, ..] || !call.IsWord("CALL"))
+        {
+            return DataText.PlSqlBlockAction;
+        }
+
+        var name = string.Concat(tokens.Skip(1).TakeWhile(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier || t.IsSymbol("."))
+            .Select(t => t.IsSymbol(".") ? "." : t.Kind == SqlTokenKind.Word ? t.Value.ToUpperInvariant() : t.Value));
+        return $"CALL {name}";
+    }
+
     public Task ExecuteDdlAsync(string statement, CancellationToken cancellationToken) =>
         OneAtATimeAsync(async () =>
         {

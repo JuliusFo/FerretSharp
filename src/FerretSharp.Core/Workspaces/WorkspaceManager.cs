@@ -472,6 +472,20 @@ public sealed class WorkspaceManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// A PL/SQL block or CALL of the SQL editor in the workspace's transaction (WP-94); see <see cref="IDataEditor.ExecutePlSqlAsync"/>.
+    /// Refused on a workspace that may not write, before its session is touched.
+    /// </summary>
+    public async Task<PlSqlRun> ExecutePlSqlAsync(Guid workspaceId, QuerySpec statement, CancellationToken cancellationToken)
+    {
+        if (!IsWritable(workspaceId))
+        {
+            throw new RefusedException(OracleText.WorkspaceReadOnly);
+        }
+
+        return await (await GetEditorAsync(workspaceId, cancellationToken)).ExecutePlSqlAsync(statement, cancellationToken);
+    }
+
+    /// <summary>
     /// A DDL statement of the SQL editor on the workspace's session (WP-22); see <see cref="IDataEditor.ExecuteDdlAsync"/>.
     /// Refused on a workspace that may not write, before its session is touched.
     /// </summary>

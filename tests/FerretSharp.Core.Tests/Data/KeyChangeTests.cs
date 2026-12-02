@@ -72,6 +72,30 @@ public class KeyChangeTests
         Assert.Same(change, next.Change);
     }
 
+    /// <summary>
+    /// Review WP-94, second pass B: after a PL/SQL block ended the transaction, nobody knows whether the row has its new key
+    /// (committed) or its old one (rolled back) – its pending edits would hang on a key the reloaded row may not have.
+    /// </summary>
+    [Fact]
+    public void A_written_key_change_with_pending_edits_is_dropped_when_the_transaction_ended_outside()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = Row(1, "Müller");
+        tracker.SetValue(row, 0, "7");
+        var change = tracker.Find(row.Key)!;
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [change.Id] = Key(7) });
+        tracker.SetValue(new RowData(Key(7), [7m, "Müller", "Bonn"]), 1, "Meier");
+        tracker.SetValue(Row(2, "Schulz"), 1, "Schultz");
+
+        var dropped = tracker.ForgetFlushed();
+
+        Assert.Equal(1, dropped);
+        Assert.Null(tracker.Find(Key(7)));
+        Assert.Null(tracker.Find(Key(1)));
+        Assert.Equal(1, tracker.PendingCount); // row 2
+        Assert.Equal(0, tracker.FlushedCount);
+    }
+
     [Fact]
     public void Undoing_the_write_gives_the_row_its_old_key_back_and_a_redo_writes_the_change_again()
     {

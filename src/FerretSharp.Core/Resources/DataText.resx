@@ -219,4 +219,8 @@
   <data name="PointAheadOfDatabase" xml:space="preserve">
     <value>The saved point lies ahead of the database (it was set up anew since): it was dropped.</value>
   </data>
+  <data name="PlSqlBlockAction" xml:space="preserve">
+    <value>PL/SQL block</value>
+    <comment>A PL/SQL block run in the SQL editor, as a write in the change overview</comment>
+  </data>
 </root>

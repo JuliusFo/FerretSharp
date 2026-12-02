@@ -39,6 +39,23 @@ internal static class StatementGuard
         };
     }
 
+    /// <summary>
+    /// A single PL/SQL block (<c>BEGIN</c>/<c>DECLARE</c>) without a statement in it that ends the transaction or changes the
+    /// session (<see cref="SqlPlSql"/>, WP-94, ADR 0053) – Oracle runs the whole text as one block, text behind its END is a
+    /// compile error – or a single <c>CALL</c>. Never SQL*Plus' EXEC, never a PL/SQL object (that is DDL).
+    /// </summary>
+    public static bool IsPlSql(string sql)
+    {
+        var tokens = SqlTokenizer.Significant(sql);
+        return tokens.Count > 0 && SqlClassifier.KindOf(tokens) switch
+        {
+            SqlStatementKind.PlSql => SqlPlSql.ProblemOf(tokens) is null,
+            // Oracle refuses CALL with a ";" (ORA-00911) – the editor hands statements without it.
+            SqlStatementKind.Call => tokens[0].IsWord("CALL") && !tokens.Any(t => t.IsSymbol(";")),
+            _ => false,
+        };
+    }
+
     /// <summary>A single query ending in FOR UPDATE WAIT n (up to 3 digits) or FOR UPDATE NOWAIT – never one that waits forever.</summary>
     public static bool IsLock(string sql) =>
         Significant(sql) is { } tokens && StartsWithQuery(tokens) && tokens switch

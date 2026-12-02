@@ -10,11 +10,21 @@ public sealed record PlannedStatement(int Number, SqlStatement Statement, SqlSta
 /// <summary>Why nothing runs: a statement that would be refused, needs an unlocked workspace or a missing value.</summary>
 /// <param name="Statement">The statement it is about (marked in the editor).</param>
 /// <param name="NeedsUnlock">DML on a read-only workspace: unlocking it would help.</param>
-public sealed record PlanProblem(SqlStatement Statement, string Message, bool NeedsUnlock);
+public sealed record PlanProblem(SqlStatement Statement, string Message, bool NeedsUnlock)
+{
+    /// <summary>Where in the editor the problem is, if it is one place of the statement (a COMMIT in a block); else the statement.</summary>
+    public (int Start, int Length)? Mark { get; init; }
+
+    /// <summary>
+    /// A PL/SQL block that ends with <c>COMMIT;</c> (WP-94, decision of the user): its text without it, to run instead after
+    /// the user chose to; null otherwise.
+    /// </summary>
+    public string? WithoutClosingCommit { get; init; }
+}
 
 /// <summary>
 /// What the SQL editor is about to run (WP-17/18, R2 out of the view): every statement is checked before anything runs –
-/// allowed at all, a writable workspace for DML and DDL, no DML before DDL (WP-22), values for all binds – so a script never stops halfway over something
+/// allowed at all, a writable workspace for DML, PL/SQL and DDL, no DML or PL/SQL before DDL (WP-22, WP-94), values for all binds – so a script never stops halfway over something
 /// that was clear beforehand. Either <see cref="Statements"/> or <see cref="Problem"/>.
 /// </summary>
 public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, PlanProblem? Problem)
@@ -34,11 +44,13 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
             QuerySpec? query = null;
             if (problem is null && !info.IsQuery && !writable)
             {
-                (problem, needsUnlock) = (TextFormat.Format(info.IsDdl ? QueryText.SqlPlanReadOnlyDdl : QueryText.SqlPlanReadOnly, info.FirstWord), true);
+                problem = info.IsPlSql ? QueryText.SqlPlanReadOnlyPlSql
+                    : TextFormat.Format(info.IsDdl ? QueryText.SqlPlanReadOnlyDdl : QueryText.SqlPlanReadOnly, info.FirstWord);
+                needsUnlock = true;
             }
             else if (problem is null && info.IsDdl && firstDml is { } dml)
             {
-                // The DDL would commit what the script wrote before it – silently, without the user's commit.
+                // The DDL would commit what the script wrote before it (DML or a PL/SQL block) – silently, without the user's commit.
                 problem = TextFormat.Format(QueryText.SqlPlanDmlBeforeDdl, info.FirstWord, dml);
             }
             else if (problem is null)
@@ -55,11 +67,16 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
 
             if (query is null)
             {
-                return new SqlScriptPlan([], new PlanProblem(statement, single ? problem! : TextFormat.Format(QueryText.SqlPlanStatementProblem, i + 1, problem), needsUnlock));
+                var message = single ? problem! : TextFormat.Format(QueryText.SqlPlanStatementProblem, i + 1, problem);
+                return new SqlScriptPlan([], new PlanProblem(statement, message, needsUnlock)
+                {
+                    Mark = info.BlockProblem is { } block && info.Rejection is not null ? (statement.Start + block.Start, block.Length) : null,
+                    WithoutClosingCommit = info.BlockProblem is { ClosingCommit: true } ? SqlPlSql.WithoutClosingCommit(statement.Text) : null,
+                });
             }
 
             planned.Add(new PlannedStatement(single ? 0 : i + 1, statement, info, query));
-            if (info.IsDml)
+            if (info.Writes)
             {
                 firstDml ??= i + 1;
             }
@@ -72,11 +89,11 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
     public bool HasDdl => Statements.Any(s => s.Info.IsDdl);
 
     /// <summary>
-    /// Asked before running: DML on Prod always, UPDATE/DELETE without WHERE everywhere (decision of the user, WP-17), DDL
-    /// always (WP-22: it cannot be undone).
+    /// Asked before running: DML and PL/SQL on Prod always, UPDATE/DELETE without WHERE everywhere (decision of the user,
+    /// WP-17), DDL always (WP-22: it cannot be undone).
     /// </summary>
     public bool NeedsConfirmation(bool prod) =>
-        HasDdl || Statements.Any(s => s.Info.AffectsAllRows) || (prod && Statements.Any(s => s.Info.IsDml));
+        HasDdl || Statements.Any(s => s.Info.AffectsAllRows) || (prod && Statements.Any(s => s.Info.Writes));
 
     /// <summary>
     /// Where in <paramref name="statement"/> the name an ORA-00904 (invalid identifier) or ORA-00942 (table or view does not

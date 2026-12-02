@@ -168,4 +168,7 @@
   <data name="TriggerMoreErrorsOther" xml:space="preserve">
     <value>({0} weitere Fehler)</value>
   </data>
+  <data name="PlSqlCancelledAfterTransactionEnded" xml:space="preserve">
+    <value>Abgebrochen – der Block hatte die Transaktion des Workspaces aber schon beendet (COMMIT, ROLLBACK oder DDL über dynamisches SQL). Was davor geschrieben war, ist festgeschrieben oder verworfen; rückgängig machen geht nicht mehr.</value>
+  </data>
 </root>

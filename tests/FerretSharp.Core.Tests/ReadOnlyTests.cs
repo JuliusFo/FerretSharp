@@ -156,6 +156,51 @@ public class ReadOnlyTests
     [InlineData("")]
     public void Schema_path_refuses_truncate_plsql_binds_and_everything_else(string sql) => Assert.False(OracleSession.IsDdlStatement(sql), sql);
 
+    /// <summary>WP-94, ADR 0053: the PL/SQL path takes a block or a CALL – nothing in its text may end the transaction.</summary>
+    [Theory]
+    [InlineData("BEGIN NULL; END;")]
+    [InlineData("-- note\nDECLARE n NUMBER; BEGIN SELECT 1 INTO n FROM dual; END;")]
+    [InlineData("BEGIN INSERT INTO t VALUES (:id); DBMS_OUTPUT.PUT_LINE('commit; rollback'); END;")]
+    [InlineData("BEGIN p_commit_log; x.commit; END;")] // a call named so, a method of a package
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'COMMIT'; END;")] // dynamic SQL: the transaction ID tells afterwards
+    [InlineData("call pkg.proc(:a, 2)")]
+    public void PlSql_path_accepts_a_block_or_a_call(string sql) => Assert.True(OracleSession.IsPlSqlStatement(sql), sql);
+
+    [Theory]
+    [InlineData("BEGIN INSERT INTO t VALUES (1); COMMIT; END;")]
+    [InlineData("BEGIN UPDATE t SET a = 1; EXCEPTION WHEN OTHERS THEN ROLLBACK; RAISE; END;")]
+    [InlineData("BEGIN SAVEPOINT a; END;")]
+    [InlineData("BEGIN SET TRANSACTION READ ONLY; END;")]
+    [InlineData("BEGIN IF 1 = 1 THEN ALTER SESSION SET CURRENT_SCHEMA = x; END IF; END;")]
+    [InlineData("BEGIN <<l>> DROP TABLE t; END;")]
+    [InlineData("BEGIN LOOP TRUNCATE TABLE t; END LOOP; END;")]
+    [InlineData("BEGIN $IF TRUE $THEN NULL; $END COMMIT; END;")] // review WP-94, 2
+    [InlineData("CALL p();")]
+    [InlineData("CALL p(); DROP TABLE t")]
+    [InlineData("EXEC p(1)")]
+    [InlineData("EXECUTE p(1)")]
+    [InlineData("CREATE OR REPLACE PROCEDURE p AS BEGIN NULL; END;")]
+    [InlineData("CREATE OR REPLACE TRIGGER x BEFORE INSERT ON t BEGIN NULL; END;")]
+    [InlineData("SELECT * FROM t")]
+    [InlineData("DELETE FROM t")]
+    [InlineData("DROP TABLE t")]
+    [InlineData("COMMIT")]
+    [InlineData("")]
+    public void PlSql_path_refuses_what_ends_the_transaction_and_everything_else(string sql) =>
+        Assert.False(OracleSession.IsPlSqlStatement(sql), sql);
+
+    /// <summary>The other paths do not take PL/SQL: only its own does.</summary>
+    [Theory]
+    [InlineData("BEGIN NULL; END;")]
+    [InlineData("CALL p()")]
+    public void Only_the_plsql_path_takes_plsql(string sql)
+    {
+        Assert.False(OracleSession.IsReadOnlyStatement(sql));
+        Assert.False(OracleSession.IsWriteStatement(sql));
+        Assert.False(OracleSession.IsDdlStatement(sql));
+        Assert.False(OracleSession.IsLockStatement(sql));
+    }
+
     private static List<string> PlainPublicMethods(Type type) =>
         type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(m => !m.IsSpecialName)
@@ -227,6 +272,7 @@ public class ReadOnlyTests
     [InlineData("ExecuteDdlAsync")]
     [InlineData("ExplainPlanAsync")]
     [InlineData("ExecuteLockingReaderAsync")]
+    [InlineData("ExecutePlSqlAsync")] // WP-94
     public void Statements_past_the_guarded_reader_run_through_internal_methods_only(string name)
     {
         var methods = typeof(OracleSession).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
@@ -269,6 +315,8 @@ public class ReadOnlyTests
         await Assert.ThrowsAsync<ArgumentException>(() => session.ExecuteNonQueryAsync(new BatchSpec("INSERT INTO t VALUES (:p0)", [], 1), ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteLockingReaderAsync("SELECT * FROM t", [], (_, _) => Task.FromResult(0), ct));
         await Assert.ThrowsAsync<ArgumentException>(() => session.SavepointAsync("X; DROP TABLE t", ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecutePlSqlAsync("BEGIN DELETE FROM t; COMMIT; END;", [], ct)); // WP-94
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecutePlSqlAsync("DELETE FROM t", [], ct));
     }
 
     /// <summary>

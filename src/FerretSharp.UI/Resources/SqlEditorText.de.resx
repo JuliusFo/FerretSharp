@@ -133,10 +133,10 @@
     <value>SQL im Workspace</value>
   </data>
   <data name="SqlView_EmptyText" xml:space="preserve">
-    <value>Statements schreiben, mit ; oder einer Zeile nur mit / trennen und das Statement am Cursor ausführen – {0} führt das ganze Skript aus. SELECT läuft immer, INSERT, UPDATE, DELETE und MERGE nur auf schreibbaren Workspaces in deren Transaktion, DDL (CREATE, ALTER, DROP …) ebenfalls nur dort, nach Bestätigung und sofort committet. Ctrl+Leertaste schlägt Tabellen und Spalten vor.</value>
+    <value>Statements schreiben, mit ; oder einer Zeile nur mit / trennen und das Statement am Cursor ausführen – {0} führt das ganze Skript aus. SELECT läuft immer, INSERT, UPDATE, DELETE, MERGE und PL/SQL-Blöcke (BEGIN … END;, CALL) nur auf schreibbaren Workspaces in deren Transaktion, DDL (CREATE, ALTER, DROP …) ebenfalls nur dort, nach Bestätigung und sofort committet. Ctrl+Leertaste schlägt Tabellen und Spalten vor.</value>
   </data>
   <data name="SqlView_EmptyTextWithKey" xml:space="preserve">
-    <value>Statements schreiben, mit ; oder einer Zeile nur mit / trennen und mit {0} das Statement am Cursor ausführen – {1} führt das ganze Skript aus. SELECT läuft immer, INSERT, UPDATE, DELETE und MERGE nur auf schreibbaren Workspaces in deren Transaktion, DDL (CREATE, ALTER, DROP …) ebenfalls nur dort, nach Bestätigung und sofort committet. Ctrl+Leertaste schlägt Tabellen und Spalten vor.</value>
+    <value>Statements schreiben, mit ; oder einer Zeile nur mit / trennen und mit {0} das Statement am Cursor ausführen – {1} führt das ganze Skript aus. SELECT läuft immer, INSERT, UPDATE, DELETE, MERGE und PL/SQL-Blöcke (BEGIN … END;, CALL) nur auf schreibbaren Workspaces in deren Transaktion, DDL (CREATE, ALTER, DROP …) ebenfalls nur dort, nach Bestätigung und sofort committet. Ctrl+Leertaste schlägt Tabellen und Spalten vor.</value>
   </data>
   <data name="SqlView_ConfirmAllRowsTitle" xml:space="preserve">
     <value>Alle Zeilen ändern?</value>
@@ -685,5 +685,41 @@ Doppelklick benennt das Ergebnis um.</value>
   </data>
   <data name="Result_HeldTitle" xml:space="preserve">
     <value>Die Zeilen liegen so im Speicher, wie sie gelesen wurden – sie werden nicht neu gelesen.</value>
+  </data>
+  <data name="PlSql_RunWithoutCommit" xml:space="preserve">
+    <value>Ohne COMMIT ausführen</value>
+  </data>
+  <data name="PlSql_RunWithoutCommitTitle" xml:space="preserve">
+    <value>Führt den Block ohne sein abschließendes COMMIT in der Transaktion des Workspaces aus. Danach über die Statusleiste committen.</value>
+  </data>
+  <data name="PlSql_TransactionEnded" xml:space="preserve">
+    <value>Der Block hat die Transaktion des Workspaces über dynamisches SQL beendet (COMMIT, ROLLBACK oder DDL in EXECUTE IMMEDIATE, DBMS_SQL, DBMS_TRANSACTION). Was davor geschrieben war, ist festgeschrieben oder verworfen und lässt sich nicht mehr zurücknehmen; was der Block danach schrieb, steht in einer neuen Transaktion.</value>
+  </data>
+  <data name="PlSql_Ran" xml:space="preserve">
+    <value>PL/SQL-Block ausgeführt</value>
+  </data>
+  <data name="PlSql_NoOutput" xml:space="preserve">
+    <value>Keine Ausgabe (DBMS_OUTPUT)</value>
+  </data>
+  <data name="PlSql_OutputLinesOne" xml:space="preserve">
+    <value>DBMS_OUTPUT · {0} Zeile</value>
+  </data>
+  <data name="PlSql_OutputLinesOther" xml:space="preserve">
+    <value>DBMS_OUTPUT · {0:N0} Zeilen</value>
+  </data>
+  <data name="PlSql_OutputCut" xml:space="preserve">
+    <value>Nur die ersten {0:N0} Zeilen – der Rest wurde verworfen (gelesen werden höchstens {1:N0} Zeilen und {2:N0} Zeichen).</value>
+  </data>
+  <data name="PlSql_CopyOutput" xml:space="preserve">
+    <value>Ausgabe kopieren</value>
+  </data>
+  <data name="Run_PlSqlDone" xml:space="preserve">
+    <value>ausgeführt</value>
+  </data>
+  <data name="Run_PlSqlTransactionEnded" xml:space="preserve">
+    <value>Transaktion beendet</value>
+  </data>
+  <data name="PlSql_Help" xml:space="preserve">
+    <value>Zu PL/SQL-Blöcken</value>
   </data>
 </root>
