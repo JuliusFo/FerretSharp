@@ -41,7 +41,7 @@ Feature-Wunsch an den Nutzer (2026-12-02); Backlog „SQL-Editor, PL/SQL, Explai
 - Nicht mit echter Eingabe: der Klick auf „Ohne COMMIT ausführen“ nach dem Fix (Windows holte das Fenster nicht nach vorn) – per CDP geprüft; ein gesperrter Prod-Workspace nur in den Unit-Tests.
 - Leertext des Editors nennt jetzt PL/SQL-Blöcke.
 
-## Vorschläge (nicht bestätigt)
+## Vorschläge, bestätigt (Nutzer, 2026-12-02)
 - Höchstens 10.000 Zeilen `DBMS_OUTPUT`.
 - ↷ wiederholt keinen PL/SQL-Block.
 - `EXEC`/`EXECUTE` abgelehnt statt umgeschrieben.

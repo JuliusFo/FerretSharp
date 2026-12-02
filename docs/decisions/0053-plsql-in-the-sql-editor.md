@@ -28,7 +28,7 @@ Der Spike (`PlSqlBehaviorTests`, Oracle 23 Free, ODP.NET managed, 32 Fälle; Erg
 - **`DBMS_OUTPUT`** schon in Stufe 1: nach dem Block in einem Roundtrip abgeholt (`GET_LINE`-Schleife in ein CLOB), auch nach einem Fehler, unter dem Ergebnis gezeigt, kopierbar.
 - **Binds** über die SQL-Variablen, nur IN. Platzhalter wie `<NAME>` sind kein Bind.
 
-Vorschlag (nicht bestätigt):
+Vorschläge von Claude, vom Nutzer am 2026-12-02 bestätigt:
 - **Höchstens 10.000 Zeilen** `DBMS_OUTPUT` (`PlSqlRun.MaxOutputLines`), der Rest wird verworfen und das gesagt.
 - **Im Undo-Stapel als eigene Aktion** (`WriteActionKind.PlSql`, ohne Zeilenzahl): ↶ nimmt sie über ihren Savepoint zurück wie ein Statement, ↷ wiederholt sie **nicht** (ein Block kann bei der Wiederholung anderes tun; „im Editor neu ausführen“).
 - **`EXEC`/`EXECUTE` werden abgelehnt** mit dem Hinweis auf `BEGIN … END;` oder `CALL`, statt sie wie SQL*Plus umzuschreiben.
