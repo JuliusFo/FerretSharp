@@ -691,7 +691,10 @@
         }
         finally
         {
+            // Started from a shortcut, the last render happened while still starting: without this, everything that
+            // follows Busy (Run, "Run without COMMIT") stayed disabled until something else rendered (E2E WP-94).
             _starting = false;
+            StateHasChanged();
         }
     }
 

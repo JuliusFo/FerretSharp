@@ -35,6 +35,12 @@ Feature-Wunsch an den Nutzer (2026-12-02); Backlog „SQL-Editor, PL/SQL, Explai
   - Integration `PlSqlExecutionTests` (8): Ausgabe und Rücknahme, ORA-00034 behält die Transaktion, Fehler mit Ausgabe, dynamisches COMMIT mitten im und am Ende des Blocks, Abbruch ohne Rest, Ausgabe abgeschnitten, gesperrte Session.
   - `StatementRunnerTests` (3 Fälle PL/SQL), `FakeDataEditor.ExecutePlSqlAsync`.
 
+## E2E (2026-12-02, eigener Container, Testinstanz)
+- Geprüft: Block mit INSERT und `DBMS_OUTPUT` (leere Zeile bleibt leer), `CALL`, `COMMIT` mitten im Block (abgelehnt und markiert, ohne Angebot), `COMMIT;` vor `END;` mit `/`-Zeile (Angebot, läuft ohne, Transaktion bleibt offen), `EXECUTE IMMEDIATE 'COM' || 'MIT'` (Warnung, Stapel leer, neue Transaktion offen), ↶ eines Blocks und ↷ gesperrt mit Grund, Hilfe aus dem Link neben der Ausgabe. Log ohne `[WRN]`/`[ERR]`.
+- **Gefunden:** Nach Ctrl+Enter blieben „Ausführen“, „Skript“ und „Ohne COMMIT ausführen“ deaktiviert, bis etwas anderes neu renderte – `StartOnceAsync` setzte `_starting` erst nach dem letzten Rendern zurück (schon vor WP-94, mit dem neuen Knopf aufgefallen: ein echter Klick kam nur als `pointerdown`/`pointerup` an). Behoben: neu rendern im `finally`.
+- Nicht mit echter Eingabe: der Klick auf „Ohne COMMIT ausführen“ nach dem Fix (Windows holte das Fenster nicht nach vorn) – per CDP geprüft; ein gesperrter Prod-Workspace nur in den Unit-Tests.
+- Leertext des Editors nennt jetzt PL/SQL-Blöcke.
+
 ## Vorschläge (nicht bestätigt)
 - Höchstens 10.000 Zeilen `DBMS_OUTPUT`.
 - ↷ wiederholt keinen PL/SQL-Block.

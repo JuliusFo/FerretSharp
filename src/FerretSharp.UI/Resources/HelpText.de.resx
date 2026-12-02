@@ -100,7 +100,7 @@
     <value>Was der Block schreibt, bleibt offen in der Transaktion des Workspaces, wie ein UPDATE aus dem Editor: prüfen, dann über die Statusleiste committen oder zurückrollen. Ein Block, der scheitert oder abgebrochen wird, wird bis vor ihn zurückgenommen – was vor dem Block lief, bleibt.</value>
   </data>
   <data name="PlSql_ClosingCommit" xml:space="preserve">
-    <value>Ein Block, der mit COMMIT; direkt vor seinem letzten END; endet, wird abgelehnt mit dem Angebot „Ohne COMMIT ausführen“: Der Block läuft ohne, das Committen bleibt Ihr Schritt.</value>
+    <value>Ein Block, der mit COMMIT; direkt vor seinem letzten END; endet, wird abgelehnt mit dem Angebot „Ohne COMMIT ausführen“: Der Block läuft ohne, das Committen bleibt dein Schritt.</value>
   </data>
   <data name="PlSql_RefusedTitle" xml:space="preserve">
     <value>Was abgelehnt wird</value>

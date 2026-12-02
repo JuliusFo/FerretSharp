@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   - A help topic *PL/SQL blocks* explains what is checked and the gap of dynamic SQL; it opens next to the output and next to a refused block.
   - `EXEC`/`EXECUTE` stays refused, now with a hint to write `BEGIN name; END;` or `CALL name()`.
 
+### Fixed
+- After running a statement with Ctrl+Enter, the SQL editor’s *Run* and *Script* buttons stayed disabled until something else redrew the tab.
+
 ## [3.72.0] - 2026-11-30
 
 Help on SQL scripts in the editor (WP-89), a dock on the right with a column inspector (WP-92), and favorites and recently

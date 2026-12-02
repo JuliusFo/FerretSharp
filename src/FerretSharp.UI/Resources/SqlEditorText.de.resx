@@ -133,10 +133,10 @@
     <value>SQL im Workspace</value>
   </data>
   <data name="SqlView_EmptyText" xml:space="preserve">
-    <value>Statements schreiben, mit ; oder einer Zeile nur mit / trennen und das Statement am Cursor ausführen – {0} führt das ganze Skript aus. SELECT läuft immer, INSERT, UPDATE, DELETE und MERGE nur auf schreibbaren Workspaces in deren Transaktion, DDL (CREATE, ALTER, DROP …) ebenfalls nur dort, nach Bestätigung und sofort committet. Ctrl+Leertaste schlägt Tabellen und Spalten vor.</value>
+    <value>Statements schreiben, mit ; oder einer Zeile nur mit / trennen und das Statement am Cursor ausführen – {0} führt das ganze Skript aus. SELECT läuft immer, INSERT, UPDATE, DELETE, MERGE und PL/SQL-Blöcke (BEGIN … END;, CALL) nur auf schreibbaren Workspaces in deren Transaktion, DDL (CREATE, ALTER, DROP …) ebenfalls nur dort, nach Bestätigung und sofort committet. Ctrl+Leertaste schlägt Tabellen und Spalten vor.</value>
   </data>
   <data name="SqlView_EmptyTextWithKey" xml:space="preserve">
-    <value>Statements schreiben, mit ; oder einer Zeile nur mit / trennen und mit {0} das Statement am Cursor ausführen – {1} führt das ganze Skript aus. SELECT läuft immer, INSERT, UPDATE, DELETE und MERGE nur auf schreibbaren Workspaces in deren Transaktion, DDL (CREATE, ALTER, DROP …) ebenfalls nur dort, nach Bestätigung und sofort committet. Ctrl+Leertaste schlägt Tabellen und Spalten vor.</value>
+    <value>Statements schreiben, mit ; oder einer Zeile nur mit / trennen und mit {0} das Statement am Cursor ausführen – {1} führt das ganze Skript aus. SELECT läuft immer, INSERT, UPDATE, DELETE, MERGE und PL/SQL-Blöcke (BEGIN … END;, CALL) nur auf schreibbaren Workspaces in deren Transaktion, DDL (CREATE, ALTER, DROP …) ebenfalls nur dort, nach Bestätigung und sofort committet. Ctrl+Leertaste schlägt Tabellen und Spalten vor.</value>
   </data>
   <data name="SqlView_ConfirmAllRowsTitle" xml:space="preserve">
     <value>Alle Zeilen ändern?</value>
