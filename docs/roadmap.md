@@ -132,11 +132,10 @@ Branch `wp/94-plsql-execute`. Feature-Wunsch an den Nutzer (2026-12-02); Backlog
   2. **Nach jedem Block der Vergleich der Transaktions-ID:** Rutscht etwas durch, behandelt die App es wie einen Commit bzw. Rollback (Undo-Stapel leeren, offene Tabs neu laden, deutlich melden).
   - Nach einem Abbruch geht die App immer zum Savepoint vor dem Block zurück (ORA-01013 sagt nicht, was übrig ist).
   - **Abschließendes `COMMIT;` (Nutzer, 2026-12-02, an einem echten Skript):** Die Vorprüfung lehnt ab, nennt die Zeile und bietet „Ohne COMMIT ausführen“ an – nur für ein `COMMIT;` direkt vor dem letzten `END;` (Kommentare und Leerraum dazwischen zählen nicht). Die App führt den Block ohne diese Anweisung aus; festschreiben bleibt eine eigene Aktion des Nutzers über den Commit-Button. Ein `COMMIT` an anderer Stelle bleibt abgelehnt, ohne Angebot. Platzhalter wie `<NAME>` sind kein Bind – im Block `:name` schreiben, der Wert kommt aus den SQL-Variablen.
-- Vorschlag (nicht bestätigt), nach dem Spike:
-  - **Stufe 1 – anonyme Blöcke und `CALL` im SQL-Editor:** neuer enger Weg `OracleSession.ExecutePlSqlAsync` (`internal` wie Schreib- und Schemaweg; ein Block oder `CALL`, nur in offener Schreibtransaktion), ADR, `ReadOnlyTests`; die Lesesperre bleibt unberührt. Binds über die SQL-Variablen (nur IN). Offene Tabs danach wie nach DML aus einem Skript.
-  - **Stufe 2 – Prozedur aufrufen:** Parameter-Dialog aus `PlSqlSubprogram`, der Block entsteht in `Core/Query` mit Binds; OUT-Werte, `SYS_REFCURSOR` als Grid; zuerst nur skalare Typen.
+- **Stufe 1 gebaut** (anonyme Blöcke und `CALL` im SQL-Editor): Protokoll `docs/work-packages/wp-94-plsql-execute.md`, ADR 0053. Vorschläge (nicht bestätigt) aus Stufe 1, zu bestätigen: höchstens 10.000 Zeilen `DBMS_OUTPUT`; ↷ wiederholt keinen PL/SQL-Block (↶ nimmt ihn über seinen Savepoint zurück); `EXEC`/`EXECUTE` bleibt abgelehnt (Hinweis auf `BEGIN … END;`/`CALL`) statt umgeschrieben.
+- Vorschlag (nicht bestätigt), danach:
+  - **Stufe 2 – Prozedur aufrufen:** Parameter-Dialog aus `PlSqlSubprogram`, der Block entsteht in `Core/Query` mit Binds; OUT-Werte, `SYS_REFCURSOR` als Grid; zuerst nur skalare Typen. Läuft über denselben Weg (`ExecutePlSqlAsync`).
   - Kompilieren (`CREATE OR REPLACE PROCEDURE/PACKAGE…`) läuft über den Schemaweg ohne Transaktion und bleibt eine eigene Stufe im Backlog.
-- Offen: wie die Aktion in den Undo-Stapel passt; eine Grenze für die Zeilen von `DBMS_OUTPUT`.
 
 ## Offene UX-Fragen
 (keine)

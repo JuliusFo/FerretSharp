@@ -142,7 +142,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   a user has no privilege on yet, to grant it right there.
 - PL/SQL to look at: packages, procedures, functions and triggers with their source (read-only, coloured, compile
   errors marked), parameters per subprogram and overload, compile errors and dependencies – and a search through all
-  PL/SQL of the schema. Nothing is run or compiled.
+  PL/SQL of the schema. Nothing is compiled; blocks and `CALL` run in the [SQL editor](#sql).
 
 ## Edit safely
 
@@ -154,7 +154,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Sandbox editing**: changes are *pending* (local), then *written* (DML executed in the workspace's transaction,
   rows locked), then *committed* – each state visible in the grid.
 - **Undo and redo** across the whole workspace: grid writes and statements from the SQL editor or the LINQ console share
-  one history – take back the last one or everything up to an action, and apply it again. Pending edits have their own
+  one history – take back the last one or everything up to an action, and apply it again (a PL/SQL block is not applied
+  again – run it once more in the editor). Pending edits have their own
   <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> in the grid.
 - **Open changes** in the dock on the right: everything the workspace has not committed – pending edits per tab, written actions
   with their SQL, what was taken back – one click from the counts in the status bar.
@@ -223,6 +224,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   at `;` or a line with only `/`),
   <kbd>Alt</kbd>+<kbd>X</kbd> the whole script, with progress and cancel; queries everywhere, `INSERT`/`UPDATE`/`DELETE`/
   `MERGE` only in writable workspaces, inside their transaction (and part of its undo history).
+- **PL/SQL blocks and `CALL`** run in the workspace's transaction like a statement that writes: binds as usual, the
+  `DBMS_OUTPUT` lines below the result (also after an error, up to 10,000), undo back to before the block. A block that
+  would commit, roll back or run DDL itself is refused before it runs; one that ends with `COMMIT;` can run without it,
+  so committing stays your step. Procedures and triggers it calls can't commit either. If dynamic SQL ends the
+  transaction anyway, the editor says so. A help topic explains what is checked and what isn't.
 - Bind variables (`:kundeId`) become typed input fields – values are bound, never pasted into the SQL.
 - Completion for tables, views, synonyms and columns (with their C# names), history per connection, export of results.
 - **What is it waiting for?** A statement that runs longer says when it waits for a lock – on which table, held by whom
