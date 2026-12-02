@@ -149,7 +149,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="PlSql_Dynamic" xml:space="preserve">
-    <value>What the block builds at run time can’t be seen in its text: COMMIT, ROLLBACK or DDL in EXECUTE IMMEDIATE, DBMS_SQL or DBMS_TRANSACTION, and DDL in a called procedure. The app notices afterwards that the transaction ended and says so – what was written before is then committed or rolled back and can’t be undone. On a production connection: use a user with SELECT grants only.</value>
+    <value>What the block builds at run time can’t be seen in its text: COMMIT, ROLLBACK or DDL in EXECUTE IMMEDIATE, DBMS_SQL or DBMS_TRANSACTION, and DDL in a called procedure. The app notices afterwards that the transaction ended and says so – what was written before is then committed or rolled back and can’t be undone. Settings of the session the block changes that way (ALTER SESSION, DBMS_APPLICATION_INFO) stay as well – undo does not take them back. On a production connection: use a user with SELECT grants only.</value>
     <comment>Help on PL/SQL blocks</comment>
   </data>
   <data name="PlSql_OutputTitle" xml:space="preserve">

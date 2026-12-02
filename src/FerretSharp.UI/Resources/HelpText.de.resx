@@ -115,7 +115,7 @@
     <value>Die Lücke: dynamisches SQL</value>
   </data>
   <data name="PlSql_Dynamic" xml:space="preserve">
-    <value>Was der Block erst zur Laufzeit baut, steht nicht in seinem Text: COMMIT, ROLLBACK oder DDL in EXECUTE IMMEDIATE, DBMS_SQL oder DBMS_TRANSACTION und DDL in einer aufgerufenen Prozedur. Die App merkt danach, dass die Transaktion endete, und sagt es – was davor geschrieben war, ist dann festgeschrieben oder verworfen und lässt sich nicht zurücknehmen. Auf einer Produktionsverbindung: einen User mit reinen SELECT-Grants verwenden.</value>
+    <value>Was der Block erst zur Laufzeit baut, steht nicht in seinem Text: COMMIT, ROLLBACK oder DDL in EXECUTE IMMEDIATE, DBMS_SQL oder DBMS_TRANSACTION und DDL in einer aufgerufenen Prozedur. Die App merkt danach, dass die Transaktion endete, und sagt es – was davor geschrieben war, ist dann festgeschrieben oder verworfen und lässt sich nicht zurücknehmen. Auch Einstellungen der Session, die der Block so ändert (ALTER SESSION, DBMS_APPLICATION_INFO), bleiben – Rückgängig nimmt sie nicht zurück. Auf einer Produktionsverbindung: einen User mit reinen SELECT-Grants verwenden.</value>
   </data>
   <data name="PlSql_OutputTitle" xml:space="preserve">
     <value>Ausgabe</value>
