@@ -111,5 +111,21 @@ Branch `wp/93-record-file`. Backlog „Grid, Filter, Formular, Editieren“ (Dat
 - Vorschlag (nicht bestätigt): zugeklappt als Standard; Zahlen wie heute über `FkCounts`; eine Liste liest erst beim Aufklappen, höchstens 10 Zeilen, Werte über die Präsentationsschicht; Audit-Tabellen (WP-63) gekennzeichnet; Quellen wie bei der FK-Navigation (auch `ClrModel`).
 - Offen: auch im Formular von SQL-Ergebnis und LINQ-Konsole (Herkunft der Spalten, WP-48); welche Spalten die kleine Liste zeigt (Vorschlag: PK, Anzeigespalten, dann die ersten weiteren).
 
+## Weitere Pakete
+
+### WP-94 PL/SQL im SQL-Editor ausführen
+Branch `wp/94-plsql-execute`. Feature-Wunsch an den Nutzer (2026-12-02); Backlog „SQL-Editor, PL/SQL, Explain-Plan“ (PL/SQL, Stufe *Ausführen*). Heute weist der SQL-Editor anonyme Blöcke und `CALL`/`EXEC` ab (`SqlAnalysis`, `QueryText.SqlRejectPlSql`), weil eine Prozedur selbst committen kann.
+- Entschieden (Nutzer, 2026-12-02):
+  - **Variante (b) aus dem Backlog:** PL/SQL läuft in der Workspace-Session, in deren offener Transaktion, mit `ALTER SESSION DISABLE COMMIT IN PROCEDURE` (COMMIT/ROLLBACK in PL/SQL → ORA-00034) und Savepoint davor, als Aktion im Undo-Stapel (ADR 0018). Keine eigene PL/SQL-Session (a): Die sähe die nicht committeten Änderungen des Workspaces nicht und wartete auf deren Sperren.
+  - **Auch auf Prod nach dem Entsperren**, behandelt wie DML (keine zusätzliche Rückfrage). Gesperrt lehnt der Weg ab.
+  - **`DBMS_OUTPUT` schon in Stufe 1:** vor dem Block einschalten (`ENABLE(NULL)`), danach mit `GET_LINES` abholen und im Ergebnisbereich zeigen; nur die ersten N Zeilen, Hinweis bei mehr.
+  - **Bekannte Lücke akzeptiert:** Eine autonome Transaktion (`PRAGMA AUTONOMOUS_TRANSACTION`) committet ihre eigene Arbeit trotzdem – wie heute schon bei einem `SELECT` mit so einer Funktion. Steht im ADR und in der Hilfe.
+- **Spike zuerst** (auf dem Branch angelegt, noch nicht gelaufen – am Arbeitsrechner fehlten Docker und das SDK 10.0.400): `tests/FerretSharp.Integration.Tests/PlSqlBehaviorTests.cs`, reine Treiber-Tests wie `TransactionBehaviorTests`. Die Erwartungen sind Annahmen und werden nach dem ersten Lauf an das echte Verhalten angepasst. Kritisch: DDL per `EXECUTE IMMEDIATE` (ORA-00034 oder stilles Commit?), `ROLLBACK TO SAVEPOINT` einer Prozedur auf einen Savepoint des Aufrufers (Undo-Stapel), ob `EXECUTE IMMEDIATE 'ALTER SESSION …'` im Block schon für diesen Block gilt (ein Roundtrip weniger). Erkennen, was durchrutscht: Transaktions-ID vor dem Block mit `DBMS_TRANSACTION.LOCAL_TRANSACTION_ID(TRUE)` erzwingen und danach vergleichen; ein Commit macht den Savepoint ungültig (ORA-01086).
+- Vorschlag (nicht bestätigt), nach dem Spike:
+  - **Stufe 1 – anonyme Blöcke und `CALL` im SQL-Editor:** neuer enger Weg `OracleSession.ExecutePlSqlAsync` (`internal` wie Schreib- und Schemaweg; ein Block oder `CALL`, nur in offener Schreibtransaktion), ADR, `ReadOnlyTests`; die Lesesperre bleibt unberührt. Binds über die SQL-Variablen (nur IN). Offene Tabs danach wie nach DML aus einem Skript.
+  - **Stufe 2 – Prozedur aufrufen:** Parameter-Dialog aus `PlSqlSubprogram`, der Block entsteht in `Core/Query` mit Binds; OUT-Werte, `SYS_REFCURSOR` als Grid; zuerst nur skalare Typen.
+  - Kompilieren (`CREATE OR REPLACE PROCEDURE/PACKAGE…`) läuft über den Schemaweg ohne Transaktion und bleibt eine eigene Stufe im Backlog.
+- Offen: Ergebnis des Spikes; wie die Aktion in den Undo-Stapel passt; eine Grenze für die Zeilen von `DBMS_OUTPUT`.
+
 ## Offene UX-Fragen
 (keine)
