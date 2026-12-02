@@ -35,6 +35,7 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
 
             // Tests of this class run one after the other; each starts from an empty, committed table.
             await ExecuteAsync(connection, null, "DELETE FROM PLX_TEST");
+            await ExecuteAsync(connection, null, "DELETE FROM PLX_TRIG");
         }
         finally
         {
@@ -70,11 +71,25 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
         END;
         """,
         "CREATE OR REPLACE PROCEDURE PLX_INSERT_FAIL(p_id NUMBER) IS BEGIN INSERT INTO PLX_TEST VALUES (p_id, 'fail'); RAISE_APPLICATION_ERROR(-20001, 'plx failed'); END;",
+        // A logging trigger with its own transaction (an audit pattern): DML in the block fires it.
+        "CREATE TABLE PLX_TRIG (ID NUMBER) SEGMENT CREATION IMMEDIATE",
+        """
+        CREATE OR REPLACE TRIGGER PLX_TRIG_LOG AFTER INSERT ON PLX_TRIG FOR EACH ROW
+        DECLARE
+          PRAGMA AUTONOMOUS_TRANSACTION;
+        BEGIN
+          INSERT INTO PLX_TEST VALUES (:NEW.ID, 'trigger');
+          COMMIT;
+        END;
+        """,
     ];
 
     private async Task<OracleConnection> OpenAsync()
     {
-        var connection = new OracleConnection(oracle.RequireConnectionString());
+        // No pooling, like the app: DISABLE COMMIT IN PROCEDURE and DBMS_OUTPUT stay with the session and must not reach
+        // a pooled connection of another test class running in parallel.
+        var builder = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { Pooling = false };
+        var connection = new OracleConnection(builder.ConnectionString);
         await connection.OpenAsync(Ct);
         return connection;
     }
@@ -88,6 +103,8 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
             command.Transaction = transaction;
         }
 
+        // Like OracleSession.RunAsync: the token alone does not stop a running call, the break comes from Cancel().
+        await using var cancel = (cancellationToken ?? Ct).Register(static c => ((OracleCommand)c!).Cancel(), command);
         return await command.ExecuteNonQueryAsync(cancellationToken ?? Ct);
     }
 
@@ -148,15 +165,19 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
         Assert.False(await ExistsAsync(connection, 1));
     }
 
-    /// <summary>ORA-00034: cannot COMMIT or ROLLBACK in current PL/SQL session – the block's own work goes back, the open transaction stays.</summary>
+    /// <summary>
+    /// ORA-00034 (cannot COMMIT or ROLLBACK in current PL/SQL session) for <b>stored</b> code – procedures, also with
+    /// <c>PRAGMA AUTONOMOUS_TRANSACTION</c>, and triggers with their own transaction: the call's own work goes back, the open
+    /// transaction stays. Measured against Oracle 23 Free (2026-12-02); before the spike the autonomous transaction was taken
+    /// for a gap.
+    /// </summary>
     [Theory]
     [InlineData("BEGIN PLX_COMMIT(2); END;")]
     [InlineData("CALL PLX_COMMIT(2)")]
     [InlineData("BEGIN PLX_ROLLBACK(2); END;")]
-    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); COMMIT; END;")]
-    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); ROLLBACK; END;")]
-    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); EXECUTE IMMEDIATE 'COMMIT'; END;")]
-    public async Task With_commit_disabled_a_commit_or_rollback_in_pl_sql_fails_and_keeps_the_open_transaction(string block)
+    [InlineData("BEGIN PLX_AUTONOMOUS(2); END;")]
+    [InlineData("BEGIN INSERT INTO PLX_TRIG VALUES (2); END;")]
+    public async Task With_commit_disabled_a_commit_or_rollback_in_stored_code_fails_and_keeps_the_open_transaction(string block)
     {
         var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
         await using var _ = connection;
@@ -168,7 +189,61 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
         Assert.True(await ExistsAsync(connection, 1));
         Assert.False(await ExistsAsync(connection, 2));
         Assert.False(await ExistsAsync(check, 1));
+        Assert.False(await ExistsAsync(check, 2));
         await transaction.RollbackAsync(Ct);
+    }
+
+    /// <summary>
+    /// What the setting does <b>not</b> stop: a commit or rollback written in the anonymous block itself (also dynamic or
+    /// through <c>DBMS_TRANSACTION</c>), and DDL from PL/SQL – even inside a stored procedure. Each ends the open
+    /// transaction: DDL and a commit write the pending work, a rollback throws it away.
+    /// </summary>
+    [Theory]
+    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); COMMIT; END;", null, true)]
+    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); EXECUTE IMMEDIATE 'COMMIT'; END;", null, true)]
+    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); DBMS_TRANSACTION.COMMIT; END;", null, true)]
+    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); ROLLBACK; END;", null, false)]
+    [InlineData("BEGIN PLX_DDL('PLX_DDL_PROC'); END;", "PLX_DDL_PROC", true)]
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'CREATE TABLE PLX_DDL_BLOCK (ID NUMBER)'; END;", "PLX_DDL_BLOCK", true)]
+    // DBMS_SQL runs DDL already at parse time.
+    [InlineData("DECLARE c INTEGER := DBMS_SQL.OPEN_CURSOR; BEGIN DBMS_SQL.PARSE(c, 'CREATE TABLE PLX_DDL_DBMS_SQL (ID NUMBER)', DBMS_SQL.NATIVE); DBMS_SQL.CLOSE_CURSOR(c); END;", "PLX_DDL_DBMS_SQL", true)]
+    public async Task With_commit_disabled_an_anonymous_block_or_ddl_still_ends_the_open_transaction(string block, string? table, bool committed)
+    {
+        await using var check = await OpenAsync();
+        if (table is not null)
+        {
+            await DropIfExistsAsync(check, table);
+        }
+
+        var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
+        await using var _ = connection;
+        try
+        {
+            await ExecuteAsync(connection, transaction, block);
+
+            if (committed)
+            {
+                Assert.True(await ExistsAsync(check, 1));
+            }
+            else
+            {
+                Assert.False(await ExistsAsync(connection, 1));
+            }
+
+            if (table is not null)
+            {
+                Assert.True(await TableExistsAsync(check, table));
+            }
+
+            await transaction.RollbackAsync(Ct);
+        }
+        finally
+        {
+            if (table is not null)
+            {
+                await DropIfExistsAsync(check, table);
+            }
+        }
     }
 
     /// <summary>Disabling from inside the block (one round trip) already applies to the rest of that block.</summary>
@@ -188,61 +263,54 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
         await transaction.RollbackAsync(Ct);
     }
 
-    [Theory]
-    [InlineData("BEGIN PLX_DDL('PLX_DDL_PROC'); END;", "PLX_DDL_PROC")]
-    [InlineData("BEGIN EXECUTE IMMEDIATE 'CREATE TABLE PLX_DDL_BLOCK (ID NUMBER)'; END;", "PLX_DDL_BLOCK")]
-    public async Task With_commit_disabled_ddl_in_pl_sql_fails_and_commits_nothing(string block, string table)
+    /// <summary>
+    /// The setting is a session setting the block itself can turn back on: stored code commits after that, and only the
+    /// transaction ID (see the detection test) shows it.
+    /// </summary>
+    [Fact]
+    public async Task A_block_can_enable_commit_again_and_then_stored_code_commits()
     {
-        await using var check = await OpenAsync();
-        await DropIfExistsAsync(check, table);
         var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
         await using var _ = connection;
+        await using var check = await OpenAsync();
         try
         {
-            var error = await Assert.ThrowsAsync<OracleException>(() => ExecuteAsync(connection, transaction, block));
+            await ExecuteAsync(connection, transaction, "BEGIN EXECUTE IMMEDIATE 'ALTER SESSION ENABLE COMMIT IN PROCEDURE'; PLX_COMMIT(2); END;");
 
-            Assert.Equal(34, error.Number);
-            Assert.False(await TableExistsAsync(check, table));
-            Assert.False(await ExistsAsync(check, 1));
-            Assert.True(await ExistsAsync(connection, 1));
-            await transaction.RollbackAsync(Ct);
+            Assert.True(await ExistsAsync(check, 1));
+            Assert.True(await ExistsAsync(check, 2));
         }
         finally
         {
-            await DropIfExistsAsync(check, table);
+            await transaction.RollbackAsync(Ct);
         }
     }
 
-    /// <summary>The known gap: an autonomous transaction commits its own work despite the setting; the open transaction stays uncommitted.</summary>
-    [Fact]
-    public async Task With_commit_disabled_an_autonomous_transaction_still_commits_its_own_work()
-    {
-        var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
-        await using var _ = connection;
-        await using var check = await OpenAsync();
-
-        await ExecuteAsync(connection, transaction, "BEGIN PLX_AUTONOMOUS(2); END;");
-        await transaction.RollbackAsync(Ct);
-
-        Assert.True(await ExistsAsync(check, 2));
-        Assert.False(await ExistsAsync(check, 1));
-    }
-
     /// <summary>
-    /// Savepoints inside PL/SQL: the procedure's own one works; rolling back to one of the caller's (the undo stack's)
-    /// decides whether a block can undo pending work of the workspace behind its back.
+    /// Savepoints inside PL/SQL: stored code may neither set one nor roll back to one (ORA-00034, nothing changes); the
+    /// anonymous block may do both – also roll back to a savepoint of the caller (the undo stack's) behind its back.
     /// </summary>
     [Theory]
-    [InlineData("BEGIN PLX_OWN_SAVEPOINT(3); END;", true)]
-    [InlineData("BEGIN PLX_ROLLBACK_TO_OUTER; END;", false)]
-    public async Task With_commit_disabled_rolling_back_to_a_savepoint_in_pl_sql(string block, bool rowAfterOuterSavepointStays)
+    [InlineData("BEGIN PLX_OWN_SAVEPOINT(3); END;", 34, true)]
+    [InlineData("BEGIN PLX_ROLLBACK_TO_OUTER; END;", 34, true)]
+    [InlineData("BEGIN SAVEPOINT plx_inner; INSERT INTO PLX_TEST VALUES (3, 'inner'); ROLLBACK TO SAVEPOINT plx_inner; END;", 0, true)]
+    [InlineData("BEGIN ROLLBACK TO SAVEPOINT plx_outer; END;", 0, false)]
+    public async Task With_commit_disabled_savepoints_in_pl_sql(string block, int expectedError, bool rowAfterOuterSavepointStays)
     {
         var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
         await using var _ = connection;
         await ExecuteAsync(connection, transaction, "SAVEPOINT plx_outer");
         await ExecuteAsync(connection, transaction, "INSERT INTO PLX_TEST VALUES (2, 'after savepoint')");
 
-        await ExecuteAsync(connection, transaction, block);
+        if (expectedError == 0)
+        {
+            await ExecuteAsync(connection, transaction, block);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<OracleException>(() => ExecuteAsync(connection, transaction, block));
+            Assert.Equal(expectedError, error.Number);
+        }
 
         Assert.True(await ExistsAsync(connection, 1));
         Assert.Equal(rowAfterOuterSavepointStays, await ExistsAsync(connection, 2));
@@ -293,13 +361,14 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
     }
 
     /// <summary>
-    /// Detecting what slipped through (commits not stopped, e.g. without the setting): the transaction ID forced before the
+    /// Detecting what slipped through (a commit, rollback or DDL in an anonymous block, or with the setting off): the transaction ID forced before the
     /// block differs afterwards, and the savepoint before the block is gone (ORA-01086) – the undo stack cannot go back.
     /// </summary>
     [Theory]
     [InlineData("BEGIN PLX_COMMIT(2); END;", null)]
     [InlineData("BEGIN PLX_COMMIT(2); INSERT INTO PLX_TEST VALUES (3, 'after commit'); END;", null)]
     [InlineData("BEGIN PLX_DDL('PLX_DDL_ID'); END;", "PLX_DDL_ID")]
+    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); ROLLBACK; END;", null)]
     public async Task A_commit_inside_a_block_shows_in_the_transaction_id_and_ends_the_savepoint(string block, string? table)
     {
         await using var check = await OpenAsync();
@@ -335,19 +404,33 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
         }
     }
 
-    /// <summary>Cancelling a running block: the call goes back like an error (ORA-01013), the open transaction stays, the session works.</summary>
-    [Fact]
-    public async Task A_cancelled_block_takes_back_its_own_work_and_keeps_the_open_transaction()
+    /// <summary>
+    /// Cancelling a running block (<c>OracleCommand.Cancel</c>, as <c>OracleSession.RunAsync</c> does): SQL and plain PL/SQL
+    /// stop at once with ORA-01013 and take back the block's work. <c>DBMS_SESSION.SLEEP</c> ignores the break: the block
+    /// runs to its end, ODP.NET still reports ORA-01013 – and the block's work stays. Measured as well, too slow for a case
+    /// here: a loop of short queries (<c>SELECT … FROM dual</c>) also ran to its end (20 s), then ORA-01013, work gone. So an
+    /// ORA-01013 does not say what is left; only going back to the savepoint before the block does.
+    /// </summary>
+    [Theory]
+    [InlineData("DECLARE n NUMBER; BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); SELECT COUNT(*) INTO n FROM all_objects a CROSS JOIN all_objects b CROSS JOIN all_objects c; END;", true)]
+    [InlineData("DECLARE n NUMBER := 0; BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); FOR i IN 1 .. 2000000000 LOOP n := MOD(n + i, 7); END LOOP; END;", true)]
+    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); DBMS_SESSION.SLEEP(5); END;", false)]
+    public async Task A_cancelled_block_ends_with_ORA_01013_and_only_the_savepoint_before_it_says_what_is_left(string block, bool stops)
     {
         var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
         await using var _ = connection;
+        await ExecuteAsync(connection, transaction, "SAVEPOINT plx_before_block");
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         cancel.CancelAfter(TimeSpan.FromSeconds(1));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() =>
-            ExecuteAsync(connection, transaction, "BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); DBMS_SESSION.SLEEP(30); END;", cancel.Token));
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => ExecuteAsync(connection, transaction, block, cancel.Token));
 
-        Assert.True(error is OperationCanceledException or OracleException { Number: 1013 }, error.ToString());
+        Assert.True(error is OperationCanceledException { InnerException: OracleException { Number: 1013 } } or OracleException { Number: 1013 }, error.ToString());
+        Assert.Equal(stops, watch.Elapsed < TimeSpan.FromSeconds(4));
+        Assert.Equal(!stops, await ExistsAsync(connection, 2));
+
+        await ExecuteAsync(connection, transaction, "ROLLBACK TO SAVEPOINT plx_before_block");
         Assert.True(await ExistsAsync(connection, 1));
         Assert.False(await ExistsAsync(connection, 2));
         await transaction.RollbackAsync(Ct);
