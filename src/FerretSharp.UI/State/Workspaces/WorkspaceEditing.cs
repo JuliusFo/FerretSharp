@@ -404,8 +404,9 @@ public sealed partial class WorkspaceEditing(
     /// <summary>
     /// A PL/SQL block ended the workspace's transaction through dynamic SQL (WP-94): its grid writes are committed or rolled
     /// back, nobody knows which. Unlike after a lost session they do not become pending again (writing them once more could
-    /// insert rows twice), and a commit must not take them back either (review WP-94, 1): they are no longer tracked, every
-    /// table tab reloads and shows what the database holds. Pending edits stay where the row was only updated.
+    /// insert rows twice), and a commit must not take them back either (review WP-94, 1): they are no longer tracked. Pending
+    /// edits stay where the row was only updated. The table tabs reload with <see cref="StatementRunner.FinishAsync"/> after
+    /// the run, which the caller always does – reloading here as well cost a round trip per tab (review WP-94, second pass C).
     /// </summary>
     public void TransactionEndedOutside(Guid workspaceId)
     {
@@ -419,7 +420,6 @@ public sealed partial class WorkspaceEditing(
         }
 
         Forget(workspaceId);
-        shell.ReloadTableTabs(workspaceId);
         if (dropped > 0)
         {
             shell.Notify(TextFormat.Format(GridText.Editing_PendingDroppedWithTransaction, dropped));

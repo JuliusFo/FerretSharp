@@ -176,11 +176,15 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
         workspace.Tabs.Add(sql);
         _app.Editors[^1].PlSqlEndsTransaction = true;
+        var reloads = 0;
+        _app.Shell.TabCommandRequested += (tab, command) => reloads += tab == table && command == TabCommand.Reload ? 1 : 0;
 
         var outcome = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN EXECUTE IMMEDIATE 'COMMIT'; END;", []), null, Ct);
 
         Assert.True(outcome.PlSql!.TransactionEnded);
         Assert.Equal((1, 0), (table.Changes.PendingCount, table.Changes.FlushedCount));
+        await Runner.FinishAsync(workspace.WorkspaceId, wrote: true, changedSchema: false);
+        Assert.Equal(1, reloads); // once, after the run (review WP-94, second pass C)
         Assert.True(await _app.Editing.CommitAsync(workspace));
         Assert.Equal("Änderungen committet.", _app.Shell.Notice?.Text);
     }
