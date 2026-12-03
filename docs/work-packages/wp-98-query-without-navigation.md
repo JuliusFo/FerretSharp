@@ -28,3 +28,17 @@ Abweichung vom Plan: Der Plan sah für LinqKit lokale Variablen für die Teilaus
 ## Offen
 
 - Die LinqKit-Form läuft in keinem Test in einer echten Konsole (kein LinqKit im Beispielprojekt).
+
+## Nachtrag: Code-Review (2026-12-03)
+
+Review durch einen eigenen Agenten: kein S, ein M (Verdacht), sechs K. Entscheidung des Nutzers: „Jo, alle 7“.
+
+1. M – Ketten über den Context nie gegen Oracle gelaufen (Verdacht, `FETCH FIRST` in `FETCH FIRST`): **nicht reproduziert.** Eltern über zwei Stufen, Kinder über zwei Stufen und eine Navigation hinter einer Unterabfrage finden die Zeilen des SQL; der Test bleibt (`QueryDesignTests.Chains_through_the_context_find_the_rows_of_the_sql`).
+2. K – `Comparable` ließ Zahlenpaare ohne eingebautes `==` durch (`decimal`/`double`, `ulong`/`long`): **behoben**, solche Schlüssel bleiben mit Hinweis draußen.
+3. K – `db` war nur mit einem Schritt über den Context reserviert (ein Filterparameter `db` kollidierte mit der Konsole, vorher schon da), und ein Schritt ohne Werte und Bedingungen meldete trotzdem „gelesen über“: **behoben**, `db` ist immer reserviert, die Info steht nur für Schritte, deren Unterabfrage im Code steht.
+4. K – Sicherheit: `ContextType` aus einer fremden Modelldatei kam ungeprüft in `using …;` und die Köpfe der Mitglieder (`static Firma.Helpers.Ctx` → `using static`): **behoben**, nur Punkt-Namen gehen in den Code, sonst bleibt der Schritt mit Hinweis draußen (`QueryJoinContextType`).
+5. K – Eltern-Schritt auf eine Entity ohne Schlüssel in einer NICHT-Gruppe (Verdacht, EF lehne den Null-Vergleich ab): **nicht reproduziert.** EF Core 8 mit dem Oracle-Provider übersetzt `db.X.Where(…).FirstOrDefault() != null` auf eine schlüssellose Entity als `EXISTS (…)` (Probe mit `ToQueryString`); nichts geändert.
+6. K – Hinweistexte: Ein gewähltes Kind über einen eindeutigen FK hat eine Referenz-Navigation, die Info sagte „keine Navigation“; eine Owned-Entity bekam den alten Text ohne Grund: **behoben** (`QueryNodeJoinedReference`, `QueryJoinOwned`; `QueryNodeNoNavigation` entfällt).
+7. K – Kein Komponententest für den Info-Block: **behoben** (`QueryDesignPanelTests.A_step_through_the_context_is_an_info_above_the_linq_not_in_the_warning_box`; `TestApp` liefert dafür die Spalten des Schemas aus den Tabellenstrukturen).
+
+Vorher schon da: `x.x.Nr` in „Kind einmal lesen“ bei einem Wurzelparameter `x` → Backlog.
