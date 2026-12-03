@@ -45,3 +45,14 @@ Release-Notizen des Forks lesen, dann in einer Testinstanz mit echter Eingabe: S
 ## Gefunden, nicht Teil des Pakets (Backlog)
 - Nach einem Neuladen durch `WebViewCrashGuard` öffnet sich kein Tab mehr („+ SQL“, Doppelklick auf eine Tabelle); auf `main` genauso.
 - TraceEvent liefert seine nativen Helfer für amd64, arm64 und x86 aus, gebaut wird nur win-x64.
+
+## Nachtrag: Code-Review (2026-12-03)
+Separater Reviewer (Dekompilat des Forks 1.3.0 gegen Microsofts 10.0.120), 7 Befunde, alle nachgeprüft. Entscheidung des Nutzers: „Alle beheben“.
+- **1 (M) Fehlerdialoge nach dem Ende des Browser-Prozesses:** Der Fork liest `CoreWebView2` in `SendMessage` ohne `try` und wirft Dispatcher-Ausnahmen erneut auf dem WPF-Dispatcher – jedes Rendern hätte „Unerwarteter Fehler“ geöffnet. Behoben: `WebViewCrashGuard.BrowserGone`, `DeadWebViewErrors` (nur `InvalidOperationException` aus WebView2/BlazorWebView, Log höchstens einmal je Minute), Tests in `DeadWebViewErrorsTests`. E2E: Ohne Rendern danach (6 Minuten, auch mit pausierter DB) kam nur die Frage „Anzeige abgestürzt“. Mit einem laufenden Statement (`RunProgress` rendert jede Sekunde) kam genau diese Ausnahme – `InvalidOperationException` „browser process crashed“ aus `SendMessage`, von WPF in eine `TargetInvocationException` verpackt –, und `App` schrieb nur „WebView call after its browser process ended“ ins Log: kein Fehlerdialog, nur die Frage nach dem Neustart (zweiter Durchgang des Reviews, 1a).
+- **2 (K) Verhalten des Forks außer dem Zeichnen undokumentiert:** behoben – ADR 0054 „Folgen und Risiken“, Herkunft der Regel in `ui.md` („ein Abbruch nie aus `Fire`“ gilt mit dem Fork, mit Microsofts 10.0.120 nicht), Prüfliste um das Ende des Browser-Prozesses ergänzt.
+- **3 (K) Test der Lizenzhinweise sah nur `Directory.Packages.props`:** behoben – `Every_resolved_package_of_the_app_is_listed_with_its_version` liest die aufgelösten Pakete aus dem Restore von App und ModelHost (Gegenprobe: Serilog 4.2.0 statt 4.3.0 → rot); unter Linux übersprungen, `release.yml` stellt die App vor den Unit-Tests wieder her.
+- **4 (K) Lizenzhinweise:** behoben – der Fork nennt seine MIT-Herkunft aus dotnet/maui, Pkcs als „nur falls transitiv“ gekennzeichnet (Pin in den Props). Die Hinweise von Runtime, WPF und Roslyn bleiben verlinkt (Frage an den Nutzer ohne andere Entscheidung).
+- **5 (K) `Invoke-RealClick.ps1 -Key` ohne Vordergrund-Prüfung:** behoben – die Taste geht nur, solange ein Fenster der Testinstanz vorn ist.
+- **6 (K) `Measure-PictureDelay.ps1` las hinter dem Bild:** behoben – nur Elemente ganz in der Seite, Pixel auf das Bild begrenzt, nach einem Größenwechsel kein Bild. Geprüft: 10 Läufe Hover, Median 18 ms, kein verlorenes Bild.
+- **7 (K) Hintergrund-Variable blieb ohne WebView gesetzt:** behoben – `WindowTheme` löscht sie auch beim Schließen des Fensters.
+- Vorher schon da: kein Tab nach dem Neuladen durch `WebViewCrashGuard` (Backlog).
