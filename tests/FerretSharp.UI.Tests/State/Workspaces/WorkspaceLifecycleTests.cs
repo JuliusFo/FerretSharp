@@ -327,6 +327,16 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         await Lifecycle.RequestCloseWorkspaceAsync(third); // the last open one: nothing to ask, nothing closed
         Assert.Null(Lifecycle.ConfirmClosePinned);
         Assert.True(scope.Workspaces.Find(third)!.IsOpen);
+
+        // Review WP-39: deleting asks in one place for the bar and the overview – only for a closed workspace.
+        Lifecycle.RequestDeleteWorkspace(third);
+        Assert.Null(Lifecycle.ConfirmDeleteWorkspace);
+        Lifecycle.RequestDeleteWorkspace(other);
+        Assert.Equal(other, Lifecycle.ConfirmDeleteWorkspace?.Id);
+        Assert.NotNull(scope.Workspaces.Find(other));
+        await Lifecycle.DeleteWorkspaceAsync(other);
+        Assert.Null(Lifecycle.ConfirmDeleteWorkspace);
+        Assert.Null(scope.Workspaces.Find(other));
     }
 
     [Fact]

@@ -112,6 +112,14 @@
     </ConfirmDialog>
 }
 
+@if (Lifecycle.ConfirmDeleteWorkspace is { } deleting)
+{
+    <ConfirmDialog Title="@ShellText.Workspaces_DeleteTitle" ConfirmLabel="@CommonText.Delete" Danger="true"
+                   OnConfirm="() => Lifecycle.DeleteWorkspaceAsync(deleting.Id)" OnCancel="Lifecycle.CancelConfirmation">
+        <Fmt Text="@ShellText.Workspaces_DeleteQuestion"><Arg0><strong>@deleting.Name</strong></Arg0><Arg1>@TextFormat.Plural(deleting.Tabs.Count, ShellText.Workspaces_TabsOne, ShellText.Workspaces_TabsOther)</Arg1></Fmt>
+    </ConfirmDialog>
+}
+
 @if (Lifecycle.ConfirmCommit is { } commitTabs)
 {
     var commitSummary = Editing.SummaryOf(commitTabs);

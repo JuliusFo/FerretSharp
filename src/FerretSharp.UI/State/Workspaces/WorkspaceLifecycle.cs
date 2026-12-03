@@ -48,6 +48,9 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>Asking before closing this pinned workspace (WP-39, <see cref="RequestCloseWorkspaceAsync"/>).</summary>
     public Guid? ConfirmClosePinned { get; private set; }
 
+    /// <summary>A closed workspace to delete for good, asked first – from the workspace bar or the overview (WP-39).</summary>
+    public Workspace? ConfirmDeleteWorkspace { get; private set; }
+
     /// <summary>Asking before closing a tab that would lose something (<see cref="CloseTabQuestion"/>).</summary>
     public CloseTabQuestion? ConfirmCloseTab { get; private set; }
 
@@ -126,6 +129,24 @@ public sealed partial class WorkspaceLifecycle(
         return Task.CompletedTask;
     }
 
+    /// <summary>Asks before deleting a closed workspace for good (<see cref="ConfirmDeleteWorkspace"/>); an open one stays.</summary>
+    public void RequestDeleteWorkspace(Guid workspaceId)
+    {
+        if (ScopeOf(workspaceId).Workspaces.Find(workspaceId) is { IsOpen: false } workspace)
+        {
+            ConfirmDeleteWorkspace = workspace;
+            shell.NotifyChanged();
+        }
+    }
+
+    /// <summary>Deletes the closed workspace the question was about (<see cref="RequestDeleteWorkspace"/>).</summary>
+    public Task DeleteWorkspaceAsync(Guid workspaceId)
+    {
+        ConfirmDeleteWorkspace = null;
+        shell.NotifyChanged();
+        return ScopeOf(workspaceId).Workspaces.DeleteAsync(workspaceId);
+    }
+
     /// <summary>
     /// Closes a workspace – not the last open one – after asking what happens to its uncommitted changes. What the editing
     /// kept of it goes too (R4b: closing from the workspace bar left its write history behind until the connection closed).
@@ -192,6 +213,7 @@ public sealed partial class WorkspaceLifecycle(
     public void CancelConfirmation()
     {
         (ConfirmCommit, ConfirmRollback, ConfirmCloseTab, ConfirmCloseTabs, ConfirmRedo, ConfirmReset, ConfirmClosePinned) = (null, null, null, null, null, null, null);
+        ConfirmDeleteWorkspace = null;
         shell.NotifyChanged();
     }
 

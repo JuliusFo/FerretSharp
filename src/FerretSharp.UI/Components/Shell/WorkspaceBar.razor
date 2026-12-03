@@ -75,7 +75,7 @@
                                     <span class="ws-name">@w.Name</span>
                                     <span class="ws-meta">@TabCount(w) · @w.LastActive.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
                                 </button>
-                                <button class="icon-btn ghost ws-delete" title="@ShellText.Workspaces_DeletePermanently" @onclick="() => RunAction(menu, () => _pendingDelete = w)">@Icons.Close</button>
+                                <button class="icon-btn ghost ws-delete" title="@ShellText.Workspaces_DeletePermanently" @onclick="() => RunAction(menu, () => Lifecycle.RequestDeleteWorkspace(w.Id))">@Icons.Close</button>
                             </div>
                         }
                     }
@@ -84,14 +84,6 @@
         </MenuButton>
     </div>
 </div>
-
-@if (_pendingDelete is { } pending)
-{
-    <ConfirmDialog Title="@ShellText.Workspaces_DeleteTitle" ConfirmLabel="@CommonText.Delete" Danger="true"
-                   OnConfirm="() => DeleteAsync(pending)" OnCancel="() => _pendingDelete = null">
-        <Fmt Text="@ShellText.Workspaces_DeleteQuestion"><Arg0><strong>@pending.Name</strong></Arg0><Arg1>@TabCount(pending)</Arg1></Fmt>
-    </ConfirmDialog>
-}
 
 @code {
     [CascadingParameter]
@@ -102,7 +94,6 @@
 
     /// <summary>dom.js, imported on first use; does nothing once disposed (<see cref="DomModule"/>).</summary>
     private DomModule Dom => _dom ??= new(JS);
-    private Workspace? _pendingDelete;
 
     private const double AddMenuWidth = 320;
     private const double ActionsMenuWidth = 240;
@@ -274,12 +265,6 @@
     {
         await Workspaces.ReopenAsync(workspace.Id);
         Shell.ShowExplorer();
-    }
-
-    private async Task DeleteAsync(Workspace workspace)
-    {
-        _pendingDelete = null;
-        await Workspaces.DeleteAsync(workspace.Id);
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);

@@ -33,14 +33,6 @@
     </div>
 </aside>
 
-@if (_pendingDelete is { } pending)
-{
-    <ConfirmDialog Title="@ShellText.Workspaces_DeleteTitle" ConfirmLabel="@CommonText.Delete" Danger="true"
-                   OnConfirm="() => DeleteAsync(pending)" OnCancel="() => _pendingDelete = null">
-        <Fmt Text="@ShellText.Workspaces_DeleteQuestion"><Arg0><strong>@pending.Name</strong></Arg0><Arg1>@TabCount(pending)</Arg1></Fmt>
-    </ConfirmDialog>
-}
-
 @code {
     [CascadingParameter]
     public WorkspaceManager Workspaces { get; set; } = null!;
@@ -52,7 +44,6 @@
     [Parameter, EditorRequired]
     public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
-    private Workspace? _pendingDelete;
     private Timer? _ticker;
 
     protected override void OnInitialized()
@@ -87,7 +78,7 @@
                 @if (position is null)
                 {
                     <button class="link-btn" @onclick="() => GoToAsync(w, null)">@ShellText.Workspaces_Reopen</button>
-                    <button class="icon-btn ghost ws-delete" title="@ShellText.Workspaces_DeletePermanently" @onclick="() => _pendingDelete = w">@Icons.Close</button>
+                    <button class="icon-btn ghost ws-delete" title="@ShellText.Workspaces_DeletePermanently" @onclick="() => Lifecycle.RequestDeleteWorkspace(w.Id)">@Icons.Close</button>
                 }
                 else
                 {
@@ -158,12 +149,6 @@
 
         Workspaces.Activate(workspace.Id);
         Shell.ShowExplorer();
-    }
-
-    private async Task DeleteAsync(Workspace workspace)
-    {
-        _pendingDelete = null;
-        await Workspaces.DeleteAsync(workspace.Id);
     }
 
     public async ValueTask DisposeAsync()
