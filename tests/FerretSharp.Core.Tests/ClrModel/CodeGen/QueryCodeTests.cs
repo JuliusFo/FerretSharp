@@ -465,15 +465,23 @@ public class QueryCodeTests
     /// without a step through the context; a step without navigation that nothing reads is no subquery and no info.
     /// </summary>
     [Theory]
-    [InlineData(false)] // only the root (before: the parameter stayed db)
-    [InlineData(true)] // with the customer, which has no navigation and nothing read (before: an info, and db reserved)
-    public async Task A_parameter_named_db_gives_way_without_a_step_through_the_context_and_an_unread_step_is_no_info(bool withUnreadStep)
+    [InlineData("none")] // only the root (before: the parameter stayed db)
+    [InlineData("unread")] // with the customer, which has no navigation and nothing read (before: an info, and db reserved)
+    [InlineData("condition without c#")] // its only condition has no C# form (second pass: an info without db in the code)
+    public async Task A_parameter_named_db_gives_way_without_a_step_through_the_context_and_an_unread_step_is_no_info(string step)
     {
         var state = QueryDesignState.Empty
             .Update([], n => Columns(n, "NR") with { Filters = [new QueryFilter(FilterCondition.Of("NR", FilterOperator.Equals, "5"), "db")] });
-        state = withUnreadStep ? state.Add([], Up(AuftragKunde)) : state;
+        state = step == "none" ? state : state.Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => step == "unread" ? n : n with
+        {
+            Filters = [new QueryFilter(FilterCondition.Of("UMSATZ", FilterOperator.Gt, "0"))],
+        });
 
-        var code = await BuildAsync(state, change: e => WithoutNavigations(e, "Auftrag", inverse: false));
+        var code = await BuildAsync(state, change: e =>
+        [
+            .. WithoutNavigations(e, "Auftrag", inverse: false)
+                .Select(x => x.Name == "Shop.Kunde" ? x with { Properties = [.. x.Properties.Where(p => p.Name != "Umsatz")] } : x),
+        ]);
 
         Assert.Contains("public static Expression<Func<Auftrag, bool>> Filter(int db2) => a =>", code.Code, StringComparison.Ordinal);
         Assert.Equal("int db2 = 5;", code.Variables);

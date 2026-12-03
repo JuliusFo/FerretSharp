@@ -695,11 +695,7 @@ public static class QueryCodeBuilder
         {
             var code = _nodes[node];
             var filters = node.State.Filters;
-            if (filters.Count == 0)
-            {
-                return new LinqTerms([], [], 0, []); // its member would mark a step through the context as written
-            }
-
+            var written = _written.ToList(); // the member marks its steps through the context – written only with a condition
             var (target, nullable) = MemberOf(node, anchor);
             IReadOnlyList<string?>? names = null;
             if (parameters)
@@ -720,6 +716,12 @@ public static class QueryCodeBuilder
             foreach (var skipped in terms.Skipped)
             {
                 Note(TextFormat.Format(QueryText.DesignNodeProblem, QueryDesign.Label(node), TextFormat.Format(ClrModelText.FilterSkipped, skipped)));
+            }
+
+            if (terms.Conditions.Count == 0)
+            {
+                _written.Clear();
+                _written.UnionWith(written);
             }
 
             return terms;
