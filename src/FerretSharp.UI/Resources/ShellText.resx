@@ -1608,7 +1608,7 @@
     <comment>Label of the pin icon on a workspace chip</comment>
   </data>
   <data name="Workspaces_PinTitle" xml:space="preserve">
-    <value>A pinned workspace stands in front of the others, keeps its Ctrl+1 … 9 and asks before it is closed.</value>
+    <value>A pinned workspace stands in front of the others, keeps its place there and with it its key, and asks before it is closed.</value>
   </data>
   <data name="Workspaces_ClosePinnedTitle" xml:space="preserve">
     <value>Close pinned workspace?</value>
@@ -1647,5 +1647,13 @@
   <data name="Palette_NoWorkspaceAt" xml:space="preserve">
     <value>No open workspace at place {0}.</value>
     <comment>{0} is the place in the workspace bar (1–9)</comment>
+  </data>
+  <data name="TransactionAge_UnderMinute" xml:space="preserve">
+    <value>&lt; 1 min</value>
+    <comment>Age of an open transaction under a minute (chip, switcher, status bar).</comment>
+  </data>
+  <data name="TransactionAge_Minutes" xml:space="preserve">
+    <value>{0} min</value>
+    <comment>Age of an open transaction in whole minutes. {0} = minutes.</comment>
   </data>
 </root>

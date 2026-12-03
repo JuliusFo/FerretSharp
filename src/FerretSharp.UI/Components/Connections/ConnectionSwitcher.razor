@@ -146,6 +146,10 @@
     private TimeSpan? OldestTransaction(ConnectionScope scope) =>
         TransactionAge.Oldest(Shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id).Select(w => Lifecycle.Editing.SummaryOf(w).Transaction), DateTimeOffset.Now);
 
+    /// <summary>The dot as on the chips: pending edits in one of the connection's workspaces, else only written work.</summary>
+    private bool HasPending(ConnectionScope scope) =>
+        Shell.AllWorkspaces.Any(w => w.ConnectionId == scope.Id && Lifecycle.Editing.SummaryOf(w).Pending > 0);
+
     /// <param name="withGroup">The row is not under its group's heading (open, recent): the group goes in front of the name.</param>
     private RenderFragment Row(ConnectionProfile p, int rowIndex, bool withGroup = false) =>
         @<div id="conn-row-@rowIndex" class="conn-row @ConnectionKindInfo.CssClass(p.Kind) @(rowIndex == _highlight ? "highlight" : "")"
@@ -177,7 +181,7 @@
                     {
                         @* WP-39: how long the oldest write transaction of the connection's workspaces is open. *@
                         <span class="connected-tag tx-age @(TransactionAge.IsLong(oldest) ? "long" : "")" title="@ConnectionViewText.Switcher_TransactionAgeTitle">
-                            <span class="dot pending"></span>@TransactionAge.Text(oldest)
+                            <span class="dot @(HasPending(scope) ? "pending" : "flushed")"></span>@TransactionAge.Text(oldest)
                         </span>
                     }
                     @if (scope.UncommittedActions is > 0 and var actions)

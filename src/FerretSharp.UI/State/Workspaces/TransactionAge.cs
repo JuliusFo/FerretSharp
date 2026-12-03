@@ -22,7 +22,7 @@ public static class TransactionAge
         transactions.Select(t => Of(t, now)).Max();
 
     /// <summary>"&lt; 1 min", "12 min".</summary>
-    public static string Text(TimeSpan age) => age.TotalMinutes < 1 ? "< 1 min" : $"{(int)age.TotalMinutes} min";
+    public static string Text(TimeSpan age) => age.TotalMinutes < 1 ? ShellText.TransactionAge_UnderMinute : TextFormat.Format(ShellText.TransactionAge_Minutes, (int)age.TotalMinutes);
 
     public static bool IsLong(TimeSpan? age) => age > Long;
 

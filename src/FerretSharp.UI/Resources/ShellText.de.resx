@@ -1318,7 +1318,7 @@
     <value>Angeheftet</value>
   </data>
   <data name="Workspaces_PinTitle" xml:space="preserve">
-    <value>Ein angehefteter Workspace steht vor den anderen, behält seine Taste Ctrl+1 … 9 und fragt, bevor er geschlossen wird.</value>
+    <value>Ein angehefteter Workspace steht vor den anderen, behält dort seinen Platz und damit seine Taste und fragt, bevor er geschlossen wird.</value>
   </data>
   <data name="Workspaces_ClosePinnedTitle" xml:space="preserve">
     <value>Angehefteten Workspace schließen?</value>
@@ -1352,5 +1352,11 @@
   </data>
   <data name="Palette_NoWorkspaceAt" xml:space="preserve">
     <value>An Stelle {0} steht kein offener Workspace.</value>
+  </data>
+  <data name="TransactionAge_UnderMinute" xml:space="preserve">
+    <value>&lt; 1 min</value>
+  </data>
+  <data name="TransactionAge_Minutes" xml:space="preserve">
+    <value>{0} min</value>
   </data>
 </root>
