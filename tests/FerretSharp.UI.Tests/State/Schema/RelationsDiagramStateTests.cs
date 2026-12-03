@@ -128,11 +128,33 @@ public sealed class RelationsDiagramStateTests
         query.ToggleEdge(toLand);
         Assert.False(state.Diagram!.IsShown(children[6])); // in the group
 
-        state.ShowPath(query.Selected!.Way());
+        state.ShowEnd(query.Selected!.Way()); // LAND hangs on KIND07, which is hidden too: the whole way
 
         Assert.True(state.Diagram!.IsShown(children[6]));
         Assert.True(state.Diagram.IsShown(land));
         Assert.Equal(Kunde, state.Focus);
+    }
+
+    /// <summary>Review WP-97, 8: the whole way put the tab's table back in the middle and dropped what was expanded around another.</summary>
+    [Fact]
+    public void The_end_of_a_way_next_to_a_shown_table_comes_in_there_and_the_diagram_keeps_its_middle()
+    {
+        var state = Loaded();
+        state.Recenter(Auftrag);
+        var query = new QueryDesignEditor(new TableTab(Guid.NewGuid(), new TableSummary(Owner, "KUNDE", TableKind.Table)));
+        query.Load(Graph);
+        foreach (var relation in Graph.Relations)
+        {
+            query.ToggleEdge(relation); // KUNDE ↓ AUFTRAG ↓ POSITION ↑ ARTIKEL
+        }
+
+        Assert.Equal(Artikel, query.Selected!.Table);
+        Assert.False(state.Diagram!.IsShown(Artikel));
+
+        state.ShowEnd(query.Selected.Way());
+
+        Assert.True(state.Diagram!.IsShown(Artikel));
+        Assert.Equal(Auftrag, state.Focus);
     }
 
     [Fact]

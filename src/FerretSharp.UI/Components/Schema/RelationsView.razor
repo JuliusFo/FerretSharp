@@ -650,9 +650,9 @@
     }
 
     /// <summary>
-    /// A node whose table the diagram hides comes into it, the card stands at its box: its way from the tab's table is
-    /// shown as when taking a way (WP-74) – sides expanded, groups opened, deeper than one step, back to the tab's table
-    /// in the middle if another one is (review WP-97, 2). A table already in the diagram moves nothing. True if the way was shown.
+    /// A node whose table the diagram hides comes into it, the card stands at its box (<see cref="RelationsDiagramState.ShowEnd"/>):
+    /// next to the table it comes from where that is shown, else its whole way as when taking a way (WP-74; review WP-97,
+    /// 2 and 8). A table already in the diagram moves nothing. True if something was shown.
     /// </summary>
     private bool ShowInDiagram(QueryNode node)
     {
@@ -661,7 +661,7 @@
             return false;
         }
 
-        Change(() => _state.ShowPath(node.Way()));
+        Change(() => _state.ShowEnd(node.Way()));
         return true;
     }
 
