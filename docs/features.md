@@ -361,6 +361,14 @@ changes, and a new build is picked up automatically:
   linked C# project they name the methods of your solution that may send it – guessed from its tables and the columns it
   filters by, ranked, with a meter of how much of the statement each covers – and a click opens the line in Visual Studio.
   Projects of the solution that are not built are marked there, as their methods are missing, with *Build projects* at hand.
+- **Agents (MCP)**: let Claude Code or another agent ask FerretSharp about your databases while it works on your code.
+  Switch the MCP server on in *Settings › Agents*, copy the command shown there into a terminal once, and release a
+  connection for agents in its dialog (*Schema only*; off by default, and an import or a duplicate never releases one).
+  The agent then finds tables also by their entity name, describes a table with its entity, properties, enum values and
+  mismatches, finds the ways between two tables over every kind of relationship, reads DDL and PL/SQL source, searches
+  PL/SQL, and asks the model report and the usage of a column in your code – only for connections open in FerretSharp,
+  read only, and no rows. It reaches FerretSharp through `FerretSharp.exe --mcp` and a pipe only your Windows user can
+  open; no port. The dock shows every call, the status bar how many agents are connected.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/model-report-dark.png">
