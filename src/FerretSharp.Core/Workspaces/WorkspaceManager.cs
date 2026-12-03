@@ -434,7 +434,11 @@ public sealed class WorkspaceManager : IAsyncDisposable
         RaiseChanged();
     }
 
-    /// <summary>Records the workspace's notes (WP-39), cut to <see cref="Workspace.MaxNotesLength"/>; saved after <see cref="SaveDelay"/>.</summary>
+    /// <summary>
+    /// Records the workspace's notes (WP-39), cut to <see cref="Workspace.MaxNotesLength"/>; saved after <see cref="SaveDelay"/>.
+    /// Raises no <see cref="Changed"/>: it comes with every key typed, and the shell, every grid and every SQL tab render on
+    /// it (Review WP-39). The text box holds what was typed; nothing else shows the notes.
+    /// </summary>
     public void SetNotes(Guid workspaceId, string notes)
     {
         var fitted = Workspace.FitNotes(notes);
@@ -448,8 +452,6 @@ public sealed class WorkspaceManager : IAsyncDisposable
             Put(workspace with { Notes = fitted });
             _saver.Schedule();
         }
-
-        RaiseChanged();
     }
 
     /// <summary>

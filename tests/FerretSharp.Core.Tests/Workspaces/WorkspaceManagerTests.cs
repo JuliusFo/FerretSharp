@@ -566,12 +566,15 @@ public sealed class WorkspaceManagerTests
         await _manager.AttachAsync(_profile, Ct);
         var id = _manager.Active!.Id;
         var saves = _store.SaveCount;
+        var changed = 0;
+        _manager.Changed += () => changed++;
 
         _manager.SetNotes(id, "Bug 3711\n" + new string('x', Workspace.MaxNotesLength));
 
         Assert.Equal(Workspace.MaxNotesLength, _manager.Active!.Notes.Length);
         Assert.StartsWith("Bug 3711\n", _manager.Active.Notes);
         Assert.Equal(saves, _store.SaveCount);
+        Assert.Equal(0, changed); // with every key typed: no re-render of the shell (Review WP-39)
         _time.Advance(WorkspaceManager.SaveDelay);
         Assert.Equal(_manager.Active.Notes, _store.Saved[id].Notes);
 
