@@ -246,4 +246,6 @@ dotnet run --project src/FerretSharp.App
 ## License
 
 [MIT](LICENSE). AG Grid Community and Monaco Editor are included under their MIT licenses, the icons come from
-[Lucide](https://lucide.dev) under the ISC license (see `src/FerretSharp.UI/wwwroot/lib`).
+[Lucide](https://lucide.dev) under the ISC license (see `src/FerretSharp.UI/wwwroot/lib`). Every third-party component
+in the package, with its license, is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which ships next to
+`FerretSharp.exe`.

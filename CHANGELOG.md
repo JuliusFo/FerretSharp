@@ -14,6 +14,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   - A block is one action in the undo history: ↶ takes it back, ↷ does not run it again.
   - A help topic *PL/SQL blocks* explains what is checked and the gap of dynamic SQL; it opens next to the output and next to a refused block.
   - `EXEC`/`EXECUTE` stays refused, now with a hint to write `BEGIN name; END;` or `CALL name()`.
+- `THIRD-PARTY-NOTICES.txt` next to `FerretSharp.exe` lists every third-party component in the package with its version and license (WP-95).
+
+### Changed
+- The page now draws into its own window (WP-95): FerretSharp uses the classic HWND-based WebView2 again, through a community fork of Blazor's WPF control, instead of Microsoft's capture-based one. Hover and clicks show about twice as fast, and the workarounds for a frozen or late picture (after sleep, over Remote Desktop, while typing) are gone with the capture they worked around.
+- Double-click and triple-click in the SQL editor select a word and a line without the filter for the host's repeated mouse-down, which the new control no longer sends (WP-95).
+- The package is about 24 MB smaller: the app no longer needs the Windows SDK projection (WP-95).
 
 ### Fixed
 - After running a statement with Ctrl+Enter, the SQL editor’s *Run* and *Script* buttons stayed disabled until something else redrew the tab.

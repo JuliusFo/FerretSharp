@@ -7,10 +7,11 @@
     Take the position from getBoundingClientRect via CDP (cdp.mjs); screen = ClientToScreen(window) + CSS * DPR.
     Before any input the script brings the window to the front and stops if Windows refuses (the input would land in
     the window on top) or if another window lies under the point (a new instance on another screen). Run
-    Test-InjectedInput.ps1 first: with an anti-cheat filter active only moves arrive.
+    Test-InjectedInput.ps1 first: with an anti-cheat filter active only moves arrive. -Shift holds Shift during the click,
+    -Key presses a key after it (Esc closing a dialog), both as real keyboard input.
 
-    Holding the window in front gives the focus back to the last focused field; blur it via CDP first if a column
-    picker could open and cover the target.
+    Holding the window in front gives the focus back to the last focused field; blur it via CDP first if a menu
+    could open and cover the target.
 
     Only clicks into a process whose executable lies below <Root>\app, like Stop-TestInstance.ps1: the id of the user's own
     instance would click for real into it - connections, commit, Prod (review 3.70.0, A25).
@@ -34,13 +35,24 @@ param(
     [ValidateSet('Left', 'Right', 'Middle')][string]$Button = 'Left',
     # 2 = double click, 3 = triple click. With -ToX/-ToY: clicks before the drag, whose press then counts on (detail 2…).
     [ValidateRange(1, 3)][int]$Clicks = 1,
+    # With -Clicks 2 or 3 (no drag): milliseconds between releasing and the next press. 60 is faster than a person; about
+    # 200 lets the page redraw in between, as with a real double click (RepoBoard code review WP-27, M1). Below the double-click time.
+    [ValidateRange(10, 450)][int]$GapMs = 60,
     # Drags with the button held from X,Y to ToX,ToY (CSS pixels) in small steps.
     [double]$ToX = [double]::NaN,
     [double]$ToY = [double]::NaN,
+    # With -ToX/-ToY: passes this point on the way (CSS pixels, may lie outside the window: a drag that leaves the window
+    # and comes back; RepoBoard WP-26, here WP-95). Only the start and the end must lie in the test instance.
+    [double]$ViaX = [double]::NaN,
+    [double]$ViaY = [double]::NaN,
     # With -ToX/-ToY: keeps the button down this long at the end before releasing (auto-scroll near an edge).
     [int]$HoldMs = 0,
     # Only moves the mouse there (hover).
-    [switch]$MoveOnly
+    [switch]$MoveOnly,
+    # Holds Shift during the click (Shift+click: a range).
+    [switch]$Shift,
+    # A key pressed after the click (or after the move with -MoveOnly): Escape, Enter, Tab, Down.
+    [ValidateSet('', 'Escape', 'Enter', 'Tab', 'Down')][string]$Key = ''
 )
 $ErrorActionPreference = 'Stop'
 $src = @'
@@ -50,6 +62,9 @@ public static class RealInput {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // The process of the window in front: the test instance's own dialogs count as in front too.
+  public static uint ForegroundProcess() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
@@ -58,7 +73,12 @@ public static class RealInput {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
   // x64: type + MOUSEINPUT = 40 bytes; another size makes SendInput fail with error 87 and no click arrives.
-  [StructLayout(LayoutKind.Explicit, Size=40)] struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public MOUSEINPUT mi; }
+  [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Explicit, Size=40)] struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public MOUSEINPUT mi; [FieldOffset(8)] public KEYBDINPUT ki; }
+  public static void Key(ushort vk, bool up) {
+    var i = new INPUT[1]; i[0].type = 1; i[0].ki.vk = vk; i[0].ki.flags = up ? 0x0002u : 0u;
+    if (SendInput(1, i, 40) != 1) throw new InvalidOperationException("SendInput failed, error " + Marshal.GetLastWin32Error());
+  }
   public static void Mouse(uint flags, int dx, int dy) {
     var i = new INPUT[1]; i[0].type = 0; i[0].mi.flags = flags; i[0].mi.dx = dx; i[0].mi.dy = dy;
     if (SendInput(1, i, 40) != 1) throw new InvalidOperationException("SendInput failed, error " + Marshal.GetLastWin32Error());
@@ -99,10 +119,18 @@ if ([RealInput]::GetForegroundWindow() -ne $window) { throw 'Windows refused to 
 $start = ScreenPoint $X $Y
 $drag = -not [double]::IsNaN($ToX)
 $end = if ($drag) { ScreenPoint $ToX $ToY }
+$via = $null
+if ($drag -and -not [double]::IsNaN($ViaX)) {
+    $via = New-Object RealInput+POINT
+    $via.X = [int][Math]::Round($ViaX * $Dpr); $via.Y = [int][Math]::Round($ViaY * $Dpr)
+    [RealInput]::ClientToScreen($window, [ref]$via) | Out-Null
+}
 $flags = @{ Left = 0x0002, 0x0004; Right = 0x0008, 0x0010; Middle = 0x0020, 0x0040 }[$Button]
 
 [RealInput]::MoveTo($start)
 Start-Sleep -Milliseconds 80
+if ($Shift) { [RealInput]::Key(0x10, $false); Start-Sleep -Milliseconds 40 }
+try {
 if (-not $MoveOnly) {
     if ($drag) {
         for ($i = 1; $i -lt $Clicks; $i++) {
@@ -110,21 +138,36 @@ if (-not $MoveOnly) {
             [RealInput]::Mouse($flags[1], 0, 0); Start-Sleep -Milliseconds 60
         }
         [RealInput]::Mouse($flags[0], 0, 0)
-        for ($i = 1; $i -le 10; $i++) {
-            $p = New-Object RealInput+POINT
-            $p.X = $start.X + [int](($end.X - $start.X) * $i / 10); $p.Y = $start.Y + [int](($end.Y - $start.Y) * $i / 10)
-            [RealInput]::MoveTo($p)
-            Start-Sleep -Milliseconds 30
+        $legs = @(if ($via) { @($start, $via), @($via, $end) } else { , @($start, $end) })
+        foreach ($leg in $legs) {
+            for ($i = 1; $i -le 10; $i++) {
+                $p = New-Object RealInput+POINT
+                $p.X = $leg[0].X + [int](($leg[1].X - $leg[0].X) * $i / 10); $p.Y = $leg[0].Y + [int](($leg[1].Y - $leg[0].Y) * $i / 10)
+                [RealInput]::MoveTo($p)
+                Start-Sleep -Milliseconds 30
+            }
         }
         if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
         [RealInput]::Mouse($flags[1], 0, 0)
     } else {
         for ($i = 0; $i -lt $Clicks; $i++) {
             [RealInput]::Mouse($flags[0], 0, 0); Start-Sleep -Milliseconds 40
-            [RealInput]::Mouse($flags[1], 0, 0); Start-Sleep -Milliseconds 60
+            [RealInput]::Mouse($flags[1], 0, 0); Start-Sleep -Milliseconds $GapMs
         }
     }
 }
+} finally {
+    # Never leave Shift down on the user's desktop, whatever failed (RepoBoard, second review pass R1).
+    if ($Shift) { Start-Sleep -Milliseconds 40; [RealInput]::Key(0x10, $true) }
+}
+if ($Key) {
+    $vk = @{ Escape = 0x1B; Enter = 0x0D; Tab = 0x09; Down = 0x28 }[$Key]
+    Start-Sleep -Milliseconds 80
+    # The click may have brought another program to the front; an Enter there would confirm its dialog (code review of WP-95).
+    if ([RealInput]::ForegroundProcess() -ne $ProcessId) { throw "After the click another program is in front - $Key not sent." }
+    [RealInput]::Key($vk, $false); Start-Sleep -Milliseconds 40; [RealInput]::Key($vk, $true)
+}
 Start-Sleep -Milliseconds 150
-$what = if ($MoveOnly) { 'Moved' } elseif ($drag) { "Dragged ($Button, $($Clicks - 1) click(s) before) to ($($end.X), $($end.Y)) from" } else { "$Button x$Clicks at" }
-"$what ($($start.X), $($start.Y)); test instance still in front: $([RealInput]::GetForegroundWindow() -eq $window)"
+$what = if ($MoveOnly) { 'Moved' } elseif ($drag) { "Dragged ($Button, $($Clicks - 1) click(s) before) to ($($end.X), $($end.Y))$(if ($via) { " via ($($via.X), $($via.Y))" }) from" } else { "$Button x$Clicks at" }
+$extra = @(if ($Shift) { "with Shift" }) + @(if ($Key) { "then $Key" })
+"$what ($($start.X), $($start.Y)) $($extra -join ' '); test instance still in front: $([RealInput]::GetForegroundWindow() -eq $window)"
