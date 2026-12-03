@@ -69,6 +69,9 @@
   <data name="Scripts_Cell" xml:space="preserve">
     <value>Das Zellmenü zeigt die Skripte, deren Ziel die Spalte erreicht. Ein Skript, das nur liest, läuft sofort, auch auf Prod; jedes andere öffnet mit eingesetztem Wert. Ein list-Parameter nimmt die Werte aller markierten Zeilen.</value>
   </data>
+  <data name="Scripts_CellOtherTable" xml:space="preserve">
+    <value>Derselbe Schlüssel in einer anderen Tabelle – ORDERS.CUSTOMER_ID neben CUSTOMER.CUSTOMER_ID – erreicht das Ziel nur über eine Beziehung, die FerretSharp kennt, etwa einen Fremdschlüssel oder eine Beziehung im C#-Modell; gleiche Spaltennamen allein verbinden zwei Spalten nicht. Ohne Beziehung bekommt der Parameter eine zweite @target-Zeile: Ein Parameter darf mehrere Ziele haben, das Skript erscheint an jedem. Das Ziel ist die Spalte, aus der die Werte stammen, meist der Primärschlüssel; mit der Maus über der Zeile siehst du, wo das Skript erscheint.</value>
+  </data>
   <data name="Scripts_SaveTitle" xml:space="preserve">
     <value>Speichern</value>
   </data>

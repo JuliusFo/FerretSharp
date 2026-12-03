@@ -88,6 +88,10 @@
     <value>The cell menu lists the scripts whose target the column reaches. A script that only reads runs at once, also on Prod; any other opens with the value filled in. A list parameter takes the values of all marked rows.</value>
     <comment>Help on scripts in the cell menu</comment>
   </data>
+  <data name="Scripts_CellOtherTable" xml:space="preserve">
+    <value>The same key in another table – ORDERS.CUSTOMER_ID beside CUSTOMER.CUSTOMER_ID – reaches the target only through a relationship FerretSharp knows, such as a foreign key or a relationship in the C# model; equal column names alone do not link two columns. Without one, give the parameter a second @target line: a parameter may have several targets, and the script shows at each of them. Point a target at the column the values come from, usually the primary key; hover the line to see where the script shows.</value>
+    <comment>Help on scripts in the cell menu: a column with the same values in another table; @target is code</comment>
+  </data>
   <data name="Scripts_SaveTitle" xml:space="preserve">
     <value>Saving</value>
     <comment>Heading in the help</comment>
