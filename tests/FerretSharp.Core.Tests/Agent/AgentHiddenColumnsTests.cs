@@ -41,12 +41,4 @@ public sealed class AgentHiddenColumnsTests
         Assert.Null(AgentHiddenColumns.Union(null, " "));
     }
 
-    [Theory]
-    [InlineData("SELECT id FROM kunden", null)]
-    [InlineData("SELECT k.email FROM kunden k", "email")]
-    [InlineData("SELECT x FROM t WHERE c = 'mail to EMAIL'", "EMAIL")] // inside a literal: DBMS_XMLGEN and the like
-    [InlineData("SELECT \"E-Mail\" FROM t", "E-Mail")]
-    [InlineData("SELECT 1 FROM t -- EMAIL", null)] // comments run nothing
-    public void A_free_query_is_checked_by_every_name_in_it(string sql, string? expected) =>
-        Assert.Equal(expected, AgentHiddenColumns.Parse("*.EMAIL\nE-Mail").FirstNameIn(sql));
 }

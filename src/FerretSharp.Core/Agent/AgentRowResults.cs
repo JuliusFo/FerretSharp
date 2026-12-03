@@ -10,8 +10,7 @@ public sealed record AgentSort(string? Column, bool Descending);
 
 /// <param name="Type">The Oracle type as the explorer shows it.</param>
 /// <param name="Property">The C# property of the column; null without one.</param>
-/// <param name="Hidden">True if the connection hides the column from agents: its values read as <c>***</c>; null otherwise.</param>
-public sealed record AgentRowColumn(string Name, string Type, string? Property = null, bool? Hidden = null);
+public sealed record AgentRowColumn(string Name, string Type, string? Property = null);
 
 /// <summary>A CLOB's or BLOB's first characters (none for BLOB) and its whole length.</summary>
 public sealed record AgentLob(string? Preview, long Length);

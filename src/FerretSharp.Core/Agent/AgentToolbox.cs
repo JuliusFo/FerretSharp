@@ -32,7 +32,7 @@ public sealed partial class AgentToolbox(IAgentConnections connections)
             c.Profile.Id, c.Profile.Name, c.Profile.Group, c.Profile.Kind.ToString(), c.Schema?.Owner ?? c.Profile.EffectiveSchema,
             c.Profile.AgentAccess, c.Schema is not null, c.ServerVersion, c.Mapping?.MappedEntityCount)
         {
-            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? c.Profile.Kind != Connections.ConnectionKind.Prod : null,
+            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? RunSelectRefusal(c.Profile) is null : null,
             HiddenColumnPatterns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns).Count is > 0 and var n ? n : null,
         })];
 

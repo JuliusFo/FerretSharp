@@ -610,7 +610,7 @@
     <value>Schema und Daten</value>
   </data>
   <data name="ConnectionDialog_AgentsDataHint" xml:space="preserve">
-    <value>Schema und Daten: auch Zeilen – über Filter gelesen, gezählt und (nicht auf Prod) freie Abfragen – in einer eigenen Read-only-Session, nie in deiner Transaktion.</value>
+    <value>Schema und Daten: auch Zeilen – über Filter gelesen, gezählt und freie Abfragen (nicht auf Prod, nicht mit ausgeblendeten Spalten) – in einer eigenen Read-only-Session, nie in deiner Transaktion.</value>
   </data>
   <data name="ConnectionDialog_AgentsProdData" xml:space="preserve">
     <value>Produktion: Ein Agent liest Zeilen dieser Datenbank, und sie gehen an den Anbieter seines Modells. Freie Abfragen bleiben auf Prod aus. Nur freigeben, wenn das für diese Daten erlaubt ist.</value>
@@ -622,6 +622,6 @@
     <value>z. B. *.EMAIL, KUNDE.IBAN, *.PASSWORT*</value>
   </data>
   <data name="ConnectionDialog_AgentHiddenHint" xml:space="preserve">
-    <value>Spalten, die ein Agent nie liest, eine je Zeile: SPALTE, TABELLE.SPALTE oder OWNER.TABELLE.SPALTE, * für beliebige Zeichen. Beim Lesen einer Tabelle fehlen sie ganz; eine freie Abfrage, die eine davon nennt, wird abgelehnt – eine Stolperfalle, keine Garantie (eine View unter anderem Namen zeigt den Wert trotzdem).</value>
+    <value>Spalten, die ein Agent nie liest, eine je Zeile: SPALTE, TABELLE.SPALTE oder OWNER.TABELLE.SPALTE, * für beliebige Zeichen. Beim Lesen einer Tabelle fehlen sie ganz. Steht hier ein Muster, bleiben freie Abfragen auf dieser Verbindung aus: Eine Abfrage käme an eine Spalte, ohne sie zu nennen. Eine View unter anderem Namen zeigt den Wert trotzdem – ihre Spalte mit ausblenden.</value>
   </data>
 </root>

@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Agent;
@@ -8,7 +7,8 @@ namespace FerretSharp.Core.Agent;
 /// The columns of a connection that agents never read (WP-99 M2, <see cref="Connections.ConnectionProfile.AgentHiddenColumns"/>):
 /// one pattern per line – <c>OWNER.TABLE.COLUMN</c>, <c>TABLE.COLUMN</c> or <c>COLUMN</c> – with <c>*</c> for any characters,
 /// case ignored. A column a pattern hides does not exist for <c>query_table</c> and <c>count</c>: not read, not filtered or
-/// sorted by. A free query (<c>run_select</c>) is only checked by name – a tripwire, no parser (like the read gate).
+/// sorted by. A connection with patterns has no <c>run_select</c> (<see cref="AgentToolbox.RunSelectRefusal"/>): a free query
+/// reaches a column without naming it.
 /// </summary>
 public sealed class AgentHiddenColumns
 {
@@ -55,41 +55,6 @@ public sealed class AgentHiddenColumns
         _patterns.Any(p => p.Matches(table.Owner, table.Name, column)
                            || table.Synonym is { } synonym && p.Matches(synonym.Owner, synonym.Name, column));
 
-    /// <summary>Whether a pattern's column part matches <paramref name="name"/>, whatever table it names (free queries).</summary>
-    public bool HidesName(string name) => _patterns.Any(p => p.MatchesColumn(name));
-
-    /// <summary>
-    /// The first name in <paramref name="sql"/> that a pattern's column part matches – any word, quoted name or word inside a
-    /// text literal (<c>DBMS_XMLGEN.GETXML('SELECT EMAIL …')</c>); null if none. Conservative: a table or alias of the same
-    /// name counts as well.
-    /// </summary>
-    public string? FirstNameIn(string sql)
-    {
-        if (_patterns.Count == 0)
-        {
-            return null;
-        }
-
-        foreach (var token in SqlTokenizer.Tokenize(sql))
-        {
-            IEnumerable<string> words = token.Kind switch
-            {
-                SqlTokenKind.Word => [token.Value],
-                SqlTokenKind.QuotedIdentifier => Word.Matches(token.Value).Select(m => m.Value).Prepend(token.Value),
-                SqlTokenKind.Text => Word.Matches(token.Value).Select(m => m.Value),
-                _ => [],
-            };
-            if (words.FirstOrDefault(HidesName) is { } hit)
-            {
-                return hit;
-            }
-        }
-
-        return null;
-    }
-
-    private static readonly Regex Word = new(@"[\p{L}\p{N}_$#]+", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-
     private static IEnumerable<string> Lines(string text) =>
         text.Split(['\r', '\n', ';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
@@ -114,19 +79,20 @@ public sealed class AgentHiddenColumns
         }
 
         public bool Matches(string owner, string table, string column) =>
-            MatchesColumn(column)
+            _column.IsMatch(column)
             && (_table is null || _table.IsMatch(table))
             && (_owner is null || _owner.IsMatch(owner));
-
-        public bool MatchesColumn(string column) => _column.IsMatch(column);
 
         private readonly Regex? _owner = owner;
         private readonly Regex? _table = table;
         private readonly Regex _column = column;
 
-        /// <summary><c>*</c> for any characters, everything else literally; whole name, case ignored.</summary>
+        /// <summary>
+        /// <c>*</c> for any characters, everything else literally; whole name, case ignored. Without backtracking: several
+        /// <c>*</c> against a long name would otherwise take up to the timeout per check (review WP-99 M2).
+        /// </summary>
         private static Regex Glob(string part) =>
             new("^" + string.Join(".*", part.Trim().Split('*').Select(Regex.Escape)) + "$",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(1));
     }
 }
