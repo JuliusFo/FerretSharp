@@ -27,7 +27,7 @@ Aus der UX-Ideensammlung (2026-11-19); Backlog „Grid, Filter, Formular, Editie
   - `CloseTabQuestion`: SQL-/LINQ-Tabs nur noch bei nicht gemeldeten Tasten (`EditorText`); `TabBar.CloseAsync` fragt `shortcuts.js` dafür jetzt bei jedem aktiven SQL-/LINQ-Tab.
   - `FkJumpClick` (Sprung und Ctrl) für `FkJumpItem`, `FkJumpSection`, `FormPanelFrame`, `FormFieldView`, `RowFormPanel`, `ResultFormPanel`; `RecordDiagramView` springt über `Jump`. Tooltip eines Sprungs nennt Ctrl+Klick (`GridText.FkJump_KeepOpenHint`).
   - `ShellActions`: `ReopenClosedTab` braucht den Explorer und einen geschlossenen Tab (`ShellActionContext.CanReopenClosedTab`, `ShellText.Palette_NoClosedTab`).
-- **UI, Komponenten:** `TabBar` (Klasse `preview`, Tooltip `TabBar_PreviewTitle`, Doppelklick, Menüeintrag), `TabView` (Spur statt ← →: `TrailOf`, `TrailLabel` mit Zeilenzahl, `TrailTitle`; Glieder vor dem Tab höchstens vier, davor „…“), `DataViewSettings` (Schalter), `SettingsCatalog` (`SettingKey.PreviewTabs`), CSS `.tab.preview`, `.jump-trail`, `.trail-*` (statt `.nav-btn`).
+- **UI, Komponenten:** `TabBar` (Klasse `preview`, Tooltip `TabBar_PreviewTitle`, Doppelklick, Menüeintrag), `JumpTrail` (Spur statt ← → in `TabView`: `TrailLabel` mit Zeilenzahl, `TrailTitle`; Glieder vor dem Tab höchstens vier, davor „…“), `DataViewSettings` (Schalter), `SettingsCatalog` (`SettingKey.PreviewTabs`), CSS `.tab.preview`, `.jump-trail`, `.trail-*` (statt `.nav-btn`).
 - **Texte:** `GridText.FkJump_KeepOpenHint`/`Trail_*`, `ShellText.TabBar_PreviewTitle`/`Palette_NoClosedTab`, `SettingsViewText.Settings_PreviewTabs*`, `SettingsText.*ReopenClosedTab`; `ShellText.Dialogs_CloseTabEditorText`/`Dialogs_CloseTabsEditorText` sprechen jetzt von zuletzt Getipptem – Englisch und Deutsch.
 - **Tests:** `PreviewTabsTests` (Ersetzen mit Zurück/Vor, sieben Arten „angefasst“, Ctrl+Klick und Einstellung, Zurück aus angefasstem Tab, Spur mit ersetztem und geschlossenem Glied), `ReopenClosedTabTests` (Zustand und Platz samt Anheften, mehrere nacheinander, verschwundene nicht, Grenze 20); angepasst: `CloseTabTests`, `CloseTabsTests`, `ScriptTabsTests`, `QuickPaletteSearchTests`, `ShellActionsTests`.
 
@@ -44,3 +44,17 @@ Testinstanz (`--lang=de`) gegen den eigenen Container `ferret-e2e-wp90` (Beispie
 ## Offen
 - Spur ohne Zeilenzahlen, solange der Ursprung nicht gezählt hat (`TotalCount` leer) – in den Läufen stand nirgends eine Zahl; ob die Zahl dort überhaupt gebraucht wird, wäre eine Frage an den Nutzer.
 - Ein Glied, das in einem **geschlossenen** Tab ersetzt wurde, bleibt nicht erreichbar, auch wenn „Wieder öffnen“ den Tab zurückbringt (der wiederhergestellte Tab bekommt den Ursprung, aber nicht die Markierung `ReplacedOrigin`; „Zurück“ springt deshalb zum nächsten offenen Ursprung).
+
+## Nachtrag: Code-Review (2026-12-03)
+Eigener Reviewer-Agent über `ae603b26..69054355`, danach zwei Durchgänge über die Fixes. Entscheidung des Nutzers: „1–6 beheben, #5 nur Text, README-Stichwort ja“; nach dem zweiten Durchgang „A, B und C beheben“.
+- **#1 (M) behoben:** Alt+←/→ kannten ein ersetztes Glied nur auf dem Platz des aktuellen Tabs, die Spur über `PlaceOf` auch auf dem eines anderen – nach einem Klick aufs erste Glied tat Alt+→ nichts. `BackTarget`/`ForwardTarget` folgen `PlaceOf`, `GoBack`/`GoForward` laufen über `GoToTrailLink` (Test `Forward_after_a_click_on_the_first_link_…`).
+- **#2 (M) im E2E reproduziert, behoben:** Alt+← mit offenem Zelleditor in einer Vorschau ersetzte sie, der Wert war ohne Rückfrage weg. `Bring` ersetzt keine Vorschau mit getipptem Wert (Formular, Zelleditor bzw. nicht gemeldete Tasten); die Spur liegt in `JumpTrail` und fragt `shortcuts.js typing` (Test `Back_from_a_preview_with_a_typed_value_…`, E2E für Alt+← und Spurklick).
+- **#3 (K) behoben:** Zusammen geschlossene und wieder geöffnete Tabs zeigten auf die alten Objekte; `WorkspaceTabs.Reopened` hängt `Origin`/`Forward` um (Test `Reopened_tabs_lead_back_to_each_other`).
+- **#4 (K) behoben:** Ein Zeitreise-Tab mit unpassendem Punkt und das Notschließen nach einem Fehler der Leiste landeten in den geschlossenen Tabs; `CloseTab`/`CloseAllTabs` mit `remember: false` (Assert in `TimeTravelTests`).
+- **#5 (K) nur Text:** Tooltip „– nicht mehr offen“ statt „– geschlossen“ (stimmt auch für einen Tab, der außerhalb der Spur ersetzt wurde).
+- **#6 (K) behoben:** Kommentar von `WorkspaceLifecycle.CloseTab`.
+- **#7 (K):** README-Stichwort unter „Connections and navigation“.
+- **A (M, durch den Fix #1 neu) behoben:** Alt+← über einen geschlossenen Ursprung setzte „Vor“ auf ihn, Alt+→ führte danach nirgends hin; `GoToTrailLink` verkettet nur erreichbare Glieder (Test `Forward_after_back_over_a_closed_tab_returns`).
+- **B (K) behoben:** `Reopened` hängt auch ersetzte Tabs außerhalb der Leiste um (Test `A_replaced_tab_out_of_the_bar_leads_back_to_its_reopened_origin`).
+- **C (K, Verdacht):** Spurklick fragt `typing` statt `cellEditing` wie das Tastenkürzel; im E2E mit dem Fix geprüft (SQL-Bedingung getippt, sofort Spurklick: Vorschau bleibt, Text vollständig), vor dem Fix nicht nachgestellt.
+- Vorher schon da: Tabs außerhalb der Leiste, deren Tabelle inzwischen gelöscht wurde, kommen über Zurück/Spur zurück und zeigen den Fehler erst beim Laden (seit WP-90 etwas häufiger erreichbar, Wirkung gering).
