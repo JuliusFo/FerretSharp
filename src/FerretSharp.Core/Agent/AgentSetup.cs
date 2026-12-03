@@ -23,11 +23,17 @@ public static class AgentSetup
 
     /// <summary>
     /// <c>"--data-dir=C:\Data\"</c> ends in <c>\"</c>, which Windows reads as a quote inside the argument: the rest of the line
-    /// joins it (review WP-99). A drive root keeps its separator.
+    /// joins it (review WP-99). A drive root becomes <c>D:\.</c> – <c>D:</c> alone is the drive's current folder, and
+    /// <c>GetFullPath</c> makes <c>D:\</c> of it again (second pass of the review).
     /// </summary>
     private static string WithoutTrailingSeparator(string path)
     {
         var trimmed = path.TrimEnd('\\', '/');
-        return trimmed.Length == 0 || trimmed.EndsWith(':') ? path : trimmed;
+        if (trimmed.Length == 0)
+        {
+            return path;
+        }
+
+        return trimmed.EndsWith(':') ? path + "." : trimmed;
     }
 }
