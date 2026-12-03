@@ -58,3 +58,10 @@ Reviewer-Agent über den Branch, 15 Befunde (2 S, 1 M, 12 K). Entscheidung des N
 13. K – Fehlende Tests: mit 1–3 und 12 ergänzt; `McpPipeServer` ohne Testprojekt (App), im E2E geprüft.
 14. K – „ADR 0057“ an zwei Stellen, Vorschläge in `mcp.md` wie Regeln: korrigiert und markiert.
 15. K – Export trug die Freigabe weiter: Export setzt sie auf „Kein Zugriff“ (behoben, Test).
+
+Zweiter Durchgang (Reviewer über die Fix-Commits): alle 15 abgedeckt, vier neue K-Punkte. Entscheidung des Nutzers: „Behebe das noch“ (#16 mit eigener Meldung statt einer Sperre je Verbindung).
+16. K – Ein hängender Aufruf hält die nächsten desselben Agenten auf, die nach 60 s „die Datenbank“ beschuldigten: Sie melden jetzt „an earlier call of yours is still running“ (behoben, Test mit falscher Uhr). Bekannte Grenze: Die Aufrufe eines Agenten laufen nacheinander, auch über verschiedene Verbindungen.
+17. K – Datenordner auf einer Laufwerkswurzel gab weiter `D:\"`: jetzt `D:\.` (behoben, Testfall korrigiert – er hatte den Fehler festgeschrieben).
+18. K – `AgentsPanel` konnte sich nach `Dispose` über ein eingereihtes `InvokeAsync` neu anmelden: Flag (behoben, praktisch ohne Folgen, kein Test).
+19. K – `mcp.md` versprach die Zeitgrenze für jeden Aufruf: ergänzt, synchron nur Werkzeuge im Speicher.
+
