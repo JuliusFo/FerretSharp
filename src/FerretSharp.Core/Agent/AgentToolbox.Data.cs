@@ -13,8 +13,7 @@ namespace FerretSharp.Core.Agent;
 /// The data tools (WP-99 M2, ADR 0058): rows of a connection released for <see cref="AgentAccess.Data"/>, read on the agents'
 /// own session (<see cref="IAgentRows"/>) – never a workspace's, never in the user's transaction. Columns the connection hides
 /// (<see cref="AgentHiddenColumns"/>) do not exist for <see cref="QueryTableAsync"/> and <see cref="CountAsync"/>; a free query
-/// (<see cref="RunSelectAsync"/>) only runs off Prod, is refused when it names a hidden column and masks result columns of
-/// that name. Every answer has a row limit and a size.
+/// (<see cref="RunSelectAsync"/>) only runs off Prod and where no column is hidden. Every answer has a row limit and a size.
 /// </summary>
 public sealed partial class AgentToolbox
 {
@@ -99,42 +98,28 @@ public sealed partial class AgentToolbox
     }
 
     /// <summary>
-    /// The first rows of a plain query (SELECT or WITH, one statement) on the agents' session, never on Prod: a function in the
-    /// query may write through an autonomous transaction, which no read-only snapshot holds back (ADR 0058).
+    /// The first rows of a plain query (SELECT or WITH, one statement) on the agents' session. Not on Prod (a function in the
+    /// query may write through an autonomous transaction, which no read-only snapshot holds back) and not on a connection that
+    /// hides columns (<see cref="RunSelectRefusal"/>).
     /// </summary>
     public async Task<AgentRowSet> RunSelectAsync(
         string? connection, string? sql, IReadOnlyDictionary<string, object?>? binds, int limit, CancellationToken cancellationToken)
     {
         var (c, _, rows) = ResolveData(connection);
-        if (c.Profile.Kind == ConnectionKind.Prod)
+        if (RunSelectRefusal(c.Profile) is { } refusal)
         {
-            throw new AgentException(
-                "run_select is not available on Prod connections (a function in a query could write through an autonomous transaction); use query_table and count.");
+            throw new AgentException(refusal);
         }
 
         var text = Query(sql);
-        var hidden = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
-        if (hidden.FirstNameIn(text) is { } name)
-        {
-            throw new AgentException($"The query names \"{name}\", which matches a column this connection hides from agents.");
-        }
-
-        if (binds is { Count: > MaxBinds })
-        {
-            throw new AgentException($"At most {MaxBinds} binds.");
-        }
-
+        var parameters = Parameters(binds);
         limit = Math.Clamp(limit, 1, MaxRows);
-        var parameters = binds?.Select(b => new QueryParameter(b.Key.TrimStart(':'), b.Value)).ToList() ?? [];
         var page = await rows.ReadSqlAsync(new QuerySpec(text, parameters), limit + 1, cancellationToken);
-
-        // SELECT * names no column, an alias renames one: what the driver says about each result column decides as well.
-        var masked = page.Columns.Select(col => hidden.HidesName(col.Name) || col.Origin is { } origin && hidden.HidesName(origin.Column)).ToList();
         var cells = new CellBudget();
         var result = new List<IReadOnlyList<object?>>();
         foreach (var row in page.Rows.Take(limit))
         {
-            var values = row.Select((value, i) => masked[i] ? SqlRedaction.Mask : cells.Cell(value, null)).ToList();
+            var values = row.Select(value => cells.Cell(value, null)).ToList();
             if (!cells.Fits)
             {
                 break;
@@ -145,8 +130,45 @@ public sealed partial class AgentToolbox
 
         return new AgentRowSet(
             "query",
-            [.. page.Columns.Select((col, i) => new AgentRowColumn(col.Name, col.Column.DisplayType, Hidden: masked[i] ? true : null))],
+            [.. page.Columns.Select(col => new AgentRowColumn(col.Name, col.Column.DisplayType))],
             result, page.Rows.Count > limit || result.Count < Math.Min(limit, page.Rows.Count), cells.Cut, null);
+    }
+
+    /// <summary>
+    /// Why <c>run_select</c> does not run on a connection, or null if it does. Not on Prod (decision of the user, 2026-12-03).
+    /// Not where columns are hidden from agents (decision of the user after the review of M2): a free query reaches a column
+    /// without naming it – <c>DBMS_XMLGEN.GETXML('SELECT * FROM …')</c>, <c>JSON_OBJECT(*)</c>, a WITH column list, SQL put
+    /// together from literals – and no check of names holds that back; only <c>query_table</c> leaves the column out.
+    /// </summary>
+    public static string? RunSelectRefusal(ConnectionProfile profile) =>
+        profile.Kind == ConnectionKind.Prod
+            ? "run_select is not available on Prod connections (a function in a query could write through an autonomous transaction); use query_table and count."
+        : AgentHiddenColumns.Parse(profile.AgentHiddenColumns).Count > 0
+            ? "run_select is not available on this connection because it hides columns from agents (a free query could reach them without naming them); use query_table and count."
+        : null;
+
+    /// <summary>The binds by name (a leading <c>:</c> left out); a name twice is refused (review WP-99 M2).</summary>
+    private static List<QueryParameter> Parameters(IReadOnlyDictionary<string, object?>? binds)
+    {
+        if (binds is { Count: > MaxBinds })
+        {
+            throw new AgentException($"At most {MaxBinds} binds.");
+        }
+
+        var parameters = new List<QueryParameter>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in binds ?? new Dictionary<string, object?>())
+        {
+            var name = key.TrimStart(':');
+            if (!names.Add(name))
+            {
+                throw new AgentException($"The bind \"{name}\" is given twice.");
+            }
+
+            parameters.Add(new QueryParameter(name, value));
+        }
+
+        return parameters;
     }
 
     /// <summary>
@@ -223,6 +245,12 @@ public sealed partial class AgentToolbox
 
         var conditions = filters.Select(f => Condition(f, ColumnName(f.Column), presentation, full)).ToList();
         var sortSpecs = sorts.Select(s => new SortSpec(ColumnName(s.Column), s.Descending)).ToList();
+        // Before the session opens (over a VPN a login for an error message; review WP-99 M2): the query builder refuses it too.
+        if (sortSpecs.FirstOrDefault(s => !ColumnCategories.IsSortable(ColumnCategories.Of(full.Columns[full.IndexOf(s.Column)]))) is { } unsortable)
+        {
+            throw new AgentException($"{Name(summary.Ref)} cannot be sorted by \"{unsortable.Column}\" (LOB, LONG or object type).");
+        }
+
         var shownNames = columns is { Count: > 0 } ? columns.Select(ColumnName).Distinct().ToList() : visible.Select(col => col.Name).ToList();
 
         // The key decides the order of pages; reading it costs nothing the agent does not see anyway (its columns are visible).

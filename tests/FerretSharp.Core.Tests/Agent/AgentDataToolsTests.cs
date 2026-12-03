@@ -123,6 +123,18 @@ public sealed class AgentDataToolsTests
         Assert.DoesNotContain(_rows.Details.Columns, c => c.Name == "ID");
     }
 
+    /// <summary>Review WP-99 M2: refused before the agents' session opens (over a VPN a login just for this message).</summary>
+    [Fact]
+    public async Task A_sort_by_a_lob_is_refused_before_anything_is_read()
+    {
+        await OpenAsync();
+
+        var error = await Assert.ThrowsAsync<AgentException>(() => Box.QueryTableAsync("erp-dev", "KUNDEN", [], [new AgentSort("NOTIZ", false)], null, 10, 0, Ct));
+
+        Assert.Contains("cannot be sorted by \"NOTIZ\"", error.Message, StringComparison.Ordinal);
+        Assert.Null(_rows.Details);
+    }
+
     [Fact]
     public async Task Filters_take_column_or_property_names_and_enum_members_by_name()
     {
@@ -201,14 +213,20 @@ public sealed class AgentDataToolsTests
         Assert.Equal(("ANGELEGT", FilterOperator.Gte), (_rows.Filter!.Single().Column, _rows.Filter!.Single().Op));
     }
 
-    [Fact]
-    public async Task Run_select_never_runs_on_prod()
+    /// <summary>
+    /// Not on Prod (decision of the user, 2026-12-03), not where columns are hidden (review of M2: <c>DBMS_XMLGEN.GETXML('SELECT *
+    /// …')</c>, <c>JSON_OBJECT(*)</c> or a WITH column list reach a column without naming it).
+    /// </summary>
+    [Theory]
+    [InlineData(ConnectionKind.Prod, null, "not available on Prod")]
+    [InlineData(ConnectionKind.Dev, "*.EMAIL", "hides columns from agents")]
+    public async Task Run_select_never_runs_on_prod_or_where_columns_are_hidden(ConnectionKind kind, string? hidden, string expected)
     {
-        await OpenAsync(kind: ConnectionKind.Prod, name: "erp-prod");
+        await OpenAsync(kind: kind, hidden: hidden, name: "erp");
 
-        var error = await Assert.ThrowsAsync<AgentException>(() => Box.RunSelectAsync("erp-prod", "SELECT 1 FROM DUAL", null, 10, Ct));
+        var error = await Assert.ThrowsAsync<AgentException>(() => Box.RunSelectAsync("erp", "SELECT DBMS_XMLGEN.GETXML('SELECT * FROM KUNDEN') FROM DUAL", null, 10, Ct));
 
-        Assert.Contains("not available on Prod", error.Message, StringComparison.Ordinal);
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
         Assert.Null(_rows.Query);
         Assert.False(Assert.Single(Box.ListConnections()).RunSelect);
     }
@@ -217,12 +235,9 @@ public sealed class AgentDataToolsTests
     [InlineData("DELETE FROM KUNDEN", "Only a single plain query")]
     [InlineData("SELECT * FROM KUNDEN FOR UPDATE", "Only a single plain query")]
     [InlineData("SELECT 1 FROM DUAL; SELECT 2 FROM DUAL", "Only a single plain query")]
-    [InlineData("SELECT email FROM KUNDEN", "names \"email\"")]
-    [InlineData("SELECT \"EMAIL\" AS x FROM KUNDEN", "names \"EMAIL\"")]
-    [InlineData("SELECT DBMS_XMLGEN.GETXML('SELECT EMAIL FROM KUNDEN') FROM DUAL", "names \"EMAIL\"")]
-    public async Task Run_select_refuses_what_is_no_plain_query_or_names_a_hidden_column(string sql, string expected)
+    public async Task Run_select_refuses_what_is_no_plain_query(string sql, string expected)
     {
-        await OpenAsync();
+        await OpenAsync(hidden: null);
 
         var error = await Assert.ThrowsAsync<AgentException>(() => Box.RunSelectAsync("erp-dev", sql, null, 10, Ct));
 
@@ -231,26 +246,24 @@ public sealed class AgentDataToolsTests
     }
 
     [Fact]
-    public async Task Run_select_masks_result_columns_of_a_hidden_name_and_binds_by_name()
+    public async Task Run_select_reads_the_first_rows_and_binds_by_name_each_once()
     {
-        await OpenAsync(hidden: "*.EMAIL\nKUNDEN.IBAN");
+        await OpenAsync(hidden: null);
         _rows.Sql = new SqlPage(
-            [
-                new SqlColumn("ID", Column("ID", "NUMBER", 1)),
-                new SqlColumn("EMAIL", Column("EMAIL", "VARCHAR2", 2)), // SELECT * names no column
-                new SqlColumn("X", Column("X", "VARCHAR2", 3), new SqlColumnOrigin(null, "KUNDEN", "EMAIL")), // an alias
-            ],
-            [[1m, "a@b.de", "a@b.de"], [2m, "c@d.de", "c@d.de"]], true, TimeSpan.Zero);
+            [new SqlColumn("ID", Column("ID", "NUMBER", 1)), new SqlColumn("EMAIL", Column("EMAIL", "VARCHAR2", 2))],
+            [[1m, "a@b.de"], [2m, "c@d.de"]], true, TimeSpan.Zero);
 
         var set = await Box.RunSelectAsync("erp-dev", "SELECT * FROM KUNDEN WHERE ID > :id;", new Dictionary<string, object?> { [":id"] = 0m }, 1, Ct);
+        var twice = await Assert.ThrowsAsync<AgentException>(() =>
+            Box.RunSelectAsync("erp-dev", "SELECT 1 FROM DUAL", new Dictionary<string, object?> { ["id"] = 1m, [":ID"] = 2m }, 1, Ct));
 
         Assert.Equal("SELECT * FROM KUNDEN WHERE ID > :id", _rows.Query!.Sql);
         Assert.Equal(("id", (object?)0m), (_rows.Query.Parameters.Single().Name, _rows.Query.Parameters.Single().Value));
         Assert.Equal(2, _rows.Take);
-        Assert.Equal([null, true, true], set.Columns.Select(c => c.Hidden));
-        Assert.Equal([1m, "***", "***"], Assert.Single(set.Rows));
+        Assert.Equal([1m, "a@b.de"], Assert.Single(set.Rows));
         Assert.True(set.More);
         Assert.True(Assert.Single(Box.ListConnections()).RunSelect);
+        Assert.Contains("given twice", twice.Message, StringComparison.Ordinal); // review WP-99 M2: was "An item with the same key"
     }
 
     [Fact]

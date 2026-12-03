@@ -91,6 +91,7 @@ public sealed class FerretMcpServerTests
     [InlineData("query_table", "{\"connection\":\"erp-dev\",\"table\":\"KUNDEN\",\"filters\":[{\"column\":\"NAME\",\"op\":\"eq\",\"value\":\"Meier\"}]}", "released for its schema only", "KUNDEN (NAME)")]
     [InlineData("run_select", "{\"connection\":\"erp-dev\",\"sql\":\"SELECT * FROM KUNDEN WHERE NAME = 'Meier'\"}", "released for its schema only", "SELECT * FROM KUNDEN WHERE NAME = '***'")]
     [InlineData("count", "{\"connection\":\"erp-dev\",\"table\":\"KUNDEN\",\"filters\":[{\"column\":\"NAME\",\"op\":\"eq\",\"value\":{\"x\":1}}]}", "must hold strings, numbers or booleans", null)]
+    [InlineData("run_select", "{\"connection\":\"erp-dev\",\"sql\":\"SELECT 1 FROM DUAL\",\"binds\":{\"id\":1,\"id\":2}}", "The bind \"id\" is given twice", "SELECT 1 FROM DUAL")]
     public async Task A_call_that_cannot_be_answered_comes_back_as_a_tool_error_and_is_logged_with_its_subject(
         string tool, string arguments, string message, string? subject)
     {
@@ -186,6 +187,28 @@ public sealed class FerretMcpServerTests
                 Assert.True(waited.IsError);
                 Assert.Contains("an earlier call of yours is still running", Assert.IsType<TextContentBlock>(Assert.Single(waited.Content)).Text, StringComparison.Ordinal);
                 Assert.NotEqual(true, (await first).IsError); // it ignored the cancel and answered late
+            }
+        }
+    }
+
+    /// <summary>
+    /// Review WP-99 M2: the agents share one session per connection; a call of another agent that gave up resets it, and the
+    /// read on it ends at once – that is no timeout of this call.
+    /// </summary>
+    [Fact]
+    public async Task A_call_whose_session_closed_under_it_says_so_instead_of_a_timeout()
+    {
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<SourceHit>>(new OperationCanceledException()));
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var result = await client.CallToolAsync("search_plsql", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["text"] = "KUNDEN" }, cancellationToken: Ct);
+
+                Assert.True(result.IsError);
+                Assert.Contains("the session it read on was closed", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
             }
         }
     }

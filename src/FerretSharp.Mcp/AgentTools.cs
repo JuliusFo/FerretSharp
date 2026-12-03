@@ -95,8 +95,8 @@ internal static class AgentTools
             TableAndFilters),
         new("run_select",
             """Runs one plain query (SELECT or WITH, no FOR UPDATE, no second statement) and returns its first rows – only on connections released for "schema and data" """ +
-            """and never on Prod (list_connections: runSelect). Prefer query_table where it fits. Binds by name (:id → "id"). """ +
-            """Refused if the text names a column the user hides from agents; result columns of such a name read "***". Values as in query_table; """ +
+            """and never on Prod or on a connection that hides columns from agents (list_connections: runSelect). Prefer query_table where it fits. """ +
+            """Binds by name (:id → "id"), each name once. Values as in query_table; """ +
             $"at most {AgentToolbox.MaxRows} rows.",
             $$"""{ "type": "object", "properties": { {{Connection}}, "sql": { "type": "string", "description": "The query, without a trailing semicolon." }, "binds": { "type": "object", "additionalProperties": { "type": ["string", "number", "null"] }, "description": "Bind values by name." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxRows}}, "default": {{AgentToolbox.DefaultRows}} } }, "required": ["connection", "sql"] }""",
             (a, ct) => Boxed(box.RunSelectAsync(a.Text("connection"), a.Sql("sql"), a.Binds("binds"), a.Number("limit", AgentToolbox.DefaultRows), ct)),
@@ -177,19 +177,36 @@ internal sealed class ToolArgs(IDictionary<string, JsonElement>? args)
     public IReadOnlyList<AgentSort> Sorts(string name) =>
         [.. Objects(name).Select(o => new AgentSort(Member(o, "column"), o.TryGetProperty("descending", out var d) && d.ValueKind == JsonValueKind.True))];
 
-    /// <summary>Bind values by name: text, number (as decimal) or null.</summary>
-    public IReadOnlyDictionary<string, object?>? Binds(string name) => Get(name) switch
+    /// <summary>Bind values by name: text, number (as decimal) or null; a name twice in the JSON is refused (review WP-99 M2).</summary>
+    public IReadOnlyDictionary<string, object?>? Binds(string name)
     {
-        null => null,
-        { ValueKind: JsonValueKind.Object } binds => binds.EnumerateObject().Take(MaxItems + 1).ToDictionary(p => Checked(p.Name, name), p => p.Value.ValueKind switch
+        if (Get(name) is not { } element)
         {
-            JsonValueKind.String => (object?)Checked(p.Value.GetString()!, p.Name),
-            JsonValueKind.Number when p.Value.TryGetDecimal(out var number) => number,
-            JsonValueKind.Null => null,
-            _ => throw new AgentException($"The bind \"{p.Name}\" must be a string, a number or null."),
-        }),
-        _ => throw new AgentException($"\"{name}\" must be an object of bind values by name."),
-    };
+            return null;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new AgentException($"\"{name}\" must be an object of bind values by name.");
+        }
+
+        var binds = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var p in element.EnumerateObject().Take(MaxItems + 1))
+        {
+            if (!binds.TryAdd(Checked(p.Name, name), p.Value.ValueKind switch
+                {
+                    JsonValueKind.String => Checked(p.Value.GetString()!, p.Name),
+                    JsonValueKind.Number when p.Value.TryGetDecimal(out var number) => number,
+                    JsonValueKind.Null => null,
+                    _ => throw new AgentException($"The bind \"{p.Name}\" must be a string, a number or null."),
+                }))
+            {
+                throw new AgentException($"The bind \"{p.Name}\" is given twice.");
+            }
+        }
+
+        return binds;
+    }
 
     private IEnumerable<JsonElement> Objects(string name) => Get(name) switch
     {

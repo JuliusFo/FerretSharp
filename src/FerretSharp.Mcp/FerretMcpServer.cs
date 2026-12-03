@@ -121,6 +121,13 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
                     _oneAtATime.Release();
                 }
             }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && !timeout.IsCancellationRequested)
+            {
+                // Neither the agent nor the time limit: the session ended under the call – the agents share one per connection,
+                // and a call of another agent that gave up resets it (review WP-99 M2), as closing the connection does.
+                throw new AgentException(
+                    "The call ended early: the session it read on was closed (another call on this connection gave up, or the connection was closed). Try again.");
+            }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 // A call that hangs (silent VPN) holds the next ones of this agent: they say so (review WP-99, second pass).
