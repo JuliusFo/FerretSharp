@@ -45,6 +45,9 @@ public class QueryDesignTests
         Assert.Equal([false, false, false, true, false], design.Nodes.Select(n => n.IsChosenChild));
         Assert.Same(design.Nodes[3], design.Nodes[4].From);
         Assert.Equal("AUFTRAG → POSITION → ARTIKEL", QueryDesign.Label(design.Nodes[4]));
+        // The way the diagram shows to the node (WP-97): down to the position, up to its article.
+        Assert.Equal([new PathStep(PositionAuftrag, true, Auftrag, Position), new PathStep(PositionArtikel, false, Position, Artikel)], design.Nodes[4].Way());
+        Assert.Empty(design.Nodes[0].Way());
         Assert.Empty(design.Notes);
         Assert.Empty(design.NextSteps(design.Nodes[3], Graph)); // the article is taken, the way back to the order is none
     }

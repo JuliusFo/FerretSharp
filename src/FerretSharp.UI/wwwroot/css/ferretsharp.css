@@ -1755,6 +1755,8 @@ table.compare-rows td.ff-flushed { box-shadow: inset 2px 0 0 var(--accent); back
 .resize-handle.left { left: 0; }
 .resize-handle.right { right: -4px; }
 .resize-handle.bottom { left: 0; right: 0; bottom: -4px; height: 7px; cursor: row-resize; }
+/* A top handle lies inside its panel, like a left one: above it is the scrolling diagram (WP-97). */
+.resize-handle.top { left: 0; right: 0; top: 0; height: 7px; cursor: row-resize; }
 
 /* Settings › Tastenkürzel (WP-25) */
 .shortcut-intro { max-width: 1100px; margin: 12px auto 0; }
@@ -2217,7 +2219,7 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .relations-swatch:not(.declared) { border-top-style: dashed; }
 .relations-zoom { min-width: 58px; font-variant-numeric: tabular-nums; }
 .relations-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.relations-body.with-query, .relations-body.with-paths { flex-direction: row; }
+.relations-body.with-paths { flex-direction: row; }
 .path-target { display: inline-flex; align-items: center; gap: 2px; }
 .paths-panel { position: relative; flex: none; width: 420px; min-width: 280px; max-width: 60%; min-height: 0; display: flex; flex-direction: column; gap: 8px;
     border-top: 1px solid var(--border); border-right: 1px solid var(--border); background: var(--surface); padding: 10px 12px 0 0; font-size: 13px; }
@@ -2246,30 +2248,58 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .relations-empty { position: relative; flex: 1; min-height: 0; }
 .relations-canvas { position: relative; flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border); background: var(--bg); }
 
-/* "Abfrage bauen" (WP-69): edges can be clicked, those of the query and their tables stand out; the panel beside the
-   canvas scrolls on its own. */
+/* "Abfrage bauen" (WP-69; dock and card since WP-97): edges can be clicked, those of the query and their tables stand
+   out. A click on a table opens a card over the diagram below its node – never in the layout, nodes of different heights
+   would move the diagram –, scaled back from the zoom (RelationsView.CardStyle). The dock below spans the whole width and
+   scrolls on its own; "show large" hides the diagram. */
 .relations-edge.clickable { cursor: pointer; }
 .relations-edge.clickable:hover .line { stroke-width: 2.6; }
 .relations-edge.in-query .line { stroke-width: 3.2; stroke-dasharray: none; }
 .relations-node.in-query { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
-.query-panel { position: relative; flex: none; display: flex; flex-direction: column; width: 460px; min-width: 320px; max-width: 60%; min-height: 0;
-    border-top: 1px solid var(--border); border-left: 1px solid var(--border); background: var(--surface); font-size: 13px; }
-.query-panel-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 24px; display: flex; flex-direction: column; gap: 8px; }
-.query-panel h3 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.query-panel h4 { margin: 8px 0 2px; font-size: 12px; font-weight: 600; }
-.query-tree { list-style: none; margin: 0; padding: 0; }
-.query-node { display: flex; align-items: center; gap: 6px; min-height: 26px; border-radius: 4px; }
-.query-node.selected { background: var(--accent-weak); }
-.query-node .query-node-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-family: var(--mono); }
+.relations-node.carded { box-shadow: 0 0 0 2px var(--accent); }
+.query-card { position: absolute; z-index: 5; width: 300px; display: flex; flex-direction: column; transform-origin: 0 0;
+    background: var(--surface); border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow); font-size: 13px; }
+.query-card:focus { outline: none; } /* focused itself only to hear Escape; the border marks it already */
+.query-card-host { display: contents; }
+.query-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--border); }
+.query-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.query-card-ways { margin: 8px 10px 0; flex-wrap: wrap; }
+.query-card-body { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 12px; }
+.query-card-way { max-width: 100%; text-align: left; white-space: normal; height: auto; padding: 4px 10px; }
+.query-card .popover-search { padding: 6px 10px; }
+.query-card .popover-search input { font-size: 13px; min-width: 0; }
+.query-card .check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.query-card .check input { margin: 0; accent-color: var(--accent); }
+/* About twelve rows, then the list scrolls (a wide table has a hundred columns). */
+.query-card-columns { list-style: none; margin: 0; padding: 4px 10px; max-height: 312px; overflow: auto; }
+.query-card-columns li { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.query-card-columns .check { min-width: 0; }
+.query-card-value { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.query-card-foot { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); }
+.query-card-foot select { flex: 1; min-width: 0; }
+.relations-body.with-query > .relations-canvas { min-height: 80px; }
+.relations-body.dock-max > .relations-canvas { display: none; }
+.query-dock { position: relative; flex: none; height: 42%; min-height: 140px; max-height: 75%; display: flex; flex-direction: column;
+    margin-left: -28px; border-top: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; }
+.query-dock.max { flex: 1; height: auto; max-height: none; }
+.query-dock-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 6px; border-bottom: 1px solid var(--border); }
+.query-dock-head .spacer { flex: 1; }
+.query-dock-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 24px; display: flex; flex-direction: column; gap: 8px; }
+.query-dock h3 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.query-dock h4 { margin: 8px 0 2px; font-size: 12px; font-weight: 600; }
+.query-sel-node { padding: 4px 8px 8px; border-left: 2px solid var(--border); }
+.query-sel-node.selected { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.query-sel-head { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+.query-sel-head .query-node-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-family: var(--mono); font-weight: 600; }
+.query-sel-node .query-node-editor h3 { margin-top: 4px; }
 .query-columns { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
-.query-columns li { display: flex; align-items: center; gap: 8px; }
-.query-columns .field { flex: 1; min-width: 0; }
-.query-panel .check { display: inline-flex; align-items: center; gap: 6px; }
-.query-panel .check input { margin: 0; accent-color: var(--accent); }
+.query-columns li { display: grid; grid-template-columns: minmax(140px, 240px) minmax(160px, 320px) auto; align-items: center; gap: 8px; }
+.query-column-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.query-dock .check { display: inline-flex; align-items: center; gap: 6px; }
+.query-dock .check input { margin: 0; accent-color: var(--accent); }
 .query-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
-.query-filter .field { min-width: 0; max-width: 150px; }
+.query-filter .field { min-width: 0; max-width: 200px; }
 .query-filter .error { flex-basis: 100%; color: var(--danger); }
-.query-output { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
 .query-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .query-notes { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; padding: 8px 10px; border-radius: 7px; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--text); font-size: 12.5px; }
 .query-notes p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }

@@ -8,7 +8,7 @@ namespace FerretSharp.UI.State;
 
 /// <summary>
 /// The mode "Abfrage bauen" of a table tab's relationship view (WP-69): the query of the tab (<see cref="TableTab.Design"/>,
-/// saved with it), resolved against the schema's relationships, the node the side panel shows, and the columns of the
+/// saved with it), resolved against the schema's relationships, the node chosen and the table whose card is open, and the columns of the
 /// query's tables as far as they are loaded. Every change goes into the tab at once – a query grows over days. What the
 /// schema does not have (now) stays in the tab and is only left out: the C# model brings its relationships later, and a
 /// query restored before must not lose its steps over them (review). <see cref="DropMissing"/> takes it out.
@@ -31,7 +31,7 @@ public sealed class QueryDesignEditor(TableTab tab)
 
     public bool Active => State.Active;
 
-    /// <summary>The node the side panel shows: the one chosen last, the root if it is gone.</summary>
+    /// <summary>The node chosen last (in the diagram or the dock), the root if it is gone.</summary>
     public QueryNode? Selected => Design?.Find(_selected) ?? Design?.Nodes[0];
 
     /// <summary>Resolves the tab's query against the schema's relationships (the schema reloaded, a new C# model).</summary>
@@ -55,6 +55,68 @@ public sealed class QueryDesignEditor(TableTab tab)
 
     public void Select(QueryNode node) => _selected = node.Path;
 
+    // --- The card at a node of the diagram (WP-97) -----------------------------------------------------------------------
+
+    /// <summary>The table whose card is open in the diagram; null if none. Not saved: a card is a look, not part of the query.</summary>
+    public TableRef? Card { get; private set; }
+
+    /// <summary>
+    /// The node the card shows: the selected one if it is on the card's table, else the first node there (a table reached
+    /// over two ways is one box in the diagram); null if the table is not in the query or no card is open.
+    /// </summary>
+    public QueryNode? CardNode =>
+        Card is not { } table ? null
+        : Selected is { } selected && selected.Table == table ? selected
+        : NodesOf(table).FirstOrDefault();
+
+    /// <summary>The nodes on a table, in the order of the tree – more than one when the query reaches it over several ways.</summary>
+    public IReadOnlyList<QueryNode> NodesOf(TableRef table) => Design is { } design ? [.. design.Nodes.Where(n => n.Table == table)] : [];
+
+    /// <summary>A click on a table in the diagram opens its card; one of its nodes is selected (the selected one if it is there).</summary>
+    public void OpenCard(TableRef table)
+    {
+        Card = table;
+        if (Selected?.Table != table && NodesOf(table) is [var first, ..])
+        {
+            _selected = first.Path;
+        }
+    }
+
+    /// <summary>The card of a node: from the selection's list below the diagram, or the way chosen at the top of a card.</summary>
+    public void OpenCard(QueryNode node)
+    {
+        _selected = node.Path;
+        Card = node.Table;
+    }
+
+    public void CloseCard() => Card = null;
+
+    /// <summary>
+    /// The steps that bring a table into the query, from every node of it (<see cref="QueryDesign.NextSteps"/>) – the card
+    /// of a table not in the query offers them.
+    /// </summary>
+    public IReadOnlyList<QueryWay> WaysTo(TableRef table) =>
+        Design is { } design && _graph is { } graph
+            ? [.. design.Nodes.SelectMany(n => design.NextSteps(n, graph)
+                .Where(s => (s.Step.ToChild ? s.Relation.From : s.Relation.To) == table)
+                .Select(s => new QueryWay(n, s.Step, s.Relation)))]
+            : [];
+
+    /// <summary>
+    /// The columns the card lists for a node: those whose name contains the search (case does not matter), with
+    /// <paramref name="onlyChosen"/> only those in the result. In the table's order, as the grid shows them.
+    /// </summary>
+    public static IReadOnlyList<ColumnInfo> CardColumns(TableDetails details, QueryNode node, string? search, bool onlyChosen)
+    {
+        var text = search?.Trim() ?? "";
+        return
+        [
+            .. details.Columns.Where(c =>
+                (text.Length == 0 || c.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
+                && (!onlyChosen || node.State.Columns.Any(q => q.Column == c.Name))),
+        ];
+    }
+
     /// <summary>
     /// A click on an edge of the diagram: the selected node goes out if it came over it; otherwise the step from the
     /// selected node if the relationship touches its table, else from the first node that it touches – never back over the
@@ -74,6 +136,7 @@ public sealed class QueryDesignEditor(TableTab tab)
         if (Selected is { Step: { } incoming } current && incoming.Relation == key)
         {
             Remove(current);
+            Card = Selected?.Table;
             return true;
         }
 
@@ -90,21 +153,30 @@ public sealed class QueryDesignEditor(TableTab tab)
         if (existing is not null)
         {
             Remove(existing);
+            _selected = from.Path; // the node it hung on, also when another branch was selected (review WP-97, 4)
         }
         else
         {
             Add(from, step);
         }
 
+        // The card follows the click: on the new node's table, or on the one the removed node hung on (WP-97).
+        Card = Selected?.Table;
         return true;
     }
 
+    /// <summary>A step into the query; the new node is selected, and an open card moves to its table.</summary>
     public void Add(QueryNode from, QueryStep step)
     {
         Set(State.Add(from.Path, step));
         _selected = [.. from.Path, step];
+        if (Card is not null)
+        {
+            Card = Selected?.Table;
+        }
     }
 
+    /// <summary>A node out of the query, with what hangs on it; an open card on its table moves to the node it hung on.</summary>
     public void Remove(QueryNode node)
     {
         if (QueryStep.StartsWith(_selected, node.Path))
@@ -113,6 +185,10 @@ public sealed class QueryDesignEditor(TableTab tab)
         }
 
         Set(State.Remove(node.Path));
+        if (Card is { } table && NodesOf(table).Count == 0)
+        {
+            Card = Selected?.Table;
+        }
     }
 
     /// <summary>The steps the panel offers from a node (<see cref="QueryDesign.NextSteps"/>).</summary>
@@ -272,9 +348,13 @@ public sealed class QueryDesignEditor(TableTab tab)
 
     private void Update(QueryNode node, Func<QueryNodeState, QueryNodeState> change) => Set(State.Update(node.Path, change));
 
+    /// <summary>Counts the changes of the query, from the card or the dock: a preview of an older one is dropped (WP-97).</summary>
+    public int Version { get; private set; }
+
     private void Set(QueryDesignState state)
     {
         tab.Design = state;
+        Version++;
         Resolve();
     }
 
@@ -286,3 +366,6 @@ public sealed class QueryDesignEditor(TableTab tab)
         }
     }
 }
+
+/// <summary>A step from a node of the query that brings a table into it (<see cref="QueryDesignEditor.WaysTo"/>).</summary>
+public sealed record QueryWay(QueryNode From, QueryStep Step, ForeignKeyInfo Relation);

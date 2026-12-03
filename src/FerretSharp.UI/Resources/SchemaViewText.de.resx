@@ -1690,7 +1690,7 @@
     <value>absteigend</value>
   </data>
   <data name="Query_NoColumns" xml:space="preserve">
-    <value>Wähle mindestens eine Spalte – dann erscheinen hier LINQ und SQL.</value>
+    <value>Wähle mindestens eine Spalte (Klick auf eine Tabelle im Diagramm) – dann erscheinen hier LINQ und SQL.</value>
   </data>
   <data name="Query_LoadingColumns" xml:space="preserve">
     <value>Spalten der Tabellen der Abfrage werden geladen …</value>
@@ -1790,6 +1790,51 @@
   </data>
   <data name="Query_ViewCreated" xml:space="preserve">
     <value>View {0} angelegt.</value>
+  </data>
+  <data name="Query_OutputSelection" xml:space="preserve">
+    <value>Auswahl</value>
+  </data>
+  <data name="Query_NoValues" xml:space="preserve">
+    <value>Keine Spalten im Ergebnis – Klick auf die Tabelle im Diagramm, um sie zu wählen.</value>
+  </data>
+  <data name="Query_SelectNode" xml:space="preserve">
+    <value>Im Diagramm zeigen und Spalten wählen</value>
+  </data>
+  <data name="Query_RemoveColumn" xml:space="preserve">
+    <value>Aus dem Ergebnis nehmen</value>
+  </data>
+  <data name="Query_NodeTitle" xml:space="preserve">
+    <value>Spalten von {0} wählen (Rechtsklick: Tabelle öffnen)</value>
+  </data>
+  <data name="Query_CardSearch" xml:space="preserve">
+    <value>Spalte suchen</value>
+  </data>
+  <data name="Query_CardOnlyChosen" xml:space="preserve">
+    <value>nur gewählte</value>
+  </data>
+  <data name="Query_CardNoMatch" xml:space="preserve">
+    <value>Keine Spalte passt.</value>
+  </data>
+  <data name="Query_CardVia" xml:space="preserve">
+    <value>über {0}</value>
+  </data>
+  <data name="Query_CardNotInQuery" xml:space="preserve">
+    <value>{0} ist nicht in der Abfrage.</value>
+  </data>
+  <data name="Query_CardWayParent" xml:space="preserve">
+    <value>Von {0} über {1}</value>
+  </data>
+  <data name="Query_CardWayChild" xml:space="preserve">
+    <value>Von {0}: eine Zeile über {1}</value>
+  </data>
+  <data name="Query_CardNoWay" xml:space="preserve">
+    <value>Keine Beziehung führt von der Abfrage hierher. Nimm zuerst eine Tabelle dazwischen auf.</value>
+  </data>
+  <data name="Query_Maximize" xml:space="preserve">
+    <value>Groß zeigen – blendet das Diagramm aus</value>
+  </data>
+  <data name="Query_Restore" xml:space="preserve">
+    <value>Diagramm wieder zeigen</value>
   </data>
   <data name="TablePicker_Suggested" xml:space="preserve">
     <value>vorgeschlagen</value>

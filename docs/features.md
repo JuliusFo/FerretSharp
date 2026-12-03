@@ -120,10 +120,12 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   without a limit, in a diagram of all of them; leave out tables every way passes, and turn a way into a query. Drag the
   list's right edge to make it wider or narrower.
 - **Build a query in the diagram**: click the relationships to its parents (and to children, of which one row is
-  chosen by condition and order), tick columns, add conditions – and get LINQ in the style of query extensions (an
-  expression per value, LinqKit, a DTO or your own mapping lines), the SQL with the right joins, a preview of the rows
-  or a view. LINQ and SQL find the same rows; the LINQ console runs it with its parameters. Drag the panel's left
-  edge to make it wider or narrower.
+  chosen by condition and order), click a table to tick its columns in a card at the table – with a search, and a
+  choice of the way when the query reaches the table twice (customer and delivery customer) – and add conditions in
+  the dock below: *Selection* lists every table of the query with its values, conditions and order. Get LINQ in the
+  style of query extensions (an expression per value, LinqKit, a DTO or your own mapping lines), the SQL with the right
+  joins, a preview of the rows or a view – over the whole width. LINQ and SQL find the same rows; the LINQ console runs
+  it with its parameters. Drag the dock's top edge to make it taller, or show it large without the diagram.
 - **Record diagram**: marked rows with their parents and children over up to four levels, read relationship by
   relationship; a click opens a row filtered, marked rows go to another connection (below).
 

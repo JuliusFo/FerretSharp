@@ -173,7 +173,8 @@ function boxParent(element) {
 
 /**
  * Drags a resize handle (ResizeHandle.razor: the form and the change overview at their left edge, WP-21/WP-30; the explorer
- * at its right edge; the SQL and LINQ editors at their bottom edge) while the pointer is down. The size follows the pointer
+ * at its right edge; the SQL and LINQ editors at their bottom edge; the query dock of the relations view at its top edge,
+ * WP-97: dragging up makes it higher) while the pointer is down. The size follows the pointer
  * between min and maxFraction of `within` (a selector of an ancestor of the handle; else the nearest ancestor of the sized
  * element with a box). The sized element is `measure` inside `within` (else the handle's parent). With `variable` the size
  * goes into that CSS custom property on `variableOn` (an ancestor of the handle; else the app root), where the owner
@@ -186,12 +187,12 @@ export function dragSize(handle, pointerId, startX, startY, options) {
   const container = within ? handle.closest(within) : null;
   const element = measure ? (container ?? document).querySelector(measure) : handle.parentElement;
   if (!element) return Promise.resolve(0);
-  const vertical = edge === 'bottom';
+  const vertical = edge === 'bottom' || edge === 'top';
   const length = rect => (vertical ? rect.height : rect.width);
   const start = vertical ? startY : startX;
   const startSize = length(element.getBoundingClientRect());
   const max = Math.max(min, length((container ?? boxParent(element)).getBoundingClientRect()) * maxFraction);
-  const grow = edge === 'left' ? -1 : 1;
+  const grow = edge === 'left' || edge === 'top' ? -1 : 1;
   const host = variable ? (handle.closest(variableOn ?? '.app') ?? document.documentElement) : null;
   let size = 0;
   return trackDrag(handle, pointerId, start, e => (vertical ? e.clientY : e.clientX), at => {

@@ -67,6 +67,14 @@ internal static class Icons
     public static readonly MarkupString ZoomOut = Svg(
         """<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/>""");
 
+    /// <summary>Lucide <c>maximize-2</c>: a panel takes the whole view (the dock of "Build query", WP-97).</summary>
+    public static readonly MarkupString Maximize = Svg(
+        """<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>""");
+
+    /// <summary>Lucide <c>minimize-2</c>: a maximized panel back to its size (beside <see cref="Maximize"/>).</summary>
+    public static readonly MarkupString Minimize = Svg(
+        """<path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/>""");
+
     /// <summary>Lucide <c>grip-vertical</c>: the handle a filter row is dragged by.</summary>
     public static readonly MarkupString Grip = Svg(
         """<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>""");

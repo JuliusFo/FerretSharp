@@ -94,27 +94,58 @@ public sealed class RelationsDiagramState(TableRef home)
                 break;
             }
 
-            if (Diagram.IsShown(step.To))
-            {
-                continue;
-            }
-
-            var side = step.ToChild ? DiagramSide.Children : DiagramSide.Parents;
-            if (Diagram.HiddenCount(step.From, side) > 0)
-            {
-                Diagram.Expand(step.From, side);
-                _steps.Add(new Step(step.From, side, Group: false));
-            }
-
-            if (!Diagram.IsShown(step.To)
-                && Diagram.Groups.FirstOrDefault(g => g.Table == step.From && g.Side == side && Diagram.Members(g).Contains(step.To)) is { } group)
-            {
-                Diagram.Open(group);
-                _steps.Add(new Step(group.Table, group.Side, Group: true));
-            }
+            ShowStep(step);
         }
 
         Arrange(Placement);
+    }
+
+    /// <summary>
+    /// Brings the end of a way into the diagram (a node of "Abfrage bauen", WP-97): where the table it comes from is shown,
+    /// only that side is expanded or its group opened – the diagram stays around the table in the middle, with what was
+    /// expanded there (review WP-97, 8); otherwise the whole way from the tab's table (<see cref="ShowPath"/>).
+    /// </summary>
+    public void ShowEnd(IReadOnlyList<PathStep> way)
+    {
+        if (Diagram is null || way is not [.., var last] || Diagram.IsShown(last.To))
+        {
+            return;
+        }
+
+        if (Diagram.IsShown(last.From))
+        {
+            ShowStep(last);
+            if (Diagram.IsShown(last.To))
+            {
+                Arrange(Placement);
+                return;
+            }
+        }
+
+        ShowPath(way);
+    }
+
+    /// <summary>One step's side expanded, or the group with its table opened; remembered like expanding by hand.</summary>
+    private void ShowStep(PathStep step)
+    {
+        if (Diagram!.IsShown(step.To))
+        {
+            return;
+        }
+
+        var side = step.ToChild ? DiagramSide.Children : DiagramSide.Parents;
+        if (Diagram.HiddenCount(step.From, side) > 0)
+        {
+            Diagram.Expand(step.From, side);
+            _steps.Add(new Step(step.From, side, Group: false));
+        }
+
+        if (!Diagram.IsShown(step.To)
+            && Diagram.Groups.FirstOrDefault(g => g.Table == step.From && g.Side == side && Diagram.Members(g).Contains(step.To)) is { } group)
+        {
+            Diagram.Open(group);
+            _steps.Add(new Step(group.Table, group.Side, Group: true));
+        }
     }
 
     /// <summary>Puts <paramref name="table"/> in the middle: a new diagram around it, with depth and kinds as they are.</summary>

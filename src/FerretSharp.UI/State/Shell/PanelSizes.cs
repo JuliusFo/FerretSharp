@@ -8,7 +8,7 @@ namespace FerretSharp.UI.State;
 /// handle is dragged <c>dom.js dragSize</c> sets the same property on the same element. The explorer's width holds for the
 /// whole app (in the settings, on the app root), so does the dock's (WP-92: one width for every panel); the editor heights of the SQL editor and the LINQ console are per tab
 /// (decision of the user, in the tab's state, on its view). The side panels of the relationship view carry their width as
-/// a plain style of their own (<see cref="Width"/>).
+/// a plain style of their own (<see cref="Width"/>), the dock of "Build query" its height (<see cref="Height"/>).
 /// </summary>
 public static class PanelSizes
 {
@@ -31,4 +31,8 @@ public static class PanelSizes
     /// </summary>
     public static string? Width(int? pixels) =>
         pixels is > 0 ? string.Create(CultureInfo.InvariantCulture, $"width: {pixels}px;") : null;
+
+    /// <summary>The same for a panel with its own dragged height (the dock of "Build query", WP-97).</summary>
+    public static string? Height(int? pixels) =>
+        pixels is > 0 ? string.Create(CultureInfo.InvariantCulture, $"height: {pixels}px;") : null;
 }
