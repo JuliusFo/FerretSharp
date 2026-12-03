@@ -6,7 +6,7 @@
 @using FerretSharp.Core.Schema
 @implements IAsyncDisposable
 
-<div class="query-card" style="@Style" role="dialog" aria-label="@Label(Table)" @onkeydown="OnKeyDownAsync" @onclick:stopPropagation="true">
+<div @ref="_root" class="query-card" tabindex="-1" style="@Style" role="dialog" aria-label="@Label(Table)" @onkeydown="OnKeyDownAsync" @onclick:stopPropagation="true">
     <div class="query-card-head">
         <span class="query-card-title mono">@Label(Table)</span>
         <button class="icon-btn" title="@CommonText.Close" @onclick="() => OnClose.InvokeAsync()">@Icons.Close</button>
@@ -105,7 +105,9 @@
     private string _search = "";
     private bool _onlyChosen;
     private SearchBox? _searchBox;
+    private ElementReference _root;
     private bool _focused;
+    private bool _rootFocused;
     private bool _disposed;
 
     [Parameter, EditorRequired]
@@ -134,13 +136,26 @@
     [Parameter]
     public EventCallback OnClose { get; set; }
 
-    /// <summary>The search gets the focus once the columns are there: typing filters at once.</summary>
+    /// <summary>
+    /// The search gets the focus once the columns are there: typing filters at once. Until then (a table not in the query,
+    /// columns loading) the card itself has it, or Escape would stay in the diagram (review WP-97, 5).
+    /// </summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_focused && _searchBox is not null && !_disposed)
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!_focused && _searchBox is not null)
         {
             _focused = true;
             await _searchBox.FocusAsync();
+        }
+        else if (!_rootFocused && _searchBox is null)
+        {
+            _rootFocused = true;
+            await _root.FocusAsync();
         }
     }
 

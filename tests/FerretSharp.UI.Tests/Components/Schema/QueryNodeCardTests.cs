@@ -77,10 +77,12 @@ public sealed class QueryNodeCardTests : ComponentTest
         Assert.Equal(["NAME"], Columns(card));
     }
 
+    /// <summary>The card of a table not in the query has no search: it takes the focus itself, or Esc would reach nothing (review WP-97, 5).</summary>
     [Fact]
     public async Task A_table_not_in_the_query_offers_its_ways_and_one_click_takes_it_in()
     {
         var card = RenderCard();
+        AssertFocused(ReferenceOf(card.Find(".query-card")));
 
         Assert.Empty(card.FindAll(".query-card-columns"));
         var ways = card.FindAll(".query-card-way");
