@@ -38,6 +38,12 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly IReadOnlyList<AgentTool> _tools = AgentTools.All(toolbox);
 
+    /// <summary>
+    /// One call of this agent at a time (review WP-99): the SDK answers requests concurrently, and every call may query the
+    /// data dictionary over the connections the window works on. The next waits within its own time limit.
+    /// </summary>
+    private readonly SemaphoreSlim _oneAtATime = new(1, 1);
+
     /// <summary>Serves one agent until it closes the streams or <paramref name="cancellationToken"/> ends the session.</summary>
     public async Task RunAsync(Stream input, Stream output, CancellationToken cancellationToken)
     {
@@ -94,8 +100,16 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
             limit.CancelAfter(CallTimeout);
             try
             {
-                var result = await tool.Run(args, limit.Token);
-                return new CallToolResult { Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result, result.GetType(), Json) }] };
+                await _oneAtATime.WaitAsync(limit.Token);
+                try
+                {
+                    var result = await tool.Run(args, limit.Token);
+                    return new CallToolResult { Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result, result.GetType(), Json) }] };
+                }
+                finally
+                {
+                    _oneAtATime.Release();
+                }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {

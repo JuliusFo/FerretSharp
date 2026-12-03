@@ -4,6 +4,7 @@ using FerretSharp.Core.Agent;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using FerretSharp.Mcp;
+using FerretSharp.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using NSubstitute;
@@ -23,9 +24,11 @@ public sealed class FerretMcpServerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<AgentToolbox> ToolboxAsync()
+    private readonly ISchemaReader _reader = Substitute.For<ISchemaReader>();
+
+    private async Task<AgentToolbox> ToolboxAsync()
     {
-        var reader = Substitute.For<ISchemaReader>();
+        var reader = _reader;
         reader.GetTablesAsync("APP", Arg.Any<CancellationToken>()).Returns([new TableSummary("APP", "KUNDEN", TableKind.Table)]);
         reader.GetSynonymTargetsAsync("APP", Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
         reader.GetPlSqlObjectsAsync("APP", Arg.Any<CancellationToken>()).Returns([]);
@@ -99,6 +102,56 @@ public sealed class FerretMcpServerTests
                 Assert.Equal((tool, subject), (call.Tool, call.Subject));
                 Assert.Contains(message, call.Error, StringComparison.Ordinal);
             }
+        }
+    }
+
+    /// <summary>
+    /// Review WP-99: the SDK answers requests of one session concurrently – an agent could send many data dictionary queries at
+    /// once over the connections the window works on. One call at a time per agent; the next waits within its time limit.
+    /// </summary>
+    [Fact]
+    public async Task An_agent_s_calls_run_one_after_the_other()
+    {
+        var gate = new TaskCompletionSource<IReadOnlyList<SourceHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int running = 0, most = 0, arrived = 0;
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            var now = Interlocked.Increment(ref running);
+            InterlockedMax(ref most, now);
+            Interlocked.Increment(ref arrived);
+            try
+            {
+                return await gate.Task;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref running);
+            }
+        });
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var calls = Enumerable.Range(0, 3).Select(i => client.CallToolAsync(
+                    "search_plsql", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["text"] = $"KUNDEN_{i}" }, cancellationToken: Ct).AsTask()).ToList();
+                await Wait.UntilAsync(() => Volatile.Read(ref arrived) > 0, "the first call reached the database");
+                await Task.Delay(300, Ct); // room for a second call to start alongside (it did before the fix)
+                gate.SetResult([]);
+
+                var results = await Task.WhenAll(calls);
+
+                Assert.All(results, r => Assert.NotEqual(true, r.IsError));
+                Assert.Equal((3, 1), (Volatile.Read(ref arrived), Volatile.Read(ref most)));
+            }
+        }
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int seen;
+        while ((seen = Volatile.Read(ref target)) < value && Interlocked.CompareExchange(ref target, value, seen) != seen)
+        {
         }
     }
 
