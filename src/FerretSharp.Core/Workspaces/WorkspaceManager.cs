@@ -52,7 +52,7 @@ public sealed class WorkspaceManager : IAsyncDisposable
         }
     }
 
-    /// <summary>Open workspaces in bar order.</summary>
+    /// <summary>Open workspaces in bar order: the pinned ones first (WP-39), each group in its own order.</summary>
     public IReadOnlyList<Workspace> Open
     {
         get
@@ -413,6 +413,46 @@ public sealed class WorkspaceManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// Pins or unpins the workspace (WP-39). A pinned one goes to the end of the pinned ones in front of the bar; an unpinned
+    /// one to the front of the others, right after the pinned ones – where it stood, as far as possible.
+    /// </summary>
+    public void SetPinned(Guid workspaceId, bool pinned)
+    {
+        lock (_lock)
+        {
+            if (Get(workspaceId) is not { } workspace || workspace.IsPinned == pinned)
+            {
+                return;
+            }
+
+            var others = _workspaces.Where(w => w.IsOpen && w.Id != workspaceId && !w.IsPinned).Select(w => w.Order).DefaultIfEmpty(0);
+            var order = pinned ? NextOrder() : others.Min() - 1;
+            Put(workspace with { IsPinned = pinned, Order = order });
+            _saver.Schedule();
+        }
+
+        RaiseChanged();
+    }
+
+    /// <summary>Records the workspace's notes (WP-39), cut to <see cref="Workspace.MaxNotesLength"/>; saved after <see cref="SaveDelay"/>.</summary>
+    public void SetNotes(Guid workspaceId, string notes)
+    {
+        var fitted = Workspace.FitNotes(notes);
+        lock (_lock)
+        {
+            if (Get(workspaceId) is not { } workspace || workspace.Notes == fitted)
+            {
+                return;
+            }
+
+            Put(workspace with { Notes = fitted });
+            _saver.Schedule();
+        }
+
+        RaiseChanged();
+    }
+
+    /// <summary>
     /// Sets or clears the start point of the workspace's data diff (WP-44) with what it compares; saved after
     /// <see cref="SaveDelay"/>. Only the SCN and the tables with their filters, never row values.
     /// </summary>
@@ -546,7 +586,7 @@ public sealed class WorkspaceManager : IAsyncDisposable
 
     private int NextOrder() => _workspaces.Where(w => w.IsOpen).Select(w => w.Order + 1).DefaultIfEmpty(0).Max();
 
-    private List<Workspace> OpenOrdered() => _workspaces.Where(w => w.IsOpen).OrderBy(w => w.Order).ToList();
+    private List<Workspace> OpenOrdered() => _workspaces.Where(w => w.IsOpen).OrderByDescending(w => w.IsPinned).ThenBy(w => w.Order).ToList();
 
     private Workspace? Get(Guid workspaceId) => _workspaces.FirstOrDefault(w => w.Id == workspaceId);
 

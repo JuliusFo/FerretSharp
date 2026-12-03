@@ -26,4 +26,25 @@ public sealed class WorkspaceNameTests
         Assert.Equal("Short", Workspace.FitName(" Short "));
         Assert.False(char.IsHighSurrogate(Workspace.FitName(new string('a', 38) + "😀😀")[^2])); // never inside a pair
     }
+
+    /// <summary>WP-39: notes are free text – kept as typed up to their limit, never cut inside a surrogate pair.</summary>
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("Zeile 1\n  Zeile 2 ", 18)]
+    [InlineData("long", Workspace.MaxNotesLength)]
+    [InlineData("pair", Workspace.MaxNotesLength - 1)]
+    public void Notes_keep_what_was_typed_up_to_their_limit(string? kind, int expectedLength)
+    {
+        var notes = kind switch
+        {
+            "long" => new string('a', Workspace.MaxNotesLength + 5),
+            "pair" => new string('a', Workspace.MaxNotesLength - 1) + "😀",
+            _ => kind,
+        };
+
+        var fitted = Workspace.FitNotes(notes);
+
+        Assert.Equal(expectedLength, fitted.Length);
+        Assert.StartsWith(fitted, notes ?? "", StringComparison.Ordinal);
+    }
 }

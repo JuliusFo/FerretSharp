@@ -503,4 +503,18 @@
   <data name="HintToggleInspector" xml:space="preserve">
     <value>The column of the focused cell in the dock on the right: type, keys, indexes, statistics, use in code. In a table's data view.</value>
   </data>
+  <data name="ActionToggleWorkspaces" xml:space="preserve">
+    <value>Show/hide workspace overview</value>
+    <comment>Shortcut action: opens or closes the workspace overview in the dock on the right</comment>
+  </data>
+  <data name="HintToggleWorkspaces" xml:space="preserve">
+    <value>The workspaces of the shown connection in the dock on the right: tabs, open transaction, last used, notes.</value>
+  </data>
+  <data name="ActionSwitchWorkspace" xml:space="preserve">
+    <value>Switch to workspace {0}</value>
+    <comment>Shortcut action; {0} is the position of the workspace in the bar (1–9)</comment>
+  </data>
+  <data name="HintSwitchWorkspace" xml:space="preserve">
+    <value>The open workspace at this position in the bar; pinned workspaces come first. If you already gave this key to another action or a connection, you keep it there and this action has none.</value>
+  </data>
 </root>

@@ -244,7 +244,17 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
 {
     public const int MaxNameLength = 40;
 
+    /// <summary>The longest note the workspace overview keeps (WP-39); longer text is cut.</summary>
+    public const int MaxNotesLength = 2000;
+
+    /// <summary>Free text of the user about the workspace, shown and edited in the workspace overview (WP-39).</summary>
     public string Notes { get; init; } = "";
+
+    /// <summary>
+    /// Pinned (WP-39): stands in front of the other open workspaces in the bar, so it keeps its Ctrl+1 … 9, and closing it
+    /// asks first. A closed pinned workspace stays pinned and comes back in front.
+    /// </summary>
+    public bool IsPinned { get; init; }
 
     public IReadOnlyList<TabState> Tabs { get; init; } = [];
 
@@ -266,7 +276,7 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
     /// </summary>
     public Workspace Normalized() => this with
     {
-        Notes = Notes ?? "",
+        Notes = FitNotes(Notes),
         Tabs = (Tabs ?? []).OfType<TabState>().Select(tab => tab with
         {
             FilterRows = (tab.FilterRows ?? []).OfType<FilterCondition>().ToList(),
@@ -309,6 +319,26 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
         }
 
         return trimmed[..cut].TrimEnd() + "…";
+    }
+
+    /// <summary>
+    /// <paramref name="notes"/> as kept: null becomes empty, text longer than <see cref="MaxNotesLength"/> is cut – never inside a
+    /// surrogate pair. Line breaks and spaces stay as typed.
+    /// </summary>
+    public static string FitNotes(string? notes)
+    {
+        if (notes is null)
+        {
+            return "";
+        }
+
+        if (notes.Length <= MaxNotesLength)
+        {
+            return notes;
+        }
+
+        var cut = char.IsHighSurrogate(notes[MaxNotesLength - 1]) ? MaxNotesLength - 1 : MaxNotesLength;
+        return notes[..cut];
     }
 
     /// <summary>Trimmed name, or null if it is empty or longer than <see cref="MaxNameLength"/>.</summary>
