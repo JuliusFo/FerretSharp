@@ -81,8 +81,8 @@ public sealed class WindowTheme
         window.Closed += (_, _) =>
         {
             SystemEvents.UserPreferenceChanged -= handler;
-            // If the WebView never came up (runtime missing or broken), AttachWebView did not clear it: programs started
-            // while the app ends (a restart) would still inherit it (code review of WP-95).
+            // If the WebView never came up (runtime missing or broken), AttachWebView did not clear it: other programs
+            // started while the app ends would still inherit it (code review of WP-95).
             Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", null);
         };
     }

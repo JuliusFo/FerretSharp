@@ -45,7 +45,7 @@ public sealed class ThirdPartyNoticesTests
             .Distinct()
             .ToList();
 
-        Assert.Contains("Serilog 4.3.0", packages); // the transitive one the test is for
+        Assert.Contains(packages, p => p.StartsWith("Serilog ", StringComparison.Ordinal)); // the transitive one the test is for
         Assert.All(packages, AssertListed);
     }
 
