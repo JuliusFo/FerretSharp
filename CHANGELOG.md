@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Internal
+- Component tests with bUnit (WP-96): the table picker's keyboard and focus, the Prod badge (a click only asks to unlock) and the settings page following changes while it is shown are now tested by rendering the components – checked by hand until now.
+
 ## [3.73.0] - 2026-12-03
 
 PL/SQL blocks and `CALL` in the SQL editor (WP-94), and a page that draws into its own window – faster hover and

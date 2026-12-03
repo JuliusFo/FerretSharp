@@ -57,7 +57,7 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 | App-Mitschnitt | **EventPipe** + `TraceEvent`, nur in `FerretSharp.AppTrace` (ADR 0023) | Nie Connection-String oder Parameter (`EfEvents`). |
 | C#-Quelltext | **Roslyn**: `Microsoft.CodeAnalysis.CSharp` 5.9 im Core nur für Syntax (ADR 0050), 4.11 im ModelHost (Scripting, .NET 8) | Im ModelHost nie über 4.11 heben (`code-edit.md`). |
 | Oracle | `Oracle.ManagedDataAccess.Core` (23.x), Ziel **19c+** (12.2 sollte gehen) | Rein managed, async mit `CancellationToken`. `OFFSET/FETCH` ab 12c, kein ROWNUM-Fallback. |
-| Tests | **xUnit v3** auf **Microsoft Testing Platform** + NSubstitute; **Testcontainers.Oracle** | Kein VSTest. |
+| Tests | **xUnit v3** auf **Microsoft Testing Platform** + NSubstitute; **Testcontainers.Oracle**; **bUnit** für Komponenten (ADR 0055) | Kein VSTest. bUnit nur für das, was die Komponente selbst entscheidet (`ui-component-tests.md`). |
 | Persistenz | JSON (`System.Text.Json`): schreiben über `AtomicJsonFile`, lesen über `VersionedJsonFile` | Regel je Datei: `docs/architecture.md` 1.7. Polymorphie über `[JsonPolymorphic]`; keine `object`-Properties (werden zu `JsonElement`). |
 | Texte, Secrets | typisierte resx, Englisch (Standard) und Deutsch (ADR 0017); Windows Credential Manager | Credential Manager nur im **App**-Projekt, Core kennt `ISecretStore`. Passwörter nie im JSON. |
 | CI, Distribution | GitHub Actions; **Velopack** (ADR 0024) | `docs/release.md`. |
