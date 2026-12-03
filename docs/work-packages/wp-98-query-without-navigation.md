@@ -23,6 +23,7 @@ Abweichung vom Plan: Der Plan sah für LinqKit lokale Variablen für die Teilaus
 - **`QueryCode.Joins`:** die Schritte über den Context, je ein Satz; die UI zeigt sie als Info über dem Code (`QueryDesignPanel`, `.query-joins`). Neue Hinweise, wenn es nicht geht: Spalte ohne Property (`QueryJoinNoProperty`), Typen nicht vergleichbar (`QueryJoinTypes`), Zeilenvorlage braucht `db` (`QueryTemplateContext`).
 - **`ClrModelMapping.EntitiesOf`, `TablePresentation.Of`:** Werte und Bedingungen eines Knotens laufen über die Properties der Entity, die die Navigation hat.
 - Tests: `QueryCodeTests` (alles ohne Navigation mit LinqKit, „einmal lesen“ und ohne LinqKit, Parameter neben `db` und gemischte Schritte, fehlende Property und unpassende Typen, beide Fälle beim Finden der Navigation), `QueryDesignTests.Without_navigations_linq_reads_through_the_context_and_finds_the_same_rows` (Konsole des Beispielprojekts gegen das SQL, auch „einmal lesen“).
+- E2E (2026-12-03, Testinstanz mit eigener Beispiel-DB, echte Klicks): MITARBEITER mit gewähltem Kind AUFTRAG über `Auftrag.Bearbeiter` (Mitarbeiter hat keine Navigation zu den Aufträgen) – Info-Zeile über dem Code, `Projection(AppDbContext db)` mit `using FerretSharp.SampleModel.Data;` in beiden Formen; ohne LinqKit in der LINQ-Konsole ausgeführt: 40 Zeilen wie die Vorschau aus dem SQL, Log ohne Warnungen.
 
 ## Offen
 
