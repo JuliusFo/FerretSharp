@@ -89,7 +89,7 @@
     <comment>Help on scripts in the cell menu</comment>
   </data>
   <data name="Scripts_CellOtherTable" xml:space="preserve">
-    <value>The same key in another table – ORDERS.CUSTOMER_ID beside CUSTOMER.CUSTOMER_ID – reaches the target only through a relationship: a foreign key, a manual relationship or a navigation in the C# model. Equal column names alone don't link two columns. Without a relationship, give the parameter a second @target line: a parameter may have several targets, and the script shows at each of them.</value>
+    <value>The same key in another table – ORDERS.CUSTOMER_ID beside CUSTOMER.CUSTOMER_ID – reaches the target only through a relationship FerretSharp knows, such as a foreign key or a relationship in the C# model; equal column names alone do not link two columns. Without one, give the parameter a second @target line: a parameter may have several targets, and the script shows at each of them. Point a target at the column the values come from, usually the primary key; hover the line to see where the script shows.</value>
     <comment>Help on scripts in the cell menu: a column with the same values in another table; @target is code</comment>
   </data>
   <data name="Scripts_SaveTitle" xml:space="preserve">

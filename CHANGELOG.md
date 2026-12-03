@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 - *Build query* in the relationship view (WP-97): a click on a table opens a card at it to tick its columns – with a search, *chosen only*, the next relationship to take and, for a table the query reaches over several ways, a choice of the way; a table not yet in the query offers the ways into it. The side panel is gone: a dock below the diagram spans the whole width with *Selection* (every table of the query with its values and their names, conditions and order), LINQ, SQL and the preview. Drag its top edge to make it taller, or show it large without the diagram. The table itself opens from the context menu while building a query.
-- The help on SQL scripts now explains that a column with the same values in another table reaches a script's target only through a relationship – equal column names don't link two columns – and that a parameter may have several `@target` lines instead.
+- The help on SQL scripts now explains that a column with the same values in another table reaches a script's target only through a relationship – equal column names do not link two columns – and that a parameter may have several `@target` lines instead.
 
 ### Fixed
 - After the page reloaded itself following a crash of its renderer, no tab opened any more (*+ SQL*, opening a table) and the tabs open before were gone. The page now takes over the open connections with their workspaces and tabs.
