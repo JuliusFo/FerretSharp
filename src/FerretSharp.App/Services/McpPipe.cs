@@ -36,7 +36,8 @@ internal static class McpPipe
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine(
-                $"FerretSharp is not running for the data folder {paths.Root}, or its MCP server is off (Settings > Agents). Start FerretSharp and switch it on.");
+                // No path: the agent passes this on to its model's provider (review WP-99).
+                $"FerretSharp is not running for this data folder, its MCP server is off (Settings > Agents), or {McpPipeServer.MaxAgents} agents are already connected. Start FerretSharp and switch the server on.");
             return 1;
         }
 
@@ -82,10 +83,17 @@ internal sealed class McpPipeServer(
                 using var on = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 logger.LogInformation("MCP server listening");
                 var listening = ListenAsync(on.Token);
-                // Off again: end the sessions and stop listening.
-                while (settings.Current.AgentServer && !stoppingToken.IsCancellationRequested)
+                // Off again: end the sessions and stop listening. The task is read before the setting: a change in between
+                // completes it, else the loop would wait on the next one while the server stays on (review WP-99).
+                while (true)
                 {
-                    await Volatile.Read(ref _changed).Task.WaitAsync(stoppingToken).ConfigureAwait(false);
+                    var next = Volatile.Read(ref _changed).Task;
+                    if (!settings.Current.AgentServer || stoppingToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
+                    await next.WaitAsync(stoppingToken).ConfigureAwait(false);
                 }
 
                 await on.CancelAsync().ConfigureAwait(false);
