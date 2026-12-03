@@ -239,7 +239,7 @@ Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen
 
 - E2E für den DDL-Vorschlag des Schema-Vergleichs: Die Beispiel-DB hat nur ein Schema; eine Option in `New-SampleDb.ps1` für weitere Benutzer mit abweichenden Tabellen gäbe vergleichbare Seiten ohne Handarbeit (in `small-compare-ddl-selection` per sysdba-Skript im Container von Hand angelegt).
 - Web-Host (`FerretSharp.DevHost`, Blazor Server) mit Fake-Daten, um die UI im Browser mit Hot Reload zu entwickeln und automatisiert zu prüfen.
-- bUnit-Tests für UI-Komponenten.
+- bUnit-Tests für UI-Komponenten. Eingeplant als WP-96 (Plan vom Nutzer am 2026-12-03 angefordert), `docs/roadmap.md`.
 
 ## Wartet auf den Nutzer oder Kollegen
 

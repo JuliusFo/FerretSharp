@@ -137,5 +137,19 @@ Branch `wp/94-plsql-execute`. Feature-Wunsch an den Nutzer (2026-12-02); Backlog
   - **Stufe 2 – Prozedur aufrufen:** Parameter-Dialog aus `PlSqlSubprogram`, der Block entsteht in `Core/Query` mit Binds; OUT-Werte, `SYS_REFCURSOR` als Grid; zuerst nur skalare Typen. Läuft über denselben Weg (`ExecutePlSqlAsync`).
   - Kompilieren (`CREATE OR REPLACE PROCEDURE/PACKAGE…`) läuft über den Schemaweg ohne Transaktion und bleibt eine eigene Stufe im Backlog.
 
+### WP-96 Komponententests mit bUnit
+Branch `wp/96-bunit`. Backlog „Tests“ (bUnit-Tests für UI-Komponenten); ADR 0004 nennt bUnit als Option. Plan vom Nutzer am 2026-12-03 angefordert und hier eintragen lassen; **die Einzelheiten sind Vorschlag (nicht bestätigt)** und werden beim Start abgestimmt.
+- **Warum:** `UI.Tests` prüft die State-Klassen (über `TestApp`) und das CSS statisch, E2E die ganze App – die Komponente selbst (Tastatur, bedingtes Rendern, Parameter, Logik im `@code`-Block; rund 200 `.razor`-Dateien) prüft niemand. Zwei Protokolle nennen das als Lücke: `small-fk-target-picker.md` Punkt 5 (Enter im Suchfeld, „nicht ohne Rendern prüfbar (kein bUnit)“) und `wp-66-connection-groups.md` Punkt 12 (Einstellungsseite ohne Komponententest, von Hand prüfen). Mit bUnit gilt „Test scheitert ohne den Fix“ auch für Funde in Komponenten.
+- **Grenzen:** JS läuft nicht (Interop gemockt) – AG Grid, Monaco, Drag & Drop, alles in `wwwroot/js` bleibt bei `node:test` und E2E; kein Layout/CSS, keine Fokusgrenze WPF/WebView, keine Host-Themen (WP-95).
+- **1. Machbarkeit zuerst:** `bunit` 2.x (2.15.2) in `Directory.Packages.props` und ins bestehende `tests/FerretSharp.UI.Tests` (kein neues Projekt; die CI führt es schon aus, mit Abdeckung und unter Linux). Ein einfacher Render-Test prüft xUnit v3 4.0.3 auf Microsoft Testing Platform und `-warnaserror`. Hakt es, Stopp und Rückfrage vor Umgehungen.
+- **2. Testhilfe:** eine kleine Klasse (z. B. `ComponentTest`) mit `BunitContext`; JS-Interop locker, gezielte Antworten nur, wo eine Komponente Werte erwartet (`MenuButton` → `placeBelow` liefert `double[]`); Dienste aus `TestApp` statt einer zweiten Verdrahtung; Sprache über `UiCulture`, damit ein Test auf Deutsch und Englisch rendern kann.
+- **3. Erste Tests, nur Komponenten mit belegter Lücke:**
+  - `Schema/TablePicker`: Enter direkt nach dem Tippen nimmt die erste Zeile zum aktuellen Text (Fix kurz zurücknehmen, Test muss scheitern); Vorschläge oben, Leertext.
+  - `Shell/WorkspaceBadge`: Prod-Profil mit Schreibschutz zeigt „PROD · READ-ONLY“ als Knopf, Klick entsperrt nur den aktiven Workspace, ein beschreibbares Profil zeigt keinen Knopf – die erste UI-seitige Absicherung der Prod-Markierung.
+  - die Einstellungsseite aus WP-66 (Punkte 2 und 6; welche Komponente genau, steht im Protokoll).
+  - Regel: Verhalten prüfen (Element finden, Event auslösen, Ergebnis prüfen), keine Markup-Snapshots.
+- **4. Doku:** ADR 0055 (bUnit als Werkzeug für Komponententests, samt Grenzen); Stack-Tabelle in `CLAUDE.md` („Tests“ um bUnit ergänzen); Regel in `.claude/rules/` mit `paths` auf `tests/FerretSharp.UI.Tests/**` (wann bUnit statt State-Test, JS-Interop-Fallen, keine Snapshots); Protokoll `wp-96-bunit.md` mit Zeile im Index, Nachträge in den beiden Protokollen oben; Backlog-Zeile entfernen; `CHANGELOG.md` unter „Unreleased“ (intern, kein Eintrag in `features.md`).
+- Offen: eigenes Release nur dafür (Vorschlag: nein, wartet auf das nächste); Umfang (Vorschlag: nur diese drei Komponenten, weitere Tests künftig, wenn ein Review-Fund eine Komponente betrifft).
+
 ## Offene UX-Fragen
 (keine)
