@@ -20,10 +20,13 @@ internal static class LinkPipe
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(3);
 
     /// <summary>The pipe of a data folder: its full path hashed (a path may hold characters a pipe name may not).</summary>
-    public static string NameOf(AppPaths paths)
+    public static string NameOf(AppPaths paths) => "FerretSharp.Links." + HashOf(paths);
+
+    /// <summary>A data folder's part of a pipe name (links here, the MCP server in <see cref="McpPipe"/>).</summary>
+    public static string HashOf(AppPaths paths)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(paths.Root).TrimEnd('\\').ToUpperInvariant()));
-        return "FerretSharp.Links." + Convert.ToHexString(hash, 0, 12);
+        return Convert.ToHexString(hash, 0, 12);
     }
 
     /// <summary>Sends <paramref name="link"/> to the running instance; false if none listens (or it did not take it in time).</summary>

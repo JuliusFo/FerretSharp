@@ -1,0 +1,104 @@
+using System.IO.Pipelines;
+using System.Text.Json;
+using FerretSharp.Core.Agent;
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Schema;
+using FerretSharp.Mcp;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using NSubstitute;
+
+namespace FerretSharp.Core.Tests.Agent;
+
+/// <summary>
+/// The MCP server of WP-99 as an agent meets it: the SDK's own client over a pair of in-memory streams, as the app's pipe
+/// carries them. What the tools answer is <see cref="AgentToolboxTests"/>; here the protocol, the errors and the log.
+/// </summary>
+public sealed class FerretMcpServerTests
+{
+    private static readonly string[] ExpectedTools =
+        ["list_connections", "find_objects", "describe_table", "paths_between", "get_ddl", "plsql_source", "search_plsql", "model_report", "column_usage"];
+
+    private readonly AgentCallLog _log = new();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<AgentToolbox> ToolboxAsync()
+    {
+        var reader = Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync("APP", Arg.Any<CancellationToken>()).Returns([new TableSummary("APP", "KUNDEN", TableKind.Table)]);
+        reader.GetSynonymTargetsAsync("APP", Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
+        reader.GetPlSqlObjectsAsync("APP", Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        var schema = new SchemaCache(reader, "APP");
+        await schema.LoadAsync(Ct);
+        var profile = new ConnectionProfile(Guid.NewGuid(), "erp-dev", ConnectionKind.Dev, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
+            AgentAccess: AgentAccess.Schema);
+        var connections = Substitute.For<IAgentConnections>();
+        connections.Open.Returns([new AgentConnection(profile, schema, "19.0", null, null, null)]);
+        return new AgentToolbox(connections);
+    }
+
+    /// <summary>Starts the server on in-memory streams and connects the SDK's client to it.</summary>
+    private async Task<(McpClient Client, Task Server, CancellationTokenSource Stop)> ConnectAsync()
+    {
+        var toServer = new Pipe();
+        var toClient = new Pipe();
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var server = new FerretMcpServer(await ToolboxAsync(), _log).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream(), stop.Token);
+        var client = await McpClient.CreateAsync(new StreamClientTransport(toServer.Writer.AsStream(), toClient.Reader.AsStream()), cancellationToken: Ct);
+        return (client, server, stop);
+    }
+
+    [Fact]
+    public async Task An_agent_sees_read_only_tools_and_gets_json_and_the_log_counts_it_as_long_as_it_is_connected()
+    {
+        var (client, server, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var tools = await client.ListToolsAsync(cancellationToken: Ct);
+                var result = await client.CallToolAsync("list_connections", new Dictionary<string, object?>(), cancellationToken: Ct);
+
+                Assert.Equal(ExpectedTools, tools.Select(t => t.Name));
+                Assert.All(tools, t => Assert.True(t.ProtocolTool.Annotations is { ReadOnlyHint: true, DestructiveHint: false }));
+                Assert.NotEqual(true, result.IsError);
+                using var json = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+                Assert.Equal(("erp-dev", "schema"), (json.RootElement[0].GetProperty("name").GetString(), json.RootElement[0].GetProperty("access").GetString()));
+                Assert.Equal((1, 1), (_log.Sessions, _log.Total));
+            }
+
+            // Switching the server off ends the session quietly (the in-memory streams stay open when the client goes).
+            await stop.CancelAsync();
+            await server.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        }
+
+        Assert.Equal(0, _log.Sessions);
+    }
+
+    [Theory]
+    [InlineData("describe_table", "{\"connection\":\"erp-prod\",\"table\":\"KUNDEN\"}", "No connection \"erp-prod\" is open", "KUNDEN")]
+    [InlineData("find_objects", "{\"connection\":\"erp-dev\",\"query\":\"KUN\",\"limit\":\"ten\"}", "\"limit\" must be an integer", "KUN")]
+    public async Task A_call_that_cannot_be_answered_comes_back_as_a_tool_error_and_is_logged_with_its_subject(
+        string tool, string arguments, string message, string subject)
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var args = JsonSerializer.Deserialize<Dictionary<string, object?>>(arguments)!;
+
+                var result = await client.CallToolAsync(tool, args, cancellationToken: Ct);
+
+                Assert.True(result.IsError);
+                Assert.Contains(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+                var call = Assert.Single(_log.Calls);
+                Assert.Equal((tool, subject), (call.Tool, call.Subject));
+                Assert.Contains(message, call.Error, StringComparison.Ordinal);
+            }
+        }
+    }
+}

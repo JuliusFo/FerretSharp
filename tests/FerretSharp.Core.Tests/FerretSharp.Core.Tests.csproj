@@ -35,6 +35,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FerretSharp.Core\FerretSharp.Core.csproj" />
+    <!-- The MCP server for agents (WP-99): platform-neutral like the Core, so its protocol tests run on Linux too. -->
+    <ProjectReference Include="..\..\src\FerretSharp.Mcp\FerretSharp.Mcp.csproj" />
     <!-- Built first, started by the ModelHost process tests (R4b); not referenced as an assembly. -->
     <ProjectReference Include="..\FerretSharp.FakeModelHost\FerretSharp.FakeModelHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>

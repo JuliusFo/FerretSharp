@@ -187,6 +187,11 @@ public partial class App : Application
         builder.Services.AddSingleton<AppTraceService>();
         // Server load (WP-75, ADR 0045): a session of its own per shown page, the history per connection for the run.
         builder.Services.AddSingleton<ServerLoadService>();
+        // Agents over MCP (WP-99, ADR 0058): the tools see the open connections; the pipe exists only while the setting is on.
+        builder.Services.AddSingleton<FerretSharp.Core.Agent.AgentCallLog>();
+        builder.Services.AddSingleton<FerretSharp.Core.Agent.IAgentConnections, AgentConnections>();
+        builder.Services.AddSingleton<FerretSharp.Core.Agent.AgentToolbox>();
+        builder.Services.AddHostedService<McpPipeServer>();
         builder.Services.AddScoped<ClrModelManager>();
         builder.Services.AddScoped<PresentationService>();
         builder.Services.AddScoped<LinqConsoleService>();
