@@ -49,7 +49,7 @@ public class QueryCodeTests
 
     /// <summary>The model: every table but NOTIZ has an entity; POSITION → ARTIKEL has no inverse navigation.</summary>
     /// <param name="change">Changes the entities first (WP-98: navigations taken away, a second entity on a table).</param>
-    private static async Task<ClrModelMapping> MappingAsync(Func<EntityExport[], EntityExport[]>? change = null)
+    private static async Task<ClrModelMapping> MappingAsync(Func<EntityExport[], EntityExport[]>? change = null, string contextType = "Shop.Data.ShopContext")
     {
         var reader = Substitute.For<ISchemaReader>();
         reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[.. Tables.Values.Select(t => t.Table)]);
@@ -79,7 +79,7 @@ public class QueryCodeTests
             Entity("Artikel", "ARTIKEL", null, [Property("Id", "int", "ID"), Property("Name", "string", "NAME")], ["Id"], []),
         };
         return await ClrModelMapping.BuildAsync(
-            new ModelExport(1, "8.0.0", "Shop.Data.ShopContext", "options", null, change?.Invoke(entities) ?? entities), schema, TestContext.Current.CancellationToken);
+            new ModelExport(1, "8.0.0", contextType, "options", null, change?.Invoke(entities) ?? entities), schema, TestContext.Current.CancellationToken);
     }
 
     /// <summary>The entities with the navigations of the named entity's keys taken away (only the FK properties are left).</summary>
@@ -96,8 +96,8 @@ public class QueryCodeTests
     private static QueryNodeState Columns(QueryNodeState node, params string[] columns) => node with { Columns = [.. columns.Select(c => new QueryColumn(c))] };
 
     private static async Task<QueryCode> BuildAsync(
-        QueryDesignState state, QueryCodeOptions? options = null, Func<EntityExport[], EntityExport[]>? change = null) =>
-        QueryCodeBuilder.Build(QueryDesign.Resolve(Auftrag.Table.Ref, state, Graph), await MappingAsync(change), t => Tables[t],
+        QueryDesignState state, QueryCodeOptions? options = null, Func<EntityExport[], EntityExport[]>? change = null, string contextType = "Shop.Data.ShopContext") =>
+        QueryCodeBuilder.Build(QueryDesign.Resolve(Auftrag.Table.Ref, state, Graph), await MappingAsync(change, contextType), t => Tables[t],
             options ?? QueryCodeOptions.For("Auftrag"));
 
     /// <summary>The sample model without the navigations to the customer and the positions and from a position to its article.</summary>
@@ -479,6 +479,39 @@ public class QueryCodeTests
         Assert.Equal("int db2 = 5;", code.Variables);
         Assert.DoesNotContain("ShopContext", code.Code, StringComparison.Ordinal);
         Assert.Empty(code.Joins);
+    }
+
+    /// <summary>
+    /// Review WP-98: the context type comes from the model – a model file is foreign input, and its check lets spaces through
+    /// (generic types): <c>static Firma.Helpers.Ctx</c> would give <c>using static Firma.Helpers;</c>. Only dotted names
+    /// go into the code, a nested type as <c>Outer.Inner</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("static Shop.Util.Helpers.Ctx", false)]
+    [InlineData("Shop.Data.ShopContext<int>", false)]
+    [InlineData("Shop.Data.Outer+ShopContext", true)]
+    public async Task Steps_through_the_context_need_a_context_type_that_is_a_c_sharp_name(string contextType, bool valid)
+    {
+        var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"))
+            .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => Columns(n, "NAME"));
+
+        using (UiCulture.Use("en"))
+        {
+            var code = await BuildAsync(state, change: e => WithoutNavigations(e, "Auftrag", inverse: false), contextType: contextType);
+
+            if (valid)
+            {
+                Assert.Contains("using Shop.Data;", code.Code, StringComparison.Ordinal);
+                Assert.Contains("Projection(Outer.ShopContext db)", code.Code, StringComparison.Ordinal);
+                Assert.Empty(code.Notes);
+            }
+            else
+            {
+                Assert.Equal([$"AUFTRAG → KUNDE: relationship FK_AUFTRAG_KUNDE has no navigation, and the context type {contextType} is no C# name to read through – only in the SQL."], code.Notes);
+                Assert.DoesNotContain("using Shop", code.Code, StringComparison.Ordinal);
+                Assert.Empty(code.Joins);
+            }
+        }
     }
 
     [Theory]

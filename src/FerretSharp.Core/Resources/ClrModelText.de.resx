@@ -378,6 +378,9 @@
   <data name="QueryJoinTypes" xml:space="preserve">
     <value>{0}: Die Beziehung {1} hat keine Navigation, und {2} und {3} lassen sich in C# nicht vergleichen – nur im SQL.</value>
   </data>
+  <data name="QueryJoinContextType" xml:space="preserve">
+    <value>{0}: Die Beziehung {1} hat keine Navigation, und der Context-Typ {2} ist kein C#-Name, über den sich lesen ließe – nur im SQL.</value>
+  </data>
   <data name="QueryTemplateContext" xml:space="preserve">
     <value>Einige Werte lesen über den Context: Die Zuordnungszeilen geben ihn als {0} weiter – dort deklarieren ({1}).</value>
   </data>

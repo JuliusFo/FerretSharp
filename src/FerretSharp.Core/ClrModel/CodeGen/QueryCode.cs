@@ -329,6 +329,15 @@ public static class QueryCodeBuilder
                 return;
             }
 
+            // The type goes into a using and the members' heads – from a model file it is foreign input (review WP-98).
+            var (contextName, contextNamespace) = ContextType();
+            if (!IsNamespace(contextName) || contextNamespace.Length > 0 && !IsNamespace(contextNamespace))
+            {
+                Note(TextFormat.Format(ClrModelText.QueryJoinContextType, label, relation.Name, _mapping.Model.ContextType));
+                _nodes[node] = Unavailable;
+                return;
+            }
+
             var pairs = new List<(PropertyExport Own, PropertyExport Other)>();
             for (var i = 0; i < ownColumns.Count; i++)
             {
