@@ -531,4 +531,10 @@
   <data name="Settings_FilterStartCondition" xml:space="preserve">
     <value>SQL-Bedingung</value>
   </data>
+  <data name="Settings_PreviewTabs" xml:space="preserve">
+    <value>Vorschau-Tabs bei FK-Sprüngen</value>
+  </data>
+  <data name="Settings_PreviewTabsHint" xml:space="preserve">
+    <value>Ein Sprung zu verweisenden oder referenzierten Zeilen öffnet einen Vorschau-Tab mit kursivem Titel. Der nächste Sprung aus ihm ersetzt ihn, bis du ihn anfasst – Filter, Sortierung, eine andere Ansicht, eine Bearbeitung, Anheften oder ein Doppelklick auf den Titel behalten ihn. Ctrl+Klick öffnet immer einen festen Tab.</value>
+  </data>
 </root>

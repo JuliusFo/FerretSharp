@@ -517,4 +517,11 @@
   <data name="HintSwitchWorkspace" xml:space="preserve">
     <value>The open workspace at this position in the bar; pinned workspaces come first. If you already gave this key to another action or a connection, you keep it there and this action has none.</value>
   </data>
+  <data name="ActionReopenClosedTab" xml:space="preserve">
+    <value>Reopen closed tab</value>
+    <comment>Shortcut action (WP-90): the last tab closed in the active workspace comes back</comment>
+  </data>
+  <data name="HintReopenClosedTab" xml:space="preserve">
+    <value>The last tab closed in this workspace comes back with its filters, view or text – up to 20, while the app runs.</value>
+  </data>
 </root>

@@ -228,14 +228,27 @@ public sealed partial class ShellState
         foreach (var tab in _workspaces.SelectMany(w => w.TableTabs))
         {
             tab.DropStaleStructure();
+            tab.LeavePreviewIfTouched(); // WP-90: an edit, a pin, an applied filter …
         }
 
         Changed?.Invoke();
         Dirty?.Invoke();
     }
 
-    /// <summary>Tab state changed (see <see cref="Dirty"/>); no re-render.</summary>
-    public void MarkDirty() => Dirty?.Invoke();
+    /// <summary>
+    /// Tab state changed (see <see cref="Dirty"/>); no re-render – unless a preview tab was touched by it (WP-90: sorted),
+    /// whose title then loses its italics.
+    /// </summary>
+    public void MarkDirty()
+    {
+        if (_workspaces.SelectMany(w => w.TableTabs).Any(t => t.IsPreview && t.LeavePreviewIfTouched()))
+        {
+            NotifyChanged();
+            return;
+        }
+
+        Dirty?.Invoke();
+    }
 
     /// <param name="group">The group the new connection starts in (WP-66); none by default.</param>
     public void NewConnection(string? group = null) => Set(() => ConnectionDialog = new(ConnectionDialogMode.New, null, group));

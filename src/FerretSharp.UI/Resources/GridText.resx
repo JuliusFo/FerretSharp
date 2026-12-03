@@ -1985,4 +1985,20 @@
     <value>The PL/SQL block ended the transaction: pending edits of {0} written row(s) (inserted, deleted or with a changed key) were dropped with them.</value>
     <comment>{0} = number of rows</comment>
   </data>
+  <data name="FkJump_KeepOpenHint" xml:space="preserve">
+    <value>Ctrl+click: a tab of its own that the next jump does not replace.</value>
+    <comment>Last line of an FK jump tooltip (WP-90): the jump opens a preview tab, Ctrl+click one that stays</comment>
+  </data>
+  <data name="Trail_Label" xml:space="preserve">
+    <value>Way of FK jumps</value>
+    <comment>Accessible name of the trail above the grid (WP-90)</comment>
+  </data>
+  <data name="Trail_GoTo" xml:space="preserve">
+    <value>Go to {0}</value>
+    <comment>Tooltip of a link of the FK jump trail (WP-90); {0} = table with its filters</comment>
+  </data>
+  <data name="Trail_Closed" xml:space="preserve">
+    <value>{0} – no longer open</value>
+    <comment>Tooltip of a link of the FK jump trail that leads nowhere: its tab was closed, or replaced on a place outside the trail (WP-90, review); {0} = table with its filters</comment>
+  </data>
 </root>

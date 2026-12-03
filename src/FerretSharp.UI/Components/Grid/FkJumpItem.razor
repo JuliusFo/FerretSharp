@@ -6,7 +6,7 @@
 @using FerretSharp.Core.Schema
 
 <button class="menu-item ctx-jump @(OneLine ? "one-line" : "") @(Related ? "related" : "") @(Count is FkCount.Done { Count: 0 } ? "no-rows" : "")"
-        disabled="@(!Jump.IsAvailable)" title="@Tooltip" @onclick="() => OnJump.InvokeAsync(Jump)"
+        disabled="@(!Jump.IsAvailable)" title="@Tooltip" @onclick="e => OnJump.InvokeAsync(new FkJumpClick(Jump, e.CtrlKey))"
         @onmouseenter="() => OnEnter.InvokeAsync(Jump)" @onmouseleave="() => OnLeave.InvokeAsync(Jump)"
         @onfocus="() => OnEnter.InvokeAsync(Jump)" @onblur="() => OnLeave.InvokeAsync(Jump)">
     <span class="ctx-arrow">@(Jump.Direction == JumpDirection.Outgoing ? Icons.ArrowRight : Icons.ArrowLeft)</span>
@@ -74,7 +74,7 @@
     public bool OneLine { get; set; }
 
     [Parameter]
-    public EventCallback<FkJump> OnJump { get; set; }
+    public EventCallback<FkJumpClick> OnJump { get; set; }
 
     /// <summary>The mouse or the focus is on the entry (counting on hover, <see cref="FkCountMode.OnHover"/>).</summary>
     [Parameter]

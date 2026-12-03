@@ -197,10 +197,10 @@
         await Grid.FocusRowAsync(target, keepFocus: true, select: true);
     }
 
-    private void Jump(FkJump jump)
+    private void Jump(FkJumpClick click)
     {
         _incoming.Cancel();
-        Shell.OpenFiltered(FkTargets.SummaryOf(Active, jump.Table), jump.Filters);
+        Shell.Jump(FkTargets.SummaryOf(Active, click.Jump.Table), click.Jump.Filters, click.KeepOpen);
     }
 
     private Task Copy(FormField field) => Grid.CopyValueAsync(field.Info, field.Raw);

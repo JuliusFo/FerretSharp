@@ -22,6 +22,11 @@
                     Value="Settings.Current.LoadRows" OnChange="mode => UpdateAsync(s => s with { LoadRows = mode })">
         <Hint>@SettingsViewText.Settings_LoadRowsHint</Hint>
     </SettingsChoice>
+    @* WP-90: FK jumps open preview tabs that the next jump out of them replaces. *@
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.PreviewTabs" Label="@SettingsViewText.Settings_PreviewTabs" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.PreviewTabs" OnChange="on => UpdateAsync(s => s with { PreviewTabs = on })">
+        <Hint>@SettingsViewText.Settings_PreviewTabsHint</Hint>
+    </SettingsChoice>
     <SettingsChoice TValue="FilterStart" Filter="Filter" Key="SettingKey.FilterStart" Label="@SettingsViewText.Settings_FilterStart" Options="SettingsOptions.FilterStarts"
                     Value="Settings.Current.FilterStart" OnChange="start => UpdateAsync(s => s with { FilterStart = start })">
         <Hint>@SettingsViewText.Settings_FilterStartHint</Hint>

@@ -110,7 +110,7 @@
 
         @foreach (var jump in Field.Jumps.Where(j => j.IsAvailable))
         {
-            <button class="link-btn ff-jump" title="@($"{jump.Condition}\n{FkTargets.Tooltip(jump)}")" @onclick="() => OnJump(jump)">
+            <button class="link-btn ff-jump" title="@($"{jump.Condition}\n{FkTargets.Tooltip(jump)}")" @onclick="e => OnJump(new FkJumpClick(jump, e.CtrlKey))">
                 @Icons.ArrowRight @TableLabel(jump.Table)@(jump.ForeignKey.Source == FkSource.ClrModel ? " (C#)" : "")
             </button>
         }
@@ -169,7 +169,7 @@
     public Action<int> OnDiscard { get; set; } = null!;
 
     [Parameter, EditorRequired]
-    public Action<FkJump> OnJump { get; set; } = null!;
+    public Action<FkJumpClick> OnJump { get; set; } = null!;
 
     /// <summary>Opens the LOB editor; null where there is none (a query result, WP-56): the preview is shown like any value.</summary>
     [Parameter]

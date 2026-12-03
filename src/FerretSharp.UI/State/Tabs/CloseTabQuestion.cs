@@ -16,7 +16,10 @@ public enum CloseTabLoss
     /// <summary>The draft of the table designer (WP-23): a table tab in edit mode, a new table.</summary>
     TableDraft,
 
-    /// <summary>The text of a SQL or LINQ tab.</summary>
+    /// <summary>
+    /// Keys typed into a SQL or LINQ tab's editor that the tab does not know of yet (its debounce): "Reopen closed tab"
+    /// (WP-90) would bring the tab back without them. Its text alone is no loss any more – reopening brings it back.
+    /// </summary>
     EditorText,
 }
 
@@ -32,11 +35,9 @@ public sealed record CloseTabQuestion(WorkspaceTab Tab, CloseTabLoss Loss)
         TableTab { Changes.PendingCount: > 0 } => new(tab, CloseTabLoss.PendingChanges),
         TableTab { Designer.Draft.HasChanges: true } or NewTableTab { Designer.HasChanges: true } => new(tab, CloseTabLoss.TableDraft),
         TableTab when typedValue => new(tab, CloseTabLoss.TypedValue),
-        // A script tab without changes of its own loses nothing: its text is in the file (WP-77, decision of the user) –
-        // unless keys were typed the tab does not know of yet (review WP-77).
-        SqlTab { Script: not null, ScriptChanged: false } when !typedValue => null,
-        SqlTab sql when !string.IsNullOrWhiteSpace(sql.Text) => new(tab, CloseTabLoss.EditorText),
-        LinqTab linq when !string.IsNullOrWhiteSpace(linq.Code) => new(tab, CloseTabLoss.EditorText),
+        // The text of a SQL or LINQ tab comes back with "Reopen closed tab" (WP-90, decision of the user 2026-12-03): asked
+        // only for keys its editor has not reported yet (review WP-77), which reopening would not bring back.
+        SqlTab or LinqTab when typedValue => new(tab, CloseTabLoss.EditorText),
         _ => null,
     };
 }

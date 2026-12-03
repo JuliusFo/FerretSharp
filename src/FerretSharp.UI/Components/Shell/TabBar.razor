@@ -104,6 +104,10 @@
             <button class="menu-item" disabled="@(!Shell.Tabs.Any(t => !t.Pinned))" @onclick="() => CloseFromMenu(TabCloseScope.All)">
                 @ShellText.TabMenu_CloseAll <Kbd Action="ShortcutAction.CloseAllTabs" />
             </button>
+            @* WP-90: the last tab closed in this workspace, with its filters, view or text. *@
+            <button class="menu-item" disabled="@(!Shell.CanReopenClosedTab)" title="@SettingsText.HintReopenClosedTab" @onclick="ReopenFromMenu">
+                @SettingsText.ActionReopenClosedTab <Kbd Action="ShortcutAction.ReopenClosedTab" />
+            </button>
         </div>
     </PopoverMenu>
 }
@@ -111,6 +115,7 @@
 @code {
     private string? Tooltip(WorkspaceTab tab) => tab switch
         {
+            TableTab { IsPreview: true } table => TabTooltip(table) + Environment.NewLine + ShellText.TabBar_PreviewTitle, // WP-90
             TableTab table => TabTooltip(table),
             PlSqlTab plSql => TextFormat.Format(ShellText.TabBar_PlSqlTitle, ExplorerList.KindLabel(plSql.Unit.Kind), plSql.Unit.Owner, plSql.Unit.Name),
             NewTableTab => ShellText.TabBar_NewTableTitle,
@@ -128,7 +133,7 @@
 
     /// <summary>One tab, in the pinned group or after it.</summary>
     private RenderFragment TabItem(WorkspaceTab tab) =>
-        @<div class="tab @KindClass(tab) @(tab == Shell.ActiveTab ? "active" : "") @(tab.Pinned ? "pinned" : "")" title="@Tooltip(tab)" data-drop="@tab.Id"
+        @<div class="tab @KindClass(tab) @(tab == Shell.ActiveTab ? "active" : "") @(tab.Pinned ? "pinned" : "") @(tab is TableTab { IsPreview: true } ? "preview" : "")" title="@Tooltip(tab)" data-drop="@tab.Id"
              @onclick="e => OnClick(e, tab)" @onmouseup="e => CloseOnMiddleClick(e, tab)" @onpointerdown="e => DragAsync(tab, e)"
              @oncontextmenu="e => OpenMenuAsync(e, tab)" @oncontextmenu:preventDefault="true">
             @switch (tab)
@@ -269,15 +274,25 @@
     };
 
     /// <summary>
-    /// Double click renames a SQL or LINQ tab. Not via @@ondblclick: in the WPF host a real double click never fires it
-    /// (see .claude/rules/ui.md, like the workspace chips).
+    /// Double click renames a SQL or LINQ tab and keeps a preview tab (WP-90). Not via @@ondblclick: in the WPF host a real double
+    /// click never fired it (see .claude/rules/ui.md, like the workspace chips).
     /// </summary>
     private void OnClick(MouseEventArgs e, WorkspaceTab tab)
     {
         Shell.ActivateTab(tab);
-        if (tab is ITitledTab && e.Detail >= 2)
+        if (e.Detail < 2)
         {
-            _renaming = tab;
+            return;
+        }
+
+        switch (tab)
+        {
+            case ITitledTab:
+                _renaming = tab;
+                break;
+            case TableTab table:
+                Shell.KeepTab(table);
+                break;
         }
     }
 
@@ -369,6 +384,12 @@
         }
     }
 
+    private void ReopenFromMenu()
+    {
+        _menu = null;
+        Shell.ReopenClosedTab();
+    }
+
     private void TogglePinFromMenu()
     {
         if (_menu is { } menu)
@@ -395,8 +416,8 @@
     private async Task CloseAsync(WorkspaceTab tab)
     {
         var cellEditing = false;
-        // A script tab without changes .NET knows of asks too if its editor still holds keys (review WP-77).
-        if (tab is TableTab or SqlTab { Script: not null } && tab == Shell.ActiveTab)
+        // A SQL or LINQ tab asks only if its editor still holds keys (review WP-77): its text comes back by reopening (WP-90).
+        if (tab is TableTab or SqlTab or LinqTab && tab == Shell.ActiveTab)
         {
             _shortcuts ??= new JsModule(JS, "./_content/FerretSharp.UI/js/shortcuts.js");
             cellEditing = await _shortcuts.InvokeAsync<bool>("typing"); // a cell being edited, or keys a SQL editor has not reported yet

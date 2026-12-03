@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [Unreleased]
 
 ### Added
+- Preview tabs for foreign-key jumps (WP-90):
+  - A jump opens a preview tab, its title in italics. The next jump out of it takes its place, so following a chain five levels deep leaves one tab instead of five; <kbd>Alt</kbd>+<kbd>←</kbd> brings the replaced one back, <kbd>Alt</kbd>+<kbd>→</kbd> goes forward again.
+  - A preview stays once you touch it – apply a filter or SQL condition, sort, switch the view, edit a cell, pin it or double-click its title. <kbd>Ctrl</kbd>+click a jump for a tab that stays anyway; *Settings › Data view* switches previews off.
+  - A trail above the grid shows the chain of jumps (`KUNDEN › AUFTRAG (12) › AUFTRAG_POSITION`) in place of the back and forward buttons; each link goes there.
+- *Reopen closed tab* in a tab's right-click menu and the command palette (a key of your choice under *Settings › Shortcuts*): the last tab closed in the workspace comes back with its filters, view or text, on its old place – up to 20 per workspace while FerretSharp runs (WP-90).
 - Pinned workspaces and a workspace overview (WP-39):
   - Pin a workspace from its chip's *⋯* menu: pinned workspaces stand first on the bar with a pin, and closing one (✕ or middle click) asks first.
   - <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd> switch to the first to ninth workspace in the bar's order, also from a page like the settings. A key you already gave to another action or a connection stays there; the switch then has none (*Settings › Shortcuts*).
@@ -13,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   - *Workspaces* in the dock on the right: every workspace of the connection with its tabs, open transaction, last use and notes of your own – a click on a tab goes there, and you can switch, reopen, pin, close or delete from the same place.
 
 ### Changed
+- Closing a SQL or LINQ tab no longer asks because of its text – *Reopen closed tab* brings it back. It still asks while the editor holds keys it has not taken yet, and for pending changes and values typed but not confirmed (WP-90).
 - *Build query* in the relationship view (WP-97): a click on a table opens a card at it to tick its columns – with a search, *chosen only*, the next relationship to take and, for a table the query reaches over several ways, a choice of the way; a table not yet in the query offers the ways into it. The side panel is gone: a dock below the diagram spans the whole width with *Selection* (every table of the query with its values and their names, conditions and order), LINQ, SQL and the preview. Drag its top edge to make it taller, or show it large without the diagram. The table itself opens from the context menu while building a query.
 - The help on SQL scripts now explains that a column with the same values in another table reaches a script's target only through a relationship – equal column names do not link two columns – and that a parameter may have several `@target` lines instead.
 

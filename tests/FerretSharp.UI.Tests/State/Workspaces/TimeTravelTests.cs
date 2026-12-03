@@ -187,6 +187,7 @@ public sealed class TimeTravelTests : IAsyncDisposable
 
         Assert.DoesNotContain(tab, _app.WorkspaceOf(scope).Tabs);
         Assert.Equal(DataText.PointAheadOfDatabase, _app.Shell.Notice?.Text);
+        Assert.False(_app.Shell.CanReopenClosedTab); // review of WP-90: the app closed it, reopened it would close again
     }
 
     private static readonly TableDetails Kunden = new(

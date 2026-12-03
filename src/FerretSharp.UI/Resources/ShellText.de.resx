@@ -358,7 +358,7 @@
     <value>In {0} ist ein Wert eingegeben, aber noch nicht bestätigt. Er geht beim Schließen verloren. Bereits geschriebene Änderungen bleiben in der Transaktion des Workspaces.</value>
   </data>
   <data name="Dialogs_CloseTabEditorText" xml:space="preserve">
-    <value>Der Text in {0} geht beim Schließen verloren.</value>
+    <value>Was du zuletzt in {0} getippt hast, ist noch nicht im Tab und geht beim Schließen verloren.</value>
   </data>
   <data name="Dialogs_DeleteConnectionText" xml:space="preserve">
     <value>Verbindung {0} ({1}) wirklich löschen? Das gespeicherte Passwort wird ebenfalls entfernt.</value>
@@ -604,7 +604,7 @@
     <value>ein noch nicht ausgeführter Tabellenentwurf</value>
   </data>
   <data name="Dialogs_CloseTabsEditorText" xml:space="preserve">
-    <value>der Text im Editor</value>
+    <value>zuletzt Getipptes im Editor</value>
   </data>
   <data name="Update_CheckNow" xml:space="preserve">
     <value>Jetzt prüfen</value>
@@ -1358,5 +1358,11 @@
   </data>
   <data name="TransactionAge_Minutes" xml:space="preserve">
     <value>{0} min</value>
+  </data>
+  <data name="TabBar_PreviewTitle" xml:space="preserve">
+    <value>Vorschau – der nächste FK-Sprung aus ihm ersetzt ihn. Doppelklick auf den Titel behält ihn.</value>
+  </data>
+  <data name="Palette_NoClosedTab" xml:space="preserve">
+    <value>Kein geschlossener Tab in diesem Workspace.</value>
   </data>
 </root>

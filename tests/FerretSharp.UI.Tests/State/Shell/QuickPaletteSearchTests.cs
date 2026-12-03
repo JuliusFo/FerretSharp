@@ -49,7 +49,7 @@ public sealed class QuickPaletteSearchTests
     {
         var found = QuickPaletteSearch.Commands("tab schl", Ready, Keys).Select(c => c.Definition.Action);
 
-        Assert.Equal([ShortcutAction.CloseTab, ShortcutAction.CloseOtherTabs, ShortcutAction.CloseAllTabs], found);
+        Assert.Equal([ShortcutAction.CloseTab, ShortcutAction.CloseOtherTabs, ShortcutAction.CloseAllTabs, ShortcutAction.ReopenClosedTab], found);
     }
 
     [Fact]
