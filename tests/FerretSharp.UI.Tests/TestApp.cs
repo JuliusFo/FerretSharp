@@ -92,6 +92,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     public AppSettingsService Settings => _services.GetRequiredService<AppSettingsService>();
 
+    /// <summary>The app's wiring, for components that inject its services (WP-96, <c>ComponentTest</c>).</summary>
+    public IServiceProvider Services => _services;
+
     /// <summary>Opening a session (explorer or workspace) fails with what this returns; opens when null.</summary>
     public Func<Exception?>? FailOpen { get; set; }
 
