@@ -157,7 +157,56 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
         await AssertSameRowsAsync(await ClrModelMapping.BuildAsync(model, _schema, Ct), joins: 2);
     }
 
-    private async Task AssertSameRowsAsync(ClrModelMapping mapping, int joins)
+    /// <summary>
+    /// Review WP-98: chains of steps through the context – a parent of a parent read in a subquery of a subquery, a chosen
+    /// child of a chosen child (two levels of correlation, <c>FETCH FIRST</c> in <c>FETCH FIRST</c>), and a navigation on
+    /// the result of a subquery. The order between them is a step with no values of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("parents", 2)]
+    [InlineData("children", 2)]
+    [InlineData("navigation behind a subquery", 1)]
+    public async Task Chains_through_the_context_find_the_rows_of_the_sql(string chain, int joins)
+    {
+        static bool Is(EntityExport entity, string name) => ClrModelMapping.ShortName(entity.ClrType) == name;
+        var model = _model with
+        {
+            Entities = [.. _model.Entities.Select(e => Is(e, "Auftrag") || Is(e, "AuftragPosition")
+                ? e with
+                {
+                    ForeignKeys = [.. e.ForeignKeys.Select(k => k with
+                    {
+                        Navigation = chain == "parents" && (k.Navigation is "Kunde" || Is(e, "AuftragPosition") && k.Navigation == "Auftrag") ? null : k.Navigation,
+                        InverseNavigation = k.InverseNavigation == "Auftraege" || chain == "children" && k.InverseNavigation == "Positionen" ? null : k.InverseNavigation,
+                    })],
+                }
+                : e)],
+        };
+        var mapping = await ClrModelMapping.BuildAsync(model, _schema, Ct);
+
+        var auftragKunde = Step("FK_AUFTRAG_KUNDE", toChild: chain != "parents");
+        var positionAuftrag = Step("FK_POS_AUFTRAG", toChild: chain != "parents");
+        var (root, state, expected) = chain == "parents"
+            ? (Ref("AUFTRAG_POSITION"), QueryDesignState.Empty
+                .Update([], n => n with { Columns = [new QueryColumn("AUFTRAG_ID"), new QueryColumn("POS_NR")] })
+                .Add([], positionAuftrag)
+                .Add([positionAuftrag], auftragKunde).Update([positionAuftrag, auftragKunde], n => n with { Columns = [new QueryColumn("NAME")] }),
+                (string[])["10|1|Anna", "10|2|Anna", "11|1|Anna", "12|1|Bert", "12|2|Bert"])
+            : (Ref("KUNDEN"), QueryDesignState.Empty
+                .Update([], n => n with { Columns = [new QueryColumn("NAME")] })
+                .Add([], auftragKunde)
+                .Add([auftragKunde], positionAuftrag).Update([auftragKunde, positionAuftrag], n => n with
+                {
+                    Columns = [new QueryColumn("POS_NR"), new QueryColumn("MENGE")],
+                    Sorts = [new SortSpec("MENGE", true)],
+                }),
+                // Anna's first order is 10 (its largest quantity 10), Bert's 12 (3); Carl's 13 has no position.
+                ["Anna|2|10", "Bert|2|3", "Carl|NULL|NULL"]);
+
+        await AssertSameRowsAsync(root, state, mapping, joins, expected);
+    }
+
+    private Task AssertSameRowsAsync(ClrModelMapping mapping, int joins)
     {
         var kunde = Step("FK_AUFTRAG_KUNDE", toChild: false);
         var position = Step("FK_POS_AUFTRAG", toChild: true);
@@ -174,7 +223,14 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
                 Filters = [new QueryFilter(FilterCondition.Of("MENGE", FilterOperator.Gt, "0"))],
                 Sorts = [new SortSpec("MENGE", true)],
             });
-        var design = QueryDesign.Resolve(Ref("AUFTRAG"), state, RelationGraph.Of(_schema));
+
+        // Carl (500) is left out; Bert's NULL is "≠ 500" as in C#; order 11 has no position with a quantity, 12 takes its 3 over its 0.
+        return AssertSameRowsAsync(Ref("AUFTRAG"), state, mapping, joins, ["10|Anna|2|10", "11|Anna|NULL|NULL", "12|Bert|2|3"], once: true);
+    }
+
+    private async Task AssertSameRowsAsync(TableRef root, QueryDesignState state, ClrModelMapping mapping, int joins, string[] expected, bool once = false)
+    {
+        var design = QueryDesign.Resolve(root, state, RelationGraph.Of(_schema));
         var details = new Dictionary<TableRef, TableDetails>();
         foreach (var table in design.Nodes.Select(n => n.Table).Distinct())
         {
@@ -184,15 +240,17 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
         var sql = QueryBuilder.BuildDesign(design, t => details[t], DesignSqlMode.Statement);
         var sqlRows = Rows(await _data.ReadSqlAsync(new QuerySpec(OnOwnTables(sql.Sql), sql.Parameters), 0, 100, Ct));
 
-        // Carl (500) is left out; Bert's NULL is "≠ 500" as in C#; order 11 has no position with a quantity, 12 takes its 3 over its 0.
-        Assert.Equal(["10|Anna|2|10", "11|Anna|NULL|NULL", "12|Bert|2|3"], sqlRows);
+        Assert.Equal(expected, sqlRows);
 
-        var code = QueryCodeBuilder.Build(design, mapping, t => details[t], QueryCodeOptions.For("Auftrag") with { LinqKit = false });
+        var code = QueryCodeBuilder.Build(design, mapping, t => details[t], QueryCodeOptions.For(ClrModelMapping.ShortName(mapping.EntityOf(root)!.Entity.ClrType)) with { LinqKit = false });
         Assert.Empty(code.Notes);
         Assert.Equal(joins, code.Joins.Count);
         Assert.Equal(sqlRows, await LinqRowsAsync(code.Script));
 
-        var once = code.Script[..code.Script.LastIndexOf(code.Usage, StringComparison.Ordinal)] + code.SingleRead;
-        Assert.Equal(sqlRows, await LinqRowsAsync(once));
+        Assert.True(!once || code.SingleRead is not null);
+        if (code.SingleRead is { } singleRead)
+        {
+            Assert.Equal(sqlRows, await LinqRowsAsync(code.Script[..code.Script.LastIndexOf(code.Usage, StringComparison.Ordinal)] + singleRead));
+        }
     }
 }
