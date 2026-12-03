@@ -61,6 +61,8 @@
   </ItemGroup>
 
   <ItemGroup Label="Tests">
+    <!-- Renders Razor components without a browser (WP-96, ADR 0055). -->
+    <PackageVersion Include="bunit" Version="2.15.2" />
     <!-- tests/FerretSharp.FakeEfApp stands in for a user's app with EF Core 8 (WP-33). -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Proxies" Version="8.0.32" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.32" />

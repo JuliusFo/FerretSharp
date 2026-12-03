@@ -22,4 +22,4 @@ Die erste App-Hülle (WPF + WPF-UI + AvalonDock) wirkte uneinheitlich: AvalonDoc
 - Einheitlicher, moderner Look; freie Gestaltung per CSS.
 - Abhängigkeit von der WebView2-Runtime (auf Windows 10/11 vorinstalliert) und spürbar höherer Speicherbedarf als reines WPF.
 - Zwei Welten (C# und JS) an der Grid-Grenze; Fokus- und Shortcut-Behandlung über die WPF/WebView-Grenze muss bewusst gelöst werden.
-- UI-Komponenten lassen sich später mit bUnit testen und in einem Web-Host (Blazor Server) für die UI-Entwicklung im Browser betreiben.
+- UI-Komponenten lassen sich später mit bUnit testen (seit WP-96, ADR 0055) und in einem Web-Host (Blazor Server) für die UI-Entwicklung im Browser betreiben.

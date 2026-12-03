@@ -8,8 +8,11 @@ namespace FerretSharp.UI.State;
 /// disposed meanwhile), a <see cref="JsModule"/>. A component keeps one through <c>Dom =&gt; _dom ??= new(JS)</c> and
 /// disposes it with <c>await Dom.DisposeAsync()</c>, so a render that runs after the dispose finds the disposed instance.
 /// </summary>
-public sealed class DomModule(IJSRuntime js) : JsModule(js, "./_content/FerretSharp.UI/js/dom.js")
+public sealed class DomModule(IJSRuntime js) : JsModule(js, Path)
 {
+    /// <summary>The module's path, also for the component tests that answer its calls (review WP-96, 5).</summary>
+    internal const string Path = "./_content/FerretSharp.UI/js/dom.js";
+
     /// <summary>Copies text to the clipboard; false if it is not available (or the component is gone).</summary>
     public async Task<bool> CopyTextAsync(string text) => await InvokeAsync<bool>("copyText", text);
 
