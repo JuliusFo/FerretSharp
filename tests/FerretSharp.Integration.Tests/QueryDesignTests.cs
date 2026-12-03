@@ -166,8 +166,10 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
     [InlineData("parents", 2)]
     [InlineData("children", 2)]
     [InlineData("navigation behind a subquery", 1)]
+    [InlineData("parent navigation behind a subquery", 1)] // second pass: a.Kunde on the order read through the context
     public async Task Chains_through_the_context_find_the_rows_of_the_sql(string chain, int joins)
     {
+        var parents = chain.StartsWith("parent", StringComparison.Ordinal);
         static bool Is(EntityExport entity, string name) => ClrModelMapping.ShortName(entity.ClrType) == name;
         var model = _model with
         {
@@ -176,7 +178,7 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
                 {
                     ForeignKeys = [.. e.ForeignKeys.Select(k => k with
                     {
-                        Navigation = chain == "parents" && (k.Navigation is "Kunde" || Is(e, "AuftragPosition") && k.Navigation == "Auftrag") ? null : k.Navigation,
+                        Navigation = parents && (chain == "parents" && k.Navigation is "Kunde" || Is(e, "AuftragPosition") && k.Navigation == "Auftrag") ? null : k.Navigation,
                         InverseNavigation = k.InverseNavigation == "Auftraege" || chain == "children" && k.InverseNavigation == "Positionen" ? null : k.InverseNavigation,
                     })],
                 }
@@ -184,9 +186,9 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
         };
         var mapping = await ClrModelMapping.BuildAsync(model, _schema, Ct);
 
-        var auftragKunde = Step("FK_AUFTRAG_KUNDE", toChild: chain != "parents");
-        var positionAuftrag = Step("FK_POS_AUFTRAG", toChild: chain != "parents");
-        var (root, state, expected) = chain == "parents"
+        var auftragKunde = Step("FK_AUFTRAG_KUNDE", toChild: !parents);
+        var positionAuftrag = Step("FK_POS_AUFTRAG", toChild: !parents);
+        var (root, state, expected) = parents
             ? (Ref("AUFTRAG_POSITION"), QueryDesignState.Empty
                 .Update([], n => n with { Columns = [new QueryColumn("AUFTRAG_ID"), new QueryColumn("POS_NR")] })
                 .Add([], positionAuftrag)
