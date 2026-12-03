@@ -18,6 +18,16 @@ public static class AgentSetup
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(program);
         var command = $"claude mcp add --scope user {ServerName} -- \"{program}\" {CommandLine.Mcp}";
-        return string.IsNullOrWhiteSpace(dataDir) ? command : $"{command} \"{CommandLine.DataDir}{dataDir}\"";
+        return string.IsNullOrWhiteSpace(dataDir) ? command : $"{command} \"{CommandLine.DataDir}{WithoutTrailingSeparator(dataDir)}\"";
+    }
+
+    /// <summary>
+    /// <c>"--data-dir=C:\Data\"</c> ends in <c>\"</c>, which Windows reads as a quote inside the argument: the rest of the line
+    /// joins it (review WP-99). A drive root keeps its separator.
+    /// </summary>
+    private static string WithoutTrailingSeparator(string path)
+    {
+        var trimmed = path.TrimEnd('\\', '/');
+        return trimmed.Length == 0 || trimmed.EndsWith(':') ? path : trimmed;
     }
 }

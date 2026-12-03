@@ -88,7 +88,7 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     internal async Task<CallToolResult> CallAsync(CallToolRequestParams? request, CancellationToken cancellationToken)
     {
         var name = request?.Name ?? "";
-        var tool = _tools.FirstOrDefault(t => t.Name == name) ?? throw new McpProtocolException($"Unknown tool \"{name}\".", McpErrorCode.InvalidParams);
+        var tool = _tools.FirstOrDefault(t => t.Name == name) ?? throw new McpProtocolException($"Unknown tool \"{OneLine(name)}\".", McpErrorCode.InvalidParams);
         var args = new ToolArgs(request?.Arguments);
         var started = _time.GetTimestamp();
         string? connection = null, subject = null, error = null;
