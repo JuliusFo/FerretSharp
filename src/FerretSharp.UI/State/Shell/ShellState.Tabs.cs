@@ -625,20 +625,21 @@ public sealed partial class ShellState
     }
 
     /// <summary>"Back" (Alt+←): activates the tab the active one was opened from by an FK jump.</summary>
-    public void GoBack()
+    /// <param name="cellEditing">A grid cell of the active tab is being edited (from the shortcut): see <see cref="GoToTrailLink"/>.</param>
+    public void GoBack(bool cellEditing = false)
     {
         if (ActiveTab is TableTab tab && BackTarget() is { } target)
         {
-            GoToTrailLink(tab, target); // review of WP-90: the place the trail knows, also another tab's
+            GoToTrailLink(tab, target, cellEditing); // review of WP-90: the place the trail knows, also another tab's
         }
     }
 
     /// <summary>"Forward" (Alt+→): returns to the tab the user went back from.</summary>
-    public void GoForward()
+    public void GoForward(bool cellEditing = false)
     {
         if (ActiveTab is TableTab tab && ForwardTarget() is { } target)
         {
-            GoToTrailLink(tab, target);
+            GoToTrailLink(tab, target, cellEditing);
         }
     }
 
@@ -647,7 +648,11 @@ public sealed partial class ShellState
     /// forward along the chain, so "Forward" walks it again step by step. A link out of the bar goes back on the place it
     /// was replaced on (<see cref="TableTab.PlaceOf"/>), which need not be the current tab's.
     /// </summary>
-    public void GoToTrailLink(TableTab current, TableTab link)
+    /// <param name="cellEditing">
+    /// A grid cell of the active tab is being edited: a preview with a value typed but not confirmed is not replaced, the
+    /// link opens beside it (review of WP-90: the value was gone without a question).
+    /// </param>
+    public void GoToTrailLink(TableTab current, TableTab link, bool cellEditing = false)
     {
         if (current == link || current.PlaceOf(link, Tabs.ToList()) is not { } place)
         {
@@ -661,15 +666,16 @@ public sealed partial class ShellState
             trail[i].Forward = trail[i + 1];
         }
 
-        Bring(place, link, after: from > trail.IndexOf(place));
+        Bring(place, link, after: from > trail.IndexOf(place), typing: (cellEditing && place == ActiveTab) || HasTypedValues(place));
     }
 
     /// <summary>
     /// Activates <paramref name="target"/>, an open tab – or one out of the bar because a preview jump replaced it (WP-90):
-    /// it takes the place of <paramref name="current"/> if that is still an untouched preview, else it opens beside it
-    /// (before it going back, after it going forward), so a tab the user touched stays.
+    /// it takes the place of <paramref name="current"/> if that is still an untouched preview without values
+    /// <paramref name="typing"/>, else it opens beside it (before it going back, after it going forward), so a tab the user
+    /// touched stays.
     /// </summary>
-    private void Bring(TableTab current, TableTab target, bool after)
+    private void Bring(TableTab current, TableTab target, bool after, bool typing)
     {
         if (ActiveWorkspace is not { } workspace)
         {
@@ -689,7 +695,7 @@ public sealed partial class ShellState
         }
 
         current.LeavePreviewIfTouched();
-        if (current.IsPreview && !current.Pinned)
+        if (current.IsPreview && !current.Pinned && !typing)
         {
             Set(() =>
             {

@@ -139,6 +139,30 @@ public sealed class PreviewTabsTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Review of WP-90 (reproduced in the E2E): "Back" out of a preview with a value typed but not confirmed – in the form, or
+    /// in a grid cell being edited (from the shortcut) – does not replace it; the replaced tab opens beside it, the value stays.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Back_from_a_preview_with_a_typed_value_opens_the_replaced_tab_beside_it(bool cellEditing)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var preview = _app.Shell.Jump(Auftraege, Id(113))!;
+        var next = _app.Shell.Jump(Positionen, Id(12))!;
+        if (!cellEditing)
+        {
+            _app.Shell.TypedValuesOf += tab => tab == next;
+        }
+
+        _app.Shell.GoBack(cellEditing);
+
+        Assert.Equal([kunden, preview, next], Tabs(scope));
+        Assert.Same(preview, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>
     /// The trail lists the whole chain; a link two steps back goes back on the tab's place, and "Forward" then walks the chain
     /// again step by step. A link replaced on another tab's place goes back there; a link whose tab was closed is shown but leads nowhere.
     /// </summary>

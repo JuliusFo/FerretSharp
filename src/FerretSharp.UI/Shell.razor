@@ -587,10 +587,10 @@
                 _state.RequestTabCommand(TabCommand.ToggleCondition);
                 break;
             case ShortcutAction.Back:
-                _state.GoBack();
+                _state.GoBack(cellEditing);
                 break;
             case ShortcutAction.Forward:
-                _state.GoForward();
+                _state.GoForward(cellEditing);
                 break;
             case ShortcutAction.CloseTab when _state.ActiveTab is { } tab:
                 _lifecycle.CloseTab(tab, cellEditing);
