@@ -83,10 +83,15 @@ internal static class AgentTools
 /// <summary>The arguments of a call, checked by type; a wrong type is the agent's mistake and says so.</summary>
 internal sealed class ToolArgs(IDictionary<string, JsonElement>? args)
 {
+    /// <summary>The longest text argument: a name or a search text, never more (review WP-99).</summary>
+    public const int MaxText = 1000;
+
     public string? Text(string name) => Get(name) switch
     {
         null => null,
-        { ValueKind: JsonValueKind.String } value => value.GetString(),
+        { ValueKind: JsonValueKind.String } value => value.GetString() is { Length: > MaxText }
+            ? throw new AgentException($"\"{name}\" is longer than {MaxText} characters.")
+            : value.GetString(),
         _ => throw new AgentException($"\"{name}\" must be a string."),
     };
 

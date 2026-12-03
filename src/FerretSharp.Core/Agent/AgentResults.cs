@@ -36,11 +36,12 @@ public sealed record AgentRelation(string Name, string From, IReadOnlyList<strin
 public sealed record AgentIndex(string Name, bool Unique, string Type, IReadOnlyList<string> Columns);
 
 /// <param name="Definition">The query of a view or materialized view; null for a table.</param>
+/// <param name="DefinitionTruncated">The query is longer than Oracle hands out as a LONG (32 767 characters): cut off.</param>
 public sealed record AgentTable(
     string Name, string Kind, string? Synonym, string? Comment, string? Entity, string? DbSet,
     IReadOnlyList<string> PrimaryKey, IReadOnlyList<IReadOnlyList<string>> UniqueKeys, IReadOnlyList<AgentColumn> Columns,
     IReadOnlyList<AgentRelation> References, IReadOnlyList<AgentRelation> ReferencedBy, IReadOnlyList<AgentIndex> Indexes,
-    string? Definition);
+    string? Definition, bool DefinitionTruncated);
 
 /// <param name="Text">A step as "FROM_TABLE.COLUMN → TO_TABLE.COLUMN".</param>
 /// <param name="ToChild">The step goes to rows that reference the table (1:n), else to the referenced one (n:1).</param>

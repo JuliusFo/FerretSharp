@@ -103,7 +103,7 @@ public sealed class AgentToolbox(IAgentConnections connections)
             [.. schema.OutgoingOf(summary.Ref).Select(Relation)],
             [.. schema.IncomingOf(summary.Ref).Select(Relation)],
             [.. indexes.Select(i => new AgentIndex(Name(i.Owner, i.Name), i.Unique, i.IndexType, [.. i.Columns.Select(x => x.Descending ? x.Name + " DESC" : x.Name)]))],
-            details.Definition);
+            details.Definition, details.DefinitionTruncated);
     }
 
     /// <summary>The ways between two tables over relationships of every source, shortest first (the "Path to …" of WP-74).</summary>

@@ -147,6 +147,26 @@ public sealed class FerretMcpServerTests
         }
     }
 
+    /// <summary>Review WP-99: an argument is a name or a search text – a longer one is refused before any tool reads it.</summary>
+    [Theory]
+    [InlineData(1000, false)]
+    [InlineData(1001, true)]
+    public async Task A_text_argument_longer_than_a_name_is_refused(int length, bool refused)
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var result = await client.CallToolAsync(
+                    "find_objects", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["query"] = new string('K', length) }, cancellationToken: Ct);
+
+                Assert.Equal(refused, result.IsError == true);
+                Assert.Equal(refused, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text.Contains("longer than 1000", StringComparison.Ordinal));
+            }
+        }
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int seen;
