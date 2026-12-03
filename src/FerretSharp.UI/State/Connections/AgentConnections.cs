@@ -18,7 +18,15 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
             .Select(scope =>
             {
                 var profile = scope.Active.Profile!;
-                profile = profile with { AgentAccess = Access(profile), AgentHiddenColumns = Hidden(profile) };
+                var stored = saved.Profiles.FirstOrDefault(p => p.Id == profile.Id);
+                profile = profile with
+                {
+                    AgentAccess = Access(profile, stored),
+                    AgentHiddenColumns = AgentHiddenColumns.Union(profile.AgentHiddenColumns, stored?.AgentHiddenColumns),
+                    // Saved as Prod while the session waits for reconnecting: the agent tools treat it as Prod at once (no
+                    // run_select; E2E WP-99 M2).
+                    Kind = stored?.Kind == ConnectionKind.Prod ? ConnectionKind.Prod : profile.Kind,
+                };
                 return new AgentConnection(
                     profile,
                     scope.Active.IsConnected ? scope.Active.Schema : null,
@@ -35,16 +43,13 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
     /// would change (kind, address, user – <see cref="ConnectionProfile.SessionDiffers"/>), but a release withdrawn in the
     /// dialog applies at once, also then, and a deleted connection is released no more (review WP-99).
     /// </summary>
-    private AgentAccess Access(ConnectionProfile open)
+    /// <remarks>
+    /// The columns hidden from agents count from both profiles together (WP-99 M2), and a connection saved as Prod counts as
+    /// Prod: whatever the dialog tightens applies at once, also while the open connection keeps its profile.
+    /// </remarks>
+    private static AgentAccess Access(ConnectionProfile open, ConnectionProfile? stored)
     {
-        var stored = saved.Profiles.FirstOrDefault(p => p.Id == open.Id)?.AgentAccess ?? AgentAccess.Off;
-        return stored < open.AgentAccess ? stored : open.AgentAccess;
+        var release = stored?.AgentAccess ?? AgentAccess.Off;
+        return release < open.AgentAccess ? release : open.AgentAccess;
     }
-
-    /// <summary>
-    /// The columns hidden from agents in the open and the saved profile together (WP-99 M2): a pattern added in the dialog
-    /// applies at once, also while the open connection keeps its profile.
-    /// </summary>
-    private string? Hidden(ConnectionProfile open) =>
-        AgentHiddenColumns.Union(open.AgentHiddenColumns, saved.Profiles.FirstOrDefault(p => p.Id == open.Id)?.AgentHiddenColumns);
 }

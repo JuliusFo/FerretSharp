@@ -72,10 +72,11 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
 
     /// <summary>
     /// WP-99 M2: a column hidden in the dialog is hidden at once, also while the open connection keeps its profile – the
-    /// patterns of both count; rows come from the agents' own session.
+    /// patterns of both count; a connection saved as Prod counts as Prod (E2E: run_select still ran until reconnecting);
+    /// rows come from the agents' own session.
     /// </summary>
     [Fact]
-    public async Task Columns_hidden_in_the_dialog_apply_to_the_open_connection_at_once()
+    public async Task Columns_hidden_and_Prod_set_in_the_dialog_apply_to_the_open_connection_at_once()
     {
         var profile = TestApp.Profile("erp-test") with { AgentAccess = AgentAccess.Data, AgentHiddenColumns = "*.EMAIL" };
         await _app.Connections.SaveAsync(profile, null, Ct);
@@ -86,6 +87,8 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
         var open = Assert.Single(Agents().Open);
 
         Assert.Equal(2, AgentHiddenColumns.Parse(open.Profile.AgentHiddenColumns).Count);
+        Assert.Equal(ConnectionKind.Prod, open.Profile.Kind);
+        Assert.Equal(ConnectionKind.Test, scope.Active.Profile!.Kind); // the window's session keeps its profile
         Assert.Same(scope.Active.AgentRows, open.Rows);
     }
 
