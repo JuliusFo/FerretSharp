@@ -365,11 +365,11 @@
             : null;
     }
 
-    private void Jump(FkJump jump)
+    private void Jump(FkJumpClick click)
     {
         CommitDrafts();
         _incoming.Cancel();
-        Shell.OpenFiltered(FkTargets.SummaryOf(Active, jump.Table), jump.Filters);
+        Shell.Jump(FkTargets.SummaryOf(Active, click.Jump.Table), click.Jump.Filters, click.KeepOpen);
     }
 
     private void OpenLob(int column)

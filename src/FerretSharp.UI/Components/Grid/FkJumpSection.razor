@@ -190,10 +190,10 @@ else if (MissingRows > 0 && !Filtering)
         }
     }
 
-    private async Task JumpAsync(FkJump jump)
+    private async Task JumpAsync(FkJumpClick click)
     {
         await _cts.CancelAsync();
-        Shell.OpenFiltered(FkTargets.SummaryOf(Active, jump.Table), jump.Filters);
+        Shell.Jump(FkTargets.SummaryOf(Active, click.Jump.Table), click.Jump.Filters, click.KeepOpen);
         await OnJumped.InvokeAsync();
     }
 

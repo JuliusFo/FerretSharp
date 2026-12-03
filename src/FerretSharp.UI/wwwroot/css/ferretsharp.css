@@ -678,8 +678,16 @@ dl.keys dd { margin: 0; }
 .tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); }
 .tab .icon { color: var(--muted); }
 .tab-name { font-family: var(--mono); font-size: 12.5px; }
+.tab.preview :is(.tab-name, .tab-filter) { font-style: italic; } /* WP-90: the next FK jump out of it takes its place */
 .tab-filter { font: 11px var(--mono); color: var(--accent); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nav-btn { height: 28px; padding: 0 8px; font: 12px var(--mono); max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+/* WP-90: the trail of FK jumps above the grid (was the back and forward buttons) */
+.jump-trail { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; overflow: hidden; font: 12px var(--mono); }
+.trail-link { flex: 0 1 auto; min-width: 3ch; max-width: 220px; padding: 3px 6px; border: 0; border-radius: 4px; background: none; font: inherit; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.trail-link { cursor: pointer; color: var(--accent); }
+button.trail-link:hover { background: var(--hover); }
+.trail-link.current { flex-shrink: 0; color: var(--text); font-weight: 600; }
+.trail-link.gone { text-decoration: line-through; }
+.trail-sep, .trail-more { flex: none; color: var(--muted); }
 .filter-pill { font-size: 10px; font-weight: 600; padding: 0 6px; border-radius: 8px; background: var(--accent-weak); color: var(--accent); }
 .tab-close { width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--faint); }
 .tab-close:hover { background: var(--hover); color: var(--text); }
@@ -1146,8 +1154,6 @@ table.binds td { font-family: var(--mono); overflow-wrap: anywhere; }
 .ff-copy .icon, .tree-toggle .icon { width: 12px; height: 12px; }
 .ff-jump { display: inline-flex; align-items: center; gap: 4px; }
 .ff-jump .icon { width: 11px; height: 11px; }
-.nav-btn { gap: 6px; }
-.nav-btn .icon { flex: none; width: 13px; height: 13px; }
 td.name .twisty { margin-right: 4px; vertical-align: -1px; }
 /* An icon in a line of text (warnings, branch, run buttons) sits on the middle of the text, not on its baseline. */
 .icon { vertical-align: -2px; }

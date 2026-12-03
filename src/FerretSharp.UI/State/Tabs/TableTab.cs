@@ -445,7 +445,33 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// Where "Back" leads: the origin tab, or – if that was closed – the nearest open tab further back along the
     /// chain of jumps. Null if there is none.
     /// </summary>
-    public TableTab? BackTarget(IReadOnlyCollection<WorkspaceTab> open)
+    public TableTab? BackTarget(IReadOnlyCollection<WorkspaceTab> open) =>
+        Restorable(Origin, open) ? Origin : OpenOrigin(open);
+
+    /// <summary>
+    /// <paramref name="other"/> is out of the tab bar because a preview jump replaced it on the place of this tab, directly or
+    /// over several jumps (WP-90): "Back"/"Forward" and the trail put it back there. The tabs in between are out too.
+    /// </summary>
+    private bool Restorable(TableTab? other, IReadOnlyCollection<WorkspaceTab> open) =>
+        other is not null && open.Contains(this) && !open.Contains(other) && (InLineage(this, other) || InLineage(other, this));
+
+    /// <summary>Walking back from <paramref name="from"/> over replaced origins only, all out of the bar, reaches <paramref name="to"/>.</summary>
+    private static bool InLineage(TableTab from, TableTab to)
+    {
+        var seen = new HashSet<TableTab> { from };
+        for (var tab = from; tab.ReplacedOrigin && tab.Origin is { } origin && seen.Add(origin); tab = origin)
+        {
+            if (origin == to)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The nearest open tab back along the chain of jumps (closed and replaced ones skipped); null if there is none.</summary>
+    private TableTab? OpenOrigin(IReadOnlyCollection<WorkspaceTab> open)
     {
         var seen = new HashSet<TableTab> { this };
         for (var tab = Origin; tab is not null && seen.Add(tab); tab = tab.Origin)
@@ -459,7 +485,94 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         return null;
     }
 
-    public TableTab? ForwardTarget(IReadOnlyCollection<WorkspaceTab> open) => Forward is { } tab && open.Contains(tab) ? tab : null;
+    public TableTab? ForwardTarget(IReadOnlyCollection<WorkspaceTab> open) =>
+        Forward is { } tab && (open.Contains(tab) || Restorable(tab, open)) ? tab : null;
+
+    /// <summary>
+    /// The chain of FK jumps this tab is part of (WP-90, the trail above the grid): the tabs it came from, itself, and the way
+    /// forward. A link can be shown if it is open or can be put back on this tab's place (<see cref="IsReachable"/>).
+    /// Empty if the tab has neither origin nor way forward.
+    /// </summary>
+    public IReadOnlyList<TableTab> Trail()
+    {
+        var back = new List<TableTab>();
+        var seen = new HashSet<TableTab> { this };
+        for (var tab = Origin; tab is not null && seen.Add(tab); tab = tab.Origin)
+        {
+            back.Add(tab);
+        }
+
+        var forward = new List<TableTab>();
+        for (var tab = Forward; tab is not null && seen.Add(tab); tab = tab.Forward)
+        {
+            forward.Add(tab);
+        }
+
+        if (back.Count == 0 && forward.Count == 0)
+        {
+            return [];
+        }
+
+        back.Reverse();
+        return [.. back, this, .. forward];
+    }
+
+    /// <summary>A link of <see cref="Trail"/> leads somewhere: an open tab, or one that goes back on this tab's place.</summary>
+    public bool IsReachable(TableTab link, IReadOnlyCollection<WorkspaceTab> open) =>
+        link == this || open.Contains(link) || Restorable(link, open);
+
+    /// <summary>
+    /// What the tab looked like when an FK jump opened it as a preview (WP-90); null for a tab that stays. Not saved: after a
+    /// restart every tab stays (decision of the user).
+    /// </summary>
+    private PreviewStart? _preview;
+
+    private sealed record PreviewStart(IReadOnlyList<FilterCondition> Filters, IReadOnlyList<SortSpec> Sorts, TabMode Mode, string? Condition);
+
+    /// <summary>
+    /// A preview tab (WP-90, title in italics): the next FK jump out of it takes its place, as long as it was not touched –
+    /// see <see cref="LeavePreviewIfTouched"/>.
+    /// </summary>
+    public bool IsPreview => _preview is not null;
+
+    /// <summary>
+    /// This tab took the place of its <see cref="Origin"/>, an untouched preview tab (WP-90): "Back" puts the origin back
+    /// on that place instead of looking for it among the open tabs.
+    /// </summary>
+    public bool ReplacedOrigin { get; set; }
+
+    /// <summary>Marks a tab just opened by an FK jump as a preview: what it shows now is what "untouched" means.</summary>
+    public void StartPreview() => _preview = new PreviewStart(AppliedFilters, Sorts, Mode, SqlCondition?.Applied);
+
+    /// <summary>The tab stays (double click on its title, pinned, Ctrl+click on the jump): no later jump replaces it.</summary>
+    public void KeepOpen() => _preview = null;
+
+    /// <summary>
+    /// A preview tab the user touched stays from now on (decision of the user, 2026-12-03): a filter or SQL condition applied,
+    /// the sort order or the view changed, a cell edited, the designer opened, pinned. Scrolling and marking rows do not count.
+    /// True if it just stopped being a preview.
+    /// </summary>
+    public bool LeavePreviewIfTouched()
+    {
+        if (_preview is not { } start)
+        {
+            return false;
+        }
+
+        var touched = Pinned
+                      || !ReferenceEquals(AppliedFilters, start.Filters)
+                      || !Sorts.SequenceEqual(start.Sorts)
+                      || Mode != start.Mode
+                      || SqlCondition?.Applied != start.Condition
+                      || Changes is { HasChanges: true }
+                      || Designer is not null;
+        if (touched)
+        {
+            _preview = null;
+        }
+
+        return touched;
+    }
 
     /// <summary>"Leere ausblenden" in the form, per tab (decision of the user).</summary>
     public bool FormHideEmpty { get; set; }
@@ -618,7 +731,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     {
         PinnedColumns = PinnedColumns,
         Preset = Preset,
-        OriginTab = BackTarget(workspaceTabs) is { } origin ? IndexOf(workspaceTabs, origin) : null,
+        OriginTab = OpenOrigin(workspaceTabs) is { } origin ? IndexOf(workspaceTabs, origin) : null,
         Form = FormTabs.Save(this),
         Design = Design,
         PathTarget = PathTarget,

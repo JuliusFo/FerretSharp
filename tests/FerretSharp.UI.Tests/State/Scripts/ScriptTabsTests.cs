@@ -98,20 +98,20 @@ public sealed class ScriptTabsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// A script tab without changes of its own closes without asking – its text is in the file (decision of the user,
-    /// E2E of WP-77: the question for every SQL tab with text came up); with changes it asks as before.
+    /// A script tab closes without asking – its text is in the file (decision of the user, E2E of WP-77), and since WP-90 its
+    /// own changes come back with "Reopen closed tab" like any SQL tab's text. Keys the editor has not reported yet are asked about.
     /// </summary>
     [Fact]
-    public async Task A_script_tab_asks_before_closing_only_with_changes_of_its_own()
+    public async Task A_script_tab_asks_before_closing_only_for_keys_not_reported_yet()
     {
         await _app.OpenAsync(TestApp.Profile("Test"));
         var tab = _app.Shell.OpenScript(Personal, "a.sql", Document("SELECT 1 FROM dual"))!;
 
         Assert.Null(CloseTabQuestion.For(tab, typedValue: false));
-        // Keys the editor has not reported yet (its debounce): the tab cannot know whether they change it (review WP-77).
+        // Keys the editor has not reported yet (its debounce): reopening would not bring them back (review WP-77).
         Assert.Equal(CloseTabLoss.EditorText, CloseTabQuestion.For(tab, typedValue: true)?.Loss);
         tab.Text += " -- for one run";
-        Assert.Equal(CloseTabLoss.EditorText, CloseTabQuestion.For(tab, typedValue: false)?.Loss);
+        Assert.Null(CloseTabQuestion.For(tab, typedValue: false));
     }
 
     [Fact]

@@ -442,8 +442,8 @@
     <comment>Closing a table tab while a grid cell (shortcut only) or a form field holds a typed value; {0} = table name (bold)</comment>
   </data>
   <data name="Dialogs_CloseTabEditorText" xml:space="preserve">
-    <value>The text in {0} is lost when you close the tab.</value>
-    <comment>Closing a SQL or LINQ tab that is not empty; {0} = tab title (bold)</comment>
+    <value>What you typed last in {0} is not in the tab yet and is lost when you close it.</value>
+    <comment>Closing a SQL or LINQ tab whose editor still holds keys it has not reported (WP-90: the text alone comes back by reopening); {0} = tab title (bold)</comment>
   </data>
   <data name="Dialogs_DeleteConnectionText" xml:space="preserve">
     <value>Delete connection {0} ({1})? The stored password is removed as well.</value>
@@ -742,7 +742,7 @@
     <comment>Item of the list of tabs that would lose something</comment>
   </data>
   <data name="Dialogs_CloseTabsEditorText" xml:space="preserve">
-    <value>the text in the editor</value>
+    <value>what was typed last in the editor</value>
     <comment>Item of the list of tabs that would lose something (SQL or LINQ tab)</comment>
   </data>
   <data name="Update_CheckNow" xml:space="preserve">
@@ -1655,5 +1655,13 @@
   <data name="TransactionAge_Minutes" xml:space="preserve">
     <value>{0} min</value>
     <comment>Age of an open transaction in whole minutes. {0} = minutes.</comment>
+  </data>
+  <data name="TabBar_PreviewTitle" xml:space="preserve">
+    <value>Preview – the next FK jump out of it takes its place. Double-click the title to keep it.</value>
+    <comment>Tooltip line of a preview tab, title in italics (WP-90)</comment>
+  </data>
+  <data name="Palette_NoClosedTab" xml:space="preserve">
+    <value>No closed tab in this workspace.</value>
+    <comment>Why “Reopen closed tab” is greyed out (WP-90)</comment>
   </data>
 </root>

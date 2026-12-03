@@ -179,6 +179,47 @@ public sealed partial class ShellState
             return null;
         }
 
+        var tab = FilteredTab(workspace, table, filters, now);
+        return InsertAfterActive(workspace, tab);
+    }
+
+    /// <summary>
+    /// An FK jump (WP-90) from the grid, the form, a SQL or LINQ result or the record diagram: like <see cref="OpenFiltered"/>,
+    /// but with the setting on the new tab is a preview, and a jump out of an untouched preview tab takes its place – "Back"
+    /// puts that one back. <paramref name="keepOpen"/> (Ctrl+click) opens a tab that stays.
+    /// </summary>
+    public TableTab? Jump(TableSummary table, IReadOnlyList<FilterCondition> filters, bool keepOpen = false)
+    {
+        if (ActiveWorkspace is not { } workspace)
+        {
+            return null;
+        }
+
+        var tab = FilteredTab(workspace, table, filters, now: false);
+        if (keepOpen || !CurrentSettings().PreviewTabs)
+        {
+            return InsertAfterActive(workspace, tab);
+        }
+
+        tab.StartPreview();
+        if (tab.Origin is { IsPreview: true } origin && !origin.LeavePreviewIfTouched() && workspace.Tabs.IndexOf(origin) is var index and >= 0)
+        {
+            tab.ReplacedOrigin = true;
+            Set(() =>
+            {
+                workspace.Tabs[index] = tab;
+                workspace.ActiveTab = tab;
+                Page = ShellPage.Explorer;
+            });
+            return tab;
+        }
+
+        return InsertAfterActive(workspace, tab);
+    }
+
+    /// <summary>A new tab of a jump from the active tab (its origin), with the filters applied – not placed yet.</summary>
+    private static TableTab FilteredTab(WorkspaceTabs workspace, TableSummary table, IReadOnlyList<FilterCondition> filters, bool now)
+    {
         var origin = workspace.ActiveTab as TableTab;
         var tab = new TableTab(workspace.WorkspaceId, table)
         {
@@ -187,7 +228,7 @@ public sealed partial class ShellState
         };
         tab.SetFilterRows(filters);
         origin?.Forward = null; // a new jump replaces the way forward, like in a browser
-        return InsertAfterActive(workspace, tab);
+        return tab;
     }
 
     /// <summary>
@@ -589,17 +630,78 @@ public sealed partial class ShellState
         if (ActiveTab is TableTab tab && BackTarget() is { } target)
         {
             target.Forward = tab;
-            ActivateTab(target);
+            Bring(tab, target, after: false);
         }
     }
 
     /// <summary>"Forward" (Alt+→): returns to the tab the user went back from.</summary>
     public void GoForward()
     {
-        if (ForwardTarget() is { } target)
+        if (ActiveTab is TableTab tab && ForwardTarget() is { } target)
+        {
+            Bring(tab, target, after: true);
+        }
+    }
+
+    /// <summary>
+    /// A link of the trail above the grid (WP-90): goes to that tab of the chain, back or forward. Going back sets the way
+    /// forward along the chain, so "Forward" walks it again step by step.
+    /// </summary>
+    public void GoToTrailLink(TableTab current, TableTab link)
+    {
+        if (current == link || !current.IsReachable(link, Tabs.ToList()))
+        {
+            return;
+        }
+
+        var trail = current.Trail();
+        var (from, to) = (trail.ToList().IndexOf(link), trail.ToList().IndexOf(current));
+        for (var i = from; i >= 0 && i < to; i++)
+        {
+            trail[i].Forward = trail[i + 1];
+        }
+
+        Bring(current, link, after: from > to);
+    }
+
+    /// <summary>
+    /// Activates <paramref name="target"/>, an open tab – or one out of the bar because a preview jump replaced it (WP-90):
+    /// it takes the place of <paramref name="current"/> if that is still an untouched preview, else it opens beside it
+    /// (before it going back, after it going forward), so a tab the user touched stays.
+    /// </summary>
+    private void Bring(TableTab current, TableTab target, bool after)
+    {
+        if (ActiveWorkspace is not { } workspace)
+        {
+            return;
+        }
+
+        if (workspace.Tabs.Contains(target))
         {
             ActivateTab(target);
+            return;
         }
+
+        var index = workspace.Tabs.IndexOf(current);
+        if (index < 0)
+        {
+            return;
+        }
+
+        current.LeavePreviewIfTouched();
+        if (current.IsPreview && !current.Pinned)
+        {
+            Set(() =>
+            {
+                target.Visited = true;
+                workspace.Tabs[index] = target;
+                workspace.ActiveTab = target;
+            });
+            return;
+        }
+
+        target.Visited = true;
+        Insert(workspace, target, index + (after ? 1 : 0));
     }
 
     /// <summary>Where <see cref="GoBack"/> would go; null if nowhere (the command palette greys it out, WP-38).</summary>
@@ -805,6 +907,7 @@ public sealed partial class ShellState
         }
 
         var index = workspace.Tabs.IndexOf(tab);
+        workspace.RememberClosed(tab);
         workspace.Tabs.Remove(tab);
         StopWork(tab);
         if (workspace.ActiveTab == tab)
@@ -828,6 +931,12 @@ public sealed partial class ShellState
 
         var activeIndex = workspace.ActiveIndex;
         var after = workspace.Tabs.Skip(Math.Max(activeIndex, 0)).Where(t => !tabs.Contains(t)).ToList();
+        // Left to right, so "Reopen closed tab" brings the rightmost back first; each at its place before any was removed.
+        foreach (var closing in workspace.Tabs.Where(tabs.Contains).ToList())
+        {
+            workspace.RememberClosed(closing);
+        }
+
         workspace.Tabs.RemoveAll(tabs.Contains);
         foreach (var closed in tabs)
         {
@@ -845,9 +954,68 @@ public sealed partial class ShellState
 
     public void CloseAllTabs() => Set(() =>
     {
+        foreach (var tab in ActiveWorkspace?.Tabs.ToList() ?? [])
+        {
+            ActiveWorkspace!.RememberClosed(tab);
+        }
+
         ActiveWorkspace?.Tabs.Clear();
         ActiveWorkspace?.ActiveTab = null;
     });
+
+    /// <summary>Whether "Reopen closed tab" (WP-90) has something to bring back in the active workspace.</summary>
+    public bool CanReopenClosedTab => ActiveWorkspace is { Closed.Count: > 0 };
+
+    /// <summary>
+    /// "Reopen closed tab" (WP-90): the last tab closed in the active workspace comes back with its saved state (filters,
+    /// view, SQL text), on its old place if it can, and becomes active. One whose object is gone meanwhile is skipped. Null
+    /// if nothing came back.
+    /// </summary>
+    public WorkspaceTab? ReopenClosedTab()
+    {
+        if (ActiveWorkspace is not { } workspace || !_schemas.TryGetValue(workspace.ConnectionId, out var schema))
+        {
+            return null;
+        }
+
+        while (workspace.TakeClosed() is { } closed)
+        {
+            if (RestoreTab(workspace.WorkspaceId, closed.State, schema) is not { } tab)
+            {
+                continue;
+            }
+
+            tab.Pinned = closed.State.Pinned;
+            if (tab is TableTab table)
+            {
+                table.Origin = closed.Origin;
+            }
+
+            Set(() =>
+            {
+                // Pinned tabs come back among the pinned ones, the others after them (WP-34).
+                var pinned = workspace.PinnedCount;
+                var index = tab.Pinned ? Math.Min(closed.Index, pinned) : Math.Clamp(closed.Index, pinned, workspace.Tabs.Count);
+                workspace.Tabs.Insert(index, tab);
+                tab.Visited = true;
+                workspace.ActiveTab = tab;
+                Page = ShellPage.Explorer;
+            });
+            return tab;
+        }
+
+        NotifyChanged(); // the menu's entry greys out
+        return null;
+    }
+
+    /// <summary>Marks a preview tab (WP-90) as one that stays: a double click on its title.</summary>
+    public void KeepTab(TableTab tab)
+    {
+        if (tab.IsPreview)
+        {
+            Set(tab.KeepOpen);
+        }
+    }
 
     /// <summary>
     /// After a schema refresh: drops the table and PL/SQL tabs of the connection whose object is gone – in the workspaces of
@@ -933,54 +1101,14 @@ public sealed partial class ShellState
         for (var i = 0; i < workspace.Tabs.Count; i++)
         {
             var state = workspace.Tabs[i];
-            WorkspaceTab tab;
-            if (state.Linq is { } linq)
-            {
-                tab = LinqTab.Restore(workspace.Id, linq, state.Form, state.ResultPins);
-            }
-            else if (state.Sql is { } sql)
-            {
-                tab = SqlTab.Restore(workspace.Id, sql, state.Form, state.ResultPins);
-            }
-            else if (state.Records is { Owner: not null, Name: not null } records)
-            {
-                if ((schema.Find(records.Table) ?? OpenedByName(records.Table, schema)) is not { } table)
-                {
-                    continue; // dropped, or no longer reachable through a synonym
-                }
-
-                tab = RecordTab.Restore(workspace.Id, table, records);
-            }
-            else if (state.SynonymList is { } synonyms)
-            {
-                tab = SynonymListTab.Restore(workspace.Id, synonyms);
-            }
-            else if (state.GrantList is { } grants)
-            {
-                tab = GrantListTab.Restore(workspace.Id, grants);
-            }
-            else if (state.DataDiff is not null)
-            {
-                tab = new DataDiffTab(workspace.Id);
-            }
-            else if (state.PlSql is { } plSql)
-            {
-                if (schema.FindPlSql(plSql.Ref) is not { } unit)
-                {
-                    continue; // dropped, or no longer reachable through a synonym
-                }
-
-                tab = PlSqlTab.Restore(workspace.Id, unit, plSql);
-            }
-            else if ((schema.Find(state.Table) ?? OpenedByName(state.Table, schema)) is { } table)
-            {
-                var tableTab = TableTab.Restore(workspace.Id, table, state);
-                restored[i] = tableTab;
-                tab = tableTab;
-            }
-            else
+            if (RestoreTab(workspace.Id, state, schema) is not { } tab)
             {
                 continue; // dropped, or no longer reachable through a synonym
+            }
+
+            if (tab is TableTab tableTab)
+            {
+                restored[i] = tableTab;
             }
 
             tab.Pinned = state.Pinned;
@@ -1005,5 +1133,51 @@ public sealed partial class ShellState
         result.Tabs.AddRange(ordered);
         result.ActiveTab = active ?? result.Tabs.FirstOrDefault();
         return result;
+    }
+
+    /// <summary>
+    /// One saved tab as a tab again (on start, and "Reopen closed tab", WP-90) – without its pin and origin, which the caller
+    /// sets. Null if its object is gone or no longer reachable through a synonym.
+    /// </summary>
+    private static WorkspaceTab? RestoreTab(Guid workspaceId, TabState state, SchemaCache schema)
+    {
+        if (state.Linq is { } linq)
+        {
+            return LinqTab.Restore(workspaceId, linq, state.Form, state.ResultPins);
+        }
+
+        if (state.Sql is { } sql)
+        {
+            return SqlTab.Restore(workspaceId, sql, state.Form, state.ResultPins);
+        }
+
+        if (state.Records is { Owner: not null, Name: not null } records)
+        {
+            return (schema.Find(records.Table) ?? OpenedByName(records.Table, schema)) is { } recordTable
+                ? RecordTab.Restore(workspaceId, recordTable, records)
+                : null;
+        }
+
+        if (state.SynonymList is { } synonyms)
+        {
+            return SynonymListTab.Restore(workspaceId, synonyms);
+        }
+
+        if (state.GrantList is { } grants)
+        {
+            return GrantListTab.Restore(workspaceId, grants);
+        }
+
+        if (state.DataDiff is not null)
+        {
+            return new DataDiffTab(workspaceId);
+        }
+
+        if (state.PlSql is { } plSql)
+        {
+            return schema.FindPlSql(plSql.Ref) is { } unit ? PlSqlTab.Restore(workspaceId, unit, plSql) : null;
+        }
+
+        return (schema.Find(state.Table) ?? OpenedByName(state.Table, schema)) is { } table ? TableTab.Restore(workspaceId, table, state) : null;
     }
 }

@@ -426,4 +426,10 @@
   <data name="HintSwitchWorkspace" xml:space="preserve">
     <value>Der offene Workspace an dieser Stelle der Leiste; angeheftete stehen vorn. Hast du die Taste schon einer anderen Aktion oder einer Verbindung gegeben, bleibt sie dort, und diese Aktion hat keine.</value>
   </data>
+  <data name="ActionReopenClosedTab" xml:space="preserve">
+    <value>Geschlossenen Tab wieder öffnen</value>
+  </data>
+  <data name="HintReopenClosedTab" xml:space="preserve">
+    <value>Der zuletzt geschlossene Tab dieses Workspaces kommt mit seinen Filtern, seiner Ansicht oder seinem Text zurück – bis zu 20, solange die App läuft.</value>
+  </data>
 </root>

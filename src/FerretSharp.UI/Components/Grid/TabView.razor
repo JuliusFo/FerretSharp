@@ -17,13 +17,9 @@
 <div class="tabview-split">
 <div class="tabview">
     <div class="tab-toolbar">
-        @if (Tab.BackTarget(Shell.Tabs) is { } back)
+        @if (Tab.Trail() is { Count: > 0 } trail)
         {
-            <button class="btn ghost nav-btn" title="@TextFormat.Format(SchemaViewText.Tab_BackTo, NavLabel(back), Shortcuts.Hint(ShortcutAction.Back))" @onclick="Shell.GoBack">@Icons.ArrowLeft @back.Table.DisplayName</button>
-        }
-        @if (Tab.ForwardTarget(Shell.Tabs) is { } forward)
-        {
-            <button class="btn ghost nav-btn" title="@TextFormat.Format(SchemaViewText.Tab_ForwardTo, NavLabel(forward), Shortcuts.Hint(ShortcutAction.Forward))" @onclick="Shell.GoForward">@forward.Table.DisplayName @Icons.ArrowRight</button>
+            @TrailOf(trail)
         }
         <div class="segmented small" role="tablist">
             @foreach (var (mode, label) in Modes)
@@ -430,6 +426,60 @@ else if (_dockShown == DockPanel.Inspector)
 
     [Parameter, EditorRequired]
     public TableTab Tab { get; set; } = null!;
+
+    /// <summary>
+    /// The trail of FK jumps (WP-90): where the tab came from, itself, and the way forward – each link goes there (open, or put
+    /// back on this tab's place). Its neighbors name "Back"/"Forward" and their keys; a closed link is shown but leads nowhere.
+    /// Long chains keep the last links before this tab.
+    /// </summary>
+    private RenderFragment TrailOf(IReadOnlyList<TableTab> trail) => __builder =>
+    {
+        var open = Shell.Tabs;
+        var current = trail.ToList().IndexOf(Tab);
+        var first = Math.Max(0, current - TrailBefore);
+        <nav class="jump-trail" aria-label="@GridText.Trail_Label">
+            @if (first > 0)
+            {
+                <span class="trail-more" title="@string.Join(" › ", trail.Take(first).Select(t => t.Table.DisplayName))">…</span>
+                <span class="trail-sep" aria-hidden="true">›</span>
+            }
+            @for (var i = first; i < trail.Count; i++)
+            {
+                var link = trail[i];
+                if (i > first)
+                {
+                    <span class="trail-sep" aria-hidden="true">›</span>
+                }
+                if (link == Tab)
+                {
+                    <span class="trail-link current" aria-current="page" title="@NavLabel(link)">@TrailLabel(link)</span>
+                }
+                else if (Tab.IsReachable(link, open))
+                {
+                    <button class="trail-link" title="@TrailTitle(link, i - current)" @onmousedown:preventDefault="true"
+                            @onclick="() => Shell.GoToTrailLink(Tab, link)">@TrailLabel(link)</button>
+                }
+                else
+                {
+                    <span class="trail-link gone" title="@TextFormat.Format(GridText.Trail_Closed, NavLabel(link))">@TrailLabel(link)</span>
+                }
+            }
+        </nav>
+    };
+
+    /// <summary>Links of the trail shown before the tab itself; earlier ones fold into "…".</summary>
+    private const int TrailBefore = 4;
+
+    /// <summary>A link: the table, and the row count in parentheses once the tab knows it (<c>AUFTRAG (12)</c>).</summary>
+    private static string TrailLabel(TableTab tab) =>
+        tab.TotalCount is { } count ? $"{tab.Table.DisplayName} ({count.ToString("N0", CultureInfo.CurrentCulture)})" : tab.Table.DisplayName;
+
+    private string TrailTitle(TableTab link, int step) => step switch
+    {
+        -1 => TextFormat.Format(SchemaViewText.Tab_BackTo, NavLabel(link), Shortcuts.Hint(ShortcutAction.Back)),
+        1 => TextFormat.Format(SchemaViewText.Tab_ForwardTo, NavLabel(link), Shortcuts.Hint(ShortcutAction.Forward)),
+        _ => TextFormat.Format(GridText.Trail_GoTo, NavLabel(link)),
+    };
 
     private string NavLabel(TableTab tab) =>
         tab.FilterSummary(maxLength: 80, tab.Details is { } details ? Presentations.For(details) : null) is { } filters

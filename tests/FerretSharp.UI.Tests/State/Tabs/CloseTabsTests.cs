@@ -79,7 +79,7 @@ public sealed class CloseTabsTests : IAsyncDisposable
     public async Task Tabs_that_would_lose_something_are_asked_about_once()
     {
         var (scope, a, b, c) = await ThreeTabsAsync();
-        b.Text = "SELECT * FROM KUNDEN";
+        _app.Shell.TypedValuesOf += tab => tab == b; // keys its editor has not reported: its text alone comes back by reopening (WP-90)
         var pending = _app.AddPendingWork(scope); // [a, b, c, pending]
 
         _app.Lifecycle.CloseTabs(c, TabCloseScope.All);
@@ -94,7 +94,7 @@ public sealed class CloseTabsTests : IAsyncDisposable
     public async Task Keeping_them_open_closes_only_the_others()
     {
         var (scope, a, b, c) = await ThreeTabsAsync();
-        b.Text = "SELECT * FROM KUNDEN";
+        _app.Shell.TypedValuesOf += tab => tab == b; // keys its editor has not reported: its text alone comes back by reopening (WP-90)
         var pending = _app.AddPendingWork(scope);
 
         _app.Lifecycle.CloseTabs(c, TabCloseScope.All);
@@ -110,7 +110,7 @@ public sealed class CloseTabsTests : IAsyncDisposable
     public async Task Discarding_closes_all_and_cancel_closes_none()
     {
         var (scope, a, b, c) = await ThreeTabsAsync();
-        b.Text = "SELECT * FROM KUNDEN";
+        _app.Shell.TypedValuesOf += tab => tab == b; // keys its editor has not reported: its text alone comes back by reopening (WP-90)
 
         _app.Lifecycle.CloseTabs(a, TabCloseScope.Others);
         _app.Lifecycle.CancelConfirmation();
@@ -127,7 +127,7 @@ public sealed class CloseTabsTests : IAsyncDisposable
     public async Task One_tab_to_close_asks_like_closing_it()
     {
         var (scope, a, b, c) = await ThreeTabsAsync();
-        c.Text = "SELECT 1 FROM DUAL";
+        _app.Shell.TypedValuesOf += tab => tab == c; // keys its editor has not reported (WP-90)
 
         _app.Lifecycle.CloseTabs(b, TabCloseScope.ToTheRight);
 

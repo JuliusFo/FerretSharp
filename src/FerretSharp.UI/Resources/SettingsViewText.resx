@@ -633,4 +633,12 @@
     <value>SQL condition</value>
     <comment>Option of "Filter starts with"</comment>
   </data>
+  <data name="Settings_PreviewTabs" xml:space="preserve">
+    <value>Preview tabs for FK jumps</value>
+    <comment>Setting (WP-90)</comment>
+  </data>
+  <data name="Settings_PreviewTabsHint" xml:space="preserve">
+    <value>A jump to referenced or referencing rows opens a preview tab, its title in italics. The next jump out of it takes its place until you touch it – filter, sort, another view, an edit, pinning or a double click on its title keep it. Ctrl+click always opens a tab that stays.</value>
+    <comment>Hint of the setting (WP-90)</comment>
+  </data>
 </root>
