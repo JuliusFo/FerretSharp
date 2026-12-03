@@ -94,8 +94,9 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
         var tool = _tools.FirstOrDefault(t => t.Name == name) ?? throw new McpProtocolException($"Unknown tool \"{OneLine(name)}\".", McpErrorCode.InvalidParams);
         var args = new ToolArgs(request?.Arguments);
 
-        // Messages from Core (filter checks, database errors) go to the agent in English, whatever the window's language; the
-        // culture flows with this call only.
+        // FerretSharp's own messages from Core (filter checks, refusals) go to the agent in English, whatever the window's
+        // language; the culture flows with this call only. Oracle's own error text keeps the session's language (NLS_LANGUAGE,
+        // which ODP.NET takes from the Windows locale – German there; E2E WP-99 M2).
         CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
         var started = _time.GetTimestamp();
         string? connection = null, subject = null, error = null;
