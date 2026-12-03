@@ -145,7 +145,7 @@
         }
 
         var age = TransactionAge.Of(summary.Transaction, DateTimeOffset.Now);
-        <span class="ws-tx @(TransactionAge.IsLong(age) ? "warn" : "")" title="@TransactionAge.Counts(summary, DateTimeOffset.Now)">
+        <span class="ws-tx @(TransactionAge.IsLong(age) ? "warn" : "")" title="@TransactionAge.Line(summary, DateTimeOffset.Now)">
             <span class="dot @(summary.Pending > 0 ? "pending" : "flushed")"></span>
             @if (age is { } shown)
             {

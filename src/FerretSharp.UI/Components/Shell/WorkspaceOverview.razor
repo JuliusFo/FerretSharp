@@ -109,7 +109,7 @@
             {
                 <div class="wso-tx @(TransactionAge.IsLong(age) ? "warn" : "")" title="@(TransactionAge.IsLong(age) ? ShellText.Status_LongTransactionTitle : ShellText.Status_TransactionTitle)">
                     <span class="dot @(summary.Pending > 0 ? "pending" : "flushed")"></span>
-                    @TransactionAge.Counts(summary, DateTimeOffset.Now)
+                    @TransactionAge.Line(summary, DateTimeOffset.Now)
                 </div>
             }
             @if (tabs is { Tabs.Count: > 0 })

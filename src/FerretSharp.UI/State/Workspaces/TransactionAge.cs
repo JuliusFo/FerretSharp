@@ -30,4 +30,12 @@ public static class TransactionAge
     public static string Counts(EditSummary summary, DateTimeOffset now) => Of(summary.Transaction, now) is { } age
         ? TextFormat.Format(ShellText.Status_TransactionAge, Text(age), summary.Pending, summary.Flushed)
         : TextFormat.Format(ShellText.Changes_PendingWritten, summary.Pending, summary.Flushed);
+
+    /// <summary>
+    /// <see cref="Counts"/> and, as in the status bar, the uncommitted actions – a statement of the SQL editor writes without
+    /// pending or written rows of a grid, and "0 pending · 0 written" alone would read as nothing to commit (E2E WP-39).
+    /// </summary>
+    public static string Line(EditSummary summary, DateTimeOffset now) => summary.Actions.Count > 0
+        ? $"{Counts(summary, now)} · {TextFormat.Plural(summary.Actions.Count, ShellText.Status_ActionsUncommittedOne, ShellText.Status_ActionsUncommittedOther)}"
+        : Counts(summary, now);
 }

@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -31,5 +32,20 @@ public sealed class TransactionAgeTests
         Assert.True(TransactionAge.IsLong(oldest));
         Assert.Null(TransactionAge.Oldest(transactions[..3], Now));
         Assert.Equal("< 1 min", TransactionAge.Text(TimeSpan.FromSeconds(40)));
+    }
+
+    /// <summary>
+    /// E2E WP-39: an UPDATE from the SQL editor writes without grid rows – the chip's line names the action, as the status
+    /// bar does, instead of "0 pending · 0 written" alone.
+    /// </summary>
+    [Fact]
+    public void The_chip_line_names_uncommitted_actions_besides_the_rows()
+    {
+        var transaction = new TransactionInfo(TransactionMode.ReadWrite, Now.AddMinutes(-3));
+        var update = new WriteAction(Guid.NewGuid(), WriteActionKind.Statement, "UPDATE KUNDEN", 1, Now);
+
+        Assert.Equal("Tx seit 3 min · 0 ausstehend · 0 geschrieben · 1 Aktion nicht committet",
+            TransactionAge.Line(new EditSummary(0, 0, transaction, [update]), Now));
+        Assert.Equal(TransactionAge.Counts(new EditSummary(2, 0, transaction, []), Now), TransactionAge.Line(new EditSummary(2, 0, transaction, []), Now));
     }
 }
