@@ -13,20 +13,25 @@ namespace FerretSharp.Core.Connections;
 /// </summary>
 internal sealed class AgentRows(ReadSession reads) : IAgentRows
 {
+    /// <remarks>
+    /// Every call reads the database as it is now (review WP-99 M2): a first page starts a new snapshot itself, a later page
+    /// gets one here – an agent's calls are no grid that pages through one snapshot.
+    /// </remarks>
     public Task<RowPage> ReadPageAsync(TableDetails table, RowFilter filters, IReadOnlyList<SortSpec> sorts, PageSpec page, CancellationToken cancellationToken) =>
-        ReadAsync((data, ct) => data.ReadPageAsync(table, filters, sorts, page, ct), cancellationToken);
+        ReadAsync((data, ct) => data.ReadPageAsync(table, filters, sorts, page, ct), newSnapshot: page.Offset > 0, cancellationToken);
 
+    /// <remarks>In a new snapshot: a count does not start one itself (review WP-99 M2: an agent waiting for an import saw the old number).</remarks>
     public Task<long> CountAsync(TableDetails table, RowFilter filters, CancellationToken cancellationToken) =>
-        ReadAsync((data, ct) => data.CountAsync(table, filters, ct), cancellationToken);
+        ReadAsync((data, ct) => data.CountAsync(table, filters, ct), newSnapshot: true, cancellationToken);
 
     public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken) =>
-        ReadAsync((data, ct) => data.ReadSqlAsync(query, 0, take, ct), cancellationToken);
+        ReadAsync((data, ct) => data.ReadSqlAsync(query, 0, take, ct), newSnapshot: false, cancellationToken); // skip 0 starts one
 
-    private async Task<T> ReadAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    private async Task<T> ReadAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, bool newSnapshot, CancellationToken cancellationToken)
     {
         try
         {
-            return await reads.ReadAsync(read, cancellationToken);
+            return newSnapshot ? await reads.ReadInNewSnapshotAsync(read, cancellationToken) : await reads.ReadAsync(read, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

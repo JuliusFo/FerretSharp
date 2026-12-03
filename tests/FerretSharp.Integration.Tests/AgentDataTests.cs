@@ -17,6 +17,7 @@ public sealed class AgentDataTests(OracleContainerFixture oracle) : IAsyncLifeti
     private OracleSession? _explorer;
     private ReadSession _reads = null!;
     private AgentToolbox _box = null!;
+    private AgentToolbox _open = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -36,10 +37,16 @@ public sealed class AgentDataTests(OracleContainerFixture oracle) : IAsyncLifeti
         secrets.SetPassword(profile.Id, password);
         _reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), secrets), new OracleDatabaseConnector(), null, ReadSession.AgentAction, readOnlySnapshots: true);
         _reads.Attach(profile);
-        var released = profile with { AgentAccess = AgentAccess.Data, AgentHiddenColumns = "*.EMAIL" };
-        var connections = Substitute.For<IAgentConnections>();
-        connections.Open.Returns([new AgentConnection(released, schema, null, null, null, null, new AgentRows(_reads))]);
-        _box = new AgentToolbox(connections);
+        AgentToolbox Box(string? hidden)
+        {
+            var released = profile with { AgentAccess = AgentAccess.Data, AgentHiddenColumns = hidden };
+            var connections = Substitute.For<IAgentConnections>();
+            connections.Open.Returns([new AgentConnection(released, schema, null, null, null, null, new AgentRows(_reads))]);
+            return new AgentToolbox(connections);
+        }
+
+        _box = Box("*.EMAIL");
+        _open = Box(null); // run_select only where no column is hidden (review WP-99 M2)
     }
 
     public async ValueTask DisposeAsync()
@@ -80,14 +87,26 @@ public sealed class AgentDataTests(OracleContainerFixture oracle) : IAsyncLifeti
     }
 
     [Fact]
-    public async Task Run_select_reads_in_a_read_only_transaction_and_masks_the_hidden_column_of_select_star()
+    public async Task Run_select_reads_in_a_read_only_transaction_and_only_where_no_column_is_hidden()
     {
-        var set = await _box.RunSelectAsync("Container", "SELECT k.*, DBMS_TRANSACTION.LOCAL_TRANSACTION_ID AS TX FROM AGENT_KUNDEN k WHERE ID = :id",
+        var set = await _open.RunSelectAsync("Container", "SELECT k.*, DBMS_TRANSACTION.LOCAL_TRANSACTION_ID AS TX FROM AGENT_KUNDEN k WHERE ID = :id",
             new Dictionary<string, object?> { ["id"] = 1m }, 10, Ct);
 
         var row = Assert.Single(set.Rows);
         Assert.Equal(["ID", "NAME", "EMAIL", "ANGELEGT", "TX"], set.Columns.Select(c => c.Name));
-        Assert.Equal("***", row[2]);
         Assert.NotNull(row[4]); // a transaction is open: the snapshot (SET TRANSACTION READ ONLY), on a profile that is not read-only
+        await Assert.ThrowsAsync<AgentException>(() => _box.RunSelectAsync("Container", "SELECT DBMS_XMLGEN.GETXML('SELECT * FROM AGENT_KUNDEN') FROM DUAL", null, 10, Ct));
+    }
+
+    /// <summary>Review WP-99 M2: a count read in the snapshot of the agents' session's first call and never saw a new row.</summary>
+    [Fact]
+    public async Task A_count_sees_a_row_committed_after_the_agents_last_call()
+    {
+        var before = await _box.CountAsync("Container", "AGENT_KUNDEN", [], Ct);
+        await RunAsync("INSERT INTO AGENT_KUNDEN VALUES (4, 'Neu', NULL, NULL)");
+
+        var after = await _box.CountAsync("Container", "AGENT_KUNDEN", [], Ct);
+
+        Assert.Equal(before.Rows + 1, after.Rows);
     }
 }

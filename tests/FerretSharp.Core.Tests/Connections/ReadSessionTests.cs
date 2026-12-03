@@ -218,7 +218,8 @@ public sealed class ReadSessionTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => count.WaitAsync(Wait.Limit, Ct));
         await _connector.Received(1).OpenAsync(_profile, "pw", ReadSession.AgentAction, Arg.Any<CancellationToken>());
-        await _opened[0].Received(1).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>());
+        // Locked when opened, and a new snapshot for the count (review WP-99 M2: it saw the database as of an earlier call).
+        await _opened[0].Received(2).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>());
         Assert.False(reads.HasSession);
     }
 }

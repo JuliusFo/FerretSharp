@@ -162,9 +162,31 @@ public sealed class ReadSession(
     /// </summary>
     /// <exception cref="RefusedException">The connection is not open, or the database refused to log in before.</exception>
     /// <exception cref="DatabaseException">Opening or reading failed; a lost session is dropped.</exception>
-    public async Task<T> ReadAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    public Task<T> ReadAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
+        return ReadOnSessionAsync((connection, ct) => read(connection.Data, ct), cancellationToken);
+    }
+
+    /// <summary>
+    /// Like <see cref="ReadAsync{T}"/>, in a new snapshot first if the session always runs in read-only snapshots (the agents'
+    /// session, WP-99 M2): a count or a later page reads the database as it is now, not as of an earlier call – the snapshot
+    /// stayed until the session closed after five idle minutes (review WP-99 M2). A first page and a free query start one
+    /// themselves.
+    /// </summary>
+    internal Task<T> ReadInNewSnapshotAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
+        ReadOnSessionAsync(async (connection, ct) =>
+        {
+            if (readOnlySnapshots)
+            {
+                await connection.UseReadOnlySnapshotsAsync(ct); // restarts the snapshot of a locked session
+            }
+
+            return await read(connection.Data, ct);
+        }, cancellationToken);
+
+    private async Task<T> ReadOnSessionAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
         Task<IDatabaseConnection> session;
         lock (_lock)
         {
@@ -193,7 +215,7 @@ public sealed class ReadSession(
             return await Task.Run(async () =>
             {
                 var connection = await session.WaitAsync(cancellationToken);
-                return await read(connection.Data, cancellationToken);
+                return await read(connection, cancellationToken);
             }, CancellationToken.None).WaitAsync(cancellationToken);
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
