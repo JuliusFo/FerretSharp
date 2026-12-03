@@ -22,14 +22,14 @@ public sealed class TablePresentation : IColumnPresentation
     private readonly PropertyExport?[] _properties;
     private readonly ValueTable?[] _values;
 
-    private TablePresentation(TableDetails details, ClrModelMapping? mapping, ClrNameDisplay names, TableRef? columnsOf)
+    private TablePresentation(TableDetails details, ClrModelMapping? mapping, ClrNameDisplay names, TableRef? columnsOf, EntityMapping? entity = null)
     {
         Details = details;
-        Entity = columnsOf is null ? mapping?.EntityOf(details.Table.Ref) : null;
+        Entity = entity ?? (columnsOf is null ? mapping?.EntityOf(details.Table.Ref) : null);
         var modelTable = columnsOf ?? details.Table.Ref;
         var mapped = mapping?.EntityOf(modelTable) is not null;
         // Owned types and table splitting: several entities share the table, each with its own properties.
-        _properties = details.Columns.Select(c => mapped ? mapping!.PropertyOf(modelTable, c.Name) : null).ToArray();
+        _properties = details.Columns.Select(c => entity?.Properties.GetValueOrDefault(c.Name) ?? (mapped ? mapping!.PropertyOf(modelTable, c.Name) : null)).ToArray();
         _values = details.Columns.Select((c, i) => ValueTable.For(_properties[i], c)).ToArray();
         Names = mapped && (Entity is not null || _properties.Any(p => p is not null)) ? names : ClrNameDisplay.Off;
     }
@@ -58,6 +58,13 @@ public sealed class TablePresentation : IColumnPresentation
     /// </param>
     public static TablePresentation Create(TableDetails details, ClrModelMapping? mapping, ClrNameDisplay names, TableRef? columnsOf = null) =>
         new(details, mapping, names, columnsOf);
+
+    /// <summary>
+    /// The table through one of its entities – another than <see cref="ClrModelMapping.EntityOf"/> where several share the
+    /// table: its own properties first (WP-98, the entity that has the navigation of a query's step).
+    /// </summary>
+    public static TablePresentation Of(TableDetails details, ClrModelMapping mapping, EntityMapping entity, ClrNameDisplay names) =>
+        new(details, mapping, names, null, entity);
 
     public PropertyExport? PropertyOf(int column) => _properties[column];
 

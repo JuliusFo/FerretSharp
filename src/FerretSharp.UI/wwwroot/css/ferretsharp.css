@@ -2310,6 +2310,9 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .query-notes { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; padding: 8px 10px; border-radius: 7px; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--text); font-size: 12.5px; }
 .query-notes p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
 .query-notes .icon { flex: none; margin-top: 2px; color: var(--warn); }
+.query-joins { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; color: var(--muted); font-size: 12.5px; }
+.query-joins p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.query-joins .icon { flex: none; margin-top: 2px; }
 .query-style summary { cursor: pointer; color: var(--muted); }
 .query-style-form { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 6px 0; }
 .query-style-form label:not(.check) { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }

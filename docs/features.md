@@ -140,7 +140,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   the dock below: *Selection* lists every table of the query with its values, conditions and order. Get LINQ in the
   style of query extensions (an expression per value, LinqKit, a DTO or your own mapping lines), the SQL with the right
   joins, a preview of the rows or a view – over the whole width. LINQ and SQL find the same rows; the LINQ console runs
-  it with its parameters. Drag the dock's top edge to make it taller, or show it large without the diagram.
+  it with its parameters. A relationship without a navigation in your model (only the FK property) is read through the
+  context instead (`db.Customers.Where(c => c.Id == o.CustomerId)`), and the members that need it take the context as a
+  parameter. Drag the dock's top edge to make it taller, or show it large without the diagram.
 - **Record diagram**: marked rows with their parents and children over up to four levels, read relationship by
   relationship; a click opens a row filtered, marked rows go to another connection (below).
 

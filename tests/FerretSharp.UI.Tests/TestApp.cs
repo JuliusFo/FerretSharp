@@ -270,6 +270,11 @@ internal sealed class TestApp : IAsyncDisposable
         });
         reader.GetLockHoldersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => LockHolders);
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(_ => ForeignKeys);
+        // The columns of a schema, as a C# model maps them (WP-98): the structures its tables report – a table named twice
+        // (a test that copies KundenDetails) takes the last, not a failure apart from the test.
+        reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)
+            OtherDetails.Values.Append(KundenDetails).Where(d => d.Table.Owner == call.Arg<string>())
+                .GroupBy(d => d.Table.Name).ToDictionary(g => g.Key, g => g.Last().Columns));
         var editor = new FakeDataEditor(() => OnCommit, sql =>
         {
             var failure = FailDdl?.Invoke(sql);

@@ -275,6 +275,16 @@
         </details>
         @* Before the code: what is left out of it is easy to miss below a long class (user). *@
         @Notes(linq.Notes)
+        @if (linq.Joins.Count > 0)
+        {
+            @* Steps without navigation read through the context (WP-98): nothing is missing, so no warning. *@
+            <div class="query-joins">
+                @foreach (var join in linq.Joins)
+                {
+                    <p>@Icons.Info<span>@join</span></p>
+                }
+            </div>
+        }
         <SqlCode Sql="@linq.Code" Plain="true" />
         <div class="query-actions">
             <button class="btn" disabled="@(Models.State.Link is null)" title="@(Models.State.Link is null ? SchemaViewText.Query_OpenInLinqNoProject : null)"

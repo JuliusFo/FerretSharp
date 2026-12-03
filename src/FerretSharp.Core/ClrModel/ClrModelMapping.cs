@@ -80,6 +80,10 @@ public sealed class ClrModelMapping
     public EntityMapping? EntityOf(TableRef table) =>
         _byTable.TryGetValue(table, out var entities) ? entities.FirstOrDefault(e => !e.Entity.IsOwned) ?? entities[0] : null;
 
+    /// <summary>Every entity of a table, owning ones first (<see cref="EntityOf"/> is the first of them); empty without one.</summary>
+    public IEnumerable<EntityMapping> EntitiesOf(TableRef table) =>
+        _byTable.TryGetValue(table, out var entities) ? entities.OrderBy(e => e.Entity.IsOwned) : [];
+
     /// <summary>
     /// The columns of a mapped table or view as read when matching (WP-72: the report shows their types and writes property
     /// code without a query of its own); empty for any other table.
