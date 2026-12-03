@@ -364,9 +364,18 @@ public static class QueryCodeBuilder
             _joins.Add(TextFormat.Format(ClrModelText.QueryNodeJoined, label, relation.Name, source.Replace(Context, ContextName, StringComparison.Ordinal)));
         }
 
-        /// <summary>Whether two key properties compare in C# with <c>==</c>: the same type, or both numbers (an int key to a long column).</summary>
-        private static bool Comparable(PropertyExport a, PropertyExport b) =>
-            a.ClrType == b.ClrType || (a.Values is null && b.Values is null && NumberTypes.Contains(a.ClrType) && NumberTypes.Contains(b.ClrType));
+        /// <summary>
+        /// Whether two key properties compare in C# with <c>==</c>: the same type, or two numbers with a built-in operator (an
+        /// int key to a long column) – decimal has none with double or float (CS0019), ulong none with a signed integer (CS0034).
+        /// </summary>
+        private static bool Comparable(PropertyExport a, PropertyExport b)
+        {
+            bool Either(string one, Func<string, bool> other) => a.ClrType == one && other(b.ClrType) || b.ClrType == one && other(a.ClrType);
+            return a.ClrType == b.ClrType
+                || (a.Values is null && b.Values is null && NumberTypes.Contains(a.ClrType) && NumberTypes.Contains(b.ClrType)
+                    && !Either("decimal", t => t is "double" or "float")
+                    && !Either("ulong", t => t is "sbyte" or "short" or "int" or "long"));
+        }
 
         /// <summary>The name of a node's values (its path's names) – a chosen child's is the name of its own expression too.</summary>
         private string NodeName(QueryNode node, string prefix)

@@ -460,8 +460,11 @@ public class QueryCodeTests
         Assert.Equal("int db2 = 5;", code.Variables);
     }
 
-    [Fact]
-    public async Task Without_navigation_a_key_column_without_property_or_of_another_type_leaves_the_step_out_with_a_note()
+    [Theory]
+    [InlineData("string", "int")]
+    [InlineData("double", "decimal")] // no == between them (CS0019, review WP-98)
+    [InlineData("long", "ulong")] // ambiguous (CS0034, review WP-98)
+    public async Task Without_navigation_a_key_column_without_property_or_of_another_type_leaves_the_step_out_with_a_note(string keyType, string foreignKeyType)
     {
         var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"))
             .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => Columns(n, "NAME"))
@@ -474,7 +477,8 @@ public class QueryCodeTests
                 .. WithoutNavigations(e, "Auftrag", inverse: false).Select(x => x.Name switch
                 {
                     "Shop.Kunde" => x with { Properties = [.. x.Properties.Where(p => p.Name != "Id")] },
-                    "Shop.Mitarbeiter" => x with { Properties = [.. x.Properties.Select(p => p.Name == "Id" ? p with { ClrType = "string" } : p)] },
+                    "Shop.Mitarbeiter" => x with { Properties = [.. x.Properties.Select(p => p.Name == "Id" ? p with { ClrType = keyType } : p)] },
+                    "Shop.Auftrag" => x with { Properties = [.. x.Properties.Select(p => p.Name == "BearbeiterId" ? p with { ClrType = foreignKeyType } : p)] },
                     _ => x,
                 }),
             ]);
@@ -482,7 +486,7 @@ public class QueryCodeTests
             Assert.Equal(
             [
                 "AUFTRAG → KUNDE: relationship FK_AUFTRAG_KUNDE has no navigation, and column ID has no property to compare instead – only in the SQL.",
-                "AUFTRAG → MITARBEITER: relationship FK_AUFTRAG_BEARBEITER has no navigation, and Id (string) and BearbeiterId (int) do not compare in C# – only in the SQL.",
+                $"AUFTRAG → MITARBEITER: relationship FK_AUFTRAG_BEARBEITER has no navigation, and Id ({keyType}) and BearbeiterId ({foreignKeyType}) do not compare in C# – only in the SQL.",
             ], code.Notes);
             Assert.Empty(code.Joins);
             Assert.DoesNotContain("db", code.Code, StringComparison.Ordinal);
