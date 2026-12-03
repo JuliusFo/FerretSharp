@@ -403,6 +403,11 @@
         Links.Received += OnLinkReceived;
         _state.IncomingLinkClosed += OnLinkReceived;
         TakeLinks();
+
+        // After the page was loaded anew (WebViewCrashGuard), the connections are still open in the singleton hub and
+        // report no change: take them over now – without this the new state had no workspace, and "+ SQL" or opening a
+        // table did nothing.
+        OnHubChanged();
     }
 
     /// <summary>Open connections take what applies at once from their saved profile (review of WP-66).</summary>
