@@ -18,7 +18,10 @@ namespace FerretSharp.Core.Tests.Agent;
 public sealed class FerretMcpServerTests
 {
     private static readonly string[] ExpectedTools =
-        ["list_connections", "find_objects", "describe_table", "paths_between", "get_ddl", "plsql_source", "search_plsql", "model_report", "column_usage"];
+        [
+            "list_connections", "find_objects", "describe_table", "paths_between", "get_ddl", "plsql_source", "search_plsql", "model_report", "column_usage",
+            "query_table", "count", "run_select", "explain_plan",
+        ];
 
     private readonly AgentCallLog _log = new();
 
@@ -84,8 +87,12 @@ public sealed class FerretMcpServerTests
     [Theory]
     [InlineData("describe_table", "{\"connection\":\"erp-prod\",\"table\":\"KUNDEN\"}", "No connection \"erp-prod\" is open", "KUNDEN")]
     [InlineData("find_objects", "{\"connection\":\"erp-dev\",\"query\":\"KUN\",\"limit\":\"ten\"}", "\"limit\" must be an integer", "KUN")]
+    // WP-99 M2: the log names the filtered columns, never a value, and a query without its literals.
+    [InlineData("query_table", "{\"connection\":\"erp-dev\",\"table\":\"KUNDEN\",\"filters\":[{\"column\":\"NAME\",\"op\":\"eq\",\"value\":\"Meier\"}]}", "released for its schema only", "KUNDEN (NAME)")]
+    [InlineData("run_select", "{\"connection\":\"erp-dev\",\"sql\":\"SELECT * FROM KUNDEN WHERE NAME = 'Meier'\"}", "released for its schema only", "SELECT * FROM KUNDEN WHERE NAME = '***'")]
+    [InlineData("count", "{\"connection\":\"erp-dev\",\"table\":\"KUNDEN\",\"filters\":[{\"column\":\"NAME\",\"op\":\"eq\",\"value\":{\"x\":1}}]}", "must hold strings, numbers or booleans", null)]
     public async Task A_call_that_cannot_be_answered_comes_back_as_a_tool_error_and_is_logged_with_its_subject(
-        string tool, string arguments, string message, string subject)
+        string tool, string arguments, string message, string? subject)
     {
         var (client, _, stop) = await ConnectAsync();
         using (stop)
