@@ -2491,3 +2491,16 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .wso-tab-pin { display: inline-flex; color: var(--faint); }
 .wso-tab-pin .icon { width: 11px; height: 11px; }
 .wso-notes { display: block; width: calc(100% - 30px); margin: 8px 0 0 30px; font-size: 12px; }
+/* Agents over MCP (WP-99): their calls in the dock, the chip in the status bar. */
+.agents-panel { font-size: 12.5px; } /* a .dock-panel */
+.agents-released { margin: 0; padding: 4px 12px; }
+.agent-calls { list-style: none; margin: 0; padding: 0 12px; }
+.agent-call { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.agent-call-head { display: flex; align-items: baseline; gap: 6px; }
+.agent-call-head .spacer { flex: 1; }
+.agent-call-what { color: var(--muted); overflow-wrap: anywhere; }
+.agent-call-error { color: var(--danger); overflow-wrap: anywhere; }
+.agent-call.failed .mono { color: var(--danger); }
+.statusbar .agent-status { display: inline-flex; align-items: center; gap: 4px; }
+.statusbar .agent-status .icon { width: 13px; height: 13px; }
+.statusbar .agent-status.active { color: var(--accent); }

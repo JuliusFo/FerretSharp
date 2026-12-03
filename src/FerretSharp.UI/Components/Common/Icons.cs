@@ -239,6 +239,10 @@ internal static class Icons
     public static readonly MarkupString WorkspaceOverview = Svg(
         """<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><path d="M14 4h7"/><path d="M14 9h7"/><path d="M14 15h7"/><path d="M14 20h7"/>""");
 
+    /// <summary>Lucide <c>bot</c>: agents over MCP – their calls in the dock, the chip in the status bar, their settings section (WP-99).</summary>
+    public static readonly MarkupString Agents = Svg(
+        """<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>""");
+
     /// <summary>Lucide <c>list-checks</c>: the open changes of the workspace in the dock (WP-30, WP-92).</summary>
     public static readonly MarkupString OpenChanges = Svg(
         """<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>""");
@@ -381,6 +385,7 @@ internal static class Icons
         SettingsPart.Audit => Audit,
         SettingsPart.DisplayColumns => Star,
         SettingsPart.Scripts => Script,
+        SettingsPart.Agents => Agents,
         SettingsPart.Updates => Updates,
         SettingsPart.Diagnostics => Diagnostics,
         SettingsPart.Shortcuts => Shortcuts,

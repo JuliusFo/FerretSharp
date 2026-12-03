@@ -6,7 +6,7 @@ using FerretSharp.UI.Resources;
 namespace FerretSharp.UI.State;
 
 /// <summary>The sections of the settings page (WP-34), in the order of the list at the left.</summary>
-public enum SettingsPart { Appearance, DataView, ClrModel, Connection, Audit, DisplayColumns, Scripts, Updates, Diagnostics, Shortcuts }
+public enum SettingsPart { Appearance, DataView, ClrModel, Connection, Audit, DisplayColumns, Scripts, Agents, Updates, Diagnostics, Shortcuts }
 
 /// <summary>The rows of the settings page outside the shortcuts; the page asks the filter by these keys.</summary>
 public enum SettingKey
@@ -44,6 +44,8 @@ public enum SettingKey
     ScriptsPersonal,
     ScriptsGeneral,
     ScriptsGroups,
+    AgentServer,
+    AgentSetup,
     Version,
     CheckForUpdates,
     UpdateCheckInterval,
@@ -86,6 +88,7 @@ public static class SettingsCatalog
         (SettingsPart.Audit, SettingsViewText.Settings_Audit),
         (SettingsPart.DisplayColumns, SettingsViewText.Settings_DisplayColumns),
         (SettingsPart.Scripts, SettingsViewText.Settings_Scripts),
+        (SettingsPart.Agents, SettingsViewText.Settings_Agents),
         (SettingsPart.Updates, SettingsViewText.Settings_Updates),
         (SettingsPart.Diagnostics, SettingsViewText.Settings_Diagnostics),
         (SettingsPart.Shortcuts, SettingsViewText.Settings_Shortcuts),
@@ -158,6 +161,8 @@ public static class SettingsCatalog
             Setting(SettingKey.ScriptsPersonal, SettingsPart.Scripts, SettingsViewText.Settings_ScriptsPersonal, SettingsViewText.Settings_ScriptsPersonalHint),
             Setting(SettingKey.ScriptsGeneral, SettingsPart.Scripts, SettingsViewText.Settings_ScriptsGeneral, SettingsViewText.Settings_ScriptsGeneralHint),
             Setting(SettingKey.ScriptsGroups, SettingsPart.Scripts, SettingsViewText.Settings_ScriptsGroups, SettingsViewText.Settings_ScriptsGroupsHint),
+            Setting(SettingKey.AgentServer, SettingsPart.Agents, SettingsViewText.Settings_AgentServer, SettingsViewText.Settings_AgentServerHint),
+            Setting(SettingKey.AgentSetup, SettingsPart.Agents, SettingsViewText.Settings_AgentSetup, SettingsViewText.Settings_AgentSetupHint),
             Setting(SettingKey.Version, SettingsPart.Updates, SettingsViewText.Settings_Version,
                 installed ? SettingsViewText.Settings_VersionInstalled : SettingsViewText.Settings_VersionNotInstalled),
             Setting(SettingKey.DiagnoseUiStalls, SettingsPart.Diagnostics, SettingsViewText.Settings_DiagnoseUiStalls,

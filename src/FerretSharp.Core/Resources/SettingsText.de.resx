@@ -432,4 +432,10 @@
   <data name="HintReopenClosedTab" xml:space="preserve">
     <value>Der zuletzt geschlossene Tab dieses Workspaces kommt mit seinen Filtern, seiner Ansicht oder seinem Text zurück – bis zu 20, solange die App läuft.</value>
   </data>
+  <data name="ActionToggleAgents" xml:space="preserve">
+    <value>Agenten-Anfragen zeigen/ausblenden</value>
+  </data>
+  <data name="HintToggleAgents" xml:space="preserve">
+    <value>Was Agenten FerretSharp in diesem Lauf über MCP gefragt haben, im Dock rechts.</value>
+  </data>
 </root>

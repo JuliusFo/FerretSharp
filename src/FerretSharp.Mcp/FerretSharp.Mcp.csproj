@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- FerretSharp as an MCP server for agents (WP-99, ADR 0058): the protocol over a stream, tools over Core/Agent. A project
+       of its own so the Core stays free of the SDK; platform-neutral, built and tested on Linux like the Core. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FerretSharp.Mcp</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FerretSharp.Core\FerretSharp.Core.csproj" />
+  </ItemGroup>
+
+</Project>

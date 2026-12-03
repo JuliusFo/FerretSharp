@@ -1664,4 +1664,40 @@
     <value>No closed tab in this workspace.</value>
     <comment>Why “Reopen closed tab” is greyed out (WP-90)</comment>
   </data>
+  <data name="Agents_Title" xml:space="preserve">
+    <value>Agents (MCP)</value>
+  </data>
+  <data name="Agents_ServerOff" xml:space="preserve">
+    <value>The MCP server is off: no agent can reach FerretSharp.</value>
+  </data>
+  <data name="Agents_OpenSettings" xml:space="preserve">
+    <value>Settings › Agents</value>
+  </data>
+  <data name="Agents_State" xml:space="preserve">
+    <value>Connected now: {0} · calls in this run: {1}</value>
+    <comment>{0} agents connected now, {1} calls in this run</comment>
+  </data>
+  <data name="Agents_Released" xml:space="preserve">
+    <value>Open and released</value>
+  </data>
+  <data name="Agents_NoneReleased" xml:space="preserve">
+    <value>No open connection is released for agents (connection dialog › Agents).</value>
+  </data>
+  <data name="Agents_Calls" xml:space="preserve">
+    <value>Last calls</value>
+  </data>
+  <data name="Agents_NoCalls" xml:space="preserve">
+    <value>No agent has asked anything yet.</value>
+  </data>
+  <data name="Agents_Took" xml:space="preserve">
+    <value>{0} ms</value>
+    <comment>{0} milliseconds a call took</comment>
+  </data>
+  <data name="Agents_Status" xml:space="preserve">
+    <value>{0} · {1}</value>
+    <comment>Status bar chip of the MCP server: {0} agents connected now, {1} calls in this run</comment>
+  </data>
+  <data name="Agents_StatusTitle" xml:space="preserve">
+    <value>MCP server on: agents connected now · calls in this run. Click for the calls.</value>
+  </data>
 </root>

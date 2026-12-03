@@ -71,6 +71,7 @@
         <button class="status-link warn" title="@TextFormat.Format(ShellText.Status_OtherUncommittedTitle, NameOf(other.Profile))"
                 @onclick="() => Show(other)">@TextFormat.Format(ShellText.Status_OtherUncommitted, NameOf(other.Profile))</button>
     }
+    <AgentStatus />
     <UpdateIndicator />
     <span class="item">@Version</span>
 </footer>

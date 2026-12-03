@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace FerretSharp.Core.ClrModel;
 
 /// <summary>One use of an entity's property or table, as the views show it (WP-40).</summary>
@@ -30,7 +32,8 @@ public sealed class CodeUsageIndex
 
     private readonly Dictionary<(string Type, string Member), List<CodeUsage>> _byMember = [];
     private readonly Dictionary<string, TypeLink> _types = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, IReadOnlySet<string>> _ancestors = new(StringComparer.Ordinal);
+    // Filled while reading: the views read on the render thread, the agent tools (WP-99) on a pool thread at the same time.
+    private readonly ConcurrentDictionary<string, IReadOnlySet<string>> _ancestors = new(StringComparer.Ordinal);
 
     /// <summary>(entity name, property) of every key: primary keys and the keys foreign keys point to, built once.</summary>
     private readonly HashSet<(string Entity, string Property)> _keys = [];
@@ -186,8 +189,7 @@ public sealed class CodeUsageIndex
             }
         }
 
-        _ancestors[type] = result;
-        return result;
+        return _ancestors.GetOrAdd(type, result);
     }
 
     private bool IsMapping(CodeUse use)

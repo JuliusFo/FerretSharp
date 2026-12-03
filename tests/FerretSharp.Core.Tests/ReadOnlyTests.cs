@@ -458,6 +458,40 @@ public class ReadOnlyTests
         }
     }
 
+    /// <summary>
+    /// WP-99 (ADR 0058): the agent tools reach no row and no write – Core grants the MCP server no internals, and nothing in it or
+    /// in <c>Core.Agent</c> holds, takes or returns a type that reads rows, writes or runs statements. The schema reader they use
+    /// reads the data dictionary only.
+    /// </summary>
+    [Fact]
+    public void The_agent_tools_hold_nothing_that_reads_rows_or_writes()
+    {
+        Type[] forbidden =
+        [
+            typeof(OracleSession), typeof(IDataAccess), typeof(IRowLookup), typeof(IDataEditor), typeof(ReadSession),
+            typeof(IDatabaseConnection), typeof(IDatabaseConnector), typeof(IServerLoadReader),
+        ];
+        var mcp = typeof(FerretSharp.Mcp.FerretMcpServer).Assembly;
+        var types = mcp.GetTypes().Concat(typeof(OracleSession).Assembly.GetTypes().Where(t => t.Namespace == "FerretSharp.Core.Agent")).ToList();
+        const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+        IEnumerable<Type> Used(Type type) =>
+            type.GetFields(All).Select(f => f.FieldType)
+                .Concat(type.GetProperties(All).Select(p => p.PropertyType))
+                .Concat(type.GetMethods(All).SelectMany(m => m.GetParameters().Select(p => p.ParameterType).Append(m.ReturnType)))
+                .Concat(type.GetConstructors(All).SelectMany(c => c.GetParameters().Select(p => p.ParameterType)))
+                .SelectMany(Unwrapped);
+        static IEnumerable<Type> Unwrapped(Type type) =>
+            type.IsGenericType ? type.GetGenericArguments().SelectMany(Unwrapped).Prepend(type)
+            : type.HasElementType ? Unwrapped(type.GetElementType()!)
+            : [type];
+
+        Assert.NotEmpty(types);
+        Assert.Empty(types.SelectMany(t => Used(t).Where(forbidden.Contains).Select(f => $"{t.Name}: {f.Name}")).Distinct());
+        Assert.DoesNotContain(typeof(OracleSession).Assembly.GetCustomAttributes<System.Runtime.CompilerServices.InternalsVisibleToAttribute>(),
+            a => a.AssemblyName.StartsWith(mcp.GetName().Name!, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Display_lookups_are_plain_queries()
     {

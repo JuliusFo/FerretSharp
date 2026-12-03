@@ -99,8 +99,14 @@ Components
     License: ISC, some icons MIT (section G)
     https://lucide.dev
 
+13. ModelContextProtocol.Core 2.4.0 (the MCP server for agents, in
+    FerretSharp.Mcp.dll; its Microsoft dependencies as in component 3)
+    Copyright (c) Model Context Protocol a Series of LF Projects, LLC.
+    License: Apache License 2.0 (section A)
+    https://github.com/modelcontextprotocol/csharp-sdk
+
 ==============================================================================
-A. Apache License 2.0 (components 1 and 2)
+A. Apache License 2.0 (components 1, 2 and 13)
 ==============================================================================
 
                                  Apache License

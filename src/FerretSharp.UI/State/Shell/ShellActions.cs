@@ -65,7 +65,7 @@ public static class ShellActions
             ?? (context.ActiveTab is TableTab { TimeTravel: null } ? null : ShellText.Palette_NotInThisTab),
         ShortcutAction.RevealInExplorer => WithTab(context) ?? (context.ActiveTab is TableTab or PlSqlTab ? null : ShellText.Palette_NotInThisTab),
         ShortcutAction.NewSql or ShortcutAction.ToggleChanges or ShortcutAction.SchemaSynonyms or ShortcutAction.SchemaGrants
-            or ShortcutAction.ScriptHelp or ShortcutAction.ToggleInspector or ShortcutAction.ToggleWorkspaces => InExplorer(context),
+            or ShortcutAction.ScriptHelp or ShortcutAction.ToggleInspector or ShortcutAction.ToggleWorkspaces or ShortcutAction.ToggleAgents => InExplorer(context),
         >= ShortcutAction.SwitchWorkspace1 and <= ShortcutAction.SwitchWorkspace9 =>
             !context.Connected ? WorkspaceText.NoActiveConnection
             : ShortcutMap.WorkspacePosition(action) > context.OpenWorkspaces ? TextFormat.Format(ShellText.Palette_NoWorkspaceAt, ShortcutMap.WorkspacePosition(action))

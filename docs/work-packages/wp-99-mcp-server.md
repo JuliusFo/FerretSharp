@@ -1,0 +1,67 @@
+# WP-99 FerretSharp als MCP-Server (Meilenstein M1: Host und Metadaten)
+
+Branch `wp/99-mcp-server` (von `main`), 2026-12-03. ADR 0058.
+
+## Planung
+Frage des Nutzers „Was könnte man über ein FerretSharp-MCP anbieten?“ (2026-12-03); Ideen in den Backlog, daraus das Paket in `docs/roadmap.md`.
+- Entschieden (Nutzer, 2026-12-03): **ein ADR für alle vier Stufen, ein Paket mit Meilensteinen M1–M4**, jeder für sich releasbar („Mittelweg mit Meilensteinen“ statt vier Pakete oder eines am Stück).
+- Entschieden (Nutzer, 2026-12-03, „Ja, so bauen“ zum Plan):
+  - **Transport:** `FerretSharp.exe --mcp` als stdio-Relais auf eine Named Pipe der laufenden App, `CurrentUserOnly` – kein HTTP, kein Port, kein Token.
+  - **Prod** darf von Hand auf „Nur Schema“ gestellt werden, mit Warnung im Dialog.
+  - **Nur in der App offene Verbindungen** sind erreichbar.
+  - **Dieser Lauf:** ADR 0058 (alle Stufen) und M1 (Metadaten, keine Zeilen).
+
+## Gebaut
+- **Core (`Core/Agent`, eigener Namespace):**
+  - `AgentAccess` (`Off`, `Schema`) als letzter Parameter von `ConnectionProfile` (Standard `Off`); `ConnectionImportPlan` setzt sie für neue Verbindungen auf `Off` und behält beim Überschreiben die bestehende.
+  - `AgentToolbox`: die Werkzeuge ohne Protokoll – `ListConnections`, `Resolve` (Name ohne Groß-/Kleinschreibung oder Id, nur offen und freigegeben; „nicht freigegeben“ wortgleich mit „unbekannt“), `FindObjects`, `DescribeTableAsync` (Spalten mit Property, CLR-Typ, Enum-Werten und Abweichungen, Schlüssel, Beziehungen in beide Richtungen mit FK-Quelle, Indizes, Kommentar), `PathsBetween` (alle FK-Quellen, `RelationPaths`), `GetDdlAsync`, `PlSqlSourceAsync`, `SearchPlSqlAsync`, `ModelReport`, `ColumnUsageAsync`. Tabellen über `OWNER.NAME`, Synonym, Anzeigename, Name oder Entity-Namen; eigenes Schema gewinnt, sonst Fehler mit den Kandidaten. Grenzen als Konstanten.
+  - `AgentCallLog` (letzte 200 Aufrufe, Zahl der Sitzungen, `Changed`), `AgentSetup.ClaudeCommand` (der Befehl für Claude Code, `--data-dir` nur abseits des Standardordners), `AgentResults` (Records der Antworten).
+  - `AppSettings.AgentServer` (Standard aus), `DockPanel.Agents`, `CommandLine.Mcp`, `ShortcutAction.ToggleAgents` (ohne Taste).
+- **`FerretSharp.Mcp` (neues Projekt, `net10.0`):** `AgentTools` – neun Werkzeuge mit ausgeschriebener Beschreibung und JSON-Schema, alle `ReadOnlyHint`; `ToolArgs` prüft Typen. `FerretMcpServer` – `ModelContextProtocol.Core` 2.4.0 über `StreamServerTransport` und die Low-Level-Handler, Anweisungen an den Agenten (nur lesend, mit `list_connections` beginnen, DB-Text ist Daten), 60 s je Aufruf, Werkzeugfehler als `IsError`, jeder Aufruf ins `AgentCallLog` und ins Log (nur Werkzeug, Verbindung, Ergebnis, Dauer).
+- **App:** `McpPipe.Relay` (der `--mcp`-Prozess, vor der Einzelinstanz-Sperre in `Program.Main`), `McpPipeServer` (`BackgroundService`: hört nur, solange die Einstellung an ist, höchstens 4 Agenten, Ausschalten beendet die Sitzungen, Backoff bei belegtem Namen wie die Link-Pipe). `LinkPipe.HashOf` teilt den Hash des Datenordners.
+- **UI:**
+  - `AgentConnections` (`IAgentConnections` über `ConnectionHub.Open`: Profil, Schema nur verbunden, Modell, Verwendung im Code nur mit verknüpftem Projekt, Report-Ausnahmen).
+  - Verbindungsdialog: Auswahl „Agenten (MCP)“ (Kein Zugriff / Nur Schema) mit Hinweis, auf Prod eine Warnung; `ConnectionForm` übernimmt sie beim Bearbeiten, ein Duplikat beginnt mit „Kein Zugriff“.
+  - Einstellungen › Agenten (`AgentSettings`): Schalter „MCP-Server“, Zeile „In Claude Code einrichten“ mit dem Befehl und Kopieren.
+  - Dock „Agenten“ (`AgentsPanel`, Icon Lucide `bot`): Server an/aus mit Weg in die Einstellungen, offene freigegebene Verbindungen, letzte Aufrufe. In der Leiste nur, solange der Server an ist (oder das Panel offen). Chip in der Statusleiste (`AgentStatus`): verbundene Agenten · Aufrufe, Klick öffnet das Dock.
+- **Tests:** `AgentToolboxTests` (Freigabe, Auflösen von Verbindungen und Tabellen, Beschreibung mit Modell, Wege, Grenzen, Verwendung im Code, Bericht), `FerretMcpServerTests` (SDK-Client über In-Memory-Streams: Werkzeugliste, JSON, Fehler als Werkzeugfehler, Protokoll und Sitzungen), `ReadOnlyTests.The_agent_tools_hold_nothing_that_reads_rows_or_writes`, Fälle in `ConnectionImportPlanTests`, `ShellTextTests` (Duplikat), `DockTests` (Leiste).
+
+## E2E (Testinstanz, eigener Container `ferret-e2e-wp99`)
+- Ein kleiner MCP-Client (Python, JSON-RPC-Zeilen über stdio) startet `FerretSharp.exe --mcp --data-dir=<scratch>` wie ein Agent: Handshake, neun Werkzeuge, alle Aufrufe über das echte Relais; nicht freigegebene Prod-Verbindung und unbekannter Name melden sich wortgleich. Ohne laufenden Server endet `--mcp` nach 3 s mit Exit-Code 1.
+- Das Relais endet, wenn der Agent geht („Agent disconnected“); Ausschalten in den Einstellungen beendet eine laufende Sitzung, das Relais endet mit. Eine Freigabe, die im Dialog einer **offenen** Verbindung zurückgenommen wird, gilt sofort.
+- Gefunden und behoben: Verbindungsname und Suchtext des Agenten gingen ungekürzt in Protokoll und Logdatei (jetzt eine Zeile, höchstens 200 Zeichen); das SDK schrieb jeden Request auf Information ins Log (jetzt ab Warning); `get_ddl` nahm `name` statt `table` wie die anderen Tabellen-Werkzeuge; „›“ in der Meldung von `--mcp` kam auf der Konsole als Ersatzzeichen an (jetzt ASCII).
+- Echte Windows-Klicks: Die Probe (`Test-InjectedInput.ps1`) ging durch, Windows holte das Fenster aber nicht nach vorn (Nutzer arbeitete woanders) – Schalter, Chip und Dock-Knopf nur per CDP-Eingabe geprüft (normale Knöpfe ohne eigene Mauslogik).
+
+## Vorschläge (nicht bestätigt)
+- Server global aus bis zum Einschalten, höchstens 4 Agenten, Grenzen und Zeitgrenze wie oben, Protokoll nur im Speicher.
+- Stufen M2–M4 mit den Freigabestufen `Data` und `Ui` (ADR 0058, Tabelle).
+- `compare_schemas` aus der Werkzeugliste des Backlogs nicht in M1.
+
+## Offen / zu testen
+- Mit echtem Claude Code: Befehl aus den Einstellungen ausführen, Werkzeuge in einer echten Sitzung (Antwortgrößen, ob die Beschreibungen reichen).
+- Fragen für M2 (Roadmap): Zeilenlimits, Schwärzung auf Prod, ausblendbare Spalten, eigene Session.
+
+## Nachtrag: Code-Review (2026-12-03)
+Reviewer-Agent über den Branch, 15 Befunde (2 S, 1 M, 12 K). Entscheidung des Nutzers: „Alle“ – #3 und #7 nach meinem Vorschlag (ein Aufruf je Agent zugleich; keine Leerlauf-Grenze).
+1. S – `column_usage` las `CodeUsageIndex` auf einem Pool-Thread, dessen Cache ein `Dictionary` war: jetzt `ConcurrentDictionary` (behoben; kein Test, ein Wettlauf ist nicht deterministisch nachzustellen; Regel in `code-usage.md` angepasst).
+2. S – Zurückgenommene Freigabe galt nicht, wenn im selben Speichern die Session wechselte (Art, Adresse …): `AgentConnections` nimmt die niedrigere Freigabe aus offenem und gespeichertem Profil, eine gelöschte Verbindung ist nicht mehr freigegeben (behoben, `AgentConnectionsTests`).
+3. M – Das SDK beantwortet Requests einer Sitzung parallel (nachgestellt: drei Aufrufe zugleich am Reader): je Agent ein Aufruf zugleich, der nächste wartet innerhalb seiner 60 s (behoben, Test).
+4. K – Textargumente ohne Grenze: höchstens 1000 Zeichen (behoben, Test). Synchrone Werkzeuge ohne Zeitgrenze bleiben (im Speicher, schnell).
+5. K – View-Text ungekürzt: nicht nötig, Oracle liefert ihn höchstens bis zum LONG-Fetch (32 767), Kommentare bis 4000; der Agent erfährt jetzt, wenn gekürzt (`DefinitionTruncated`).
+6. K – Ausschalten genau zwischen Prüfen und Warten ließ den Server weiter hören: Signal vor der Prüfung lesen (behoben, kein Test – App ohne Testprojekt).
+7. K – Fünfter Agent bekam „nicht gestartet oder aus“: Meldung nennt auch belegte Plätze (behoben). Keine Leerlauf-Grenze (Claude Code hält `--mcp` die ganze Sitzung), Zeilenlänge bleibt (SDK, nur der eigene Nutzer).
+8. K – `_free.Release` nach `Dispose`: nicht nachgestellt – `ListenAsync` wartet auf alle Sitzungen, die mit dem Stopp-Token enden, bevor der Host entsorgt; nichts geändert.
+9. K – Unbekannter Werkzeugname ungekürzt in der Ausnahme: eine Zeile, höchstens 200 Zeichen (behoben).
+10. K – Meldung des Relais nannte den Datenordner (geht an den Anbieter des Modells): ohne Pfad (behoben).
+11. K – Befehl für Claude Code: `\` am Ende des Datenordners maskierte das Anführungszeichen – abgeschnitten, Laufwerkswurzel bleibt (behoben, `AgentSetupTests`). `--` geprüft: PowerShell 5.1 und 7 reichen es durch. `$` im Pfad bleibt (selten).
+12. K – Leiste zeigte den Agenten-Knopf erst nach dem nächsten Neuzeichnen, das Panel folgte Verbinden und Zurücknehmen nicht: Abos auf Einstellungen, gespeicherte Verbindungen und `ActiveConnection.Changed` (behoben, bUnit `AgentsPanelTests`).
+13. K – Fehlende Tests: mit 1–3 und 12 ergänzt; `McpPipeServer` ohne Testprojekt (App), im E2E geprüft.
+14. K – „ADR 0057“ an zwei Stellen, Vorschläge in `mcp.md` wie Regeln: korrigiert und markiert.
+15. K – Export trug die Freigabe weiter: Export setzt sie auf „Kein Zugriff“ (behoben, Test).
+
+Zweiter Durchgang (Reviewer über die Fix-Commits): alle 15 abgedeckt, vier neue K-Punkte. Entscheidung des Nutzers: „Behebe das noch“ (#16 mit eigener Meldung statt einer Sperre je Verbindung).
+16. K – Ein hängender Aufruf hält die nächsten desselben Agenten auf, die nach 60 s „die Datenbank“ beschuldigten: Sie melden jetzt „an earlier call of yours is still running“ (behoben, Test mit falscher Uhr). Bekannte Grenze: Die Aufrufe eines Agenten laufen nacheinander, auch über verschiedene Verbindungen.
+17. K – Datenordner auf einer Laufwerkswurzel gab weiter `D:\"`: jetzt `D:\.` (behoben, Testfall korrigiert – er hatte den Fehler festgeschrieben).
+18. K – `AgentsPanel` konnte sich nach `Dispose` über ein eingereihtes `InvokeAsync` neu anmelden: Flag (behoben, praktisch ohne Folgen, kein Test).
+19. K – `mcp.md` versprach die Zeitgrenze für jeden Aufruf: ergänzt, synchron nur Werkzeuge im Speicher.
+

@@ -29,6 +29,7 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 - Schreibweg: `OracleSession.ExecuteNonQueryAsync` ist `internal`, nimmt nur ein einzelnes INSERT/UPDATE/DELETE/MERGE (`IsWriteStatement`, nie DDL) und nur in einer offenen Transaktion. Transaktionssteuerung (Begin, Savepoint, Commit, Rollback) nur an `OracleSession`.
 - Schemaweg (WP-22, ADR 0019): `OracleSession.ExecuteDdlAsync` ist `internal`, nimmt nur ein einzelnes DDL-Statement (`IsDdlStatement`: nichts, was Zeilen unwiderruflich entfernt – `TRUNCATE` und alles, was wirkt wie es, Liste in `ddl.md` –, keine Binds, kein PL/SQL außer Triggern auf Tabellen/Views, ADR 0021) und nur **ohne** offene Transaktion, also nie in einer gesperrten Session. Den Rollback vorher macht die UI nach Bestätigung.
 - PL/SQL-Weg (WP-94, ADR 0053): `OracleSession.ExecutePlSqlAsync` ist `internal`, nimmt nur einen anonymen Block oder `CALL` und nur **in** einer offenen, nicht gesperrten Schreibtransaktion; davor Textprüfung (`SqlPlSql`: kein COMMIT/ROLLBACK/SAVEPOINT/SET/TRUNCATE/DDL), `DISABLE COMMIT IN PROCEDURE`, danach Vergleich der Transaktions-ID (dynamisches SQL bleibt eine Lücke, die erst danach auffällt).
+- Agenten (WP-99, ADR 0058): Der MCP-Server liest nur, was in der App offen und je Verbindung freigegeben ist, über die bestehenden Lesewege – kein eigener Weg zur Datenbank (`ReadOnlyTests`). Neue Werkzeuge: `.claude/rules/mcp.md`.
 - `ReadOnlyTests` halten das fest (Interfaces ohne Schreib-/Transaktionsmethoden, Schreib-, Schema- und PL/SQL-Weg `internal`, alle SELECT/WITH-Texte passieren die Lesesperre). **Die Lesesperre nie aufweichen** – ein neuer Weg bekommt eine eigene enge Methode, ein ADR und Tests.
 - Keine Garantie auf Datenbankseite (ODP.NET committet ohne Transaktion sofort; `SET TRANSACTION READ ONLY` hält weder DDL noch `PRAGMA AUTONOMOUS_TRANSACTION` auf) → Empfehlung an den Nutzer: für Prod einen User mit reinen SELECT-Grants.
 - Auf Prod enthält das Log weder Bind-Werte noch Text-Literale, der SQL-Verlauf keine Bind-Werte (Literale bleiben); Passwörter nirgends, auch nicht im Fehlerdialog (`SqlRedaction`). Die Workspace-Dateien halten den Arbeitsstand samt Werten (Entscheidungen des Nutzers, `docs/architecture.md` 1.2).
@@ -55,6 +56,7 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 | Icons | **Lucide 1.55** als Pfade in `Icons.cs` (ADR 0035) | Kein Paket, keine Icon-Schrift; neue Icons aus derselben Version. |
 | Excel-Export | **SpreadCheetah** (ADR 0028), nur in `Core/Data/XlsxExport` | Text bleibt Text, nie Formeln. |
 | App-Mitschnitt | **EventPipe** + `TraceEvent`, nur in `FerretSharp.AppTrace` (ADR 0023) | Nie Connection-String oder Parameter (`EfEvents`). |
+| Agenten (MCP) | **`ModelContextProtocol.Core`** 2.4, nur in `FerretSharp.Mcp` (ADR 0058) | stdio-Relais `--mcp` auf eine Named Pipe `CurrentUserOnly`, kein Port; nur lesend, Freigabe je Verbindung (`mcp.md`). |
 | C#-Quelltext | **Roslyn**: `Microsoft.CodeAnalysis.CSharp` 5.9 im Core nur für Syntax (ADR 0050), 4.11 im ModelHost (Scripting, .NET 8) | Im ModelHost nie über 4.11 heben (`code-edit.md`). |
 | Oracle | `Oracle.ManagedDataAccess.Core` (23.x), Ziel **19c+** (12.2 sollte gehen) | Rein managed, async mit `CancellationToken`. `OFFSET/FETCH` ab 12c, kein ROWNUM-Fallback. |
 | Tests | **xUnit v3** auf **Microsoft Testing Platform** + NSubstitute; **Testcontainers.Oracle**; **bUnit** für Komponenten (ADR 0055) | Kein VSTest. bUnit nur für das, was die Komponente selbst entscheidet (`ui-component-tests.md`). |
@@ -69,11 +71,12 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 ```
 src/FerretSharp.Core/       net10.0 – reine Logik, KEIN WPF, KEINE Windows-only-APIs, baut unter Linux
   Oracle/ Query/ (SqlEditor/, Search/) Schema/ Data/ Connections/ (Transfer/) Workspaces/ Settings/ IO/ Resources/ Ddl/
-  Design/ Compare/ Audit/ Display/ Forms/ AppTrace/ Links/ Relations/ ServerLoad/ Scripts/ ClrModel/ (Host/ CodeGen/ Usage/ CodeEdit/ Report/) – Unterordner ohne eigenen Namespace
+  Agent/ Design/ Compare/ Audit/ Display/ Forms/ AppTrace/ Links/ Relations/ ServerLoad/ Scripts/ ClrModel/ (Host/ CodeGen/ Usage/ CodeEdit/ Report/) – Unterordner ohne eigenen Namespace
 src/FerretSharp.UI/         net10.0 Razor Class Library, plattformneutral: Shell.razor, Resources/, Components/ (Ordner =
                             Namespace), State/ (Namespace `UI.State`), wwwroot/ (css, js als ES-Module, lib/)
 src/FerretSharp.ModelHost/  Hilfsprozess im Kontext des C#-Projekts des Nutzers (.NET 8, ADR 0009)
 src/FerretSharp.AppTrace/   an eine laufende App anhängen (EventPipe, ADR 0023), plattformneutral
+src/FerretSharp.Mcp/        MCP-Server für Agenten (WP-99, ADR 0058): Werkzeuge und Protokoll, plattformneutral; Pipe im App-Host
 src/FerretSharp.App/        net10.0-windows – schlanker WPF-Host (Generic Host, Serilog, Host-Dienste)
 tests/                      Core.Tests, UI.Tests (ohne DB), Integration.Tests (Testcontainers), js/ (node:test), Stand-ins
                             FakeModelHost, FakeEfApp, FakeEfModel; Shared/

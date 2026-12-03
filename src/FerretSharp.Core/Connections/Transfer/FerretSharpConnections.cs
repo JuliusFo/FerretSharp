@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FerretSharp.Core.Agent;
 using FerretSharp.Core.IO;
 using FerretSharp.Core.Resources;
 
@@ -24,6 +25,7 @@ public static class FerretSharpConnections
     {
         var connections = profiles
             .Select(p => includeLocalPaths ? p : p.WithoutLocalPaths())
+            .Select(p => p with { AgentAccess = AgentAccess.Off }) // released on this computer only (review WP-99)
             .ToList();
         return JsonSerializer.Serialize(new ExportDocument(Format, ConnectionStore.CurrentVersion, connections), JsonFiles.Options);
     }

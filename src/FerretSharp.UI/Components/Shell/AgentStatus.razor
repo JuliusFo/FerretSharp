@@ -1,0 +1,35 @@
+@* The MCP server in the status bar (WP-99): only while it is on – agents connected now and calls of this run; a click opens
+   their calls in the dock. *@
+@using FerretSharp.Core.Agent
+@implements IDisposable
+@inject AgentCallLog Log
+@inject AppSettingsService Settings
+
+@if (Settings.Current.AgentServer)
+{
+    var sessions = Log.Sessions;
+    <button class="status-link agent-status @(sessions > 0 ? "active" : "")" title="@ShellText.Agents_StatusTitle"
+            @onclick="() => Shell.ToggleDock(DockPanel.Agents)">
+        @Icons.Agents @TextFormat.Format(ShellText.Agents_Status, sessions, Log.Total)
+    </button>
+}
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    protected override void OnInitialized()
+    {
+        Log.Changed += OnChanged;
+        Settings.Changed += OnChanged;
+    }
+
+    /// <summary>The log changes on the pipe's threads: render on the UI thread.</summary>
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Log.Changed -= OnChanged;
+        Settings.Changed -= OnChanged;
+    }
+}

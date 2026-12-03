@@ -72,6 +72,9 @@ public enum ShortcutAction
     /// <summary>The workspace overview in the dock on the right (WP-39); no default key.</summary>
     ToggleWorkspaces,
 
+    /// <summary>What agents asked over MCP, in the dock on the right (WP-99); no default key.</summary>
+    ToggleAgents,
+
     /// <summary>
     /// The first to ninth open workspace of the shown connection, in bar order (WP-39). Ctrl+1 … 9 by default – the exception the
     /// user decided to the rule for new actions; the defaults yield (<see cref="ShortcutDefinition.Yields"/>).
@@ -185,6 +188,7 @@ public sealed class ShortcutMap
         new(ShortcutAction.ScriptHelp, SettingsText.GroupSqlAndLinq, SettingsText.ActionScriptHelp, null, ShortcutScope.Global, SettingsText.HintScriptHelp),
         new(ShortcutAction.ToggleInspector, SettingsText.GroupData, SettingsText.ActionToggleInspector, null, ShortcutScope.Global, SettingsText.HintToggleInspector),
         new(ShortcutAction.ToggleWorkspaces, SettingsText.GroupNavigation, SettingsText.ActionToggleWorkspaces, null, ShortcutScope.Global, SettingsText.HintToggleWorkspaces),
+        new(ShortcutAction.ToggleAgents, SettingsText.GroupNavigation, SettingsText.ActionToggleAgents, null, ShortcutScope.Global, SettingsText.HintToggleAgents),
         .. Enumerable.Range(1, WorkspaceKeys).Select(n => new ShortcutDefinition(SwitchWorkspace(n)!.Value, SettingsText.GroupNavigation,
             TextFormat.Format(SettingsText.ActionSwitchWorkspace, n), $"ctrl+{n}", ShortcutScope.Global, SettingsText.HintSwitchWorkspace) { Yields = true }),
     ];

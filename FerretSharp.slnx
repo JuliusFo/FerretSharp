@@ -3,6 +3,7 @@
     <Project Path="src/FerretSharp.App/FerretSharp.App.csproj" />
     <Project Path="src/FerretSharp.AppTrace/FerretSharp.AppTrace.csproj" />
     <Project Path="src/FerretSharp.Core/FerretSharp.Core.csproj" />
+    <Project Path="src/FerretSharp.Mcp/FerretSharp.Mcp.csproj" />
     <Project Path="src/FerretSharp.ModelHost/FerretSharp.ModelHost.csproj" />
     <Project Path="src/FerretSharp.UI/FerretSharp.UI.csproj" />
   </Folder>

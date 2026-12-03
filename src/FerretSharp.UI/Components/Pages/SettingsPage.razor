@@ -79,6 +79,11 @@
             <ScriptSettings Filter="Filter" />
         }
 
+        @if (ShowSection(SettingsPart.Agents))
+        {
+            <AgentSettings Filter="Filter" />
+        }
+
         @if (ShowSection(SettingsPart.Updates))
         {
             <UpdateSettings Filter="Filter" />

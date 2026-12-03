@@ -1,0 +1,57 @@
+@* Settings › Agents (WP-99, ADR 0058): FerretSharp's MCP server on or off, and the command that registers it in Claude Code. *@
+@using FerretSharp.Core
+@using FerretSharp.Core.Agent
+@using FerretSharp.Core.Settings
+@implements IAsyncDisposable
+@inject AppSettingsService Settings
+@inject IProtocolRegistration Protocol
+@inject AppPaths Paths
+@inject IJSRuntime JS
+
+<section class="settings-section">
+    <h2>@SettingsViewText.Settings_Agents</h2>
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AgentServer" Label="@SettingsViewText.Settings_AgentServer" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.AgentServer" OnChange="on => UpdateAsync(s => s with { AgentServer = on })">
+        <Hint>@SettingsViewText.Settings_AgentServerHint</Hint>
+    </SettingsChoice>
+    <div class="settings-row @Filter.HideClass(SettingKey.AgentSetup)">
+        <div class="settings-label">
+            <span>@SettingsViewText.Settings_AgentSetup</span>
+            <span class="hint">@SettingsViewText.Settings_AgentSetupHint</span>
+        </div>
+        <div class="settings-path">
+            <span class="mono grow" title="@Command">@Command</span>
+            <button class="btn" @onclick="CopyAsync">@Icons.Copy @(_copied ? CommonText.CopiedCheck : CommonText.Copy)</button>
+        </div>
+    </div>
+</section>
+
+@code {
+    private DomModule? _dom;
+    private bool _copied;
+
+    /// <summary>dom.js, imported on first use (<see cref="DomModule"/>).</summary>
+    private DomModule Dom => _dom ??= new(JS);
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public SettingsFilter Filter { get; set; } = null!;
+
+    /// <summary>The command for this copy of FerretSharp and its data folder (<c>--data-dir</c> only if it is not the default).</summary>
+    private string Command => AgentSetup.ClaudeCommand(Protocol.OwnProgram,
+        string.Equals(Path.GetFullPath(Paths.Root), Path.GetFullPath(AppPaths.Default.Root), StringComparison.OrdinalIgnoreCase) ? null : Paths.Root);
+
+    private async Task CopyAsync() => _copied = await Dom.CopyTextAsync(Shell, Command);
+
+    private Task UpdateAsync(Func<AppSettings, AppSettings> change) => Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(change, CancellationToken.None));
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_dom is not null)
+        {
+            await _dom.DisposeAsync();
+        }
+    }
+}

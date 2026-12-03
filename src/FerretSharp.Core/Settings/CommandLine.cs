@@ -41,6 +41,12 @@ public static class CommandLine
     /// </summary>
     public const string RdpSoftware = "--rdp-software";
 
+    /// <summary>
+    /// FerretSharp as an MCP server for an agent (WP-99, ADR 0058): the process passes standard input and output on to the
+    /// running FerretSharp of the data folder and ends with it; no window. A switch without a value.
+    /// </summary>
+    public const string Mcp = "--mcp";
+
     /// <summary>The options that name a path: an update starts the new version with them as full paths.</summary>
     public static readonly IReadOnlyList<string> PathOptions = [DataDir, ImportAppData, UpdateSource];
 

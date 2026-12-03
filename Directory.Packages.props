@@ -60,6 +60,11 @@
     <PackageVersion Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.8" />
   </ItemGroup>
 
+  <!-- FerretSharp as an MCP server for agents (WP-99, ADR 0058): the protocol SDK, only in FerretSharp.Mcp. -->
+  <ItemGroup Label="Mcp">
+    <PackageVersion Include="ModelContextProtocol.Core" Version="2.4.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Tests">
     <!-- Renders Razor components without a browser (WP-96, ADR 0055). -->
     <PackageVersion Include="bunit" Version="2.15.2" />

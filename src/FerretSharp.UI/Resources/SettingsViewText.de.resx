@@ -537,4 +537,19 @@
   <data name="Settings_PreviewTabsHint" xml:space="preserve">
     <value>Ein Sprung zu verweisenden oder referenzierten Zeilen öffnet einen Vorschau-Tab mit kursivem Titel. Der nächste Sprung aus ihm ersetzt ihn, bis du ihn anfasst – Filter, Sortierung, eine andere Ansicht, eine Bearbeitung, Anheften oder ein Doppelklick auf den Titel behalten ihn. Ctrl+Klick öffnet immer einen festen Tab.</value>
   </data>
+  <data name="Settings_Agents" xml:space="preserve">
+    <value>Agenten (MCP)</value>
+  </data>
+  <data name="Settings_AgentServer" xml:space="preserve">
+    <value>MCP-Server</value>
+  </data>
+  <data name="Settings_AgentServerHint" xml:space="preserve">
+    <value>Agenten wie Claude Code können FerretSharp über das Model Context Protocol nach Ihren Datenbanken fragen – nur lesend und nur Verbindungen, die hier offen und in ihrem Verbindungsdialog für Agenten freigegeben sind. Erreichbar nur für Ihren Windows-Benutzer, ohne Port.</value>
+  </data>
+  <data name="Settings_AgentSetup" xml:space="preserve">
+    <value>In Claude Code einrichten</value>
+  </data>
+  <data name="Settings_AgentSetupHint" xml:space="preserve">
+    <value>Einmal im Terminal ausführen. Andere Agenten starten dasselbe Programm mit denselben Argumenten als stdio-Server.</value>
+  </data>
 </root>

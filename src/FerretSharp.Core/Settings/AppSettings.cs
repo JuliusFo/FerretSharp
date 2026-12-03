@@ -33,6 +33,9 @@ public enum DockPanel
 
     /// <summary>The workspaces of the shown connection (WP-39): tabs, open transaction, last used, notes.</summary>
     Workspaces,
+
+    /// <summary>What agents asked over MCP in this run (WP-99).</summary>
+    Agents,
 }
 
 /// <summary>Where the C# model's entity and property names appear next to table and column names (WP-12).</summary>
@@ -380,6 +383,12 @@ public sealed record AppSettings
     /// own mapping lines – the last choice, read and written through <see cref="ClrModel.QueryCodeStyle"/>.
     /// </summary>
     public SettingsMap QueryCodeStyles { get; init; } = SettingsMap.Empty;
+
+    /// <summary>
+    /// FerretSharp's MCP server for agents (WP-99, ADR 0058): while on, an agent started with <c>FerretSharp.exe --mcp</c>
+    /// reaches the connections open in the window that are released for it. Off by default.
+    /// </summary>
+    public bool AgentServer { get; init; }
 }
 
 /// <summary>

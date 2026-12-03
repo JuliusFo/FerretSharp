@@ -1,0 +1,235 @@
+using System.IO.Pipelines;
+using System.Text.Json;
+using FerretSharp.Core.Agent;
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Schema;
+using FerretSharp.Mcp;
+using FerretSharp.Testing;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using NSubstitute;
+
+namespace FerretSharp.Core.Tests.Agent;
+
+/// <summary>
+/// The MCP server of WP-99 as an agent meets it: the SDK's own client over a pair of in-memory streams, as the app's pipe
+/// carries them. What the tools answer is <see cref="AgentToolboxTests"/>; here the protocol, the errors and the log.
+/// </summary>
+public sealed class FerretMcpServerTests
+{
+    private static readonly string[] ExpectedTools =
+        ["list_connections", "find_objects", "describe_table", "paths_between", "get_ddl", "plsql_source", "search_plsql", "model_report", "column_usage"];
+
+    private readonly AgentCallLog _log = new();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly ISchemaReader _reader = Substitute.For<ISchemaReader>();
+
+    private async Task<AgentToolbox> ToolboxAsync()
+    {
+        var reader = _reader;
+        reader.GetTablesAsync("APP", Arg.Any<CancellationToken>()).Returns([new TableSummary("APP", "KUNDEN", TableKind.Table)]);
+        reader.GetSynonymTargetsAsync("APP", Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
+        reader.GetPlSqlObjectsAsync("APP", Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        var schema = new SchemaCache(reader, "APP");
+        await schema.LoadAsync(Ct);
+        var profile = new ConnectionProfile(Guid.NewGuid(), "erp-dev", ConnectionKind.Dev, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
+            AgentAccess: AgentAccess.Schema);
+        var connections = Substitute.For<IAgentConnections>();
+        connections.Open.Returns([new AgentConnection(profile, schema, "19.0", null, null, null)]);
+        return new AgentToolbox(connections);
+    }
+
+    /// <summary>Starts the server on in-memory streams and connects the SDK's client to it.</summary>
+    private async Task<(McpClient Client, Task Server, CancellationTokenSource Stop)> ConnectAsync(TimeProvider? time = null)
+    {
+        var toServer = new Pipe();
+        var toClient = new Pipe();
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var server = new FerretMcpServer(await ToolboxAsync(), _log, time: time).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream(), stop.Token);
+        var client = await McpClient.CreateAsync(new StreamClientTransport(toServer.Writer.AsStream(), toClient.Reader.AsStream()), cancellationToken: Ct);
+        return (client, server, stop);
+    }
+
+    [Fact]
+    public async Task An_agent_sees_read_only_tools_and_gets_json_and_the_log_counts_it_as_long_as_it_is_connected()
+    {
+        var (client, server, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var tools = await client.ListToolsAsync(cancellationToken: Ct);
+                var result = await client.CallToolAsync("list_connections", new Dictionary<string, object?>(), cancellationToken: Ct);
+
+                Assert.Equal(ExpectedTools, tools.Select(t => t.Name));
+                Assert.All(tools, t => Assert.True(t.ProtocolTool.Annotations is { ReadOnlyHint: true, DestructiveHint: false }));
+                Assert.NotEqual(true, result.IsError);
+                using var json = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+                Assert.Equal(("erp-dev", "schema"), (json.RootElement[0].GetProperty("name").GetString(), json.RootElement[0].GetProperty("access").GetString()));
+                Assert.Equal((1, 1), (_log.Sessions, _log.Total));
+            }
+
+            // Switching the server off ends the session quietly (the in-memory streams stay open when the client goes).
+            await stop.CancelAsync();
+            await server.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        }
+
+        Assert.Equal(0, _log.Sessions);
+    }
+
+    [Theory]
+    [InlineData("describe_table", "{\"connection\":\"erp-prod\",\"table\":\"KUNDEN\"}", "No connection \"erp-prod\" is open", "KUNDEN")]
+    [InlineData("find_objects", "{\"connection\":\"erp-dev\",\"query\":\"KUN\",\"limit\":\"ten\"}", "\"limit\" must be an integer", "KUN")]
+    public async Task A_call_that_cannot_be_answered_comes_back_as_a_tool_error_and_is_logged_with_its_subject(
+        string tool, string arguments, string message, string subject)
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var args = JsonSerializer.Deserialize<Dictionary<string, object?>>(arguments)!;
+
+                var result = await client.CallToolAsync(tool, args, cancellationToken: Ct);
+
+                Assert.True(result.IsError);
+                Assert.Contains(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+                var call = Assert.Single(_log.Calls);
+                Assert.Equal((tool, subject), (call.Tool, call.Subject));
+                Assert.Contains(message, call.Error, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Review WP-99: the SDK answers requests of one session concurrently – an agent could send many data dictionary queries at
+    /// once over the connections the window works on. One call at a time per agent; the next waits within its time limit.
+    /// </summary>
+    [Fact]
+    public async Task An_agent_s_calls_run_one_after_the_other()
+    {
+        var gate = new TaskCompletionSource<IReadOnlyList<SourceHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int running = 0, most = 0, arrived = 0;
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            var now = Interlocked.Increment(ref running);
+            InterlockedMax(ref most, now);
+            Interlocked.Increment(ref arrived);
+            try
+            {
+                return await gate.Task;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref running);
+            }
+        });
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var calls = Enumerable.Range(0, 3).Select(i => client.CallToolAsync(
+                    "search_plsql", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["text"] = $"KUNDEN_{i}" }, cancellationToken: Ct).AsTask()).ToList();
+                await Wait.UntilAsync(() => Volatile.Read(ref arrived) > 0, "the first call reached the database");
+                await Task.Delay(300, Ct); // room for a second call to start alongside (it did before the fix)
+                gate.SetResult([]);
+
+                var results = await Task.WhenAll(calls);
+
+                Assert.All(results, r => Assert.NotEqual(true, r.IsError));
+                Assert.Equal((3, 1), (Volatile.Read(ref arrived), Volatile.Read(ref most)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Review WP-99, second pass: a call that hangs (a silent VPN, a driver that ignores the cancel) holds the agent's next
+    /// calls – those say so instead of blaming their own database.
+    /// </summary>
+    [Fact]
+    public async Task A_call_waiting_behind_a_hanging_one_says_so_when_its_time_is_up()
+    {
+        var gate = new TaskCompletionSource<IReadOnlyList<SourceHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var arrived = 0;
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref arrived);
+            return gate.Task; // ignores the cancel, as a hanging driver call
+        });
+        var time = new CountingTimeProvider();
+        var (client, _, stop) = await ConnectAsync(time);
+        using (stop)
+        {
+            await using (client)
+            {
+                var first = client.CallToolAsync("search_plsql", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["text"] = "KUNDEN" }, cancellationToken: Ct).AsTask();
+                await Wait.UntilAsync(() => Volatile.Read(ref arrived) == 1, "the first call reached the database");
+                var second = client.CallToolAsync("find_objects", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["query"] = "KUN" }, cancellationToken: Ct).AsTask();
+                await Wait.UntilAsync(() => time.Timers == 2, "the second call started its time limit");
+
+                time.Advance(FerretMcpServer.CallTimeout + TimeSpan.FromSeconds(1));
+                var waited = await second;
+                gate.SetResult([]);
+
+                Assert.True(waited.IsError);
+                Assert.Contains("an earlier call of yours is still running", Assert.IsType<TextContentBlock>(Assert.Single(waited.Content)).Text, StringComparison.Ordinal);
+                Assert.NotEqual(true, (await first).IsError); // it ignored the cancel and answered late
+            }
+        }
+    }
+
+    /// <summary>Review WP-99: an argument is a name or a search text – a longer one is refused before any tool reads it.</summary>
+    [Theory]
+    [InlineData(1000, false)]
+    [InlineData(1001, true)]
+    public async Task A_text_argument_longer_than_a_name_is_refused(int length, bool refused)
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var result = await client.CallToolAsync(
+                    "find_objects", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["query"] = new string('K', length) }, cancellationToken: Ct);
+
+                Assert.Equal(refused, result.IsError == true);
+                Assert.Equal(refused, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text.Contains("longer than 1000", StringComparison.Ordinal));
+            }
+        }
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int seen;
+        while ((seen = Volatile.Read(ref target)) < value && Interlocked.CompareExchange(ref target, value, seen) != seen)
+        {
+        }
+    }
+
+    /// <summary>E2E WP-99: what the agent sends is foreign input – the call log keeps it as one short line.</summary>
+    [Fact]
+    public async Task A_name_the_agent_sends_is_kept_as_one_short_line()
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var name = "erp\nprod" + new string('x', 500);
+
+                await client.CallToolAsync("describe_table", new Dictionary<string, object?> { ["connection"] = name, ["table"] = "K\r\nUNDEN" }, cancellationToken: Ct);
+
+                var call = Assert.Single(_log.Calls);
+                Assert.StartsWith("erp prod", call.Connection, StringComparison.Ordinal);
+                Assert.Equal(201, call.Connection!.Length); // 200 and the ellipsis
+                Assert.Equal("K UNDEN", call.Subject);
+                Assert.DoesNotContain('\n', call.Error!);
+            }
+        }
+    }
+}

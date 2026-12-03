@@ -68,5 +68,13 @@ public sealed class DockTests : IAsyncDisposable
         Assert.Equal(shows, DockPanels.ShowsIn(panel, active));
     }
 
+    /// <summary>WP-99: the agents' button only while the MCP server is on – or while their panel is open, to close it.</summary>
+    [Theory]
+    [InlineData(true, DockPanel.None, true)]
+    [InlineData(false, DockPanel.None, false)]
+    [InlineData(false, DockPanel.Agents, true)]
+    public void The_bar_shows_the_agents_while_the_server_is_on_or_their_panel_is_open(bool server, DockPanel open, bool shows) =>
+        Assert.Equal(shows, DockPanels.InBar(server, open).Contains(DockPanel.Agents));
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

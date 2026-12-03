@@ -11,8 +11,13 @@ namespace FerretSharp.UI.State;
 /// </summary>
 public static class DockPanels
 {
-    /// <summary>The buttons of the dock's bar, top to bottom.</summary>
-    public static IReadOnlyList<DockPanel> InBar { get; } = [DockPanel.Inspector, DockPanel.Form, DockPanel.Changes, DockPanel.Workspaces, DockPanel.Help];
+    /// <summary>
+    /// The buttons of the dock's bar, top to bottom: the agents' calls (WP-99) only while the MCP server is on, or while their
+    /// panel is open (it says the server is off and stays reachable to close).
+    /// </summary>
+    public static IReadOnlyList<DockPanel> InBar(bool agentServer, DockPanel open) => agentServer || open == DockPanel.Agents
+        ? [DockPanel.Inspector, DockPanel.Form, DockPanel.Changes, DockPanel.Workspaces, DockPanel.Agents, DockPanel.Help]
+        : [DockPanel.Inspector, DockPanel.Form, DockPanel.Changes, DockPanel.Workspaces, DockPanel.Help];
 
     /// <summary>The panel shows beside <paramref name="tab"/>; form and inspector need a grid of the tab.</summary>
     public static bool ShowsIn(DockPanel panel, WorkspaceTab? tab) => Unavailable(panel, tab) is null;
@@ -35,6 +40,7 @@ public static class DockPanels
         DockPanel.Form => ShortcutAction.ToggleForm,
         DockPanel.Changes => ShortcutAction.ToggleChanges,
         DockPanel.Workspaces => ShortcutAction.ToggleWorkspaces,
+        DockPanel.Agents => ShortcutAction.ToggleAgents,
         _ => ShortcutAction.ScriptHelp,
     };
 
@@ -44,6 +50,7 @@ public static class DockPanels
         DockPanel.Form => ShellText.Dock_Form,
         DockPanel.Changes => ShellText.Changes_Title,
         DockPanel.Workspaces => ShellText.WorkspaceOverview_Title,
+        DockPanel.Agents => ShellText.Agents_Title,
         _ => ShellText.Dock_Help,
     };
 }

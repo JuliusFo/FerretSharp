@@ -1,9 +1,11 @@
 @* The bar of the dock on the right (WP-92, ADR 0052): a button per panel – a click opens it, a second one closes it. One
    panel at a time, for the whole window: form and inspector show the active tab's row and column. *@
+@implements IDisposable
 @inject ShortcutService Shortcuts
+@inject AppSettingsService Settings
 
 <nav class="dock-rail" aria-label="@ShellText.Dock_Title">
-    @foreach (var panel in DockPanels.InBar)
+    @foreach (var panel in DockPanels.InBar(Settings.Current.AgentServer, Shell.Dock))
     {
         var p = panel;
         var open = Shell.Dock == p;
@@ -38,12 +40,20 @@
     private string Title(DockPanel panel, string? unavailable) =>
         DockPanels.LabelOf(panel) + Shortcuts.Hint(DockPanels.ActionOf(panel)) + (unavailable is null ? "" : Environment.NewLine + unavailable);
 
+    /// <summary>The agents' button follows the MCP server setting; the shell renders on settings only for panel sizes (review WP-99).</summary>
+    protected override void OnInitialized() => Settings.Changed += OnSettingsChanged;
+
+    private void OnSettingsChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Settings.Changed -= OnSettingsChanged;
+
     private static MarkupString Icon(DockPanel panel) => panel switch
     {
         DockPanel.Inspector => Icons.Inspector,
         DockPanel.Form => Icons.Form,
         DockPanel.Changes => Icons.OpenChanges,
         DockPanel.Workspaces => Icons.WorkspaceOverview,
+        DockPanel.Agents => Icons.Agents,
         _ => Icons.Help,
     };
 }
