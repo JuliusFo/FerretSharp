@@ -460,6 +460,27 @@ public class QueryCodeTests
         Assert.Equal("int db2 = 5;", code.Variables);
     }
 
+    /// <summary>
+    /// Review WP-98: the usage and the console always have the context as db, so a parameter named so gives way also
+    /// without a step through the context; a step without navigation that nothing reads is no subquery and no info.
+    /// </summary>
+    [Theory]
+    [InlineData(false)] // only the root (before: the parameter stayed db)
+    [InlineData(true)] // with the customer, which has no navigation and nothing read (before: an info, and db reserved)
+    public async Task A_parameter_named_db_gives_way_without_a_step_through_the_context_and_an_unread_step_is_no_info(bool withUnreadStep)
+    {
+        var state = QueryDesignState.Empty
+            .Update([], n => Columns(n, "NR") with { Filters = [new QueryFilter(FilterCondition.Of("NR", FilterOperator.Equals, "5"), "db")] });
+        state = withUnreadStep ? state.Add([], Up(AuftragKunde)) : state;
+
+        var code = await BuildAsync(state, change: e => WithoutNavigations(e, "Auftrag", inverse: false));
+
+        Assert.Contains("public static Expression<Func<Auftrag, bool>> Filter(int db2) => a =>", code.Code, StringComparison.Ordinal);
+        Assert.Equal("int db2 = 5;", code.Variables);
+        Assert.DoesNotContain("ShopContext", code.Code, StringComparison.Ordinal);
+        Assert.Empty(code.Joins);
+    }
+
     [Theory]
     [InlineData("string", "int")]
     [InlineData("double", "decimal")] // no == between them (CS0019, review WP-98)

@@ -116,7 +116,12 @@ public static class QueryCodeBuilder
         private readonly Func<TableRef, TableDetails> _detailsOf;
         private readonly QueryCodeOptions _options;
         private readonly List<string> _notes = [];
-        private readonly List<string> _joins = [];
+
+        /// <summary>The steps through the context with their sentence for <see cref="QueryCode.Joins"/> – shown only once written.</summary>
+        private readonly List<(QueryNode Node, string Text)> _joins = [];
+
+        /// <summary>The steps through the context whose subquery stands in the code (a step without values or conditions does not).</summary>
+        private readonly HashSet<QueryNode> _written = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<QueryNode, NodeCode> _nodes = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<QueryNode, bool> _helperNeedsContext = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<string> _names = new(StringComparer.Ordinal);
@@ -144,20 +149,14 @@ public static class QueryCodeBuilder
             _root = EntityName(design.Nodes[0]);
             _rootParameter = LambdaName(_root, []);
 
-            // A member named as its class does not compile (CS0542), a parameter named as the lambda's neither (CS0136).
-            _names.UnionWith([_options.PredicateName, _options.ProjectionName, _options.ClassName, _options.DtoName, _rootParameter]);
+            // A member named as its class does not compile (CS0542), a parameter named as the lambda's neither (CS0136); the
+            // usage and the console always have the context as db, a member taking it a second parameter so (CS0100).
+            _names.UnionWith([_options.PredicateName, _options.ProjectionName, _options.ClassName, _options.DtoName, _rootParameter, ContextName]);
             foreach (var node in design.Nodes)
             {
                 Resolve(node);
             }
-
-            if (UsesContext)
-            {
-                _names.Add(ContextName); // a parameter named so would be a second one (CS0100)
-            }
         }
-
-        private bool UsesContext => _nodes.Values.Any(n => n is { Available: true, Join: not null });
 
         public QueryCode Write()
         {
@@ -218,7 +217,8 @@ public static class QueryCodeBuilder
             script.Append("\r\n\r\n").Append(usage);
             var singleRead = helpers.Any(h => values.Count(v => ReferenceEquals(ZoneOf(v.Node), h)) > 1) ? SingleRead(values, parameters) : null;
             return new QueryCode(
-                Named(Usings(code.ToString().Contains(Context, StringComparison.Ordinal)) + "\r\n" + code), Named(usage), Named(script.ToString()), singleRead is null ? null : Named(singleRead), parameters, _notes, _joins);
+                Named(Usings(code.ToString().Contains(Context, StringComparison.Ordinal)) + "\r\n" + code), Named(usage), Named(script.ToString()), singleRead is null ? null : Named(singleRead), parameters, _notes,
+                [.. _joins.Where(j => _written.Contains(j.Node)).Select(j => j.Text)]);
         }
 
         private static string Named(string text) => text.Replace(Context, ContextName, StringComparison.Ordinal);
@@ -361,7 +361,7 @@ public static class QueryCodeBuilder
             var keyName = pairs is [{ Other.Name: { Length: > 2 } fk }] && fk.EndsWith("Id", StringComparison.Ordinal) ? fk[..^2] : EntityName(node);
             var name = NodeName(node, node.IsChosenChild ? $"First{EntityName(node)}" : keyName);
             _nodes[node] = new NodeCode(true, entity, TablePresentation.Create(details, _mapping, ClrNameDisplay.Front), null, false, name, new Join(source, lambda, pairs));
-            _joins.Add(TextFormat.Format(ClrModelText.QueryNodeJoined, label, relation.Name, source.Replace(Context, ContextName, StringComparison.Ordinal)));
+            _joins.Add((node, TextFormat.Format(ClrModelText.QueryNodeJoined, label, relation.Name, source.Replace(Context, ContextName, StringComparison.Ordinal))));
         }
 
         /// <summary>
@@ -416,6 +416,11 @@ public static class QueryCodeBuilder
             var (from, nullable) = MemberOf(node.From, anchor);
             var code = _nodes[node];
             var target = nullable ? from + "!" : from;
+            if (code.Join is not null)
+            {
+                _written.Add(node);
+            }
+
             return code.Join is { } join
                 ? ($"{join.Source}.Where({join.Lambda} => {JoinCondition(join, join.Lambda, target)}).FirstOrDefault()", true)
                 : ($"{target}.{CSharpCode.Identifier(code.Navigation!)}", nullable || !code.Required);
@@ -461,6 +466,7 @@ public static class QueryCodeBuilder
             var conditions = new List<string>();
             if (code.Join is { } join)
             {
+                _written.Add(child);
                 conditions.Add(JoinCondition(join, lambda, target));
             }
 
@@ -665,8 +671,13 @@ public static class QueryCodeBuilder
         private LinqTerms Conditions(QueryNode node, Func<QueryNode, (string Text, bool Nullable)?> anchor, bool parameters)
         {
             var code = _nodes[node];
-            var (target, nullable) = MemberOf(node, anchor);
             var filters = node.State.Filters;
+            if (filters.Count == 0)
+            {
+                return new LinqTerms([], [], 0, []); // its member would mark a step through the context as written
+            }
+
+            var (target, nullable) = MemberOf(node, anchor);
             IReadOnlyList<string?>? names = null;
             if (parameters)
             {
