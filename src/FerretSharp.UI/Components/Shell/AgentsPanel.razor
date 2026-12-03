@@ -81,6 +81,9 @@
     /// <summary>Connections that connect or whose release changes in the dialog (review WP-99), not only the hub's list.</summary>
     private readonly HashSet<ActiveConnection> _watched = [];
 
+    /// <summary>A queued <see cref="OnHubChanged"/> after <see cref="Dispose"/> must not subscribe again (second pass of the review).</summary>
+    private bool _disposed;
+
     protected override void OnInitialized()
     {
         Log.Changed += OnChanged;
@@ -101,6 +104,11 @@
 
     private void Watch()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         var open = Hub.Open.Select(scope => scope.Active).ToHashSet();
         foreach (var active in open.Where(_watched.Add))
         {
@@ -116,6 +124,7 @@
 
     public void Dispose()
     {
+        _disposed = true;
         Log.Changed -= OnChanged;
         Settings.Changed -= OnChanged;
         Saved.Changed -= OnChanged;
