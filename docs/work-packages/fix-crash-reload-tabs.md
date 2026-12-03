@@ -17,6 +17,10 @@ Backlog „Bekannte Fehler und Lücken“, gefunden im E2E zu WP-95: Nach einem 
 - Offen, unverändert gegenüber 3.73.0: Nach „Schreiben und neu laden“ (`CrashReload`) liegen die geschriebenen Zeilen in der Transaktion, die neuen `ChangeTracker` kennen sie nicht – die Statusleiste zeigt die Transaktion, aber „0 geschrieben“. Commit und Rollback wirken.
 - Regressionstest für die Übernahme folgt mit bUnit (WP-96, läuft in einer anderen Session).
 
+## E2E nach dem Review (2026-12-03)
+- Eigene Testinstanz und eigener Container, Absturz per CDP `Page.crash` mit offenen Tabs ADRESSE, KUNDEN, SQL 1. Nach dem Neuladen zeigt die Seite direkt den Explorer mit allen drei Tabs (aktiv wie vorher SQL 1), das Grid von ADRESSE lädt; „+ SQL“ öffnet SQL 2, ein Klick auf ARTIKEL einen neuen Tabellen-Tab.
+- Im Log nur der Absturz (`[ERR] WebView process failed … RenderProcessExited`) und „Reloading the page once after a crash“. Klicks wieder per DOM-Event (Stufe 1).
+
 ## E2E (2026-12-03)
 - Eigene Testinstanz und eigener Container, Absturz per CDP `Page.crash`. Ohne Fix nachgestellt: nach dem Neuladen keine Tabs, „+ SQL“ und Doppelklick ohne Wirkung, im Log nur Absturz und „Reloading the page once after a crash“.
 - Mit Fix: Die Tabs von vor dem Absturz sind wieder da (SQL-Tabs, Tabellen-Tab), „+ SQL“ und eine neue Tabelle öffnen wie gewohnt; kein weiterer Fehler im Log.
