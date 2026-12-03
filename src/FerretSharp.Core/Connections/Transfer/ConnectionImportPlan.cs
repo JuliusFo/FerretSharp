@@ -126,7 +126,8 @@ public sealed class ImportRow
         }
 
         var fallbackGroup = string.IsNullOrWhiteSpace(defaultGroup) ? null : defaultGroup.Trim();
-        var profile = imported with { Kind = Kind, User = User, ReadOnly = ReadOnly };
+        // Access for agents (WP-99) stays as this computer has it: off for a new connection, the existing one's when overwriting.
+        var profile = imported with { Kind = Kind, User = User, ReadOnly = ReadOnly, AgentAccess = Overwrites?.AgentAccess ?? Agent.AgentAccess.Off };
         if (Overwrites is { } existing)
         {
             // The existing connection's own settings win where the import only fills in: its default schema (DBeaver and

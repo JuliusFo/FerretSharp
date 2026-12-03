@@ -1,3 +1,4 @@
+using FerretSharp.Core.Agent;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Connections.Transfer;
@@ -9,7 +10,7 @@ public class ConnectionImportPlanTests
 {
     private static readonly ConnectionProfile ExistingTest = new(
         Guid.NewGuid(), "Mein ERP-Test", ConnectionKind.Test, new HostPortAddress("DB-TEST.example.com", 1532, "erpt.example.com", null),
-        "ERP_APP", null, false, "Eigene", new ClrProjectLink(@"C:\src\Erp\Erp.Data.csproj"), @"C:\src\Erp\sql");
+        "ERP_APP", null, false, "Eigene", new ClrProjectLink(@"C:\src\Erp\Erp.Data.csproj"), @"C:\src\Erp\sql", AgentAccess: AgentAccess.Schema);
 
     [Fact]
     public void New_connections_start_selected_duplicates_and_unsupported_ones_do_not()
@@ -114,6 +115,7 @@ public class ConnectionImportPlanTests
         Assert.Equal(ExistingTest.Id, saved.Id);
         Assert.Equal(ExistingTest.ClrProject, saved.ClrProject);
         Assert.Equal(ExistingTest.ScriptFolder, saved.ScriptFolder);
+        Assert.Equal(AgentAccess.Schema, saved.AgentAccess); // released on this computer (WP-99)
         Assert.Equal("ERP", saved.Group);
         Assert.Equal(ConnectionKind.Dev, saved.Kind);
     }
@@ -151,6 +153,7 @@ public class ConnectionImportPlanTests
 
         Assert.NotEqual(ExistingTest.Id, saved.Id);
         Assert.Null(saved.ClrProject);
+        Assert.Equal(AgentAccess.Off, saved.AgentAccess);
     }
 
     [Fact]
@@ -190,6 +193,8 @@ public class ConnectionImportPlanTests
         var imported = Assert.Single(file.Candidates).Profile!;
         Assert.NotEqual(ExistingTest.Id, imported.Id);
         Assert.Equal(ExistingTest with { Id = imported.Id }, imported);
+        // A file never releases a connection for agents (WP-99): that is up to this computer.
+        Assert.Equal(AgentAccess.Off, Assert.Single(Plan(file).Build()).AgentAccess);
     }
 
     [Fact]

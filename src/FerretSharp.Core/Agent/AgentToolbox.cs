@@ -1,0 +1,348 @@
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Query;
+using FerretSharp.Core.Relations;
+using FerretSharp.Core.Schema;
+
+namespace FerretSharp.Core.Agent;
+
+/// <summary>
+/// What the agent tools do (WP-99, milestone 1, ADR 0058): read the schema, the C# model and the code use of the connections
+/// open in the window that the user released for agents (<see cref="AgentAccess.Schema"/>). Nothing here reads a row of a
+/// table or writes anything; data dictionary queries go through the connection's explorer session (the read gate,
+/// ADR 0006). Every list has a limit, every text a length.
+/// </summary>
+public sealed class AgentToolbox(IAgentConnections connections)
+{
+    public const int MaxObjects = 50;
+    public const int MaxPaths = 20;
+    public const int MaxSourceHits = 100;
+    public const int MaxReportItems = 100;
+    public const int MaxCodeUses = 100;
+
+    /// <summary>The longest DDL or PL/SQL source handed out, in characters.</summary>
+    public const int MaxText = 200_000;
+
+    /// <summary>The shortest text <see cref="SearchPlSqlAsync"/> searches for (a single letter matches every line).</summary>
+    public const int MinSearchText = 3;
+
+    /// <summary>The connections an agent may use: open in the window and released.</summary>
+    public IReadOnlyList<AgentConnectionInfo> ListConnections() =>
+        [.. Released().Select(c => new AgentConnectionInfo(
+            c.Profile.Id, c.Profile.Name, c.Profile.Group, c.Profile.Kind.ToString(), c.Schema?.Owner ?? c.Profile.EffectiveSchema,
+            c.Profile.AgentAccess, c.Schema is not null, c.ServerVersion, c.Mapping?.MappedEntityCount))];
+
+    /// <summary>
+    /// The released connection named <paramref name="connection"/> (its name, case ignored, or its id) with its schema loaded.
+    /// A connection that is not open or not released is answered like one that does not exist.
+    /// </summary>
+    public (AgentConnection Connection, SchemaCache Schema) Resolve(string? connection)
+    {
+        if (string.IsNullOrWhiteSpace(connection))
+        {
+            throw new AgentException("Name the connection (its name or id from list_connections).");
+        }
+
+        var name = connection.Trim();
+        var released = Released();
+        List<AgentConnection> matches = Guid.TryParse(name, out var id)
+            ? [.. released.Where(c => c.Profile.Id == id)]
+            : [.. released.Where(c => string.Equals(c.Profile.Name, name, StringComparison.OrdinalIgnoreCase))];
+        if (matches.Count == 0)
+        {
+            throw new AgentException($"No connection \"{name}\" is open in FerretSharp and released for agents. list_connections shows the ones that are.");
+        }
+
+        if (matches.Count > 1)
+        {
+            throw new AgentException($"Several open connections are named \"{name}\"; use the id from list_connections.");
+        }
+
+        var match = matches[0];
+        return match.Schema is { } schema
+            ? (match, schema)
+            : throw new AgentException($"The connection \"{match.Profile.Name}\" is open but not connected (connecting, or the connect failed).");
+    }
+
+    /// <summary>Tables, views and PL/SQL units by name, also tables by their C# entity name; best matches first.</summary>
+    public AgentObjects FindObjects(string? connection, string? query, int limit)
+    {
+        var (c, schema) = Resolve(connection);
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            throw new AgentException("Give a part of the name to look for.");
+        }
+
+        limit = Math.Clamp(limit, 1, MaxObjects);
+        var tables = ObjectSearch.FindTables(schema.Tables, query, t => EntityName(c.Mapping, t));
+        var units = ObjectSearch.FindPlSql(schema.PlSqlObjects, query);
+        var found = tables.Count + units.Count;
+        var objects = tables.Select(t => new AgentObject(Name(t.Ref), KindOf(t.Kind), SynonymOf(t.Synonym), EntityName(c.Mapping, t.Ref), t.IsInvalid))
+            .Concat(units.Select(u => new AgentObject(Name(u.Owner, u.Name), KindOf(u.Kind), SynonymOf(u.Synonym), null, u.IsInvalid)))
+            .Take(limit)
+            .ToList();
+        return new AgentObjects(objects, found);
+    }
+
+    /// <summary>
+    /// A table or view with its columns, keys, relationships both ways, indexes and – with a C# model – entity, properties,
+    /// enum values and where property and column do not fit.
+    /// </summary>
+    public async Task<AgentTable> DescribeTableAsync(string? connection, string? table, CancellationToken cancellationToken)
+    {
+        var (c, schema) = Resolve(connection);
+        var summary = FindTable(c, schema, table);
+        var details = await schema.GetDetailsAsync(summary, cancellationToken);
+        var info = await schema.GetObjectInfoAsync(summary, cancellationToken);
+        var indexes = await schema.GetIndexesAsync(summary.Ref, cancellationToken);
+        var entity = c.Mapping?.EntityOf(summary.Ref);
+        var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column)).ToList();
+        return new AgentTable(
+            Name(summary.Ref), KindOf(summary.Kind), SynonymOf(summary.Synonym), info.Comment,
+            entity is null ? null : ClrModelMapping.ShortName(entity.Entity.ClrType), entity?.Entity.DbSet,
+            details.PrimaryKey, details.UniqueKeys, columns,
+            [.. schema.OutgoingOf(summary.Ref).Select(Relation)],
+            [.. schema.IncomingOf(summary.Ref).Select(Relation)],
+            [.. indexes.Select(i => new AgentIndex(Name(i.Owner, i.Name), i.Unique, i.IndexType, [.. i.Columns.Select(x => x.Descending ? x.Name + " DESC" : x.Name)]))],
+            details.Definition);
+    }
+
+    /// <summary>The ways between two tables over relationships of every source, shortest first (the "Path to …" of WP-74).</summary>
+    public AgentPaths PathsBetween(string? connection, string? from, string? to, int limit, CancellationToken cancellationToken)
+    {
+        var (c, schema) = Resolve(connection);
+        var start = FindTable(c, schema, from).Ref;
+        var target = FindTable(c, schema, to).Ref;
+        if (start == target)
+        {
+            throw new AgentException("Start and target are the same table.");
+        }
+
+        limit = Math.Clamp(limit, 1, MaxPaths);
+        var search = new RelationPathSearch(RelationGraph.Of(schema), start, target);
+        var paths = search.Next(limit, cancellationToken);
+        return new AgentPaths(Name(start), Name(target),
+            [.. paths.Select(p => new AgentPath(p.Length, p.SingleRow,
+                [.. p.Steps.Select(s => new AgentPathStep(s.Text(t => Name(t)), s.Relation.Name, s.Relation.Source, s.ToChild))]))],
+            search.Done);
+    }
+
+    /// <summary>The DDL of a table or view as the DDL view shows it (constraints, indexes, comments, grants).</summary>
+    public async Task<AgentText> GetDdlAsync(string? connection, string? name, CancellationToken cancellationToken)
+    {
+        var (c, schema) = Resolve(connection);
+        if (TryFindTable(c, schema, name) is not { } summary)
+        {
+            throw FindPlSql(schema, name, null) is not null
+                ? new AgentException($"\"{name}\" is PL/SQL: plsql_source returns its source.")
+                : NotFound(name);
+        }
+
+        var ddl = await schema.GetDdlAsync(summary, cancellationToken);
+        return Text(Name(summary.Ref), ddl, null);
+    }
+
+    /// <summary>The source of a package (specification or body), procedure, function or trigger.</summary>
+    public async Task<AgentText> PlSqlSourceAsync(string? connection, string? name, string? kind, bool body, CancellationToken cancellationToken)
+    {
+        var (_, schema) = Resolve(connection);
+        var unit = FindPlSql(schema, name, kind) ?? throw NotFound(name);
+        if (body && unit.Kind != PlSqlKind.Package)
+        {
+            throw new AgentException($"Only a package has a body; {Name(unit.Owner, unit.Name)} is a {KindOf(unit.Kind)}.");
+        }
+
+        var part = body ? PlSqlPart.Body : PlSqlPart.Spec;
+        var source = await schema.GetSourceAsync(unit, part, cancellationToken);
+        var note = source.IsEmpty ? "No source: the part does not exist or this user may not see it."
+            : source.IsWrapped ? "The source is wrapped (obfuscated) and cannot be read."
+            : null;
+        return Text($"{Name(unit.Owner, unit.Name)} ({unit.ObjectType(part)})", source.Text, note);
+    }
+
+    /// <summary>Lines of the schema's own PL/SQL that contain <paramref name="text"/> (case ignored).</summary>
+    public async Task<AgentSourceHits> SearchPlSqlAsync(string? connection, string? text, int limit, CancellationToken cancellationToken)
+    {
+        var (_, schema) = Resolve(connection);
+        if (text is null || text.Trim().Length < MinSearchText)
+        {
+            throw new AgentException($"Search for at least {MinSearchText} characters.");
+        }
+
+        limit = Math.Clamp(limit, 1, MaxSourceHits);
+        var hits = await schema.SearchSourceAsync(text.Trim(), limit, cancellationToken);
+        return new AgentSourceHits(
+            [.. hits.Select(h => new AgentSourceHit(Name(h.Object.Owner, h.Object.Name), KindOf(h.Object.Kind), h.Part == PlSqlPart.Body ? "body" : "spec", h.Line, Cut(h.Text, 500)))],
+            hits.Count);
+    }
+
+    /// <summary>How the C# model and the database fit (the report page of WP-72), each list cut at <see cref="MaxReportItems"/>.</summary>
+    public AgentModelReport ModelReport(string? connection)
+    {
+        var (c, schema) = Resolve(connection);
+        var mapping = c.Mapping ?? throw NoModel(c);
+        var report = ClrModel.ModelReport.Build(mapping, schema, c.ReportExceptions?.Invoke() ?? ReportExceptions.Empty);
+        return new AgentModelReport(
+            report.Owners, report.TablesInScope, report.TablesMapped,
+            List(report.MissingTables.ToList(), t => Name(t.Table.Ref)),
+            List(report.Columns, x => $"{Name(x.Entity.Table.Ref)}.{x.Column.Name}" + (x.RequiredWithoutDefault ? " (NOT NULL without default: an insert through EF fails)" : "")),
+            List(report.ModelWithoutMatch, i => i.Message),
+            List(report.Mismatches, m => new AgentColumnMismatch(
+                $"{Name(m.Table.Ref)}.{m.Column.Name}", ClrModelMapping.ShortName(m.Entity.ClrType), m.Property.Name, m.Severity, m.Message)),
+            List(report.ModelOnly, r => ReportRelation(r.Relation, r.ConstraintPossible ? "a constraint could be created as it is" : "no constraint possible as it is")),
+            List(report.DbOnly, r => ReportRelation(r.ForeignKey, r.Reason == DbOnlyReason.TableWithoutEntity
+                ? "the referenced table has no entity"
+                : r.HasProperties ? "the entity has the foreign key properties, the navigation is missing" : "the model has no relationship over these columns")));
+    }
+
+    /// <summary>
+    /// The methods of the linked solution that read or write the property of a column, from the compiled code (WP-40). Builds
+    /// the index if it is not there yet (reads the build output, builds nothing).
+    /// </summary>
+    public async Task<AgentColumnUsage> ColumnUsageAsync(string? connection, string? table, string? column, CancellationToken cancellationToken)
+    {
+        var (c, schema) = Resolve(connection);
+        var mapping = c.Mapping ?? throw NoModel(c);
+        var summary = FindTable(c, schema, table);
+        if (string.IsNullOrWhiteSpace(column))
+        {
+            throw new AgentException("Name the column.");
+        }
+
+        var columnName = mapping.ColumnsOf(summary.Ref).FirstOrDefault(x => string.Equals(x.Name, column.Trim(), StringComparison.OrdinalIgnoreCase))?.Name
+                         ?? column.Trim();
+        var entity = mapping.EntityOf(summary.Ref) ?? throw new AgentException($"{Name(summary.Ref)} has no entity in the C# model.");
+        var property = mapping.PropertyOf(summary.Ref, columnName)
+                       ?? throw new AgentException($"No property of {ClrModelMapping.ShortName(entity.Entity.ClrType)} maps the column {columnName}.");
+        if (c.CodeUsage is null)
+        {
+            throw new AgentException($"The connection \"{c.Profile.Name}\" links a model file, not a project: code use needs the project.");
+        }
+
+        var usage = await c.CodeUsage(cancellationToken)
+                    ?? throw new AgentException("The code use could not be read (no solution found for the project, or it is not built).");
+        var uses = usage.Index.ForColumn(entity.Entity, property.Name);
+        return new AgentColumnUsage(
+            $"{Name(summary.Ref)}.{columnName}", ClrModelMapping.ShortName(entity.Entity.ClrType), property.Name,
+            List(uses, u => new AgentCodeUse($"{u.Use.CallerType}.{u.Use.CallerMethod}", CamelCase(u.Use.Kind.ToString()), u.Use.Document, u.Use.Line, u.IsTest, u.Via), MaxCodeUses),
+            [.. usage.Missing.Select(p => p.Name)]);
+    }
+
+    private IReadOnlyList<AgentConnection> Released() =>
+        [.. connections.Open.Where(c => c.Profile.AgentAccess != AgentAccess.Off)];
+
+    /// <summary>A table or view by OWNER.NAME, NAME (the connection's schema first, then synonyms) or C# entity name.</summary>
+    private static TableSummary FindTable(AgentConnection c, SchemaCache schema, string? text) =>
+        TryFindTable(c, schema, text) ?? throw NotFound(text);
+
+    private static TableSummary? TryFindTable(AgentConnection c, SchemaCache schema, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new AgentException("Name the table or view (NAME, OWNER.NAME or the C# entity name).");
+        }
+
+        var name = Unquoted(text.Trim());
+        var dot = name.IndexOf('.', StringComparison.Ordinal);
+        List<TableSummary> matches = dot > 0
+            ? [.. schema.Tables.Where(t => Same(t.Owner, name[..dot]) && Same(t.Name, name[(dot + 1)..])
+                                         || t.Synonym is { } s && Same(s.Owner, name[..dot]) && Same(s.Name, name[(dot + 1)..]))]
+            : [.. schema.Tables.Where(t => Same(t.DisplayName, name))];
+        if (matches.Count == 0 && dot < 0)
+        {
+            matches = [.. schema.Tables.Where(t => Same(t.Name, name))];
+        }
+
+        if (matches.Count == 0 && dot < 0 && c.Mapping is { } mapping)
+        {
+            matches = [.. schema.Tables.Where(t => mapping.EntityOf(t.Ref) is { } e && Same(ClrModelMapping.ShortName(e.Entity.ClrType), name))];
+        }
+
+        // One name, several owners: the connection's own schema wins (as in the explorer), else the agent has to choose.
+        var own = matches.Where(t => t.Owner == schema.Owner).ToList();
+        if (own.Count == 1)
+        {
+            return own[0];
+        }
+
+        return matches.Count switch
+        {
+            0 => null,
+            1 => matches[0],
+            _ => throw new AgentException($"\"{text}\" is ambiguous: {string.Join(", ", matches.Select(t => Name(t.Ref)).Distinct().Take(10))}. Use OWNER.NAME."),
+        };
+    }
+
+    private static PlSqlObjectSummary? FindPlSql(SchemaCache schema, string? text, string? kind)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new AgentException("Name the PL/SQL unit (NAME or OWNER.NAME).");
+        }
+
+        var name = Unquoted(text.Trim());
+        var dot = name.IndexOf('.', StringComparison.Ordinal);
+        var matches = schema.PlSqlObjects
+            .Where(u => dot > 0 ? Same(u.Owner, name[..dot]) && Same(u.Name, name[(dot + 1)..]) : Same(u.DisplayName, name) || Same(u.Name, name))
+            .Where(u => string.IsNullOrWhiteSpace(kind) || Same(KindOf(u.Kind), kind.Trim()))
+            .ToList();
+        return matches.Count switch
+        {
+            0 => null,
+            1 => matches[0],
+            _ => throw new AgentException($"\"{text}\" names several units ({string.Join(", ", matches.Select(u => KindOf(u.Kind)))}); give the kind."),
+        };
+    }
+
+    private static AgentColumn Column(ClrModelMapping? mapping, TableRef table, ColumnInfo column)
+    {
+        var property = mapping?.PropertyOf(table, column.Name);
+        var mismatches = mapping?.MismatchesOf(table, column.Name).Select(m => m.Message).ToList();
+        return new AgentColumn(
+            column.Name, column.DisplayType, column.Nullable, column.Default?.Trim(), column.IsIdentity, column.IsVirtual, column.Comment,
+            property?.Name, property?.ClrType,
+            property?.Values is { Count: > 0 } values
+                ? [.. values.Select(v => new AgentEnumValue(v.Name, v.ClrValue, v.ProviderValue == v.ClrValue ? null : v.ProviderValue, v.DisplayName))]
+                : null,
+            mismatches is { Count: > 0 } ? mismatches : null);
+    }
+
+    private static AgentRelation Relation(ForeignKeyInfo fk) =>
+        new(fk.Name, Name(fk.From), fk.FromColumns, Name(fk.To), fk.ToColumns, fk.Source, fk.Enforced);
+
+    private static AgentReportRelation ReportRelation(ForeignKeyInfo fk, string note) =>
+        new(fk.Name, Name(fk.From), fk.FromColumns, Name(fk.To), fk.ToColumns, note);
+
+    private static AgentReportList<TOut> List<TIn, TOut>(IReadOnlyList<TIn> items, Func<TIn, TOut> map, int max = MaxReportItems) =>
+        new(items.Count, [.. items.Take(max).Select(map)]);
+
+    private static AgentText Text(string name, string text, string? note) =>
+        text.Length > MaxText ? new AgentText(name, text[..MaxText], true, note) : new AgentText(name, text, false, note);
+
+    private static string Cut(string text, int max) => text.Length > max ? text[..max] + "…" : text;
+
+    private static string? EntityName(ClrModelMapping? mapping, TableRef table) =>
+        mapping?.EntityOf(table) is { } entity ? ClrModelMapping.ShortName(entity.Entity.ClrType) : null;
+
+    private static string Name(TableRef table) => Name(table.Owner, table.Name);
+
+    private static string Name(string owner, string name) => $"{owner}.{name}";
+
+    private static string? SynonymOf(SynonymInfo? synonym) => synonym is null ? null : Name(synonym.Owner, synonym.Name);
+
+    private static string KindOf(TableKind kind) => CamelCase(kind.ToString());
+
+    private static string KindOf(PlSqlKind kind) => CamelCase(kind.ToString());
+
+    private static string CamelCase(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary><c>"Order"</c> → <c>Order</c>: quoted names are compared like the others (case ignored).</summary>
+    private static string Unquoted(string name) => name.Replace("\"", "", StringComparison.Ordinal);
+
+    private static AgentException NotFound(string? name) =>
+        new($"\"{name}\" was not found in the schema (find_objects searches by part of a name).");
+
+    private static AgentException NoModel(AgentConnection c) =>
+        new($"No C# model is loaded for the connection \"{c.Profile.Name}\" (no project or model file linked, or it is still loading).");
+}

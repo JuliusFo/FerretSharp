@@ -67,6 +67,10 @@ public sealed record TnsAliasAddress(string Alias, string? TnsAdminPath) : Oracl
 /// A model file exported by someone who can build the project (WP-64), instead of <paramref name="ClrProject"/>: names,
 /// enums and relationships without a build; no LINQ console, no code usage. Null = none; never both.
 /// </param>
+/// <param name="AgentAccess">
+/// What agents may reach on this connection over MCP while it is open in the window (WP-99, ADR 0058); off by default, an
+/// import never turns it on.
+/// </param>
 public sealed record ConnectionProfile(
     Guid Id,
     string Name,
@@ -81,7 +85,8 @@ public sealed record ConnectionProfile(
     string? AppEnvironment = null,
     string? AuditTemplatePath = null,
     string? CodeSolution = null,
-    string? ClrModelFile = null)
+    string? ClrModelFile = null,
+    Agent.AgentAccess AgentAccess = Agent.AgentAccess.Off)
 {
     /// <summary>
     /// The schema whose objects are shown, in data dictionary form: <see cref="DefaultSchema"/> if set, otherwise the user.

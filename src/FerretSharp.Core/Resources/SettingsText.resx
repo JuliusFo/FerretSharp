@@ -524,4 +524,10 @@
   <data name="HintReopenClosedTab" xml:space="preserve">
     <value>The last tab closed in this workspace comes back with its filters, view or text – up to 20, while the app runs.</value>
   </data>
+  <data name="ActionToggleAgents" xml:space="preserve">
+    <value>Show/hide agent calls</value>
+  </data>
+  <data name="HintToggleAgents" xml:space="preserve">
+    <value>What agents asked FerretSharp over MCP in this run, in the dock on the right.</value>
+  </data>
 </root>
