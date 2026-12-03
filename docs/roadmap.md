@@ -126,5 +126,15 @@ Branch `wp/94-plsql-execute`. Feature-Wunsch an den Nutzer (2026-12-02); Backlog
   - **Stufe 2 – Prozedur aufrufen:** Parameter-Dialog aus `PlSqlSubprogram`, der Block entsteht in `Core/Query` mit Binds; OUT-Werte, `SYS_REFCURSOR` als Grid; zuerst nur skalare Typen. Läuft über denselben Weg (`ExecutePlSqlAsync`).
   - Kompilieren (`CREATE OR REPLACE PROCEDURE/PACKAGE…`) läuft über den Schemaweg ohne Transaktion und bleibt eine eigene Stufe im Backlog.
 
+### WP-99 FerretSharp als MCP-Server
+Branch `wp/99-mcp-server`. Backlog „Statements der App, Visual Studio“ (FerretSharp als MCP-Server, Ideensammlung 2026-10-14, ausgearbeitet 2026-12-03 – dort die Liste der Tools je Stufe). Lesender Zugriff für Claude Code und andere Agenten auf Schema, C#-Modell, Daten und Diagnose, über die bestehenden Wege (Lesesperre, ADR 0006).
+- Entschieden (Nutzer, 2026-12-03): **ein ADR für alle vier Stufen** – Freigabe-, Sicherheits- und Session-Modell einmal entworfen –, dann **ein Paket mit Meilensteinen M1–M4**, jeder für sich fertig (Tests, Texte, Doku, CHANGELOG) und releasbar; nach jedem Meilenstein kann der Nutzer anhalten.
+- Vorschlag (nicht bestätigt), Meilensteine:
+  - **M1 – Host und Metadaten:** MCP-Server in der App (Loopback oder Named Pipe, Token je Sitzung), Freigabe je Verbindung (Standard aus), Anzeige „Agent liest“ und Protokoll der Aufrufe in der App. Tools ohne Tabellendaten: `list_connections`, `find_objects` (auch über C#-Namen), `describe_table`, `relations`/`paths_between`, `get_ddl`, `plsql_source`/`search_plsql`, `model_report`, `column_usage`, `compare_schemas`.
+  - **M2 – Daten lesen:** `query_table` über das Filtermodell und den `QueryBuilder`, `run_select` durch `ExecuteReaderAsync` (höchstens auf Nicht-Prod), `explain_plan`, `count`, `linq_to_sql`; Zeilen- und Zeichenlimits, ausblendbare Spalten, Werte über die Präsentationsschicht; eigene Session, optional „im Workspace X lesen“.
+  - **M3 – Brücke zur Oberfläche:** `open_tab` (wie die Links aus ADR 0026), `put_sql_in_editor` ohne Ausführung, `propose_changes` nur als Pending – Schreiben und Commit bleiben beim Nutzer, kein neuer Schreib-, DDL- oder PL/SQL-Weg. Dazu lesende SQL-Skripte mit `@param`-Kopf als Tools.
+  - **M4 – Diagnose:** `app_statements` (AppTrace), `server_load` mit Top-Statements, `lock_waits`.
+- Offen (vor dem ADR mit dem Nutzer klären): Ort des Servers (in der App, wie vorgeschlagen, oder eigener stdio-Prozess ohne laufende App); Prod – ganz außen vor oder nach Freigabe, und ab welchem Meilenstein; Freigabestufen je Verbindung (aus / Schema / Schema und Daten / UI-Brücke); welche Daten an ein LLM dürfen (Limits, Schwärzung auf Prod wie `SqlRedaction`, PII-Spalten); Kennzeichnung von DB-Inhalten als nicht vertrauenswürdig (Prompt Injection); Paket `ModelContextProtocol` (C#-SDK) als Stack-Änderung.
+
 ## Offene UX-Fragen
 (keine)
