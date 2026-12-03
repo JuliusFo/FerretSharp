@@ -192,8 +192,9 @@ public class ConnectionImportPlanTests
         Assert.Equal(ConnectionImportSource.FerretSharp, file.Source);
         var imported = Assert.Single(file.Candidates).Profile!;
         Assert.NotEqual(ExistingTest.Id, imported.Id);
-        Assert.Equal(ExistingTest with { Id = imported.Id }, imported);
-        // A file never releases a connection for agents (WP-99): that is up to this computer.
+        // A file never releases a connection for agents (WP-99): that is up to this computer – the export leaves it out
+        // (review WP-99: it told which connections were released), the import sets it off for files of older versions.
+        Assert.Equal(ExistingTest with { Id = imported.Id, AgentAccess = AgentAccess.Off }, imported);
         Assert.Equal(AgentAccess.Off, Assert.Single(Plan(file).Build()).AgentAccess);
     }
 
