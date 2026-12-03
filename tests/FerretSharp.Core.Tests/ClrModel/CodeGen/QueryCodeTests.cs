@@ -48,7 +48,8 @@ public class QueryCodeTests
         new([property], principal, ["Id"], navigation, inverse, false);
 
     /// <summary>The model: every table but NOTIZ has an entity; POSITION → ARTIKEL has no inverse navigation.</summary>
-    private static async Task<ClrModelMapping> MappingAsync()
+    /// <param name="change">Changes the entities first (WP-98: navigations taken away, a second entity on a table).</param>
+    private static async Task<ClrModelMapping> MappingAsync(Func<EntityExport[], EntityExport[]>? change = null)
     {
         var reader = Substitute.For<ISchemaReader>();
         reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[.. Tables.Values.Select(t => t.Table)]);
@@ -77,8 +78,16 @@ public class QueryCodeTests
                 ["AuftragId", "PosNr"], [Key("AuftragId", "Shop.Auftrag", "Auftrag", "Positionen"), Key("ArtikelId", "Shop.Artikel", "Artikel", null)]),
             Entity("Artikel", "ARTIKEL", null, [Property("Id", "int", "ID"), Property("Name", "string", "NAME")], ["Id"], []),
         };
-        return await ClrModelMapping.BuildAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null, entities), schema, TestContext.Current.CancellationToken);
+        return await ClrModelMapping.BuildAsync(
+            new ModelExport(1, "8.0.0", "Shop.Data.ShopContext", "options", null, change?.Invoke(entities) ?? entities), schema, TestContext.Current.CancellationToken);
     }
+
+    /// <summary>The entities with the navigations of the named entity's keys taken away (only the FK properties are left).</summary>
+    private static EntityExport[] WithoutNavigations(EntityExport[] entities, string entity, bool navigation = true, bool inverse = true) =>
+        [.. entities.Select(e => e.Name != $"Shop.{entity}" ? e : e with
+        {
+            ForeignKeys = [.. e.ForeignKeys.Select(k => k with { Navigation = navigation ? null : k.Navigation, InverseNavigation = inverse ? null : k.InverseNavigation })],
+        })];
 
     private static QueryStep Up(ForeignKeyInfo relation) => new(RelationGraph.KeyOf(relation), false);
 
@@ -86,9 +95,14 @@ public class QueryCodeTests
 
     private static QueryNodeState Columns(QueryNodeState node, params string[] columns) => node with { Columns = [.. columns.Select(c => new QueryColumn(c))] };
 
-    private static async Task<QueryCode> BuildAsync(QueryDesignState state, QueryCodeOptions? options = null) =>
-        QueryCodeBuilder.Build(QueryDesign.Resolve(Auftrag.Table.Ref, state, Graph), await MappingAsync(), t => Tables[t],
+    private static async Task<QueryCode> BuildAsync(
+        QueryDesignState state, QueryCodeOptions? options = null, Func<EntityExport[], EntityExport[]>? change = null) =>
+        QueryCodeBuilder.Build(QueryDesign.Resolve(Auftrag.Table.Ref, state, Graph), await MappingAsync(change), t => Tables[t],
             options ?? QueryCodeOptions.For("Auftrag"));
+
+    /// <summary>The sample model without the navigations to the customer and the positions and from a position to its article.</summary>
+    private static EntityExport[] NoNavigations(EntityExport[] entities) =>
+        WithoutNavigations(WithoutNavigations(entities, "Auftrag", inverse: false), "AuftragPosition");
 
     private static readonly QueryStep[] PositionPath = [Down(PositionAuftrag)];
     private static readonly QueryStep[] ArtikelPath = [Down(PositionAuftrag), Up(PositionArtikel)];
@@ -316,6 +330,185 @@ public class QueryCodeTests
             """.ReplaceLineEndings("\r\n"), code.Code, StringComparison.Ordinal);
         Assert.DoesNotContain("Projection", code.Code, StringComparison.Ordinal);
         Assert.Contains("Projection =", code.Script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Without_navigations_parents_and_the_chosen_child_read_through_the_context_which_the_members_take()
+    {
+        using (UiCulture.Use("en"))
+        {
+            var code = await BuildAsync(Sample(), change: NoNavigations);
+
+            // Kunde and Bearbeiter as parents, the position as chosen child and its article as a parent below it – all without
+            // navigation; a value of a parent may be null now (string?), and the article reads from the child's expression.
+            Assert.Equal(
+                """
+                using System.Linq.Expressions;
+                using Microsoft.EntityFrameworkCore;
+                using LinqKit;
+                using Shop.Data;
+
+                public static class AuftragQueries
+                {
+                    private static Expression<Func<Auftrag, AuftragPosition?>> FirstAuftragPosition(ShopContext db) => a =>
+                        db.Set<AuftragPosition>().Where(p => p.AuftragId == a.Id && p.Menge > 0m).OrderByDescending(p => p.Menge).ThenBy(p => p.AuftragId).ThenBy(p => p.PosNr).FirstOrDefault();
+
+                    internal static Expression<Func<Auftrag, string?>> KundeName(ShopContext db) => a => db.Kunden.Where(k => k.Id == a.KundeId).FirstOrDefault()!.Name;
+
+                    internal static Expression<Func<Auftrag, int?>> BearbeiterNr(ShopContext db) => a => (int?)db.Set<Mitarbeiter>().Where(m => m.Id == a.BearbeiterId).FirstOrDefault()!.Nr;
+
+                    internal static Expression<Func<Auftrag, decimal?>> FirstAuftragPositionMenge(ShopContext db) =>
+                        Linq.Expr((Auftrag a) => FirstAuftragPosition(db).Invoke(a)!.Menge).Expand();
+
+                    internal static Expression<Func<Auftrag, string?>> FirstAuftragPositionArtikelName(ShopContext db) =>
+                        Linq.Expr((Auftrag a) => db.Set<Artikel>().Where(a2 => a2.Id == FirstAuftragPosition(db).Invoke(a)!.ArtikelId).FirstOrDefault()!.Name).Expand();
+
+                    public static Expression<Func<Auftrag, bool>> Filter(ShopContext db) => a =>
+                        a.Nr >= 1000
+                        && db.Set<Mitarbeiter>().Where(m => m.Id == a.BearbeiterId).FirstOrDefault()!.Name.ToUpper().StartsWith("M");
+
+                    public static Expression<Func<Auftrag, AuftragRow>> Projection(ShopContext db) =>
+                        Linq.Expr((Auftrag a) => new AuftragRow
+                        {
+                            Nr = a.Nr,
+                            KundeName = KundeName(db).Invoke(a),
+                            BearbeiterNr = BearbeiterNr(db).Invoke(a),
+                            FirstAuftragPositionMenge = FirstAuftragPositionMenge(db).Invoke(a),
+                            FirstAuftragPositionArtikelName = FirstAuftragPositionArtikelName(db).Invoke(a),
+                        }).Expand();
+                }
+
+                public sealed record AuftragRow
+                {
+                    public int Nr { get; init; }
+
+                    public string? KundeName { get; init; }
+
+                    public int? BearbeiterNr { get; init; }
+
+                    public decimal? FirstAuftragPositionMenge { get; init; }
+
+                    public string? FirstAuftragPositionArtikelName { get; init; }
+                }
+                """.ReplaceLineEndings("\r\n"), code.Code);
+            Assert.Equal("db.Auftraege\r\n    .Where(AuftragQueries.Filter(db))\r\n    .Select(AuftragQueries.Projection(db))", code.Usage);
+            Assert.Equal(
+            [
+                "AUFTRAG → KUNDE: relationship FK_AUFTRAG_KUNDE has no navigation in the C# model – read through db.Kunden.",
+                "AUFTRAG → MITARBEITER: relationship FK_AUFTRAG_BEARBEITER has no navigation in the C# model – read through db.Set<Mitarbeiter>().",
+                "AUFTRAG → POSITION: relationship FK_POSITION_AUFTRAG has no navigation in the C# model – read through db.Set<AuftragPosition>().",
+                "AUFTRAG → POSITION → ARTIKEL: relationship FK_POSITION_ARTIKEL has no navigation in the C# model – read through db.Set<Artikel>().",
+            ], code.Joins);
+            Assert.Empty(code.Notes);
+        }
+    }
+
+    [Fact]
+    public async Task Without_navigations_the_query_that_reads_the_child_once_and_the_paths_without_linqkit_read_through_the_context()
+    {
+        var code = await BuildAsync(Sample(), change: NoNavigations);
+        var plain = await BuildAsync(Sample(), QueryCodeOptions.For("Auftrag") with { LinqKit = false }, NoNavigations);
+
+        Assert.Equal(
+            """
+            db.Auftraege
+                .Where(AuftragQueries.Filter(db))
+                .SelectMany(a => db.Set<AuftragPosition>().Where(p => p.AuftragId == a.Id && p.Menge > 0m).OrderByDescending(p => p.Menge).ThenBy(p => p.AuftragId).ThenBy(p => p.PosNr).Take(1).DefaultIfEmpty(), (a, p) => new { a, p })
+                .Select(x => new AuftragRow
+                {
+                    Nr = x.a.Nr,
+                    KundeName = db.Kunden.Where(k => k.Id == x.a.KundeId).FirstOrDefault()!.Name,
+                    BearbeiterNr = (int?)db.Set<Mitarbeiter>().Where(m => m.Id == x.a.BearbeiterId).FirstOrDefault()!.Nr,
+                    FirstAuftragPositionMenge = x.p!.Menge,
+                    FirstAuftragPositionArtikelName = db.Set<Artikel>().Where(a2 => a2.Id == x.p!.ArtikelId).FirstOrDefault()!.Name,
+                })
+            """.ReplaceLineEndings("\r\n"), code.SingleRead);
+        Assert.Contains(
+            "public static Expression<Func<Auftrag, AuftragRow>> Projection(ShopContext db) => a => new AuftragRow\r\n",
+            plain.Code, StringComparison.Ordinal);
+        Assert.Contains(
+            "FirstAuftragPositionArtikelName = db.Set<Artikel>().Where(a2 => a2.Id == db.Set<AuftragPosition>().Where(p => p.AuftragId == a.Id && p.Menge > 0m)"
+            + ".OrderByDescending(p => p.Menge).ThenBy(p => p.AuftragId).ThenBy(p => p.PosNr).FirstOrDefault()!.ArtikelId).FirstOrDefault()!.Name,",
+            plain.Code, StringComparison.Ordinal);
+        Assert.StartsWith("using System.Linq.Expressions;\r\nusing Microsoft.EntityFrameworkCore;\r\nusing Shop.Data;\r\n\r\n#nullable enable", plain.Script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task With_a_parameter_the_context_comes_first_a_parameter_named_db_gives_way_and_steps_with_navigation_stay_as_they_are()
+    {
+        // Only the customer has no navigation: the article keeps its path through the position, and only what reads the
+        // customer takes the context.
+        var state = QueryDesignState.Empty
+            .Update([], n => Columns(n, "NR") with { Filters = [new QueryFilter(FilterCondition.Of("NR", FilterOperator.Equals, "5"), "db")] })
+            .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => Columns(n, "NAME") with
+            {
+                Filters = [new QueryFilter(FilterCondition.Of("UMSATZ", FilterOperator.Gt, "0"))],
+            })
+            .Add([], Up(AuftragBearbeiter)).Update([Up(AuftragBearbeiter)], n => Columns(n, "NR"));
+
+        var code = await BuildAsync(state, change: e =>
+        [
+            .. e.Select(x => x.Name != "Shop.Auftrag" ? x : x with { ForeignKeys = [x.ForeignKeys[0] with { Navigation = null }, x.ForeignKeys[1]] }),
+        ]);
+
+        Assert.Contains(
+            "public static Expression<Func<Auftrag, bool>> Filter(ShopContext db, int db2) => a =>\r\n"
+            + "        a.Nr == db2\r\n        && db.Kunden.Where(k => k.Id == a.KundeId).FirstOrDefault()!.Umsatz > 0m;",
+            code.Code, StringComparison.Ordinal);
+        Assert.Contains("internal static readonly Expression<Func<Auftrag, int?>> BearbeiterNr = a => (int?)a.Bearbeiter!.Nr;", code.Code, StringComparison.Ordinal);
+        Assert.Contains(".Where(AuftragQueries.Filter(db, db2))", code.Usage, StringComparison.Ordinal);
+        Assert.Equal("int db2 = 5;", code.Variables);
+    }
+
+    [Fact]
+    public async Task Without_navigation_a_key_column_without_property_or_of_another_type_leaves_the_step_out_with_a_note()
+    {
+        var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"))
+            .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => Columns(n, "NAME"))
+            .Add([], Up(AuftragBearbeiter)).Update([Up(AuftragBearbeiter)], n => Columns(n, "NR"));
+
+        using (UiCulture.Use("en"))
+        {
+            var code = await BuildAsync(state, change: e =>
+            [
+                .. WithoutNavigations(e, "Auftrag", inverse: false).Select(x => x.Name switch
+                {
+                    "Shop.Kunde" => x with { Properties = [.. x.Properties.Where(p => p.Name != "Id")] },
+                    "Shop.Mitarbeiter" => x with { Properties = [.. x.Properties.Select(p => p.Name == "Id" ? p with { ClrType = "string" } : p)] },
+                    _ => x,
+                }),
+            ]);
+
+            Assert.Equal(
+            [
+                "AUFTRAG → KUNDE: relationship FK_AUFTRAG_KUNDE has no navigation, and column ID has no property to compare instead – only in the SQL.",
+                "AUFTRAG → MITARBEITER: relationship FK_AUFTRAG_BEARBEITER has no navigation, and Id (string) and BearbeiterId (int) do not compare in C# – only in the SQL.",
+            ], code.Notes);
+            Assert.Empty(code.Joins);
+            Assert.DoesNotContain("db", code.Code, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] // two entities on KUNDE, the navigation leads to the second (before: compared with the first only)
+    [InlineData(true)] // two keys over KUNDE_ID to the same entity, only the second has the navigation (before: the first won)
+    public async Task The_navigation_is_found_on_any_entity_of_the_table_and_on_the_key_that_has_one(bool sameEntity)
+    {
+        var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"))
+            .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => Columns(n, "NAME"));
+
+        var code = await BuildAsync(state, change: e =>
+        [
+            .. e.Select(x => x.Name != "Shop.Auftrag" ? x : x with
+            {
+                ForeignKeys = [Key("KundeId", "Shop.Kunde", null, null), Key("KundeId", sameEntity ? "Shop.Kunde" : "Shop.KundeSicht", "Sicht", null), x.ForeignKeys[1]],
+            }),
+            e.Single(x => x.Name == "Shop.Kunde") with { Name = "Shop.KundeSicht", ClrType = "Shop.KundeSicht", DbSet = null },
+        ]);
+
+        Assert.Contains("internal static readonly Expression<Func<Auftrag, string>> SichtName = a => a.Sicht.Name;", code.Code, StringComparison.Ordinal);
+        Assert.Empty(code.Joins);
+        Assert.Empty(code.Notes);
     }
 
     [Fact]

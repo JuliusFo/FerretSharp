@@ -42,8 +42,13 @@ public sealed record QueryLineTemplate(string Head, string Line, string Foot);
 /// </param>
 /// <param name="Parameters">The parameters with the filters' values, to declare them in the LINQ console.</param>
 /// <param name="Notes">What is left out of the code or written differently, one sentence each.</param>
+/// <param name="Joins">
+/// The steps without a navigation that the code reads through the context instead (WP-98), one sentence each – nothing is
+/// missing there, so they are no <paramref name="Notes"/>.
+/// </param>
 public sealed record QueryCode(
-    string Code, string Usage, string Script, string? SingleRead, IReadOnlyList<LinqParameter> Parameters, IReadOnlyList<string> Notes)
+    string Code, string Usage, string Script, string? SingleRead, IReadOnlyList<LinqParameter> Parameters, IReadOnlyList<string> Notes,
+    IReadOnlyList<string> Joins)
 {
     /// <summary>
     /// The parameters as variables of the LINQ console: <c>DateTime ab = new DateTime(2026, 10, 1);</c> – typed, as
@@ -57,8 +62,10 @@ public sealed record QueryCode(
 /// expression per value over the root entity (optional navigations with <c>!</c>, value types through them nullable), a
 /// chosen child as an expression of its own that the values use through LinqKit's <c>Invoke</c>, the conditions of root
 /// and parents as a predicate, and a projection into a DTO – or the project's own mapping lines. Conditions follow the
-/// grid's semantics (<see cref="LinqFilter"/>). Parts without a C# form (no entity, a relationship without navigation)
-/// stay out with a note; the SQL has them.
+/// grid's semantics (<see cref="LinqFilter"/>). A step without a navigation reads through the context instead (WP-98): a
+/// parent as <c>db.Kunden.Where(k => k.Id == a.KundeId).FirstOrDefault()</c>, a chosen child as <c>db.Positionen.Where(p =>
+/// p.AuftragId == a.Id &amp;&amp; …)</c>, and every member that needs it takes the context as a parameter. Parts without a C#
+/// form (no entity, a key column without property) stay out with a note; the SQL has them.
 /// </summary>
 public static class QueryCodeBuilder
 {
@@ -91,16 +98,36 @@ public static class QueryCodeBuilder
             "DateTime", "DateOnly", "TimeOnly", "DateTimeOffset", "TimeSpan", "Guid",
         };
 
+        private static readonly HashSet<string> NumberTypes = new(StringComparer.Ordinal)
+        {
+            "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "decimal", "double", "float",
+        };
+
+        /// <summary>
+        /// Stands for the context parameter while the code is written: whether a member needs the context shows in its text,
+        /// a mark no name or literal contains; <see cref="Write"/> puts <see cref="ContextName"/> in its place.
+        /// </summary>
+        private const string Context = "\u0001context\u0002";
+
+        private const string ContextName = "db";
+
         private readonly QueryDesign _design;
         private readonly ClrModelMapping _mapping;
         private readonly Func<TableRef, TableDetails> _detailsOf;
         private readonly QueryCodeOptions _options;
         private readonly List<string> _notes = [];
+        private readonly List<string> _joins = [];
         private readonly Dictionary<QueryNode, NodeCode> _nodes = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<QueryNode, bool> _helperNeedsContext = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<string> _names = new(StringComparer.Ordinal);
+
+        /// <summary>The lambda parameters of the joins (<see cref="Join.Lambda"/>), which no other lambda may take.</summary>
+        private readonly HashSet<string> _lambdas = new(StringComparer.Ordinal);
+
         private readonly string _root;
         private readonly string _rootParameter;
         private bool _filtered;
+        private bool _predicateNeedsContext;
 
         public Writer(QueryDesign design, ClrModelMapping mapping, Func<TableRef, TableDetails> detailsOf, QueryCodeOptions options)
         {
@@ -123,13 +150,21 @@ public static class QueryCodeBuilder
             {
                 Resolve(node);
             }
+
+            if (UsesContext)
+            {
+                _names.Add(ContextName); // a parameter named so would be a second one (CS0100)
+            }
         }
+
+        private bool UsesContext => _nodes.Values.Any(n => n is { Available: true, Join: not null });
 
         public QueryCode Write()
         {
             var values = Values();
             var (predicate, parameters) = Predicate();
             _filtered = predicate is not null;
+            _predicateNeedsContext = predicate?.Contains(Context, StringComparison.Ordinal) == true;
             var helpers = _design.Nodes.Where(n => n.IsChosenChild && _nodes[n].Available && UsedByValues(n, values)).ToList();
 
             var members = new List<string>();
@@ -145,11 +180,18 @@ public static class QueryCodeBuilder
             }
 
             var projection = Projection(values);
-            var copyMembers = new List<string>(members) { _options.Template is { } template ? Mapping(template, values) : projection };
+            var projectionNeedsContext = projection.Contains(Context, StringComparison.Ordinal);
+            var mapping = _options.Template is { } template ? Mapping(template, values) : null;
+            if (mapping?.Contains(Context, StringComparison.Ordinal) == true)
+            {
+                Note(TextFormat.Format(ClrModelText.QueryTemplateContext, ContextName, ContextType().Name));
+            }
+
+            var copyMembers = new List<string>(members) { mapping ?? projection };
             var scriptMembers = new List<string>(members) { projection };
             var dto = _options.WithDto ? Dto(values) : null;
 
-            var usage = Usage(parameters);
+            var usage = Usage(parameters, projectionNeedsContext);
             var code = new StringBuilder();
             if (_options.Namespace is { Length: > 0 } ns && IsNamespace(ns))
             {
@@ -167,7 +209,7 @@ public static class QueryCodeBuilder
             }
 
             // A script has no project setting for nullable reference types: without it, string? warns (CS8632, E2E).
-            var script = new StringBuilder(Usings()).Append("\r\n#nullable enable\r\n\r\n").Append(Class(scriptMembers));
+            var script = new StringBuilder(Usings(scriptMembers.Any(m => m.Contains(Context, StringComparison.Ordinal)))).Append("\r\n#nullable enable\r\n\r\n").Append(Class(scriptMembers));
             if (dto is not null)
             {
                 script.Append("\r\n\r\n").Append(dto);
@@ -175,11 +217,16 @@ public static class QueryCodeBuilder
 
             script.Append("\r\n\r\n").Append(usage);
             var singleRead = helpers.Any(h => values.Count(v => ReferenceEquals(ZoneOf(v.Node), h)) > 1) ? SingleRead(values, parameters) : null;
-            return new QueryCode(Usings() + "\r\n" + code, usage, script.ToString(), singleRead, parameters, _notes);
+            return new QueryCode(
+                Named(Usings(code.ToString().Contains(Context, StringComparison.Ordinal)) + "\r\n" + code), Named(usage), Named(script.ToString()), singleRead is null ? null : Named(singleRead), parameters, _notes, _joins);
         }
 
-        private string Usings() =>
-            "using System.Linq.Expressions;\r\nusing Microsoft.EntityFrameworkCore;\r\n" + (_options.LinqKit ? "using LinqKit;\r\n" : "");
+        private static string Named(string text) => text.Replace(Context, ContextName, StringComparison.Ordinal);
+
+        /// <summary>The usings; with a step through the context also its namespace, for the type of the members' parameter.</summary>
+        private string Usings(bool context) =>
+            "using System.Linq.Expressions;\r\nusing Microsoft.EntityFrameworkCore;\r\n" + (_options.LinqKit ? "using LinqKit;\r\n" : "")
+            + (context && ContextType().Namespace is { Length: > 0 } ns ? $"using {ns};\r\n" : "");
 
         private string Class(IEnumerable<string> members) =>
             $"public static class {_options.ClassName}\r\n{{\r\n{string.Join("\r\n\r\n", members.Select(m => Indented(m, 1)))}\r\n}}";
@@ -188,60 +235,155 @@ public static class QueryCodeBuilder
 
         /// <param name="Navigation">The navigation of the step: on the referencing entity to a parent, on the parent to its children.</param>
         /// <param name="Required">A parent through FK properties that are not nullable: no <c>!</c>, values keep their type.</param>
-        private sealed record NodeCode(bool Available, EntityMapping? Entity, TablePresentation? Presentation, string? Navigation, bool Required, string Name);
+        /// <param name="Join">A step without navigation, read through the context instead (WP-98); null with a navigation.</param>
+        private sealed record NodeCode(
+            bool Available, EntityMapping? Entity, TablePresentation? Presentation, string? Navigation, bool Required, string Name, Join? Join = null);
+
+        /// <summary>A step without navigation: the node's rows from the context, matched to the node before over the relationship's columns.</summary>
+        /// <param name="Source">The node's entity from the context: <c>db.Kunden</c>, <c>db.Set&lt;Kunde&gt;()</c> (with <see cref="Context"/>).</param>
+        /// <param name="Lambda">The lambda parameter of a parent's subquery; a chosen child takes the one of its expression.</param>
+        /// <param name="Pairs">Per column pair the property on the node's entity and the one on the entity of the node before.</param>
+        private sealed record Join(string Source, string Lambda, IReadOnlyList<(PropertyExport Own, PropertyExport Other)> Pairs);
+
+        private static readonly NodeCode Unavailable = new(false, null, null, null, false, "");
 
         private void Resolve(QueryNode node)
         {
             var details = _detailsOf(node.Table);
             if (node.From is { } from && !_nodes[from].Available)
             {
-                _nodes[node] = new NodeCode(false, null, null, null, false, "");
+                _nodes[node] = Unavailable;
                 return;
             }
 
             var entity = _mapping.EntityOf(node.Table);
-            var presentation = entity is null ? null : TablePresentation.Create(details, _mapping, ClrNameDisplay.Front);
             if (entity is null)
             {
                 Note(TextFormat.Format(ClrModelText.QueryNodeNoEntity, QueryDesign.Label(node)));
-                _nodes[node] = new NodeCode(false, null, null, null, false, "");
+                _nodes[node] = Unavailable;
                 return;
             }
 
             if (node.From is null)
             {
-                _nodes[node] = new NodeCode(true, entity, presentation, null, true, "");
+                _nodes[node] = new NodeCode(true, entity, TablePresentation.Create(details, _mapping, ClrNameDisplay.Front), null, true, "");
                 return;
             }
 
             var fromEntity = _nodes[node.From].Entity!;
             var relation = node.Relation!;
-            var (dependent, principal) = node.IsChosenChild ? (entity, fromEntity) : (fromEntity, entity);
-            var key = dependent.Entity.ForeignKeys.FirstOrDefault(fk =>
-                fk.PrincipalEntity == principal.Entity.Name
-                && fk.Properties.Select(p => ColumnOf(dependent, p)).SequenceEqual(relation.FromColumns, StringComparer.Ordinal));
-            var navigation = node.IsChosenChild ? key is { IsUnique: false } ? key.InverseNavigation : null : key?.Navigation;
-            if (navigation is null)
+            if (FindNavigation(node, fromEntity) is not { } found)
             {
-                Note(TextFormat.Format(ClrModelText.QueryNodeNoNavigation, QueryDesign.Label(node), relation.Name));
-                _nodes[node] = new NodeCode(false, null, null, null, false, "");
+                ResolveJoin(node, entity, fromEntity, details);
                 return;
             }
 
-            var required = !node.IsChosenChild && key!.Properties.All(p => dependent.Entity.Properties.FirstOrDefault(e => e.Name == p) is { Nullable: false });
-            var prefix = node.IsChosenChild ? $"First{EntityName(node)}" : navigation;
-            var name = node.From is { IsRoot: false } f ? _nodes[f].Name + prefix : prefix;
-            if (node.IsChosenChild)
-            {
-                name = Unique(name); // the name of its own expression
-            }
-            _nodes[node] = new NodeCode(true, entity, presentation, navigation, required, name);
+            var (own, key, navigation) = found;
+            var dependent = node.IsChosenChild ? own : fromEntity;
+            var required = !node.IsChosenChild && key.Properties.All(p => dependent.Entity.Properties.FirstOrDefault(e => e.Name == p) is { Nullable: false });
+            var name = NodeName(node, node.IsChosenChild ? $"First{ShortName(own)}" : navigation);
+            var presentation = ReferenceEquals(own, entity)
+                ? TablePresentation.Create(details, _mapping, ClrNameDisplay.Front)
+                : TablePresentation.Of(details, _mapping, own, ClrNameDisplay.Front);
+            _nodes[node] = new NodeCode(true, own, presentation, navigation, required, name);
         }
+
+        private static string ShortName(EntityMapping entity) => ClrModelMapping.ShortName(entity.Entity.ClrType);
+
+        /// <summary>
+        /// The navigation of a step: on any entity of the node's table, not only the first (two entities may share it), and
+        /// of two keys over the same columns the one that has a navigation; null if none has one.
+        /// </summary>
+        private (EntityMapping Own, ForeignKeyExport Key, string Navigation)? FindNavigation(QueryNode node, EntityMapping fromEntity)
+        {
+            foreach (var own in _mapping.EntitiesOf(node.Table))
+            {
+                var (dependent, principal) = node.IsChosenChild ? (own, fromEntity) : (fromEntity, own);
+                foreach (var key in dependent.Entity.ForeignKeys.Where(fk =>
+                    fk.PrincipalEntity == principal.Entity.Name
+                    && fk.Properties.Select(p => ColumnOf(dependent, p)).SequenceEqual(node.Relation!.FromColumns, StringComparer.Ordinal)))
+                {
+                    if ((node.IsChosenChild ? key is { IsUnique: false } ? key.InverseNavigation : null : key.Navigation) is { } navigation)
+                    {
+                        return (own, key, navigation);
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// A step without navigation (WP-98): the node's entity from the context, matched over the relationship's columns –
+        /// each needs a property on both sides of a type that compares in C#, else the node stays out with a note.
+        /// </summary>
+        private void ResolveJoin(QueryNode node, EntityMapping entity, EntityMapping fromEntity, TableDetails details)
+        {
+            var label = QueryDesign.Label(node);
+            var relation = node.Relation!;
+            var (ownColumns, otherColumns) = node.IsChosenChild ? (relation.FromColumns, relation.ToColumns) : (relation.ToColumns, relation.FromColumns);
+            if (entity.Entity.IsOwned)
+            {
+                Note(TextFormat.Format(ClrModelText.QueryNodeNoNavigation, label, relation.Name)); // an owned type has no set of its own
+                _nodes[node] = Unavailable;
+                return;
+            }
+
+            var pairs = new List<(PropertyExport Own, PropertyExport Other)>();
+            for (var i = 0; i < ownColumns.Count; i++)
+            {
+                if (entity.Properties.GetValueOrDefault(ownColumns[i]) is not { } own || fromEntity.Properties.GetValueOrDefault(otherColumns[i]) is not { } other)
+                {
+                    var missing = entity.Properties.ContainsKey(ownColumns[i]) ? otherColumns[i] : ownColumns[i];
+                    Note(TextFormat.Format(ClrModelText.QueryJoinNoProperty, label, relation.Name, missing));
+                    _nodes[node] = Unavailable;
+                    return;
+                }
+
+                if (!Comparable(own, other))
+                {
+                    Note(TextFormat.Format(ClrModelText.QueryJoinTypes, label, relation.Name, $"{own.Name} ({own.ClrType})", $"{other.Name} ({other.ClrType})"));
+                    _nodes[node] = Unavailable;
+                    return;
+                }
+
+                pairs.Add((own, other));
+            }
+
+            var source = LinqFilter.Source(entity.Entity, Context);
+            var lambda = LambdaName(LastWord(EntityName(node)), [_rootParameter, "x", .. _lambdas]); // "x": the range of the query that reads each child once
+            if (!node.IsChosenChild)
+            {
+                _lambdas.Add(lambda);
+            }
+
+            // A parent is named after its key property (Bearbeiter for BearbeiterId) – two keys to one table keep apart.
+            var keyName = pairs is [{ Other.Name: { Length: > 2 } fk }] && fk.EndsWith("Id", StringComparison.Ordinal) ? fk[..^2] : EntityName(node);
+            var name = NodeName(node, node.IsChosenChild ? $"First{EntityName(node)}" : keyName);
+            _nodes[node] = new NodeCode(true, entity, TablePresentation.Create(details, _mapping, ClrNameDisplay.Front), null, false, name, new Join(source, lambda, pairs));
+            _joins.Add(TextFormat.Format(ClrModelText.QueryNodeJoined, label, relation.Name, source.Replace(Context, ContextName, StringComparison.Ordinal)));
+        }
+
+        /// <summary>Whether two key properties compare in C# with <c>==</c>: the same type, or both numbers (an int key to a long column).</summary>
+        private static bool Comparable(PropertyExport a, PropertyExport b) =>
+            a.ClrType == b.ClrType || (a.Values is null && b.Values is null && NumberTypes.Contains(a.ClrType) && NumberTypes.Contains(b.ClrType));
+
+        /// <summary>The name of a node's values (its path's names) – a chosen child's is the name of its own expression too.</summary>
+        private string NodeName(QueryNode node, string prefix)
+        {
+            var name = node.From is { IsRoot: false } f ? _nodes[f].Name + prefix : prefix;
+            return node.IsChosenChild ? Unique(name) : name;
+        }
+
+        /// <summary>The comparison of a join: <c>k.Id == a.KundeId</c>, every column pair.</summary>
+        private static string JoinCondition(Join join, string own, string other) =>
+            string.Join(" && ", join.Pairs.Select(p => $"{LinqFilter.Member(own, p.Own)} == {LinqFilter.Member(other, p.Other)}"));
 
         private static string? ColumnOf(EntityMapping entity, string property) => entity.Properties.FirstOrDefault(p => p.Value.Name == property).Key;
 
+        /// <summary>The short name of the node's entity – the one its step resolved to (<see cref="FindNavigation"/>) once known.</summary>
         private string EntityName(QueryNode node) =>
-            _mapping.EntityOf(node.Table) is { } entity ? ClrModelMapping.ShortName(entity.Entity.ClrType) : node.Table.Name;
+            ((_nodes.TryGetValue(node, out var code) ? code.Entity : null) ?? _mapping.EntityOf(node.Table)) is { } entity ? ShortName(entity) : node.Table.Name;
 
         /// <summary>The root or the chosen child whose part the node is in (<see cref="QueryBuilder.PartOf"/>).</summary>
         private static QueryNode ZoneOf(QueryNode node) => QueryBuilder.PartOf(node);
@@ -264,30 +406,56 @@ public static class QueryCodeBuilder
 
             var (from, nullable) = MemberOf(node.From, anchor);
             var code = _nodes[node];
-            return ($"{from}{(nullable ? "!" : "")}.{CSharpCode.Identifier(code.Navigation!)}", nullable || !code.Required);
+            var target = nullable ? from + "!" : from;
+            return code.Join is { } join
+                ? ($"{join.Source}.Where({join.Lambda} => {JoinCondition(join, join.Lambda, target)}).FirstOrDefault()", true)
+                : ($"{target}.{CSharpCode.Identifier(code.Navigation!)}", nullable || !code.Required);
         }
 
         /// <summary>The anchor of an expression over the root: a chosen child through its own expression (LinqKit) or its whole path.</summary>
         private (string Text, bool Nullable)? RootAnchor(QueryNode node) =>
             node.IsRoot ? (_rootParameter, false)
-            : node.IsChosenChild ? (_options.LinqKit ? $"{HelperName(node)}.Invoke({_rootParameter})" : ChildPath(node, RootAnchor), true)
+            : node.IsChosenChild ? (_options.LinqKit ? $"{HelperCall(node)}.Invoke({_rootParameter})" : ChildPath(node, RootAnchor), true)
             : null;
 
         // --- A chosen child ---------------------------------------------------------------------------------------------
 
         private string HelperName(QueryNode child) => _nodes[child].Name;
 
-        /// <summary><c>a.Positionen.Where(p => …).OrderBy(p => p.PosNr).FirstOrDefault()</c>: the chosen child from its node.</summary>
+        /// <summary>A chosen child's expression as the values use it: <c>FirstPosition</c>, with the context <c>FirstPosition(db)</c>.</summary>
+        private string HelperCall(QueryNode child) => HelperName(child) + (HelperNeedsContext(child) ? $"({Context})" : "");
+
+        private bool HelperNeedsContext(QueryNode child)
+        {
+            if (!_helperNeedsContext.TryGetValue(child, out var needs))
+            {
+                _helperNeedsContext[child] = needs = ChildPath(child, RootAnchor).Contains(Context, StringComparison.Ordinal);
+            }
+
+            return needs;
+        }
+
+        /// <summary>
+        /// <c>a.Positionen.Where(p => …).OrderBy(p => p.PosNr).FirstOrDefault()</c>: the chosen child from its node – without
+        /// navigation from the context, <c>db.Positionen.Where(p => p.AuftragId == a.Id &amp;&amp; …)</c>.
+        /// </summary>
         /// <param name="taken">Lambda parameters of the context, which the child's must not shadow.</param>
         private string ChildPath(QueryNode child, Func<QueryNode, (string Text, bool Nullable)?> anchor, IReadOnlyCollection<string>? taken = null)
         {
             var (from, nullable) = MemberOf(child.From!, anchor);
             var code = _nodes[child];
-            var lambda = LambdaName(code.Navigation!, [_rootParameter, .. taken ?? []]);
-            var text = new StringBuilder(from).Append(nullable ? "!" : "").Append('.').Append(CSharpCode.Identifier(code.Navigation!));
+            var lambda = LambdaName(code.Navigation ?? LastWord(EntityName(child)), [_rootParameter, .. taken ?? [], .. _lambdas]);
+            var target = nullable ? from + "!" : from;
+            var text = code.Join is null ? new StringBuilder(target).Append('.').Append(CSharpCode.Identifier(code.Navigation!)) : new StringBuilder(code.Join.Source);
 
             var zone = _design.Nodes.Where(n => ReferenceEquals(ZoneOf(n), child) && _nodes[n].Available).ToList();
-            var conditions = zone.SelectMany(n => Conditions(n, n2 => ReferenceEquals(n2, child) ? (lambda, false) : null, parameters: false).Conditions).ToList();
+            var conditions = new List<string>();
+            if (code.Join is { } join)
+            {
+                conditions.Add(JoinCondition(join, lambda, target));
+            }
+
+            conditions.AddRange(zone.SelectMany(n => Conditions(n, n2 => ReferenceEquals(n2, child) ? (lambda, false) : null, parameters: false).Conditions));
             if (conditions.Count > 0)
             {
                 text.Append($".Where({lambda} => ").AppendJoin(" && ", conditions).Append(')');
@@ -332,10 +500,35 @@ public static class QueryCodeBuilder
         private string Helper(QueryNode child)
         {
             var body = ChildPath(child, RootAnchor);
-            var type = $"Expression<Func<{_root}, {EntityName(child)}?>>";
+            var head = Head("private", $"Expression<Func<{_root}, {EntityName(child)}?>>", HelperName(child), body);
             return body.Contains(".Invoke(", StringComparison.Ordinal)
-                ? $"private static readonly {type} {HelperName(child)} =\r\n{Indent}Linq.Expr(({_root} {_rootParameter}) => {body}).Expand();"
-                : $"private static readonly {type} {HelperName(child)} = {_rootParameter} =>\r\n{Indent}{body};";
+                ? $"{head}\r\n{Indent}Linq.Expr(({_root} {_rootParameter}) => {body}).Expand();"
+                : $"{head} {_rootParameter} =>\r\n{Indent}{body};";
+        }
+
+        /// <summary>
+        /// The head of a member up to its expression: a field (<c>private static readonly … Name =</c>), or a method when it
+        /// has parameters or its body reads through the context (<c>private static … Name(AppDbContext db) =&gt;</c>).
+        /// </summary>
+        private string Head(string access, string type, string name, string body, IReadOnlyList<string>? parameters = null)
+        {
+            var all = new List<string>();
+            if (body.Contains(Context, StringComparison.Ordinal))
+            {
+                all.Add($"{ContextType().Name} {Context}");
+            }
+
+            all.AddRange(parameters ?? []);
+            return all.Count == 0 ? $"{access} static readonly {type} {name} =" : $"{access} static {type} {name}({string.Join(", ", all)}) =>";
+        }
+
+        /// <summary>The context's type from the model (<c>Shop.Data.AppDbContext</c>): its name in the code and its namespace for a <c>using</c>.</summary>
+        private (string Name, string Namespace) ContextType()
+        {
+            var type = _mapping.Model.ContextType;
+            var nested = type.IndexOf('+', StringComparison.Ordinal);
+            var dot = (nested < 0 ? type : type[..nested]).LastIndexOf('.');
+            return (type[(dot + 1)..].Replace('+', '.'), dot < 0 ? "" : type[..dot]);
         }
 
         private static bool UsedByValues(QueryNode child, IReadOnlyList<Value> values) =>
@@ -407,25 +600,29 @@ public static class QueryCodeBuilder
         private string ValueField(Value value)
         {
             var body = ValueBody(value, RootAnchor);
-            var type = $"Expression<Func<{_root}, {value.Type}>>";
+            var head = Head("internal", $"Expression<Func<{_root}, {value.Type}>>", value.Name, body);
             return body.Contains(".Invoke(", StringComparison.Ordinal)
-                ? $"internal static readonly {type} {value.Name} =\r\n{Indent}Linq.Expr(({_root} {_rootParameter}) => {body}).Expand();"
-                : $"internal static readonly {type} {value.Name} = {_rootParameter} => {body};";
+                ? $"{head}\r\n{Indent}Linq.Expr(({_root} {_rootParameter}) => {body}).Expand();"
+                : $"{head} {_rootParameter} => {body};";
         }
+
+        /// <summary>A value's field as the projection uses it: <c>KundeName</c>, with the context <c>KundeName(db)</c>.</summary>
+        private string FieldCall(Value value) =>
+            value.Name + (ValueBody(value, RootAnchor).Contains(Context, StringComparison.Ordinal) ? $"({Context})" : "");
 
         /// <summary>A value in the projection: a root column directly, else its field through <c>Invoke</c>, without LinqKit its path.</summary>
         private string InProjection(Value value) =>
             value.Node.IsRoot ? ValueBody(value, RootAnchor)
-            : _options.LinqKit ? $"{value.Name}.Invoke({_rootParameter})"
+            : _options.LinqKit ? $"{FieldCall(value)}.Invoke({_rootParameter})"
             : ValueBody(value, RootAnchor);
 
         private string Projection(IReadOnlyList<Value> values)
         {
-            var type = $"Expression<Func<{_root}, {_options.DtoName}>>";
             var init = $"new {_options.DtoName}\r\n{{\r\n{string.Join("\r\n", values.Select(v => $"{Indent}{v.Name} = {InProjection(v)},"))}\r\n}}";
+            var head = Head("public", $"Expression<Func<{_root}, {_options.DtoName}>>", _options.ProjectionName, init);
             return _options.LinqKit && values.Any(v => !v.Node.IsRoot)
-                ? $"public static readonly {type} {_options.ProjectionName} =\r\n{Indent}Linq.Expr(({_root} {_rootParameter}) => {Indented(init, 1).TrimStart()}).Expand();"
-                : $"public static readonly {type} {_options.ProjectionName} = {_rootParameter} => {Indented(init, 1).TrimStart()};";
+                ? $"{head}\r\n{Indent}Linq.Expr(({_root} {_rootParameter}) => {Indented(init, 1).TrimStart()}).Expand();"
+                : $"{head} {_rootParameter} => {Indented(init, 1).TrimStart()};";
         }
 
         /// <summary>The project's own mapping: the template's head, a line per value, its foot – text filled in, nothing more.</summary>
@@ -434,7 +631,7 @@ public static class QueryCodeBuilder
             string Fill(string text, Value? value) => text
                 .Replace("{Entity}", _root, StringComparison.Ordinal)
                 .Replace("{Dto}", _options.DtoName, StringComparison.Ordinal)
-                .Replace("{Expression}", value is null ? "" : value.Node.IsRoot || !_options.LinqKit ? $"{_rootParameter} => {ValueBody(value, RootAnchor)}" : value.Name, StringComparison.Ordinal)
+                .Replace("{Expression}", value is null ? "" : value.Node.IsRoot || !_options.LinqKit ? $"{_rootParameter} => {ValueBody(value, RootAnchor)}" : FieldCall(value), StringComparison.Ordinal)
                 .Replace("{Property}", value?.Name ?? "", StringComparison.Ordinal);
 
             var lines = new List<string> { Fill(template.Head, null) };
@@ -502,25 +699,30 @@ public static class QueryCodeBuilder
                 return (null, parameters);
             }
 
-            var type = $"Expression<Func<{_root}, bool>>";
             var body = string.Join($"\r\n{Indent}&& ", conditions);
-            return parameters.Count == 0
-                ? ($"public static readonly {type} {_options.PredicateName} = {_rootParameter} =>\r\n{Indent}{body};", parameters)
-                : ($"public static {type} {_options.PredicateName}({string.Join(", ", parameters.Select(p => $"{p.Type} {CSharpCode.Identifier(p.Name)}"))}) => {_rootParameter} =>\r\n{Indent}{body};", parameters);
+            var head = Head("public", $"Expression<Func<{_root}, bool>>", _options.PredicateName, body,
+                [.. parameters.Select(p => $"{p.Type} {CSharpCode.Identifier(p.Name)}")]);
+            return ($"{head} {_rootParameter} =>\r\n{Indent}{body};", parameters);
         }
 
         // --- Usage --------------------------------------------------------------------------------------------------------
 
-        private string Source() => LinqFilter.Source(_nodes[_design.Nodes[0]].Entity!.Entity);
+        private string Source() => LinqFilter.Source(_nodes[_design.Nodes[0]].Entity!.Entity, Context);
+
+        /// <summary>A member as the usage calls it: with its arguments, the context first if it takes it, or bare as a field.</summary>
+        private static string Call(string member, bool context, IEnumerable<string> arguments)
+        {
+            var all = (context ? [Context] : new List<string>()).Concat(arguments).ToList();
+            return all.Count == 0 ? member : $"{member}({string.Join(", ", all)})";
+        }
 
         /// <summary>The filter where there is one – not where every condition was left out (review: CS0117).</summary>
         private string Where(IReadOnlyList<LinqParameter> parameters) =>
             !_filtered ? ""
-            : parameters.Count == 0 ? $"\r\n{Indent}.Where({_options.ClassName}.{_options.PredicateName})"
-            : $"\r\n{Indent}.Where({_options.ClassName}.{_options.PredicateName}({string.Join(", ", parameters.Select(p => CSharpCode.Identifier(p.Name)))}))";
+            : $"\r\n{Indent}.Where({Call($"{_options.ClassName}.{_options.PredicateName}", _predicateNeedsContext, parameters.Select(p => CSharpCode.Identifier(p.Name)))})";
 
-        private string Usage(IReadOnlyList<LinqParameter> parameters) =>
-            $"{Source()}{Where(parameters)}\r\n{Indent}.Select({_options.ClassName}.{_options.ProjectionName})";
+        private string Usage(IReadOnlyList<LinqParameter> parameters, bool projectionNeedsContext) =>
+            $"{Source()}{Where(parameters)}\r\n{Indent}.Select({Call($"{_options.ClassName}.{_options.ProjectionName}", projectionNeedsContext, [])})";
 
         /// <summary>
         /// Every chosen child through <c>SelectMany(… .Take(1).DefaultIfEmpty())</c>: one join per child that all its values
@@ -531,10 +733,10 @@ public static class QueryCodeBuilder
             var children = _design.Nodes.Where(n => n.IsChosenChild && _nodes[n].Available && UsedByValues(n, values)).ToList();
             var ranges = new List<(QueryNode Node, string Name)> { (_design.Nodes[0], _rootParameter) };
             var text = new StringBuilder(Source()).Append(Where(parameters));
-            var taken = new List<string> { _rootParameter, "x" };
+            List<string> taken = [_rootParameter, "x", .. _lambdas];
             foreach (var child in children)
             {
-                var name = LambdaName(_nodes[child].Navigation!, taken);
+                var name = LambdaName(_nodes[child].Navigation ?? LastWord(EntityName(child)), taken);
                 var current = ranges.ToList();
                 string Range(string n) => current.Count == 1 ? n : $"x.{n}";
                 var path = ChildPath(child, n => current.FirstOrDefault(r => ReferenceEquals(r.Node, n)) is { Name: { } r } ? (Range(r), !ReferenceEquals(n, _design.Nodes[0])) : null, taken);
@@ -587,6 +789,18 @@ public static class QueryCodeBuilder
             }
 
             return unique;
+        }
+
+        /// <summary>The last word of an entity name (<c>Position</c> of <c>AuftragPosition</c>): its lambda reads like the navigation's would.</summary>
+        private static string LastWord(string entity)
+        {
+            var start = Math.Max(entity.Length - 1, 0);
+            while (start > 0 && !char.IsUpper(entity[start]))
+            {
+                start--;
+            }
+
+            return entity[start..];
         }
 
         private static bool IsNamespace(string name) => name.Split('.').All(IsName);

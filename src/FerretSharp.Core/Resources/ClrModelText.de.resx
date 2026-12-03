@@ -369,6 +369,18 @@
   <data name="QueryNodeNoNavigation" xml:space="preserve">
     <value>{0}: Die Beziehung {1} hat keine Navigation im C#-Modell – nur im SQL.</value>
   </data>
+  <data name="QueryNodeJoined" xml:space="preserve">
+    <value>{0}: Die Beziehung {1} hat keine Navigation im C#-Modell – gelesen über {2}.</value>
+  </data>
+  <data name="QueryJoinNoProperty" xml:space="preserve">
+    <value>{0}: Die Beziehung {1} hat keine Navigation, und die Spalte {2} hat keine Property zum Vergleichen – nur im SQL.</value>
+  </data>
+  <data name="QueryJoinTypes" xml:space="preserve">
+    <value>{0}: Die Beziehung {1} hat keine Navigation, und {2} und {3} lassen sich in C# nicht vergleichen – nur im SQL.</value>
+  </data>
+  <data name="QueryTemplateContext" xml:space="preserve">
+    <value>Einige Werte lesen über den Context: Die Zuordnungszeilen geben ihn als {0} weiter – dort deklarieren ({1}).</value>
+  </data>
   <data name="QueryValueNoProperty" xml:space="preserve">
     <value>{0}: Die Spalte {1} hat keine Property – nur im SQL.</value>
   </data>

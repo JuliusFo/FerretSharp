@@ -469,6 +469,22 @@
     <value>{0}: relationship {1} has no navigation in the C# model – only in the SQL.</value>
     <comment>{0}: the tables along the path of a node, e.g. AUFTRAG → KUNDE; {1}: name of the relationship</comment>
   </data>
+  <data name="QueryNodeJoined" xml:space="preserve">
+    <value>{0}: relationship {1} has no navigation in the C# model – read through {2}.</value>
+    <comment>{0}: the tables along the path of a node; {1}: name of the relationship; {2}: the code that reads the rows, e.g. db.Kunden</comment>
+  </data>
+  <data name="QueryJoinNoProperty" xml:space="preserve">
+    <value>{0}: relationship {1} has no navigation, and column {2} has no property to compare instead – only in the SQL.</value>
+    <comment>{0}: the tables along the path of a node; {1}: name of the relationship; {2}: column name</comment>
+  </data>
+  <data name="QueryJoinTypes" xml:space="preserve">
+    <value>{0}: relationship {1} has no navigation, and {2} and {3} do not compare in C# – only in the SQL.</value>
+    <comment>{0}: the tables along the path of a node; {1}: name of the relationship; {2}, {3}: property with its type, e.g. KundeId (int)</comment>
+  </data>
+  <data name="QueryTemplateContext" xml:space="preserve">
+    <value>Some values read through the context: the mapping lines pass it as {0} – declare it there ({1}).</value>
+    <comment>{0}: parameter name, db; {1}: type of the DbContext</comment>
+  </data>
   <data name="QueryValueNoProperty" xml:space="preserve">
     <value>{0}: column {1} has no property – only in the SQL.</value>
     <comment>{0}: the tables along the path of a node, e.g. AUFTRAG → KUNDE; {1}: column name</comment>
