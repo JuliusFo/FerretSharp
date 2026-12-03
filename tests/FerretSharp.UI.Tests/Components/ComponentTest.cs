@@ -13,15 +13,12 @@ namespace FerretSharp.UI.Tests.Components;
 /// </summary>
 public abstract class ComponentTest : BunitContext
 {
-    /// <summary>What <see cref="DomModule"/> imports.</summary>
-    private const string DomJs = "./_content/FerretSharp.UI/js/dom.js";
-
     protected ComponentTest()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddFallbackServiceProvider(App.Services);
 
-        Dom = JSInterop.SetupModule(DomJs);
+        Dom = JSInterop.SetupModule(DomModule.Path);
         // A window of 1200 × 800 with the button of a MenuButton from y 40 to 70, its left edge at x 100: [width, height, left, bottom, top].
         Dom.Setup<double[]>("placeBelow", _ => true).SetResult([1200, 800, 100, 70, 40]);
         Dom.Setup<double[]>("viewportSize").SetResult([1200, 800]);
@@ -48,7 +45,13 @@ public abstract class ComponentTest : BunitContext
 
     protected override async ValueTask DisposeAsyncCore()
     {
-        await base.DisposeAsyncCore();
-        await App.DisposeAsync();
+        try
+        {
+            await base.DisposeAsyncCore();
+        }
+        finally
+        {
+            await App.DisposeAsync(); // also when a component throws on being disposed: the test folder goes (review WP-96, 4)
+        }
     }
 }
