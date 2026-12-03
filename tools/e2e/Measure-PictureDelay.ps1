@@ -116,6 +116,8 @@ public static class PictureProbe {
     using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
       while (!_stop) {
         GetWindowRect(_window, out wr);
+        // A window resized meanwhile no longer fits the bitmap: no shot rather than reading past it (code review of WP-95).
+        if (wr.R - wr.L != w || wr.B - wr.T != h) { Thread.Sleep(5); continue; }
         var o = new POINT(); ClientToScreen(_window, ref o);
         int dx = o.X - wr.L, dy = o.Y - wr.T; // the picture includes the title bar and borders
         using (var g = Graphics.FromImage(bmp)) { var hdc = g.GetHdc(); PrintWindow(_window, hdc, 2); g.ReleaseHdc(hdc); }
@@ -128,6 +130,7 @@ public static class PictureProbe {
             int left = r.X + r.Width * c / Cells, right = r.X + r.Width * (c + 1) / Cells; long sum = 0; int n = 0;
             for (int y = r.Y + 2; y < r.Bottom - 2; y += 2)
               for (int x = left; x < right; x += 2) {
+                if (x + dx < 0 || x + dx >= w || y + dy < 0 || y + dy >= h) continue;
                 int v = Marshal.ReadInt32(d.Scan0, (y + dy) * d.Stride + (x + dx) * 4);
                 sum += (v & 0xFF) + ((v >> 8) & 0xFF) + ((v >> 16) & 0xFF); n++;
               }
@@ -152,7 +155,11 @@ $js = [IO.Path]::GetTempFileName()
 $selectorJson = ConvertTo-Json -InputObject $Selector -Compress
 @"
 (() => {
-  const rows = [...document.querySelectorAll($selectorJson)].filter(r => r.getBoundingClientRect().height > 0);
+  const rows = [...document.querySelectorAll($selectorJson)].filter(r => {
+    // Wholly inside the page: a strip outside the window would be read past the picture (code review of WP-95).
+    const b = r.getBoundingClientRect();
+    return b.height > 0 && b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth;
+  });
   if (rows.length < 5) return null;
   const rect = r => { const b = r.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; };
   return { dpr: devicePixelRatio, rows: [rect(rows[0]), rect(rows[4])], below: rect(rows[1]) };

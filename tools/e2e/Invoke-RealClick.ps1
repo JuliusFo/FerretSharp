@@ -62,6 +62,9 @@ public static class RealInput {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // The process of the window in front: the test instance's own dialogs count as in front too.
+  public static uint ForegroundProcess() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
@@ -160,6 +163,8 @@ if (-not $MoveOnly) {
 if ($Key) {
     $vk = @{ Escape = 0x1B; Enter = 0x0D; Tab = 0x09; Down = 0x28 }[$Key]
     Start-Sleep -Milliseconds 80
+    # The click may have brought another program to the front; an Enter there would confirm its dialog (code review of WP-95).
+    if ([RealInput]::ForegroundProcess() -ne $ProcessId) { throw "After the click another program is in front - $Key not sent." }
     [RealInput]::Key($vk, $false); Start-Sleep -Milliseconds 40; [RealInput]::Key($vk, $true)
 }
 Start-Sleep -Milliseconds 150
