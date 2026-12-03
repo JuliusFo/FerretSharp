@@ -33,3 +33,18 @@ Testinstanz mit eigener Test-DB (`ferret-wp39`), Mausaktionen mit echter Windows
 - **Gefunden und behoben:** Nach einem `UPDATE` aus dem SQL-Editor sagte der Tooltip am Chip „Tx seit < 1 min · 0 ausstehend · 0 geschrieben“ – als gäbe es nichts zu committen; die Statusleiste nannte die Aktion getrennt. Chip und Übersicht zeigen jetzt dieselbe Zeile mit „· 1 Aktion nicht committet“ (`TransactionAge.Line`).
 - **Nachgeben im Update-Fall:** `settings.json` mit Ctrl+2 für „Workspace-Übersicht“ vor dem Start – Ctrl+2 öffnet die Übersicht, „Zu Workspace 2 wechseln“ steht als „nicht belegt“ ohne „geändert“, der zweite Chip hat keine Taste.
 - Angeheftet, Reihenfolge und Notizen (mit Umbruch und Umlauten) überstehen den Neustart; der Zeilenumbruch kam nur mit echter Enter-Taste an (CDP-`rawKeyDown` ohne `text` fügt keinen ein – kein Fehler der App).
+
+## Nachtrag: Code-Review (2026-12-03)
+Unabhängiger Reviewer über den Branch, zweiter Durchgang über die Fixes: alle Befunde abgedeckt, zwei neue Kleinigkeiten (Test, Protokoll) gleich mit behoben. Entscheidung des Nutzers: „Alle :)“ – Nr. 3 still (Vorschlag), dazu der fest kodierte Minuten-Text.
+1. M – Eine später an eine Aktion oder Verbindung vergebene Ctrl+N speicherte für den Wechsel „keine Taste“; er bekam sie nie zurück: **behoben** (`a1c37d37`), `ShortcutMap.With` speichert für eine nachgebende Vorgabe ohne eigenen Eintrag nichts, `Losing` für Verbindungstasten. Gegenprobe: ohne die Bedingung scheitert `A_workspace_key_given_away_later_comes_back_when_it_is_free_again`.
+2. M – Jedes Zeichen in den Notizen löste `WorkspaceManager.Changed` aus (Shell, alle Tabs, Grids, SQL-Tabs rendern neu): **behoben** (`7e94ec49`), `SetNotes` ohne Ereignis; Test zählt `Changed`.
+3. K – „An Stelle N …“ erschien nie, das Protokoll behauptete eine Meldung: **Protokoll korrigiert**, die Taste bleibt still wie jede globale Taste ohne Ziel.
+4. K – Tooltip „Anheften“ nannte Ctrl+1 … 9 als festen Text: **behoben** (`2cf52e8b`).
+5. K – Ungültige Verbindungseinträge (keine GUID) ließen einen Wechsel nachgeben: **behoben** (`a1c37d37`).
+6. K – Lösch-Rückfrage in Leiste und Übersicht doppelt: **behoben** (`abc567ff`), `WorkspaceLifecycle.RequestDeleteWorkspace` und Dialog im `DialogHost`.
+7. K – Punkt im Verbindungs-Umschalter immer „ausstehend“: **behoben** (`2cf52e8b`), Farbe wie am Chip.
+8. K – `HasYielded` ohne Verwender in der Oberfläche, ADR klang anders: **ADR angepasst**.
+9. K – „colour“, konstanter Assert in einer Theory: **behoben** (Assert jetzt im Palettentest).
+- Vorher schon da, mit behoben: „< 1 min“/„N min“ fest im Code statt aus resx (`2cf52e8b`).
+- Zweiter Durchgang: ein Testeintrag (abgelehnte Verbindungstaste), der nicht scheitern konnte, entfernt; Protokoll-Nachtrag ergänzt.
+- Beim vollen Testlauf scheiterten einmal zwei Fälle von `SqlConditionTests` (Integration) nach 2 ms; allein und im zweiten vollen Lauf grün – Flackern, nicht aus diesem Paket.

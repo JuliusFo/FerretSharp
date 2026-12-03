@@ -316,7 +316,8 @@ public sealed class ShortcutMap
         }
 
         // WP-39: a yielding default the user has not set stays without a key if another action or a connection has it.
-        // Only keys a connection can get count – an entry this version ignores takes nothing (Review WP-39).
+        // Only keys a connection can get count – an entry this version ignores takes nothing (Review WP-39). The rule check
+        // mirrors the loop over the connections below; Ctrl+digit always passes it today.
         var connectionKeys = ConnectionOverrides
             .Where(e => Guid.TryParse(e.Key, out _))
             .Select(e => KeyChord.Parse(e.Value))

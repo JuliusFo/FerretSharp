@@ -300,7 +300,7 @@ public sealed class ShortcutMapTests
             new ShortcutMap(toConnection.Overrides, toConnection.WithConnection(Erp, null)).ActionFor("ctrl+1", ShortcutScope.Global));
         Assert.Equal("", plain.Losing(ShortcutAction.Flush)["Flush"]); // any other action loses its key as before
 
-        var ignored = new ShortcutMap(null, SettingsMap.From(new Dictionary<string, string> { ["not-a-guid"] = "ctrl+1", [Kasse.ToString()] = "x" }));
+        var ignored = new ShortcutMap(null, SettingsMap.From(new Dictionary<string, string> { ["not-a-guid"] = "ctrl+1" }));
         Assert.Equal(ShortcutAction.SwitchWorkspace1, ignored.ActionFor("ctrl+1", ShortcutScope.Global));
     }
 
