@@ -57,6 +57,7 @@ Drei Stufen, von schwach nach stark:
 
 ## Kniffe
 - Links (WP-37): einen zweiten Start **immer mit `--data-dir`** und dem Link als Argument – ohne geht der Link über die Pipe an die echte Instanz des Nutzers (bzw. startet auf seinen Daten). Die Registrierung `ferretsharp://` nicht im E2E klicken: Sie schreibt in die Registry des Nutzers. Die Weiterleitungsseite (`pages/`) im eingebauten Browser über einen lokalen Server prüfen (`python -I -m http.server <port> --bind 127.0.0.1 --directory pages`): als Datei geöffnet fehlt der `#`-Teil; nur das Fragment zu ändern lädt die Seite nicht neu.
+- MCP-Server (WP-99): in der Testinstanz unter Einstellungen › Agenten einschalten und `FerretSharp.exe --mcp --data-dir=<scratch>` aus `<Root>\app` starten – **immer mit `--data-dir`**, sonst geht das Relais an die Instanz des Nutzers. Ein kleiner Client im Scratchpad (Python: je Nachricht eine JSON-RPC-Zeile, `initialize`, `notifications/initialized`, `tools/list`, `tools/call`) ersetzt den Agenten; `claude mcp add` nie ausführen (schreibt in die Claude-Konfiguration des Nutzers).
 - Abfragen zählen (eine statt zwei nach einer Aktion): Das Log der Testinstanz hat je Grid-Abfrage eine Zeile `[DBG] Rows 0+ of OWNER.TABELLE (n filters)` (WP-37).
 - Nach einem Klick auf einen Tab ist `.page.active` noch kurz die alte Seite → auf etwas Spezifisches des Ziels warten.
 - Im Infinite Row Model kennt das Grid anfangs nur ~501 Zeilen; `scrollTop` weiter unten wird abgeschnitten.

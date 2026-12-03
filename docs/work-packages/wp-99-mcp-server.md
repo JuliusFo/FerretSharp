@@ -26,6 +26,12 @@ Frage des Nutzers „Was könnte man über ein FerretSharp-MCP anbieten?“ (202
   - Dock „Agenten“ (`AgentsPanel`, Icon Lucide `bot`): Server an/aus mit Weg in die Einstellungen, offene freigegebene Verbindungen, letzte Aufrufe. In der Leiste nur, solange der Server an ist (oder das Panel offen). Chip in der Statusleiste (`AgentStatus`): verbundene Agenten · Aufrufe, Klick öffnet das Dock.
 - **Tests:** `AgentToolboxTests` (Freigabe, Auflösen von Verbindungen und Tabellen, Beschreibung mit Modell, Wege, Grenzen, Verwendung im Code, Bericht), `FerretMcpServerTests` (SDK-Client über In-Memory-Streams: Werkzeugliste, JSON, Fehler als Werkzeugfehler, Protokoll und Sitzungen), `ReadOnlyTests.The_agent_tools_hold_nothing_that_reads_rows_or_writes`, Fälle in `ConnectionImportPlanTests`, `ShellTextTests` (Duplikat), `DockTests` (Leiste).
 
+## E2E (Testinstanz, eigener Container `ferret-e2e-wp99`)
+- Ein kleiner MCP-Client (Python, JSON-RPC-Zeilen über stdio) startet `FerretSharp.exe --mcp --data-dir=<scratch>` wie ein Agent: Handshake, neun Werkzeuge, alle Aufrufe über das echte Relais; nicht freigegebene Prod-Verbindung und unbekannter Name melden sich wortgleich. Ohne laufenden Server endet `--mcp` nach 3 s mit Exit-Code 1.
+- Das Relais endet, wenn der Agent geht („Agent disconnected“); Ausschalten in den Einstellungen beendet eine laufende Sitzung, das Relais endet mit. Eine Freigabe, die im Dialog einer **offenen** Verbindung zurückgenommen wird, gilt sofort.
+- Gefunden und behoben: Verbindungsname und Suchtext des Agenten gingen ungekürzt in Protokoll und Logdatei (jetzt eine Zeile, höchstens 200 Zeichen); das SDK schrieb jeden Request auf Information ins Log (jetzt ab Warning); `get_ddl` nahm `name` statt `table` wie die anderen Tabellen-Werkzeuge; „›“ in der Meldung von `--mcp` kam auf der Konsole als Ersatzzeichen an (jetzt ASCII).
+- Echte Windows-Klicks: Die Probe (`Test-InjectedInput.ps1`) ging durch, Windows holte das Fenster aber nicht nach vorn (Nutzer arbeitete woanders) – Schalter, Chip und Dock-Knopf nur per CDP-Eingabe geprüft (normale Knöpfe ohne eigene Mauslogik).
+
 ## Vorschläge (nicht bestätigt)
 - Server global aus bis zum Einschalten, höchstens 4 Agenten, Grenzen und Zeitgrenze wie oben, Protokoll nur im Speicher.
 - Stufen M2–M4 mit den Freigabestufen `Data` und `Ui` (ADR 0058, Tabelle).
