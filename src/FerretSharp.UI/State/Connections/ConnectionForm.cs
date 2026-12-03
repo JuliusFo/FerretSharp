@@ -1,4 +1,5 @@
 using System.Globalization;
+using FerretSharp.Core.Agent;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.IO;
@@ -80,6 +81,9 @@ public sealed class ConnectionForm
     /// <summary>The connection's own audit template file (WP-51); empty = its group's or the global one.</summary>
     public string AuditTemplatePath { get; set; } = "";
 
+    /// <summary>What agents may read over FerretSharp's MCP server (WP-99); a duplicate starts with none.</summary>
+    public AgentAccess AgentAccess { get; set; }
+
     /// <summary>Not edited in the dialog, only kept (WP-23: set when the designer saves a script).</summary>
     public string? ScriptFolder { get; set; }
 
@@ -98,12 +102,13 @@ public sealed class ConnectionForm
 
     /// <summary>
     /// A new connection prefilled from <paramref name="original"/>, reusing its stored password unless one is entered. The
-    /// app environment stays empty: a copy usually points to another database (WP-33).
+    /// app environment stays empty: a copy usually points to another database (WP-33); so does the release for agents (WP-99).
     /// </summary>
     public static ConnectionForm Duplicate(ConnectionProfile original)
     {
         var form = Create(original, Guid.NewGuid(), isNew: true, TextFormat.Format(CommonText.CopyName, original.Name));
         form.AppEnvironment = "";
+        form.AgentAccess = AgentAccess.Off;
         return form;
     }
 
@@ -125,6 +130,7 @@ public sealed class ConnectionForm
             ScriptFolder = profile.ScriptFolder,
             AppEnvironment = profile.AppEnvironment ?? "",
             AuditTemplatePath = profile.AuditTemplatePath ?? "",
+            AgentAccess = profile.AgentAccess,
         };
         form._kind = profile.Kind;
         form.ReadOnly = profile.ReadOnly;
@@ -178,7 +184,7 @@ public sealed class ConnectionForm
             ? new ClrProjectLink(clrPath, NullIfBlank(ClrConfiguration) ?? "Debug", NullIfBlank(ClrContextType))
             : null;
         var profile = new ConnectionProfile(Id, Name.Trim(), Kind, address, User.Trim(), NullIfBlank(DefaultSchema), ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder), NullIfBlank(AppEnvironment),
-            PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null);
+            PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess);
         foreach (var (field, message) in ConnectionProfileValidator.Validate(profile))
         {
             errors[field] = message;

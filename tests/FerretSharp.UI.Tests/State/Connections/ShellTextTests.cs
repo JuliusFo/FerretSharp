@@ -51,6 +51,15 @@ public sealed class ShellTextTests
     }
 
     [Fact]
+    public void Access_for_agents_is_kept_when_editing_and_starts_off_in_a_duplicate()
+    {
+        var profile = TestApp.Profile("ERP") with { AgentAccess = FerretSharp.Core.Agent.AgentAccess.Schema };
+
+        Assert.Equal(FerretSharp.Core.Agent.AgentAccess.Schema, ConnectionForm.FromProfile(profile).ToProfile().Profile.AgentAccess);
+        Assert.Equal(FerretSharp.Core.Agent.AgentAccess.Off, ConnectionForm.Duplicate(profile).ToProfile().Profile.AgentAccess); // WP-99
+    }
+
+    [Fact]
     public void A_duplicate_is_named_in_the_language_it_was_made_in()
     {
         var original = TestApp.Profile("ERP");

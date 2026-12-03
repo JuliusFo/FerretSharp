@@ -1,9 +1,10 @@
 @* The bar of the dock on the right (WP-92, ADR 0052): a button per panel – a click opens it, a second one closes it. One
    panel at a time, for the whole window: form and inspector show the active tab's row and column. *@
 @inject ShortcutService Shortcuts
+@inject AppSettingsService Settings
 
 <nav class="dock-rail" aria-label="@ShellText.Dock_Title">
-    @foreach (var panel in DockPanels.InBar)
+    @foreach (var panel in DockPanels.InBar(Settings.Current.AgentServer, Shell.Dock))
     {
         var p = panel;
         var open = Shell.Dock == p;
@@ -44,6 +45,7 @@
         DockPanel.Form => Icons.Form,
         DockPanel.Changes => Icons.OpenChanges,
         DockPanel.Workspaces => Icons.WorkspaceOverview,
+        DockPanel.Agents => Icons.Agents,
         _ => Icons.Help,
     };
 }

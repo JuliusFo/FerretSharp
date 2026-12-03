@@ -591,4 +591,19 @@
   <data name="Switcher_TransactionAgeTitle" xml:space="preserve">
     <value>Älteste offene Transaktion der Workspaces dieser Verbindung – sie hält Zeilensperren bis Commit oder Rollback.</value>
   </data>
+  <data name="ConnectionDialog_Agents" xml:space="preserve">
+    <value>Agenten (MCP)</value>
+  </data>
+  <data name="ConnectionDialog_AgentsOff" xml:space="preserve">
+    <value>Kein Zugriff</value>
+  </data>
+  <data name="ConnectionDialog_AgentsSchema" xml:space="preserve">
+    <value>Nur Schema</value>
+  </data>
+  <data name="ConnectionDialog_AgentsHint" xml:space="preserve">
+    <value>Was ein Agent (Claude Code, Copilot …) über den MCP-Server von FerretSharp lesen darf, solange die Verbindung hier offen ist. Nur Schema: Tabellen, Spalten, Beziehungen, DDL, PL/SQL-Quelltext und C#-Modell – keine Zeilen.</value>
+  </data>
+  <data name="ConnectionDialog_AgentsProd" xml:space="preserve">
+    <value>Produktion: Ein Agent sieht die Struktur dieser Datenbank und den Quelltext ihres PL/SQL, und seine Antworten gehen an den Anbieter seines Modells. Nur freigeben, wenn das für diese Datenbank erlaubt ist.</value>
+  </data>
 </root>

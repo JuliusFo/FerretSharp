@@ -641,4 +641,19 @@
     <value>A jump to referenced or referencing rows opens a preview tab, its title in italics. The next jump out of it takes its place until you touch it – filter, sort, another view, an edit, pinning or a double click on its title keep it. Ctrl+click always opens a tab that stays.</value>
     <comment>Hint of the setting (WP-90)</comment>
   </data>
+  <data name="Settings_Agents" xml:space="preserve">
+    <value>Agents (MCP)</value>
+  </data>
+  <data name="Settings_AgentServer" xml:space="preserve">
+    <value>MCP server</value>
+  </data>
+  <data name="Settings_AgentServerHint" xml:space="preserve">
+    <value>Lets agents such as Claude Code ask FerretSharp about your databases over the Model Context Protocol – read only, and only connections that are open here and released for agents in their connection dialog. Only your Windows user can reach it; there is no port.</value>
+  </data>
+  <data name="Settings_AgentSetup" xml:space="preserve">
+    <value>Set up in Claude Code</value>
+  </data>
+  <data name="Settings_AgentSetupHint" xml:space="preserve">
+    <value>Run once in a terminal. Other agents start the same program with the same arguments as a stdio server.</value>
+  </data>
 </root>

@@ -1,0 +1,95 @@
+@* What agents asked over MCP in this run (WP-99, ADR 0058), in the dock on the right: whether the server is on, which open
+   connections agents may read, and the last calls – tool, connection, what it was about, how long, why it failed. Only in
+   memory, as the call log. *@
+@using FerretSharp.Core.Agent
+@implements IDisposable
+@inject AgentCallLog Log
+@inject IAgentConnections Connections
+@inject AppSettingsService Settings
+@inject ConnectionHub Hub
+@inject ShortcutService Shortcuts
+
+<aside class="dock-panel agents-panel" aria-label="@ShellText.Agents_Title">
+    <DockResizeHandle />
+    <header class="changes-head">
+        <strong>@ShellText.Agents_Title</strong>
+        <span class="spacer"></span>
+        <button class="icon-btn ghost" title="@(CommonText.Close + Shortcuts.Hint(ShortcutAction.ToggleAgents))"
+                @onclick="() => Shell.CloseDock(DockPanel.Agents)">@Icons.Close</button>
+    </header>
+
+    <div class="changes-body">
+        @if (!Settings.Current.AgentServer)
+        {
+            <p class="changes-empty">@ShellText.Agents_ServerOff</p>
+            <p class="changes-empty"><button class="link-btn" @onclick="() => Shell.ShowSettings(SettingsPart.Agents)">@ShellText.Agents_OpenSettings</button></p>
+        }
+        else
+        {
+            <p class="changes-empty">@TextFormat.Format(ShellText.Agents_State, Log.Sessions, Log.Total)</p>
+        }
+
+        <h3 class="changes-section">@ShellText.Agents_Released</h3>
+        @{ var released = Connections.Open.Where(c => c.Profile.AgentAccess != AgentAccess.Off).Select(c => c.Profile.Name).ToList(); }
+        @if (released.Count == 0)
+        {
+            <p class="changes-empty">@ShellText.Agents_NoneReleased</p>
+        }
+        else
+        {
+            <p class="agents-released">@string.Join(", ", released)</p>
+        }
+
+        <h3 class="changes-section">@ShellText.Agents_Calls</h3>
+        @{ var calls = Log.Calls; }
+        @if (calls.Count == 0)
+        {
+            <p class="changes-empty">@ShellText.Agents_NoCalls</p>
+        }
+        else
+        {
+            <ul class="agent-calls">
+                @foreach (var call in calls)
+                {
+                    <li class="agent-call @(call.Error is null ? "" : "failed")">
+                        <div class="agent-call-head">
+                            <span class="mono">@call.Tool</span>
+                            <span class="spacer"></span>
+                            <span class="hint">@call.At.ToLocalTime().ToString("T", CultureInfo.CurrentCulture) · @TextFormat.Format(ShellText.Agents_Took, (int)call.Took.TotalMilliseconds)</span>
+                        </div>
+                        @if (call.Connection is not null || call.Subject is not null)
+                        {
+                            <div class="agent-call-what">@string.Join(" · ", new[] { call.Connection, call.Subject }.Where(s => s is not null))</div>
+                        }
+                        @if (call.Error is not null)
+                        {
+                            <div class="agent-call-error">@call.Error</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+</aside>
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    protected override void OnInitialized()
+    {
+        Log.Changed += OnChanged;
+        Settings.Changed += OnChanged;
+        Hub.Changed += OnChanged;
+    }
+
+    /// <summary>The log changes on the pipe's threads: render on the UI thread.</summary>
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Log.Changed -= OnChanged;
+        Settings.Changed -= OnChanged;
+        Hub.Changed -= OnChanged;
+    }
+}

@@ -133,6 +133,19 @@
             <div class="hint small">@ConnectionViewText.ConnectionDialog_ShortcutHint</div>
         </div>
 
+        <label for="cn-agents">@ConnectionViewText.ConnectionDialog_Agents</label>
+        <div>
+            <select id="cn-agents" class="field narrow" @bind="Form.AgentAccess">
+                <option value="@FerretSharp.Core.Agent.AgentAccess.Off">@ConnectionViewText.ConnectionDialog_AgentsOff</option>
+                <option value="@FerretSharp.Core.Agent.AgentAccess.Schema">@ConnectionViewText.ConnectionDialog_AgentsSchema</option>
+            </select>
+            @if (Form.Kind == ConnectionKind.Prod && Form.AgentAccess != FerretSharp.Core.Agent.AgentAccess.Off)
+            {
+                <div class="hint small warn-text">@ConnectionViewText.ConnectionDialog_AgentsProd</div>
+            }
+            <div class="hint small">@ConnectionViewText.ConnectionDialog_AgentsHint</div>
+        </div>
+
         <div class="form-section">@ConnectionViewText.ConnectionDialog_ClrModel <span class="hint">@ConnectionViewText.ConnectionDialog_ClrModelHint</span></div>
 
         <label for="cn-clr">@ConnectionViewText.ConnectionDialog_Project</label>

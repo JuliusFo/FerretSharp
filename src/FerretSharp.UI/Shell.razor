@@ -159,6 +159,10 @@
                                             <WorkspaceOverview Lifecycle="_lifecycle" />
                                         </ConnectionScopeView>
                                     }
+                                    else if (_state.Dock == DockPanel.Agents)
+                                    {
+                                        <AgentsPanel />
+                                    }
                                     else if (_state.Dock == DockPanel.Help)
                                     {
                                         <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
@@ -652,6 +656,9 @@
                 break;
             case ShortcutAction.ToggleWorkspaces:
                 _state.ToggleDock(DockPanel.Workspaces);
+                break;
+            case ShortcutAction.ToggleAgents:
+                _state.ToggleDock(DockPanel.Agents);
                 break;
             case >= ShortcutAction.SwitchWorkspace1 and <= ShortcutAction.SwitchWorkspace9
                 when Shown.Workspaces.Open.ElementAtOrDefault(ShortcutMap.WorkspacePosition(action)!.Value - 1) is { } target:

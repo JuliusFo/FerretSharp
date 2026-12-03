@@ -1365,4 +1365,37 @@
   <data name="Palette_NoClosedTab" xml:space="preserve">
     <value>Kein geschlossener Tab in diesem Workspace.</value>
   </data>
+  <data name="Agents_Title" xml:space="preserve">
+    <value>Agenten (MCP)</value>
+  </data>
+  <data name="Agents_ServerOff" xml:space="preserve">
+    <value>Der MCP-Server ist aus: Kein Agent erreicht FerretSharp.</value>
+  </data>
+  <data name="Agents_OpenSettings" xml:space="preserve">
+    <value>Einstellungen › Agenten</value>
+  </data>
+  <data name="Agents_State" xml:space="preserve">
+    <value>Jetzt verbunden: {0} · Anfragen in diesem Lauf: {1}</value>
+  </data>
+  <data name="Agents_Released" xml:space="preserve">
+    <value>Offen und freigegeben</value>
+  </data>
+  <data name="Agents_NoneReleased" xml:space="preserve">
+    <value>Keine offene Verbindung ist für Agenten freigegeben (Verbindungsdialog › Agenten).</value>
+  </data>
+  <data name="Agents_Calls" xml:space="preserve">
+    <value>Letzte Anfragen</value>
+  </data>
+  <data name="Agents_NoCalls" xml:space="preserve">
+    <value>Noch hat kein Agent etwas gefragt.</value>
+  </data>
+  <data name="Agents_Took" xml:space="preserve">
+    <value>{0} ms</value>
+  </data>
+  <data name="Agents_Status" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="Agents_StatusTitle" xml:space="preserve">
+    <value>MCP-Server an: jetzt verbundene Agenten · Anfragen in diesem Lauf. Klick zeigt die Anfragen.</value>
+  </data>
 </root>
