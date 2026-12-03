@@ -227,5 +227,23 @@ public sealed class PreviewTabsTests : IAsyncDisposable
         Assert.Same(back, _app.Shell.ActiveTab);
     }
 
+    /// <summary>Review of WP-90, second pass: "Back" over a closed tab of the chain, then "Forward" returns (as before WP-90).</summary>
+    [Fact]
+    public async Task Forward_after_back_over_a_closed_tab_returns()
+    {
+        await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var auftrag = _app.Shell.Jump(Auftraege, Id(113), keepOpen: true)!;
+        var position = _app.Shell.Jump(Positionen, Id(12), keepOpen: true)!;
+        _app.Shell.CloseTab(auftrag);
+
+        _app.Shell.GoBack();
+        Assert.Same(kunden, _app.Shell.ActiveTab);
+        Assert.Same(position, _app.Shell.ForwardTarget());
+
+        _app.Shell.GoForward();
+        Assert.Same(position, _app.Shell.ActiveTab);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

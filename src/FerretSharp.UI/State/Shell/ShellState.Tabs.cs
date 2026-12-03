@@ -649,8 +649,9 @@ public sealed partial class ShellState
     /// was replaced on (<see cref="TableTab.PlaceOf"/>), which need not be the current tab's.
     /// </summary>
     /// <param name="cellEditing">
-    /// A grid cell of the active tab is being edited: a preview with a value typed but not confirmed is not replaced, the
-    /// link opens beside it (review of WP-90: the value was gone without a question).
+    /// A grid cell of the active tab is being edited, or an editor has keys not reported yet (<c>shortcuts.js typing</c>): a
+    /// preview with a value typed but not confirmed is not replaced, the link opens beside it (review of WP-90: the value was
+    /// gone without a question).
     /// </param>
     public void GoToTrailLink(TableTab current, TableTab link, bool cellEditing = false)
     {
@@ -659,11 +660,18 @@ public sealed partial class ShellState
             return;
         }
 
+        var open = Tabs.ToList();
         var trail = current.Trail().ToList();
         var (from, to) = (trail.IndexOf(link), trail.IndexOf(current));
-        for (var i = from; i >= 0 && i < to; i++)
+        // The way forward skips links that lead nowhere (closed): "Forward" from the link reaches the next one that does
+        // (review of WP-90, second pass – Back over a closed tab left Forward pointing at it).
+        for (int i = from, next = from + 1; i >= 0 && next <= to; next++)
         {
-            trail[i].Forward = trail[i + 1];
+            if (next == to || current.IsReachable(trail[next], open))
+            {
+                trail[i].Forward = trail[next];
+                i = next;
+            }
         }
 
         Bring(place, link, after: from > trail.IndexOf(place), typing: (cellEditing && place == ActiveTab) || HasTypedValues(place));

@@ -60,8 +60,8 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
     }
 
     /// <summary>
-    /// A reopened tab stands in for the closed one in the chains of FK jumps (review of WP-90): open tabs and closed ones
-    /// that came from it lead back to the new tab, not to the old object out of the bar.
+    /// A reopened tab stands in for the closed one in the chains of FK jumps (review of WP-90): open tabs, the tabs out of
+    /// the bar in their chains, and closed ones that came from it lead back to the new tab, not to the old object.
     /// </summary>
     public void Reopened(WorkspaceTab closed, WorkspaceTab reopened)
     {
@@ -70,7 +70,9 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
             return;
         }
 
-        foreach (var tab in TableTabs)
+        // Every tab of a chain: the bar, the tabs out of it that a preview replaced, and those the closed ones came from.
+        var chained = TableTabs.Concat(_closed.Select(c => c.Origin).OfType<TableTab>()).ToList();
+        foreach (var tab in chained.Concat(chained.SelectMany(t => t.Trail())).Distinct().ToList())
         {
             if (tab.Origin == old)
             {

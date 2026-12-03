@@ -67,10 +67,11 @@
     private async Task GoAsync(TableTab link)
     {
         _shortcuts ??= new JsModule(JS, "./_content/FerretSharp.UI/js/shortcuts.js");
-        var cellEditing = await _shortcuts.InvokeAsync<bool>("cellEditing");
+        // As the shortcut: a cell being edited, or keys the SQL condition's editor has not reported yet (review of WP-90).
+        var typing = await _shortcuts.InvokeAsync<bool>("typing");
         if (!_disposed)
         {
-            Shell.GoToTrailLink(Tab, link, cellEditing);
+            Shell.GoToTrailLink(Tab, link, typing);
         }
     }
 

@@ -88,6 +88,26 @@ public sealed class ReopenClosedTabTests : IAsyncDisposable
         Assert.Same(origin, reopened.BackTarget(_app.WorkspaceOf(scope).Tabs));
     }
 
+    /// <summary>Review of WP-90, second pass: a replaced preview out of the bar leads back to the reopened tab it came from.</summary>
+    [Fact]
+    public async Task A_replaced_tab_out_of_the_bar_leads_back_to_its_reopened_origin()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var preview = _app.Shell.Jump(TestApp.Kunden, [FilterCondition.Of("ID", FilterOperator.Equals, "1")])!;
+        var next = _app.Shell.Jump(TestApp.Kunden, [FilterCondition.Of("ID", FilterOperator.Equals, "2")])!; // replaces the preview
+        _app.Shell.CloseTab(kunden);
+        var reopened = Assert.IsType<TableTab>(_app.Shell.ReopenClosedTab());
+
+        _app.Shell.ActivateTab(next);
+        _app.Shell.GoBack();
+        Assert.Same(preview, _app.Shell.ActiveTab);
+        _app.Shell.GoBack();
+
+        Assert.Same(reopened, _app.Shell.ActiveTab);
+        Assert.Equal([reopened, preview], _app.WorkspaceOf(scope).Tabs.ToList<WorkspaceTab>());
+    }
+
     [Fact]
     public async Task A_workspace_remembers_only_its_last_closed_tabs()
     {
