@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+- Query from the relationship diagram: what the generated C# leaves out (a relationship without navigation, a table without entity, an invalid name) now shows in a warning box above the code instead of a faint line below it – the same box marks the notes of the design and the conditions a view leaves out.
+
 ## [3.73.0] - 2026-12-03
 
 PL/SQL blocks and `CALL` in the SQL editor (WP-94), and a page that draws into its own window – faster hover and

@@ -41,10 +41,7 @@
                 }
             </ul>
 
-            @foreach (var note in Editor.Notes)
-            {
-                <p class="hint small warn">@note</p>
-            }
+            @Notes(Editor.Notes)
             @if (Editor.Notes.Count > 0)
             {
                 <div class="query-actions">
@@ -230,6 +227,22 @@
         return OnChanged.InvokeAsync();
     }
 
+    /// <summary>What the query leaves out or writes differently, as a warning box; nothing without notes.</summary>
+    private static RenderFragment Notes(IReadOnlyList<string> notes) => __builder =>
+    {
+        if (notes.Count == 0)
+        {
+            return;
+        }
+
+        <div class="query-notes" role="status">
+            @foreach (var note in notes)
+            {
+                <p>@Icons.Warning<span>@note</span></p>
+            }
+        </div>
+    };
+
     // --- LINQ ----------------------------------------------------------------------------------------------------------
 
     private RenderFragment LinqOutput() => __builder =>
@@ -247,11 +260,9 @@
             <summary>@SchemaViewText.Query_Style</summary>
             @StyleForm(style)
         </details>
+        @* Before the code: what is left out of it is easy to miss below a long class (user). *@
+        @Notes(linq.Notes)
         <SqlCode Sql="@linq.Code" Plain="true" />
-        @foreach (var note in linq.Notes)
-        {
-            <p class="hint small">@note</p>
-        }
         <div class="query-actions">
             <button class="btn" disabled="@(Models.State.Link is null)" title="@(Models.State.Link is null ? SchemaViewText.Query_OpenInLinqNoProject : null)"
                     @onclick="() => Shell.OpenLinq(linq.Script, linq.Variables)">@SchemaViewText.Query_OpenInLinq</button>
@@ -330,7 +341,7 @@
                 <label>@SchemaViewText.Query_ViewName <input class="field mono" value="@_viewName" @onchange="e => CheckViewNameAsync(e.Value as string ?? string.Empty)" /></label>
                 @if (view.LeftOut.Count > 0)
                 {
-                    <p class="hint small warn">@TextFormat.Format(SchemaViewText.Query_ViewLeftOut, string.Join("; ", view.LeftOut.Select(l => $"{l.Node.Table.Name}: {FilterText.Row(l.Filter.Condition)}")))</p>
+                    @Notes([TextFormat.Format(SchemaViewText.Query_ViewLeftOut, string.Join("; ", view.LeftOut.Select(l => $"{l.Node.Table.Name}: {FilterText.Row(l.Filter.Condition)}")))])
                 }
                 <DdlDraftPanel @key="(name, view.Sql)" WorkspaceId="Tab.WorkspaceId"
                                Steps="@(problem is null && name.Length > 0 ? [ViewDdl.Create(new TableRef(schema.Owner, name), view.Sql)] : [])"
