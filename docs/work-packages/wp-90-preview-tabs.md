@@ -42,6 +42,7 @@ Testinstanz (`--lang=de`) gegen den eigenen Container `ferret-e2e-wp90` (Beispie
 - Nach dem Neustart sind alle Tabs fest, der Ursprung bleibt (wie entschieden). Log ohne `[ERR]`/`[WRN]`.
 
 ## Offen
+Beide Punkte und der Befund „vorher schon da“ aus dem Review stehen im Backlog (Entscheidung des Nutzers 2026-12-03).
 - Spur ohne Zeilenzahlen, solange der Ursprung nicht gezählt hat (`TotalCount` leer) – in den Läufen stand nirgends eine Zahl; ob die Zahl dort überhaupt gebraucht wird, wäre eine Frage an den Nutzer.
 - Ein Glied, das in einem **geschlossenen** Tab ersetzt wurde, bleibt nicht erreichbar, auch wenn „Wieder öffnen“ den Tab zurückbringt (der wiederhergestellte Tab bekommt den Ursprung, aber nicht die Markierung `ReplacedOrigin`; „Zurück“ springt deshalb zum nächsten offenen Ursprung).
 
