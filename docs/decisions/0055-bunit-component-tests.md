@@ -20,5 +20,5 @@
 ## Folgen
 
 - Fokus nach Esc, Prod-Markierung am Badge und die Ereignisse der Einstellungsseite sind festgehalten; jede Gegenprobe (Fix zurückgenommen) scheitert.
-- Ein Testpaket mehr in `Directory.Packages.props` (Gruppe „Tests“, nicht ausgeliefert, daher nicht in `THIRD-PARTY-NOTICES.txt`). bUnit bringt AngleSharp mit.
+- Ein Testpaket mehr in `Directory.Packages.props` (Gruppe „Tests“, nicht ausgeliefert, daher nicht in `THIRD-PARTY-NOTICES.txt`). bUnit bringt AngleSharp (`lib/` ohne Build-Assets) und Blazor-WebAssembly-Pakete mit (`Components.WebAssembly`, `…WebAssembly.Authentication`, `Components.Authorization`, `JSInterop.WebAssembly`, dazu `Extensions.Caching.Memory`, `Localization.Abstractions`, `Logging`); diese stehen auf der Version, die bUnit verlangt (10.0.13 bei bUnit 2.15.2), nicht auf der des Repos, und werden nicht nachgezogen – nur im Testprozess. `WebAssembly.Authentication` bringt `buildTransitive`-Props mit (Static Web Assets, von Microsoft), die der Build des Testprojekts importiert (Review WP-96, 6).
 - Fallen von bUnit 2.15.2 stehen in `.claude/rules/ui-component-tests.md` (ID einer Element-Referenz nach dem Neurendern leer, `TestContext` doppelt).

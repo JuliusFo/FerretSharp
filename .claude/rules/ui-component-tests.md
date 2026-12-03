@@ -11,7 +11,7 @@ paths:
 - **Kinder stubben,** wenn der Test nur die Komponente selbst meint und die Kinder eigene Dienste bräuchten: `ComponentFactories.AddStub(type => …)` (`SettingsPageTests` stubbt alle Abschnitte).
 - **Verbindungsdienste kaskadieren** wie in der App (`AddCascadingValue(scope.Active)`, `scope.Workspaces`, `App.Shell`), nie über `Services` – sie sind Scoped (`ui-state.md`).
 - **Ereignisse von außen** (`Shell.Changed`, `Connections.Changed`) laufen über `InvokeAsync` der Komponente: danach mit `WaitForAssertion` prüfen, nicht sofort.
-- **Gegenprobe Pflicht:** Für einen Fund den Fix kurz zurücknehmen, der Test muss scheitern. Eine Zurücknahme, die den Build bricht (`if (false)` → unerreichbarer Code ist ein Fehler), prüft nichts – der Testlauf nimmt dann still die alte Build-Ausgabe.
+- **Gegenprobe Pflicht:** Für einen Fund den Fix kurz zurücknehmen, der Test muss scheitern. Eine Zurücknahme, die den Build bricht (`if (false)` → unerreichbarer Code ist ein Fehler), prüft nichts – mit `dotnet test --no-build` nimmt der Lauf dann still die alte Build-Ausgabe (ohne `--no-build` scheitert er laut am Build).
 - **Fallen von bUnit 2.15.2:**
   - Nach dem Neurendern steht im Markup `blazor:elementreference=""` – `ShouldBeElementReferenceTo` scheitert, obwohl das richtige Element gemeint war. Die ID beim ersten Rendern lesen (`ReferenceOf`) und mit `AssertFocused` vergleichen.
   - `TestContext` gibt es in `Bunit` und `Xunit`: in Dateien mit `using Bunit;` `Xunit.TestContext` schreiben oder `Ct` aus `ComponentTest` nehmen.
