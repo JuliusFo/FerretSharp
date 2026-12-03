@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+- *Build query* in the relationship view (WP-97): a click on a table opens a card at it to tick its columns – with a search, *chosen only*, the next relationship to take and, for a table the query reaches over several ways, a choice of the way; a table not yet in the query offers the ways into it. The side panel is gone: a dock below the diagram spans the whole width with *Selection* (every table of the query with its values and their names, conditions and order), LINQ, SQL and the preview. Drag its top edge to make it taller, or show it large without the diagram. The table itself opens from the context menu while building a query.
+
 ### Fixed
 - After the page reloaded itself following a crash of its renderer, no tab opened any more (*+ SQL*, opening a table) and the tabs open before were gone. The page now takes over the open connections with their workspaces and tabs.
 - Query from the relationship diagram: what the generated C# leaves out (a relationship without navigation, a table without entity, an invalid name) now shows in a warning box above the code instead of a faint line below it – the same box marks the notes of the design and the conditions a view leaves out.
