@@ -1,6 +1,6 @@
-# WP-95 WebView ohne Aufnahme (HWND-WebView2 aus dem Scarlet-Fork)
+# WP-95 WebView ohne Aufnahme (HWND-WebView2 aus dem Scarlet-Fork) → Release 3.73.0
 
-Branch `wp/95-hwnd-webview` (von `main`), 2026-12-02/03. ADR 0054 (ersetzt ADR 0038 und 0039). Vorbild: RepoBoard ADR 0020, Protokoll `wp-26-hwnd-webview.md` im RepoBoard-Repo (seit RepoBoard 1.2.0).
+Branch `wp/95-hwnd-webview` (von `main`), 2026-12-02/03, Release 3.73.0. ADR 0054 (ersetzt ADR 0038 und 0039). Vorbild: RepoBoard ADR 0020, Protokoll `wp-26-hwnd-webview.md` im RepoBoard-Repo (seit RepoBoard 1.2.0).
 
 ## Planung
 Auftrag des Nutzers: „Ja, Paket planen“ (2026-12-02), nach dem Vergleich mit RepoBoard. Plan bis dahin in `docs/roadmap.md`, mit dem Paket hierher verschoben.

@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.73.0] - 2026-12-03
+
+PL/SQL blocks and `CALL` in the SQL editor (WP-94), and a page that draws into its own window – faster hover and
+clicks, a smaller package (WP-95).
+
 ### Added
 - PL/SQL in the SQL editor (WP-94): anonymous blocks (`BEGIN`/`DECLARE` … `END;`) and `CALL` run in the workspace's transaction like a statement that writes – with bind variables, on Prod only when unlocked and after the usual confirmation.
   - Before a block runs, its text is checked: `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `SET TRANSACTION`, `TRUNCATE` and DDL as statements of the block are refused and marked in the editor. A block ending with `COMMIT;` right before its last `END;` is offered *Run without COMMIT* – committing stays the status bar's button.
