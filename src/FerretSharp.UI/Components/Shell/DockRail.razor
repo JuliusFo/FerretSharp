@@ -1,5 +1,6 @@
 @* The bar of the dock on the right (WP-92, ADR 0052): a button per panel – a click opens it, a second one closes it. One
    panel at a time, for the whole window: form and inspector show the active tab's row and column. *@
+@implements IDisposable
 @inject ShortcutService Shortcuts
 @inject AppSettingsService Settings
 
@@ -38,6 +39,13 @@
 
     private string Title(DockPanel panel, string? unavailable) =>
         DockPanels.LabelOf(panel) + Shortcuts.Hint(DockPanels.ActionOf(panel)) + (unavailable is null ? "" : Environment.NewLine + unavailable);
+
+    /// <summary>The agents' button follows the MCP server setting; the shell renders on settings only for panel sizes (review WP-99).</summary>
+    protected override void OnInitialized() => Settings.Changed += OnSettingsChanged;
+
+    private void OnSettingsChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Settings.Changed -= OnSettingsChanged;
 
     private static MarkupString Icon(DockPanel panel) => panel switch
     {

@@ -2,11 +2,13 @@
    connections agents may read, and the last calls – tool, connection, what it was about, how long, why it failed. Only in
    memory, as the call log. *@
 @using FerretSharp.Core.Agent
+@using FerretSharp.Core.Connections
 @implements IDisposable
 @inject AgentCallLog Log
 @inject IAgentConnections Connections
 @inject AppSettingsService Settings
 @inject ConnectionHub Hub
+@inject ConnectionManager Saved
 @inject ShortcutService Shortcuts
 
 <aside class="dock-panel agents-panel" aria-label="@ShellText.Agents_Title">
@@ -76,20 +78,51 @@
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
+    /// <summary>Connections that connect or whose release changes in the dialog (review WP-99), not only the hub's list.</summary>
+    private readonly HashSet<ActiveConnection> _watched = [];
+
     protected override void OnInitialized()
     {
         Log.Changed += OnChanged;
         Settings.Changed += OnChanged;
-        Hub.Changed += OnChanged;
+        Saved.Changed += OnChanged;
+        Hub.Changed += OnHubChanged;
+        Watch();
     }
 
     /// <summary>The log changes on the pipe's threads: render on the UI thread.</summary>
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
+    private void OnHubChanged() => InvokeAsync(() =>
+    {
+        Watch();
+        StateHasChanged();
+    });
+
+    private void Watch()
+    {
+        var open = Hub.Open.Select(scope => scope.Active).ToHashSet();
+        foreach (var active in open.Where(_watched.Add))
+        {
+            active.Changed += OnChanged;
+        }
+
+        foreach (var gone in _watched.Where(a => !open.Contains(a)).ToList())
+        {
+            gone.Changed -= OnChanged;
+            _watched.Remove(gone);
+        }
+    }
+
     public void Dispose()
     {
         Log.Changed -= OnChanged;
         Settings.Changed -= OnChanged;
-        Hub.Changed -= OnChanged;
+        Saved.Changed -= OnChanged;
+        Hub.Changed -= OnHubChanged;
+        foreach (var active in _watched)
+        {
+            active.Changed -= OnChanged;
+        }
     }
 }
