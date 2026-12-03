@@ -1,6 +1,6 @@
-# WP-94 PL/SQL im SQL-Editor ausführen (Stufe 1: Blöcke und CALL)
+# WP-94 PL/SQL im SQL-Editor ausführen (Stufe 1: Blöcke und CALL) → Release 3.73.0
 
-Branch `wp/94-plsql-execute` (von `main`), 2026-12-02. ADR 0053.
+Branch `wp/94-plsql-execute` (von `main`), 2026-12-02, Release 3.73.0. ADR 0053.
 
 ## Planung
 Feature-Wunsch an den Nutzer (2026-12-02); Backlog „SQL-Editor, PL/SQL, Explain-Plan“, Stufe *Ausführen*. Vorher wies der SQL-Editor anonyme Blöcke und `CALL`/`EXEC` ab.
