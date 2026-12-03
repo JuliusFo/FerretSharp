@@ -318,4 +318,17 @@ public sealed record QueryNode(QueryNodeState State, QueryNode? From, ForeignKey
 
     /// <summary>A child chosen from the node before (filter, order, the first one).</summary>
     public bool IsChosenChild => Step is { ToChild: true };
+
+    /// <summary>The steps from the root to this node as a way through the diagram (<see cref="PathStep"/>); empty for the root.</summary>
+    public IReadOnlyList<PathStep> Way()
+    {
+        var steps = new List<PathStep>();
+        for (var node = this; node is { From: { } from, Relation: { } relation }; node = from)
+        {
+            steps.Add(new PathStep(relation, node.IsChosenChild, from.Table, node.Table));
+        }
+
+        steps.Reverse();
+        return steps;
+    }
 }

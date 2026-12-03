@@ -315,7 +315,16 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_scroll && Shown && _state.Placement is not null)
+        // A node asked for from the dock goes first: the diagram may have opened its way in the same change, which would
+        // leave the jump to a later, unrelated render (review WP-97, 3).
+        if (_scrollTo is { } id && Shown && _state.Placement is not null)
+        {
+            _scrollTo = null;
+            _scroll = false;
+            _scrollBy = null;
+            await Dom.InvokeVoidAsync("scrollIntoViewById", id, "center");
+        }
+        else if (_scroll && Shown && _state.Placement is not null)
         {
             _scroll = false;
             _scrollBy = null;
@@ -325,11 +334,6 @@
         {
             _scrollBy = null;
             await Dom.InvokeVoidAsync("scrollByPx", CanvasId, by.X, by.Y);
-        }
-        else if (_scrollTo is { } id && Shown)
-        {
-            _scrollTo = null;
-            await Dom.InvokeVoidAsync("scrollIntoViewById", id, "center");
         }
     }
 
@@ -618,25 +622,28 @@
     private Task OnCardChangedAsync()
     {
         Shell.MarkDirty();
-        if (_query.CardNode is { } node)
+        if (_query.CardNode is { } node && ShowInDiagram(node))
         {
-            ShowInDiagram(node);
+            _scrollTo = NodeId(node.Table); // the diagram was laid out anew around the way
         }
 
         return LoadColumnsAsync();
     }
 
     /// <summary>
-    /// A node whose table the diagram hides ("+n" at the node it is reached from) comes into it: the card stands at its
-    /// box, and a step added from a card would leave the card nowhere otherwise.
+    /// A node whose table the diagram hides comes into it, the card stands at its box: its way from the tab's table is
+    /// shown as when taking a way (WP-74) – sides expanded, groups opened, deeper than one step, back to the tab's table
+    /// in the middle if another one is (review WP-97, 2). A table already in the diagram moves nothing. True if the way was shown.
     /// </summary>
-    private void ShowInDiagram(QueryNode node)
+    private bool ShowInDiagram(QueryNode node)
     {
-        if (_state.Placement is { } placement && !placement.Nodes.ContainsKey(RelationDiagram.IdOf(node.Table))
-            && node.From is { } from && placement.Nodes.ContainsKey(RelationDiagram.IdOf(from.Table)))
+        if (_state.Placement is not { } placement || placement.Nodes.ContainsKey(RelationDiagram.IdOf(node.Table)))
         {
-            Change(() => _state.Expand(from.Table, node.IsChosenChild ? DiagramSide.Children : DiagramSide.Parents), anchor: from.Table);
+            return false;
         }
+
+        Change(() => _state.ShowPath(node.Way()));
+        return true;
     }
 
     /// <summary>The columns of the query's tables the panel and the SQL need, one table after the other.</summary>
