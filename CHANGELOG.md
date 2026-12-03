@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 - After the page reloaded itself following a crash of its renderer, no tab opened any more (*+ SQL*, opening a table) and the tabs open before were gone. The page now takes over the open connections with their workspaces and tabs.
+- Query from the relationship diagram: what the generated C# leaves out (a relationship without navigation, a table without entity, an invalid name) now shows in a warning box above the code instead of a faint line below it – the same box marks the notes of the design and the conditions a view leaves out.
 
 ### Security
 - CI jobs that never push (Linux, Windows, line endings) check out without persisting the workflow token in `.git/config`, so build and test code from packages can't read it.
