@@ -27,6 +27,7 @@ public sealed class ShellActionsTests
 
         Assert.Contains(ShortcutAction.Flush, actions);
         Assert.Contains(ShortcutAction.ConnectionSwitcher, actions);
+        Assert.Contains(ShortcutAction.ToggleWorkspaces, actions); // no workspace switch, though next to them (WP-39)
         Assert.DoesNotContain(ShortcutAction.QuickOpen, actions);
         Assert.DoesNotContain(ShortcutAction.CommandPalette, actions);
         Assert.DoesNotContain(ShortcutAction.UndoEdit, actions);

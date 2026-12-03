@@ -316,7 +316,13 @@ public sealed class ShortcutMap
         }
 
         // WP-39: a yielding default the user has not set stays without a key if another action or a connection has it.
-        var connectionKeys = ConnectionOverrides.Values.Select(KeyChord.Parse).OfType<KeyChord>().ToHashSet();
+        // Only keys a connection can get count – an entry this version ignores takes nothing (Review WP-39).
+        var connectionKeys = ConnectionOverrides
+            .Where(e => Guid.TryParse(e.Key, out _))
+            .Select(e => KeyChord.Parse(e.Value))
+            .OfType<KeyChord>()
+            .Where(c => Rules(c, ShortcutScope.Global).Error is null)
+            .ToHashSet();
         foreach (var definition in ownDefaults)
         {
             var chord = _chords[definition.Action];
@@ -460,7 +466,8 @@ public sealed class ShortcutMap
     public SettingsMap With(ShortcutAction action, KeyChord? chord)
     {
         var result = Overrides.ToDictionary();
-        if (chord is not null && _definitions.FirstOrDefault(d => d.Action != action && _chords[d.Action] == chord) is { } other)
+        if (chord is not null && _definitions.FirstOrDefault(d => d.Action != action && _chords[d.Action] == chord) is { } other
+            && !YieldsByItself(other))
         {
             Store(result, other.Action, null);
         }
@@ -468,6 +475,16 @@ public sealed class ShortcutMap
         Store(result, action, chord);
         return SettingsMap.From(result);
     }
+
+    /// <summary>
+    /// The stored differences after <paramref name="action"/> lost its key to a connection (WP-66). A yielding default the user
+    /// has not set keeps no entry: it gives way by itself and gets its key back once the connection lets it go (Review WP-39).
+    /// </summary>
+    public SettingsMap Losing(ShortcutAction action) => YieldsByItself(Own(action)) ? Overrides : With(action, null);
+
+    /// <summary>A yielding default without the user's own key: storing "no key" for it would keep it from coming back.</summary>
+    private bool YieldsByItself(ShortcutDefinition definition) =>
+        definition.Yields && !Overrides.ContainsKey(definition.Action.ToString());
 
     /// <summary>
     /// The stored differences without the one of <paramref name="action"/> (back to its default). Like <see cref="With"/>, an

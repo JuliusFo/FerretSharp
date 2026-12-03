@@ -278,8 +278,30 @@ public sealed class ShortcutMapTests
         {
             Assert.Equal(position, ShortcutMap.WorkspacePosition(a));
         }
+    }
 
-        Assert.Null(ShortcutMap.WorkspacePosition(ShortcutAction.ToggleWorkspaces));
+    /// <summary>
+    /// Review WP-39: a key given away after the update (to an action or a connection) leaves no "no key" entry for the switch –
+    /// it gives way by itself and comes back once the key is free. A connection entry this version ignores takes nothing.
+    /// </summary>
+    [Fact]
+    public void A_workspace_key_given_away_later_comes_back_when_it_is_free_again()
+    {
+        var toAction = new ShortcutMap(new ShortcutMap().With(ShortcutAction.CloseTab, Chord("ctrl+2")));
+        Assert.False(toAction.Overrides.ContainsKey("SwitchWorkspace2"));
+        Assert.True(toAction.HasYielded(ShortcutAction.SwitchWorkspace2) && toAction.IsDefault(ShortcutAction.SwitchWorkspace2));
+        Assert.Equal(ShortcutAction.SwitchWorkspace2,
+            new ShortcutMap(toAction.With(ShortcutAction.CloseTab, Chord("ctrl+w"))).ActionFor("ctrl+2", ShortcutScope.Global));
+
+        var plain = new ShortcutMap();
+        var toConnection = new ShortcutMap(plain.Losing(ShortcutAction.SwitchWorkspace1), plain.WithConnection(Erp, Chord("ctrl+1")));
+        Assert.Equal(Erp, toConnection.ConnectionFor("ctrl+1"));
+        Assert.Equal(ShortcutAction.SwitchWorkspace1,
+            new ShortcutMap(toConnection.Overrides, toConnection.WithConnection(Erp, null)).ActionFor("ctrl+1", ShortcutScope.Global));
+        Assert.Equal("", plain.Losing(ShortcutAction.Flush)["Flush"]); // any other action loses its key as before
+
+        var ignored = new ShortcutMap(null, SettingsMap.From(new Dictionary<string, string> { ["not-a-guid"] = "ctrl+1", [Kasse.ToString()] = "x" }));
+        Assert.Equal(ShortcutAction.SwitchWorkspace1, ignored.ActionFor("ctrl+1", ShortcutScope.Global));
     }
 
     private static readonly Guid Erp = Guid.Parse("6f1e1b6e-0000-0000-0000-000000000001");
