@@ -7,8 +7,15 @@ Backlog „Bekannte Fehler und Lücken“, gefunden im E2E zu WP-95: Nach einem 
 - Die Shell übernahm offene Verbindungen nur in `OnHubChanged`, also erst, wenn `Hub.Changed` feuert. Nach dem Neuladen ändert sich am Hub nichts: Der neue `ShellState` bekam keine Workspaces, `ActiveWorkspace` blieb `null`, und `OpenSql`/`OpenTable` brechen dann still ab. Der Explorer rendert direkt aus `Hub.Open` und sah deshalb richtig aus.
 
 ## Gebaut
-- `Shell.OnInitializedAsync` ruft am Ende `OnHubChanged()` auf: Die Shell abonniert die schon offenen Verbindungen und übernimmt ihre Workspaces samt gespeicherter Tabs (`SyncWorkspaces`), auch die angezeigte Verbindung. Beim normalen Start ist der Hub leer, der Aufruf tut dann nichts.
+- `Shell.OnInitializedAsync` ruft `OnHubChanged()` auf: Die Shell abonniert die schon offenen Verbindungen und übernimmt ihre Workspaces samt gespeicherter Tabs (`SyncWorkspaces`), auch die angezeigte Verbindung. Beim normalen Start ist der Hub leer, der Aufruf tut dann nichts.
 - Falle in `.claude/rules/app-host.md` (Abschnitt Neuladen) ergänzt.
+
+## Code-Review (2026-12-03)
+- Der Aufruf stand am Ende, hinter fünf Ladevorgängen mit `await`: Blazor rendert schon beim ersten, der Explorer (aus `Hub.Open`) nahm dann Klicks ohne aktiven Workspace an, und eine Ausnahme beim Laden hätte die Übernahme ausgelassen. Jetzt direkt nach dem Abonnieren von `Hub.Changed`, vor dem ersten `await` (`_subscribed` verhindert doppelte Abos, falls der Hub dazwischen meldet).
+- Der neue `ShellState` startet auf der Verbindungsliste; die übernommenen Tabs waren erst nach einem Klick zu sehen. Ist eine Verbindung angezeigt (`Hub.Current`), zeigt die Shell jetzt den Explorer. Einfachste Variante: Eine Seitenansicht (Einstellungen, Vergleich …) von vor dem Absturz kommt nicht zurück.
+- Der Schlusssatz der neuen Falle in `app-host.md` („… ebenso beim Start einmal lesen“) ist als Vorschlag (nicht bestätigt) markiert.
+- Offen, unverändert gegenüber 3.73.0: Nach „Schreiben und neu laden“ (`CrashReload`) liegen die geschriebenen Zeilen in der Transaktion, die neuen `ChangeTracker` kennen sie nicht – die Statusleiste zeigt die Transaktion, aber „0 geschrieben“. Commit und Rollback wirken.
+- Regressionstest für die Übernahme folgt mit bUnit (WP-96, läuft in einer anderen Session).
 
 ## E2E (2026-12-03)
 - Eigene Testinstanz und eigener Container, Absturz per CDP `Page.crash`. Ohne Fix nachgestellt: nach dem Neuladen keine Tabs, „+ SQL“ und Doppelklick ohne Wirkung, im Log nur Absturz und „Reloading the page once after a crash“.
