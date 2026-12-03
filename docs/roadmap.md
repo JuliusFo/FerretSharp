@@ -137,5 +137,26 @@ Branch `wp/94-plsql-execute`. Feature-Wunsch an den Nutzer (2026-12-02); Backlog
   - **Stufe 2 – Prozedur aufrufen:** Parameter-Dialog aus `PlSqlSubprogram`, der Block entsteht in `Core/Query` mit Binds; OUT-Werte, `SYS_REFCURSOR` als Grid; zuerst nur skalare Typen. Läuft über denselben Weg (`ExecutePlSqlAsync`).
   - Kompilieren (`CREATE OR REPLACE PROCEDURE/PACKAGE…`) läuft über den Schemaweg ohne Transaktion und bleibt eine eigene Stufe im Backlog.
 
+### WP-97 „Abfrage bauen“: Spalten am Knoten, Ausgabe unten
+Branch `wp/97-query-designer-layout`. Idee des Nutzers (2026-12-03, Skizze): Die Seitenleiste von „Abfrage bauen“ (WP-69, ADR 0040) wirkt trotz Ziehgriff eingeengt – Baum, „Beziehung hinzufügen“, Spalten mit Namen, Bedingungen, Reihenfolge und LINQ | SQL | Vorschau stehen in einer Spalte übereinander (`QueryDesignPanel`, `QueryNodeEditor`). SQL und Vorschau brauchen Breite, die Spaltenliste Höhe. Claude hat zwei Varianten als Mockup gezeigt: **A** Karte am Knoten mit Dock unten, **B** Pfadleiste links mit mehrspaltiger Spaltenwahl im Dock.
+- Entschieden (Nutzer, 2026-12-03): **Variante A.**
+  - **Klick auf einen Knoten im Modus öffnet eine Karte mit seinen Spalten** zum Anhaken (statt die Tabelle zu öffnen; das war in WP-69 offen).
+  - **Die Ausgabe steht unten über die volle Breite** der Ansicht „Beziehungen“, die Seitenleiste entfällt.
+- Vorschlag (nicht bestätigt):
+  - **Karte als Überlagerung, nicht im Layout:** Sie hängt unter dem Knoten über dem Diagramm, der Knoten selbst behält seine Höhe – so bleibt der Grund aus WP-69 (verschieden hohe Knoten bringen das Layout aus WP-46 durcheinander) gewahrt. Immer nur eine Karte offen; Esc, Klick ins Leere oder Verschieben/Zoomen des Diagramms schließt sie.
+  - **Ein Knoten ist weiter ein Pfad:** Kommt die Tabelle über mehrere gewählte Kanten vor (Kunde und Lieferkunde), zeigt die Karte oben einen Umschalter je Weg („über KUNDE_ID | über LIEFERKUNDE_ID“); die Haken gelten dem gewählten Zweig. Ein Klick auf eine Kante öffnet die Karte gleich auf ihrem Zweig.
+  - **Inhalt der Karte:** Suche über die Spalten (tippen filtert sofort), Schalter „nur gewählte“, Haken mit dem Wertnamen dahinter (nur Anzeige), höchstens etwa 12 Zeilen sichtbar, dann scrollt die Liste. Tastatur: Pfeile, Leertaste schaltet. LOB-Spalten ausgegraut wie heute (`QueryDesignEditor.Selectable`). Unten in der Karte die nächsten Schritte („Weiter zu …“, heute die Auswahl „Beziehung hinzufügen“).
+  - **Dock unten mit Reitern Auswahl | LINQ | SQL | Vorschau**, Höhe per Ziehgriff, gespeichert in den Einstellungen wie heute die Breite der Seitenleiste.
+  - **Reiter „Auswahl“ als Raster nach dem QBE-Prinzip** (Access, SSMS): eine Zeile je Spalte, die im Ergebnis steht **oder** eine Bedingung trägt. Spalten: Pfad, Spalte, „im Ergebnis“, Wertname, Bedingung (Operator und Wert wie im Filtermodell), „als Parameter“ samt Name, Reihenfolge (nur beim gewählten Kind, wie heute). Zeilen des Zweigs, dessen Karte offen ist, sind hervorgehoben. In der Karte wird gewählt, im Raster verfeinert.
+  - Stil und DTO-Einstellungen (heute in der Seitenleiste) in eine Leiste über dem LINQ-Reiter, „View anlegen…“ über dem SQL-Reiter.
+  - Der Baum der Abfrage bleibt als schmale, einklappbare Pfadleiste links (aus Variante B): zeigt alle Zweige, auch die außerhalb des sichtbaren Diagramms, mit der Zahl gewählter Spalten; ein Klick darauf zentriert den Knoten und öffnet seine Karte.
+  - Knopf „Maximieren“ am Dock, damit die Vorschau als Grid die ganze Höhe bekommt.
+  - Nur UI: `QueryDesignEditor` und Core (`QueryDesign`, `QueryBuilder.BuildDesign`, `QueryCodeBuilder`) bleiben, der gespeicherte Zustand im Tab (`TabState.Design`) ändert sich nicht.
+- Offen:
+  - Wie Bedingungen auf Spalten ins Raster kommen, die nicht im Ergebnis stehen (eigene Zeile „+ Bedingung“ je Zweig, oder Haken „im Ergebnis“ aus).
+  - Filtergruppen (ODER/NICHT, WP-50, in WP-69 offen): im Raster als ODER-Zeilen wie in Access oder als eigener Editor je Zweig – oder weiter später.
+  - Verhältnis zum Dock rechts (WP-92): Ist es offen, wird das Diagramm schmaler; ob „Abfrage bauen“ es einklappt.
+  - Mindestgröße: ab welcher Fensterhöhe Dock und Diagramm noch nebeneinander passen.
+
 ## Offene UX-Fragen
 (keine)

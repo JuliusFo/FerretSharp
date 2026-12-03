@@ -68,7 +68,7 @@ Eigener Container mit der Beispiel-DB (`ferret-wp69-e2e`), verknüpftes `samples
 
 ## Offen
 - Filtergruppen (WP-50) in der Seitenleiste: Die Bedingungen eines Knotens werden dort mit UND verbunden; das Modell trägt Gruppen schon.
-- Ein Klick auf einen Knoten im Diagramm öffnet weiter die Tabelle; gewählt wird ein Knoten in der Seitenleiste.
+- Ein Klick auf einen Knoten im Diagramm öffnet weiter die Tabelle; gewählt wird ein Knoten in der Seitenleiste. Eingeplant als WP-97 (`docs/roadmap.md`): im Modus öffnet der Klick eine Karte mit den Spalten, die Ausgabe wandert nach unten.
 - Der Weg mit LinqKit (`Invoke`/`Expand`) ist nur per Messung mit einem Testprojekt belegt, der Integrationstest läuft ohne (das Beispielprojekt hat kein LinqKit).
 
 ## Nachtrag: Code-Review (2026-11-02)
