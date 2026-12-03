@@ -59,6 +59,23 @@ public sealed class ShellActionsTests
         Assert.Equal("Keine Verbindung aktiv.", ShellActions.Unavailable(ShortcutAction.QuickOpen, Disconnected));
     }
 
+    /// <summary>
+    /// WP-39: Ctrl+N goes to the N-th open workspace from anywhere (a page like the settings too – it shows the explorer); a
+    /// place without a workspace does nothing and says why. The nine switches are not in the palette.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 1, null)]
+    [InlineData(3, 2, "An Stelle 3 steht kein offener Workspace.")]
+    [InlineData(9, 9, null)]
+    public void A_workspace_key_needs_a_workspace_at_its_place_but_not_the_explorer(int position, int open, string? reason)
+    {
+        var action = ShortcutMap.SwitchWorkspace(position)!.Value;
+
+        Assert.Equal(reason, ShellActions.Unavailable(action, Ready with { InExplorer = false, ActiveTab = null, OpenWorkspaces = open }));
+        Assert.Equal("Keine Verbindung aktiv.", ShellActions.Unavailable(action, Disconnected));
+        Assert.DoesNotContain(ShellActions.InPalette, d => d.Action == action);
+    }
+
     [Fact]
     public void Tab_actions_need_the_explorer_and_a_tab()
     {

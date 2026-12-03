@@ -12,7 +12,7 @@ namespace FerretSharp.UI.State;
 public static class DockPanels
 {
     /// <summary>The buttons of the dock's bar, top to bottom.</summary>
-    public static IReadOnlyList<DockPanel> InBar { get; } = [DockPanel.Inspector, DockPanel.Form, DockPanel.Changes, DockPanel.Help];
+    public static IReadOnlyList<DockPanel> InBar { get; } = [DockPanel.Inspector, DockPanel.Form, DockPanel.Changes, DockPanel.Workspaces, DockPanel.Help];
 
     /// <summary>The panel shows beside <paramref name="tab"/>; form and inspector need a grid of the tab.</summary>
     public static bool ShowsIn(DockPanel panel, WorkspaceTab? tab) => Unavailable(panel, tab) is null;
@@ -34,6 +34,7 @@ public static class DockPanels
         DockPanel.Inspector => ShortcutAction.ToggleInspector,
         DockPanel.Form => ShortcutAction.ToggleForm,
         DockPanel.Changes => ShortcutAction.ToggleChanges,
+        DockPanel.Workspaces => ShortcutAction.ToggleWorkspaces,
         _ => ShortcutAction.ScriptHelp,
     };
 
@@ -42,6 +43,7 @@ public static class DockPanels
         DockPanel.Inspector => ShellText.Dock_Inspector,
         DockPanel.Form => ShellText.Dock_Form,
         DockPanel.Changes => ShellText.Changes_Title,
+        DockPanel.Workspaces => ShellText.WorkspaceOverview_Title,
         _ => ShellText.Dock_Help,
     };
 }

@@ -588,4 +588,7 @@
   <data name="GroupMenu_SqlScriptsSettingsTitle" xml:space="preserve">
     <value>Öffnet die Einstellungen, dort kann jede Gruppe ihren eigenen Skriptordner haben.</value>
   </data>
+  <data name="Switcher_TransactionAgeTitle" xml:space="preserve">
+    <value>Älteste offene Transaktion der Workspaces dieser Verbindung – sie hält Zeilensperren bis Commit oder Rollback.</value>
+  </data>
 </root>

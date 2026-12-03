@@ -695,4 +695,7 @@
     <value>Opens the settings, where each group can have its own script folder.</value>
     <comment>Tooltip of the menu entry</comment>
   </data>
+  <data name="Switcher_TransactionAgeTitle" xml:space="preserve">
+    <value>Oldest open transaction of this connection's workspaces – it holds row locks until commit or rollback.</value>
+  </data>
 </root>

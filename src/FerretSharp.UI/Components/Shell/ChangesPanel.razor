@@ -34,7 +34,7 @@
             <span class="changes-tx-text">
                 @if (summary.Transaction is { Mode: TransactionMode.ReadWrite, StartedAt: { } started })
                 {
-                    @TextFormat.Format(ShellText.Changes_TransactionOpen, Age(DateTimeOffset.Now - started))
+                    @TextFormat.Format(ShellText.Changes_TransactionOpen, TransactionAge.Text(DateTimeOffset.Now - started))
                 }
                 else
                 {
@@ -312,6 +312,4 @@
         OperationKind.Delete => ShellText.Changes_KindDeleted,
         _ => ShellText.Changes_KindChanged,
     };
-
-    private static string Age(TimeSpan age) => age.TotalMinutes < 1 ? "< 1 min" : $"{(int)age.TotalMinutes} min";
 }

@@ -45,6 +45,9 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>Asking before a commit of this workspace on Prod.</summary>
     public WorkspaceTabs? ConfirmCommit { get; private set; }
 
+    /// <summary>Asking before closing this pinned workspace (WP-39, <see cref="RequestCloseWorkspaceAsync"/>).</summary>
+    public Guid? ConfirmClosePinned { get; private set; }
+
     /// <summary>Asking before closing a tab that would lose something (<see cref="CloseTabQuestion"/>).</summary>
     public CloseTabQuestion? ConfirmCloseTab { get; private set; }
 
@@ -102,11 +105,34 @@ public sealed partial class WorkspaceLifecycle(
     }
 
     /// <summary>
+    /// Closing a workspace from the bar or the workspace overview (×, middle click, menu): a pinned one asks first (WP-39, a
+    /// question, no lock), then <see cref="CloseWorkspaceAsync"/> asks about its uncommitted changes.
+    /// </summary>
+    public Task RequestCloseWorkspaceAsync(Guid workspaceId)
+    {
+        var workspaces = ScopeOf(workspaceId).Workspaces;
+        if (workspaces.Open.Count <= 1 || workspaces.Find(workspaceId) is not { IsOpen: true } workspace)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (!workspace.IsPinned)
+        {
+            return CloseWorkspaceAsync(workspaceId);
+        }
+
+        ConfirmClosePinned = workspaceId;
+        shell.NotifyChanged();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// Closes a workspace – not the last open one – after asking what happens to its uncommitted changes. What the editing
     /// kept of it goes too (R4b: closing from the workspace bar left its write history behind until the connection closed).
     /// </summary>
     public Task CloseWorkspaceAsync(Guid workspaceId)
     {
+        ConfirmClosePinned = null;
         var workspaces = ScopeOf(workspaceId).Workspaces;
         if (workspaces.Open.Count <= 1)
         {
@@ -165,7 +191,7 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>"Cancel" in any of the confirmations.</summary>
     public void CancelConfirmation()
     {
-        (ConfirmCommit, ConfirmRollback, ConfirmCloseTab, ConfirmCloseTabs, ConfirmRedo, ConfirmReset) = (null, null, null, null, null, null);
+        (ConfirmCommit, ConfirmRollback, ConfirmCloseTab, ConfirmCloseTabs, ConfirmRedo, ConfirmReset, ConfirmClosePinned) = (null, null, null, null, null, null, null);
         shell.NotifyChanged();
     }
 

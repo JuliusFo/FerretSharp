@@ -1,16 +1,20 @@
-@* Workspaces of the active connection: click activates, double-click or "⋯" renames, × or middle-click closes. *@
+@* Workspaces of the active connection: click activates, double-click or "⋯" renames, × or middle-click closes (a pinned
+   one asks first, WP-39). Pinned workspaces stand first and keep their Ctrl+1 … 9; a dot with the age shows an open
+   transaction. *@
 @using FerretSharp.Core.Workspaces
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@inject ShortcutService Shortcuts
 
 <div class="workspaces">
     @{ var open = Workspaces.Open; var activeId = Workspaces.Active?.Id; }
-    @foreach (var workspace in open)
+    @for (var i = 0; i < open.Count; i++)
     {
-        var w = workspace;
+        var w = open[i];
         var unlocked = Workspaces.IsUnlocked(w.Id);
-        <div class="ws @(w.Id == activeId ? "active" : "") @(unlocked ? "unlocked" : "")"
-             title="@(_renaming == w.Id ? null : unlocked ? $"{ShellText.Workspaces_UnlockedForWriting} · {ShellText.Workspaces_ChipTitle}" : ShellText.Workspaces_ChipTitle)"
+        var chipTitle = ShellText.Workspaces_ChipTitle + (ShortcutMap.SwitchWorkspace(i + 1) is { } switchAction ? Shortcuts.Hint(switchAction) : "");
+        <div class="ws @(w.Id == activeId ? "active" : "") @(unlocked ? "unlocked" : "") @(w.IsPinned ? "pinned" : "")" data-workspace="@w.Id"
+             title="@(_renaming == w.Id ? null : unlocked ? $"{ShellText.Workspaces_UnlockedForWriting} · {chipTitle}" : chipTitle)"
              @onclick="e => OnChipClick(e, w)" @onmouseup="e => CloseOnMiddleClick(e, w)">
             @if (_renaming == w.Id)
             {
@@ -18,11 +22,16 @@
             }
             else
             {
+                @if (w.IsPinned)
+                {
+                    <span class="ws-pin" aria-label="@ShellText.Workspaces_Pinned">@Icons.Pin</span>
+                }
                 @if (unlocked)
                 {
                     <span class="ws-unlocked" aria-label="@ShellText.Workspace_Unlocked">@Icons.Unlocked</span>
                 }
                 <span class="ws-name">@w.Name</span>
+                @TransactionDot(w)
                 @if (w.DataDiff is { } diff)
                 {
                     @* WP-44: the start point of the data diff; a click compares. *@
@@ -34,7 +43,7 @@
                 @* The menu sits in the chip: its clicks must not reach the chip (activate, middle-click closes). *@
                 <span class="ws-more-anchor" @onclick:stopPropagation="true" @onmouseup:stopPropagation="true">
                     <MenuButton Class="ws-more" Title="@ShellText.Actions" Label="Dots" Width="ActionsMenuWidth"
-                                EstimatedHeight="@((Workspaces.Profile?.ReadOnly == true ? 150 : 110) + (w.DataDiff is null ? 70 : 100))" ShiftX="@(ActionsMenuWidth - 16)" ShiftY="12">
+                                EstimatedHeight="@((Workspaces.Profile?.ReadOnly == true ? 210 : 170) + (w.DataDiff is null ? 70 : 100))" ShiftX="@(ActionsMenuWidth - 16)" ShiftY="12">
                         <ChildContent Context="menu">@ActionsMenu(menu, w)</ChildContent>
                     </MenuButton>
                 </span>
@@ -42,7 +51,7 @@
             @if (open.Count > 1 && _renaming != w.Id)
             {
                 <button class="ws-close" title="@ShellText.Workspaces_CloseTitle"
-                        @onclick:stopPropagation="true" @onclick="() => CloseAsync(w)">@Icons.Close</button>
+                        @onclick:stopPropagation="true" @onmouseup:stopPropagation="true" @onclick="() => CloseAsync(w)">@Icons.Close</button>
             }
         </div>
     }
@@ -101,11 +110,49 @@
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
-    /// <summary>Closing and locking a workspace ask about its uncommitted changes first.</summary>
-    [CascadingParameter]
+    /// <summary>
+    /// Closing and locking a workspace ask about its uncommitted changes first. A parameter (not only cascaded), so the bar
+    /// renders again whenever the shell does: the transaction dots follow edits, writes and commits (WP-39).
+    /// </summary>
+    [Parameter, EditorRequired]
     public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
-    protected override void OnInitialized() => Workspaces.Changed += OnChanged;
+    private Timer? _ticker;
+
+    protected override void OnInitialized()
+    {
+        Workspaces.Changed += OnChanged;
+
+        // The age of an open transaction counts up (WP-39), as in the status bar.
+        _ticker = new Timer(_ => InvokeAsync(() =>
+        {
+            if (Workspaces.Open.Any(w => Shell.FindWorkspace(w.Id) is { } tabs && Lifecycle.Editing.SummaryOf(tabs).HasWork))
+            {
+                StateHasChanged();
+            }
+        }), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    /// <summary>
+    /// WP-39: "● 12 min" while the workspace has uncommitted work – the dot coloured like the one in the status bar (pending or
+    /// written), the age of its write transaction, a warning after <see cref="TransactionAge.Long"/>.
+    /// </summary>
+    private RenderFragment TransactionDot(Workspace workspace) => __builder =>
+    {
+        if (Shell.FindWorkspace(workspace.Id) is not { } tabs || Lifecycle.Editing.SummaryOf(tabs) is not { HasWork: true } summary)
+        {
+            return;
+        }
+
+        var age = TransactionAge.Of(summary.Transaction, DateTimeOffset.Now);
+        <span class="ws-tx @(TransactionAge.IsLong(age) ? "warn" : "")" title="@TransactionAge.Counts(summary, DateTimeOffset.Now)">
+            <span class="dot @(summary.Pending > 0 ? "pending" : "flushed")"></span>
+            @if (age is { } shown)
+            {
+                <span>@TransactionAge.Text(shown)</span>
+            }
+        </span>
+    };
 
     /// <summary>"⋯" on a chip: rename, close, lock or unlock, new – like the "⋯" menu of the connections.</summary>
     private static string TabCount(Workspace workspace) => TextFormat.Plural(workspace.Tabs.Count, ShellText.Workspaces_TabsOne, ShellText.Workspaces_TabsOther);
@@ -114,6 +161,7 @@
     {
         var lockItems = Workspaces.Profile?.ReadOnly == true;
     <button class="menu-item" @onclick="() => RunAction(menu, () => StartRename(target))">@ShellText.Rename</button>
+    <button class="menu-item" title="@ShellText.Workspaces_PinTitle" @onclick="() => RunAction(menu, () => Workspaces.SetPinned(target.Id, !target.IsPinned))">@(target.IsPinned ? ShellText.Workspaces_Unpin : ShellText.Workspaces_Pin)</button>
     <button class="menu-item" disabled="@(Workspaces.Open.Count <= 1)"
             title="@(Workspaces.Open.Count <= 1 ? ShellText.Workspaces_LastStaysOpen : ShellText.Workspaces_CloseHint)"
             @onclick="() => RunActionAsync(menu, () => CloseAsync(target))">@CommonText.Close</button>
@@ -145,6 +193,8 @@
         }
     }
     <div class="menu-sep"></div>
+    <button class="menu-item" title="@(ShellText.WorkspaceOverview_Title + Shortcuts.Hint(ShortcutAction.ToggleWorkspaces))"
+            @onclick="() => RunAction(menu, () => Shell.ShowDock(DockPanel.Workspaces))">@ShellText.WorkspaceOverview_Open</button>
     <button class="menu-item" @onclick="() => RunActionAsync(menu, CreateAsync)"><span class="plus">+</span> @ShellText.Workspaces_New</button>
     };
 
@@ -199,8 +249,11 @@
         _renaming = null;
     }
 
-    /// <summary>Closing ends the workspace's session: uncommitted changes are committed or discarded first.</summary>
-    private Task CloseAsync(Workspace workspace) => Lifecycle.CloseWorkspaceAsync(workspace.Id);
+    /// <summary>
+    /// Closing ends the workspace's session: a pinned workspace asks first (WP-39), uncommitted changes are committed or
+    /// discarded first.
+    /// </summary>
+    private Task CloseAsync(Workspace workspace) => Lifecycle.RequestCloseWorkspaceAsync(workspace.Id);
 
     private async Task CloseOnMiddleClick(MouseEventArgs e, Workspace workspace)
     {
@@ -234,6 +287,11 @@
     public async ValueTask DisposeAsync()
     {
         Workspaces.Changed -= OnChanged;
+        if (_ticker is not null)
+        {
+            await _ticker.DisposeAsync();
+        }
+
         await Dom.DisposeAsync();
     }
 

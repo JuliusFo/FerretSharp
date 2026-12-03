@@ -2450,3 +2450,35 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .chip-note { flex: none; padding: 0 7px; border-radius: 9px; background: var(--hover); color: var(--muted); font-size: 11px; white-space: nowrap; }
 .chip-note.good { background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green-text); }
 .inspector-panel .muted { color: var(--muted); }
+/* ---------- pinned workspaces, transaction on the chip, workspace overview (WP-39) ---------- */
+.ws-pin { display: inline-flex; color: var(--muted); }
+.ws-pin .icon { width: 12px; height: 12px; }
+.ws-tx { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.ws-tx .dot { width: 7px; height: 7px; }
+.ws-tx.warn { color: var(--warn); }
+.connected-tag.tx-age { display: inline-flex; align-items: center; gap: 4px; background: var(--hover); color: var(--muted); }
+.connected-tag.tx-age .dot { width: 6px; height: 6px; }
+.connected-tag.tx-age.long { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.workspace-overview { font-size: 12.5px; } /* a .dock-panel */
+.wso-card { margin: 8px; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.wso-card.active { border-color: var(--border-strong); background: var(--surface-2); }
+.wso-card.closed { opacity: .85; }
+.wso-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.wso-head .spacer { flex: 1; }
+.wso-pin { color: var(--faint); }
+.wso-pin.on { color: var(--accent); }
+.wso-name { min-width: 0; padding: 2px 4px; border: 0; border-radius: 5px; background: transparent; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.wso-name:hover { background: var(--hover); }
+.wso-key { flex: none; }
+.wso-meta { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0 30px; color: var(--faint); }
+.wso-active { color: var(--accent); font-weight: 600; }
+.wso-tx { display: flex; align-items: center; gap: 6px; margin: 6px 0 0 30px; color: var(--muted); font-weight: 600; }
+.wso-tx.warn { color: var(--warn); }
+.wso-tabs { list-style: none; margin: 6px 0 0 26px; padding: 0; }
+.wso-tab { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 2px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
+.wso-tab:hover { background: var(--hover); color: var(--text); }
+.wso-tab.current { color: var(--text); font-weight: 600; }
+.wso-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wso-tab-pin { display: inline-flex; color: var(--faint); }
+.wso-tab-pin .icon { width: 11px; height: 11px; }
+.wso-notes { display: block; width: calc(100% - 30px); margin: 8px 0 0 30px; font-size: 12px; }

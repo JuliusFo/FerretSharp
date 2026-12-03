@@ -293,6 +293,42 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         Assert.True(scope.Workspaces.Find(id)!.IsOpen);
     }
 
+    /// <summary>
+    /// WP-39: a pinned workspace is protected by a question, not a lock – after "Close" it closes as any other (asking about
+    /// its changes then); an unpinned one closes at once.
+    /// </summary>
+    [Fact]
+    public async Task Closing_a_pinned_workspace_asks_first_an_unpinned_one_closes_at_once()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var pinned = scope.Workspaces.Active!.Id;
+        var other = (await scope.Workspaces.CreateAsync()).Id;
+        var third = (await scope.Workspaces.CreateAsync()).Id;
+        scope.Workspaces.SetPinned(pinned, true);
+
+        await Lifecycle.RequestCloseWorkspaceAsync(pinned);
+        Assert.Equal(pinned, Lifecycle.ConfirmClosePinned);
+        Assert.True(scope.Workspaces.Find(pinned)!.IsOpen);
+
+        Lifecycle.CancelConfirmation();
+        Assert.Null(Lifecycle.ConfirmClosePinned);
+        Assert.True(scope.Workspaces.Find(pinned)!.IsOpen);
+
+        await Lifecycle.RequestCloseWorkspaceAsync(other);
+        Assert.Null(Lifecycle.ConfirmClosePinned);
+        Assert.False(scope.Workspaces.Find(other)!.IsOpen);
+
+        await Lifecycle.RequestCloseWorkspaceAsync(pinned);
+        await Lifecycle.CloseWorkspaceAsync(pinned); // "Close" in the question
+        Assert.Null(Lifecycle.ConfirmClosePinned);
+        Assert.False(scope.Workspaces.Find(pinned)!.IsOpen);
+        Assert.True(scope.Workspaces.Find(pinned)!.IsPinned);
+
+        await Lifecycle.RequestCloseWorkspaceAsync(third); // the last open one: nothing to ask, nothing closed
+        Assert.Null(Lifecycle.ConfirmClosePinned);
+        Assert.True(scope.Workspaces.Find(third)!.IsOpen);
+    }
+
     [Fact]
     public async Task Giving_up_the_session_makes_the_written_changes_pending_again()
     {
