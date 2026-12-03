@@ -40,3 +40,21 @@ Frage des Nutzers „Was könnte man über ein FerretSharp-MCP anbieten?“ (202
 ## Offen / zu testen
 - Mit echtem Claude Code: Befehl aus den Einstellungen ausführen, Werkzeuge in einer echten Sitzung (Antwortgrößen, ob die Beschreibungen reichen).
 - Fragen für M2 (Roadmap): Zeilenlimits, Schwärzung auf Prod, ausblendbare Spalten, eigene Session.
+
+## Nachtrag: Code-Review (2026-12-03)
+Reviewer-Agent über den Branch, 15 Befunde (2 S, 1 M, 12 K). Entscheidung des Nutzers: „Alle“ – #3 und #7 nach meinem Vorschlag (ein Aufruf je Agent zugleich; keine Leerlauf-Grenze).
+1. S – `column_usage` las `CodeUsageIndex` auf einem Pool-Thread, dessen Cache ein `Dictionary` war: jetzt `ConcurrentDictionary` (behoben; kein Test, ein Wettlauf ist nicht deterministisch nachzustellen; Regel in `code-usage.md` angepasst).
+2. S – Zurückgenommene Freigabe galt nicht, wenn im selben Speichern die Session wechselte (Art, Adresse …): `AgentConnections` nimmt die niedrigere Freigabe aus offenem und gespeichertem Profil, eine gelöschte Verbindung ist nicht mehr freigegeben (behoben, `AgentConnectionsTests`).
+3. M – Das SDK beantwortet Requests einer Sitzung parallel (nachgestellt: drei Aufrufe zugleich am Reader): je Agent ein Aufruf zugleich, der nächste wartet innerhalb seiner 60 s (behoben, Test).
+4. K – Textargumente ohne Grenze: höchstens 1000 Zeichen (behoben, Test). Synchrone Werkzeuge ohne Zeitgrenze bleiben (im Speicher, schnell).
+5. K – View-Text ungekürzt: nicht nötig, Oracle liefert ihn höchstens bis zum LONG-Fetch (32 767), Kommentare bis 4000; der Agent erfährt jetzt, wenn gekürzt (`DefinitionTruncated`).
+6. K – Ausschalten genau zwischen Prüfen und Warten ließ den Server weiter hören: Signal vor der Prüfung lesen (behoben, kein Test – App ohne Testprojekt).
+7. K – Fünfter Agent bekam „nicht gestartet oder aus“: Meldung nennt auch belegte Plätze (behoben). Keine Leerlauf-Grenze (Claude Code hält `--mcp` die ganze Sitzung), Zeilenlänge bleibt (SDK, nur der eigene Nutzer).
+8. K – `_free.Release` nach `Dispose`: nicht nachgestellt – `ListenAsync` wartet auf alle Sitzungen, die mit dem Stopp-Token enden, bevor der Host entsorgt; nichts geändert.
+9. K – Unbekannter Werkzeugname ungekürzt in der Ausnahme: eine Zeile, höchstens 200 Zeichen (behoben).
+10. K – Meldung des Relais nannte den Datenordner (geht an den Anbieter des Modells): ohne Pfad (behoben).
+11. K – Befehl für Claude Code: `\` am Ende des Datenordners maskierte das Anführungszeichen – abgeschnitten, Laufwerkswurzel bleibt (behoben, `AgentSetupTests`). `--` geprüft: PowerShell 5.1 und 7 reichen es durch. `$` im Pfad bleibt (selten).
+12. K – Leiste zeigte den Agenten-Knopf erst nach dem nächsten Neuzeichnen, das Panel folgte Verbinden und Zurücknehmen nicht: Abos auf Einstellungen, gespeicherte Verbindungen und `ActiveConnection.Changed` (behoben, bUnit `AgentsPanelTests`).
+13. K – Fehlende Tests: mit 1–3 und 12 ergänzt; `McpPipeServer` ohne Testprojekt (App), im E2E geprüft.
+14. K – „ADR 0057“ an zwei Stellen, Vorschläge in `mcp.md` wie Regeln: korrigiert und markiert.
+15. K – Export trug die Freigabe weiter: Export setzt sie auf „Kein Zugriff“ (behoben, Test).

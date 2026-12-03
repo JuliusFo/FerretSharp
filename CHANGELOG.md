@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Added
 - FerretSharp as an MCP server for agents such as Claude Code (WP-99, first stage):
   - Switch it on in *Settings › Agents* and run the command shown there once; the agent starts `FerretSharp.exe --mcp`, which talks to the running window over a pipe only your Windows user can open – no port, nothing listens while the server is off.
-  - Release a connection for agents in its dialog (*Agents (MCP)* › *Schema only*); it is off by default, Production warns, and an import or a duplicate never releases a connection.
+  - Release a connection for agents in its dialog (*Agents (MCP)* › *Schema only*); it is off by default, Production warns, and an import, an export or a duplicate never carries a release over.
   - The agent can list the open released connections, find tables and PL/SQL by name or entity name, describe a table with its entity, properties and enum values, find the ways between two tables, read DDL and PL/SQL source, search PL/SQL, and ask the model report and where a column is used in your code. Read only and no rows; every list and text has a limit.
   - The dock on the right lists the agents' calls of this run (tool, connection, what it was about, time, error); the status bar shows the agents connected and the number of calls.
 - Preview tabs for foreign-key jumps (WP-90):
