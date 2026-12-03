@@ -21,3 +21,24 @@ Antwort aus dem Code: ja, auf zwei Wegen. Erstens eine Beziehung, die FerretShar
   - Die Quellen sind so genannt, wie es sie heute gibt (FK, C#-Modell, Konvention nur bei Audit-Tabellen, manuell ab WP-87).
   - Der Satz „Fehlt eine Beziehung, schließt eine manuelle sie“ beschrieb eine Funktion, die es noch nicht gibt. Ihn ersetzt jetzt der Weg über die zweite `@target`-Zeile.
 - CHANGELOG unter *Unreleased › Changed*.
+
+## Nicht geprüft
+- Den Absatz im laufenden Hilfe-Panel habe ich nicht angesehen. Es ist reiner Text ohne Logik; die `ResourceTests` prüfen beide Sprachen.
+
+## Nachtrag: Code-Review (2026-12-03)
+Entscheidung des Nutzers: „Alle beheben“.
+
+| # | Schwere | Befund | Ergebnis |
+|---|---|---|---|
+| 1 | M | Hilfe und `sql-scripts.md` nannten manuelle Beziehungen, die es erst mit WP-87 gibt | behoben: in der Hilfe gestrichen, in der Doku „ab WP-87“, der Weg ohne Beziehung ist die zweite `@target`-Zeile |
+| 2 | K | Quellen passten nicht zum Code („Konvention“ gibt es nur bei Audit-Tabellen) | behoben: Hilfe mit offener Liste („eine Beziehung, die FerretSharp kennt, etwa …“), Doku konkret |
+| 3 | K | „Navigation im C#-Modell“ war zu eng (jede FK-Beziehung des EF-Modells zählt) | behoben: „Beziehung im C#-Modell“ |
+| 4 | K | „don't“ als einzige Kurzform in den resx-Dateien | behoben: „do not“, auch im CHANGELOG |
+| 5 | K | Dass Geschwister nicht passen, stand nicht in der Hilfe | behoben: das Ziel ist die Spalte, aus der die Werte stammen (meist der PK), der Hover zeigt, wo das Skript erscheint |
+| 6 | K | Protokoll fehlte, `docs:` für eine Textänderung in der App | behoben: dieses Protokoll, PR-Titel `feat:` |
+
+Zweiter Durchgang (Fix-Commits): Die Fixes decken ihre Befunde. Dazu kamen zwei neue K:
+- Die kopierten FKs der Audit-Tabellen fehlten in `sql-scripts.md`. Offen, wartet auf den Nutzer.
+- Hier fehlten Review-Tabelle und „Nicht geprüft“. Mit diesem Nachtrag behoben.
+
+Keine neue Regel: Die einzige Stelle mit der Funktion, die es noch nicht gibt, war die Doku-Zeile, und sie ist korrigiert.
