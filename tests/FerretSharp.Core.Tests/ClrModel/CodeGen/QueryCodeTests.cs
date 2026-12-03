@@ -482,6 +482,34 @@ public class QueryCodeTests
     }
 
     /// <summary>
+    /// Review WP-98: a chosen child over a unique key has a reference navigation, not a set – it reads through the context,
+    /// and the info says why; an owned type has no set to read from, and the note says so.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_child_with_only_a_reference_navigation_and_an_owned_one_say_why(bool owned)
+    {
+        var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"))
+            .Add([], Down(PositionAuftrag)).Update(PositionPath, n => Columns(n, "MENGE"));
+
+        using (UiCulture.Use("en"))
+        {
+            var code = await BuildAsync(state, change: e =>
+            [
+                .. e.Select(x => x.Name != "Shop.AuftragPosition" ? x : owned
+                    ? WithoutNavigations([x], "AuftragPosition")[0] with { IsOwned = true }
+                    : x with { ForeignKeys = [.. x.ForeignKeys.Select(k => k with { IsUnique = k.InverseNavigation is not null })] }),
+            ]);
+
+            string[] owns = ["AUFTRAG → POSITION: relationship FK_POSITION_AUFTRAG has no navigation, and AuftragPosition is an owned type without a set of its own – only in the SQL."];
+            string[] reads = ["AUFTRAG → POSITION: relationship FK_POSITION_AUFTRAG has only the reference navigation Positionen in the C# model, no set to choose the first row from – read through db.Set<AuftragPosition>()."];
+            Assert.Equal(owned ? owns : [], code.Notes);
+            Assert.Equal(owned ? [] : reads, code.Joins);
+        }
+    }
+
+    /// <summary>
     /// Review WP-98: the context type comes from the model – a model file is foreign input, and its check lets spaces through
     /// (generic types): <c>static Firma.Helpers.Ctx</c> would give <c>using static Firma.Helpers;</c>. Only dotted names
     /// go into the code, a nested type as <c>Outer.Inner</c>.

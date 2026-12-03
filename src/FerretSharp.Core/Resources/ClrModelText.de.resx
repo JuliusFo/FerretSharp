@@ -366,9 +366,6 @@
   <data name="QueryNodeNoEntity" xml:space="preserve">
     <value>{0}: keine Entity im C#-Modell – nur im SQL.</value>
   </data>
-  <data name="QueryNodeNoNavigation" xml:space="preserve">
-    <value>{0}: Die Beziehung {1} hat keine Navigation im C#-Modell – nur im SQL.</value>
-  </data>
   <data name="QueryNodeJoined" xml:space="preserve">
     <value>{0}: Die Beziehung {1} hat keine Navigation im C#-Modell – gelesen über {2}.</value>
   </data>
@@ -377,6 +374,12 @@
   </data>
   <data name="QueryJoinTypes" xml:space="preserve">
     <value>{0}: Die Beziehung {1} hat keine Navigation, und {2} und {3} lassen sich in C# nicht vergleichen – nur im SQL.</value>
+  </data>
+  <data name="QueryNodeJoinedReference" xml:space="preserve">
+    <value>{0}: Die Beziehung {1} hat im C#-Modell nur die Referenz-Navigation {3}, keine Menge, aus der sich die erste Zeile wählen ließe – gelesen über {2}.</value>
+  </data>
+  <data name="QueryJoinOwned" xml:space="preserve">
+    <value>{0}: Die Beziehung {1} hat keine Navigation, und {2} ist ein Owned-Typ ohne eigene Menge – nur im SQL.</value>
   </data>
   <data name="QueryJoinContextType" xml:space="preserve">
     <value>{0}: Die Beziehung {1} hat keine Navigation, und der Context-Typ {2} ist kein C#-Name, über den sich lesen ließe – nur im SQL.</value>

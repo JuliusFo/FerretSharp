@@ -296,6 +296,20 @@ public static class QueryCodeBuilder
         /// </summary>
         private (EntityMapping Own, ForeignKeyExport Key, string Navigation)? FindNavigation(QueryNode node, EntityMapping fromEntity)
         {
+            foreach (var (own, key) in Keys(node, fromEntity))
+            {
+                if ((node.IsChosenChild ? key is { IsUnique: false } ? key.InverseNavigation : null : key.Navigation) is { } navigation)
+                {
+                    return (own, key, navigation);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The EF keys of a step: on every entity of the node's table, over the relationship's columns.</summary>
+        private IEnumerable<(EntityMapping Own, ForeignKeyExport Key)> Keys(QueryNode node, EntityMapping fromEntity)
+        {
             foreach (var own in _mapping.EntitiesOf(node.Table))
             {
                 var (dependent, principal) = node.IsChosenChild ? (own, fromEntity) : (fromEntity, own);
@@ -303,14 +317,9 @@ public static class QueryCodeBuilder
                     fk.PrincipalEntity == principal.Entity.Name
                     && fk.Properties.Select(p => ColumnOf(dependent, p)).SequenceEqual(node.Relation!.FromColumns, StringComparer.Ordinal)))
                 {
-                    if ((node.IsChosenChild ? key is { IsUnique: false } ? key.InverseNavigation : null : key.Navigation) is { } navigation)
-                    {
-                        return (own, key, navigation);
-                    }
+                    yield return (own, key);
                 }
             }
-
-            return null;
         }
 
         /// <summary>
@@ -324,7 +333,7 @@ public static class QueryCodeBuilder
             var (ownColumns, otherColumns) = node.IsChosenChild ? (relation.FromColumns, relation.ToColumns) : (relation.ToColumns, relation.FromColumns);
             if (entity.Entity.IsOwned)
             {
-                Note(TextFormat.Format(ClrModelText.QueryNodeNoNavigation, label, relation.Name)); // an owned type has no set of its own
+                Note(TextFormat.Format(ClrModelText.QueryJoinOwned, label, relation.Name, ShortName(entity)));
                 _nodes[node] = Unavailable;
                 return;
             }
@@ -370,7 +379,12 @@ public static class QueryCodeBuilder
             var keyName = pairs is [{ Other.Name: { Length: > 2 } fk }] && fk.EndsWith("Id", StringComparison.Ordinal) ? fk[..^2] : EntityName(node);
             var name = NodeName(node, node.IsChosenChild ? $"First{EntityName(node)}" : keyName);
             _nodes[node] = new NodeCode(true, entity, TablePresentation.Create(details, _mapping, ClrNameDisplay.Front), null, false, name, new Join(source, lambda, pairs));
-            _joins.Add((node, TextFormat.Format(ClrModelText.QueryNodeJoined, label, relation.Name, source.Replace(Context, ContextName, StringComparison.Ordinal))));
+            // A chosen child over a unique key has a reference navigation at most: one row, no set to choose the first from.
+            var reference = node.IsChosenChild ? Keys(node, fromEntity).Select(k => k.Key.InverseNavigation).FirstOrDefault(n => n is not null) : null;
+            var shown = source.Replace(Context, ContextName, StringComparison.Ordinal);
+            _joins.Add((node, reference is null
+                ? TextFormat.Format(ClrModelText.QueryNodeJoined, label, relation.Name, shown)
+                : TextFormat.Format(ClrModelText.QueryNodeJoinedReference, label, relation.Name, shown, reference)));
         }
 
         /// <summary>

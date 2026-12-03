@@ -465,10 +465,6 @@
     <value>{0}: no entity of the C# model – only in the SQL.</value>
     <comment>{0}: the tables along the path of a node of a query from the relationship diagram, e.g. AUFTRAG → KUNDE</comment>
   </data>
-  <data name="QueryNodeNoNavigation" xml:space="preserve">
-    <value>{0}: relationship {1} has no navigation in the C# model – only in the SQL.</value>
-    <comment>{0}: the tables along the path of a node, e.g. AUFTRAG → KUNDE; {1}: name of the relationship</comment>
-  </data>
   <data name="QueryNodeJoined" xml:space="preserve">
     <value>{0}: relationship {1} has no navigation in the C# model – read through {2}.</value>
     <comment>{0}: the tables along the path of a node; {1}: name of the relationship; {2}: the code that reads the rows, e.g. db.Kunden</comment>
@@ -480,6 +476,14 @@
   <data name="QueryJoinTypes" xml:space="preserve">
     <value>{0}: relationship {1} has no navigation, and {2} and {3} do not compare in C# – only in the SQL.</value>
     <comment>{0}: the tables along the path of a node; {1}: name of the relationship; {2}, {3}: property with its type, e.g. KundeId (int)</comment>
+  </data>
+  <data name="QueryNodeJoinedReference" xml:space="preserve">
+    <value>{0}: relationship {1} has only the reference navigation {3} in the C# model, no set to choose the first row from – read through {2}.</value>
+    <comment>{0}: the tables along the path of a node; {1}: name of the relationship; {2}: the code that reads the rows, e.g. db.Positionen; {3}: name of the navigation</comment>
+  </data>
+  <data name="QueryJoinOwned" xml:space="preserve">
+    <value>{0}: relationship {1} has no navigation, and {2} is an owned type without a set of its own – only in the SQL.</value>
+    <comment>{0}: the tables along the path of a node; {1}: name of the relationship; {2}: name of the entity</comment>
   </data>
   <data name="QueryJoinContextType" xml:space="preserve">
     <value>{0}: relationship {1} has no navigation, and the context type {2} is no C# name to read through – only in the SQL.</value>
