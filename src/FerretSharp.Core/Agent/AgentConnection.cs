@@ -6,19 +6,24 @@ namespace FerretSharp.Core.Agent;
 
 /// <summary>
 /// A connection open in FerretSharp as the agent tools see it (WP-99): what the window already loaded – the schema, the C#
-/// model, the code use. The tools open no session of their own and never ask for a password.
+/// model, the code use – and, for rows, the narrow read path of the agents' session. The tools never ask for a password.
 /// </summary>
 /// <param name="Schema">The loaded schema; null while connecting or after a failed connect.</param>
 /// <param name="Mapping">The C# model mapped onto the schema; null without a linked project or model file, or while loading.</param>
 /// <param name="CodeUsage">Builds or returns the code use of the linked project; null without one.</param>
 /// <param name="ReportExceptions">The tables the model report leaves out for this connection (WP-27).</param>
+/// <param name="Rows">
+/// The rows of the connection on the agents' own session (WP-99 M2); null while not connected. The tools use it only where
+/// the connection is released for <see cref="AgentAccess.Data"/>.
+/// </param>
 public sealed record AgentConnection(
     ConnectionProfile Profile,
     SchemaCache? Schema,
     string? ServerVersion,
     ClrModelMapping? Mapping,
     Func<CancellationToken, Task<CodeUsageResult?>>? CodeUsage,
-    Func<ReportExceptions>? ReportExceptions);
+    Func<ReportExceptions>? ReportExceptions,
+    IAgentRows? Rows = null);
 
 /// <summary>The connections open in the window, for the agent tools; read from any thread.</summary>
 public interface IAgentConnections

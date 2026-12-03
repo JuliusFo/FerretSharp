@@ -12,6 +12,7 @@ public static class ConnectionField
     public const string Alias = nameof(Alias);
     public const string User = nameof(User);
     public const string ClrProject = nameof(ClrProject);
+    public const string AgentHiddenColumns = nameof(AgentHiddenColumns);
 }
 
 public static class ConnectionProfileValidator
@@ -80,6 +81,11 @@ public static class ConnectionProfileValidator
             || profile is { ClrProject: not null, ClrModelFile: not null })
         {
             errors[ConnectionField.ClrProject] = ConnectionText.ClrProjectNotCsproj;
+        }
+
+        if (Agent.AgentHiddenColumns.Invalid(profile.AgentHiddenColumns) is { Count: > 0 } invalid)
+        {
+            errors[ConnectionField.AgentHiddenColumns] = TextFormat.Format(ConnectionText.AgentHiddenColumnsInvalid, string.Join(", ", invalid.Take(5)));
         }
 
         return errors;

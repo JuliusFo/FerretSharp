@@ -492,6 +492,27 @@ public class ReadOnlyTests
             a => a.AssemblyName.StartsWith(mcp.GetName().Name!, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// WP-99 M2 (ADR 0058): the one way the agent tools read rows is <see cref="FerretSharp.Core.Agent.IAgentRows"/> – a page, a
+    /// count, a plain query – on the agents' own session, always in read-only snapshots. A further method there is a new way to
+    /// the database and needs a decision of its own.
+    /// </summary>
+    [Fact]
+    public void The_agent_tools_read_rows_only_through_three_reads_on_a_read_only_session_of_their_own()
+    {
+        var methods = typeof(FerretSharp.Core.Agent.IAgentRows).GetMethods().Select(m => m.Name).Order(StringComparer.Ordinal);
+        var implementations = typeof(OracleSession).Assembly.GetTypes()
+            .Where(t => t.IsClass && typeof(FerretSharp.Core.Agent.IAgentRows).IsAssignableFrom(t))
+            .ToList();
+
+        Assert.Equal(["CountAsync", "ReadPageAsync", "ReadSqlAsync"], methods);
+        var implementation = Assert.Single(implementations);
+        Assert.False(implementation.IsPublic);
+        Assert.Equal([typeof(ReadSession)], implementation.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Single().GetParameters().Select(p => p.ParameterType));
+        var active = typeof(ActiveConnection).GetProperty(nameof(ActiveConnection.AgentReads))!;
+        Assert.Equal(typeof(ReadSession), active.PropertyType);
+    }
+
     [Fact]
     public void Display_lookups_are_plain_queries()
     {

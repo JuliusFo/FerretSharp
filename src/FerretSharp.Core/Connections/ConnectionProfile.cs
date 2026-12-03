@@ -71,6 +71,10 @@ public sealed record TnsAliasAddress(string Alias, string? TnsAdminPath) : Oracl
 /// What agents may reach on this connection over MCP while it is open in the window (WP-99, ADR 0058); off by default, an
 /// import never turns it on.
 /// </param>
+/// <param name="AgentHiddenColumns">
+/// Columns agents never read on this connection (WP-99 M2), one pattern per line (<see cref="Agent.AgentHiddenColumns"/>):
+/// <c>OWNER.TABLE.COLUMN</c>, <c>TABLE.COLUMN</c> or <c>COLUMN</c>, <c>*</c> for any characters. Null = none.
+/// </param>
 public sealed record ConnectionProfile(
     Guid Id,
     string Name,
@@ -86,7 +90,8 @@ public sealed record ConnectionProfile(
     string? AuditTemplatePath = null,
     string? CodeSolution = null,
     string? ClrModelFile = null,
-    Agent.AgentAccess AgentAccess = Agent.AgentAccess.Off)
+    Agent.AgentAccess AgentAccess = Agent.AgentAccess.Off,
+    string? AgentHiddenColumns = null)
 {
     /// <summary>
     /// The schema whose objects are shown, in data dictionary form: <see cref="DefaultSchema"/> if set, otherwise the user.

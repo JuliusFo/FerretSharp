@@ -6,12 +6,13 @@ using FerretSharp.Core.Schema;
 namespace FerretSharp.Core.Agent;
 
 /// <summary>
-/// What the agent tools do (WP-99, milestone 1, ADR 0058): read the schema, the C# model and the code use of the connections
-/// open in the window that the user released for agents (<see cref="AgentAccess.Schema"/>). Nothing here reads a row of a
-/// table or writes anything; data dictionary queries go through the connection's explorer session (the read gate,
+/// What the agent tools do (WP-99, ADR 0058): read the schema, the C# model and the code use of the connections open in the
+/// window that the user released for agents (<see cref="AgentAccess.Schema"/>, milestone 1) and – where released for it
+/// (<see cref="AgentAccess.Data"/>, milestone 2, <c>AgentToolbox.Data.cs</c>) – rows over <see cref="IAgentRows"/> only.
+/// Nothing here writes anything; data dictionary queries go through the connection's explorer session (the read gate,
 /// ADR 0006). Every list has a limit, every text a length.
 /// </summary>
-public sealed class AgentToolbox(IAgentConnections connections)
+public sealed partial class AgentToolbox(IAgentConnections connections)
 {
     public const int MaxObjects = 50;
     public const int MaxPaths = 20;
@@ -29,7 +30,11 @@ public sealed class AgentToolbox(IAgentConnections connections)
     public IReadOnlyList<AgentConnectionInfo> ListConnections() =>
         [.. Released().Select(c => new AgentConnectionInfo(
             c.Profile.Id, c.Profile.Name, c.Profile.Group, c.Profile.Kind.ToString(), c.Schema?.Owner ?? c.Profile.EffectiveSchema,
-            c.Profile.AgentAccess, c.Schema is not null, c.ServerVersion, c.Mapping?.MappedEntityCount))];
+            c.Profile.AgentAccess, c.Schema is not null, c.ServerVersion, c.Mapping?.MappedEntityCount)
+        {
+            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? c.Profile.Kind != Connections.ConnectionKind.Prod : null,
+            HiddenColumnPatterns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns).Count is > 0 and var n ? n : null,
+        })];
 
     /// <summary>
     /// The released connection named <paramref name="connection"/> (its name, case ignored, or its id) with its schema loaded.
@@ -95,7 +100,8 @@ public sealed class AgentToolbox(IAgentConnections connections)
         var info = await schema.GetObjectInfoAsync(summary, cancellationToken);
         var indexes = await schema.GetIndexesAsync(summary.Ref, cancellationToken);
         var entity = c.Mapping?.EntityOf(summary.Ref);
-        var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column)).ToList();
+        var hidden = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
+        var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column) with { HiddenFromAgents = hidden.Hides(summary, column.Name) ? true : null }).ToList();
         return new AgentTable(
             Name(summary.Ref), KindOf(summary.Kind), SynonymOf(summary.Synonym), info.Comment,
             entity is null ? null : ClrModelMapping.ShortName(entity.Entity.ClrType), entity?.Entity.DbSet,

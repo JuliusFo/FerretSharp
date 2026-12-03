@@ -14,10 +14,19 @@ namespace FerretSharp.Core.Connections;
 /// next read opens a new one – never by itself: a refused login counts towards <c>FAILED_LOGIN_ATTEMPTS</c>.
 /// </summary>
 /// <param name="time">The clock of the idle timeout and the limits on opening (tests); the system's if null.</param>
-public sealed class ReadSession(ConnectionManager connections, IDatabaseConnector connector, TimeProvider? time = null)
+/// <param name="action">ACTION of the session in <c>V$SESSION</c>: <see cref="Action"/>, the agents' <see cref="AgentAction"/>.</param>
+/// <param name="readOnlySnapshots">
+/// Always in read-only snapshots, whatever the profile says (the agents' session, WP-99 M2: a further guard that costs
+/// nothing a reader would miss); otherwise only on a read-only profile.
+/// </param>
+public sealed class ReadSession(
+    ConnectionManager connections, IDatabaseConnector connector, TimeProvider? time = null, string action = ReadSession.Action, bool readOnlySnapshots = false)
 {
     /// <summary>ACTION of the session in <c>V$SESSION</c>.</summary>
     public const string Action = "Reads";
+
+    /// <summary>ACTION of the agents' session (WP-99 M2) in <c>V$SESSION</c>.</summary>
+    public const string AgentAction = "Agent";
 
     /// <summary>The session closes after this long without a read: a diff is read now and then, not all day.</summary>
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
@@ -254,7 +263,7 @@ public sealed class ReadSession(ConnectionManager connections, IDatabaseConnecto
         try
         {
             // Read-only profile (Prod by default): Oracle itself rejects DML in this session, as in a locked workspace.
-            return await OwnSession.OpenAsync(connector, connections, profile, Action, _time, profile.ReadOnly, cancellationToken);
+            return await OwnSession.OpenAsync(connector, connections, profile, action, _time, readOnlySnapshots || profile.ReadOnly, cancellationToken);
         }
         catch (DatabaseException ex) when (ex is not SessionOpenTimeoutException && !ReconnectPolicy.IsNetworkError(ex.ErrorCode))
         {

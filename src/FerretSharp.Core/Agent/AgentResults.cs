@@ -10,7 +10,14 @@ namespace FerretSharp.Core.Agent;
 /// <param name="CSharpEntities">Entities of the C# model mapped onto the schema; null without a loaded model.</param>
 public sealed record AgentConnectionInfo(
     Guid Id, string Name, string? Group, string Environment, string Schema, AgentAccess Access, bool Connected, string? OracleVersion,
-    int? CSharpEntities);
+    int? CSharpEntities)
+{
+    /// <summary>Whether run_select may run here (WP-99 M2): rows released and not Prod; null below <see cref="AgentAccess.Data"/>.</summary>
+    public bool? RunSelect { get; init; }
+
+    /// <summary>How many column patterns the connection hides from agents; null if none.</summary>
+    public int? HiddenColumnPatterns { get; init; }
+}
 
 /// <param name="Kind">table, view, materializedView, package, procedure, function, trigger.</param>
 /// <param name="Synonym">The synonym the schema reaches it by (OWNER.NAME, PUBLIC.NAME); null if none.</param>
@@ -24,7 +31,11 @@ public sealed record AgentObjects(IReadOnlyList<AgentObject> Objects, int Found)
 /// <param name="ModelMismatches">Where the property and the column do not fit (the model report's check).</param>
 public sealed record AgentColumn(
     string Name, string Type, bool Nullable, string? Default, bool Identity, bool Virtual, string? Comment,
-    string? Property, string? ClrType, IReadOnlyList<AgentEnumValue>? EnumValues, IReadOnlyList<string>? ModelMismatches);
+    string? Property, string? ClrType, IReadOnlyList<AgentEnumValue>? EnumValues, IReadOnlyList<string>? ModelMismatches)
+{
+    /// <summary>True if the connection hides the column from agents (WP-99 M2): it reads no value of it; null otherwise.</summary>
+    public bool? HiddenFromAgents { get; init; }
+}
 
 /// <param name="Database">The value as stored in the column (a converter's provider value); null if the same as <see cref="Value"/>.</param>
 public sealed record AgentEnumValue(string Name, string Value, string? Database, string? Display);

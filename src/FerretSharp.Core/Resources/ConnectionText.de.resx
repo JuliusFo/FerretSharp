@@ -144,4 +144,8 @@
   <data name="ReadSessionRefused" xml:space="preserve">
     <value>Die Datenbank hat die Anmeldung der Session für Vergleiche abgewiesen ({0}). Verbinde neu, um es noch einmal zu versuchen.</value>
   </data>
+  <data name="AgentHiddenColumnsInvalid" xml:space="preserve">
+    <value>Kein Spaltenmuster: {0}. Schreibweise SPALTE, TABELLE.SPALTE oder OWNER.TABELLE.SPALTE, * für beliebige Zeichen.</value>
+    <comment>{0} = the entries that are no pattern</comment>
+  </data>
 </root>

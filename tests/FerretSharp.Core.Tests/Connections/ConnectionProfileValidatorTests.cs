@@ -70,4 +70,14 @@ public class ConnectionProfileValidatorTests
         Assert.True(Invalid(TestProfiles.HostPort() with { ClrModelFile = @"C:\Modelle\Shop.Data.dll" }));
         Assert.True(Invalid(TestProfiles.HostPort() with { ClrProject = project, ClrModelFile = @"C:\Modelle\Shop.Data.ferretmodel.json" }));
     }
+
+    /// <summary>WP-99 M2: a pattern the agent tools could not read would hide nothing – the dialog names it.</summary>
+    [Fact]
+    public void Columns_hidden_from_agents_must_be_patterns()
+    {
+        var errors = ConnectionProfileValidator.Validate(TestProfiles.HostPort() with { AgentHiddenColumns = "*.EMAIL\nA.B.C.D" });
+
+        Assert.Contains("A.B.C.D", errors[ConnectionField.AgentHiddenColumns], StringComparison.Ordinal);
+        Assert.Empty(ConnectionProfileValidator.Validate(TestProfiles.HostPort() with { AgentHiddenColumns = "*.EMAIL" }));
+    }
 }
