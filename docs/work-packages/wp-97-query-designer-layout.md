@@ -62,3 +62,17 @@ Antworten auf die offenen Punkte der Planung, mit dem Plan bestätigt:
   - Log ohne Warnungen und Fehler.
 - Nicht geprüft: LINQ mit verknüpftem C#-Projekt (unverändert seit WP-69).
 - Offen (Frage an den Nutzer): Bei hohem Dock ist das Diagramm niedrig und die Karte unten abgeschnitten (das Diagramm scrollt). Ob die Karte beim Öffnen ins Bild gescrollt werden soll – dann rutscht der Knoten ggf. nach oben weg.
+
+## Nachtrag: Code-Review (2026-12-03)
+Entscheidung des Nutzers: „Alle beheben“.
+1. Hinweise der Abfrage standen wieder als blasse Zeile statt im Warnkasten (der Umbau hatte den Fix von `fix/query-linq-notes` zurückgedreht) – behoben, bUnit `QueryDesignPanelTests` (Gegenprobe: scheitert ohne Fix).
+2. Ein Knoten hinter einer Gruppe oder tiefer als ein Schritt kam nicht ins Diagramm, die Karte hatte keine Box – behoben: `QueryNode.Way()` und `RelationsDiagramState.ShowPath` (wie beim Übernehmen eines Wegs, WP-74); Test in `RelationsDiagramStateTests`, E2E: LIEFERUNG zwei Ebenen tief aus der Karte und über den Abschnittskopf.
+3. Der Sprung zum Knoten blieb liegen, wenn dabei aufgeklappt wurde, und kam bei einem späteren Rendern – behoben (`_scrollTo` zuerst); E2E: Knoten im Bild, späteres Hovern springt nicht.
+4. Ein Kantenklick, der einen Schritt entfernt, öffnete die Karte auf dem gewählten Knoten eines anderen Zweigs – behoben (der Knoten, an dem der Schritt hing, wird gewählt); Test mit zwei Zweigen.
+5. Esc schloss eine Karte ohne Suchfeld nicht (Fokus blieb im Diagramm) – behoben, die Karte fokussiert sich dann selbst; bUnit-Assert, E2E mit echter Taste.
+6. Ein Ziehen aus der Suche auf die freie Fläche schloss die Karte (Chromium schickt den Klick an den gemeinsamen Vorfahren) – mit echter Maus nachgestellt und behoben (Klick zählt nur, wenn der Druck auf dem Diagramm begann); ein Klick auf die Scrollleiste schloss sie schon vorher nicht.
+7. Regel `ui-css.md`, ADR 0040 und der Kommentar von `dragSize` nannten noch die Seitenleiste – angepasst.
+Zweiter Durchgang: alle sieben erledigt, ein neuer Befund – Entscheidung des Nutzers: „Lokal zuerst“.
+8. Ein Knoten, den das Diagramm erst zeigen muss, setzte ein vom Nutzer neu zentriertes Diagramm samt Aufklappungen zurück (Fix zu 2) – behoben: `RelationsDiagramState.ShowEnd` klappt neben der sichtbaren Ausgangstabelle auf bzw. öffnet deren Gruppe, nur sonst der ganze Weg; Test mit Gegenprobe.
+- Regel: `ui.md` (Bausteine) – Überlagerungen ohne `ModalFrame`: Klick daneben nur mit Druck daneben, ohne Eingabefeld selbst fokussieren.
+- Beobachtet im E2E: Das Fokussieren der Suche scrollt das Diagramm, sodass die Karte ins Bild kommt (teils Antwort auf die offene Frage oben); an einem Knoten am rechten Rand ragt die Karte über das Diagramm hinaus, ist aber per Scrollen erreichbar.
