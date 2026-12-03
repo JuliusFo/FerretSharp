@@ -22,7 +22,7 @@ Aus der UX-Ideensammlung (2026-11-19); Backlog „Grid, Filter, Formular, Editie
   - `ShellState.Jump(table, filters, keepOpen)` für FK-Sprünge (ersetzt `OpenFiltered` dort; `OpenFiltered` bleibt für „Jetzt öffnen“ der Zeitreise, gemeinsamer Teil `FilteredTab`). Ersetzen an derselben Stelle der Leiste, `TableTab.ReplacedOrigin`.
   - `TableTab.IsPreview`, `StartPreview`, `KeepOpen`, `LeavePreviewIfTouched` (Vergleich mit dem Stand beim Sprung: Filter-Referenz, Sortierung, Ansicht, angewendete SQL-Bedingung, Änderungen, Designer, angeheftet); `ShellState.NotifyChanged` und `MarkDirty` prüfen und halten fest (`MarkDirty` rendert dann neu, damit die Kursive verschwindet); `ShellState.KeepTab` (Doppelklick).
   - „Zurück“/„Vor“ über `Bring`: ein ersetzter Tab kommt auf den Platz einer Vorschau zurück, neben einen angefassten Tab sonst. `TableTab.BackTarget`/`ForwardTarget` kennen ersetzte Tabs (`Restorable`, `InLineage`); `ToState` speichert weiter den nächsten **offenen** Ursprung (`OpenOrigin`).
-  - Spur: `TableTab.Trail()` (Ursprünge, der Tab, Weg vorwärts), `IsReachable`, `ShellState.GoToTrailLink` (setzt „Vor“ entlang der Kette).
+  - Spur: `TableTab.Trail()` (Ursprünge, der Tab, Weg vorwärts), `IsReachable`/`PlaceOf` (offener Tab, auf dessen Platz ein Glied zurückkommt), `ShellState.GoToTrailLink` (setzt „Vor“ entlang der Kette).
   - Geschlossene Tabs: `WorkspaceTabs.Closed`/`RememberClosed`/`TakeClosed` (`ClosedTab` mit `TabState`, Platz, Ursprung; `ClosedLimit` 20) in `CloseTab`, `CloseTabs`, `CloseAllTabs`; `ShellState.ReopenClosedTab`, `CanReopenClosedTab`; `RestoreTab` aus `Restore` herausgelöst.
   - `CloseTabQuestion`: SQL-/LINQ-Tabs nur noch bei nicht gemeldeten Tasten (`EditorText`); `TabBar.CloseAsync` fragt `shortcuts.js` dafür jetzt bei jedem aktiven SQL-/LINQ-Tab.
   - `FkJumpClick` (Sprung und Ctrl) für `FkJumpItem`, `FkJumpSection`, `FormPanelFrame`, `FormFieldView`, `RowFormPanel`, `ResultFormPanel`; `RecordDiagramView` springt über `Jump`. Tooltip eines Sprungs nennt Ctrl+Klick (`GridText.FkJump_KeepOpenHint`).
@@ -31,5 +31,16 @@ Aus der UX-Ideensammlung (2026-11-19); Backlog „Grid, Filter, Formular, Editie
 - **Texte:** `GridText.FkJump_KeepOpenHint`/`Trail_*`, `ShellText.TabBar_PreviewTitle`/`Palette_NoClosedTab`, `SettingsViewText.Settings_PreviewTabs*`, `SettingsText.*ReopenClosedTab`; `ShellText.Dialogs_CloseTabEditorText`/`Dialogs_CloseTabsEditorText` sprechen jetzt von zuletzt Getipptem – Englisch und Deutsch.
 - **Tests:** `PreviewTabsTests` (Ersetzen mit Zurück/Vor, sieben Arten „angefasst“, Ctrl+Klick und Einstellung, Zurück aus angefasstem Tab, Spur mit ersetztem und geschlossenem Glied), `ReopenClosedTabTests` (Zustand und Platz samt Anheften, mehrere nacheinander, verschwundene nicht, Grenze 20); angepasst: `CloseTabTests`, `CloseTabsTests`, `ScriptTabsTests`, `QuickPaletteSearchTests`, `ShellActionsTests`.
 
+## E2E
+Testinstanz (`--lang=de`) gegen den eigenen Container `ferret-e2e-wp90` (Beispielschema, Port 1561); echte Windows-Eingabe (`Test-InjectedInput.ps1` ging durch), Tasten per CDP.
+- Rechtsklick auf KUNDE_ID in AUFTRAG, Klick auf den Sprung: Vorschau KUNDEN (kursiv, Tooltip), Spur „AUFTRAG › KUNDEN“; Tooltip des Sprungs nennt Ctrl+Klick. Sprung aus der Vorschau zu ADRESSE nimmt ihren Platz ein.
+- Klick auf das Spurglied KUNDEN holt es auf den Platz zurück, Alt+→/Alt+← tauschen hin und her bis AUFTRAG.
+- **Gefunden und behoben:** Von AUFTRAG aus zeigte die Spur ADRESSE als nicht erreichbar, obwohl Alt+→ zweimal dorthin führt – ein Glied außerhalb der Leiste galt nur als erreichbar, wenn es auf den Platz des **aktuellen** Tabs zurück kann. Jetzt `TableTab.PlaceOf`: der offene Tab der Spur, auf dessen Platz es ersetzt wurde; `GoToTrailLink` holt es dorthin (Test im Spur-Fall von `PreviewTabsTests`).
+- Echter Ctrl+Klick (`Invoke-RealClick.ps1 -Ctrl`, neu) öffnet einen festen Tab daneben, die Vorschau bleibt. Echter Doppelklick auf den Titel behält die Vorschau (kein Umbenennen). Klick auf einen Spaltenkopf (Sortieren) macht sie fest, der nächste Sprung öffnet daneben.
+- Tab per echtem Klick schließen, Rechtsklick auf einen Tab → „Geschlossenen Tab wieder öffnen“: zurück an alter Stelle mit Filter und Spur. SQL-Tab mit getipptem Text schließt ohne Rückfrage, die Befehlspalette („> wieder öffnen“) bringt ihn samt Text zurück; direkt nach einer Taste geschlossen fragt er weiter („Was du zuletzt … getippt hast“).
+- Einstellung „Aus“ (gespeichert als `previewTabs: false`): Sprünge öffnen feste Tabs nach dem aktiven, die Spur bleibt.
+- Nach dem Neustart sind alle Tabs fest, der Ursprung bleibt (wie entschieden). Log ohne `[ERR]`/`[WRN]`.
+
 ## Offen
-- (nach dem E2E ergänzen)
+- Spur ohne Zeilenzahlen, solange der Ursprung nicht gezählt hat (`TotalCount` leer) – in den Läufen stand nirgends eine Zahl; ob die Zahl dort überhaupt gebraucht wird, wäre eine Frage an den Nutzer.
+- Ein Glied, das in einem **geschlossenen** Tab ersetzt wurde, bleibt nicht erreichbar, auch wenn „Wieder öffnen“ den Tab zurückbringt (der wiederhergestellte Tab bekommt den Ursprung, aber nicht die Markierung `ReplacedOrigin`; „Zurück“ springt deshalb zum nächsten offenen Ursprung).

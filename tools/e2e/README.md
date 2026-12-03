@@ -14,7 +14,7 @@ powershell -ExecutionPolicy Bypass -File tools/e2e/Start-TestInstance.ps1 -Root 
 node tools/e2e/cdp.mjs 9333 eval <scratch>\find-target.js
 
 # 4. Real Windows click at a CSS position (also -Button Right|Middle, -Clicks 2, -GapMs, -ToX/-ToY to drag, -ViaX/-ViaY,
-#    -HoldMs, -MoveOnly, -Shift, -Key Escape|Enter|Tab|Down)
+#    -HoldMs, -MoveOnly, -Shift, -Ctrl, -Key Escape|Enter|Tab|Down)
 powershell -ExecutionPolicy Bypass -File tools/e2e/Invoke-RealClick.ps1 -Root <scratch>\e2e -ProcessId <id> -X 188 -Y 22.5
 
 # 5. Screenshot from the surface (also when the window is covered), optional clip in CSS pixels
