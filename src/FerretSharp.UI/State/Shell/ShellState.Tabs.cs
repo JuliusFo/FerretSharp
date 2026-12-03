@@ -645,23 +645,24 @@ public sealed partial class ShellState
 
     /// <summary>
     /// A link of the trail above the grid (WP-90): goes to that tab of the chain, back or forward. Going back sets the way
-    /// forward along the chain, so "Forward" walks it again step by step.
+    /// forward along the chain, so "Forward" walks it again step by step. A link out of the bar goes back on the place it
+    /// was replaced on (<see cref="TableTab.PlaceOf"/>), which need not be the current tab's.
     /// </summary>
     public void GoToTrailLink(TableTab current, TableTab link)
     {
-        if (current == link || !current.IsReachable(link, Tabs.ToList()))
+        if (current == link || current.PlaceOf(link, Tabs.ToList()) is not { } place)
         {
             return;
         }
 
-        var trail = current.Trail();
-        var (from, to) = (trail.ToList().IndexOf(link), trail.ToList().IndexOf(current));
+        var trail = current.Trail().ToList();
+        var (from, to) = (trail.IndexOf(link), trail.IndexOf(current));
         for (var i = from; i >= 0 && i < to; i++)
         {
             trail[i].Forward = trail[i + 1];
         }
 
-        Bring(current, link, after: from > to);
+        Bring(place, link, after: from > trail.IndexOf(place));
     }
 
     /// <summary>

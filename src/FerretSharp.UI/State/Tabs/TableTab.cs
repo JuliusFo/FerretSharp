@@ -517,9 +517,17 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         return [.. back, this, .. forward];
     }
 
-    /// <summary>A link of <see cref="Trail"/> leads somewhere: an open tab, or one that goes back on this tab's place.</summary>
+    /// <summary>A link of <see cref="Trail"/> leads somewhere: an open tab, or one that goes back on a place (<see cref="PlaceOf"/>).</summary>
     public bool IsReachable(TableTab link, IReadOnlyCollection<WorkspaceTab> open) =>
-        link == this || open.Contains(link) || Restorable(link, open);
+        link == this || PlaceOf(link, open) is not null;
+
+    /// <summary>
+    /// Where <paramref name="link"/> of <see cref="Trail"/> shows (WP-90): itself if open, else the open tab of the trail on
+    /// whose place a preview jump replaced it – not only this tab's place (E2E: from A the trail A › P › Q, Q replaced P and
+    /// came back, P open again, leads to Q on P's place). Null if it leads nowhere (closed).
+    /// </summary>
+    public TableTab? PlaceOf(TableTab link, IReadOnlyCollection<WorkspaceTab> open) =>
+        open.Contains(link) ? link : Trail().FirstOrDefault(tab => tab.Restorable(link, open));
 
     /// <summary>
     /// What the tab looked like when an FK jump opened it as a preview (WP-90); null for a tab that stays. Not saved: after a

@@ -140,7 +140,7 @@ public sealed class PreviewTabsTests : IAsyncDisposable
 
     /// <summary>
     /// The trail lists the whole chain; a link two steps back goes back on the tab's place, and "Forward" then walks the chain
-    /// again step by step. A link whose tab was closed is shown but leads nowhere.
+    /// again step by step. A link replaced on another tab's place goes back there; a link whose tab was closed is shown but leads nowhere.
     /// </summary>
     [Fact]
     public async Task The_trail_brings_back_a_replaced_link_and_shows_a_closed_one_as_unreachable()
@@ -161,9 +161,20 @@ public sealed class PreviewTabsTests : IAsyncDisposable
         _app.Shell.GoForward();
         Assert.Equal([kunden, back], Tabs(scope));
 
+        // E2E: from the tab the jumps started at, a link replaced on another tab's place goes back there
+        _app.Shell.GoBack();
+        _app.Shell.GoBack();
+        _app.Shell.GoBack();
+        Assert.Equal([kunden, auftrag], Tabs(scope));
+        Assert.Same(auftrag, kunden.PlaceOf(position, Tabs(scope)));
+        _app.Shell.GoToTrailLink(kunden, position);
+        Assert.Equal([kunden, position], Tabs(scope));
+        Assert.Same(position, _app.Shell.ActiveTab);
+
         _app.Shell.CloseTab(kunden);
-        Assert.False(back.IsReachable(kunden, Tabs(scope)));
-        Assert.True(back.IsReachable(auftrag, Tabs(scope)));
+        Assert.False(position.IsReachable(kunden, Tabs(scope)));
+        Assert.True(position.IsReachable(auftrag, Tabs(scope)));
+        Assert.True(position.IsReachable(back, Tabs(scope)));
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
