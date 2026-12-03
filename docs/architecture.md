@@ -31,9 +31,9 @@ record ConnectionProfile(
 ### 1.2 Workspace
 ```csharp
 record Workspace(Guid Id, Guid ConnectionId, string Name) {   // z. B. "Bug 3711", max. 40 Zeichen
-    string Notes;                                    // Freitext (noch ohne UI)
+    string Notes;                                    // WP-39: Freitext, höchstens 2000 Zeichen (Workspace-Übersicht)
     IReadOnlyList<TabState> Tabs; int ActiveTabIndex;
-    bool IsOpen; int Order; DateTimeOffset LastActive;
+    bool IsOpen; bool IsPinned; int Order; DateTimeOffset LastActive;   // IsPinned: WP-39
     DataDiffState? DataDiff;                         // WP-44: Startpunkt (SCN, Zeit, WP-78: Datenbank) und Tabellen mit Filter
 }
 record TabState(TableRef Table, TabMode Mode, FilterRows, AppliedFilters, Sorts, int? FirstVisibleRow) { Pinned, PinnedColumns, OriginTab, Preset, Form, ResultPins, Design, PathTarget, TimeTravel, SqlCondition }
@@ -62,6 +62,9 @@ record TabState(TableRef Table, TabMode Mode, FilterRows, AppliedFilters, Sorts,
 - Werte auf der Platte (Entscheidung des Nutzers, Gesamt-Review 3.31.0, A40): Auf Prod enthält das Log weder Bind-Werte noch Text-Literale des Statements (`SqlRedaction.WithoutLiterals`, Gesamt-Review 3.40.0, SE-6; die Fehlermeldung bleibt, auch ein `RAISE_APPLICATION_ERROR`-Text), der SQL-Verlauf keine Bind- und Variablenwerte (Literale bleiben: Er ist zum erneuten Ausführen da und liegt lokal wie die Workspace-Dateien). Passwörter nirgends (`SqlRedaction.Redact`), auch nicht im Fehlerdialog und dessen Kopie; dessen Bind-Werte maskiert die Verbindung, auf der das Statement lief (A8). Die Workspace-Dateien dagegen halten den Arbeitsstand wie ein offenes Dokument – SQL-Text samt Literalen, Filter- und Variablenwerte –, auch auf Prod; sie liegen nur im Datenordner des Nutzers.
 - Beim Verbinden: offene Workspaces laden, der zuletzt aktive wird aktiv; ist keiner offen, wird der zuletzt benutzte wieder geöffnet, sonst „Workspace 1“ angelegt. Der letzte offene Workspace lässt sich nicht schließen. Gelöscht werden nur geschlossene Workspaces; das Löschen einer Verbindung löscht ihre Workspaces mit.
 - Tabellen, die beim Wiederherstellen nicht mehr im Schema sind (gelöscht, Synonym weg), werden still verworfen.
+- Angeheftete Workspaces (WP-39, Entscheidung des Nutzers 2026-11-12: fester Platz vorn und Rückfrage beim Schließen, keine Sperre): `WorkspaceManager.OpenOrdered` stellt sie vor die übrigen, je Gruppe nach `Order`; Anheften setzt den Workspace ans Ende der angehefteten, Lösen an den Anfang der übrigen (`SetPinned`). Schließen fragt bei einem angehefteten Workspace (`WorkspaceLifecycle.RequestCloseWorkspaceAsync` → `ConfirmClosePinned`, Dialog im `DialogHost`), auch per Mittelklick. „Beim Verbinden mit öffnen“ (Variante c) entfällt: Offene Workspaces kommen beim Verbinden ohnehin wieder.
+- Workspace-Übersicht (WP-39): ein Panel des Docks (`DockPanel.Workspaces`, `Shell/WorkspaceOverview`) für die angezeigte Verbindung – je Workspace Platz und Taste, Tabs (ein Klick wählt den Tab in seinem Workspace, `ShellState.SelectInWorkspace`, und wechselt dorthin; ein geschlossener Workspace öffnet dabei), offene Transaktion, zuletzt benutzt und `Notes` (gespeichert über `WorkspaceManager.SetNotes`, gesammelt nach 1 s). Geschlossene Workspaces stehen darunter, mit Öffnen und Löschen. Vorschlag (nicht bestätigt): Notizen höchstens 2000 Zeichen; nur die angezeigte Verbindung; keine eigene Rückfrage beim Löschen eines geschlossenen angehefteten Workspaces (die Lösch-Rückfrage gilt für alle).
+- Transaktion am Chip (WP-39, Nutzer 2026-11-19): Ein Workspace mit nicht committeter Arbeit zeigt einen Punkt (ausstehend bzw. geschrieben) und, sobald eine Schreibtransaktion läuft, ihr Alter („12 min“, `TransactionAge`, auch Statusleiste und Übersicht); über 10 min warnt die Farbe. Der Verbindungs-Umschalter nennt je offener Verbindung die älteste Schreibtransaktion ihrer Workspaces. Die Lese-Momentaufnahme eines gesperrten Workspaces zählt nicht (sie hält keine Sperren).
 
 ### 1.3 Schema
 ```csharp
@@ -250,6 +253,8 @@ Eine Aktion im Grid (`ShortcutScope.Grid`, `GridAndForm`) bekommt nie Ctrl+C –
 
 **Neue Aktionen bekommen keine Standardtaste** (Entscheidung des Nutzers, nach 3.20; `Default` = null): Eine gespeicherte Taste einer anderen Aktion könnte schon darauf liegen, und bei doppelter Belegung gewinnt die erste Definition – die neue Vorgabe würde dem Nutzer seine Taste stillschweigend wegnehmen. Der Nutzer vergibt die Taste selbst. Die Standardtasten bis 3.20 bleiben, wie sie sind.
 
+**Ausnahme: nachgebende Standardtasten** (WP-39, ADR 0056, Entscheidung des Nutzers 2026-11-12): Ctrl+1 … Ctrl+9 wechseln zum n-ten offenen Workspace. Eine solche Vorgabe (`ShortcutDefinition.Yields`) gilt nur, solange die Taste frei ist – hat der Nutzer sie einer anderen Aktion oder einer Verbindung gegeben, bleibt sie dort, und der Wechsel bleibt ohne Taste (`ShortcutMap.HasYielded`). „Alles zurücksetzen“ nimmt einer Verbindung ihre Taste nicht (`Defaults` ohne nachgebende Vorgaben). Weitere Ausnahmen nur mit Entscheidung des Nutzers.
+
 | Taste (Standard) | Aktion | Version |
 |---|---|---|
 | Ctrl+Shift+O | Verbindungs-Umschalter öffnen | v1 |
@@ -275,6 +280,8 @@ Eine Aktion im Grid (`ShortcutScope.Grid`, `GridAndForm`) bekommt nie Ctrl+C –
 | Ctrl+Z / Ctrl+Y | Im Grid: ausstehende Bearbeitung zurücknehmen / wiederholen, Zelle für Zelle. Nur lokal (`grid.js` über `shortcuts.js setLocal`) | WP-30 |
 | Ctrl+Shift+U | Offene Änderungen im Dock rechts zeigen/ausblenden | WP-30 |
 | – (frei belegbar) | Spalten-Inspektor im Dock rechts zeigen/ausblenden | WP-92 |
+| – (frei belegbar) | Workspace-Übersicht im Dock rechts zeigen/ausblenden; auch im Menü „⋯“ eines Workspace-Chips | WP-39 |
+| Ctrl+1 … Ctrl+9 (nachgebend) | Zum n-ten offenen Workspace der angezeigten Verbindung wechseln, in der Reihenfolge der Leiste (angeheftete zuerst); zeigt den Explorer, auch von einer Seite wie den Einstellungen. Ohne Workspace an der Stelle passiert nichts. Nicht in der Befehlspalette | WP-39 |
 | Ctrl+Shift+L | Neue LINQ-Konsole (mit verknüpftem C#-Projekt); im LINQ-Tab führen Ctrl+Enter und F5 aus, Ctrl+F sucht im Editor, Ctrl+Leertaste schlägt Member/Typen vor (3.5) | 2.3 |
 | Ctrl+Shift+Q | Neuer SQL-Editor; im SQL-Tab führen Ctrl+Enter und F5 das Statement am Cursor aus, Ctrl+F sucht, Ctrl+Leertaste schlägt Tabellen/Spalten vor | 3.2 |
 | Alt+X | Im SQL-Tab: das ganze Skript (bzw. die markierten Statements) nacheinander ausführen | 3.3 |

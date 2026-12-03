@@ -30,8 +30,15 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   it stays on top of the explorer's list – on every connection that has an object of that name.
 - Drag tabs into the order you like; many tabs in one row that scrolls sideways or in several rows (*Settings ›
   Appearance*).
+- **Workspaces** – each with its own session and transaction – sit as chips above the tabs. **Pin** the ones you keep
+  coming back to: they stay in front, and closing one asks first. <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd>
+  switch to the first to ninth workspace in the bar's order – unless you gave one of these keys to something else. A dot
+  on a chip shows uncommitted work, with the age of the open transaction ("● 12 min", in warning colour after ten
+  minutes); the connection switcher shows the oldest per connection.
+- **Workspace overview** in the dock: every workspace of the connection with its tabs, open transaction, last use and
+  notes of your own – click a tab to go there, and switch, reopen, pin, close or delete from the same place.
 - **Dock on the right**: a bar at the right edge opens one side panel at a time – the column inspector, the form, the
-  open changes or the help. It belongs to the window: it stays open when you switch tabs and shows the active tab's row
+  open changes, the workspace overview or the help. It belongs to the window: it stays open when you switch tabs and shows the active tab's row
   and column.
 - **Column inspector**: the column of the focused cell at a glance – type, C# property, comment, the row's value with its
   name, the relationships it is part of, every index with the column's place in it (and a warning when none starts with
@@ -411,6 +418,7 @@ The defaults – every one of them can be changed under *Settings › Shortcuts*
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Switch connection |
 | <kbd>Alt</kbd>+<kbd>O</kbd> | Back to the previous open connection (it stays connected in the background) |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd> | Switch to the first to ninth workspace (pinned first); a key you gave to another action or a connection stays there |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Apply filters · run the statement at the cursor (SQL) · run the code (LINQ) |
 | <kbd>F5</kbd> | Refresh |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find a column · search in the editor |
