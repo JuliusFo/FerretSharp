@@ -373,7 +373,8 @@ changes, and a new build is picked up automatically:
   (at most 500 rows), a count, the estimated plan of a query and – not on Production and not where columns are hidden – a
   plain query of its own, all on a read-only session of its own, never in your transaction; enum and bool values come as the grid shows them, every
   value and answer has a size limit. Columns you list under *Hidden from agents* (`*.EMAIL`, `CUSTOMER.IBAN`) never
-  reach it: reading a table leaves them out, and that connection has no free queries. It reaches FerretSharp through
+  reach it: reading a table leaves them out, and that connection has no free queries (a view under another name still
+  shows the value – hide its column as well). It reaches FerretSharp through
   `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
   how many agents are connected.
 
