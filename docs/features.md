@@ -33,7 +33,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Workspaces** – each with its own session and transaction – sit as chips above the tabs. **Pin** the ones you keep
   coming back to: they stay in front, and closing one asks first. <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd>
   switch to the first to ninth workspace in the bar's order – unless you gave one of these keys to something else. A dot
-  on a chip shows uncommitted work, with the age of the open transaction ("● 12 min", in warning colour after ten
+  on a chip shows uncommitted work, with the age of the open transaction ("● 12 min", in warning color after ten
   minutes); the connection switcher shows the oldest per connection.
 - **Workspace overview** in the dock: every workspace of the connection with its tabs, open transaction, last use and
   notes of your own – click a tab to go there, and switch, reopen, pin, close or delete from the same place.

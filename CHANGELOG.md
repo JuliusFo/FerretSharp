@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Pinned workspaces and a workspace overview (WP-39):
   - Pin a workspace from its chip's *⋯* menu: pinned workspaces stand first on the bar with a pin, and closing one (✕ or middle click) asks first.
   - <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd> switch to the first to ninth workspace in the bar's order, also from a page like the settings. A key you already gave to another action or a connection stays there; the switch then has none (*Settings › Shortcuts*).
-  - A dot on a workspace chip shows uncommitted work, with the age of the open transaction ("● 12 min", in warning colour after ten minutes); the connection switcher shows the oldest transaction of each open connection.
+  - A dot on a workspace chip shows uncommitted work, with the age of the open transaction ("● 12 min", in warning color after ten minutes); the connection switcher shows the oldest transaction of each open connection.
   - *Workspaces* in the dock on the right: every workspace of the connection with its tabs, open transaction, last use and notes of your own – a click on a tab goes there, and you can switch, reopen, pin, close or delete from the same place.
 
 ### Changed
