@@ -857,7 +857,7 @@
     private Task CloseTabsAfterErrorAsync() =>
         _lifecycle.GuardAsync(ShellText.Shell_CloseTabs, _state.ActiveWorkspace is { } active ? [active] : [], () =>
         {
-            _state.CloseAllTabs();
+            _state.CloseAllTabs(remember: false);
             _errorBoundary?.Recover();
             return Task.CompletedTask;
         });

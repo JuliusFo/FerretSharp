@@ -59,6 +59,35 @@ public sealed class ReopenClosedTabTests : IAsyncDisposable
         Assert.False(_app.Shell.CanReopenClosedTab);
     }
 
+    /// <summary>
+    /// Review of WP-90: a tab and the tab it jumped from, closed together, lead back to each other once reopened – in either
+    /// order – not to the old tabs out of the bar.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reopened_tabs_lead_back_to_each_other(bool originFirst)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var jump = _app.Shell.Jump(TestApp.Kunden, [FilterCondition.Of("ID", FilterOperator.Equals, "1")], keepOpen: true)!;
+
+        if (originFirst)
+        {
+            _app.Shell.CloseTab(jump); // closed first, comes back last
+        }
+
+        _app.Shell.CloseAllTabs();
+        var first = Assert.IsType<TableTab>(_app.Shell.ReopenClosedTab());
+        var second = Assert.IsType<TableTab>(_app.Shell.ReopenClosedTab());
+        var (origin, reopened) = originFirst ? (first, second) : (second, first);
+
+        Assert.Empty(origin.AppliedFilters);
+        Assert.NotSame(kunden, origin);
+        Assert.Same(origin, reopened.Origin);
+        Assert.Same(origin, reopened.BackTarget(_app.WorkspaceOf(scope).Tabs));
+    }
+
     [Fact]
     public async Task A_workspace_remembers_only_its_last_closed_tabs()
     {

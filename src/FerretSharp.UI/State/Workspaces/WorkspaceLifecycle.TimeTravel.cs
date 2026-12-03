@@ -144,7 +144,7 @@ public sealed partial class WorkspaceLifecycle
         tab.PointChecked = true;
         if (TimePoints.Mismatch(at.Scn, at.Database, point) is { } why)
         {
-            shell.CloseTab(tab);
+            shell.CloseTab(tab, remember: false);
             shell.Notify(why);
         }
     }

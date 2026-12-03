@@ -39,7 +39,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
             return;
         }
 
-        _closed.Add(new ClosedTab(tab.Save(Tabs), index, (tab as TableTab)?.Origin));
+        _closed.Add(new ClosedTab(tab, tab.Save(Tabs), index, (tab as TableTab)?.Origin));
         if (_closed.Count > ClosedLimit)
         {
             _closed.RemoveAt(0);
@@ -58,10 +58,46 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         _closed.RemoveAt(_closed.Count - 1);
         return last;
     }
+
+    /// <summary>
+    /// A reopened tab stands in for the closed one in the chains of FK jumps (review of WP-90): open tabs and closed ones
+    /// that came from it lead back to the new tab, not to the old object out of the bar.
+    /// </summary>
+    public void Reopened(WorkspaceTab closed, WorkspaceTab reopened)
+    {
+        if (closed is not TableTab old || reopened is not TableTab now)
+        {
+            return;
+        }
+
+        foreach (var tab in TableTabs)
+        {
+            if (tab.Origin == old)
+            {
+                tab.Origin = now;
+            }
+
+            if (tab.Forward == old)
+            {
+                tab.Forward = now;
+            }
+        }
+
+        for (var i = 0; i < _closed.Count; i++)
+        {
+            if (_closed[i].Origin == old)
+            {
+                _closed[i] = _closed[i] with { Origin = now };
+            }
+        }
+    }
 }
 
-/// <summary>A closed tab (WP-90): its saved state, its place in the bar, and – for a table tab – the tab it was opened from by an FK jump.</summary>
-public sealed record ClosedTab(Core.Workspaces.TabState State, int Index, TableTab? Origin);
+/// <summary>
+/// A closed tab (WP-90): the tab itself (to put the reopened one in its place in the jump chains), its saved state, its place
+/// in the bar, and – for a table tab – the tab it was opened from by an FK jump.
+/// </summary>
+public sealed record ClosedTab(WorkspaceTab Tab, Core.Workspaces.TabState State, int Index, TableTab? Origin);
 
 /// <summary><see cref="Reload"/>: fetch the loaded rows again in place (after writing) – unlike <see cref="Refresh"/>, which starts at the top.</summary>
 public enum TabCommand { ApplyFilters, Refresh, FindColumn, Reload, RunScript, FocusRow, InsertScript, SaveScript, ToggleCondition, KeepResult, RunFromCell }

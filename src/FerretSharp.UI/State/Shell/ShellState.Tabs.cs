@@ -899,7 +899,11 @@ public sealed partial class ShellState
     }
 
     /// <summary>Closes a tab of any open workspace (an error in a background connection's tab offers to close it too).</summary>
-    public void CloseTab(WorkspaceTab tab) => Set(() =>
+    /// <param name="remember">
+    /// False when the app closes it, not the user (a time travel point that does not fit, review of WP-90): it would only
+    /// close again after "Reopen closed tab".
+    /// </param>
+    public void CloseTab(WorkspaceTab tab, bool remember = true) => Set(() =>
     {
         if (FindWorkspace(tab.WorkspaceId) is not { } workspace)
         {
@@ -907,7 +911,11 @@ public sealed partial class ShellState
         }
 
         var index = workspace.Tabs.IndexOf(tab);
-        workspace.RememberClosed(tab);
+        if (remember)
+        {
+            workspace.RememberClosed(tab);
+        }
+
         workspace.Tabs.Remove(tab);
         StopWork(tab);
         if (workspace.ActiveTab == tab)
@@ -952,9 +960,10 @@ public sealed partial class ShellState
         workspace.ActiveTab?.Visited = true;
     });
 
-    public void CloseAllTabs() => Set(() =>
+    /// <param name="remember">False after an error of the tab bar (review of WP-90): reopening could bring the error back.</param>
+    public void CloseAllTabs(bool remember = true) => Set(() =>
     {
-        foreach (var tab in ActiveWorkspace?.Tabs.ToList() ?? [])
+        foreach (var tab in remember ? ActiveWorkspace?.Tabs.ToList() ?? [] : [])
         {
             ActiveWorkspace!.RememberClosed(tab);
         }
@@ -990,6 +999,8 @@ public sealed partial class ShellState
             {
                 table.Origin = closed.Origin;
             }
+
+            workspace.Reopened(closed.Tab, tab);
 
             Set(() =>
             {
