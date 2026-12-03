@@ -42,3 +42,9 @@ Review durch einen eigenen Agenten: kein S, ein M (Verdacht), sechs K. Entscheid
 7. K – Kein Komponententest für den Info-Block: **behoben** (`QueryDesignPanelTests.A_step_through_the_context_is_an_info_above_the_linq_not_in_the_warning_box`; `TestApp` liefert dafür die Spalten des Schemas aus den Tabellenstrukturen).
 
 Vorher schon da: `x.x.Nr` in „Kind einmal lesen“ bei einem Wurzelparameter `x` → Backlog.
+
+Zweite Runde über die Fixes: alle sieben abgedeckt, drei neue K-Punkte. Entscheidung des Nutzers: „Ja, beheben“.
+
+- A1 – Ein Schritt über den Context, dessen Bedingungen alle keine C#-Form haben, meldete trotzdem „gelesen über“: **behoben**, `Conditions` nimmt die Markierung zurück, wenn keine Bedingung im Code steht.
+- A2 – Die Schemaspalten der `TestApp` warfen bei doppelten Tabellennamen und kannten keinen Owner: **behoben** (nach Owner, die letzte Struktur gewinnt).
+- B – Eine Referenz-Navigation hinter einem Eltern-Schritt über den Context lief in keinem Test gegen Oracle: **ergänzt** (vierter Fall in `Chains_through_the_context_find_the_rows_of_the_sql`), grün.
