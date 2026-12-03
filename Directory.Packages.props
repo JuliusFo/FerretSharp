@@ -60,7 +60,7 @@
     <PackageVersion Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.8" />
   </ItemGroup>
 
-  <!-- FerretSharp as an MCP server for agents (WP-99, ADR 0057): the protocol SDK, only in FerretSharp.Mcp. -->
+  <!-- FerretSharp as an MCP server for agents (WP-99, ADR 0058): the protocol SDK, only in FerretSharp.Mcp. -->
   <ItemGroup Label="Mcp">
     <PackageVersion Include="ModelContextProtocol.Core" Version="2.4.0" />
   </ItemGroup>
