@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Security
+- CI jobs that never push (Linux, Windows, line endings) check out without persisting the workflow token in `.git/config`, so build and test code from packages can't read it.
+
 ### Internal
 - Component tests with bUnit (WP-96): the table picker's keyboard and focus, the Prod badge (a click only asks to unlock) and the settings page following changes while it is shown are now tested by rendering the components – checked by hand until now.
 
