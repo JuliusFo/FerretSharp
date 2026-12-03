@@ -360,6 +360,12 @@ public sealed record AppSettings
     /// </summary>
     public Workspaces.TabMode OpenView { get; init; } = Workspaces.TabMode.Data;
 
+    /// <summary>
+    /// An FK jump opens a preview tab (WP-90): the next jump out of it takes its place as long as it was not touched (filter,
+    /// sort, view, edit, pin, double click on its title). Ctrl+click opens a tab that stays. On by default (decision of the user).
+    /// </summary>
+    public bool PreviewTabs { get; init; } = true;
+
     /// <summary>When a newly opened table tab without filters reads its first rows; a restored tab reads them as before.</summary>
     public RowLoadMode LoadRows { get; init; } = RowLoadMode.Immediately;
 

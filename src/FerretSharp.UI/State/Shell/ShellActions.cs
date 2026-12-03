@@ -23,7 +23,8 @@ public sealed record ShellActionContext(
     bool CanGoBack,
     bool CanGoForward,
     bool PreviousConnection,
-    int OpenWorkspaces = 0);
+    int OpenWorkspaces = 0,
+    bool CanReopenClosedTab = false);
 
 /// <summary>
 /// When the global actions can run (WP-38): one rule for their shortcuts and the command palette, which greys out what
@@ -57,6 +58,7 @@ public static class ShellActions
             WithTab(context) ?? (context.ActiveTab is TableTab or SqlTab or LinqTab or PlSqlTab ? null : ShellText.Palette_NotInThisTab),
         ShortcutAction.RunScript or ShortcutAction.SaveScript or ShortcutAction.KeepResult => WithTab(context) ?? (context.ActiveTab is SqlTab ? null : ShellText.Palette_OnlyInSqlTab),
         ShortcutAction.DuplicateTab => WithTab(context) ?? (context.ActiveTab is TableTab ? null : ShellText.Palette_NotInThisTab),
+        ShortcutAction.ReopenClosedTab => InExplorer(context) ?? (context.CanReopenClosedTab ? null : ShellText.Palette_NoClosedTab),
         ShortcutAction.TimeTravel => WithTab(context)
             ?? (context.ActiveTab is TableTab table ? WorkspaceLifecycle.DataDiffUnavailable(table) : ShellText.Palette_NotInThisTab),
         ShortcutAction.ToggleCondition => WithTab(context)

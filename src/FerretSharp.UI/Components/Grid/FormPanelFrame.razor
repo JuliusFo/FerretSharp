@@ -188,7 +188,7 @@
     public IncomingCounts Incoming { get; set; } = null!;
 
     [Parameter]
-    public EventCallback<FkJump> OnJump { get; set; }
+    public EventCallback<FkJumpClick> OnJump { get; set; }
 
     private string FieldId(int column) => _idPrefix + column.ToString(CultureInfo.InvariantCulture);
 

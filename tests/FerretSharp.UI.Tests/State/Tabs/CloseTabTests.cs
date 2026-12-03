@@ -58,28 +58,24 @@ public sealed class CloseTabTests : IAsyncDisposable
         Assert.Equal([withForm], _app.WorkspaceOf(scope).Tabs.ToList<WorkspaceTab>());
     }
 
+    /// <summary>
+    /// WP-90 (decision of the user): the text of a SQL or LINQ tab comes back with "Reopen closed tab", so it closes without
+    /// asking; only keys its editor has not reported yet (the shortcut and the ✕ ask shortcuts.js) are asked about.
+    /// </summary>
     [Fact]
-    public async Task Sql_and_linq_tabs_with_text_ask_first_empty_ones_close()
+    public async Task Sql_and_linq_tabs_ask_only_for_keys_not_reported_yet()
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var sql = _app.Shell.OpenSql()!;
         var linq = _app.Shell.OpenLinq()!;
-        var empty = _app.Shell.OpenSql()!;
-        empty.Text = " \n ";
         sql.Text = "SELECT * FROM KUNDEN";
         linq.Code = "Kunden.Take(10)";
 
-        _app.Lifecycle.CloseTab(empty);
-        Assert.Null(_app.Lifecycle.ConfirmCloseTab);
-
-        _app.Lifecycle.CloseTab(linq);
+        _app.Lifecycle.CloseTab(linq, cellEditing: true);
         Assert.Equal(new CloseTabQuestion(linq, CloseTabLoss.EditorText), _app.Lifecycle.ConfirmCloseTab);
         _app.Lifecycle.CancelConfirmation();
 
         _app.Lifecycle.CloseTab(sql);
-        Assert.Equal(new CloseTabQuestion(sql, CloseTabLoss.EditorText), _app.Lifecycle.ConfirmCloseTab);
-        _app.Lifecycle.CloseTabConfirmed(sql);
-
         Assert.Null(_app.Lifecycle.ConfirmCloseTab);
         Assert.Equal([linq], _app.WorkspaceOf(scope).Tabs.ToList<WorkspaceTab>());
     }

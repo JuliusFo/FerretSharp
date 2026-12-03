@@ -17,6 +17,9 @@ public enum ShortcutAction
     /// <summary>A second tab of the active table tab's table with its filters (WP-70); no default key. Stored by name: the place is free.</summary>
     DuplicateTab,
 
+    /// <summary>The last tab closed in the active workspace, with its state (WP-90); no default key. Stored by name: the place is free.</summary>
+    ReopenClosedTab,
+
     /// <summary>The active tab's table or PL/SQL unit in the explorer list (WP-70); no default key.</summary>
     RevealInExplorer,
 
@@ -153,6 +156,7 @@ public sealed class ShortcutMap
         new(ShortcutAction.CloseAllTabs, SettingsText.GroupNavigation, SettingsText.ActionCloseAllTabs, null, ShortcutScope.Global, SettingsText.HintCloseTabs),
         new(ShortcutAction.PinTab, SettingsText.GroupNavigation, SettingsText.ActionPinTab, null, ShortcutScope.Global, SettingsText.HintPinTab),
         new(ShortcutAction.DuplicateTab, SettingsText.GroupNavigation, SettingsText.ActionDuplicateTab, null, ShortcutScope.Global, SettingsText.HintDuplicateTab),
+        new(ShortcutAction.ReopenClosedTab, SettingsText.GroupNavigation, SettingsText.ActionReopenClosedTab, null, ShortcutScope.Global, SettingsText.HintReopenClosedTab),
         new(ShortcutAction.RevealInExplorer, SettingsText.GroupNavigation, SettingsText.ActionRevealInExplorer, null, ShortcutScope.Global, SettingsText.HintRevealInExplorer),
         new(ShortcutAction.SchemaSynonyms, SettingsText.GroupNavigation, SettingsText.ActionSchemaSynonyms, null, ShortcutScope.Global, SettingsText.HintSchemaSynonyms),
         new(ShortcutAction.SchemaGrants, SettingsText.GroupNavigation, SettingsText.ActionSchemaGrants, null, ShortcutScope.Global, SettingsText.HintSchemaGrants),

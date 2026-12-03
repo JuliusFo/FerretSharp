@@ -39,7 +39,7 @@ public sealed class ShellActionsTests
     [Fact]
     public void Every_listed_action_has_a_rule_and_runs_when_everything_is_there()
     {
-        var all = Ready with { LinkedProject = true, CanGoBack = true, CanGoForward = true, PreviousConnection = true };
+        var all = Ready with { LinkedProject = true, CanGoBack = true, CanGoForward = true, PreviousConnection = true, CanReopenClosedTab = true };
         WorkspaceTab[] tabs = [Table, new SqlTab(Workspace, "SQL 1")];
 
         Assert.All(ShellActions.InPalette, d => Assert.Contains(tabs, tab => ShellActions.Unavailable(d.Action, all with { ActiveTab = tab }) is null));

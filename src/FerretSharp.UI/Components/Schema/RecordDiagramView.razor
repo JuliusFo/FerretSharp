@@ -68,7 +68,7 @@
                         @if (p.TooMany && JumpOf(p) is { IsAvailable: true } jump)
                         {
                             <button class="btn small" title="@TextFormat.Format(SchemaViewText.Records_ShowInTabTitle, Label(jump.Table))"
-                                    @onclick="() => Shell.OpenFiltered(FkTargets.SummaryOf(Active, jump.Table), jump.Filters)">@SchemaViewText.Records_ShowInTab</button>
+                                    @onclick="e => Shell.Jump(FkTargets.SummaryOf(Active, jump.Table), jump.Filters, e.CtrlKey)">@SchemaViewText.Records_ShowInTab</button>
                         }
                     </li>
                 }
@@ -504,7 +504,7 @@
         if (State.Diagram?.DetailsOf(node.Table) is { } details && State.Diagram.RowOf(node) is { } row
             && FkNavigation.KeyFilters(details, [row], details.PrimaryKey, details.PrimaryKey) is { Unavailable: null } key)
         {
-            Shell.OpenFiltered(FkTargets.SummaryOf(Active, node.Table), key.Filters);
+            Shell.Jump(FkTargets.SummaryOf(Active, node.Table), key.Filters);
         }
     }
 

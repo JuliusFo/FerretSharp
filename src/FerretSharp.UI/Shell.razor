@@ -541,7 +541,8 @@
         CanGoBack: _state.BackTarget() is not null,
         CanGoForward: _state.ForwardTarget() is not null,
         PreviousConnection: Hub.Previous is { } previous && Hub.Open.Contains(previous),
-        OpenWorkspaces: Active.IsConnected ? Shown.Workspaces.Open.Count : 0);
+        OpenWorkspaces: Active.IsConnected ? Shown.Workspaces.Open.Count : 0,
+        CanReopenClosedTab: _state.CanReopenClosedTab);
 
     /// <summary>
     /// Runs a global action from its shortcut or the command palette (WP-38); one that cannot run now does nothing – the
@@ -586,10 +587,10 @@
                 _state.RequestTabCommand(TabCommand.ToggleCondition);
                 break;
             case ShortcutAction.Back:
-                _state.GoBack();
+                _state.GoBack(cellEditing);
                 break;
             case ShortcutAction.Forward:
-                _state.GoForward();
+                _state.GoForward(cellEditing);
                 break;
             case ShortcutAction.CloseTab when _state.ActiveTab is { } tab:
                 _lifecycle.CloseTab(tab, cellEditing);
@@ -602,6 +603,9 @@
                 break;
             case ShortcutAction.DuplicateTab when _state.ActiveTab is TableTab tab:
                 _state.DuplicateTab(tab);
+                break;
+            case ShortcutAction.ReopenClosedTab:
+                _state.ReopenClosedTab();
                 break;
             case ShortcutAction.TimeTravel when _state.ActiveTab is TableTab tab && WorkspaceLifecycle.DataDiffUnavailable(tab) is null:
                 _state.AskTimeTravel(tab);
@@ -853,7 +857,7 @@
     private Task CloseTabsAfterErrorAsync() =>
         _lifecycle.GuardAsync(ShellText.Shell_CloseTabs, _state.ActiveWorkspace is { } active ? [active] : [], () =>
         {
-            _state.CloseAllTabs();
+            _state.CloseAllTabs(remember: false);
             _errorBoundary?.Recover();
             return Task.CompletedTask;
         });

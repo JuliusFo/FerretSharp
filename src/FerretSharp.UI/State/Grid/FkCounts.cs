@@ -231,5 +231,5 @@ public static class FkTargets
     public static string Tooltip(FkJump jump) =>
         ColumnFacts.Title(jump.ForeignKey) +
         (jump.SkippedNote is { } skipped ? Environment.NewLine + skipped + "." : "") +
-        (jump.Unavailable is { } reason ? Environment.NewLine + reason : "");
+        (jump.Unavailable is { } reason ? Environment.NewLine + reason : Environment.NewLine + GridText.FkJump_KeepOpenHint); // WP-90
 }
