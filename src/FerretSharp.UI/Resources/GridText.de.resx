@@ -1576,6 +1576,6 @@
     <value>Gehe zu {0}</value>
   </data>
   <data name="Trail_Closed" xml:space="preserve">
-    <value>{0} – geschlossen</value>
+    <value>{0} – nicht mehr offen</value>
   </data>
 </root>

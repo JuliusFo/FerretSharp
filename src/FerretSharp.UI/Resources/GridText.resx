@@ -1998,7 +1998,7 @@
     <comment>Tooltip of a link of the FK jump trail (WP-90); {0} = table with its filters</comment>
   </data>
   <data name="Trail_Closed" xml:space="preserve">
-    <value>{0} – closed</value>
-    <comment>Tooltip of a link of the FK jump trail whose tab was closed (WP-90); {0} = table with its filters</comment>
+    <value>{0} – no longer open</value>
+    <comment>Tooltip of a link of the FK jump trail that leads nowhere: its tab was closed, or replaced on a place outside the trail (WP-90, review); {0} = table with its filters</comment>
   </data>
 </root>
