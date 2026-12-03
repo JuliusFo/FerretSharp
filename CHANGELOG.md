@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+- After the page reloaded itself following a crash of its renderer, no tab opened any more (*+ SQL*, opening a table) and the tabs open before were gone. The page now takes over the open connections with their workspaces and tabs.
+
 ### Security
 - CI jobs that never push (Linux, Windows, line endings) check out without persisting the workflow token in `.git/config`, so build and test code from packages can't read it.
 

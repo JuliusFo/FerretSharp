@@ -381,6 +381,18 @@
         Shortcuts.Changed += OnShortcutsChanged;
         Settings.Changed += OnSettingsChanged;
         KeepAlive.Start();
+
+        // After the page was loaded anew (WebViewCrashGuard), the connections are still open in the singleton hub and
+        // report no change: take them over now – without this the new state had no workspace, and "+ SQL" or opening a
+        // table did nothing. Before the first await: Blazor renders there, and the explorer (drawn from Hub.Open) would
+        // take clicks without an active workspace. The page shows the explorer again, the new state starts on the
+        // connections. On a normal start the hub is empty and this does nothing.
+        if (Hub.Current is not null)
+        {
+            _state.ShowExplorer();
+        }
+
+        OnHubChanged();
         if (Settings.StartupNotice is { } notice)
         {
             _state.Notify(SettingsViewText.Settings_NotRead, [notice]); // the settings file could not be read (R4a); a warning stays longer
