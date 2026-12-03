@@ -32,7 +32,11 @@
         }
 
         <h3 class="changes-section">@ShellText.Agents_Released</h3>
-        @{ var released = Connections.Open.Where(c => c.Profile.AgentAccess != AgentAccess.Off).Select(c => c.Profile.Name).ToList(); }
+        @{
+            var released = Connections.Open.Where(c => c.Profile.AgentAccess != AgentAccess.Off)
+                .Select(c => $"{c.Profile.Name} ({(c.Profile.AgentAccess == AgentAccess.Data ? ConnectionViewText.ConnectionDialog_AgentsData : ConnectionViewText.ConnectionDialog_AgentsSchema)})")
+                .ToList();
+        }
         @if (released.Count == 0)
         {
             <p class="changes-empty">@ShellText.Agents_NoneReleased</p>

@@ -713,4 +713,22 @@
   <data name="ConnectionDialog_AgentsProd" xml:space="preserve">
     <value>Production: an agent sees the structure of this database and the source of its PL/SQL, and its answers go to the agent's model provider. Release it only if that is allowed for this database.</value>
   </data>
+  <data name="ConnectionDialog_AgentsData" xml:space="preserve">
+    <value>Schema and data</value>
+  </data>
+  <data name="ConnectionDialog_AgentsDataHint" xml:space="preserve">
+    <value>Schema and data: also rows – read through filters, counted, and (not on Prod) free queries – on a read-only session of their own, never in your transaction.</value>
+  </data>
+  <data name="ConnectionDialog_AgentsProdData" xml:space="preserve">
+    <value>Production: an agent reads rows of this database, and they go to the agent’s model provider. Free queries stay off on Prod. Release it only if that is allowed for this data.</value>
+  </data>
+  <data name="ConnectionDialog_AgentHidden" xml:space="preserve">
+    <value>Hidden from agents</value>
+  </data>
+  <data name="ConnectionDialog_AgentHiddenPlaceholder" xml:space="preserve">
+    <value>e.g. *.EMAIL, CUSTOMER.IBAN, *.PASSWORD*</value>
+  </data>
+  <data name="ConnectionDialog_AgentHiddenHint" xml:space="preserve">
+    <value>Columns an agent never reads, one per line: COLUMN, TABLE.COLUMN or OWNER.TABLE.COLUMN, * for any characters. Reading a table leaves them out entirely; a free query that names one is refused – a tripwire, not a guarantee (a view under another name still shows the value).</value>
+  </data>
 </root>

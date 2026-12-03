@@ -5,8 +5,9 @@ using FerretSharp.Core.Connections;
 namespace FerretSharp.UI.State;
 
 /// <summary>
-/// The open connections for the agent tools (WP-99): what each scope already loaded – schema, C# model, code use. Read on a
-/// pool thread; the hub's list is copied under its lock, the rest are properties that are replaced whole.
+/// The open connections for the agent tools (WP-99): what each scope already loaded – schema, C# model, code use – and the
+/// rows over the agents' own session (M2). Read on a pool thread; the hub's list is copied under its lock, the rest are
+/// properties that are replaced whole.
 /// </summary>
 public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved, ReportExceptionSource exceptions) : IAgentConnections
 {
@@ -17,14 +18,15 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
             .Select(scope =>
             {
                 var profile = scope.Active.Profile!;
-                profile = profile with { AgentAccess = Access(profile) };
+                profile = profile with { AgentAccess = Access(profile), AgentHiddenColumns = Hidden(profile) };
                 return new AgentConnection(
                     profile,
                     scope.Active.IsConnected ? scope.Active.Schema : null,
                     scope.Active.ServerVersion,
                     scope.Models.Mapping,
                     profile.ClrProject is null ? null : ct => scope.Usage.EnsureAsync(ct),
-                    () => exceptions.For(profile).Exceptions);
+                    () => exceptions.For(profile).Exceptions,
+                    scope.Active.IsConnected ? scope.Active.AgentRows : null);
             }),
     ];
 
@@ -38,4 +40,11 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
         var stored = saved.Profiles.FirstOrDefault(p => p.Id == open.Id)?.AgentAccess ?? AgentAccess.Off;
         return stored < open.AgentAccess ? stored : open.AgentAccess;
     }
+
+    /// <summary>
+    /// The columns hidden from agents in the open and the saved profile together (WP-99 M2): a pattern added in the dialog
+    /// applies at once, also while the open connection keeps its profile.
+    /// </summary>
+    private string? Hidden(ConnectionProfile open) =>
+        AgentHiddenColumns.Union(open.AgentHiddenColumns, saved.Profiles.FirstOrDefault(p => p.Id == open.Id)?.AgentHiddenColumns);
 }

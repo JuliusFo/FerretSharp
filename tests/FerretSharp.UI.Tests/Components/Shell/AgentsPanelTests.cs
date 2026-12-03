@@ -47,7 +47,7 @@ public sealed class AgentsPanelTests : ComponentTest
         Assert.Contains(ShellText.Agents_NoneReleased, panel.Markup, StringComparison.Ordinal);
 
         await App.OpenAsync(profile);
-        panel.WaitForAssertion(() => Assert.Equal("erp-test", panel.Find(".agents-released").TextContent));
+        panel.WaitForAssertion(() => Assert.Equal($"erp-test ({ConnectionViewText.ConnectionDialog_AgentsSchema})", panel.Find(".agents-released").TextContent));
 
         await App.Connections.SaveAsync(profile with { AgentAccess = AgentAccess.Off }, null, Ct);
         panel.WaitForAssertion(() => Assert.Empty(panel.FindAll(".agents-released")));
