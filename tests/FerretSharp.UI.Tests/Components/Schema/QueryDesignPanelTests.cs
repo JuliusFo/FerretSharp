@@ -1,9 +1,12 @@
 using Bunit;
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Relations;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Components.Schema;
+using FerretSharp.Testing;
 using FerretSharp.UI.State;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace FerretSharp.UI.Tests.Components.Schema;
 
@@ -38,4 +41,58 @@ public sealed class QueryDesignPanelTests : ComponentTest
         Assert.Equal(editor.Notes, box.QuerySelectorAll("p span").Select(s => s.TextContent));
         Assert.NotEmpty(editor.Notes);
     }
+
+    /// <summary>
+    /// WP-98 (review, 7): a step read through the context is an info above the code, not a warning – the warning box stays
+    /// for what is missing.
+    /// </summary>
+    [Fact]
+    public async Task A_step_through_the_context_is_an_info_above_the_linq_not_in_the_warning_box()
+    {
+        var auftrag = new TableSummary(TestApp.Kunden.Owner, "AUFTRAG", TableKind.Table);
+        var relation = new ForeignKeyInfo("FK_AUFTRAG_KUNDE", auftrag.Ref, ["KUNDE_ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared);
+        var auftragDetails = new TableDetails(auftrag, [Column("ID"), Column("KUNDE_ID")], ["ID"], [], false);
+        App.Tables = [TestApp.Kunden, auftrag];
+        App.ForeignKeys = [relation];
+        App.KundenDetails = new TableDetails(TestApp.Kunden, [Column("ID"), Column("NAME")], ["ID"], [], false);
+        App.OtherDetails["AUFTRAG"] = auftragDetails;
+
+        using var folder = new TestFolder();
+        var file = folder.Combine("shop.ferretmodel.json");
+        static PropertyExport Property(string name, string column) => new(name, "int", false, false, column, null, null, null, false, null);
+        var model = new ModelExport(1, "8.0.0", "Shop.Data.ShopContext", "options", null,
+        [
+            new EntityExport("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
+                [Property("Id", "ID"), Property("KundeId", "KUNDE_ID")], ["Id"], [new(["KundeId"], "Shop.Kunde", ["Id"], null, null, false)], "Auftraege"),
+            new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+                [Property("Id", "ID"), Property("Name", "NAME")], ["Id"], [], "Kunden"),
+        ]);
+        await ModelFile.WriteAsync(file, model, new ModelFileOrigin("Shop.Data", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+
+        var scope = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Dev) with { ClrModelFile = file });
+        await Wait.UntilAsync(() => scope.Presentations.Mapping is not null, "the model file is loaded");
+        var tab = new TableTab(Guid.NewGuid(), auftrag);
+        var editor = new QueryDesignEditor(tab);
+        editor.Load(new RelationGraph([relation]));
+        editor.ToggleEdge(relation);
+        editor.Loaded(auftragDetails);
+        editor.Loaded(App.KundenDetails);
+        editor.ToggleColumn(editor.Design!.Nodes[1], "NAME");
+
+        var panel = Render<QueryDesignPanel>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Models)
+            .AddCascadingValue(scope.Presentations)
+            .Add(c => c.Editor, editor)
+            .Add(c => c.Tab, tab));
+        await panel.FindAll("[role=tab]").Single(b => b.TextContent == "LINQ").ClickAsync(new MouseEventArgs());
+
+        var info = panel.Find(".query-dock-body .query-joins");
+        Assert.Contains("db.Kunden", info.TextContent, StringComparison.Ordinal);
+        Assert.Empty(panel.FindAll(".query-dock-body .query-notes"));
+    }
+
+    private static ColumnInfo Column(string name) => new(name, "NUMBER", null, false, 10, 0, true, false, null, 0);
 }

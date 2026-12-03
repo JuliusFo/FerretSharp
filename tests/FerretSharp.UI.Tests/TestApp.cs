@@ -270,6 +270,9 @@ internal sealed class TestApp : IAsyncDisposable
         });
         reader.GetLockHoldersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => LockHolders);
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(_ => ForeignKeys);
+        // The columns of the whole schema, as a C# model maps them (WP-98): the structures the tables report.
+        reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)
+            OtherDetails.Values.Append(KundenDetails).ToDictionary(d => d.Table.Name, d => d.Columns));
         var editor = new FakeDataEditor(() => OnCommit, sql =>
         {
             var failure = FailDdl?.Invoke(sql);
