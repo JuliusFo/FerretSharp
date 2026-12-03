@@ -222,4 +222,30 @@ public sealed class ReadSessionTests
         await _opened[0].Received(2).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>());
         Assert.False(reads.HasSession);
     }
+
+    /// <summary>
+    /// Review WP-99 M2: every agent call reads the database as it is now – a count and a later page start a new snapshot; a
+    /// first page and a free query start one themselves (OracleDataAccess), not twice.
+    /// </summary>
+    [Theory]
+    [InlineData("count", 1)]
+    [InlineData("page 2", 1)]
+    [InlineData("page 1", 0)]
+    [InlineData("query", 0)]
+    public async Task An_agent_read_starts_a_new_snapshot_unless_the_read_starts_one_itself(string read, int newSnapshots)
+    {
+        var reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _time, ReadSession.AgentAction, readOnlySnapshots: true);
+        reads.Attach(_profile);
+        var rows = new AgentRows(reads);
+
+        await (read switch
+        {
+            "count" => rows.CountAsync(null!, [], Ct),
+            "page 2" => rows.ReadPageAsync(null!, [], [], new FerretSharp.Core.Query.PageSpec(50, 50), Ct),
+            "page 1" => rows.ReadPageAsync(null!, [], [], new FerretSharp.Core.Query.PageSpec(0, 50), Ct),
+            _ => (Task)rows.ReadSqlAsync(new FerretSharp.Core.Query.QuerySpec("SELECT 1 FROM DUAL", []), 10, Ct),
+        });
+
+        await _opened[0].Received(1 + newSnapshots).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>()); // 1: locked when opened
+    }
 }
