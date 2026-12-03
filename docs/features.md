@@ -30,6 +30,10 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   it stays on top of the explorer's list – on every connection that has an object of that name.
 - Drag tabs into the order you like; many tabs in one row that scrolls sideways or in several rows (*Settings ›
   Appearance*).
+- **Reopen closed tab** from a tab's right-click menu or the command palette (give it a key under *Settings ›
+  Shortcuts*): the last tab closed in the workspace comes back with its filters, view or text, on its old place – up to
+  20 per workspace while FerretSharp runs. So a SQL or LINQ tab with text closes without asking; closing still asks for
+  pending changes and for values typed but not taken yet.
 - **Workspaces** – each with its own session and transaction – sit as chips above the tabs. **Pin** the ones you keep
   coming back to: they stay in front, and closing one asks first. <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd>
   switch to the first to ninth workspace in the bar's order – unless you gave one of these keys to something else. A dot
@@ -95,7 +99,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
     <td width="50%">
       <b>Foreign-key navigation</b><br><br>
       Right-click a cell: jump to the referenced row, or to the rows that reference it – with counts, loaded lazily.
-      Each jump opens a new tab with the filter already applied; <kbd>Alt</kbd>+<kbd>←</kbd> takes you back.
+      Each jump opens a tab with the filter already applied – a preview, its title in italics: the next jump out of it
+      takes its place, so a chain five levels deep stays one tab. Touch it (filter, sort, another view, an edit, pin it
+      or double-click its title) and it stays; <kbd>Ctrl</kbd>+click a jump for a tab that stays anyway, or switch
+      previews off in *Settings › Data view*. A trail above the grid shows the chain (`KUNDEN › AUFTRAG (12) ›
+      AUFTRAG_POSITION`), each link clickable; <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> walk it.
       Relationships that exist only as navigations in your DbContext are marked "from C# model". The same works in the
       results of the SQL editor and the LINQ console, for columns read from a table. In the "Constraints" view, "Create
       constraint" turns such a relationship into a real foreign key: the table designer opens with it filled in.

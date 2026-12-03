@@ -84,15 +84,6 @@ Branch `wp/88-column-quick-search`. Idee des Nutzers (2026-11-12), ausgearbeitet
 ## Pakete aus der UX-Ideensammlung (2026-11-19)
 Claude hat am 2026-11-19 Ideen zur Bedienung gesammelt; der Nutzer hat je Idee entschieden, die Mockups gesehen und den Zuschnitt in diese Pakete bestätigt. **Die Einzelheiten unter „Vorschlag“ sind nicht bestätigt** und werden beim Start abgestimmt. Abgelehnt („brauche ich erstmal nicht“): Umgebung in Windows-Titelleiste und Taskleiste, Zeilenvergleich über Verbindungen hinweg (Backlog). Abhängigkeiten: WP-92 ist gebaut (die Workspace-Übersicht von WP-39 ist ein Panel des Docks), und WP-93 erweitert das Formular, das jetzt ein Panel des Docks ist.
 
-### WP-90 Vorschau-Tabs bei FK-Sprüngen, Tabs wieder öffnen
-Branch `wp/90-preview-tabs`. Backlog „Grid, Filter, Formular, Editieren“ (Vorschau-Tabs) und „Verbindungen, Sessions, Workspaces“ (Tabs wieder öffnen). Beide betreffen, wie Tabs entstehen und verschwinden (`ShellState.Tabs`, `TabState`).
-- **Vorschau-Tabs:** Ein Tab aus einem FK-Sprung ist Vorschau (Titel kursiv); der nächste Sprung aus ihm ersetzt ihn, solange er nicht angefasst wurde. Ctrl+Klick auf einen Sprung öffnet immer einen festen Tab. Heute öffnet jeder Sprung einen neuen Tab (`ShellState.OpenFiltered`).
-- **Spur über dem Grid:** die Kette der Sprünge (`KUNDEN 113 › AUFTRAG (12) › AUFTRAG_POSITION`), Glieder klickbar – Alt+←/→ gehen sie heute schon entlang (`Forward`).
-- **Geschlossene Tabs wieder öffnen:** Eintrag im Tab-Kontextmenü und eine Aktion ohne Standardtaste (`docs/architecture.md` 3); der Tab kommt mit seinem `TabState` zurück (Filter, Ansicht, SQL-Text).
-- Entschieden (Nutzer, 2026-11-19): Vorschau-Tabs **mit Einstellung zum Ein- und Ausschalten**.
-- Vorschlag (nicht bestätigt): „Angefasst“ heißt Filter angewendet, Zelle bearbeitet, angeheftet oder Doppelklick auf den Titel; Standard der Einstellung an; einige geschlossene Tabs je Workspace, nur für die Laufzeit; die Rückfrage beim Schließen eines SQL-/LINQ-Tabs nur wegen Text entfällt, bei ausstehenden Änderungen bleibt sie.
-- Offen: zählt ein Wechsel der Ansicht als „angefasst“; Spur auch bei ausgeschalteten Vorschau-Tabs; Sprünge aus Formular, SQL-Ergebnis und LINQ-Konsole.
-
 ### WP-93 Datensatz-Akte im Formular
 Branch `wp/93-record-file`. Backlog „Grid, Filter, Formular, Editieren“ (Datensatz-Akte). Mockup: `docs/images/mockups/wp-93-record-file.png`.
 - Unter den Feldern des Formulars Abschnitte „Verweist auf“ (Eltern mit Anzeigenamen, optional eine zweite Zeile mit deren Anzeigespalten) und „Referenziert von“ (je Kindtabelle die Anzahl, aufklappbar zu einer kleinen Liste, „Als Tab öffnen“ mit Filter).
