@@ -48,6 +48,7 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
     private OracleDataAccess _data = null!;
     private SchemaCache _schema = null!;
     private ClrModelMapping _mapping = null!;
+    private ModelExport _model = null!;
     private ILinqConsole? _console;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -85,8 +86,8 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
         _schema = new SchemaCache(new OracleSchemaReader(_session), profile.EffectiveSchema);
         await _schema.LoadAsync(Ct);
 
-        var model = (await ModelHostTests.Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct)).Model!;
-        _mapping = await ClrModelMapping.BuildAsync(model, _schema, Ct);
+        _model = (await ModelHostTests.Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct)).Model!;
+        _mapping = await ClrModelMapping.BuildAsync(_model, _schema, Ct);
         _console = await ModelHostTests.Runner().StartConsoleAsync(link, BuildOutputLocator.Find(link), Ct);
     }
 
@@ -128,6 +129,36 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
     [Fact]
     public async Task Linq_and_sql_of_a_query_from_the_diagram_find_the_same_rows()
     {
+        await AssertSameRowsAsync(_mapping, joins: 0);
+    }
+
+    /// <summary>
+    /// WP-98: without the navigations to the customer and the positions (the model keeps only the FK properties, as in
+    /// projects without navigations), LINQ reads them through the context – and still finds the rows of the SQL.
+    /// </summary>
+    [Fact]
+    public async Task Without_navigations_linq_reads_through_the_context_and_finds_the_same_rows()
+    {
+        static bool Is(EntityExport entity, string name) => ClrModelMapping.ShortName(entity.ClrType) == name;
+        var model = _model with
+        {
+            Entities = [.. _model.Entities.Select(e => Is(e, "Auftrag") || Is(e, "AuftragPosition")
+                ? e with
+                {
+                    ForeignKeys = [.. e.ForeignKeys.Select(k => k with
+                    {
+                        Navigation = Is(e, "Auftrag") && k.Navigation == "Kunde" ? null : k.Navigation,
+                        InverseNavigation = Is(e, "AuftragPosition") && k.InverseNavigation == "Positionen" ? null : k.InverseNavigation,
+                    })],
+                }
+                : e)],
+        };
+
+        await AssertSameRowsAsync(await ClrModelMapping.BuildAsync(model, _schema, Ct), joins: 2);
+    }
+
+    private async Task AssertSameRowsAsync(ClrModelMapping mapping, int joins)
+    {
         var kunde = Step("FK_AUFTRAG_KUNDE", toChild: false);
         var position = Step("FK_POS_AUFTRAG", toChild: true);
         var state = QueryDesignState.Empty
@@ -156,8 +187,9 @@ public sealed class QueryDesignTests(OracleContainerFixture oracle) : IAsyncLife
         // Carl (500) is left out; Bert's NULL is "≠ 500" as in C#; order 11 has no position with a quantity, 12 takes its 3 over its 0.
         Assert.Equal(["10|Anna|2|10", "11|Anna|NULL|NULL", "12|Bert|2|3"], sqlRows);
 
-        var code = QueryCodeBuilder.Build(design, _mapping, t => details[t], QueryCodeOptions.For("Auftrag") with { LinqKit = false });
+        var code = QueryCodeBuilder.Build(design, mapping, t => details[t], QueryCodeOptions.For("Auftrag") with { LinqKit = false });
         Assert.Empty(code.Notes);
+        Assert.Equal(joins, code.Joins.Count);
         Assert.Equal(sqlRows, await LinqRowsAsync(code.Script));
 
         var once = code.Script[..code.Script.LastIndexOf(code.Usage, StringComparison.Ordinal)] + code.SingleRead;
