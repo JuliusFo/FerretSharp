@@ -25,3 +25,13 @@ Aus dem Backlog („Tests“: bUnit-Tests für UI-Komponenten); ADR 0004 nannte 
 - bUnit 2.15.2 lässt die ID einer Element-Referenz im Markup leer, sobald das Element neu rendert (`blazor:elementreference=""`); `ShouldBeElementReferenceTo` scheitert dann, obwohl das richtige Element gemeint war. Die ID beim ersten Rendern lesen (`ComponentTest.ReferenceOf`).
 - `TestContext` gibt es in `Bunit` und `Xunit` (CS0104).
 - Eine Gegenprobe, die den Build bricht (`if (false)` → CS0162 als Fehler), prüft nichts: Der Testlauf mit `--no-build` nimmt still die alte Ausgabe.
+
+## Nachtrag: Code-Review (2026-12-03)
+Unabhängiger Reviewer über den Branch, zweiter Durchgang über die Fixes ohne neuen Fehler. Kein S-, kein M-Befund. Entscheidung des Nutzers: „Alle beheben“.
+1. K – Der Kommentar in `tests/coverage.config` begründete den Ausschluss von `.razor` mit „die UI-Tests rendern nicht“: **behoben** (`a5074b7b`), der Ausschluss bleibt – bUnit prüft nur ausgewählte Komponenten.
+2. K – Ein vom Nutzer beschreibbar gemachtes Prod-Profil (nur das Badge warnt) war nicht abgedeckt: **behoben** (`d7d6d08c`), `[Theory]` mit Test und Prod beschreibbar. Gegenprobe: `IsProd && profile.ReadOnly` im `else`-Zweig lässt den Prod-Fall scheitern.
+3. K – Die Regel zur Gegenprobe ließ die Bedingung `--no-build` weg: **behoben** (`a5074b7b`).
+4. K – `ComponentTest` entsorgte `TestApp` nicht, wenn das Entsorgen der Komponenten warf: **behoben** (`b15c9a88`), `try`/`finally`.
+5. K – Der dom.js-Pfad stand als Kopie in `ComponentTest`: **behoben** (`b15c9a88`), `DomModule.Path` als `internal const` (einzige Änderung in `src/`, Wert und Verhalten gleich).
+6. K – ADR 0055 nannte von den mitgebrachten Paketen nur AngleSharp: **behoben** (`a5074b7b`), Blazor-WebAssembly-Pakete und Extensions auf der Version von bUnit (10.0.13) sowie die `buildTransitive`-Props von `WebAssembly.Authentication` ergänzt, nicht nachgezogen.
+- Vorher schon da, nicht geändert: Der Windows-Job der CI (`ci.yml`) checkt mit Standard-`persist-credentials` aus (Token nur lesend in `.git/config`, während Tests Code aus NuGet-Paketen ausführen; `release.yml` setzt `false`); kein `packages.lock.json` (Restores nicht an Hashes gebunden).
