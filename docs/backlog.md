@@ -240,6 +240,7 @@ Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen
 
 - E2E für den DDL-Vorschlag des Schema-Vergleichs: Die Beispiel-DB hat nur ein Schema; eine Option in `New-SampleDb.ps1` für weitere Benutzer mit abweichenden Tabellen gäbe vergleichbare Seiten ohne Handarbeit (in `small-compare-ddl-selection` per sysdba-Skript im Container von Hand angelegt).
 - Web-Host (`FerretSharp.DevHost`, Blazor Server) mit Fake-Daten, um die UI im Browser mit Hot Reload zu entwickeln und automatisiert zu prüfen.
+- NuGet-Lockfiles (Review WP-96, vorher schon da): Es gibt kein `packages.lock.json`, Restores sind nicht an Hashes gebunden (gilt für alle Pakete). Mit `RestorePackagesWithLockFile` und `--locked-mode` in der CI wären die transitiven Pakete samt Hash festgehalten. Nutzen mäßig (Versionen auf nuget.org sind unveränderlich und signiert, CPM legt die direkten fest), Aufwand spürbar: Lockfile je Projekt bei jedem Paket-Update mitpflegen, die App (`net10.0-windows`) wird nur unter Windows wiederhergestellt (Linux-Job), der ModelHost läuft auf .NET 8. Zu entscheiden: welche Projekte, `--locked-mode` in CI und Release.
 
 ## Wartet auf den Nutzer oder Kollegen
 
