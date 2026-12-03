@@ -12,9 +12,11 @@ namespace FerretSharp.UI.Tests.Components.Shell;
 /// </summary>
 public sealed class WorkspaceBadgeTests : ComponentTest
 {
-    private async Task<(ConnectionScope Scope, IRenderedComponent<WorkspaceBadge> Badge)> RenderBadgeAsync(ConnectionKind kind)
+    /// <param name="readOnly">null: as the connection dialog sets it (Prod read-only).</param>
+    private async Task<(ConnectionScope Scope, IRenderedComponent<WorkspaceBadge> Badge)> RenderBadgeAsync(ConnectionKind kind, bool? readOnly = null)
     {
-        var scope = await App.OpenAsync(TestApp.Profile("Kasse", kind));
+        var profile = TestApp.Profile("Kasse", kind);
+        var scope = await App.OpenAsync(profile with { ReadOnly = readOnly ?? profile.ReadOnly });
         var badge = Render<WorkspaceBadge>(p => p
             .AddCascadingValue(scope.Active)
             .AddCascadingValue(scope.Workspaces)
@@ -55,13 +57,20 @@ public sealed class WorkspaceBadgeTests : ComponentTest
         Assert.Null(App.Shell.PendingUnlock);
     }
 
-    [Fact]
-    public async Task An_editable_connection_shows_a_plain_badge_without_Prod_and_without_a_button()
+    /// <summary>
+    /// No lock and no button on an editable connection – on Prod made editable by the user only the badge warns, so it
+    /// stays Prod (review WP-96, 2).
+    /// </summary>
+    [Theory]
+    [InlineData(ConnectionKind.Test, false, "BEARBEITBAR")]
+    [InlineData(ConnectionKind.Prod, true, "PROD · BEARBEITBAR")]
+    public async Task An_editable_connection_shows_a_badge_without_a_button_marked_Prod_only_on_Prod(ConnectionKind kind, bool prod, string text)
     {
-        var (_, badge) = await RenderBadgeAsync(ConnectionKind.Test);
+        var (_, badge) = await RenderBadgeAsync(kind, readOnly: false);
 
         Assert.Empty(badge.FindAll("button"));
-        Assert.Empty(badge.FindAll(".badge-prod"));
-        Assert.Equal("BEARBEITBAR", badge.Find("span.badge.editable").TextContent.Trim());
+        var span = badge.Find("span.badge.editable");
+        Assert.Equal(prod, span.ClassList.Contains("badge-prod"));
+        Assert.Equal(text, span.TextContent.Trim());
     }
 }
