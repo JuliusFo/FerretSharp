@@ -52,6 +52,8 @@ public partial class App : Application
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .MinimumLevel.Override("Microsoft", LogEventLevel.Information)
+            // The MCP SDK logs every request at Information (E2E WP-99); FerretMcpServer logs each call once itself.
+            .MinimumLevel.Override("ModelContextProtocol", LogEventLevel.Warning)
             .WriteTo.File(
                 Path.Combine(paths.LogsDirectory, "ferretsharp-.log"),
                 rollingInterval: RollingInterval.Day,

@@ -101,4 +101,26 @@ public sealed class FerretMcpServerTests
             }
         }
     }
+
+    /// <summary>E2E WP-99: what the agent sends is foreign input – the call log keeps it as one short line.</summary>
+    [Fact]
+    public async Task A_name_the_agent_sends_is_kept_as_one_short_line()
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var name = "erp\nprod" + new string('x', 500);
+
+                await client.CallToolAsync("describe_table", new Dictionary<string, object?> { ["connection"] = name, ["table"] = "K\r\nUNDEN" }, cancellationToken: Ct);
+
+                var call = Assert.Single(_log.Calls);
+                Assert.StartsWith("erp prod", call.Connection, StringComparison.Ordinal);
+                Assert.Equal(201, call.Connection!.Length); // 200 and the ellipsis
+                Assert.Equal("K UNDEN", call.Subject);
+                Assert.DoesNotContain('\n', call.Error!);
+            }
+        }
+    }
 }

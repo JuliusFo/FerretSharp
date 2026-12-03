@@ -36,7 +36,7 @@ internal static class McpPipe
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine(
-                $"FerretSharp is not running for the data folder {paths.Root}, or its MCP server is off (Settings › Agents). Start FerretSharp and switch it on.");
+                $"FerretSharp is not running for the data folder {paths.Root}, or its MCP server is off (Settings > Agents). Start FerretSharp and switch it on.");
             return 1;
         }
 

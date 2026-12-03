@@ -88,8 +88,8 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
         string? connection = null, subject = null, error = null;
         try
         {
-            connection = args.Text("connection");
-            subject = tool.Subject(args);
+            connection = OneLine(args.Text("connection"));
+            subject = OneLine(tool.Subject(args));
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(CallTimeout);
             try
@@ -117,9 +117,26 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
         finally
         {
             var took = _time.GetElapsedTime(started);
-            log.Add(new AgentCall(_time.GetLocalNow(), name, connection, subject, took, error));
+            log.Add(new AgentCall(_time.GetLocalNow(), name, connection, subject, took, OneLine(error, MaxErrorLength)));
             _logger.LogInformation("Agent tool {Tool} on {Connection}: {Outcome} in {Ms} ms", name, connection ?? "-", error is null ? "ok" : "failed", (long)took.TotalMilliseconds);
         }
+    }
+
+    /// <summary>The most of an agent's text the call log and the log file keep (a name or search text; review of the E2E).</summary>
+    internal const int MaxLogText = 200;
+
+    private const int MaxErrorLength = 1000;
+
+    /// <summary>What the agent sent, as one line of at most <paramref name="max"/> characters: it is foreign input.</summary>
+    internal static string? OneLine(string? text, int max = MaxLogText)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        var line = string.Join(' ', text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries));
+        return line.Length <= max ? line : string.Concat(line.AsSpan(0, max), "…");
     }
 
     private static CallToolResult Failed(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
