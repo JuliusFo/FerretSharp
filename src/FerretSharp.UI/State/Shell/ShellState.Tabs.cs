@@ -629,8 +629,7 @@ public sealed partial class ShellState
     {
         if (ActiveTab is TableTab tab && BackTarget() is { } target)
         {
-            target.Forward = tab;
-            Bring(tab, target, after: false);
+            GoToTrailLink(tab, target); // review of WP-90: the place the trail knows, also another tab's
         }
     }
 
@@ -639,7 +638,7 @@ public sealed partial class ShellState
     {
         if (ActiveTab is TableTab tab && ForwardTarget() is { } target)
         {
-            Bring(tab, target, after: true);
+            GoToTrailLink(tab, target);
         }
     }
 

@@ -177,5 +177,31 @@ public sealed class PreviewTabsTests : IAsyncDisposable
         Assert.True(position.IsReachable(back, Tabs(scope)));
     }
 
+    /// <summary>
+    /// Review of WP-90: after a click on the first link of the trail, "Forward" walks the chain again – the replaced tabs come
+    /// back on the place of the open preview, the same place the trail knows.
+    /// </summary>
+    [Fact]
+    public async Task Forward_after_a_click_on_the_first_link_brings_the_replaced_tabs_back_on_their_place()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var auftrag = _app.Shell.Jump(Auftraege, Id(113))!;
+        var position = _app.Shell.Jump(Positionen, Id(12))!;
+        var back = _app.Shell.Jump(Auftraege, Id(114))!;
+
+        _app.Shell.GoToTrailLink(back, kunden);
+        Assert.Same(kunden, _app.Shell.ActiveTab);
+        Assert.Same(auftrag, _app.Shell.ForwardTarget());
+
+        _app.Shell.GoForward();
+        Assert.Equal([kunden, auftrag], Tabs(scope));
+        _app.Shell.GoForward();
+        Assert.Same(position, _app.Shell.ActiveTab);
+        _app.Shell.GoForward();
+        Assert.Equal([kunden, back], Tabs(scope));
+        Assert.Same(back, _app.Shell.ActiveTab);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

@@ -442,11 +442,11 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public TableTab? Forward { get; set; }
 
     /// <summary>
-    /// Where "Back" leads: the origin tab, or – if that was closed – the nearest open tab further back along the
-    /// chain of jumps. Null if there is none.
+    /// Where "Back" leads: the origin tab if open or out of the bar on a place it comes back to (<see cref="PlaceOf"/>), or –
+    /// if it was closed – the nearest open tab further back along the chain of jumps. Null if there is none.
     /// </summary>
     public TableTab? BackTarget(IReadOnlyCollection<WorkspaceTab> open) =>
-        Restorable(Origin, open) ? Origin : OpenOrigin(open);
+        Origin is { } origin && PlaceOf(origin, open) is not null ? origin : OpenOrigin(open);
 
     /// <summary>
     /// <paramref name="other"/> is out of the tab bar because a preview jump replaced it on the place of this tab, directly or
@@ -485,8 +485,9 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         return null;
     }
 
+    /// <summary>Where "Forward" leads: the tab the user went back from, if open or on a place it comes back to; the same rule as the trail.</summary>
     public TableTab? ForwardTarget(IReadOnlyCollection<WorkspaceTab> open) =>
-        Forward is { } tab && (open.Contains(tab) || Restorable(tab, open)) ? tab : null;
+        Forward is { } tab && PlaceOf(tab, open) is not null ? tab : null;
 
     /// <summary>
     /// The chain of FK jumps this tab is part of (WP-90, the trail above the grid): the tabs it came from, itself, and the way
