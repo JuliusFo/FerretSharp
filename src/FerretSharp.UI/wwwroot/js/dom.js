@@ -173,7 +173,8 @@ function boxParent(element) {
 
 /**
  * Drags a resize handle (ResizeHandle.razor: the form and the change overview at their left edge, WP-21/WP-30; the explorer
- * at its right edge; the SQL and LINQ editors at their bottom edge) while the pointer is down. The size follows the pointer
+ * at its right edge; the SQL and LINQ editors at their bottom edge; the query dock of the relations view at its top edge,
+ * WP-97: dragging up makes it higher) while the pointer is down. The size follows the pointer
  * between min and maxFraction of `within` (a selector of an ancestor of the handle; else the nearest ancestor of the sized
  * element with a box). The sized element is `measure` inside `within` (else the handle's parent). With `variable` the size
  * goes into that CSS custom property on `variableOn` (an ancestor of the handle; else the app root), where the owner
