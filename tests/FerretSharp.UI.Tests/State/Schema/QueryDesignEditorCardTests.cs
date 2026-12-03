@@ -107,6 +107,23 @@ public class QueryDesignEditorCardTests
         Assert.Equal(Auftrag.Table.Ref, editor.Card);
     }
 
+    /// <summary>Review WP-97, 4: the card went to the selected node of another branch.</summary>
+    [Fact]
+    public void A_click_on_the_edge_of_another_branch_takes_it_out_and_the_card_goes_to_the_node_it_hung_on()
+    {
+        var editor = Open();
+        editor.ToggleEdge(Kunde1);
+        editor.Select(editor.Design!.Nodes[0]);
+        editor.ToggleEdge(PositionAuftrag); // POSITION selected, the customer in another branch
+        Assert.Equal(Position.Table.Ref, editor.Selected!.Table);
+
+        editor.ToggleEdge(Kunde1);
+
+        Assert.Empty(editor.NodesOf(Kunde.Table.Ref));
+        Assert.Equal(Auftrag.Table.Ref, editor.Card);
+        Assert.True(editor.CardNode!.IsRoot);
+    }
+
     /// <summary>NAME2 is in the result.</summary>
     [Theory]
     [InlineData(null, false, "ID,NAME,NAME2,ORT")]

@@ -153,6 +153,7 @@ public sealed class QueryDesignEditor(TableTab tab)
         if (existing is not null)
         {
             Remove(existing);
+            _selected = from.Path; // the node it hung on, also when another branch was selected (review WP-97, 4)
         }
         else
         {
