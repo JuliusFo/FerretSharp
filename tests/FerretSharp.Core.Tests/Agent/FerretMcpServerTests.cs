@@ -44,12 +44,12 @@ public sealed class FerretMcpServerTests
     }
 
     /// <summary>Starts the server on in-memory streams and connects the SDK's client to it.</summary>
-    private async Task<(McpClient Client, Task Server, CancellationTokenSource Stop)> ConnectAsync()
+    private async Task<(McpClient Client, Task Server, CancellationTokenSource Stop)> ConnectAsync(TimeProvider? time = null)
     {
         var toServer = new Pipe();
         var toClient = new Pipe();
         var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        var server = new FerretMcpServer(await ToolboxAsync(), _log).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream(), stop.Token);
+        var server = new FerretMcpServer(await ToolboxAsync(), _log, time: time).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream(), stop.Token);
         var client = await McpClient.CreateAsync(new StreamClientTransport(toServer.Writer.AsStream(), toClient.Reader.AsStream()), cancellationToken: Ct);
         return (client, server, stop);
     }
@@ -143,6 +143,42 @@ public sealed class FerretMcpServerTests
 
                 Assert.All(results, r => Assert.NotEqual(true, r.IsError));
                 Assert.Equal((3, 1), (Volatile.Read(ref arrived), Volatile.Read(ref most)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Review WP-99, second pass: a call that hangs (a silent VPN, a driver that ignores the cancel) holds the agent's next
+    /// calls – those say so instead of blaming their own database.
+    /// </summary>
+    [Fact]
+    public async Task A_call_waiting_behind_a_hanging_one_says_so_when_its_time_is_up()
+    {
+        var gate = new TaskCompletionSource<IReadOnlyList<SourceHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var arrived = 0;
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref arrived);
+            return gate.Task; // ignores the cancel, as a hanging driver call
+        });
+        var time = new CountingTimeProvider();
+        var (client, _, stop) = await ConnectAsync(time);
+        using (stop)
+        {
+            await using (client)
+            {
+                var first = client.CallToolAsync("search_plsql", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["text"] = "KUNDEN" }, cancellationToken: Ct).AsTask();
+                await Wait.UntilAsync(() => Volatile.Read(ref arrived) == 1, "the first call reached the database");
+                var second = client.CallToolAsync("find_objects", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["query"] = "KUN" }, cancellationToken: Ct).AsTask();
+                await Wait.UntilAsync(() => time.Timers == 2, "the second call started its time limit");
+
+                time.Advance(FerretMcpServer.CallTimeout + TimeSpan.FromSeconds(1));
+                var waited = await second;
+                gate.SetResult([]);
+
+                Assert.True(waited.IsError);
+                Assert.Contains("an earlier call of yours is still running", Assert.IsType<TextContentBlock>(Assert.Single(waited.Content)).Text, StringComparison.Ordinal);
+                Assert.NotEqual(true, (await first).IsError); // it ignored the cancel and answered late
             }
         }
     }

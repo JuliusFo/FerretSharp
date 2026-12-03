@@ -96,11 +96,13 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
         {
             connection = OneLine(args.Text("connection"));
             subject = OneLine(tool.Subject(args));
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(CallTimeout);
+            using var timeout = new CancellationTokenSource(CallTimeout, _time);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+            var running = false;
             try
             {
                 await _oneAtATime.WaitAsync(limit.Token);
+                running = true;
                 try
                 {
                     var result = await tool.Run(args, limit.Token);
@@ -113,7 +115,10 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new AgentException($"No answer within {CallTimeout.TotalSeconds:0} seconds (the database may be slow to reach).");
+                // A call that hangs (silent VPN) holds the next ones of this agent: they say so (review WP-99, second pass).
+                throw new AgentException(running
+                    ? $"No answer within {CallTimeout.TotalSeconds:0} seconds (the database may be slow to reach)."
+                    : $"No answer within {CallTimeout.TotalSeconds:0} seconds: an earlier call of yours is still running (the database may be slow to reach).");
             }
         }
         catch (AgentException ex)
