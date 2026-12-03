@@ -414,4 +414,16 @@
   <data name="HintToggleInspector" xml:space="preserve">
     <value>Die Spalte der fokussierten Zelle im Dock rechts: Typ, Schlüssel, Indizes, Statistik, Verwendung im Code. In der Datenansicht einer Tabelle.</value>
   </data>
+  <data name="ActionToggleWorkspaces" xml:space="preserve">
+    <value>Workspace-Übersicht zeigen/ausblenden</value>
+  </data>
+  <data name="HintToggleWorkspaces" xml:space="preserve">
+    <value>Die Workspaces der sichtbaren Verbindung im Dock rechts: Tabs, offene Transaktion, zuletzt benutzt, Notizen.</value>
+  </data>
+  <data name="ActionSwitchWorkspace" xml:space="preserve">
+    <value>Zu Workspace {0} wechseln</value>
+  </data>
+  <data name="HintSwitchWorkspace" xml:space="preserve">
+    <value>Der offene Workspace an dieser Stelle der Leiste; angeheftete stehen vorn. Hast du die Taste schon einer anderen Aktion oder einer Verbindung gegeben, bleibt sie dort, und diese Aktion hat keine.</value>
+  </data>
 </root>

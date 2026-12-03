@@ -173,7 +173,7 @@ A short map – every entry is described in the [feature list](docs/features.md)
 
 | Area | |
 |---|---|
-| [**Connections and navigation**](docs/features.md#connections-and-navigation) | Several connections open at once · connection groups · reconnect after a dropped VPN · quick open and command palette · favorites · column inspector |
+| [**Connections and navigation**](docs/features.md#connections-and-navigation) | Several connections open at once · connection groups · reconnect after a dropped VPN · pinned workspaces and workspace overview · quick open and command palette · favorites · column inspector |
 | [**Browse and filter**](docs/features.md#browse-and-filter-data) | Fast grid for large tables · composable filters with OR and NOT · SQL conditions · filter presets · links to a view for tickets · names beside foreign keys · form view and row compare · audit tables |
 | [**Copy and export**](docs/features.md#copy-and-export) | Excel, CSV and SQL script · `INSERT` statements · C# object initializers · `IN` lists · all rows of a filter in the background |
 | [**Diagrams**](docs/features.md#diagrams) | Relationship diagram · every way between two tables · query builder for LINQ and SQL · record diagram · copy as Mermaid |
@@ -206,6 +206,7 @@ The most used defaults – all of them can be changed under *Settings › Shortc
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Switch connection |
 | <kbd>Alt</kbd>+<kbd>O</kbd> | Back to the previous open connection |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd> | Switch to the first to ninth workspace |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Apply filters · run the statement at the cursor (SQL) · run the code (LINQ) |
 | <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> | Back / forward along foreign-key jumps |
 | <kbd>Alt</kbd>+<kbd>Enter</kbd> | Form view of the focused row · compare the selected rows |

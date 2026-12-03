@@ -30,6 +30,9 @@ public enum DockPanel
 
     /// <summary>The help on a topic (WP-89).</summary>
     Help,
+
+    /// <summary>The workspaces of the shown connection (WP-39): tabs, open transaction, last used, notes.</summary>
+    Workspaces,
 }
 
 /// <summary>Where the C# model's entity and property names appear next to table and column names (WP-12).</summary>

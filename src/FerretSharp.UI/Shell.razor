@@ -37,7 +37,7 @@
             <ConnectionSwitcher />
             @if (Active.IsConnected)
             {
-                <WorkspaceBar />
+                <WorkspaceBar Lifecycle="_lifecycle" />
             }
             <div class="topbar-right">
                 <button class="icon-btn ghost @(_state.Palette is not null ? "active" : "")" title="@QuickOpenTitle"
@@ -151,6 +151,12 @@
                                     {
                                         <ConnectionScopeView @key='(Shown, "changes")' Scope="Shown">
                                             <ChangesPanel Lifecycle="_lifecycle" />
+                                        </ConnectionScopeView>
+                                    }
+                                    else if (_state.Dock == DockPanel.Workspaces)
+                                    {
+                                        <ConnectionScopeView @key='(Shown, "workspaces")' Scope="Shown">
+                                            <WorkspaceOverview Lifecycle="_lifecycle" />
                                         </ConnectionScopeView>
                                     }
                                     else if (_state.Dock == DockPanel.Help)
@@ -534,7 +540,8 @@
         LinkedProject: HasLinkedProject,
         CanGoBack: _state.BackTarget() is not null,
         CanGoForward: _state.ForwardTarget() is not null,
-        PreviousConnection: Hub.Previous is { } previous && Hub.Open.Contains(previous));
+        PreviousConnection: Hub.Previous is { } previous && Hub.Open.Contains(previous),
+        OpenWorkspaces: Active.IsConnected ? Shown.Workspaces.Open.Count : 0);
 
     /// <summary>
     /// Runs a global action from its shortcut or the command palette (WP-38); one that cannot run now does nothing – the
@@ -638,6 +645,15 @@
                 break;
             case ShortcutAction.ToggleInspector:
                 _state.ToggleDock(DockPanel.Inspector);
+                break;
+            case ShortcutAction.ToggleWorkspaces:
+                _state.ToggleDock(DockPanel.Workspaces);
+                break;
+            case >= ShortcutAction.SwitchWorkspace1 and <= ShortcutAction.SwitchWorkspace9
+                when Shown.Workspaces.Open.ElementAtOrDefault(ShortcutMap.WorkspacePosition(action)!.Value - 1) is { } target:
+                // WP-39: the workspace at that place in the bar – the pinned ones first, so they keep their keys.
+                Shown.Workspaces.Activate(target.Id);
+                _state.ShowExplorer();
                 break;
             case ShortcutAction.SwitchWorkClone:
                 _state.OpenWorkClones();

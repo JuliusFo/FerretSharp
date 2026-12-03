@@ -161,6 +161,8 @@ Ein Begriff, eine Übersetzung – überall gleich. Neue Fachbegriffe hier ergä
 | Tx seit 5 min (Statusleiste) | Tx open 5 min | |
 | Anwenden / Leeren (Filter) | Apply / Clear | |
 | anheften / lösen (Spalte) | pin / unpin | |
+| anheften / lösen (Workspace, Tab) | pin / unpin | WP-34, WP-39 |
+| Workspace-Übersicht | workspace overview | Panel im Dock (WP-39) |
 | Verweist auf / Referenziert von (FK-Sprünge) | Points to / Referenced by | |
 | Primärschlüssel / Fremdschlüssel / Row-Key | primary key / foreign key / row key | |
 | Pflichtfeld / Eindeutigkeit verletzt | required value / unique constraint violated | Oracle-Fehler |

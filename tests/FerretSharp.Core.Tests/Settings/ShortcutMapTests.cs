@@ -14,7 +14,9 @@ public sealed class ShortcutMapTests
 
         Assert.Equal(
             // ctrl+shift+u since WP-30 (change overview)
-            ["ctrl+shift+o", "alt+o", "alt+arrowleft", "alt+arrowright", "ctrl+enter", "f5", "ctrl+f", "ctrl+s", "ctrl+shift+enter", "ctrl+shift+u", "ctrl+shift+q", "ctrl+shift+l", "alt+x"],
+            ["ctrl+shift+o", "alt+o", "alt+arrowleft", "alt+arrowright", "ctrl+enter", "f5", "ctrl+f", "ctrl+s", "ctrl+shift+enter", "ctrl+shift+u", "ctrl+shift+q", "ctrl+shift+l", "alt+x",
+             // WP-39: the workspaces, the user's exception to "no default key after 3.20"
+             "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5", "ctrl+6", "ctrl+7", "ctrl+8", "ctrl+9"],
             map.GlobalCombos);
         Assert.Equal(Chord("alt+enter"), map.Chord(ShortcutAction.ToggleForm));
         Assert.Equal(Chord("alt+arrowup"), map.Chord(ShortcutAction.FormPrevious));
@@ -232,6 +234,74 @@ public sealed class ShortcutMapTests
         await File.WriteAllTextAsync(store.FilePath, """{ "version": 1, "settings": { "theme": "dark" } }""", TestContext.Current.CancellationToken);
 
         Assert.Empty((await store.LoadAsync(TestContext.Current.CancellationToken)).Shortcuts);
+    }
+
+    /// <summary>
+    /// WP-39: Ctrl+1 … 9 switch workspaces by default, but a key the user gave another action or a connection stays there – the
+    /// switch then has none, and that counts as its default (nothing to reset, no change to report).
+    /// </summary>
+    [Fact]
+    public void Workspace_keys_yield_to_keys_the_user_gave_an_action_or_a_connection()
+    {
+        var map = new ShortcutMap(
+            SettingsMap.From(new Dictionary<string, string> { ["CloseTab"] = "ctrl+2", ["SwitchWorkspace4"] = "alt+4", ["SwitchWorkspace5"] = "" }),
+            Connections((Erp, "ctrl+3")));
+
+        Assert.Equal(ShortcutAction.SwitchWorkspace1, map.ActionFor("ctrl+1", ShortcutScope.Global));
+        Assert.Equal(ShortcutAction.CloseTab, map.ActionFor("ctrl+2", ShortcutScope.Global));
+        Assert.Equal(Erp, map.ConnectionFor("ctrl+3"));
+        Assert.Null(map.ActionFor("ctrl+3", ShortcutScope.Global));
+        Assert.Equal([null, null], [map.Chord(ShortcutAction.SwitchWorkspace2), map.Chord(ShortcutAction.SwitchWorkspace3)]);
+        Assert.True(map.HasYielded(ShortcutAction.SwitchWorkspace2) && map.IsDefault(ShortcutAction.SwitchWorkspace2));
+        Assert.True(map.HasYielded(ShortcutAction.SwitchWorkspace3) && map.IsDefault(ShortcutAction.SwitchWorkspace3));
+        Assert.Equal(Chord("alt+4"), map.Chord(ShortcutAction.SwitchWorkspace4)); // set by the user: no yielding
+        Assert.Null(map.Chord(ShortcutAction.SwitchWorkspace5)); // removed by the user
+        Assert.False(map.HasYielded(ShortcutAction.SwitchWorkspace5) || map.IsDefault(ShortcutAction.SwitchWorkspace5));
+
+        // Taking the key back on purpose takes it from the action; resetting all keeps the connection's key.
+        var takenBack = map.With(ShortcutAction.SwitchWorkspace2, Chord("ctrl+2"));
+        Assert.False(takenBack.TryGetValue("CloseTab", out _)); // back to its default: no key
+        Assert.Equal(ShortcutAction.SwitchWorkspace2, new ShortcutMap(takenBack).ActionFor("ctrl+2", ShortcutScope.Global));
+        Assert.Equal(map.ConnectionOverrides, map.ConnectionsWithout(map.Defaults));
+        Assert.Equal(ShortcutAction.SwitchWorkspace2, new ShortcutMap(map.Reset(), map.ConnectionOverrides).ActionFor("ctrl+2", ShortcutScope.Global));
+    }
+
+    [Theory]
+    [InlineData(1, ShortcutAction.SwitchWorkspace1)]
+    [InlineData(9, ShortcutAction.SwitchWorkspace9)]
+    [InlineData(0, null)]
+    [InlineData(10, null)]
+    public void A_workspace_position_and_its_switch_action_map_both_ways(int position, ShortcutAction? action)
+    {
+        Assert.Equal(action, ShortcutMap.SwitchWorkspace(position));
+        if (action is { } a)
+        {
+            Assert.Equal(position, ShortcutMap.WorkspacePosition(a));
+        }
+    }
+
+    /// <summary>
+    /// Review WP-39: a key given away after the update (to an action or a connection) leaves no "no key" entry for the switch –
+    /// it gives way by itself and comes back once the key is free. A connection entry this version ignores takes nothing.
+    /// </summary>
+    [Fact]
+    public void A_workspace_key_given_away_later_comes_back_when_it_is_free_again()
+    {
+        var toAction = new ShortcutMap(new ShortcutMap().With(ShortcutAction.CloseTab, Chord("ctrl+2")));
+        Assert.False(toAction.Overrides.ContainsKey("SwitchWorkspace2"));
+        Assert.True(toAction.HasYielded(ShortcutAction.SwitchWorkspace2) && toAction.IsDefault(ShortcutAction.SwitchWorkspace2));
+        Assert.Equal(ShortcutAction.SwitchWorkspace2,
+            new ShortcutMap(toAction.With(ShortcutAction.CloseTab, Chord("ctrl+w"))).ActionFor("ctrl+2", ShortcutScope.Global));
+
+        var plain = new ShortcutMap();
+        var toConnection = new ShortcutMap(plain.Losing(ShortcutAction.SwitchWorkspace1), plain.WithConnection(Erp, Chord("ctrl+1")));
+        Assert.Equal(Erp, toConnection.ConnectionFor("ctrl+1"));
+        Assert.Equal(ShortcutAction.SwitchWorkspace1,
+            new ShortcutMap(toConnection.Overrides, toConnection.WithConnection(Erp, null)).ActionFor("ctrl+1", ShortcutScope.Global));
+        Assert.Equal("", plain.Losing(ShortcutAction.Flush)["Flush"]); // any other action loses its key as before
+
+        var ignored = new ShortcutMap(null, SettingsMap.From(new Dictionary<string, string> { ["not-a-guid"] = "ctrl+1" }));
+        Assert.Equal(ShortcutAction.SwitchWorkspace1, ignored.ActionFor("ctrl+1", ShortcutScope.Global));
     }
 
     private static readonly Guid Erp = Guid.Parse("6f1e1b6e-0000-0000-0000-000000000001");

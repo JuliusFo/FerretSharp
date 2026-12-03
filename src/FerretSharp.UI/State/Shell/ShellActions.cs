@@ -13,6 +13,7 @@ namespace FerretSharp.UI.State;
 /// <param name="CanGoBack">An FK jump to go back from (<see cref="ShellState.BackTarget"/>).</param>
 /// <param name="CanGoForward">A tab to go forward to (<see cref="ShellState.ForwardTarget"/>).</param>
 /// <param name="PreviousConnection">The connection shown before is still open.</param>
+/// <param name="OpenWorkspaces">How many workspaces of the shown connection are open (Ctrl+1 … 9, WP-39).</param>
 public sealed record ShellActionContext(
     bool InExplorer,
     bool Connected,
@@ -21,7 +22,8 @@ public sealed record ShellActionContext(
     bool LinkedProject,
     bool CanGoBack,
     bool CanGoForward,
-    bool PreviousConnection);
+    bool PreviousConnection,
+    int OpenWorkspaces = 0);
 
 /// <summary>
 /// When the global actions can run (WP-38): one rule for their shortcuts and the command palette, which greys out what
@@ -31,10 +33,13 @@ public static class ShellActions
 {
     /// <summary>
     /// The actions of the command palette, in the order of the settings page: the global ones without the palette's own.
-    /// Those of the grid and the form need the focus there and are left out.
+    /// Those of the grid and the form need the focus there and are left out, and so are the nine switches to a workspace by
+    /// its place (WP-39): the bar and the workspace overview show the workspaces by name.
     /// </summary>
     public static IReadOnlyList<ShortcutDefinition> InPalette =>
-        [.. ShortcutMap.Definitions.Where(d => d.Scope == ShortcutScope.Global && d.Action is not (ShortcutAction.QuickOpen or ShortcutAction.CommandPalette))];
+        [.. ShortcutMap.Definitions.Where(d => d.Scope == ShortcutScope.Global
+            && d.Action is not (ShortcutAction.QuickOpen or ShortcutAction.CommandPalette)
+            && ShortcutMap.WorkspacePosition(d.Action) is null)];
 
     /// <summary>Why the action cannot run now; null if it can.</summary>
     public static string? Unavailable(ShortcutAction action, ShellActionContext context) => action switch
@@ -58,7 +63,11 @@ public static class ShellActions
             ?? (context.ActiveTab is TableTab { TimeTravel: null } ? null : ShellText.Palette_NotInThisTab),
         ShortcutAction.RevealInExplorer => WithTab(context) ?? (context.ActiveTab is TableTab or PlSqlTab ? null : ShellText.Palette_NotInThisTab),
         ShortcutAction.NewSql or ShortcutAction.ToggleChanges or ShortcutAction.SchemaSynonyms or ShortcutAction.SchemaGrants
-            or ShortcutAction.ScriptHelp or ShortcutAction.ToggleInspector => InExplorer(context),
+            or ShortcutAction.ScriptHelp or ShortcutAction.ToggleInspector or ShortcutAction.ToggleWorkspaces => InExplorer(context),
+        >= ShortcutAction.SwitchWorkspace1 and <= ShortcutAction.SwitchWorkspace9 =>
+            !context.Connected ? WorkspaceText.NoActiveConnection
+            : ShortcutMap.WorkspacePosition(action) > context.OpenWorkspaces ? TextFormat.Format(ShellText.Palette_NoWorkspaceAt, ShortcutMap.WorkspacePosition(action))
+            : null,
         ShortcutAction.NewLinq => InExplorer(context) ?? (context.LinkedProject ? null : ShellText.Palette_NoLinkedProject),
         ShortcutAction.SwitchWorkClone => !context.Connected ? WorkspaceText.NoActiveConnection : context.LinkedProject ? null : ShellText.Palette_NoLinkedProject,
         ShortcutAction.Flush or ShortcutAction.Commit => InExplorer(context) ?? (context.Writable ? null : ShellText.Palette_ReadOnly),

@@ -1,0 +1,162 @@
+@* The workspaces of the shown connection in the dock on the right (WP-39): open ones in bar order (pinned first, with their
+   Ctrl+1 … 9), then the closed ones – each with its tabs, open transaction, last use and notes. A click on a name or tab
+   switches there; pin, close, reopen and delete like the bar. *@
+@using FerretSharp.Core.Workspaces
+@implements IAsyncDisposable
+@inject ShortcutService Shortcuts
+
+<aside class="dock-panel workspace-overview" aria-label="@ShellText.WorkspaceOverview_Title">
+    <DockResizeHandle />
+    <header class="changes-head">
+        <strong>@ShellText.WorkspaceOverview_Title</strong>
+        <span class="spacer"></span>
+        <button class="icon-btn ghost" title="@(CommonText.Close + Shortcuts.Hint(ShortcutAction.ToggleWorkspaces))"
+                @onclick="() => Shell.CloseDock(DockPanel.Workspaces)">@Icons.Close</button>
+    </header>
+
+    <div class="changes-body">
+        @{ var open = Workspaces.Open; var activeId = Workspaces.Active?.Id; }
+        @for (var i = 0; i < open.Count; i++)
+        {
+            @Card(open[i], i + 1, open[i].Id == activeId, open.Count)
+        }
+
+        @{ var closed = Workspaces.Closed; }
+        @if (closed.Count > 0)
+        {
+            <h3 class="changes-section">@ShellText.Workspaces_Closed</h3>
+            @foreach (var workspace in closed)
+            {
+                @Card(workspace, null, false, open.Count)
+            }
+        }
+    </div>
+</aside>
+
+@code {
+    [CascadingParameter]
+    public WorkspaceManager Workspaces { get; set; } = null!;
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    /// <summary>A parameter (not only cascaded), so the overview renders again whenever the shell does (counts, transactions).</summary>
+    [Parameter, EditorRequired]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
+
+    private Timer? _ticker;
+
+    protected override void OnInitialized()
+    {
+        Workspaces.Changed += OnChanged;
+
+        // The age of an open transaction counts up, as in the status bar.
+        _ticker = new Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    /// <param name="position">The place in the bar (from 1) of an open workspace; null for a closed one.</param>
+    private RenderFragment Card(Workspace workspace, int? position, bool active, int openCount) => __builder =>
+    {
+        var w = workspace;
+        var tabs = position is null ? null : Shell.FindWorkspace(w.Id);
+        var summary = tabs is null ? null : Lifecycle.Editing.SummaryOf(tabs);
+        var age = TransactionAge.Of(summary?.Transaction, DateTimeOffset.Now);
+        var key = position is { } p && ShortcutMap.SwitchWorkspace(p) is { } action ? Shortcuts.Label(action) : null;
+        <section class="wso-card @(active ? "active" : "") @(position is null ? "closed" : "")" data-workspace="@w.Id" @key="w.Id">
+            <div class="wso-head">
+                <button class="icon-btn ghost wso-pin @(w.IsPinned ? "on" : "")" aria-pressed="@(w.IsPinned ? "true" : "false")"
+                        title="@(w.IsPinned ? ShellText.Workspaces_Unpin : ShellText.Workspaces_Pin)" @onclick="() => Workspaces.SetPinned(w.Id, !w.IsPinned)">@Icons.Pin</button>
+                <button class="wso-name" title="@(position is null ? ShellText.Workspaces_Reopen : ShellText.WorkspaceOverview_SwitchTitle)"
+                        @onclick="() => GoToAsync(w, null)">@w.Name</button>
+                @if (key is not null)
+                {
+                    <kbd class="wso-key">@key</kbd>
+                }
+                <span class="spacer"></span>
+                @if (position is null)
+                {
+                    <button class="link-btn" @onclick="() => GoToAsync(w, null)">@ShellText.Workspaces_Reopen</button>
+                    <button class="icon-btn ghost ws-delete" title="@ShellText.Workspaces_DeletePermanently" @onclick="() => Lifecycle.RequestDeleteWorkspace(w.Id)">@Icons.Close</button>
+                }
+                else
+                {
+                    <button class="icon-btn ghost" disabled="@(openCount <= 1)" title="@(openCount <= 1 ? ShellText.Workspaces_LastStaysOpen : ShellText.Workspaces_CloseTitle)"
+                            @onclick="() => Lifecycle.RequestCloseWorkspaceAsync(w.Id)">@Icons.Close</button>
+                }
+            </div>
+            <div class="wso-meta">
+                @if (active)
+                {
+                    <span class="wso-active">@ShellText.WorkspaceOverview_Active</span>
+                    <span>·</span>
+                }
+                <span>@TextFormat.Plural(tabs?.Tabs.Count ?? w.Tabs.Count, ShellText.Workspaces_TabsOne, ShellText.Workspaces_TabsOther)</span>
+                <span>·</span>
+                <span title="@ShellText.WorkspaceOverview_LastUsedTitle">@w.LastActive.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
+            </div>
+            @if (summary is { HasWork: true })
+            {
+                <div class="wso-tx @(TransactionAge.IsLong(age) ? "warn" : "")" title="@(TransactionAge.IsLong(age) ? ShellText.Status_LongTransactionTitle : ShellText.Status_TransactionTitle)">
+                    <span class="dot @(summary.Pending > 0 ? "pending" : "flushed")"></span>
+                    @TransactionAge.Line(summary, DateTimeOffset.Now)
+                </div>
+            }
+            @if (tabs is { Tabs.Count: > 0 })
+            {
+                <ul class="wso-tabs">
+                    @foreach (var tab in tabs.Tabs)
+                    {
+                        var t = tab;
+                        <li>
+                            <button class="wso-tab @(active && t == tabs.ActiveTab ? "current" : "")" title="@ShellText.WorkspaceOverview_OpenTabTitle"
+                                    @onclick="() => GoToAsync(w, t)">
+                                @if (t.Pinned)
+                                {
+                                    <span class="wso-tab-pin">@Icons.Pin</span>
+                                }
+                                <span class="wso-tab-name">@t.Caption</span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+            }
+            <textarea class="field wso-notes" rows="2" maxlength="@Workspace.MaxNotesLength" placeholder="@ShellText.WorkspaceOverview_NotesPlaceholder"
+                      aria-label="@ShellText.WorkspaceOverview_Notes" value="@w.Notes"
+                      @oninput="e => Workspaces.SetNotes(w.Id, e.Value as string ?? string.Empty)"></textarea>
+        </section>
+    };
+
+    private static string TabCount(Workspace workspace) => TextFormat.Plural(workspace.Tabs.Count, ShellText.Workspaces_TabsOne, ShellText.Workspaces_TabsOther);
+
+    /// <summary>
+    /// Switches to the workspace – a closed one is opened again – and to <paramref name="tab"/> in it, if given. The tab
+    /// becomes its workspace's active one first, so the shell shows it as soon as it follows the activation.
+    /// </summary>
+    private async Task GoToAsync(Workspace workspace, WorkspaceTab? tab)
+    {
+        if (!workspace.IsOpen)
+        {
+            await Workspaces.ReopenAsync(workspace.Id);
+            return;
+        }
+
+        if (tab is not null)
+        {
+            Shell.SelectInWorkspace(tab);
+        }
+
+        Workspaces.Activate(workspace.Id);
+        Shell.ShowExplorer();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Workspaces.Changed -= OnChanged;
+        if (_ticker is not null)
+        {
+            await _ticker.DisposeAsync();
+        }
+    }
+}

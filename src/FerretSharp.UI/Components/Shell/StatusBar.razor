@@ -88,9 +88,6 @@
     /// <summary>A connection as the status bar names it, with its group in front (<see cref="ConnectionLabel"/>).</summary>
     private string? NameOf(ConnectionProfile? profile) => profile is null ? null : ConnectionLabel.Of(profile, Settings.Current);
 
-    /// <summary>An open writing transaction older than this is shown as a warning: it holds row locks.</summary>
-    private static readonly TimeSpan LongTransaction = TimeSpan.FromMinutes(10);
-
     private static readonly string Version = "v" + AppVersion.Current;
 
     private Timer? _ticker;
@@ -156,14 +153,12 @@
     /// <summary>The segment of the active workspace while it has uncommitted work.</summary>
     private RenderFragment EditStatus(WorkspaceTabs workspace, EditSummary edits)
     {
-        var age = edits.Transaction is { Mode: TransactionMode.ReadWrite, StartedAt: { } started } ? DateTimeOffset.Now - started : (TimeSpan?)null;
-        var counts = age is { } a
-            ? TextFormat.Format(ShellText.Status_TransactionAge, Age(a), edits.Pending, edits.Flushed)
-            : TextFormat.Format(ShellText.Changes_PendingWritten, edits.Pending, edits.Flushed);
+        var age = TransactionAge.Of(edits.Transaction, DateTimeOffset.Now);
+        var counts = TransactionAge.Counts(edits, DateTimeOffset.Now);
         return @<text>
             @* WP-30: the counts open the change overview (it replaced the tooltip list and the "SQL" button). *@
-            <button class="item tx status-link @(age > LongTransaction ? "warn" : "") @(Shell.ChangesOpen ? "open" : "")"
-                    title="@((age > LongTransaction ? ShellText.Status_LongTransactionTitle : ShellText.Status_TransactionTitle) + Environment.NewLine + ShellText.Changes_ToggleTitle + Shortcuts.Hint(ShortcutAction.ToggleChanges))"
+            <button class="item tx status-link @(TransactionAge.IsLong(age) ? "warn" : "") @(Shell.ChangesOpen ? "open" : "")"
+                    title="@((TransactionAge.IsLong(age) ?ShellText.Status_LongTransactionTitle : ShellText.Status_TransactionTitle) + Environment.NewLine + ShellText.Changes_ToggleTitle + Shortcuts.Hint(ShortcutAction.ToggleChanges))"
                     aria-pressed="@(Shell.ChangesOpen ? "true" : "false")" @onclick="Shell.ToggleChanges">
                 <span class="dot @(edits.Pending > 0 ? "pending" : "flushed")"></span>
                 @counts
@@ -175,8 +170,6 @@
             <WorkspaceActionsBar Workspace="workspace" Summary="edits" Lifecycle="Lifecycle" UndoRedo="true" />
         </text>;
     }
-
-    private static string Age(TimeSpan age) => age.TotalMinutes < 1 ? "< 1 min" : $"{(int)age.TotalMinutes} min";
 
     /// <summary>The C# model of the linked project (WP-11) or model file (WP-64); opens the model page.</summary>
     private RenderFragment ModelStatus()

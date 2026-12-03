@@ -50,8 +50,8 @@ public sealed class WorkspaceStoreTests : IDisposable
         var loaded = Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces);
 
         Assert.Equal(
-            (workspace.Id, workspace.ConnectionId, workspace.Name, workspace.Notes, workspace.Order, workspace.LastActive, workspace.ActiveTabIndex, workspace.IsOpen),
-            (loaded.Id, loaded.ConnectionId, loaded.Name, loaded.Notes, loaded.Order, loaded.LastActive, loaded.ActiveTabIndex, loaded.IsOpen));
+            (workspace.Id, workspace.ConnectionId, workspace.Name, workspace.Notes, workspace.Order, workspace.LastActive, workspace.ActiveTabIndex, workspace.IsOpen, workspace.IsPinned),
+            (loaded.Id, loaded.ConnectionId, loaded.Name, loaded.Notes, loaded.Order, loaded.LastActive, loaded.ActiveTabIndex, loaded.IsOpen, loaded.IsPinned));
         Assert.Equal(2, loaded.Tabs.Count);
         var tab = loaded.Tabs[0];
         Assert.Equal(new TableRef("APP", "KUNDEN"), tab.Table);

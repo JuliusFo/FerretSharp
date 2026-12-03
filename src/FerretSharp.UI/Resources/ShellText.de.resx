@@ -1308,4 +1308,55 @@
   <data name="Palette_MoreFavoritesOther" xml:space="preserve">
     <value>{0} weitere im Explorer</value>
   </data>
+  <data name="Workspaces_Pin" xml:space="preserve">
+    <value>Workspace anheften</value>
+  </data>
+  <data name="Workspaces_Unpin" xml:space="preserve">
+    <value>Workspace lösen</value>
+  </data>
+  <data name="Workspaces_Pinned" xml:space="preserve">
+    <value>Angeheftet</value>
+  </data>
+  <data name="Workspaces_PinTitle" xml:space="preserve">
+    <value>Ein angehefteter Workspace steht vor den anderen, behält dort seinen Platz und damit seine Taste und fragt, bevor er geschlossen wird.</value>
+  </data>
+  <data name="Workspaces_ClosePinnedTitle" xml:space="preserve">
+    <value>Angehefteten Workspace schließen?</value>
+  </data>
+  <data name="Workspaces_ClosePinnedText" xml:space="preserve">
+    <value>{0} ist angeheftet. Trotzdem schließen? Er bleibt angeheftet und steht beim Wiederöffnen wieder vorn.</value>
+  </data>
+  <data name="WorkspaceOverview_Title" xml:space="preserve">
+    <value>Workspaces</value>
+  </data>
+  <data name="WorkspaceOverview_Open" xml:space="preserve">
+    <value>Workspace-Übersicht</value>
+  </data>
+  <data name="WorkspaceOverview_SwitchTitle" xml:space="preserve">
+    <value>Zu diesem Workspace wechseln</value>
+  </data>
+  <data name="WorkspaceOverview_Active" xml:space="preserve">
+    <value>aktiv</value>
+  </data>
+  <data name="WorkspaceOverview_LastUsedTitle" xml:space="preserve">
+    <value>Zuletzt benutzt</value>
+  </data>
+  <data name="WorkspaceOverview_OpenTabTitle" xml:space="preserve">
+    <value>Zu diesem Workspace und Tab wechseln</value>
+  </data>
+  <data name="WorkspaceOverview_Notes" xml:space="preserve">
+    <value>Notizen</value>
+  </data>
+  <data name="WorkspaceOverview_NotesPlaceholder" xml:space="preserve">
+    <value>Notizen zu diesem Workspace …</value>
+  </data>
+  <data name="Palette_NoWorkspaceAt" xml:space="preserve">
+    <value>An Stelle {0} steht kein offener Workspace.</value>
+  </data>
+  <data name="TransactionAge_UnderMinute" xml:space="preserve">
+    <value>&lt; 1 min</value>
+  </data>
+  <data name="TransactionAge_Minutes" xml:space="preserve">
+    <value>{0} min</value>
+  </data>
 </root>

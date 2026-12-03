@@ -532,6 +532,59 @@ public sealed class WorkspaceManagerTests
     }
 
     [Fact]
+    public async Task Pinned_workspaces_stand_first_a_new_pin_last_among_them_and_an_unpinned_one_right_after_them()
+    {
+        var a = Stored("A", order: 0);
+        var b = Stored("B", order: 1);
+        var c = Stored("C", order: 2);
+        var d = Stored("D", order: 3);
+        await _manager.AttachAsync(_profile, Ct);
+        string[] Bar() => [.. _manager.Open.Select(w => w.Name)];
+
+        _manager.SetPinned(c.Id, true);
+        Assert.Equal(["C", "A", "B", "D"], Bar());
+        _manager.SetPinned(b.Id, true);
+        Assert.Equal(["C", "B", "A", "D"], Bar());
+        _manager.SetPinned(c.Id, false);
+        Assert.Equal(["B", "C", "A", "D"], Bar());
+
+        // A closed pinned workspace stays pinned and comes back in front.
+        await _manager.CloseAsync(b.Id);
+        Assert.Equal(["C", "A", "D"], Bar());
+        await _manager.ReopenAsync(b.Id);
+        Assert.Equal(["B", "C", "A", "D"], Bar());
+
+        _time.Advance(WorkspaceManager.SaveDelay);
+        Assert.Equal([b.Id], _store.Saved.Values.Where(w => w.IsPinned).Select(w => w.Id));
+        Assert.Equal(d.Id, _manager.Open[^1].Id);
+        Assert.Equal(a.Id, _manager.Open[2].Id);
+    }
+
+    [Fact]
+    public async Task Notes_are_cut_to_their_limit_and_saved_after_the_delay_only_when_they_change()
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        var saves = _store.SaveCount;
+        var changed = 0;
+        _manager.Changed += () => changed++;
+
+        _manager.SetNotes(id, "Bug 3711\n" + new string('x', Workspace.MaxNotesLength));
+
+        Assert.Equal(Workspace.MaxNotesLength, _manager.Active!.Notes.Length);
+        Assert.StartsWith("Bug 3711\n", _manager.Active.Notes);
+        Assert.Equal(saves, _store.SaveCount);
+        Assert.Equal(0, changed); // with every key typed: no re-render of the shell (Review WP-39)
+        _time.Advance(WorkspaceManager.SaveDelay);
+        Assert.Equal(_manager.Active.Notes, _store.Saved[id].Notes);
+
+        saves = _store.SaveCount;
+        _manager.SetNotes(id, _manager.Active.Notes + "more");
+        _time.Advance(WorkspaceManager.SaveDelay);
+        Assert.Equal(saves, _store.SaveCount);
+    }
+
+    [Fact]
     public async Task Only_closed_workspaces_can_be_deleted()
     {
         await _manager.AttachAsync(_profile, Ct);

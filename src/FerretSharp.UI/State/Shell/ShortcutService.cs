@@ -67,7 +67,7 @@ public sealed class ShortcutService : IDisposable
     /// <exception cref="IOException">Not saved; the change stays in effect for this session.</exception>
     public Task SetConnectionAsync(Guid profileId, KeyChord? chord) =>
         UpdateAsync(map => (
-            chord is not null && map.ActionFor(chord, Enum.GetValues<ShortcutScope>()) is { } action ? map.With(action, null) : map.Overrides,
+            chord is not null && map.ActionFor(chord, Enum.GetValues<ShortcutScope>()) is { } action ? map.Losing(action) : map.Overrides,
             map.WithConnection(profileId, chord)));
 
     /// <summary>Drops the keys of connections that no longer exist (deleted); nothing is written if there are none.</summary>

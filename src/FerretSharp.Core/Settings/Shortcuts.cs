@@ -65,6 +65,23 @@ public enum ShortcutAction
 
     /// <summary>The column inspector in the dock on the right (WP-92); no default key.</summary>
     ToggleInspector,
+
+    /// <summary>The workspace overview in the dock on the right (WP-39); no default key.</summary>
+    ToggleWorkspaces,
+
+    /// <summary>
+    /// The first to ninth open workspace of the shown connection, in bar order (WP-39). Ctrl+1 … 9 by default – the exception the
+    /// user decided to the rule for new actions; the defaults yield (<see cref="ShortcutDefinition.Yields"/>).
+    /// </summary>
+    SwitchWorkspace1,
+    SwitchWorkspace2,
+    SwitchWorkspace3,
+    SwitchWorkspace4,
+    SwitchWorkspace5,
+    SwitchWorkspace6,
+    SwitchWorkspace7,
+    SwitchWorkspace8,
+    SwitchWorkspace9,
 }
 
 /// <summary>Where a shortcut is caught.</summary>
@@ -89,6 +106,12 @@ public enum ShortcutScope
 /// </summary>
 public sealed record ShortcutDefinition(ShortcutAction Action, string Group, string Label, string? Default, ShortcutScope Scope, string? Hint = null)
 {
+    /// <summary>
+    /// The default yields (WP-39): while the user has not set this action's key, it gets its default only if no other action
+    /// and no connection has that key – a default added after 3.20 must not take a key the user gave elsewhere.
+    /// </summary>
+    public bool Yields { get; init; }
+
     public KeyChord? DefaultChord => Default is null ? null : KeyChord.Parse(Default)!;
 }
 
@@ -157,7 +180,21 @@ public sealed class ShortcutMap
         new(ShortcutAction.KeepResult, SettingsText.GroupSqlAndLinq, SettingsText.ActionKeepResult, null, ShortcutScope.Global, SettingsText.HintKeepResult),
         new(ShortcutAction.ScriptHelp, SettingsText.GroupSqlAndLinq, SettingsText.ActionScriptHelp, null, ShortcutScope.Global, SettingsText.HintScriptHelp),
         new(ShortcutAction.ToggleInspector, SettingsText.GroupData, SettingsText.ActionToggleInspector, null, ShortcutScope.Global, SettingsText.HintToggleInspector),
+        new(ShortcutAction.ToggleWorkspaces, SettingsText.GroupNavigation, SettingsText.ActionToggleWorkspaces, null, ShortcutScope.Global, SettingsText.HintToggleWorkspaces),
+        .. Enumerable.Range(1, WorkspaceKeys).Select(n => new ShortcutDefinition(SwitchWorkspace(n)!.Value, SettingsText.GroupNavigation,
+            TextFormat.Format(SettingsText.ActionSwitchWorkspace, n), $"ctrl+{n}", ShortcutScope.Global, SettingsText.HintSwitchWorkspace) { Yields = true }),
     ];
+
+    /// <summary>How many workspaces have a key of their own (Ctrl+1 … 9, WP-39).</summary>
+    public const int WorkspaceKeys = 9;
+
+    /// <summary>The action that switches to the <paramref name="position"/>-th open workspace (from 1); null outside 1 … 9.</summary>
+    public static ShortcutAction? SwitchWorkspace(int position) =>
+        position is >= 1 and <= WorkspaceKeys ? ShortcutAction.SwitchWorkspace1 + (position - 1) : null;
+
+    /// <summary>The position (from 1) of the workspace a switch action goes to; null for other actions.</summary>
+    public static int? WorkspacePosition(ShortcutAction action) =>
+        action is >= ShortcutAction.SwitchWorkspace1 and <= ShortcutAction.SwitchWorkspace9 ? action - ShortcutAction.SwitchWorkspace1 + 1 : null;
 
     /// <summary>The fixed shortcuts; a property for the same reason as <see cref="Definitions"/>.</summary>
     public static IReadOnlyList<FixedShortcut> Fixed =>
@@ -240,6 +277,7 @@ public sealed class ShortcutMap
 
     private readonly IReadOnlyList<ShortcutDefinition> _definitions;
     private readonly Dictionary<ShortcutAction, KeyChord?> _chords = [];
+    private readonly HashSet<ShortcutAction> _yielded = [];
     private readonly Dictionary<Guid, KeyChord> _connections = [];
 
     public ShortcutMap(SettingsMap? overrides = null, SettingsMap? connections = null)
@@ -253,10 +291,18 @@ public sealed class ShortcutMap
         _definitions = definitions;
         Overrides = overrides ?? SettingsMap.Empty;
         ConnectionOverrides = connections ?? SettingsMap.Empty;
+        var ownDefaults = new List<ShortcutDefinition>();
         foreach (var definition in _definitions)
         {
             _chords[definition.Action] = definition.DefaultChord;
-            if (Overrides.TryGetValue(definition.Action.ToString(), out var stored))
+            if (!Overrides.TryGetValue(definition.Action.ToString(), out var stored))
+            {
+                if (definition.Yields)
+                {
+                    ownDefaults.Add(definition);
+                }
+            }
+            else
             {
                 if (stored.Length == 0)
                 {
@@ -266,6 +312,26 @@ public sealed class ShortcutMap
                 {
                     _chords[definition.Action] = chord;
                 }
+            }
+        }
+
+        // WP-39: a yielding default the user has not set stays without a key if another action or a connection has it.
+        // Only keys a connection can get count – an entry this version ignores takes nothing (Review WP-39). The rule check
+        // mirrors the loop over the connections below; Ctrl+digit always passes it today.
+        var connectionKeys = ConnectionOverrides
+            .Where(e => Guid.TryParse(e.Key, out _))
+            .Select(e => KeyChord.Parse(e.Value))
+            .OfType<KeyChord>()
+            .Where(c => Rules(c, ShortcutScope.Global).Error is null)
+            .ToHashSet();
+        foreach (var definition in ownDefaults)
+        {
+            var chord = _chords[definition.Action];
+            if (chord is not null
+                && (connectionKeys.Contains(chord) || _definitions.Any(d => d.Action != definition.Action && _chords[d.Action] == chord)))
+            {
+                _chords[definition.Action] = null;
+                _yielded.Add(definition.Action);
             }
         }
 
@@ -296,7 +362,11 @@ public sealed class ShortcutMap
     /// <summary>The action's key combination; null if the user removed it.</summary>
     public KeyChord? Chord(ShortcutAction action) => _chords[action];
 
-    public bool IsDefault(ShortcutAction action) => _chords[action] == Own(action).DefaultChord;
+    /// <summary>Whether the action has its default – a yielding default that gave its key way counts as default (WP-39).</summary>
+    public bool IsDefault(ShortcutAction action) => _chords[action] == Own(action).DefaultChord || _yielded.Contains(action);
+
+    /// <summary>The action has no key because its yielding default is another action's or a connection's (WP-39).</summary>
+    public bool HasYielded(ShortcutAction action) => _yielded.Contains(action);
 
     public bool HasChanges => _definitions.Any(d => !IsDefault(d.Action));
 
@@ -397,7 +467,8 @@ public sealed class ShortcutMap
     public SettingsMap With(ShortcutAction action, KeyChord? chord)
     {
         var result = Overrides.ToDictionary();
-        if (chord is not null && _definitions.FirstOrDefault(d => d.Action != action && _chords[d.Action] == chord) is { } other)
+        if (chord is not null && _definitions.FirstOrDefault(d => d.Action != action && _chords[d.Action] == chord) is { } other
+            && !YieldsByItself(other))
         {
             Store(result, other.Action, null);
         }
@@ -405,6 +476,16 @@ public sealed class ShortcutMap
         Store(result, action, chord);
         return SettingsMap.From(result);
     }
+
+    /// <summary>
+    /// The stored differences after <paramref name="action"/> lost its key to a connection (WP-66). A yielding default the user
+    /// has not set keeps no entry: it gives way by itself and gets its key back once the connection lets it go (Review WP-39).
+    /// </summary>
+    public SettingsMap Losing(ShortcutAction action) => YieldsByItself(Own(action)) ? Overrides : With(action, null);
+
+    /// <summary>A yielding default without the user's own key: storing "no key" for it would keep it from coming back.</summary>
+    private bool YieldsByItself(ShortcutDefinition definition) =>
+        definition.Yields && !Overrides.ContainsKey(definition.Action.ToString());
 
     /// <summary>
     /// The stored differences without the one of <paramref name="action"/> (back to its default). Like <see cref="With"/>, an
@@ -446,8 +527,11 @@ public sealed class ShortcutMap
             !(Guid.TryParse(e.Key, out var id) && ConnectionChord(id) is { } chord && taken.Contains(chord))));
     }
 
-    /// <summary>The default keys of all actions: the connections that lose theirs on <see cref="Reset"/>.</summary>
-    public IEnumerable<KeyChord?> Defaults => _definitions.Select(d => d.DefaultChord);
+    /// <summary>
+    /// The default keys of all actions: the connections that lose theirs on <see cref="Reset"/>. Yielding defaults are left out –
+    /// they give way to a connection's key after the reset too (WP-39).
+    /// </summary>
+    public IEnumerable<KeyChord?> Defaults => _definitions.Where(d => !d.Yields).Select(d => d.DefaultChord);
 
     private void Store(Dictionary<string, string> overrides, ShortcutAction action, KeyChord? chord)
     {

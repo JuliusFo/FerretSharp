@@ -1597,4 +1597,63 @@
     <value>{0} more in the explorer</value>
     <comment>{0}: number of favorites not shown in the empty quick open</comment>
   </data>
+  <data name="Workspaces_Pin" xml:space="preserve">
+    <value>Pin workspace</value>
+  </data>
+  <data name="Workspaces_Unpin" xml:space="preserve">
+    <value>Unpin workspace</value>
+  </data>
+  <data name="Workspaces_Pinned" xml:space="preserve">
+    <value>Pinned</value>
+    <comment>Label of the pin icon on a workspace chip</comment>
+  </data>
+  <data name="Workspaces_PinTitle" xml:space="preserve">
+    <value>A pinned workspace stands in front of the others, keeps its place there and with it its key, and asks before it is closed.</value>
+  </data>
+  <data name="Workspaces_ClosePinnedTitle" xml:space="preserve">
+    <value>Close pinned workspace?</value>
+  </data>
+  <data name="Workspaces_ClosePinnedText" xml:space="preserve">
+    <value>{0} is pinned. Close it anyway? It stays pinned and comes back in front when you reopen it.</value>
+    <comment>{0} is the workspace name</comment>
+  </data>
+  <data name="WorkspaceOverview_Title" xml:space="preserve">
+    <value>Workspaces</value>
+    <comment>Title of the workspace overview in the dock on the right</comment>
+  </data>
+  <data name="WorkspaceOverview_Open" xml:space="preserve">
+    <value>Workspace overview</value>
+    <comment>Menu entry that opens the workspace overview in the dock</comment>
+  </data>
+  <data name="WorkspaceOverview_SwitchTitle" xml:space="preserve">
+    <value>Switch to this workspace</value>
+  </data>
+  <data name="WorkspaceOverview_Active" xml:space="preserve">
+    <value>active</value>
+    <comment>Marks the active workspace in the overview</comment>
+  </data>
+  <data name="WorkspaceOverview_LastUsedTitle" xml:space="preserve">
+    <value>Last used</value>
+  </data>
+  <data name="WorkspaceOverview_OpenTabTitle" xml:space="preserve">
+    <value>Switch to this workspace and tab</value>
+  </data>
+  <data name="WorkspaceOverview_Notes" xml:space="preserve">
+    <value>Notes</value>
+  </data>
+  <data name="WorkspaceOverview_NotesPlaceholder" xml:space="preserve">
+    <value>Notes on this workspace …</value>
+  </data>
+  <data name="Palette_NoWorkspaceAt" xml:space="preserve">
+    <value>No open workspace at place {0}.</value>
+    <comment>{0} is the place in the workspace bar (1–9)</comment>
+  </data>
+  <data name="TransactionAge_UnderMinute" xml:space="preserve">
+    <value>&lt; 1 min</value>
+    <comment>Age of an open transaction under a minute (chip, switcher, status bar).</comment>
+  </data>
+  <data name="TransactionAge_Minutes" xml:space="preserve">
+    <value>{0} min</value>
+    <comment>Age of an open transaction in whole minutes. {0} = minutes.</comment>
+  </data>
 </root>

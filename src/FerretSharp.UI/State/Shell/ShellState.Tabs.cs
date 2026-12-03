@@ -719,6 +719,19 @@ public sealed partial class ShellState
             }
             : null;
 
+    /// <summary>
+    /// The tab becomes the active one of its own workspace, active or not (WP-39: the workspace overview opens a tab of another
+    /// workspace, which the caller then activates).
+    /// </summary>
+    public void SelectInWorkspace(WorkspaceTab tab) => Set(() =>
+    {
+        if (FindWorkspace(tab.WorkspaceId) is { } workspace && workspace.Tabs.Contains(tab))
+        {
+            tab.Visited = true;
+            workspace.ActiveTab = tab;
+        }
+    });
+
     public void ActivateTab(WorkspaceTab tab) => Set(() =>
     {
         if (ActiveWorkspace is { } workspace && workspace.Tabs.Contains(tab))
