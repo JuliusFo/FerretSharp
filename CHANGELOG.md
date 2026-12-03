@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+- After the page reloaded itself following a crash of its renderer, no tab opened any more (*+ SQL*, opening a table) and the tabs open before were gone. The page now takes over the open connections with their workspaces and tabs.
+
 ## [3.73.0] - 2026-12-03
 
 PL/SQL blocks and `CALL` in the SQL editor (WP-94), and a page that draws into its own window – faster hover and
