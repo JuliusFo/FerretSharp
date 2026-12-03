@@ -4,7 +4,7 @@
    relationship was "group" in two of them, "other" in the third). *@
 @using FerretSharp.Core.Relations
 
-<div id="@Id" class="relations-canvas" @onmouseleave="OnMouseLeave" @onclick="OnBackgroundClick">
+<div id="@Id" class="relations-canvas" @onmouseleave="OnMouseLeave" @onpointerdown="OnPointerDown" @onclick="OnBackgroundClick">
     <div class="relations-size" style="@DiagramStyle.Size(Placement.Width * Zoom, Placement.Height * Zoom)">
         <div class="relations-stage" style="@DiagramStyle.Stage(Placement, Zoom)">
             <svg class="relations-edges" width="@DiagramStyle.Px(Placement.Width)" height="@DiagramStyle.Px(Placement.Height)">
@@ -68,6 +68,13 @@
     /// </summary>
     [Parameter]
     public EventCallback OnBackgroundClick { get; set; }
+
+    /// <summary>
+    /// A press anywhere in the diagram that a node does not stop: with it the caller tells a click on the free area from a
+    /// press that began in a node and ended there (Chromium sends that click to the common ancestor; review WP-97, 6).
+    /// </summary>
+    [Parameter]
+    public EventCallback OnPointerDown { get; set; }
 
     /// <summary>The nodes, placed by <see cref="DiagramStyle.Box"/>.</summary>
     [Parameter]

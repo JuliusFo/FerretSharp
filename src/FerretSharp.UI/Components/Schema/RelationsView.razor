@@ -121,7 +121,8 @@
             <DiagramCanvas Id="@CanvasId" Placement="placement" Zoom="_state.Zoom.Value" OnMouseLeave="() => _hover = null"
                            EdgeClass="edge => EdgeClass(diagram, edge)" EdgeTitle="edge => EdgeTitle(diagram, edge)"
                            OnEdgeClick="@(_query.Active ? EventCallback.Factory.Create<EdgePath>(this, e => ToggleEdgeAsync(diagram, e)) : default)"
-                           OnBackgroundClick="@(_query.Card is not null ? EventCallback.Factory.Create(this, _query.CloseCard) : default)">
+                           OnPointerDown="@(_query.Card is not null ? EventCallback.Factory.Create(this, () => _pressOnDiagram = true) : default)"
+                           OnBackgroundClick="@(_query.Card is not null ? EventCallback.Factory.Create(this, CloseCardOnBackground) : default)">
                 @foreach (var table in diagram.Tables)
                 {
                     var t = table.Table;
@@ -179,9 +180,13 @@
                 }
                 @if (_query.Active && _query.Card is { } cardTable && placement.Nodes.TryGetValue(RelationDiagram.IdOf(cardTable), out var cardBox))
                 {
-                    @* Keyed on the table: another table's card starts with an empty search and takes the focus. *@
-                    <QueryNodeCard @key="cardTable" Editor="_query" Table="cardTable" Label="Label" Style="@CardStyle(cardBox)"
-                                   OnChanged="OnCardChangedAsync" OnSelect="n => _query.OpenCard(n)" OnClose="_query.CloseCard" />
+                    @* Keyed on the table: another table's card starts with an empty search and takes the focus. A press in the
+                       card is no press on the diagram: one that ends on the free area (text marked in the search) does not
+                       close it (review WP-97, 6). The wrapper has no box (display: contents). *@
+                    <div @key="cardTable" class="query-card-host" @onpointerdown="() => _pressOnDiagram = false" @onpointerdown:stopPropagation="true">
+                        <QueryNodeCard Editor="_query" Table="cardTable" Label="Label" Style="@CardStyle(cardBox)"
+                                       OnChanged="OnCardChangedAsync" OnSelect="n => _query.OpenCard(n)" OnClose="_query.CloseCard" />
+                    </div>
                 }
             </DiagramCanvas>
         }
@@ -607,6 +612,20 @@
     {
         _hover = null;
         _query.OpenCard(table);
+    }
+
+    /// <summary>The last press while a card is open began on the diagram, not in the card.</summary>
+    private bool _pressOnDiagram;
+
+    /// <summary>A click on the free area closes the card – unless its press began in the card (review WP-97, 6).</summary>
+    private void CloseCardOnBackground()
+    {
+        if (_pressOnDiagram)
+        {
+            _query.CloseCard();
+        }
+
+        _pressOnDiagram = false;
     }
 
     /// <summary>A node's head in the dock: the diagram comes back if it was hidden, shows the node and opens its card.</summary>

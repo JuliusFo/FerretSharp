@@ -2260,6 +2260,7 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .query-card { position: absolute; z-index: 5; width: 300px; display: flex; flex-direction: column; transform-origin: 0 0;
     background: var(--surface); border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow); font-size: 13px; }
 .query-card:focus { outline: none; } /* focused itself only to hear Escape; the border marks it already */
+.query-card-host { display: contents; }
 .query-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--border); }
 .query-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .query-card-ways { margin: 8px 10px 0; flex-wrap: wrap; }
