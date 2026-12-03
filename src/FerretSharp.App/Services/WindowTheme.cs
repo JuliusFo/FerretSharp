@@ -78,7 +78,13 @@ public sealed class WindowTheme
             }
         };
         SystemEvents.UserPreferenceChanged += handler;
-        window.Closed += (_, _) => SystemEvents.UserPreferenceChanged -= handler;
+        window.Closed += (_, _) =>
+        {
+            SystemEvents.UserPreferenceChanged -= handler;
+            // If the WebView never came up (runtime missing or broken), AttachWebView did not clear it: programs started
+            // while the app ends (a restart) would still inherit it (code review of WP-95).
+            Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", null);
+        };
     }
 
     /// <summary>The control, not only its <see cref="CoreWebView2"/>: its background follows a mode chosen at runtime.</summary>
