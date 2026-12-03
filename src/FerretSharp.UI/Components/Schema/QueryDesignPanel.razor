@@ -39,10 +39,7 @@
     <div class="query-dock-body">
         @if (Editor.Design is { } design)
         {
-            @foreach (var note in Editor.Notes)
-            {
-                <p class="hint small warn">@note</p>
-            }
+            @Notes(Editor.Notes)
             @if (Editor.Notes.Count > 0)
             {
                 <div class="query-actions">
