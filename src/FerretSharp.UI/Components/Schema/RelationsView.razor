@@ -62,7 +62,7 @@
                     @onclick="CopyMermaidAsync">@SchemaViewText.Relations_CopyMermaid</button>
         </div>
 
-        <div class="relations-body @(_query.Active ? "with-query" : pathMode ? "with-paths" : "")">
+        <div class="relations-body @(_query.Active ? (_dockMaximized ? "with-query dock-max" : "with-query") : pathMode ? "with-paths" : "")">
         @if (pathMode)
         {
             <RelationPathsPanel State="_paths" Width="Settings.Current.PathsPanelWidth" OnWidthChanged="SavePathsWidthAsync" Label="Label" LabelKey="@Active.Schema?.Tables" OnHover="p => _hoverPath = p" OnSelect="p => _paths.Select(p)"
@@ -120,7 +120,8 @@
         {
             <DiagramCanvas Id="@CanvasId" Placement="placement" Zoom="_state.Zoom.Value" OnMouseLeave="() => _hover = null"
                            EdgeClass="edge => EdgeClass(diagram, edge)" EdgeTitle="edge => EdgeTitle(diagram, edge)"
-                           OnEdgeClick="@(_query.Active ? EventCallback.Factory.Create<EdgePath>(this, e => ToggleEdgeAsync(diagram, e)) : default)">
+                           OnEdgeClick="@(_query.Active ? EventCallback.Factory.Create<EdgePath>(this, e => ToggleEdgeAsync(diagram, e)) : default)"
+                           OnBackgroundClick="@(_query.Card is not null ? EventCallback.Factory.Create(this, _query.CloseCard) : default)">
                 @foreach (var table in diagram.Tables)
                 {
                     var t = table.Table;
@@ -130,14 +131,20 @@
                     var children = diagram.HiddenCount(t, DiagramSide.Children);
                     var toParents = parents > 0 ? diagram.HiddenRelations(t, DiagramSide.Parents) : [];
                     var toChildren = children > 0 ? diagram.HiddenRelations(t, DiagramSide.Children) : [];
-                    <div id="@(t == _state.Focus ? FocusId : null)" class="relations-node @(t == _state.Focus ? "focus" : "") @(_query.Active && inQuery.Contains(t) ? "in-query" : "") @DiagramStyle.NodeState(t, _hover, lit)" style="@DiagramStyle.Box(box)"
+                    <div id="@NodeId(t)" class="relations-node @(t == _state.Focus ? "focus" : "") @(_query.Active && inQuery.Contains(t) ? "in-query" : "") @(_query.Card == t ? "carded" : "") @DiagramStyle.NodeState(t, _hover, lit)" style="@DiagramStyle.Box(box)" @onclick:stopPropagation="_query.Active"
                          @onmouseenter="() => _hover = t" @onmouseleave="() => Leave(t)" @oncontextmenu="e => _menu!.OpenAsync(e, t)" @oncontextmenu:preventDefault="true">
                         @if (parents > 0)
                         {
                             <button class="relations-handle left @DiagramStyle.HandleClass(toParents)" title="@DiagramStyle.HandleTitle(TextFormat.Plural(parents, SchemaViewText.Relations_ShowParentsOne, SchemaViewText.Relations_ShowParentsOther), toParents)"
                                     @onclick="() => Change(() => _state.Expand(t, DiagramSide.Parents), anchor: t)">@Icons.ChevronsLeft+@parents</button>
                         }
-                        @if (summary is not null)
+                        @if (_query.Active)
+                        {
+                            @* In the mode the name opens the card with the columns (WP-97); the table opens from the context menu. *@
+                            <button class="relations-name" title="@TextFormat.Format(SchemaViewText.Query_NodeTitle, Label(t))"
+                                    @onclick="() => OpenCard(t)">@Label(t)</button>
+                        }
+                        else if (summary is not null)
                         {
                             <button class="relations-name" title="@TextFormat.Format(SchemaViewText.Relations_OpenTitle, $"{t.Owner}.{t.Name}")"
                                     @onclick="() => Shell.OpenTable(summary)">@Label(t)</button>
@@ -163,18 +170,25 @@
                     var members = diagram.Members(g);
                     if (members.Count > 0 && placement.Nodes.TryGetValue(g.Id, out var box))
                     {
-                        <div class="relations-node group" style="@DiagramStyle.Box(box)">
+                        <div class="relations-node group" style="@DiagramStyle.Box(box)" @onclick:stopPropagation="_query.Active">
                             <span class="relations-name">@TextFormat.Plural(members.Count, SchemaViewText.Relations_GroupOne, SchemaViewText.Relations_GroupOther)</span>
                             <button class="btn small" title="@TextFormat.Format(SchemaViewText.Relations_GroupTitle, string.Join(", ", members.Select(Label)))"
                                     @onclick="() => Change(() => _state.Open(g), anchor: g.Table)">@SchemaViewText.Relations_GroupShow</button>
                         </div>
                     }
                 }
+                @if (_query.Active && _query.Card is { } cardTable && placement.Nodes.TryGetValue(RelationDiagram.IdOf(cardTable), out var cardBox))
+                {
+                    @* Keyed on the table: another table's card starts with an empty search and takes the focus. *@
+                    <QueryNodeCard @key="cardTable" Editor="_query" Table="cardTable" Label="Label" Style="@CardStyle(cardBox)"
+                                   OnChanged="OnCardChangedAsync" OnSelect="n => _query.OpenCard(n)" OnClose="_query.CloseCard" />
+                }
             </DiagramCanvas>
         }
         @if (_query.Active)
         {
-            <QueryDesignPanel Editor="_query" Tab="Tab" OnChanged="OnQueryChangedAsync" />
+            <QueryDesignPanel Editor="_query" Tab="Tab" OnChanged="OnQueryChangedAsync" OnSelectNode="SelectNode"
+                              Maximized="_dockMaximized" MaximizedChanged="m => _dockMaximized = m" />
         }
         </div>
     </div>
@@ -311,6 +325,11 @@
         {
             _scrollBy = null;
             await Dom.InvokeVoidAsync("scrollByPx", CanvasId, by.X, by.Y);
+        }
+        else if (_scrollTo is { } id && Shown)
+        {
+            _scrollTo = null;
+            await Dom.InvokeVoidAsync("scrollIntoViewById", id, "center");
         }
     }
 
@@ -539,6 +558,8 @@
     private Task ToggleQueryAsync()
     {
         _query.SetActive(!_query.Active);
+        _query.CloseCard();
+        _dockMaximized = false;
         Shell.MarkDirty();
         _scroll = true;
         StartPaths(); // back to the ways, if there is a target
@@ -558,6 +579,65 @@
     }
 
     private Task OnQueryChangedAsync() => LoadColumnsAsync();
+
+    // --- The card at a node (WP-97) --------------------------------------------------------------------------------------
+
+    /// <summary>The dock takes the whole view and the diagram is hidden; only while the view lives.</summary>
+    private bool _dockMaximized;
+
+    /// <summary>A node to scroll to after the next render (its head was clicked in the dock).</summary>
+    private string? _scrollTo;
+
+    /// <summary>The element id of a table's node: the focus keeps its own, the scroll to the middle finds it.</summary>
+    private string NodeId(TableRef table) => table == _state.Focus ? FocusId : $"{_id}-{RelationDiagram.IdOf(table)}";
+
+    /// <summary>
+    /// Below its node, over the diagram (never in the layout, WP-69), scaled back from the zoom so it reads at full size
+    /// whatever the diagram's size.
+    /// </summary>
+    private string CardStyle(NodeBox box) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"left: {DiagramStyle.Px(box.X)}px; top: {DiagramStyle.Px(box.Y + box.Height + 6)}px; transform: scale({1 / _state.Zoom.Value:0.###});");
+
+    private void OpenCard(TableRef table)
+    {
+        _hover = null;
+        _query.OpenCard(table);
+    }
+
+    /// <summary>A node's head in the dock: the diagram comes back if it was hidden, shows the node and opens its card.</summary>
+    private void SelectNode(QueryNode node)
+    {
+        _dockMaximized = false;
+        _query.OpenCard(node);
+        ShowInDiagram(node);
+        _scrollTo = NodeId(node.Table);
+    }
+
+    /// <summary>A column or a step from the card: saved with the tab, the new tables' columns are read.</summary>
+    private Task OnCardChangedAsync()
+    {
+        Shell.MarkDirty();
+        if (_query.CardNode is { } node)
+        {
+            ShowInDiagram(node);
+        }
+
+        return LoadColumnsAsync();
+    }
+
+    /// <summary>
+    /// A node whose table the diagram hides ("+n" at the node it is reached from) comes into it: the card stands at its
+    /// box, and a step added from a card would leave the card nowhere otherwise.
+    /// </summary>
+    private void ShowInDiagram(QueryNode node)
+    {
+        if (_state.Placement is { } placement && !placement.Nodes.ContainsKey(RelationDiagram.IdOf(node.Table))
+            && node.From is { } from && placement.Nodes.ContainsKey(RelationDiagram.IdOf(from.Table)))
+        {
+            Change(() => _state.Expand(from.Table, node.IsChosenChild ? DiagramSide.Children : DiagramSide.Parents), anchor: from.Table);
+        }
+    }
 
     /// <summary>The columns of the query's tables the panel and the SQL need, one table after the other.</summary>
     private async Task LoadColumnsAsync()

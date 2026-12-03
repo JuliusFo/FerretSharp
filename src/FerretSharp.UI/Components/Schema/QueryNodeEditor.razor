@@ -1,28 +1,26 @@
-@* One node of "Abfrage bauen" (WP-69): its columns in the result (with the name of the value), its conditions in the grid's
-   filter model (each optionally a parameter in C#) and, for a chosen child, the order that decides the first row. Rows
-   combine with AND here; groups (WP-50) come with a later stage. *@
+@* One node of "Abfrage bauen" in the dock's "Auswahl" (WP-69, WP-97): its values (the columns in the result, chosen in
+   the card at the node, here with the name of the value), its conditions in the grid's filter model (each optionally a
+   parameter in C#; on any column, also one not in the result) and, for a chosen child, the order that decides the first
+   row. Rows combine with AND here; groups (WP-50) come with a later stage. *@
 @using FerretSharp.Core.Query
 @using FerretSharp.Core.Relations
 @using FerretSharp.Core.Schema
 
 <section class="query-node-editor">
     <h3>@SchemaViewText.Query_Columns</h3>
+    @if (Node.State.Columns.Count == 0)
+    {
+        <p class="hint small">@SchemaViewText.Query_NoValues</p>
+    }
     <ul class="query-columns">
-        @foreach (var column in Details.Columns)
+        @foreach (var value in Node.State.Columns)
         {
-            var c = column;
-            var on = Editor.HasColumn(Node, c.Name);
-            var selectable = QueryDesignEditor.Selectable(c);
+            var v = value;
             <li>
-                <label class="check" title="@(selectable ? OracleTypes.DisplayType(c) : SchemaViewText.Query_NotSelectable)">
-                    <input type="checkbox" checked="@on" disabled="@(!selectable && !on)" @onchange="() => Change(() => Editor.ToggleColumn(Node, c.Name))" />
-                    <span class="mono">@c.Name</span>
-                </label>
-                @if (on)
-                {
-                    <input class="field mono small" title="@SchemaViewText.Query_ValueName" placeholder="@SchemaViewText.Query_ValueName"
-                           value="@Node.State.Columns.First(q => q.Column == c.Name).Name" @onchange="e => Change(() => Editor.RenameColumn(Node, c.Name, e.Value as string ?? string.Empty))" />
-                }
+                <span class="mono query-column-name">@v.Column</span>
+                <input class="field mono small" title="@SchemaViewText.Query_ValueName" placeholder="@SchemaViewText.Query_ValueName"
+                       value="@v.Name" @onchange="e => Change(() => Editor.RenameColumn(Node, v.Column, e.Value as string ?? string.Empty))" />
+                <button class="icon-btn" title="@SchemaViewText.Query_RemoveColumn" @onclick="() => Change(() => Editor.ToggleColumn(Node, v.Column))">@Icons.Close</button>
             </li>
         }
     </ul>

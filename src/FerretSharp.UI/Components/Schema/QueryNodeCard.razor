@@ -1,0 +1,175 @@
+@* The card at a table of the diagram in "Abfrage bauen" (WP-97): over the diagram below its node, never in the layout –
+   nodes of different heights would move the diagram (WP-69). It picks the columns of a node of the query; a table reached
+   over several ways is one box, the card chooses the way at the top. A table not in the query offers the ways into it.
+   Names, conditions and orders are edited in the dock below ("Auswahl"); the logic is QueryDesignEditor's. *@
+@using FerretSharp.Core.Relations
+@using FerretSharp.Core.Schema
+@implements IAsyncDisposable
+
+<div class="query-card" style="@Style" role="dialog" aria-label="@Label(Table)" @onkeydown="OnKeyDownAsync" @onclick:stopPropagation="true">
+    <div class="query-card-head">
+        <span class="query-card-title mono">@Label(Table)</span>
+        <button class="icon-btn" title="@CommonText.Close" @onclick="() => OnClose.InvokeAsync()">@Icons.Close</button>
+    </div>
+    @{
+        var nodes = Editor.NodesOf(Table);
+        var node = Editor.CardNode;
+    }
+    @if (nodes.Count > 1)
+    {
+        <div class="segmented small query-card-ways" role="tablist">
+            @foreach (var way in nodes)
+            {
+                var w = way;
+                var on = ReferenceEquals(w, node);
+                <button class="seg @(on ? "active" : "")" role="tab" aria-selected="@(on ? "true" : "false")" title="@QueryDesign.Label(w)"
+                        @onclick="() => OnSelect.InvokeAsync(w)">@WayLabel(w)</button>
+            }
+        </div>
+    }
+
+    @if (node is null)
+    {
+        var ways = Editor.WaysTo(Table);
+        <div class="query-card-body">
+            <p class="muted small">@TextFormat.Format(SchemaViewText.Query_CardNotInQuery, Label(Table))</p>
+            @if (ways.Count == 0)
+            {
+                <p class="hint small">@SchemaViewText.Query_CardNoWay</p>
+            }
+            @foreach (var way in ways)
+            {
+                var w = way;
+                <button class="btn small query-card-way" @onclick="() => Change(() => Editor.Add(w.From, w.Step))">@WayText(w)</button>
+            }
+        </div>
+    }
+    else if (Editor.DetailsOf(Table) is not { } details)
+    {
+        <p class="muted small query-card-body"><span class="spinner"></span> @SchemaViewText.Query_LoadingColumns</p>
+    }
+    else
+    {
+        var columns = QueryDesignEditor.CardColumns(details, node, _search, _onlyChosen);
+        <SearchBox @ref="_searchBox" Class="popover-search" Placeholder="@SchemaViewText.Query_CardSearch" Value="@_search" ValueChanged="v => _search = v">
+            <label class="check small" title="@SchemaViewText.Query_CardOnlyChosen">
+                <input type="checkbox" checked="@_onlyChosen" @onchange="() => _onlyChosen = !_onlyChosen" /> @SchemaViewText.Query_CardOnlyChosen
+            </label>
+        </SearchBox>
+        <ul class="query-card-columns">
+            @foreach (var column in columns)
+            {
+                var c = column;
+                var chosen = node.State.Columns.FirstOrDefault(q => q.Column == c.Name);
+                var selectable = QueryDesignEditor.Selectable(c);
+                <li>
+                    <label class="check" title="@(selectable ? OracleTypes.DisplayType(c) : SchemaViewText.Query_NotSelectable)">
+                        <input type="checkbox" checked="@(chosen is not null)" disabled="@(!selectable && chosen is null)"
+                               @onchange="() => Change(() => Editor.ToggleColumn(node, c.Name))" />
+                        <span class="mono">@c.Name</span>
+                    </label>
+                    @if (chosen?.Name is { } name)
+                    {
+                        <span class="muted small mono query-card-value">@name</span>
+                    }
+                </li>
+            }
+        </ul>
+        @if (columns.Count == 0)
+        {
+            <p class="hint small query-card-body">@SchemaViewText.Query_CardNoMatch</p>
+        }
+        <div class="query-card-foot">
+            @{ var next = Editor.NextSteps(node); }
+            @if (next.Count > 0)
+            {
+                @* Keyed on the query: the same value "" again would not reset the choice the browser shows (ui.md). *@
+                <select @key="Editor.State" class="field small" value="" @onchange="e => AddStep(node, next, e.Value as string)">
+                    <option value="">@SchemaViewText.Query_AddStep</option>
+                    @for (var i = 0; i < next.Count; i++)
+                    {
+                        var (step, relation) = next[i];
+                        <option value="@i">@StepOption(step, relation)</option>
+                    }
+                </select>
+            }
+            @if (!node.IsRoot)
+            {
+                <button class="icon-btn" title="@SchemaViewText.Query_Remove" @onclick="() => Change(() => Editor.Remove(node))">@Icons.Close</button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private string _search = "";
+    private bool _onlyChosen;
+    private SearchBox? _searchBox;
+    private bool _focused;
+    private bool _disposed;
+
+    [Parameter, EditorRequired]
+    public QueryDesignEditor Editor { get; set; } = null!;
+
+    /// <summary>The table whose card this is (<see cref="QueryDesignEditor.Card"/>).</summary>
+    [Parameter, EditorRequired]
+    public TableRef Table { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<TableRef, string> Label { get; set; } = null!;
+
+    /// <summary>Where the card stands: below its node, scaled back from the diagram's zoom.</summary>
+    [Parameter]
+    public string? Style { get; set; }
+
+    /// <summary>The query changed (a column, a step in or out).</summary>
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    /// <summary>Another way to the table was chosen at the top.</summary>
+    [Parameter]
+    public EventCallback<QueryNode> OnSelect { get; set; }
+
+    /// <summary>✕ or Escape.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>The search gets the focus once the columns are there: typing filters at once.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focused && _searchBox is not null && !_disposed)
+        {
+            _focused = true;
+            await _searchBox.FocusAsync();
+        }
+    }
+
+    /// <summary>Escape closes – with text in the search the field clears first and stops the key (dom.js clearOnEscape).</summary>
+    private Task OnKeyDownAsync(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private Task Change(Action change)
+    {
+        change();
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task AddStep(QueryNode from, IReadOnlyList<(QueryStep Step, ForeignKeyInfo Relation)> next, string? value) =>
+        int.TryParse(value, out var i) && i >= 0 && i < next.Count ? Change(() => Editor.Add(from, next[i].Step)) : Task.CompletedTask;
+
+    private string WayLabel(QueryNode node) =>
+        node.Relation is { } relation ? TextFormat.Format(SchemaViewText.Query_CardVia, string.Join(", ", relation.FromColumns)) : TextFormat.Format(SchemaViewText.Query_Root, Label(node.Table));
+
+    private string WayText(QueryWay way) =>
+        TextFormat.Format(way.Step.ToChild ? SchemaViewText.Query_CardWayChild : SchemaViewText.Query_CardWayParent, QueryDesign.Label(way.From), string.Join(", ", way.Relation.FromColumns));
+
+    private string StepOption(QueryStep step, ForeignKeyInfo relation) =>
+        step.ToChild
+            ? TextFormat.Format(SchemaViewText.Query_AddChild, Label(relation.From), string.Join(", ", relation.FromColumns))
+            : TextFormat.Format(SchemaViewText.Query_AddParent, Label(relation.To), string.Join(", ", relation.FromColumns));
+
+    public ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        return ValueTask.CompletedTask;
+    }
+}

@@ -2078,7 +2078,7 @@
     <value>descending</value>
   </data>
   <data name="Query_NoColumns" xml:space="preserve">
-    <value>Choose at least one column – then LINQ and SQL appear here.</value>
+    <value>Choose at least one column (click a table in the diagram) – then LINQ and SQL appear here.</value>
   </data>
   <data name="Query_LoadingColumns" xml:space="preserve">
     <value>Loading the columns of the query's tables …</value>
@@ -2186,6 +2186,57 @@
   <data name="Query_ViewCreated" xml:space="preserve">
     <value>View {0} created.</value>
     <comment>{0}: name of the view</comment>
+  </data>
+  <data name="Query_OutputSelection" xml:space="preserve">
+    <value>Selection</value>
+    <comment>Tab of the dock below the diagram of "Build query" (WP-97): the values, conditions and orders of every node</comment>
+  </data>
+  <data name="Query_NoValues" xml:space="preserve">
+    <value>No columns in the result – click the table in the diagram to choose them.</value>
+  </data>
+  <data name="Query_SelectNode" xml:space="preserve">
+    <value>Show in the diagram and choose columns</value>
+  </data>
+  <data name="Query_RemoveColumn" xml:space="preserve">
+    <value>Take out of the result</value>
+  </data>
+  <data name="Query_NodeTitle" xml:space="preserve">
+    <value>Choose columns of {0} (right-click: open the table)</value>
+    <comment>{0}: table, as in the diagram</comment>
+  </data>
+  <data name="Query_CardSearch" xml:space="preserve">
+    <value>Search columns</value>
+  </data>
+  <data name="Query_CardOnlyChosen" xml:space="preserve">
+    <value>chosen only</value>
+  </data>
+  <data name="Query_CardNoMatch" xml:space="preserve">
+    <value>No column matches.</value>
+  </data>
+  <data name="Query_CardVia" xml:space="preserve">
+    <value>via {0}</value>
+    <comment>{0}: columns of the relationship a node of the query is reached over; the card's choice when a table is reached over several ways</comment>
+  </data>
+  <data name="Query_CardNotInQuery" xml:space="preserve">
+    <value>{0} is not in the query.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Query_CardWayParent" xml:space="preserve">
+    <value>From {0} via {1}</value>
+    <comment>{0}: path of the node in the query ("ORDER → CUSTOMER"), {1}: columns of the relationship</comment>
+  </data>
+  <data name="Query_CardWayChild" xml:space="preserve">
+    <value>From {0}: one row via {1}</value>
+    <comment>{0}: path of the node in the query, {1}: columns of the relationship; a chosen child</comment>
+  </data>
+  <data name="Query_CardNoWay" xml:space="preserve">
+    <value>No relationship leads here from the query. Add a table in between first.</value>
+  </data>
+  <data name="Query_Maximize" xml:space="preserve">
+    <value>Show large – hides the diagram</value>
+  </data>
+  <data name="Query_Restore" xml:space="preserve">
+    <value>Show the diagram again</value>
   </data>
   <data name="TablePicker_Suggested" xml:space="preserve">
     <value>suggested</value>

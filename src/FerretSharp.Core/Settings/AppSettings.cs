@@ -244,10 +244,11 @@ public sealed record AppSettings
     public int? PathsPanelWidth { get; init; }
 
     /// <summary>
-    /// Width of the side panel of "Build query" in the relationship view (WP-69) in pixels, as the user dragged it; null for
-    /// the default. One for every relationship view.
+    /// Height of the dock below the diagram of "Build query" in the relationship view (WP-97; until then a side panel with
+    /// its width, <c>QueryPanelWidth</c>, ignored now) in pixels, as the user dragged it; null for the default. One for
+    /// every relationship view.
     /// </summary>
-    public int? QueryPanelWidth { get; init; }
+    public int? QueryDockHeight { get; init; }
 
     /// <summary>
     /// Long lines wrap in the LOB editor – the dialog's switch for text with line breaks, kept for the next dialog and
