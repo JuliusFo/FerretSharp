@@ -65,3 +65,31 @@ Zweiter Durchgang (Reviewer über die Fix-Commits): alle 15 abgedeckt, vier neue
 18. K – `AgentsPanel` konnte sich nach `Dispose` über ein eingereihtes `InvokeAsync` neu anmelden: Flag (behoben, praktisch ohne Folgen, kein Test).
 19. K – `mcp.md` versprach die Zeitgrenze für jeden Aufruf: ergänzt, synchron nur Werkzeuge im Speicher.
 
+---
+
+# Meilenstein M2: Daten lesen
+
+Branch `wp/99-mcp-m2` (von `main` nach PR #200), 2026-12-03. ADR 0058, Nachtrag M2.
+
+## Planung
+- Plan mit vier Werkzeugen, eigener Session, Grenzen und ausblendbaren Spalten; zwei Fragen an den Nutzer.
+- Entschieden (Nutzer, 2026-12-03, „Deine beiden Empfehlungen passen. leg los.“):
+  - **Prod** darf von Hand auf „Schema und Daten“, **`run_select` bleibt auf Prod gesperrt**.
+  - **`linq_to_sql` nicht in M2** (Codeausführung im ModelHost) – Backlog.
+- Abweichung vom Plan: Statt eines Knopfs „Session trennen“ im Dock trennt ein abgebrochener Aufruf die Agenten-Session selbst (Zeitgrenze, Agent weg) – der Knopf steht im Backlog.
+
+## Gebaut
+- **Core:**
+  - `AgentAccess.Data`; `ConnectionProfile.AgentHiddenColumns` (Text, ein Muster je Zeile), `ConnectionProfileValidator` nennt Einträge, die kein Muster sind; `ConnectionImportPlan` vereinigt die Muster von Rechner und Datei.
+  - `AgentHiddenColumns` (Muster mit `*`, Synonyme, `FirstNameIn` für freie Abfragen: Wörter, Namen in Anführungszeichen, Wörter in Literalen; Kommentare zählen nicht).
+  - `IAgentRows` (Core.Agent: Seite, Zählen, freie Abfrage) und `AgentRows` (Core.Connections, über `ReadSession`; trennt die Session bei Abbruch).
+  - `ReadSession` mit ACTION und „immer Read-only-Snapshots“; `ActiveConnection.AgentReads` (verbinden, trennen, Keep-alive) und `AgentRows`.
+  - `AgentToolbox.Data`: `QueryTableAsync`, `CountAsync`, `RunSelectAsync`, `ExplainPlanAsync`, Verengen der Tabelle auf das Sichtbare, Werte für JSON (`CellBudget`), Grenzen als Konstanten. `describe_table` markiert ausgeblendete Spalten, `list_connections` sagt `runSelect` und die Zahl der Muster.
+- **`FerretSharp.Mcp`:** vier Werkzeuge mit ausgeschriebener Beschreibung und Schema; `ToolArgs` für Filter, Sortierung, Namen, SQL (bis 20.000 Zeichen) und Binds; Gegenstand im Protokoll ohne Werte; Anweisungen an den Agenten ergänzt; invariante UI-Kultur je Aufruf.
+- **UI:** Verbindungsdialog mit „Schema und Daten“, Prod-Warnung für Daten, Feld „Für Agenten ausgeblendet“; `ConnectionForm` übernimmt es (auch ins Duplikat – es schützt nur); `AgentConnections` reicht `AgentRows` und die Muster aus offenem und gespeichertem Profil weiter; das Dock nennt die Stufe je Verbindung.
+- **Tests:** `AgentDataToolsTests` (Stufe, ausgeblendete Spalten in Abfrage, Filter, Sortierung und Spaltenwahl, Schlüssel → ROWID, Filter über Property und Enum-Namen, Werte und Grenzen, Prod-Sperre, Ablehnungen und Schwärzung in `run_select`, Plan auf Prod), `AgentHiddenColumnsTests`, Fälle in `FerretMcpServerTests` (Werkzeugliste, Gegenstand ohne Werte, falsche Filtertypen), `ReadOnlyTests.The_agent_tools_read_rows_only_through_three_reads_…`, `ReadSessionTests` (Agenten-Session read-only, Abbruch trennt), `ConnectionProfileValidatorTests`, `AgentConnectionsTests`, `AgentsPanelTests`; Integration `AgentDataTests` (Filter, Zählen, Plan, `run_select` in einer Read-only-Transaktion, `SELECT *` geschwärzt).
+
+## Vorschläge (nicht bestätigt)
+- Grenzen: 50 Zeilen Standard, höchstens 500, 2000 Zeichen je Wert, rund 200.000 je Antwort, 20 Filter, 50 Binds, 500 Planschritte, 20.000 Zeichen SQL.
+- Agenten-Session immer in Read-only-Snapshots; Trennen bei Abbruch.
+- Ausgeblendete Spalten: Muster-Syntax, Vereinigung bei Import und offen/gespeichert, Export trägt sie mit.

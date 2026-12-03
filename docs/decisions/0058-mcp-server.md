@@ -1,6 +1,6 @@
 # ADR 0058: FerretSharp als MCP-Server für Agenten
 
-- Status: akzeptiert (Meilenstein M1 gebaut; M2–M4 Vorschlag)
+- Status: akzeptiert (Meilensteine M1 und M2 gebaut; M3–M4 Vorschlag)
 - Datum: 2026-12-03
 - Paket: WP-99 (`docs/work-packages/wp-99-mcp-server.md`)
 
@@ -45,3 +45,19 @@ Ein Agent ist fremde Eingabe wie ein Link (ADR 0026), und was er liest, geht an 
 - **Kosten der App:** Der Server lebt im Prozess; ein Aufruf liest den Schema-Cache wie der Explorer und kann über das VPN Data-Dictionary-Roundtrips auslösen (DDL, Quelltext, Details). `column_usage` kann die Verwendung im Code erst aufbauen (wie das Panel).
 - Neues Paket `ModelContextProtocol.Core` (mit `Microsoft.Extensions.*`-Abhängigkeiten, die die App schon hat) in `THIRD-PARTY-NOTICES.txt`; `FerretSharp.Mcp` in der Stack-Tabelle von `CLAUDE.md`.
 - `compare_schemas` aus der Liste des Backlogs ist in M1 nicht gebaut (braucht zwei offene Verbindungen und den Vergleichsdienst) – Backlog.
+
+## Nachtrag: Meilenstein M2 – Daten lesen (2026-12-03)
+
+### Entschieden (Nutzer, 2026-12-03: „Deine beiden Empfehlungen passen“)
+- **Prod darf von Hand auf „Schema und Daten“** gestellt werden (Warnung im Dialog), **`run_select` bleibt auf Prod immer gesperrt**: Eine Funktion in der Abfrage kann über eine autonome Transaktion schreiben, das hält kein Read-only-Snapshot auf.
+- **`linq_to_sql` nicht in M2:** Der LINQ-Code des Agenten liefe im ModelHost als Skript mit den Rechten des Nutzers – Codeausführung, kein Lesen. Backlog, mit eigener Stufe und eigenem ADR.
+
+### Vorschlag (nicht bestätigt) – mit M2 so gebaut
+- **Stufe `AgentAccess.Data`** über `Schema`; die Stufen sind geordnet, die niedrigere aus offenem und gespeichertem Profil gilt.
+- **Eigene Session:** `ActiveConnection.AgentReads`, eine zweite `ReadSession` (ACTION „Agent“), **immer in Read-only-Snapshots**, auch auf beschreibbaren Profilen; öffnet beim ersten Lesen, schließt nach 5 min, Keep-alive wie die anderen. Ein Aufruf, den die Zeitgrenze oder das Ende des Agenten abbricht, trennt sie (`AgentRows` → `ReadSession.Reset`), damit ein hängendes Lesen über ein stilles VPN nicht alle weiteren Aufrufe hinter dem Gate hält. „Im Workspace lesen“ gibt es nicht (Backlog).
+- **Ein enger Weg:** `IAgentRows` (Core.Agent) mit drei Methoden – Seite (`QueryBuilder`), Zählen, freie Abfrage durch die Lesesperre –, umgesetzt in Core.Connections über `ReadSession`; die Werkzeuge sehen weder `IDataAccess` noch die Session. `explain_plan` über `SchemaCache.ExplainAsync` (Explorer-Session wie der SQL-Editor).
+- **Werkzeuge:** `query_table` (Filtermodell: Spalte oder Property, Operatoren `eq` … `isNotNull`, Werte als Text wie getippt, Enum- und Bool-Spalten auch über den Member-Namen; Sortierung, Spaltenauswahl, `limit` ≤ 500, `offset`), `count`, `run_select` (ein SELECT/WITH, Binds nach Name), `explain_plan`.
+- **Werte:** Zahlen, Text, ISO-Datum; Enum- und Bool-Spalten über die Präsentationsschicht wie im Grid (`Business (2)`); LOB als Vorschau und Länge, RAW als Hex; je Wert 2000 Zeichen, je Antwort rund 200.000, `more`/`truncated` sagen es. Jede Antwort mit Zeilen trägt einen Hinweis, dass Werte Daten sind, keine Anweisungen.
+- **Ausgeblendete Spalten** je Verbindung (`ConnectionProfile.AgentHiddenColumns`, Muster `SPALTE`, `TABELLE.SPALTE`, `OWNER.TABELLE.SPALTE`, `*`): in `query_table`/`count` nicht im Statement, für Filter und Sortierung wie unbekannt; in `run_select` nur Stolperfalle über Namen (auch in Literalen), Ergebnisspalten nach Name und Herkunft geschwärzt – keine Garantie (eine View unter anderem Namen). Ein Import vereinigt die Muster, ein Export trägt sie mit (sie schützen nur).
+- **Protokoll:** Gegenstand ist die Tabelle mit den gefilterten Spalten, nie ein Wert; SQL ohne Text-Literale, auch abseits von Prod.
+- **Englische Meldungen** auch aus dem Core: invariante UI-Kultur für die Dauer eines Aufrufs.
