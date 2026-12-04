@@ -181,7 +181,7 @@
     <comment>Link to the help on agents</comment>
   </data>
   <data name="Agents_Intro" xml:space="preserve">
-    <value>Agents such as Claude Code or Copilot can ask FerretSharp about your databases over the Model Context Protocol (MCP). They see only connections that are open here and released for agents, and they never write. Whatever an agent reads goes to the provider of its model.</value>
+    <value>Agents such as Claude Code or Copilot can ask FerretSharp about your databases over the Model Context Protocol (MCP). They see only connections that are open here and released for agents, and they reach the database only through FerretSharp’s read paths. Whatever an agent reads goes to the provider of its model.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_SetupTitle" xml:space="preserve">
@@ -189,7 +189,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Setup" xml:space="preserve">
-    <value>Turn on the MCP server under Settings › Agents and run the command shown there once in a terminal. Only your Windows user reaches the server, without a port; turning it off ends every agent session.</value>
+    <value>Turn on the MCP server under Settings › Agents and run the command shown there once in a terminal; other agents start the same program with the same arguments as a stdio server. Only your Windows user reaches the server, without a port; turning it off ends every agent session.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_OpenSettings" xml:space="preserve">
@@ -201,11 +201,11 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Access" xml:space="preserve">
-    <value>In the connection dialog under Agents (MCP): No access (the default), Schema only, or Schema and data – and separately "Agents may act in the window". The release holds only on this computer: export, import and duplicate never carry it on.</value>
+    <value>In the connection dialog under Agents (MCP): No access (the default), Schema only, or Schema and data – and separately “Agents may act in the window”. The release holds only on this computer: export, import and duplicate never carry it on.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_Hidden" xml:space="preserve">
-    <value>Columns hidden from agents are missing entirely when an agent reads a table. As long as a pattern stands there, free queries and scripts stay off on that connection – a query could reach a column without naming it.</value>
+    <value>Under “Hidden from agents” in the connection dialog, one pattern per line (*.EMAIL, CUSTOMER.IBAN): those columns are missing entirely when an agent reads a table. A view under another name still shows the value – hide its column as well. As long as a pattern stands there, free queries and scripts stay off on that connection – a query could reach a column without naming it.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_SchemaTitle" xml:space="preserve">
@@ -225,11 +225,11 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Data" xml:space="preserve">
-    <value>Rows as well: read and counted through filters, free queries, execution plans and your SQL scripts with a @param header. Agents read on a session of their own (ACTION "Agent") in a read-only snapshot, never in your transaction, at most 500 rows per answer.</value>
+    <value>Rows as well: read and counted through filters, free queries, execution plans and your SQL scripts that are a single query (parameters from their @param header). Agents read on a session of their own (ACTION “Agent”) in a read-only snapshot, never in your transaction, at most 500 rows per answer; plans come from the explorer’s session.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
-    <value>Free queries never run on Production and never with hidden columns; they read whatever the database user may read, the V$ views too. Scripts also run on Production.</value>
+    <value>Free queries never run on Production and never with hidden columns; they read whatever the database user may read, the V$ views too. Scripts also run on Production. A function in a query or script runs with the database user’s rights and can write through an autonomous transaction – for Production, use a database user with plain SELECT grants.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_DiagnosisTitle" xml:space="preserve">
@@ -241,7 +241,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
-    <value>An agent reads the statements of the app you attached on the App statements page only with their own switch under Settings › Agents – without string literals and comments, errors only as their ORA code.</value>
+    <value>An agent reads the statements of the app you attached on the App statements page only with their own switch under Settings › Agents – independent of any connection’s release, also for an app on a database agents otherwise do not see. Without string literals and comments (numbers stay), errors only as their ORA code.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_WindowTitle" xml:space="preserve">
@@ -253,7 +253,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_Proposal" xml:space="preserve">
-    <value>A proposal opens a dialog with Reject focused. Only "Accept as pending" turns it into pending changes in the table's tab – writing and committing stay yours. Never on Production, never in a locked workspace, and only where nothing else is pending.</value>
+    <value>A proposal opens a dialog with Reject focused. Only “Accept as pending” turns it into pending changes in the table’s tab – writing and committing stay yours. Never on Production, never in a locked workspace, and only where nothing else is pending.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_NeverTitle" xml:space="preserve">
@@ -261,7 +261,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Never" xml:space="preserve">
-    <value>Write, commit, run DDL or PL/SQL, open a connection, or read passwords and connection strings. A connection that is not released looks to an agent as if it did not exist.</value>
+    <value>Write or commit through FerretSharp, run DDL or PL/SQL blocks, open a connection, or read passwords and connection strings. A connection that is not released looks to an agent as if it did not exist.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_LogTitle" xml:space="preserve">
@@ -269,11 +269,11 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Log" xml:space="preserve">
-    <value>The Agents dock shows whether the server is on, which open connections are released and the last calls – tool, connection, object, duration, error, never a row value. Only in memory, until FerretSharp ends.</value>
+    <value>The Agents dock shows whether the server is on, which open connections are released and the last calls – tool, connection, object, duration, error; SQL without its string literals. It keeps them only in memory until FerretSharp ends; the log file notes tool, connection, result and duration of each call.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_OpenDock" xml:space="preserve">
-    <value>Show the agents' calls</value>
+    <value>Show the agents’ calls</value>
     <comment>Link in the help</comment>
   </data>
 </root>
