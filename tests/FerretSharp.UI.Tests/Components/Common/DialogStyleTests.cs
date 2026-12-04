@@ -15,12 +15,7 @@ public sealed partial class DialogStyleTests
     [Fact]
     public void No_rule_for_a_dialog_s_class_is_overridden_by_the_later_general_dialog_rules()
     {
-        var css = Comment().Replace(File.ReadAllText(Path.Combine(Repository.Root, "src", "FerretSharp.UI", "wwwroot", "css", "ferretsharp.css")), "");
-        var rules = Rule().Matches(css)
-            .Select(m => (Position: m.Index,
-                          Selectors: m.Groups[1].Value.Split(',').Select(s => Spaces().Replace(s.Trim(), " ")).ToList(),
-                          Properties: Properties(m.Groups[2].Value)))
-            .ToList();
+        var rules = CssRules.Read();
 
         // Every selector of the general rules, with the class it starts with: ".dialog footer" → (".dialog", " footer").
         var general = rules.SelectMany(r => r.Selectors)
@@ -64,19 +59,6 @@ public sealed partial class DialogStyleTests
         Assert.Contains("sql-dialog", classes);
         return classes;
     }
-
-    private static List<string> Properties(string block) =>
-        block.Split(';').Select(d => d.Split(':')[0].Trim()).Where(p => p.Length > 0).ToList();
-
-    [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline)]
-    private static partial Regex Comment();
-
-    /// <summary>A rule without nested braces; the rules inside an @media block match on their own.</summary>
-    [GeneratedRegex(@"([^{}]+)\{([^{}]*)\}")]
-    private static partial Regex Rule();
-
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Spaces();
 
     /// <summary>A selector of the general dialog rules: <c>.modal</c> or <c>.dialog</c> alone or with descendants (not <c>.dialog.x</c>, <c>.dialog-body</c>).</summary>
     [GeneratedRegex(@"^(\.dialog|\.modal)((?: .+)?)$")]
