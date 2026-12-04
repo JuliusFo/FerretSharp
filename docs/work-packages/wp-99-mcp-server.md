@@ -181,7 +181,7 @@ Separater Reviewer über `922eca61..321b9e0c`, elf Befunde (4 M, 7 K), alle nach
   - B. K – Tag-Zeichen (U+E0000…, unsichtbar, als Surrogatpaar) und einzelne Surrogate kamen durch: Prüfung je Codepunkt (`Rune`). Fälle im Core-Test.
   - C. K – die Zeitgrenze war ungetestet: Test `Rows_that_take_longer_than_the_time_limit_are_not_taken`; Zeilen, die nach der Grenze kommen, werden nicht genommen (Gegenprobe rot). Restrisiko (vorher schon so, auch beim Zurücksetzen): Hört ODP.NET den Break über ein stilles VPN nicht, hält das Lesen die Session trotzdem – in den Backlog.
   - D. K – Protokoll und Regel fehlten in den Fix-Commits: mit diesem Nachtrag.
-- Nicht geändert, Frage an den Nutzer: `run_script` auf Prod führt auch Skripte aus Gruppen- und allgemeinen Ordnern aus; eine Funktion mit autonomer Transaktion darin könnte schreiben. Mittelweg wäre: auf Prod nur der persönliche Ordner.
+- Nicht geändert, Frage an den Nutzer: `run_script` auf Prod führt auch Skripte aus Gruppen- und allgemeinen Ordnern aus; eine Funktion mit autonomer Transaktion darin könnte schreiben. Mittelweg wäre: auf Prod nur der persönliche Ordner. Antwort des Nutzers (2026-12-04): „Passt erstmal so, eventuell ändern wir das später.“
 - E2E nach den Fixes (Port 9347): Dialog zeigt `NAME = NULL` gerade und `KUERZEL = NULL` kursiv, zweizeiligen Wert in zwei Zeilen; Bidi-Wert abgelehnt (`U+202E`); echter Klick auf „Als ausstehend übernehmen“: 2 ausstehend, 0 geschrieben.
 
 # Meilenstein M4: Diagnose
@@ -293,6 +293,6 @@ Zweiter Durchgang (Fixes `d1898602..2a865b6c`): alle zehn gedeckt, fünf neue Be
 - E. K – „Nie schreiben über FerretSharp“ las sich gegen den `run_select`-Absatz wie ein Widerspruch: behoben, „über den Schreibweg von FerretSharp“ mit Verweis auf `run_select`.
 
 Vorher schon da: Der Gegenstand im Agenten-Protokoll verliert nur Text-Literale, `mcp.md` sagt „nie ein Zeilenwert“ – in den Backlog.
-Offen aus M3, weiter unbeantwortet: Soll `run_script` auf Prod nur den persönlichen Ordner ausführen?
+Frage aus M3 (`run_script` auf Prod nur aus dem persönlichen Ordner?), Antwort des Nutzers 2026-12-04: „Passt erstmal so, eventuell ändern wir das später.“ – bleibt bei allen Ordnern, Mittelweg im Backlog.
 E2E (echte Klicks, eigener Container, danach entfernt): ohne Verbindung Hilfe neben den Einstellungen, „Zurück“ → weg; mit Verbindung Hilfe im Dock neben den Tabs, Serverlast ohne Hilfe, zurück → wieder im Dock; Neustart mit offenem Dock → Startseite frei, nach dem Verbinden im Dock; „Trennen“ neben den Einstellungen → Verbindungsliste ohne Hilfe. Log ohne Warnungen.
 E2E nach dem zweiten Durchgang (frischer Container, danach entfernt): Skript-Hilfe im Explorer, „Ordner festlegen“ → Einstellungen › SQL-Skripte mit der Hilfe daneben, „Zurück“ → Hilfe im Dock neben den Tabs. Log ohne Warnungen. Gesehen: Danach steht die Hilfe auch neben den Einstellungen, wenn man sie über die Topbar öffnet (`HelpPage` bleibt die Seite, auf die der Link führte) – einfachste Variante gelassen, Frage an den Nutzer.
