@@ -11,4 +11,7 @@ public enum HelpTopic
 
     /// <summary>PL/SQL blocks and CALL in the SQL editor (WP-94): the transaction, what is refused, output, the gap of dynamic SQL.</summary>
     PlSql,
+
+    /// <summary>Agents over MCP (WP-99): setting up, the release per connection, the tools of each level, what agents never do.</summary>
+    Agents,
 }

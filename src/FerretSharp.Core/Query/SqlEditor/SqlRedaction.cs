@@ -68,4 +68,37 @@ public static class SqlRedaction
 
         return text.ToString();
     }
+
+    /// <summary>
+    /// The text for agents (WP-99 M4): every string literal as <c>'***'</c>, every comment as <c>/* *** */</c> – a comment
+    /// carries what an app wrote into it (EF Core's <c>TagWith</c>, <c>TagWithCallSite</c> with a path under the user's
+    /// profile, sqlcommenter's host; review of M4) – and with <paramref name="numbers"/> every number as <c>***</c> (a
+    /// connection that hides columns: a number can be a value of one). A comment that runs to the end, also a cut one, is
+    /// masked to the end.
+    /// </summary>
+    public static string WithoutValues(string sql, bool numbers)
+    {
+        if (!sql.Contains('\'') && !sql.Contains("--", StringComparison.Ordinal) && !sql.Contains("/*", StringComparison.Ordinal) && !numbers)
+        {
+            return sql;
+        }
+
+        var text = new StringBuilder(sql);
+        foreach (var token in SqlTokenizer.Tokenize(sql).Reverse())
+        {
+            var mask = token.Kind switch
+            {
+                SqlTokenKind.Text => $"'{Mask}'",
+                SqlTokenKind.Comment => $"/* {Mask} */",
+                SqlTokenKind.Number when numbers => Mask,
+                _ => null,
+            };
+            if (mask is not null)
+            {
+                text.Remove(token.Start, token.Length).Insert(token.Start, mask);
+            }
+        }
+
+        return text.ToString();
+    }
 }

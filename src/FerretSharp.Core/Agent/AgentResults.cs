@@ -12,7 +12,9 @@ public sealed record AgentConnectionInfo(
     Guid Id, string Name, string? Group, string Environment, string Schema, AgentAccess Access, bool Connected, string? OracleVersion,
     int? CSharpEntities)
 {
-    /// <summary>Whether run_select may run here (WP-99 M2): rows released, not Prod, no hidden columns; null below <see cref="AgentAccess.Data"/>.</summary>
+    /// <summary>
+    /// Whether run_select may run here (WP-99 M2): rows released, not Prod, no hidden columns; null below <see cref="AgentAccess.Data"/>.
+    /// </summary>
     public bool? RunSelect { get; init; }
 
     /// <summary>How many column patterns the connection hides from agents; null if none.</summary>

@@ -17,6 +17,9 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
 {
     private const string NoRightsUser = "FS_LOAD_NORIGHTS";
     private const string NoRightsPassword = "Load2026x";
+
+    /// <summary>A user named like an externally identified one (OPS$ prefix), with a password so the test can log in.</summary>
+    private const string ExternalNamedUser = "OPS$FS_LOAD_EXT";
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static bool _created;
 
@@ -37,7 +40,9 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
             await ExecuteAsync(System(),
                 $"GRANT SELECT_CATALOG_ROLE TO {OracleIdentifier.Quote(Owner)}",
                 $"CREATE USER {NoRightsUser} IDENTIFIED BY {NoRightsPassword}",
-                $"GRANT CREATE SESSION TO {NoRightsUser}");
+                $"GRANT CREATE SESSION TO {NoRightsUser}",
+                $"CREATE USER {ExternalNamedUser} IDENTIFIED BY {NoRightsPassword}",
+                $"GRANT CREATE SESSION TO {ExternalNamedUser}");
             _created = true;
         }
         finally
@@ -292,6 +297,115 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         Assert.Equal(Owner, waiting.User);
         Assert.False(waiting.OnCpu);
         Assert.DoesNotContain(sessions, s => s.ClientInfo == connection.SessionTag);
+    }
+
+    /// <summary>
+    /// Review of WP-99 M4: for agents the module filter looks at the module without the host Oracle appends and without a
+    /// folder – a filter on the host part finds nothing, so it cannot spell out the machine; the whole module still filters
+    /// for the page.
+    /// </summary>
+    [Fact]
+    public async Task A_module_filter_without_host_does_not_find_the_host_part()
+    {
+        await using var connection = await OpenAsync();
+        var tag = $"fs{Guid.NewGuid():N}"[..12];
+        var sql = $"SELECT /* {tag} */ COUNT(*) FROM dual";
+        await using (var app = new OracleConnection(oracle.RequireConnectionString()))
+        {
+            await app.OpenAsync(Ct);
+            await using var command = app.CreateCommand();
+            command.CommandText = $"BEGIN DBMS_APPLICATION_INFO.SET_MODULE('C:\\Apps\\{tag}app@{tag}host (TNS)', NULL); END;";
+            await command.ExecuteNonQueryAsync(Ct);
+            command.CommandText = sql;
+            await command.ExecuteScalarAsync(Ct);
+        }
+
+        async Task<bool> FoundAsync(string part, bool withoutHost) =>
+            (await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, new StatementFilter(null, part) { AsAgentsSee = withoutHost }, 50, Ct))
+                .Any(r => r.Info?.Text?.Contains(tag, StringComparison.Ordinal) == true);
+
+        await Wait.UntilAsync(() => FoundAsync($"{tag}app", withoutHost: true), "the statement by its module without host");
+        Assert.True(await FoundAsync($"{tag}host", withoutHost: false)); // the page filters the whole module
+        Assert.False(await FoundAsync($"{tag}host", withoutHost: true));
+        Assert.False(await FoundAsync("Apps", withoutHost: true)); // nor the folder
+    }
+
+    /// <summary>
+    /// Decision of the user 2026-12-04: a database user naming an OS account (OPS$…) reaches agents as "(external user)" – so
+    /// the schema filter for agents finds the statement by that, never by the OS account's name; the page filters the name.
+    /// </summary>
+    [Fact]
+    public async Task A_schema_filter_as_agents_see_it_does_not_find_an_external_users_name()
+    {
+        await using var connection = await OpenAsync();
+        var tag = $"fs{Guid.NewGuid():N}"[..12];
+        var builder = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = ExternalNamedUser, Password = NoRightsPassword };
+        await using (var external = new OracleConnection(builder.ConnectionString))
+        {
+            await external.OpenAsync(Ct);
+            await using var command = external.CreateCommand();
+            command.CommandText = $"SELECT /* {tag} */ COUNT(*) FROM dual";
+            await command.ExecuteScalarAsync(Ct);
+        }
+
+        async Task<bool> FoundAsync(string part, bool asAgentsSee) =>
+            (await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, new StatementFilter(part) { AsAgentsSee = asAgentsSee }, 50, Ct))
+                .Any(r => r.Info?.Text?.Contains(tag, StringComparison.Ordinal) == true);
+
+        await Wait.UntilAsync(() => FoundAsync("FS_LOAD_EXT", asAgentsSee: false), "the statement by its schema");
+        Assert.True(await FoundAsync("external user", asAgentsSee: true));
+        Assert.False(await FoundAsync("FS_LOAD_EXT", asAgentsSee: true));
+        Assert.False(await FoundAsync("OPS$", asAgentsSee: true));
+    }
+
+    /// <summary>
+    /// WP-99 M4 (lock_waits): a session waiting for a row lock names its blocker, and the blocker – idle, holding an open
+    /// transaction, so not among the active sessions – is found as one.
+    /// </summary>
+    [Fact]
+    public async Task A_lock_wait_names_its_blocker_and_an_idle_blocker_is_found()
+    {
+        var table = $"FS_LOCK_{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+        var owner = oracle.RequireConnectionString();
+        await ExecuteAsync(owner, $"CREATE TABLE {table} (id NUMBER PRIMARY KEY)", $"INSERT INTO {table} VALUES (1)");
+        try
+        {
+            await using var connection = await OpenAsync();
+            await using var holder = new OracleConnection(owner);
+            await holder.OpenAsync(Ct);
+            await using var transaction = holder.BeginTransaction();
+            await using (var update = holder.CreateCommand())
+            {
+                update.CommandText = $"UPDATE {table} SET id = id WHERE id = 1";
+                await update.ExecuteNonQueryAsync(Ct);
+            }
+
+            await using var waiter = new OracleConnection(owner);
+            await waiter.OpenAsync(Ct);
+            await using var blocked = waiter.CreateCommand();
+            blocked.CommandText = $"UPDATE {table} SET id = id WHERE id = 1";
+            var waiting = blocked.ExecuteNonQueryAsync(Ct);
+
+            IReadOnlyList<ActiveSession> active = [];
+            await Wait.UntilAsync(async () =>
+            {
+                active = await connection.ServerLoad.ReadActiveSessionsAsync(Ct);
+                return active.Any(s => s.BlockingSid is not null);
+            }, "the session waiting for the lock");
+            var blockers = await connection.ServerLoad.ReadBlockingSessionsAsync(Ct);
+            await transaction.RollbackAsync(Ct);
+            await waiting;
+
+            var waiter1 = active.First(s => s.BlockingSid is not null);
+            var blocker = Assert.Single(blockers, b => b.Sid == waiter1.BlockingSid);
+            Assert.Equal((Owner, false, false), (blocker.User, blocker.Active, blocker.OnCpu));
+            Assert.Null(blocker.Event);
+            Assert.DoesNotContain(active, s => s.Sid == blocker.Sid);
+        }
+        finally
+        {
+            await ExecuteAsync(owner, $"DROP TABLE {table} PURGE");
+        }
     }
 
     [Fact]

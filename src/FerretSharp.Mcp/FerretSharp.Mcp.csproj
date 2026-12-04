@@ -15,4 +15,9 @@
     <ProjectReference Include="..\FerretSharp.Core\FerretSharp.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The help on agents names every tool (AgentHelpTests). -->
+    <InternalsVisibleTo Include="FerretSharp.UI.Tests" />
+  </ItemGroup>
+
 </Project>

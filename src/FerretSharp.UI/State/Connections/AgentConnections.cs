@@ -25,7 +25,8 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
                     scope.Models.Mapping,
                     profile.ClrProject is null ? null : ct => scope.Usage.EnsureAsync(ct),
                     () => exceptions.For(profile).Exceptions,
-                    scope.Active.IsConnected ? scope.Active.AgentRows : null);
+                    scope.Active.IsConnected ? scope.Active.AgentRows : null,
+                    scope.Active.IsConnected ? scope.Active.AgentDiagnostics : null);
             }),
     ];
 

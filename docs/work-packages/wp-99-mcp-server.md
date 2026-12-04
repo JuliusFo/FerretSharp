@@ -181,5 +181,118 @@ Separater Reviewer über `922eca61..321b9e0c`, elf Befunde (4 M, 7 K), alle nach
   - B. K – Tag-Zeichen (U+E0000…, unsichtbar, als Surrogatpaar) und einzelne Surrogate kamen durch: Prüfung je Codepunkt (`Rune`). Fälle im Core-Test.
   - C. K – die Zeitgrenze war ungetestet: Test `Rows_that_take_longer_than_the_time_limit_are_not_taken`; Zeilen, die nach der Grenze kommen, werden nicht genommen (Gegenprobe rot). Restrisiko (vorher schon so, auch beim Zurücksetzen): Hört ODP.NET den Break über ein stilles VPN nicht, hält das Lesen die Session trotzdem – in den Backlog.
   - D. K – Protokoll und Regel fehlten in den Fix-Commits: mit diesem Nachtrag.
-- Nicht geändert, Frage an den Nutzer: `run_script` auf Prod führt auch Skripte aus Gruppen- und allgemeinen Ordnern aus; eine Funktion mit autonomer Transaktion darin könnte schreiben. Mittelweg wäre: auf Prod nur der persönliche Ordner.
+- Nicht geändert, Frage an den Nutzer: `run_script` auf Prod führt auch Skripte aus Gruppen- und allgemeinen Ordnern aus; eine Funktion mit autonomer Transaktion darin könnte schreiben. Mittelweg wäre: auf Prod nur der persönliche Ordner. Antwort des Nutzers (2026-12-04): „Passt erstmal so, eventuell ändern wir das später.“
 - E2E nach den Fixes (Port 9347): Dialog zeigt `NAME = NULL` gerade und `KUERZEL = NULL` kursiv, zweizeiligen Wert in zwei Zeilen; Bidi-Wert abgelehnt (`U+202E`); echter Klick auf „Als ausstehend übernehmen“: 2 ausstehend, 0 geschrieben.
+
+# Meilenstein M4: Diagnose
+
+Branch `wp/99-mcp-m4`, gestapelt auf `wp/99-mcp-m3` (PR gegen den M3-Branch; Entscheidung des Nutzers 2026-12-04).
+
+## Planung
+- Entschieden mit den acht Empfehlungen vom 2026-12-04 (Abschnitt „Meilenstein M3“, Planung, Punkte 5 und 6): `server_load`/`lock_waits` brauchen „Schema und Daten“, gehen auch auf Prod, SQL immer über `SqlRedaction.WithoutLiterals`, Sessions mit DB-User, Programm und Modul – ohne OS-User und Rechner. `app_statements` nur mit eigenem Schalter in Einstellungen › Agenten („Statements der App für Agenten“, Standard aus), nur für Apps, an die der Nutzer sich gehängt hat, SQL ohne Literale.
+
+## Gebaut
+- **Core:**
+  - `IServerLoadReader.ReadBlockingSessionsAsync` (`BlockingSessionsSql`): Sessions dieser Instanz, die eine andere aufhalten (`BLOCKING_INSTANCE` = eigene Instanz), auch untätige – die Liste der aktiven Sessions zeigt einen Blocker mit offener Transaktion nicht. `ActiveSession.Active` (Standard true), `OnCpu` nur für aktive.
+  - `IAgentDiagnostics` (Core.Agent) mit drei Methoden: `ReadTopStatementsAsync`, `ReadActiveSessionsAsync`, `ReadBlockingSessionsAsync`; Sessions als `AgentSession` (Sid, User, Program, Module, SqlId, Event, WaitClass, Seconds, BlockedBy, InCall) – ohne `OsUser`, `Machine`, `ClientInfo`, `Serial`. Programm und Modul ohne den Rechner, den Oracle anhängt (`sqlplus@host (TNS V1-V3)` → `sqlplus (TNS V1-V3)`), und ohne Ordner (`AgentSession.WithoutHost`).
+  - `AgentDiagnostics` (Core.Connections, internal) über die Agenten-Session (`ReadSession.ReadServerLoadAsync`, kein neuer Snapshot – V$-Views sind keine Zeilen der Datenbank), setzt die Session bei Abbruch zurück wie `AgentRows`; `ActiveConnection.AgentDiagnostics`, `AgentConnection.Diagnostics`.
+  - `AgentToolbox.Diagnostics`: `ServerLoadAsync` (Top-Statements seit dem Laden nach zwölf Sortierungen, Filter nach Schema und Modul, plus aktive Sessions), `LockWaitsAsync` (Wartende mit `BlockedBy` und ihre Blocker; Blocker nur gelesen, wenn jemand wartet), `AppStatements` (Sortierung Zeit, Anzahl, Durchschnitt, Maximum, Zeilen). Texte über `StatementText` (`WithoutLiterals`, dann `Redact`, höchstens 4000 Zeichen), Fehler der App nur als ORA-/PLS-/TNS-Code. Fehlende Rechte auf die V$-Views → Meldung mit `SELECT_CATALOG_ROLE`.
+  - `IAgentAppTrace` und `AgentAppRecording` (Name der App, nie die Befehlszeile; Id der Verbindung – dem Agenten nur genannt, wenn sie offen und freigegeben ist).
+  - `AppSettings.AgentAppStatements` (Standard aus).
+- **`FerretSharp.Mcp`:** drei Werkzeuge `server_load`, `lock_waits`, `app_statements` (lesend); die Anweisungen an den Agenten nennen sie und dass SQL-Texte und Session-Namen fremder Text sind.
+- **UI:** Einstellungen › Agenten: Schalter „Statements der App für Agenten“ mit Hinweis (`SettingKey.AgentAppStatements`); `AgentAppTrace` über `AppTraceService` und die Einstellungen; `AgentConnections` reicht `AgentDiagnostics` durch.
+- **Tests:** `AgentDiagnosticsToolsTests` (Freigabe, Prod mit ausgeblendeten Spalten, Texte ohne Literale auch bei gekürztem Literal, q-Quote, `IDENTIFIED BY`, Sortierung/Filter/Grenze, fehlende Rechte, Session ohne Rechner und OS-User, `WithoutHost`, Sperren mit untätigem Blocker, Schalter und angehängte App, Statements der App sortiert, ohne Literale und Fehlertext, Verbindung nur wenn freigegeben), `ReadOnlyTests.The_agent_tools_read_the_server_load_only_through_three_reads_without_machine_or_os_user` und die Methodenliste von `IServerLoadReader`, `ReadSessionTests` (Abbruch setzt die Session auch beim Lesen der Last zurück), `ServerLoadTests.A_lock_wait_names_its_blocker_and_an_idle_blocker_is_found` (Integration), Fälle in `FerretMcpServerTests`, `SettingsStoreTests`, `AgentConnectionsTests`.
+
+## Vorschläge (nicht bestätigt)
+- Grenzen: höchstens 50 Statements (Standard 20), 100 Sessions, 4000 Zeichen je Text.
+- Programm und Modul ohne Rechner und Ordner: Oracle hängt bei OCI-Clients den Rechner an (`sqlplus@host`), und Modul ist dort das Programm – sonst käme der Rechner, den der Nutzer ausgeschlossen hat, über diesen Weg doch. `Serial#` fehlt auch (für den Agenten ohne Nutzen).
+- `server_load` und `lock_waits` auch mit ausgeblendeten Spalten: Sie lesen keine Zeile, und Texte tragen keine Text-Literale. Zahlen-Literale bleiben (wie im Log auf Prod).
+- Fehler der App nur als Code: Ein Text aus `RAISE_APPLICATION_ERROR` kann Werte tragen.
+- Die Verbindung der App wird dem Agenten nur genannt, wenn sie offen und freigegeben ist; die Statements selbst hängen nur am Schalter.
+- `lock_waits` sieht nur Sessions der eigenen Instanz (RAC: `BLOCKING_INSTANCE`), wie die Serverlast-Seite.
+
+## E2E (Testinstanz, Container `ferret-e2e-wp99m3` weiterverwendet)
+Scratch-Instanz mit `--data-dir` (Port 9347), dem Nutzer `FERRET` im Container `SELECT_CATALOG_ROLE` gegeben; MCP-Client in Python über `FerretSharp.exe --mcp`. Echte Klicks mit der Session von WP-47 abgestimmt.
+- `lock_waits`: eine sqlplus-Session hält eine Zeile (UPDATE ohne Commit, danach untätig), eine zweite wartet. Die Antwort nennt die Wartende (`enq: TX - row lock contention`, `blockedBy`) und den untätigen Blocker (`inCall: false`); Programm `sqlplus (TNS V1-V3)` – ohne den Rechner, den Oracle anhängt.
+- `server_load`: Top nach Ausführungen; mit Filter Schema `FERRET` und Modul `SQL*Plus` das Statement mit `name = '***' OR kuerzel = '***'` (Literal und q-Quote geschwärzt, kein Wert in der Antwort). Unbekannte Sortierung abgelehnt mit der Liste.
+- `app_statements` vor dem Schalter abgelehnt mit dem Namen der Einstellung. Echter Klick auf „An“ bei „Statements der App für Agenten“ (Einstellungen › Agenten, Hinweis darunter), gespeichert. `FakeEfApp` (SQLite, `--loop`) über echten Klick angehängt: Statements nach Zeit und nach Anzahl, `LIKE '***'`, Lazy Loading als N+1 (`repeated`, `burst` 12), Navigation `Positionen`, keine Verbindung (SQLite passt zu keiner).
+- Log ohne `[WRN]`/`[ERR]`.
+- Befund, behoben: `lastActive` kommt in der Zeitzone des Servers (ohne Offset) – die Notiz der Antwort sagt es jetzt.
+- Nicht geändert, in den Backlog: Die Antworten escapen `"`, `'`, `+` und Umlaute als `\u0022` usw. (Standard-Encoder von `System.Text.Json`) – kostet den Agenten Zeichen, ist aber vorher schon so.
+
+## Nachtrag: Code-Review M4 (2026-12-04)
+Entscheidung des Nutzers vorab (2026-12-04): alle Befunde nach bester Empfehlung umsetzen, bei einer neuen Grundsatzfrage die strengere Variante, als Vorschlag (nicht bestätigt). Eigener Reviewer-Agent über `b3ecbb4a..09c65d2a`; 1 S, 2 M, 5 K, ein Punkt „vorher schon da“.
+- 1. S – SQL-Kommentare blieben stehen: EF Cores `TagWith`/`TagWithCallSite` (Pfad unter dem Benutzerprofil, also der OS-User) und Werte in Kommentaren erreichten den Agenten. Behoben: `SqlRedaction.WithoutValues` maskiert Literale **und Kommentare** (`/* *** */`, ein Kommentar bis zum Ende maskiert das Ende), auch Optimizer-Hints – strengere Variante. Fälle in `SqlRedactionTests` und `AgentDiagnosticsToolsTests`.
+- 2. M – Der Modul-Filter von `server_load` lief gegen das rohe MODULE: Ein Agent hätte den Rechner (`@host`) bzw. den OS-User (Pfad) Zeichen für Zeichen erfragen können. Behoben: `StatementFilter.ModuleWithoutHost` – der Filter sucht im Modul ohne `@host` und Ordner (wie der Agent es sieht), die Seite weiter im ganzen; ein Filter mit `@`, `\` oder `/` wird abgelehnt. Integrationstest `A_module_filter_without_host_does_not_find_the_host_part`, Unit-Fall.
+- 3. M – `run_select` erreichte mit `SELECT_CATALOG_ROLE` `V$SESSION`/`V$SQL` (OS-User, Rechner, Literale anderer Sessions), und die M4-Meldung riet zu dieser Rolle. Behoben, strengere Variante (im zweiten Durchgang nachgeschärft, siehe unten): `run_select` fragt je offener Verbindung einmal, ob der Nutzer `V$SESSION` oder `V$SQL` lesen darf (`OracleCatalogProbes`), und lehnt dann ab; die Meldung bei fehlenden Rechten nennt die Views, aber keine Rolle mehr. **Frage an den Nutzer:** Wer für die Serverlast-Seite `SELECT_CATALOG_ROLE` hat, verliert damit `run_select` – so lassen oder lockern? Test `Run_select_is_refused_where_the_user_may_read_the_session_views`, Integrationstest mit einem Nutzer ohne die Rolle.
+- 4. K – Zahlen-Literale können Werte ausgeblendeter Spalten tragen: `server_load` maskiert auf Verbindungen mit ausgeblendeten Spalten auch Zahlen. `app_statements` nicht (gehört keiner Verbindung; EF bindet Daten als Parameter, eingesetzte Konstanten kommen meist aus dem Code) – **Frage an den Nutzer**.
+- 5. K – `blockedBy` nannte auf RAC eine SID einer anderen Instanz: Die Liste der aktiven Sessions nennt einen Blocker nur noch auf derselben Instanz (wie die Blockerliste).
+- 6. K – Der deutsche Hinweis siezte: du-Form, auch im Hinweis zum MCP-Server aus M1.
+- 7. K – Ein extern identifizierter DB-User (`OPS$JDOE`, `JDOE@CORP`) ist der OS-User: nicht geändert, „DB-User ja“ ist entschieden – **Frage an den Nutzer**.
+- 8. K – Ein gefilterter `server_load` gruppiert ganz `V$SQL`: Die Werkzeugbeschreibung sagt es und bittet, ihn sparsam zu nutzen (keine Drosselung gebaut).
+- Vorher schon da, in den Backlog: Ein Abbruch eines Agenten setzt die gemeinsame Agenten-Session zurück und trifft einen gleichzeitigen Aufruf eines anderen Agenten.
+
+Zweiter Durchgang (derselbe Reviewer über `09c65d2a..75a11268`): Befunde 1, 2, 4–6 und 8 gedeckt, 7 bleibt Frage. Neu:
+- A. M – Die Prüfung von `run_select` merkte sich auch „nicht lesbar“, je `AgentRows` – das überlebt ein Neuverbinden mit anderem DB-User, und ein Grant während der offenen Verbindung blieb unbemerkt. Behoben: Gemerkt wird nur „lesbar“, für Adresse und User; „nicht lesbar“ wird bei jedem Aufruf neu gefragt (ein Roundtrip je Prüf-View, `WHERE 1 = 0`). Test: erst nicht lesbar → läuft, dann Grant → abgelehnt, Neuverbinden als anderer User → wieder gefragt.
+- B. K – `list_connections` meldete `runSelect: true`, wo die Prüfung schon abgelehnt hatte: meldet jetzt `false`, sobald das bekannt ist (ohne Roundtrip; `true` verspricht nichts, das sagt die Beschreibung des Felds).
+- C. K – Gleichzeitige Aufrufe teilten die Prüfung samt Abbruch-Token des ersten: Jeder Aufruf prüft jetzt selbst (erledigt mit A).
+- D. K – Die Sperre deckt nur die geprüften Views: Ein Nutzer mit `AUDIT_VIEWER` ohne Katalogrolle las `UNIFIED_AUDIT_TRAIL` (OS-User, Rechner, SQL samt Binds) – die View ist jetzt mitgeprüft (strengere Variante). Weiter offen, **Frage an den Nutzer:** `run_select` liest über `SYS_CONTEXT('USERENV', 'OS_USER' / 'HOST' / 'IP_ADDRESS')` OS-User, Rechner und IP der **eigenen** Session, ohne jedes Recht – gilt „nie OS-User/Rechner“ auch dafür? Eine Namensprüfung hält es nicht auf (dynamisches SQL); die strenge Antwort wäre `run_select` nur auf ausdrücklichen Wunsch.
+- Nebenbei (Linux-Lauf): `AgentProposalDialogTests` klickte als einziger Komponententest mit `Click()` statt `await ClickAsync(…)` – unter Linux lief der Handler nach dem Assert. Umgestellt.
+
+## Nachtrag: Antworten des Nutzers auf die Fragen aus M4 (2026-12-04)
+- 3./A–D (`run_select` mit Rechten auf die V$-Views): „Nein, das sollte erlaubt sein. Wir können dafür nicht extra einen User anlegen.“ – Sperre samt Prüfung entfernt (`OracleCatalogProbes`, `ReadsSessionViewsAsync`, Meldung, Tests); `run_select` liest, was der DB-User lesen darf, auch V$-Views und Audit-Trail. Es bleibt: nie auf Prod, nie mit ausgeblendeten Spalten. Integrationstest liest jetzt `V$SESSION` mit `SELECT_CATALOG_ROLE`.
+- 4. (Zahlen in `app_statements`): „Empfehlung passt.“ – bleiben unmaskiert.
+- 7. (extern identifizierte DB-User): „Empfehlung passt.“ – maskiert: `AgentSession.DatabaseUser` gibt für `OPS$…`, Namen mit `@` (Kerberos) oder `\` (Windows-Konto) `(external user)` aus, für Sessions und das Parsing-Schema der Top-Statements. Der Schema-Filter von `server_load` sucht in dem, was der Agent sieht (`StatementFilter.AsAgentsSee`, vorher `ModuleWithoutHost`, `OracleServerLoadReader.ExternalUserSql`), sonst buchstabierte er den Namen. Erkennt nur das Standard-Präfix `OPS$`; ein Name im SQL-Text (`FROM OPS$JDOE.T`) bleibt stehen (Bezeichner, kein Literal). Über `run_select` sind diese Namen ohnehin lesbar (Antwort 3), die Maskierung wirkt also vor allem auf Prod und mit ausgeblendeten Spalten. Tests: `A_database_user_naming_an_os_account_comes_as_external`, `Sessions_and_statements_of_an_external_user_do_not_name_it` (Gegenprobe rot), Integrationstest `A_schema_filter_as_agents_see_it_does_not_find_an_external_users_name`.
+- D. (`SYS_CONTEXT` der eigenen Session): „Ist das nicht das selbe wie 1? Würde sagen hinnehmen“ – hingenommen, nichts gebaut.
+
+# Hilfe: Agenten (MCP)
+Auftrag des Nutzers (2026-12-04): „Bau die Hilfe-Seite für den MCP“ – nach dem Vorschlag im Backlog (Thema im Hilfe-Dock, gegliedert nach Freigabe). Branch `wp/99-mcp-help`, gestapelt auf M4.
+
+## Gebaut
+- `HelpTopic.Agents`, `AgentHelp` (Komponente in `Components/Shell`), `ShellState.ShowAgentHelp`; Texte in `HelpText` (Englisch, Deutsch in Du-Form). Abschnitte: Einrichten (Link zu Einstellungen › Agenten), Freigabe je Verbindung samt ausgeblendeten Spalten, Nur Schema, Schema und Daten (Grenzen von `run_select`), Diagnose (`app_statements` mit eigenem Schalter), Im Fenster handeln, Was Agenten nie tun, Was Agenten gefragt haben (Link ins Dock „Agenten“). Unter jedem Abschnitt die Werkzeuge als Code.
+- Links: im Dock „Agenten“ und unter Einstellungen › Agenten – dort nur mit verbundener Verbindung, der Link wechselt in den Explorer und öffnet die Hilfe: Das Dock gibt es nur neben den Tabs (`Shell.razor`), auf Seiten wie den Einstellungen nicht (im E2E gefunden: der erste Link öffnete nichts Sichtbares).
+- `AgentHelpTests`: Die Hilfe nennt jedes Werkzeug des Servers genau einmal (gegen `AgentTools.All`; dafür kennt `FerretSharp.UI.Tests` jetzt `FerretSharp.Mcp`, `InternalsVisibleTo`) – ein neues Werkzeug ohne Platz in der Hilfe scheitert dort; die Links führen zu Einstellungen und Dock. Gegenprobe: ein Werkzeug aus der Liste genommen → rot.
+
+## E2E (Testinstanz, eigener Container `ferret-e2e-help`, danach entfernt)
+- Echte Klicks, Deutsch: Einstellungen › Agenten › „Hilfe zu Agenten“ → Explorer mit der Hilfe im Dock; „Anfragen der Agenten zeigen“ → Dock „Agenten“, dort „Hilfe zu Agenten“ → zurück zur Hilfe. Ohne Verbindung öffnete der erste Link nichts Sichtbares (siehe oben, behoben).
+- Gefunden und behoben: Nach „Werkzeuge:“ fehlte das Leerzeichen (Razor schluckt Leerraum vor `@for`), ein Satz zu den App-Statements hatte kein Verb, im Englischen holperte „–,“.
+- Englisch nach dem Fix angesehen. Log beider Läufe ohne Warnungen und Fehler.
+- Nebenbei gesehen (vorher schon so): Das Hilfe-Dock bleibt über einen Neustart offen, das Thema fällt auf „SQL-Skripte“ zurück (`HelpTopic` wird nicht gespeichert).
+
+## Entscheidungen des Nutzers (2026-12-04)
+- „Hilfe auch ohne Verbindung erreichbar machen“ – gebaut, siehe unten.
+- Kein Link im Verbindungsdialog: „Das passt erstmal so.“
+- Aktion in der Befehlspalette: „In den Backlog passt.“ (`backlog.md`, bei WP-99 und „Hilfe in der App“).
+
+## Nachtrag: Hilfe ohne Verbindung
+- `Shell.razor`: Ist die Workarea nicht zu sehen (Seite wie Einstellungen oder Verbindungen, keine verbundene Verbindung), steht das Hilfe-Dock neben `main` statt neben den Tabs (`WorkareaShown`). Gilt für jedes Hilfe-Thema, also auch für SQL-Skripte und PL/SQL. Die anderen Docks brauchen die Tabs einer Verbindung und bleiben, wo sie waren. In der versteckten Workarea bleibt die Hilfe gemountet wie die anderen Docks (zwei Instanzen im DOM, eine sichtbar) – überholt durch das Review (Befund 8): die Workarea-Hilfe rendert nur noch, wenn die Workarea zu sehen ist.
+- Der Link unter Einstellungen › Agenten öffnet nur noch die Hilfe (bleibt auf der Seite); „Anfragen der Agenten zeigen“ in der Hilfe nur mit verbundener Verbindung – er wechselt in den Explorer.
+- CSS: `.settings-label` hat `min-width: 220px`, sonst wurde die Beschriftung neben einem langen Pfad schmal, sobald die Hilfe neben den Einstellungen steht.
+- `AgentHelpTests`: mit Verbindung führen beide Links weiter, ohne bietet die Hilfe keinen Weg ins Dock „Agenten“.
+- E2E (echte Klicks, eigener Container, danach entfernt): ohne Verbindung Hilfe neben Verbindungsliste und Einstellungen (Agenten, SQL-Skripte), Schließen; mit Verbindung Einstellungen › Agenten › Hilfe neben der Seite, „Anfragen der Agenten zeigen“ → Explorer mit Dock „Agenten“, dort „Hilfe zu Agenten“ → Hilfe neben den Tabs, Schließen. Log ohne Warnungen.
+- Folge: Ein über den Neustart offenes Hilfe-Dock steht jetzt auch auf der Startseite (Thema wie bisher „SQL-Skripte“, `HelpTopic` wird nicht gespeichert). Überholt durch das Review (Befund 3, Variante a): Die Hilfe steht nur neben der Seite, auf der sie geöffnet wurde; die Startseite bleibt nach dem Neustart frei, und neben der Verbindungsliste gibt es keinen Einstieg mehr.
+
+## Nachtrag: Code-Review (2026-12-04)
+Review über das, was `wp/99-mcp-help` auf M4 setzt (Reviewer-Agent, Befunde gegen den Code geprüft). Entscheidung des Nutzers: „a, alle Punkte beheben“ (a = zu Befund 3 „nur dort, wo geöffnet“).
+1. M – Die Hilfe versprach „schreiben nie“, eine Funktion mit autonomer Transaktion in `run_select` oder einem Skript schreibt aber: behoben, Agenten gehen nur über die Lesewege, „nie“ meint PL/SQL-Blöcke, Satz zu autonomen Transaktionen samt Empfehlung „für Prod ein User mit reinen SELECT-Rechten“.
+2. M – Ausgeblendete Spalten: Feld und Muster nicht genannt, der View-Vorbehalt fehlte: behoben, wortgleich zum Verbindungsdialog.
+3. M – Ein offenes Hilfe-Dock stand neben jeder Seite und nach dem Neustart neben der Startseite: behoben mit Variante a (`ShellState.HelpPage`, `HelpBesidePage`), Test `DockTests.The_help_stands_beside_a_page_only_where_it_was_opened`.
+4. K – `app_statements` hängt an keiner Freigabe: behoben, Halbsatz in der Hilfe.
+5. K – „Nur im Speicher“ und „nie ein Zeilenwert“ stimmten nicht (Logdatei, Zahlen im SQL): behoben, Text nennt die Logdatei und „SQL ohne Text-Literale“.
+6. K – `explain_plan` auf der Explorer-Session, Skripte ohne Pflicht-Kopf, Einrichtung nur für Claude Code: behoben, Texte genauer.
+7. K – Der Link zu den Anfragen der Agenten folgte dem Verbindungsstatus nicht: behoben, `AgentHelp` abonniert `Active.Changed`, Test `The_way_to_the_agents_calls_goes_when_the_connection_goes` (Gegenprobe rot).
+8. K – Zwei Hilfe-Panels im DOM, das sichtbare außerhalb der `ErrorBoundary`: behoben, Workarea-Hilfe nur bei sichtbarer Workarea, Seiten-Variante mit eigener `ErrorBoundary`.
+9. K – Gerade Anführungszeichen im Englischen: behoben.
+10. K – Architektur und ADR 0052 beschrieben die Ausnahme nicht, ein State-Test lag bei den Komponententests: behoben, Nachtrag in beiden, Test nach `DockTests`.
+
+Zweiter Durchgang (Fixes `d1898602..2a865b6c`): alle zehn gedeckt, fünf neue Befunde. Entscheidung des Nutzers: „Alle beheben“.
+- A. M – Die eigenen Links der Hilfe (Einstellungen › Agenten, Skript-Ordner) ließen sie mit Variante a verschwinden, gerade als der Leser ihnen folgte: behoben, `ShellState.ShowSettingsFromHelp` nimmt die Hilfe mit; Fall in `DockTests`, `AgentHelpTests` prüft den Link (Gegenprobe: drei Tests rot).
+- B. K – Doku nannte noch „neben der Verbindungsliste“, das Protokoll den alten Stand: behoben (Architektur, ADR 0052, dieses Protokoll, CHANGELOG/features: „oder auf die Seite, zu der einer ihrer Links führt“).
+- C. K – Der Dock-Test prüfte einen unmöglichen Zustand und ließ die echten Pfade aus: behoben, Fälle für verlorene Verbindung, Rückkehr in den Explorer, Öffnen über die Leiste (deckt die Zuweisung in `SetDock`, Gegenprobe rot), bedingter Assert entfernt.
+- D. K – Die `ErrorBoundary` der Seiten-Hilfe hielt einen Fehler über Themen- und Verbindungswechsel: behoben, `@key="(Shown, HelpTopic)"`.
+- E. K – „Nie schreiben über FerretSharp“ las sich gegen den `run_select`-Absatz wie ein Widerspruch: behoben, „über den Schreibweg von FerretSharp“ mit Verweis auf `run_select`.
+
+Vorher schon da: Der Gegenstand im Agenten-Protokoll verliert nur Text-Literale, `mcp.md` sagt „nie ein Zeilenwert“ – in den Backlog.
+Frage aus M3 (`run_script` auf Prod nur aus dem persönlichen Ordner?), Antwort des Nutzers 2026-12-04: „Passt erstmal so, eventuell ändern wir das später.“ – bleibt bei allen Ordnern, Mittelweg im Backlog.
+E2E (echte Klicks, eigener Container, danach entfernt): ohne Verbindung Hilfe neben den Einstellungen, „Zurück“ → weg; mit Verbindung Hilfe im Dock neben den Tabs, Serverlast ohne Hilfe, zurück → wieder im Dock; Neustart mit offenem Dock → Startseite frei, nach dem Verbinden im Dock; „Trennen“ neben den Einstellungen → Verbindungsliste ohne Hilfe. Log ohne Warnungen.
+E2E nach dem zweiten Durchgang (frischer Container, danach entfernt): Skript-Hilfe im Explorer, „Ordner festlegen“ → Einstellungen › SQL-Skripte mit der Hilfe daneben, „Zurück“ → Hilfe im Dock neben den Tabs. Log ohne Warnungen. Gesehen: Danach steht die Hilfe auch neben den Einstellungen, wenn man sie über die Topbar öffnet (`HelpPage` bleibt die Seite, auf die der Link führte) – einfachste Variante gelassen; Entscheidung des Nutzers 2026-12-04: „Passt so, lass es wie es ist“.

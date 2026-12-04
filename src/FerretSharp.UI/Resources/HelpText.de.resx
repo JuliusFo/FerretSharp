@@ -132,4 +132,82 @@
   <data name="PlSql_Undo" xml:space="preserve">
     <value>↶ nimmt einen Block zurück wie ein Statement. Ein Block wird nicht wiederholt – im Editor neu ausführen.</value>
   </data>
+  <data name="Agents_Title" xml:space="preserve">
+    <value>Agenten (MCP)</value>
+  </data>
+  <data name="Agents_Link" xml:space="preserve">
+    <value>Hilfe zu Agenten</value>
+  </data>
+  <data name="Agents_Intro" xml:space="preserve">
+    <value>Agenten wie Claude Code oder Copilot können FerretSharp über das Model Context Protocol (MCP) nach deinen Datenbanken fragen. Sie sehen nur Verbindungen, die hier offen und für Agenten freigegeben sind, und erreichen die Datenbank nur über die Lesewege von FerretSharp. Was ein Agent liest, geht an den Anbieter seines Modells.</value>
+  </data>
+  <data name="Agents_SetupTitle" xml:space="preserve">
+    <value>Einrichten</value>
+  </data>
+  <data name="Agents_Setup" xml:space="preserve">
+    <value>Schalte unter Einstellungen › Agenten den MCP-Server ein und führe den Befehl darunter einmal im Terminal aus; andere Agenten starten dasselbe Programm mit denselben Argumenten als stdio-Server. Den Server erreicht nur dein Windows-Benutzer, ohne Port; Ausschalten beendet alle Sitzungen der Agenten.</value>
+  </data>
+  <data name="Agents_OpenSettings" xml:space="preserve">
+    <value>Einstellungen › Agenten öffnen</value>
+  </data>
+  <data name="Agents_AccessTitle" xml:space="preserve">
+    <value>Freigabe je Verbindung</value>
+  </data>
+  <data name="Agents_Access" xml:space="preserve">
+    <value>Im Verbindungsdialog unter Agenten (MCP): Kein Zugriff (Standard), Nur Schema oder Schema und Daten – und eigens „Agenten dürfen im Fenster handeln“. Die Freigabe gilt nur auf diesem Rechner: Export, Import und Duplikat tragen sie nie weiter.</value>
+  </data>
+  <data name="Agents_Hidden" xml:space="preserve">
+    <value>Unter „Für Agenten ausgeblendet“ im Verbindungsdialog, ein Muster je Zeile (*.EMAIL, KUNDE.IBAN): Diese Spalten fehlen ganz, wenn ein Agent eine Tabelle liest. Eine View unter anderem Namen zeigt den Wert trotzdem – ihre Spalte mit ausblenden. Solange dort ein Muster steht, bleiben freie Abfragen und Skripte auf der Verbindung aus – eine Abfrage käme an eine Spalte, ohne sie zu nennen.</value>
+  </data>
+  <data name="Agents_SchemaTitle" xml:space="preserve">
+    <value>Nur Schema</value>
+  </data>
+  <data name="Agents_Schema" xml:space="preserve">
+    <value>Tabellen, Spalten, Beziehungen mit ihrer Herkunft, Wege zwischen Tabellen, DDL, PL/SQL-Quelltext, das C#-Modell und wo eine Spalte im Code verwendet wird – keine Zeilen.</value>
+  </data>
+  <data name="Agents_Tools" xml:space="preserve">
+    <value>Werkzeuge:</value>
+  </data>
+  <data name="Agents_DataTitle" xml:space="preserve">
+    <value>Schema und Daten</value>
+  </data>
+  <data name="Agents_Data" xml:space="preserve">
+    <value>Dazu Zeilen: über Filter gelesen und gezählt, freie Abfragen, Ausführungspläne und deine SQL-Skripte, die eine einzelne Abfrage sind (Parameter aus ihrem @param-Kopf). Agenten lesen auf einer eigenen Session (ACTION „Agent“) in einem Read-only-Snapshot – nie in deiner Transaktion –, höchstens 500 Zeilen je Antwort; Pläne kommen von der Session des Explorers.</value>
+  </data>
+  <data name="Agents_RunSelect" xml:space="preserve">
+    <value>Freie Abfragen laufen nie auf Prod und nie mit ausgeblendeten Spalten; sie lesen, was der DB-User lesen darf, auch die V$-Views. Skripte laufen auch auf Prod. Eine Funktion in einer Abfrage oder einem Skript läuft mit den Rechten des DB-Users und kann über eine autonome Transaktion schreiben – nimm für Prod einen DB-User mit reinen SELECT-Rechten.</value>
+  </data>
+  <data name="Agents_DiagnosisTitle" xml:space="preserve">
+    <value>Diagnose</value>
+  </data>
+  <data name="Agents_Diagnosis" xml:space="preserve">
+    <value>Mit Schema und Daten, auch auf Prod: die teuersten Statements und die aktiven Sessions und wer auf wessen Sperre wartet. SQL kommt ohne seine Text-Literale und Kommentare, Sessions mit DB-User, Programm und Modul – nie OS-User oder Rechner; ein DB-User, der ein OS-Konto nennt (OPS$…), kommt als „(external user)“. Der DB-User muss V$SQLSTATS, V$SQL und V$SESSION lesen dürfen.</value>
+  </data>
+  <data name="Agents_AppStatements" xml:space="preserve">
+    <value>Die Statements der App, die du auf der Seite „Statements der App“ angehängt hast, liest ein Agent nur mit dem eigenen Schalter unter Einstellungen › Agenten – unabhängig von der Freigabe einer Verbindung, auch für eine App auf einer Datenbank, die Agenten sonst nicht sehen. Ohne Text-Literale und Kommentare (Zahlen bleiben), Fehler nur als ORA-Code.</value>
+  </data>
+  <data name="Agents_WindowTitle" xml:space="preserve">
+    <value>Im Fenster handeln</value>
+  </data>
+  <data name="Agents_Window" xml:space="preserve">
+    <value>Mit dem Schalter im Verbindungsdialog: einen Tabellen-Tab öffnen, SQL in einen neuen Editor-Tab legen (markiert, höchstens 5 Agenten-Tabs) und Änderungen vorschlagen. Nichts läuft von selbst.</value>
+  </data>
+  <data name="Agents_Proposal" xml:space="preserve">
+    <value>Ein Vorschlag öffnet einen Dialog, „Ablehnen“ hat den Fokus. Erst „Als ausstehend übernehmen“ macht ihn zu ausstehenden Änderungen im Tab der Tabelle – schreiben und committen bleibt bei dir. Nie auf Prod, nie in einem gesperrten Workspace und nur, wo nichts anderes aussteht.</value>
+  </data>
+  <data name="Agents_NeverTitle" xml:space="preserve">
+    <value>Was Agenten nie tun</value>
+  </data>
+  <data name="Agents_Never" xml:space="preserve">
+    <value>Über den Schreibweg von FerretSharp schreiben oder committen (INSERT, UPDATE, DELETE, MERGE – was eine Funktion in einer Abfrage trotzdem kann, steht bei run_select), DDL oder PL/SQL-Blöcke ausführen, eine Verbindung öffnen, Passwörter oder Connection-Strings lesen. Eine nicht freigegebene Verbindung sieht für einen Agenten aus, als gäbe es sie nicht.</value>
+  </data>
+  <data name="Agents_LogTitle" xml:space="preserve">
+    <value>Was Agenten gefragt haben</value>
+  </data>
+  <data name="Agents_Log" xml:space="preserve">
+    <value>Das Dock „Agenten“ zeigt, ob der Server an ist, welche offenen Verbindungen freigegeben sind und die letzten Anfragen – Werkzeug, Verbindung, Objekt, Dauer, Fehler; SQL ohne seine Text-Literale. Es hält sie nur im Speicher, bis FerretSharp endet; die Logdatei vermerkt Werkzeug, Verbindung, Ergebnis und Dauer jeder Anfrage.</value>
+  </data>
+  <data name="Agents_OpenDock" xml:space="preserve">
+    <value>Anfragen der Agenten zeigen</value>
+  </data>
 </root>

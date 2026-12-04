@@ -80,10 +80,28 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     public const string ActiveSessionsSql = """
         SELECT sid, serial#, username, osuser, machine, program, module, client_info, sql_id,
                CASE WHEN state = 'WAITING' THEN event END, CASE WHEN state = 'WAITING' THEN wait_class END,
-               last_call_et, CASE WHEN blocking_session_status = 'VALID' THEN blocking_session END
+               last_call_et,
+               CASE WHEN blocking_session_status = 'VALID' AND blocking_instance = SYS_CONTEXT('USERENV', 'INSTANCE') THEN blocking_session END
           FROM v$session
          WHERE status = 'ACTIVE' AND type = 'USER' AND sid <> SYS_CONTEXT('USERENV', 'SID')
          ORDER BY last_call_et DESC, sid
+         FETCH FIRST 200 ROWS ONLY
+        """;
+
+    // The sessions holding up others (WP-99 M4): BLOCKING_SESSION is a SID of BLOCKING_INSTANCE, so only those of this
+    // instance (oracle.md). A blocker is often idle – an open transaction – and then not in the list above.
+    public const string BlockingSessionsSql = """
+        SELECT sid, serial#, username, osuser, machine, program, module, client_info, sql_id,
+               CASE WHEN status = 'ACTIVE' AND state = 'WAITING' THEN event END,
+               CASE WHEN status = 'ACTIVE' AND state = 'WAITING' THEN wait_class END,
+               last_call_et,
+               CASE WHEN blocking_session_status = 'VALID' AND blocking_instance = SYS_CONTEXT('USERENV', 'INSTANCE') THEN blocking_session END,
+               CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END
+          FROM v$session
+         WHERE type = 'USER'
+           AND sid IN (SELECT blocking_session FROM v$session
+                        WHERE blocking_session_status = 'VALID' AND blocking_instance = SYS_CONTEXT('USERENV', 'INSTANCE'))
+         ORDER BY sid
          FETCH FIRST 200 ROWS ONLY
         """;
 
@@ -105,8 +123,13 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     /// filter only the top statements look into <c>V$SQL</c> (review of WP-75: grouping all of it costs library cache
     /// mutexes on a large shared pool); with one, all of them must.
     /// </summary>
-    internal static string TopSinceLoadSql(TopStatementSort sort, bool filtered)
+    internal static string TopSinceLoadSql(TopStatementSort sort, bool filtered, bool asAgentsSee = false)
     {
+        // Module and schema as agents see them (StatementFilter.AsAgentsSee): the module without '@host' and without a folder,
+        // a schema naming an OS account as AgentSession.ExternalUser.
+        const string Plain = "REGEXP_REPLACE(i.module, '@[^ (]*')";
+        var module = asAgentsSee ? $"SUBSTR({Plain}, GREATEST(INSTR({Plain}, '/', -1), INSTR({Plain}, '\\', -1)) + 1)" : "i.module";
+        var schema = asAgentsSee ? ExternalUserSql("i.parsing_schema_name") : "i.parsing_schema_name";
         var order = $"ORDER BY {SortExpression(sort)} DESC NULLS LAST, s.sql_id";
         var columns = $"s.sql_id, {string.Join(", ", FigureColumns.Select(c => "s." + c))}, s.plans, s.sql_text, i.module, i.parsing_schema_name, s.last_active_time";
         var figures = $"SELECT sql_id, {string.Join(", ", FigureColumns.Select(c => $"SUM({c}) {c}"))}, COUNT(DISTINCT plan_hash_value) plans, "
@@ -117,8 +140,8 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
               SELECT {columns}
                 FROM ({figures}) s
                 LEFT JOIN ({Info} GROUP BY sql_id) i ON i.sql_id = s.sql_id
-               WHERE (:schema_part IS NULL OR INSTR(UPPER(i.parsing_schema_name), UPPER(:schema_part)) > 0)
-                 AND (:module_part IS NULL OR INSTR(UPPER(i.module), UPPER(:module_part)) > 0)
+               WHERE (:schema_part IS NULL OR INSTR(UPPER({schema}), UPPER(:schema_part)) > 0)
+                 AND (:module_part IS NULL OR INSTR(UPPER({module}), UPPER(:module_part)) > 0)
                {order}
                FETCH FIRST :top ROWS ONLY
               """
@@ -131,6 +154,13 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
                {order}
               """;
     }
+
+    /// <summary>
+    /// <paramref name="column"/> as agents see a database user: <c>AgentSession.ExternalUser</c> where it names an OS account –
+    /// the same names as <c>AgentSession.IsExternal</c> (<c>OPS$</c> prefix, <c>@</c> or <c>\</c>); change both together.
+    /// </summary>
+    internal static string ExternalUserSql(string column) =>
+        $"CASE WHEN UPPER({column}) LIKE 'OPS$%' OR INSTR({column}, '@') > 0 OR INSTR({column}, '\\') > 0 THEN '{Agent.AgentSession.ExternalUser}' ELSE {column} END";
 
     /// <summary>
     /// Text (from <c>V$SQLSTATS</c>, which keeps it longest), module and schema (from <c>V$SQL</c>) of up to
@@ -232,7 +262,7 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
         });
 
     public Task<IReadOnlyList<StatementRow>> ReadTopSinceLoadAsync(TopStatementSort sort, StatementFilter filter, int count, CancellationToken cancellationToken) =>
-        GuardAsync<IReadOnlyList<StatementRow>>(async () => await session.ReadListAsync(TopSinceLoadSql(sort, !filter.IsEmpty),
+        GuardAsync<IReadOnlyList<StatementRow>>(async () => await session.ReadListAsync(TopSinceLoadSql(sort, !filter.IsEmpty, filter.AsAgentsSee),
             filter.IsEmpty
                 ? [new QueryParameter("top", count)]
                 : [
@@ -251,6 +281,13 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
         GuardAsync<IReadOnlyList<ActiveSession>>(async () => await session.ReadListAsync(ActiveSessionsSql, [], reader => new ActiveSession(
             Int(reader, 0) ?? 0, Int(reader, 1) ?? 0, Text(reader, 2), Text(reader, 3), Text(reader, 4), Text(reader, 5), Text(reader, 6),
             Text(reader, 7), Text(reader, 8), Text(reader, 9), Text(reader, 10), TimeSpan.FromSeconds(Long(reader, 11) ?? 0), Int(reader, 12)),
+            cancellationToken));
+
+    public Task<IReadOnlyList<ActiveSession>> ReadBlockingSessionsAsync(CancellationToken cancellationToken) =>
+        GuardAsync<IReadOnlyList<ActiveSession>>(async () => await session.ReadListAsync(BlockingSessionsSql, [], reader => new ActiveSession(
+            Int(reader, 0) ?? 0, Int(reader, 1) ?? 0, Text(reader, 2), Text(reader, 3), Text(reader, 4), Text(reader, 5), Text(reader, 6),
+            Text(reader, 7), Text(reader, 8), Text(reader, 9), Text(reader, 10), TimeSpan.FromSeconds(Long(reader, 11) ?? 0), Int(reader, 12),
+            Int(reader, 13) == 1),
             cancellationToken));
 
     private static string? Part(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

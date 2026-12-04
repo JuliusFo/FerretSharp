@@ -1,6 +1,6 @@
 # ADR 0058: FerretSharp als MCP-Server für Agenten
 
-- Status: akzeptiert (Meilensteine M1, M2 und M3 gebaut; M4 Vorschlag)
+- Status: akzeptiert (Meilensteine M1–M4 gebaut)
 - Datum: 2026-12-03
 - Paket: WP-99 (`docs/work-packages/wp-99-mcp-server.md`)
 
@@ -81,3 +81,18 @@ Ein Agent ist fremde Eingabe wie ein Link (ADR 0026), und was er liest, geht an 
 - **Ein Agenten-Tab wird nicht aktiv** (E2E M3): Er kommt neben den aktiven Tab des Workspaces, ohne ihn nach vorn zu holen – wer gerade tippt, behält den Fokus, und ein Agent kann ihn nicht wiederholt wegnehmen; der Hinweis sagt, was geöffnet wurde. Nur ein Workspace ohne aktiven Tab zeigt ihn sofort.
 - **Meldungen an den Agenten auch aus dem Fenster englisch:** Was `WorkspaceLifecycle.Agent` ablehnt, entsteht auf dem UI-Thread in der Sprache des Fensters – eigene englische Texte, der Nutzer bekommt die lokalisierten.
 - **Nach dem Review von M3** (Vorschlag, nicht bestätigt): Ein Vorschlag trägt höchstens 200 000 Zeichen und keine Steuer- oder Formatzeichen (Bidi, Nullbreite) – der Dialog zeigt, was ausstehend wird; Leertext ist NULL. „Als ausstehend übernehmen“ geht erst nach 1 s, nach jeder Antwort wartet der nächste Vorschlag 10 s (auch nach Annehmen, damit der Agent den Ausgang nicht erfährt). Das Lesen beim Annehmen steht mit „Abbrechen“ in der Statusleiste und endet nach 30 s; Freigabe, Schalter und Prod prüft das Fenster erneut (strengere Sicht aus offenem und gespeichertem Profil). Agenten-Tabs lesen erst, wenn sie gezeigt werden.
+
+## Nachtrag: Meilenstein M4 – Diagnose (2026-12-04)
+
+### Entschieden (Nutzer, 2026-12-04: „Deine Empfehlungen sind hiermit bestätigt“)
+- **`server_load` und `lock_waits`** brauchen „Schema und Daten“ und gehen auch auf Prod. SQL-Text immer ohne Text-Literale (`SqlRedaction.WithoutLiterals`). Sessions mit DB-User, Programm und Modul – ohne OS-User und Rechner.
+- **`app_statements`** nur mit eigenem Schalter in Einstellungen › Agenten („Statements der App für Agenten“, Standard aus), nur für Apps, an die der Nutzer sich gehängt hat; SQL ohne Literale.
+
+### Vorschlag (nicht bestätigt) – mit M4 so gebaut
+- **Ein enger Weg zur Last:** `IAgentDiagnostics` (Core.Agent) mit drei Methoden – Top-Statements, aktive Sessions, blockierende Sessions –, implementiert nur von `AgentDiagnostics` (Core.Connections) über die Agenten-Session; `ReadOnlyTests` hält Methoden, Konstruktor und die Form von `AgentSession` fest. Sessions verlassen Core.Connections nur als `AgentSession` ohne OS-User, Rechner, Client-Info und Serial; Programm und Modul ohne den Rechner, den Oracle anhängt (`sqlplus@host`), und ohne Ordner.
+- **Blocker auch untätig:** Ein neuer Leseweg am `IServerLoadReader` (`ReadBlockingSessionsAsync`, nur eigene Instanz) findet die Session mit offener Transaktion, die die Liste der aktiven nicht hat.
+- **Texte:** ohne Text-Literale, dann ohne Passwort nach `IDENTIFIED BY`, höchstens 4000 Zeichen; Zahlen-Literale bleiben. Fehler der App nur als Oracle-Code. Grenzen 50 Statements, 100 Sessions.
+- **Ausgeblendete Spalten** halten `server_load`/`lock_waits` nicht auf (keine Zeile, keine Text-Literale).
+- **`app_statements`** nennt die Verbindung der App nur, wenn sie offen und freigegeben ist, und nie die Befehlszeile der App (sie kann einen Connection-String tragen).
+- **Nach dem Review von M4** (Vorschlag, nicht bestätigt): Texte für Agenten ohne Literale **und ohne Kommentare** (`SqlRedaction.WithoutValues`; `TagWithCallSite` trägt einen Pfad unter dem Benutzerprofil), auf Verbindungen mit ausgeblendeten Spalten auch ohne Zahlen. Der Modul-Filter sucht im Modul ohne Rechner und Ordner.
+- **Antworten des Nutzers auf die Fragen aus M4 (2026-12-04):** `run_select` auch mit Rechten auf `V$SESSION`, `V$SQL` und den Audit-Trail – kein eigener DB-User nur für Agenten (die im Review gebaute Sperre ist wieder entfernt; es bleiben Prod und ausgeblendete Spalten). Zahlen in `app_statements` bleiben. Ein extern identifizierter DB-User (`OPS$…`, `@`, `\`) erreicht Agenten als `(external user)`, auch als Parsing-Schema und im Schema-Filter. OS-User und Rechner der eigenen Session über `SYS_CONTEXT` werden hingenommen.

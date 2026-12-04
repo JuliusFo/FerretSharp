@@ -100,7 +100,8 @@ public sealed partial class AgentToolbox
     /// <summary>
     /// The first rows of a plain query (SELECT or WITH, one statement) on the agents' session. Not on Prod (a function in the
     /// query may write through an autonomous transaction, which no read-only snapshot holds back) and not on a connection that
-    /// hides columns (<see cref="RunSelectRefusal"/>).
+    /// hides columns (<see cref="RunSelectRefusal"/>). Also where the database user may read the V$ views or the audit trail
+    /// (decision of the user 2026-12-04: no extra user only for agents).
     /// </summary>
     public async Task<AgentRowSet> RunSelectAsync(
         string? connection, string? sql, IReadOnlyDictionary<string, object?>? binds, int limit, CancellationToken cancellationToken)

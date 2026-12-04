@@ -401,6 +401,12 @@ public sealed record AppSettings
     /// reaches the connections open in the window that are released for it. Off by default.
     /// </summary>
     public bool AgentServer { get; init; }
+
+    /// <summary>
+    /// Agents may read the statements of the app attached on the page "App statements" (WP-99 M4, tool <c>app_statements</c>).
+    /// Off by default (decision of the user 2026-12-04).
+    /// </summary>
+    public bool AgentAppStatements { get; init; }
 }
 
 /// <summary>

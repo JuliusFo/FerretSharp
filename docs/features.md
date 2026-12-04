@@ -378,7 +378,8 @@ changes, and a new build is picked up automatically:
   PL/SQL, and asks the model report and the usage of a column in your code – only for connections open in FerretSharp,
   read only. With *Schema and data* it also reads rows: a table through the filter model with filters, sort and columns
   (at most 500 rows), a count, the estimated plan of a query and – not on Production and not where columns are hidden – a
-  plain query of its own, all on a read-only session of its own, never in your transaction; enum and bool values come as the grid shows them, every
+  plain query of its own (it reads whatever the database user may read, the V$ views too), all on a read-only session of
+  its own, never in your transaction; enum and bool values come as the grid shows them, every
   value and answer has a size limit. Columns you list under *Hidden from agents* (`*.EMAIL`, `CUSTOMER.IBAN`) never
   reach it: reading a table leaves them out, and that connection has no free queries (a view under another name still
   shows the value – hide its column as well). With *Schema and data* the agent can also list your SQL scripts (personal,
@@ -387,10 +388,18 @@ changes, and a new build is picked up automatically:
   dialog and the agent can open a table with filters in a new tab, put SQL into a new editor tab without running it, and
   propose changes: a dialog lists them with the agent's reason, *Reject* is the default, and only *Accept as pending*
   makes them pending changes of the table's tab – writing and commit stay yours. Never on Production, never in a locked
-  workspace or over pending changes of your own; tabs an agent opened carry a small robot, at most five at a time. It
-  reaches FerretSharp through
+  workspace or over pending changes of your own; tabs an agent opened carry a small robot, at most five at a time. With
+  *Schema and data* the agent can also ask what loads the server – the top statements since loading and the sessions in
+  a call – and who waits for whose lock, also on Production: SQL text without its string literals and comments, sessions with
+  database user, program and module, never OS user or machine (an externally identified database user such as `OPS$…`
+  names the OS account and comes as `(external user)`). Turn on *App statements for agents* in *Settings › Agents*
+  and it also reads the statements of the app you attached on the *App statements* page (errors only as their ORA code).
+  It reaches FerretSharp through
   `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
-  how many agents are connected.
+  how many agents are connected. A help topic *Agents (MCP)* in the help dock explains setting up, each release level with
+  its tools and limits, and what agents never do – linked from the agents' dock and from *Settings › Agents*. The help
+  dock also opens beside a page such as the settings and without a connection – only beside the page it was opened on or
+  that one of its links leads to.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/model-report-dark.png">

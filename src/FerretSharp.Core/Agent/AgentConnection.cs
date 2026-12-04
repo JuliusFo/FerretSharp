@@ -16,6 +16,7 @@ namespace FerretSharp.Core.Agent;
 /// The rows of the connection on the agents' own session (WP-99 M2); null while not connected. The tools use it only where
 /// the connection is released for <see cref="AgentAccess.Data"/>.
 /// </param>
+/// <param name="Diagnostics">The server's load on the agents' session (WP-99 M4); null while not connected.</param>
 public sealed record AgentConnection(
     ConnectionProfile Profile,
     SchemaCache? Schema,
@@ -23,7 +24,8 @@ public sealed record AgentConnection(
     ClrModelMapping? Mapping,
     Func<CancellationToken, Task<CodeUsageResult?>>? CodeUsage,
     Func<ReportExceptions>? ReportExceptions,
-    IAgentRows? Rows = null);
+    IAgentRows? Rows = null,
+    IAgentDiagnostics? Diagnostics = null);
 
 /// <summary>The connections open in the window, for the agent tools; read from any thread.</summary>
 public interface IAgentConnections

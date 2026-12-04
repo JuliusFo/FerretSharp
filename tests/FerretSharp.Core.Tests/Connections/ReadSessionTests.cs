@@ -184,14 +184,16 @@ public sealed class ReadSessionTests
 
     /// <summary>
     /// WP-99 M2: the agents' session is read-only on every profile and named in V$SESSION; a read given up on (the call's time
-    /// limit) leaves the session at once – a hanging read would hold every later call of the agents behind its gate.
+    /// limit) leaves the session at once – a hanging read would hold every later call of the agents behind its gate. The same
+    /// for the server's load (M4), which needs no new snapshot: V$ views are not the database's rows.
     /// </summary>
-    [Fact]
-    public async Task The_agents_session_runs_in_read_only_snapshots_and_a_read_given_up_on_leaves_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_agents_session_runs_in_read_only_snapshots_and_a_read_given_up_on_leaves_it(bool serverLoad)
     {
         var reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _time, ReadSession.AgentAction, readOnlySnapshots: true);
         reads.Attach(_profile); // not read-only itself
-        var rows = new AgentRows(reads);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var entered = new TaskCompletionSource();
         _connector.Opens(_ =>
@@ -204,6 +206,13 @@ public sealed class ReadSessionTests
                 return new TaskCompletionSource<long>().Task; // a silent VPN
             });
             connection.Data.Returns(data);
+            var load = Substitute.For<FerretSharp.Core.ServerLoad.IServerLoadReader>();
+            load.ReadActiveSessionsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                entered.TrySetResult();
+                return new TaskCompletionSource<IReadOnlyList<FerretSharp.Core.ServerLoad.ActiveSession>>().Task;
+            });
+            connection.ServerLoad.Returns(load);
             lock (_opened)
             {
                 _opened.Add(connection);
@@ -212,14 +221,14 @@ public sealed class ReadSessionTests
             return connection;
         });
 
-        var count = rows.CountAsync(null!, [], cancel.Token);
+        var read = serverLoad ? new AgentDiagnostics(reads).ReadActiveSessionsAsync(cancel.Token) : (Task)new AgentRows(reads).CountAsync(null!, [], cancel.Token);
         await entered.Task.WaitAsync(Wait.Limit, Ct);
         await cancel.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => count.WaitAsync(Wait.Limit, Ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(Wait.Limit, Ct));
         await _connector.Received(1).OpenAsync(_profile, "pw", ReadSession.AgentAction, Arg.Any<CancellationToken>());
         // Locked when opened, and a new snapshot for the count (review WP-99 M2: it saw the database as of an earlier call).
-        await _opened[0].Received(2).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>());
+        await _opened[0].Received(serverLoad ? 1 : 2).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>());
         Assert.False(reads.HasSession);
     }
 

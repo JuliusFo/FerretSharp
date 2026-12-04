@@ -197,6 +197,7 @@ public partial class App : Application
         builder.Services.AddSingleton<FerretSharp.Core.Agent.IAgentConnections, AgentConnections>();
         builder.Services.AddSingleton<AgentUiInbox>();
         builder.Services.AddSingleton<FerretSharp.Core.Agent.IAgentUi>(sp => sp.GetRequiredService<AgentUiInbox>());
+        builder.Services.AddSingleton<FerretSharp.Core.Agent.IAgentAppTrace, AgentAppTrace>();
         builder.Services.AddSingleton<FerretSharp.Core.Agent.AgentToolbox>();
         builder.Services.AddHostedService<McpPipeServer>();
         builder.Services.AddScoped<ClrModelManager>();
