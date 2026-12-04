@@ -33,6 +33,12 @@ Aus der Roadmap: Startseite „Seit deinem letzten Besuch“ mit Schema-Cache al
 - Der Snapshot läuft bei jedem Verbinden (eigene Session). Ob er bei 12+ Verbindungen stört, zeigt das Log („Changes since the last visit of …“); sonst nur auf Anforderung.
 - Was die Zählung „N Änderungen“ zählt: je Objekt, PL/SQL-Einheit und Modell-Eintrag eins (eine Tabelle mit drei neuen Spalten ist eine Änderung).
 
+## E2E
+
+- Gefunden: Die Logzeile nannte die Dauer des Snapshots nicht (das ADR verspricht sie) – nachgetragen.
+- Lokal ohne VPN: Abgleich des Caches 170–1400 ms nach dem Verbinden.
+
 ## Nicht geprüft
 
 - Die Zeit, die der Cache über das VPN spart: nicht gemessen (WP-86).
+- Neue Einträge des Modellberichts im E2E (kein C#-Projekt verknüpft); abgedeckt durch Unit-Tests von `ModelReportIssues` und `SinceLastVisit`, der Weg über `ClrModelManager.Changed` nur im Code.

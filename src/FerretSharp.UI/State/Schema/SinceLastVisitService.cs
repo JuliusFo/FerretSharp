@@ -56,7 +56,9 @@ public sealed class SinceLastVisitService(
         }
 
         var owner = schema.Owner;
+        var started = _time.GetTimestamp();
         var side = (await loader.LoadAsync([new CompareSide(profile.Id)], null, cancellationToken))[0];
+        var took = (long)_time.GetElapsedTime(started).TotalMilliseconds;
         if (side.Snapshot is not { } now || !string.Equals(now.Owner, owner, StringComparison.Ordinal))
         {
             logger.LogInformation("Changes since the last visit of {Connection} not checked: {Error}", profile.Name, side.Error?.Message ?? "other schema");
@@ -93,7 +95,7 @@ public sealed class SinceLastVisitService(
             await SaveSeenAsync(profile, seen);
         }
 
-        logger.LogInformation("Changes since the last visit of {Connection} ({Since}): {Count}", profile.Name, seen.SeenAt, changes.Count);
+        logger.LogInformation("Changes since the last visit of {Connection} ({Since}): {Count}, structure read in {Ms} ms", profile.Name, seen.SeenAt, changes.Count, took);
         Changed?.Invoke();
         WatchModel(entry);
     }
