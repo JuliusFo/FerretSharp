@@ -257,6 +257,64 @@ public class UndoRedoTests
         Assert.Null(tracker.Find(changed.Key)!.PendingKind);
     }
 
+    /// <summary>
+    /// Review of WP-99 M3: edits made as one (an agent's proposal) that fail – by a problem or by throwing – leave the rows and the
+    /// history as they were; discarding afterwards was a step of its own that Ctrl+Z took back into the half-made edits.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Edits_made_all_or_none_that_fail_leave_rows_and_history_as_they_were(bool throws)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var meier = Row(1, "Meier");
+        tracker.SetValue(meier, 1, "Müller"); // the user's own edit before
+
+        var problems = new List<string>();
+        var call = () => problems.AddRange(tracker.AllOrNone(t =>
+        {
+            t.SetValue(meier, 2, "Köln");
+            t.Delete(Row(2, "Weg"));
+            var added = t.AddRow();
+            t.SetValue(added, 0, "3");
+            return throws ? throw new InvalidOperationException("half-way") : ["no row with the key 4"];
+        }));
+        if (throws)
+        {
+            Assert.Throws<InvalidOperationException>(call);
+        }
+        else
+        {
+            call();
+            Assert.Equal(["no row with the key 4"], problems);
+        }
+
+        Assert.Equal(1, tracker.PendingCount);
+        Assert.Empty(tracker.NewRows);
+        Assert.Null(tracker.Find(Row(2, "Weg").Key));
+        Assert.Equal([1], tracker.Find(meier.Key)!.PendingColumns); // ORT as loaded again
+        Assert.Single(tracker.UndoEdit()); // the user's own edit, still undoable
+        Assert.Equal(0, tracker.PendingCount);
+        Assert.False(tracker.CanUndoEdit);
+    }
+
+    [Fact]
+    public void Edits_made_all_or_none_without_a_problem_stay_each_its_own_step()
+    {
+        var tracker = new ChangeTracker(Kunden);
+
+        Assert.Empty(tracker.AllOrNone(t =>
+        {
+            t.SetValue(Row(1, "Meier"), 1, "Müller");
+            t.Delete(Row(2, "Weg"));
+            return [];
+        }));
+
+        Assert.Equal(2, tracker.PendingCount);
+        tracker.UndoEdit();
+        Assert.Equal(1, tracker.PendingCount);
+    }
+
     // ---------- ChangeTracker: redo of a grid write ----------
 
     [Fact]
