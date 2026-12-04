@@ -61,7 +61,7 @@ Entscheidung des Nutzers (zum Start, er schlief während des Reviews): „Wenn d
 
 Neue Regeln: `clr-model.md` (Modell wartet auf den Abgleich), `ui-state.md` (Hintergrundarbeit je Verbinden).
 
-Zweiter Durchgang (dieselbe Prüferin, nur die Fix-Commits): Die Fixes decken ihre Befunde. Drei neue K-Befunde, umgesetzt:
+Zweiter Durchgang (derselbe Review-Agent, nur die Fix-Commits): Die Fixes decken ihre Befunde. Drei neue K-Befunde, umgesetzt:
 
 - „Einmal je Verbinden“ wurde beim Herausgeben der Arbeit markiert, nicht beim Start: Lud eine Shell neu, bevor die eingereihte Arbeit lief, lief der Abgleich nie – seit Befund 1 warteten dann auch Modell und DDL. Jetzt markiert erst der Start (`SchemaAfterConnect.RunAsync`), herausgeben fragt nur `HasStarted`; das Modell zeigt währenddessen den Schritt „Warte, bis das Schema neu gelesen ist“. Test aus 10 angepasst (zweite Shell vor dem Start).
 - Den gesehenen Stand schrieb `MarkSeenAsync` im UI-Thread (Snapshot serialisieren): jetzt über `Task.Run`. Ohne Test.
