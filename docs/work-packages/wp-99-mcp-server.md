@@ -210,3 +210,12 @@ Branch `wp/99-mcp-m4`, gestapelt auf `wp/99-mcp-m3` (PR gegen den M3-Branch; Ent
 - Fehler der App nur als Code: Ein Text aus `RAISE_APPLICATION_ERROR` kann Werte tragen.
 - Die Verbindung der App wird dem Agenten nur genannt, wenn sie offen und freigegeben ist; die Statements selbst hängen nur am Schalter.
 - `lock_waits` sieht nur Sessions der eigenen Instanz (RAC: `BLOCKING_INSTANCE`), wie die Serverlast-Seite.
+
+## E2E (Testinstanz, Container `ferret-e2e-wp99m3` weiterverwendet)
+Scratch-Instanz mit `--data-dir` (Port 9347), dem Nutzer `FERRET` im Container `SELECT_CATALOG_ROLE` gegeben; MCP-Client in Python über `FerretSharp.exe --mcp`. Echte Klicks mit der Session von WP-47 abgestimmt.
+- `lock_waits`: eine sqlplus-Session hält eine Zeile (UPDATE ohne Commit, danach untätig), eine zweite wartet. Die Antwort nennt die Wartende (`enq: TX - row lock contention`, `blockedBy`) und den untätigen Blocker (`inCall: false`); Programm `sqlplus (TNS V1-V3)` – ohne den Rechner, den Oracle anhängt.
+- `server_load`: Top nach Ausführungen; mit Filter Schema `FERRET` und Modul `SQL*Plus` das Statement mit `name = '***' OR kuerzel = '***'` (Literal und q-Quote geschwärzt, kein Wert in der Antwort). Unbekannte Sortierung abgelehnt mit der Liste.
+- `app_statements` vor dem Schalter abgelehnt mit dem Namen der Einstellung. Echter Klick auf „An“ bei „Statements der App für Agenten“ (Einstellungen › Agenten, Hinweis darunter), gespeichert. `FakeEfApp` (SQLite, `--loop`) über echten Klick angehängt: Statements nach Zeit und nach Anzahl, `LIKE '***'`, Lazy Loading als N+1 (`repeated`, `burst` 12), Navigation `Positionen`, keine Verbindung (SQLite passt zu keiner).
+- Log ohne `[WRN]`/`[ERR]`.
+- Befund, behoben: `lastActive` kommt in der Zeitzone des Servers (ohne Offset) – die Notiz der Antwort sagt es jetzt.
+- Nicht geändert, in den Backlog: Die Antworten escapen `"`, `'`, `+` und Umlaute als `\u0022` usw. (Standard-Encoder von `System.Text.Json`) – kostet den Agenten Zeichen, ist aber vorher schon so.
