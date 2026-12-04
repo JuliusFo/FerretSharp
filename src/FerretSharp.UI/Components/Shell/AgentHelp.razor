@@ -2,6 +2,7 @@
    lets an agent do – with its tools –, what agents never do and where their calls show. Tool names are code and stay as
    they are (docs/localization.md); the rest is HelpText. *@
 @using FerretSharp.Core.Connections
+@implements IDisposable
 
 <p>@HelpText.Agents_Intro</p>
 
@@ -59,6 +60,14 @@
 
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
+
+    // Without parameters of its own the help does not render with its parent: the link to the calls follows the connection
+    // itself (review of the help, a connection lost beside the settings kept the link).
+    protected override void OnInitialized() => Active.Changed += OnActiveChanged;
+
+    private void OnActiveChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Active.Changed -= OnActiveChanged;
 
     private void ShowCalls()
     {

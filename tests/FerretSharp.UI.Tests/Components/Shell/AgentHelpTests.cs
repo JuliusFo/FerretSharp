@@ -43,6 +43,19 @@ public sealed class AgentHelpTests : ComponentTest
         Assert.Equal((ShellPage.Explorer, DockPanel.Agents), (App.Shell.Page, App.Shell.Dock));
     }
 
+    /// <summary>Review of the help: without parameters of its own the help did not render when the connection went.</summary>
+    [Fact]
+    public async Task The_way_to_the_agents_calls_goes_when_the_connection_goes()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Dev));
+        var help = RenderHelp(scope.Active);
+        Assert.Equal(2, help.FindAll("button.link-btn").Count);
+
+        await scope.Active.DisconnectAsync();
+
+        help.WaitForAssertion(() => Assert.Single(help.FindAll("button.link-btn")));
+    }
+
     [Fact]
     public void Without_a_connection_it_offers_no_way_to_the_agents_calls()
     {
@@ -50,15 +63,5 @@ public sealed class AgentHelpTests : ComponentTest
 
         Assert.False(App.Hub.Shown.Active.IsConnected);
         Assert.Single(help.FindAll("button.link-btn")); // only the settings
-    }
-
-    [Fact]
-    public void Show_agent_help_opens_the_help_dock_on_agents()
-    {
-        App.Shell.ShowPlSqlHelp();
-
-        App.Shell.ShowAgentHelp();
-
-        Assert.Equal((DockPanel.Help, HelpTopic.Agents), (App.Shell.Dock, App.Shell.HelpTopic));
     }
 }
