@@ -116,6 +116,17 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         return await new OracleDatabaseConnector().OpenAsync(profile, password ?? defaultPassword, "Serverlast", Ct);
     }
 
+    /// <summary>
+    /// The SID of a session as <c>V$SESSION</c> shows it. Tests run in parallel against one container, so a test on
+    /// <c>V$SESSION</c> picks its own sessions by SID, never the first that waits.
+    /// </summary>
+    private static async Task<int> SidAsync(OracleConnection session)
+    {
+        await using var command = session.CreateCommand();
+        command.CommandText = "SELECT TO_NUMBER(SYS_CONTEXT('USERENV', 'SID')) FROM dual";
+        return Convert.ToInt32(await command.ExecuteScalarAsync(Ct), CultureInfo.InvariantCulture);
+    }
+
     [Fact]
     public async Task A_statement_another_session_runs_shows_up_with_its_figures_text_and_plan()
     {
@@ -411,17 +422,6 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         {
             await ExecuteAsync(owner, $"DROP TABLE {table} PURGE");
         }
-    }
-
-    /// <summary>
-    /// The SID of a session as <c>V$SESSION</c> shows it. Tests run in parallel against one container, so a test on
-    /// <c>V$SESSION</c> picks its own sessions by SID, never the first that waits.
-    /// </summary>
-    private static async Task<int> SidAsync(OracleConnection session)
-    {
-        await using var command = session.CreateCommand();
-        command.CommandText = "SELECT TO_NUMBER(SYS_CONTEXT('USERENV', 'SID')) FROM dual";
-        return Convert.ToInt32(await command.ExecuteScalarAsync(Ct), CultureInfo.InvariantCulture);
     }
 
     [Fact]
