@@ -264,8 +264,9 @@
             @if (_state.HelpBesidePage(WorkareaShown))
             {
                 @* The help also beside the page it was opened on and without a connection (decisions of the user 2026-12-04):
-                   the other docks need the tabs of a connection, the help does not. Outside main's ErrorBoundary, so its own. *@
-                <ErrorBoundary>
+                   the other docks need the tabs of a connection, the help does not. Outside main's ErrorBoundary, so its own,
+                   built anew with another topic or connection (second review of the help). *@
+                <ErrorBoundary @key="(Shown, _state.HelpTopic)">
                     <ChildContent>
                         <ConnectionScopeView @key='(Shown, "help-page")' Scope="Shown">
                             <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
