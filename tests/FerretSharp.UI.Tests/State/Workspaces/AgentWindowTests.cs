@@ -1,0 +1,169 @@
+using FerretSharp.Core.Agent;
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
+using FerretSharp.Core.Query;
+using FerretSharp.Core.Schema;
+using FerretSharp.UI.Resources;
+using FerretSharp.UI.State;
+using Microsoft.Extensions.Time.Testing;
+
+namespace FerretSharp.UI.Tests.State;
+
+/// <summary>
+/// What agents do in the window (WP-99 M3): tabs in the connection's active workspace, marked and limited, and proposals that
+/// become pending changes only when the user accepts – all or none, never in a locked workspace or over pending work.
+/// </summary>
+public sealed class AgentWindowTests : IAsyncDisposable
+{
+    private static readonly TableDetails Kunden = new(
+        TestApp.Kunden,
+        [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1), new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)],
+        ["ID"], [], false);
+
+    private readonly TestApp _app = new();
+
+    private WorkspaceLifecycle Lifecycle => _app.Lifecycle;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static RowData Row(decimal id, string name) => new(new RowKey.PrimaryKey([id]), [id, name]);
+
+    /// <summary>Hands the request to the window as the shell does; the answer the agent gets.</summary>
+    private Task<string> Ask(object payload)
+    {
+        var request = new AgentUiRequest(payload);
+        Lifecycle.HandleAgentRequest(request);
+        return request.Answer;
+    }
+
+    private static AgentProposal Proposal(Guid connection, params AgentProposedRow[] rows) => new(connection, TestApp.Kunden.Ref, ["ID"], rows, "because");
+
+    [Fact]
+    public async Task A_request_the_window_does_not_take_in_time_is_given_up_and_never_carried_out_later()
+    {
+        var time = new FakeTimeProvider();
+        var inbox = new AgentUiInbox(time);
+        var posted = 0;
+        inbox.Received += () => Interlocked.Increment(ref posted);
+
+        var late = inbox.OpenSqlAsync(new AgentSqlRequest(Guid.NewGuid(), "SELECT 1 FROM dual"), Ct);
+        await Wait.UntilAsync(() => Volatile.Read(ref posted) == 1, "the request was posted");
+        time.Advance(AgentUiInbox.AnswerTime);
+
+        Assert.Contains("did not take the request in time", (await Assert.ThrowsAsync<AgentException>(() => late)).Message, StringComparison.Ordinal);
+        Assert.False(inbox.TryTake(out _));
+
+        var taken = inbox.OpenSqlAsync(new AgentSqlRequest(Guid.NewGuid(), "SELECT 2 FROM dual"), Ct);
+        Assert.True(inbox.TryTake(out var request));
+        Assert.True(request.Take());
+        time.Advance(AgentUiInbox.AnswerTime); // taken: the window is at it, the tool keeps waiting
+        request.Done("done");
+
+        Assert.Equal("done", await taken);
+    }
+
+    [Fact]
+    public async Task Tabs_of_agents_open_marked_in_the_connection_s_active_workspace_and_at_most_five()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        await _app.OpenAsync(TestApp.Profile("ERP Dev", ConnectionKind.Dev)); // shown
+
+        await Ask(new AgentTableRequest(test.Id, TestApp.Kunden.Ref, [new FilterCondition("ID", FilterOperator.Gt, ["10"])], [new SortSpec("ID", true)]));
+        for (var i = 0; i < AgentToolbox.MaxAgentTabs - 1; i++)
+        {
+            Assert.Contains("nothing ran", await Ask(new AgentSqlRequest(test.Id, "UPDATE kunden SET name = 'x'")), StringComparison.Ordinal);
+        }
+
+        var tooMany = await Assert.ThrowsAsync<AgentException>(() => Ask(new AgentSqlRequest(test.Id, "SELECT 1 FROM dual")));
+
+        var tabs = _app.WorkspaceOf(test).Tabs;
+        Assert.All(tabs, t => Assert.True(t.FromAgent));
+        var table = Assert.Single(tabs.OfType<TableTab>());
+        Assert.Equal(("ID", FilterOperator.Gt, "10"), table.AppliedFilters.Single() is var f ? (f.Column, f.Op, f.Values.Single()) : default);
+        Assert.Equal("UPDATE kunden SET name = 'x'", tabs.OfType<SqlTab>().First().Text); // put there, never run
+        Assert.Equal("ERP Dev", _app.Hub.Shown?.Active.Profile?.Name); // the window stays where the user is
+        Assert.Contains("5 tabs opened by agents", tooMany.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_accepted_proposal_becomes_pending_changes_of_the_table_s_tab_and_a_rejected_one_nothing()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        _app.ByKeys = (_, _, _) => [Row(7, "Alt"), Row(9, "Weg")];
+        var proposal = Proposal(scope.Id,
+            new AgentProposedRow(AgentChangeKind.Update, ["7"], [new AgentProposedValue("NAME", "Neu")]),
+            new AgentProposedRow(AgentChangeKind.Insert, null, [new AgentProposedValue("ID", "8"), new AgentProposedValue("NAME", null)]),
+            new AgentProposedRow(AgentChangeKind.Delete, ["9"], []));
+
+        await Ask(proposal);
+        Lifecycle.RejectAgentProposal();
+        Assert.Empty(_app.WorkspaceOf(scope).TableTabs);
+
+        await Ask(proposal);
+        Assert.Equal(proposal, Lifecycle.AgentProposal?.Proposal);
+        await Lifecycle.AcceptAgentProposalAsync();
+
+        var tab = Assert.Single(_app.WorkspaceOf(scope).TableTabs);
+        var operations = tab.Changes!.PendingOperations();
+        Assert.Equal([OperationKind.Insert, OperationKind.Update, OperationKind.Delete], operations.Select(o => o.Kind).Order());
+        Assert.Equal("Neu", operations.Single(o => o.Kind == OperationKind.Update).Values[1]);
+        Assert.Equal(8m, operations.Single(o => o.Kind == OperationKind.Insert).Values[0]);
+        Assert.Null(Lifecycle.AgentProposal);
+        Assert.Empty(_app.Editors.SelectMany(e => e.Actions)); // nothing written: that stays with the user
+    }
+
+    [Fact]
+    public async Task A_proposal_with_a_row_that_is_gone_or_a_value_the_grid_refuses_changes_nothing()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        _app.ByKeys = (_, _, _) => [Row(7, "Alt")];
+
+        await Ask(Proposal(scope.Id,
+            new AgentProposedRow(AgentChangeKind.Update, ["7"], [new AgentProposedValue("NAME", "Neu")]),
+            new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+        await Lifecycle.AcceptAgentProposalAsync();
+
+        Assert.Equal(0, Assert.Single(_app.WorkspaceOf(scope).TableTabs).Changes!.PendingCount);
+        Assert.Equal(ShellText.AgentProposal_NotApplied, _app.Shell.Notice?.Text);
+    }
+
+    public enum Blocker { LockedProd, PendingWork }
+
+    [Theory]
+    [InlineData(Blocker.LockedProd)]
+    [InlineData(Blocker.PendingWork)]
+    public async Task A_proposal_is_refused_in_a_locked_workspace_and_over_pending_changes(Blocker blocker)
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP", blocker == Blocker.LockedProd ? ConnectionKind.Prod : ConnectionKind.Test));
+        if (blocker == Blocker.PendingWork)
+        {
+            _app.AddPendingWork(scope);
+        }
+
+        var refused = await Assert.ThrowsAsync<AgentException>(() =>
+            Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], []))));
+
+        Assert.Null(Lifecycle.AgentProposal);
+        Assert.Equal(blocker == Blocker.LockedProd ? "propose_changes is not available on Prod connections." : ShellText.AgentProposal_HasPending, refused.Message);
+    }
+
+    /// <summary>ui-state.md: the user may start other work while the proposal waits – accepting checks again.</summary>
+    [Fact]
+    public async Task Pending_work_started_while_the_proposal_waits_keeps_it_from_being_taken()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+        var own = _app.AddPendingWork(scope);
+
+        await Lifecycle.AcceptAgentProposalAsync();
+
+        Assert.Equal(1, own.Changes!.PendingCount);
+        Assert.Contains(ShellText.AgentProposal_HasPending, _app.Shell.Notice?.Warnings ?? [], StringComparer.Ordinal);
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+}

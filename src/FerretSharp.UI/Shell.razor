@@ -21,6 +21,7 @@
 @inject RecentObjects RecentObjects
 @inject ILoggerFactory LoggerFactory
 @inject LinkInbox Links
+@inject AgentUiInbox AgentUi
 
 <CascadingValue Value="_state" IsFixed="true">
 <CascadingValue Value="_lifecycle" IsFixed="true">
@@ -425,6 +426,20 @@
         Links.Received += OnLinkReceived;
         _state.IncomingLinkClosed += OnLinkReceived;
         TakeLinks();
+
+        // Agents acting in the window (WP-99 M3): requests from the MCP tools, answered on this thread.
+        AgentUi.Received += OnAgentRequest;
+        TakeAgentRequests();
+    }
+
+    private void OnAgentRequest() => Run(TakeAgentRequests);
+
+    private void TakeAgentRequests()
+    {
+        while (AgentUi.TryTake(out var request))
+        {
+            _lifecycle.HandleAgentRequest(request);
+        }
     }
 
     /// <summary>Open connections take what applies at once from their saved profile (review of WP-66).</summary>
@@ -908,6 +923,7 @@
         Shortcuts.Changed -= OnShortcutsChanged;
         Settings.Changed -= OnSettingsChanged;
         Links.Received -= OnLinkReceived;
+        AgentUi.Received -= OnAgentRequest;
         _state.IncomingLinkClosed -= OnLinkReceived;
         if (_shortcuts is not null)
         {

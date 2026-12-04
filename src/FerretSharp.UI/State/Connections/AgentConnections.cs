@@ -23,6 +23,8 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
                 {
                     AgentAccess = Access(profile, stored),
                     AgentHiddenColumns = AgentHiddenColumns.Union(profile.AgentHiddenColumns, stored?.AgentHiddenColumns),
+                    // Acting in the window (WP-99 M3) only while both allow it and the connection is released at all.
+                    AgentUi = profile.AgentUi && stored?.AgentUi == true && Access(profile, stored) != AgentAccess.Off,
                     // Saved as Prod while the session waits for reconnecting: the agent tools treat it as Prod at once (no
                     // run_select; E2E WP-99 M2).
                     Kind = stored?.Kind == ConnectionKind.Prod ? ConnectionKind.Prod : profile.Kind,

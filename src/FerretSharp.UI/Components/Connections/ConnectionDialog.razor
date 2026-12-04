@@ -148,6 +148,14 @@
             }
             <div class="hint small">@ConnectionViewText.ConnectionDialog_AgentsHint</div>
             <div class="hint small">@ConnectionViewText.ConnectionDialog_AgentsDataHint</div>
+            @if (Form.AgentAccess != FerretSharp.Core.Agent.AgentAccess.Off)
+            {
+                <label class="check">
+                    <input type="checkbox" checked="@Form.AgentUi" @onchange="e => Form.AgentUi = e.Value is true" />
+                    @ConnectionViewText.ConnectionDialog_AgentUi
+                </label>
+                <div class="hint small">@ConnectionViewText.ConnectionDialog_AgentUiHint</div>
+            }
         </div>
 
         @if (Form.AgentAccess == FerretSharp.Core.Agent.AgentAccess.Data || !string.IsNullOrWhiteSpace(Form.AgentHiddenColumns))

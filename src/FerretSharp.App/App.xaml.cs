@@ -192,6 +192,8 @@ public partial class App : Application
         // Agents over MCP (WP-99, ADR 0058): the tools see the open connections; the pipe exists only while the setting is on.
         builder.Services.AddSingleton<FerretSharp.Core.Agent.AgentCallLog>();
         builder.Services.AddSingleton<FerretSharp.Core.Agent.IAgentConnections, AgentConnections>();
+        builder.Services.AddSingleton<AgentUiInbox>();
+        builder.Services.AddSingleton<FerretSharp.Core.Agent.IAgentUi>(sp => sp.GetRequiredService<AgentUiInbox>());
         builder.Services.AddSingleton<FerretSharp.Core.Agent.AgentToolbox>();
         builder.Services.AddHostedService<McpPipeServer>();
         builder.Services.AddScoped<ClrModelManager>();

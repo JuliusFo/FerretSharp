@@ -17,7 +17,7 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
     private AgentConnections Agents() =>
         new(_app.Hub, _app.Connections, new ReportExceptionSource(_app.Settings, _folder.Combine("report-exceptions.json")));
 
-    public enum Saved { Unchanged, Withdrawn, WithdrawnAndProd, Deleted }
+    public enum Saved { Unchanged, Withdrawn, WithdrawnAndProd, Deleted, WindowWithdrawn }
 
     /// <summary>
     /// Review WP-99: an open connection keeps its profile while a change of the session (here Prod) waits for reconnecting –
@@ -28,9 +28,10 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
     [InlineData(Saved.Withdrawn, AgentAccess.Off)]
     [InlineData(Saved.WithdrawnAndProd, AgentAccess.Off)]
     [InlineData(Saved.Deleted, AgentAccess.Off)]
+    [InlineData(Saved.WindowWithdrawn, AgentAccess.Schema)]
     public async Task A_release_withdrawn_in_the_dialog_applies_to_the_open_connection_at_once(Saved change, AgentAccess expected)
     {
-        var profile = TestApp.Profile("erp-test") with { AgentAccess = AgentAccess.Schema };
+        var profile = TestApp.Profile("erp-test") with { AgentAccess = AgentAccess.Schema, AgentUi = true };
         await _app.Connections.SaveAsync(profile, null, Ct);
         await _app.OpenAsync(profile);
 
@@ -45,12 +46,16 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
             case Saved.Deleted:
                 await _app.Connections.DeleteAsync(profile.Id, Ct);
                 break;
+            case Saved.WindowWithdrawn: // M3: acting in the window, withdrawn together with a change that waits for reconnecting
+                await _app.Connections.SaveAsync(profile with { AgentUi = false, Kind = ConnectionKind.Prod, ReadOnly = true }, null, Ct);
+                break;
         }
 
         _app.Hub.UseSaved(_app.Connections.Profiles); // what the shell does on Connections.Changed
 
         var open = Assert.Single(Agents().Open);
         Assert.Equal(expected, open.Profile.AgentAccess);
+        Assert.Equal(change == Saved.Unchanged, open.Profile.AgentUi);
         Assert.NotNull(open.Schema);
     }
 

@@ -624,4 +624,10 @@
   <data name="ConnectionDialog_AgentHiddenHint" xml:space="preserve">
     <value>Spalten, die ein Agent nie liest, eine je Zeile: SPALTE, TABELLE.SPALTE oder OWNER.TABELLE.SPALTE, * für beliebige Zeichen. Beim Lesen einer Tabelle fehlen sie ganz. Steht hier ein Muster, bleiben freie Abfragen auf dieser Verbindung aus: Eine Abfrage käme an eine Spalte, ohne sie zu nennen. Eine View unter anderem Namen zeigt den Wert trotzdem – ihre Spalte mit ausblenden.</value>
   </data>
+  <data name="ConnectionDialog_AgentUi" xml:space="preserve">
+    <value>Agenten dürfen im Fenster handeln</value>
+  </data>
+  <data name="ConnectionDialog_AgentUiHint" xml:space="preserve">
+    <value>Einen Tabellen-Tab öffnen, SQL in einen neuen Editor-Tab legen und Änderungen vorschlagen, die du annimmst oder nicht – nichts wird ausgeführt, nichts ohne dich geschrieben. Vorschläge nie auf Prod.</value>
+  </data>
 </root>

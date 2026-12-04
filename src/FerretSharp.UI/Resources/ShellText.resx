@@ -1700,4 +1700,73 @@
   <data name="Agents_StatusTitle" xml:space="preserve">
     <value>MCP server on: agents connected now · calls in this run. Click for the calls.</value>
   </data>
+  <data name="TabBar_FromAgent" xml:space="preserve">
+    <value>Opened by an agent</value>
+  </data>
+  <data name="Agent_OpenedTab" xml:space="preserve">
+    <value>An agent opened {0} in {1}.</value>
+    <comment>{0}: the table; {1}: the connection</comment>
+  </data>
+  <data name="Agent_OpenedSql" xml:space="preserve">
+    <value>An agent put SQL into the new tab "{1}" in {0} – nothing ran.</value>
+    <comment>{0}: the connection; {1}: the title of the new tab</comment>
+  </data>
+  <data name="AgentProposal_Title" xml:space="preserve">
+    <value>Changes proposed by an agent</value>
+  </data>
+  <data name="AgentProposal_Intro" xml:space="preserve">
+    <value>An agent proposes these changes to {0} in the workspace {1} of {2}. Accepted, they become pending changes of the table's tab – nothing is written until you write and commit.</value>
+    <comment>{0}: the table; {1}: the workspace; {2}: the connection</comment>
+  </data>
+  <data name="AgentProposal_Reason" xml:space="preserve">
+    <value>The agent's reason, in its own words:</value>
+  </data>
+  <data name="AgentProposal_Accept" xml:space="preserve">
+    <value>Accept as pending</value>
+  </data>
+  <data name="AgentProposal_Reject" xml:space="preserve">
+    <value>Reject</value>
+  </data>
+  <data name="AgentProposal_Update" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="AgentProposal_Insert" xml:space="preserve">
+    <value>Insert</value>
+  </data>
+  <data name="AgentProposal_Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="AgentProposal_Key" xml:space="preserve">
+    <value>Key</value>
+  </data>
+  <data name="AgentProposal_Values" xml:space="preserve">
+    <value>New values</value>
+  </data>
+  <data name="AgentProposal_AppliedOne" xml:space="preserve">
+    <value>{0} change proposed by an agent is pending in {1}.</value>
+    <comment>{0}: number of changes; {1}: the table</comment>
+  </data>
+  <data name="AgentProposal_AppliedOther" xml:space="preserve">
+    <value>{0} changes proposed by an agent are pending in {1}.</value>
+    <comment>{0}: number of changes; {1}: the table</comment>
+  </data>
+  <data name="AgentProposal_NotApplied" xml:space="preserve">
+    <value>The agent's proposal was not taken: nothing changed.</value>
+  </data>
+  <data name="AgentProposal_RowGone" xml:space="preserve">
+    <value>No row with the key {0}.</value>
+    <comment>{0}: the key values of the row</comment>
+  </data>
+  <data name="AgentProposal_Gone" xml:space="preserve">
+    <value>The workspace of the agent's proposal is no longer open: nothing changed.</value>
+  </data>
+  <data name="AgentProposal_Busy" xml:space="preserve">
+    <value>The workspace is writing right now.</value>
+  </data>
+  <data name="AgentProposal_HasPending" xml:space="preserve">
+    <value>The workspace has pending changes of its own; write or discard them first.</value>
+  </data>
+  <data name="Agents_ActsInWindow" xml:space="preserve">
+    <value>acts in the window</value>
+  </data>
 </root>

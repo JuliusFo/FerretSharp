@@ -731,4 +731,10 @@
   <data name="ConnectionDialog_AgentHiddenHint" xml:space="preserve">
     <value>Columns an agent never reads, one per line: COLUMN, TABLE.COLUMN or OWNER.TABLE.COLUMN, * for any characters. Reading a table leaves them out entirely. With any pattern here, free queries stay off on this connection: a query could reach a column without naming it. A view under another name still shows the value – hide its column as well.</value>
   </data>
+  <data name="ConnectionDialog_AgentUi" xml:space="preserve">
+    <value>Agents may act in the window</value>
+  </data>
+  <data name="ConnectionDialog_AgentUiHint" xml:space="preserve">
+    <value>Open a table tab, put SQL into a new editor tab and propose changes you accept or not – nothing runs, nothing is written without you. Proposed changes never on Prod.</value>
+  </data>
 </root>

@@ -205,6 +205,10 @@
                     }
                     break;
             }
+            @if (tab.FromAgent)
+            {
+                <span class="tab-agent" title="@ShellText.TabBar_FromAgent">@Icons.Agents</span>
+            }
             @if (tab.Pinned)
             {
                 @* WP-34: a pinned tab shows its pin where others have ✕; a click unpins it (closing stays in the menu and the shortcut). *@
