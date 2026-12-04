@@ -544,7 +544,7 @@
     <value>MCP-Server</value>
   </data>
   <data name="Settings_AgentServerHint" xml:space="preserve">
-    <value>Agenten wie Claude Code können FerretSharp über das Model Context Protocol nach Ihren Datenbanken fragen – nur lesend und nur Verbindungen, die hier offen und in ihrem Verbindungsdialog für Agenten freigegeben sind. Erreichbar nur für Ihren Windows-Benutzer, ohne Port.</value>
+    <value>Agenten wie Claude Code können FerretSharp über das Model Context Protocol nach deinen Datenbanken fragen – nur lesend und nur Verbindungen, die hier offen und in ihrem Verbindungsdialog für Agenten freigegeben sind. Erreichbar nur für deinen Windows-Benutzer, ohne Port.</value>
   </data>
   <data name="Settings_AgentSetup" xml:space="preserve">
     <value>In Claude Code einrichten</value>
@@ -556,6 +556,6 @@
     <value>Statements der App für Agenten</value>
   </data>
   <data name="Settings_AgentAppStatementsHint" xml:space="preserve">
-    <value>Agenten dürfen die Statements der App lesen, die Sie auf der Seite „Statements der App“ angehängt haben – jeden Text ohne seine Text-Literale, Fehler nur als ORA-Code. Nie die Befehlszeile der App.</value>
+    <value>Agenten dürfen die Statements der App lesen, die du auf der Seite „Statements der App“ angehängt hast – jeden Text ohne seine Text-Literale, Fehler nur als ORA-Code. Nie die Befehlszeile der App.</value>
   </data>
 </root>

@@ -6,6 +6,8 @@ Ideen und Themen, die während der Arbeit auftauchen, aber nicht zum aktuellen P
 
 Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen.
 
+- Agenten teilen eine Session (Review WP-99 M4, vorher schon so): Gibt ein Agent einen Aufruf auf (Zeitgrenze, Abbruch), setzen `AgentRows`/`AgentDiagnostics` die Agenten-Session zurück – ein gleichzeitiger Aufruf eines anderen Agenten auf derselben Verbindung scheitert mit. Ausweg: eine Session je Agent oder Zurücksetzen nur, wenn kein anderer Aufruf läuft.
+
 - Lesen im Workspace, das den Break nicht hört (zweiter Durchgang des Reviews von WP-99 M3, vorher schon so): Das Annehmen eines Agenten-Vorschlags und das Zurücksetzen aus der Zeitreise lesen über die Session des Workspaces; `SessionGate` gibt einen laufenden Aufruf nur beim Schließen frei. Hängt ein Lesen über ein stilles VPN, helfen weder Zeitgrenze noch „Abbrechen“ – die Session bleibt belegt, bis TCP aufgibt. Ausweg wäre „Session trennen“ wie bei `RunProgress` (`WorkspaceLifecycle.ResetSessionAsync`).
 
 - Aus dem Gesamt-Review 3.31.0, nicht in R5a (selten oder ungeprüft, `docs/review-3.31.0.md`):

@@ -266,6 +266,25 @@ public sealed class AgentDataToolsTests
         Assert.Contains("given twice", twice.Message, StringComparison.Ordinal); // review WP-99 M2: was "An item with the same key"
     }
 
+    /// <summary>
+    /// Review of WP-99 M4 (strict variant, proposal): where the user may read V$SESSION or V$SQL, a free query would hand out
+    /// machines, OS users and other statements' values – run_select is refused; asked once per open connection.
+    /// </summary>
+    [Fact]
+    public async Task Run_select_is_refused_where_the_user_may_read_the_session_views()
+    {
+        await OpenAsync(hidden: null);
+        _rows.ReadsSessionViews = true;
+        var box = Box;
+
+        var first = await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 1 FROM DUAL", null, 1, Ct));
+        await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 2 FROM DUAL", null, 1, Ct));
+
+        Assert.Equal(AgentToolbox.SessionViewsRefusal, first.Message);
+        Assert.Equal(1, _rows.Probes);
+        Assert.Null(_rows.Query);
+    }
+
     [Fact]
     public async Task Explain_plan_reads_no_row_and_so_runs_on_prod_too()
     {
@@ -327,8 +346,21 @@ public sealed class AgentDataToolsTests
             return Task.FromResult(42L);
         }
 
+        /// <summary>The connection's user may read the V$ views (the probes of run_select succeed).</summary>
+        public bool ReadsSessionViews { get; set; }
+
+        public int Probes { get; private set; }
+
         public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
         {
+            if (FerretSharp.Core.Oracle.OracleCatalogProbes.SessionViews.Contains(query.Sql))
+            {
+                Probes++;
+                return ReadsSessionViews
+                    ? Task.FromResult(new SqlPage([], [], false, TimeSpan.Zero))
+                    : Task.FromException<SqlPage>(new DatabaseException("table or view does not exist", "ORA-00942"));
+            }
+
             (Query, Take) = (query, take);
             return Task.FromResult(Sql ?? new SqlPage([], [], true, TimeSpan.Zero));
         }

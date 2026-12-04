@@ -33,4 +33,17 @@ public class SqlRedactionTests
     [InlineData("SELECT * FROM kunden WHERE name = 'Müller AND id = 4711", "SELECT * FROM kunden WHERE name = '***'")]
     public void Without_literals_masks_every_string_literal_and_keeps_the_rest(string sql, string expected) =>
         Assert.Equal(expected, SqlRedaction.WithoutLiterals(sql));
+
+    /// <summary>
+    /// Review of WP-99 M4: for agents a comment is a value as much as a literal (EF Core's TagWith, TagWithCallSite with a path
+    /// under the user's profile); numbers too where the connection hides columns. A comment to the end masks the end.
+    /// </summary>
+    [Theory]
+    [InlineData("-- file: C:\\Users\\jdoe\\Shop\\Orders.cs:42\nSELECT 1 FROM dual", false, "/* *** */\nSELECT 1 FROM dual")]
+    [InlineData("SELECT /* Order for max@firma.de */ id FROM t WHERE x = 'a' AND y = 42", false, "SELECT /* *** */ id FROM t WHERE x = '***' AND y = 42")]
+    [InlineData("SELECT id FROM t WHERE salary = 5400 AND id = :id -- name = 'x'", true, "SELECT id FROM t WHERE salary = *** AND id = :id /* *** */")]
+    [InlineData("SELECT /*+ rule */ t1.id FROM t1", false, "SELECT /* *** */ t1.id FROM t1")]
+    [InlineData("SELECT id FROM t1 WHERE x = 1", false, "SELECT id FROM t1 WHERE x = 1")]
+    public void Without_values_masks_literals_comments_and_on_request_numbers(string sql, bool numbers, string expected) =>
+        Assert.Equal(expected, SqlRedaction.WithoutValues(sql, numbers));
 }

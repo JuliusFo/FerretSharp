@@ -152,7 +152,7 @@ internal static class AgentTools
             "Returns what loads the database server: the top statements by their figures since each was loaded into the shared pool (V$SQLSTATS: executions, " +
             "elapsed and CPU time, buffer gets, disk reads, rows, waits; SQL text without its string literals) and the user sessions in a call now " +
             """(database user, program, module, SQL_ID, wait event). Only on connections released for "schema and data"; also on Prod (no row is read). """ +
-            "Needs read access to the V$ views (SELECT_CATALOG_ROLE).",
+            "A schema or module filter groups all of V$SQL on the server: use it sparingly and do not repeat it in a loop.",
             $$"""{ "type": "object", "properties": { {{Connection}}, "sort": { "type": "string", "enum": [{{string.Join(", ", AgentToolbox.LoadSorts.Keys.Select(k => $"\"{k}\""))}}], "default": "elapsed" }, "schema": { "type": "string", "description": "Only statements whose parsing schema contains this." }, "module": { "type": "string", "description": "Only statements whose module contains this." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxStatements}}, "default": {{AgentToolbox.DefaultStatements}} } }, "required": ["connection"] }""",
             (a, ct) => Boxed(box.ServerLoadAsync(a.Text("connection"), a.Text("sort"), a.Text("schema"), a.Text("module"), a.Number("limit", AgentToolbox.DefaultStatements), ct)),
             a => a.Text("sort")),

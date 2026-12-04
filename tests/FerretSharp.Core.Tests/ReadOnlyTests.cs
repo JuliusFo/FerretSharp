@@ -532,6 +532,8 @@ public class ReadOnlyTests
             .Intersect([nameof(ActiveSession.OsUser), nameof(ActiveSession.Machine), nameof(ActiveSession.ClientInfo), nameof(ActiveSession.Serial)]));
         Assert.All(methods.Where(m => m.Name != "ReadTopStatementsAsync"),
             m => Assert.Equal(typeof(Task<IReadOnlyList<FerretSharp.Core.Agent.AgentSession>>), m.ReturnType));
+        Assert.All(FerretSharp.Core.Oracle.OracleCatalogProbes.SessionViews, sql => Assert.True(OracleSession.IsReadOnlyStatement(sql), sql));
+        Assert.True(OracleSession.IsReadOnlyStatement(OracleServerLoadReader.TopSinceLoadSql(TopStatementSort.Cpu, filtered: true, moduleWithoutHost: true)));
     }
 
     /// <summary>

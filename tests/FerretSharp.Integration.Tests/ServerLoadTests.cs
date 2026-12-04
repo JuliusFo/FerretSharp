@@ -295,6 +295,37 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
     }
 
     /// <summary>
+    /// Review of WP-99 M4: for agents the module filter looks at the module without the host Oracle appends and without a
+    /// folder – a filter on the host part finds nothing, so it cannot spell out the machine; the whole module still filters
+    /// for the page.
+    /// </summary>
+    [Fact]
+    public async Task A_module_filter_without_host_does_not_find_the_host_part()
+    {
+        await using var connection = await OpenAsync();
+        var tag = $"fs{Guid.NewGuid():N}"[..12];
+        var sql = $"SELECT /* {tag} */ COUNT(*) FROM dual";
+        await using (var app = new OracleConnection(oracle.RequireConnectionString()))
+        {
+            await app.OpenAsync(Ct);
+            await using var command = app.CreateCommand();
+            command.CommandText = $"BEGIN DBMS_APPLICATION_INFO.SET_MODULE('C:\\Apps\\{tag}app@{tag}host (TNS)', NULL); END;";
+            await command.ExecuteNonQueryAsync(Ct);
+            command.CommandText = sql;
+            await command.ExecuteScalarAsync(Ct);
+        }
+
+        async Task<bool> FoundAsync(string part, bool withoutHost) =>
+            (await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, new StatementFilter(null, part) { ModuleWithoutHost = withoutHost }, 50, Ct))
+                .Any(r => r.Info?.Text?.Contains(tag, StringComparison.Ordinal) == true);
+
+        await Wait.UntilAsync(() => FoundAsync($"{tag}app", withoutHost: true), "the statement by its module without host");
+        Assert.True(await FoundAsync($"{tag}host", withoutHost: false)); // the page filters the whole module
+        Assert.False(await FoundAsync($"{tag}host", withoutHost: true));
+        Assert.False(await FoundAsync("Apps", withoutHost: true)); // nor the folder
+    }
+
+    /// <summary>
     /// WP-99 M4 (lock_waits): a session waiting for a row lock names its blocker, and the blocker – idle, holding an open
     /// transaction, so not among the active sessions – is found as one.
     /// </summary>

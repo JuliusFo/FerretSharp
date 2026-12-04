@@ -90,9 +90,14 @@ public sealed class AgentDiagnosticsToolsTests
     [InlineData("SELECT * FROM kunden WHERE name = 'cut in the mid", "SELECT * FROM kunden WHERE name = '***'")]
     [InlineData("SELECT q'[it's]', N'x' FROM dual", "SELECT '***', '***' FROM dual")]
     [InlineData("ALTER USER app IDENTIFIED BY geheim", "ALTER USER app IDENTIFIED BY ***")]
+    // Review of M4: comments carry what an app wrote into them – a path under the user's profile, a value.
+    [InlineData("-- file: C:\\Users\\jdoe\\Shop\\Orders.cs:42\nSELECT 1 FROM dual", "/* *** */\nSELECT 1 FROM dual")]
+    [InlineData("SELECT /* Order for max@firma.de */ id FROM t", "SELECT /* *** */ id FROM t")]
+    [InlineData("UPDATE emp SET salary = 5400 WHERE id = 7", "UPDATE emp SET salary = *** WHERE id = ***")]
     public async Task Statement_texts_come_without_literals_and_passwords(string text, string expected)
     {
-        await OpenAsync();
+        // Numbers only where the connection hides columns (a number can be a value of one); the first cases keep theirs.
+        await OpenAsync(hidden: text.Contains("salary", StringComparison.Ordinal) ? "*.SALARY" : null);
         _load.ReadTopStatementsAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([Row("a1", text, "sqlplus@PC-4711 (TNS V1-V3)")]);
 
         var statement = Assert.Single((await Box.ServerLoadAsync("erp", null, null, null, null, Ct)).Statements);
@@ -110,19 +115,26 @@ public sealed class AgentDiagnosticsToolsTests
         await Box.ServerLoadAsync("erp", "Buffer_Gets_Per_Execution", "app", "web", 500, Ct);
         var unknown = await Assert.ThrowsAsync<AgentException>(() => Box.ServerLoadAsync("erp", "fastest", null, null, null, Ct));
 
-        await _load.Received(1).ReadTopStatementsAsync(TopStatementSort.BufferGetsPerExecution, new StatementFilter("app", "web"), AgentToolbox.MaxStatements, Arg.Any<CancellationToken>());
+        var host = await Assert.ThrowsAsync<AgentException>(() => Box.ServerLoadAsync("erp", null, null, "@PC-47", null, Ct));
+
+        // Review of M4: the module filter runs on the module as the agent sees it, without host – never spelling out the machine.
+        await _load.Received(1).ReadTopStatementsAsync(
+            TopStatementSort.BufferGetsPerExecution, new StatementFilter("app", "web") { ModuleWithoutHost = true }, AgentToolbox.MaxStatements, Arg.Any<CancellationToken>());
         Assert.Contains("elapsed_per_execution", unknown.Message, StringComparison.Ordinal);
+        Assert.Contains("cannot hold", host.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Without_rights_on_the_v_views_the_agent_learns_which_grant_helps()
+    public async Task Without_rights_on_the_v_views_the_agent_learns_which_views_it_needs_but_no_role_to_grant()
     {
         await OpenAsync();
         _load.ReadActiveSessionsAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new ServerLoadUnavailableException("no rights"));
 
         var refused = await Assert.ThrowsAsync<AgentException>(() => Box.LockWaitsAsync("erp", Ct));
 
-        Assert.Contains("SELECT_CATALOG_ROLE", refused.Message, StringComparison.Ordinal);
+        // Review of M4: no advice to grant a role – it would open the views to run_select as well.
+        Assert.Contains("V$SESSION", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("ROLE", refused.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Decision of the user: database user, program and module – never OS user or machine, not even inside the program's name.</summary>

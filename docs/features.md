@@ -370,7 +370,8 @@ changes, and a new build is picked up automatically:
   mismatches, finds the ways between two tables over every kind of relationship, reads DDL and PL/SQL source, searches
   PL/SQL, and asks the model report and the usage of a column in your code – only for connections open in FerretSharp,
   read only. With *Schema and data* it also reads rows: a table through the filter model with filters, sort and columns
-  (at most 500 rows), a count, the estimated plan of a query and – not on Production and not where columns are hidden – a
+  (at most 500 rows), a count, the estimated plan of a query and – not on Production, not where columns are hidden and not
+  where the database user may read the V$ views – a
   plain query of its own, all on a read-only session of its own, never in your transaction; enum and bool values come as the grid shows them, every
   value and answer has a size limit. Columns you list under *Hidden from agents* (`*.EMAIL`, `CUSTOMER.IBAN`) never
   reach it: reading a table leaves them out, and that connection has no free queries (a view under another name still
@@ -382,7 +383,7 @@ changes, and a new build is picked up automatically:
   makes them pending changes of the table's tab – writing and commit stay yours. Never on Production, never in a locked
   workspace or over pending changes of your own; tabs an agent opened carry a small robot, at most five at a time. With
   *Schema and data* the agent can also ask what loads the server – the top statements since loading and the sessions in
-  a call – and who waits for whose lock, also on Production: SQL text without its string literals, sessions with
+  a call – and who waits for whose lock, also on Production: SQL text without its string literals and comments, sessions with
   database user, program and module, never OS user or machine. Turn on *App statements for agents* in *Settings › Agents*
   and it also reads the statements of the app you attached on the *App statements* page (errors only as their ORA code).
   It reaches FerretSharp through

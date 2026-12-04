@@ -218,6 +218,13 @@ public sealed record StatementText(string Text, bool MayBeCut);
 /// <summary>Filters the top list by parts of the parsing schema and of the module, ignoring case; empty matches all.</summary>
 public sealed record StatementFilter(string? Schema = null, string? Module = null)
 {
+    /// <summary>
+    /// The module part is looked for in the module without the host Oracle appends (<c>@host</c>) and without a folder, as
+    /// agents see it (WP-99 M4, <c>AgentSession.WithoutHost</c>) – otherwise a filter would spell out the machine letter by
+    /// letter (review of M4). The page filters the whole module.
+    /// </summary>
+    public bool ModuleWithoutHost { get; init; }
+
     public static readonly StatementFilter None = new();
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(Schema) && string.IsNullOrWhiteSpace(Module);
