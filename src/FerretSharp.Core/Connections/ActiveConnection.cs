@@ -103,6 +103,11 @@ public sealed class ActiveConnection(
 
     private Agent.IAgentRows? _agentRows;
 
+    /// <summary>What an agent may read of the server's load (WP-99 M4), over <see cref="AgentReads"/> like <see cref="AgentRows"/>.</summary>
+    public Agent.IAgentDiagnostics AgentDiagnostics => _agentDiagnostics ??= new AgentDiagnostics(AgentReads);
+
+    private Agent.IAgentDiagnostics? _agentDiagnostics;
+
     /// <summary>
     /// A session of this connection was found gone (a statement or the keep-alive) while it counts as connected: its
     /// transactions are lost, the banner offers to connect again. Kept per connection (WP-24: a connection in the

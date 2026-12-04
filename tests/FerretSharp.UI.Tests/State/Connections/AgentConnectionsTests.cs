@@ -95,6 +95,7 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
         Assert.Equal(ConnectionKind.Prod, open.Profile.Kind);
         Assert.Equal(ConnectionKind.Test, scope.Active.Profile!.Kind); // the window's session keeps its profile
         Assert.Same(scope.Active.AgentRows, open.Rows);
+        Assert.Same(scope.Active.AgentDiagnostics, open.Diagnostics);
     }
 
     public async ValueTask DisposeAsync()

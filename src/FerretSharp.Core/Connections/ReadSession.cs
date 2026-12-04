@@ -185,6 +185,16 @@ public sealed class ReadSession(
             return await read(connection.Data, ct);
         }, cancellationToken);
 
+    /// <summary>
+    /// The server's load on this session (WP-99 M4, <see cref="AgentDiagnostics"/>): the V$ views, not the database's rows, so no
+    /// new snapshot is needed.
+    /// </summary>
+    internal Task<T> ReadServerLoadAsync<T>(Func<ServerLoad.IServerLoadReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        return ReadOnSessionAsync((connection, ct) => read(connection.ServerLoad, ct), cancellationToken);
+    }
+
     private async Task<T> ReadOnSessionAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         Task<IDatabaseConnection> session;

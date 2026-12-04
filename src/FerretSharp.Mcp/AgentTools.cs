@@ -13,7 +13,8 @@ internal sealed record AgentTool(
 /// <summary>
 /// The tools (WP-99, ADR 0058): schema, C# model and code use (milestone 1) and, where a connection is released for them,
 /// rows (milestone 2: query_table, count, run_select, explain_plan), the user's SQL scripts and – where a connection lets agents act
-/// in the window – a tab, SQL in the editor and proposed changes (milestone 3). The descriptions are for the agent and stay
+/// in the window – a tab, SQL in the editor and proposed changes (milestone 3); the server's load, lock waits and the statements of
+/// the attached app (milestone 4). The descriptions are for the agent and stay
 /// English like the protocol; the window shows only the tool names.
 /// </summary>
 internal static class AgentTools
@@ -147,6 +148,27 @@ internal static class AgentTools
             $$"""{ "type": "object", "properties": { {{Connection}}, {{Table}}, "reason": { "type": "string", "description": "What the changes are for, shown to the user." }, "changes": { "type": "array", "items": { "type": "object", "properties": { "op": { "type": "string", "enum": ["update", "insert", "delete"] }, "key": { "type": "object", "additionalProperties": { "type": ["string", "number"] }, "description": "Primary key values by column (update, delete)." }, "values": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean", "null"] }, "description": "New values by column (update, insert)." } }, "required": ["op"] } } }, "required": ["connection", "table", "changes"] }""",
             (a, ct) => Boxed(box.ProposeChangesAsync(a.Text("connection"), a.Text("table"), a.Changes("changes"), a.Text("reason", AgentToolbox.MaxReason), ct)),
             a => $"{a.Text("table")} ({a.Count("changes")} changes)", ActsInWindow: true),
+        new("server_load",
+            "Returns what loads the database server: the top statements by their figures since each was loaded into the shared pool (V$SQLSTATS: executions, " +
+            "elapsed and CPU time, buffer gets, disk reads, rows, waits; SQL text without its string literals) and the user sessions in a call now " +
+            """(database user, program, module, SQL_ID, wait event). Only on connections released for "schema and data"; also on Prod (no row is read). """ +
+            "Needs read access to the V$ views (SELECT_CATALOG_ROLE).",
+            $$"""{ "type": "object", "properties": { {{Connection}}, "sort": { "type": "string", "enum": [{{string.Join(", ", AgentToolbox.LoadSorts.Keys.Select(k => $"\"{k}\""))}}], "default": "elapsed" }, "schema": { "type": "string", "description": "Only statements whose parsing schema contains this." }, "module": { "type": "string", "description": "Only statements whose module contains this." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxStatements}}, "default": {{AgentToolbox.DefaultStatements}} } }, "required": ["connection"] }""",
+            (a, ct) => Boxed(box.ServerLoadAsync(a.Text("connection"), a.Text("sort"), a.Text("schema"), a.Text("module"), a.Number("limit", AgentToolbox.DefaultStatements), ct)),
+            a => a.Text("sort")),
+        new("lock_waits",
+            "Returns the sessions held up by another session's lock and the sessions holding them up – also a blocker that is not in a call (an open transaction): " +
+            """database user, program, module, SQL_ID, wait event, seconds. Only on connections released for "schema and data"; also on Prod. Needs read access to V$SESSION.""",
+            $$"""{ "type": "object", "properties": { {{Connection}} }, "required": ["connection"] }""",
+            (a, ct) => Boxed(box.LockWaitsAsync(a.Text("connection"), ct)),
+            _ => null),
+        new("app_statements",
+            "Returns the statements the .NET app the user attached on FerretSharp's page \"App statements\" sent through EF Core: per statement text (without string literals) " +
+            "how it was sent (LINQ, lazy loading, SaveChanges …), runs, total/average/max time, rows, errors as ORA code, and whether it ran as N+1. " +
+            "Only if the user turned on \"App statements for agents\" in FerretSharp's settings.",
+            $$"""{ "type": "object", "properties": { "sort": { "type": "string", "enum": [{{string.Join(", ", AgentToolbox.AppSorts.Select(k => $"\"{k}\""))}}], "default": "time" }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxStatements}}, "default": {{AgentToolbox.DefaultStatements}} } } }""",
+            (a, _) => Task.FromResult<object>(box.AppStatements(a.Text("sort"), a.Number("limit", AgentToolbox.DefaultStatements))),
+            a => a.Text("sort")),
     ];
 
     private const string Filters = """

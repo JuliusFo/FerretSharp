@@ -87,6 +87,22 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
          FETCH FIRST 200 ROWS ONLY
         """;
 
+    // The sessions holding up others (WP-99 M4): BLOCKING_SESSION is a SID of BLOCKING_INSTANCE, so only those of this
+    // instance (oracle.md). A blocker is often idle – an open transaction – and then not in the list above.
+    public const string BlockingSessionsSql = """
+        SELECT sid, serial#, username, osuser, machine, program, module, client_info, sql_id,
+               CASE WHEN status = 'ACTIVE' AND state = 'WAITING' THEN event END,
+               CASE WHEN status = 'ACTIVE' AND state = 'WAITING' THEN wait_class END,
+               last_call_et, CASE WHEN blocking_session_status = 'VALID' THEN blocking_session END,
+               CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END
+          FROM v$session
+         WHERE type = 'USER'
+           AND sid IN (SELECT blocking_session FROM v$session
+                        WHERE blocking_session_status = 'VALID' AND blocking_instance = SYS_CONTEXT('USERENV', 'INSTANCE'))
+         ORDER BY sid
+         FETCH FIRST 200 ROWS ONLY
+        """;
+
     // The whole text of a statement: from V$SQL while the cursor is there – V$SQLSTATS.SQL_FULLTEXT keeps only the first
     // 1000 bytes after a while (E2E of the review of WP-75: 1000 there, 1539 in V$SQL for the same SQL_ID). The second only
     // when the first is gone, so the source says whether it may be cut.
@@ -251,6 +267,13 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
         GuardAsync<IReadOnlyList<ActiveSession>>(async () => await session.ReadListAsync(ActiveSessionsSql, [], reader => new ActiveSession(
             Int(reader, 0) ?? 0, Int(reader, 1) ?? 0, Text(reader, 2), Text(reader, 3), Text(reader, 4), Text(reader, 5), Text(reader, 6),
             Text(reader, 7), Text(reader, 8), Text(reader, 9), Text(reader, 10), TimeSpan.FromSeconds(Long(reader, 11) ?? 0), Int(reader, 12)),
+            cancellationToken));
+
+    public Task<IReadOnlyList<ActiveSession>> ReadBlockingSessionsAsync(CancellationToken cancellationToken) =>
+        GuardAsync<IReadOnlyList<ActiveSession>>(async () => await session.ReadListAsync(BlockingSessionsSql, [], reader => new ActiveSession(
+            Int(reader, 0) ?? 0, Int(reader, 1) ?? 0, Text(reader, 2), Text(reader, 3), Text(reader, 4), Text(reader, 5), Text(reader, 6),
+            Text(reader, 7), Text(reader, 8), Text(reader, 9), Text(reader, 10), TimeSpan.FromSeconds(Long(reader, 11) ?? 0), Int(reader, 12),
+            Int(reader, 13) == 1),
             cancellationToken));
 
     private static string? Part(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

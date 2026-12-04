@@ -656,4 +656,10 @@
   <data name="Settings_AgentSetupHint" xml:space="preserve">
     <value>Run once in a terminal. Other agents start the same program with the same arguments as a stdio server.</value>
   </data>
+  <data name="Settings_AgentAppStatements" xml:space="preserve">
+    <value>App statements for agents</value>
+  </data>
+  <data name="Settings_AgentAppStatementsHint" xml:space="preserve">
+    <value>Lets agents read the statements of the app you attached on the page “App statements” – each text without its string literals, errors only as their ORA code. Never the app's command line.</value>
+  </data>
 </root>

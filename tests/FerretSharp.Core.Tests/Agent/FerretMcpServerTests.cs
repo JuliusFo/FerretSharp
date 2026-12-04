@@ -21,6 +21,7 @@ public sealed class FerretMcpServerTests
         [
             "list_connections", "find_objects", "describe_table", "paths_between", "get_ddl", "plsql_source", "search_plsql", "model_report", "column_usage",
             "query_table", "count", "run_select", "explain_plan", "list_scripts", "run_script", "open_tab", "put_sql_in_editor", "propose_changes",
+            "server_load", "lock_waits", "app_statements",
         ];
 
     /// <summary>WP-99 M3: these act in the window (a tab, SQL in an editor, a proposal the user answers) – never a write.</summary>

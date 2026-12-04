@@ -12,11 +12,14 @@ namespace FerretSharp.Core.Agent;
 /// Nothing here writes anything; data dictionary queries go through the connection's explorer session (the read gate,
 /// ADR 0006). Every list has a limit, every text a length. Where a connection allows it (<see cref="Connections.ConnectionProfile.AgentUi"/>,
 /// milestone 3, <c>AgentToolbox.Ui.cs</c>) the agent also acts in the window through <see cref="IAgentUi"/>, and reads the user's
-/// SQL scripts (<c>AgentToolbox.Scripts.cs</c>).
+/// SQL scripts (<c>AgentToolbox.Scripts.cs</c>). Milestone 4 reads the server's load and the statements of the attached app
+/// (<c>AgentToolbox.Diagnostics.cs</c>).
 /// </summary>
 /// <param name="ui">The window's side of the bridge; null where there is no window (tests of the read tools).</param>
 /// <param name="scripts">The SQL scripts of the settings' folders; null where there are none.</param>
-public sealed partial class AgentToolbox(IAgentConnections connections, IAgentUi? ui = null, Scripts.ScriptLibrary? scripts = null)
+/// <param name="appTrace">The statements of the attached app (milestone 4, <c>AgentToolbox.Diagnostics.cs</c>); null where there is no window.</param>
+public sealed partial class AgentToolbox(
+    IAgentConnections connections, IAgentUi? ui = null, Scripts.ScriptLibrary? scripts = null, IAgentAppTrace? appTrace = null)
 {
     public const int MaxObjects = 50;
     public const int MaxPaths = 20;

@@ -294,6 +294,56 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         Assert.DoesNotContain(sessions, s => s.ClientInfo == connection.SessionTag);
     }
 
+    /// <summary>
+    /// WP-99 M4 (lock_waits): a session waiting for a row lock names its blocker, and the blocker – idle, holding an open
+    /// transaction, so not among the active sessions – is found as one.
+    /// </summary>
+    [Fact]
+    public async Task A_lock_wait_names_its_blocker_and_an_idle_blocker_is_found()
+    {
+        var table = $"FS_LOCK_{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+        var owner = oracle.RequireConnectionString();
+        await ExecuteAsync(owner, $"CREATE TABLE {table} (id NUMBER PRIMARY KEY)", $"INSERT INTO {table} VALUES (1)");
+        try
+        {
+            await using var connection = await OpenAsync();
+            await using var holder = new OracleConnection(owner);
+            await holder.OpenAsync(Ct);
+            await using var transaction = holder.BeginTransaction();
+            await using (var update = holder.CreateCommand())
+            {
+                update.CommandText = $"UPDATE {table} SET id = id WHERE id = 1";
+                await update.ExecuteNonQueryAsync(Ct);
+            }
+
+            await using var waiter = new OracleConnection(owner);
+            await waiter.OpenAsync(Ct);
+            await using var blocked = waiter.CreateCommand();
+            blocked.CommandText = $"UPDATE {table} SET id = id WHERE id = 1";
+            var waiting = blocked.ExecuteNonQueryAsync(Ct);
+
+            IReadOnlyList<ActiveSession> active = [];
+            await Wait.UntilAsync(async () =>
+            {
+                active = await connection.ServerLoad.ReadActiveSessionsAsync(Ct);
+                return active.Any(s => s.BlockingSid is not null);
+            }, "the session waiting for the lock");
+            var blockers = await connection.ServerLoad.ReadBlockingSessionsAsync(Ct);
+            await transaction.RollbackAsync(Ct);
+            await waiting;
+
+            var waiter1 = active.First(s => s.BlockingSid is not null);
+            var blocker = Assert.Single(blockers, b => b.Sid == waiter1.BlockingSid);
+            Assert.Equal((Owner, false, false), (blocker.User, blocker.Active, blocker.OnCpu));
+            Assert.Null(blocker.Event);
+            Assert.DoesNotContain(active, s => s.Sid == blocker.Sid);
+        }
+        finally
+        {
+            await ExecuteAsync(owner, $"DROP TABLE {table} PURGE");
+        }
+    }
+
     [Fact]
     public async Task Without_rights_on_the_v_views_the_reader_says_what_is_missing()
     {

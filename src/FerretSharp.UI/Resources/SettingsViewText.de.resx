@@ -552,4 +552,10 @@
   <data name="Settings_AgentSetupHint" xml:space="preserve">
     <value>Einmal im Terminal ausführen. Andere Agenten starten dasselbe Programm mit denselben Argumenten als stdio-Server.</value>
   </data>
+  <data name="Settings_AgentAppStatements" xml:space="preserve">
+    <value>Statements der App für Agenten</value>
+  </data>
+  <data name="Settings_AgentAppStatementsHint" xml:space="preserve">
+    <value>Agenten dürfen die Statements der App lesen, die Sie auf der Seite „Statements der App“ angehängt haben – jeden Text ohne seine Text-Literale, Fehler nur als ORA-Code. Nie die Befehlszeile der App.</value>
+  </data>
 </root>

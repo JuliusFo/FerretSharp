@@ -43,6 +43,12 @@ public interface IServerLoadReader
 
     /// <summary>The user sessions running a call now, without the reading session itself.</summary>
     Task<IReadOnlyList<ActiveSession>> ReadActiveSessionsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The user sessions of this instance that hold up another session (<c>BLOCKING_SESSION</c>), in a call or idle – the
+    /// list of <see cref="ReadActiveSessionsAsync"/> misses an idle one (WP-99 M4, <c>lock_waits</c>).
+    /// </summary>
+    Task<IReadOnlyList<ActiveSession>> ReadBlockingSessionsAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>The user may not read the V$ views the server load needs.</summary>
@@ -229,10 +235,14 @@ public sealed record StatementFilter(string? Schema = null, string? Module = nul
 /// <param name="Info">Null while it is being read, or when the cursor left the shared pool before.</param>
 public sealed record StatementRow(string SqlId, int? Plans, StatementFigures Figures, StatementInfo? Info, DateTime? LastActive);
 
-/// <summary>A user session running a call now (<c>V$SESSION</c>).</summary>
-/// <param name="Event">What it waits for; null while it is on CPU.</param>
-/// <param name="InCall">Since when the current call runs (<c>LAST_CALL_ET</c>).</param>
+/// <summary>A user session running a call now (<c>V$SESSION</c>), or one holding up another (<see cref="IServerLoadReader.ReadBlockingSessionsAsync"/>).</summary>
+/// <param name="Event">What it waits for; null while it is on CPU (or idle, see <paramref name="Active"/>).</param>
+/// <param name="InCall">Since when the current call runs (<c>LAST_CALL_ET</c>); for an idle session the time since its last call.</param>
 /// <param name="BlockingSid">The session holding it up (same instance), if any.</param>
+/// <param name="Active">
+/// Running a call now (<c>STATUS = 'ACTIVE'</c>). A blocker is often idle: it holds an open transaction and waits for its user
+/// or app, not for the database (WP-99 M4).
+/// </param>
 public sealed record ActiveSession(
     int Sid,
     int Serial,
@@ -246,7 +256,8 @@ public sealed record ActiveSession(
     string? Event,
     string? WaitClass,
     TimeSpan InCall,
-    int? BlockingSid)
+    int? BlockingSid,
+    bool Active = true)
 {
-    public bool OnCpu => Event is null;
+    public bool OnCpu => Active && Event is null;
 }
