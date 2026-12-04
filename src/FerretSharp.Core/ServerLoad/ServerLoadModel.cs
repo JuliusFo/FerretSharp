@@ -219,11 +219,12 @@ public sealed record StatementText(string Text, bool MayBeCut);
 public sealed record StatementFilter(string? Schema = null, string? Module = null)
 {
     /// <summary>
-    /// The module part is looked for in the module without the host Oracle appends (<c>@host</c>) and without a folder, as
-    /// agents see it (WP-99 M4, <c>AgentSession.WithoutHost</c>) – otherwise a filter would spell out the machine letter by
-    /// letter (review of M4). The page filters the whole module.
+    /// The parts are looked for in what agents see (WP-99 M4): the module without the host Oracle appends (<c>@host</c>) and
+    /// without a folder (<c>AgentSession.WithoutHost</c>), a schema naming an OS account as <c>(external user)</c>
+    /// (<c>AgentSession.DatabaseUser</c>) – otherwise a filter would spell out the machine or the OS user letter by letter
+    /// (review of M4). The page filters the whole module and schema.
     /// </summary>
-    public bool ModuleWithoutHost { get; init; }
+    public bool AsAgentsSee { get; init; }
 
     public static readonly StatementFilter None = new();
 

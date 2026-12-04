@@ -123,11 +123,13 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     /// filter only the top statements look into <c>V$SQL</c> (review of WP-75: grouping all of it costs library cache
     /// mutexes on a large shared pool); with one, all of them must.
     /// </summary>
-    internal static string TopSinceLoadSql(TopStatementSort sort, bool filtered, bool moduleWithoutHost = false)
+    internal static string TopSinceLoadSql(TopStatementSort sort, bool filtered, bool asAgentsSee = false)
     {
-        // The module as agents see it (StatementFilter.ModuleWithoutHost): without '@host' and without a folder.
+        // Module and schema as agents see them (StatementFilter.AsAgentsSee): the module without '@host' and without a folder,
+        // a schema naming an OS account as AgentSession.ExternalUser.
         const string Plain = "REGEXP_REPLACE(i.module, '@[^ (]*')";
-        var module = moduleWithoutHost ? $"SUBSTR({Plain}, GREATEST(INSTR({Plain}, '/', -1), INSTR({Plain}, '\\', -1)) + 1)" : "i.module";
+        var module = asAgentsSee ? $"SUBSTR({Plain}, GREATEST(INSTR({Plain}, '/', -1), INSTR({Plain}, '\\', -1)) + 1)" : "i.module";
+        var schema = asAgentsSee ? ExternalUserSql("i.parsing_schema_name") : "i.parsing_schema_name";
         var order = $"ORDER BY {SortExpression(sort)} DESC NULLS LAST, s.sql_id";
         var columns = $"s.sql_id, {string.Join(", ", FigureColumns.Select(c => "s." + c))}, s.plans, s.sql_text, i.module, i.parsing_schema_name, s.last_active_time";
         var figures = $"SELECT sql_id, {string.Join(", ", FigureColumns.Select(c => $"SUM({c}) {c}"))}, COUNT(DISTINCT plan_hash_value) plans, "
@@ -138,7 +140,7 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
               SELECT {columns}
                 FROM ({figures}) s
                 LEFT JOIN ({Info} GROUP BY sql_id) i ON i.sql_id = s.sql_id
-               WHERE (:schema_part IS NULL OR INSTR(UPPER(i.parsing_schema_name), UPPER(:schema_part)) > 0)
+               WHERE (:schema_part IS NULL OR INSTR(UPPER({schema}), UPPER(:schema_part)) > 0)
                  AND (:module_part IS NULL OR INSTR(UPPER({module}), UPPER(:module_part)) > 0)
                {order}
                FETCH FIRST :top ROWS ONLY
@@ -152,6 +154,13 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
                {order}
               """;
     }
+
+    /// <summary>
+    /// <paramref name="column"/> as agents see a database user: <c>AgentSession.ExternalUser</c> where it names an OS account –
+    /// the same names as <c>AgentSession.IsExternal</c> (<c>OPS$</c> prefix, <c>@</c> or <c>\</c>); change both together.
+    /// </summary>
+    internal static string ExternalUserSql(string column) =>
+        $"CASE WHEN UPPER({column}) LIKE 'OPS$%' OR INSTR({column}, '@') > 0 OR INSTR({column}, '\\') > 0 THEN '{Agent.AgentSession.ExternalUser}' ELSE {column} END";
 
     /// <summary>
     /// Text (from <c>V$SQLSTATS</c>, which keeps it longest), module and schema (from <c>V$SQL</c>) of up to
@@ -253,7 +262,7 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
         });
 
     public Task<IReadOnlyList<StatementRow>> ReadTopSinceLoadAsync(TopStatementSort sort, StatementFilter filter, int count, CancellationToken cancellationToken) =>
-        GuardAsync<IReadOnlyList<StatementRow>>(async () => await session.ReadListAsync(TopSinceLoadSql(sort, !filter.IsEmpty, filter.ModuleWithoutHost),
+        GuardAsync<IReadOnlyList<StatementRow>>(async () => await session.ReadListAsync(TopSinceLoadSql(sort, !filter.IsEmpty, filter.AsAgentsSee),
             filter.IsEmpty
                 ? [new QueryParameter("top", count)]
                 : [

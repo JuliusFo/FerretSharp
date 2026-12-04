@@ -17,6 +17,9 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
 {
     private const string NoRightsUser = "FS_LOAD_NORIGHTS";
     private const string NoRightsPassword = "Load2026x";
+
+    /// <summary>A user named like an externally identified one (OPS$ prefix), with a password so the test can log in.</summary>
+    private const string ExternalNamedUser = "OPS$FS_LOAD_EXT";
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static bool _created;
 
@@ -37,7 +40,9 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
             await ExecuteAsync(System(),
                 $"GRANT SELECT_CATALOG_ROLE TO {OracleIdentifier.Quote(Owner)}",
                 $"CREATE USER {NoRightsUser} IDENTIFIED BY {NoRightsPassword}",
-                $"GRANT CREATE SESSION TO {NoRightsUser}");
+                $"GRANT CREATE SESSION TO {NoRightsUser}",
+                $"CREATE USER {ExternalNamedUser} IDENTIFIED BY {NoRightsPassword}",
+                $"GRANT CREATE SESSION TO {ExternalNamedUser}");
             _created = true;
         }
         finally
@@ -316,13 +321,41 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         }
 
         async Task<bool> FoundAsync(string part, bool withoutHost) =>
-            (await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, new StatementFilter(null, part) { ModuleWithoutHost = withoutHost }, 50, Ct))
+            (await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, new StatementFilter(null, part) { AsAgentsSee = withoutHost }, 50, Ct))
                 .Any(r => r.Info?.Text?.Contains(tag, StringComparison.Ordinal) == true);
 
         await Wait.UntilAsync(() => FoundAsync($"{tag}app", withoutHost: true), "the statement by its module without host");
         Assert.True(await FoundAsync($"{tag}host", withoutHost: false)); // the page filters the whole module
         Assert.False(await FoundAsync($"{tag}host", withoutHost: true));
         Assert.False(await FoundAsync("Apps", withoutHost: true)); // nor the folder
+    }
+
+    /// <summary>
+    /// Decision of the user 2026-12-04: a database user naming an OS account (OPS$…) reaches agents as "(external user)" – so
+    /// the schema filter for agents finds the statement by that, never by the OS account's name; the page filters the name.
+    /// </summary>
+    [Fact]
+    public async Task A_schema_filter_as_agents_see_it_does_not_find_an_external_users_name()
+    {
+        await using var connection = await OpenAsync();
+        var tag = $"fs{Guid.NewGuid():N}"[..12];
+        var builder = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = ExternalNamedUser, Password = NoRightsPassword };
+        await using (var external = new OracleConnection(builder.ConnectionString))
+        {
+            await external.OpenAsync(Ct);
+            await using var command = external.CreateCommand();
+            command.CommandText = $"SELECT /* {tag} */ COUNT(*) FROM dual";
+            await command.ExecuteScalarAsync(Ct);
+        }
+
+        async Task<bool> FoundAsync(string part, bool asAgentsSee) =>
+            (await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, new StatementFilter(part) { AsAgentsSee = asAgentsSee }, 50, Ct))
+                .Any(r => r.Info?.Text?.Contains(tag, StringComparison.Ordinal) == true);
+
+        await Wait.UntilAsync(() => FoundAsync("FS_LOAD_EXT", asAgentsSee: false), "the statement by its schema");
+        Assert.True(await FoundAsync("external user", asAgentsSee: true));
+        Assert.False(await FoundAsync("FS_LOAD_EXT", asAgentsSee: true));
+        Assert.False(await FoundAsync("OPS$", asAgentsSee: true));
     }
 
     /// <summary>
