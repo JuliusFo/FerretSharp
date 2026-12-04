@@ -398,7 +398,7 @@ changes, and a new build is picked up automatically:
   `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
   how many agents are connected. A help topic *Agents (MCP)* in the help dock explains setting up, each release level with
   its tools and limits, and what agents never do – linked from the agents' dock and from *Settings › Agents*. The help
-  dock also opens beside pages such as the settings and without a connection.
+  dock also opens beside a page such as the settings and without a connection – only beside the page it was opened on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/model-report-dark.png">

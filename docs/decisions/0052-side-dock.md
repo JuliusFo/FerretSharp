@@ -24,3 +24,7 @@ Die rechte Seite hatte drei Panels mit drei Mechaniken: das Formular in jedem Ta
 - Eine neue Aktion „Spalten-Inspektor zeigen/ausblenden“ ohne Standardtaste; Alt+Enter, Ctrl+Shift+U und „Hilfe: SQL-Skripte“ steuern das Dock.
 - Die Workspace-Übersicht aus WP-39 kommt als weiterer Panel ins Dock, ein weiteres Hilfe-Thema als weiterer Inhalt der Hilfe – keine neue Mechanik.
 - Formular über die volle Höhe auch im SQL- und LINQ-Tab hieße, `SqlView` umzubauen (Formular des gezeigten Ergebnisses neben Editor und Ergebnis); bewusst nicht in WP-92 (Backlog).
+
+## Nachtrag WP-99 (2026-12-04)
+
+Die Hilfe braucht keine Verbindung und keinen Tab: Sie steht auch neben einer Seite und ohne Verbindung – nur neben der Seite, auf der sie geöffnet wurde, und nur solange die Workarea nicht zu sehen ist (`ShellState.HelpBesidePage`; Entscheidungen des Nutzers: „Hilfe auch ohne Verbindung erreichbar machen“, im Review die Variante „nur dort, wo geöffnet“). Die anderen Panels bleiben neben den Tabs. Neben Seiten gibt es die Leiste nicht, dort schließt das ✕ der Hilfe.
