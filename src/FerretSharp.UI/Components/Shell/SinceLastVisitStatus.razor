@@ -1,0 +1,239 @@
+@* "N changes since …" in the status bar (WP-47): what changed in the shown connection's schema since the user last looked.
+   A click opens the changes (they count as seen from then on), ✕ dismisses them unseen. *@
+@using FerretSharp.Core.ClrModel
+@using FerretSharp.Core.Compare
+@using FerretSharp.Core.Connections
+@using FerretSharp.Core.Schema
+@implements IDisposable
+@inject SinceLastVisitService Visits
+
+@if (Visits.IsOn && Report is { Seen: false, Changes.Count: > 0 } report)
+{
+    <span class="visit-status">
+        <button class="status-link" title="@ShellText.Visit_ChipTitle" @onclick="OpenAsync">
+            @Icons.SchemaCompare @TextFormat.Plural(report.Changes.Count, ShellText.Visit_ChangesOne, ShellText.Visit_ChangesOther, Since(report))
+        </button>
+        <button class="icon-btn ghost" title="@ShellText.Visit_Dismiss" aria-label="@ShellText.Visit_Dismiss" @onclick="DismissAsync">@Icons.Close</button>
+    </span>
+}
+
+@if (_open is { } shown)
+{
+    <ModalFrame Label="@TextFormat.Format(ShellText.Visit_Title, Since(shown))" Class="visit-dialog" OnCancel="Close" CloseOnBackdrop="true" FocusOnOpen="true">
+        <header>
+            <span>@TextFormat.Format(ShellText.Visit_Title, Since(shown))</span>
+            <span class="spacer"></span>
+            <button class="icon-btn ghost" title="@CommonText.Close" @onclick="Close">@Icons.Close</button>
+        </header>
+        <div class="dialog-body">
+            <p class="muted">@TextFormat.Format(ShellText.Visit_Intro, Active.Profile?.Name, shown.Schema.Owner)</p>
+            @if (shown.Changes.Objects.Count > 0)
+            {
+                <h4>@ShellText.Visit_Objects</h4>
+                <ul class="visit-list">
+                    @foreach (var row in SinceLastVisitRows.Of(shown.Changes.Objects, shown.Schema.Owner))
+                    {
+                        <li>
+                            <div class="visit-head">
+                                <span class="visit-badge @Badge(row.Change)">@ChangeText(row.Change)</span>
+                                @Icons.For(TableKindOf(row.Kind))
+                                @if (row.Change != VisitChange.Removed && shown.Schema.Find(row.Table) is { } table)
+                                {
+                                    <button class="link-btn mono" title="@ShellText.Visit_OpenTable" @onclick="() => OpenTable(table)">@row.Name</button>
+                                }
+                                else
+                                {
+                                    <span class="mono">@row.Name</span>
+                                }
+                            </div>
+                            @if (row.Lines.Count > 0)
+                            {
+                                <ul class="visit-lines">
+                                    @foreach (var line in row.Lines)
+                                    {
+                                        <li>
+                                            <span class="visit-badge @Badge(line.Change)">@ChangeText(line.Change)</span>
+                                            <span class="muted">@KindText(line.Kind)</span>
+                                            <span class="mono">@line.Name</span>
+                                            @if (line.Kind == CompareKind.Definition)
+                                            {
+                                                <span class="muted">@ShellText.Visit_QueryChanged</span>
+                                            }
+                                            else if (line.Before is not null && line.After is not null)
+                                            {
+                                                <span class="mono visit-def">@line.Before → @line.After</span>
+                                            }
+                                            else if ((line.After ?? line.Before) is { } definition)
+                                            {
+                                                <span class="mono visit-def">@definition</span>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+            @if (shown.Changes.PlSql.Count > 0)
+            {
+                <h4>@ShellText.Visit_PlSql</h4>
+                <ul class="visit-list">
+                    @foreach (var change in shown.Changes.PlSql)
+                    {
+                        <li class="visit-head">
+                            <span class="visit-badge @PlSqlBadge(change.Kind)">@PlSqlText(change.Kind)</span>
+                            @Icons.For(change.Unit.Kind)
+                            @if (change.Kind != PlSqlChangeKind.Removed && shown.Schema.FindPlSql(change.Unit.Ref) is { } unit)
+                            {
+                                <button class="link-btn mono" title="@ShellText.Visit_OpenUnit" @onclick="() => OpenUnit(unit)">@change.Unit.Name</button>
+                            }
+                            else
+                            {
+                                <span class="mono">@change.Unit.Name</span>
+                            }
+                            <span class="muted">@ExplorerList.KindLabel(change.Unit.Kind)</span>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (shown.Changes.ModelIssues.Count > 0)
+            {
+                <h4>@ShellText.Visit_Model</h4>
+                <ul class="visit-list">
+                    @foreach (var issue in shown.Changes.ModelIssues)
+                    {
+                        <li class="visit-head">
+                            <span class="visit-badge added">@ShellText.Visit_New</span>
+                            <span class="muted">@IssueText(issue.Kind)</span>
+                            @if (issue.Table is { } tableRef && shown.Schema.Find(tableRef) is { } table)
+                            {
+                                <button class="link-btn mono" title="@ShellText.Visit_OpenTable" @onclick="() => OpenTable(table)">@issue.Subject</button>
+                            }
+                            else
+                            {
+                                <span class="mono">@issue.Subject</span>
+                            }
+                            @if (issue.Detail is { } detail)
+                            {
+                                <span class="muted visit-def">@detail</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+        <footer>
+            <span class="spacer"></span>
+            <button class="btn primary" @onclick="Close">@CommonText.Close</button>
+        </footer>
+    </ModalFrame>
+}
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
+
+    /// <summary>The report shown in the dialog: kept while it is open, also once it counts as seen.</summary>
+    private SinceLastVisitReport? _open;
+
+    private SinceLastVisitReport? Report =>
+        Active.Profile is { } profile && Active.IsConnected ? Visits.ReportOf(profile.Id, Active.Schema) : null;
+
+    protected override void OnInitialized() => Visits.Changed += OnChanged;
+
+    /// <summary>Reports come from a background check: render on the UI thread.</summary>
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private static string Since(SinceLastVisitReport report) => report.Changes.Since.LocalDateTime.ToString("g");
+
+    private async Task OpenAsync()
+    {
+        if (Report is not { } report)
+        {
+            return;
+        }
+
+        _open = report;
+        await Visits.MarkSeenAsync(report.ConnectionId);
+    }
+
+    private Task DismissAsync() => Report is { } report ? Visits.MarkSeenAsync(report.ConnectionId) : Task.CompletedTask;
+
+    private void Close() => _open = null;
+
+    private void OpenTable(TableSummary table)
+    {
+        _open = null;
+        Shell.OpenTable(table);
+    }
+
+    private void OpenUnit(PlSqlObjectSummary unit)
+    {
+        _open = null;
+        Shell.OpenPlSql(unit);
+    }
+
+    private static TableKind TableKindOf(CompareKind kind) => kind switch
+    {
+        CompareKind.View => TableKind.View,
+        CompareKind.MaterializedView => TableKind.MaterializedView,
+        _ => TableKind.Table,
+    };
+
+    private static string Badge(VisitChange change) => change switch
+    {
+        VisitChange.Added => "added",
+        VisitChange.Removed => "removed",
+        _ => "changed",
+    };
+
+    private static string ChangeText(VisitChange change) => change switch
+    {
+        VisitChange.Added => ShellText.Visit_New,
+        VisitChange.Removed => ShellText.Visit_Removed,
+        _ => ShellText.Visit_Changed,
+    };
+
+    private static string PlSqlBadge(PlSqlChangeKind kind) => kind switch
+    {
+        PlSqlChangeKind.Added => "added",
+        PlSqlChangeKind.Removed => "removed",
+        _ => "invalid",
+    };
+
+    private static string PlSqlText(PlSqlChangeKind kind) => kind switch
+    {
+        PlSqlChangeKind.Added => ShellText.Visit_New,
+        PlSqlChangeKind.Removed => ShellText.Visit_Removed,
+        _ => ShellText.Visit_NowInvalid,
+    };
+
+    private static string KindText(CompareKind kind) => kind switch
+    {
+        CompareKind.Column => CompareViewText.Compare_KindColumn,
+        CompareKind.PrimaryKey => CompareViewText.Compare_KindPrimaryKey,
+        CompareKind.Unique => CompareViewText.Compare_KindUnique,
+        CompareKind.ForeignKey => CompareViewText.Compare_KindForeignKey,
+        CompareKind.Check => CompareViewText.Compare_KindCheck,
+        CompareKind.Index => CompareViewText.Compare_KindIndex,
+        CompareKind.Definition => CompareViewText.Compare_KindDefinition,
+        CompareKind.Status => CompareViewText.Compare_KindStatus,
+        _ => "",
+    };
+
+    private static string IssueText(ModelIssueKind kind) => kind switch
+    {
+        ModelIssueKind.TableWithoutEntity => ShellText.Visit_ModelTableWithoutEntity,
+        ModelIssueKind.ColumnWithoutProperty => ShellText.Visit_ModelColumnWithoutProperty,
+        ModelIssueKind.ModelWithoutMatch => ShellText.Visit_ModelWithoutMatch,
+        ModelIssueKind.Mismatch => ShellText.Visit_ModelMismatch,
+        ModelIssueKind.ModelOnlyRelation => ShellText.Visit_ModelOnlyRelation,
+        _ => ShellText.Visit_DbOnlyRelation,
+    };
+
+    public void Dispose() => Visits.Changed -= OnChanged;
+}

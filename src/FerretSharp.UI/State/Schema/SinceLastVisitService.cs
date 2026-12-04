@@ -1,0 +1,356 @@
+using System.Runtime.CompilerServices;
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Compare;
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Schema;
+using Microsoft.Extensions.Logging;
+
+namespace FerretSharp.UI.State;
+
+/// <summary>What changed in a connection's schema since the user last looked (WP-47), for the status bar and the dialog.</summary>
+/// <param name="Schema">The schema cache it was found for: a later connect of the same connection has another one.</param>
+/// <param name="Seen">The user looked at it (or dismissed it): the status bar shows nothing more, the dialog still can.</param>
+public sealed record SinceLastVisitReport(Guid ConnectionId, SchemaCache Schema, SchemaChanges Changes, bool Seen);
+
+/// <summary>
+/// "Since your last visit" (WP-47, decisions of the user 2026-12-04): after connecting, reads the structure of the schema
+/// on a session of its own (<see cref="SchemaCompareLoader"/>, as the schema comparison does), compares it with what the
+/// user saw last (<see cref="SeenState"/>) and keeps the result per connection. The changes count until the user looks at
+/// them (<see cref="MarkSeenAsync"/>). With a C# model, new entries of the model report count too, once the model is there.
+/// The first visit only remembers what there is.
+/// </summary>
+public sealed class SinceLastVisitService(
+    SchemaStateStore store,
+    SchemaCompareLoader loader,
+    ReportExceptionSource exceptions,
+    ILogger<SinceLastVisitService> logger,
+    TimeProvider? time = null)
+{
+    /// <summary>How long reading the structure may take; then the check gives up (a hint is not worth a session for longer).</summary>
+    public static readonly TimeSpan SnapshotLimit = TimeSpan.FromMinutes(5);
+
+    private readonly Lock _lock = new();
+    private readonly Dictionary<Guid, Entry> _entries = [];
+    private readonly ConditionalWeakTable<SchemaCache, object> _started = [];
+    private readonly SemaphoreSlim _writing = new(1, 1);
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    /// <summary>A report was found, changed, seen or gone; may fire on any thread.</summary>
+    public event Action? Changed;
+
+    /// <summary>Whether the setting is on (read at each use).</summary>
+    public bool IsOn => store.UseSinceLastVisit;
+
+    /// <summary>The report of the connection's current schema; null if there is none (yet), or for another connect.</summary>
+    public SinceLastVisitReport? ReportOf(Guid connectionId, SchemaCache? schema)
+    {
+        lock (_lock)
+        {
+            return _entries.TryGetValue(connectionId, out var entry) && ReferenceEquals(entry.Schema, schema) ? entry.Report : null;
+        }
+    }
+
+    /// <summary>
+    /// Whether the work after this connect (check of a cached schema, then <see cref="CheckAsync"/>) is still to start: true
+    /// once per schema cache, i.e. per connect – for all shells, the service is one per app (review WP-47).
+    /// </summary>
+    public bool TryStart(SchemaCache schema) => _started.TryAdd(schema, schema);
+
+    /// <summary>Whether <see cref="TryStart"/> was true for <paramref name="schema"/> already.</summary>
+    public bool HasStarted(SchemaCache schema) => _started.TryGetValue(schema, out _);
+
+    /// <summary>
+    /// Reads the structure and compares it (once per connect; the shell calls it after the schema is current). Failures are
+    /// logged only – the feature is a hint, connecting does not depend on it. Reading gives up after
+    /// <see cref="SnapshotLimit"/>, and when the connection is disconnected or connected again meanwhile (review WP-47).
+    /// </summary>
+    public async Task CheckAsync(ConnectionScope scope, SchemaCache schema, CancellationToken cancellationToken)
+    {
+        if (!IsOn || scope.Profile is not { } profile || !ReferenceEquals(scope.Active.Schema, schema))
+        {
+            return;
+        }
+
+        var owner = schema.Owner;
+        var started = _time.GetTimestamp();
+        SideResult side;
+        using (var limit = new CancellationTokenSource(SnapshotLimit, _time))
+        using (var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token))
+        {
+            // Disconnected or connected again: the snapshot is of no use any more, and its session should not stay open.
+            void OnActiveChanged()
+            {
+                if (!ReferenceEquals(scope.Active.Schema, schema))
+                {
+                    try
+                    {
+                        reading.Cancel();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // read already
+                    }
+                }
+            }
+
+            scope.Active.Changed += OnActiveChanged;
+            try
+            {
+                OnActiveChanged(); // disconnected before the watch began
+                side = (await loader.LoadAsync([new CompareSide(profile.Id)], null, reading.Token))[0];
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogInformation("Changes since the last visit of {Connection} not checked: {Reason} after {Ms} ms", profile.Name,
+                    limit.IsCancellationRequested ? "reading the structure took too long" : "disconnected",
+                    (long)_time.GetElapsedTime(started).TotalMilliseconds);
+                return;
+            }
+            finally
+            {
+                scope.Active.Changed -= OnActiveChanged;
+            }
+        }
+
+        var took = (long)_time.GetElapsedTime(started).TotalMilliseconds;
+        if (side.Snapshot is not { } now || !string.Equals(now.Owner, owner, StringComparison.Ordinal))
+        {
+            logger.LogInformation("Changes since the last visit of {Connection} not checked: {Error}", profile.Name, side.Error?.Message ?? "other schema");
+            return;
+        }
+
+        if (!ReferenceEquals(scope.Active.Schema, schema))
+        {
+            return; // connected again meanwhile: that connect checks for itself
+        }
+
+        var units = SinceLastVisit.OwnUnits(schema.PlSqlObjects, owner);
+        var seen = await store.ReadSeenAsync(profile.Id, owner, cancellationToken);
+        var firstVisit = seen is null;
+
+        // Seen is the state read, not the clock: a change made while the structure was read counts next time (review WP-47).
+        seen ??= new SeenState(owner, now.ReadAt, now, units, null);
+        var changes = firstVisit
+            ? new SchemaChanges(seen.SeenAt, [], [], [])
+            : new SchemaChanges(seen.SeenAt, SinceLastVisit.ObjectChanges(seen.Snapshot, now), SinceLastVisit.PlSqlChanges(seen.PlSqlObjects, units), []);
+        var entry = new Entry(profile.Id, profile, scope.Active, schema, scope.Models, seen, now, units)
+        {
+            Report = new SinceLastVisitReport(profile.Id, schema, changes, Seen: firstVisit),
+        };
+
+        Entry? replaced;
+        lock (_lock)
+        {
+            _entries.TryGetValue(profile.Id, out replaced);
+            _entries[profile.Id] = entry;
+        }
+
+        replaced?.Stop();
+        logger.LogInformation("Changes since the last visit of {Connection} ({Since}): {Count}, structure read in {Ms} ms", profile.Name, seen.SeenAt, changes.Count, took);
+        Changed?.Invoke();
+        WatchModel(entry);
+        entry.WatchConnection(() => Forget(entry));
+        if (firstVisit)
+        {
+            await SaveSeenAsync(entry);
+        }
+    }
+
+    /// <summary>
+    /// The user looked at the changes (opened the dialog) or dismissed them: what was read on this connect becomes what was
+    /// seen. The report stays for the dialog, marked as seen.
+    /// </summary>
+    public async Task MarkSeenAsync(Guid connectionId)
+    {
+        Entry? entry;
+        lock (_lock)
+        {
+            if (!_entries.TryGetValue(connectionId, out entry) || entry.Report.Seen)
+            {
+                return;
+            }
+
+            entry.Report = entry.Report with { Seen = true };
+            entry.Baseline = new SeenState(entry.Schema.Owner, entry.Now.ReadAt, entry.Now, entry.Units,
+                entry.ModelNow?.Select(i => i.Key).ToList() ?? entry.Baseline.ModelIssues);
+        }
+
+        Changed?.Invoke();
+        await SaveSeenAsync(entry);
+    }
+
+    /// <summary>
+    /// The connect of <paramref name="entry"/> ended (disconnected, connected again): its report and its watches go – the
+    /// connection's next connect makes a report of its own (review WP-47).
+    /// </summary>
+    private void Forget(Entry entry)
+    {
+        if (ReferenceEquals(entry.Active.Schema, entry.Schema))
+        {
+            return;
+        }
+
+        bool removed;
+        lock (_lock)
+        {
+            removed = _entries.TryGetValue(entry.ConnectionId, out var current) && ReferenceEquals(current, entry) && _entries.Remove(entry.ConnectionId);
+        }
+
+        entry.Stop();
+        if (removed)
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>The model's entries count once a mapping is there; the model may load long after the schema.</summary>
+    private void WatchModel(Entry entry)
+    {
+        void OnModelChanged()
+        {
+            if (entry.Models.State is { Phase: not ClrModelPhase.Loading, Mapping: { } mapping })
+            {
+                entry.StopWatchingModel();
+                Take(entry, mapping);
+            }
+        }
+
+        entry.Watch(OnModelChanged);
+        OnModelChanged();
+    }
+
+    private void Take(Entry entry, ClrModelMapping mapping)
+    {
+        IReadOnlyList<ModelIssue> issues;
+        try
+        {
+            issues = ModelReportIssues.Of(ModelReport.Build(mapping, entry.Schema, exceptions.For(entry.Profile).Exceptions));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A hint, not a reason to fail: the model report page shows what is wrong with the model.
+            logger.LogWarning(ex, "Model entries for the changes since the last visit of {Connection} not read", entry.Profile.Name);
+            return;
+        }
+
+        var save = false;
+        lock (_lock)
+        {
+            if (!_entries.TryGetValue(entry.ConnectionId, out var current) || !ReferenceEquals(current, entry))
+            {
+                return;
+            }
+
+            entry.ModelNow = issues;
+            if (entry.Baseline.ModelIssues is null)
+            {
+                // No model seen before: what it reports now counts as seen, not as new.
+                entry.Baseline = entry.Baseline with { ModelIssues = issues.Select(i => i.Key).ToList() };
+                save = true;
+            }
+            else if (!entry.Report.Seen)
+            {
+                entry.Report = entry.Report with
+                {
+                    Changes = entry.Report.Changes with { ModelIssues = SinceLastVisit.NewModelIssues(entry.Baseline.ModelIssues, issues) },
+                };
+            }
+        }
+
+        Changed?.Invoke();
+        if (save)
+        {
+            _ = SaveSeenAsync(entry);
+        }
+    }
+
+    /// <summary>
+    /// Writes what was seen of the entry's connection. One write at a time, and the state is taken after waiting (review
+    /// WP-47): two writes in flight could otherwise end with the older one in the file. Never throws: a cache file that
+    /// cannot be written only means the changes count again next time.
+    /// </summary>
+    private async Task SaveSeenAsync(Entry entry)
+    {
+        await _writing.WaitAsync();
+        try
+        {
+            SeenState seen;
+            lock (_lock)
+            {
+                seen = (_entries.TryGetValue(entry.ConnectionId, out var current) ? current : entry).Baseline;
+            }
+
+            // Off the UI thread (the dialog marks seen from there): the snapshot is serialized, a few megabytes (review WP-47).
+            if (!await Task.Run(() => store.SaveSeenAsync(entry.ConnectionId, seen, CancellationToken.None)))
+            {
+                logger.LogWarning("What was seen of {Connection} could not be saved", entry.Profile.Name);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            logger.LogWarning(ex, "What was seen of {Connection} could not be saved", entry.Profile.Name);
+        }
+        finally
+        {
+            _writing.Release();
+        }
+    }
+
+    private sealed class Entry(
+        Guid connectionId, ConnectionProfile profile, ActiveConnection active, SchemaCache schema, ClrModelManager models, SeenState baseline,
+        SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> units)
+    {
+        private Action? _watching;
+        private Action? _watchingConnection;
+
+        public Guid ConnectionId => connectionId;
+
+        public ConnectionProfile Profile => profile;
+
+        public ActiveConnection Active => active;
+
+        public SchemaCache Schema => schema;
+
+        public ClrModelManager Models => models;
+
+        public SeenState Baseline { get; set; } = baseline;
+
+        public SchemaSnapshot Now => now;
+
+        public IReadOnlyList<PlSqlObjectSummary> Units => units;
+
+        public IReadOnlyList<ModelIssue>? ModelNow { get; set; }
+
+        public required SinceLastVisitReport Report { get; set; }
+
+        public void Watch(Action changed)
+        {
+            _watching = changed;
+            models.Changed += changed;
+        }
+
+        public void StopWatchingModel()
+        {
+            if (Interlocked.Exchange(ref _watching, null) is { } changed)
+            {
+                models.Changed -= changed;
+            }
+        }
+
+        public void WatchConnection(Action changed)
+        {
+            _watchingConnection = changed;
+            active.Changed += changed;
+            changed(); // disconnected before the watch began
+        }
+
+        public void Stop()
+        {
+            StopWatchingModel();
+            if (Interlocked.Exchange(ref _watchingConnection, null) is { } changed)
+            {
+                active.Changed -= changed;
+            }
+        }
+    }
+}

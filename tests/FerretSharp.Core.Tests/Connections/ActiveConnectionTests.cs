@@ -445,4 +445,37 @@ public sealed class ActiveConnectionTests : IDisposable
         Assert.Equal(ConnectionStatus.Connected, _active.Status);
         Assert.Equal("Kasse-Neu", _active.Profile!.Group);
     }
+
+    /// <summary>
+    /// WP-47: with a state kept from last time the connect shows it without reading the dictionary (the check runs after
+    /// connecting); without one, or with the cache switched off, it reads as before, and a state read is kept.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Connect_shows_the_schema_kept_from_last_time_unless_there_is_none_or_the_cache_is_off(bool kept, bool cacheOn)
+    {
+        var settings = new Core.Settings.AppSettingsService(new Core.Settings.SettingsStore(_folder.Combine("settings.json")),
+            Core.Settings.AppSettings.Default with { SchemaFromCache = cacheOn });
+        var store = new SchemaStateStore(_folder.Combine("schema"), settings);
+        var earlier = new SchemaState("APP_USER", DateTimeOffset.Now.AddDays(-1), [new TableSummary("APP_USER", "AUFTRAG", TableKind.Table)], [], [], []);
+        if (kept)
+        {
+            await new SchemaStateStore(store.Directory).SaveAsync(_profile.Id, earlier, Ct);
+        }
+
+        var connections = new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets);
+        await using var active = new ActiveConnection(connections, _connector, _recent, new WorkspaceManager(_workspaceStore, connections, _connector),
+            schemaStates: store);
+        await active.ConnectAsync(_profile, Ct);
+
+        var fromCache = kept && cacheOn;
+        Assert.Equal(ConnectionStatus.Connected, active.Status);
+        Assert.Equal(fromCache, active.Schema!.IsFromCache);
+        Assert.Equal(fromCache ? "AUFTRAG" : "KUNDEN", Assert.Single(active.Schema.Tables).Name);
+        await _reader.Received(fromCache ? 0 : 1).GetTablesAsync("APP_USER", Arg.Any<CancellationToken>());
+        var file = await new SchemaStateStore(store.Directory).ReadAsync(_profile.Id, "APP_USER", Ct);
+        Assert.Equal(kept ? "AUFTRAG" : "KUNDEN", Assert.Single(file!.Tables).Name); // read from the database: kept for next time
+    }
 }

@@ -34,6 +34,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal((TabMode.Data, RowLoadMode.Immediately), (settings.OpenView, settings.LoadRows));
         Assert.Equal(TabBarLayout.SingleRow, settings.TabBar);
         Assert.Equal((AgentServer: false, AgentAppStatements: false), (settings.AgentServer, settings.AgentAppStatements));
+        Assert.Equal((SchemaFromCache: true, SinceLastVisit: true), (settings.SchemaFromCache, settings.SinceLastVisit));
     }
 
     /// <summary>

@@ -22,6 +22,8 @@
 @inject ILoggerFactory LoggerFactory
 @inject LinkInbox Links
 @inject AgentUiInbox AgentUi
+@inject SinceLastVisitService SinceLastVisit
+@inject FerretSharp.Core.Schema.SchemaStateStore SchemaStates
 
 <CascadingValue Value="_state" IsFixed="true">
 <CascadingValue Value="_lifecycle" IsFixed="true">
@@ -281,6 +283,7 @@
     private WorkspaceEditing _editing = null!;
     private WorkspaceLifecycle _lifecycle = null!;
     private AutoReconnect _reconnect = null!;
+    private SchemaAfterConnect _afterConnect = null!;
 
     /// <summary>
     /// Work the shell starts outside a Blazor event handler (shortcut, service event). No error boundary sits above the
@@ -358,7 +361,8 @@
     {
         _state.CurrentSettings = () => Settings.Current;
         _editing = new WorkspaceEditing(_state, Hub, Settings, LoggerFactory.CreateLogger<WorkspaceEditing>());
-        _lifecycle = new WorkspaceLifecycle(_state, Hub, Connections, SqlHistory, ConditionHistory, RecentObjectFiles, _editing, LoggerFactory.CreateLogger<WorkspaceLifecycle>(), TimeProvider.System);
+        _lifecycle = new WorkspaceLifecycle(_state, Hub, Connections, SqlHistory, ConditionHistory, RecentObjectFiles, _editing, LoggerFactory.CreateLogger<WorkspaceLifecycle>(), TimeProvider.System, SchemaStates);
+        _afterConnect = new SchemaAfterConnect(_lifecycle, SinceLastVisit);
         _reconnect = new AutoReconnect(_state, Hub, _editing, Settings, _lifecycle.ReconnectInPlaceAsync, Run, LoggerFactory.CreateLogger<AutoReconnect>());
         ExitGuard.CanExit = () => _lifecycle.CanExit;
         ExitGuard.RequestExit = () => InvokeAsync(() => _lifecycle.RequestExitAsync(ExitGuard.ApproveExit));
@@ -786,6 +790,12 @@
         if (scope.Active.IsConnected && scope.Active.Schema is { } schema && scope.Workspaces.Profile?.Id == scope.Id)
         {
             _state.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, schema);
+
+            // Once per connect (WP-47): a schema from the cache is checked, then the changes since the last visit.
+            if (_afterConnect.Next(scope) is { } afterConnect)
+            {
+                Run(afterConnect);
+            }
         }
         else if (_state.AllWorkspaces.Any(w => w.ConnectionId == scope.Id))
         {

@@ -417,4 +417,7 @@
   <data name="NavigationPropertyMissing" xml:space="preserve">
     <value>{0} hat noch keine Property: zuerst anlegen (Bericht: Spalten ohne Property).</value>
   </data>
+  <data name="StepWaitForSchemaCheck" xml:space="preserve">
+    <value>Warte, bis das Schema neu gelesen ist</value>
+  </data>
 </root>

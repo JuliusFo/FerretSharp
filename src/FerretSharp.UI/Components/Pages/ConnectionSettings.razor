@@ -19,6 +19,14 @@
                     Value="Settings.Current.AutoReconnect" OnChange="on => UpdateAsync(s => s with { AutoReconnect = on })">
         <Hint>@TextFormat.Format(SettingsViewText.Settings_AutoReconnectHint, (int)ReconnectPolicy.GiveUpAfter.TotalMinutes)</Hint>
     </SettingsChoice>
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SchemaFromCache" Label="@SettingsViewText.Settings_SchemaFromCache" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.SchemaFromCache" OnChange="on => UpdateAsync(s => s with { SchemaFromCache = on })">
+        <Hint>@SettingsViewText.Settings_SchemaFromCacheHint</Hint>
+    </SettingsChoice>
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SinceLastVisit" Label="@SettingsViewText.Settings_SinceLastVisit" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.SinceLastVisit" OnChange="on => UpdateAsync(s => s with { SinceLastVisit = on })">
+        <Hint>@SettingsViewText.Settings_SinceLastVisitHint</Hint>
+    </SettingsChoice>
     <SettingsChoice TValue="int" Filter="Filter" Key="SettingKey.LockWait" Label="@SettingsViewText.Settings_LockWait" Options="SettingsOptions.LockWaits"
                     Value="Settings.Current.LockWaitSeconds" OnChange="seconds => UpdateAsync(s => s with { LockWaitSeconds = seconds })">
         <Hint><Fmt Text="@SettingsViewText.Settings_LockWaitHint"><Arg0><code>@SettingsCatalog.LockWaitClause</code></Arg0></Fmt></Hint>

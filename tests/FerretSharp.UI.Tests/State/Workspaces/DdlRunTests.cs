@@ -216,4 +216,36 @@ public sealed class DdlRunTests
         Assert.True((await app.Lifecycle.Statements.RunDdlAsync(workspaceId, [First], null, null, null, Ct)).Succeeded);
         Assert.Equal(1, tab.Changes!.PendingCount);
     }
+
+    /// <summary>
+    /// WP-47 (decision of the user: what builds on the schema waits for the check): with the schema shown from the cache,
+    /// DDL runs only once the check read it again – the explorer then shows the database, not the cached list.
+    /// </summary>
+    [Fact]
+    public async Task Ddl_waits_until_the_cached_schema_was_read_again()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var schema = scope.Active.Schema!;
+        schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(schema.Owner, "ALT", TableKind.Table)], [], [], []));
+        bool? checkingAtDdl = null;
+        app.FailDdl = _ =>
+        {
+            checkingAtDdl = schema.IsChecking;
+            return null;
+        };
+
+        var running = app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [Second], null, null, _ => { }, Ct);
+        await Task.Delay(100, Ct); // room for the DDL to run too early – it must not
+        Assert.Null(checkingAtDdl);
+        Assert.False(running.IsCompleted);
+
+        await app.Lifecycle.CheckCachedSchemaAsync(scope, schema);
+        var result = await running.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+        Assert.True(result.Succeeded);
+        Assert.False(checkingAtDdl);
+        Assert.False(schema.IsFromCache);
+        Assert.Equal([TestApp.Kunden], schema.Tables);
+    }
 }

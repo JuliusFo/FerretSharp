@@ -558,4 +558,16 @@
   <data name="Settings_AgentAppStatementsHint" xml:space="preserve">
     <value>Agenten dürfen die Statements der App lesen, die du auf der Seite „Statements der App“ angehängt hast – jeden Text ohne seine Text-Literale, Fehler nur als ORA-Code. Nie die Befehlszeile der App.</value>
   </data>
+  <data name="Settings_SchemaFromCache" xml:space="preserve">
+    <value>Schema vom letzten Mal sofort zeigen</value>
+  </data>
+  <data name="Settings_SchemaFromCacheHint" xml:space="preserve">
+    <value>Beim Verbinden füllt sich der Explorer sofort mit den Tabellen, Views und PL/SQL vom letzten Mal, das Schema wird im Hintergrund neu gelesen. Bis dahin zeigt der Explorer, von wann dieser Stand ist, und DDL wartet darauf. Die Spalten einer Tabelle kommen immer aus der Datenbank.</value>
+  </data>
+  <data name="Settings_SinceLastVisit" xml:space="preserve">
+    <value>Änderungen seit dem letzten Besuch</value>
+  </data>
+  <data name="Settings_SinceLastVisitHint" xml:space="preserve">
+    <value>Nach dem Verbinden wird die Struktur des Schemas (Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL) im Hintergrund über eine eigene Session gelesen und mit dem verglichen, was du zuletzt gesehen hast. Hat sich etwas geändert, zeigt die Statusleiste, wie viele Änderungen es sind; sie zählen, bis du sie ansiehst. Mit C#-Modell zählen auch neue Einträge im Modellbericht.</value>
+  </data>
 </root>

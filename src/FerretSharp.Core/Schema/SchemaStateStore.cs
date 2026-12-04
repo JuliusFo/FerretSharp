@@ -1,0 +1,151 @@
+using System.Text.Json;
+using FerretSharp.Core.Compare;
+using FerretSharp.Core.IO;
+using FerretSharp.Core.Settings;
+
+namespace FerretSharp.Core.Schema;
+
+/// <summary>
+/// What the user saw of a schema last (WP-47, "since your last visit"): the structure as read for a comparison, the own
+/// PL/SQL units and the keys of the C# model report's entries. Changes are counted against it until the user looks at them.
+/// </summary>
+/// <param name="Owner">The schema, exactly as in the dictionary.</param>
+/// <param name="SeenAt">When the user saw it (the changes are "since" then).</param>
+/// <param name="Snapshot">Tables, views and materialized views with columns, constraints and indexes.</param>
+/// <param name="PlSqlObjects">The schema's own PL/SQL units (no synonym targets).</param>
+/// <param name="ModelIssues">
+/// The keys of the model report's entries (<see cref="ClrModel.ModelReportIssues"/>); null if no C# model was known then –
+/// the next one known counts as seen, not as new.
+/// </param>
+public sealed record SeenState(
+    string Owner,
+    DateTimeOffset SeenAt,
+    SchemaSnapshot Snapshot,
+    IReadOnlyList<PlSqlObjectSummary> PlSqlObjects,
+    IReadOnlyList<string>? ModelIssues);
+
+/// <summary>
+/// The schema of each connection as read last (<see cref="SchemaState"/>, WP-47) and what the user saw of it
+/// (<see cref="SeenState"/>), one file each per connection in the cache folder. A cache: a file that is missing, broken,
+/// newer or of another schema counts as none, and the schema is read as before; a file that cannot be written leaves
+/// connecting as it was. Both settings are read at each use (<see cref="AppSettings.SchemaFromCache"/>,
+/// <see cref="AppSettings.SinceLastVisit"/>).
+/// </summary>
+public sealed class SchemaStateStore(string directory, AppSettingsService? settings = null)
+{
+    public const int CurrentVersion = 1;
+
+    public string Directory { get; } = directory;
+
+    /// <summary>Connecting starts with the schema read last (on without settings, as in tests).</summary>
+    public bool UseCache => settings?.Current.SchemaFromCache ?? true;
+
+    /// <summary>After connecting, the structure is compared with what the user saw last.</summary>
+    public bool UseSinceLastVisit => settings?.Current.SinceLastVisit ?? true;
+
+    public string StatePath(Guid connection) => Path.Combine(Directory, $"{connection:N}.json");
+
+    public string SeenPath(Guid connection) => Path.Combine(Directory, $"{connection:N}.seen.json");
+
+    /// <summary>The schema of <paramref name="owner"/> as read last for the connection; null if there is none to use.</summary>
+    public async Task<SchemaState?> ReadAsync(Guid connection, string owner, CancellationToken cancellationToken)
+    {
+        var read = await VersionedJsonFile.ReadAsync<StateFile>(StatePath(connection), CurrentVersion, JsonFiles.Compact, cancellationToken,
+            complete: f => f.State is { } state && IsComplete(state));
+        return read is { State: JsonFileState.Ok, Document.State: { } state } && string.Equals(state.Owner, owner, StringComparison.Ordinal)
+            ? state
+            : null;
+    }
+
+    /// <summary>
+    /// The file holds what <see cref="SchemaCache.Fill"/> needs: no list or entry null, no name null or empty, no object
+    /// twice, a foreign key with as many columns on both sides (a file edited by hand or cut short; review WP-47). The JSON
+    /// reader does not check this: the records' names are not nullable only for the compiler.
+    /// </summary>
+    internal static bool IsComplete(SchemaState state)
+    {
+        static bool Named(string? owner, string? name) => !string.IsNullOrEmpty(owner) && !string.IsNullOrEmpty(name);
+        static bool Columns(IReadOnlyList<string>? columns) => columns is not null && columns.All(c => !string.IsNullOrEmpty(c));
+
+        if (state.Owner is null || state.Tables is null || state.PlSqlObjects is null || state.ForeignKeys is null || state.PrimaryKeys is null)
+        {
+            return false;
+        }
+
+        return state.Tables.All(t => t is not null && Named(t.Owner, t.Name) && (t.Synonym is null || Named(t.Synonym.Owner, t.Synonym.Name)))
+            && state.Tables.Select(t => t.Ref).Distinct().Count() == state.Tables.Count
+            && state.PlSqlObjects.All(o => o is not null && Named(o.Owner, o.Name) && o.Status is not null && (o.Synonym is null || Named(o.Synonym.Owner, o.Synonym.Name)))
+            && state.PlSqlObjects.Select(o => o.Ref).Distinct().Count() == state.PlSqlObjects.Count
+            && state.ForeignKeys.All(f => f is not null && f.Name is not null && f.From is not null && f.To is not null && Named(f.From.Owner, f.From.Name)
+                && Named(f.To.Owner, f.To.Name) && Columns(f.FromColumns) && Columns(f.ToColumns) && f.FromColumns.Count == f.ToColumns.Count)
+            && state.PrimaryKeys.All(k => k is not null && k.Table is not null && Named(k.Table.Owner, k.Table.Name) && Columns(k.Columns));
+    }
+
+    /// <summary>The same for what the comparison needs of a seen state: every object with its name and lists, no null entry.</summary>
+    internal static bool IsComplete(SeenState seen)
+    {
+        if (seen.Owner is null || seen.Snapshot is not { Owner: not null, Objects: not null } snapshot || seen.PlSqlObjects is null)
+        {
+            return false;
+        }
+
+        return snapshot.Objects.All(o => o is not null && o.Name is not null
+                && o.Columns is not null && o.Columns.All(c => c is not null && c.Name is not null && c.DataType is not null)
+                && o.Constraints is not null && o.Constraints.All(c => c is not null && c.Name is not null && c.Columns is not null && c.ReferencedColumns is not null)
+                && o.Indexes is not null && o.Indexes.All(i => i is not null && i.Name is not null && i.Columns is not null && i.IndexType is not null && i.Status is not null))
+            && snapshot.Objects.Select(o => o.Name).Distinct(StringComparer.Ordinal).Count() == snapshot.Objects.Count
+            && seen.PlSqlObjects.All(o => o is not null && o.Owner is not null && o.Name is not null && o.Status is not null)
+            && (seen.ModelIssues is null || seen.ModelIssues.All(k => k is not null));
+    }
+
+    /// <summary>Keeps <paramref name="state"/> for the next connect (only while <see cref="UseCache"/>); false if the file could not be written.</summary>
+    public Task<bool> SaveAsync(Guid connection, SchemaState state, CancellationToken cancellationToken) =>
+        UseCache ? WriteAsync(StatePath(connection), new StateFile(CurrentVersion, state), cancellationToken) : Task.FromResult(true);
+
+    /// <summary>What the user saw last of <paramref name="owner"/> on the connection; null if nothing (or the file cannot be used).</summary>
+    public async Task<SeenState?> ReadSeenAsync(Guid connection, string owner, CancellationToken cancellationToken)
+    {
+        var read = await VersionedJsonFile.ReadAsync<SeenFile>(SeenPath(connection), CurrentVersion, JsonFiles.Compact, cancellationToken,
+            complete: f => f.Seen is { } seen && IsComplete(seen));
+        return read is { State: JsonFileState.Ok, Document.Seen: { } seen } && string.Equals(seen.Owner, owner, StringComparison.Ordinal)
+            ? seen
+            : null;
+    }
+
+    /// <summary>Keeps what the user saw; false if the file could not be written.</summary>
+    public Task<bool> SaveSeenAsync(Guid connection, SeenState seen, CancellationToken cancellationToken) =>
+        WriteAsync(SeenPath(connection), new SeenFile(CurrentVersion, seen), cancellationToken);
+
+    /// <summary>Removes both files of a connection (it was deleted); a file that cannot be removed stays.</summary>
+    public void Forget(Guid connection)
+    {
+        foreach (var path in new[] { StatePath(connection), SeenPath(connection) })
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A cache file: left for the next write, which replaces it.
+            }
+        }
+    }
+
+    private static async Task<bool> WriteAsync<T>(string path, T file, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await AtomicJsonFile.WriteAsync(path, file, JsonFiles.Compact, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    private sealed record StateFile(int Version, SchemaState? State);
+
+    private sealed record SeenFile(int Version, SeenState? Seen);
+}
