@@ -261,7 +261,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Never" xml:space="preserve">
-    <value>Write or commit through FerretSharp, run DDL or PL/SQL blocks, open a connection, or read passwords and connection strings. A connection that is not released looks to an agent as if it did not exist.</value>
+    <value>Write or commit through FerretSharp’s write path (INSERT, UPDATE, DELETE, MERGE – what a function in a query can still do is under run_select), run DDL or PL/SQL blocks, open a connection, or read passwords and connection strings. A connection that is not released looks to an agent as if it did not exist.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_LogTitle" xml:space="preserve">

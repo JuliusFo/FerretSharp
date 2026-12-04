@@ -199,7 +199,7 @@
     <value>Was Agenten nie tun</value>
   </data>
   <data name="Agents_Never" xml:space="preserve">
-    <value>Über FerretSharp schreiben oder committen, DDL oder PL/SQL-Blöcke ausführen, eine Verbindung öffnen, Passwörter oder Connection-Strings lesen. Eine nicht freigegebene Verbindung sieht für einen Agenten aus, als gäbe es sie nicht.</value>
+    <value>Über den Schreibweg von FerretSharp schreiben oder committen (INSERT, UPDATE, DELETE, MERGE – was eine Funktion in einer Abfrage trotzdem kann, steht bei run_select), DDL oder PL/SQL-Blöcke ausführen, eine Verbindung öffnen, Passwörter oder Connection-Strings lesen. Eine nicht freigegebene Verbindung sieht für einen Agenten aus, als gäbe es sie nicht.</value>
   </data>
   <data name="Agents_LogTitle" xml:space="preserve">
     <value>Was Agenten gefragt haben</value>
