@@ -58,13 +58,14 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     }
 
     /// <summary>
-    /// The file holds what <see cref="SchemaCache.Fill"/> needs: no list, entry or name null, no object twice (a file edited
-    /// by hand or cut short). The JSON reader does not check this: the records' names are not nullable only for the compiler.
+    /// The file holds what <see cref="SchemaCache.Fill"/> needs: no list or entry null, no name null or empty, no object
+    /// twice, a foreign key with as many columns on both sides (a file edited by hand or cut short; review WP-47). The JSON
+    /// reader does not check this: the records' names are not nullable only for the compiler.
     /// </summary>
     internal static bool IsComplete(SchemaState state)
     {
-        static bool Named(string? owner, string? name) => owner is not null && name is not null;
-        static bool Columns(IReadOnlyList<string>? columns) => columns is not null && columns.All(c => c is not null);
+        static bool Named(string? owner, string? name) => !string.IsNullOrEmpty(owner) && !string.IsNullOrEmpty(name);
+        static bool Columns(IReadOnlyList<string>? columns) => columns is not null && columns.All(c => !string.IsNullOrEmpty(c));
 
         if (state.Owner is null || state.Tables is null || state.PlSqlObjects is null || state.ForeignKeys is null || state.PrimaryKeys is null)
         {
@@ -76,7 +77,7 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
             && state.PlSqlObjects.All(o => o is not null && Named(o.Owner, o.Name) && o.Status is not null && (o.Synonym is null || Named(o.Synonym.Owner, o.Synonym.Name)))
             && state.PlSqlObjects.Select(o => o.Ref).Distinct().Count() == state.PlSqlObjects.Count
             && state.ForeignKeys.All(f => f is not null && f.Name is not null && f.From is not null && f.To is not null && Named(f.From.Owner, f.From.Name)
-                && Named(f.To.Owner, f.To.Name) && Columns(f.FromColumns) && Columns(f.ToColumns))
+                && Named(f.To.Owner, f.To.Name) && Columns(f.FromColumns) && Columns(f.ToColumns) && f.FromColumns.Count == f.ToColumns.Count)
             && state.PrimaryKeys.All(k => k is not null && k.Table is not null && Named(k.Table.Owner, k.Table.Name) && Columns(k.Columns));
     }
 

@@ -77,6 +77,9 @@ public sealed class SchemaStateStoreTests : IDisposable
         """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[{"Owner":"APP","Name":null,"Kind":0}],"PlSqlObjects":[],"ForeignKeys":[],"PrimaryKeys":[]}}""",
         """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[{"Owner":"APP","Name":"A","Kind":0},{"Owner":"APP","Name":"A","Kind":0}],"PlSqlObjects":[],"ForeignKeys":[],"PrimaryKeys":[]}}""",
         """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[],"PlSqlObjects":[],"ForeignKeys":[{"Name":"FK","From":{"Owner":"APP","Name":"A"},"FromColumns":null,"To":{"Owner":"APP","Name":"B"},"ToColumns":["ID"],"Source":0}],"PrimaryKeys":[]}}""",
+        // Review WP-47: an empty name, and a foreign key with fewer columns on one side (the FK jump pairs the columns by position).
+        """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[{"Owner":"APP","Name":"","Kind":0}],"PlSqlObjects":[],"ForeignKeys":[],"PrimaryKeys":[]}}""",
+        """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[],"PlSqlObjects":[],"ForeignKeys":[{"Name":"FK","From":{"Owner":"APP","Name":"A"},"FromColumns":["A_ID","B_ID"],"To":{"Owner":"APP","Name":"B"},"ToColumns":["ID"],"Source":0}],"PrimaryKeys":[]}}""",
     };
 
     /// <summary>A file cut short, edited by hand or of a newer version counts as no cache: the schema is read as before.</summary>
