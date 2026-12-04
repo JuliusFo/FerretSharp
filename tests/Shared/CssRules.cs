@@ -19,16 +19,17 @@ internal sealed record CssRule(int Position, IReadOnlyList<string> Selectors, IR
 /// </summary>
 internal static partial class CssRules
 {
-    public static List<CssRule> Read()
-    {
-        var css = Comment().Replace(File.ReadAllText(Path.Combine(Repository.Root, "src", "FerretSharp.UI", "wwwroot", "css", "ferretsharp.css")), "");
-        return Rule().Matches(css)
+    public static List<CssRule> Read() =>
+        Rule().Matches(Text())
             .Select(m => new CssRule(
                 m.Index,
                 [.. m.Groups[1].Value.Split(',').Select(Collapse)],
                 [.. m.Groups[2].Value.Split(';').Select(Collapse).Where(d => d.Length > 0)]))
             .ToList();
-    }
+
+    /// <summary>The stylesheet without comments, for checks on at-rules (<c>@container</c>), which <see cref="Read"/> leaves out.</summary>
+    public static string Text() =>
+        Comment().Replace(File.ReadAllText(Path.Combine(Repository.Root, "src", "FerretSharp.UI", "wwwroot", "css", "ferretsharp.css")), "");
 
     private static string Collapse(string text) => Spaces().Replace(text.Trim(), " ");
 

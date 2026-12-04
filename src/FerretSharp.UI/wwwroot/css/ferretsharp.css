@@ -187,10 +187,10 @@ button:disabled { cursor: default; opacity: .5; }
 /* Less important details give way first when the window is narrow (full text in the tooltip). */
 .statusbar .item.shrink { display: block; flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; }
 .statusbar .item.shrink-more { flex-shrink: 4; }
-.statusbar { container-type: inline-size; }
+.statusbar { container: statusbar / inline-size; }
 /* Truncated to two letters they say nothing: hide server version and schema when space runs out. */
-@container (max-width: 1150px) { .statusbar:has(.status-group) .item.shrink-more { display: none; } }
-@container (max-width: 760px) { .statusbar .item.shrink-more { display: none; } }
+@container statusbar (max-width: 1150px) { .statusbar:has(.status-group) .item.shrink-more { display: none; } }
+@container statusbar (max-width: 760px) { .statusbar .item.shrink-more { display: none; } }
 .status-group { display: flex; align-items: center; gap: 4px; }
 
 .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 24px; }
@@ -1328,7 +1328,8 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 .report-bar > span { display: block; height: 100%; background: var(--green); }
 .report-coverage { display: flex; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 12px; color: var(--muted); }
 .report-coverage b { color: var(--text); font-weight: 600; }
-.report-section { max-width: 1100px; margin: 12px auto 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; scroll-margin-top: 12px; }
+/* A named container: the relationship lists stack by the width of their section (.report-split below). */
+.report-section { max-width: 1100px; margin: 12px auto 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; scroll-margin-top: 12px; container: report-section / inline-size; }
 .report-summary { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 16px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; border-radius: 10px; }
 .report-section.open > .report-summary { border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0; }
 .report-summary .chev { color: var(--faint); display: inline-flex; }
@@ -1376,11 +1377,18 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 .report-more { padding: 8px 16px 10px; font-size: 12px; color: var(--muted); }
 .report-more .link-btn { padding: 0; font-size: inherit; }
 .report-empty { padding: 12px 16px; color: var(--muted); font-size: 12.5px; }
+/* Two lists side by side in half a section: each row stacks its name and what it means, the action stays beside them.
+   A table never shrinks below its longest word, so long names break anywhere – otherwise the table runs into the other
+   half. Below 900px of section width the halves stack (the section, not the window: the explorer takes its share);
+   the query names its container, so a container in between or a split outside a section does not answer it. */
 .report-split { display: grid; grid-template-columns: 1fr 1fr; }
 .report-split > div { min-width: 0; }
 .report-split > div + div { border-left: 1px solid var(--border); }
 .report-split h4 { margin: 0; padding: 9px 16px; font-size: 12.5px; font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); }
-@media (max-width: 900px) { .report-split { grid-template-columns: 1fr; } .report-split > div + div { border-left: 0; border-top: 1px solid var(--border); } }
+.report-split .report-table td:first-child { overflow-wrap: anywhere; }
+.report-split .report-table td:first-child .report-tag { white-space: normal; margin-top: 3px; }
+.report-split .report-table td:first-child .muted { font-size: 12px; margin-top: 2px; }
+@container report-section (max-width: 900px) { .report-split { grid-template-columns: 1fr; } .report-split > div + div { border-left: 0; border-top: 1px solid var(--border); } }
 .model-report-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 16px; }
 .structure-columns-head .entity-name { color: var(--muted); font-size: 12.5px; }
 .structure-columns-head .entity-name strong { color: var(--text); font-family: var(--mono); font-weight: 600; }
