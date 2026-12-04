@@ -52,8 +52,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   being read again") and checks it against the database in the background – tables, filters and foreign-key jumps work
   at once; DDL waits until the check is done. *Settings › Connection* switches it off.
 - **Changes since your last visit**: after connecting, the status bar says "3 changes since 1 Dec, 09:00" when tables,
-  views, columns, keys, indexes or view queries changed, PL/SQL units came, went or became invalid, or the C# model
-  report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do
+  views, columns, keys, indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or
+  went, or the C# model report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do
   either they keep counting, also across restarts. Off in *Settings › Connection*.
 - Drag the explorer wider or narrower (for every connection), the dock on the right too (one width for all its panels),
   and the SQL and LINQ editors taller or lower (each tab its own height) – kept after a restart; a double click on the

@@ -42,3 +42,21 @@ Aus der Roadmap: Startseite „Seit deinem letzten Besuch“ mit Schema-Cache al
 
 - Die Zeit, die der Cache über das VPN spart: nicht gemessen (WP-86).
 - Neue Einträge des Modellberichts im E2E (kein C#-Projekt verknüpft); abgedeckt durch Unit-Tests von `ModelReportIssues` und `SinceLastVisit`, der Weg über `ClrModelManager.Changed` nur im Code.
+
+## Nachtrag: Code-Review (2026-12-04)
+
+Entscheidung des Nutzers (zum Start, er schlief während des Reviews): „Wenn du im Code-Review also Probleme findest, setze die beste Empfehlung selbstständig um.“ Alle elf nachgeprüften Befunde umgesetzt:
+
+1. M – Das C#-Modell ordnete sich den Listen aus dem Cache zu, eine neue Tabelle blieb ohne Entity: `ClrModelManager` wartet vor dem Zuordnen auf den Abgleich. Behoben, Test `ModelFileLoadingTests.The_model_maps_the_schema_read_again_not_the_cached_lists`.
+2. M – Eine View, die Oracle beim nächsten Gebrauch still wieder gültig machte, zählte als Änderung: wie bei PL/SQL nur „wurde ungültig“. Behoben, Theorie in `SinceLastVisitTests`; Features und CHANGELOG nennen jetzt ungültige Views.
+3. M – Der Snapshot hatte kein Zeitlimit und lief nach dem Trennen weiter: fünf Minuten, Abbruch bei Trennen/neu verbinden. Behoben, Theorie `Reading_the_structure_gives_up_…`.
+4. K – „Gesehen“ war die Uhr beim Klick statt der Lesezeit: Änderungen dazwischen gingen verloren. Behoben (`ReadAt` des Snapshots), Asserts im ersten Service-Test.
+5. K – Zwei Schreibvorgänge des gesehenen Stands konnten sich überholen: nacheinander, mit dem Stand nach dem Warten. Behoben, ohne eigenen Test (Rennen nur im Code).
+6. K – Ein abgebrochener Abgleich (`SchemaRefreshResult.None`) ließ „wird neu gelesen“ stehen: jetzt „nicht neu gelesen“. Behoben, nur im Code (Abbruch während des Lesens im Test nicht nachgestellt).
+7. K – Berichte und Abos auf das Modell blieben nach dem Trennen: Trennen nimmt sie mit. Behoben, Test `A_disconnect_drops_the_report`.
+8. K – DDL, das vor dem Abgleich gebaut wird, nutzt Schlüssel aus dem Cache: im ADR unter „Folgen“ festgehalten (meist ein Oracle-Fehler beim Ausführen), nicht geändert.
+9. K – `IsComplete` ließ leere Namen und FKs mit ungleich vielen Spalten durch. Behoben, zwei Fälle in `SchemaStateStoreTests`.
+10. K – Kein Test für `SchemaAfterConnect` und den gescheiterten Abgleich: `After_connect_a_cached_schema_is_checked_first_once_per_connect`, `A_failed_check_keeps_the_cached_schema_and_compares_nothing` (dafür `TestApp.FailSchemaRead`).
+11. K – „Einmal je Verbinden“ hing an der Shell: jetzt `SinceLastVisitService.TryStart` (eins je App). Behoben, im Test aus 10 mit einer zweiten Shell.
+
+Neue Regeln: `clr-model.md` (Modell wartet auf den Abgleich), `ui-state.md` (Hintergrundarbeit je Verbinden).
