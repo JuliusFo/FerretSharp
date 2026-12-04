@@ -22,7 +22,7 @@ public interface IAgentDiagnostics
 
 /// <summary>A session of the database as agents see it: who and what, never from which machine or OS account.</summary>
 /// <param name="Sid">The session's id on its instance; <paramref name="BlockedBy"/> names another by it.</param>
-/// <param name="User">The database user.</param>
+/// <param name="User">The database user; one that names an OS account comes as <see cref="ExternalUser"/> (<see cref="DatabaseUser"/>).</param>
 /// <param name="Program">The client program, without the host Oracle adds (<c>sqlplus@host</c>) and without a folder.</param>
 /// <param name="Module">The module the client set, cut like <paramref name="Program"/> (OCI clients set the program).</param>
 /// <param name="Event">What it waits for; null while on CPU or idle.</param>
@@ -35,9 +35,27 @@ public sealed record AgentSession(
     public static AgentSession Of(ActiveSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return new(session.Sid, session.User, WithoutHost(session.Program), WithoutHost(session.Module), session.SqlId, session.Event, session.WaitClass,
+        return new(session.Sid, DatabaseUser(session.User), WithoutHost(session.Program), WithoutHost(session.Module), session.SqlId, session.Event, session.WaitClass,
             (long)session.InCall.TotalSeconds, session.BlockingSid, session.Active);
     }
+
+    /// <summary>What agents get in place of a database user that names an OS account (<see cref="IsExternal"/>).</summary>
+    public const string ExternalUser = "(external user)";
+
+    /// <summary>
+    /// Whether a database user (or parsing schema) is externally identified and so names an OS account: the prefix
+    /// <c>OPS$</c> (the default of <c>OS_AUTHENT_PREFIX</c>), a Kerberos principal (<c>jdoe@CORP.LOCAL</c>) or a Windows
+    /// account (<c>CORP\JDOE</c>). A database with another prefix is not recognised. The SQL of the agents' top list maps the
+    /// same names (<c>OracleServerLoadReader.ExternalUserSql</c>) – change both together.
+    /// </summary>
+    public static bool IsExternal(string? user) =>
+        user is not null && (user.StartsWith("OPS$", StringComparison.OrdinalIgnoreCase) || user.IndexOfAny(['@', '\\']) >= 0);
+
+    /// <summary>
+    /// The database user as agents see it: <see cref="ExternalUser"/> for one that names an OS account – the user decided agents
+    /// never see the OS user (2026-12-04, recommendation confirmed the same day).
+    /// </summary>
+    public static string? DatabaseUser(string? user) => IsExternal(user) ? ExternalUser : user;
 
     /// <summary>
     /// A program or module name without a folder (<c>C:\Users\…\App.exe</c>) and without the host Oracle appends

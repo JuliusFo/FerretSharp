@@ -266,39 +266,6 @@ public sealed class AgentDataToolsTests
         Assert.Contains("given twice", twice.Message, StringComparison.Ordinal); // review WP-99 M2: was "An item with the same key"
     }
 
-    /// <summary>
-    /// Review of WP-99 M4 (strict variant, proposal): where the user may read V$SESSION, V$SQL or the audit trail, a free query
-    /// would hand out machines, OS users and other statements' values – run_select is refused. Second pass: "not readable" is
-    /// asked again on every call (a grant takes effect while the connection is open), "readable" is kept only for the same
-    /// login (a reconnect with another user on the same read path asks again), and list_connections says so once known.
-    /// </summary>
-    [Fact]
-    public async Task Run_select_is_refused_where_the_user_may_read_the_session_views()
-    {
-        await OpenAsync(hidden: null);
-        var box = Box;
-        var probes = FerretSharp.Core.Oracle.OracleCatalogProbes.SessionViews.Count;
-
-        await box.RunSelectAsync("erp-dev", "SELECT 1 FROM DUAL", null, 1, Ct);
-        Assert.Equal(probes, _rows.Probes); // every view asked, none readable
-        Assert.True(Assert.Single(box.ListConnections()).RunSelect);
-
-        _rows.ReadsSessionViews = true; // GRANT SELECT_CATALOG_ROLE while the connection is open
-        var refused = await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 2 FROM DUAL", null, 1, Ct));
-        await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 3 FROM DUAL", null, 1, Ct));
-
-        Assert.Equal(AgentToolbox.SessionViewsRefusal, refused.Message);
-        Assert.Equal(probes + 1, _rows.Probes); // the first readable view answers, then it is known
-        Assert.False(Assert.Single(box.ListConnections()).RunSelect);
-        Assert.Equal("SELECT 1 FROM DUAL", _rows.Query?.Sql);
-
-        _rows.ReadsSessionViews = false; // reconnected as another user on the same read path
-        _open[0] = _open[0] with { Profile = _open[0].Profile with { User = "app_ro" } };
-        Assert.True(Assert.Single(box.ListConnections()).RunSelect);
-        await box.RunSelectAsync("erp-dev", "SELECT 4 FROM DUAL", null, 1, Ct);
-        Assert.Equal("SELECT 4 FROM DUAL", _rows.Query?.Sql);
-    }
-
     [Fact]
     public async Task Explain_plan_reads_no_row_and_so_runs_on_prod_too()
     {
@@ -360,21 +327,8 @@ public sealed class AgentDataToolsTests
             return Task.FromResult(42L);
         }
 
-        /// <summary>The connection's user may read the V$ views (the probes of run_select succeed).</summary>
-        public bool ReadsSessionViews { get; set; }
-
-        public int Probes { get; private set; }
-
         public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
         {
-            if (FerretSharp.Core.Oracle.OracleCatalogProbes.SessionViews.Contains(query.Sql))
-            {
-                Probes++;
-                return ReadsSessionViews
-                    ? Task.FromResult(new SqlPage([], [], false, TimeSpan.Zero))
-                    : Task.FromException<SqlPage>(new DatabaseException("table or view does not exist", "ORA-00942"));
-            }
-
             (Query, Take) = (query, take);
             return Task.FromResult(Sql ?? new SqlPage([], [], true, TimeSpan.Zero));
         }

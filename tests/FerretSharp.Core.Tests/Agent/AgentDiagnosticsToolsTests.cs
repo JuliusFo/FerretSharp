@@ -119,7 +119,7 @@ public sealed class AgentDiagnosticsToolsTests
 
         // Review of M4: the module filter runs on the module as the agent sees it, without host – never spelling out the machine.
         await _load.Received(1).ReadTopStatementsAsync(
-            TopStatementSort.BufferGetsPerExecution, new StatementFilter("app", "web") { ModuleWithoutHost = true }, AgentToolbox.MaxStatements, Arg.Any<CancellationToken>());
+            TopStatementSort.BufferGetsPerExecution, new StatementFilter("app", "web") { AsAgentsSee = true }, AgentToolbox.MaxStatements, Arg.Any<CancellationToken>());
         Assert.Contains("elapsed_per_execution", unknown.Message, StringComparison.Ordinal);
         Assert.Contains("cannot hold", host.Message, StringComparison.Ordinal);
     }
@@ -160,6 +160,33 @@ public sealed class AgentDiagnosticsToolsTests
     [InlineData("  ", null)]
     public void Program_and_module_lose_their_host_and_folder(string name, string? expected) =>
         Assert.Equal(expected, AgentSession.WithoutHost(name));
+
+    /// <summary>Decision of the user 2026-12-04: a database user that names an OS account reaches agents as "(external user)".</summary>
+    [Theory]
+    [InlineData("OPS$JDOE", AgentSession.ExternalUser)]
+    [InlineData("ops$jdoe", AgentSession.ExternalUser)]
+    [InlineData("JDOE@CORP.LOCAL", AgentSession.ExternalUser)]
+    [InlineData(@"CORP\JDOE", AgentSession.ExternalUser)]
+    [InlineData("APP_OPS$", "APP_OPS$")]
+    [InlineData("APP", "APP")]
+    [InlineData(null, null)]
+    public void A_database_user_naming_an_os_account_comes_as_external(string? user, string? expected) =>
+        Assert.Equal(expected, AgentSession.DatabaseUser(user));
+
+    /// <summary>Sessions and the schema of a top statement both pass through it.</summary>
+    [Fact]
+    public async Task Sessions_and_statements_of_an_external_user_do_not_name_it()
+    {
+        await OpenAsync();
+        _load.ReadTopStatementsAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([Row("a1", "SELECT 1 FROM dual") with { Info = new StatementInfo("a1", "SELECT 1 FROM dual", null, "OPS$JDOE") }]);
+        _load.ReadActiveSessionsAsync(Arg.Any<CancellationToken>()).Returns([AgentSession.Of(Session(12) with { User = "OPS$JDOE" })]);
+
+        var json = JsonSerializer.Serialize(await Box.ServerLoadAsync("erp", null, null, null, null, Ct));
+
+        Assert.DoesNotContain("JDOE", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("(external user)", json, StringComparison.Ordinal);
+    }
 
     /// <summary>An idle blocker (an open transaction) is not in the list of active sessions; it is read only if anyone waits.</summary>
     [Theory]

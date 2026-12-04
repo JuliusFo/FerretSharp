@@ -100,8 +100,8 @@ public sealed partial class AgentToolbox
     /// <summary>
     /// The first rows of a plain query (SELECT or WITH, one statement) on the agents' session. Not on Prod (a function in the
     /// query may write through an autonomous transaction, which no read-only snapshot holds back) and not on a connection that
-    /// hides columns (<see cref="RunSelectRefusal"/>). Not where the database user may read the V$ views either
-    /// (<see cref="ReadsSessionViewsAsync"/>).
+    /// hides columns (<see cref="RunSelectRefusal"/>). Also where the database user may read the V$ views or the audit trail
+    /// (decision of the user 2026-12-04: no extra user only for agents).
     /// </summary>
     public async Task<AgentRowSet> RunSelectAsync(
         string? connection, string? sql, IReadOnlyDictionary<string, object?>? binds, int limit, CancellationToken cancellationToken)
@@ -115,59 +115,8 @@ public sealed partial class AgentToolbox
         var text = Query(sql);
         var parameters = Parameters(binds);
         limit = Math.Clamp(limit, 1, MaxRows);
-        if (await ReadsSessionViewsAsync(rows, c.Profile, cancellationToken))
-        {
-            throw new AgentException(SessionViewsRefusal);
-        }
-
         var page = await rows.ReadSqlAsync(new QuerySpec(text, parameters), limit + 1, cancellationToken);
         return SqlRows("query", page, limit);
-    }
-
-    public const string SessionViewsRefusal =
-        "run_select is not available on this connection because its database user may read the V$ views or the audit trail: a free query would reach the "
-        + "machines and OS users of other sessions and the values in other sessions' statements. Use query_table, count, server_load and lock_waits.";
-
-    /// <summary>The database login whose user was found reading the session views (address and user; a reconnect may change both).</summary>
-    private sealed record SessionViewsReader(OracleAddress Address, string User);
-
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IAgentRows, SessionViewsReader> _readsSessionViews = new();
-
-    /// <summary>Whether <see cref="ReadsSessionViewsAsync"/> already found this connection's login reading them (no roundtrip).</summary>
-    private bool KnownToReadSessionViews(AgentConnection connection) =>
-        connection.Rows is { } rows && _readsSessionViews.TryGetValue(rows, out var known) && known == new SessionViewsReader(connection.Profile.Address, connection.Profile.User);
-
-    /// <summary>
-    /// Whether the connection's user may read <c>V$SESSION</c>, <c>V$SQL</c> or <c>UNIFIED_AUDIT_TRAIL</c> (<c>SELECT_CATALOG_ROLE</c>,
-    /// <c>SELECT ANY DICTIONARY</c>, <c>AUDIT_VIEWER</c>, a grant of its own): then <c>run_select</c> would hand out what the user
-    /// decided agents never see – OS user and machine of other sessions, values in other statements (review of WP-99 M4; strict
-    /// variant, proposal, not confirmed). Only "readable" is kept, for this address and user: the read path outlives a reconnect
-    /// with another user, and a grant takes effect while the connection is open (second pass of the review) – "not readable" is
-    /// asked again on every call, each caller on its own token.
-    /// </summary>
-    private async Task<bool> ReadsSessionViewsAsync(IAgentRows rows, ConnectionProfile profile, CancellationToken cancellationToken)
-    {
-        var login = new SessionViewsReader(profile.Address, profile.User);
-        if (_readsSessionViews.TryGetValue(rows, out var known) && known == login)
-        {
-            return true;
-        }
-
-        foreach (var sql in OracleCatalogProbes.SessionViews)
-        {
-            try
-            {
-                await rows.ReadSqlAsync(new QuerySpec(sql, []), 1, cancellationToken);
-                _readsSessionViews.AddOrUpdate(rows, login);
-                return true;
-            }
-            catch (DatabaseException ex) when (ex.IsAny(OracleErrorCodes.MissingRights))
-            {
-                // not readable: the next view
-            }
-        }
-
-        return false;
     }
 
     /// <summary>The rows of a plain query's page as an answer: at most <paramref name="limit"/>, values in the budget of one answer.</summary>
