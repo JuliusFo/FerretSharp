@@ -225,7 +225,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Data" xml:space="preserve">
-    <value>Rows as well: read and counted through filters, free queries, execution plans and your SQL scripts with a @param header. Agents read on a session of their own (ACTION "Agent") in a read-only snapshot – never in your transaction –, at most 500 rows per answer.</value>
+    <value>Rows as well: read and counted through filters, free queries, execution plans and your SQL scripts with a @param header. Agents read on a session of their own (ACTION "Agent") in a read-only snapshot, never in your transaction, at most 500 rows per answer.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
@@ -241,7 +241,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
-    <value>The statements of the app you attached on the App statements page only with their own switch under Settings › Agents – without string literals and comments, errors only as their ORA code.</value>
+    <value>An agent reads the statements of the app you attached on the App statements page only with their own switch under Settings › Agents – without string literals and comments, errors only as their ORA code.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_WindowTitle" xml:space="preserve">

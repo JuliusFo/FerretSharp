@@ -247,6 +247,12 @@ Auftrag des Nutzers (2026-12-04): „Bau die Hilfe-Seite für den MCP“ – nac
 - Links: im Dock „Agenten“ und unter Einstellungen › Agenten – dort nur mit verbundener Verbindung, der Link wechselt in den Explorer und öffnet die Hilfe: Das Dock gibt es nur neben den Tabs (`Shell.razor`), auf Seiten wie den Einstellungen nicht (im E2E gefunden: der erste Link öffnete nichts Sichtbares).
 - `AgentHelpTests`: Die Hilfe nennt jedes Werkzeug des Servers genau einmal (gegen `AgentTools.All`; dafür kennt `FerretSharp.UI.Tests` jetzt `FerretSharp.Mcp`, `InternalsVisibleTo`) – ein neues Werkzeug ohne Platz in der Hilfe scheitert dort; die Links führen zu Einstellungen und Dock. Gegenprobe: ein Werkzeug aus der Liste genommen → rot.
 
+## E2E (Testinstanz, eigener Container `ferret-e2e-help`, danach entfernt)
+- Echte Klicks, Deutsch: Einstellungen › Agenten › „Hilfe zu Agenten“ → Explorer mit der Hilfe im Dock; „Anfragen der Agenten zeigen“ → Dock „Agenten“, dort „Hilfe zu Agenten“ → zurück zur Hilfe. Ohne Verbindung öffnete der erste Link nichts Sichtbares (siehe oben, behoben).
+- Gefunden und behoben: Nach „Werkzeuge:“ fehlte das Leerzeichen (Razor schluckt Leerraum vor `@for`), ein Satz zu den App-Statements hatte kein Verb, im Englischen holperte „–,“.
+- Englisch nach dem Fix angesehen. Log beider Läufe ohne Warnungen und Fehler.
+- Nebenbei gesehen (vorher schon so): Das Hilfe-Dock bleibt über einen Neustart offen, das Thema fällt auf „SQL-Skripte“ zurück (`HelpTopic` wird nicht gespeichert).
+
 ## Vorschläge (nicht bestätigt)
 - Kein Link im Verbindungsdialog (die Hilfe läge hinter dem modalen Dialog), keine eigene Aktion in der Befehlspalette (die Frage „eigene Aktion oder gemeinsame ‚Hilfe…‘“ aus dem Backlog bleibt offen).
 - Ohne verbundene Verbindung kein Link in den Einstellungen.

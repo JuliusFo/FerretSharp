@@ -56,6 +56,6 @@
     private static RenderFragment ToolList(IReadOnlyList<string> tools) =>
         @<p class="help-tools">@HelpText.Agents_Tools @for (var i = 0; i < tools.Count; i++)
         {
-            @(i == 0 ? "" : ", ")<code>@tools[i]</code>
+            @(i == 0 ? " " : ", ")<code>@tools[i]</code>
         }</p>;
 }

@@ -184,7 +184,7 @@
     <value>Mit Schema und Daten, auch auf Prod: die teuersten Statements und die aktiven Sessions und wer auf wessen Sperre wartet. SQL kommt ohne seine Text-Literale und Kommentare, Sessions mit DB-User, Programm und Modul – nie OS-User oder Rechner. Der DB-User muss V$SQLSTATS, V$SQL und V$SESSION lesen dürfen.</value>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
-    <value>Die Statements der App, die du auf der Seite „Statements der App“ angehängt hast, nur mit dem eigenen Schalter unter Einstellungen › Agenten – ohne Text-Literale und Kommentare, Fehler nur als ORA-Code.</value>
+    <value>Die Statements der App, die du auf der Seite „Statements der App“ angehängt hast, liest ein Agent nur mit dem eigenen Schalter unter Einstellungen › Agenten – ohne Text-Literale und Kommentare, Fehler nur als ORA-Code.</value>
   </data>
   <data name="Agents_WindowTitle" xml:space="preserve">
     <value>Im Fenster handeln</value>
