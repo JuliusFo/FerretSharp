@@ -167,11 +167,14 @@ public partial class App : Application
         }
 
         builder.Services.AddSingleton(new ModelCache(paths.ModelCacheDirectory, modelHost, windowsUiCulture));
+        // The schema as read last per connection and what the user saw of it (WP-47); the settings are asked at each use.
+        builder.Services.AddSingleton(new FerretSharp.Core.Schema.SchemaStateStore(paths.SchemaCacheDirectory, settings));
         builder.Services.AddSingleton(new SqlHistoryStore(paths.SqlHistoryDirectory));
         builder.Services.AddSingleton(new ConditionHistoryStore(paths.ConditionHistoryDirectory));
         builder.Services.AddSingleton(new ComparisonStore(paths.ComparisonsFile));
         builder.Services.AddSingleton<SchemaCompareLoader>();
         builder.Services.AddSingleton<SchemaCompareService>();
+        builder.Services.AddSingleton<SinceLastVisitService>();
         // Filter presets (WP-37): one file for all connections.
         builder.Services.AddSingleton(new FilterPresetStore(paths.FilterPresetsFile));
         builder.Services.AddSingleton<FilterPresetService>();

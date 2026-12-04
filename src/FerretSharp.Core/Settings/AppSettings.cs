@@ -162,6 +162,18 @@ public sealed record AppSettings
     public bool AutoReconnect { get; init; }
 
     /// <summary>
+    /// Connecting fills the explorer from the schema read last time (WP-47, <see cref="Schema.SchemaStateStore"/>) and reads
+    /// the schema again in the background; meanwhile the explorer shows when that state is from. On by default.
+    /// </summary>
+    public bool SchemaFromCache { get; init; } = true;
+
+    /// <summary>
+    /// After connecting, the schema's structure is read in the background and compared with what the user saw last (WP-47):
+    /// "N changes since …" in the status bar, the changes in a dialog. On by default.
+    /// </summary>
+    public bool SinceLastVisit { get; init; } = true;
+
+    /// <summary>
     /// Seconds to wait for a row another session has locked before writing gives up with a lock conflict
     /// (<c>SELECT … FOR UPDATE WAIT n</c>, 1–60).
     /// </summary>

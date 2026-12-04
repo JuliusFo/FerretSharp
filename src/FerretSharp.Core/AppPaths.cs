@@ -53,6 +53,9 @@ public sealed class AppPaths
     /// <summary>What the IL scanner read from each assembly of a linked solution, one file per MVID (WP-40).</summary>
     public string CodeUsageCacheDirectory => Path.Combine(CacheRoot, "code-usage");
 
+    /// <summary>The schema of each connection as read last and what the user saw of it (WP-47), two files per connection.</summary>
+    public string SchemaCacheDirectory => Path.Combine(CacheRoot, "schema");
+
     /// <summary>The active work clone of each connection group and the recently chosen folders (WP-40).</summary>
     public string WorkClonesFile => Path.Combine(Root, "work-clones.json");
 

@@ -54,7 +54,61 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
     }
 
+    /// <summary>When the dictionary was read for what the cache holds now (also when it came from <see cref="Fill"/>).</summary>
     public DateTimeOffset? LoadedAt { get; private set; }
+
+    /// <summary>What the cache holds now, to keep for the next connect (WP-47); null before the first load.</summary>
+    public SchemaState? State { get; private set; }
+
+    /// <summary>
+    /// Set while the lists come from a state read earlier (<see cref="Fill"/>, WP-47): when that state was read. Null once
+    /// <see cref="LoadAsync(IProgress{string}?, CancellationToken)"/> read the schema.
+    /// </summary>
+    public DateTimeOffset? CachedAt { get; private set; }
+
+    /// <summary>The lists come from a state read earlier and are being checked against the database (<see cref="CachedAt"/>).</summary>
+    public bool IsFromCache => CachedAt is not null;
+
+    /// <summary>From the cache and the check against the database still runs (or has not started); false once it ended.</summary>
+    public bool IsChecking => IsFromCache && !_checked.Task.IsCompleted;
+
+    private TaskCompletionSource _checked = Done();
+
+    /// <summary>
+    /// Completes when the lists no longer wait for a check against the database: at once, unless they came from
+    /// <see cref="Fill"/>; then when the next load ended, read or failed (<see cref="EndCheck"/>). What builds on the
+    /// schema (DDL) waits for it (decision of the user, WP-47).
+    /// </summary>
+    public Task WhenCheckedAsync(CancellationToken cancellationToken) => _checked.Task.WaitAsync(cancellationToken);
+
+    /// <summary>Called with every state read from the database (WP-47: kept for the next connect); null for none.</summary>
+    public Func<SchemaState, CancellationToken, Task>? Loaded { get; set; }
+
+    /// <summary>
+    /// Shows a state read earlier (WP-47) without asking the database; <see cref="IsFromCache"/> until the next load. The
+    /// caller makes sure it is this schema's (<see cref="SchemaState.Owner"/>).
+    /// </summary>
+    public void Fill(SchemaState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (!string.Equals(state.Owner, Owner, StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"The state is of schema {state.Owner}, not {Owner}.", nameof(state));
+        }
+
+        Apply(state);
+        CachedAt = state.ReadAt;
+        if (_checked.Task.IsCompleted)
+        {
+            _checked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    /// <summary>
+    /// The check against the database ended without a new state (connection lost, cancelled): what waits for it goes on with
+    /// the lists as they are; <see cref="IsFromCache"/> stays, the next load ends it.
+    /// </summary>
+    public void EndCheck() => _checked.TrySetResult();
 
     public Task LoadAsync(CancellationToken cancellationToken) => LoadAsync(null, cancellationToken);
 
@@ -73,26 +127,48 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         var schemas = tables.Select(t => t.Owner).Prepend(Owner).Distinct(StringComparer.Ordinal).ToList();
         progress?.Report(TextFormat.Format(ConnectionText.Step_ReadingKeys, string.Join(", ", schemas)));
         var foreignKeys = (await reader.GetForeignKeysAsync(schemas, cancellationToken)).ToList();
+        var primaryKeys = await reader.GetPrimaryKeysAsync(schemas, cancellationToken);
+
+        var state = new SchemaState(Owner, DateTimeOffset.Now, tables, plSql, foreignKeys, primaryKeys);
+        Apply(state);
+        CachedAt = null;
+        _checked.TrySetResult();
+        if (Loaded is { } loaded)
+        {
+            await loaded(state, cancellationToken);
+        }
+    }
+
+    private static TaskCompletionSource Done()
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        done.SetResult();
+        return done;
+    }
+
+    private void Apply(SchemaState state)
+    {
         var primaryKeys = new Dictionary<TableRef, IReadOnlyList<string>>();
-        foreach (var key in await reader.GetPrimaryKeysAsync(schemas, cancellationToken))
+        foreach (var key in state.PrimaryKeys)
         {
             primaryKeys[key.Table] = key.Columns;
         }
 
-        Tables = tables;
-        _byRef = tables.ToDictionary(t => t.Ref);
-        PlSqlObjects = plSql;
-        _plSqlByRef = plSql.ToDictionary(o => o.Ref);
+        Tables = state.Tables;
+        _byRef = state.Tables.ToDictionary(t => t.Ref);
+        PlSqlObjects = state.PlSqlObjects;
+        _plSqlByRef = state.PlSqlObjects.ToDictionary(o => o.Ref);
         _primaryKeys = primaryKeys;
         lock (_foreignKeyLock)
         {
-            _declared = foreignKeys;
+            _declared = state.ForeignKeys;
             CombineForeignKeys();
         }
 
         _details = new ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>>();
         RefreshAuditTemplate();
-        LoadedAt = DateTimeOffset.Now;
+        LoadedAt = state.ReadAt;
+        State = state;
     }
 
     private void CombineForeignKeys()

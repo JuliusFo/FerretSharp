@@ -662,4 +662,18 @@
   <data name="Settings_AgentAppStatementsHint" xml:space="preserve">
     <value>Lets agents read the statements of the app you attached on the page “App statements” – each text without its string literals, errors only as their ORA code. Never the app's command line.</value>
   </data>
+  <data name="Settings_SchemaFromCache" xml:space="preserve">
+    <value>Show the schema from last time at once</value>
+    <comment>Setting label (WP-47).</comment>
+  </data>
+  <data name="Settings_SchemaFromCacheHint" xml:space="preserve">
+    <value>Connecting fills the explorer at once with the tables, views and PL/SQL read last time and reads the schema again in the background. Until then the explorer shows when that state is from, and DDL waits for it. A table's columns are always read from the database.</value>
+  </data>
+  <data name="Settings_SinceLastVisit" xml:space="preserve">
+    <value>Changes since your last visit</value>
+    <comment>Setting label (WP-47).</comment>
+  </data>
+  <data name="Settings_SinceLastVisitHint" xml:space="preserve">
+    <value>After connecting, the structure of the schema (tables, views, columns, constraints, indexes, PL/SQL) is read in the background on a session of its own and compared with what you saw last. If something changed, the status bar shows how many changes there are; they count until you look at them. With a C# model, new entries of the model report count too.</value>
+  </data>
 </root>
