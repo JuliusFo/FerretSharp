@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [Unreleased]
 
 ### Fixed
-- The query dock below the relationship diagram (*Selection*, *LINQ*, *SQL*, *Preview*) spans the whole width and reaches the bottom again in a table's *Relations* tab; it stopped at 1100 px and 26 px above the status bar.
+- The query dock below the relationship diagram (*Selection*, *LINQ*, *SQL*, *Preview*) spans the whole width and reaches the bottom of a table's *Relations* tab, as 3.74.0 described; it stopped at 1100 px, 26 px above the bottom. The tables under *Selection* and the view under *SQL* lose their extra space below and their 1100 px limit as well.
 
 ## [3.74.0] - 2026-12-04
 
