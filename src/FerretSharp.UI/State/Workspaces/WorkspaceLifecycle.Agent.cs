@@ -6,6 +6,7 @@ using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Resources;
+using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
 
@@ -20,6 +21,20 @@ public sealed record AgentProposalView(AgentProposal Proposal, string Connection
 /// </summary>
 public sealed partial class WorkspaceLifecycle
 {
+    /// <summary>
+    /// How long reading the rows of an accepted proposal may take (review of WP-99 M3: over a silent VPN it held the
+    /// workspace's session without end). Proposal (not confirmed).
+    /// </summary>
+    public static readonly TimeSpan AgentProposalReadTime = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// After the user answered a proposal, the next one waits this long (review of WP-99 M3: an agent could put the dialog up
+    /// again at once, until a click went to the wrong button). Proposal (not confirmed).
+    /// </summary>
+    public static readonly TimeSpan AgentProposalPause = TimeSpan.FromSeconds(10);
+
+    private DateTimeOffset? _agentProposalAnswered;
+
     /// <summary>The proposal the dialog shows; one at a time.</summary>
     public AgentProposalView? AgentProposal { get; private set; }
 
@@ -46,6 +61,13 @@ public sealed partial class WorkspaceLifecycle
         {
             request.Refuse(ex.Message);
         }
+        catch (Exception ex)
+        {
+            // Taken, the request must be answered: the tool would wait until its time limit (review of WP-99 M3). No details for
+            // the agent – they go to the model's provider.
+            logger.LogError(ex, "An agent's request to the window failed");
+            request.Refuse("FerretSharp could not carry out the request in the window; look there before trying again.");
+        }
     }
 
     private string OpenAgentTable(AgentTableRequest request)
@@ -55,7 +77,7 @@ public sealed partial class WorkspaceLifecycle
         var summary = schema.Find(request.Table) ?? throw new AgentException($"{request.Table} is not in the schema the window has loaded.");
         var tab = new TableTab(workspace.WorkspaceId, summary)
         {
-            AppliedFilters = request.Filters, Sorts = request.Sorts, Visited = true, FitToStructure = true, FromAgent = true,
+            AppliedFilters = request.Filters, Sorts = request.Sorts, FitToStructure = true, FromAgent = true,
         };
         tab.SetFilterRows(request.Filters);
         shell.OpenForAgent(workspace, tab);
@@ -68,8 +90,8 @@ public sealed partial class WorkspaceLifecycle
     {
         var (scope, workspace, _) = AgentTarget(request.ConnectionId);
         CheckAgentTabs();
-        var title = Workspace.FirstFreeName("Agent ", workspace.Tabs.OfType<SqlTab>().Select(t => t.Title));
-        shell.OpenForAgent(workspace, new SqlTab(workspace.WorkspaceId, title) { Text = request.Sql, Visited = true, FromAgent = true });
+        var title = Workspace.FirstFreeName(ShellText.Agent_SqlTabPrefix + " ", workspace.Tabs.OfType<SqlTab>().Select(t => t.Title));
+        shell.OpenForAgent(workspace, new SqlTab(workspace.WorkspaceId, title) { Text = request.Sql, FromAgent = true });
         shell.Notify(TextFormat.Format(ShellText.Agent_OpenedSql, scope.Active.Profile?.Name ?? "", title));
         return $"Put the SQL into the new editor tab \"{title}\" of the workspace \"{WorkspaceName(workspace.WorkspaceId)}\"{Where(scope)}; nothing ran. The user is told and looks when they want to.";
     }
@@ -77,7 +99,7 @@ public sealed partial class WorkspaceLifecycle
     private string ShowAgentProposal(AgentProposal proposal)
     {
         var (scope, workspace, _) = AgentTarget(proposal.ConnectionId);
-        if (scope.Active.Profile?.Kind == ConnectionKind.Prod)
+        if (AgentProfile(scope)?.Kind == ConnectionKind.Prod)
         {
             throw new AgentException("propose_changes is not available on Prod connections.");
         }
@@ -85,6 +107,11 @@ public sealed partial class WorkspaceLifecycle
         if (AgentProposal is not null)
         {
             throw new AgentException("Another proposal is waiting for the user's answer; propose again after it.");
+        }
+
+        if (_agentProposalAnswered is { } answered && _time.GetUtcNow() - answered < AgentProposalPause)
+        {
+            throw new AgentException($"The user answered a proposal moments ago; propose again in {AgentProposalPause.TotalSeconds:0} seconds at the earliest.");
         }
 
         // English for the agent: the answer is built on the UI thread, in the user's language otherwise (E2E M3).
@@ -108,12 +135,14 @@ public sealed partial class WorkspaceLifecycle
     public void RejectAgentProposal()
     {
         AgentProposal = null;
+        _agentProposalAnswered = _time.GetUtcNow();
         shell.NotifyChanged();
     }
 
     /// <summary>
-    /// The user accepted: the rows of updates and deletes are read on the workspace's session, the table's tab is opened, and the
-    /// changes become its pending changes – all or none (a value the grid would refuse, a row that is gone: nothing changes).
+    /// The user accepted: the rows of updates and deletes are read on the workspace's session (shown in the status bar with
+    /// "Cancel", at most <see cref="AgentProposalReadTime"/>), the table's tab is opened, and the changes become its pending
+    /// changes – all or none (a value the grid would refuse, a row that is gone: nothing changes, nothing to undo).
     /// </summary>
     public async Task AcceptAgentProposalAsync()
     {
@@ -123,6 +152,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         AgentProposal = null;
+        _agentProposalAnswered = _time.GetUtcNow();
         shell.NotifyChanged();
         var workspaceId = view.WorkspaceId;
         var proposal = view.Proposal;
@@ -132,34 +162,43 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
-        if (ProposalRefusal(workspaceId) is { } why || schema.Find(proposal.Table) is not { } summary)
+        if (AcceptRefusal(scope, workspaceId) is { } why || schema.Find(proposal.Table) is not { } summary)
         {
-            shell.Notify(ShellText.AgentProposal_NotApplied, [ProposalRefusal(workspaceId) ?? TextFormat.Format(ShellText.Link_TableMissing, proposal.Table.Name, schema.Owner)]);
+            shell.Notify(ShellText.AgentProposal_NotApplied, [AcceptRefusal(scope, workspaceId) ?? TextFormat.Format(ShellText.Link_TableMissing, proposal.Table.Name, schema.Owner)]);
             return;
         }
 
-        var read = await shell.RunDbAsync(logger, scope.Active, async () =>
+        using var limit = new CancellationTokenSource(AgentProposalReadTime, _time);
+        var read = await shell.RunInBackgroundAsync(
+            logger, scope.Active, TextFormat.Format(ShellText.AgentProposal_ReadingLabel, summary.DisplayName), proposal.Rows.Count(r => r.Key is not null),
+            ShellText.AgentProposal_ReadingTitle, workspaceId, async (_, cancel) =>
+            {
+                using var both = CancellationTokenSource.CreateLinkedTokenSource(cancel, limit.Token);
+                return await ReadProposalRowsAsync(scope, workspaceId, schema, summary, proposal, both.Token);
+            });
+        if (read.Cancelled)
         {
-            var details = await schema.GetDetailsAsync(summary, CancellationToken.None);
-            var keyColumns = proposal.KeyColumns.Select(details.IndexOf).ToList();
-            var keys = proposal.Rows.Where(r => r.Key is not null)
-                .Select(r => (IReadOnlyList<object>)[.. r.Key!.Select((text, i) => OracleTypeMapper.Parse(details.Columns[keyColumns[i]], text).Value!)])
-                .ToList();
-            IReadOnlyList<RowData> rows = keys.Count == 0
-                ? []
-                : await (await scope.Workspaces.GetDataAsync(workspaceId, CancellationToken.None))
-                    .ReadByKeysAsync(details, keyColumns, keys, wholeLobs: false, maxRows: keys.Count + 1, CancellationToken.None);
-            return (details, keyColumns, rows);
-        });
-        if (read.Cancelled || !shell.ShowFailure(read))
+            shell.Notify(ShellText.AgentProposal_NotApplied, [limit.IsCancellationRequested
+                ? TextFormat.Format(ShellText.AgentProposal_TookTooLong, AgentProposalReadTime.TotalSeconds.ToString("0", System.Globalization.CultureInfo.CurrentCulture))
+                : ShellText.AgentProposal_Cancelled]);
+            return;
+        }
+
+        if (!shell.ShowFailure(read))
         {
             return;
         }
 
-        var (details, keyColumns, found) = read.Value;
+        var (details, keyColumns, found, missing) = read.Value!;
+        if (missing is not null)
+        {
+            shell.Notify(ShellText.AgentProposal_NotApplied, [TextFormat.Format(ShellText.AgentProposal_ColumnGone, missing)]);
+            return;
+        }
 
-        // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (ui-state.md).
-        if (ProposalRefusal(workspaceId) is { } nowWhy)
+        // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (ui-state.md), and
+        // the connection's switch may have been turned off.
+        if (AcceptRefusal(scope, workspaceId) is { } nowWhy)
         {
             shell.Notify(ShellText.AgentProposal_NotApplied, [nowWhy]);
             return;
@@ -177,18 +216,65 @@ public sealed partial class WorkspaceLifecycle
         }
 
         var tracker = tab.Changes ??= new ChangeTracker(details);
-        var problems = Apply(tracker, details, proposal, keyColumns, found);
+        var problems = tracker.AllOrNone(t => Apply(t, details, proposal, keyColumns, found));
+        shell.RequestTabCommand(tab, TabCommand.Reload); // the grid lays the pending changes over its rows, new ones on top
         if (problems.Count > 0)
         {
-            tracker.DiscardPending(); // all or none: the workspace had no pending changes before
-            shell.RequestTabCommand(tab, TabCommand.Reload);
             shell.Notify(ShellText.AgentProposal_NotApplied, [.. problems.Take(10)]);
             return;
         }
 
-        shell.RequestTabCommand(tab, TabCommand.Reload); // the grid lays the pending changes over its rows, new ones on top
         shell.NotifyChanged();
         shell.Notify(TextFormat.Plural(proposal.Rows.Count, ShellText.AgentProposal_AppliedOne, ShellText.AgentProposal_AppliedOther, summary.DisplayName));
+    }
+
+    /// <summary>What reading the rows of a proposal found; <c>Missing</c> names a column the table no longer has.</summary>
+    private sealed record ProposalRows(TableDetails Details, IReadOnlyList<int> KeyColumns, IReadOnlyList<RowData> Found, string? Missing);
+
+    private static async Task<ProposalRows> ReadProposalRowsAsync(
+        ConnectionScope scope, Guid workspaceId, SchemaCache schema, TableSummary summary, AgentProposal proposal, CancellationToken cancellationToken)
+    {
+        var details = await schema.GetDetailsAsync(summary, cancellationToken);
+
+        // The proposal was checked against the structure then: a column dropped since would fail half-way (review of WP-99 M3).
+        var missing = proposal.KeyColumns.Concat(proposal.Rows.SelectMany(r => r.Values.Select(v => v.Column))).FirstOrDefault(c => details.IndexOf(c) < 0);
+        if (missing is not null)
+        {
+            return new ProposalRows(details, [], [], missing);
+        }
+
+        var keyColumns = proposal.KeyColumns.Select(details.IndexOf).ToList();
+        var keys = proposal.Rows.Where(r => r.Key is not null)
+            .Select(r => KeyOf(details, keyColumns, r.Key!))
+            .Where(k => k is not null)
+            .Select(k => (IReadOnlyList<object>)[.. k!.Select(v => v!)])
+            .ToList();
+        IReadOnlyList<RowData> rows = keys.Count == 0
+            ? []
+            : await (await scope.Workspaces.GetDataAsync(workspaceId, cancellationToken))
+                .ReadByKeysAsync(details, keyColumns, keys, wholeLobs: false, maxRows: keys.Count + 1, cancellationToken);
+        return new ProposalRows(details, keyColumns, rows, null);
+    }
+
+    /// <summary>
+    /// A key the agent typed as a read returns it – CHAR blank-padded, a time as the column stores it (<see cref="WrittenKey.AsRead"/>;
+    /// review of WP-99 M3: a CHAR(n) key never matched); null if a value no longer fits its column.
+    /// </summary>
+    private static List<object?>? KeyOf(TableDetails details, IReadOnlyList<int> keyColumns, IReadOnlyList<string> texts)
+    {
+        var key = new List<object?>(texts.Count);
+        for (var i = 0; i < texts.Count; i++)
+        {
+            var column = details.Columns[keyColumns[i]];
+            if (OracleTypeMapper.Parse(column, texts[i]) is not { IsValid: true, Value: { } value })
+            {
+                return null;
+            }
+
+            key.Add(WrittenKey.AsRead(column, value));
+        }
+
+        return key;
     }
 
     private enum Block { Locked, Busy, Pending }
@@ -209,6 +295,13 @@ public sealed partial class WorkspaceLifecycle
         _ => null,
     };
 
+    /// <summary>
+    /// Why an accepted proposal cannot become pending now, for the user: the connection no longer lets agents act in the window
+    /// or became Prod (in its dialog, while the proposal waited – review of WP-99 M3), or the workspace is not ready.
+    /// </summary>
+    private string? AcceptRefusal(ConnectionScope scope, Guid workspaceId) =>
+        AgentProfile(scope) is not { AgentUi: true, Kind: not ConnectionKind.Prod } ? ShellText.AgentProposal_Withdrawn : ProposalRefusal(workspaceId);
+
     /// <summary>The proposal as pending changes of <paramref name="tracker"/>, as the grid makes them; what failed, by row.</summary>
     private static List<string> Apply(
         ChangeTracker tracker, TableDetails details, AgentProposal proposal, IReadOnlyList<int> keyColumns, IReadOnlyList<RowData> found)
@@ -220,8 +313,10 @@ public sealed partial class WorkspaceLifecycle
             RowData? current = null;
             if (row.Key is not null)
             {
-                var key = row.Key.Select((text, i) => OracleTypeMapper.Parse(details.Columns[keyColumns[i]], text).Value).ToList();
-                var matches = found.Where(r => keyColumns.Select((c, i) => OracleTypeMapper.ValuesEqual(r.Values[c], key[i])).All(x => x)).ToList();
+                var key = KeyOf(details, keyColumns, row.Key);
+                var matches = key is null
+                    ? []
+                    : found.Where(r => keyColumns.Select((c, i) => OracleTypeMapper.ValuesEqual(r.Values[c], key[i])).All(x => x)).ToList();
                 if (matches.Count != 1)
                 {
                     problems.Add(TextFormat.Format(ShellText.AgentProposal_RowGone, keyText));
@@ -265,12 +360,24 @@ public sealed partial class WorkspaceLifecycle
         }
     }
 
+    /// <summary>
+    /// The connection's profile as the agent tools see it – the stricter of the open and the saved one
+    /// (<see cref="AgentConnections.Effective"/>): what the user tightened in the dialog applies to requests already on their way.
+    /// </summary>
+    private ConnectionProfile? AgentProfile(ConnectionScope scope) =>
+        scope.Active.Profile is { } open ? AgentConnections.Effective(open, connections) : null;
+
     /// <summary>The connection's active workspace and schema for an agent's request; refused if it is not there.</summary>
     private (ConnectionScope Scope, WorkspaceTabs Workspace, SchemaCache Schema) AgentTarget(Guid connectionId)
     {
         if (hub.Find(connectionId) is not { } scope || !scope.Active.IsConnected || scope.Active.Schema is not { } schema)
         {
             throw new AgentException("The connection is no longer connected in the window.");
+        }
+
+        if (AgentProfile(scope) is not { AgentUi: true })
+        {
+            throw new AgentException("The connection no longer lets agents act in the window.");
         }
 
         return shell.ActiveWorkspaceOf(connectionId) is { } workspace

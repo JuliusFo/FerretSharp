@@ -17,18 +17,7 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
             .Where(scope => scope.Active.Profile is not null)
             .Select(scope =>
             {
-                var profile = scope.Active.Profile!;
-                var stored = saved.Profiles.FirstOrDefault(p => p.Id == profile.Id);
-                profile = profile with
-                {
-                    AgentAccess = Access(profile, stored),
-                    AgentHiddenColumns = AgentHiddenColumns.Union(profile.AgentHiddenColumns, stored?.AgentHiddenColumns),
-                    // Acting in the window (WP-99 M3) only while both allow it and the connection is released at all.
-                    AgentUi = profile.AgentUi && stored?.AgentUi == true && Access(profile, stored) != AgentAccess.Off,
-                    // Saved as Prod while the session waits for reconnecting: the agent tools treat it as Prod at once (no
-                    // run_select; E2E WP-99 M2).
-                    Kind = stored?.Kind == ConnectionKind.Prod ? ConnectionKind.Prod : profile.Kind,
-                };
+                var profile = Effective(scope.Active.Profile!, saved);
                 return new AgentConnection(
                     profile,
                     scope.Active.IsConnected ? scope.Active.Schema : null,
@@ -39,6 +28,27 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
                     scope.Active.IsConnected ? scope.Active.AgentRows : null);
             }),
     ];
+
+    /// <summary>
+    /// The profile agents see for an open connection: the stricter of the open and the saved one (<see cref="Access"/>). The
+    /// window checks it again when it acts for an agent (review of WP-99 M3: a switch withdrawn while a proposal waited).
+    /// </summary>
+    public static ConnectionProfile Effective(ConnectionProfile open, ConnectionManager saved)
+    {
+        ArgumentNullException.ThrowIfNull(open);
+        ArgumentNullException.ThrowIfNull(saved);
+        var stored = saved.Profiles.FirstOrDefault(p => p.Id == open.Id);
+        return open with
+        {
+            AgentAccess = Access(open, stored),
+            AgentHiddenColumns = AgentHiddenColumns.Union(open.AgentHiddenColumns, stored?.AgentHiddenColumns),
+            // Acting in the window (WP-99 M3) only while both allow it and the connection is released at all.
+            AgentUi = open.AgentUi && stored?.AgentUi == true && Access(open, stored) != AgentAccess.Off,
+            // Saved as Prod while the session waits for reconnecting: the agent tools treat it as Prod at once (no
+            // run_select; E2E WP-99 M2).
+            Kind = stored?.Kind == ConnectionKind.Prod ? ConnectionKind.Prod : open.Kind,
+        };
+    }
 
     /// <summary>
     /// The lower of the open and the saved release: an open connection keeps the profile it connected with when the session

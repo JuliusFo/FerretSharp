@@ -1461,4 +1461,25 @@
   <data name="Agents_ActsInWindow" xml:space="preserve">
     <value>handelt im Fenster</value>
   </data>
+  <data name="Agent_SqlTabPrefix" xml:space="preserve">
+    <value>Agent</value>
+  </data>
+  <data name="AgentProposal_ReadingLabel" xml:space="preserve">
+    <value>Vorschlag des Agenten: {0}</value>
+  </data>
+  <data name="AgentProposal_ReadingTitle" xml:space="preserve">
+    <value>Liest die Zeilen eines Agenten-Vorschlags über die Session des Workspaces</value>
+  </data>
+  <data name="AgentProposal_TookTooLong" xml:space="preserve">
+    <value>Das Lesen der Zeilen dauerte länger als {0} s.</value>
+  </data>
+  <data name="AgentProposal_Cancelled" xml:space="preserve">
+    <value>Das Lesen der Zeilen wurde abgebrochen.</value>
+  </data>
+  <data name="AgentProposal_Withdrawn" xml:space="preserve">
+    <value>Die Verbindung lässt Agenten nicht mehr im Fenster handeln.</value>
+  </data>
+  <data name="AgentProposal_ColumnGone" xml:space="preserve">
+    <value>Die Tabelle hat keine Spalte {0} mehr.</value>
+  </data>
 </root>

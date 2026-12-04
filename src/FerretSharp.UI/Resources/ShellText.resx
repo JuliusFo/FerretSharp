@@ -1769,4 +1769,28 @@
   <data name="Agents_ActsInWindow" xml:space="preserve">
     <value>acts in the window</value>
   </data>
+  <data name="Agent_SqlTabPrefix" xml:space="preserve">
+    <value>Agent</value>
+  </data>
+  <data name="AgentProposal_ReadingLabel" xml:space="preserve">
+    <value>Agent's proposal: {0}</value>
+    <comment>{0}: the table</comment>
+  </data>
+  <data name="AgentProposal_ReadingTitle" xml:space="preserve">
+    <value>Reading the rows of an agent's proposal on the workspace's session</value>
+  </data>
+  <data name="AgentProposal_TookTooLong" xml:space="preserve">
+    <value>Reading the rows took longer than {0} s.</value>
+    <comment>{0}: seconds</comment>
+  </data>
+  <data name="AgentProposal_Cancelled" xml:space="preserve">
+    <value>Reading the rows was cancelled.</value>
+  </data>
+  <data name="AgentProposal_Withdrawn" xml:space="preserve">
+    <value>The connection no longer lets agents act in the window.</value>
+  </data>
+  <data name="AgentProposal_ColumnGone" xml:space="preserve">
+    <value>The table has no column {0} any more.</value>
+    <comment>{0}: the column</comment>
+  </data>
 </root>

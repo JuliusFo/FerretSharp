@@ -8,7 +8,7 @@
         {
             <button class="btn" @onclick="OnSecondary">@SecondaryLabel</button>
         }
-        <button class="btn @(Danger ? "danger-solid" : "primary")" @onclick="OnConfirm">@ConfirmLabel</button>
+        <button class="btn @(Danger ? "danger-solid" : "primary")" disabled="@ConfirmDisabled" @onclick="OnConfirm">@ConfirmLabel</button>
     </footer>
 </ModalFrame>
 
@@ -37,6 +37,10 @@
 
     [Parameter]
     public bool Danger { get; set; }
+
+    /// <summary>Confirming is not possible yet (an agent's proposal: the first moment after it appeared, WP-99 M3).</summary>
+    [Parameter]
+    public bool ConfirmDisabled { get; set; }
 
     [Parameter]
     public EventCallback OnConfirm { get; set; }

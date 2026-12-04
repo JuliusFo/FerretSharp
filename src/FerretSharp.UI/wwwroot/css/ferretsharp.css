@@ -2511,6 +2511,8 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .agent-reason { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; padding: 6px 8px; margin: 4px 0 10px; border-left: 3px solid var(--accent); background: var(--surface-2); }
 .agent-proposal { max-height: 340px; overflow: auto; }
 .agent-proposal td { vertical-align: top; overflow-wrap: break-word; }
+.agent-proposal .agent-value { white-space: pre-wrap; }
+.agent-proposal .null { font-style: italic; color: var(--muted); }
 .agent-proposal td:first-child { width: 1%; white-space: nowrap; }
 .agent-proposal .proposal-delete td:first-child { color: var(--danger); }
 .agent-proposal .proposal-insert td:first-child { color: var(--accent); }
