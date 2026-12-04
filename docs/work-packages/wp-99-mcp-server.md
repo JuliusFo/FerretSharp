@@ -183,3 +183,30 @@ Separater Reviewer über `922eca61..321b9e0c`, elf Befunde (4 M, 7 K), alle nach
   - D. K – Protokoll und Regel fehlten in den Fix-Commits: mit diesem Nachtrag.
 - Nicht geändert, Frage an den Nutzer: `run_script` auf Prod führt auch Skripte aus Gruppen- und allgemeinen Ordnern aus; eine Funktion mit autonomer Transaktion darin könnte schreiben. Mittelweg wäre: auf Prod nur der persönliche Ordner.
 - E2E nach den Fixes (Port 9347): Dialog zeigt `NAME = NULL` gerade und `KUERZEL = NULL` kursiv, zweizeiligen Wert in zwei Zeilen; Bidi-Wert abgelehnt (`U+202E`); echter Klick auf „Als ausstehend übernehmen“: 2 ausstehend, 0 geschrieben.
+
+# Meilenstein M4: Diagnose
+
+Branch `wp/99-mcp-m4`, gestapelt auf `wp/99-mcp-m3` (PR gegen den M3-Branch; Entscheidung des Nutzers 2026-12-04).
+
+## Planung
+- Entschieden mit den acht Empfehlungen vom 2026-12-04 (Abschnitt „Meilenstein M3“, Planung, Punkte 5 und 6): `server_load`/`lock_waits` brauchen „Schema und Daten“, gehen auch auf Prod, SQL immer über `SqlRedaction.WithoutLiterals`, Sessions mit DB-User, Programm und Modul – ohne OS-User und Rechner. `app_statements` nur mit eigenem Schalter in Einstellungen › Agenten („Statements der App für Agenten“, Standard aus), nur für Apps, an die der Nutzer sich gehängt hat, SQL ohne Literale.
+
+## Gebaut
+- **Core:**
+  - `IServerLoadReader.ReadBlockingSessionsAsync` (`BlockingSessionsSql`): Sessions dieser Instanz, die eine andere aufhalten (`BLOCKING_INSTANCE` = eigene Instanz), auch untätige – die Liste der aktiven Sessions zeigt einen Blocker mit offener Transaktion nicht. `ActiveSession.Active` (Standard true), `OnCpu` nur für aktive.
+  - `IAgentDiagnostics` (Core.Agent) mit drei Methoden: `ReadTopStatementsAsync`, `ReadActiveSessionsAsync`, `ReadBlockingSessionsAsync`; Sessions als `AgentSession` (Sid, User, Program, Module, SqlId, Event, WaitClass, Seconds, BlockedBy, InCall) – ohne `OsUser`, `Machine`, `ClientInfo`, `Serial`. Programm und Modul ohne den Rechner, den Oracle anhängt (`sqlplus@host (TNS V1-V3)` → `sqlplus (TNS V1-V3)`), und ohne Ordner (`AgentSession.WithoutHost`).
+  - `AgentDiagnostics` (Core.Connections, internal) über die Agenten-Session (`ReadSession.ReadServerLoadAsync`, kein neuer Snapshot – V$-Views sind keine Zeilen der Datenbank), setzt die Session bei Abbruch zurück wie `AgentRows`; `ActiveConnection.AgentDiagnostics`, `AgentConnection.Diagnostics`.
+  - `AgentToolbox.Diagnostics`: `ServerLoadAsync` (Top-Statements seit dem Laden nach zwölf Sortierungen, Filter nach Schema und Modul, plus aktive Sessions), `LockWaitsAsync` (Wartende mit `BlockedBy` und ihre Blocker; Blocker nur gelesen, wenn jemand wartet), `AppStatements` (Sortierung Zeit, Anzahl, Durchschnitt, Maximum, Zeilen). Texte über `StatementText` (`WithoutLiterals`, dann `Redact`, höchstens 4000 Zeichen), Fehler der App nur als ORA-/PLS-/TNS-Code. Fehlende Rechte auf die V$-Views → Meldung mit `SELECT_CATALOG_ROLE`.
+  - `IAgentAppTrace` und `AgentAppRecording` (Name der App, nie die Befehlszeile; Id der Verbindung – dem Agenten nur genannt, wenn sie offen und freigegeben ist).
+  - `AppSettings.AgentAppStatements` (Standard aus).
+- **`FerretSharp.Mcp`:** drei Werkzeuge `server_load`, `lock_waits`, `app_statements` (lesend); die Anweisungen an den Agenten nennen sie und dass SQL-Texte und Session-Namen fremder Text sind.
+- **UI:** Einstellungen › Agenten: Schalter „Statements der App für Agenten“ mit Hinweis (`SettingKey.AgentAppStatements`); `AgentAppTrace` über `AppTraceService` und die Einstellungen; `AgentConnections` reicht `AgentDiagnostics` durch.
+- **Tests:** `AgentDiagnosticsToolsTests` (Freigabe, Prod mit ausgeblendeten Spalten, Texte ohne Literale auch bei gekürztem Literal, q-Quote, `IDENTIFIED BY`, Sortierung/Filter/Grenze, fehlende Rechte, Session ohne Rechner und OS-User, `WithoutHost`, Sperren mit untätigem Blocker, Schalter und angehängte App, Statements der App sortiert, ohne Literale und Fehlertext, Verbindung nur wenn freigegeben), `ReadOnlyTests.The_agent_tools_read_the_server_load_only_through_three_reads_without_machine_or_os_user` und die Methodenliste von `IServerLoadReader`, `ReadSessionTests` (Abbruch setzt die Session auch beim Lesen der Last zurück), `ServerLoadTests.A_lock_wait_names_its_blocker_and_an_idle_blocker_is_found` (Integration), Fälle in `FerretMcpServerTests`, `SettingsStoreTests`, `AgentConnectionsTests`.
+
+## Vorschläge (nicht bestätigt)
+- Grenzen: höchstens 50 Statements (Standard 20), 100 Sessions, 4000 Zeichen je Text.
+- Programm und Modul ohne Rechner und Ordner: Oracle hängt bei OCI-Clients den Rechner an (`sqlplus@host`), und Modul ist dort das Programm – sonst käme der Rechner, den der Nutzer ausgeschlossen hat, über diesen Weg doch. `Serial#` fehlt auch (für den Agenten ohne Nutzen).
+- `server_load` und `lock_waits` auch mit ausgeblendeten Spalten: Sie lesen keine Zeile, und Texte tragen keine Text-Literale. Zahlen-Literale bleiben (wie im Log auf Prod).
+- Fehler der App nur als Code: Ein Text aus `RAISE_APPLICATION_ERROR` kann Werte tragen.
+- Die Verbindung der App wird dem Agenten nur genannt, wenn sie offen und freigegeben ist; die Statements selbst hängen nur am Schalter.
+- `lock_waits` sieht nur Sessions der eigenen Instanz (RAC: `BLOCKING_INSTANCE`), wie die Serverlast-Seite.

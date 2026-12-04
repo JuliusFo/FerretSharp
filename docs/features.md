@@ -380,8 +380,12 @@ changes, and a new build is picked up automatically:
   dialog and the agent can open a table with filters in a new tab, put SQL into a new editor tab without running it, and
   propose changes: a dialog lists them with the agent's reason, *Reject* is the default, and only *Accept as pending*
   makes them pending changes of the table's tab – writing and commit stay yours. Never on Production, never in a locked
-  workspace or over pending changes of your own; tabs an agent opened carry a small robot, at most five at a time. It
-  reaches FerretSharp through
+  workspace or over pending changes of your own; tabs an agent opened carry a small robot, at most five at a time. With
+  *Schema and data* the agent can also ask what loads the server – the top statements since loading and the sessions in
+  a call – and who waits for whose lock, also on Production: SQL text without its string literals, sessions with
+  database user, program and module, never OS user or machine. Turn on *App statements for agents* in *Settings › Agents*
+  and it also reads the statements of the app you attached on the *App statements* page (errors only as their ORA code).
+  It reaches FerretSharp through
   `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
   how many agents are connected.
 
