@@ -175,13 +175,13 @@
     <value>Dazu Zeilen: über Filter gelesen und gezählt, freie Abfragen, Ausführungspläne und deine SQL-Skripte mit @param-Kopf. Agenten lesen auf einer eigenen Session (ACTION „Agent“) in einem Read-only-Snapshot – nie in deiner Transaktion –, höchstens 500 Zeilen je Antwort.</value>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
-    <value>Freie Abfragen laufen nie auf Prod, nie mit ausgeblendeten Spalten und nie, wo der DB-User V$SESSION, V$SQL oder das Audit-Trail lesen darf – sie kämen an Rechner und Werte anderer Sessions. Skripte laufen auch auf Prod.</value>
+    <value>Freie Abfragen laufen nie auf Prod und nie mit ausgeblendeten Spalten; sie lesen, was der DB-User lesen darf, auch die V$-Views. Skripte laufen auch auf Prod.</value>
   </data>
   <data name="Agents_DiagnosisTitle" xml:space="preserve">
     <value>Diagnose</value>
   </data>
   <data name="Agents_Diagnosis" xml:space="preserve">
-    <value>Mit Schema und Daten, auch auf Prod: die teuersten Statements und die aktiven Sessions und wer auf wessen Sperre wartet. SQL kommt ohne seine Text-Literale und Kommentare, Sessions mit DB-User, Programm und Modul – nie OS-User oder Rechner. Der DB-User muss V$SQLSTATS, V$SQL und V$SESSION lesen dürfen.</value>
+    <value>Mit Schema und Daten, auch auf Prod: die teuersten Statements und die aktiven Sessions und wer auf wessen Sperre wartet. SQL kommt ohne seine Text-Literale und Kommentare, Sessions mit DB-User, Programm und Modul – nie OS-User oder Rechner; ein DB-User, der ein OS-Konto nennt (OPS$…), kommt als „(external user)“. Der DB-User muss V$SQLSTATS, V$SQL und V$SESSION lesen dürfen.</value>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
     <value>Die Statements der App, die du auf der Seite „Statements der App“ angehängt hast, liest ein Agent nur mit dem eigenen Schalter unter Einstellungen › Agenten – ohne Text-Literale und Kommentare, Fehler nur als ORA-Code.</value>

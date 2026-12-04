@@ -229,7 +229,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
-    <value>Free queries never run on Production, never with hidden columns and never where the database user may read V$SESSION, V$SQL or the audit trail – they would reach other sessions' machines and values. Scripts also run on Production.</value>
+    <value>Free queries never run on Production and never with hidden columns; they read whatever the database user may read, the V$ views too. Scripts also run on Production.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_DiagnosisTitle" xml:space="preserve">
@@ -237,7 +237,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Diagnosis" xml:space="preserve">
-    <value>With Schema and data, also on Production: the most expensive statements and the active sessions, and who waits for whose lock. SQL comes without its string literals and comments, sessions with database user, program and module – never the OS user or the machine. The database user needs to read V$SQLSTATS, V$SQL and V$SESSION.</value>
+    <value>With Schema and data, also on Production: the most expensive statements and the active sessions, and who waits for whose lock. SQL comes without its string literals and comments, sessions with database user, program and module – never the OS user or the machine; a database user that names an OS account (OPS$…) comes as “(external user)”. The database user needs to read V$SQLSTATS, V$SQL and V$SESSION.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
