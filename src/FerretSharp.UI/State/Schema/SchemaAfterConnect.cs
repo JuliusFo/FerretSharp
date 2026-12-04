@@ -14,7 +14,7 @@ public sealed class SchemaAfterConnect(WorkspaceLifecycle lifecycle, SinceLastVi
     /// <summary>The work for the connection's current connect, or null if it is not connected or the work was started already.</summary>
     public Func<Task>? Next(ConnectionScope scope)
     {
-        if (!scope.Active.IsConnected || scope.Active.Schema is not { } schema || !sinceLastVisit.TryStart(schema))
+        if (!scope.Active.IsConnected || scope.Active.Schema is not { } schema || sinceLastVisit.HasStarted(schema))
         {
             return null;
         }
@@ -24,6 +24,13 @@ public sealed class SchemaAfterConnect(WorkspaceLifecycle lifecycle, SinceLastVi
 
     private async Task RunAsync(ConnectionScope scope, SchemaCache schema)
     {
+        // Marked when it really starts, not when it was handed out (review WP-47): work queued by a shell that reloads
+        // before running it would otherwise never run – and the C# model and DDL wait for the check.
+        if (!sinceLastVisit.TryStart(schema))
+        {
+            return;
+        }
+
         if (schema.IsFromCache)
         {
             await lifecycle.CheckCachedSchemaAsync(scope, schema);

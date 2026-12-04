@@ -203,7 +203,8 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
     /// <summary>
     /// Review WP-47: after connecting, a schema from the cache is read again before the structure is compared (PL/SQL
-    /// status and model are current then), once per connect – also with a second shell.
+    /// status and model are current then), once per connect – also with a second shell; work handed out but never run (a
+    /// shell reloaded meanwhile) does not count as started.
     /// </summary>
     [Fact]
     public async Task After_connect_a_cached_schema_is_checked_first_once_per_connect()
@@ -213,15 +214,21 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         var schema = scope.Active.Schema!;
         schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(schema.Owner, "ALT", TableKind.Table)], [], [], []));
         bool? fromCacheAtSnapshot = null;
-        _onRead = () => fromCacheAtSnapshot = schema.IsFromCache;
+        var reads = 0;
+        _onRead = () =>
+        {
+            fromCacheAtSnapshot = schema.IsFromCache;
+            reads++;
+        };
         var afterConnect = new SchemaAfterConnect(_app.Lifecycle, service);
 
-        var work = afterConnect.Next(scope);
-        Assert.NotNull(work);
-        Assert.Null(afterConnect.Next(scope));
-        Assert.Null(new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)); // another shell
+        var work = afterConnect.Next(scope)!;
+        var queuedByAnotherShell = new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!; // not started yet: handed out too
         await work();
+        await queuedByAnotherShell();
 
+        Assert.Null(afterConnect.Next(scope));
+        Assert.Equal(1, reads);
         Assert.False(fromCacheAtSnapshot);
         Assert.Equal([TestApp.Kunden], schema.Tables);
         Assert.NotNull(service.ReportOf(_profile.Id, schema));
@@ -229,23 +236,33 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
     /// <summary>
     /// Review WP-47: a check that fails keeps the cached state, says so and lets DDL go on; the structure is not compared
-    /// against lists that were not read again.
+    /// against lists that were not read again. Cancelled, it says nothing – the explorer shows "not read again".
     /// </summary>
-    [Fact]
-    public async Task A_failed_check_keeps_the_cached_schema_and_compares_nothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_or_cancelled_check_keeps_the_cached_schema_and_compares_nothing(bool cancelled)
     {
         var service = await ServiceAsync();
         var scope = await _app.OpenAsync(_profile);
         var schema = scope.Active.Schema!;
         var cached = new TableSummary(schema.Owner, "ALT", TableKind.Table);
         schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [cached], [], [], []));
-        _app.FailSchemaRead = () => new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
+        _app.FailSchemaRead = () => cancelled ? new OperationCanceledException() : new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
 
         await new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!();
 
         Assert.Equal((true, false), (schema.IsFromCache, schema.IsChecking));
         Assert.Equal([cached], schema.Tables);
-        Assert.Contains("ORA-00942", _app.Shell.Notice?.Text);
+        if (cancelled)
+        {
+            Assert.Null(_app.Shell.Notice);
+        }
+        else
+        {
+            Assert.Contains("ORA-00942", _app.Shell.Notice?.Text);
+        }
+
         Assert.Null(service.ReportOf(_profile.Id, schema));
         await _connector.DidNotReceive().OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }

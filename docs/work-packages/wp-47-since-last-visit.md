@@ -60,3 +60,10 @@ Entscheidung des Nutzers (zum Start, er schlief während des Reviews): „Wenn d
 11. K – „Einmal je Verbinden“ hing an der Shell: jetzt `SinceLastVisitService.TryStart` (eins je App). Behoben, im Test aus 10 mit einer zweiten Shell.
 
 Neue Regeln: `clr-model.md` (Modell wartet auf den Abgleich), `ui-state.md` (Hintergrundarbeit je Verbinden).
+
+Zweiter Durchgang (dieselbe Prüferin, nur die Fix-Commits): Die Fixes decken ihre Befunde. Drei neue K-Befunde, umgesetzt:
+
+- „Einmal je Verbinden“ wurde beim Herausgeben der Arbeit markiert, nicht beim Start: Lud eine Shell neu, bevor die eingereihte Arbeit lief, lief der Abgleich nie – seit Befund 1 warteten dann auch Modell und DDL. Jetzt markiert erst der Start (`SchemaAfterConnect.RunAsync`), herausgeben fragt nur `HasStarted`; das Modell zeigt währenddessen den Schritt „Warte, bis das Schema neu gelesen ist“. Test aus 10 angepasst (zweite Shell vor dem Start).
+- Den gesehenen Stand schrieb `MarkSeenAsync` im UI-Thread (Snapshot serialisieren): jetzt über `Task.Run`. Ohne Test.
+- Fehlende Tests: der abgebrochene Abgleich ist jetzt ein Fall von `A_failed_or_cancelled_check_…` (Stand aus dem Cache bleibt, keine Meldung); dass der Explorer dabei neu rendert (`NotifyChanged`), prüft er nicht. Weiter ohne Test: zwei überlappende Schreibvorgänge (Befund 5) und die Modell-Einträge über `ClrModelManager.Changed` im Dienst.
+

@@ -332,7 +332,11 @@ public sealed class ClrModelManager : IDisposable
         {
             // A schema shown from the cache (WP-47) is being read again: mapping now would match the cached lists, and the
             // check's remap does nothing while this load runs – a new table would stay without entity (review WP-47).
-            await schema.WhenCheckedAsync(cts.Token);
+            if (schema.IsChecking)
+            {
+                Report(ClrModelText.StepWaitForSchemaCheck);
+                await schema.WhenCheckedAsync(cts.Token);
+            }
             var mapping = await ClrModelMapping.BuildAsync(model, schema, cts.Token, new SyncProgress<string>(Report));
             cts.Token.ThrowIfCancellationRequested();
             schema.SetForeignKeys(FkSource.ClrModel, mapping.ForeignKeys);

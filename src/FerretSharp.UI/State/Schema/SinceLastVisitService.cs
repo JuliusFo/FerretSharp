@@ -56,6 +56,9 @@ public sealed class SinceLastVisitService(
     /// </summary>
     public bool TryStart(SchemaCache schema) => _started.TryAdd(schema, schema);
 
+    /// <summary>Whether <see cref="TryStart"/> was true for <paramref name="schema"/> already.</summary>
+    public bool HasStarted(SchemaCache schema) => _started.TryGetValue(schema, out _);
+
     /// <summary>
     /// Reads the structure and compares it (once per connect; the shell calls it after the schema is current). Failures are
     /// logged only – the feature is a hint, connecting does not depend on it. Reading gives up after
@@ -277,7 +280,8 @@ public sealed class SinceLastVisitService(
                 seen = (_entries.TryGetValue(entry.ConnectionId, out var current) ? current : entry).Baseline;
             }
 
-            if (!await store.SaveSeenAsync(entry.ConnectionId, seen, CancellationToken.None))
+            // Off the UI thread (the dialog marks seen from there): the snapshot is serialized, a few megabytes (review WP-47).
+            if (!await Task.Run(() => store.SaveSeenAsync(entry.ConnectionId, seen, CancellationToken.None)))
             {
                 logger.LogWarning("What was seen of {Connection} could not be saved", entry.Profile.Name);
             }
