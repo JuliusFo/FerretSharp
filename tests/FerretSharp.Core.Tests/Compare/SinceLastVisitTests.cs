@@ -27,6 +27,20 @@ public class SinceLastVisitTests
         Assert.Empty(SinceLastVisit.ObjectChanges(seen, seen));
     }
 
+    /// <summary>Review WP-47: a view counts when it became invalid, not when Oracle compiled it again on its next use.</summary>
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    public void A_view_counts_when_it_became_invalid_not_when_it_became_valid_again(bool before, bool after, bool counts)
+    {
+        ObjectSnapshot View(bool invalid) => new("V_KUNDEN", TableKind.View, [Column("ID", "NUMBER")], [], [], Definition: "select id from kunden", Invalid: invalid);
+
+        var changes = SinceLastVisit.ObjectChanges(Snapshot(Owner, View(before)), Snapshot(Owner, View(after)));
+
+        Assert.Equal(counts, changes.Count == 1);
+    }
+
     [Fact]
     public void Units_that_are_new_gone_or_became_invalid_count_by_name()
     {

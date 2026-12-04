@@ -38,13 +38,26 @@ public sealed record SchemaChanges(
 /// <summary>The comparisons behind <see cref="SchemaChanges"/>; pure logic.</summary>
 public static class SinceLastVisit
 {
-    /// <summary>The object rows of <paramref name="now"/> against <paramref name="seen"/> that differ.</summary>
+    /// <summary>
+    /// The object rows of <paramref name="now"/> against <paramref name="seen"/> that differ. A view that became valid
+    /// again does not count, like a PL/SQL unit (review WP-47): Oracle recompiles it silently on its next use, and the one
+    /// that became invalid after DDL on its base table would otherwise count once more on the next visit.
+    /// </summary>
     public static IReadOnlyList<CompareRow> ObjectChanges(SchemaSnapshot seen, SchemaSnapshot now)
     {
         ArgumentNullException.ThrowIfNull(seen);
         ArgumentNullException.ThrowIfNull(now);
-        return SchemaDiff.Compare([seen, now], new CompareOptions(Reference: 0)).Objects.Where(row => row.HasDifferences).ToList();
+        return SchemaDiff.Compare([seen, now], new CompareOptions(Reference: 0)).Objects
+            .Select(WithoutRecovered)
+            .Where(row => row.HasDifferences)
+            .ToList();
     }
+
+    private static CompareRow WithoutRecovered(CompareRow row) =>
+        row.Children.Any(Recovered) ? row with { Children = row.Children.Where(c => !Recovered(c)).ToList() } : row;
+
+    private static bool Recovered(CompareRow child) =>
+        child.Kind == CompareKind.Status && child.Cells is [{ Object.Invalid: true }, { Object.Invalid: false }];
 
     /// <summary>Units only in one of the lists, and units valid in <paramref name="seen"/> and invalid in <paramref name="now"/>.</summary>
     public static IReadOnlyList<PlSqlChange> PlSqlChanges(IReadOnlyList<PlSqlObjectSummary> seen, IReadOnlyList<PlSqlObjectSummary> now)
