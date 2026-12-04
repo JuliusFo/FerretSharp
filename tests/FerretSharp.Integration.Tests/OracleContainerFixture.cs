@@ -33,7 +33,9 @@ public sealed class OracleContainerFixture : IAsyncLifetime
         {
             _container = new OracleBuilder(Image).Build();
             await _container.StartAsync();
+            await RaiseProcessesAsync();
             ConnectionString = _container.GetConnectionString();
+            await WaitForServiceAsync(ConnectionString);
         }
         catch (DockerUnavailableException ex)
         {
@@ -42,6 +44,50 @@ public sealed class OracleContainerFixture : IAsyncLifetime
         catch (Exception ex) when (!InCi)
         {
             UnavailableReason = $"The Oracle container did not start: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// The listener counts the sessions it hands over itself and learns the real number only from the instance's next
+    /// update. With many short sessions (the app and these tests open them unpooled) it overestimates against the image's
+    /// <c>processes=200</c> and refuses every new session for some seconds with ORA-12516 (inside ORA-50201), although
+    /// little more than 100 are in use (WP-102: 20–40 failed tests in one of four to seven local runs; measured with 8 loops
+    /// of 200 ms sessions: 104 refusals at 200, none at 1000, none with 16 loops). <c>processes</c> is static: the
+    /// instance restarts, about 5 s.
+    /// </summary>
+    private async Task RaiseProcessesAsync()
+    {
+        const string script = """
+            WHENEVER SQLERROR EXIT FAILURE
+            ALTER SYSTEM SET processes=1000 SCOPE=SPFILE;
+            SHUTDOWN IMMEDIATE
+            STARTUP
+            ALTER PLUGGABLE DATABASE ALL OPEN;
+            EXIT
+            """;
+        var result = await _container!.ExecAsync(["bash", "-c", $"sqlplus -s / as sysdba <<'EOF'\n{script}\nEOF"]);
+        Assert.True(
+            result.ExitCode == 0 && !result.Stdout.Contains("ORA-", StringComparison.Ordinal),
+            $"Raising processes failed: {result.Stdout} {result.Stderr}");
+    }
+
+    /// <summary>After the restart the listener knows the PDB's service only once the instance registers it again.</summary>
+    private static async Task WaitForServiceAsync(string connectionString)
+    {
+        var unpooled = new OracleConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString;
+        var until = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            try
+            {
+                await using var connection = new OracleConnection(unpooled);
+                await connection.OpenAsync();
+                return;
+            }
+            catch (OracleException) when (DateTime.UtcNow < until)
+            {
+                await Task.Delay(500);
+            }
         }
     }
 
