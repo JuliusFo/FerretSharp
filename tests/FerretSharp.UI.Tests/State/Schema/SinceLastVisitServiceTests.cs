@@ -29,10 +29,37 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     /// <summary>The tables the comparison session reads, by name.</summary>
     private IReadOnlyList<string> _tables = ["KUNDEN"];
 
+    /// <summary>Reading the structure hangs until it is cancelled; <see cref="_reading"/> says it began.</summary>
+    private bool _hang;
+
+    private readonly TaskCompletionSource _reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Runs as the structure is read.</summary>
+    private Action? _onRead;
+
     public async ValueTask DisposeAsync()
     {
         await _app.DisposeAsync();
         _folder.Dispose();
+    }
+
+    /// <summary>
+    /// When the structure was read: a minute before the clock, so a test sees whether "seen" is the state read or the clock
+    /// (review WP-47).
+    /// </summary>
+    private DateTimeOffset ReadAt => _time.GetLocalNow().AddMinutes(-1);
+
+    private async Task<SchemaSnapshot> ReadAsync(string owner, CancellationToken cancellationToken)
+    {
+        _onRead?.Invoke();
+        if (_hang)
+        {
+            _reading.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        return new SchemaSnapshot(owner, ReadAt,
+            _tables.Select(t => new ObjectSnapshot(t, TableKind.Table, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], [], [])).ToList());
     }
 
     private async Task<SinceLastVisitService> ServiceAsync(AppSettings? settings = null)
@@ -47,16 +74,17 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
             await _connections.LoadAsync(Ct);
             var reader = Substitute.For<ISchemaReader>();
             reader.ReadSnapshotAsync(Arg.Any<string>(), Arg.Any<IProgress<string>?>(), Arg.Any<CancellationToken>())
-                .Returns(call => new SchemaSnapshot(call.Arg<string>(), DateTimeOffset.Now,
-                    _tables.Select(t => new ObjectSnapshot(t, TableKind.Table, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], [], [])).ToList()));
+                .Returns(call => ReadAsync(call.Arg<string>(), call.Arg<CancellationToken>()));
             var connection = FakeDatabase.Connection(reader); // before: NSubstitute cannot configure a substitute inside Returns()
             _connector.OpenAsync(_profile, Arg.Any<string>(), SchemaCompareLoader.SessionAction, Arg.Any<CancellationToken>()).Returns(connection);
         }
 
         var appSettings = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), settings ?? AppSettings.Default);
-        return new SinceLastVisitService(new SchemaStateStore(_folder.Combine("schema"), appSettings), new SchemaCompareLoader(_connections, _connector),
+        return new SinceLastVisitService(Store(appSettings), new SchemaCompareLoader(_connections, _connector),
             new ReportExceptionSource(appSettings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, _time);
     }
+
+    private SchemaStateStore Store(AppSettingsService? settings = null) => new(_folder.Combine("schema"), settings);
 
     [Fact]
     public async Task The_first_visit_remembers_and_later_changes_count_until_seen_also_after_a_restart()
@@ -72,7 +100,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         var first = service.ReportOf(_profile.Id, schema)!;
         Assert.True(first.Seen);
         Assert.Equal(0, first.Changes.Count);
-        Assert.Equal(_time.GetLocalNow(), first.Changes.Since);
+        Assert.Equal(ReadAt, first.Changes.Since);
         Assert.Null(service.ReportOf(_profile.Id, new SchemaCache(Substitute.For<ISchemaReader>(), schema.Owner))); // another connect
 
         _tables = ["KUNDEN", "NEU"];
@@ -84,6 +112,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Equal(first.Changes.Since, report.Changes.Since);
         Assert.Equal("NEU", Assert.Single(report.Changes.Objects).Name);
 
+        _time.Advance(TimeSpan.FromHours(1)); // the dialog opened an hour later: seen is what was read, not the clock
         await service.MarkSeenAsync(_profile.Id);
 
         Assert.True(service.ReportOf(_profile.Id, schema)!.Seen);
@@ -94,7 +123,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await restarted.CheckAsync(scope, schema, Ct);
         var after = restarted.ReportOf(_profile.Id, schema)!;
         Assert.Equal(0, after.Changes.Count);
-        Assert.Equal(_time.GetLocalNow(), after.Changes.Since);
+        Assert.Equal(ReadAt.AddHours(-1), after.Changes.Since);
     }
 
     /// <summary>Not seen yet: the changes keep counting from the visit before, also across a restart.</summary>
@@ -124,6 +153,100 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         Assert.False(service.IsOn);
         Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
+        await _connector.DidNotReceive().OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Review WP-47: a snapshot that hangs over a silent VPN, or whose connect ended, gives up instead of holding its session
+    /// open – and remembers nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reading_the_structure_gives_up_when_disconnected_or_after_the_limit(bool disconnect)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        _hang = true;
+
+        var check = service.CheckAsync(scope, schema, Ct);
+        await _reading.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        if (disconnect)
+        {
+            await scope.Active.DisconnectAsync();
+        }
+        else
+        {
+            await Task.Run(() => _time.Advance(SinceLastVisitService.SnapshotLimit), Ct);
+        }
+
+        await check.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Null(service.ReportOf(_profile.Id, schema));
+        Assert.Null(await Store().ReadSeenAsync(_profile.Id, schema.Owner, Ct));
+    }
+
+    /// <summary>Review WP-47: the report of a connect goes with it (it held the schema and watched the C# model).</summary>
+    [Fact]
+    public async Task A_disconnect_drops_the_report()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await service.CheckAsync(scope, schema, Ct);
+        Assert.NotNull(service.ReportOf(_profile.Id, schema));
+
+        await scope.Active.DisconnectAsync();
+
+        Assert.Null(service.ReportOf(_profile.Id, schema));
+    }
+
+    /// <summary>
+    /// Review WP-47: after connecting, a schema from the cache is read again before the structure is compared (PL/SQL
+    /// status and model are current then), once per connect – also with a second shell.
+    /// </summary>
+    [Fact]
+    public async Task After_connect_a_cached_schema_is_checked_first_once_per_connect()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(schema.Owner, "ALT", TableKind.Table)], [], [], []));
+        bool? fromCacheAtSnapshot = null;
+        _onRead = () => fromCacheAtSnapshot = schema.IsFromCache;
+        var afterConnect = new SchemaAfterConnect(_app.Lifecycle, service);
+
+        var work = afterConnect.Next(scope);
+        Assert.NotNull(work);
+        Assert.Null(afterConnect.Next(scope));
+        Assert.Null(new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)); // another shell
+        await work();
+
+        Assert.False(fromCacheAtSnapshot);
+        Assert.Equal([TestApp.Kunden], schema.Tables);
+        Assert.NotNull(service.ReportOf(_profile.Id, schema));
+    }
+
+    /// <summary>
+    /// Review WP-47: a check that fails keeps the cached state, says so and lets DDL go on; the structure is not compared
+    /// against lists that were not read again.
+    /// </summary>
+    [Fact]
+    public async Task A_failed_check_keeps_the_cached_schema_and_compares_nothing()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        var cached = new TableSummary(schema.Owner, "ALT", TableKind.Table);
+        schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [cached], [], [], []));
+        _app.FailSchemaRead = () => new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
+
+        await new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!();
+
+        Assert.Equal((true, false), (schema.IsFromCache, schema.IsChecking));
+        Assert.Equal([cached], schema.Tables);
+        Assert.Contains("ORA-00942", _app.Shell.Notice?.Text);
+        Assert.Null(service.ReportOf(_profile.Id, schema));
         await _connector.DidNotReceive().OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 }

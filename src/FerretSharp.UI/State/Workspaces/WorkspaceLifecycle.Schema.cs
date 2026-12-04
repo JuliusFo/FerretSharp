@@ -110,6 +110,16 @@ public sealed partial class WorkspaceLifecycle
         {
             var result = await RefreshSchemaAsync(scope);
             var took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            if (ReferenceEquals(result, SchemaRefreshResult.None))
+            {
+                // Cancelled (disconnected meanwhile) or no schema any more: nothing was read, the cached state stays and the
+                // explorer says "not read again" instead of "being read again" (review WP-47).
+                logger.LogInformation("Checking the cached schema of {Connection} ended without reading it after {Ms} ms", scope.Profile?.Name, (long)took.TotalMilliseconds);
+                schema.EndCheck();
+                shell.NotifyChanged();
+                return;
+            }
+
             if (result.Error is { } error)
             {
                 logger.LogWarning("Checking the cached schema of {Connection} failed after {Ms} ms: {Error}", scope.Profile?.Name, (long)took.TotalMilliseconds, error.Message);
