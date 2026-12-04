@@ -374,7 +374,14 @@ changes, and a new build is picked up automatically:
   plain query of its own, all on a read-only session of its own, never in your transaction; enum and bool values come as the grid shows them, every
   value and answer has a size limit. Columns you list under *Hidden from agents* (`*.EMAIL`, `CUSTOMER.IBAN`) never
   reach it: reading a table leaves them out, and that connection has no free queries (a view under another name still
-  shows the value – hide its column as well). It reaches FerretSharp through
+  shows the value – hide its column as well). With *Schema and data* the agent can also list your SQL scripts (personal,
+  group and general folders) and run those that are a single plain query, its values bound to the script's `@param`
+  parameters – also on Production, not where columns are hidden. Tick *Agents may act in the window* in the connection
+  dialog and the agent can open a table with filters in a new tab, put SQL into a new editor tab without running it, and
+  propose changes: a dialog lists them with the agent's reason, *Reject* is the default, and only *Accept as pending*
+  makes them pending changes of the table's tab – writing and commit stay yours. Never on Production, never in a locked
+  workspace or over pending changes of your own; tabs an agent opened carry a small robot, at most five at a time. It
+  reaches FerretSharp through
   `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
   how many agents are connected.
 

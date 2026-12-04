@@ -1,6 +1,6 @@
 # ADR 0058: FerretSharp als MCP-Server für Agenten
 
-- Status: akzeptiert (Meilensteine M1 und M2 gebaut; M3–M4 Vorschlag)
+- Status: akzeptiert (Meilensteine M1, M2 und M3 gebaut; M4 Vorschlag)
 - Datum: 2026-12-03
 - Paket: WP-99 (`docs/work-packages/wp-99-mcp-server.md`)
 
@@ -34,7 +34,7 @@ Ein Agent ist fremde Eingabe wie ein Link (ADR 0026), und was er liest, geht an 
 |---|---|---|---|
 | **M1** (gebaut) | `Schema` | `list_connections`, `find_objects` (auch über C#-Namen), `describe_table` (mit Entity, Properties, Enum-Werten, Abweichungen), `paths_between` (über alle FK-Quellen), `get_ddl`, `plsql_source`, `search_plsql`, `model_report`, `column_usage` | keine Zeilen; Data-Dictionary über die Explorer-Session wie der Explorer |
 | M2 | eine Stufe `Data` darüber | `query_table` über das Filtermodell und den `QueryBuilder`, `run_select` über `ExecuteReaderAsync`, `count`, `explain_plan`, `linq_to_sql` | eigene Lese-Session je Verbindung (wie `ReadSession`), Zeilen-/Zeichenlimits, Werte über die Präsentationsschicht; auf Prod ohne Freigabe nie |
-| M3 | eine Stufe `Ui` darüber | `open_tab` (wie ein Link), `put_sql_in_editor` ohne Ausführung, `propose_changes` nur als ausstehende Änderungen | Schreiben, Commit, DDL und PL/SQL bleiben beim Nutzer |
+| M3 (gebaut) | eigener Schalter `AgentUi` neben der Stufe (Nachtrag M3) | `open_tab` (wie ein Link), `put_sql_in_editor` ohne Ausführung, `propose_changes` nur als ausstehende Änderungen | Schreiben, Commit, DDL und PL/SQL bleiben beim Nutzer |
 | M4 | wie M2 | `app_statements`, `server_load`, `lock_waits` | Wege von WP-33/WP-75 |
 
 ## Folgen
@@ -62,3 +62,19 @@ Ein Agent ist fremde Eingabe wie ein Link (ADR 0026), und was er liest, geht an 
 - **Protokoll:** Gegenstand ist die Tabelle mit den gefilterten Spalten, nie ein Wert; SQL ohne Text-Literale, auch abseits von Prod.
 - **Englische Meldungen** auch aus dem Core: invariante UI-Kultur für die Dauer eines Aufrufs. Oracles eigener Fehlertext bleibt in der Sprache der Session (`NLS_LANGUAGE` aus dem Windows-Gebietsschema, also oft Deutsch) – im E2E aufgefallen, Backlog.
 - **Prod gilt sofort:** Ist eine Verbindung als Prod gespeichert, während die offene Session noch aufs Neuverbinden wartet, sehen die Werkzeuge sie schon als Prod (kein `run_select`) – wie Freigabe und Muster gilt das Strengere beider Profile (im E2E aufgefallen).
+
+## Nachtrag: Meilenstein M3 – Brücke zur Oberfläche und SQL-Skripte (2026-12-04)
+
+### Entschieden (Nutzer, 2026-12-04: „Deine Empfehlungen sind hiermit bestätigt“)
+- **Eigener Schalter statt Stufe:** „Agenten dürfen im Fenster handeln“ (`ConnectionProfile.AgentUi`) im Verbindungsdialog, unabhängig von „Nur Schema“/„Schema und Daten“, braucht aber eine Freigabe (ohne sie aus). Import, Export und Duplikat tragen ihn nie weiter, wie die Freigabe.
+- **`open_tab` und `put_sql_in_editor` ohne Dialog:** Tabellen öffnen in einem neuen Tab im aktiven Workspace der Verbindung, SQL immer in einem **neuen** Editor-Tab – nie über Text des Nutzers. Tabs eines Agenten tragen ein Zeichen in der Tab-Leiste; höchstens 5 sind gleichzeitig offen.
+- **`propose_changes`:** Ein Dialog zeigt die Änderungen (Tabelle, Schlüssel, Spalte, neuer Wert, Begründung des Agenten), Fokus auf „Ablehnen“. Erst „Als ausstehend übernehmen“ macht sie zu ausstehenden Änderungen im Tab der Tabelle im aktiven Workspace; Schreiben und Commit bleiben beim Nutzer. Nie auf Prod, nie in einem gesperrten Workspace, nur wenn der Workspace keine anderen ausstehenden Änderungen hat.
+- **SQL-Skripte als Werkzeuge:** nur Skripte, die genau eine reine Abfrage sind (SELECT/WITH), Parameter aus dem `@param`-Kopf immer gebunden; brauchen „Schema und Daten“, laufen auf der Agenten-Session, auch auf Prod (der Text ist der des Nutzers), nicht auf Verbindungen mit ausgeblendeten Spalten (ein Skript könnte sie erreichen wie `run_select`).
+- **Review-Befunde mit neuer Grundsatzfrage:** die strengere Variante bauen und hier als Vorschlag (nicht bestätigt) notieren.
+
+### Vorschlag (nicht bestätigt) – mit M3 so gebaut
+- **Ein enger Weg ins Fenster:** `IAgentUi` (Core.Agent) mit drei Methoden, die nur Records tragen (`AgentTableRequest`, `AgentSqlRequest`, `AgentProposal`) – kein Delegat, keine Session; `ReadOnlyTests.The_agent_tools_act_in_the_window_only_through_three_requests_of_records`. `AgentToolbox` prüft vorher gegen das Schema (Filter wie `query_table`, ausgeblendete Spalten wie unbekannte, ein Vorschlag nur über den vollständigen Primärschlüssel, keine Schlüsseländerung, keine LOBs, Werte geparst wie im Grid, Enum-Member-Namen als Werte, höchstens 100 Änderungen, Begründung höchstens 2000 Zeichen).
+- **`AgentUiInbox`** (UI) reicht die Anfragen an den UI-Thread wie die Link-Inbox; nimmt das Fenster eine Anfrage nicht binnen 10 s an, gibt das Werkzeug sie auf, und sie wird auch später nicht ausgeführt. Eine Anfrage, die der UI-Thread schon genommen hat, wird zu Ende beantwortet.
+- **Annehmen liest neu:** Die Zeilen der Updates und Deletes liest der Workspace über seine eigene Session nach dem Schlüssel; fehlt eine, oder lehnt das Grid einen Wert ab, wird nichts übernommen (alles oder nichts). Prüfungen auf Sperre, laufendes Schreiben und ausstehende Änderungen vor und nach dem Lesen (`ui-state.md`). Der Agent erfährt nicht, ob der Nutzer annimmt.
+- **Werkzeuge im Fenster sind nicht `ReadOnlyHint`:** `open_tab`, `put_sql_in_editor`, `propose_changes` melden `ReadOnlyHint = false`, `DestructiveHint = false` – ein Client fragt dann eher nach.
+- Die Tabs eines Agenten werden nicht gespeichert-markiert: Das Zeichen gilt nur in diesem Lauf.

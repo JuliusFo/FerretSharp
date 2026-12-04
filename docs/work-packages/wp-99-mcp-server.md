@@ -118,3 +118,35 @@ Separater Reviewer über `460ba017..78d0017a`, acht Befunde, alle nachgeprüft. 
 7. **K – doppelte Bind-Namen gaben „An item with the same key“** – behoben: doppelte JSON-Schlüssel und `id`/`:id` werden als `AgentException` abgelehnt. Fälle in `FerretMcpServerTests` und `AgentDataToolsTests`.
 8. **K – Sortierung nach LOB öffnete erst die Session** – behoben: Prüfung in `ReadTableAsync`. Test `A_sort_by_a_lob_is_refused_before_anything_is_read`.
 - Vorher schon da (Banner bei verlorener Agenten-Session, vergessenes Laufpasswort nach ORA-01017): wie bei der Lese-Session, nicht geändert.
+
+# Meilenstein M3: Brücke zur Oberfläche und SQL-Skripte
+
+Branch `wp/99-mcp-m3` (von `main` nach PR #201), 2026-12-04, über Nacht selbstständig nach dem Ablauf `ship-wp`. ADR 0058, Nachtrag M3.
+
+## Planung
+- Frage des Nutzers „was fehlt noch an WP-99?“, dann „Kannst du über Nacht M3 und M4 selbstständig machen? … Reviews automatisch nach bester Empfehlung umsetzen?“ – acht Fragen mit Empfehlung.
+- Entschieden (Nutzer, 2026-12-04, „Deine Empfehlungen sind hiermit bestätigt, leg los“):
+  1. **Freigabe für das Fenster** als eigener Schalter „Agenten dürfen im Fenster handeln“, unabhängig von der Stufe, braucht aber mindestens „Nur Schema“.
+  2. **`open_tab`/`put_sql_in_editor`** ohne Dialog, SQL immer in einen neuen Editor-Tab, Tabs als „vom Agenten“ markiert, höchstens 5.
+  3. **`propose_changes`** mit Dialog (Fokus „Ablehnen“), erst nach Annahme ausstehend im aktiven Workspace; nie Prod, nie gesperrt, nur ohne andere ausstehende Änderungen.
+  4. **SQL-Skripte** nur als reine Abfrage mit `@param`-Kopf, „Schema und Daten“, Agenten-Session, auch Prod, nicht mit ausgeblendeten Spalten.
+  5. **M4** `server_load`/`lock_waits`: „Schema und Daten“, auch Prod, SQL ohne Literale, Sessions ohne OS-User und Rechner.
+  6. **M4** `app_statements`: eigener Schalter in Einstellungen › Agenten, Standard aus; nur angehängte Apps; SQL ohne Literale.
+  7. **Branches:** M3 von `main`, M4 darauf gestapelt mit PR gegen den M3-Branch; Claude merged nicht.
+  8. **Review-Befunde** alle nach Empfehlung beheben; braucht einer eine neue Grundsatzentscheidung, die strengere Variante bauen und als Vorschlag (nicht bestätigt) notieren.
+- Kein Release über Nacht (der Tag veröffentlicht).
+
+## Gebaut
+- **Core:**
+  - `ConnectionProfile.AgentUi` (letzter Parameter, Standard aus); `ConnectionImportPlan` übernimmt ihn nur von einer überschriebenen Verbindung, `FerretSharpConnections.Export` schreibt ihn nie.
+  - `IAgentUi` mit `OpenTableAsync`, `OpenSqlAsync`, `ProposeChangesAsync` und Records (`AgentTableRequest`, `AgentSqlRequest`, `AgentProposal`, `AgentProposedRow`, `AgentProposedValue`, `AgentChangeKind`).
+  - `AgentToolbox.Ui`: `OpenTabAsync` (Filter und Sortierung geprüft wie `query_table`), `PutSqlInEditorAsync`, `ProposeChangesAsync` (Prüfungen siehe ADR); `ResolveUi` verlangt den Schalter, ohne Fenster eine eigene Meldung.
+  - `AgentToolbox.Scripts`: `ListScripts` (Skripte von persönlich, Gruppe und allgemein wie im Explorer, ohne solche mit Fehlern im Kopf; Id `personal:Ordner/Datei.sql`), `RunScriptAsync` (eine reine Abfrage, unbekannte oder fehlende Parameter abgelehnt, Listen-Parameter über `SqlBindLists.Expand`, Binds über `SqlBinds.Bind`, Lesen über `IAgentRows.ReadSqlAsync`).
+  - `list_connections` nennt `actInWindow`.
+- **`FerretSharp.Mcp`:** fünf Werkzeuge (`list_scripts`, `run_script`, `open_tab`, `put_sql_in_editor`, `propose_changes`) mit Beschreibung und Schema; `ToolArgs.Changes` und `ToolArgs.ScriptValues` (doppelte Spalten oder Parameter abgelehnt); Gegenstand im Protokoll: Skript-Id, Tabelle mit Filterspalten, SQL ohne Literale, „Tabelle (n changes)“ – nie ein Wert. Die drei Fenster-Werkzeuge melden `ReadOnlyHint = false`; die Anweisungen an den Agenten nennen Skripte und Fenster („nothing runs and nothing is written: the user decides“).
+- **UI:**
+  - Verbindungsdialog: Schalter „Agenten dürfen im Fenster handeln“ mit Hinweis, sichtbar mit einer Freigabe; `ConnectionForm` (Duplikat ohne, ohne Freigabe aus); `AgentConnections` nimmt den Schalter nur, wenn offenes und gespeichertes Profil ihn haben und die Verbindung freigegeben ist.
+  - `AgentUiInbox` (Singleton, `IAgentUi`) und `AgentUiRequest`; `Shell.razor` nimmt die Anfragen auf dem UI-Thread an.
+  - `WorkspaceLifecycle.Agent`: Tabs im aktiven Workspace der Verbindung ohne Wechsel der angezeigten Verbindung (`ShellState.OpenForAgent`), Hinweis an den Nutzer; Vorschlag als `AgentProposal` im `DialogHost` (`AgentProposalDialog`, Text des Agenten nur als Text); Annehmen liest die Zeilen über die Session des Workspaces, prüft erneut und übernimmt alles oder nichts.
+  - Tab-Leiste: Zeichen (Lucide `bot`, wie das Dock) an Tabs eines Agenten (`WorkspaceTab.FromAgent`, nicht gespeichert); Dock „Agenten“: „handelt im Fenster“ an der Verbindung.
+- **Tests:** `AgentUiToolsTests` (Schalter, Tab mit Enum-Werten und ohne ausgeblendete Spalten, Form des Vorschlags, elf Ablehnungen, Ablehnung des Fensters erreicht den Agenten), `AgentScriptToolsTests` (Liste mit Parametern, Lauf mit Binds und Liste, neun Ablehnungen), `FerretMcpServerTests` (Werkzeugliste, Hinweise je Werkzeug), `ReadOnlyTests.The_agent_tools_act_in_the_window_only_through_three_requests_of_records`, `AgentWindowTests` (Inbox gibt auf und führt nicht nach, Tabs markiert und begrenzt im Workspace der Verbindung, Annehmen/Ablehnen, alles oder nichts, gesperrt und ausstehend, Arbeit während der Dialog wartet), Fälle in `ConnectionImportPlanTests`, `ShellTextTests`, `AgentConnectionsTests`.
