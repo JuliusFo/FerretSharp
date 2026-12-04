@@ -51,9 +51,10 @@ public static class WrittenKey
     /// <summary>
     /// A value as typed in the form a read returns it: CHAR and NCHAR filled with blanks to their length; a time as the column
     /// stores it – DATE without fractions, TIMESTAMP(n) rounded to n digits (review of WP-85), TIMESTAMP(8/9) as
-    /// <see cref="PreciseTimestamp"/> (a key keeps all its digits).
+    /// <see cref="PreciseTimestamp"/> (a key keeps all its digits). Also for finding a row read by a key typed elsewhere (an
+    /// agent's proposal, review of WP-99 M3).
     /// </summary>
-    private static object AsRead(ColumnInfo column, object value)
+    public static object AsRead(ColumnInfo column, object value)
     {
         if (value is DateTime time)
         {

@@ -12,11 +12,16 @@ public sealed record AgentConnectionInfo(
     Guid Id, string Name, string? Group, string Environment, string Schema, AgentAccess Access, bool Connected, string? OracleVersion,
     int? CSharpEntities)
 {
-    /// <summary>Whether run_select may run here (WP-99 M2): rows released, not Prod, no hidden columns; null below <see cref="AgentAccess.Data"/>.</summary>
+    /// <summary>
+    /// Whether run_select may run here (WP-99 M2): rows released, not Prod, no hidden columns; null below <see cref="AgentAccess.Data"/>.
+    /// </summary>
     public bool? RunSelect { get; init; }
 
     /// <summary>How many column patterns the connection hides from agents; null if none.</summary>
     public int? HiddenColumnPatterns { get; init; }
+
+    /// <summary>True if the agent may act in the window here (WP-99 M3: open_tab, put_sql_in_editor, propose_changes); null if not.</summary>
+    public bool? ActInWindow { get; init; }
 }
 
 /// <param name="Kind">table, view, materializedView, package, procedure, function, trigger.</param>

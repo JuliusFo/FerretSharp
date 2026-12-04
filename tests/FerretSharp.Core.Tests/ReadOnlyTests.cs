@@ -243,7 +243,7 @@ public class ReadOnlyTests
         { typeof(ReadSession), ["AsOf", "CurrentPointAsync", "ReadAsync", "Reset"] },
         {
             typeof(IServerLoadReader), [
-                "ReadActiveSessionsAsync", "ReadCountersAsync", "ReadEnvironmentAsync", "ReadFullTextAsync", "ReadStatementInfoAsync", "ReadStatementsAsync", "ReadTopSinceLoadAsync",
+                "ReadActiveSessionsAsync", "ReadBlockingSessionsAsync", "ReadCountersAsync", "ReadEnvironmentAsync", "ReadFullTextAsync", "ReadStatementInfoAsync", "ReadStatementsAsync", "ReadTopSinceLoadAsync",
             ]
         },
     };
@@ -511,6 +511,47 @@ public class ReadOnlyTests
         Assert.Equal([typeof(ReadSession)], implementation.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Single().GetParameters().Select(p => p.ParameterType));
         var active = typeof(ActiveConnection).GetProperty(nameof(ActiveConnection.AgentReads))!;
         Assert.Equal(typeof(ReadSession), active.PropertyType);
+    }
+
+    /// <summary>
+    /// WP-99 M4 (ADR 0058): the one way the agent tools read the server's load is <see cref="FerretSharp.Core.Agent.IAgentDiagnostics"/>
+    /// – the top statements and the sessions in a call or holding up others – on the agents' own session. Sessions reach the tools
+    /// without OS user, machine and client info (decision of the user 2026-12-04). A further method is a new way to the database.
+    /// </summary>
+    [Fact]
+    public void The_agent_tools_read_the_server_load_only_through_three_reads_without_machine_or_os_user()
+    {
+        var methods = typeof(FerretSharp.Core.Agent.IAgentDiagnostics).GetMethods();
+        var implementation = Assert.Single(typeof(OracleSession).Assembly.GetTypes(),
+            t => t.IsClass && typeof(FerretSharp.Core.Agent.IAgentDiagnostics).IsAssignableFrom(t));
+
+        Assert.Equal(["ReadActiveSessionsAsync", "ReadBlockingSessionsAsync", "ReadTopStatementsAsync"], methods.Select(m => m.Name).Order(StringComparer.Ordinal));
+        Assert.False(implementation.IsPublic);
+        Assert.Equal([typeof(ReadSession)], implementation.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Single().GetParameters().Select(p => p.ParameterType));
+        Assert.Empty(typeof(FerretSharp.Core.Agent.AgentSession).GetProperties().Select(p => p.Name)
+            .Intersect([nameof(ActiveSession.OsUser), nameof(ActiveSession.Machine), nameof(ActiveSession.ClientInfo), nameof(ActiveSession.Serial)]));
+        Assert.All(methods.Where(m => m.Name != "ReadTopStatementsAsync"),
+            m => Assert.Equal(typeof(Task<IReadOnlyList<FerretSharp.Core.Agent.AgentSession>>), m.ReturnType));
+        Assert.True(OracleSession.IsReadOnlyStatement(OracleServerLoadReader.TopSinceLoadSql(TopStatementSort.Cpu, filtered: true, asAgentsSee: true)));
+    }
+
+    /// <summary>
+    /// WP-99 M3 (ADR 0058): what agents may do in the window is <see cref="FerretSharp.Core.Agent.IAgentUi"/> – a tab, SQL in a
+    /// new editor tab, a proposal the user accepts or not – and its requests carry records only: no session, no delegate,
+    /// nothing that could write past the user. A further method is a new way into the window and needs a decision of its own.
+    /// </summary>
+    [Fact]
+    public void The_agent_tools_act_in_the_window_only_through_three_requests_of_records()
+    {
+        var methods = typeof(FerretSharp.Core.Agent.IAgentUi).GetMethods();
+        var carried = methods.SelectMany(m => m.GetParameters()).Select(p => p.ParameterType).Where(t => t != typeof(CancellationToken)).ToList();
+
+        Assert.Equal(["OpenSqlAsync", "OpenTableAsync", "ProposeChangesAsync"], methods.Select(m => m.Name).Order(StringComparer.Ordinal));
+        Assert.All(methods, m => Assert.Equal(typeof(Task<string>), m.ReturnType));
+        Assert.All(carried, t => Assert.True(t.IsSealed && t.GetMethod("<Clone>$") is not null, $"{t.Name} is not a sealed record"));
+        Assert.All(carried.SelectMany(t => t.GetProperties()), p => Assert.False(
+            typeof(Delegate).IsAssignableFrom(p.PropertyType) || p.PropertyType.Namespace?.StartsWith("Oracle", StringComparison.Ordinal) == true,
+            $"{p.DeclaringType!.Name}.{p.Name}"));
     }
 
     [Fact]

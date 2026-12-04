@@ -75,6 +75,12 @@ public sealed record TnsAliasAddress(string Alias, string? TnsAdminPath) : Oracl
 /// Columns agents never read on this connection (WP-99 M2), one pattern per line (<see cref="Agent.AgentHiddenColumns"/>):
 /// <c>OWNER.TABLE.COLUMN</c>, <c>TABLE.COLUMN</c> or <c>COLUMN</c>, <c>*</c> for any characters. Null = none.
 /// </param>
+/// <param name="AgentUi">
+/// Agents may act in the window on this connection (WP-99 M3): open a table tab, put SQL into a new editor tab, propose
+/// changes the user accepts or not. Beside <paramref name="AgentAccess"/>, not a level of it (decision of the user,
+/// 2026-12-04); needs at least <see cref="Agent.AgentAccess.Schema"/>. Off by default; import, export and a duplicate never
+/// carry it over.
+/// </param>
 public sealed record ConnectionProfile(
     Guid Id,
     string Name,
@@ -91,7 +97,8 @@ public sealed record ConnectionProfile(
     string? CodeSolution = null,
     string? ClrModelFile = null,
     Agent.AgentAccess AgentAccess = Agent.AgentAccess.Off,
-    string? AgentHiddenColumns = null)
+    string? AgentHiddenColumns = null,
+    bool AgentUi = false)
 {
     /// <summary>
     /// The schema whose objects are shown, in data dictionary form: <see cref="DefaultSchema"/> if set, otherwise the user.

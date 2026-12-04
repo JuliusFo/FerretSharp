@@ -812,6 +812,43 @@ public sealed partial class ChangeTracker(TableDetails table)
         Remember(before);
     }
 
+    /// <summary>
+    /// Edits made as one, all or none: if <paramref name="edits"/> reports a problem (or throws), the rows go back to how they
+    /// were and the edit history keeps no trace of them – discarding afterwards left a step that brought the half-made edits
+    /// back with Ctrl+Z (review of WP-99 M3). Kept, each edit stays its own step.
+    /// </summary>
+    /// <returns>The problems <paramref name="edits"/> reported; empty if the edits were kept.</returns>
+    public IReadOnlyList<string> AllOrNone(Func<ChangeTracker, IReadOnlyList<string>> edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        var before = Changes.Select(State).ToList();
+        var history = _edits.Save();
+        var kept = false;
+        try
+        {
+            var problems = edits(this);
+            kept = problems.Count == 0;
+            return problems;
+        }
+        finally
+        {
+            if (!kept)
+            {
+                foreach (var added in Changes.Except(before.Select(s => s.Change)).ToList())
+                {
+                    Apply(RowState.Untouched(added));
+                }
+
+                foreach (var state in before.OrderBy(s => s.NewRowIndex))
+                {
+                    Apply(state);
+                }
+
+                _edits.Reset(history);
+            }
+        }
+    }
+
     /// <summary>After commit or rollback: nothing is pending or flushed any more.</summary>
     public void Clear()
     {

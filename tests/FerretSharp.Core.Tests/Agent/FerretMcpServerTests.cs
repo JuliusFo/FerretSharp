@@ -20,8 +20,12 @@ public sealed class FerretMcpServerTests
     private static readonly string[] ExpectedTools =
         [
             "list_connections", "find_objects", "describe_table", "paths_between", "get_ddl", "plsql_source", "search_plsql", "model_report", "column_usage",
-            "query_table", "count", "run_select", "explain_plan",
+            "query_table", "count", "run_select", "explain_plan", "list_scripts", "run_script", "open_tab", "put_sql_in_editor", "propose_changes",
+            "server_load", "lock_waits", "app_statements",
         ];
+
+    /// <summary>WP-99 M3: these act in the window (a tab, SQL in an editor, a proposal the user answers) – never a write.</summary>
+    private static readonly string[] WindowTools = ["open_tab", "put_sql_in_editor", "propose_changes"];
 
     private readonly AgentCallLog _log = new();
 
@@ -69,7 +73,9 @@ public sealed class FerretMcpServerTests
                 var result = await client.CallToolAsync("list_connections", new Dictionary<string, object?>(), cancellationToken: Ct);
 
                 Assert.Equal(ExpectedTools, tools.Select(t => t.Name));
-                Assert.All(tools, t => Assert.True(t.ProtocolTool.Annotations is { ReadOnlyHint: true, DestructiveHint: false }));
+                Assert.All(tools, t => Assert.Equal(
+                    ((bool?)!WindowTools.Contains(t.Name), (bool?)false),
+                    (t.ProtocolTool.Annotations?.ReadOnlyHint, t.ProtocolTool.Annotations?.DestructiveHint)));
                 Assert.NotEqual(true, result.IsError);
                 using var json = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
                 Assert.Equal(("erp-dev", "schema"), (json.RootElement[0].GetProperty("name").GetString(), json.RootElement[0].GetProperty("access").GetString()));

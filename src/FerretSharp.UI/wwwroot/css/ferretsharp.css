@@ -389,7 +389,7 @@ kbd { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; border: 
 .settings-section { max-width: 1100px; margin: 12px auto 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 .settings-section h2 { margin: 0; padding: 12px 16px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--border); }
 .settings-row { display: flex; align-items: center; gap: 24px; padding: 14px 16px; }
-.settings-label { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.settings-label { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 2px; } /* beside a long path and a narrower page (help beside the settings) the label keeps its words on a line */
 .settings-label .hint { font-size: 12px; }
 /* A choice of many values (the view a table opens on): a list beside the label. */
 .settings-select.field { flex: none; width: auto; min-width: 200px; }
@@ -696,6 +696,8 @@ dl.keys dd { margin: 0; }
 .tab .icon { color: var(--muted); }
 .tab-name { font-family: var(--mono); font-size: 12.5px; }
 .tab.preview :is(.tab-name, .tab-filter) { font-style: italic; } /* WP-90: the next FK jump out of it takes its place */
+.tab-agent { display: inline-flex; color: var(--accent); } /* WP-99 M3: an agent opened the tab */
+.tab-agent svg { width: 12px; height: 12px; }
 .tab-filter { font: 11px var(--mono); color: var(--accent); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* WP-90: the trail of FK jumps above the grid (was the back and forward buttons) */
 .jump-trail { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; overflow: hidden; font: 12px var(--mono); }
@@ -2521,3 +2523,13 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .statusbar .agent-status { display: inline-flex; align-items: center; gap: 4px; }
 .statusbar .agent-status .icon { width: 13px; height: 13px; }
 .statusbar .agent-status.active { color: var(--accent); }
+
+/* WP-99 M3: changes an agent proposes – its text shown as text, the list scrolls */
+.agent-reason { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; padding: 6px 8px; margin: 4px 0 10px; border-left: 3px solid var(--accent); background: var(--surface-2); }
+.agent-proposal { max-height: 340px; overflow: auto; }
+.agent-proposal td { vertical-align: top; overflow-wrap: break-word; }
+.agent-proposal .agent-value { white-space: pre-wrap; }
+.agent-proposal .null { font-style: italic; color: var(--muted); }
+.agent-proposal td:first-child { width: 1%; white-space: nowrap; }
+.agent-proposal .proposal-delete td:first-child { color: var(--danger); }
+.agent-proposal .proposal-insert td:first-child { color: var(--accent); }

@@ -53,10 +53,13 @@ public sealed class ShellTextTests
     [Fact]
     public void Access_for_agents_is_kept_when_editing_and_starts_off_in_a_duplicate()
     {
-        var profile = TestApp.Profile("ERP") with { AgentAccess = FerretSharp.Core.Agent.AgentAccess.Schema };
+        var profile = TestApp.Profile("ERP") with { AgentAccess = FerretSharp.Core.Agent.AgentAccess.Schema, AgentUi = true };
+        var withdrawn = ConnectionForm.FromProfile(profile);
+        withdrawn.AgentAccess = FerretSharp.Core.Agent.AgentAccess.Off;
 
-        Assert.Equal(FerretSharp.Core.Agent.AgentAccess.Schema, ConnectionForm.FromProfile(profile).ToProfile().Profile.AgentAccess);
-        Assert.Equal(FerretSharp.Core.Agent.AgentAccess.Off, ConnectionForm.Duplicate(profile).ToProfile().Profile.AgentAccess); // WP-99
+        Assert.Equal((FerretSharp.Core.Agent.AgentAccess.Schema, true), ConnectionForm.FromProfile(profile).ToProfile().Profile is var kept ? (kept.AgentAccess, kept.AgentUi) : default);
+        Assert.Equal((FerretSharp.Core.Agent.AgentAccess.Off, false), ConnectionForm.Duplicate(profile).ToProfile().Profile is var copy ? (copy.AgentAccess, copy.AgentUi) : default); // WP-99
+        Assert.False(withdrawn.ToProfile().Profile.AgentUi); // acting in the window needs a release (M3)
     }
 
     [Fact]

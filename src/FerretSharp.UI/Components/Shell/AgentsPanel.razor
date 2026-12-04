@@ -30,11 +30,12 @@
         {
             <p class="changes-empty">@TextFormat.Format(ShellText.Agents_State, Log.Sessions, Log.Total)</p>
         }
+        <p class="changes-empty"><button class="link-btn" @onclick="Shell.ShowAgentHelp">@HelpText.Agents_Link</button></p>
 
         <h3 class="changes-section">@ShellText.Agents_Released</h3>
         @{
             var released = Connections.Open.Where(c => c.Profile.AgentAccess != AgentAccess.Off)
-                .Select(c => $"{c.Profile.Name} ({(c.Profile.AgentAccess == AgentAccess.Data ? ConnectionViewText.ConnectionDialog_AgentsData : ConnectionViewText.ConnectionDialog_AgentsSchema)})")
+                .Select(c => $"{c.Profile.Name} ({(c.Profile.AgentAccess == AgentAccess.Data ? ConnectionViewText.ConnectionDialog_AgentsData : ConnectionViewText.ConnectionDialog_AgentsSchema)}{(c.Profile.AgentUi ? " · " + ShellText.Agents_ActsInWindow : "")})")
                 .ToList();
         }
         @if (released.Count == 0)

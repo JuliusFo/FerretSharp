@@ -1398,6 +1398,90 @@
   <data name="Agents_StatusTitle" xml:space="preserve">
     <value>MCP-Server an: jetzt verbundene Agenten · Anfragen in diesem Lauf. Klick zeigt die Anfragen.</value>
   </data>
+  <data name="TabBar_FromAgent" xml:space="preserve">
+    <value>Von einem Agenten geöffnet</value>
+  </data>
+  <data name="Agent_OpenedTab" xml:space="preserve">
+    <value>Ein Agent hat {0} in {1} geöffnet.</value>
+  </data>
+  <data name="Agent_OpenedSql" xml:space="preserve">
+    <value>Ein Agent hat SQL in den neuen Tab „{1}“ in {0} gelegt – ausgeführt wurde nichts.</value>
+  </data>
+  <data name="AgentProposal_Title" xml:space="preserve">
+    <value>Von einem Agenten vorgeschlagene Änderungen</value>
+  </data>
+  <data name="AgentProposal_Intro" xml:space="preserve">
+    <value>Ein Agent schlägt diese Änderungen an {0} im Workspace {1} von {2} vor. Angenommen werden sie ausstehende Änderungen im Tab der Tabelle – geschrieben wird erst, wenn du schreibst und committest.</value>
+  </data>
+  <data name="AgentProposal_Reason" xml:space="preserve">
+    <value>Begründung des Agenten, in seinen Worten:</value>
+  </data>
+  <data name="AgentProposal_Accept" xml:space="preserve">
+    <value>Als ausstehend übernehmen</value>
+  </data>
+  <data name="AgentProposal_Reject" xml:space="preserve">
+    <value>Ablehnen</value>
+  </data>
+  <data name="AgentProposal_Update" xml:space="preserve">
+    <value>Ändern</value>
+  </data>
+  <data name="AgentProposal_Insert" xml:space="preserve">
+    <value>Einfügen</value>
+  </data>
+  <data name="AgentProposal_Delete" xml:space="preserve">
+    <value>Löschen</value>
+  </data>
+  <data name="AgentProposal_Key" xml:space="preserve">
+    <value>Schlüssel</value>
+  </data>
+  <data name="AgentProposal_Values" xml:space="preserve">
+    <value>Neue Werte</value>
+  </data>
+  <data name="AgentProposal_AppliedOne" xml:space="preserve">
+    <value>{0} von einem Agenten vorgeschlagene Änderung steht in {1} aus.</value>
+  </data>
+  <data name="AgentProposal_AppliedOther" xml:space="preserve">
+    <value>{0} von einem Agenten vorgeschlagene Änderungen stehen in {1} aus.</value>
+  </data>
+  <data name="AgentProposal_NotApplied" xml:space="preserve">
+    <value>Der Vorschlag des Agenten wurde nicht übernommen: Nichts hat sich geändert.</value>
+  </data>
+  <data name="AgentProposal_RowGone" xml:space="preserve">
+    <value>Keine Zeile mit dem Schlüssel {0}.</value>
+  </data>
+  <data name="AgentProposal_Gone" xml:space="preserve">
+    <value>Der Workspace des Vorschlags ist nicht mehr offen: Nichts hat sich geändert.</value>
+  </data>
+  <data name="AgentProposal_Busy" xml:space="preserve">
+    <value>Der Workspace schreibt gerade.</value>
+  </data>
+  <data name="AgentProposal_HasPending" xml:space="preserve">
+    <value>Der Workspace hat eigene ausstehende Änderungen; erst schreiben oder verwerfen.</value>
+  </data>
+  <data name="Agents_ActsInWindow" xml:space="preserve">
+    <value>handelt im Fenster</value>
+  </data>
+  <data name="Agent_SqlTabPrefix" xml:space="preserve">
+    <value>Agent</value>
+  </data>
+  <data name="AgentProposal_ReadingLabel" xml:space="preserve">
+    <value>Vorschlag des Agenten: {0}</value>
+  </data>
+  <data name="AgentProposal_ReadingTitle" xml:space="preserve">
+    <value>Liest die Zeilen eines Agenten-Vorschlags über die Session des Workspaces</value>
+  </data>
+  <data name="AgentProposal_TookTooLong" xml:space="preserve">
+    <value>Das Lesen der Zeilen dauerte länger als {0} s.</value>
+  </data>
+  <data name="AgentProposal_Cancelled" xml:space="preserve">
+    <value>Das Lesen der Zeilen wurde abgebrochen.</value>
+  </data>
+  <data name="AgentProposal_Withdrawn" xml:space="preserve">
+    <value>Die Verbindung lässt Agenten nicht mehr im Fenster handeln.</value>
+  </data>
+  <data name="AgentProposal_ColumnGone" xml:space="preserve">
+    <value>Die Tabelle hat keine Spalte {0} mehr.</value>
+  </data>
   <data name="Schema_CheckFailed" xml:space="preserve">
     <value>Das Schema ließ sich nicht aus der Datenbank lesen: {0}. Der Explorer zeigt weiter den Stand vom {1}; „Schema neu laden“ versucht es erneut.</value>
   </data>

@@ -1,0 +1,113 @@
+@* WP-99 M3: changes an agent proposes. Everything here is the agent's text – shown as text, never as markup; "Reject" is the
+   safe answer (focused, also Esc). Accepted, the changes become pending; writing and commit stay the user's. *@
+@using FerretSharp.Core.Agent
+@implements IDisposable
+
+<ConfirmDialog Title="@ShellText.AgentProposal_Title" ConfirmLabel="@ShellText.AgentProposal_Accept" CancelLabel="@ShellText.AgentProposal_Reject"
+               ConfirmDisabled="_waiting" OnConfirm="OnAccept" OnCancel="OnReject">
+    <p>
+        <Fmt Text="@ShellText.AgentProposal_Intro">
+            <Arg0><strong>@View.Proposal.Table.Owner.@View.Proposal.Table.Name</strong></Arg0>
+            <Arg1><strong>@View.WorkspaceName</strong></Arg1>
+            <Arg2><strong>@View.ConnectionName</strong></Arg2>
+        </Fmt>
+    </p>
+    @if (View.Proposal.Reason is { } reason)
+    {
+        <div class="hint small">@ShellText.AgentProposal_Reason</div>
+        <div class="agent-reason">@reason</div>
+    }
+    <div class="agent-proposal">
+        <table class="report-table">
+            <thead>
+                <tr><th></th><th>@ShellText.AgentProposal_Key</th><th>@ShellText.AgentProposal_Values</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var row in View.Proposal.Rows)
+                {
+                    <tr class="@KindClass(row.Kind)">
+                        <td>@KindLabel(row.Kind)</td>
+                        <td class="mono">@(row.Key is null ? "" : string.Join(", ", View.Proposal.KeyColumns.Zip(row.Key, (c, v) => $"{c} = {v}")))</td>
+                        <td class="mono">
+                            @foreach (var value in row.Values)
+                            {
+                                <div>@value.Column = @if (value.Text is null)
+                                {
+                                    <span class="null">NULL</span>
+                                }
+                                else
+                                {
+                                    <span class="agent-value">@value.Text</span>
+                                }</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</ConfirmDialog>
+
+@code {
+    [Parameter, EditorRequired]
+    public AgentProposalView View { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnAccept { get; set; }
+
+    [Parameter]
+    public EventCallback OnReject { get; set; }
+
+    /// <summary>
+    /// How long "Accept" waits after the dialog appeared (review of WP-99 M3: a click meant for what was there before must not
+    /// accept). Proposal (not confirmed).
+    /// </summary>
+    public static readonly TimeSpan AcceptDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>The clock of <see cref="AcceptDelay"/> (a test's).</summary>
+    [Parameter]
+    public TimeProvider Time { get; set; } = TimeProvider.System;
+
+    private readonly CancellationTokenSource _gone = new();
+    private bool _waiting = true;
+
+    protected override void OnInitialized() => _ = EnableAcceptAsync();
+
+    private async Task EnableAcceptAsync()
+    {
+        try
+        {
+            await Task.Delay(AcceptDelay, Time, _gone.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await InvokeAsync(() =>
+        {
+            _waiting = false;
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        _gone.Cancel();
+        _gone.Dispose();
+    }
+
+    private static string KindLabel(AgentChangeKind kind) => kind switch
+    {
+        AgentChangeKind.Insert => ShellText.AgentProposal_Insert,
+        AgentChangeKind.Delete => ShellText.AgentProposal_Delete,
+        _ => ShellText.AgentProposal_Update,
+    };
+
+    private static string KindClass(AgentChangeKind kind) => kind switch
+    {
+        AgentChangeKind.Insert => "proposal-insert",
+        AgentChangeKind.Delete => "proposal-delete",
+        _ => "proposal-update",
+    };
+}

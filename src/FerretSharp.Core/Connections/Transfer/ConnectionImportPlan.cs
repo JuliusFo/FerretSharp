@@ -131,6 +131,7 @@ public sealed class ImportRow
         var profile = imported with
         {
             Kind = Kind, User = User, ReadOnly = ReadOnly, AgentAccess = Overwrites?.AgentAccess ?? Agent.AgentAccess.Off,
+            AgentUi = Overwrites?.AgentUi ?? false,
             AgentHiddenColumns = Agent.AgentHiddenColumns.Union(Overwrites?.AgentHiddenColumns, imported.AgentHiddenColumns),
         };
         if (Overwrites is { } existing)

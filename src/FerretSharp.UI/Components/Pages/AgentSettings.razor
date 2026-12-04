@@ -1,4 +1,4 @@
-@* Settings › Agents (WP-99, ADR 0058): FerretSharp's MCP server on or off, and the command that registers it in Claude Code. *@
+@* Settings › Agents (WP-99, ADR 0058): FerretSharp's MCP server on or off, the app's statements for agents (M4), and the command that registers it in Claude Code. *@
 @using FerretSharp.Core
 @using FerretSharp.Core.Agent
 @using FerretSharp.Core.Settings
@@ -14,6 +14,10 @@
                     Value="Settings.Current.AgentServer" OnChange="on => UpdateAsync(s => s with { AgentServer = on })">
         <Hint>@SettingsViewText.Settings_AgentServerHint</Hint>
     </SettingsChoice>
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AgentAppStatements" Label="@SettingsViewText.Settings_AgentAppStatements" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.AgentAppStatements" OnChange="on => UpdateAsync(s => s with { AgentAppStatements = on })">
+        <Hint>@SettingsViewText.Settings_AgentAppStatementsHint</Hint>
+    </SettingsChoice>
     <div class="settings-row @Filter.HideClass(SettingKey.AgentSetup)">
         <div class="settings-label">
             <span>@SettingsViewText.Settings_AgentSetup</span>
@@ -24,6 +28,7 @@
             <button class="btn" @onclick="CopyAsync">@Icons.Copy @(_copied ? CommonText.CopiedCheck : CommonText.Copy)</button>
         </div>
     </div>
+    <button class="link-btn script-help-link" @onclick="Shell.ShowAgentHelp">@Icons.Help @HelpText.Agents_Link</button>
 </section>
 
 @code {

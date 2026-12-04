@@ -29,7 +29,7 @@ internal sealed class EditHistory
     private readonly List<Step> _undo = [];
     private readonly List<Step> _redo = [];
 
-    private sealed record Step(IReadOnlyList<RowState> Before, IReadOnlyList<RowState> After);
+    internal sealed record Step(IReadOnlyList<RowState> Before, IReadOnlyList<RowState> After);
 
     public bool CanUndo => _undo.Count > 0;
 
@@ -61,6 +61,21 @@ internal sealed class EditHistory
 
     /// <summary>The last edit taken back applied again: the states to restore; empty if there is none.</summary>
     public IReadOnlyList<RowState> Redo() => Move(_redo, _undo, s => s.After);
+
+    /// <summary>The history as it is now, to go back to (<see cref="Reset"/>).</summary>
+    public Mark Save() => new([.. _undo], [.. _redo]);
+
+    /// <summary>Back to <paramref name="mark"/>: edits since are no steps (<see cref="ChangeTracker.AllOrNone"/>).</summary>
+    public void Reset(Mark mark)
+    {
+        _undo.Clear();
+        _undo.AddRange(mark.Undo);
+        _redo.Clear();
+        _redo.AddRange(mark.Redo);
+    }
+
+    /// <summary>The steps at one point of the history.</summary>
+    public sealed record Mark(IReadOnlyList<Step> Undo, IReadOnlyList<Step> Redo);
 
     /// <summary>A write, its undo, commit or rollback: nothing to step through any more.</summary>
     public void Clear()

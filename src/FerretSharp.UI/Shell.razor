@@ -21,6 +21,7 @@
 @inject RecentObjects RecentObjects
 @inject ILoggerFactory LoggerFactory
 @inject LinkInbox Links
+@inject AgentUiInbox AgentUi
 @inject SinceLastVisitService SinceLastVisit
 @inject FerretSharp.Core.Schema.SchemaStateStore SchemaStates
 
@@ -165,9 +166,12 @@
                                     {
                                         <AgentsPanel />
                                     }
-                                    else if (_state.Dock == DockPanel.Help)
+                                    else if (_state.Dock == DockPanel.Help && WorkareaShown)
                                     {
-                                        <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
+                                        @* Not while the work area is hidden: a page may show the help itself (review WP-99 help). *@
+                                        <ConnectionScopeView @key='(Shown, "help")' Scope="Shown">
+                                            <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
+                                        </ConnectionScopeView>
                                     }
                                     <DockRail Lifecycle="_lifecycle" />
                                 }
@@ -257,6 +261,26 @@
                     </ErrorContent>
                 </ErrorBoundary>
             </main>
+            @if (_state.HelpBesidePage(WorkareaShown))
+            {
+                @* The help also beside the page it was opened on and without a connection (decisions of the user 2026-12-04):
+                   the other docks need the tabs of a connection, the help does not. Outside main's ErrorBoundary, so its own,
+                   built anew with another topic or connection (second review of the help). *@
+                <ErrorBoundary @key="(Shown, _state.HelpTopic)">
+                    <ChildContent>
+                        <ConnectionScopeView @key='(Shown, "help-page")' Scope="Shown">
+                            <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
+                        </ConnectionScopeView>
+                    </ChildContent>
+                    <ErrorContent Context="exception">
+                        <aside class="dock-panel help-panel">
+                            <EmptyState Title="@ShellText.Shell_SomethingWentWrong" Text="@exception.Message" IsError="true">
+                                <button class="btn" @onclick="() => _state.CloseDock(DockPanel.Help)">@CommonText.Close</button>
+                            </EmptyState>
+                        </aside>
+                    </ErrorContent>
+                </ErrorBoundary>
+            }
         </div>
 
         <ConnectionScopeView @key='(Shown, "status")' Scope="Shown">
@@ -356,6 +380,9 @@
 
     private bool ShowExplorer => _state.Page == ShellPage.Explorer && Active.Status != ConnectionStatus.Disconnected;
 
+    /// <summary>The tabs with the dock beside them are on screen (the work area of a connected connection).</summary>
+    private bool WorkareaShown => Hub.Open.Count > 0 && ShowExplorer && Active.IsConnected;
+
     protected override async Task OnInitializedAsync()
     {
         _state.CurrentSettings = () => Settings.Current;
@@ -429,6 +456,20 @@
         Links.Received += OnLinkReceived;
         _state.IncomingLinkClosed += OnLinkReceived;
         TakeLinks();
+
+        // Agents acting in the window (WP-99 M3): requests from the MCP tools, answered on this thread.
+        AgentUi.Received += OnAgentRequest;
+        TakeAgentRequests();
+    }
+
+    private void OnAgentRequest() => Run(TakeAgentRequests);
+
+    private void TakeAgentRequests()
+    {
+        while (AgentUi.TryTake(out var request))
+        {
+            _lifecycle.HandleAgentRequest(request);
+        }
     }
 
     /// <summary>Open connections take what applies at once from their saved profile (review of WP-66).</summary>
@@ -918,6 +959,7 @@
         Shortcuts.Changed -= OnShortcutsChanged;
         Settings.Changed -= OnSettingsChanged;
         Links.Received -= OnLinkReceived;
+        AgentUi.Received -= OnAgentRequest;
         _state.IncomingLinkClosed -= OnLinkReceived;
         if (_shortcuts is not null)
         {

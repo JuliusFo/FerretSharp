@@ -5,13 +5,17 @@ namespace FerretSharp.Mcp;
 
 /// <summary>One tool as the agent sees it: name, description, the JSON schema of its arguments, what it runs.</summary>
 /// <param name="Subject">What the call is about for the log (an object, a search text); never a value of a row.</param>
+/// <param name="ActsInWindow">The tool changes what the window shows (WP-99 M3): not read-only for the agent's client.</param>
 internal sealed record AgentTool(
-    string Name, string Description, string Schema, Func<ToolArgs, CancellationToken, Task<object>> Run, Func<ToolArgs, string?> Subject);
+    string Name, string Description, string Schema, Func<ToolArgs, CancellationToken, Task<object>> Run, Func<ToolArgs, string?> Subject,
+    bool ActsInWindow = false);
 
 /// <summary>
 /// The tools (WP-99, ADR 0058): schema, C# model and code use (milestone 1) and, where a connection is released for them,
-/// rows (milestone 2: query_table, count, run_select, explain_plan). The descriptions are for the agent and stay English like
-/// the protocol; the window shows only the tool names.
+/// rows (milestone 2: query_table, count, run_select, explain_plan), the user's SQL scripts and – where a connection lets agents act
+/// in the window – a tab, SQL in the editor and proposed changes (milestone 3); the server's load, lock waits and the statements of
+/// the attached app (milestone 4). The descriptions are for the agent and stay
+/// English like the protocol; the window shows only the tool names.
 /// </summary>
 internal static class AgentTools
 {
@@ -107,6 +111,64 @@ internal static class AgentTools
             $$"""{ "type": "object", "properties": { {{Connection}}, "sql": { "type": "string", "description": "The query, without a trailing semicolon." } }, "required": ["connection", "sql"] }""",
             (a, ct) => Boxed(box.ExplainPlanAsync(a.Text("connection"), a.Sql("sql"), ct)),
             a => Sql(a.Sql("sql"))),
+        new("list_scripts",
+            "Lists the user's saved SQL scripts FerretSharp offers for a connection (personal, the connection group's and the general folder): " +
+            """id, name, folder, description and parameters with their types. Only on connections released for "schema and data". """ +
+            "A script is the user's own, tested query – prefer one that fits over writing a query yourself.",
+            $$"""{ "type": "object", "properties": { {{Connection}}, "query": { "type": "string", "description": "Part of the name, folder or description; all scripts if left out." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxScripts}}, "default": 50 } }, "required": ["connection"] }""",
+            (a, _) => Task.FromResult<object>(box.ListScripts(a.Text("connection"), a.Text("query"), a.Number("limit", 50))),
+            a => a.Text("query")),
+        new("run_script",
+            "Runs one of the user's SQL scripts (id from list_scripts) that is a single plain query, with a value for each of its parameters " +
+            "(as text as a user types it: numbers with a point, dates ISO; null for NULL; an array for a list parameter), and returns its first rows. " +
+            """Only on connections released for "schema and data" and not where columns are hidden from agents; also on Prod (the text is the user's). """ +
+            $"Values as in query_table; at most {AgentToolbox.MaxRows} rows.",
+            $$"""{ "type": "object", "properties": { {{Connection}}, "script": { "type": "string", "description": "The id from list_scripts." }, "parameters": { "type": "object", "additionalProperties": { "type": ["string", "number", "null", "array"] }, "description": "A value per parameter by name; an array for a list parameter." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxRows}}, "default": {{AgentToolbox.DefaultRows}} } }, "required": ["connection", "script"] }""",
+            (a, ct) => Boxed(box.RunScriptAsync(a.Text("connection"), a.Text("script"), a.ScriptValues("parameters"), a.Number("limit", AgentToolbox.DefaultRows), ct)),
+            a => a.Text("script")),
+        new("open_tab",
+            "Opens a table or view in a new tab of FerretSharp's window for the user, with filters (as in query_table) and sort order – only on connections " +
+            "that let agents act in the window (list_connections: actInWindow). The tab opens in the connection's active workspace next to the user's tab, marked as opened " +
+            "by an agent and not brought to the front (the user is told and looks when they want to); " +
+            $"at most {AgentToolbox.MaxAgentTabs} such tabs may be open. You get no rows back: use it to show the user what you found.",
+            $$"""{ "type": "object", "properties": { {{Connection}}, {{Table}}, {{Filters}}, "sort": { "type": "array", "items": { "type": "object", "properties": { "column": { "type": "string" }, "descending": { "type": "boolean", "default": false } }, "required": ["column"] } } }, "required": ["connection", "table"] }""",
+            (a, ct) => Boxed(box.OpenTabAsync(a.Text("connection"), a.Text("table"), a.Filters("filters"), a.Sorts("sort"), ct)),
+            TableAndFilters, ActsInWindow: true),
+        new("put_sql_in_editor",
+            "Puts SQL into a new editor tab of FerretSharp's window for the user to read, change and run – nothing runs. Only on connections that let agents " +
+            "act in the window (list_connections: actInWindow). Use it to hand over a statement the user should run themselves (also one that writes).",
+            $$"""{ "type": "object", "properties": { {{Connection}}, "sql": { "type": "string", "description": "One or more statements, as the user would type them." } }, "required": ["connection", "sql"] }""",
+            (a, ct) => Boxed(box.PutSqlInEditorAsync(a.Text("connection"), a.Sql("sql"), ct)),
+            a => Sql(a.Sql("sql")), ActsInWindow: true),
+        new("propose_changes",
+            "Proposes changes of one table to the user: updates and deletes by the full primary key, inserts with their values. FerretSharp shows them in a dialog; " +
+            "only if the user accepts do they become pending changes of a tab – writing and commit stay with the user, you learn nothing about the outcome. " +
+            "Only on connections that let agents act in the window, never on Prod, only on tables with a primary key, no LOB columns and no change of a key. " +
+            $"Values as text as a user types them (null for NULL; enum columns also by member name). At most {AgentToolbox.MaxProposedRows} changes.",
+            $$"""{ "type": "object", "properties": { {{Connection}}, {{Table}}, "reason": { "type": "string", "description": "What the changes are for, shown to the user." }, "changes": { "type": "array", "items": { "type": "object", "properties": { "op": { "type": "string", "enum": ["update", "insert", "delete"] }, "key": { "type": "object", "additionalProperties": { "type": ["string", "number"] }, "description": "Primary key values by column (update, delete)." }, "values": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean", "null"] }, "description": "New values by column (update, insert)." } }, "required": ["op"] } } }, "required": ["connection", "table", "changes"] }""",
+            (a, ct) => Boxed(box.ProposeChangesAsync(a.Text("connection"), a.Text("table"), a.Changes("changes"), a.Text("reason", AgentToolbox.MaxReason), ct)),
+            a => $"{a.Text("table")} ({a.Count("changes")} changes)", ActsInWindow: true),
+        new("server_load",
+            "Returns what loads the database server: the top statements by their figures since each was loaded into the shared pool (V$SQLSTATS: executions, " +
+            "elapsed and CPU time, buffer gets, disk reads, rows, waits; SQL text without its string literals) and the user sessions in a call now " +
+            """(database user, program, module, SQL_ID, wait event). Only on connections released for "schema and data"; also on Prod (no row is read). """ +
+            "A schema or module filter groups all of V$SQL on the server: use it sparingly and do not repeat it in a loop.",
+            $$"""{ "type": "object", "properties": { {{Connection}}, "sort": { "type": "string", "enum": [{{string.Join(", ", AgentToolbox.LoadSorts.Keys.Select(k => $"\"{k}\""))}}], "default": "elapsed" }, "schema": { "type": "string", "description": "Only statements whose parsing schema contains this." }, "module": { "type": "string", "description": "Only statements whose module contains this." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxStatements}}, "default": {{AgentToolbox.DefaultStatements}} } }, "required": ["connection"] }""",
+            (a, ct) => Boxed(box.ServerLoadAsync(a.Text("connection"), a.Text("sort"), a.Text("schema"), a.Text("module"), a.Number("limit", AgentToolbox.DefaultStatements), ct)),
+            a => a.Text("sort")),
+        new("lock_waits",
+            "Returns the sessions held up by another session's lock and the sessions holding them up – also a blocker that is not in a call (an open transaction): " +
+            """database user, program, module, SQL_ID, wait event, seconds. Only on connections released for "schema and data"; also on Prod. Needs read access to V$SESSION.""",
+            $$"""{ "type": "object", "properties": { {{Connection}} }, "required": ["connection"] }""",
+            (a, ct) => Boxed(box.LockWaitsAsync(a.Text("connection"), ct)),
+            _ => null),
+        new("app_statements",
+            "Returns the statements the .NET app the user attached on FerretSharp's page \"App statements\" sent through EF Core: per statement text (without string literals) " +
+            "how it was sent (LINQ, lazy loading, SaveChanges …), runs, total/average/max time, rows, errors as ORA code, and whether it ran as N+1. " +
+            "Only if the user turned on \"App statements for agents\" in FerretSharp's settings.",
+            $$"""{ "type": "object", "properties": { "sort": { "type": "string", "enum": [{{string.Join(", ", AgentToolbox.AppSorts.Select(k => $"\"{k}\""))}}], "default": "time" }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxStatements}}, "default": {{AgentToolbox.DefaultStatements}} } } }""",
+            (a, _) => Task.FromResult<object>(box.AppStatements(a.Text("sort"), a.Number("limit", AgentToolbox.DefaultStatements))),
+            a => a.Text("sort")),
     ];
 
     private const string Filters = """
@@ -132,14 +194,80 @@ internal sealed class ToolArgs(IDictionary<string, JsonElement>? args)
     /// <summary>The longest text argument: a name or a search text, never more (review WP-99).</summary>
     public const int MaxText = 1000;
 
-    public string? Text(string name) => Get(name) switch
+    public string? Text(string name, int max = MaxText) => Get(name) switch
     {
         null => null,
-        { ValueKind: JsonValueKind.String } value => value.GetString() is { Length: > MaxText }
-            ? throw new AgentException($"\"{name}\" is longer than {MaxText} characters.")
+        { ValueKind: JsonValueKind.String } value => value.GetString() is { } text && text.Length > max
+            ? throw new AgentException($"\"{name}\" is longer than {max} characters.")
             : value.GetString(),
         _ => throw new AgentException($"\"{name}\" must be a string."),
     };
+
+    /// <summary>How many entries an array argument holds (for the call log); 0 if not given or not an array.</summary>
+    public int Count(string name) => Get(name) is { ValueKind: JsonValueKind.Array } array ? array.GetArrayLength() : 0;
+
+    /// <summary>The changes of propose_changes: op, key and values by column, each value as text (null is NULL).</summary>
+    public IReadOnlyList<AgentChangeInput> Changes(string name) => [.. Objects(name).Select(o => new AgentChangeInput(
+        Member(o, "op"), NamedValues(o, "key"), NamedValues(o, "values")))];
+
+    /// <summary>The values of run_script by parameter: one text (or null), or an array for a list parameter; a name twice is refused.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string?>>? ScriptValues(string name)
+    {
+        if (Get(name) is not { } element)
+        {
+            return null;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new AgentException($"\"{name}\" must be an object of values by parameter name.");
+        }
+
+        var values = new Dictionary<string, IReadOnlyList<string?>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in element.EnumerateObject().Take(MaxItems + 1))
+        {
+            IReadOnlyList<string?> value = p.Value.ValueKind switch
+            {
+                JsonValueKind.Null => [null],
+                JsonValueKind.Array => [.. Items(p.Value, p.Name).Select(e => e.ValueKind == JsonValueKind.Null ? null : Scalar(e, p.Name))],
+                _ => [Scalar(p.Value, p.Name)],
+            };
+            if (!values.TryAdd(Checked(p.Name, name).TrimStart(':'), value))
+            {
+                throw new AgentException($"The parameter \"{p.Name}\" is given twice.");
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>An object of values by column (a change's key or values); null if not given.</summary>
+    private static List<AgentNamedValue>? NamedValues(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new AgentException($"\"{name}\" must be an object of values by column.");
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var values = new List<AgentNamedValue>();
+        foreach (var p in value.EnumerateObject().Take(MaxItems + 1))
+        {
+            if (!seen.Add(p.Name))
+            {
+                throw new AgentException($"The column \"{p.Name}\" is given twice.");
+            }
+
+            values.Add(new AgentNamedValue(Checked(p.Name, name), p.Value.ValueKind == JsonValueKind.Null ? null : Scalar(p.Value, p.Name)));
+        }
+
+        return values;
+    }
 
     /// <summary>The longest query: run_select and explain_plan take SQL, not a name.</summary>
     public const int MaxSql = 20_000;

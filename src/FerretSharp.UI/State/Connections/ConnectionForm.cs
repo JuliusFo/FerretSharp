@@ -87,6 +87,9 @@ public sealed class ConnectionForm
     /// <summary>Column patterns agents never read (WP-99 M2), one per line; kept also below "Schema and data".</summary>
     public string AgentHiddenColumns { get; set; } = "";
 
+    /// <summary>Agents may act in the window (WP-99 M3); saved only with a release, a duplicate starts without.</summary>
+    public bool AgentUi { get; set; }
+
     /// <summary>Not edited in the dialog, only kept (WP-23: set when the designer saves a script).</summary>
     public string? ScriptFolder { get; set; }
 
@@ -112,6 +115,7 @@ public sealed class ConnectionForm
         var form = Create(original, Guid.NewGuid(), isNew: true, TextFormat.Format(CommonText.CopyName, original.Name));
         form.AppEnvironment = "";
         form.AgentAccess = AgentAccess.Off;
+        form.AgentUi = false;
         return form;
     }
 
@@ -135,6 +139,7 @@ public sealed class ConnectionForm
             AuditTemplatePath = profile.AuditTemplatePath ?? "",
             AgentAccess = profile.AgentAccess,
             AgentHiddenColumns = profile.AgentHiddenColumns ?? "",
+            AgentUi = profile.AgentUi,
         };
         form._kind = profile.Kind;
         form.ReadOnly = profile.ReadOnly;
@@ -189,7 +194,7 @@ public sealed class ConnectionForm
             : null;
         var profile = new ConnectionProfile(Id, Name.Trim(), Kind, address, User.Trim(), NullIfBlank(DefaultSchema), ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder), NullIfBlank(AppEnvironment),
             PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
-            AgentHiddenColumns: NullIfBlank(AgentHiddenColumns));
+            AgentHiddenColumns: NullIfBlank(AgentHiddenColumns), AgentUi: AgentUi && AgentAccess != AgentAccess.Off);
         foreach (var (field, message) in ConnectionProfileValidator.Validate(profile))
         {
             errors[field] = message;

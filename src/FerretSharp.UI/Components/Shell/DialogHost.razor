@@ -62,6 +62,11 @@
     <KeyChangeDialog @key="keyQuestion" Question="keyQuestion" OnAnswer="Editing.AnswerKeyQuestionAsync" />
 }
 
+@if (Lifecycle.AgentProposal is { } agentProposal)
+{
+    <AgentProposalDialog @key="agentProposal" View="agentProposal" OnAccept="Lifecycle.AcceptAgentProposalAsync" OnReject="Lifecycle.RejectAgentProposal" />
+}
+
 @if (Lifecycle.PendingLeave is { } leave)
 {
     var busy = leave.WorkspaceIds.Where(Editing.HoldsSession).ToList();

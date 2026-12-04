@@ -32,6 +32,12 @@ public abstract class WorkspaceTab(Guid workspaceId, string idPrefix)
     /// </summary>
     public bool Pinned { get; set; }
 
+    /// <summary>
+    /// An agent opened the tab (WP-99 M3: open_tab, put_sql_in_editor; the tab of an accepted proposal is the user's): the tab bar marks it, and at most
+    /// <see cref="Core.Agent.AgentToolbox.MaxAgentTabs"/> such tabs are open at once. Not saved: a restored tab is the user's.
+    /// </summary>
+    public bool FromAgent { get; init; }
+
     /// <param name="workspaceTabs">All tabs of the workspace in order (references between tabs are saved as indexes).</param>
     public abstract TabState ToState(IReadOnlyList<WorkspaceTab> workspaceTabs);
 

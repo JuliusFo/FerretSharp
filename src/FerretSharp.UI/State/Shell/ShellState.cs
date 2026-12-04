@@ -149,12 +149,24 @@ public sealed partial class ShellState
     public void ShowExplorer() => Set(() => Page = ShellPage.Explorer);
 
     /// <param name="part">The section to open (WP-66: the audit templates from a group's menu); null: where it was left.</param>
-    public void ShowSettings(SettingsPart? part = null) => Set(() =>
+    public void ShowSettings(SettingsPart? part = null) => Set(() => GoToSettings(part));
+
+    /// <summary>
+    /// The settings from a link in the help: the help goes along and stays beside them (<see cref="HelpBesidePage"/>), as
+    /// the reader follows what it says (review WP-99).
+    /// </summary>
+    public void ShowSettingsFromHelp(SettingsPart part) => Set(() =>
+    {
+        GoToSettings(part);
+        HelpPage = Page;
+    });
+
+    private void GoToSettings(SettingsPart? part)
     {
         SwitcherOpen = false;
         Page = ShellPage.Settings;
         RequestedSettingsPart = part;
-    });
+    }
 
     /// <summary>The section the settings page opens with, once (<see cref="TakeSettingsPart"/>).</summary>
     public SettingsPart? RequestedSettingsPart { get; private set; }
@@ -315,6 +327,16 @@ public sealed partial class ShellState
     /// <summary>The topic of the help in the dock (WP-89).</summary>
     public HelpTopic HelpTopic { get; private set; } = HelpTopic.Scripts;
 
+    /// <summary>The page the help was opened on; null after the start (the open dock is restored, this is not).</summary>
+    public ShellPage? HelpPage { get; private set; }
+
+    /// <summary>
+    /// The help stands beside the shown page instead of beside the tabs (WP-99): only where it was opened, and only while
+    /// the work area with its dock is not on screen – so it shows beside the settings or without a connection, but a help
+    /// left open in the explorer never takes room from another page or the start page (decision of the user 2026-12-04).
+    /// </summary>
+    public bool HelpBesidePage(bool workareaShown) => Dock == DockPanel.Help && !workareaShown && HelpPage == Page;
+
     /// <summary>The user opened, switched or closed a panel of the dock; the shell remembers it in the settings.</summary>
     public event Action<DockPanel>? DockChanged;
 
@@ -350,7 +372,14 @@ public sealed partial class ShellState
             return;
         }
 
-        Set(() => Dock = panel);
+        Set(() =>
+        {
+            Dock = panel;
+            if (panel == DockPanel.Help)
+            {
+                HelpPage = Page;
+            }
+        });
         DockChanged?.Invoke(panel);
     }
 
