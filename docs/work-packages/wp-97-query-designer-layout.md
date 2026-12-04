@@ -87,4 +87,4 @@ Entscheidung des Nutzers: „Alle drei beheben“.
 3. Kein Regressionstest, kein Nachtrag – `QueryDockStyleTests` und dieser Abschnitt.
 Zweiter Durchgang: alle drei erledigt, ein neuer Befund – Entscheidung des Nutzers: „Ja, zusammenlegen“.
 4. Der CSS-Parser war aus `DialogStyleTests` kopiert – behoben: `tests/Shared/CssRules.cs` für beide (Gegenprobe beider Tests).
-- Regel: `ui-css.md` – Bausteine unter `.structure` nicht als `<section>` bzw. Reset danach (Vorschlag, nicht bestätigt).
+- Regel: `ui-css.md` – Bausteine unter `.structure` nicht als `<section>` bzw. Reset danach, E2E für Layout auch breit (vom Nutzer bestätigt: „Passt so, Vermerk entfernen“).
