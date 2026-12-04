@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+    <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="Oracle.ManagedDataAccess.Core" />
     <PackageReference Include="Testcontainers.Oracle" />
@@ -21,8 +22,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- At most 4 test classes at once, as on the CI runner: with one per core (32 locally) the Oracle Free container refuses
-         new sessions (ORA-12516), WP-26. -->
+    <!-- At most 4 test classes at once, as on the CI runner: with one per core (32 locally) the Oracle Free container refused
+         new sessions (ORA-12516), WP-26 – the listener's estimate, which OracleContainerFixture now gives headroom (WP-102). -->
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

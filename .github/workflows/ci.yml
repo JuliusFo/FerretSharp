@@ -59,8 +59,26 @@ jobs:
           dotnet test tests/FerretSharp.Core.Tests $COVERAGE_ARGS --coverage-output core.cobertura.xml
           dotnet test tests/FerretSharp.UI.Tests $COVERAGE_ARGS --coverage-output ui.cobertura.xml
 
+      # A hanging test names itself (WP-102): 15 min without a test starting or ending (the whole step takes about 4 min),
+      # the hang dump writes *_hang.log with the running tests, dumps the process and ends the run. Heap, not Mini: an await
+      # that never returns sits on no thread, only the heap shows its state machine (dotnet-dump analyze, dumpasync).
+      # xUnit's --long-running would say it earlier, but dotnet test shows the test app's output only after a failure.
       - name: Integration tests (Oracle in Docker)
-        run: dotnet test tests/FerretSharp.Integration.Tests $COVERAGE_ARGS --coverage-output integration.cobertura.xml
+        run: >-
+          dotnet test tests/FerretSharp.Integration.Tests $COVERAGE_ARGS --coverage-output integration.cobertura.xml
+          --hangdump --hangdump-timeout 15m --hangdump-type Heap
+
+      - name: Hanging tests
+        if: failure()
+        run: find coverage -name '*_hang.log' -exec cat {} +
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: integration-hang-dump
+          path: coverage/**/*_hang.*
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Coverage report
         run: |
