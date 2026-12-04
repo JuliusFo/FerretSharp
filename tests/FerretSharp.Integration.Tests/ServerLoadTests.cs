@@ -281,19 +281,21 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         await using var connection = await OpenAsync();
         await using var other = new OracleConnection(oracle.RequireConnectionString());
         await other.OpenAsync(Ct);
+        var otherSid = await SidAsync(other); // other tests sleep in parallel too
         await using var command = other.CreateCommand();
         command.CommandText = "BEGIN DBMS_SESSION.SLEEP(4); END;";
         var sleeping = command.ExecuteNonQueryAsync(Ct);
 
+        bool Sleeps(ActiveSession s) => s.Sid == otherSid && s.Event?.Contains("timer", StringComparison.OrdinalIgnoreCase) == true;
         IReadOnlyList<ActiveSession> sessions = [];
         await Wait.UntilAsync(async () =>
         {
             sessions = await connection.ServerLoad.ReadActiveSessionsAsync(Ct);
-            return sessions.Any(s => s.Event is not null && s.Event.Contains("timer", StringComparison.OrdinalIgnoreCase));
+            return sessions.Any(Sleeps);
         }, "the sleeping session");
         await sleeping;
 
-        var waiting = sessions.First(s => s.Event?.Contains("timer", StringComparison.OrdinalIgnoreCase) == true);
+        var waiting = sessions.Single(Sleeps);
         Assert.Equal(Owner, waiting.User);
         Assert.False(waiting.OnCpu);
         Assert.DoesNotContain(sessions, s => s.ClientInfo == connection.SessionTag);
@@ -409,13 +411,17 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         {
             await ExecuteAsync(owner, $"DROP TABLE {table} PURGE");
         }
+    }
 
-        static async Task<int> SidAsync(OracleConnection session)
-        {
-            await using var command = session.CreateCommand();
-            command.CommandText = "SELECT TO_NUMBER(SYS_CONTEXT('USERENV', 'SID')) FROM dual";
-            return Convert.ToInt32(await command.ExecuteScalarAsync(Ct), global::System.Globalization.CultureInfo.InvariantCulture);
-        }
+    /// <summary>
+    /// The SID of a session as <c>V$SESSION</c> shows it. Tests run in parallel against one container, so a test on
+    /// <c>V$SESSION</c> picks its own sessions by SID, never the first that waits.
+    /// </summary>
+    private static async Task<int> SidAsync(OracleConnection session)
+    {
+        await using var command = session.CreateCommand();
+        command.CommandText = "SELECT TO_NUMBER(SYS_CONTEXT('USERENV', 'SID')) FROM dual";
+        return Convert.ToInt32(await command.ExecuteScalarAsync(Ct), CultureInfo.InvariantCulture);
     }
 
     [Fact]
