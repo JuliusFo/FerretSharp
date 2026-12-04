@@ -17,6 +17,9 @@ public sealed record AgentConnectionInfo(
 
     /// <summary>How many column patterns the connection hides from agents; null if none.</summary>
     public int? HiddenColumnPatterns { get; init; }
+
+    /// <summary>True if the agent may act in the window here (WP-99 M3: open_tab, put_sql_in_editor, propose_changes); null if not.</summary>
+    public bool? ActInWindow { get; init; }
 }
 
 /// <param name="Kind">table, view, materializedView, package, procedure, function, trigger.</param>

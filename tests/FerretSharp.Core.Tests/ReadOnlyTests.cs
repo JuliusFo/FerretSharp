@@ -513,6 +513,25 @@ public class ReadOnlyTests
         Assert.Equal(typeof(ReadSession), active.PropertyType);
     }
 
+    /// <summary>
+    /// WP-99 M3 (ADR 0058): what agents may do in the window is <see cref="FerretSharp.Core.Agent.IAgentUi"/> – a tab, SQL in a
+    /// new editor tab, a proposal the user accepts or not – and its requests carry records only: no session, no delegate,
+    /// nothing that could write past the user. A further method is a new way into the window and needs a decision of its own.
+    /// </summary>
+    [Fact]
+    public void The_agent_tools_act_in_the_window_only_through_three_requests_of_records()
+    {
+        var methods = typeof(FerretSharp.Core.Agent.IAgentUi).GetMethods();
+        var carried = methods.SelectMany(m => m.GetParameters()).Select(p => p.ParameterType).Where(t => t != typeof(CancellationToken)).ToList();
+
+        Assert.Equal(["OpenSqlAsync", "OpenTableAsync", "ProposeChangesAsync"], methods.Select(m => m.Name).Order(StringComparer.Ordinal));
+        Assert.All(methods, m => Assert.Equal(typeof(Task<string>), m.ReturnType));
+        Assert.All(carried, t => Assert.True(t.IsSealed && t.GetMethod("<Clone>$") is not null, $"{t.Name} is not a sealed record"));
+        Assert.All(carried.SelectMany(t => t.GetProperties()), p => Assert.False(
+            typeof(Delegate).IsAssignableFrom(p.PropertyType) || p.PropertyType.Namespace?.StartsWith("Oracle", StringComparison.Ordinal) == true,
+            $"{p.DeclaringType!.Name}.{p.Name}"));
+    }
+
     [Fact]
     public void Display_lookups_are_plain_queries()
     {

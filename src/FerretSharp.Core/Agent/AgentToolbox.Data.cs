@@ -115,6 +115,12 @@ public sealed partial class AgentToolbox
         var parameters = Parameters(binds);
         limit = Math.Clamp(limit, 1, MaxRows);
         var page = await rows.ReadSqlAsync(new QuerySpec(text, parameters), limit + 1, cancellationToken);
+        return SqlRows("query", page, limit);
+    }
+
+    /// <summary>The rows of a plain query's page as an answer: at most <paramref name="limit"/>, values in the budget of one answer.</summary>
+    private static AgentRowSet SqlRows(string source, SqlPage page, int limit)
+    {
         var cells = new CellBudget();
         var result = new List<IReadOnlyList<object?>>();
         foreach (var row in page.Rows.Take(limit))
@@ -129,7 +135,7 @@ public sealed partial class AgentToolbox
         }
 
         return new AgentRowSet(
-            "query",
+            source,
             [.. page.Columns.Select(col => new AgentRowColumn(col.Name, col.Column.DisplayType))],
             result, page.Rows.Count > limit || result.Count < Math.Min(limit, page.Rows.Count), cells.Cut, null);
     }
