@@ -2064,4 +2064,13 @@
   <data name="ObjectMenu_FavoriteCaption" xml:space="preserve">
     <value>Favorit</value>
   </data>
+  <data name="Explorer_CachedChecking" xml:space="preserve">
+    <value>Stand vom {0} · wird neu gelesen</value>
+  </data>
+  <data name="Explorer_CachedNotChecked" xml:space="preserve">
+    <value>Stand vom {0} · nicht neu gelesen</value>
+  </data>
+  <data name="Explorer_CachedTitle" xml:space="preserve">
+    <value>Die gezeigten Tabellen, Views und PL/SQL sind die vom letzten Verbinden. Lesen und Tabellen öffnen geht wie immer (ihre Spalten kommen aus der Datenbank); DDL wartet, bis das Schema neu gelesen ist. „Schema neu laden“ liest es sofort.</value>
+  </data>
 </root>

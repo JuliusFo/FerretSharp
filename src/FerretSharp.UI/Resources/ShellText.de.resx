@@ -1398,4 +1398,76 @@
   <data name="Agents_StatusTitle" xml:space="preserve">
     <value>MCP-Server an: jetzt verbundene Agenten · Anfragen in diesem Lauf. Klick zeigt die Anfragen.</value>
   </data>
+  <data name="Schema_CheckFailed" xml:space="preserve">
+    <value>Das Schema ließ sich nicht aus der Datenbank lesen: {0}. Der Explorer zeigt weiter den Stand vom {1}; „Schema neu laden“ versucht es erneut.</value>
+  </data>
+  <data name="Schema_Checked" xml:space="preserve">
+    <value>Das Schema wurde neu aus der Datenbank gelesen.</value>
+  </data>
+  <data name="Visit_ChangesOne" xml:space="preserve">
+    <value>{0} Änderung seit {1}</value>
+  </data>
+  <data name="Visit_ChangesOther" xml:space="preserve">
+    <value>{0} Änderungen seit {1}</value>
+  </data>
+  <data name="Visit_ChipTitle" xml:space="preserve">
+    <value>Was sich im Schema dieser Verbindung geändert hat, seit du zuletzt nachgesehen hast: Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL und neue Einträge im C#-Modellbericht. Ein Klick zeigt sie; danach gelten sie als gesehen.</value>
+  </data>
+  <data name="Visit_Dismiss" xml:space="preserve">
+    <value>Ausblenden: als gesehen zählen, ohne sie anzusehen</value>
+  </data>
+  <data name="Visit_Title" xml:space="preserve">
+    <value>Änderungen seit {0}</value>
+  </data>
+  <data name="Visit_Intro" xml:space="preserve">
+    <value>Schema {1} von {0}, verglichen mit dem, was du zuletzt gesehen hast. Diese Änderungen gelten jetzt als gesehen.</value>
+  </data>
+  <data name="Visit_Objects" xml:space="preserve">
+    <value>Tabellen und Views</value>
+  </data>
+  <data name="Visit_PlSql" xml:space="preserve">
+    <value>PL/SQL</value>
+  </data>
+  <data name="Visit_Model" xml:space="preserve">
+    <value>C#-Modell</value>
+  </data>
+  <data name="Visit_New" xml:space="preserve">
+    <value>neu</value>
+  </data>
+  <data name="Visit_Removed" xml:space="preserve">
+    <value>entfernt</value>
+  </data>
+  <data name="Visit_Changed" xml:space="preserve">
+    <value>geändert</value>
+  </data>
+  <data name="Visit_NowInvalid" xml:space="preserve">
+    <value>jetzt ungültig</value>
+  </data>
+  <data name="Visit_QueryChanged" xml:space="preserve">
+    <value>Abfrage geändert</value>
+  </data>
+  <data name="Visit_OpenTable" xml:space="preserve">
+    <value>Tabelle öffnen</value>
+  </data>
+  <data name="Visit_OpenUnit" xml:space="preserve">
+    <value>Einheit öffnen</value>
+  </data>
+  <data name="Visit_ModelTableWithoutEntity" xml:space="preserve">
+    <value>Tabelle ohne Entity</value>
+  </data>
+  <data name="Visit_ModelColumnWithoutProperty" xml:space="preserve">
+    <value>Spalte ohne Property</value>
+  </data>
+  <data name="Visit_ModelWithoutMatch" xml:space="preserve">
+    <value>Modell ohne Gegenstück</value>
+  </data>
+  <data name="Visit_ModelMismatch" xml:space="preserve">
+    <value>Passt nicht zur Spalte</value>
+  </data>
+  <data name="Visit_ModelOnlyRelation" xml:space="preserve">
+    <value>Beziehung nur im Modell</value>
+  </data>
+  <data name="Visit_DbOnlyRelation" xml:space="preserve">
+    <value>Fremdschlüssel ohne Beziehung im Modell</value>
+  </data>
 </root>

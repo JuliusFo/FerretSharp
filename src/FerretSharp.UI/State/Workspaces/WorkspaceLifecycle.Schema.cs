@@ -6,6 +6,7 @@ using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Resources;
+using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
 
@@ -89,6 +90,46 @@ public sealed partial class WorkspaceLifecycle
             : [];
         shell.NotifyChanged();
         return new SchemaRefreshResult(null, added, stale, remapped.Error);
+    }
+
+    /// <summary>
+    /// The schema came from the cache (WP-47): reads it from the database as "Schema neu laden" does, with everything built
+    /// on it (tabs of objects that are gone close, changed tabs build again, the C# model is matched again). A failure keeps
+    /// the cached state, says so, and lets DDL that waited for the check go on (<see cref="SchemaCache.EndCheck"/>).
+    /// </summary>
+    public async Task CheckCachedSchemaAsync(ConnectionScope scope, SchemaCache schema)
+    {
+        if (!ReferenceEquals(scope.Active.Schema, schema) || !schema.IsFromCache)
+        {
+            return;
+        }
+
+        var cachedAt = schema.CachedAt;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var result = await RefreshSchemaAsync(scope);
+            var took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            if (result.Error is { } error)
+            {
+                logger.LogWarning("Checking the cached schema of {Connection} failed after {Ms} ms: {Error}", scope.Profile?.Name, (long)took.TotalMilliseconds, error.Message);
+                schema.EndCheck(); // before the notice: the explorer renders with it and says "not read again"
+                shell.NotifyChanged();
+                shell.Notify(TextFormat.Format(ShellText.Schema_CheckFailed, error.Display, cachedAt?.LocalDateTime.ToString("g") ?? ""));
+                return;
+            }
+
+            logger.LogInformation("Schema of {Connection} shown from the cache of {CachedAt}, checked against the database in {Ms} ms",
+                scope.Profile?.Name, cachedAt, (long)took.TotalMilliseconds);
+            if (result.Warnings.Count > 0)
+            {
+                shell.Notify(ShellText.Schema_Checked, result.Warnings);
+            }
+        }
+        finally
+        {
+            schema.EndCheck();
+        }
     }
 
     /// <summary>

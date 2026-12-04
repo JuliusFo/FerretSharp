@@ -466,6 +466,23 @@ kbd { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; border: 
 .schema-row { display: flex; align-items: center; gap: 8px; }
 .schema-row .schema { font-weight: 600; font-family: var(--mono); font-size: 12.5px; }
 .schema-row .muted { flex: 1; font-size: 12px; color: var(--faint); }
+.schema-cached { display: flex; align-items: center; gap: 6px; margin: 0 12px 8px; padding: 4px 8px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: 12px; }
+.schema-cached svg { width: 12px; height: 12px; }
+/* Changes since the last visit (WP-47): chip in the status bar, dialog with the changes. */
+.visit-status { display: inline-flex; align-items: center; gap: 2px; }
+.visit-status .icon-btn { width: 20px; height: 20px; }
+.visit-dialog { width: min(760px, 92vw); }
+.visit-dialog .dialog-body { max-height: 70vh; overflow: auto; }
+.visit-dialog h4 { margin: 14px 0 6px; font-size: 13px; }
+.visit-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.visit-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.visit-lines { list-style: none; margin: 4px 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.visit-lines li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.visit-def { overflow-wrap: anywhere; }
+.visit-badge { flex: none; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 18px; }
+.visit-badge.added { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green-text); }
+.visit-badge.removed { background: var(--danger-weak); color: var(--danger); }
+.visit-badge.changed, .visit-badge.invalid { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn-text); }
 .sidebar-error { margin: 0 12px 8px; padding: 6px 8px; border-radius: 6px; background: var(--danger-weak); color: var(--danger); font-size: 12px; }
 .sidebar-body { flex: 1; display: flex; min-height: 0; }
 

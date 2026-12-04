@@ -233,5 +233,6 @@ public sealed partial class WorkspaceLifecycle
         history.Delete(profile.Id);
         conditions.Delete(profile.Id);
         recentObjects.Delete(profile.Id);
+        schemaStates?.Forget(profile.Id); // WP-47: the schema as read last and what was seen of it
     }
 }

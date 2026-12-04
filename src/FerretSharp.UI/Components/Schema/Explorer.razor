@@ -48,6 +48,22 @@
         }
     </div>
 
+    @if (Schema is { CachedAt: { } cachedAt } cached)
+    {
+        @* WP-47: the lists come from the last connect; DDL waits until they were read again. *@
+        <div class="schema-cached" title="@SchemaViewText.Explorer_CachedTitle">
+            @if (cached.IsChecking)
+            {
+                <span class="spin">@Icons.Refresh</span>
+                @TextFormat.Format(SchemaViewText.Explorer_CachedChecking, cachedAt.LocalDateTime.ToString("g"))
+            }
+            else
+            {
+                @TextFormat.Format(SchemaViewText.Explorer_CachedNotChecked, cachedAt.LocalDateTime.ToString("g"))
+            }
+        </div>
+    }
+
     @if (_refreshError is not null)
     {
         <div class="sidebar-error">@_refreshError</div>
@@ -253,7 +269,7 @@
     private string ShellKey()
     {
         var key = new System.Text.StringBuilder();
-        key.Append(Active.Schema?.LoadedAt?.UtcTicks).Append('|');
+        key.Append(Active.Schema?.LoadedAt?.UtcTicks).Append(Active.Schema?.IsFromCache).Append(Active.Schema?.IsChecking).Append('|');
         Append(Shell.ActiveTab);
         foreach (var tab in Shell.Tabs)
         {

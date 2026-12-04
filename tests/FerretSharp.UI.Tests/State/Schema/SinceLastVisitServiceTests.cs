@@ -1,0 +1,129 @@
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Compare;
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Schema;
+using FerretSharp.Core.Settings;
+using FerretSharp.Testing;
+using FerretSharp.UI.State;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+
+namespace FerretSharp.UI.Tests.State;
+
+/// <summary>
+/// "Since your last visit" (WP-47) over the real loader and store: the first visit only remembers, later changes count
+/// until the user looks at them, and what was seen survives a restart.
+/// </summary>
+public sealed class SinceLastVisitServiceTests : IAsyncDisposable
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly TestApp _app = new();
+    private readonly TestFolder _folder = new();
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(1)));
+    private readonly IDatabaseConnector _connector = Substitute.For<IDatabaseConnector>();
+    private readonly ConnectionProfile _profile = TestApp.Profile("ERP Test");
+    private ConnectionManager _connections = null!;
+
+    /// <summary>The tables the comparison session reads, by name.</summary>
+    private IReadOnlyList<string> _tables = ["KUNDEN"];
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.DisposeAsync();
+        _folder.Dispose();
+    }
+
+    private async Task<SinceLastVisitService> ServiceAsync(AppSettings? settings = null)
+    {
+        if (_connections is null)
+        {
+            var store = Substitute.For<IConnectionStore>();
+            store.LoadAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyList<ConnectionProfile>)[_profile]);
+            var secrets = new InMemorySecretStore();
+            secrets.SetPassword(_profile.Id, "pw");
+            _connections = new ConnectionManager(store, secrets);
+            await _connections.LoadAsync(Ct);
+            var reader = Substitute.For<ISchemaReader>();
+            reader.ReadSnapshotAsync(Arg.Any<string>(), Arg.Any<IProgress<string>?>(), Arg.Any<CancellationToken>())
+                .Returns(call => new SchemaSnapshot(call.Arg<string>(), DateTimeOffset.Now,
+                    _tables.Select(t => new ObjectSnapshot(t, TableKind.Table, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], [], [])).ToList()));
+            var connection = FakeDatabase.Connection(reader); // before: NSubstitute cannot configure a substitute inside Returns()
+            _connector.OpenAsync(_profile, Arg.Any<string>(), SchemaCompareLoader.SessionAction, Arg.Any<CancellationToken>()).Returns(connection);
+        }
+
+        var appSettings = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), settings ?? AppSettings.Default);
+        return new SinceLastVisitService(new SchemaStateStore(_folder.Combine("schema"), appSettings), new SchemaCompareLoader(_connections, _connector),
+            new ReportExceptionSource(appSettings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, _time);
+    }
+
+    [Fact]
+    public async Task The_first_visit_remembers_and_later_changes_count_until_seen_also_after_a_restart()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        var changed = 0;
+        service.Changed += () => Interlocked.Increment(ref changed);
+
+        await service.CheckAsync(scope, schema, Ct);
+
+        var first = service.ReportOf(_profile.Id, schema)!;
+        Assert.True(first.Seen);
+        Assert.Equal(0, first.Changes.Count);
+        Assert.Equal(_time.GetLocalNow(), first.Changes.Since);
+        Assert.Null(service.ReportOf(_profile.Id, new SchemaCache(Substitute.For<ISchemaReader>(), schema.Owner))); // another connect
+
+        _tables = ["KUNDEN", "NEU"];
+        _time.Advance(TimeSpan.FromDays(1));
+        await service.CheckAsync(scope, schema, Ct);
+
+        var report = service.ReportOf(_profile.Id, schema)!;
+        Assert.False(report.Seen);
+        Assert.Equal(first.Changes.Since, report.Changes.Since);
+        Assert.Equal("NEU", Assert.Single(report.Changes.Objects).Name);
+
+        await service.MarkSeenAsync(_profile.Id);
+
+        Assert.True(service.ReportOf(_profile.Id, schema)!.Seen);
+        Assert.Equal("NEU", Assert.Single(service.ReportOf(_profile.Id, schema)!.Changes.Objects).Name); // still there for the dialog
+        Assert.Equal(3, changed);
+
+        var restarted = await ServiceAsync();
+        await restarted.CheckAsync(scope, schema, Ct);
+        var after = restarted.ReportOf(_profile.Id, schema)!;
+        Assert.Equal(0, after.Changes.Count);
+        Assert.Equal(_time.GetLocalNow(), after.Changes.Since);
+    }
+
+    /// <summary>Not seen yet: the changes keep counting from the visit before, also across a restart.</summary>
+    [Fact]
+    public async Task Changes_not_looked_at_count_again_on_the_next_connect()
+    {
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await (await ServiceAsync()).CheckAsync(scope, schema, Ct);
+        _tables = ["KUNDEN", "NEU"];
+        await (await ServiceAsync()).CheckAsync(scope, schema, Ct);
+
+        _tables = ["NEU"];
+        var restarted = await ServiceAsync();
+        await restarted.CheckAsync(scope, schema, Ct);
+
+        Assert.Equal(["KUNDEN", "NEU"], restarted.ReportOf(_profile.Id, schema)!.Changes.Objects.Select(r => r.Name));
+    }
+
+    [Fact]
+    public async Task Switched_off_it_reads_nothing()
+    {
+        var service = await ServiceAsync(AppSettings.Default with { SinceLastVisit = false });
+        var scope = await _app.OpenAsync(_profile);
+
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.False(service.IsOn);
+        Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
+        await _connector.DidNotReceive().OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+}
