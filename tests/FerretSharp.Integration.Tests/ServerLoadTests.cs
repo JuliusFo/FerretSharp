@@ -382,6 +382,9 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
 
             await using var waiter = new OracleConnection(owner);
             await waiter.OpenAsync(Ct);
+            // Other tests run in parallel and may have sessions waiting for locks of their own: look only at these two.
+            var holderSid = await SidAsync(holder);
+            var waiterSid = await SidAsync(waiter);
             await using var blocked = waiter.CreateCommand();
             blocked.CommandText = $"UPDATE {table} SET id = id WHERE id = 1";
             var waiting = blocked.ExecuteNonQueryAsync(Ct);
@@ -390,14 +393,14 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
             await Wait.UntilAsync(async () =>
             {
                 active = await connection.ServerLoad.ReadActiveSessionsAsync(Ct);
-                return active.Any(s => s.BlockingSid is not null);
+                return active.Any(s => s.Sid == waiterSid && s.BlockingSid is not null);
             }, "the session waiting for the lock");
             var blockers = await connection.ServerLoad.ReadBlockingSessionsAsync(Ct);
             await transaction.RollbackAsync(Ct);
             await waiting;
 
-            var waiter1 = active.First(s => s.BlockingSid is not null);
-            var blocker = Assert.Single(blockers, b => b.Sid == waiter1.BlockingSid);
+            Assert.Equal(holderSid, active.Single(s => s.Sid == waiterSid).BlockingSid);
+            var blocker = Assert.Single(blockers, b => b.Sid == holderSid);
             Assert.Equal((Owner, false, false), (blocker.User, blocker.Active, blocker.OnCpu));
             Assert.Null(blocker.Event);
             Assert.DoesNotContain(active, s => s.Sid == blocker.Sid);
@@ -405,6 +408,13 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         finally
         {
             await ExecuteAsync(owner, $"DROP TABLE {table} PURGE");
+        }
+
+        static async Task<int> SidAsync(OracleConnection session)
+        {
+            await using var command = session.CreateCommand();
+            command.CommandText = "SELECT TO_NUMBER(SYS_CONTEXT('USERENV', 'SID')) FROM dual";
+            return Convert.ToInt32(await command.ExecuteScalarAsync(Ct), global::System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 
