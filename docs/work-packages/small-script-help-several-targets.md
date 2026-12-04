@@ -1,4 +1,4 @@
-# Klein: Hilfe zu SQL-Skripten – derselbe Schlüssel in mehreren Tabellen → Release offen
+# Klein: Hilfe zu SQL-Skripten – derselbe Schlüssel in mehreren Tabellen → Release 3.74.0
 
 Branch `feat/script-help-several-targets` (von `main`), 2026-12-03, PR #196.
 

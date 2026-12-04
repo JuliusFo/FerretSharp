@@ -1,4 +1,4 @@
-# WP-99 FerretSharp als MCP-Server (Meilenstein M1: Host und Metadaten)
+# WP-99 FerretSharp als MCP-Server (Meilenstein M1: Host und Metadaten) → Release 3.74.0
 
 Branch `wp/99-mcp-server` (von `main`), 2026-12-03. ADR 0058.
 

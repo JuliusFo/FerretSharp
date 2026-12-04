@@ -1,4 +1,4 @@
-# WP-39 Workspaces anheften und wechseln → noch nicht released
+# WP-39 Workspaces anheften und wechseln → Release 3.74.0
 
 Branch `wp/39-workspace-pins` (von `main`), 2026-12-03. ADR 0056.
 

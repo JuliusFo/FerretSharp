@@ -1,4 +1,4 @@
-# WP-98 Abfrage aus dem Beziehungsdiagramm ohne Navigationen → Release offen
+# WP-98 Abfrage aus dem Beziehungsdiagramm ohne Navigationen → Release 3.74.0
 
 Branch `wp/98-query-without-navigation`, begonnen am 2026-12-03. ADR 0040 (Nachtrag WP-98). Fortsetzung von WP-69 und WP-97.
 
