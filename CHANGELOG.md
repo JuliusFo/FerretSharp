@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [Unreleased]
 
 ### Added
+- Connecting shows the schema as read last time and checks it in the background (WP-47): the explorer is there without waiting for the dictionary over the VPN, marked "As of … · being read again" until the check is done. Reading, filtering and foreign-key jumps work at once; DDL waits for the check. *Settings › Connection › Show the schema from last time at once* switches it off.
+- Changes since your last visit (WP-47): after connecting, the status bar shows "N changes since …" when tables, views, columns, keys, indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or went, or the C# model report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until then they keep counting, also across restarts. The first connect only remembers. *Settings › Connection › Changes since your last visit* switches it off; it reads the structure once per connect on a session of its own and gives up after five minutes or when you disconnect.
 - FerretSharp as an MCP server for agents such as Claude Code (WP-99, first stage):
   - Switch it on in *Settings › Agents* and run the command shown there once; the agent starts `FerretSharp.exe --mcp`, which talks to the running window over a pipe only your Windows user can open – no port, nothing listens while the server is off.
   - Release a connection for agents in its dialog (*Agents (MCP)* › *Schema only*); it is off by default, Production warns, and an import, an export or a duplicate never carries a release over.

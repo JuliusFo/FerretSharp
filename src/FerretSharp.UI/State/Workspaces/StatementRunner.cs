@@ -199,7 +199,17 @@ public sealed class StatementRunner(
     {
         var scope = hub.ScopeOfWorkspace(workspaceId);
         var at = DateTimeOffset.Now;
-        var ran = await shell.RunDbAsync(logger, scope.Active, () => scope.Workspaces.ExecuteDdlAsync(workspaceId, statement, cancellationToken), cancellationToken);
+        var ran = await shell.RunDbAsync(logger, scope.Active, async () =>
+        {
+            // The schema shown from the cache (WP-47): DDL builds on it and waits for its check against the database
+            // (decision of the user). Cancelling the run ends the wait.
+            if (scope.Active.Schema is { } schema)
+            {
+                await schema.WhenCheckedAsync(cancellationToken);
+            }
+
+            await scope.Workspaces.ExecuteDdlAsync(workspaceId, statement, cancellationToken);
+        }, cancellationToken);
         if (!ran.Succeeded)
         {
             var failed = await FailedAsync(scope, at, ran, log, ddl: statement);

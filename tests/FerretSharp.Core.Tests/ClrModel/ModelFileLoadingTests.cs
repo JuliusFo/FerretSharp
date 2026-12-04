@@ -161,4 +161,41 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => _models.ExportAsync(_folder.Combine("weiter.json"), "3.53.0", Ct));
     }
+
+    /// <summary>
+    /// Review WP-47: with the schema shown from the cache the model maps only once the schema was read again – mapping the
+    /// cached lists (here without KUNDEN) left a new table without entity until the next reload.
+    /// </summary>
+    [Fact]
+    public async Task The_model_maps_the_schema_read_again_not_the_cached_lists()
+    {
+        await ModelFile.WriteAsync(_file, Model("KundeId"), Origin, Ct);
+        var store = new SchemaStateStore(_folder.Combine("schema"));
+        var owner = _profile.EffectiveSchema;
+        await store.SaveAsync(_profile.Id, new SchemaState(owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(owner, "ALT", TableKind.Table)], [], [], []), Ct);
+        var reader = FakeDatabase.Reader();
+        reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<TableSummary>)[new TableSummary(call.ArgAt<string>(0), "KUNDEN", TableKind.Table)]);
+        reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)new Dictionary<string, IReadOnlyList<ColumnInfo>>
+            {
+                ["KUNDEN"] = [new ColumnInfo("KUNDE_ID", "NUMBER", null, false, 10, 0, false, false, null, 1)],
+            });
+        var connector = FakeDatabase.Connector(FakeDatabase.Connection(reader));
+        await using var active = new ActiveConnection(_connections, connector, new RecentConnections(_folder.Combine("recent2.json")),
+            new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, connector), schemaStates: store);
+        using var models = new ClrModelManager(_runner, active, _connections, buildQuiet: Quiet, time: _time);
+
+        await active.ConnectAsync(_profile, Ct);
+        var schema = active.Schema!;
+        Assert.True(schema.IsFromCache);
+        await Wait.UntilAsync(() => models.State.Phase == ClrModelPhase.Loading);
+        await Task.Delay(100, Ct); // room for mapping the cached lists too early – it must not
+        Assert.Equal(ClrModelPhase.Loading, models.State.Phase);
+
+        await schema.LoadAsync(Ct); // the check
+
+        await Wait.UntilAsync(() => models.State.Phase == ClrModelPhase.Loaded);
+        Assert.Equal(1, models.Mapping!.MappedEntityCount);
+    }
 }

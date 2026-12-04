@@ -33,9 +33,10 @@ public sealed record SessionOpenOutcome(int Attempt, TimeSpan Took, bool Synchro
 /// </summary>
 /// <param name="time">The clock of the limits on opening the session (tests); the system's if null.</param>
 /// <param name="auditTemplates">The audit template of the connection, for the schema's audit tables (WP-63); none in tests that do not need it.</param>
+/// <param name="schemaStates">The schema as read last per connection (WP-47); null: every connect reads it (tests that do not need it).</param>
 public sealed class ActiveConnection(
     ConnectionManager connections, IDatabaseConnector connector, RecentConnections recent, WorkspaceManager workspaces, TimeProvider? time = null,
-    Audit.AuditTemplateSource? auditTemplates = null)
+    Audit.AuditTemplateSource? auditTemplates = null, SchemaStateStore? schemaStates = null)
     : IAsyncDisposable
 {
     public const string ExplorerAction = "Explorer";
@@ -174,7 +175,7 @@ public sealed class ActiveConnection(
                 schema.UseAuditTemplate(() => auditTemplates.For(Profile).Template); // the profile as it is now: edited, it applies at once
             }
 
-            await schema.LoadAsync(new SyncProgress<string>(StartStep), cts.Token);
+            await FillOrLoadAsync(schema, profile.Id, cts.Token);
             StartStep(ConnectionText.Step_RestoringWorkspaces);
             await workspaces.AttachAsync(profile, cts.Token);
             Reads.Attach(profile);
@@ -232,6 +233,46 @@ public sealed class ActiveConnection(
         }
         catch (UnauthorizedAccessException)
         {
+        }
+    }
+
+    /// <summary>
+    /// The schema as read last for the connection (WP-47) if there is one to use – the background check against the database
+    /// is the UI's (<see cref="SchemaCache.IsFromCache"/>); otherwise read now, as before. Every state read from the database
+    /// is kept for the next connect.
+    /// </summary>
+    private async Task FillOrLoadAsync(SchemaCache schema, Guid connection, CancellationToken cancellationToken)
+    {
+        if (schemaStates is null)
+        {
+            await schema.LoadAsync(new SyncProgress<string>(StartStep), cancellationToken);
+            return;
+        }
+
+        schema.Loaded = (state, token) => schemaStates.SaveAsync(connection, state, token);
+        if (schemaStates.UseCache)
+        {
+            StartStep(ConnectionText.Step_ReadingCachedSchema);
+            if (await schemaStates.ReadAsync(connection, schema.Owner, cancellationToken) is { } cached && TryFill(schema, cached))
+            {
+                return;
+            }
+        }
+
+        await schema.LoadAsync(new SyncProgress<string>(StartStep), cancellationToken);
+    }
+
+    /// <summary>The store hands out only complete states (<see cref="SchemaStateStore.IsComplete"/>); anything else is read as before.</summary>
+    private static bool TryFill(SchemaCache schema, SchemaState cached)
+    {
+        try
+        {
+            schema.Fill(cached);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
         }
     }
 

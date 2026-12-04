@@ -173,7 +173,7 @@ A short map – every entry is described in the [feature list](docs/features.md)
 
 | Area | |
 |---|---|
-| [**Connections and navigation**](docs/features.md#connections-and-navigation) | Several connections open at once · connection groups · reconnect after a dropped VPN · pinned workspaces and workspace overview · quick open and command palette · preview tabs and a trail for FK jumps · reopen closed tabs · favorites · column inspector |
+| [**Connections and navigation**](docs/features.md#connections-and-navigation) | Several connections open at once · connection groups · reconnect after a dropped VPN · schema from last time and changes since your last visit · pinned workspaces and workspace overview · quick open and command palette · preview tabs and a trail for FK jumps · reopen closed tabs · favorites · column inspector |
 | [**Browse and filter**](docs/features.md#browse-and-filter-data) | Fast grid for large tables · composable filters with OR and NOT · SQL conditions · filter presets · links to a view for tickets · names beside foreign keys · form view and row compare · audit tables |
 | [**Copy and export**](docs/features.md#copy-and-export) | Excel, CSV and SQL script · `INSERT` statements · C# object initializers · `IN` lists · all rows of a filter in the background |
 | [**Diagrams**](docs/features.md#diagrams) | Relationship diagram · every way between two tables · query builder for LINQ and SQL · record diagram · copy as Mermaid |

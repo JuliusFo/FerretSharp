@@ -148,4 +148,7 @@
     <value>Kein Spaltenmuster: {0}. Schreibweise SPALTE, TABELLE.SPALTE oder OWNER.TABELLE.SPALTE, * für beliebige Zeichen.</value>
     <comment>{0} = the entries that are no pattern</comment>
   </data>
+  <data name="Step_ReadingCachedSchema" xml:space="preserve">
+    <value>Lese das Schema vom letzten Mal</value>
+  </data>
 </root>
