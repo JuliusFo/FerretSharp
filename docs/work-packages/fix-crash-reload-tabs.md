@@ -1,4 +1,4 @@
-# Fix: keine Tabs nach dem Neuladen durch den Crash-Guard → Release (offen)
+# Fix: keine Tabs nach dem Neuladen durch den Crash-Guard → Release 3.74.0
 
 Backlog „Bekannte Fehler und Lücken“, gefunden im E2E zu WP-95: Nach einem Neuladen der Seite durch `WebViewCrashGuard` (Renderer-Absturz) öffneten „+ SQL“ und der Doppelklick auf eine Tabelle keinen Tab mehr; die vorher offenen Tabs waren weg, die Shell sah sonst normal aus. Auf `main` vor WP-95 genauso. Auswahl des Nutzers nach der Backlog-Priorisierung vom 2026-12-03. Branch `fix/crash-reload-tabs`.
 

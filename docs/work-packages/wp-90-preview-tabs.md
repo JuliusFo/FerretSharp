@@ -1,4 +1,4 @@
-# WP-90 Vorschau-Tabs bei FK-Sprüngen, Tabs wieder öffnen
+# WP-90 Vorschau-Tabs bei FK-Sprüngen, Tabs wieder öffnen → Release 3.74.0
 
 Branch `wp/90-preview-tabs` (von `main`), 2026-12-03. ADR 0057.
 

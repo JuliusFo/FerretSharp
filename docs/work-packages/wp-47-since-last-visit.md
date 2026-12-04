@@ -1,4 +1,4 @@
-# WP-47 Schema aus dem Cache und „Seit deinem letzten Besuch“ → Release offen
+# WP-47 Schema aus dem Cache und „Seit deinem letzten Besuch“ → Release 3.74.0
 
 Branch `wp/47-since-last-visit`, ADR 0059.
 

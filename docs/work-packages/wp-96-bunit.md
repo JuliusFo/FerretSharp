@@ -1,4 +1,4 @@
-# WP-96 Komponententests mit bUnit → noch nicht released
+# WP-96 Komponententests mit bUnit → Release 3.74.0
 
 Branch `wp/96-bunit` (von `main`), 2026-12-03. ADR 0055, Regel `.claude/rules/ui-component-tests.md`.
 

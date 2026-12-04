@@ -1,4 +1,4 @@
-# WP-97 „Abfrage bauen“: Spalten am Knoten, Ausgabe unten → noch nicht released
+# WP-97 „Abfrage bauen“: Spalten am Knoten, Ausgabe unten → Release 3.74.0
 
 Branch `wp/97-query-designer-layout` (von `main`), 2026-12-03. Baut auf WP-69 (ADR 0040, Nachtrag dort).
 

@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.74.0] - 2026-12-04
+
+FerretSharp as an MCP server for agents such as Claude Code (WP-99), preview tabs for foreign-key jumps (WP-90),
+pinned workspaces with an overview (WP-39), and the schema from last time at once with the changes since your last
+visit (WP-47).
+
+### Security
+- CI jobs that never push (Linux, Windows, line endings) check out without persisting the workflow token in `.git/config`, so build and test code from packages can't read it.
+
 ### Added
 - Connecting shows the schema as read last time and checks it in the background (WP-47): the explorer is there without waiting for the dictionary over the VPN, marked "As of … · being read again" until the check is done. Reading, filtering and foreign-key jumps work at once; DDL waits for the check. *Settings › Connection › Show the schema from last time at once* switches it off.
 - Changes since your last visit (WP-47): after connecting, the status bar shows "N changes since …" when tables, views, columns, keys, indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or went, or the C# model report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until then they keep counting, also across restarts. The first connect only remembers. *Settings › Connection › Changes since your last visit* switches it off; it reads the structure once per connect on a session of its own and gives up after five minutes or when you disconnect.
@@ -40,9 +49,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - After the page reloaded itself following a crash of its renderer, no tab opened any more (*+ SQL*, opening a table) and the tabs open before were gone. The page now takes over the open connections with their workspaces and tabs.
 - Query from the relationship diagram: what the generated C# leaves out (a relationship without navigation, a table without entity, an invalid name) now shows in a warning box above the code instead of a faint line below it – the same box marks the notes of the design and the conditions a view leaves out.
-
-### Security
-- CI jobs that never push (Linux, Windows, line endings) check out without persisting the workflow token in `.git/config`, so build and test code from packages can't read it.
 
 ### Internal
 - Component tests with bUnit (WP-96): the table picker's keyboard and focus, the Prod badge (a click only asks to unlock) and the settings page following changes while it is shown are now tested by rendering the components – checked by hand until now.
