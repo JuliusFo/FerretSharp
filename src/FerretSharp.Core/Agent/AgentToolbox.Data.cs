@@ -115,7 +115,7 @@ public sealed partial class AgentToolbox
         var text = Query(sql);
         var parameters = Parameters(binds);
         limit = Math.Clamp(limit, 1, MaxRows);
-        if (await ReadsSessionViewsAsync(rows, cancellationToken))
+        if (await ReadsSessionViewsAsync(rows, c.Profile, cancellationToken))
         {
             throw new AgentException(SessionViewsRefusal);
         }
@@ -125,47 +125,49 @@ public sealed partial class AgentToolbox
     }
 
     public const string SessionViewsRefusal =
-        "run_select is not available on this connection because its database user may read the V$ views: a free query would reach the machines and OS users of "
-        + "other sessions and the values in other sessions' statements. Use query_table, count, server_load and lock_waits.";
+        "run_select is not available on this connection because its database user may read the V$ views or the audit trail: a free query would reach the "
+        + "machines and OS users of other sessions and the values in other sessions' statements. Use query_table, count, server_load and lock_waits.";
 
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IAgentRows, Task<bool>> _sessionViews = new();
+    /// <summary>The database login whose user was found reading the session views (address and user; a reconnect may change both).</summary>
+    private sealed record SessionViewsReader(OracleAddress Address, string User);
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IAgentRows, SessionViewsReader> _readsSessionViews = new();
+
+    /// <summary>Whether <see cref="ReadsSessionViewsAsync"/> already found this connection's login reading them (no roundtrip).</summary>
+    private bool KnownToReadSessionViews(AgentConnection connection) =>
+        connection.Rows is { } rows && _readsSessionViews.TryGetValue(rows, out var known) && known == new SessionViewsReader(connection.Profile.Address, connection.Profile.User);
 
     /// <summary>
-    /// Whether the connection's user may read <c>V$SESSION</c> or <c>V$SQL</c> (<c>SELECT_CATALOG_ROLE</c>, <c>SELECT ANY DICTIONARY</c>,
-    /// a grant of its own): then <c>run_select</c> would hand out what the user decided agents never see – OS user and machine of
-    /// other sessions, values in other statements (review of WP-99 M4; strict variant, proposal, not confirmed). Asked once per
-    /// open connection (the read path lives as long as it); a failed probe other than missing rights is asked again.
+    /// Whether the connection's user may read <c>V$SESSION</c>, <c>V$SQL</c> or <c>UNIFIED_AUDIT_TRAIL</c> (<c>SELECT_CATALOG_ROLE</c>,
+    /// <c>SELECT ANY DICTIONARY</c>, <c>AUDIT_VIEWER</c>, a grant of its own): then <c>run_select</c> would hand out what the user
+    /// decided agents never see – OS user and machine of other sessions, values in other statements (review of WP-99 M4; strict
+    /// variant, proposal, not confirmed). Only "readable" is kept, for this address and user: the read path outlives a reconnect
+    /// with another user, and a grant takes effect while the connection is open (second pass of the review) – "not readable" is
+    /// asked again on every call, each caller on its own token.
     /// </summary>
-    private async Task<bool> ReadsSessionViewsAsync(IAgentRows rows, CancellationToken cancellationToken)
+    private async Task<bool> ReadsSessionViewsAsync(IAgentRows rows, ConnectionProfile profile, CancellationToken cancellationToken)
     {
-        var probe = _sessionViews.GetValue(rows, r => ProbeAsync(r, cancellationToken));
-        try
+        var login = new SessionViewsReader(profile.Address, profile.User);
+        if (_readsSessionViews.TryGetValue(rows, out var known) && known == login)
         {
-            return await probe.WaitAsync(cancellationToken);
-        }
-        catch (Exception) when (!probe.IsCompletedSuccessfully)
-        {
-            _sessionViews.Remove(rows);
-            throw;
+            return true;
         }
 
-        static async Task<bool> ProbeAsync(IAgentRows rows, CancellationToken cancellationToken)
+        foreach (var sql in OracleCatalogProbes.SessionViews)
         {
-            foreach (var sql in OracleCatalogProbes.SessionViews)
+            try
             {
-                try
-                {
-                    await rows.ReadSqlAsync(new QuerySpec(sql, []), 1, cancellationToken);
-                    return true;
-                }
-                catch (DatabaseException ex) when (ex.IsAny(OracleErrorCodes.MissingRights))
-                {
-                    // not readable: the next view
-                }
+                await rows.ReadSqlAsync(new QuerySpec(sql, []), 1, cancellationToken);
+                _readsSessionViews.AddOrUpdate(rows, login);
+                return true;
             }
-
-            return false;
+            catch (DatabaseException ex) when (ex.IsAny(OracleErrorCodes.MissingRights))
+            {
+                // not readable: the next view
+            }
         }
+
+        return false;
     }
 
     /// <summary>The rows of a plain query's page as an answer: at most <paramref name="limit"/>, values in the budget of one answer.</summary>

@@ -267,22 +267,36 @@ public sealed class AgentDataToolsTests
     }
 
     /// <summary>
-    /// Review of WP-99 M4 (strict variant, proposal): where the user may read V$SESSION or V$SQL, a free query would hand out
-    /// machines, OS users and other statements' values – run_select is refused; asked once per open connection.
+    /// Review of WP-99 M4 (strict variant, proposal): where the user may read V$SESSION, V$SQL or the audit trail, a free query
+    /// would hand out machines, OS users and other statements' values – run_select is refused. Second pass: "not readable" is
+    /// asked again on every call (a grant takes effect while the connection is open), "readable" is kept only for the same
+    /// login (a reconnect with another user on the same read path asks again), and list_connections says so once known.
     /// </summary>
     [Fact]
     public async Task Run_select_is_refused_where_the_user_may_read_the_session_views()
     {
         await OpenAsync(hidden: null);
-        _rows.ReadsSessionViews = true;
         var box = Box;
+        var probes = FerretSharp.Core.Oracle.OracleCatalogProbes.SessionViews.Count;
 
-        var first = await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 1 FROM DUAL", null, 1, Ct));
-        await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 2 FROM DUAL", null, 1, Ct));
+        await box.RunSelectAsync("erp-dev", "SELECT 1 FROM DUAL", null, 1, Ct);
+        Assert.Equal(probes, _rows.Probes); // every view asked, none readable
+        Assert.True(Assert.Single(box.ListConnections()).RunSelect);
 
-        Assert.Equal(AgentToolbox.SessionViewsRefusal, first.Message);
-        Assert.Equal(1, _rows.Probes);
-        Assert.Null(_rows.Query);
+        _rows.ReadsSessionViews = true; // GRANT SELECT_CATALOG_ROLE while the connection is open
+        var refused = await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 2 FROM DUAL", null, 1, Ct));
+        await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 3 FROM DUAL", null, 1, Ct));
+
+        Assert.Equal(AgentToolbox.SessionViewsRefusal, refused.Message);
+        Assert.Equal(probes + 1, _rows.Probes); // the first readable view answers, then it is known
+        Assert.False(Assert.Single(box.ListConnections()).RunSelect);
+        Assert.Equal("SELECT 1 FROM DUAL", _rows.Query?.Sql);
+
+        _rows.ReadsSessionViews = false; // reconnected as another user on the same read path
+        _open[0] = _open[0] with { Profile = _open[0].Profile with { User = "app_ro" } };
+        Assert.True(Assert.Single(box.ListConnections()).RunSelect);
+        await box.RunSelectAsync("erp-dev", "SELECT 4 FROM DUAL", null, 1, Ct);
+        Assert.Equal("SELECT 4 FROM DUAL", _rows.Query?.Sql);
     }
 
     [Fact]

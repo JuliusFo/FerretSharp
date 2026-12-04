@@ -39,7 +39,7 @@ public sealed partial class AgentToolbox(
             c.Profile.Id, c.Profile.Name, c.Profile.Group, c.Profile.Kind.ToString(), c.Schema?.Owner ?? c.Profile.EffectiveSchema,
             c.Profile.AgentAccess, c.Schema is not null, c.ServerVersion, c.Mapping?.MappedEntityCount)
         {
-            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? RunSelectRefusal(c.Profile) is null : null,
+            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? RunSelectRefusal(c.Profile) is null && !KnownToReadSessionViews(c) : null,
             HiddenColumnPatterns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns).Count is > 0 and var n ? n : null,
             ActInWindow = c.Profile.AgentUi ? true : null,
         })];
