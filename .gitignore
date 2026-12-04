@@ -6,6 +6,10 @@
 # dotenv files
 .env
 
+# Claude Code: personal settings and session worktrees
+.claude/settings.local.json
+.claude/worktrees/
+
 # User-specific files
 *.rsuser
 *.suo
