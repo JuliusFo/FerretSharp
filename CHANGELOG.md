@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+- The query dock below the relationship diagram (*Selection*, *LINQ*, *SQL*, *Preview*) spans the whole width and reaches the bottom again in a table's *Relations* tab; it stopped at 1100 px and 26 px above the status bar.
+
 ## [3.74.0] - 2026-12-04
 
 FerretSharp as an MCP server for agents such as Claude Code (WP-99), preview tabs for foreign-key jumps (WP-90),
