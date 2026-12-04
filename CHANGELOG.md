@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+- The *Relationships* section of the model report keeps its two lists apart: with long table and property names, the left list ran into the right one (*Create constraint* landed between the foreign keys) and *Copy navigation* stuck out of the section. Each row now shows the relationship with its navigation or reason below it, long names wrap, and below 760 px of section width the lists stack.
+
 ## [3.74.1] - 2026-12-04
 
 ### Fixed

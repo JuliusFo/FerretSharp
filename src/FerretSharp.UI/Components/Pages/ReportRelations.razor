@@ -29,8 +29,10 @@
                     {
                         var relation = row.Relation;
                         <tr @key="relation">
-                            <td class="mono">@Describe(relation)</td>
-                            <td><span class="report-tag clr">@relation.Name</span></td>
+                            <td>
+                                <div class="mono">@Describe(relation)</div>
+                                <span class="report-tag clr">@relation.Name</span>
+                            </td>
                             <td class="acts">
                                 @if (row.ConstraintPossible)
                                 {
@@ -62,17 +64,19 @@
                     {
                         var fk = row.ForeignKey;
                         <tr @key="fk">
-                            <td class="mono" title="@fk.Name">@Describe(fk)</td>
-                            <td class="muted">
-                                @if (row.Reason == DbOnlyReason.TableWithoutEntity)
-                                {
-                                    @ModelViewText.Report_TableWithoutEntity
-                                }
-                                else
-                                {
-                                    @TextFormat.Format(row.HasProperties ? ModelViewText.Report_NoNavigation : ModelViewText.Report_NoNavigationNorProperty,
-                                        ClrModelMapping.ShortName(row.Dependent.Entity.ClrType))
-                                }
+                            <td>
+                                <div class="mono" title="@fk.Name">@Describe(fk)</div>
+                                <div class="muted">
+                                    @if (row.Reason == DbOnlyReason.TableWithoutEntity)
+                                    {
+                                        @ModelViewText.Report_TableWithoutEntity
+                                    }
+                                    else
+                                    {
+                                        @TextFormat.Format(row.HasProperties ? ModelViewText.Report_NoNavigation : ModelViewText.Report_NoNavigationNorProperty,
+                                            ClrModelMapping.ShortName(row.Dependent.Entity.ClrType))
+                                    }
+                                </div>
                             </td>
                             <td class="acts">
                                 @if (row.Reason == DbOnlyReason.TableWithoutEntity)
