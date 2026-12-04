@@ -1,0 +1,92 @@
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Schema;
+
+namespace FerretSharp.Core.Compare;
+
+/// <summary>How a PL/SQL unit changed since the last visit.</summary>
+public enum PlSqlChangeKind
+{
+    Added,
+    Removed,
+
+    /// <summary>Valid then, invalid now (specification or body).</summary>
+    NowInvalid,
+}
+
+/// <summary>A PL/SQL unit that is new, gone or became invalid.</summary>
+public sealed record PlSqlChange(PlSqlObjectSummary Unit, PlSqlChangeKind Kind);
+
+/// <summary>
+/// What changed in a schema since the user last looked (WP-47): tables, views and materialized views from the comparison
+/// of two snapshots (<see cref="SchemaDiff"/>, the seen one is side 0 and the reference), PL/SQL units, and new entries of
+/// the C# model report.
+/// </summary>
+/// <param name="Since">When the user last looked.</param>
+/// <param name="Objects">Object rows with a difference, by name; their children say what (columns, constraints, indexes, definition, status).</param>
+/// <param name="PlSql">New, removed and newly invalid units, by name.</param>
+/// <param name="ModelIssues">Entries of the model report not there last time; empty without a model then or now.</param>
+public sealed record SchemaChanges(
+    DateTimeOffset Since,
+    IReadOnlyList<CompareRow> Objects,
+    IReadOnlyList<PlSqlChange> PlSql,
+    IReadOnlyList<ModelIssue> ModelIssues)
+{
+    /// <summary>One per changed object, unit and model entry: the number in "N changes since …".</summary>
+    public int Count => Objects.Count + PlSql.Count + ModelIssues.Count;
+}
+
+/// <summary>The comparisons behind <see cref="SchemaChanges"/>; pure logic.</summary>
+public static class SinceLastVisit
+{
+    /// <summary>The object rows of <paramref name="now"/> against <paramref name="seen"/> that differ.</summary>
+    public static IReadOnlyList<CompareRow> ObjectChanges(SchemaSnapshot seen, SchemaSnapshot now)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        ArgumentNullException.ThrowIfNull(now);
+        return SchemaDiff.Compare([seen, now], new CompareOptions(Reference: 0)).Objects.Where(row => row.HasDifferences).ToList();
+    }
+
+    /// <summary>Units only in one of the lists, and units valid in <paramref name="seen"/> and invalid in <paramref name="now"/>.</summary>
+    public static IReadOnlyList<PlSqlChange> PlSqlChanges(IReadOnlyList<PlSqlObjectSummary> seen, IReadOnlyList<PlSqlObjectSummary> now)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        ArgumentNullException.ThrowIfNull(now);
+        var before = seen.GroupBy(u => u.Ref).ToDictionary(g => g.Key, g => g.First());
+        var after = now.GroupBy(u => u.Ref).ToDictionary(g => g.Key, g => g.First());
+        var changes = new List<PlSqlChange>();
+        foreach (var (unitRef, unit) in after)
+        {
+            if (!before.TryGetValue(unitRef, out var old))
+            {
+                changes.Add(new(unit, PlSqlChangeKind.Added));
+            }
+            else if (unit.IsInvalid && !old.IsInvalid)
+            {
+                changes.Add(new(unit, PlSqlChangeKind.NowInvalid));
+            }
+        }
+
+        changes.AddRange(before.Where(e => !after.ContainsKey(e.Key)).Select(e => new PlSqlChange(e.Value, PlSqlChangeKind.Removed)));
+        return changes
+            .OrderBy(c => c.Unit.Name, StringComparer.Ordinal)
+            .ThenBy(c => c.Unit.Kind)
+            .ToList();
+    }
+
+    /// <summary>Entries of <paramref name="now"/> whose key <paramref name="seen"/> does not have; none if nothing was seen of a model.</summary>
+    public static IReadOnlyList<ModelIssue> NewModelIssues(IReadOnlyCollection<string>? seen, IReadOnlyList<ModelIssue> now)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        if (seen is null)
+        {
+            return [];
+        }
+
+        var known = seen.ToHashSet(StringComparer.Ordinal);
+        return now.Where(issue => !known.Contains(issue.Key)).ToList();
+    }
+
+    /// <summary>The schema's own units (no synonym targets): what <see cref="SeenState.PlSqlObjects"/> keeps.</summary>
+    public static IReadOnlyList<PlSqlObjectSummary> OwnUnits(IEnumerable<PlSqlObjectSummary> units, string owner) =>
+        units.Where(u => u.Synonym is null && string.Equals(u.Owner, owner, StringComparison.Ordinal)).ToList();
+}

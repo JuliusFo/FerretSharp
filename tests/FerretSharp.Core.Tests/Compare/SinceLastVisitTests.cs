@@ -1,0 +1,63 @@
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Compare;
+using FerretSharp.Core.Schema;
+using static FerretSharp.Core.Tests.Compare.TestComparison;
+
+namespace FerretSharp.Core.Tests.Compare;
+
+/// <summary>WP-47: what changed in a schema since the user last looked.</summary>
+public class SinceLastVisitTests
+{
+    private const string Owner = "APP";
+
+    private static ObjectSnapshot Kunden(params ColumnInfo[] extra) =>
+        Table("KUNDEN", [Column("ID", "NUMBER", precision: 10, nullable: false), .. extra], [PrimaryKey("PK_KUNDEN", "ID")]);
+
+    [Fact]
+    public void Objects_that_are_new_gone_or_changed_count_and_the_same_do_not()
+    {
+        var seen = Snapshot(Owner, Kunden(), Table("ALT", [Column("ID", "NUMBER")]), Table("GLEICH", [Column("ID", "NUMBER")]));
+        var now = Snapshot(Owner, Kunden(Column("FAX", "VARCHAR2", 30)), Table("NEU", [Column("ID", "NUMBER")]), Table("GLEICH", [Column("ID", "NUMBER")]));
+
+        var changes = SinceLastVisit.ObjectChanges(seen, now);
+
+        Assert.Equal(["ALT", "KUNDEN", "NEU"], changes.Select(r => r.Name).Order(StringComparer.Ordinal));
+        var kunden = changes.Single(r => r.Name == "KUNDEN");
+        Assert.Equal("FAX", Assert.Single(kunden.Children, c => c.Differs).Name);
+        Assert.Empty(SinceLastVisit.ObjectChanges(seen, seen));
+    }
+
+    [Fact]
+    public void Units_that_are_new_gone_or_became_invalid_count_by_name()
+    {
+        PlSqlObjectSummary Unit(string name, string status = "VALID", string? body = null, PlSqlKind kind = PlSqlKind.Package) => new(Owner, name, kind, status, body);
+        var seen = new[] { Unit("PKG_A"), Unit("PKG_B", body: "VALID"), Unit("PKG_C", "INVALID"), Unit("PKG_GONE"), Unit("PKG_D") };
+        var now = new[] { Unit("PKG_A"), Unit("PKG_B", body: "INVALID"), Unit("PKG_C", "INVALID"), Unit("PKG_D", "INVALID", kind: PlSqlKind.Procedure), Unit("PKG_NEW") };
+
+        var changes = SinceLastVisit.PlSqlChanges(seen, now);
+
+        Assert.Equal(
+            [("PKG_B", PlSqlChangeKind.NowInvalid), ("PKG_D", PlSqlChangeKind.Removed), ("PKG_D", PlSqlChangeKind.Added), ("PKG_GONE", PlSqlChangeKind.Removed), ("PKG_NEW", PlSqlChangeKind.Added)],
+            changes.Select(c => (c.Unit.Name, c.Kind)));
+    }
+
+    /// <summary>Without a model seen last time every entry of the first one counts as seen, not as new.</summary>
+    [Fact]
+    public void Model_entries_are_new_only_against_a_model_seen_before()
+    {
+        ModelIssue Issue(string key) => new(key, ModelIssueKind.TableWithoutEntity, key, null, null);
+        var now = new[] { Issue("table|APP.A"), Issue("table|APP.B") };
+
+        Assert.Equal(["table|APP.B"], SinceLastVisit.NewModelIssues(["table|APP.A"], now).Select(i => i.Key));
+        Assert.Empty(SinceLastVisit.NewModelIssues(null, now));
+    }
+
+    [Fact]
+    public void Own_units_leave_out_synonym_targets_and_other_schemas()
+    {
+        var own = new PlSqlObjectSummary(Owner, "PKG", PlSqlKind.Package, "VALID");
+        var units = new[] { own, new PlSqlObjectSummary("LIB", "UTIL", PlSqlKind.Package, "VALID", Synonym: new SynonymInfo(Owner, "UTIL")), own with { Owner = "LIB" } };
+
+        Assert.Equal([own], SinceLastVisit.OwnUnits(units, Owner));
+    }
+}

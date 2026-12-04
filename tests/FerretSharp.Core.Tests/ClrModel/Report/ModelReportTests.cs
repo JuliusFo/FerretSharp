@@ -231,4 +231,25 @@ public sealed class ModelReportTests
         Assert.StartsWith("// Auftrag\npublic int Nummer { get; set; }\n\n// AuftragConfiguration\n", elsewhere, StringComparison.Ordinal);
         Assert.Matches(";\n// .*NUMMER", elsewhere); // the notes of the suggestion as comments
     }
+
+    /// <summary>
+    /// WP-47: the report's entries flat, for "since your last visit" – one each, with a key of its own that names what the
+    /// entry is about (not its message), and the table to open.
+    /// </summary>
+    [Fact]
+    public async Task Every_entry_becomes_one_issue_with_a_key_of_its_own()
+    {
+        var (mapping, schema) = await ShopAsync();
+        var report = ModelReport.Build(mapping, schema, ReportExceptions.Empty);
+
+        var issues = ModelReportIssues.Of(report);
+
+        Assert.Equal(report.MissingTables.Count() + report.Columns.Count + report.ModelWithoutMatch.Count + report.Mismatches.Count
+                     + report.ModelOnly.Count + report.DbOnly.Count, issues.Count);
+        Assert.Equal(issues.Count, issues.Select(i => i.Key).Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains(issues, i => i is { Kind: ModelIssueKind.ColumnWithoutProperty, Subject: "AUFTRAG.RABATT" } && i.Table == Auftrag);
+        Assert.Contains(issues, i => i is { Kind: ModelIssueKind.TableWithoutEntity, Subject: "GUTSCHEIN" } && i.Table == Gutschein);
+        Assert.Contains(issues, i => i is { Kind: ModelIssueKind.DbOnlyRelation } && i.Subject.StartsWith("FK_AUFTRAG_LAGER: ", StringComparison.Ordinal));
+        Assert.Equal(2, issues.Count(i => i.Kind == ModelIssueKind.ModelOnlyRelation));
+    }
 }
