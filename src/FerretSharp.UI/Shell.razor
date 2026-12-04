@@ -166,8 +166,9 @@
                                     {
                                         <AgentsPanel />
                                     }
-                                    else if (_state.Dock == DockPanel.Help)
+                                    else if (_state.Dock == DockPanel.Help && WorkareaShown)
                                     {
+                                        @* Not while the work area is hidden: a page may show the help itself (review WP-99 help). *@
                                         <ConnectionScopeView @key='(Shown, "help")' Scope="Shown">
                                             <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
                                         </ConnectionScopeView>
@@ -260,13 +261,24 @@
                     </ErrorContent>
                 </ErrorBoundary>
             </main>
-            @if (_state.Dock == DockPanel.Help && !WorkareaShown)
+            @if (_state.HelpBesidePage(WorkareaShown))
             {
-                @* The help also beside the pages and without a connection (decision of the user 2026-12-04): the other docks
-                   need the tabs of a connection, the help does not. *@
-                <ConnectionScopeView @key='(Shown, "help-page")' Scope="Shown">
-                    <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
-                </ConnectionScopeView>
+                @* The help also beside the page it was opened on and without a connection (decisions of the user 2026-12-04):
+                   the other docks need the tabs of a connection, the help does not. Outside main's ErrorBoundary, so its own. *@
+                <ErrorBoundary>
+                    <ChildContent>
+                        <ConnectionScopeView @key='(Shown, "help-page")' Scope="Shown">
+                            <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
+                        </ConnectionScopeView>
+                    </ChildContent>
+                    <ErrorContent Context="exception">
+                        <aside class="dock-panel help-panel">
+                            <EmptyState Title="@ShellText.Shell_SomethingWentWrong" Text="@exception.Message" IsError="true">
+                                <button class="btn" @onclick="() => _state.CloseDock(DockPanel.Help)">@CommonText.Close</button>
+                            </EmptyState>
+                        </aside>
+                    </ErrorContent>
+                </ErrorBoundary>
             }
         </div>
 

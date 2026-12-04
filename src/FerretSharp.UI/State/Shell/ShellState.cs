@@ -315,6 +315,16 @@ public sealed partial class ShellState
     /// <summary>The topic of the help in the dock (WP-89).</summary>
     public HelpTopic HelpTopic { get; private set; } = HelpTopic.Scripts;
 
+    /// <summary>The page the help was opened on; null after the start (the open dock is restored, this is not).</summary>
+    public ShellPage? HelpPage { get; private set; }
+
+    /// <summary>
+    /// The help stands beside the shown page instead of beside the tabs (WP-99): only where it was opened, and only while
+    /// the work area with its dock is not on screen – so it shows beside the settings or without a connection, but a help
+    /// left open in the explorer never takes room from another page or the start page (decision of the user 2026-12-04).
+    /// </summary>
+    public bool HelpBesidePage(bool workareaShown) => Dock == DockPanel.Help && !workareaShown && HelpPage == Page;
+
     /// <summary>The user opened, switched or closed a panel of the dock; the shell remembers it in the settings.</summary>
     public event Action<DockPanel>? DockChanged;
 
@@ -350,7 +360,14 @@ public sealed partial class ShellState
             return;
         }
 
-        Set(() => Dock = panel);
+        Set(() =>
+        {
+            Dock = panel;
+            if (panel == DockPanel.Help)
+            {
+                HelpPage = Page;
+            }
+        });
         DockChanged?.Invoke(panel);
     }
 

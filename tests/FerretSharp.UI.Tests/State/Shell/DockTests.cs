@@ -42,6 +42,46 @@ public sealed class DockTests : IAsyncDisposable
         Assert.Equal(shown, _app.Shell.Dock);
     }
 
+    /// <summary>
+    /// Decision of the user 2026-12-04 (review of the help on agents): beside a page the help shows only where it was opened
+    /// and while the work area is hidden – a help left open in the explorer takes no room from another page or, after a
+    /// restart, from the start page. In the work area it shows as before.
+    /// </summary>
+    [Theory]
+    [InlineData("opened on the settings", false, true)]
+    [InlineData("opened on the settings, work area shown", true, false)]
+    [InlineData("opened in the explorer, then the server load", false, false)]
+    [InlineData("opened in the explorer, then back to the settings it never saw", false, false)]
+    [InlineData("restored at the start", false, false)]
+    public void The_help_stands_beside_a_page_only_where_it_was_opened(string how, bool workareaShown, bool besidePage)
+    {
+        var shell = _app.Shell;
+        switch (how)
+        {
+            case "opened in the explorer, then the server load":
+                shell.ShowExplorer();
+                shell.ShowAgentHelp();
+                shell.ShowServerLoad();
+                break;
+            case "opened in the explorer, then back to the settings it never saw":
+                shell.ShowExplorer();
+                shell.ShowPlSqlHelp();
+                shell.ShowSettings();
+                break;
+            case "restored at the start":
+                shell.RestoreDock(DockPanel.Help);
+                break;
+            default:
+                shell.ShowSettings();
+                shell.ShowAgentHelp();
+                break;
+        }
+
+        Assert.Equal(DockPanel.Help, shell.Dock);
+        Assert.Equal(besidePage, shell.HelpBesidePage(workareaShown));
+        Assert.True(how.StartsWith("opened on", StringComparison.Ordinal) ? shell.HelpTopic == HelpTopic.Agents : true);
+    }
+
     [Theory]
     [InlineData("data", DockPanel.Inspector, true)]
     [InlineData("data", DockPanel.Form, true)]

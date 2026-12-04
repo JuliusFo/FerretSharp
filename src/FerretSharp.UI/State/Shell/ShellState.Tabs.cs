@@ -368,23 +368,21 @@ public sealed partial class ShellState
     }
 
     /// <summary>The help on SQL scripts (WP-89) in the dock (WP-92): it needs no SQL tab any more.</summary>
-    public void ShowScriptHelp()
-    {
-        Set(() => HelpTopic = HelpTopic.Scripts); // renders also when the help is open already (review WP-92)
-        ShowDock(DockPanel.Help);
-    }
+    public void ShowScriptHelp() => ShowHelp(HelpTopic.Scripts);
 
     /// <summary>The help on PL/SQL blocks in the SQL editor (WP-94) in the dock.</summary>
-    public void ShowPlSqlHelp()
-    {
-        Set(() => HelpTopic = HelpTopic.PlSql);
-        ShowDock(DockPanel.Help);
-    }
+    public void ShowPlSqlHelp() => ShowHelp(HelpTopic.PlSql);
 
     /// <summary>The help on agents over MCP (WP-99) in the dock.</summary>
-    public void ShowAgentHelp()
+    public void ShowAgentHelp() => ShowHelp(HelpTopic.Agents);
+
+    /// <summary>
+    /// The help on <paramref name="topic"/>, opened on the shown page (<see cref="HelpBesidePage"/>); renders also when the
+    /// help is open already (review WP-92).
+    /// </summary>
+    private void ShowHelp(HelpTopic topic)
     {
-        Set(() => HelpTopic = HelpTopic.Agents);
+        Set(() => (HelpTopic, HelpPage) = (topic, Page));
         ShowDock(DockPanel.Help);
     }
 
