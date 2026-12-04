@@ -2307,6 +2307,9 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .query-dock { position: relative; flex: none; height: 42%; min-height: 140px; max-height: 75%; display: flex; flex-direction: column;
     margin-left: -28px; border-top: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; }
 .query-dock.max { flex: 1; height: auto; max-height: none; }
+/* The dock and the parts in it are <section>s: in the structure view ".structure section" capped them at 1100px and left
+   26px below each; this reset must stay after that rule (QueryDockStyleTests). */
+.relations-body > .query-dock, .query-dock section { max-width: none; margin-bottom: 0; }
 .query-dock-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 6px; border-bottom: 1px solid var(--border); }
 .query-dock-head .spacer { flex: 1; }
 .query-dock-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 24px; display: flex; flex-direction: column; gap: 8px; }

@@ -76,3 +76,15 @@ Zweiter Durchgang: alle sieben erledigt, ein neuer Befund – Entscheidung des N
 8. Ein Knoten, den das Diagramm erst zeigen muss, setzte ein vom Nutzer neu zentriertes Diagramm samt Aufklappungen zurück (Fix zu 2) – behoben: `RelationsDiagramState.ShowEnd` klappt neben der sichtbaren Ausgangstabelle auf bzw. öffnet deren Gruppe, nur sonst der ganze Weg; Test mit Gegenprobe.
 - Regel: `ui.md` (Bausteine) – Überlagerungen ohne `ModalFrame`: Klick daneben nur mit Druck daneben, ohne Eingabefeld selbst fokussieren.
 - Beobachtet im E2E: Das Fokussieren der Suche scrollt das Diagramm, sodass die Karte ins Bild kommt (teils Antwort auf die offene Frage oben); an einem Knoten am rechten Rand ragt die Karte über das Diagramm hinaus, ist aber per Scrollen erreichbar.
+
+## Nachtrag: Dock über die volle Breite (2026-12-04, Branch `claude/selection-linq-view-layout-dbf79b`)
+Gemeldet vom Nutzer mit Bild: „sieht irgendwie wie ein Floating window aus … nicht bis ganz nach unten und auch nicht bis ganz nach rechts“. Ursache: Dock, Knoten-Editor und View-Abschnitt sind `<section>`s unter `.structure`, die allgemeine Regel `.structure section` (1100 px, 26 px Abstand darunter) gewann gegen `.query-dock`. Das E2E dieses Pakets lief in einem Fenster von 1440 px und sah es nicht. Fix: Reset `.relations-body > .query-dock, .query-dock section` nach der allgemeinen Regel, `QueryDockStyleTests`; E2E (1900 × 1000, eigener Container): Dock 280 → 1844 bis zur Statusleiste, Abstand zwischen Tabellen unter *Selection* 16 statt 42 px, „Create view…“ über die volle Breite.
+
+### Code-Review (2026-12-04)
+Entscheidung des Nutzers: „Alle drei beheben“.
+1. Knoten-Editor und View-Abschnitt im Dock erbten weiter `.structure section` – behoben (Reset auch für `.query-dock section`), Test mit Gegenprobe, E2E.
+2. CHANGELOG nannte es „again“, das Dock war aber in 3.74.0 schon begrenzt – Wortlaut angepasst.
+3. Kein Regressionstest, kein Nachtrag – `QueryDockStyleTests` und dieser Abschnitt.
+Zweiter Durchgang: alle drei erledigt, ein neuer Befund – Entscheidung des Nutzers: „Ja, zusammenlegen“.
+4. Der CSS-Parser war aus `DialogStyleTests` kopiert – behoben: `tests/Shared/CssRules.cs` für beide (Gegenprobe beider Tests).
+- Regel: `ui-css.md` – Bausteine unter `.structure` nicht als `<section>` bzw. Reset danach, E2E für Layout auch breit (vom Nutzer bestätigt: „Passt so, Vermerk entfernen“).
