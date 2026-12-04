@@ -59,7 +59,7 @@ Claude hat den Backlog am 2026-11-12 priorisiert; der Nutzer hat die Vorschläge
 ### WP-86 Reaktionszeit über das VPN: messen, dann weniger Roundtrips
 Branch `wp/86-vpn-roundtrips`. Backlog „Reaktionszeit über das VPN“ (Messen, Punkte 2 und 3, „Hänger beim Verbinden“ a und b); der Schema-Cache (Punkt 1) ist mit WP-47 gebaut.
 - Messen: je Nutzeraktion (Verbinden, Tabelle öffnen, Block laden) Dauer, Roundtrips und Zeilen ins Log, zusammengefasst je Aktion; Integrationstests mit nachgestellter VPN-Latenz (Toxiproxy oder der TCP-Proxy aus „Abbrechen über VPN“, ~40 ms je Richtung).
-- Danach nach den Zahlen: `GetDetailsAsync` mit weniger Roundtrips (Keys/IOT zusammen, Vorladen beim Auswählen im Explorer); Workspace-Session des aktiven Workspaces parallel zum Schema-Laden öffnen; Command-Timeout für Dictionary-Abfragen; C#-Modell über eine eigene Session lesen bzw. „Lade Struktur …“ mit Grund.
+- Danach nach den Zahlen: `GetDetailsAsync` mit weniger Roundtrips (Keys/IOT zusammen, Vorladen beim Auswählen im Explorer); Workspace-Session des aktiven Workspaces parallel zum Schema-Laden öffnen; C#-Modell über eine eigene Session lesen bzw. „Lade Struktur …“ mit Grund. (Command-Timeout für Dictionary-Abfragen: Vorschlag 2026-12-04, nicht bestätigt, nach WP-101 verschieben – braucht keine Messung.)
 - Schalter für den Ladeumfang (Frage des Nutzers 2026-11-12, bei WP-88): erst mit den Zahlen entscheiden, welche Schritte beim Verbinden sich abschaltbar lohnen (Synonyme, PL/SQL-Objekte, FKs anderer Schemas, C#-Modell). Regel, Vorschlag (nicht bestätigt): Was nur auf Anforderung lädt, braucht keinen Schalter; ein Schalter nur für Kosten, die ohne Zutun anfallen (beim Verbinden, im Hintergrund), und je Verbindung bzw. Gruppe nur, wenn der globale Schalter nicht reicht.
 
 ### WP-87 Manuelle Beziehungen und Konventions-Vorschläge
@@ -120,6 +120,33 @@ Branch `wp/99-mcp-server`. Backlog „Statements der App, Visual Studio“ (Ferr
   - **M2 – Daten lesen:** `query_table` über das Filtermodell und den `QueryBuilder`, `run_select` durch `ExecuteReaderAsync` (höchstens auf Nicht-Prod), `explain_plan`, `count`; Zeilen- und Zeichenlimits, ausblendbare Spalten, Werte über die Präsentationsschicht; eigene Session (`linq_to_sql` und „im Workspace X lesen“ im Backlog).
   - **M3 – Brücke zur Oberfläche:** `open_tab` (wie die Links aus ADR 0026), `put_sql_in_editor` ohne Ausführung, `propose_changes` nur als Pending – Schreiben und Commit bleiben beim Nutzer, kein neuer Schreib-, DDL- oder PL/SQL-Weg. Dazu lesende SQL-Skripte mit `@param`-Kopf als Tools.
   - **M4 – Diagnose:** `app_statements` (AppTrace), `server_load` mit Top-Statements, `lock_waits`. Entschieden (Nutzer, 2026-12-04): `server_load`/`lock_waits` brauchen „Schema und Daten“, gehen auch auf Prod, SQL immer ohne Literale, Sessions mit DB-User, Programm und Modul, ohne OS-User und Rechner; `app_statements` nur mit eigenem Schalter in Einstellungen › Agenten (Standard aus), nur für Apps, an die der Nutzer sich gehängt hat, SQL ohne Literale.
+
+## Vorschläge aus der Backlog-Priorisierung (2026-12-04)
+Claude hat den Backlog am 2026-12-04 erneut priorisiert (Maßstab: Invariante oder Sicherheit berührt, trifft den Alltag über das VPN, bremst jedes weitere Paket); der Nutzer hat die Vorschläge hier eintragen lassen. **Zuschnitt, Inhalt und Dringlichkeit sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Einzelheiten stehen weiter im Backlog, die Einträge dort verweisen hierher. Einschätzung der Dringlichkeit (Vorschlag): WP-100, dann WP-101, dann WP-102; danach die INVISIBLE-Spalten (Backlog „Bekannte Fehler und Lücken“, vom Nutzer am 2026-11-12 als eigenes Paket entschieden, noch ohne Nummer). Für die schon geplanten Pakete gilt weiter die Einschätzung vom 2026-11-12 (WP-86 zuerst, WP-87 vor WP-80). Keine Abhängigkeiten untereinander.
+
+### WP-100 Nachlese zu WP-94 und WP-99: Prod-Log und Agenten
+Branch `wp/100-prod-log-agents`. Offene Punkte aus den Reviews der beiden zuletzt gebauten Pakete, die an den Invarianten (Prod-Log ohne Werte) oder an der Verlässlichkeit hängen. Backlog „Bekannte Fehler und Lücken“ und „SQL-Editor, PL/SQL, Explain-Plan“ (aus dem Code-Review von WP-94).
+- **Oracle-Fehlertexte im Prod-Log:** stehen auch auf Prod im Log (`QueryErrorLog`); mit PL/SQL können sie Werte tragen (`RAISE_APPLICATION_ERROR(-20001, 'x ' || wert)`). Vorschlag aus dem Backlog: auf Prod nur den Fehlercode loggen. Offen: auch der Fehlerdialog, oder nur das Log?
+- **Zahlen im Agenten-Protokoll:** Der Gegenstand im Protokoll des Docks „Agenten“ hält das SQL von `run_select` ohne Text-Literale, Zahlen bleiben (`WHERE ID = 4711`); `.claude/rules/mcp.md` sagt „nie ein Zeilenwert“. Offen (Frage an den Nutzer): Zahl-Literale ebenfalls maskieren oder die Regel auf „keine Text-Literale“ fassen.
+- **Agenten teilen eine Session:** Gibt ein Agent einen Aufruf auf, setzen `AgentRows`/`AgentDiagnostics` die Agenten-Session zurück, ein gleichzeitiger Aufruf eines anderen Agenten scheitert mit. Ausweg: eine Session je Agent oder Zurücksetzen nur, wenn kein anderer Aufruf läuft.
+- **Skriptlauf nach unerwarteter Ausnahme:** In `SqlView.ExecuteAsync` (nur `finally`) fällt `FinishAsync` aus – Tabs und Schema laden nicht neu, auch nach DML.
+- Wahlweise, klein: `RequestRedo` prüft den Sperrgrund selbst (`RefusedException` statt `InvalidOperationException`); JSON der Werkzeug-Antworten mit `UnsafeRelaxedJsonEscaping` (kein HTML, spart Zeichen).
+
+### WP-101 Hänger über ein stilles VPN: jeder Wartepunkt abbrechbar
+Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbindung die App warten lässt, bis TCP aufgibt – weder Zeitgrenze noch „Abbrechen“ helfen. Backlog „Bekannte Fehler und Lücken“, „Verbindungen, Sessions, Workspaces“ und „SQL-Editor, PL/SQL, Explain-Plan“. Braucht keine Messung aus WP-86.
+- Lesen im Workspace ohne Break: Annehmen eines Agenten-Vorschlags und Zurücksetzen aus der Zeitreise lesen über die Session des Workspaces, `SessionGate` gibt einen laufenden Aufruf nur beim Schließen frei.
+- Nach einem PL/SQL-Block (WP-94) und auf dem Schreibweg: Roundtrip danach, `RollBackFlushAsync` und `EndTransactionCoreAsync` ohne Abbruch.
+- Dictionary-Abfragen ohne Command-Timeout („Hänger beim Verbinden“, Punkt b; aus WP-86 herübergenommen).
+- `ActiveConnection.ConnectAsync`: Eine `OperationCanceledException` des Treibers ohne Abbruch durch den Nutzer zeigt still „getrennt“ statt eines Fehlers.
+- Weg überall derselbe wie bei `RunProgress`: „Session trennen“ (`WorkspaceLifecycle.ResetSessionAsync`) anbieten, sobald ein Aufruf über die Zeitgrenze läuft. Test über `BreakProxy` (Integrationstests, „Abbrechen über VPN“), erweitert um einen Modus, der ab einem Zeitpunkt nichts mehr weiterreicht.
+- Offen: Zeitgrenze je Art (Dictionary, Lesen, nach dem Schreiben) fest oder in den Einstellungen; was „Session trennen“ mitten in einer offenen Schreibtransaktion dem Nutzer sagt (die Transaktion ist dann weg).
+
+### WP-102 Integrationstests unter Windows zuverlässig
+Branch `wp/102-integration-tests-windows`. „Fertig“ verlangt `dotnet test` grün; lokal ist das unter Windows derzeit vom Zufall abhängig. Backlog „Bekannte Fehler und Lücken“ (Hänger, PR #8), „Tests und Werkzeuge“ (ORA-50201) und „Aus dem Gesamt-Review 3.70.0 offen“ (C9).
+- **Zuerst nachstellen:** ORA-50201 „Failed to connect to server“ in etwa jedem zweiten bis dritten vollen Lauf (20–40 Tests, 2026-12-04); Verdacht OOB-Tests, die per `sed` die `sqlnet.ora` im Container umschreiben, oder der Port-Forwarder von Docker Desktop.
+- **Hänger finden:** `Microsoft.Testing.Extensions.HangDump` (`--hangdump --hangdump-timeout 5m`) bzw. ein Timeout je Test; `--long-running` in der CI, damit ein hängender Test seinen Namen nennt (Option der Microsoft Testing Platform vorher prüfen).
+- Danach je nach Ursache: OOB-Tests auf einen eigenen Container oder ans Ende, Wiederholung des Verbindungsaufbaus nur im Test-Fixture (nicht in der App).
+- Offen: ob die Integrationstests auch im Windows-Job der CI laufen sollen (Laufzeit, Docker auf dem Runner).
 
 ## Offene UX-Fragen
 (keine)
