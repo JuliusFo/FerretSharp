@@ -5,8 +5,9 @@ using FerretSharp.Core.Connections;
 namespace FerretSharp.UI.State;
 
 /// <summary>
-/// The open connections for the agent tools (WP-99): what each scope already loaded – schema, C# model, code use. Read on a
-/// pool thread; the hub's list is copied under its lock, the rest are properties that are replaced whole.
+/// The open connections for the agent tools (WP-99): what each scope already loaded – schema, C# model, code use – and the
+/// rows over the agents' own session (M2). Read on a pool thread; the hub's list is copied under its lock, the rest are
+/// properties that are replaced whole.
 /// </summary>
 public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved, ReportExceptionSource exceptions) : IAgentConnections
 {
@@ -17,14 +18,23 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
             .Select(scope =>
             {
                 var profile = scope.Active.Profile!;
-                profile = profile with { AgentAccess = Access(profile) };
+                var stored = saved.Profiles.FirstOrDefault(p => p.Id == profile.Id);
+                profile = profile with
+                {
+                    AgentAccess = Access(profile, stored),
+                    AgentHiddenColumns = AgentHiddenColumns.Union(profile.AgentHiddenColumns, stored?.AgentHiddenColumns),
+                    // Saved as Prod while the session waits for reconnecting: the agent tools treat it as Prod at once (no
+                    // run_select; E2E WP-99 M2).
+                    Kind = stored?.Kind == ConnectionKind.Prod ? ConnectionKind.Prod : profile.Kind,
+                };
                 return new AgentConnection(
                     profile,
                     scope.Active.IsConnected ? scope.Active.Schema : null,
                     scope.Active.ServerVersion,
                     scope.Models.Mapping,
                     profile.ClrProject is null ? null : ct => scope.Usage.EnsureAsync(ct),
-                    () => exceptions.For(profile).Exceptions);
+                    () => exceptions.For(profile).Exceptions,
+                    scope.Active.IsConnected ? scope.Active.AgentRows : null);
             }),
     ];
 
@@ -33,9 +43,13 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
     /// would change (kind, address, user – <see cref="ConnectionProfile.SessionDiffers"/>), but a release withdrawn in the
     /// dialog applies at once, also then, and a deleted connection is released no more (review WP-99).
     /// </summary>
-    private AgentAccess Access(ConnectionProfile open)
+    /// <remarks>
+    /// The columns hidden from agents count from both profiles together (WP-99 M2), and a connection saved as Prod counts as
+    /// Prod: whatever the dialog tightens applies at once, also while the open connection keeps its profile.
+    /// </remarks>
+    private static AgentAccess Access(ConnectionProfile open, ConnectionProfile? stored)
     {
-        var stored = saved.Profiles.FirstOrDefault(p => p.Id == open.Id)?.AgentAccess ?? AgentAccess.Off;
-        return stored < open.AgentAccess ? stored : open.AgentAccess;
+        var release = stored?.AgentAccess ?? AgentAccess.Off;
+        return release < open.AgentAccess ? release : open.AgentAccess;
     }
 }

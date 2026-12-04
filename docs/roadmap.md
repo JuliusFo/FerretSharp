@@ -119,7 +119,8 @@ Branch `wp/94-plsql-execute`. Feature-Wunsch an den Nutzer (2026-12-02); Backlog
 
 ### WP-99 FerretSharp als MCP-Server
 Branch `wp/99-mcp-server`. Backlog „Statements der App, Visual Studio“ (FerretSharp als MCP-Server, Ideensammlung 2026-10-14, ausgearbeitet 2026-12-03 – dort die Liste der Tools je Stufe). Lesender Zugriff für Claude Code und andere Agenten auf Schema, C#-Modell, Daten und Diagnose, über die bestehenden Wege (Lesesperre, ADR 0006).
-- **M1 gebaut** (2026-12-03, `docs/work-packages/wp-99-mcp-server.md`, ADR 0058): Transport, Freigabe und Prod wie dort entschieden; M2–M4 offen.
+- **M1 gebaut** (2026-12-03, `docs/work-packages/wp-99-mcp-server.md`, ADR 0058): Transport, Freigabe und Prod wie dort entschieden.
+- **M2 gebaut** (2026-12-03, selbes Protokoll, Abschnitt „Meilenstein M2“): Stufe „Schema und Daten“, `query_table`, `count`, `run_select` (nie auf Prod, nie mit ausgeblendeten Spalten), `explain_plan`, eigene Read-only-Session, für Agenten ausgeblendete Spalten. Entschieden (Nutzer, 2026-12-03): Prod darf von Hand auf „Schema und Daten“, `run_select` bleibt dort gesperrt; `linq_to_sql` nicht in M2 (Backlog). M3–M4 offen.
 - Entschieden (Nutzer, 2026-12-03): **ein ADR für alle vier Stufen** – Freigabe-, Sicherheits- und Session-Modell einmal entworfen –, dann **ein Paket mit Meilensteinen M1–M4**, jeder für sich fertig (Tests, Texte, Doku, CHANGELOG) und releasbar; nach jedem Meilenstein kann der Nutzer anhalten.
 - Vorschlag (nicht bestätigt), Meilensteine:
   - **M1 – Host und Metadaten:** MCP-Server in der App (Loopback oder Named Pipe, Token je Sitzung), Freigabe je Verbindung (Standard aus), Anzeige „Agent liest“ und Protokoll der Aufrufe in der App. Tools ohne Tabellendaten: `list_connections`, `find_objects` (auch über C#-Namen), `describe_table`, `relations`/`paths_between`, `get_ddl`, `plsql_source`/`search_plsql`, `model_report`, `column_usage`, `compare_schemas`.

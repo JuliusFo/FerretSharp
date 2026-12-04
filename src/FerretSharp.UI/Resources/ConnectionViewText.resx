@@ -713,4 +713,22 @@
   <data name="ConnectionDialog_AgentsProd" xml:space="preserve">
     <value>Production: an agent sees the structure of this database and the source of its PL/SQL, and its answers go to the agent's model provider. Release it only if that is allowed for this database.</value>
   </data>
+  <data name="ConnectionDialog_AgentsData" xml:space="preserve">
+    <value>Schema and data</value>
+  </data>
+  <data name="ConnectionDialog_AgentsDataHint" xml:space="preserve">
+    <value>Schema and data: also rows – read through filters, counted, and free queries (not on Prod, not with hidden columns) – on a read-only session of their own, never in your transaction.</value>
+  </data>
+  <data name="ConnectionDialog_AgentsProdData" xml:space="preserve">
+    <value>Production: an agent reads rows of this database, and they go to the agent’s model provider. Free queries stay off on Prod. Release it only if that is allowed for this data.</value>
+  </data>
+  <data name="ConnectionDialog_AgentHidden" xml:space="preserve">
+    <value>Hidden from agents</value>
+  </data>
+  <data name="ConnectionDialog_AgentHiddenPlaceholder" xml:space="preserve">
+    <value>e.g. *.EMAIL, CUSTOMER.IBAN, *.PASSWORD*</value>
+  </data>
+  <data name="ConnectionDialog_AgentHiddenHint" xml:space="preserve">
+    <value>Columns an agent never reads, one per line: COLUMN, TABLE.COLUMN or OWNER.TABLE.COLUMN, * for any characters. Reading a table leaves them out entirely. With any pattern here, free queries stay off on this connection: a query could reach a column without naming it. A view under another name still shows the value – hide its column as well.</value>
+  </data>
 </root>

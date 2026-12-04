@@ -369,8 +369,14 @@ changes, and a new build is picked up automatically:
   The agent then finds tables also by their entity name, describes a table with its entity, properties, enum values and
   mismatches, finds the ways between two tables over every kind of relationship, reads DDL and PL/SQL source, searches
   PL/SQL, and asks the model report and the usage of a column in your code – only for connections open in FerretSharp,
-  read only, and no rows. It reaches FerretSharp through `FerretSharp.exe --mcp` and a pipe only your Windows user can
-  open; no port. The dock shows every call, the status bar how many agents are connected.
+  read only. With *Schema and data* it also reads rows: a table through the filter model with filters, sort and columns
+  (at most 500 rows), a count, the estimated plan of a query and – not on Production and not where columns are hidden – a
+  plain query of its own, all on a read-only session of its own, never in your transaction; enum and bool values come as the grid shows them, every
+  value and answer has a size limit. Columns you list under *Hidden from agents* (`*.EMAIL`, `CUSTOMER.IBAN`) never
+  reach it: reading a table leaves them out, and that connection has no free queries (a view under another name still
+  shows the value – hide its column as well). It reaches FerretSharp through
+  `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
+  how many agents are connected.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/model-report-dark.png">

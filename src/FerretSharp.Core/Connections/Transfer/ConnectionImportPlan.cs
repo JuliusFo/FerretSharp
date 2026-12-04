@@ -127,7 +127,12 @@ public sealed class ImportRow
 
         var fallbackGroup = string.IsNullOrWhiteSpace(defaultGroup) ? null : defaultGroup.Trim();
         // Access for agents (WP-99) stays as this computer has it: off for a new connection, the existing one's when overwriting.
-        var profile = imported with { Kind = Kind, User = User, ReadOnly = ReadOnly, AgentAccess = Overwrites?.AgentAccess ?? Agent.AgentAccess.Off };
+        // The columns hidden from agents (WP-99 M2) only protect: both lists together, never fewer than this computer has.
+        var profile = imported with
+        {
+            Kind = Kind, User = User, ReadOnly = ReadOnly, AgentAccess = Overwrites?.AgentAccess ?? Agent.AgentAccess.Off,
+            AgentHiddenColumns = Agent.AgentHiddenColumns.Union(Overwrites?.AgentHiddenColumns, imported.AgentHiddenColumns),
+        };
         if (Overwrites is { } existing)
         {
             // The existing connection's own settings win where the import only fills in: its default schema (DBeaver and

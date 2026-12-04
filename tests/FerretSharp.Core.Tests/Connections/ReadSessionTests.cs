@@ -181,4 +181,71 @@ public sealed class ReadSessionTests
         Assert.False(_reads.HasSession);
         await Assert.ThrowsAsync<RefusedException>(ScnAsync); // not connected: no session of its own
     }
+
+    /// <summary>
+    /// WP-99 M2: the agents' session is read-only on every profile and named in V$SESSION; a read given up on (the call's time
+    /// limit) leaves the session at once – a hanging read would hold every later call of the agents behind its gate.
+    /// </summary>
+    [Fact]
+    public async Task The_agents_session_runs_in_read_only_snapshots_and_a_read_given_up_on_leaves_it()
+    {
+        var reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _time, ReadSession.AgentAction, readOnlySnapshots: true);
+        reads.Attach(_profile); // not read-only itself
+        var rows = new AgentRows(reads);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var entered = new TaskCompletionSource();
+        _connector.Opens(_ =>
+        {
+            var connection = FakeDatabase.Connection();
+            var data = Substitute.For<IDataAccess>();
+            data.CountAsync(Arg.Any<FerretSharp.Core.Schema.TableDetails>(), Arg.Any<FerretSharp.Core.Query.RowFilter>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                entered.TrySetResult();
+                return new TaskCompletionSource<long>().Task; // a silent VPN
+            });
+            connection.Data.Returns(data);
+            lock (_opened)
+            {
+                _opened.Add(connection);
+            }
+
+            return connection;
+        });
+
+        var count = rows.CountAsync(null!, [], cancel.Token);
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => count.WaitAsync(Wait.Limit, Ct));
+        await _connector.Received(1).OpenAsync(_profile, "pw", ReadSession.AgentAction, Arg.Any<CancellationToken>());
+        // Locked when opened, and a new snapshot for the count (review WP-99 M2: it saw the database as of an earlier call).
+        await _opened[0].Received(2).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>());
+        Assert.False(reads.HasSession);
+    }
+
+    /// <summary>
+    /// Review WP-99 M2: every agent call reads the database as it is now – a count and a later page start a new snapshot; a
+    /// first page and a free query start one themselves (OracleDataAccess), not twice.
+    /// </summary>
+    [Theory]
+    [InlineData("count", 1)]
+    [InlineData("page 2", 1)]
+    [InlineData("page 1", 0)]
+    [InlineData("query", 0)]
+    public async Task An_agent_read_starts_a_new_snapshot_unless_the_read_starts_one_itself(string read, int newSnapshots)
+    {
+        var reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _time, ReadSession.AgentAction, readOnlySnapshots: true);
+        reads.Attach(_profile);
+        var rows = new AgentRows(reads);
+
+        await (read switch
+        {
+            "count" => rows.CountAsync(null!, [], Ct),
+            "page 2" => rows.ReadPageAsync(null!, [], [], new FerretSharp.Core.Query.PageSpec(50, 50), Ct),
+            "page 1" => rows.ReadPageAsync(null!, [], [], new FerretSharp.Core.Query.PageSpec(0, 50), Ct),
+            _ => (Task)rows.ReadSqlAsync(new FerretSharp.Core.Query.QuerySpec("SELECT 1 FROM DUAL", []), 10, Ct),
+        });
+
+        await _opened[0].Received(1 + newSnapshots).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>()); // 1: locked when opened
+    }
 }

@@ -65,3 +65,56 @@ Zweiter Durchgang (Reviewer über die Fix-Commits): alle 15 abgedeckt, vier neue
 18. K – `AgentsPanel` konnte sich nach `Dispose` über ein eingereihtes `InvokeAsync` neu anmelden: Flag (behoben, praktisch ohne Folgen, kein Test).
 19. K – `mcp.md` versprach die Zeitgrenze für jeden Aufruf: ergänzt, synchron nur Werkzeuge im Speicher.
 
+---
+
+# Meilenstein M2: Daten lesen
+
+Branch `wp/99-mcp-m2` (von `main` nach PR #200), 2026-12-03. ADR 0058, Nachtrag M2.
+
+## Planung
+- Plan mit vier Werkzeugen, eigener Session, Grenzen und ausblendbaren Spalten; zwei Fragen an den Nutzer.
+- Entschieden (Nutzer, 2026-12-03, „Deine beiden Empfehlungen passen. leg los.“):
+  - **Prod** darf von Hand auf „Schema und Daten“, **`run_select` bleibt auf Prod gesperrt**.
+  - **`linq_to_sql` nicht in M2** (Codeausführung im ModelHost) – Backlog.
+- Abweichung vom Plan: Statt eines Knopfs „Session trennen“ im Dock trennt ein abgebrochener Aufruf die Agenten-Session selbst (Zeitgrenze, Agent weg) – der Knopf steht im Backlog.
+
+## Gebaut
+- **Core:**
+  - `AgentAccess.Data`; `ConnectionProfile.AgentHiddenColumns` (Text, ein Muster je Zeile), `ConnectionProfileValidator` nennt Einträge, die kein Muster sind; `ConnectionImportPlan` vereinigt die Muster von Rechner und Datei.
+  - `AgentHiddenColumns` (Muster mit `*`, Synonyme); die Namensprüfung für freie Abfragen (`FirstNameIn`) fiel im Review weg, siehe Nachtrag.
+  - `IAgentRows` (Core.Agent: Seite, Zählen, freie Abfrage) und `AgentRows` (Core.Connections, über `ReadSession`; trennt die Session bei Abbruch).
+  - `ReadSession` mit ACTION und „immer Read-only-Snapshots“; `ActiveConnection.AgentReads` (verbinden, trennen, Keep-alive) und `AgentRows`.
+  - `AgentToolbox.Data`: `QueryTableAsync`, `CountAsync`, `RunSelectAsync`, `ExplainPlanAsync`, Verengen der Tabelle auf das Sichtbare, Werte für JSON (`CellBudget`), Grenzen als Konstanten. `describe_table` markiert ausgeblendete Spalten, `list_connections` sagt `runSelect` und die Zahl der Muster.
+- **`FerretSharp.Mcp`:** vier Werkzeuge mit ausgeschriebener Beschreibung und Schema; `ToolArgs` für Filter, Sortierung, Namen, SQL (bis 20.000 Zeichen) und Binds; Gegenstand im Protokoll ohne Werte; Anweisungen an den Agenten ergänzt; invariante UI-Kultur je Aufruf.
+- **UI:** Verbindungsdialog mit „Schema und Daten“, Prod-Warnung für Daten, Feld „Für Agenten ausgeblendet“; `ConnectionForm` übernimmt es (auch ins Duplikat – es schützt nur); `AgentConnections` reicht `AgentRows` und die Muster aus offenem und gespeichertem Profil weiter; das Dock nennt die Stufe je Verbindung.
+- **Nach dem E2E:** `AgentConnections` gibt eine als Prod gespeicherte Verbindung sofort als Prod weiter, auch solange die offene Session aufs Neuverbinden wartet (`run_select` lief bis dahin weiter); Kommentar, Regel und ADR sagen nicht mehr, Datenbankfehler kämen englisch an.
+- **Tests:** `AgentDataToolsTests` (Stufe, ausgeblendete Spalten in Abfrage, Filter, Sortierung und Spaltenwahl, Schlüssel → ROWID, Filter über Property und Enum-Namen, Werte und Grenzen, Sperre von `run_select` auf Prod und mit ausgeblendeten Spalten, Ablehnungen, doppelte Binds, LOB-Sortierung, Plan auf Prod), `AgentHiddenColumnsTests`, Fälle in `FerretMcpServerTests` (Werkzeugliste, Gegenstand ohne Werte, falsche Filtertypen), `ReadOnlyTests.The_agent_tools_read_rows_only_through_three_reads_…`, `ReadSessionTests` (Agenten-Session read-only, Abbruch trennt, neuer Snapshot für Zählen und Folgeseiten), `ConnectionProfileValidatorTests`, `AgentConnectionsTests` (auch: gespeichert als Prod gilt sofort), `AgentsPanelTests`; Integration `AgentDataTests` (Filter, Zählen, Plan, `run_select` in einer Read-only-Transaktion und mit Mustern abgelehnt, `count` sieht eine danach committete Zeile).
+
+## E2E (Testinstanz, eigener Container `ferret-e2e-wp99m2`)
+Scratch-Instanz mit `--data-dir`, echte Klicks (`Test-InjectedInput` grün), MCP-Client in Python über `FerretSharp.exe --mcp` mit demselben Datenordner.
+- Dialog: „Schema und Daten“ blendet das Feld „Für Agenten ausgeblendet“ ein; ein Eintrag `A.B.C.D` wird beim Speichern genannt; mit Produktion erscheint die Daten-Warnung. Gespeichert: `agentAccess: data` und die Muster.
+- `query_table` (Sortierung, `startsWith`, CLOB als Vorschau und Länge), `count` (mit `between` auf DATE), `explain_plan` (INDEX UNIQUE SCAN über den PK) liefern; ausgeblendete Spalten fehlen in Spalten und Statement, als Filter, Sortierung oder Spaltenwahl kommt „has no column“; ein ausgeblendeter PK (`MixedCase.Id`) liest über ROWID.
+- `run_select`: `SELECT k.*` schwärzt KUERZEL und UMSATZ, `DBMS_TRANSACTION.LOCAL_TRANSACTION_ID` zeigt die Read-only-Transaktion; ein ausgeblendeter Name (auch im Literal) wird abgelehnt, im Kommentar nicht; UPDATE und `FOR UPDATE` werden abgelehnt.
+- `V$SESSION`: ACTION „Agent“ neben „Explorer“.
+- Prod: nach dem Neuverbinden `run_select` abgelehnt, `query_table`/`explain_plan` gehen. **Befund:** Mit „Später“ statt „Neu verbinden“ lief `run_select` weiter – behoben (siehe oben), nach dem Neubau echt geprüft.
+- „Nur Schema“ gilt sofort: alle vier Werkzeuge abgelehnt.
+- Dock: Gegenstand ohne Werte (`KUNDEN (NAME)`, Literale als `'***'`), die Stufe je Verbindung. Log ohne `[ERR]`, eine erwartete `[WRN]` (absichtlich unbekannte Tabelle).
+- **Befund:** Oracles Fehlertext kam deutsch an (Sprache der Session, nicht die UI-Kultur) – Aussage korrigiert, Option im Backlog.
+- Testverbindung über die App gelöscht (nimmt das Passwort aus dem Credential Manager mit).
+
+## Vorschläge (nicht bestätigt)
+- Grenzen: 50 Zeilen Standard, höchstens 500, 2000 Zeichen je Wert, rund 200.000 je Antwort, 20 Filter, 50 Binds, 500 Planschritte, 20.000 Zeichen SQL.
+- Agenten-Session immer in Read-only-Snapshots; Trennen bei Abbruch.
+- Ausgeblendete Spalten: Muster-Syntax, Vereinigung bei Import und offen/gespeichert, Export trägt sie mit.
+
+## Nachtrag: Code-Review M2 (2026-12-03)
+Separater Reviewer über `460ba017..78d0017a`, acht Befunde, alle nachgeprüft. Entscheidung des Nutzers: „Alle beheben, 1 als A, 4 nur Prod.“
+1. **S – `run_select` las ausgeblendete Spalten, ohne sie zu nennen** (`DBMS_XMLGEN.GETXML('SELECT * …')`, `JSON_OBJECT(*)`, WITH-Spaltenliste, SQL aus zusammengesetzten Literalen) – behoben (A): eine Verbindung mit Mustern hat kein `run_select` (`AgentToolbox.RunSelectRefusal`, `list_connections.runSelect = false`); Namensprüfung und Schwärzen entfernt; Dialog, features, CHANGELOG, ADR korrigiert. Tests: `Run_select_never_runs_on_prod_or_where_columns_are_hidden`, Integration mit `DBMS_XMLGEN`.
+2. **M – `count` und Folgeseiten im alten Snapshot** – behoben: `ReadSession.ReadInNewSnapshotAsync`, `AgentRows` nutzt ihn für Zählen und Seiten mit Offset. Integration `A_count_sees_a_row_committed_after_the_agents_last_call` (Gegenprobe: ohne Korrektur rot).
+3. **M – `TABELLE.*` legte `run_select` der ganzen Verbindung lahm** – mit 1 erledigt (keine Namensprüfung mehr).
+4. **K – `run_select` auf schreibgeschützten Nicht-Prod-Profilen** – nicht geändert, Entscheidung des Nutzers: nur Prod.
+5. **K – ein Abbruch eines anderen Agenten meldete „No answer within 60 seconds“** – behoben: eigene Meldung, wenn weder Agent noch Zeitgrenze abbrachen. Test `A_call_whose_session_closed_under_it_says_so_instead_of_a_timeout`.
+6. **K – Glob mit Backtracking** – behoben (`RegexOptions.NonBacktracking`); mit 1 ohnehin entschärft (Muster treffen nur noch Spaltennamen aus dem Dictionary).
+7. **K – doppelte Bind-Namen gaben „An item with the same key“** – behoben: doppelte JSON-Schlüssel und `id`/`:id` werden als `AgentException` abgelehnt. Fälle in `FerretMcpServerTests` und `AgentDataToolsTests`.
+8. **K – Sortierung nach LOB öffnete erst die Session** – behoben: Prüfung in `ReadTableAsync`. Test `A_sort_by_a_lob_is_refused_before_anything_is_read`.
+- Vorher schon da (Banner bei verlorener Agenten-Session, vergessenes Laufpasswort nach ORA-01017): wie bei der Lese-Session, nicht geändert.

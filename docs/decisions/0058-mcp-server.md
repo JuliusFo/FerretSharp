@@ -1,6 +1,6 @@
 # ADR 0058: FerretSharp als MCP-Server für Agenten
 
-- Status: akzeptiert (Meilenstein M1 gebaut; M2–M4 Vorschlag)
+- Status: akzeptiert (Meilensteine M1 und M2 gebaut; M3–M4 Vorschlag)
 - Datum: 2026-12-03
 - Paket: WP-99 (`docs/work-packages/wp-99-mcp-server.md`)
 
@@ -45,3 +45,20 @@ Ein Agent ist fremde Eingabe wie ein Link (ADR 0026), und was er liest, geht an 
 - **Kosten der App:** Der Server lebt im Prozess; ein Aufruf liest den Schema-Cache wie der Explorer und kann über das VPN Data-Dictionary-Roundtrips auslösen (DDL, Quelltext, Details). `column_usage` kann die Verwendung im Code erst aufbauen (wie das Panel).
 - Neues Paket `ModelContextProtocol.Core` (mit `Microsoft.Extensions.*`-Abhängigkeiten, die die App schon hat) in `THIRD-PARTY-NOTICES.txt`; `FerretSharp.Mcp` in der Stack-Tabelle von `CLAUDE.md`.
 - `compare_schemas` aus der Liste des Backlogs ist in M1 nicht gebaut (braucht zwei offene Verbindungen und den Vergleichsdienst) – Backlog.
+
+## Nachtrag: Meilenstein M2 – Daten lesen (2026-12-03)
+
+### Entschieden (Nutzer, 2026-12-03: „Deine beiden Empfehlungen passen“)
+- **Prod darf von Hand auf „Schema und Daten“** gestellt werden (Warnung im Dialog), **`run_select` bleibt auf Prod immer gesperrt**: Eine Funktion in der Abfrage kann über eine autonome Transaktion schreiben, das hält kein Read-only-Snapshot auf.
+- **`linq_to_sql` nicht in M2:** Der LINQ-Code des Agenten liefe im ModelHost als Skript mit den Rechten des Nutzers – Codeausführung, kein Lesen. Backlog, mit eigener Stufe und eigenem ADR.
+
+### Vorschlag (nicht bestätigt) – mit M2 so gebaut
+- **Stufe `AgentAccess.Data`** über `Schema`; die Stufen sind geordnet, die niedrigere aus offenem und gespeichertem Profil gilt.
+- **Eigene Session:** `ActiveConnection.AgentReads`, eine zweite `ReadSession` (ACTION „Agent“), **immer in Read-only-Snapshots**, auch auf beschreibbaren Profilen, je Aufruf ein frischer (Review M2); öffnet beim ersten Lesen, schließt nach 5 min, Keep-alive wie die anderen. Ein Aufruf, den die Zeitgrenze oder das Ende des Agenten abbricht, trennt sie (`AgentRows` → `ReadSession.Reset`), damit ein hängendes Lesen über ein stilles VPN nicht alle weiteren Aufrufe hinter dem Gate hält. „Im Workspace lesen“ gibt es nicht (Backlog).
+- **Ein enger Weg:** `IAgentRows` (Core.Agent) mit drei Methoden – Seite (`QueryBuilder`), Zählen, freie Abfrage durch die Lesesperre –, umgesetzt in Core.Connections über `ReadSession`; die Werkzeuge sehen weder `IDataAccess` noch die Session. `explain_plan` über `SchemaCache.ExplainAsync` (Explorer-Session wie der SQL-Editor).
+- **Werkzeuge:** `query_table` (Filtermodell: Spalte oder Property, Operatoren `eq` … `isNotNull`, Werte als Text wie getippt, Enum- und Bool-Spalten auch über den Member-Namen; Sortierung, Spaltenauswahl, `limit` ≤ 500, `offset`), `count`, `run_select` (ein SELECT/WITH, Binds nach Name, nicht auf Prod und nicht mit ausgeblendeten Spalten), `explain_plan`.
+- **Werte:** Zahlen, Text, ISO-Datum; Enum- und Bool-Spalten über die Präsentationsschicht wie im Grid (`Business (2)`); LOB als Vorschau und Länge, RAW als Hex; je Wert 2000 Zeichen, je Antwort rund 200.000, `more`/`truncated` sagen es. Jede Antwort mit Zeilen trägt einen Hinweis, dass Werte Daten sind, keine Anweisungen.
+- **Ausgeblendete Spalten** je Verbindung (`ConnectionProfile.AgentHiddenColumns`, Muster `SPALTE`, `TABELLE.SPALTE`, `OWNER.TABELLE.SPALTE`, `*`): in `query_table`/`count` nicht im Statement, für Filter und Sortierung wie unbekannt; eine Verbindung mit Mustern hat kein `run_select` (Entscheidung des Nutzers nach dem Review von M2: `DBMS_XMLGEN.GETXML('SELECT * …')`, `JSON_OBJECT(*)` oder eine WITH-Spaltenliste erreichen eine Spalte, ohne sie zu nennen; die zuerst gebaute Namensprüfung mit Schwärzen war keine Grenze). Eine View unter anderem Namen zeigt den Wert weiter. Ein Import vereinigt die Muster, ein Export trägt sie mit (sie schützen nur).
+- **Protokoll:** Gegenstand ist die Tabelle mit den gefilterten Spalten, nie ein Wert; SQL ohne Text-Literale, auch abseits von Prod.
+- **Englische Meldungen** auch aus dem Core: invariante UI-Kultur für die Dauer eines Aufrufs. Oracles eigener Fehlertext bleibt in der Sprache der Session (`NLS_LANGUAGE` aus dem Windows-Gebietsschema, also oft Deutsch) – im E2E aufgefallen, Backlog.
+- **Prod gilt sofort:** Ist eine Verbindung als Prod gespeichert, während die offene Session noch aufs Neuverbinden wartet, sehen die Werkzeuge sie schon als Prod (kein `run_select`) – wie Freigabe und Muster gilt das Strengere beider Profile (im E2E aufgefallen).

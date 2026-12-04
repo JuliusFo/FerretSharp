@@ -138,13 +138,28 @@
             <select id="cn-agents" class="field narrow" @bind="Form.AgentAccess">
                 <option value="@FerretSharp.Core.Agent.AgentAccess.Off">@ConnectionViewText.ConnectionDialog_AgentsOff</option>
                 <option value="@FerretSharp.Core.Agent.AgentAccess.Schema">@ConnectionViewText.ConnectionDialog_AgentsSchema</option>
+                <option value="@FerretSharp.Core.Agent.AgentAccess.Data">@ConnectionViewText.ConnectionDialog_AgentsData</option>
             </select>
             @if (Form.Kind == ConnectionKind.Prod && Form.AgentAccess != FerretSharp.Core.Agent.AgentAccess.Off)
             {
-                <div class="hint small warn-text">@ConnectionViewText.ConnectionDialog_AgentsProd</div>
+                <div class="hint small warn-text">
+                    @(Form.AgentAccess == FerretSharp.Core.Agent.AgentAccess.Data ? ConnectionViewText.ConnectionDialog_AgentsProdData : ConnectionViewText.ConnectionDialog_AgentsProd)
+                </div>
             }
             <div class="hint small">@ConnectionViewText.ConnectionDialog_AgentsHint</div>
+            <div class="hint small">@ConnectionViewText.ConnectionDialog_AgentsDataHint</div>
         </div>
+
+        @if (Form.AgentAccess == FerretSharp.Core.Agent.AgentAccess.Data || !string.IsNullOrWhiteSpace(Form.AgentHiddenColumns))
+        {
+            <label for="cn-agent-hidden">@ConnectionViewText.ConnectionDialog_AgentHidden</label>
+            <div>
+                <textarea id="cn-agent-hidden" class="field mono @Invalid(errors, ConnectionField.AgentHiddenColumns)" rows="3" spellcheck="false"
+                          placeholder="@ConnectionViewText.ConnectionDialog_AgentHiddenPlaceholder" @bind="Form.AgentHiddenColumns" @bind:event="oninput"></textarea>
+                <FieldError Errors="errors" Field="@ConnectionField.AgentHiddenColumns" />
+                <div class="hint small">@ConnectionViewText.ConnectionDialog_AgentHiddenHint</div>
+            </div>
+        }
 
         <div class="form-section">@ConnectionViewText.ConnectionDialog_ClrModel <span class="hint">@ConnectionViewText.ConnectionDialog_ClrModelHint</span></div>
 

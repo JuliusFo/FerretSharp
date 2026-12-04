@@ -93,6 +93,17 @@ public sealed class ActiveConnection(
     public ReadSession Reads { get; } = new(connections, connector, time);
 
     /// <summary>
+    /// The session agents read rows on (WP-99 M2, ADR 0058): beside the workspaces and <see cref="Reads"/>, always in read-only
+    /// snapshots, ACTION <see cref="ReadSession.AgentAction"/>; open while connected and an agent reads.
+    /// </summary>
+    public ReadSession AgentReads { get; } = new(connections, connector, time, ReadSession.AgentAction, readOnlySnapshots: true);
+
+    /// <summary>The rows an agent may read, over <see cref="AgentReads"/>: the narrow read path of the agent tools.</summary>
+    public Agent.IAgentRows AgentRows => _agentRows ??= new AgentRows(AgentReads);
+
+    private Agent.IAgentRows? _agentRows;
+
+    /// <summary>
     /// A session of this connection was found gone (a statement or the keep-alive) while it counts as connected: its
     /// transactions are lost, the banner offers to connect again. Kept per connection (WP-24: a connection in the
     /// background can be lost while another one is shown); cleared when it connects again or disconnects.
@@ -167,6 +178,7 @@ public sealed class ActiveConnection(
             StartStep(ConnectionText.Step_RestoringWorkspaces);
             await workspaces.AttachAsync(profile, cts.Token);
             Reads.Attach(profile);
+            AgentReads.Attach(profile);
 
             Schema = schema;
             ServerVersion = _connection.ServerVersion;
@@ -274,7 +286,12 @@ public sealed class ActiveConnection(
             return null;
         }
 
-        IDatabaseConnection[] sessions = [explorer, .. workspaces.OpenSessions(), .. Reads.Open is { } reads ? [reads] : Array.Empty<IDatabaseConnection>()];
+        IDatabaseConnection[] sessions =
+        [
+            explorer, .. workspaces.OpenSessions(),
+            .. Reads.Open is { } reads ? [reads] : Array.Empty<IDatabaseConnection>(),
+            .. AgentReads.Open is { } agent ? [agent] : Array.Empty<IDatabaseConnection>(),
+        ];
         foreach (var session in sessions)
         {
             try
@@ -318,6 +335,7 @@ public sealed class ActiveConnection(
     private async Task CloseAsync()
     {
         await Reads.DetachAsync();
+        await AgentReads.DetachAsync();
         await workspaces.DetachAsync();
         Schema = null;
         ServerVersion = null;

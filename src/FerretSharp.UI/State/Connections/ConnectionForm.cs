@@ -84,6 +84,9 @@ public sealed class ConnectionForm
     /// <summary>What agents may read over FerretSharp's MCP server (WP-99); a duplicate starts with none.</summary>
     public AgentAccess AgentAccess { get; set; }
 
+    /// <summary>Column patterns agents never read (WP-99 M2), one per line; kept also below "Schema and data".</summary>
+    public string AgentHiddenColumns { get; set; } = "";
+
     /// <summary>Not edited in the dialog, only kept (WP-23: set when the designer saves a script).</summary>
     public string? ScriptFolder { get; set; }
 
@@ -131,6 +134,7 @@ public sealed class ConnectionForm
             AppEnvironment = profile.AppEnvironment ?? "",
             AuditTemplatePath = profile.AuditTemplatePath ?? "",
             AgentAccess = profile.AgentAccess,
+            AgentHiddenColumns = profile.AgentHiddenColumns ?? "",
         };
         form._kind = profile.Kind;
         form.ReadOnly = profile.ReadOnly;
@@ -184,7 +188,8 @@ public sealed class ConnectionForm
             ? new ClrProjectLink(clrPath, NullIfBlank(ClrConfiguration) ?? "Debug", NullIfBlank(ClrContextType))
             : null;
         var profile = new ConnectionProfile(Id, Name.Trim(), Kind, address, User.Trim(), NullIfBlank(DefaultSchema), ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder), NullIfBlank(AppEnvironment),
-            PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess);
+            PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
+            AgentHiddenColumns: NullIfBlank(AgentHiddenColumns));
         foreach (var (field, message) in ConnectionProfileValidator.Validate(profile))
         {
             errors[field] = message;
