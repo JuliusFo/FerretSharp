@@ -265,9 +265,33 @@ Auftrag des Nutzers (2026-12-04): „Bau die Hilfe-Seite für den MCP“ – nac
 - Aktion in der Befehlspalette: „In den Backlog passt.“ (`backlog.md`, bei WP-99 und „Hilfe in der App“).
 
 ## Nachtrag: Hilfe ohne Verbindung
-- `Shell.razor`: Ist die Workarea nicht zu sehen (Seite wie Einstellungen oder Verbindungen, keine verbundene Verbindung), steht das Hilfe-Dock neben `main` statt neben den Tabs (`WorkareaShown`). Gilt für jedes Hilfe-Thema, also auch für SQL-Skripte und PL/SQL. Die anderen Docks brauchen die Tabs einer Verbindung und bleiben, wo sie waren. In der versteckten Workarea bleibt die Hilfe gemountet wie die anderen Docks (zwei Instanzen im DOM, eine sichtbar).
+- `Shell.razor`: Ist die Workarea nicht zu sehen (Seite wie Einstellungen oder Verbindungen, keine verbundene Verbindung), steht das Hilfe-Dock neben `main` statt neben den Tabs (`WorkareaShown`). Gilt für jedes Hilfe-Thema, also auch für SQL-Skripte und PL/SQL. Die anderen Docks brauchen die Tabs einer Verbindung und bleiben, wo sie waren. In der versteckten Workarea bleibt die Hilfe gemountet wie die anderen Docks (zwei Instanzen im DOM, eine sichtbar) – überholt durch das Review (Befund 8): die Workarea-Hilfe rendert nur noch, wenn die Workarea zu sehen ist.
 - Der Link unter Einstellungen › Agenten öffnet nur noch die Hilfe (bleibt auf der Seite); „Anfragen der Agenten zeigen“ in der Hilfe nur mit verbundener Verbindung – er wechselt in den Explorer.
 - CSS: `.settings-label` hat `min-width: 220px`, sonst wurde die Beschriftung neben einem langen Pfad schmal, sobald die Hilfe neben den Einstellungen steht.
 - `AgentHelpTests`: mit Verbindung führen beide Links weiter, ohne bietet die Hilfe keinen Weg ins Dock „Agenten“.
 - E2E (echte Klicks, eigener Container, danach entfernt): ohne Verbindung Hilfe neben Verbindungsliste und Einstellungen (Agenten, SQL-Skripte), Schließen; mit Verbindung Einstellungen › Agenten › Hilfe neben der Seite, „Anfragen der Agenten zeigen“ → Explorer mit Dock „Agenten“, dort „Hilfe zu Agenten“ → Hilfe neben den Tabs, Schließen. Log ohne Warnungen.
-- Folge: Ein über den Neustart offenes Hilfe-Dock steht jetzt auch auf der Startseite (Thema wie bisher „SQL-Skripte“, `HelpTopic` wird nicht gespeichert).
+- Folge: Ein über den Neustart offenes Hilfe-Dock steht jetzt auch auf der Startseite (Thema wie bisher „SQL-Skripte“, `HelpTopic` wird nicht gespeichert). Überholt durch das Review (Befund 3, Variante a): Die Hilfe steht nur neben der Seite, auf der sie geöffnet wurde; die Startseite bleibt nach dem Neustart frei, und neben der Verbindungsliste gibt es keinen Einstieg mehr.
+
+## Nachtrag: Code-Review (2026-12-04)
+Review über das, was `wp/99-mcp-help` auf M4 setzt (Reviewer-Agent, Befunde gegen den Code geprüft). Entscheidung des Nutzers: „a, alle Punkte beheben“ (a = zu Befund 3 „nur dort, wo geöffnet“).
+1. M – Die Hilfe versprach „schreiben nie“, eine Funktion mit autonomer Transaktion in `run_select` oder einem Skript schreibt aber: behoben, Agenten gehen nur über die Lesewege, „nie“ meint PL/SQL-Blöcke, Satz zu autonomen Transaktionen samt Empfehlung „für Prod ein User mit reinen SELECT-Rechten“.
+2. M – Ausgeblendete Spalten: Feld und Muster nicht genannt, der View-Vorbehalt fehlte: behoben, wortgleich zum Verbindungsdialog.
+3. M – Ein offenes Hilfe-Dock stand neben jeder Seite und nach dem Neustart neben der Startseite: behoben mit Variante a (`ShellState.HelpPage`, `HelpBesidePage`), Test `DockTests.The_help_stands_beside_a_page_only_where_it_was_opened`.
+4. K – `app_statements` hängt an keiner Freigabe: behoben, Halbsatz in der Hilfe.
+5. K – „Nur im Speicher“ und „nie ein Zeilenwert“ stimmten nicht (Logdatei, Zahlen im SQL): behoben, Text nennt die Logdatei und „SQL ohne Text-Literale“.
+6. K – `explain_plan` auf der Explorer-Session, Skripte ohne Pflicht-Kopf, Einrichtung nur für Claude Code: behoben, Texte genauer.
+7. K – Der Link zu den Anfragen der Agenten folgte dem Verbindungsstatus nicht: behoben, `AgentHelp` abonniert `Active.Changed`, Test `The_way_to_the_agents_calls_goes_when_the_connection_goes` (Gegenprobe rot).
+8. K – Zwei Hilfe-Panels im DOM, das sichtbare außerhalb der `ErrorBoundary`: behoben, Workarea-Hilfe nur bei sichtbarer Workarea, Seiten-Variante mit eigener `ErrorBoundary`.
+9. K – Gerade Anführungszeichen im Englischen: behoben.
+10. K – Architektur und ADR 0052 beschrieben die Ausnahme nicht, ein State-Test lag bei den Komponententests: behoben, Nachtrag in beiden, Test nach `DockTests`.
+
+Zweiter Durchgang (Fixes `d1898602..2a865b6c`): alle zehn gedeckt, fünf neue Befunde. Entscheidung des Nutzers: „Alle beheben“.
+- A. M – Die eigenen Links der Hilfe (Einstellungen › Agenten, Skript-Ordner) ließen sie mit Variante a verschwinden, gerade als der Leser ihnen folgte: behoben, `ShellState.ShowSettingsFromHelp` nimmt die Hilfe mit; Fall in `DockTests`, `AgentHelpTests` prüft den Link (Gegenprobe: drei Tests rot).
+- B. K – Doku nannte noch „neben der Verbindungsliste“, das Protokoll den alten Stand: behoben (Architektur, ADR 0052, dieses Protokoll, CHANGELOG/features: „oder auf die Seite, zu der einer ihrer Links führt“).
+- C. K – Der Dock-Test prüfte einen unmöglichen Zustand und ließ die echten Pfade aus: behoben, Fälle für verlorene Verbindung, Rückkehr in den Explorer, Öffnen über die Leiste (deckt die Zuweisung in `SetDock`, Gegenprobe rot), bedingter Assert entfernt.
+- D. K – Die `ErrorBoundary` der Seiten-Hilfe hielt einen Fehler über Themen- und Verbindungswechsel: behoben, `@key="(Shown, HelpTopic)"`.
+- E. K – „Nie schreiben über FerretSharp“ las sich gegen den `run_select`-Absatz wie ein Widerspruch: behoben, „über den Schreibweg von FerretSharp“ mit Verweis auf `run_select`.
+
+Vorher schon da: Der Gegenstand im Agenten-Protokoll verliert nur Text-Literale, `mcp.md` sagt „nie ein Zeilenwert“ – in den Backlog.
+Offen aus M3, weiter unbeantwortet: Soll `run_script` auf Prod nur den persönlichen Ordner ausführen?
+E2E (echte Klicks, eigener Container, danach entfernt): ohne Verbindung Hilfe neben den Einstellungen, „Zurück“ → weg; mit Verbindung Hilfe im Dock neben den Tabs, Serverlast ohne Hilfe, zurück → wieder im Dock; Neustart mit offenem Dock → Startseite frei, nach dem Verbinden im Dock; „Trennen“ neben den Einstellungen → Verbindungsliste ohne Hilfe. Log ohne Warnungen.
