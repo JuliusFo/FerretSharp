@@ -238,3 +238,15 @@ Zweiter Durchgang (derselbe Reviewer über `09c65d2a..75a11268`): Befunde 1, 2, 
 - C. K – Gleichzeitige Aufrufe teilten die Prüfung samt Abbruch-Token des ersten: Jeder Aufruf prüft jetzt selbst (erledigt mit A).
 - D. K – Die Sperre deckt nur die geprüften Views: Ein Nutzer mit `AUDIT_VIEWER` ohne Katalogrolle las `UNIFIED_AUDIT_TRAIL` (OS-User, Rechner, SQL samt Binds) – die View ist jetzt mitgeprüft (strengere Variante). Weiter offen, **Frage an den Nutzer:** `run_select` liest über `SYS_CONTEXT('USERENV', 'OS_USER' / 'HOST' / 'IP_ADDRESS')` OS-User, Rechner und IP der **eigenen** Session, ohne jedes Recht – gilt „nie OS-User/Rechner“ auch dafür? Eine Namensprüfung hält es nicht auf (dynamisches SQL); die strenge Antwort wäre `run_select` nur auf ausdrücklichen Wunsch.
 - Nebenbei (Linux-Lauf): `AgentProposalDialogTests` klickte als einziger Komponententest mit `Click()` statt `await ClickAsync(…)` – unter Linux lief der Handler nach dem Assert. Umgestellt.
+
+# Hilfe: Agenten (MCP)
+Auftrag des Nutzers (2026-12-04): „Bau die Hilfe-Seite für den MCP“ – nach dem Vorschlag im Backlog (Thema im Hilfe-Dock, gegliedert nach Freigabe). Branch `wp/99-mcp-help`, gestapelt auf M4.
+
+## Gebaut
+- `HelpTopic.Agents`, `AgentHelp` (Komponente in `Components/Shell`), `ShellState.ShowAgentHelp`; Texte in `HelpText` (Englisch, Deutsch in Du-Form). Abschnitte: Einrichten (Link zu Einstellungen › Agenten), Freigabe je Verbindung samt ausgeblendeten Spalten, Nur Schema, Schema und Daten (Grenzen von `run_select`), Diagnose (`app_statements` mit eigenem Schalter), Im Fenster handeln, Was Agenten nie tun, Was Agenten gefragt haben (Link ins Dock „Agenten“). Unter jedem Abschnitt die Werkzeuge als Code.
+- Links: im Dock „Agenten“ und unter Einstellungen › Agenten – dort nur mit verbundener Verbindung, der Link wechselt in den Explorer und öffnet die Hilfe: Das Dock gibt es nur neben den Tabs (`Shell.razor`), auf Seiten wie den Einstellungen nicht (im E2E gefunden: der erste Link öffnete nichts Sichtbares).
+- `AgentHelpTests`: Die Hilfe nennt jedes Werkzeug des Servers genau einmal (gegen `AgentTools.All`; dafür kennt `FerretSharp.UI.Tests` jetzt `FerretSharp.Mcp`, `InternalsVisibleTo`) – ein neues Werkzeug ohne Platz in der Hilfe scheitert dort; die Links führen zu Einstellungen und Dock. Gegenprobe: ein Werkzeug aus der Liste genommen → rot.
+
+## Vorschläge (nicht bestätigt)
+- Kein Link im Verbindungsdialog (die Hilfe läge hinter dem modalen Dialog), keine eigene Aktion in der Befehlspalette (die Frage „eigene Aktion oder gemeinsame ‚Hilfe…‘“ aus dem Backlog bleibt offen).
+- Ohne verbundene Verbindung kein Link in den Einstellungen.

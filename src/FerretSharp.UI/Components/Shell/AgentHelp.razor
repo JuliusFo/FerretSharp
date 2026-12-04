@@ -1,0 +1,61 @@
+@* The help on agents over MCP (WP-99, ADR 0058) in the help panel: setting up, the release per connection, what each level
+   lets an agent do – with its tools –, what agents never do and where their calls show. Tool names are code and stay as
+   they are (docs/localization.md); the rest is HelpText. *@
+
+<p>@HelpText.Agents_Intro</p>
+
+<h3>@HelpText.Agents_SetupTitle</h3>
+<p>@HelpText.Agents_Setup</p>
+<p><button class="link-btn" @onclick="() => Shell.ShowSettings(SettingsPart.Agents)">@HelpText.Agents_OpenSettings</button></p>
+
+<h3>@HelpText.Agents_AccessTitle</h3>
+<p>@HelpText.Agents_Access</p>
+<p>@HelpText.Agents_Hidden</p>
+
+<h3>@HelpText.Agents_SchemaTitle</h3>
+<p>@HelpText.Agents_Schema</p>
+@ToolList(SchemaTools)
+
+<h3>@HelpText.Agents_DataTitle</h3>
+<p>@HelpText.Agents_Data</p>
+<p>@HelpText.Agents_RunSelect</p>
+@ToolList(DataTools)
+
+<h3>@HelpText.Agents_DiagnosisTitle</h3>
+<p>@HelpText.Agents_Diagnosis</p>
+<p>@HelpText.Agents_AppStatements</p>
+@ToolList(DiagnosisTools)
+
+<h3>@HelpText.Agents_WindowTitle</h3>
+<p>@HelpText.Agents_Window</p>
+<p>@HelpText.Agents_Proposal</p>
+@ToolList(WindowTools)
+
+<h3>@HelpText.Agents_NeverTitle</h3>
+<p>@HelpText.Agents_Never</p>
+
+<h3>@HelpText.Agents_LogTitle</h3>
+<p>@HelpText.Agents_Log</p>
+<p><button class="link-btn" @onclick="() => Shell.ShowDock(DockPanel.Agents)">@HelpText.Agents_OpenDock</button></p>
+
+@code {
+    // Code, not text: the names agents call (FerretSharp.Mcp.AgentTools; AgentHelpTests keeps the lists complete).
+    public static readonly IReadOnlyList<string> SchemaTools =
+        ["list_connections", "find_objects", "describe_table", "paths_between", "get_ddl", "plsql_source", "search_plsql", "model_report", "column_usage"];
+
+    public static readonly IReadOnlyList<string> DataTools = ["query_table", "count", "run_select", "explain_plan", "list_scripts", "run_script"];
+
+    public static readonly IReadOnlyList<string> DiagnosisTools = ["server_load", "lock_waits", "app_statements"];
+
+    public static readonly IReadOnlyList<string> WindowTools = ["open_tab", "put_sql_in_editor", "propose_changes"];
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    /// <summary>The tools of one section, as code on one line.</summary>
+    private static RenderFragment ToolList(IReadOnlyList<string> tools) =>
+        @<p class="help-tools">@HelpText.Agents_Tools @for (var i = 0; i < tools.Count; i++)
+        {
+            @(i == 0 ? "" : ", ")<code>@tools[i]</code>
+        }</p>;
+}

@@ -388,7 +388,9 @@ changes, and a new build is picked up automatically:
   and it also reads the statements of the app you attached on the *App statements* page (errors only as their ORA code).
   It reaches FerretSharp through
   `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
-  how many agents are connected.
+  how many agents are connected. A help topic *Agents (MCP)* in the help dock explains setting up, each release level with
+  its tools and limits, and what agents never do – linked from the agents' dock and, with a connection open, from
+  *Settings › Agents*.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/model-report-dark.png">
