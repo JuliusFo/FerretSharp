@@ -37,6 +37,7 @@ Aus der Roadmap: Startseite „Seit deinem letzten Besuch“ mit Schema-Cache al
 
 - Gefunden: Die Logzeile nannte die Dauer des Snapshots nicht (das ADR verspricht sie) – nachgetragen.
 - Lokal ohne VPN: Abgleich des Caches 170–1400 ms nach dem Verbinden.
+- Nach den Review-Fixes noch einmal über CDP (ohne echte Klicks): Hinweis aus dem Cache, Abgleich nach 268 ms, Chip „2 Änderungen seit …“ mit der Lesezeit des gesehenen Snapshots, Dialog mit beiden neuen Tabellen, gesehener Stand geschrieben, Log ohne Warnungen.
 
 ## Nicht geprüft
 
