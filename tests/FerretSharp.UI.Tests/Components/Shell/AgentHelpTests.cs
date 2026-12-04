@@ -30,14 +30,17 @@ public sealed class AgentHelpTests : ComponentTest
     }
 
     [Fact]
-    public async Task With_a_connection_its_links_open_the_agent_settings_and_the_agents_calls_beside_the_tabs()
+    public async Task With_a_connection_its_links_open_the_agent_settings_with_the_help_and_the_agents_calls_beside_the_tabs()
     {
         var scope = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Dev));
-        App.Shell.ShowSettings(SettingsPart.Scripts);
+        App.Shell.ShowExplorer();
+        App.Shell.ShowAgentHelp();
         var help = RenderHelp(scope.Active);
 
+        // Second review of the help: the help went away as the reader followed its own link.
         await help.FindAll("button.link-btn")[0].ClickAsync(new MouseEventArgs());
-        Assert.Equal(SettingsPart.Agents, App.Shell.RequestedSettingsPart);
+        Assert.Equal((ShellPage.Settings, SettingsPart.Agents), (App.Shell.Page, App.Shell.RequestedSettingsPart));
+        Assert.True(App.Shell.HelpBesidePage(workareaShown: false));
 
         await help.FindAll("button.link-btn")[1].ClickAsync(new MouseEventArgs());
         Assert.Equal((ShellPage.Explorer, DockPanel.Agents), (App.Shell.Page, App.Shell.Dock));

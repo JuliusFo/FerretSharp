@@ -149,12 +149,24 @@ public sealed partial class ShellState
     public void ShowExplorer() => Set(() => Page = ShellPage.Explorer);
 
     /// <param name="part">The section to open (WP-66: the audit templates from a group's menu); null: where it was left.</param>
-    public void ShowSettings(SettingsPart? part = null) => Set(() =>
+    public void ShowSettings(SettingsPart? part = null) => Set(() => GoToSettings(part));
+
+    /// <summary>
+    /// The settings from a link in the help: the help goes along and stays beside them (<see cref="HelpBesidePage"/>), as
+    /// the reader follows what it says (review WP-99).
+    /// </summary>
+    public void ShowSettingsFromHelp(SettingsPart part) => Set(() =>
+    {
+        GoToSettings(part);
+        HelpPage = Page;
+    });
+
+    private void GoToSettings(SettingsPart? part)
     {
         SwitcherOpen = false;
         Page = ShellPage.Settings;
         RequestedSettingsPart = part;
-    });
+    }
 
     /// <summary>The section the settings page opens with, once (<see cref="TakeSettingsPart"/>).</summary>
     public SettingsPart? RequestedSettingsPart { get; private set; }
