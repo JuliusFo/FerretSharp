@@ -1,0 +1,161 @@
+using FerretSharp.Core.Compare;
+using FerretSharp.Core.Schema;
+using FerretSharp.Core.Settings;
+using FerretSharp.Core.Tests.Compare;
+using FerretSharp.Testing;
+using static FerretSharp.Core.Tests.Compare.TestComparison;
+
+namespace FerretSharp.Core.Tests.Schema;
+
+/// <summary>WP-47: the schema as read last and what the user saw of it, one file each per connection.</summary>
+public sealed class SchemaStateStoreTests : IDisposable
+{
+    private const string Owner = "APP";
+    private static readonly Guid Connection = Guid.Parse("6f1c1f0e-5d0c-4c47-9a39-3a9a3d1c2b10");
+
+    private readonly TestFolder _folder = new();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _folder.Dispose();
+
+    internal static SchemaState State(string owner = Owner) => new(
+        owner,
+        new DateTimeOffset(2026, 11, 30, 8, 15, 0, TimeSpan.FromHours(1)),
+        [new TableSummary(owner, "AUFTRAG", TableKind.Table), new TableSummary(owner, "KUNDEN", TableKind.Table),
+         new TableSummary("OTHER", "PREISE", TableKind.View, new SynonymInfo(owner, "PREISE"))],
+        [new PlSqlObjectSummary(owner, "PKG_AUFTRAG", PlSqlKind.Package, "VALID", "INVALID")],
+        [new ForeignKeyInfo("FK_AUFTRAG_KUNDE", new TableRef(owner, "AUFTRAG"), ["KUNDE_ID"], new TableRef(owner, "KUNDEN"), ["ID"], FkSource.Declared)],
+        [new PrimaryKeyInfo(new TableRef(owner, "KUNDEN"), ["ID"])]);
+
+    private static SchemaSnapshot Snapshot() => TestComparison.Snapshot(Owner,
+        Table("KUNDEN", [Column("ID", "NUMBER", precision: 10, nullable: false), Column("NAME", "VARCHAR2", 100, charSemantics: true)],
+            [PrimaryKey("PK_KUNDEN", "ID"), Check("CK_NAME", "NAME IS NOT NULL")], [UniqueIndex(Owner, "PK_KUNDEN", On("ID")), Index(Owner, "IX_NAME", On("NAME", descending: true))]),
+        Table("V_KUNDEN", [Column("ID", "NUMBER")], kind: TableKind.View) with { Definition = "select id from kunden" });
+
+    private static SeenState Seen(IReadOnlyList<string>? modelIssues = null) => new(
+        Owner, new DateTimeOffset(2026, 11, 29, 17, 0, 0, TimeSpan.FromHours(1)), Snapshot(),
+        [new PlSqlObjectSummary(Owner, "PKG_AUFTRAG", PlSqlKind.Package, "VALID", "VALID")], modelIssues);
+
+    private SchemaStateStore Store(AppSettings? settings = null) =>
+        new(_folder.Combine("schema"), settings is null ? null : new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), settings));
+
+    [Fact]
+    public async Task A_saved_state_is_read_back_as_it_was()
+    {
+        var store = Store();
+        var state = State();
+
+        Assert.True(await store.SaveAsync(Connection, state, Ct));
+        var read = await store.ReadAsync(Connection, Owner, Ct);
+
+        Assert.NotNull(read);
+        Assert.Equal(state.ReadAt, read.ReadAt);
+        Assert.Equal(state.Tables, read.Tables);
+        Assert.Equal(state.PlSqlObjects, read.PlSqlObjects);
+        Assert.Equal(state.ForeignKeys.Select(SchemaCache.PairsOf), read.ForeignKeys.Select(SchemaCache.PairsOf));
+        Assert.Equal(["ID"], Assert.Single(read.PrimaryKeys).Columns);
+    }
+
+    [Fact]
+    public async Task Another_schema_or_another_connection_reads_nothing()
+    {
+        var store = Store();
+        await store.SaveAsync(Connection, State(), Ct);
+
+        Assert.Null(await store.ReadAsync(Connection, "OTHER", Ct));
+        Assert.Null(await store.ReadAsync(Guid.NewGuid(), Owner, Ct));
+    }
+
+    public static TheoryData<string> UnusableFiles => new()
+    {
+        "not json at all",
+        """{"Version":99,"State":null}""",
+        """{"Version":1}""",
+        """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":null,"PlSqlObjects":[],"ForeignKeys":[],"PrimaryKeys":[]}}""",
+        """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[null],"PlSqlObjects":[],"ForeignKeys":[],"PrimaryKeys":[]}}""",
+        """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[{"Owner":"APP","Name":null,"Kind":0}],"PlSqlObjects":[],"ForeignKeys":[],"PrimaryKeys":[]}}""",
+        """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[{"Owner":"APP","Name":"A","Kind":0},{"Owner":"APP","Name":"A","Kind":0}],"PlSqlObjects":[],"ForeignKeys":[],"PrimaryKeys":[]}}""",
+        """{"Version":1,"State":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Tables":[],"PlSqlObjects":[],"ForeignKeys":[{"Name":"FK","From":{"Owner":"APP","Name":"A"},"FromColumns":null,"To":{"Owner":"APP","Name":"B"},"ToColumns":["ID"],"Source":0}],"PrimaryKeys":[]}}""",
+    };
+
+    /// <summary>A file cut short, edited by hand or of a newer version counts as no cache: the schema is read as before.</summary>
+    [Theory]
+    [MemberData(nameof(UnusableFiles))]
+    public async Task An_unusable_file_reads_as_none(string content)
+    {
+        var store = Store();
+        Directory.CreateDirectory(store.Directory);
+        await File.WriteAllTextAsync(store.StatePath(Connection), content, Ct);
+
+        Assert.Null(await store.ReadAsync(Connection, Owner, Ct));
+    }
+
+    /// <summary>The store reads both switches at each use; without settings (tests) both are on.</summary>
+    [Fact]
+    public async Task With_the_cache_switched_off_nothing_is_written()
+    {
+        var store = Store(AppSettings.Default with { SchemaFromCache = false, SinceLastVisit = false });
+
+        Assert.False(store.UseCache);
+        Assert.False(store.UseSinceLastVisit);
+        Assert.True(await store.SaveAsync(Connection, State(), Ct));
+        Assert.False(File.Exists(store.StatePath(Connection)));
+        Assert.True(Store().UseCache && Store().UseSinceLastVisit);
+    }
+
+    /// <summary>What was seen compares with itself read back without a difference: nothing counts as changed after a restart.</summary>
+    [Fact]
+    public async Task A_seen_state_read_back_compares_without_differences()
+    {
+        var store = Store();
+        var seen = Seen(["table|APP.KUNDEN"]);
+
+        Assert.True(await store.SaveSeenAsync(Connection, seen, Ct));
+        var read = await store.ReadSeenAsync(Connection, Owner, Ct);
+
+        Assert.NotNull(read);
+        Assert.Equal(seen.SeenAt, read.SeenAt);
+        Assert.Empty(SinceLastVisit.ObjectChanges(seen.Snapshot, read.Snapshot));
+        Assert.Empty(SinceLastVisit.PlSqlChanges(seen.PlSqlObjects, read.PlSqlObjects));
+        Assert.Equal(["table|APP.KUNDEN"], read.ModelIssues);
+    }
+
+    [Fact]
+    public async Task A_seen_state_without_a_model_keeps_null()
+    {
+        var store = Store();
+        await store.SaveSeenAsync(Connection, Seen(), Ct);
+
+        Assert.Null((await store.ReadSeenAsync(Connection, Owner, Ct))!.ModelIssues);
+        Assert.Null(await store.ReadSeenAsync(Connection, "OTHER", Ct));
+    }
+
+    [Theory]
+    [InlineData("""{"Version":1,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":null,"PlSqlObjects":[],"ModelIssues":null}}""")]
+    [InlineData("""{"Version":1,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":null,"Constraints":[],"Indexes":[]}]},"PlSqlObjects":[],"ModelIssues":null}}""")]
+    [InlineData("""{"Version":1,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[null],"ModelIssues":null}}""")]
+    [InlineData("""{"Version":1,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":[null]}}""")]
+    public async Task An_unusable_seen_file_reads_as_none(string content)
+    {
+        var store = Store();
+        Directory.CreateDirectory(store.Directory);
+        await File.WriteAllTextAsync(store.SeenPath(Connection), content, Ct);
+
+        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Ct));
+    }
+
+    [Fact]
+    public async Task Forgetting_a_connection_removes_both_files()
+    {
+        var store = Store();
+        await store.SaveAsync(Connection, State(), Ct);
+        await store.SaveSeenAsync(Connection, Seen(), Ct);
+
+        store.Forget(Connection);
+        store.Forget(Connection); // nothing left: no error
+
+        Assert.False(File.Exists(store.StatePath(Connection)));
+        Assert.False(File.Exists(store.SeenPath(Connection)));
+    }
+}

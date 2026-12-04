@@ -172,4 +172,56 @@ public class SchemaCacheTests
         await _reader.Received(2).GetTablesAsync(Owner, Arg.Any<CancellationToken>());
         await _reader.Received(2).GetDetailsAsync(Kunden, Arg.Any<CancellationToken>());
     }
+
+    /// <summary>
+    /// WP-47: a state read earlier shows at once without asking the database; DDL waits until the next load read it again
+    /// (or the check ended without one), and every load hands its state on to be kept.
+    /// </summary>
+    [Fact]
+    public async Task A_filled_state_shows_without_the_database_and_counts_as_checked_after_the_next_load()
+    {
+        var cached = SchemaStateStoreTests.State(Owner);
+        var cache = new SchemaCache(_reader, Owner);
+        var kept = new List<SchemaState>();
+        cache.Loaded = (state, _) => { kept.Add(state); return Task.CompletedTask; };
+
+        cache.Fill(cached);
+
+        Assert.True(cache.IsFromCache);
+        Assert.True(cache.IsChecking);
+        Assert.Equal(cached.ReadAt, cache.CachedAt);
+        Assert.Equal(cached.ReadAt, cache.LoadedAt);
+        Assert.Same(cached, cache.State);
+        Assert.Equal(cached.Tables, cache.Tables);
+        Assert.Equal(["ID"], cache.PrimaryKeyOf(new TableRef(Owner, "KUNDEN")));
+        Assert.Single(cache.OutgoingOf(new TableRef(Owner, "AUFTRAG")));
+        Assert.NotNull(cache.FindPlSql(cached.PlSqlObjects[0].Ref));
+        await _reader.DidNotReceive().GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        var checkedTask = cache.WhenCheckedAsync(Ct);
+        Assert.False(checkedTask.IsCompleted);
+        Assert.Empty(kept);
+
+        await cache.LoadAsync(Ct);
+
+        await checkedTask;
+        Assert.False(cache.IsFromCache);
+        Assert.False(cache.IsChecking);
+        Assert.Equal([Auftrag, Kunden], cache.Tables);
+        Assert.Same(cache.State, Assert.Single(kept));
+    }
+
+    [Fact]
+    public async Task A_check_that_ends_without_a_load_lets_ddl_go_on_with_the_cached_lists()
+    {
+        var cache = new SchemaCache(_reader, Owner);
+        await cache.WhenCheckedAsync(Ct); // nothing filled: done at once
+
+        cache.Fill(SchemaStateStoreTests.State(Owner));
+        cache.EndCheck();
+
+        await cache.WhenCheckedAsync(Ct);
+        Assert.True(cache.IsFromCache);
+        Assert.False(cache.IsChecking);
+        Assert.Throws<ArgumentException>(() => cache.Fill(SchemaStateStoreTests.State("OTHER")));
+    }
 }
