@@ -2,6 +2,7 @@ using Bunit;
 using FerretSharp.Core.Agent;
 using FerretSharp.UI.Components.Shell;
 using FerretSharp.UI.State;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace FerretSharp.UI.Tests.Components.Shell;
 
@@ -12,7 +13,7 @@ namespace FerretSharp.UI.Tests.Components.Shell;
 public sealed class AgentProposalDialogTests : ComponentTest
 {
     [Fact]
-    public void Accept_waits_a_moment_and_null_differs_from_the_text_null()
+    public async Task Accept_waits_a_moment_and_null_differs_from_the_text_null()
     {
         var proposal = new AgentProposal(Guid.NewGuid(), TestApp.Kunden.Ref, ["ID"],
             [new AgentProposedRow(AgentChangeKind.Update, ["7"], [new AgentProposedValue("NAME", null), new AgentProposedValue("ORT", "NULL")])], null);
@@ -30,7 +31,7 @@ public sealed class AgentProposalDialogTests : ComponentTest
         App.Time.Advance(AgentProposalDialog.AcceptDelay);
 
         dialog.WaitForAssertion(() => Assert.False(accept().HasAttribute("disabled")));
-        accept().Click();
+        await accept().ClickAsync(new MouseEventArgs()); // not Click(): under Linux the handler ran after the assert (CI)
         Assert.Equal(1, accepted);
     }
 }
