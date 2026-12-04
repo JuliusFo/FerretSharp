@@ -1,6 +1,7 @@
 @* The help on agents over MCP (WP-99, ADR 0058) in the help panel: setting up, the release per connection, what each level
    lets an agent do – with its tools –, what agents never do and where their calls show. Tool names are code and stay as
    they are (docs/localization.md); the rest is HelpText. *@
+@using FerretSharp.Core.Connections
 
 <p>@HelpText.Agents_Intro</p>
 
@@ -36,7 +37,11 @@
 
 <h3>@HelpText.Agents_LogTitle</h3>
 <p>@HelpText.Agents_Log</p>
-<p><button class="link-btn" @onclick="() => Shell.ShowDock(DockPanel.Agents)">@HelpText.Agents_OpenDock</button></p>
+@if (Active.IsConnected)
+{
+    @* The agents' dock lives beside the tabs of a connection: from a page, back to them. *@
+    <p><button class="link-btn" @onclick="ShowCalls">@HelpText.Agents_OpenDock</button></p>
+}
 
 @code {
     // Code, not text: the names agents call (FerretSharp.Mcp.AgentTools; AgentHelpTests keeps the lists complete).
@@ -51,6 +56,15 @@
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
+
+    private void ShowCalls()
+    {
+        Shell.ShowExplorer();
+        Shell.ShowDock(DockPanel.Agents);
+    }
 
     /// <summary>The tools of one section, as code on one line.</summary>
     private static RenderFragment ToolList(IReadOnlyList<string> tools) =>

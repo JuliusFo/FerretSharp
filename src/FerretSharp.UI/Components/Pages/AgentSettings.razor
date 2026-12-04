@@ -1,7 +1,6 @@
 @* Settings › Agents (WP-99, ADR 0058): FerretSharp's MCP server on or off, the app's statements for agents (M4), and the command that registers it in Claude Code. *@
 @using FerretSharp.Core
 @using FerretSharp.Core.Agent
-@using FerretSharp.Core.Connections
 @using FerretSharp.Core.Settings
 @implements IAsyncDisposable
 @inject AppSettingsService Settings
@@ -29,11 +28,7 @@
             <button class="btn" @onclick="CopyAsync">@Icons.Copy @(_copied ? CommonText.CopiedCheck : CommonText.Copy)</button>
         </div>
     </div>
-    @if (Active.IsConnected)
-    {
-        @* The help lives in the dock beside the tabs, which only a connection shows: back to them, help open. *@
-        <button class="link-btn script-help-link" @onclick="ShowHelp">@Icons.Help @HelpText.Agents_Link</button>
-    }
+    <button class="link-btn script-help-link" @onclick="Shell.ShowAgentHelp">@Icons.Help @HelpText.Agents_Link</button>
 </section>
 
 @code {
@@ -46,17 +41,8 @@
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
-    [CascadingParameter]
-    public ActiveConnection Active { get; set; } = null!;
-
     [Parameter, EditorRequired]
     public SettingsFilter Filter { get; set; } = null!;
-
-    private void ShowHelp()
-    {
-        Shell.ShowExplorer();
-        Shell.ShowAgentHelp();
-    }
 
     /// <summary>The command for this copy of FerretSharp and its data folder (<c>--data-dir</c> only if it is not the default).</summary>
     private string Command => AgentSetup.ClaudeCommand(Protocol.OwnProgram,
