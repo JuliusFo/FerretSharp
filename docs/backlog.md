@@ -6,6 +6,8 @@ Ideen und Themen, die während der Arbeit auftauchen, aber nicht zum aktuellen P
 
 Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen.
 
+- Lesen im Workspace, das den Break nicht hört (zweiter Durchgang des Reviews von WP-99 M3, vorher schon so): Das Annehmen eines Agenten-Vorschlags und das Zurücksetzen aus der Zeitreise lesen über die Session des Workspaces; `SessionGate` gibt einen laufenden Aufruf nur beim Schließen frei. Hängt ein Lesen über ein stilles VPN, helfen weder Zeitgrenze noch „Abbrechen“ – die Session bleibt belegt, bis TCP aufgibt. Ausweg wäre „Session trennen“ wie bei `RunProgress` (`WorkspaceLifecycle.ResetSessionAsync`).
+
 - Aus dem Gesamt-Review 3.31.0, nicht in R5a (selten oder ungeprüft, `docs/review-3.31.0.md`):
   - SQL_ID per MD5 über UTF-8 – bei einer Nicht-AL32UTF8-Datenbank findet „tatsächlicher Plan“/„Statements der App“ den Cursor eines Statements mit Umlaut nicht; `V$SQL` statt `GV$SQL` auf RAC (A34).
   - LONG im SQL-Editor bei 32.767 Zeichen still gekürzt – als gekürzt kennzeichnen wie eine LOB-Vorschau (A35).
