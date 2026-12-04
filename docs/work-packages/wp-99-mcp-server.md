@@ -253,6 +253,15 @@ Auftrag des Nutzers (2026-12-04): „Bau die Hilfe-Seite für den MCP“ – nac
 - Englisch nach dem Fix angesehen. Log beider Läufe ohne Warnungen und Fehler.
 - Nebenbei gesehen (vorher schon so): Das Hilfe-Dock bleibt über einen Neustart offen, das Thema fällt auf „SQL-Skripte“ zurück (`HelpTopic` wird nicht gespeichert).
 
-## Vorschläge (nicht bestätigt)
-- Kein Link im Verbindungsdialog (die Hilfe läge hinter dem modalen Dialog), keine eigene Aktion in der Befehlspalette (die Frage „eigene Aktion oder gemeinsame ‚Hilfe…‘“ aus dem Backlog bleibt offen).
-- Ohne verbundene Verbindung kein Link in den Einstellungen.
+## Entscheidungen des Nutzers (2026-12-04)
+- „Hilfe auch ohne Verbindung erreichbar machen“ – gebaut, siehe unten.
+- Kein Link im Verbindungsdialog: „Das passt erstmal so.“
+- Aktion in der Befehlspalette: „In den Backlog passt.“ (`backlog.md`, bei WP-99 und „Hilfe in der App“).
+
+## Nachtrag: Hilfe ohne Verbindung
+- `Shell.razor`: Ist die Workarea nicht zu sehen (Seite wie Einstellungen oder Verbindungen, keine verbundene Verbindung), steht das Hilfe-Dock neben `main` statt neben den Tabs (`WorkareaShown`). Gilt für jedes Hilfe-Thema, also auch für SQL-Skripte und PL/SQL. Die anderen Docks brauchen die Tabs einer Verbindung und bleiben, wo sie waren. In der versteckten Workarea bleibt die Hilfe gemountet wie die anderen Docks (zwei Instanzen im DOM, eine sichtbar).
+- Der Link unter Einstellungen › Agenten öffnet nur noch die Hilfe (bleibt auf der Seite); „Anfragen der Agenten zeigen“ in der Hilfe nur mit verbundener Verbindung – er wechselt in den Explorer.
+- CSS: `.settings-label` hat `min-width: 220px`, sonst wurde die Beschriftung neben einem langen Pfad schmal, sobald die Hilfe neben den Einstellungen steht.
+- `AgentHelpTests`: mit Verbindung führen beide Links weiter, ohne bietet die Hilfe keinen Weg ins Dock „Agenten“.
+- E2E (echte Klicks, eigener Container, danach entfernt): ohne Verbindung Hilfe neben Verbindungsliste und Einstellungen (Agenten, SQL-Skripte), Schließen; mit Verbindung Einstellungen › Agenten › Hilfe neben der Seite, „Anfragen der Agenten zeigen“ → Explorer mit Dock „Agenten“, dort „Hilfe zu Agenten“ → Hilfe neben den Tabs, Schließen. Log ohne Warnungen.
+- Folge: Ein über den Neustart offenes Hilfe-Dock steht jetzt auch auf der Startseite (Thema wie bisher „SQL-Skripte“, `HelpTopic` wird nicht gespeichert).
