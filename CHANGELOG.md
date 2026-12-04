@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - The *Relationships* section of the model report keeps its two lists apart: with long table and property names, the left list ran into the right one (*Create constraint* landed between the foreign keys) and *Copy navigation* stuck out of the section. Each row now shows the relationship with its navigation or reason below it, long names wrap, and below 900 px of section width the lists stack.
 
+### Internal
+- Integration tests no longer fail locally in bursts with ORA-50201 (WP-102): inside was ORA-12516 – the listener estimates the sessions it handed over and, with many short sessions, refused new ones for some seconds far below the container's `processes=200`. The test container now runs with `processes=1000`.
+- A hanging integration test in CI names itself (WP-102): after 15 minutes without a test starting or ending, a hang dump ends the run, the job log lists the running tests, and the dump is kept as an artifact.
+
 ## [3.74.1] - 2026-12-04
 
 ### Fixed
