@@ -7,7 +7,7 @@ namespace FerretSharp.UI.Tests.Components.Pages;
 /// The two relationship lists of the model report (<c>ReportRelations</c>) stand side by side in half a section each. A
 /// table never shrinks below its min-content width: with long table and property names it outgrew its half and ran into
 /// the other list (fix 2026-12-04). <c>overflow-wrap: break-word</c> does not lower that width, only <c>anywhere</c> does;
-/// the halves stack by the width of their section, through a named container.
+/// the halves stack by the width of their section, through a named container (review, 2026-12-04).
 /// </summary>
 public sealed partial class ReportSplitStyleTests
 {
@@ -23,17 +23,26 @@ public sealed partial class ReportSplitStyleTests
     [Fact]
     public void The_halves_stack_by_the_width_of_their_own_section()
     {
-        Assert.Contains("container: report-section / inline-size", Declarations(CssRules.Read(), ".report-section"));
+        // The shorthand or its two longhands.
+        var section = Declarations(CssRules.Read(), ".report-section");
+        Assert.True(section.Contains("container: report-section / inline-size")
+            || (section.Contains("container-name: report-section") && section.Contains("container-type: inline-size")),
+            string.Join("; ", section));
 
-        var css = File.ReadAllText(Path.Combine(Repository.Root, "src", "FerretSharp.UI", "wwwroot", "css", "ferretsharp.css"));
-        var stack = Assert.Single(SplitQuery().Matches(css));
-        Assert.Equal("report-section", stack.Groups[1].Value);
+        // Every container query with a .report-split rule in it – first or not – names the section.
+        var queries = ContainerQuery().Matches(CssRules.Text()).Where(m => SplitRule().IsMatch(m.Groups[2].Value)).ToList();
+        Assert.NotEmpty(queries);
+        Assert.All(queries, q => Assert.Equal("report-section", q.Groups[1].Value));
     }
 
     private static List<string> Declarations(List<CssRule> rules, string selector) =>
         rules.Where(r => r.Selectors.Contains(selector)).SelectMany(r => r.Declarations).ToList();
 
-    /// <summary>A container query whose first rule is <c>.report-split</c>; group 1 is the container's name (empty: the nearest one).</summary>
-    [GeneratedRegex(@"@container\s+([\w-]*)\s*\([^)]*\)\s*\{\s*\.report-split\s*\{")]
-    private static partial Regex SplitQuery();
+    /// <summary>An <c>@container</c> block: group 1 its name (empty: the nearest container), group 2 the rules in it.</summary>
+    [GeneratedRegex(@"@container\s+([\w-]*)\s*\([^)]*\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}")]
+    private static partial Regex ContainerQuery();
+
+    /// <summary>A rule whose selectors name <c>.report-split</c>.</summary>
+    [GeneratedRegex(@"\.report-split\b[^{}]*\{")]
+    private static partial Regex SplitRule();
 }
