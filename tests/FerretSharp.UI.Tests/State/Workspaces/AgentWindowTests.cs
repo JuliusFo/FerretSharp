@@ -2,6 +2,7 @@ using FerretSharp.Core.Agent;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
@@ -173,27 +174,70 @@ public sealed class AgentWindowTests : IAsyncDisposable
         Assert.Equal(0, tracker.PendingCount);
     }
 
-    /// <summary>Review M3: a CHAR(n) key comes blank-padded from the read – the agent's "AB" found no row.</summary>
-    [Fact]
-    public async Task A_proposal_finds_its_row_by_a_char_key_as_the_read_returns_it()
+    /// <summary>
+    /// Review M3: a CHAR(n) key comes blank-padded from the read – the agent's "AB" found no row. Second review: a TIMESTAMP(9)
+    /// key is read with all its digits (the row's value is a DateTime) – matched by the row's key, not its values.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_proposal_finds_its_row_by_a_key_as_the_read_returns_it(bool timestamp)
     {
+        var at = new DateTime(2026, 12, 4, 10, 0, 0).AddTicks(1_234_567);
+        object keyValue = timestamp ? PreciseTimestamp.Of(at) : "AB   ";
+        object rowValue = timestamp ? at : "AB   ";
         _app.KundenDetails = new TableDetails(
             TestApp.Kunden,
-            [new ColumnInfo("ID", "CHAR", 5, false, null, null, false, false, null, 1), new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)],
+            [
+                timestamp ? new ColumnInfo("ID", "TIMESTAMP(9)", null, false, null, 9, false, false, null, 1) : new ColumnInfo("ID", "CHAR", 5, false, null, null, false, false, null, 1),
+                new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2),
+            ],
             ["ID"], [], false);
         var scope = await OpenAsync("ERP Test");
         IReadOnlyList<IReadOnlyList<object>>? asked = null;
         _app.ByKeys = (_, _, keys) =>
         {
             asked = keys;
-            return [new RowData(new RowKey.PrimaryKey(["AB   "]), ["AB   ", "Alt"])];
+            return [new RowData(new RowKey.PrimaryKey([keyValue]), [rowValue, "Alt"])];
         };
 
-        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Update, ["AB"], [new AgentProposedValue("NAME", "Neu")])));
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Update, [timestamp ? "2026-12-04 10:00:00.1234567" : "AB"], [new AgentProposedValue("NAME", "Neu")])));
         await Lifecycle.AcceptAgentProposalAsync();
 
         Assert.Equal(1, Assert.Single(_app.WorkspaceOf(scope).TableTabs).Changes!.PendingCount);
-        Assert.Equal("AB   ", Assert.Single(Assert.Single(asked!)));
+        Assert.Equal(keyValue, Assert.Single(Assert.Single(asked!)));
+    }
+
+    /// <summary>
+    /// Review M3: reading the rows of an accepted proposal ends after <see cref="WorkspaceLifecycle.AgentProposalReadTime"/>; rows
+    /// that come later are not taken (second review: the read may not hear the cancel).
+    /// </summary>
+    [Fact]
+    public async Task Rows_that_take_longer_than_the_time_limit_are_not_taken()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await OpenAsync("ERP Test");
+        using var arrived = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _app.ByKeys = (_, _, _) =>
+        {
+            arrived.Set();
+            release.Wait(Ct);
+            return [Row(9, "Weg")];
+        };
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+
+        var accepting = Lifecycle.AcceptAgentProposalAsync();
+        await Wait.UntilAsync(() => arrived.IsSet, "the rows are being read");
+        Assert.Single(_app.Shell.BackgroundReads.Running); // shown in the status bar with "Cancel"
+        _app.Time.Advance(WorkspaceLifecycle.AgentProposalReadTime);
+        release.Set();
+        await accepting;
+
+        Assert.Empty(_app.WorkspaceOf(scope).TableTabs);
+        Assert.Empty(_app.Shell.BackgroundReads.Running);
+        Assert.Equal(ShellText.AgentProposal_NotApplied, _app.Shell.Notice?.Text);
+        Assert.Contains(TextFormat.Format(ShellText.AgentProposal_TookTooLong, "30"), _app.Shell.Notice?.Warnings ?? [], StringComparer.Ordinal);
     }
 
     /// <summary>Review M3: "Agents may act in the window" turned off, or the connection saved as Prod, while the dialog waited.</summary>

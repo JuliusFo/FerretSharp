@@ -253,6 +253,9 @@ public sealed partial class WorkspaceLifecycle
             ? []
             : await (await scope.Workspaces.GetDataAsync(workspaceId, cancellationToken))
                 .ReadByKeysAsync(details, keyColumns, keys, wholeLobs: false, maxRows: keys.Count + 1, cancellationToken);
+
+        // Rows that came after the time limit are not taken (a read that does not hear the cancel; second review of M3).
+        cancellationToken.ThrowIfCancellationRequested();
         return new ProposalRows(details, keyColumns, rows, null);
     }
 
@@ -314,9 +317,9 @@ public sealed partial class WorkspaceLifecycle
             if (row.Key is not null)
             {
                 var key = KeyOf(details, keyColumns, row.Key);
-                var matches = key is null
-                    ? []
-                    : found.Where(r => keyColumns.Select((c, i) => OracleTypeMapper.ValuesEqual(r.Values[c], key[i])).All(x => x)).ToList();
+                // By the row's key, not its values: a TIMESTAMP(8/9) is keyed with all its digits, its value is a DateTime
+                // (oracle.md; second review of WP-99 M3).
+                var matches = key is null ? [] : found.Where(r => r.Key.Equals(new RowKey.PrimaryKey(key))).ToList();
                 if (matches.Count != 1)
                 {
                     problems.Add(TextFormat.Format(ShellText.AgentProposal_RowGone, keyText));

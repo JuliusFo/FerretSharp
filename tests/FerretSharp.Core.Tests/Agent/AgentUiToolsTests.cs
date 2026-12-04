@@ -148,6 +148,8 @@ public sealed class AgentUiToolsTests
     [InlineData("bidi in a value", "Change 1: NAME holds the invisible character U+202E")]
     [InlineData("control in a key", "Change 1: ID holds the invisible character U+0007")]
     [InlineData("zero width in the reason", "The reason holds the invisible character U+200B")]
+    [InlineData("tag in the reason", "The reason holds the invisible character U+E0041")]
+    [InlineData("lone surrogate", "Change 1: NAME holds a broken character")]
     [InlineData("too large", "more than 200000 characters")]
     public async Task A_proposal_that_does_not_fit_the_table_is_refused(string what, string message)
     {
@@ -166,12 +168,19 @@ public sealed class AgentUiToolsTests
             "values of a delete" => ("KUNDEN", [Change("delete", [("ID", "1")], ("NAME", "x"))]),
             "bidi in a value" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Rechnung\u202Efdp.exe"))]),
             "control in a key" => ("KUNDEN", [Change("delete", [("ID", "1\u0007")])]),
-            "zero width in the reason" => ("KUNDEN", [Change("delete", [("ID", "1")])]),
+            "zero width in the reason" or "tag in the reason" => ("KUNDEN", [Change("delete", [("ID", "1")])]),
+            "lone surrogate" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Kunde\uD800"))]),
             "too large" => ("KUNDEN", [.. Enumerable.Range(1, AgentToolbox.MaxProposedRows).Select(i => Change("update", [("ID", $"{i}")], ("NAME", new string('x', 2000))))]),
             _ => ("KUNDEN", [Change("upsert", [("ID", "1")])]),
         };
 
-        var reason = what == "zero width in the reason" ? "Doppelte\u200BKunden" : null;
+        // A tag character (U+E0041, invisible "A") comes as a surrogate pair \u2013 checked by code point (second review of M3).
+        var reason = what switch
+        {
+            "zero width in the reason" => "Doppelte\u200BKunden",
+            "tag in the reason" => "Doppelte Kunden\U000E0041",
+            _ => null,
+        };
         var refused = await Assert.ThrowsAsync<AgentException>(() => Box.ProposeChangesAsync("erp-dev", table, changes, reason, Ct));
 
         Assert.Contains(message, refused.Message, StringComparison.Ordinal);

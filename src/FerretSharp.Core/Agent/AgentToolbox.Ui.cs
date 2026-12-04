@@ -1,3 +1,4 @@
+using System.Text;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Oracle;
@@ -260,12 +261,22 @@ public sealed partial class AgentToolbox
     /// </summary>
     private static void Unseen(string? text, string what)
     {
-        foreach (var ch in text ?? "")
+        // By code point: tag characters (U+E0000…) hide whole texts and come as surrogate pairs (second review of WP-99 M3).
+        var at = 0;
+        while (text is not null && at < text.Length)
         {
-            if (ch is not ('\n' or '\r' or '\t') && (char.IsControl(ch) || char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format))
+            if (Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var used) != System.Buffers.OperationStatus.Done)
             {
-                throw new AgentException($"{what} holds the invisible character U+{(int)ch:X4}; a proposal shows the user only what they can read.");
+                throw new AgentException($"{what} holds a broken character (a lone surrogate); a proposal shows the user only what they can read.");
             }
+
+            if (rune.Value is not ('\n' or '\r' or '\t')
+                && Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)
+            {
+                throw new AgentException($"{what} holds the invisible character U+{rune.Value:X4}; a proposal shows the user only what they can read.");
+            }
+
+            at += used;
         }
     }
 
