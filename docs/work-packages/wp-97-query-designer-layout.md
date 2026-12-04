@@ -77,7 +77,7 @@ Zweiter Durchgang: alle sieben erledigt, ein neuer Befund – Entscheidung des N
 - Regel: `ui.md` (Bausteine) – Überlagerungen ohne `ModalFrame`: Klick daneben nur mit Druck daneben, ohne Eingabefeld selbst fokussieren.
 - Beobachtet im E2E: Das Fokussieren der Suche scrollt das Diagramm, sodass die Karte ins Bild kommt (teils Antwort auf die offene Frage oben); an einem Knoten am rechten Rand ragt die Karte über das Diagramm hinaus, ist aber per Scrollen erreichbar.
 
-## Nachtrag: Dock über die volle Breite (2026-12-04, Branch `claude/selection-linq-view-layout-dbf79b`)
+## Nachtrag: Dock über die volle Breite (2026-12-04, Branch `claude/selection-linq-view-layout-dbf79b`) → Release 3.74.1
 Gemeldet vom Nutzer mit Bild: „sieht irgendwie wie ein Floating window aus … nicht bis ganz nach unten und auch nicht bis ganz nach rechts“. Ursache: Dock, Knoten-Editor und View-Abschnitt sind `<section>`s unter `.structure`, die allgemeine Regel `.structure section` (1100 px, 26 px Abstand darunter) gewann gegen `.query-dock`. Das E2E dieses Pakets lief in einem Fenster von 1440 px und sah es nicht. Fix: Reset `.relations-body > .query-dock, .query-dock section` nach der allgemeinen Regel, `QueryDockStyleTests`; E2E (1900 × 1000, eigener Container): Dock 280 → 1844 bis zur Statusleiste, Abstand zwischen Tabellen unter *Selection* 16 statt 42 px, „Create view…“ über die volle Breite.
 
 ### Code-Review (2026-12-04)
