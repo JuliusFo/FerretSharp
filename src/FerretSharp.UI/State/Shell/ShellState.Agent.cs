@@ -7,8 +7,9 @@ public sealed partial class ShellState
     public int AgentTabCount => _workspaces.Sum(w => w.Tabs.Count(t => t.FromAgent));
 
     /// <summary>
-    /// A tab of an agent after the active one of <paramref name="workspace"/>, active there – whichever connection is shown, and
-    /// without switching the page: the user is told (<see cref="Notify"/>) and looks when they want to.
+    /// A tab of an agent after the active one of <paramref name="workspace"/> – whichever connection is shown, without switching
+    /// the page and without taking the active tab: the user may be typing there (E2E WP-99 M3; proposal, not confirmed). They
+    /// are told (<see cref="Notify"/>) and look when they want to. Only a workspace without an active tab shows it at once.
     /// </summary>
     public T OpenForAgent<T>(WorkspaceTabs workspace, T tab) where T : WorkspaceTab
     {
@@ -17,7 +18,7 @@ public sealed partial class ShellState
         Set(() =>
         {
             workspace.Tabs.Insert(Math.Max(index, workspace.PinnedCount), tab); // never among the pinned tabs (WP-34)
-            workspace.ActiveTab = tab;
+            workspace.ActiveTab ??= tab;
         });
         return tab;
     }

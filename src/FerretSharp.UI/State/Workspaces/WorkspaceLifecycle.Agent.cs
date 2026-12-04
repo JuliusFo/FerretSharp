@@ -61,7 +61,7 @@ public sealed partial class WorkspaceLifecycle
         shell.OpenForAgent(workspace, tab);
         var connection = scope.Active.Profile?.Name ?? "";
         shell.Notify(TextFormat.Format(ShellText.Agent_OpenedTab, summary.DisplayName, connection));
-        return $"Opened {summary.Owner}.{summary.Name} in a new tab of the workspace \"{WorkspaceName(workspace.WorkspaceId)}\"{Where(scope)}.";
+        return $"Opened {summary.Owner}.{summary.Name} in a new tab of the workspace \"{WorkspaceName(workspace.WorkspaceId)}\"{Where(scope)}; the user is told and looks when they want to.";
     }
 
     private string OpenAgentSql(AgentSqlRequest request)
@@ -71,7 +71,7 @@ public sealed partial class WorkspaceLifecycle
         var title = Workspace.FirstFreeName("Agent ", workspace.Tabs.OfType<SqlTab>().Select(t => t.Title));
         shell.OpenForAgent(workspace, new SqlTab(workspace.WorkspaceId, title) { Text = request.Sql, Visited = true, FromAgent = true });
         shell.Notify(TextFormat.Format(ShellText.Agent_OpenedSql, scope.Active.Profile?.Name ?? "", title));
-        return $"Put the SQL into the new editor tab \"{title}\" of the workspace \"{WorkspaceName(workspace.WorkspaceId)}\"{Where(scope)}; nothing ran.";
+        return $"Put the SQL into the new editor tab \"{title}\" of the workspace \"{WorkspaceName(workspace.WorkspaceId)}\"{Where(scope)}; nothing ran. The user is told and looks when they want to.";
     }
 
     private string ShowAgentProposal(AgentProposal proposal)
@@ -87,9 +87,15 @@ public sealed partial class WorkspaceLifecycle
             throw new AgentException("Another proposal is waiting for the user's answer; propose again after it.");
         }
 
-        if (ProposalRefusal(workspace.WorkspaceId) is { } why)
+        // English for the agent: the answer is built on the UI thread, in the user's language otherwise (E2E M3).
+        if (ProposalBlock(workspace.WorkspaceId) is { } why)
         {
-            throw new AgentException(why);
+            throw new AgentException(why switch
+            {
+                Block.Locked => "The workspace is read-only (locked) in the window; the user would have to unlock it first.",
+                Block.Busy => "The workspace is writing right now; propose again in a moment.",
+                _ => "The workspace has pending changes of the user's own; propose again once they wrote or discarded them.",
+            });
         }
 
         AgentProposal = new AgentProposalView(proposal, scope.Active.Profile?.Name ?? "", workspace.WorkspaceId, WorkspaceName(workspace.WorkspaceId));
@@ -185,12 +191,23 @@ public sealed partial class WorkspaceLifecycle
         shell.Notify(TextFormat.Plural(proposal.Rows.Count, ShellText.AgentProposal_AppliedOne, ShellText.AgentProposal_AppliedOther, summary.DisplayName));
     }
 
+    private enum Block { Locked, Busy, Pending }
+
     /// <summary>Why a proposal cannot become pending in the workspace now; null if it can.</summary>
-    private string? ProposalRefusal(Guid workspaceId) =>
-        !ScopeOf(workspaceId).Workspaces.IsWritable(workspaceId) ? DataText.WorkspaceReadOnlyUnlockToEdit
-        : Editing.IsBusy(workspaceId) ? ShellText.AgentProposal_Busy
-        : shell.FindWorkspace(workspaceId) is { } tabs && WorkspaceEditing.Trackers(tabs).Any(t => t.PendingCount > 0) ? ShellText.AgentProposal_HasPending
+    private Block? ProposalBlock(Guid workspaceId) =>
+        !ScopeOf(workspaceId).Workspaces.IsWritable(workspaceId) ? Block.Locked
+        : Editing.IsBusy(workspaceId) ? Block.Busy
+        : shell.FindWorkspace(workspaceId) is { } tabs && WorkspaceEditing.Trackers(tabs).Any(t => t.PendingCount > 0) ? Block.Pending
         : null;
+
+    /// <summary>The same for the user, in their language.</summary>
+    private string? ProposalRefusal(Guid workspaceId) => ProposalBlock(workspaceId) switch
+    {
+        Block.Locked => DataText.WorkspaceReadOnlyUnlockToEdit,
+        Block.Busy => ShellText.AgentProposal_Busy,
+        Block.Pending => ShellText.AgentProposal_HasPending,
+        _ => null,
+    };
 
     /// <summary>The proposal as pending changes of <paramref name="tracker"/>, as the grid makes them; what failed, by row.</summary>
     private static List<string> Apply(

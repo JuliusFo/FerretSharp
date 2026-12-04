@@ -127,7 +127,8 @@ internal static class AgentTools
             a => a.Text("script")),
         new("open_tab",
             "Opens a table or view in a new tab of FerretSharp's window for the user, with filters (as in query_table) and sort order – only on connections " +
-            "that let agents act in the window (list_connections: actInWindow). The tab opens in the connection's active workspace and is marked as opened by an agent; " +
+            "that let agents act in the window (list_connections: actInWindow). The tab opens in the connection's active workspace next to the user's tab, marked as opened " +
+            "by an agent and not brought to the front (the user is told and looks when they want to); " +
             $"at most {AgentToolbox.MaxAgentTabs} such tabs may be open. You get no rows back: use it to show the user what you found.",
             $$"""{ "type": "object", "properties": { {{Connection}}, {{Table}}, {{Filters}}, "sort": { "type": "array", "items": { "type": "object", "properties": { "column": { "type": "string" }, "descending": { "type": "boolean", "default": false } }, "required": ["column"] } } }, "required": ["connection", "table"] }""",
             (a, ct) => Boxed(box.OpenTabAsync(a.Text("connection"), a.Text("table"), a.Filters("filters"), a.Sorts("sort"), ct)),

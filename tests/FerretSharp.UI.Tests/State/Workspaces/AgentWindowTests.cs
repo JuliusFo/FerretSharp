@@ -63,9 +63,12 @@ public sealed class AgentWindowTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Tabs_of_agents_open_marked_in_the_connection_s_active_workspace_and_at_most_five()
+    public async Task Tabs_of_agents_open_marked_beside_the_user_s_tab_in_the_connection_s_active_workspace_and_at_most_five()
     {
         var test = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var mine = new SqlTab(_app.WorkspaceOf(test).WorkspaceId, "SQL 1");
+        _app.WorkspaceOf(test).Tabs.Add(mine);
+        _app.WorkspaceOf(test).ActiveTab = mine;
         await _app.OpenAsync(TestApp.Profile("ERP Dev", ConnectionKind.Dev)); // shown
 
         await Ask(new AgentTableRequest(test.Id, TestApp.Kunden.Ref, [new FilterCondition("ID", FilterOperator.Gt, ["10"])], [new SortSpec("ID", true)]));
@@ -76,8 +79,9 @@ public sealed class AgentWindowTests : IAsyncDisposable
 
         var tooMany = await Assert.ThrowsAsync<AgentException>(() => Ask(new AgentSqlRequest(test.Id, "SELECT 1 FROM dual")));
 
-        var tabs = _app.WorkspaceOf(test).Tabs;
+        var tabs = _app.WorkspaceOf(test).Tabs.Where(t => t != mine).ToList();
         Assert.All(tabs, t => Assert.True(t.FromAgent));
+        Assert.Same(mine, _app.WorkspaceOf(test).ActiveTab); // E2E M3: the user may be typing there – not taken from them
         var table = Assert.Single(tabs.OfType<TableTab>());
         Assert.Equal(("ID", FilterOperator.Gt, "10"), table.AppliedFilters.Single() is var f ? (f.Column, f.Op, f.Values.Single()) : default);
         Assert.Equal("UPDATE kunden SET name = 'x'", tabs.OfType<SqlTab>().First().Text); // put there, never run
@@ -147,7 +151,8 @@ public sealed class AgentWindowTests : IAsyncDisposable
             Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], []))));
 
         Assert.Null(Lifecycle.AgentProposal);
-        Assert.Equal(blocker == Blocker.LockedProd ? "propose_changes is not available on Prod connections." : ShellText.AgentProposal_HasPending, refused.Message);
+        // English for the agent also from the UI thread (E2E M3: the tests run in German, as the window did).
+        Assert.StartsWith(blocker == Blocker.LockedProd ? "propose_changes is not available on Prod" : "The workspace has pending changes of the user's own", refused.Message, StringComparison.Ordinal);
     }
 
     /// <summary>ui-state.md: the user may start other work while the proposal waits – accepting checks again.</summary>
