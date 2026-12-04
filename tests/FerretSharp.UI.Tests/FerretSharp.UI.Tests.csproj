@@ -39,6 +39,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FerretSharp.UI\FerretSharp.UI.csproj" />
+    <!-- The tools the help on agents names (AgentHelpTests). -->
+    <ProjectReference Include="..\..\src\FerretSharp.Mcp\FerretSharp.Mcp.csproj" />
   </ItemGroup>
 
 </Project>

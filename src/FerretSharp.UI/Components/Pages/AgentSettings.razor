@@ -28,6 +28,7 @@
             <button class="btn" @onclick="CopyAsync">@Icons.Copy @(_copied ? CommonText.CopiedCheck : CommonText.Copy)</button>
         </div>
     </div>
+    <button class="link-btn script-help-link" @onclick="Shell.ShowAgentHelp">@Icons.Help @HelpText.Agents_Link</button>
 </section>
 
 @code {
