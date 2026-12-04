@@ -1793,4 +1793,100 @@
     <value>The table has no column {0} any more.</value>
     <comment>{0}: the column</comment>
   </data>
+  <data name="Schema_CheckFailed" xml:space="preserve">
+    <value>The schema could not be read from the database: {0}. The explorer keeps showing the state of {1}; Reload schema tries again.</value>
+    <comment>WP-47: {0} the error, {1} date and time of the state from the cache.</comment>
+  </data>
+  <data name="Schema_Checked" xml:space="preserve">
+    <value>The schema was read from the database again.</value>
+    <comment>WP-47: notice after the background check of a schema shown from the cache, only when there are warnings.</comment>
+  </data>
+  <data name="Visit_ChangesOne" xml:space="preserve">
+    <value>{0} change since {1}</value>
+    <comment>WP-47 status bar chip; {0} the number, {1} date and time of the last visit.</comment>
+  </data>
+  <data name="Visit_ChangesOther" xml:space="preserve">
+    <value>{0} changes since {1}</value>
+    <comment>WP-47 status bar chip; {0} the number, {1} date and time of the last visit.</comment>
+  </data>
+  <data name="Visit_ChipTitle" xml:space="preserve">
+    <value>What changed in the schema of this connection since you last looked: tables, views, columns, constraints, indexes, PL/SQL and new entries of the C# model report. Click to see them; from then on they count as seen.</value>
+    <comment>WP-47 tooltip of the chip.</comment>
+  </data>
+  <data name="Visit_Dismiss" xml:space="preserve">
+    <value>Dismiss: count as seen without looking</value>
+    <comment>WP-47 tooltip of the ✕ beside the chip.</comment>
+  </data>
+  <data name="Visit_Title" xml:space="preserve">
+    <value>Changes since {0}</value>
+    <comment>WP-47 dialog title; {0} date and time of the last visit.</comment>
+  </data>
+  <data name="Visit_Intro" xml:space="preserve">
+    <value>Schema {1} of {0}, compared with what you saw last. These changes now count as seen.</value>
+    <comment>WP-47 dialog; {0} connection name, {1} schema.</comment>
+  </data>
+  <data name="Visit_Objects" xml:space="preserve">
+    <value>Tables and views</value>
+    <comment>WP-47 dialog section heading.</comment>
+  </data>
+  <data name="Visit_PlSql" xml:space="preserve">
+    <value>PL/SQL</value>
+    <comment>WP-47 dialog section heading.</comment>
+  </data>
+  <data name="Visit_Model" xml:space="preserve">
+    <value>C# model</value>
+    <comment>WP-47 dialog section heading: new entries of the model report.</comment>
+  </data>
+  <data name="Visit_New" xml:space="preserve">
+    <value>new</value>
+    <comment>WP-47 badge: an object or part that is new.</comment>
+  </data>
+  <data name="Visit_Removed" xml:space="preserve">
+    <value>removed</value>
+    <comment>WP-47 badge: an object or part that is gone.</comment>
+  </data>
+  <data name="Visit_Changed" xml:space="preserve">
+    <value>changed</value>
+    <comment>WP-47 badge: an object or part that changed.</comment>
+  </data>
+  <data name="Visit_NowInvalid" xml:space="preserve">
+    <value>now invalid</value>
+    <comment>WP-47 badge: a PL/SQL unit that became invalid.</comment>
+  </data>
+  <data name="Visit_QueryChanged" xml:space="preserve">
+    <value>query changed</value>
+    <comment>WP-47: the query of a view changed (too long to show in a line).</comment>
+  </data>
+  <data name="Visit_OpenTable" xml:space="preserve">
+    <value>Open the table</value>
+    <comment>WP-47 tooltip.</comment>
+  </data>
+  <data name="Visit_OpenUnit" xml:space="preserve">
+    <value>Open the unit</value>
+    <comment>WP-47 tooltip: a PL/SQL unit.</comment>
+  </data>
+  <data name="Visit_ModelTableWithoutEntity" xml:space="preserve">
+    <value>Table without entity</value>
+    <comment>WP-47 kind of a model report entry.</comment>
+  </data>
+  <data name="Visit_ModelColumnWithoutProperty" xml:space="preserve">
+    <value>Column without property</value>
+    <comment>WP-47 kind of a model report entry.</comment>
+  </data>
+  <data name="Visit_ModelWithoutMatch" xml:space="preserve">
+    <value>Model without match</value>
+    <comment>WP-47 kind of a model report entry: entity without table, property without column, other letter case.</comment>
+  </data>
+  <data name="Visit_ModelMismatch" xml:space="preserve">
+    <value>Does not fit the column</value>
+    <comment>WP-47 kind of a model report entry.</comment>
+  </data>
+  <data name="Visit_ModelOnlyRelation" xml:space="preserve">
+    <value>Relationship only in the model</value>
+    <comment>WP-47 kind of a model report entry.</comment>
+  </data>
+  <data name="Visit_DbOnlyRelation" xml:space="preserve">
+    <value>Foreign key without relationship in the model</value>
+    <comment>WP-47 kind of a model report entry.</comment>
+  </data>
 </root>

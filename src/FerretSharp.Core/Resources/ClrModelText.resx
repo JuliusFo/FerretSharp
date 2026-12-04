@@ -533,4 +533,8 @@
     <value>{0} has no property yet: add it first (report: columns without property).</value>
     <comment>C# comment in copied code. {0}: the foreign key column</comment>
   </data>
+  <data name="StepWaitForSchemaCheck" xml:space="preserve">
+    <value>Waiting until the schema was read again</value>
+    <comment>Progress step while the C# model waits for the check of a schema shown from the cache (WP-47)</comment>
+  </data>
 </root>

@@ -1,0 +1,54 @@
+using FerretSharp.Core.Compare;
+using FerretSharp.Core.Schema;
+
+namespace FerretSharp.UI.State;
+
+/// <summary>What happened to an object or one of its parts since the last visit.</summary>
+public enum VisitChange
+{
+    Added,
+    Removed,
+    Changed,
+}
+
+/// <summary>A part of a changed object: a column, constraint, index, the query or the status of a view.</summary>
+/// <param name="Before">The definition then; null if it is new, and for a view's query (too long for a line).</param>
+/// <param name="After">The definition now; null if it is gone, and for a view's query.</param>
+public sealed record VisitChangeLine(CompareKind Kind, string Name, VisitChange Change, string? Before, string? After);
+
+/// <summary>A table, view or materialized view that is new, gone or changed, with what changed in it.</summary>
+public sealed record VisitObjectRow(string Name, CompareKind Kind, VisitChange Change, IReadOnlyList<VisitChangeLine> Lines, TableRef Table);
+
+/// <summary>The object rows of <see cref="SchemaChanges"/> as the dialog lists them (WP-47); pure.</summary>
+public static class SinceLastVisitRows
+{
+    /// <param name="owner">The schema of both snapshots (the tables to open).</param>
+    public static IReadOnlyList<VisitObjectRow> Of(IReadOnlyList<CompareRow> objects, string owner) =>
+        objects.Select(row => new VisitObjectRow(row.Name, row.Kind, ChangeOf(row), Lines(row), new TableRef(owner, NameNow(row)))).ToList();
+
+    /// <summary>The cell of side 0 is what was seen, side 1 what there is now.</summary>
+    private static VisitChange ChangeOf(CompareRow row) =>
+        row.Cells[0].State == CellState.Missing ? VisitChange.Added
+        : row.Cells[1].State == CellState.Missing ? VisitChange.Removed
+        : VisitChange.Changed;
+
+    /// <summary>A name only in another letter case now is still the same table to open under its new spelling.</summary>
+    private static string NameNow(CompareRow row) => row.Cells[1].Name ?? row.Name;
+
+    private static IReadOnlyList<VisitChangeLine> Lines(CompareRow row)
+    {
+        if (ChangeOf(row) != VisitChange.Changed)
+        {
+            return [];
+        }
+
+        return row.Children.Where(child => child.Differs).Select(child =>
+        {
+            var change = ChangeOf(child);
+            var text = child.Kind != CompareKind.Definition;
+            return new VisitChangeLine(child.Kind, child.Name, change,
+                text && change != VisitChange.Added ? child.Cells[0].Definition : null,
+                text && change != VisitChange.Removed ? child.Cells[1].Definition : null);
+        }).ToList();
+    }
+}

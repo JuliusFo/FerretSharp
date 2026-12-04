@@ -171,4 +171,8 @@
     <value>Not a column pattern: {0}. Write COLUMN, TABLE.COLUMN or OWNER.TABLE.COLUMN, with * for any characters.</value>
     <comment>{0} = the entries that are no pattern</comment>
   </data>
+  <data name="Step_ReadingCachedSchema" xml:space="preserve">
+    <value>Reading the schema as read last time</value>
+    <comment>Step while connecting (WP-47): the schema from the cache, checked against the database afterwards.</comment>
+  </data>
 </root>
