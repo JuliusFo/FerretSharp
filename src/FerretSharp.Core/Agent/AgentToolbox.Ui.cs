@@ -31,6 +31,12 @@ public sealed partial class AgentToolbox
     /// <summary>The longest reason a proposal gives.</summary>
     public const int MaxReason = 2000;
 
+    /// <summary>
+    /// The most text one proposal carries – keys, values and reason together (review of WP-99 M3: 100 rows of 200,000 characters
+    /// each made a dialog the window could hardly draw). Proposal (not confirmed).
+    /// </summary>
+    public const int MaxProposalText = 200_000;
+
     /// <summary>How many tabs agents opened may be open at once (decision of the user, 2026-12-04: no dialog, but a limit).</summary>
     public const int MaxAgentTabs = 5;
 
@@ -109,6 +115,8 @@ public sealed partial class AgentToolbox
             throw new AgentException($"The reason is longer than {MaxReason} characters.");
         }
 
+        Unseen(reason, "The reason");
+
         var full = await schema.GetDetailsAsync(summary, cancellationToken);
         if (summary.Kind != TableKind.Table || QueryBuilder.RowKeyOf(full) != RowKeyKind.PrimaryKey)
         {
@@ -125,6 +133,7 @@ public sealed partial class AgentToolbox
         var presentation = TablePresentation.Create(full, c.Mapping, ClrNameDisplay.Off);
         var rows = new List<AgentProposedRow>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
+        var size = reason?.Length ?? 0;
         foreach (var (change, index) in changes.Select((x, i) => (x, i + 1)))
         {
             var kind = change.Op?.Trim().ToLowerInvariant() switch
@@ -153,6 +162,11 @@ public sealed partial class AgentToolbox
             }
 
             rows.Add(new AgentProposedRow(kind, key, values));
+            size += (key?.Sum(k => k.Length) ?? 0) + values.Sum(v => v.Text?.Length ?? 0);
+            if (size > MaxProposalText)
+            {
+                throw new AgentException($"The proposal carries more than {MaxProposalText} characters; propose fewer or shorter changes.");
+            }
         }
 
         return new AgentDone(await bridge.ProposeChangesAsync(
@@ -219,7 +233,8 @@ public sealed partial class AgentToolbox
                     throw new AgentException($"Change {index}: {column} is a LOB; a proposal does not set LOBs.");
                 }
 
-                values.Add(new AgentProposedValue(column, value.Text is null ? null : Typed(column, value.Text, index)));
+                // An empty text is NULL in Oracle (and in the grid): the dialog shows it as NULL, not as nothing (review of WP-99 M3).
+                values.Add(new AgentProposedValue(column, string.IsNullOrEmpty(value.Text) ? null : Typed(column, value.Text, index)));
             }
 
             return values;
@@ -228,12 +243,29 @@ public sealed partial class AgentToolbox
         // The value as the grid takes it: an enum or bool member by its name turned into the value stored, then checked like a typed cell.
         string Typed(string column, string text, int index)
         {
+            Unseen(text, $"Change {index}: {column}");
             var at = full.IndexOf(column);
             var typed = presentation.ValuesOf(at) is { } table
                 ? table.Options.FirstOrDefault(o => Same(o.Name, text.Trim()) || o.Member is { } member && Same(member, text.Trim()))?.Value ?? text
                 : text;
             var parsed = OracleTypeMapper.Parse(full.Columns[at], typed);
             return parsed.IsValid ? typed : throw new AgentException($"Change {index}: {column}: {parsed.Error}");
+        }
+    }
+
+    /// <summary>
+    /// Refuses characters the dialog would not show for what they are (review of WP-99 M3): control characters other than line
+    /// breaks and tabs, and format characters – bidi overrides that turn the text around, zero-width ones that hide in it. The
+    /// user decides from what they read; it must be what becomes pending.
+    /// </summary>
+    private static void Unseen(string? text, string what)
+    {
+        foreach (var ch in text ?? "")
+        {
+            if (ch is not ('\n' or '\r' or '\t') && (char.IsControl(ch) || char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format))
+            {
+                throw new AgentException($"{what} holds the invisible character U+{(int)ch:X4}; a proposal shows the user only what they can read.");
+            }
         }
     }
 

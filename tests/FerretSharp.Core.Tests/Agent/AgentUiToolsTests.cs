@@ -120,7 +120,7 @@ public sealed class AgentUiToolsTests
         await OpenAsync();
 
         await Box.ProposeChangesAsync("erp-dev", "KUNDEN",
-            [Change("update", [("id", "7")], ("Status", "Gesperrt"), ("NAME", null)), Change("insert", null, ("ID", "8"), ("NAME", "Neu")), Change("delete", [("ID", "9")])],
+            [Change("update", [("id", "7")], ("Status", "Gesperrt"), ("NAME", "")), Change("insert", null, ("ID", "8"), ("NAME", "Neu")), Change("delete", [("ID", "9")])],
             "  Sperren wie besprochen ", Ct);
 
         await _ui.Received(1).ProposeChangesAsync(Arg.Is<AgentProposal>(p =>
@@ -145,6 +145,10 @@ public sealed class AgentUiToolsTests
     [InlineData("not a number", "Change 1: ID:")]
     [InlineData("values of a delete", "a delete takes the key only")]
     [InlineData("unknown op", "op must be update, insert or delete")]
+    [InlineData("bidi in a value", "Change 1: NAME holds the invisible character U+202E")]
+    [InlineData("control in a key", "Change 1: ID holds the invisible character U+0007")]
+    [InlineData("zero width in the reason", "The reason holds the invisible character U+200B")]
+    [InlineData("too large", "more than 200000 characters")]
     public async Task A_proposal_that_does_not_fit_the_table_is_refused(string what, string message)
     {
         await OpenAsync(kind: what == "prod" ? ConnectionKind.Prod : ConnectionKind.Dev);
@@ -160,10 +164,15 @@ public sealed class AgentUiToolsTests
             "twice" => ("KUNDEN", [Change("delete", [("ID", "1")]), Change("update", [("ID", "1")], ("NAME", "x"))]),
             "not a number" => ("KUNDEN", [Change("insert", null, ("ID", "abc"))]),
             "values of a delete" => ("KUNDEN", [Change("delete", [("ID", "1")], ("NAME", "x"))]),
+            "bidi in a value" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Rechnung\u202Efdp.exe"))]),
+            "control in a key" => ("KUNDEN", [Change("delete", [("ID", "1\u0007")])]),
+            "zero width in the reason" => ("KUNDEN", [Change("delete", [("ID", "1")])]),
+            "too large" => ("KUNDEN", [.. Enumerable.Range(1, AgentToolbox.MaxProposedRows).Select(i => Change("update", [("ID", $"{i}")], ("NAME", new string('x', 2000))))]),
             _ => ("KUNDEN", [Change("upsert", [("ID", "1")])]),
         };
 
-        var refused = await Assert.ThrowsAsync<AgentException>(() => Box.ProposeChangesAsync("erp-dev", table, changes, null, Ct));
+        var reason = what == "zero width in the reason" ? "Doppelte\u200BKunden" : null;
+        var refused = await Assert.ThrowsAsync<AgentException>(() => Box.ProposeChangesAsync("erp-dev", table, changes, reason, Ct));
 
         Assert.Contains(message, refused.Message, StringComparison.Ordinal);
         Assert.Empty(_ui.ReceivedCalls());
