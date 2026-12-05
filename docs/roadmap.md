@@ -122,7 +122,7 @@ Branch `wp/99-mcp-server`. Backlog „Statements der App, Visual Studio“ (Ferr
   - **M4 – Diagnose:** `app_statements` (AppTrace), `server_load` mit Top-Statements, `lock_waits`. Entschieden (Nutzer, 2026-12-04): `server_load`/`lock_waits` brauchen „Schema und Daten“, gehen auch auf Prod, SQL immer ohne Literale, Sessions mit DB-User, Programm und Modul, ohne OS-User und Rechner; `app_statements` nur mit eigenem Schalter in Einstellungen › Agenten (Standard aus), nur für Apps, an die der Nutzer sich gehängt hat, SQL ohne Literale.
 
 ## Vorschläge aus der Backlog-Priorisierung (2026-12-04)
-Claude hat den Backlog am 2026-12-04 erneut priorisiert (Maßstab: Invariante oder Sicherheit berührt, trifft den Alltag über das VPN, bremst jedes weitere Paket); der Nutzer hat die Vorschläge hier eintragen lassen. **Zuschnitt, Inhalt und Dringlichkeit sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Einzelheiten stehen weiter im Backlog, die Einträge dort verweisen hierher. Einschätzung der Dringlichkeit (Vorschlag): WP-100, dann WP-101, dann WP-102; danach die INVISIBLE-Spalten (Backlog „Bekannte Fehler und Lücken“, vom Nutzer am 2026-11-12 als eigenes Paket entschieden, noch ohne Nummer). Für die schon geplanten Pakete gilt weiter die Einschätzung vom 2026-11-12 (WP-86 zuerst, WP-87 vor WP-80). Keine Abhängigkeiten untereinander.
+Claude hat den Backlog am 2026-12-04 erneut priorisiert (Maßstab: Invariante oder Sicherheit berührt, trifft den Alltag über das VPN, bremst jedes weitere Paket); der Nutzer hat die Vorschläge hier eintragen lassen. **Zuschnitt, Inhalt und Dringlichkeit sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Einzelheiten stehen weiter im Backlog, die Einträge dort verweisen hierher. Einschätzung der Dringlichkeit (Vorschlag): WP-100, dann WP-101 (WP-102 ist gebaut, `docs/work-packages/wp-102-integration-tests-windows.md`); danach die INVISIBLE-Spalten (Backlog „Bekannte Fehler und Lücken“, vom Nutzer am 2026-11-12 als eigenes Paket entschieden, noch ohne Nummer). Für die schon geplanten Pakete gilt weiter die Einschätzung vom 2026-11-12 (WP-86 zuerst, WP-87 vor WP-80). Keine Abhängigkeiten untereinander.
 
 ### WP-100 Nachlese zu WP-94 und WP-99: Prod-Log und Agenten
 Branch `wp/100-prod-log-agents`. Offene Punkte aus den Reviews der beiden zuletzt gebauten Pakete, die an den Invarianten (Prod-Log ohne Werte) oder an der Verlässlichkeit hängen. Backlog „Bekannte Fehler und Lücken“ und „SQL-Editor, PL/SQL, Explain-Plan“ (aus dem Code-Review von WP-94).
@@ -140,13 +140,6 @@ Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbin
 - `ActiveConnection.ConnectAsync`: Eine `OperationCanceledException` des Treibers ohne Abbruch durch den Nutzer zeigt still „getrennt“ statt eines Fehlers.
 - Weg überall derselbe wie bei `RunProgress`: „Session trennen“ (`WorkspaceLifecycle.ResetSessionAsync`) anbieten, sobald ein Aufruf über die Zeitgrenze läuft. Test über `BreakProxy` (Integrationstests, „Abbrechen über VPN“), erweitert um einen Modus, der ab einem Zeitpunkt nichts mehr weiterreicht.
 - Offen: Zeitgrenze je Art (Dictionary, Lesen, nach dem Schreiben) fest oder in den Einstellungen; was „Session trennen“ mitten in einer offenen Schreibtransaktion dem Nutzer sagt (die Transaktion ist dann weg).
-
-### WP-102 Integrationstests unter Windows zuverlässig
-Branch `wp/102-integration-tests-windows`. „Fertig“ verlangt `dotnet test` grün; lokal ist das unter Windows derzeit vom Zufall abhängig. Backlog „Bekannte Fehler und Lücken“ (Hänger, PR #8), „Tests und Werkzeuge“ (ORA-50201) und „Aus dem Gesamt-Review 3.70.0 offen“ (C9).
-- **Zuerst nachstellen:** ORA-50201 „Failed to connect to server“ in etwa jedem zweiten bis dritten vollen Lauf (20–40 Tests, 2026-12-04); Verdacht OOB-Tests, die per `sed` die `sqlnet.ora` im Container umschreiben, oder der Port-Forwarder von Docker Desktop.
-- **Hänger finden:** `Microsoft.Testing.Extensions.HangDump` (`--hangdump --hangdump-timeout 5m`) bzw. ein Timeout je Test; `--long-running` in der CI, damit ein hängender Test seinen Namen nennt (Option der Microsoft Testing Platform vorher prüfen).
-- Danach je nach Ursache: OOB-Tests auf einen eigenen Container oder ans Ende, Wiederholung des Verbindungsaufbaus nur im Test-Fixture (nicht in der App).
-- Offen: ob die Integrationstests auch im Windows-Job der CI laufen sollen (Laufzeit, Docker auf dem Runner).
 
 ## Offene UX-Fragen
 (keine)
