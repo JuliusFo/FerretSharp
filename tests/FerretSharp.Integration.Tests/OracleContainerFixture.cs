@@ -33,9 +33,15 @@ public sealed class OracleContainerFixture : IAsyncLifetime
         {
             _container = new OracleBuilder(Image).Build();
             await _container.StartAsync();
-            await RaiseProcessesAsync();
-            ConnectionString = _container.GetConnectionString();
-            await WaitForServiceAsync(ConnectionString);
+            var connectionString = _container.GetConnectionString();
+            if (!InCi)
+            {
+                await RaiseProcessesAsync();
+                await WaitForServiceAsync(connectionString);
+            }
+
+            // Only now: if the restart or the wait fails, the tests are skipped with the reason instead of failing.
+            ConnectionString = connectionString;
         }
         catch (DockerUnavailableException ex)
         {
@@ -53,7 +59,8 @@ public sealed class OracleContainerFixture : IAsyncLifetime
     /// <c>processes=200</c> and refuses every new session for some seconds with ORA-12516 (inside ORA-50201), although
     /// little more than 100 are in use (WP-102: 20–40 failed tests in one of four to seven local runs; measured with 8 loops
     /// of 200 ms sessions: 104 refusals at 200, none at 1000, none with 16 loops). <c>processes</c> is static: the
-    /// instance restarts, about 5 s.
+    /// instance restarts, about 5 s. Only outside the CI: the Linux runner never hit it, and there the integration tests took
+    /// 6:19 min instead of about 4 with 1000 (one run; proposal, not confirmed).
     /// </summary>
     private async Task RaiseProcessesAsync()
     {
