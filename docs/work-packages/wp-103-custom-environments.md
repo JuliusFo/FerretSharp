@@ -41,3 +41,16 @@ Eigener Container `ferret-wp103`, Testinstanz mit einer alten `connections.json`
 
 ## Offen / Backlog
 - DBeaver-Verbindungstypen (eigene Namen und Farben) als Umgebungen übernehmen.
+
+## Nachtrag: Code-Review (2026-12-05)
+Unabhängiger Reviewer (eigener Agent), Befunde nachgeprüft. Entscheidung des Nutzers: „Ja, alle beheben“, zu #1 und #3 wie vorgeschlagen.
+1. M – Haken bei offener Session dazugesetzt: blieb bis zum Trennen ungeschützt → **behoben**: `ConnectionProfile.AppliesAtOnce`, mehr Schutz wirkt sofort, Wegnehmen erst nach dem Neuverbinden; „Neu verbinden“ im Banner nimmt das gespeicherte Profil (war vorher schon so, WP-103 machte es leichter erreichbar). Tests `EnvironmentFlagTests`, Theory in `ConnectionProfileTests`.
+2. M – Gelöschte eingebaute Umgebung kam per Import (Raten, Export) als unbekannte Id und sperrte den Umgebungsdialog → **behoben**: Der Import legt sie mit an; der Dialog zeigt jede benutzte, fehlende Umgebung als eigene Zeile.
+3. M – Gleichnamige eigene Umgebung eines Kollegen kam doppelt → **behoben**: gleicher Name und gleicher Haken = die eigene, sonst „Name (2)“; im Import-Select „· Prod“ bei produktiven.
+4. M – Beliebig viele Umgebungen aus einer Importdatei (O(n²), Hänger) → **behoben**: nur genutzte, höchstens 100 (`ImportLimits.MaxEnvironments`).
+5. K – Namen und Kürzel aus Dateien ungeprüft → **behoben**: Steuer- und Formatzeichen raus, auf die Grenzen des Dialogs gekürzt, eigene ohne Namen heißt „Umgebung ohne Namen“; Agenten lesen „Unknown“ statt einer fremden Id.
+6. K – Neue Verbindung: Haken im verschachtelten Dialog änderte die Read-only-Vorgabe nicht → **behoben** (`ConnectionForm.Environments`).
+7. K – Architekturtest fing `Equals` und `"prod"`-Vergleiche nicht → **behoben**.
+8. K – `AgentConnections.Effective` mit eigener produktiver Umgebung ungetestet → **Test ergänzt**.
+
+Vorher schon da, offen (Vorschlag: Backlog): `CopyTarget.Kind` wird nirgends gelesen; `.env-prod .kind-badge` greift im Verbindungsmenü nicht (wie früher `kind-prod`). ADR 0060 sagte „Vorgabe beim Wechseln“ – korrigiert, gilt nur beim Anlegen.
