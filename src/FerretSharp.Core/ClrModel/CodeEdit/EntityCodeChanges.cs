@@ -205,12 +205,16 @@ public static partial class EntityCodeChanges
         // written with its question mark – a NULL change on top must not add a second one (WP-104).
         var retype = PropertyCode.DefaultType(before) is var was && PropertyCode.DefaultType(after) is var now && was != now && property.ClrType == was;
         // What the new type no longer takes (HasMaxLength, HasPrecision and the attributes) is removed by Retype: a second
-        // edit inside it would overlap, and the plan would write nothing for the file (review WP-104).
+        // edit inside it would overlap, and the plan would write nothing for the file (review WP-104). What it keeps (the
+        // precision of an int that becomes a decimal) gets its new numbers here.
         var rewritten = retype && Retype(context, property, before, after, tooSmall: true);
+        var clrType = rewritten ? PropertyCode.DefaultType(after) : property.ClrType;
+        var reference = clrType == "string" || clrType.EndsWith("[]", StringComparison.Ordinal);
+        var lengthGone = rewritten && !reference;
+        var precisionGone = rewritten && clrType != "decimal";
 
         var lengthTouched = false;
         var precisionTouched = false;
-        var reference = property.ClrType == "string" || property.ClrType.EndsWith("[]", StringComparison.Ordinal);
         foreach (var (type, declaration) in context.Declarations(property.Name))
         {
             var file = type.File;
@@ -223,10 +227,10 @@ public static partial class EntityCodeChanges
             {
                 switch (AttributeName(attribute))
                 {
-                    case "MaxLength" or "StringLength" when !rewritten && after.Length is { } length && attribute.ArgumentList?.Arguments is { Count: > 0 } lengthArgs && lengthArgs[0].NameEquals is null:
+                    case "MaxLength" or "StringLength" when !lengthGone && after.Length is { } length && attribute.ArgumentList?.Arguments is { Count: > 0 } lengthArgs && lengthArgs[0].NameEquals is null:
                         lengthTouched |= Number(context, file, lengthArgs[0].Expression, length, before.Length != after.Length);
                         break;
-                    case "Precision" when !rewritten && after.Precision is { } precision && attribute.ArgumentList?.Arguments is { Count: > 0 } precisionArgs:
+                    case "Precision" when !precisionGone && after.Precision is { } precision && attribute.ArgumentList?.Arguments is { Count: > 0 } precisionArgs:
                         precisionTouched |= Number(context, file, precisionArgs[0].Expression, precision, before.Precision != after.Precision);
                         Scale(context, file, precisionArgs.Count > 1 ? precisionArgs[1].Expression : null, precisionArgs[0].Expression, before, after);
 
@@ -249,10 +253,10 @@ public static partial class EntityCodeChanges
                 var args = call.ArgumentList.Arguments;
                 switch (MethodName(call))
                 {
-                    case "HasMaxLength" when !rewritten && after.Length is { } length && args is [var first]:
+                    case "HasMaxLength" when !lengthGone && after.Length is { } length && args is [var first]:
                         lengthTouched |= Number(context, site.File, first.Expression, length, before.Length != after.Length);
                         break;
-                    case "HasPrecision" when !rewritten && after.Precision is { } precision && args.Count > 0:
+                    case "HasPrecision" when !precisionGone && after.Precision is { } precision && args.Count > 0:
                         precisionTouched |= Number(context, site.File, args[0].Expression, precision, before.Precision != after.Precision);
                         Scale(context, site.File, args.Count > 1 ? args[1].Expression : null, args[0].Expression, before, after);
 
@@ -273,7 +277,7 @@ public static partial class EntityCodeChanges
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_LengthNotConfigured, property.Name, after.DisplayType));
         }
 
-        if ((before.Precision != after.Precision || before.Scale != after.Scale) && !precisionTouched && property.ClrType == "decimal")
+        if ((before.Precision != after.Precision || before.Scale != after.Scale) && !precisionTouched && clrType == "decimal")
         {
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_PrecisionNotConfigured, property.Name, after.DisplayType));
         }
@@ -622,16 +626,19 @@ public static partial class EntityCodeChanges
         }
 
         var text = literal.Token.ValueText;
-        if (StoreType().Match(text) is not { Success: true } match)
-        {
-            return false;
-        }
 
-        // VARCHAR2(50) for a column that is NVARCHAR2(100) now: new numbers would leave the old type (review WP-104).
-        if (!string.Equals(match.Groups["type"].Value.Trim(), after.DataType.Split('(')[0].Trim(), StringComparison.OrdinalIgnoreCase))
+        // VARCHAR2(50) for a column that is NVARCHAR2(100) now, "DATE" for a TIMESTAMP: new numbers would leave the old type.
+        // Only on another column type – "decimal(12,2)" for a NUMBER is the project's own spelling (review WP-104).
+        var typeChanged = !string.Equals(BaseType(before.DataType), BaseType(after.DataType), StringComparison.OrdinalIgnoreCase);
+        if (typeChanged && !string.Equals(BaseType(text), BaseType(after.DataType), StringComparison.OrdinalIgnoreCase))
         {
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property, file.Relative, file.LineOf(literal.SpanStart), after.DisplayType));
             return true;
+        }
+
+        if (StoreType().Match(text) is not { Success: true } match)
+        {
+            return false;
         }
 
         var sized = OracleTypes.HasLength(after.DataType);
@@ -815,6 +822,16 @@ public static partial class EntityCodeChanges
     /// <summary><c>string?</c> or <c>byte[]?</c> before the name of a declaration.</summary>
     [GeneratedRegex(@"\b(string|byte\[\])\? ")]
     internal static partial Regex ReferenceNullable();
+
+    /// <summary>
+    /// A type without its numbers: <c>"TIMESTAMP(6) WITH TIME ZONE"</c> → <c>"TIMESTAMP WITH TIME ZONE"</c>,
+    /// <c>"VARCHAR2(50 CHAR)"</c> → <c>"VARCHAR2"</c>.
+    /// </summary>
+    private static string BaseType(string type) =>
+        string.Join(' ', Sizes().Replace(type, " ").Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+
+    [GeneratedRegex(@"\([^)]*\)")]
+    private static partial Regex Sizes();
 
     /// <summary><c>VARCHAR2(50 CHAR)</c>, <c>NUMBER(12, 2)</c>, <c>nvarchar2(20)</c>: the type, its numbers and the semantics.</summary>
     [GeneratedRegex(@"^\s*(?<type>[A-Za-z_][A-Za-z0-9_ ]*?)\s*\(\s*(?<a>\d+)\s*(?:,\s*(?<b>-?\d+)\s*)?(?:\s+(?<sem>CHAR|BYTE))?\s*\)", RegexOptions.IgnoreCase)]
