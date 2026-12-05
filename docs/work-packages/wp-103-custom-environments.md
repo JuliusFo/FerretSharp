@@ -22,7 +22,7 @@ Idee des Nutzers (2026-12-05): statt der festen Umgebungen Dev/Test/Prod/Sonstig
 - **Suche/Sortierung:** `ConnectionSearch` sucht Id, Name und Kürzel der Umgebung und sortiert eine Gruppe nach der Reihenfolge der Liste (alle Aufrufer geben die Liste mit).
 - **Agenten:** `list_connections` mit Namen der Umgebung und `production`; `run_select` und `propose_changes` fragen `IsProduction`.
 - **UI:** `ConnectionKindInfo` aus der Liste, Palette `--env-1 … --env-8`, Klassen `kind-env env-cN`/`env-prod`. Dialog „Umgebungen verwalten…“ (`EnvironmentsDialog`, `EnvironmentsDraft`) von der Verbindungsseite (Menü der Seite) und aus dem Verbindungsdialog. Der Verbindungsdialog listet alle Umgebungen, eine fehlende zusätzlich mit Fehler „Wähle eine Umgebung“; eine neue Verbindung startet in Dev oder, wenn gelöscht, in der ersten der Liste.
-- **Tests:** Core `ConnectionEnvironmentsTests`, alte Dateien und Versionen in `ConnectionStoreTests`, Manager, `SessionDiffers`, Import (eigene produktive Umgebung, bekannte Id ohne Haken), `Refine`, Suche, Agenten; `ArchitectureTests.Production_is_asked_by_its_flag_never_by_comparing_with_Prod`. UI `EnvironmentsDraftTests` (Löschen, Farbe, Reihenfolge, Formular), bUnit `EnvironmentsDialogTests` (Haken wegnehmen nennt die Verbindungen, Gegenprobe gemacht).
+- **Tests:** Core `ConnectionEnvironmentsTests`, alte Dateien und Versionen in `ConnectionStoreTests`, Manager, `AppliesAtOnce`, Import (eigene produktive Umgebung, bekannte Id ohne Haken), `Refine`, Suche, Agenten; `ArchitectureTests.Production_is_asked_by_its_flag_never_by_comparing_with_Prod`. UI `EnvironmentsDraftTests` (Löschen, Farbe, Reihenfolge, Formular), bUnit `EnvironmentsDialogTests` (Haken wegnehmen nennt die Verbindungen, Gegenprobe gemacht).
 
 ## E2E (2026-12-05)
 Eigener Container `ferret-wp103`, Testinstanz mit einer alten `connections.json` (Version 1: Prod schreibgeschützt, Test und Sonstige beschreibbar). Echte Windows-Klicks (`Invoke-RealClick.ps1`), Text per CDP.
@@ -52,5 +52,10 @@ Unabhängiger Reviewer (eigener Agent), Befunde nachgeprüft. Entscheidung des N
 6. K – Neue Verbindung: Haken im verschachtelten Dialog änderte die Read-only-Vorgabe nicht → **behoben** (`ConnectionForm.Environments`).
 7. K – Architekturtest fing `Equals` und `"prod"`-Vergleiche nicht → **behoben**.
 8. K – `AgentConnections.Effective` mit eigener produktiver Umgebung ungetestet → **Test ergänzt**.
+
+Zweiter Durchgang (Fix-Commits): alle acht abgedeckt, nichts kaputt. Drei neue kleine Punkte, Entscheidung des Nutzers: „Ja, beheben“:
+9. K – Ersatzname „Umgebung ohne Namen“ war für alle gleich, der Import legte zwei namenlose Umgebungen mit gleichem Haken zusammen → **behoben**: Ersatzname mit dem Ende der Id.
+10. K – Import-Select zeigte die eingebaute Prod als „Produktion · Prod“ → **behoben**: Zusatz nur, wo das Label es nicht schon sagt.
+11. K – `SessionDiffers` hatte keinen Aufrufer mehr → **entfernt**, Tests und Doku auf `AppliesAtOnce`.
 
 Vorher schon da, offen (Vorschlag: Backlog): `CopyTarget.Kind` wird nirgends gelesen; `.env-prod .kind-badge` greift im Verbindungsmenü nicht (wie früher `kind-prod`). ADR 0060 sagte „Vorgabe beim Wechseln“ – korrigiert, gilt nur beim Anlegen.
