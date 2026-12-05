@@ -34,10 +34,12 @@
                     var builtIn = ConnectionEnvironments.BuiltIn(r.Kind);
                     <tr @key="r.Kind" class="@ConnectionKindInfo.CssClass(Preview(r))">
                         <td>
-                            <span class="dot"></span>
-                            <input class="field" maxlength="@ConnectionEnvironments.MaxNameLength" @bind="r.Name" @bind:event="oninput"
-                                   placeholder="@(r.IsBuiltIn ? ConnectionKindInfo.Label(builtIn) : ConnectionViewText.Environments_NamePlaceholder)"
-                                   aria-label="@ConnectionViewText.Environments_Name" />
+                            <div class="env-name">
+                                <span class="dot"></span>
+                                <input class="field" maxlength="@ConnectionEnvironments.MaxNameLength" @bind="r.Name" @bind:event="oninput"
+                                       placeholder="@(r.IsBuiltIn ? ConnectionKindInfo.Label(builtIn) : ConnectionViewText.Environments_NamePlaceholder)"
+                                       aria-label="@ConnectionViewText.Environments_Name" />
+                            </div>
                         </td>
                         <td>
                             <input class="field short" maxlength="@ConnectionEnvironments.MaxShortLength" @bind="r.Short" @bind:event="oninput"

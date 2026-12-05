@@ -24,6 +24,14 @@ Idee des Nutzers (2026-12-05): statt der festen Umgebungen Dev/Test/Prod/Sonstig
 - **UI:** `ConnectionKindInfo` aus der Liste, Palette `--env-1 … --env-8`, Klassen `kind-env env-cN`/`env-prod`. Dialog „Umgebungen verwalten…“ (`EnvironmentsDialog`, `EnvironmentsDraft`) von der Verbindungsseite (Menü der Seite) und aus dem Verbindungsdialog. Der Verbindungsdialog listet alle Umgebungen, eine fehlende zusätzlich mit Fehler „Wähle eine Umgebung“; eine neue Verbindung startet in Dev oder, wenn gelöscht, in der ersten der Liste.
 - **Tests:** Core `ConnectionEnvironmentsTests`, alte Dateien und Versionen in `ConnectionStoreTests`, Manager, `SessionDiffers`, Import (eigene produktive Umgebung, bekannte Id ohne Haken), `Refine`, Suche, Agenten; `ArchitectureTests.Production_is_asked_by_its_flag_never_by_comparing_with_Prod`. UI `EnvironmentsDraftTests` (Löschen, Farbe, Reihenfolge, Formular), bUnit `EnvironmentsDialogTests` (Haken wegnehmen nennt die Verbindungen, Gegenprobe gemacht).
 
+## E2E (2026-12-05)
+Eigener Container `ferret-wp103`, Testinstanz mit einer alten `connections.json` (Version 1: Prod schreibgeschützt, Test und Sonstige beschreibbar). Echte Windows-Klicks (`Invoke-RealClick.ps1`), Text per CDP.
+- Die alte Datei liest sich unverändert: Prod rot, Test grün, Sonstige grau, Reihenfolge wie bisher; die Datei bleibt beim Start unberührt.
+- Dialog über das Menü der Verbindungsseite und verschachtelt über den Link im Verbindungsdialog; neue Umgebung „Abnahme“ (erste freie Farbe, Hinweis „braucht einen Namen“, Speichern gesperrt), Haken → rot, Farbwahl gesperrt. Gespeichert: `version` 2 mit der Liste, Prod bleibt `readOnly: true`, Test `false`.
+- Verbindung in „Abnahme“ verschoben (Schreibgeschützt bleibt wie gespeichert), verbunden: roter Rahmen, Badge „PROD · BEARBEITBAR“, Kürzel „ABN“ rot.
+- Haken bei offener Session weggenommen: Hinweis nennt die Verbindung, „Trotzdem speichern“ rot; der offene Verbindungsdialog zeigt die Umgebung sofort blau, die Session bleibt geschützt bis zum Trennen; nach neuem Verbinden kein Rahmen, Badge „BEARBEITBAR“. Esc schließt den Dialog. Hell und dunkel angesehen. Log ohne Warnungen und Fehler.
+- **Gefunden und behoben:** `display: flex` an der ersten Zelle brach die Tabellenzeilen (zu hoch, ↑/↓/✕ untereinander); der vertikal zentrierte Dialog sprang bei jedem Hinweis, ein Klick traf dabei das Kürzel der Zeile darüber – jetzt oben verankert (beides in `ui-css.md`).
+
 ## Abweichungen vom Plan (Vorschläge, nicht bestätigt)
 - **↑/↓ statt Ziehen** im Dialog – einfacher, per Tastatur bedienbar.
 - **„Umgebungen verwalten…“ statt „Neue Umgebung…“** im Verbindungsdialog: Der Link öffnet denselben Dialog über dem Verbindungsdialog.
