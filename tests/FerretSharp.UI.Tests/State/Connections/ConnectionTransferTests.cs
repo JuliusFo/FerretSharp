@@ -122,8 +122,8 @@ public sealed class ConnectionTransferTests : IAsyncDisposable
         var profile = TestApp.Profile("ERP", ConnectionKind.Dev);
         await _app.OpenAsync(profile);
         var prod = profile with { Kind = ConnectionKind.Prod, ReadOnly = true };
-        Assert.True(profile.SessionDiffers(prod));
-        Assert.False(profile.SessionDiffers(profile with { Name = "ERP neu", Group = "Kunde" }));
+        Assert.False(profile.AppliesAtOnce(prod));
+        Assert.True(profile.AppliesAtOnce(profile with { Name = "ERP neu", Group = "Kunde" }));
 
         _app.Shell.OfferReconnect(prod);
         await _app.Lifecycle.ReconnectChangedAsync(prod);

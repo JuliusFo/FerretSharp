@@ -54,7 +54,7 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
 
     /// <summary>
     /// The lower of the open and the saved release: an open connection keeps the profile it connected with when the session
-    /// would change (kind, address, user – <see cref="ConnectionProfile.SessionDiffers"/>), but a release withdrawn in the
+    /// would change (kind, address, user – <see cref="ConnectionProfile.AppliesAtOnce"/>), but a release withdrawn in the
     /// dialog applies at once, also then, and a deleted connection is released no more (review WP-99).
     /// </summary>
     /// <remarks>

@@ -165,18 +165,11 @@ public sealed record ConnectionProfile(
             .ToList();
 
     /// <summary>
-    /// Whether open sessions made with this profile work differently from <paramref name="saved"/>: environment, production
-    /// and read-only (protection, Prod confirmations, masking), address, user, default schema. Only a new connection applies
-    /// them – the connection dialog offers it (review 3.31.0, A8). Name, group and paths apply at once, as do the name and
-    /// color of the environment (WP-103).
-    /// </summary>
-    public bool SessionDiffers(ConnectionProfile saved) => !SameSession(saved) || IsProduction != saved.IsProduction;
-
-    /// <summary>
-    /// Whether open sessions made with this profile take <paramref name="saved"/> at once: when they would work the same, and
-    /// when the only change is that the environment became production (review WP-103: more protection never waits for a new
-    /// connection – masking, confirmations and the red frame follow the flag; read-only stays at the connection). Taking the
-    /// flag away waits, like every other change of <see cref="SessionDiffers"/>.
+    /// Whether open sessions made with this profile take <paramref name="saved"/> at once. Name, group and paths do, as do the
+    /// name and color of the environment (WP-103), and an environment that became production (review WP-103: more protection
+    /// never waits – masking, confirmations and the red frame follow the flag; read-only stays at the connection). What the
+    /// session works with – environment, taking the flag away, read-only, address, user, default schema – applies only with a
+    /// new connection; the connection dialog offers it (review 3.31.0, A8).
     /// </summary>
     public bool AppliesAtOnce(ConnectionProfile saved) => SameSession(saved) && (IsProduction == saved.IsProduction || saved.IsProduction);
 

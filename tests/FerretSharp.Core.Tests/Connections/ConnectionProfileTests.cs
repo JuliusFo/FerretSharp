@@ -28,11 +28,11 @@ public sealed class ConnectionProfileTests
     /// needs a new connection; setting the flag applies at once (review WP-103), as do a new name or color of the environment.
     /// </summary>
     [Theory]
-    [InlineData("flag set", true, true)]
-    [InlineData("flag taken", true, false)]
-    [InlineData("kind", true, false)]
-    [InlineData("name", false, true)]
-    public void A_session_takes_more_protection_and_the_name_at_once_less_protection_only_after_reconnecting(string change, bool differs, bool atOnce)
+    [InlineData("flag set", true)]
+    [InlineData("flag taken", false)]
+    [InlineData("kind", false)]
+    [InlineData("name", true)]
+    public void A_session_takes_more_protection_and_the_name_at_once_less_protection_only_after_reconnecting(string change, bool atOnce)
     {
         var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", Color: 3);
         var open = TestProfiles.HostPort().InEnvironment(change == "flag taken" ? staging with { IsProduction = true } : staging);
@@ -45,6 +45,6 @@ public sealed class ConnectionProfileTests
             _ => open.InEnvironment(staging with { Name = "Abnahme", Color = 5 }),
         };
 
-        Assert.Equal((differs, atOnce), (open.SessionDiffers(saved), open.AppliesAtOnce(saved)));
+        Assert.Equal(atOnce, open.AppliesAtOnce(saved));
     }
 }
