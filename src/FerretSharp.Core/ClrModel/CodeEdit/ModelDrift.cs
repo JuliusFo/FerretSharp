@@ -338,7 +338,10 @@ public sealed class ModelDrift
 
         if (mismatches.Any(m => m is { Kind: ColumnMismatchKind.Type, Severity: MismatchSeverity.Error }))
         {
-            return (DriftKind.Type, true);
+            // A bool without converter on a text column: a converter forgotten (the check says so), not a string meant – the
+            // row is offered, not preselected (review WP-104).
+            var forgotten = property is { ClrType: "bool", Converter: null } && ColumnCategories.Of(column) == ColumnCategory.Text;
+            return (DriftKind.Type, !forgotten);
         }
 
         var integer = property.ClrType is "byte" or "short" or "int" or "long" && property.Converter is null;
@@ -349,7 +352,7 @@ public sealed class ModelDrift
 
         // Only where the model's facets differ from the column's: a hint like "BYTE semantics" changes no number in the code.
         return mismatches.Any(m => m.Kind is ColumnMismatchKind.Length or ColumnMismatchKind.Precision
-                                   || m is { Kind: ColumnMismatchKind.Nullability, Severity: >= MismatchSeverity.Warning })
+                                   || m is { Kind: ColumnMismatchKind.Nullability, Severity: not MismatchSeverity.Hint })
                && ColumnChanges.FacetsDiffer(ModelColumn(property, column), Target(property, column, readOnly))
             ? (DriftKind.Facets, true)
             : null;

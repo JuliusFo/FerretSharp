@@ -284,6 +284,21 @@ public sealed class ModelDriftTests
         Assert.Equal(["GESPERRT ist jetzt DATE: den Typ von Gesperrt (bool) bitte von Hand prüfen."], plan.Notes);
     }
 
+    /// <summary>
+    /// Review WP-104, second pass, M-d: a bool without converter on a text column is a forgotten converter (the check says so)
+    /// – the row that would write <c>string</c> is offered, not preselected.
+    /// </summary>
+    [Fact]
+    public async Task A_bool_without_converter_on_a_text_column_is_offered_not_checked()
+    {
+        var mapping = await MappingAsync(kunden: Columns(),
+            kunde: k => k with { Properties = [.. k.Properties.Select(p => p.Name == "Geprueft" ? p with { Converter = null, ProviderClrType = null } : p)] });
+
+        var rows = ModelDrift.Of(mapping, Kunden.Table.Ref)!.Rows(DriftChoice.Default);
+
+        Assert.Equal([("type|Geprueft", false)], rows.Select(r => (r.Id, r.Checked)));
+    }
+
     [Fact]
     public async Task Only_the_leading_entity_of_a_table_is_written_the_others_are_named()
     {
