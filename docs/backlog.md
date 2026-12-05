@@ -6,6 +6,8 @@ Ideen und Themen, die während der Arbeit auftauchen, aber nicht zum aktuellen P
 
 Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen.
 
+- `CopyTarget.Kind` (`SubgraphCopyDraft`) wird nirgends gelesen (Review WP-103, vorher schon so): Ein späterer Prod-Vergleich daran ginge am Haken „Produktion“ vorbei – entfernen oder `IsProduction` tragen.
+- Verbindungsmenü (`ConnectionMenuBody`): `kind-badge` und `env-prod` sitzen am selben Element, die Regel `.env-prod .kind-badge` färbt das Kürzel dort nicht rot (Review WP-103, mit `kind-prod` war es genauso).
 - Agenten teilen eine Session (Review WP-99 M4, vorher schon so): Gibt ein Agent einen Aufruf auf (Zeitgrenze, Abbruch), setzen `AgentRows`/`AgentDiagnostics` die Agenten-Session zurück – ein gleichzeitiger Aufruf eines anderen Agenten auf derselben Verbindung scheitert mit. Ausweg: eine Session je Agent oder Zurücksetzen nur, wenn kein anderer Aufruf läuft. Vorschlag (nicht bestätigt): WP-100, `docs/roadmap.md`.
 
 - `run_script` auf Prod (Review WP-99 M3): führt Skripte aus allen Ordnern aus (persönlich, allgemein, Gruppe); eine Funktion mit autonomer Transaktion in einem geteilten Skript könnte schreiben. Mittelweg: auf Prod nur der persönliche Ordner. Nutzer 2026-12-04: „Passt erstmal so, eventuell ändern wir das später.“
