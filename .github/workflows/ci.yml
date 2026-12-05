@@ -59,21 +59,25 @@ jobs:
           dotnet test tests/FerretSharp.Core.Tests $COVERAGE_ARGS --coverage-output core.cobertura.xml
           dotnet test tests/FerretSharp.UI.Tests $COVERAGE_ARGS --coverage-output ui.cobertura.xml
 
-      # A hanging test names itself (WP-102): 15 min without a test starting or ending (the whole step takes about 4 min),
-      # the hang dump writes *_hang.log with the running tests, dumps the process and ends the run. Heap, not Mini: an await
-      # that never returns sits on no thread, only the heap shows its state machine (dotnet-dump analyze, dumpasync).
-      # xUnit's --long-running would say it earlier, but dotnet test shows the test app's output only after a failure.
+      # A hanging test names itself (WP-102): 10 min without a test starting or ending (the whole step takes about 4 min),
+      # the hang dump writes *_hang.log with the running tests, dumps the process and ends the run before the job's timeout.
+      # Heap, not Mini: an await that never returns sits on no thread, only the heap shows its state machine (dotnet-dump
+      # analyze, dumpasync). xUnit's --long-running would say it earlier, but dotnet test shows the test app's output only
+      # after a failure. The container keeps processes=200 here (OracleContainerFixture).
       - name: Integration tests (Oracle in Docker)
+        id: integration
         run: >-
           dotnet test tests/FerretSharp.Integration.Tests $COVERAGE_ARGS --coverage-output integration.cobertura.xml
-          --hangdump --hangdump-timeout 15m --hangdump-type Heap
+          --hangdump --hangdump-timeout 10m --hangdump-type Heap
 
       - name: Hanging tests
-        if: failure()
+        if: failure() && steps.integration.conclusion == 'failure'
         run: find coverage -name '*_hang.log' -exec cat {} +
 
+      # The dump holds the test process's memory: the test container's password and test data, nothing more. It is
+      # public to everyone who can read the run – this job must stay without secrets.
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: failure() && steps.integration.conclusion == 'failure'
         with:
           name: integration-hang-dump
           path: coverage/**/*_hang.*
