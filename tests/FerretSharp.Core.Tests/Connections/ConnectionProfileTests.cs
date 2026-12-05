@@ -24,25 +24,27 @@ public sealed class ConnectionProfileTests
     }
 
     /// <summary>
-    /// WP-103: open sessions keep the protection they were made with – another environment or another production flag needs a
-    /// new connection; a new name or color of the environment applies at once.
+    /// WP-103: open sessions keep the protection they were made with – another environment or taking the production flag away
+    /// needs a new connection; setting the flag applies at once (review WP-103), as do a new name or color of the environment.
     /// </summary>
     [Theory]
-    [InlineData("flag", true)]
-    [InlineData("kind", true)]
-    [InlineData("name", false)]
-    public void A_session_differs_when_environment_or_production_change_not_with_the_name(string change, bool differs)
+    [InlineData("flag set", true, true)]
+    [InlineData("flag taken", true, false)]
+    [InlineData("kind", true, false)]
+    [InlineData("name", false, true)]
+    public void A_session_takes_more_protection_and_the_name_at_once_less_protection_only_after_reconnecting(string change, bool differs, bool atOnce)
     {
         var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", Color: 3);
-        var open = TestProfiles.HostPort().InEnvironment(staging);
+        var open = TestProfiles.HostPort().InEnvironment(change == "flag taken" ? staging with { IsProduction = true } : staging);
 
         var saved = change switch
         {
-            "flag" => open.InEnvironment(staging with { IsProduction = true }),
+            "flag set" => open.InEnvironment(staging with { IsProduction = true }),
+            "flag taken" => open.InEnvironment(staging),
             "kind" => open.InEnvironment(ConnectionEnvironments.BuiltIn(ConnectionKind.Test)),
             _ => open.InEnvironment(staging with { Name = "Abnahme", Color = 5 }),
         };
 
-        Assert.Equal(differs, open.SessionDiffers(saved));
+        Assert.Equal((differs, atOnce), (open.SessionDiffers(saved), open.AppliesAtOnce(saved)));
     }
 }
