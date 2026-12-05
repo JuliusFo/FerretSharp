@@ -66,8 +66,10 @@ public class ArchitectureTests
         ["src/FerretSharp.Core/Connections/ConnectionKind.cs", "src/FerretSharp.Core/Connections/ConnectionEnvironment.cs", "src/FerretSharp.UI/State/Connections/ConnectionKindInfo.cs"];
 
     private static readonly System.Text.RegularExpressions.Regex ProdComparison = new(
-        @"[!=]=\s*ConnectionKind\.Prod\b|ConnectionKind\.Prod\s*[!=]=|is\s+(not\s+)?ConnectionKind\.Prod\b|Kind:\s*(not\s+)?ConnectionKind\.Prod\b",
-        System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+        @"[!=]=\s*ConnectionKind\.Prod\b|ConnectionKind\.Prod\s*[!=]=|Equals\(\s*ConnectionKind\.Prod\b|ConnectionKind\.Prod\.Equals\("
+        + @"|is\s+(not\s+)?ConnectionKind\.Prod\b|Kind:\s*(not\s+)?ConnectionKind\.Prod\b"
+        + @"|[!=]=\s*""prod""|""prod""\s*[!=]=|Equals\([^)]*""prod""", // the id itself (review WP-103)
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// WP-103: production is the flag of the user's environment – every check asks <c>ConnectionProfile.IsProduction</c>

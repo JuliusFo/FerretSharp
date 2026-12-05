@@ -78,21 +78,26 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
     /// <summary>
     /// WP-99 M2: a column hidden in the dialog is hidden at once, also while the open connection keeps its profile – the
     /// patterns of both count; a connection saved as Prod counts as Prod (E2E: run_select still ran until reconnecting);
-    /// rows come from the agents' own session.
+    /// rows come from the agents' own session. Also moved into an own production environment (review WP-103).
     /// </summary>
-    [Fact]
-    public async Task Columns_hidden_and_Prod_set_in_the_dialog_apply_to_the_open_connection_at_once()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Columns_hidden_and_Prod_set_in_the_dialog_apply_to_the_open_connection_at_once(bool ownEnvironment)
     {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", IsProduction: true);
+        var production = ownEnvironment ? staging.Kind : ConnectionKind.Prod;
+        await _app.Connections.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging], Ct);
         var profile = TestApp.Profile("erp-test") with { AgentAccess = AgentAccess.Data, AgentHiddenColumns = "*.EMAIL" };
         await _app.Connections.SaveAsync(profile, null, Ct);
         var scope = await _app.OpenAsync(profile);
-        await _app.Connections.SaveAsync(profile with { AgentHiddenColumns = "*.IBAN", Kind = ConnectionKind.Prod, ReadOnly = true }, null, Ct);
+        await _app.Connections.SaveAsync(profile with { AgentHiddenColumns = "*.IBAN", Kind = production, ReadOnly = true }, null, Ct);
         _app.Hub.UseSaved(_app.Connections.Profiles);
 
         var open = Assert.Single(Agents().Open);
 
         Assert.Equal(2, AgentHiddenColumns.Parse(open.Profile.AgentHiddenColumns).Count);
-        Assert.Equal(ConnectionKind.Prod, open.Profile.Kind);
+        Assert.Equal((production, true), (open.Profile.Kind, open.Profile.IsProduction));
         Assert.Equal(ConnectionKind.Test, scope.Active.Profile!.Kind); // the window's session keeps its profile
         Assert.Same(scope.Active.AgentRows, open.Rows);
         Assert.Same(scope.Active.AgentDiagnostics, open.Diagnostics);

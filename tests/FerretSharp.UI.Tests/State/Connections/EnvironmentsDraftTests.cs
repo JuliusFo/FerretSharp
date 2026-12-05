@@ -118,6 +118,13 @@ public sealed class EnvironmentsDraftTests
         form.SetReadOnly(false);
         form.Kind = ConnectionKind.Prod;
         Assert.False(form.ReadOnly);
+
+        // Review WP-103: the flag set in the environments dialog over the form sets the default as well.
+        var fresh = ConnectionForm.New(null, ConnectionEnvironments.Default.With([Staging with { IsProduction = false }]));
+        fresh.Kind = Staging.Kind;
+        Assert.False(fresh.ReadOnly);
+        fresh.Environments = List;
+        Assert.True(fresh.ReadOnly);
     }
 
     /// <summary>A connection whose environment the list no longer holds is saved only after picking one.</summary>

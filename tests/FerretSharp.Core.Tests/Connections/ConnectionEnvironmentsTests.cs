@@ -12,7 +12,8 @@ public sealed class ConnectionEnvironmentsTests
 
     /// <summary>
     /// The built-in flags are fixed whatever the file says (decision of the user, 2026-12-05), colors outside the palette fall
-    /// back, Other is always there, an id counts once – the first wins.
+    /// back, Other is always there, an id counts once – the first wins. Names and short labels lose invisible characters and
+    /// what is longer than the dialog allows; an own environment without a name gets one (review WP-103).
     /// </summary>
     [Fact]
     public void A_list_from_a_file_is_made_whole()
@@ -24,9 +25,13 @@ public sealed class ConnectionEnvironmentsTests
             new ConnectionEnvironment(Staging, "Staging", Color: 99, IsProduction: true),
             new ConnectionEnvironment(Staging, "Staging twice"),
             null,
+            new ConnectionEnvironment(Training, "Sch‮ulung\u0007" + new string('x', 100), "TRAINING​"),
+            new ConnectionEnvironment(ConnectionKind.FromId("env-nameless"), " "),
         ]);
 
-        Assert.Equal([ConnectionKind.Prod, ConnectionKind.Dev, Staging, ConnectionKind.Other], list.All.Select(e => e.Kind));
+        Assert.Equal(("Schulung" + new string('x', ConnectionEnvironments.MaxNameLength - 8), "TRAINI"), (list.Of(Training).Name, list.Of(Training).Short));
+        Assert.Equal("Umgebung ohne Namen", list.Of(ConnectionKind.FromId("env-nameless")).Name);
+        Assert.Equal([ConnectionKind.Prod, ConnectionKind.Dev, Staging, Training, ConnectionKind.FromId("env-nameless"), ConnectionKind.Other], list.All.Select(e => e.Kind));
         Assert.True(list.IsProduction(ConnectionKind.Prod));
         Assert.False(list.IsProduction(ConnectionKind.Dev));
         Assert.Equal(("Entwicklung", null, 1), (list.Of(ConnectionKind.Dev).Name, list.Of(ConnectionKind.Dev).Short, list.Of(ConnectionKind.Dev).Color));
