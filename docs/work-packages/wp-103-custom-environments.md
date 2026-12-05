@@ -58,4 +58,10 @@ Zweiter Durchgang (Fix-Commits): alle acht abgedeckt, nichts kaputt. Drei neue k
 10. K – Import-Select zeigte die eingebaute Prod als „Produktion · Prod“ → **behoben**: Zusatz nur, wo das Label es nicht schon sagt.
 11. K – `SessionDiffers` hatte keinen Aufrufer mehr → **entfernt**, Tests und Doku auf `AppliesAtOnce`.
 
+E2E der Review-Fixes (2026-12-05, gleicher Container, echte Klicks):
+- Von Hand eingetragene Verbindung in einer fehlenden Umgebung: Der Dialog zeigt dafür eine rote Zeile (1 Verbindung, „braucht einen Namen“), mit Namen speicherbar. **Gefunden und behoben:** Die Zeile hatte Farbe 0 und wäre ohne Haken grau gewesen; sie bekommt jetzt eine freie Farbe.
+- „Abnahme“ bei offener Verbindung mit Haken gespeichert: sofort roter Rahmen und Badge „PROD · BEARBEITBAR“, ohne neues Verbinden.
+- „Entwicklung“ gelöscht, dann DBeaver-Import (`--import-appdata`): „ERP Development“ bringt „Entwicklung“ zurück, „Kasse Abnahme“ wird als „Abnahme · Prod (geraten)“ erkannt und schreibgeschützt gespeichert. Die eingebaute Prod heißt im Select nur „Produktion“. Danach öffnet der Umgebungsdialog ohne Fehler. Log ohne Warnungen und Fehler.
+- Nicht per E2E: Namensabgleich mit einer FerretSharp-Datei („Datei wählen…“ ist ein nativer Dialog, `e2e-testing.md`) – geprüft über einen echten Export in `ConnectionImportPlanTests`.
+
 Vorher schon da, offen (Vorschlag: Backlog): `CopyTarget.Kind` wird nirgends gelesen; `.env-prod .kind-badge` greift im Verbindungsmenü nicht (wie früher `kind-prod`). ADR 0060 sagte „Vorgabe beim Wechseln“ – korrigiert, gilt nur beim Anlegen.
