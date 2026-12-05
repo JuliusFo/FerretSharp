@@ -24,6 +24,9 @@ public sealed class OracleContainerFixture : IAsyncLifetime
 
     public string? UnavailableReason { get; private set; }
 
+    /// <summary>Why <c>processes</c> could not be raised outside the CI (the tests then run with the image's 200).</summary>
+    public string? ProcessesProblem { get; private set; }
+
     /// <summary>GitHub Actions (and most CI systems) set CI=true.</summary>
     internal static bool InCi => string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
 
@@ -36,7 +39,7 @@ public sealed class OracleContainerFixture : IAsyncLifetime
             var connectionString = _container.GetConnectionString();
             if (!InCi)
             {
-                await RaiseProcessesAsync();
+                ProcessesProblem = await TryRaiseProcessesAsync();
                 await WaitForServiceAsync(connectionString);
             }
 
@@ -49,7 +52,8 @@ public sealed class OracleContainerFixture : IAsyncLifetime
         }
         catch (Exception ex) when (!InCi)
         {
-            UnavailableReason = $"The Oracle container did not start: {ex.GetType().Name}: {ex.Message}";
+            UnavailableReason = $"The Oracle container did not start: {ex.GetType().Name}: {ex.Message}"
+                + (ProcessesProblem is null ? "" : $" (before: {ProcessesProblem})");
         }
     }
 
@@ -60,9 +64,12 @@ public sealed class OracleContainerFixture : IAsyncLifetime
     /// little more than 100 are in use (WP-102: 20–40 failed tests in one of four to seven local runs; measured with 8 loops
     /// of 200 ms sessions: 104 refusals at 200, none at 1000, none with 16 loops). <c>processes</c> is static: the
     /// instance restarts, about 5 s. Only outside the CI: the Linux runner never hit it, and there the integration tests took
-    /// 6:19 min instead of about 4 with 1000 (one run; proposal, not confirmed).
+    /// 6:19 min instead of about 4 with 1000 (one run; proposal, not confirmed). If raising fails (say a new build of the
+    /// image), the tests still run with 200 and <c>OracleSmokeTests</c> fails with the reason instead of every test being
+    /// skipped; an instance that does not come back skips them as before.
     /// </summary>
-    private async Task RaiseProcessesAsync()
+    /// <returns>Null if raised, otherwise why not.</returns>
+    private async Task<string?> TryRaiseProcessesAsync()
     {
         const string script = """
             WHENEVER SQLERROR EXIT FAILURE
@@ -72,10 +79,17 @@ public sealed class OracleContainerFixture : IAsyncLifetime
             ALTER PLUGGABLE DATABASE ALL OPEN;
             EXIT
             """;
-        var result = await _container!.ExecAsync(["bash", "-c", $"sqlplus -s / as sysdba <<'EOF'\n{script}\nEOF"]);
-        Assert.True(
-            result.ExitCode == 0 && !result.Stdout.Contains("ORA-", StringComparison.Ordinal),
-            $"Raising processes failed: {result.Stdout} {result.Stderr}");
+        try
+        {
+            var result = await _container!.ExecAsync(["bash", "-c", $"sqlplus -s / as sysdba <<'EOF'\n{script}\nEOF"]);
+            return result.ExitCode == 0 && !result.Stdout.Contains("ORA-", StringComparison.Ordinal)
+                ? null
+                : $"exit code {result.ExitCode}: {result.Stdout} {result.Stderr}".Trim();
+        }
+        catch (Exception ex)
+        {
+            return $"{ex.GetType().Name}: {ex.Message}";
+        }
     }
 
     /// <summary>After the restart the listener knows the PDB's service only once the instance registers it again.</summary>
