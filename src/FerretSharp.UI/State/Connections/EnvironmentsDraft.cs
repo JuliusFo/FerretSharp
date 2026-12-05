@@ -56,10 +56,12 @@ public sealed class EnvironmentsDraft
         _profiles = profiles;
         _rows = [.. saved.All.Select(e => new EnvironmentRow(e))];
         // An environment connections use that the list does not hold (a file edited by hand, an import from an older version):
-        // a line of its own, built-in as by default, an own one production and without a name – else the dialog could never
-        // save ("still used") and nothing showed why (review WP-103).
-        _rows.AddRange(profiles.Select(p => p.Kind).Where(k => !saved.Contains(k)).Distinct()
-            .Select(k => new EnvironmentRow(k.IsBuiltIn ? ConnectionEnvironments.BuiltIn(k) : new ConnectionEnvironment(k, IsProduction: true))));
+        // a line of its own, built-in as by default, an own one production, without a name and in a free color (it shows once
+        // the flag goes) – else the dialog could never save ("still used") and nothing showed why (review WP-103).
+        foreach (var kind in profiles.Select(p => p.Kind).Where(k => !saved.Contains(k)).Distinct())
+        {
+            _rows.Add(new EnvironmentRow(kind.IsBuiltIn ? ConnectionEnvironments.BuiltIn(kind) : new ConnectionEnvironment(kind, Color: FreeColor(), IsProduction: true)));
+        }
     }
 
     public IReadOnlyList<EnvironmentRow> Rows => _rows;
@@ -73,11 +75,17 @@ public sealed class EnvironmentsDraft
     /// <summary>A new own environment at the end, in the first color no other uses (else the first), not production.</summary>
     public EnvironmentRow Add()
     {
-        var used = _rows.Select(r => r.Color).ToHashSet();
-        var color = Enumerable.Range(1, ConnectionEnvironments.PaletteSize).FirstOrDefault(c => !used.Contains(c));
-        var row = new EnvironmentRow(new ConnectionEnvironment(ConnectionKind.NewCustom(), "", "", color == 0 ? 1 : color));
+        var row = new EnvironmentRow(new ConnectionEnvironment(ConnectionKind.NewCustom(), "", "", FreeColor()));
         _rows.Add(row);
         return row;
+    }
+
+    /// <summary>The first color no line uses, else the first.</summary>
+    private int FreeColor()
+    {
+        var used = _rows.Select(r => r.Color).ToHashSet();
+        var color = Enumerable.Range(1, ConnectionEnvironments.PaletteSize).FirstOrDefault(c => !used.Contains(c));
+        return color == 0 ? 1 : color;
     }
 
     public void Delete(EnvironmentRow row)

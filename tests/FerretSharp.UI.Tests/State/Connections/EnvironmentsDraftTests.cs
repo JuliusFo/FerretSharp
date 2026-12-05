@@ -80,7 +80,7 @@ public sealed class EnvironmentsDraftTests
         var draft = new EnvironmentsDraft(withoutTest, [TestApp.Profile("A", ConnectionKind.Test), TestApp.Profile("B", gone), TestApp.Profile("C", gone)]);
 
         Assert.Equal([ConnectionKind.Test, gone], draft.Rows.Skip(withoutTest.All.Count).Select(r => r.Kind));
-        Assert.True(RowOf(draft, gone).IsProduction);
+        Assert.Equal((true, 3), (RowOf(draft, gone).IsProduction, RowOf(draft, gone).Color)); // 1, 2 and 8 are taken (E2E WP-103)
         Assert.Contains("Namen", Assert.Single(draft.Problems), StringComparison.Ordinal);
 
         RowOf(draft, gone).Name = "Altsystem";
