@@ -1,0 +1,35 @@
+# WP-103 Frei definierbare Umgebungen, „Produktiv“ als Haken → Release offen
+
+Idee des Nutzers (2026-12-05): statt der festen Umgebungen Dev/Test/Prod/Sonstige eine frei definierbare Liste, Prod als zusätzlicher Haken. Branch `wp/103-custom-environments`, ADR 0060.
+
+## Ausgangslage
+`ConnectionKind` (Enum, im JSON `dev`/`test`/`prod`/`other`) mischte Aussehen und Schutz. Wirkung hatte nur `Prod`: etwa 15 Stellen fragten `Kind == ConnectionKind.Prod` ab (Read-only-Vorgabe `IsReadOnlyByDefault`, `MasksValues`, Freischalten mit eingetipptem Namen, Bestätigungen in SQL- und LINQ-Ansicht, Warnungen in `WorkspaceLifecycle`, Agenten, Import „ein überschriebenes Prod bleibt Prod“). Dev/Test/Sonstige änderten nur Farbe, Kürzel, Sortierung und Suche.
+
+## Entscheidungen des Nutzers
+- 2026-12-05, beim Planen (nach den Empfehlungen von Claude):
+  - Umgebungen frei definierbar, **Produktion ist ein Haken an der Umgebung**, nicht an der Verbindung; eine einzelne Verbindung sichert weiter ihr Schalter „Schreibgeschützt“.
+  - **Eine globale Liste**, keine je Gruppe oder Kunde. Eingebaut bleiben die vier bisherigen.
+  - **Farbe aus einer festen Palette ohne Rot**; Rot ist produktiv und umgekehrt.
+  - **„Sonstige“ bleibt eingebaut**, umbenennbar, nicht löschbar (Ziel des Imports); Dev, Test und Prod löschbar, sobald keine Verbindung sie nutzt.
+- 2026-12-05, zum Start (`/ship-wp`):
+  - **Die Haken der eingebauten sind fest:** Dev, Test, Sonstige nie produktiv, Prod immer.
+  - **`Kind` bleibt der Name im Code** (der Vorschlag „wird zu `Environment`“ entfällt).
+  - **Bestehende Verbindungen ändern sich nicht:** Prod bleibt schreibgeschützt, Test nicht. Schreibgeschützt steht an der Verbindung, aus der Umgebung kommt nur die Vorgabe.
+
+## Gebaut
+- **Core:** `ConnectionKind` als Werttyp mit Id (Konverter liest alte Enum-Namen und Zahlen 0–3), `ConnectionEnvironment`/`ConnectionEnvironments` (Liste, `From` normalisiert, `Problems`, `LoseProtection`, `With` für den Import), `ConnectionProfile.IsProduction` als einzige Stelle, nicht aufgelöste eigene Umgebung = produktiv. `ConnectionStore` liest und schreibt `ConnectionsFile` (Profile und Liste), Version 2 nur bei abweichender Liste oder eigener Umgebung. `ConnectionManager.Environments`, `SaveEnvironmentsAsync` (lehnt ab, was `Problems` meldet), jedes Profil aufgelöst. `SessionDiffers` vergleicht Id und Haken.
+- **Import/Export:** Export trägt die genutzten eigenen Umgebungen; Import legt unbekannte mit an (`ConnectionImportPlan.NewEnvironments`), bekannte behalten die Definition dieses Rechners; schreibgeschützt, wenn die Umgebung hier oder in der Datei produktiv ist. `ConnectionKindGuess.Refine` findet eigene Umgebungen im Namen.
+- **Suche/Sortierung:** `ConnectionSearch` sucht Id, Name und Kürzel der Umgebung und sortiert eine Gruppe nach der Reihenfolge der Liste (alle Aufrufer geben die Liste mit).
+- **Agenten:** `list_connections` mit Namen der Umgebung und `production`; `run_select` und `propose_changes` fragen `IsProduction`.
+- **UI:** `ConnectionKindInfo` aus der Liste, Palette `--env-1 … --env-8`, Klassen `kind-env env-cN`/`env-prod`. Dialog „Umgebungen verwalten…“ (`EnvironmentsDialog`, `EnvironmentsDraft`) von der Verbindungsseite (Menü der Seite) und aus dem Verbindungsdialog. Der Verbindungsdialog listet alle Umgebungen, eine fehlende zusätzlich mit Fehler „Wähle eine Umgebung“; eine neue Verbindung startet in Dev oder, wenn gelöscht, in der ersten der Liste.
+- **Tests:** Core `ConnectionEnvironmentsTests`, alte Dateien und Versionen in `ConnectionStoreTests`, Manager, `SessionDiffers`, Import (eigene produktive Umgebung, bekannte Id ohne Haken), `Refine`, Suche, Agenten; `ArchitectureTests.Production_is_asked_by_its_flag_never_by_comparing_with_Prod`. UI `EnvironmentsDraftTests` (Löschen, Farbe, Reihenfolge, Formular), bUnit `EnvironmentsDialogTests` (Haken wegnehmen nennt die Verbindungen, Gegenprobe gemacht).
+
+## Abweichungen vom Plan (Vorschläge, nicht bestätigt)
+- **↑/↓ statt Ziehen** im Dialog – einfacher, per Tastatur bedienbar.
+- **„Umgebungen verwalten…“ statt „Neue Umgebung…“** im Verbindungsdialog: Der Link öffnet denselben Dialog über dem Verbindungsdialog.
+- **Bestätigung nur beim Wegnehmen des Hakens**, nicht beim Umhängen einer Verbindung in eine andere Umgebung (das war schon bisher ohne Rückfrage, wie „Art von Prod auf Test“); Löschen geht nur bei unbenutzten Umgebungen.
+- **Badge und Bestätigungen sagen weiter „PROD“** für jede Umgebung mit Haken, nicht das Kürzel der Umgebung.
+- Ein eigener Name gleich dem übersetzten Namen einer eingebauten (z. B. „Test“) wird nicht abgelehnt; `Problems` vergleicht nur eingetippte Namen.
+
+## Offen / Backlog
+- DBeaver-Verbindungstypen (eigene Namen und Farben) als Umgebungen übernehmen.

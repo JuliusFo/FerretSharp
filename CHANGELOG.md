@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- **Environments of your own** (WP-103): besides Dev, Test, Prod and Other, define environments such as Acceptance or Training with a name, short label, color and order under *Manage environments…* on the connections page or in the connection dialog. Production is a check box of the environment – connections there are red, start read-only, mask values in the log and ask before commit and DDL. Dev, Test and Other are never production, Prod always is. Taking the check box away names the connections that lose their protection first; open sessions keep it until you connect again. Exports carry the environments, an import never loosens protection, and the name guess on import also finds your own environments. Agents see the environment's name and whether it is production.
+
+### Changed
+- Within a group, connections are sorted in the order of your environments; the search also finds an environment's name and short label. `connections.json` stays at version 1 as long as you keep the built-in environments unchanged – older FerretSharp versions read it as before.
+
 ### Fixed
 - The *Relationships* section of the model report keeps its two lists apart: with long table and property names, the left list ran into the right one (*Create constraint* landed between the foreign keys) and *Copy navigation* stuck out of the section. Each row now shows the relationship with its navigation or reason below it, long names wrap, and below 900 px of section width the lists stack.
 

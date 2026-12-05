@@ -9,14 +9,15 @@ Aus der `CLAUDE.md` ausgelagert (3.14.0), nachgezogen mit jedem Paket. Vor Ände
 record ConnectionProfile(
     Guid Id,
     string Name,
-    ConnectionKind Kind,          // Prod | Test | Dev | Other → bestimmt Farbe
+    ConnectionKind Kind,          // Id der Umgebung (WP-103): dev | test | prod | other | env-… → Name, Farbe, Haken „Produktion“
     OracleAddress Address,        // HostPort(host, port, serviceName?, sid?) | TnsAlias(alias, tnsAdminPath?)
     string User,
     string? DefaultSchema,        // falls technischer User, aber anderes Schema angeschaut wird
-    bool ReadOnly,                // bei Prod default true: Workspaces schreiben erst nach dem Freischalten
+    bool ReadOnly,                // bei Produktion default true: Workspaces schreiben erst nach dem Freischalten
     string? Group = null);        // optional, z. B. Projekt/Kunde ("ERP", "Kasse") – Gruppierung in Umschalter und Übersicht
 ```
-- Suche und Gruppierung: `ConnectionSearch` (alle Suchbegriffe müssen in Name, Gruppe, Adresse, Benutzer oder Art vorkommen; Gruppen in der Reihenfolge des Nutzers, die übrigen alphabetisch dahinter, „Ohne Gruppe“ zuletzt; innerhalb einer Gruppe Dev → Test → Prod → Sonstige).
+- Suche und Gruppierung: `ConnectionSearch` (alle Suchbegriffe müssen in Name, Gruppe, Adresse, Benutzer oder Umgebung – Id, Name, Kürzel – vorkommen; Gruppen in der Reihenfolge des Nutzers, die übrigen alphabetisch dahinter, „Ohne Gruppe“ zuletzt; innerhalb einer Gruppe in der Reihenfolge der Umgebungen, dann nach Name).
+- Umgebungen (WP-103, ADR 0060): eine Liste für alle Verbindungen (`ConnectionEnvironments`, in `connections.json` ab Version 2, solange sie von der Vorgabe abweicht): die eingebauten `dev`, `test`, `prod`, `other` und eigene `env-…`, je mit Name, Kürzel, Farbe aus der Palette (`--env-1 … --env-8`, kein Rot) und Haken „Produktion“ (bei den eingebauten fest). **Ob eine Verbindung produktiv ist, sagt nur `ConnectionProfile.IsProduction`** – der `ConnectionManager` löst jedes Profil in der Liste auf; ohne Liste gilt eine eigene Umgebung als produktiv. Produktiv heißt: rot, schreibgeschützt als Vorgabe, Werte maskiert, Bestätigungen, Grenzen für Agenten. Offene Sessions behalten ihren Schutz bis zum neuen Verbinden (`SessionDiffers` vergleicht Id und Haken).
 - Gruppen verwalten (WP-66, `ConnectionGroups` in UI/State): Reihenfolge und eingeklappte Gruppen sind ein Zustand für Umschalter und Verbindungsseite (`ConnectionGroupState`, `connection-groups.json`); Umbenennen schreibt alle Profile der Gruppe auf einmal und nimmt Audit-Vorlage (`AppSettings.AuditTemplateGroups`), Arbeits-Klon (`WorkClones.RenameGroupAsync`), Aufklappzustand und Platz mit (`ConnectionGroupRename`); ein vorhandener Name legt zusammen, das Ziel behält Schreibweise und Vorlage. Verbindungen wandern über die Chips im Menü oder per Ziehen auf der Verbindungsseite in eine andere Gruppe.
 - Tastenkürzel einer Verbindung (WP-66): `AppSettings.ConnectionShortcuts` (Profil-Id → Taste), nicht im Profil – so prüft `ShortcutMap` sie gegen die Aktionen, und ein Import bringt keine Tasten anderer mit. Gesetzt im Verbindungsdialog, gelistet unter Einstellungen › Tastenkürzel; die Taste zeigt die Verbindung (`ShellState.Connect`). Die Taste einer gelöschten Verbindung räumt `ConnectionGroups` aus den Einstellungen.
 - Tabellen, über die kein Weg zwischen zwei Tabellen geht (WP-74): `AppSettings.PathAvoidedTables` (Profil-Id → Tabellen mit Owner und Name, `TableListMap`), gesetzt in der Ansicht „Beziehungen“ („Nicht über diese Tabelle“); auch sie räumt `ConnectionGroups` mit einer gelöschten Verbindung weg.
@@ -207,7 +208,7 @@ Eigene Regeln, nicht über den Leser: die Anzeigespalten (liest auch eine neuere
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ ⌂ [● ERP Test ▾]  [Bug 3711] [Feature ABC] [+]       ∿  ⇄  ⚙  [Badge]   │  ← farbiger Rahmen je ConnectionKind
+│ ⌂ [● ERP Test ▾]  [Bug 3711] [Feature ABC] [+]       ∿  ⇄  ⚙  [Badge]   │  ← roter Rahmen bei Produktion
 ├────────────────┬─────────────────────────────────────────────────────────┤
 │ Tabellen|PL/SQL│ 📌 KUNDEN │ AUFTRAG │ SQL 1 │ LINQ 1                    │
 │ [Suche ] Quell.│ Daten | Spalten | Constraints | Indizes | … | DDL       │
