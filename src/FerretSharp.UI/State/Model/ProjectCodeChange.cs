@@ -50,6 +50,12 @@ public abstract record CodeChangeRequest
     public sealed record ForNewEntity(TableDetails Table, IReadOnlyList<ForeignKeyInfo> Outgoing, string Name, string? EntityFolder = null, string? ConfigurationFolder = null)
         : CodeChangeRequest;
 
+    /// <summary>
+    /// The model brought in line with a mapped table, whatever changed it (WP-104): the differences of the model and the
+    /// database with the user's choices – planned against the model as it is when the plan runs.
+    /// </summary>
+    public sealed record ForDrift(TableRef Table, DriftChoice Choice) : CodeChangeRequest;
+
     /// <summary>Whether the table change touches the project at all (a comment or a constraint does not).</summary>
     public bool HasChanges => this is not ForTable table || table.Changes.Count > 0;
 }
@@ -197,6 +203,14 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
 
                 var scan = CodeScan.Read(workClone!, EntityCodeChanges.Words(entity), cancellationToken);
                 return EntityCodeChanges.Plan(mapping, table.Before.Table.Ref, table.Changes, scan);
+            case CodeChangeRequest.ForDrift drifted:
+                if (ModelDrift.Of(mapping, drifted.Table) is not { } drift)
+                {
+                    return new CodeChangePlan(workClone!, [], [], [Core.Resources.CodeEditText.Problem_NoEntity]);
+                }
+
+                var words = CodeScan.Read(workClone!, EntityCodeChanges.Words(drift.Entity.Entity), cancellationToken);
+                return EntityCodeChanges.Plan(mapping, drifted.Table, drift.Changes(drifted.Choice), words);
             case CodeChangeRequest.ForNewEntity created:
                 var name = created.Name.Trim().Length > 0 ? created.Name.Trim() : EntityCode.SuggestName(mapping.Model, created.Table.Table.Name);
                 var all = CodeScan.Read(workClone!, NewEntityCode.Words(mapping.Model, name), cancellationToken);

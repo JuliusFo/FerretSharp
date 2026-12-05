@@ -1,3 +1,6 @@
+using FerretSharp.Core.Workspaces;
+using FerretSharp.Testing;
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
@@ -202,12 +205,65 @@ public sealed class SchemaRefreshTests
     }
 
     [Fact]
-    public void New_columns_without_property_are_named_up_to_five()
+    public void Tables_with_new_differences_to_the_model_are_named_up_to_five()
     {
-        var one = new SchemaRefreshResult(null, ["KUNDEN.FAX"], []);
-        var many = new SchemaRefreshResult(null, ["T.A", "T.B", "T.C", "T.D", "T.E", "T.F"], []);
+        static TableSummary Table(string name) => new("APP", name, TableKind.Table);
+        var one = new SchemaRefreshResult(null, [Table("KUNDEN")], []);
+        var many = new SchemaRefreshResult(null, [.. "ABCDEF".Select(c => Table(c.ToString()))], []);
 
-        Assert.Equal(["1 neue Spalte ohne Property im C#-Modell: KUNDEN.FAX"], one.Warnings);
-        Assert.Equal(["6 neue Spalten ohne Property im C#-Modell: T.A, T.B, T.C, T.D, T.E, …"], many.Warnings);
+        Assert.Equal(["Das C#-Modell weicht bei 1 Tabelle neu ab: KUNDEN"], one.Warnings);
+        Assert.Equal(["Das C#-Modell weicht bei 6 Tabellen neu ab: A, B, C, D, E, …"], many.Warnings);
+    }
+
+    /// <summary>
+    /// WP-104: after DDL the tables whose C# model differs in a new way are named with a link each, which opens the "Columns"
+    /// view with the preview in the workspace that ran it; old differences do not count, nor a table whose designer change is
+    /// not yet written (decisions of the user).
+    /// </summary>
+    [Fact]
+    public async Task New_differences_to_the_model_link_the_preview_old_ones_and_a_designed_table_do_not()
+    {
+        await using var app = new TestApp();
+        app.KundenDetails = app.KundenDetails with
+        {
+            Columns = [.. app.KundenDetails.Columns, new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)],
+        };
+        using var folder = new TestFolder();
+        var file = folder.Combine("shop.ferretmodel.json");
+        var model = new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+        [
+            new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+                [new("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], "Kunden"),
+        ]);
+        await ModelFile.WriteAsync(file, model, new ModelFileOrigin("Shop", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+        var scope = await app.OpenAsync(TestApp.Profile("Test") with { ClrModelFile = file });
+        await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the model file is loaded");
+        var workspace = app.WorkspaceOf(scope);
+
+        var old = await app.Lifecycle.RefreshSchemaAsync(scope, workspace.WorkspaceId); // NAME without property: there before
+        Assert.Empty(old.NewModelDrift);
+
+        // ALTER TABLE kunden ADD fax VARCHAR2(30)
+        app.KundenDetails = app.KundenDetails with
+        {
+            Columns = [.. app.KundenDetails.Columns, new ColumnInfo("FAX", "VARCHAR2", 30, true, null, null, true, false, null, 3)],
+        };
+        var added = await app.Lifecycle.RefreshSchemaAsync(scope, workspace.WorkspaceId);
+
+        Assert.Equal(["KUNDEN"], added.NewModelDrift.Select(t => t.Name));
+        var link = Assert.Single(added.Links);
+        Assert.Equal("KUNDEN", link.Label);
+        link.Open();
+        var tab = Assert.Single(workspace.TableTabs, t => t.Table.Ref == TestApp.Kunden.Ref);
+        Assert.Equal(TabMode.Structure, tab.Mode);
+        Assert.Equal(new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default), tab.CodeChange);
+
+        // A designer change of KUNDEN not yet written: its view shows it, the notice does not name the table again.
+        tab.CodeChange = new CodeChangeRequest.ForTable(app.KundenDetails, [], new Dictionary<string, string>());
+        app.KundenDetails = app.KundenDetails with
+        {
+            Columns = [.. app.KundenDetails.Columns, new ColumnInfo("MOBIL", "VARCHAR2", 30, true, null, null, true, false, null, 4)],
+        };
+        Assert.Empty((await app.Lifecycle.RefreshSchemaAsync(scope, workspace.WorkspaceId)).NewModelDrift);
     }
 }

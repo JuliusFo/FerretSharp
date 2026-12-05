@@ -236,9 +236,9 @@ public sealed class StatementRunner(
     {
         if (changedSchema)
         {
-            var refresh = await lifecycle.RefreshSchemaAsync(hub.ScopeOfWorkspace(workspaceId));
+            var refresh = await lifecycle.RefreshSchemaAsync(hub.ScopeOfWorkspace(workspaceId), workspaceId);
             shell.Notify(refresh.Error is { } error ? TextFormat.Format(SqlEditorText.SqlView_SchemaNotReloaded, error.Display) : SqlEditorText.SqlView_SchemaReloaded,
-                refresh.Warnings);
+                refresh.Warnings, refresh.Links);
         }
 
         if (wrote || changedSchema)

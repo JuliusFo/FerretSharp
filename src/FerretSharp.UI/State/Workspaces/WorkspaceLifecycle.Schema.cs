@@ -12,18 +12,22 @@ namespace FerretSharp.UI.State;
 
 /// <summary>What reloading the schema found (WP-22: after DDL, and "Schema neu laden").</summary>
 /// <param name="Error">The schema could not be read; nothing else was done.</param>
-/// <param name="NewColumnsWithoutProperty">
-/// Columns of mapped tables that the C# model has no property for and that it did not miss before (<c>KUNDEN.FAX</c>).
+/// <param name="NewModelDrift">
+/// Mapped tables the C# model differs from in a way it did not before (WP-104: a column without property, a property without
+/// column, facets, type) – old differences of the model report do not count (decision of the user).
 /// </param>
 /// <param name="StaleTabs">Table tabs whose structure changed but that keep the old one: they hold uncommitted changes.</param>
 /// <param name="ModelError">The C# model could not be matched again (it keeps the previous match).</param>
 public sealed record SchemaRefreshResult(
     DatabaseException? Error,
-    IReadOnlyList<string> NewColumnsWithoutProperty,
+    IReadOnlyList<TableSummary> NewModelDrift,
     IReadOnlyList<string> StaleTabs,
     DatabaseException? ModelError = null)
 {
     public static readonly SchemaRefreshResult None = new(null, [], []);
+
+    /// <summary>One link per table of <see cref="NewModelDrift"/> (the first few): its "Columns" view with the preview.</summary>
+    public IReadOnlyList<NoticeLink> Links { get; init; } = [];
 
     /// <summary>What the user should know, as sentences (toast warnings).</summary>
     public IReadOnlyList<string> Warnings
@@ -31,11 +35,10 @@ public sealed record SchemaRefreshResult(
         get
         {
             var warnings = new List<string>();
-            if (NewColumnsWithoutProperty.Count > 0)
+            if (NewModelDrift.Count > 0)
             {
-                warnings.Add(TextFormat.Plural(NewColumnsWithoutProperty.Count, ShellText.Schema_NewColumnsWithoutPropertyOne,
-                    ShellText.Schema_NewColumnsWithoutPropertyOther, string.Join(", ", NewColumnsWithoutProperty.Take(MaxNamed))
-                                                                     + (NewColumnsWithoutProperty.Count > MaxNamed ? ", …" : "")));
+                warnings.Add(TextFormat.Plural(NewModelDrift.Count, ShellText.Schema_NewModelDriftOne, ShellText.Schema_NewModelDriftOther,
+                    string.Join(", ", NewModelDrift.Take(MaxNamed).Select(t => t.Name)) + (NewModelDrift.Count > MaxNamed ? ", …" : "")));
             }
 
             warnings.AddRange(StaleTabs.Select(tab => TextFormat.Format(ShellText.Schema_StaleTab, tab)));
@@ -48,8 +51,8 @@ public sealed record SchemaRefreshResult(
         }
     }
 
-    /// <summary>Columns named in the warning; more are counted only.</summary>
-    private const int MaxNamed = 5;
+    /// <summary>Tables named in the warning and linked; more are counted only.</summary>
+    public const int MaxNamed = 5;
 }
 
 /// <summary>Another workspace with an open write transaction (WP-22): DDL on <paramref name="Tables"/> is refused while it lasts.</summary>
@@ -67,14 +70,18 @@ public sealed partial class WorkspaceLifecycle
     /// table tabs whose structure changed build their views again, and the C# model is matched again – without the model
     /// host. Tabs with uncommitted changes keep their structure: their changes address columns by position.
     /// </summary>
-    public async Task<SchemaRefreshResult> RefreshSchemaAsync(ConnectionScope scope)
+    /// <param name="workspaceId">
+    /// The workspace that ran the DDL: the links of the notice open their tables there (WP-104); null for the connection's active
+    /// one at the time of the click ("Schema neu laden", the check of a cached schema).
+    /// </param>
+    public async Task<SchemaRefreshResult> RefreshSchemaAsync(ConnectionScope scope, Guid? workspaceId = null)
     {
         if (scope.Active.Schema is not { } schema)
         {
             return SchemaRefreshResult.None;
         }
 
-        var missedBefore = ColumnsWithoutProperty(scope.Models.Mapping);
+        var driftBefore = ModelDrift.KeysOf(scope.Models.Mapping);
         var refreshed = await shell.RunDbAsync(logger, scope.Active, () => schema.RefreshAsync(CancellationToken.None));
         if (!refreshed.Succeeded)
         {
@@ -85,11 +92,37 @@ public sealed partial class WorkspaceLifecycle
         var stale = await RebuildChangedTabsAsync(scope, schema);
 
         var remapped = await shell.RunDbAsync(logger, scope.Active, () => scope.Models.RemapAsync(CancellationToken.None));
-        var added = remapped.Value is { } mapping
-            ? ColumnsWithoutProperty(mapping).Where(c => !missedBefore.Contains(c)).Select(c => $"{c.Table.Name}.{c.Column}").ToList()
-            : [];
+        var drifted = remapped.Value is { } mapping ? NewModelDrift(scope, mapping, driftBefore) : [];
         shell.NotifyChanged();
-        return new SchemaRefreshResult(null, added, stale, remapped.Error);
+        return new SchemaRefreshResult(null, drifted, stale, remapped.Error)
+        {
+            Links = [.. drifted.Take(SchemaRefreshResult.MaxNamed)
+                .Select(table => new NoticeLink(table.Name, ShellText.Schema_NewModelDriftLink, () => OpenModelDrift(scope, workspaceId, table)))],
+        };
+    }
+
+    /// <summary>
+    /// The mapped tables with a difference to the C# model they did not have before. A table whose designer change is not yet
+    /// written is left out: its "Columns" view shows that change already (decision of the user, WP-104).
+    /// </summary>
+    private List<TableSummary> NewModelDrift(ConnectionScope scope, ClrModelMapping mapping, IReadOnlyDictionary<TableRef, IReadOnlySet<string>> before)
+    {
+        var designed = shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id).SelectMany(w => w.TableTabs)
+            .Where(t => t.CodeChange is CodeChangeRequest.ForTable { Written: false }).Select(t => t.Table.Ref).ToHashSet();
+        return [.. ModelDrift.NewIn(before, ModelDrift.KeysOf(mapping)).Where(t => !designed.Contains(t))
+            .Select(t => mapping.EntityOf(t)!.Table).OrderBy(t => t.Name, StringComparer.Ordinal)];
+    }
+
+    /// <summary>A link of the notice: shows the connection and the workspace, opens the table's "Columns" view with the preview.</summary>
+    private void OpenModelDrift(ConnectionScope scope, Guid? workspaceId, TableSummary table)
+    {
+        if (!hub.Open.Contains(scope) || (workspaceId ?? shell.ActiveWorkspaceOf(scope.Id)?.WorkspaceId) is not { } target || shell.FindWorkspace(target) is null)
+        {
+            return; // disconnected or closed meanwhile
+        }
+
+        hub.ShowWorkspace(scope, target);
+        shell.OpenModelDrift(target, table);
     }
 
     /// <summary>
@@ -133,7 +166,7 @@ public sealed partial class WorkspaceLifecycle
                 scope.Profile?.Name, cachedAt, (long)took.TotalMilliseconds);
             if (result.Warnings.Count > 0)
             {
-                shell.Notify(ShellText.Schema_Checked, result.Warnings);
+                shell.Notify(ShellText.Schema_Checked, result.Warnings, result.Links);
             }
         }
         finally
@@ -220,9 +253,4 @@ public sealed partial class WorkspaceLifecycle
     /// <summary>Records hold lists, so record equality compares references; the JSON form compares what they say.</summary>
     private static bool SameStructure(TableDetails a, TableDetails b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);
 
-    private static HashSet<(TableRef Table, string Column)> ColumnsWithoutProperty(ClrModelMapping? mapping) =>
-        mapping?.Issues
-            .Where(i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Table: not null, Column: not null })
-            .Select(i => (i.Table!, i.Column!))
-            .ToHashSet() ?? [];
 }

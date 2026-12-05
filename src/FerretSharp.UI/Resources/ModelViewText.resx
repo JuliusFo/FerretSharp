@@ -1086,4 +1086,11 @@
     <value>Rank {0} by score, level with another candidate: the score does not decide between them</value>
     <comment>{0} = rank</comment>
   </data>
+  <data name="Report_IntoProject" xml:space="preserve">
+    <value>Bring into project…</value>
+    <comment>Report action: opens the table's preview of the changes for the C# project (WP-104)</comment>
+  </data>
+  <data name="Report_IntoProjectTitle" xml:space="preserve">
+    <value>Bring entity and configuration in line with the table – the Columns view with the preview</value>
+  </data>
 </root>
