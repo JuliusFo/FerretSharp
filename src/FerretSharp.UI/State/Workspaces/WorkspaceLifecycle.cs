@@ -62,7 +62,7 @@ public sealed partial class WorkspaceLifecycle(
     public string? PendingSql { get; private set; }
 
     /// <summary>The active connection is Prod: commits are confirmed, the frame is red.</summary>
-    public bool IsProd => active.Profile?.Kind == ConnectionKind.Prod && active.Status is ConnectionStatus.Connected or ConnectionStatus.Connecting;
+    public bool IsProd => active.Profile?.IsProduction == true && active.Status is ConnectionStatus.Connected or ConnectionStatus.Connecting;
 
     public string WorkspaceName(Guid workspaceId) => ScopeOf(workspaceId).Workspaces.Find(workspaceId)?.Name ?? "Workspace";
 
@@ -181,7 +181,7 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>Commits right away, on Prod only after a confirmation.</summary>
     public Task RequestCommitAsync(WorkspaceTabs workspace)
     {
-        if (ScopeOf(workspace.WorkspaceId).Profile?.Kind != ConnectionKind.Prod)
+        if (ScopeOf(workspace.WorkspaceId).Profile?.IsProduction != true)
         {
             return editing.CommitAsync(workspace);
         }
@@ -352,7 +352,7 @@ public sealed partial class WorkspaceLifecycle(
                 continue;
             }
 
-            var shown = ScopeOf(id).Profile?.Kind == ConnectionKind.Prod ? leave.Shown.GetValueOrDefault(id) : null;
+            var shown = ScopeOf(id).Profile?.IsProduction == true ? leave.Shown.GetValueOrDefault(id) : null;
             if (!(commit ? await editing.CommitAsync(workspace, shown) : await editing.RollbackAsync(workspace)))
             {
                 CancelLeave(); // a write problem dialog (or error) explains why; nothing is left behind half done
@@ -374,7 +374,7 @@ public sealed partial class WorkspaceLifecycle(
         {
             // Prod commits the writes there are now: whatever comes up between the native question and here is not
             // committed unseen (the leave dialog passes the list it showed).
-            var shown = ScopeOf(workspace.WorkspaceId).Profile?.Kind == ConnectionKind.Prod ? editing.SummaryOf(workspace).Actions : null;
+            var shown = ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? editing.SummaryOf(workspace).Actions : null;
             if (!(commit ? await editing.CommitAsync(workspace, shown) : await editing.RollbackAsync(workspace)))
             {
                 return false;

@@ -381,7 +381,7 @@ public sealed class SchemaCompareService(
     /// The connections to choose a side from, in the order of the switcher: by group in the user's order (WP-66; none:
     /// alphabetical, no group last), kind, name.
     /// </summary>
-    public IReadOnlyList<ConnectionProfile> ChoicesIn(IReadOnlyList<string>? order) => ConnectionSearch.InListOrder(connections.Profiles, order);
+    public IReadOnlyList<ConnectionProfile> ChoicesIn(IReadOnlyList<string>? order) => ConnectionSearch.InListOrder(connections.Profiles, order, connections.Environments);
 
     /// <summary>A connection in the side's list: <c>Kunde A › ERP Test</c>.</summary>
     public string ChoiceLabel(ConnectionProfile profile) => ConnectionLabel.Of(profile, settings.Current);

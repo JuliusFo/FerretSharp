@@ -13,9 +13,10 @@ public sealed class ConnectionStoreTests : IDisposable
     {
         var store = new ConnectionStore(FilePath);
 
-        var profiles = await store.LoadAsync(TestContext.Current.CancellationToken);
+        var file = await store.LoadAsync(TestContext.Current.CancellationToken);
 
-        Assert.Empty(profiles);
+        Assert.Empty(file.Profiles);
+        Assert.Null(file.Environments);
     }
 
     [Fact]
@@ -25,17 +26,17 @@ public sealed class ConnectionStoreTests : IDisposable
         var store = new ConnectionStore(FilePath);
         ConnectionProfile[] profiles = [TestProfiles.HostPort(), TestProfiles.HostPort(service: null, sid: "ORCL"), TestProfiles.Tns()];
 
-        await store.SaveAsync(profiles, ct);
+        await store.SaveAsync(new ConnectionsFile(profiles), ct);
         var loaded = await new ConnectionStore(FilePath).LoadAsync(ct);
 
-        Assert.Equal(profiles, loaded);
+        Assert.Equal(profiles, loaded.Profiles);
     }
 
     [Fact]
     public async Task Writes_versioned_document_with_type_discriminator_and_no_temp_file()
     {
         var ct = TestContext.Current.CancellationToken;
-        await new ConnectionStore(FilePath).SaveAsync([TestProfiles.HostPort(), TestProfiles.Tns()], ct);
+        await new ConnectionStore(FilePath).SaveAsync(new ConnectionsFile([TestProfiles.HostPort(), TestProfiles.Tns()]), ct);
 
         var json = await File.ReadAllTextAsync(FilePath, ct);
 
@@ -91,7 +92,7 @@ public sealed class ConnectionStoreTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         await File.WriteAllTextAsync(FilePath, """{ "version": 1 }""", ct);
 
-        Assert.Empty(await new ConnectionStore(FilePath).LoadAsync(ct));
+        Assert.Empty((await new ConnectionStore(FilePath).LoadAsync(ct)).Profiles);
     }
 
     [Fact]
@@ -99,10 +100,82 @@ public sealed class ConnectionStoreTests : IDisposable
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows locks a file against reading.");
         var ct = TestContext.Current.CancellationToken;
-        await new ConnectionStore(FilePath).SaveAsync([TestProfiles.HostPort()], ct);
+        await new ConnectionStore(FilePath).SaveAsync(new ConnectionsFile([TestProfiles.HostPort()]), ct);
         await using var locked = new FileStream(FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
         await Assert.ThrowsAsync<ConnectionStoreException>(() => new ConnectionStore(FilePath).LoadAsync(ct));
+    }
+
+    /// <summary>
+    /// WP-103: a file of an older version (the kind as enum name, or as number from before the enum was written as text)
+    /// reads as before; the built-in ids did not change.
+    /// </summary>
+    [Theory]
+    [InlineData("\"prod\"", "prod")]
+    [InlineData("\"Prod\"", "prod")]
+    [InlineData("\"test\"", "test")]
+    [InlineData("0", "dev")]
+    [InlineData("1", "test")]
+    [InlineData("2", "prod")]
+    [InlineData("3", "other")]
+    public async Task An_old_file_reads_its_kinds(string kind, string expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await File.WriteAllTextAsync(FilePath, $$"""
+            { "version": 1, "connections": [ { "id": "6f1e1b6e-0000-0000-0000-000000000001", "name": "A", "kind": {{kind}},
+              "address": { "type": "hostPort", "host": "db", "port": 1521, "serviceName": "S" }, "user": "u", "readOnly": true } ] }
+            """, ct);
+
+        var file = await new ConnectionStore(FilePath).LoadAsync(ct);
+
+        var profile = Assert.Single(file.Profiles);
+        Assert.Equal(ConnectionKind.FromId(expected), profile.Kind);
+        Assert.True(profile.ReadOnly);
+        Assert.Null(file.Environments);
+    }
+
+    /// <summary>WP-103: the file stays at version 1 (older FerretSharp reads it) while the list is the default.</summary>
+    [Fact]
+    public async Task The_default_list_keeps_version_1_without_environments()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await new ConnectionStore(FilePath).SaveAsync(new ConnectionsFile([TestProfiles.HostPort()], ConnectionEnvironments.Default.All), ct);
+
+        var json = await File.ReadAllTextAsync(FilePath, ct);
+
+        Assert.Contains("\"version\": 1", json);
+        Assert.DoesNotContain("environments", json, StringComparison.Ordinal);
+    }
+
+    /// <summary>WP-103: an own environment, a renamed or recolored one or another order writes version 2 with the list.</summary>
+    [Fact]
+    public async Task An_own_environment_writes_version_2_with_the_list()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging01"), "Staging", "STG", 3, IsProduction: true);
+        var list = ConnectionEnvironments.Default.With([staging]);
+        var profile = TestProfiles.HostPort() with { Kind = staging.Kind };
+
+        await new ConnectionStore(FilePath).SaveAsync(new ConnectionsFile([profile], list.All), ct);
+        var json = await File.ReadAllTextAsync(FilePath, ct);
+        var loaded = await new ConnectionStore(FilePath).LoadAsync(ct);
+
+        Assert.Contains("\"version\": 2", json);
+        Assert.Contains("\"kind\": \"env-staging01\"", json);
+        Assert.Equal(list.All, ConnectionEnvironments.From(loaded.Environments).All);
+        Assert.Equal(staging.Kind, Assert.Single(loaded.Profiles).Kind);
+    }
+
+    /// <summary>WP-103: a connection of an environment the list does not know is never written without it (version 2).</summary>
+    [Fact]
+    public async Task A_connection_of_an_unknown_environment_writes_version_2()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var profile = TestProfiles.HostPort() with { Kind = ConnectionKind.FromId("env-lost") };
+
+        await new ConnectionStore(FilePath).SaveAsync(new ConnectionsFile([profile]), ct);
+
+        Assert.Contains("\"version\": 2", await File.ReadAllTextAsync(FilePath, ct));
     }
 
     public void Dispose()

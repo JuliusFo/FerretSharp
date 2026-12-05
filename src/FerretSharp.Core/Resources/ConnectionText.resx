@@ -175,4 +175,28 @@
     <value>Reading the schema as read last time</value>
     <comment>Step while connecting (WP-47): the schema from the cache, checked against the database afterwards.</comment>
   </data>
+  <data name="EnvironmentOtherNeeded" xml:space="preserve">
+    <value>The environment "Other" cannot be deleted: imported connections whose environment is unknown go there.</value>
+  </data>
+  <data name="EnvironmentStillUsed" xml:space="preserve">
+    <value>An environment that connections still use cannot be deleted. Move them to another environment first.</value>
+  </data>
+  <data name="EnvironmentNameMissing" xml:space="preserve">
+    <value>Every environment of your own needs a name.</value>
+  </data>
+  <data name="EnvironmentTooLong" xml:space="preserve">
+    <value>"{0}": a name has at most {1} characters, a short label at most {2}.</value>
+    <comment>{0}: name of the environment; {1}: longest name; {2}: longest short label</comment>
+  </data>
+  <data name="EnvironmentNameTwice" xml:space="preserve">
+    <value>Two environments are called "{0}".</value>
+    <comment>{0}: the name</comment>
+  </data>
+  <data name="EnvironmentMissing" xml:space="preserve">
+    <value>Choose an environment: this one is not in the list (any more).</value>
+  </data>
+  <data name="EnvironmentWithoutName" xml:space="preserve">
+    <value>Unnamed environment</value>
+    <comment>An own environment from a file that has no name (WP-103).</comment>
+  </data>
 </root>

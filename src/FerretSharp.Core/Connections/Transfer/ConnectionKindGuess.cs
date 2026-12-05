@@ -28,6 +28,33 @@ public static class ConnectionKindGuess
     }
 
     /// <summary>
+    /// The guess with the user's own environments (WP-103): one whose name or short label is a word of the connection's name
+    /// wins over a built-in guess if it is production or the built-in guess found nothing – production still wins over the rest.
+    /// </summary>
+    public static ConnectionKind Refine(ConnectionKind guess, string? name, ConnectionEnvironments environments)
+    {
+        ArgumentNullException.ThrowIfNull(environments);
+        var words = Words(name);
+        var named = environments.All
+            .Where(e => !e.Kind.IsBuiltIn && (Names(e.Name, words) || Names(e.Short, words)))
+            .OrderByDescending(e => e.IsProduction)
+            .FirstOrDefault();
+        if (named is null || environments.IsProduction(guess))
+        {
+            return guess;
+        }
+
+        return named.IsProduction || guess == ConnectionKind.Other ? named.Kind : guess;
+    }
+
+    /// <summary>Whether every word of a name (at least one) is among the words: "Abnahme" in "ERP Abnahme 2".</summary>
+    private static bool Names(string? label, List<string> words)
+    {
+        var own = Words(label);
+        return own.Count > 0 && own.All(words.Contains);
+    }
+
+    /// <summary>
     /// A word matches a short key word (<c>qs</c>, <c>prd</c>) only as a whole and a longer one also as its start
     /// (<c>Produktion</c>, <c>Testsystem</c>, <c>Development</c>), so <c>ERPQS</c> stays unmatched rather than a
     /// guess from any two letters.

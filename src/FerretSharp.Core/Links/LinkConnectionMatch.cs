@@ -46,18 +46,19 @@ public sealed record LinkConnectionMatch(ConnectionProfile? Profile, IReadOnlyLi
     /// environment. In the order of the connection list (<see cref="ConnectionSearch.Group"/>, <paramref name="order"/> the
     /// user's order of the groups, WP-66), the fitting ones first.
     /// </summary>
-    public static IReadOnlyList<ConnectionProfile> Suggestions(IReadOnlyList<ConnectionProfile> profiles, TableLink link, IReadOnlyList<string>? order = null)
+    public static IReadOnlyList<ConnectionProfile> Suggestions(
+        IReadOnlyList<ConnectionProfile> profiles, TableLink link, IReadOnlyList<string>? order = null, ConnectionEnvironments? environments = null)
     {
         ArgumentNullException.ThrowIfNull(profiles);
         ArgumentNullException.ThrowIfNull(link);
         var match = Find(profiles, link);
         var fitting = match.Profile is { } profile ? [profile] : match.Candidates;
         var sameSchema = profiles.Where(p => p.EffectiveSchema == link.Owner && !fitting.Contains(p));
-        return [.. ListOrder(fitting, order), .. ListOrder(sameSchema, order)];
+        return [.. ListOrder(fitting, order, environments), .. ListOrder(sameSchema, order, environments)];
     }
 
-    private static IEnumerable<ConnectionProfile> ListOrder(IEnumerable<ConnectionProfile> profiles, IReadOnlyList<string>? order) =>
-        ConnectionSearch.Group(profiles, order: order).SelectMany(g => g.Profiles);
+    private static IEnumerable<ConnectionProfile> ListOrder(IEnumerable<ConnectionProfile> profiles, IReadOnlyList<string>? order, ConnectionEnvironments? environments) =>
+        ConnectionSearch.Group(profiles, order: order, environments: environments).SelectMany(g => g.Profiles);
 
     private static LinkConnectionMatch Of(List<ConnectionProfile> fitting) => fitting.Count == 1 ? new(fitting[0], []) : new(null, fitting);
 }

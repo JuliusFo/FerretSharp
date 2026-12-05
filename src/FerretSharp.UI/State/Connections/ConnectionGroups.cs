@@ -33,7 +33,7 @@ public sealed class ConnectionGroups : IDisposable
 
     /// <summary>The groups with their connections in the user's order (<see cref="ConnectionSearch.Group"/>).</summary>
     public IReadOnlyList<ConnectionGroup> Of(IEnumerable<ConnectionProfile> profiles, string? query = null) =>
-        ConnectionSearch.Group(profiles, query, _state.Order);
+        ConnectionSearch.Group(profiles, query, _state.Order, _connections.Environments);
 
     /// <summary>The groups in the order the user gave them (<see cref="ConnectionSearch.Group"/> takes it).</summary>
     public IReadOnlyList<string> Order => _state.Order;

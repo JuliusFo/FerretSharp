@@ -39,21 +39,22 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(saved);
         var stored = saved.Profiles.FirstOrDefault(p => p.Id == open.Id);
-        return open with
+        var effective = open with
         {
             AgentAccess = Access(open, stored),
             AgentHiddenColumns = AgentHiddenColumns.Union(open.AgentHiddenColumns, stored?.AgentHiddenColumns),
             // Acting in the window (WP-99 M3) only while both allow it and the connection is released at all.
             AgentUi = open.AgentUi && stored?.AgentUi == true && Access(open, stored) != AgentAccess.Off,
-            // Saved as Prod while the session waits for reconnecting: the agent tools treat it as Prod at once (no
-            // run_select; E2E WP-99 M2).
-            Kind = stored?.Kind == ConnectionKind.Prod ? ConnectionKind.Prod : open.Kind,
         };
+
+        // Saved as production while the session waits for reconnecting: the agent tools treat it as production at once (no
+        // run_select; E2E WP-99 M2; WP-103: in the saved environment).
+        return stored is { IsProduction: true } && !open.IsProduction ? effective.InEnvironment(stored.Environment) : effective;
     }
 
     /// <summary>
     /// The lower of the open and the saved release: an open connection keeps the profile it connected with when the session
-    /// would change (kind, address, user – <see cref="ConnectionProfile.SessionDiffers"/>), but a release withdrawn in the
+    /// would change (kind, address, user – <see cref="ConnectionProfile.AppliesAtOnce"/>), but a release withdrawn in the
     /// dialog applies at once, also then, and a deleted connection is released no more (review WP-99).
     /// </summary>
     /// <remarks>

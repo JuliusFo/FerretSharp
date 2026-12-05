@@ -40,11 +40,11 @@ public sealed class AgentDiagnosticsToolsTests
         _load.ReadBlockingSessionsAsync(Arg.Any<CancellationToken>()).Returns([]);
     }
 
-    private async Task<ConnectionProfile> OpenAsync(AgentAccess access = AgentAccess.Data, ConnectionKind kind = ConnectionKind.Dev, string? hidden = null)
+    private async Task<ConnectionProfile> OpenAsync(AgentAccess access = AgentAccess.Data, ConnectionKind? kind = null, string? hidden = null)
     {
         var schema = new SchemaCache(FakeDatabase.Reader(), Owner);
         await schema.LoadAsync(Ct);
-        var profile = new ConnectionProfile(Guid.NewGuid(), "erp", kind, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
+        var profile = new ConnectionProfile(Guid.NewGuid(), "erp", kind ?? ConnectionKind.Dev, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
             AgentAccess: access, AgentHiddenColumns: hidden);
         _open.Add(new AgentConnection(profile, schema, "19.0", null, null, null, Diagnostics: _load));
         return profile;

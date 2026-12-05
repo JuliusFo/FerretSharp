@@ -148,24 +148,44 @@ public class ImportReaderTests
         Assert.Equal("Die Datei ist zu groß für eine Verbindungsdatei (mehr als 16 MB).", error.Message);
     }
 
+    /// <summary>
+    /// Review WP-103: a file's environments are only the ones its connections use, at most 100 – a file built with a million of
+    /// them hung the import (every row lists every environment). One left out is unresolved: production.
+    /// </summary>
+    [Fact]
+    public void A_file_brings_only_the_environments_its_connections_use_and_at_most_a_hundred()
+    {
+        var environments = Enumerable.Range(0, 101).Select(i => new ConnectionEnvironment(ConnectionKind.FromId($"env-{i:D3}"), $"E{i}")).ToList();
+        var profiles = environments.Select(e => new ConnectionProfile(Guid.NewGuid(), e.Name!, e.Kind, new HostPortAddress("h", 1521, e.Name!, null), "u", null, ReadOnly: false)).ToList();
+        var exported = FerretSharpConnections.Export(profiles, includeLocalPaths: false, ConnectionEnvironments.Default.With(environments));
+        var withUnused = exported.Replace("\"environments\": [", "\"environments\": [ { \"kind\": \"env-unused\", \"name\": \"Unused\" },", StringComparison.Ordinal);
+
+        var file = ReadContent(Utf8(withUnused));
+
+        Assert.NotEqual(exported, withUnused);
+        Assert.Equal(100, file.Environments!.Count);
+        Assert.DoesNotContain(file.Environments, e => e.Kind == ConnectionKind.FromId("env-unused"));
+        Assert.True(new ConnectionImportPlan(file, []).Rows.Single(r => r.Candidate.Name == "E100").ReadOnly);
+    }
+
     [Theory]
-    [InlineData("ERP Prod", ConnectionKind.Prod)]
-    [InlineData("erp_prd_01", ConnectionKind.Prod)]
-    [InlineData("Produktion Werk", ConnectionKind.Prod)]
-    [InlineData("Shop LIVE", ConnectionKind.Prod)]
-    [InlineData("Prod-Kopie für Test", ConnectionKind.Prod)]
-    [InlineData("ERP - Testsystem", ConnectionKind.Test)]
-    [InlineData("kasse-tst", ConnectionKind.Test)]
-    [InlineData("QS Abnahme", ConnectionKind.Test)]
-    [InlineData("Development", ConnectionKind.Dev)]
-    [InlineData("Entwicklung", ConnectionKind.Dev)]
-    [InlineData("erp_dev", ConnectionKind.Dev)]
-    [InlineData("ERPQS", ConnectionKind.Other)]
-    [InlineData("Device Hub", ConnectionKind.Other)]
-    [InlineData("nst10t", ConnectionKind.Other)]
-    [InlineData(null, ConnectionKind.Other)]
-    public void Kind_is_guessed_from_words_of_the_name(string? name, ConnectionKind expected) =>
-        Assert.Equal(expected, ConnectionKindGuess.FromName(name));
+    [InlineData("ERP Prod", "prod")]
+    [InlineData("erp_prd_01", "prod")]
+    [InlineData("Produktion Werk", "prod")]
+    [InlineData("Shop LIVE", "prod")]
+    [InlineData("Prod-Kopie für Test", "prod")]
+    [InlineData("ERP - Testsystem", "test")]
+    [InlineData("kasse-tst", "test")]
+    [InlineData("QS Abnahme", "test")]
+    [InlineData("Development", "dev")]
+    [InlineData("Entwicklung", "dev")]
+    [InlineData("erp_dev", "dev")]
+    [InlineData("ERPQS", "other")]
+    [InlineData("Device Hub", "other")]
+    [InlineData("nst10t", "other")]
+    [InlineData(null, "other")]
+    public void Kind_is_guessed_from_words_of_the_name(string? name, string expected) =>
+        Assert.Equal(ConnectionKind.FromId(expected), ConnectionKindGuess.FromName(name));
 
     [Theory]
     [InlineData("jdbc:oracle:thin:@//db01:1521/ORCLPDB", "db01", 1521, "ORCLPDB", null)]
@@ -182,4 +202,26 @@ public class ImportReaderTests
     [InlineData("jdbc:mysql://web-db:3306/web")]
     [InlineData("")]
     public void Other_URLs_are_not_read(string url) => Assert.Null(JdbcUrl.TryParse(url));
+
+    /// <summary>
+    /// WP-103: a guess from the name also finds the user's own environments (every word of the name or short label) – a
+    /// production one wins over a guessed Test, a plain one only over Other, and nothing replaces a Prod guess.
+    /// </summary>
+    [Theory]
+    [InlineData("ERP Abnahme", "env-abnahme")]
+    [InlineData("erp-abn-2", "env-abnahme")]
+    [InlineData("ERP Abnahme Test", "test")]
+    [InlineData("ERP Staging Test", "env-staging")]
+    [InlineData("ERP Prod Abnahme", "prod")]
+    [InlineData("ERP Sonstiges", "other")]
+    public void A_guess_finds_the_users_own_environments_too(string name, string expected)
+    {
+        var list = ConnectionEnvironments.Default.With(
+        [
+            new ConnectionEnvironment(ConnectionKind.FromId("env-abnahme"), "Abnahme", "ABN"),
+            new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", IsProduction: true),
+        ]);
+
+        Assert.Equal(ConnectionKind.FromId(expected), ConnectionKindGuess.Refine(ConnectionKindGuess.FromName(name), name, list));
+    }
 }

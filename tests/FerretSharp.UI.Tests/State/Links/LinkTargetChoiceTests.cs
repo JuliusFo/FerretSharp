@@ -8,8 +8,8 @@ namespace FerretSharp.UI.Tests.State;
 /// <summary>The connection a link opens on (ADR 0026 addendum): found, one of several, or one the user chooses from all.</summary>
 public sealed class LinkTargetChoiceTests
 {
-    private static ConnectionProfile Profile(string name, string host, string user = "erp", string? group = null, ConnectionKind kind = ConnectionKind.Test) =>
-        new(Guid.NewGuid(), name, kind, new HostPortAddress(host, 1521, "ORCLPDB", null), user, null, false, group);
+    private static ConnectionProfile Profile(string name, string host, string user = "erp", string? group = null, ConnectionKind? kind = null) =>
+        new(Guid.NewGuid(), name, kind ?? ConnectionKind.Test, new HostPortAddress(host, 1521, "ORCLPDB", null), user, null, false, group);
 
     private static readonly ConnectionProfile ErpTest = Profile("ERP Test", "db01", group: "ERP");
     private static readonly ConnectionProfile ErpProd = Profile("ERP Prod", "db02", group: "ERP", kind: ConnectionKind.Prod);

@@ -16,6 +16,13 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 
 - Several connections open at once, one shown: switch from DEV to PROD and back (<kbd>Alt</kbd>+<kbd>O</kbd>) without
   disconnecting – tabs, grids and open transactions stay as they were.
+- **Environments of your own**: next to Dev, Test, Prod and Other add Acceptance, Training or whatever your customers
+  run, with a name, short label and color, in the order you like (*Manage environments…* in the menu of the connections page or in the connection dialog). Production
+  is a check box of the environment: connections there are red, start read-only, keep values out of the log and ask
+  before commit and DDL – whatever the environment is called. Setting the check box protects open connections at once;
+  taking it away first names the connections that lose this protection and applies when they connect again. Exports
+  carry your environments along; an import matches one of the same name and check box with yours and never makes a
+  connection less protected than its source or the connection it replaces.
 - **Connection groups** to rename, merge, order and fold – drag a connection into another group – and a shortcut of your
   own per connection. A connection the VPN dropped can come back by itself (a setting, off by default): only when no
   uncommitted work would be lost, with pauses between the attempts and never after a refused login.

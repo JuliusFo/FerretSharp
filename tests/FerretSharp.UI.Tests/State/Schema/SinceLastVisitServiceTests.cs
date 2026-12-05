@@ -67,7 +67,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         if (_connections is null)
         {
             var store = Substitute.For<IConnectionStore>();
-            store.LoadAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyList<ConnectionProfile>)[_profile]);
+            store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([_profile]));
             var secrets = new InMemorySecretStore();
             secrets.SetPassword(_profile.Id, "pw");
             _connections = new ConnectionManager(store, secrets);

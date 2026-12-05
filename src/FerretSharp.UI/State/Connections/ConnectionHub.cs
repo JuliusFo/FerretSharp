@@ -46,7 +46,7 @@ public sealed class ConnectionScope : IAsyncDisposable
     /// <summary>The profile was saved again: what applies at once, applies (<see cref="ActiveConnection.UseSaved"/>).</summary>
     internal void UseSaved(ConnectionProfile saved)
     {
-        if (_openedWith is { } opened && opened.Id == saved.Id && !opened.SessionDiffers(saved))
+        if (_openedWith is { } opened && opened.Id == saved.Id && opened.AppliesAtOnce(saved))
         {
             _openedWith = saved;
         }

@@ -33,12 +33,20 @@ public sealed partial class AgentToolbox(
     /// <summary>The shortest text <see cref="SearchPlSqlAsync"/> searches for (a single letter matches every line).</summary>
     public const int MinSearchText = 3;
 
+    /// <summary>
+    /// What an agent reads as the environment: the name the user gave it, else the built-in one as before WP-103 (<c>Prod</c>);
+    /// <c>Unknown</c> for an id the list does not hold (it may come from an imported file, unchecked – review WP-103).
+    /// </summary>
+    private static string EnvironmentName(Connections.ConnectionEnvironment environment) =>
+        environment.Name ?? (environment.Kind.IsBuiltIn ? char.ToUpperInvariant(environment.Kind.Id[0]) + environment.Kind.Id[1..] : "Unknown");
+
     /// <summary>The connections an agent may use: open in the window and released.</summary>
     public IReadOnlyList<AgentConnectionInfo> ListConnections() =>
         [.. Released().Select(c => new AgentConnectionInfo(
-            c.Profile.Id, c.Profile.Name, c.Profile.Group, c.Profile.Kind.ToString(), c.Schema?.Owner ?? c.Profile.EffectiveSchema,
+            c.Profile.Id, c.Profile.Name, c.Profile.Group, EnvironmentName(c.Profile.Environment), c.Schema?.Owner ?? c.Profile.EffectiveSchema,
             c.Profile.AgentAccess, c.Schema is not null, c.ServerVersion, c.Mapping?.MappedEntityCount)
         {
+            Production = c.Profile.IsProduction,
             RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? RunSelectRefusal(c.Profile) is null : null,
             HiddenColumnPatterns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns).Count is > 0 and var n ? n : null,
             ActInWindow = c.Profile.AgentUi ? true : null,

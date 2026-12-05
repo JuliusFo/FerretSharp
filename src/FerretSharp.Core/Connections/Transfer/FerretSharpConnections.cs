@@ -21,13 +21,20 @@ public static class FerretSharpConnections
     /// the solution chosen for it, model file, script folder, TNS_ADMIN, audit template) – for moving to a new computer of one's own; left
     /// out when passing connections on to colleagues.
     /// </param>
-    public static string Export(IEnumerable<ConnectionProfile> profiles, bool includeLocalPaths)
+    /// <param name="environments">
+    /// This computer's environments (WP-103): the definitions of the own ones the connections use go along, so the importing
+    /// side knows their names, colors and production flags. Null = the default list.
+    /// </param>
+    public static string Export(IEnumerable<ConnectionProfile> profiles, bool includeLocalPaths, ConnectionEnvironments? environments = null)
     {
         var connections = profiles
             .Select(p => includeLocalPaths ? p : p.WithoutLocalPaths())
             .Select(p => p with { AgentAccess = AgentAccess.Off, AgentUi = false }) // released on this computer only (review WP-99)
             .ToList();
-        return JsonSerializer.Serialize(new ExportDocument(Format, ConnectionStore.CurrentVersion, connections), JsonFiles.Options);
+        var list = environments ?? ConnectionEnvironments.Default;
+        var used = connections.Select(p => p.Kind).Where(k => !k.IsBuiltIn).Distinct().Select(list.Of).ToList();
+        var (version, _) = ConnectionStore.VersionOf(connections, used);
+        return JsonSerializer.Serialize(new ExportDocument(Format, version, used.Count > 0 ? used : null, connections), JsonFiles.Options);
     }
 
     /// <summary>Whether a parsed JSON file is FerretSharp's: the marker, or connections with an <c>address</c>.</summary>
@@ -69,9 +76,16 @@ public static class FerretSharpConnections
             .Select(p => p with { Id = Guid.NewGuid() })
             .Select(p => new ImportCandidate(p.Name, p.Address.Display + (p.Address is TnsAliasAddress ? " (TNS)" : ""), p))
             .ToList();
-        return new ImportFile(ConnectionImportSource.FerretSharp, candidates);
+        // The definitions as a list would read them (built-in flags fixed, colors in the palette), only the ones the connections
+        // use – that also leaves out the default ones a connections.json of version 2 lists – and at most a list's worth (review
+        // WP-103: a file built with a million of them hung the import). One left out is unresolved: production, read-only.
+        var used = candidates.Select(c => c.Profile!.Kind).ToHashSet();
+        var environments = ConnectionEnvironments.From((document.Environments ?? []).Where(e => e is not null && used.Contains(e.Kind)).Take(ImportLimits.MaxEnvironments))
+            .All.Where(e => used.Contains(e.Kind)).ToList();
+        return new ImportFile(ConnectionImportSource.FerretSharp, candidates, Environments: environments);
     }
 
     /// <param name="Format">Null in a <c>connections.json</c>, <see cref="FerretSharpConnections.Format"/> in an export.</param>
-    private sealed record ExportDocument(string? Format, int Version, IReadOnlyList<ConnectionProfile>? Connections);
+    /// <param name="Environments">The own environments the connections use (WP-103); null in version 1.</param>
+    private sealed record ExportDocument(string? Format, int Version, IReadOnlyList<ConnectionEnvironment>? Environments, IReadOnlyList<ConnectionProfile>? Connections);
 }

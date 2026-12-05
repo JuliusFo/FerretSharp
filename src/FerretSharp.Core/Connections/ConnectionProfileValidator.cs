@@ -13,6 +13,7 @@ public static class ConnectionField
     public const string User = nameof(User);
     public const string ClrProject = nameof(ClrProject);
     public const string AgentHiddenColumns = nameof(AgentHiddenColumns);
+    public const string Environment = nameof(Environment);
 }
 
 public static class ConnectionProfileValidator

@@ -151,4 +151,25 @@
   <data name="Step_ReadingCachedSchema" xml:space="preserve">
     <value>Lese das Schema vom letzten Mal</value>
   </data>
+  <data name="EnvironmentOtherNeeded" xml:space="preserve">
+    <value>Die Umgebung „Sonstige“ lässt sich nicht löschen: Importierte Verbindungen ohne erkennbare Umgebung landen dort.</value>
+  </data>
+  <data name="EnvironmentStillUsed" xml:space="preserve">
+    <value>Eine Umgebung, die noch Verbindungen nutzen, lässt sich nicht löschen. Verschiebe sie vorher in eine andere Umgebung.</value>
+  </data>
+  <data name="EnvironmentNameMissing" xml:space="preserve">
+    <value>Jede eigene Umgebung braucht einen Namen.</value>
+  </data>
+  <data name="EnvironmentTooLong" xml:space="preserve">
+    <value>„{0}“: Ein Name hat höchstens {1} Zeichen, ein Kürzel höchstens {2}.</value>
+  </data>
+  <data name="EnvironmentNameTwice" xml:space="preserve">
+    <value>Zwei Umgebungen heißen „{0}“.</value>
+  </data>
+  <data name="EnvironmentMissing" xml:space="preserve">
+    <value>Wähle eine Umgebung: Diese steht nicht (mehr) in der Liste.</value>
+  </data>
+  <data name="EnvironmentWithoutName" xml:space="preserve">
+    <value>Umgebung ohne Namen</value>
+  </data>
 </root>

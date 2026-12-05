@@ -67,9 +67,9 @@
         @foreach (var target in targets)
         {
             var profile = target;
-            <button type="button" class="menu-chip conn kind-@profile.Kind.ToString().ToLowerInvariant()" @onclick="() => OpenInAsync(profile)"
+            <button type="button" class="menu-chip conn @ConnectionKindInfo.CssClass(profile)" @onclick="() => OpenInAsync(profile)"
                     title="@TextFormat.Format(SchemaViewText.ObjectMenu_OpenInTitle, ConnectionLabel.Of(profile, Settings.Current), Table.DisplayName)">
-                <span class="kind-badge">@ConnectionKindInfo.Short(profile.Kind)</span> @ConnectionLabel.Of(profile, Settings.Current)
+                <span class="kind-badge">@ConnectionKindInfo.Short(profile)</span> @ConnectionLabel.Of(profile, Settings.Current)
             </button>
         }
         @if (targets.Count == 0)

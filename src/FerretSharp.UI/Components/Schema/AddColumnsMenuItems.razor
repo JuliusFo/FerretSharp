@@ -14,7 +14,7 @@
 
 @{
     var targets = AddColumnsTargets.Of(Connections.Profiles, Active.Profile?.Id ?? Guid.Empty)
-        .Where(t => Filter?.Matches(ConnectionLabel.Of(t, Settings.Current), ConnectionKindInfo.Short(t.Kind)) != false).ToList();
+        .Where(t => Filter?.Matches(ConnectionLabel.Of(t, Settings.Current), ConnectionKindInfo.Short(t)) != false).ToList();
 }
 <div class="ctx-section">
     <div class="group-head-btn static" title="@SchemaViewText.Columns_CopyAddScriptTitle">
@@ -32,9 +32,9 @@
         @foreach (var target in targets)
         {
             var table = TargetTable(target);
-            <button type="button" class="menu-chip conn kind-@target.Kind.ToString().ToLowerInvariant()" aria-disabled="@(_reading ? "true" : null)" @onclick="() => OpenInAsync(target)"
+            <button type="button" class="menu-chip conn @ConnectionKindInfo.CssClass(target)" aria-disabled="@(_reading ? "true" : null)" @onclick="() => OpenInAsync(target)"
                     title="@TextFormat.Format(SchemaViewText.Columns_OpenAddScriptTitle, ConnectionLabel.Of(target, Settings.Current), $"{table.Owner}.{table.Name}")">
-                <span class="kind-badge">@ConnectionKindInfo.Short(target.Kind)</span> @ConnectionLabel.Of(target, Settings.Current)
+                <span class="kind-badge">@ConnectionKindInfo.Short(target)</span> @ConnectionLabel.Of(target, Settings.Current)
             </button>
         }
         @if (targets.Count == 0)

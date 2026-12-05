@@ -49,7 +49,7 @@ public sealed class AgentScriptToolsTests : IDisposable
         File.WriteAllText(path, text);
     }
 
-    private async Task OpenAsync(AgentAccess access = AgentAccess.Data, ConnectionKind kind = ConnectionKind.Dev, string? hidden = null)
+    private async Task OpenAsync(AgentAccess access = AgentAccess.Data, ConnectionKind? kind = null, string? hidden = null)
     {
         var service = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default);
         _library = new ScriptLibrary(service, Personal, watch: false);
@@ -63,7 +63,7 @@ public sealed class AgentScriptToolsTests : IDisposable
         reader.GetColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, IReadOnlyList<ColumnInfo>>());
         var schema = new SchemaCache(reader, Owner);
         await schema.LoadAsync(Ct);
-        var profile = new ConnectionProfile(Guid.NewGuid(), "erp", kind, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
+        var profile = new ConnectionProfile(Guid.NewGuid(), "erp", kind ?? ConnectionKind.Dev, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
             AgentAccess: access, AgentHiddenColumns: hidden);
         _open.Add(new AgentConnection(profile, schema, "19.0", null, null, null, _rows));
     }

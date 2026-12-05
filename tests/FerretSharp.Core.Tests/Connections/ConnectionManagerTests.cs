@@ -18,7 +18,7 @@ public class ConnectionManagerTests
     [Fact]
     public async Task Load_sorts_by_name_and_raises_changed()
     {
-        _store.LoadAsync(Arg.Any<CancellationToken>()).Returns([TestProfiles.HostPort("b"), TestProfiles.HostPort("A")]);
+        _store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([TestProfiles.HostPort("b"), TestProfiles.HostPort("A")]));
         var raised = 0;
         _manager.Changed += () => raised++;
 
@@ -50,7 +50,7 @@ public class ConnectionManagerTests
         await Assert.ThrowsAsync<IOException>(() => _manager.DeleteAsync(Guid.NewGuid(), Ct));
 
         Assert.StartsWith("Die Verbindungsdatei ließ sich beim Start nicht lesen", saved.Message);
-        await _store.DidNotReceive().SaveAsync(Arg.Any<IReadOnlyList<ConnectionProfile>>(), Arg.Any<CancellationToken>());
+        await _store.DidNotReceive().SaveAsync(Arg.Any<ConnectionsFile>(), Arg.Any<CancellationToken>());
         Assert.Empty(_manager.Profiles);
     }
 
@@ -62,7 +62,7 @@ public class ConnectionManagerTests
         await _manager.SaveAsync(profile, "s3cret", Ct);
 
         await _store.Received(1).SaveAsync(
-            Arg.Is<IReadOnlyList<ConnectionProfile>>(l => l.Count == 1 && l[0] == profile), Arg.Any<CancellationToken>());
+            Arg.Is<ConnectionsFile>(f => f.Profiles.Count == 1 && f.Profiles[0] == profile), Arg.Any<CancellationToken>());
         Assert.Equal("s3cret", _secrets.GetPassword(profile.Id));
         Assert.True(_manager.HasPassword(profile.Id));
     }
@@ -86,7 +86,7 @@ public class ConnectionManagerTests
 
         await Assert.ThrowsAsync<ArgumentException>(() => _manager.SaveAsync(profile, "pw", Ct));
 
-        await _store.DidNotReceive().SaveAsync(Arg.Any<IReadOnlyList<ConnectionProfile>>(), Arg.Any<CancellationToken>());
+        await _store.DidNotReceive().SaveAsync(Arg.Any<ConnectionsFile>(), Arg.Any<CancellationToken>());
         Assert.Empty(_secrets.Passwords);
     }
 
@@ -102,7 +102,7 @@ public class ConnectionManagerTests
         await _manager.SetScriptFolderAsync(Guid.NewGuid(), @"C:\anders", Ct); // gone: nothing
 
         Assert.Equal(@"C:\Repos\Erp\db", Assert.Single(_manager.Profiles).ScriptFolder);
-        await _store.Received(1).SaveAsync(Arg.Any<IReadOnlyList<ConnectionProfile>>(), Arg.Any<CancellationToken>());
+        await _store.Received(1).SaveAsync(Arg.Any<ConnectionsFile>(), Arg.Any<CancellationToken>());
         Assert.Equal("pw", _secrets.GetPassword(profile.Id));
     }
 
@@ -132,7 +132,7 @@ public class ConnectionManagerTests
         await _manager.SaveManyAsync([replaced with { Name = "New name" }, TestProfiles.Tns()], Ct);
 
         Assert.Equal(["Kept", "New name", "Prod ERP"], _manager.Profiles.Select(p => p.Name));
-        await _store.Received(1).SaveAsync(Arg.Any<IReadOnlyList<ConnectionProfile>>(), Arg.Any<CancellationToken>());
+        await _store.Received(1).SaveAsync(Arg.Any<ConnectionsFile>(), Arg.Any<CancellationToken>());
         Assert.Equal(1, raised);
         Assert.Equal("pw-replaced", _manager.GetPassword(replaced.Id));
     }
@@ -142,7 +142,7 @@ public class ConnectionManagerTests
     {
         await Assert.ThrowsAsync<ArgumentException>(() => _manager.SaveManyAsync([TestProfiles.HostPort(), TestProfiles.HostPort() with { User = "" }], Ct));
 
-        await _store.DidNotReceive().SaveAsync(Arg.Any<IReadOnlyList<ConnectionProfile>>(), Arg.Any<CancellationToken>());
+        await _store.DidNotReceive().SaveAsync(Arg.Any<ConnectionsFile>(), Arg.Any<CancellationToken>());
         Assert.Empty(_manager.Profiles);
     }
 
@@ -165,5 +165,51 @@ public class ConnectionManagerTests
         Assert.Equal("saved", _secrets.GetPassword(profile.Id));
         await _manager.DeleteAsync(profile.Id, Ct);
         Assert.False(_manager.HasPassword(profile.Id));
+    }
+
+    /// <summary>WP-103: the list is saved with the connections, which then follow it; the window hears of it.</summary>
+    [Fact]
+    public async Task Saving_the_environments_resolves_every_connection_in_them()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", "STG", 3);
+        _store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile(
+            [TestProfiles.HostPort("A") with { Kind = staging.Kind }], [.. ConnectionEnvironments.Default.All, staging with { IsProduction = true }]));
+        await _manager.LoadAsync(Ct);
+        Assert.True(Assert.Single(_manager.Profiles).IsProduction);
+        var raised = 0;
+        _manager.Changed += () => raised++;
+
+        await _manager.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging], Ct);
+
+        Assert.Equal(1, raised);
+        Assert.Equal(staging, Assert.Single(_manager.Profiles).Environment);
+        Assert.Equal(staging, _manager.Environments.Of(staging.Kind));
+        await _store.Received(1).SaveAsync(Arg.Is<ConnectionsFile>(f => f.Environments!.Contains(staging) && f.Profiles.Count == 1), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_environment_connections_use_cannot_go()
+    {
+        await _manager.SaveAsync(TestProfiles.HostPort(), null, Ct);
+        _store.ClearReceivedCalls();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _manager.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All.Where(e => e.Kind != ConnectionKind.Test)], Ct));
+
+        await _store.DidNotReceive().SaveAsync(Arg.Any<ConnectionsFile>(), Arg.Any<CancellationToken>());
+        Assert.True(_manager.Environments.IsDefault);
+    }
+
+    /// <summary>WP-103: saving a connection writes the list along and resolves the connection in it.</summary>
+    [Fact]
+    public async Task Saving_a_connection_keeps_the_list_and_resolves_it()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging");
+        await _manager.SaveEnvironmentsAsync([staging, .. ConnectionEnvironments.Default.All], Ct);
+
+        await _manager.SaveAsync(TestProfiles.HostPort() with { Kind = staging.Kind }, null, Ct);
+
+        Assert.False(Assert.Single(_manager.Profiles).IsProduction);
+        await _store.Received().SaveAsync(Arg.Is<ConnectionsFile>(f => f.Environments![0] == staging), Arg.Any<CancellationToken>());
     }
 }

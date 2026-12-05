@@ -47,10 +47,13 @@ public sealed partial class WorkspaceLifecycle
 
     /// <summary>
     /// "Reconnect" after the connection was lost: its transactions are gone, nothing left to confirm. Its old
-    /// sessions and workspace tabs are dropped; the workspaces are restored from what was saved.
+    /// sessions and workspace tabs are dropped; the workspaces are restored from what was saved. Connects with the profile as
+    /// saved, like <see cref="ReconnectInPlaceAsync"/>: the banner holds the one of the lost session, and a change the session
+    /// waited for (environment, read-only) would wait on (review WP-103).
     /// </summary>
     public void Reconnect(ConnectionProfile profile)
     {
+        profile = connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile;
         if (hub.Find(profile.Id) is not { } scope)
         {
             shell.Connect(profile);
