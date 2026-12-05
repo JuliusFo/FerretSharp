@@ -24,3 +24,15 @@ Das Projekt des Nutzers ist DB-first von Hand: erst die Tabelle ändern, dann En
 - `git status` läuft mit `core.fsmonitor=false` (die Konfiguration eines Repositories könnte dafür ein Programm nennen), `GIT_OPTIONAL_LOCKS=0` und Zeitlimit; fehlt git, sagt die Vorschau, dass diese Prüfung entfällt.
 - Namen aus der Datenbank gelangen nur über `CSharpCode.String`/`CSharpCode.Identifier` bzw. die Prüfung der Modelldatei (`ModelFileCheck`) in den Code; der Syntax-Check nach der Änderung ist eine zweite Sicherung.
 - Die App wird um die Roslyn-Assemblies größer (Satelliten nur en/de).
+
+## Nachtrag WP-104 (2026-12-05): der Unterschied Modell ↔ Datenbank als Quelle
+
+Entschieden vom Nutzer (2026-12-05, Protokoll `docs/work-packages/wp-104-table-to-code.md`):
+
+- **Quelle ist der Unterschied, nicht der Entwurf.** Neben dem Designer (der Umbenennungen sicher aus seinem Entwurf kennt) baut `ModelDrift` aus dem Abgleich (`ClrModelMapping.Issues`, `ColumnTypeCheck`) dieselben `ColumnChange`s, die `EntityCodeChanges.Plan` bekommt – egal, ob die Tabelle im SQL-Editor, im Schema-Vergleich, per Migration oder von Kollegen geändert wurde. Scan, Vorschau, Arbeits-Klon und Schreiben bleiben wie oben.
+- **Die Richtung ist offen:** Ein Unterschied kann heißen „DB ist weiter“ oder „DB ist hinter dem Code“. Deshalb je Unterschied ein Häkchen; vorgewählt sind Hinzufügen, Facetten, Typ und ein eindeutiges Umbenennen-Paar, Entfernen nie.
+- **Umbenennen ohne Designer** ist ein Paar „Property ohne Spalte“ + „Spalte ohne Property“; es zählt, wenn Typ, Länge und Stellen passen (NULL darf abweichen, die Facette kommt dann mit) und jede Seite genau einen Kandidaten hat. Sonst wählt der Nutzer in der Zeile „umbenannt zu …“.
+- **Umbenennen schreibt nur den Spaltennamen** (`HasColumnName` bzw. `[Column]`, wie die Entity es hält; nichts, wenn die Namenskonvention den neuen Namen schon trifft). Die Property behält ihren Namen – Verwendungen umzubenennen braucht ein semantisches Modell, das der Core nicht hat; die Vorschau nennt Ctrl+R, R in Visual Studio. Das gilt jetzt auch im Designer (erste Stufe: nur Hinweis).
+- **Typwechsel ersetzt den C#-Typ**, wenn weder Konverter noch Enum-Mapping ihn bestimmen (Typ wie `EntityCode.PropertyFor`, Initialisierer und nicht mehr passende Längen-/Stellen-Angaben fallen weg, `HasColumnType` nur als Hinweis). Mit Konverter, Enum oder Schatten-Property nur ein Hinweis. Verwendungen, die nicht mehr passen, meldet der Build des Nutzers.
+- **Mehrere Entities auf einer Tabelle:** geschrieben wird nur in die führende (`EntityOf`), die anderen nennt die Vorschau.
+- Vorschlag (nicht bestätigt): Typ-Hinweise, die keine Fehler sind (Zeitzone, RAW-Länge), ergeben keine Zeile; Facetten-Zeilen nur, wenn sich im Code eine Zahl ändern würde.

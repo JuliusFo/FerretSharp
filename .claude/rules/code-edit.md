@@ -6,7 +6,7 @@ paths:
   - "tests/FerretSharp.Core.Tests/ClrModel/CodeEdit/**"
 ---
 
-# Designer-Änderungen ins C#-Projekt (WP-41, ADR 0050)
+# Designer- und Tabellenänderungen ins C#-Projekt (WP-41, WP-104, ADR 0050)
 
 Das C#-Modell und der ModelHost: `clr-model.md`; Arbeits-Klone und Index: `code-usage.md`.
 
@@ -22,3 +22,5 @@ Das C#-Modell und der ModelHost: `clr-model.md`; Arbeits-Klone und Index: `code-
 - **Nicht doppelt schreiben:** Eine geschriebene, noch nicht gebaute Property steht in der Klasse, aber nicht im Modell – `Add` prüft beides. Die Ansicht plant nach dem Schreiben nicht von selbst neu (das neu geladene Modell nach dem Build löschte sonst das Ergebnis).
 - Ein kopiertes `DbSet` tauscht den Entity-Typ auch im Rumpf (`=> Set<Kunde>()`), nicht nur im Typargument.
 - Tests schreiben ihre Erwartungen mit `\n` (`ReplaceLineEndings("\n")` auf Raw-Strings): Ein Checkout mit CRLF ändert sonst die Literale der Testdatei.
+- **Eine Spanne nur einmal anfassen:** Initialisierer entfernen und an derselben Stelle neu einfügen sind zwei Spannen mit gleichem Start und gelten als überlappend – der Plan schreibt dann nichts. Ein einziges `Replace` (`Retype`, WP-104).
+- **Der Unterschied Modell ↔ DB (`ModelDrift`) vergleicht die Spalte, wie das Modell sie sieht** (`ColumnNullable ?? Nullable`, konfigurierte Länge/Stellen) mit `ColumnChanges.FacetsDiffer`, nicht die Meldungen von `ColumnTypeCheck`: Die nennen auch Hinweise (BYTE-Semantik, Zeitzone, RAW-Länge), bei denen sich im Code keine Zahl ändert – eine Zeile dafür schriebe nichts. Ein Umbenennen-Paar ignoriert beim Vergleich nur NULL (Entscheidung des Nutzers, WP-104).

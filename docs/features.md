@@ -351,7 +351,8 @@ changes, and a new build is picked up automatically:
   the model or only in the database, and columns no code uses. Tiles with the counts, sections that fold, and what to do
   about each entry: create the entity or the constraint, copy the property or navigation code, or mark a table as meant
   to have no entity – in a file you can share through your repository (audit tables are left out by themselves).
-  Computed from what is loaded: no query of its own.
+  Tables whose model differs have *Bring into project…* next to their entries. Computed from what is loaded: no query of
+  its own.
 - **Usage in the code**: per column, the methods of your solution that read or write its property or query the table,
   read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked, and the
   designer warns before dropping a column the code still uses. Uses open in your *work clone* of the connection group.
@@ -362,7 +363,17 @@ changes, and a new build is picked up automatically:
   your project configures, a dropped column takes its property with it. A table without entity becomes new files where
   your entities and configurations lie, with its `DbSet` and registration. Each file is shown as a diff first and written
   only into the *work clone* of the connection group, never into the linked clone of a connection – nothing is built or
-  committed.
+  committed. A rename writes the new column name (`HasColumnName` or `[Column]`, as the entity does it) and keeps the
+  property's name – rename it with its uses in Visual Studio; a changed type replaces the property's C# type unless a
+  converter or an enum mapping decides it.
+- **Table changes into your project**: no matter where a table changed – SQL editor, schema compare, a migration, a
+  colleague –, its *Columns* view shows a bar when your C# model differs from it, and *Bring into project…* opens the
+  same diff preview, built from the difference: a column without property, a property without column, a length,
+  precision or NULL that differs, a type that does not fit. Each difference has a check box – adding, facets and type
+  are on, removing a property never, since the database may just be behind your code. A property without column and a
+  new column of matching type are offered as a rename; when more columns fit, you pick one. After DDL the status bar
+  names the tables whose model differs in a new way, each with a link to its preview. Entities on views count too; with
+  several entities on one table, the leading one is written and the others are named.
 - **Model file**: can't build the project (packages from a private feed)? A colleague exports the model as a file, and
   you link that instead – names, enums and relationships without a build and without running the project's code.
 - **App statements**: attach to your app while it runs (debugging in Visual Studio, `dotnet run`) – no code change – and
