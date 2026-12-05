@@ -96,19 +96,22 @@ public sealed partial class WorkspaceLifecycle
         shell.NotifyChanged();
         return new SchemaRefreshResult(null, drifted, stale, remapped.Error)
         {
-            Links = [.. drifted.Take(SchemaRefreshResult.MaxNamed)
+            // Into a linked project only: a model file cannot be written into (review WP-104) – the notice still names the tables.
+            Links = scope.Models.State.Link is null ? [] : [.. drifted.Take(SchemaRefreshResult.MaxNamed)
                 .Select(table => new NoticeLink(table.Name, ShellText.Schema_NewModelDriftLink, () => OpenModelDrift(scope, workspaceId, table)))],
         };
     }
 
     /// <summary>
     /// The mapped tables with a difference to the C# model they did not have before. A table whose designer change is not yet
-    /// written is left out: its "Columns" view shows that change already (decision of the user, WP-104).
+    /// written is left out: its "Columns" view shows that change already (decision of the user, WP-104) – unless the runs
+    /// changed no column (an index, a comment; review WP-104).
     /// </summary>
     private List<TableSummary> NewModelDrift(ConnectionScope scope, ClrModelMapping mapping, IReadOnlyDictionary<TableRef, IReadOnlySet<string>> before)
     {
         var designed = shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id).SelectMany(w => w.TableTabs)
-            .Where(t => t.CodeChange is CodeChangeRequest.ForTable { Written: false }).Select(t => t.Table.Ref).ToHashSet();
+            .Where(t => t.CodeChange is CodeChangeRequest.ForTable { Written: false } designed && designed.ChangesColumns(mapping.ColumnsOf(t.Table.Ref)))
+            .Select(t => t.Table.Ref).ToHashSet();
         return [.. ModelDrift.NewIn(before, ModelDrift.KeysOf(mapping)).Where(t => !designed.Contains(t))
             .Select(t => mapping.EntityOf(t)!.Table).OrderBy(t => t.Name, StringComparer.Ordinal)];
     }
@@ -122,7 +125,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         hub.ShowWorkspace(scope, target);
-        shell.OpenModelDrift(target, table);
+        shell.OpenModelDrift(target, table, scope.Models.Mapping?.ColumnsOf(table.Ref) ?? []);
     }
 
     /// <summary>

@@ -1087,10 +1087,10 @@
     <comment>{0} = rank</comment>
   </data>
   <data name="Report_IntoProject" xml:space="preserve">
-    <value>Bring into project…</value>
+    <value>Into project…</value>
     <comment>Report action: opens the table's preview of the changes for the C# project (WP-104)</comment>
   </data>
   <data name="Report_IntoProjectTitle" xml:space="preserve">
-    <value>Bring entity and configuration in line with the table – the Columns view with the preview</value>
+    <value>Bring into project: entity and configuration in line with the table – the Columns view with the preview</value>
   </data>
 </root>

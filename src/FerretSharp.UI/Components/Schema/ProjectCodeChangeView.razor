@@ -59,7 +59,8 @@
                         {
                             <label class="drift-rename">
                                 <span class="muted">@SchemaViewText.Drift_RenamedTo</span>
-                                <select class="field mono" value="@(row.Kind == DriftKind.Rename ? row.Column!.Name : "")" disabled="@(change?.Stage == CodeChangeStage.Writing)"
+                                @* keyed by its options: another list of free columns must not keep the old selection shown (review WP-104) *@
+                                <select class="field mono" @key="string.Join('|', free.Select(c => c.Name))" value="@(row.Kind == DriftKind.Rename ? row.Column!.Name : "")" disabled="@(change?.Stage == CodeChangeStage.Writing)"
                                         @onchange="e => ChooseAsync(drifted with { Choice = drifted.Choice.Rename(row.Property!.Name, e.Value is string { Length: > 0 } column ? column : null) })">
                                     <option value="">—</option>
                                     @foreach (var column in free)

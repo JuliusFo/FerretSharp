@@ -232,12 +232,23 @@ public sealed class ModelDrift
     /// For each mapped table its differences as keys (<c>add|FAX</c>): after DDL, a table with a key it did not have before
     /// has new differences (decision of the user: old ones of the model report do not count).
     /// </summary>
-    public static IReadOnlyDictionary<TableRef, IReadOnlySet<string>> KeysOf(ClrModelMapping? mapping)
+    public static IReadOnlyDictionary<TableRef, IReadOnlySet<string>> KeysOf(ClrModelMapping? mapping) =>
+        AllOf(mapping).ToDictionary(d => d.Key, d =>
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            ids.UnionWith(d.Value.Unmapped.Select(c => $"add|{c.Name}"));
+            ids.UnionWith(d.Value.Orphans.Select(p => $"remove|{p.Name}"));
+            ids.UnionWith(d.Value.Mismatched.Select(m => $"{m.Kind}|{m.Property.Name}|{m.Detail}"));
+            return (IReadOnlySet<string>)ids;
+        });
+
+    /// <summary>The mapped tables with at least one difference, each with its drift (the model report's buttons).</summary>
+    public static IReadOnlyDictionary<TableRef, ModelDrift> AllOf(ClrModelMapping? mapping)
     {
-        var keys = new Dictionary<TableRef, IReadOnlySet<string>>();
+        var drifts = new Dictionary<TableRef, ModelDrift>();
         if (mapping is null)
         {
-            return keys;
+            return drifts;
         }
 
         // Grouped once: a search through all issues per table was ~1–2 million comparisons per refresh at 425 tables (review WP-104).
@@ -245,20 +256,35 @@ public sealed class ModelDrift
         var mismatches = mapping.ColumnMismatches.ToLookup(m => m.Table.Ref);
         foreach (var table in mapping.Entities.Select(e => e.Table.Ref).Distinct())
         {
-            if (Of(mapping, table, issues[table], mismatches[table]) is { } drift)
+            if (Of(mapping, table, issues[table], mismatches[table]) is { } drift && drift.Unmapped.Count + drift.Orphans.Count + drift.Mismatched.Count > 0)
             {
-                var ids = new HashSet<string>(StringComparer.Ordinal);
-                ids.UnionWith(drift.Unmapped.Select(c => $"add|{c.Name}"));
-                ids.UnionWith(drift.Orphans.Select(p => $"remove|{p.Name}"));
-                ids.UnionWith(drift.Mismatched.Select(m => $"{m.Kind}|{m.Property.Name}|{m.Detail}"));
-                if (ids.Count > 0)
-                {
-                    keys[table] = ids;
-                }
+                drifts[table] = drift;
             }
         }
 
-        return keys;
+        return drifts;
+    }
+
+    /// <summary>
+    /// The preview has a row for this mismatch of the model report: a property of the leading entity whose difference changes
+    /// code – not a mere hint (BYTE semantics, a time zone) nor another entity of the table (review WP-104).
+    /// </summary>
+    public bool Treats(ColumnMismatch mismatch)
+    {
+        ArgumentNullException.ThrowIfNull(mismatch);
+        return mismatch.Entity == Entity.Entity && Mismatched.Any(m => m.Property == mismatch.Property);
+    }
+
+    /// <summary>The preview has a row for this issue of the model report: a column without property, a property of the leading entity without column.</summary>
+    public bool Treats(MappingIssue issue)
+    {
+        ArgumentNullException.ThrowIfNull(issue);
+        return issue.Kind switch
+        {
+            MappingIssueKind.ColumnWithoutProperty => Unmapped.Any(c => c.Name == issue.Column),
+            MappingIssueKind.PropertyWithoutColumn => issue.Entity == Entity.Entity.Name && Orphans.Any(p => p.Name == issue.Property),
+            _ => false,
+        };
     }
 
     /// <summary>The tables that have a difference now that they did not have before, in the order of <paramref name="after"/>.</summary>

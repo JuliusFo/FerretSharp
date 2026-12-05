@@ -297,6 +297,27 @@ public sealed class ModelDriftTests
         Assert.Equal(["Adresse"], drift.OtherEntities);
     }
 
+    /// <summary>
+    /// Review WP-104, K10: the model report offered the preview at every row of a table with a difference – also at a mere hint
+    /// and at another entity's property, which the preview does not show.
+    /// </summary>
+    [Fact]
+    public async Task The_report_offers_the_preview_only_at_what_the_preview_shows()
+    {
+        var adresse = new EntityExport("Shop.Adresse", "Shop.Adresse", true, null, "KUNDEN", null, null, null,
+            [new("Strasse", "string", true, false, "STRASSE", null, null, null, false, null)], [], []);
+        // NAME counts bytes, the model 100 characters: a hint; KUNDE_ID no longer fits an int: a row.
+        var columns = Columns(c => c.Name switch { "NAME" => c with { CharSemantics = false }, "KUNDE_ID" => c with { Precision = 12 }, _ => c });
+        var mapping = await MappingAsync(kunden: columns, extra: [adresse],
+            kunde: k => k with { Properties = [.. k.Properties.Select(p => p.Name == "Name" ? p with { MaxLength = 100 } : p)] });
+
+        var drift = ModelDrift.AllOf(mapping)[Kunden.Table.Ref];
+
+        Assert.True(drift.Treats(mapping.ColumnMismatches.First(m => m.Property.Name == "KundeId")));
+        Assert.False(drift.Treats(mapping.ColumnMismatches.First(m => m.Property.Name == "Name")));
+        Assert.False(drift.Treats(mapping.Issues.Single(i => i is { Kind: MappingIssueKind.PropertyWithoutColumn, Property: "Strasse" })));
+    }
+
     [Fact]
     public async Task New_differences_after_DDL_name_the_table_old_ones_do_not()
     {

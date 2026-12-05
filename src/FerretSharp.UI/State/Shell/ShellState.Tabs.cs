@@ -482,9 +482,10 @@ public sealed partial class ShellState
     /// <summary>
     /// The "Columns" view of <paramref name="table"/> in the workspace <paramref name="workspaceId"/> with the preview that brings
     /// the C# model in line with it (WP-104: the notice after DDL, the model report). A designer change not yet written stays –
-    /// it knows its renames for sure. Null if the workspace is gone.
+    /// it knows its renames for sure – if it changed columns of the table as it is now (<paramref name="columns"/>; review
+    /// WP-104). Null if the workspace is gone.
     /// </summary>
-    public TableTab? OpenModelDrift(Guid workspaceId, TableSummary table)
+    public TableTab? OpenModelDrift(Guid workspaceId, TableSummary table, IReadOnlyList<ColumnInfo> columns)
     {
         if (OpenTableIn(workspaceId, table) is not { } tab)
         {
@@ -494,7 +495,7 @@ public sealed partial class ShellState
         Set(() =>
         {
             tab.Mode = TabMode.Structure;
-            if (tab.CodeChange is not CodeChangeRequest.ForTable { Written: false })
+            if (tab.CodeChange is not CodeChangeRequest.ForTable { Written: false } designed || !designed.ChangesColumns(columns))
             {
                 tab.CodeChange = new CodeChangeRequest.ForDrift(table.Ref, Core.ClrModel.DriftChoice.Default);
             }

@@ -919,9 +919,9 @@
     <value>Rang {0} nach Wertung, gleichauf mit einem anderen Kandidaten: Die Wertung entscheidet nicht zwischen ihnen</value>
   </data>
   <data name="Report_IntoProject" xml:space="preserve">
-    <value>Ins Projekt übernehmen…</value>
+    <value>Ins Projekt…</value>
   </data>
   <data name="Report_IntoProjectTitle" xml:space="preserve">
-    <value>Entity und Konfiguration an die Tabelle angleichen – Spaltenansicht mit der Vorschau</value>
+    <value>Ins Projekt übernehmen: Entity und Konfiguration an die Tabelle angleichen – Spaltenansicht mit der Vorschau</value>
   </data>
 </root>

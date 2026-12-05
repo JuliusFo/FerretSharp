@@ -42,7 +42,7 @@ else
                     <td class="mono">@mismatch.Column.DisplayType@(mismatch.Column.Nullable ? "" : " NOT NULL")</td>
                     <td>@mismatch.Message</td>
                     <td class="acts">
-                        @if (DriftTables?.Contains(mismatch.Table.Ref) == true)
+                        @if (Drifts?.GetValueOrDefault(mismatch.Table.Ref)?.Treats(mismatch) == true)
                         {
                             <button class="report-act" title="@ModelViewText.Report_IntoProjectTitle" @onclick="() => OnIntoProject.InvokeAsync(mismatch.Table)">@ModelViewText.Report_IntoProject</button>
                         }
@@ -67,7 +67,7 @@ else
 
     /// <summary>The tables whose C# model differs (WP-104); null without a linked project – nothing can be written then.</summary>
     [Parameter]
-    public IReadOnlySet<TableRef>? DriftTables { get; set; }
+    public IReadOnlyDictionary<TableRef, ModelDrift>? Drifts { get; set; }
 
     /// <summary>Opens the table's "Columns" view with the preview that brings the model in line with it (WP-104).</summary>
     [Parameter]

@@ -228,16 +228,7 @@ public sealed class SchemaRefreshTests
         {
             Columns = [.. app.KundenDetails.Columns, new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)],
         };
-        using var folder = new TestFolder();
-        var file = folder.Combine("shop.ferretmodel.json");
-        var model = new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
-        [
-            new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
-                [new("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], "Kunden"),
-        ]);
-        await ModelFile.WriteAsync(file, model, new ModelFileOrigin("Shop", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
-        var scope = await app.OpenAsync(TestApp.Profile("Test") with { ClrModelFile = file });
-        await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the model file is loaded");
+        var scope = await app.OpenWithProjectAsync(KundeModel);
         var workspace = app.WorkspaceOf(scope);
 
         var old = await app.Lifecycle.RefreshSchemaAsync(scope, workspace.WorkspaceId); // NAME without property: there before
@@ -265,5 +256,49 @@ public sealed class SchemaRefreshTests
             Columns = [.. app.KundenDetails.Columns, new ColumnInfo("MOBIL", "VARCHAR2", 30, true, null, null, true, false, null, 4)],
         };
         Assert.Empty((await app.Lifecycle.RefreshSchemaAsync(scope, workspace.WorkspaceId)).NewModelDrift);
+
+        // Review WP-104, M4: a designer run that changed only an index or a comment leaves a request without column changes –
+        // it hid the table from the notice, and the link kept it instead of opening the preview.
+        app.KundenDetails = app.KundenDetails with
+        {
+            Columns = [.. app.KundenDetails.Columns, new ColumnInfo("TELEFON", "VARCHAR2", 30, true, null, null, true, false, null, 5)],
+        };
+        tab.CodeChange = new CodeChangeRequest.ForTable(app.KundenDetails, [], new Dictionary<string, string>());
+        var indexOnly = await app.Lifecycle.RefreshSchemaAsync(scope, workspace.WorkspaceId);
+
+        Assert.Equal(["KUNDEN"], indexOnly.NewModelDrift.Select(t => t.Name));
+        Assert.Single(indexOnly.Links).Open();
+        Assert.Equal(new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default), tab.CodeChange);
     }
+
+    /// <summary>
+    /// Review WP-104, K9: with only a model file nothing can be written into a project – the notice names the tables, without
+    /// links to the preview.
+    /// </summary>
+    [Fact]
+    public async Task With_only_a_model_file_new_differences_are_named_without_links()
+    {
+        await using var app = new TestApp();
+        using var folder = new TestFolder();
+        var file = folder.Combine("shop.ferretmodel.json");
+        await ModelFile.WriteAsync(file, KundeModel, new ModelFileOrigin("Shop", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+        var scope = await app.OpenAsync(TestApp.Profile("Test") with { ClrModelFile = file });
+        await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the model file is loaded");
+
+        app.KundenDetails = app.KundenDetails with
+        {
+            Columns = [.. app.KundenDetails.Columns, new ColumnInfo("FAX", "VARCHAR2", 30, true, null, null, true, false, null, 3)],
+        };
+        var added = await app.Lifecycle.RefreshSchemaAsync(scope, app.WorkspaceOf(scope).WorkspaceId);
+
+        Assert.Equal(["KUNDEN"], added.NewModelDrift.Select(t => t.Name));
+        Assert.Empty(added.Links);
+    }
+
+    /// <summary>KUNDEN with only the property Id.</summary>
+    private static readonly ModelExport KundeModel = new(1, "8.0.0", "Shop.Ctx", "options", null,
+    [
+        new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+            [new("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], "Kunden"),
+    ]);
 }

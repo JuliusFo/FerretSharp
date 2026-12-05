@@ -19,6 +19,13 @@ public abstract record CodeChangeRequest
         /// <summary>Computed on each call – a record copy (<c>with</c>) must not keep the changes of other columns.</summary>
         public IReadOnlyList<ColumnChange> Changes => ColumnChanges.Of(Before, After, Renames);
 
+        /// <summary>
+        /// Whether the runs changed columns of the table as it is now (<paramref name="current"/>): a run that changed only an
+        /// index or a comment leaves a request without changes, which must not hide the drift's bar, notice or preview
+        /// (review WP-104).
+        /// </summary>
+        public bool ChangesColumns(IReadOnlyList<ColumnInfo> current) => (this with { After = current }).Changes.Count > 0;
+
         /// <summary>The preview of a draft that has not run.</summary>
         public static ForTable OfDraft(TableDetails before, TableDraft draft) => new(before, ColumnChanges.After(draft), ColumnChanges.RenamesOf(draft));
 

@@ -76,22 +76,26 @@
     {
         <AuditStatusLine Details="Details" OnOpen="() => (_editing, _startWithAudit) = (true, true)" />
     }
-    @if (Tab is not null && mapping is not null && entity is not null && Tab.CodeChange is null or CodeChangeRequest.ForDrift
-         && ModelDrift.Of(mapping, Details.Table.Ref) is { Count: > 0 } drift)
+    @if (Tab is not null && mapping is not null && entity is not null && Models.State.Link is not null
+         && (Tab.CodeChange is not CodeChangeRequest.ForTable designed || !designed.ChangesColumns(Details.Columns)))
     {
-        @* WP-104: the model brought in line with the table, whatever changed it *@
-        @if (Tab.CodeChange is CodeChangeRequest.ForDrift drifted)
+        @* WP-104: the model brought in line with the table, whatever changed it – only into a linked project (a model file
+           cannot be written into), and not over a designer change that changed columns (review WP-104) *@
+        @if (ModelDrift.Of(mapping, Details.Table.Ref) is { Count: > 0 } drift)
         {
-            <ProjectCodeChangeView Request="drifted" OnDismiss="() => Tab.CodeChange = null" OnRequestChanged="request => Tab.CodeChange = request" />
-        }
-        else
-        {
-            <div class="model-drift-bar">
-                @Icons.Warning
-                <span>@TextFormat.Format(SchemaViewText.Drift_Bar, drift.Count)</span>
-                <button type="button" class="link-btn" title="@SchemaViewText.Drift_BarTitle"
-                        @onclick="() => Tab.CodeChange = new CodeChangeRequest.ForDrift(Details.Table.Ref, DriftChoice.Default)">@SchemaViewText.Drift_BarAction</button>
-            </div>
+            @if (Tab.CodeChange is CodeChangeRequest.ForDrift drifted)
+            {
+                <ProjectCodeChangeView Request="drifted" OnDismiss="() => Tab.CodeChange = null" OnRequestChanged="request => Tab.CodeChange = request" />
+            }
+            else
+            {
+                <div class="model-drift-bar">
+                    @Icons.Warning
+                    <span>@TextFormat.Format(SchemaViewText.Drift_Bar, drift.Count)</span>
+                    <button type="button" class="link-btn" title="@SchemaViewText.Drift_BarTitle"
+                            @onclick="() => Tab.CodeChange = new CodeChangeRequest.ForDrift(Details.Table.Ref, DriftChoice.Default)">@SchemaViewText.Drift_BarAction</button>
+                </div>
+            }
         }
     }
     @if (Tab?.CodeChange is CodeChangeRequest.ForTable pending && entity is not null && pending with { After = Details.Columns } is { HasChanges: true } codeChange)

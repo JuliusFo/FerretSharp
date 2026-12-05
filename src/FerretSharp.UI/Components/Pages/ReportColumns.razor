@@ -62,7 +62,7 @@ else
                     <span class="report-tag bad">@ModelViewText.Report_RequiredShort</span>
                 }
             </button>
-            @if (DriftTables?.Contains(table.Ref) == true)
+            @if (Drifts?.GetValueOrDefault(table.Ref) is { Unmapped.Count: > 0 })
             {
                 <button class="report-act" title="@ModelViewText.Report_IntoProjectTitle" @onclick="() => OnIntoProject.InvokeAsync(table)">@ModelViewText.Report_IntoProject</button>
             }
@@ -96,7 +96,7 @@ else
 
     /// <summary>The tables whose C# model differs (WP-104); null without a linked project – nothing can be written then.</summary>
     [Parameter]
-    public IReadOnlySet<TableRef>? DriftTables { get; set; }
+    public IReadOnlyDictionary<TableRef, ModelDrift>? Drifts { get; set; }
 
     /// <summary>Opens the table's "Columns" view with the preview that brings the model in line with it (WP-104).</summary>
     [Parameter]
