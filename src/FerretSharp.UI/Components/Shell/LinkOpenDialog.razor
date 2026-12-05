@@ -145,7 +145,7 @@
     public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
     /// <summary>The choice of the connection, for this request (a new link brings a new one).</summary>
-    private LinkTargetChoice Choice => _choice ??= new(Request, Connections.Profiles, Groups.Order);
+    private LinkTargetChoice Choice => _choice ??= new(Request, Connections.Profiles, Groups.Order, Connections.Environments);
 
     /// <summary>The connection the link opens on: the one found, or the one the user picked.</summary>
     private ConnectionProfile? Target => Choice.Target;
@@ -206,5 +206,5 @@
         </label>;
 
     private RenderFragment Connection(ConnectionProfile profile, bool withGroup = true) =>
-        @<span class="@ConnectionKindInfo.CssClass(profile.Kind)"><span class="kind-badge">@ConnectionKindInfo.Short(profile.Kind)</span> @(withGroup ? ConnectionLabel.Of(profile, Settings.Current) : profile.Name) <span class="muted">· @profile.Address.Display</span></span>;
+        @<span class="@ConnectionKindInfo.CssClass(profile)"><span class="kind-badge">@ConnectionKindInfo.Short(profile)</span> @(withGroup ? ConnectionLabel.Of(profile, Settings.Current) : profile.Name) <span class="muted">· @profile.Address.Display</span></span>;
 }

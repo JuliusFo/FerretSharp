@@ -80,20 +80,20 @@
                                         @if (r.CanImport)
                                         {
                                             @* A guess is an option of its own (value ""), so picking the guessed kind is a change too and confirms it. *@
-                                            <select class="field" @key="(r, r.KindGuessed)" value="@(r.KindGuessed ? "" : r.Kind.ToString())" @onchange="e => SetKind(r, e.Value)"
+                                            <select class="field" @key="(r, r.KindGuessed)" value="@(r.KindGuessed ? "" : r.Kind.Id)" @onchange="e => SetKind(plan, r, e.Value)"
                                                     title="@(r.KindGuessed ? ConnectionViewText.Import_KindGuessedTitle : null)">
                                                 @if (r.KindGuessed)
                                                 {
-                                                    <option value="">@ConnectionKindInfo.Label(r.Kind) (@ConnectionViewText.Import_KindGuessed)</option>
+                                                    <option value="">@ConnectionKindInfo.Label(plan.Environments.Of(r.Kind)) (@ConnectionViewText.Import_KindGuessed)</option>
                                                 }
-                                                @foreach (var kind in ConnectionKindInfo.All)
+                                                @foreach (var environment in plan.Environments.All)
                                                 {
-                                                    <option value="@kind">@ConnectionKindInfo.Label(kind)</option>
+                                                    <option value="@environment.Kind.Id">@ConnectionKindInfo.Label(environment)</option>
                                                 }
                                             </select>
                                             @if (r.Overwrites is { } overwritten && overwritten.Kind != r.Kind)
                                             {
-                                                <div class="import-sub">@TextFormat.Format(ConnectionViewText.Import_KindWas, ConnectionKindInfo.Label(overwritten.Kind))</div>
+                                                <div class="import-sub">@TextFormat.Format(ConnectionViewText.Import_KindWas, ConnectionKindInfo.Label(overwritten))</div>
                                             }
                                         }
                                     </td>
@@ -149,7 +149,7 @@
                                         }
                                         @if (r.CanImport && r.ReadOnly)
                                         {
-                                            var lockTitle = r.Overwrites is { } kept && (kept.ReadOnly || kept.Kind == ConnectionKind.Prod) && !r.KindGuessed && r.Kind != ConnectionKind.Prod
+                                            var lockTitle = r.Overwrites is { } kept && (kept.ReadOnly || kept.IsProduction) && !r.KindGuessed && !plan.Environments.IsProduction(r.Kind)
                                                 ? ConnectionViewText.Import_KeepsReadOnlyTitle
                                                 : ConnectionViewText.Import_ReadOnlyTitle;
                                             <span class="import-lock" title="@lockTitle" aria-label="@lockTitle">@Icons.Locked</span>
@@ -268,11 +268,11 @@
     /// <summary>The "all" check box covers the plain rows; duplicates are picked one by one.</summary>
     private static bool AllSelected(ConnectionImportPlan plan) => plan.PlainRows.Any() && plan.PlainRows.All(r => r.Selected);
 
-    private static void SetKind(ImportRow row, object? value)
+    private static void SetKind(ConnectionImportPlan plan, ImportRow row, object? value)
     {
-        if (Enum.TryParse<ConnectionKind>(value as string, out var kind))
+        if (value is string { Length: > 0 } id && plan.Environments.All.FirstOrDefault(e => e.Kind.Id == id) is { } environment)
         {
-            row.SetKind(kind);
+            row.SetKind(environment.Kind);
         }
     }
 

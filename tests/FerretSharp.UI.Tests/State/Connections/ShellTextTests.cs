@@ -9,18 +9,18 @@ public sealed class ShellTextTests
     [Fact]
     public void Connection_kinds_are_named_in_the_UI_language()
     {
-        Assert.Equal("Produktion", ConnectionKindInfo.Label(ConnectionKind.Prod));
-        Assert.Equal("Sonstige", ConnectionKindInfo.Label(ConnectionKind.Other));
+        Assert.Equal("Produktion", ConnectionKindInfo.Label(ConnectionEnvironments.BuiltIn(ConnectionKind.Prod)));
+        Assert.Equal("Sonstige", ConnectionKindInfo.Label(ConnectionEnvironments.BuiltIn(ConnectionKind.Other)));
 
         using (UiCulture.Use("en"))
         {
-            Assert.Equal("Production", ConnectionKindInfo.Label(ConnectionKind.Prod));
-            Assert.Equal("Development", ConnectionKindInfo.Label(ConnectionKind.Dev));
-            Assert.Equal("Other", ConnectionKindInfo.Label(ConnectionKind.Other));
+            Assert.Equal("Production", ConnectionKindInfo.Label(ConnectionEnvironments.BuiltIn(ConnectionKind.Prod)));
+            Assert.Equal("Development", ConnectionKindInfo.Label(ConnectionEnvironments.BuiltIn(ConnectionKind.Dev)));
+            Assert.Equal("Other", ConnectionKindInfo.Label(ConnectionEnvironments.BuiltIn(ConnectionKind.Other)));
         }
 
         // The badge is the same in both languages.
-        Assert.Equal("PROD", ConnectionKindInfo.Short(ConnectionKind.Prod));
+        Assert.Equal("PROD", ConnectionKindInfo.Short(ConnectionEnvironments.BuiltIn(ConnectionKind.Prod)));
     }
 
     [Fact]

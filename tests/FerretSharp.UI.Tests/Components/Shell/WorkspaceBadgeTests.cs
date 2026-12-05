@@ -62,11 +62,11 @@ public sealed class WorkspaceBadgeTests : ComponentTest
     /// stays Prod (review WP-96, 2).
     /// </summary>
     [Theory]
-    [InlineData(ConnectionKind.Test, false, "BEARBEITBAR")]
-    [InlineData(ConnectionKind.Prod, true, "PROD · BEARBEITBAR")]
-    public async Task An_editable_connection_shows_a_badge_without_a_button_marked_Prod_only_on_Prod(ConnectionKind kind, bool prod, string text)
+    [InlineData("test", false, "BEARBEITBAR")]
+    [InlineData("prod", true, "PROD · BEARBEITBAR")]
+    public async Task An_editable_connection_shows_a_badge_without_a_button_marked_Prod_only_on_Prod(string kind, bool prod, string text)
     {
-        var (_, badge) = await RenderBadgeAsync(kind, readOnly: false);
+        var (_, badge) = await RenderBadgeAsync(ConnectionKind.FromId(kind), readOnly: false);
 
         Assert.Empty(badge.FindAll("button"));
         var span = badge.Find("span.badge.editable");

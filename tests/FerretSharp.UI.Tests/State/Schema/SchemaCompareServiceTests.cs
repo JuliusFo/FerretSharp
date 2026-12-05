@@ -33,7 +33,7 @@ public sealed class SchemaCompareServiceTests : IDisposable
     private async Task<SchemaCompareService> ServiceAsync(IReadOnlyList<ConnectionProfile> more, AppSettings? settings = null)
     {
         var store = Substitute.For<IConnectionStore>();
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyList<ConnectionProfile>)[_dev, _test, .. more]);
+        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([_dev, _test, .. more]));
         _connections = new ConnectionManager(store, _secrets);
         await _connections.LoadAsync(Ct);
         var service = new SchemaCompareService(

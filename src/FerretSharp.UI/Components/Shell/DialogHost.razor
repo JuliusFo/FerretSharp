@@ -35,6 +35,12 @@
     <ConnectionExportDialog @key="exportRequest" Request="exportRequest" />
 }
 
+@* After the connection dialog: it is opened from there as well and must lie above it. *@
+@if (Shell.EnvironmentsOpen)
+{
+    <EnvironmentsDialog OnClose="Shell.CloseEnvironments" />
+}
+
 @if (Shell.ErrorDetails is { } error)
 {
     <ErrorDialog @key="error" Error="error" Mask="Shell.ErrorMasked" OnClose="Shell.CloseError" />
@@ -277,7 +283,7 @@
     private WorkspaceEditing Editing => Lifecycle.Editing;
 
     /// <summary>The workspace belongs to a Prod connection (which need not be the shown one).</summary>
-    private bool IsProd(WorkspaceTabs workspace) => Hub.ScopeOf(workspace).Profile?.Kind == ConnectionKind.Prod;
+    private bool IsProd(WorkspaceTabs workspace) => Hub.ScopeOf(workspace).Profile?.IsProduction == true;
 
     /// <summary>
     /// The workspaces the leave dialog lists – of any open connection (exiting, disconnecting one in the background), not

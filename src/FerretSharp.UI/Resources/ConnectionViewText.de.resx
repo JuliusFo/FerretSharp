@@ -630,4 +630,70 @@
   <data name="ConnectionDialog_AgentUiHint" xml:space="preserve">
     <value>Einen Tabellen-Tab öffnen, SQL in einen neuen Editor-Tab legen und Änderungen vorschlagen, die du annimmst oder nicht – nichts wird ausgeführt, nichts ohne dich geschrieben. Vorschläge nie auf Prod.</value>
   </data>
+  <data name="ConnectionKind_Unknown" xml:space="preserve">
+    <value>Unbekannte Umgebung</value>
+  </data>
+  <data name="Environments_Title" xml:space="preserve">
+    <value>Umgebungen</value>
+  </data>
+  <data name="Environments_Hint" xml:space="preserve">
+    <value>Eine Liste für alle Verbindungen. Produktion ist immer rot: Verbindungen dort starten schreibgeschützt, Werte bleiben aus Log und Verlauf, Änderungen fragen nach. Die eingebauten Umgebungen behalten ihren Haken.</value>
+  </data>
+  <data name="Environments_Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Environments_Short" xml:space="preserve">
+    <value>Kürzel</value>
+  </data>
+  <data name="Environments_Color" xml:space="preserve">
+    <value>Farbe</value>
+  </data>
+  <data name="Environments_Production" xml:space="preserve">
+    <value>Produktion</value>
+  </data>
+  <data name="Environments_Connections" xml:space="preserve">
+    <value>Verbindungen</value>
+  </data>
+  <data name="Environments_NamePlaceholder" xml:space="preserve">
+    <value>Name der Umgebung</value>
+  </data>
+  <data name="Environments_ProductionRed" xml:space="preserve">
+    <value>Produktion ist immer rot</value>
+  </data>
+  <data name="Environments_ColorNumber" xml:space="preserve">
+    <value>Farbe {0}</value>
+  </data>
+  <data name="Environments_ProductionTitle" xml:space="preserve">
+    <value>Produktion: neue Verbindungen standardmäßig schreibgeschützt, Werte maskiert, Änderungen bestätigt</value>
+  </data>
+  <data name="Environments_BuiltInFixed" xml:space="preserve">
+    <value>Bei den eingebauten Umgebungen fest</value>
+  </data>
+  <data name="Environments_ProductionShort" xml:space="preserve">
+    <value>Prod</value>
+  </data>
+  <data name="Environments_MoveUp" xml:space="preserve">
+    <value>Nach oben</value>
+  </data>
+  <data name="Environments_MoveDown" xml:space="preserve">
+    <value>Nach unten</value>
+  </data>
+  <data name="Environments_OtherStays" xml:space="preserve">
+    <value>Sonstige bleibt immer (Importe landen dort)</value>
+  </data>
+  <data name="Environments_DeleteUsed" xml:space="preserve">
+    <value>Verbindungen nutzen diese Umgebung</value>
+  </data>
+  <data name="Environments_Add" xml:space="preserve">
+    <value>Neue Umgebung</value>
+  </data>
+  <data name="Environments_LosesProtection" xml:space="preserve">
+    <value>Diese Verbindungen sind nach dem Speichern keine Produktion mehr (keine Maskierung, keine Rückfragen; Schreibschutz bleibt wie gespeichert): {0}</value>
+  </data>
+  <data name="Environments_SaveAnyway" xml:space="preserve">
+    <value>Trotzdem speichern</value>
+  </data>
+  <data name="Environments_Button" xml:space="preserve">
+    <value>Umgebungen verwalten…</value>
+  </data>
 </root>

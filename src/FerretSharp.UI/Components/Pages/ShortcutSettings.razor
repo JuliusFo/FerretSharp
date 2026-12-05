@@ -108,7 +108,7 @@
 @* WP-66: the keys of connections, set in the connection's dialog; here to see them all and remove one. *@
 @if (Filter.ShowsGroup(SettingsViewText.Shortcuts_ConnectionsGroup))
 {
-    var keys = SettingsCatalog.ConnectionKeys(Map, Connections.Profiles, ConnectionGroups.Order);
+    var keys = SettingsCatalog.ConnectionKeys(Map, Connections.Profiles, ConnectionGroups.Order, Connections.Environments);
     <section class="settings-section">
         <h2>@(Filter.IsActive ? TextFormat.Format(SettingsViewText.Settings_ShortcutGroupInSearch, SettingsViewText.Shortcuts_ConnectionsGroup) : SettingsViewText.Shortcuts_ConnectionsGroup)</h2>
         @if (!Filter.IsActive)

@@ -19,6 +19,15 @@
   --prod: #e5484d;
   --test: #30a46c;
   --dev: #8e7cf0;
+  /* Colors of environments (WP-103): the palette the user picks from. No red – red is production only. */
+  --env-1: var(--dev);
+  --env-2: var(--test);
+  --env-3: #3e8ed0;
+  --env-4: #d9930d;
+  --env-5: #12a5a5;
+  --env-6: #c45cc4;
+  --env-7: #8d7357;
+  --env-8: var(--faint);
   --clr: #7a5fc7;
   --clr-weak: rgba(122, 95, 199, 0.12);
   --shadow: 0 10px 30px rgba(20, 20, 30, 0.14), 0 2px 6px rgba(20, 20, 30, 0.08);
@@ -203,9 +212,17 @@ button:disabled { cursor: default; opacity: .5; }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
 .dot.ok { background: var(--test); box-shadow: 0 0 0 3px color-mix(in srgb, var(--test) 18%, transparent); }
-.kind-prod .dot { background: var(--prod); }
-.kind-test .dot { background: var(--test); }
-.kind-dev .dot { background: var(--dev); }
+/* Environment of a connection (WP-103): ConnectionKindInfo.CssClass sets kind-env with the color class; production is red. */
+.kind-env .dot { background: var(--env-color, var(--faint)); }
+.env-c1 { --env-color: var(--env-1); }
+.env-c2 { --env-color: var(--env-2); }
+.env-c3 { --env-color: var(--env-3); }
+.env-c4 { --env-color: var(--env-4); }
+.env-c5 { --env-color: var(--env-5); }
+.env-c6 { --env-color: var(--env-6); }
+.env-c7 { --env-color: var(--env-7); }
+.env-c8 { --env-color: var(--env-8); }
+.env-prod { --env-color: var(--prod); }
 
 .badge {
   font-size: 11px; font-weight: 600; letter-spacing: .04em;
@@ -301,8 +318,7 @@ kbd { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; border: 
 .conn-disconnect { display: flex; justify-content: flex-end; min-width: 0; }
 
 .kind-badge { font-size: 10px; font-weight: 700; letter-spacing: .05em; color: var(--muted); }
-.kind-prod .kind-badge { color: var(--prod); }
-.kind-other .dot { background: var(--faint); }
+.env-prod .kind-badge { color: var(--prod); }
 .icon-btn.more { width: 26px; height: 26px; font-size: 15px; line-height: 1; opacity: .55; }
 .conn-row:hover .more, .conn-line:hover .more, .icon-btn.more:focus { opacity: 1; }
 .plus { font-weight: 700; color: var(--accent); }
@@ -368,6 +384,27 @@ kbd { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; border: 
 .dialog footer .field-error { margin-top: 0; }
 
 .dialog.export-dialog { width: min(760px, 96vw); height: min(680px, 92vh); }
+/* ---------- environments (WP-103) ---------- */
+.dialog.environments-dialog { width: min(820px, 96vw); max-height: 92vh; }
+.environments-dialog .dialog-body { display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.environments-dialog .hint { margin: 0; font-size: 12.5px; }
+.environments-dialog .settings-note { margin: 0; }
+.env-table { width: 100%; border-collapse: collapse; }
+.env-table th { text-align: left; font-size: 11px; font-weight: 600; color: var(--muted); padding: 0 6px 4px; }
+.env-table td { padding: 3px 6px; vertical-align: middle; }
+.env-table td:first-child { display: flex; align-items: center; gap: 8px; }
+.env-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.env-table .field { width: 100%; height: 28px; }
+.env-table .field.short { width: 72px; }
+.env-table .check { padding-top: 0; }
+.env-swatches { display: inline-flex; gap: 4px; }
+.env-swatch { width: 18px; height: 18px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: var(--env-color); background-clip: content-box; cursor: pointer; }
+span.env-swatch { cursor: default; }
+.env-swatch.active { border-color: var(--env-color); }
+.env-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.env-actions { white-space: nowrap; text-align: right; }
+.env-add { align-self: flex-start; }
+.env-manage { padding-left: 0; font-size: 12px; justify-self: start; }
 .export-head { display: flex; gap: 8px; align-items: center; }
 .export-list { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px 0; }
 .export-group-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }

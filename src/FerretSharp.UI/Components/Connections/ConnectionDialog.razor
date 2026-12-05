@@ -42,14 +42,19 @@
         </div>
 
         <label>@ConnectionViewText.ConnectionDialog_Environment</label>
-        <div class="segmented">
-            @foreach (var kind in ConnectionKindInfo.All)
-            {
-                <button class="seg @ConnectionKindInfo.CssClass(kind) @(Form.Kind == kind ? "active" : "")"
-                        @onclick="() => Form.Kind = kind">
-                    <span class="dot"></span>@ConnectionKindInfo.Label(kind)
-                </button>
-            }
+        <div>
+            <div class="segmented">
+                @foreach (var environment in Choices)
+                {
+                    var kind = environment.Kind;
+                    <button class="seg @ConnectionKindInfo.CssClass(environment) @(Form.Kind == kind ? "active" : "")"
+                            @onclick="() => Form.Kind = kind">
+                        <span class="dot"></span>@ConnectionKindInfo.Label(environment)
+                    </button>
+                }
+            </div>
+            <button type="button" class="link-btn env-manage" @onclick="Shell.OpenEnvironments">@ConnectionViewText.Environments_Button</button>
+            <FieldError Errors="errors" Field="@ConnectionField.Environment" />
         </div>
 
         <label>@ConnectionViewText.ConnectionDialog_Address</label>
@@ -140,7 +145,7 @@
                 <option value="@FerretSharp.Core.Agent.AgentAccess.Schema">@ConnectionViewText.ConnectionDialog_AgentsSchema</option>
                 <option value="@FerretSharp.Core.Agent.AgentAccess.Data">@ConnectionViewText.ConnectionDialog_AgentsData</option>
             </select>
-            @if (Form.Kind == ConnectionKind.Prod && Form.AgentAccess != FerretSharp.Core.Agent.AgentAccess.Off)
+            @if (Form.IsProduction && Form.AgentAccess != FerretSharp.Core.Agent.AgentAccess.Off)
             {
                 <div class="hint small warn-text">
                     @(Form.AgentAccess == FerretSharp.Core.Agent.AgentAccess.Data ? ConnectionViewText.ConnectionDialog_AgentsProdData : ConnectionViewText.ConnectionDialog_AgentsProd)
@@ -291,6 +296,13 @@
 
     private ConnectionForm Form { get; set; } = new();
 
+    /// <summary>
+    /// The environments to pick from (WP-103), and the connection's own if the list does not hold it (it says so below and
+    /// cannot be saved like that).
+    /// </summary>
+    private IEnumerable<ConnectionEnvironment> Choices =>
+        Form.Environments.Contains(Form.Kind) ? Form.Environments.All : [.. Form.Environments.All, Form.Environments.Of(Form.Kind)];
+
     private string Title => Request.Mode switch
     {
         ConnectionDialogMode.Edit => ConnectionViewText.ConnectionDialog_EditTitle,
@@ -325,9 +337,9 @@
     {
         Form = Request switch
         {
-            { Mode: ConnectionDialogMode.Edit, Profile: { } p } => ConnectionForm.FromProfile(p),
-            { Mode: ConnectionDialogMode.Duplicate, Profile: { } p } => ConnectionForm.Duplicate(p),
-            _ => new ConnectionForm { Group = Request.Group ?? "" },
+            { Mode: ConnectionDialogMode.Edit, Profile: { } p } => ConnectionForm.FromProfile(p, Connections.Environments),
+            { Mode: ConnectionDialogMode.Duplicate, Profile: { } p } => ConnectionForm.Duplicate(p, Connections.Environments),
+            _ => ConnectionForm.New(Request.Group, Connections.Environments),
         };
         HasStoredPassword = Form.PasswordSourceId is { } source && Connections.GetStoredPassword(source) is not null;
         _shortcut = _savedShortcut = Shortcuts.Map.ConnectionChord(Form.Id); // a copy has a new id: no key
@@ -343,6 +355,9 @@
         Form.Password.Length > 0 ? Form.Password
         : Form.PasswordSourceId is { } source ? Connections.GetStoredPassword(source)
         : null;
+
+    /// <summary>The environments dialog may have changed the list while this dialog is open (WP-103).</summary>
+    protected override void OnParametersSet() => Form.Environments = Connections.Environments;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

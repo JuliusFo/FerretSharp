@@ -30,11 +30,11 @@
                     @foreach (var profile in g.Profiles)
                     {
                         var p = profile;
-                        <label class="export-line @ConnectionKindInfo.CssClass(p.Kind)">
+                        <label class="export-line @ConnectionKindInfo.CssClass(p)">
                             <input type="checkbox" checked="@_selection.IsSelected(p)" @onchange="e => _selection.Set(p, e.Value is true)" />
                             <span class="dot"></span>
                             <span class="name">@p.Name</span>
-                            <span class="kind-badge">@ConnectionKindInfo.Short(p.Kind)</span>
+                            <span class="kind-badge">@ConnectionKindInfo.Short(p)</span>
                             <span class="addr">@p.Address.Display</span>
                             <span class="user">@p.User</span>
                         </label>
@@ -66,7 +66,7 @@
     [Parameter, EditorRequired]
     public ConnectionExportRequest Request { get; set; } = null!;
 
-    protected override void OnInitialized() => _selection = new ConnectionExportSelection(Transfer.Profiles, Request, Groups.Order);
+    protected override void OnInitialized() => _selection = new ConnectionExportSelection(Transfer.Profiles, Request, Groups.Order, Transfer.Environments);
 
     private async Task ExportAsync()
     {
@@ -76,7 +76,7 @@
             return;
         }
 
-        var json = FerretSharpConnections.Export(profiles, _selection.IncludeLocalPaths);
+        var json = FerretSharpConnections.Export(profiles, _selection.IncludeLocalPaths, Transfer.Environments);
         try
         {
             if (await Files.SaveTextAsync(FerretSharpConnections.FileName, ConnectionViewText.Export_FileFilter, json, utf8Bom: false) is { } path)

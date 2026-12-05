@@ -110,8 +110,9 @@ public static class SettingsCatalog
 
     /// <summary>The connections that have a key, in list order, with it (WP-66: the shortcuts page lists them).</summary>
     public static IReadOnlyList<(ConnectionProfile Profile, KeyChord Key)> ConnectionKeys(
-        ShortcutMap shortcuts, IEnumerable<ConnectionProfile> connections, IReadOnlyList<string>? order = null) =>
-        [.. ConnectionSearch.InListOrder(connections, order).Select(p => (Profile: p, Key: shortcuts.ConnectionChord(p.Id))).Where(c => c.Key is not null).Select(c => (c.Profile, c.Key!))];
+        ShortcutMap shortcuts, IEnumerable<ConnectionProfile> connections, IReadOnlyList<string>? order = null,
+        ConnectionEnvironments? environments = null) =>
+        [.. ConnectionSearch.InListOrder(connections, order, environments).Select(p => (Profile: p, Key: shortcuts.ConnectionChord(p.Id))).Where(c => c.Key is not null).Select(c => (c.Profile, c.Key!))];
 
     /// <summary>
     /// The rows of the page as it shows them now: "Check at start" only for an installed FerretSharp, the keys of
