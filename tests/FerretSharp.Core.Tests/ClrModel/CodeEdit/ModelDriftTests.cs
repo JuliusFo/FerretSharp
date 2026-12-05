@@ -299,6 +299,63 @@ public sealed class ModelDriftTests
         Assert.Equal([("type|Geprueft", false)], rows.Select(r => (r.Id, r.Checked)));
     }
 
+    /// <summary>
+    /// Review WP-104, third pass: from the drift, the column before already has the new column type. M-e – a store type of
+    /// the old type got the new length silently (VARCHAR2(150) for an NVARCHAR2 column); K-d – an int too small, written as
+    /// long, kept NUMBER(9) with a "by hand" note where the designer writes NUMBER(12).
+    /// </summary>
+    [Theory]
+    [InlineData(true, "HasColumnType(\"VARCHAR2(100)\")", true)]
+    [InlineData(false, "HasColumnType(\"NUMBER(12)\")", false)]
+    public async Task A_store_type_from_the_drift_keeps_another_base_type_and_takes_the_numbers_of_its_own(bool text, string expected, bool named)
+    {
+        var columns = Columns(c => c.Name switch
+        {
+            "NAME" when text => c with { DataType = "NVARCHAR2", Length = 150 },
+            "KUNDE_ID" when !text => c with { Precision = 12 },
+            _ => c,
+        });
+        var mapping = await MappingAsync(kunden: columns, kunde: k => k with
+        {
+            Properties = [.. k.Properties.Select(p => p.Name switch
+            {
+                "Name" when text => p with { MaxLength = 100 },
+                "KundeId" when !text => p with { Precision = 9 },
+                _ => p,
+            })],
+        });
+        var configurations = text
+            ? EntityCodeChangesTests.Configurations.Replace("HasMaxLength(100).IsRequired()", "HasColumnType(\"VARCHAR2(100)\").IsRequired()", StringComparison.Ordinal)
+            : EntityCodeChangesTests.Configurations.Replace("        b.ToTable(\"KUNDEN\");\n", "        b.ToTable(\"KUNDEN\");\n        b.Property(k => k.KundeId).HasColumnType(\"NUMBER(9)\");\n", StringComparison.Ordinal);
+        var drift = ModelDrift.Of(mapping, Kunden.Table.Ref)!;
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, drift.Changes(DriftChoice.Default), Scan(configurations: configurations));
+
+        Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
+        var written = plan.Files.Any(f => f.Relative.EndsWith("Configurations.cs", StringComparison.Ordinal)) ? TextOf(plan, "Configurations.cs") : configurations;
+        Assert.Contains(expected, written, StringComparison.Ordinal);
+        Assert.Equal(named, plan.Notes.Any(n => n.Contains("Der Speichertyp in ", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Review WP-104, third pass, K-e: a bool without converter assigned by hand to a text column brought the type change
+    /// along with the rename (bool → string) – the row M-d leaves unchecked had no say there.
+    /// </summary>
+    [Fact]
+    public async Task A_bool_without_converter_renamed_by_hand_keeps_its_type()
+    {
+        var columns = Columns(c => c.Name == "GEPRUEFT" ? null : c, new ColumnInfo("GEPRUEFT_JN", "VARCHAR2", 1, true, null, null, true, false, null, 0));
+        var mapping = await MappingAsync(kunden: columns,
+            kunde: k => k with { Properties = [.. k.Properties.Select(p => p.Name == "Geprueft" ? p with { Converter = null, ProviderClrType = null, Values = null } : p)] });
+        var entity = EntityCodeChangesTests.Entity.Replace("    public int KundeId { get; set; }\n", "    public int KundeId { get; set; }\n    public bool? Geprueft { get; set; }\n", StringComparison.Ordinal);
+        var drift = ModelDrift.Of(mapping, Kunden.Table.Ref)!;
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, drift.Changes(DriftChoice.Default.Rename("Geprueft", "GEPRUEFT_JN")), Scan(entity));
+
+        Assert.DoesNotContain(plan.Files, f => f.Relative.EndsWith("Kunde.cs", StringComparison.Ordinal));
+        Assert.Contains("b.Property(k => k.Geprueft).HasColumnName(\"GEPRUEFT_JN\")", TextOf(plan, "Configurations.cs"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Only_the_leading_entity_of_a_table_is_written_the_others_are_named()
     {

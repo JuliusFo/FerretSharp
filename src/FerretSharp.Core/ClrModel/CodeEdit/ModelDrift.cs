@@ -216,7 +216,9 @@ public sealed class ModelDrift
                     var before = ModelColumn(row.Property, row.Column) with { Name = old };
                     changes.Add(new ColumnChange(ColumnChangeKind.Renamed, old, before, Target(row.Property, row.Column!, ReadOnly)));
                     var check = ColumnTypeCheck.Check(Entity.Entity, row.Property, Entity.Table, row.Column!, readOnly: ReadOnly).ToList();
-                    if (KindOf(row.Property, row.Column!, check, ReadOnly) is { Kind: var kind })
+                    // A type change the preview would not preselect (a bool without converter on a text column: a converter
+                    // forgotten) does not come along with a rename either – only the column name is written (review WP-104).
+                    if (KindOf(row.Property, row.Column!, check, ReadOnly) is { Checked: true, Kind: var kind })
                     {
                         changes.Add(new ColumnChange(kind == DriftKind.Type ? ColumnChangeKind.TypeChanged : ColumnChangeKind.Facets, old, before, Target(row.Property, row.Column!, ReadOnly)));
                     }

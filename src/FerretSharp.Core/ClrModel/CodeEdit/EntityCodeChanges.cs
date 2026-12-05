@@ -349,7 +349,7 @@ public static partial class EntityCodeChanges
                         RemoveAttribute(context, file, attribute);
                         break;
                     case "Column" when !tooSmall && attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "TypeName") is { } typeName:
-                        context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property.Name, file.Relative, file.LineOf(typeName.SpanStart), after.DisplayType));
+                        RetypeStoreType(context, file, property.Name, typeName.Expression, before, after);
                         break;
                 }
             }
@@ -382,8 +382,8 @@ public static partial class EntityCodeChanges
                     case "HasPrecision" when type != "decimal":
                         RemoveCall(context, configSite.File, call);
                         break;
-                    case "HasColumnType" when !tooSmall: // the same base type: Adjust replaces its numbers (review WP-104)
-                        context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property.Name, configSite.File.Relative, configSite.File.LineOf(call.SpanStart), after.DisplayType));
+                    case "HasColumnType" when !tooSmall && call.ArgumentList.Arguments is [var storeType]: // tooSmall: Adjust's
+                        RetypeStoreType(context, configSite.File, property.Name, storeType.Expression, before, after);
                         break;
                 }
             }
@@ -391,6 +391,20 @@ public static partial class EntityCodeChanges
 
         context.Notes.Add(TextFormat.Format(CodeEditText.Note_TypeReplaced, property.Name, property.ClrType, type));
         return true;
+    }
+
+    /// <summary>
+    /// The store type of a property whose C# type is replaced: new numbers for the same base type (<c>NUMBER(9)</c> →
+    /// <c>NUMBER(12)</c>, as the designer's facet path does), else a note – also for one that is no plain literal (review
+    /// WP-104, third pass).
+    /// </summary>
+    private static void RetypeStoreType(Context context, ScannedFile file, string property, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after)
+    {
+        if (!ColumnType(context, file, property, expression, before, after)
+            && (expression is not LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal || literal.Token.Text.StartsWith('@')))
+        {
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property, file.Relative, file.LineOf(expression.SpanStart), after.DisplayType));
+        }
     }
 
     /// <summary>The empty value of a never-null reference type: <c>""</c> or <c>[]</c>.</summary>
@@ -628,9 +642,9 @@ public static partial class EntityCodeChanges
         var text = literal.Token.ValueText;
 
         // VARCHAR2(50) for a column that is NVARCHAR2(100) now, "DATE" for a TIMESTAMP: new numbers would leave the old type.
-        // Only on another column type – "decimal(12,2)" for a NUMBER is the project's own spelling (review WP-104).
-        var typeChanged = !string.Equals(BaseType(before.DataType), BaseType(after.DataType), StringComparison.OrdinalIgnoreCase);
-        if (typeChanged && !string.Equals(BaseType(text), BaseType(after.DataType), StringComparison.OrdinalIgnoreCase))
+        // Compared with the column, not with "before" – from the model drift, before already has the column's type; Oracle's
+        // synonyms count as the same ("decimal(12,2)" for a NUMBER is the project's own spelling; review WP-104).
+        if (!string.Equals(BaseType(text), BaseType(after.DataType), StringComparison.Ordinal))
         {
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property, file.Relative, file.LineOf(literal.SpanStart), after.DisplayType));
             return true;
@@ -824,11 +838,19 @@ public static partial class EntityCodeChanges
     internal static partial Regex ReferenceNullable();
 
     /// <summary>
-    /// A type without its numbers: <c>"TIMESTAMP(6) WITH TIME ZONE"</c> → <c>"TIMESTAMP WITH TIME ZONE"</c>,
-    /// <c>"VARCHAR2(50 CHAR)"</c> → <c>"VARCHAR2"</c>.
+    /// A type without its numbers, Oracle's synonyms as Oracle stores them: <c>"TIMESTAMP(6) WITH TIME ZONE"</c> →
+    /// <c>"TIMESTAMP WITH TIME ZONE"</c>, <c>"VARCHAR2(50 CHAR)"</c> → <c>"VARCHAR2"</c>, <c>"decimal(12,2)"</c> →
+    /// <c>"NUMBER"</c>.
     /// </summary>
     private static string BaseType(string type) =>
-        string.Join(' ', Sizes().Replace(type, " ").Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+        string.Join(' ', Sizes().Replace(type, " ").Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant() switch
+        {
+            "DECIMAL" or "DEC" or "NUMERIC" or "INTEGER" or "INT" or "SMALLINT" => "NUMBER",
+            "VARCHAR" or "CHARACTER VARYING" or "CHAR VARYING" => "VARCHAR2",
+            "CHARACTER" => "CHAR",
+            "DOUBLE PRECISION" or "REAL" => "FLOAT",
+            var other => other,
+        };
 
     [GeneratedRegex(@"\([^)]*\)")]
     private static partial Regex Sizes();
