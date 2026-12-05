@@ -407,7 +407,7 @@
     [Parameter, EditorRequired]
     public SqlTab Tab { get; set; } = null!;
 
-    private bool IsProd => Active.Profile?.Kind == ConnectionKind.Prod;
+    private bool IsProd => Active.Profile?.IsProduction == true;
 
     /// <summary>The connection as the confirmation names it, with its group in front (<see cref="ConnectionLabel"/>).</summary>
     private string? ConnectionName => Active.Profile is { } profile ? ConnectionLabel.Of(profile, Settings.Current) : null;

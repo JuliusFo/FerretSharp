@@ -44,7 +44,7 @@ public sealed class AgentDataToolsTests
     }
 
     private async Task<AgentConnection> OpenAsync(
-        AgentAccess access = AgentAccess.Data, ConnectionKind kind = ConnectionKind.Dev, string? hidden = "*.EMAIL", string name = "erp-dev")
+        AgentAccess access = AgentAccess.Data, ConnectionKind? kind = null, string? hidden = "*.EMAIL", string name = "erp-dev")
     {
         _reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns([Kunden]);
         _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
@@ -63,7 +63,7 @@ public sealed class AgentDataToolsTests
             [Prop("Id", "ID", "int"), Prop("Status", "STATUS", "KundenStatus", [new("Aktiv", "1", "A"), new("Gesperrt", "2", "G", "Locked")]), Prop("Name", "NAME", "string")],
             ["Id"], [], "Kunden");
         var mapping = await ClrModelMapping.BuildAsync(new ModelExport(4, "8.0.11", "Shop.AppDbContext", "options", null, [kunde]), schema, Ct);
-        var profile = new ConnectionProfile(Guid.NewGuid(), name, kind, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
+        var profile = new ConnectionProfile(Guid.NewGuid(), name, kind ?? ConnectionKind.Dev, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
             AgentAccess: access, AgentHiddenColumns: hidden);
         var connection = new AgentConnection(profile, schema, "19.0", mapping, null, null, _rows);
         _open.Add(connection);
@@ -218,11 +218,11 @@ public sealed class AgentDataToolsTests
     /// …')</c>, <c>JSON_OBJECT(*)</c> or a WITH column list reach a column without naming it).
     /// </summary>
     [Theory]
-    [InlineData(ConnectionKind.Prod, null, "not available on Prod")]
-    [InlineData(ConnectionKind.Dev, "*.EMAIL", "hides columns from agents")]
-    public async Task Run_select_never_runs_on_prod_or_where_columns_are_hidden(ConnectionKind kind, string? hidden, string expected)
+    [InlineData("prod", null, "not available on Prod")]
+    [InlineData("dev", "*.EMAIL", "hides columns from agents")]
+    public async Task Run_select_never_runs_on_prod_or_where_columns_are_hidden(string kind, string? hidden, string expected)
     {
-        await OpenAsync(kind: kind, hidden: hidden, name: "erp");
+        await OpenAsync(kind: ConnectionKind.FromId(kind), hidden: hidden, name: "erp");
 
         var error = await Assert.ThrowsAsync<AgentException>(() => Box.RunSelectAsync("erp", "SELECT DBMS_XMLGEN.GETXML('SELECT * FROM KUNDEN') FROM DUAL", null, 10, Ct));
 

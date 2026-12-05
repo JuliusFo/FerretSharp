@@ -14,6 +14,7 @@ public enum AddressMode { HostPort, TnsAlias }
 public sealed class ConnectionForm
 {
     private ConnectionKind _kind = ConnectionKind.Dev;
+    private ConnectionEnvironments _environments = ConnectionEnvironments.Default;
 
     public Guid Id { get; private init; } = Guid.NewGuid();
 
@@ -26,6 +27,24 @@ public sealed class ConnectionForm
     /// <summary>Profile whose stored password is used when <see cref="Password"/> is empty (edit: itself, duplicate: the original).</summary>
     public Guid? PasswordSourceId { get; private init; }
 
+    /// <summary>
+    /// The environments to choose from (WP-103); they decide what is production. Saved anew while the dialog is open (the
+    /// environments dialog over it), the read-only default follows the chosen environment's flag (review WP-103).
+    /// </summary>
+    public ConnectionEnvironments Environments
+    {
+        get => _environments;
+        set
+        {
+            _environments = value;
+            if (!ReadOnlyTouched)
+            {
+                ReadOnly = value.IsProduction(_kind);
+            }
+        }
+    }
+
+    /// <summary>The environment; picking one sets the read-only default unless the user set read-only by hand.</summary>
     public ConnectionKind Kind
     {
         get => _kind;
@@ -34,10 +53,13 @@ public sealed class ConnectionForm
             _kind = value;
             if (!ReadOnlyTouched)
             {
-                ReadOnly = ConnectionProfile.IsReadOnlyByDefault(value);
+                ReadOnly = Environments.IsProduction(value);
             }
         }
     }
+
+    /// <summary>Whether the chosen environment is production.</summary>
+    public bool IsProduction => Environments.IsProduction(Kind);
 
     public AddressMode Mode { get; set; } = AddressMode.HostPort;
 
@@ -102,27 +124,44 @@ public sealed class ConnectionForm
         ReadOnlyTouched = true;
     }
 
+    /// <summary>
+    /// A new connection: in Dev while the list has it, else in its first environment (WP-103: the user may have deleted Dev),
+    /// read-only as that environment says.
+    /// </summary>
+    public static ConnectionForm New(string? group, ConnectionEnvironments environments)
+    {
+        ArgumentNullException.ThrowIfNull(environments);
+        return new ConnectionForm
+        {
+            Group = group ?? "",
+            Environments = environments,
+            Kind = environments.Contains(ConnectionKind.Dev) ? ConnectionKind.Dev : environments.All[0].Kind,
+        };
+    }
+
     /// <summary>Edit an existing connection.</summary>
-    public static ConnectionForm FromProfile(ConnectionProfile profile) =>
-        Create(profile, profile.Id, isNew: false, profile.Name);
+    /// <param name="environments">The user's environments; null = the default list.</param>
+    public static ConnectionForm FromProfile(ConnectionProfile profile, ConnectionEnvironments? environments = null) =>
+        Create(profile, profile.Id, isNew: false, profile.Name, environments);
 
     /// <summary>
     /// A new connection prefilled from <paramref name="original"/>, reusing its stored password unless one is entered. The
     /// app environment stays empty: a copy usually points to another database (WP-33); so does the release for agents (WP-99).
     /// </summary>
-    public static ConnectionForm Duplicate(ConnectionProfile original)
+    public static ConnectionForm Duplicate(ConnectionProfile original, ConnectionEnvironments? environments = null)
     {
-        var form = Create(original, Guid.NewGuid(), isNew: true, TextFormat.Format(CommonText.CopyName, original.Name));
+        var form = Create(original, Guid.NewGuid(), isNew: true, TextFormat.Format(CommonText.CopyName, original.Name), environments);
         form.AppEnvironment = "";
         form.AgentAccess = AgentAccess.Off;
         form.AgentUi = false;
         return form;
     }
 
-    private static ConnectionForm Create(ConnectionProfile profile, Guid id, bool isNew, string name)
+    private static ConnectionForm Create(ConnectionProfile profile, Guid id, bool isNew, string name, ConnectionEnvironments? environments)
     {
         var form = new ConnectionForm
         {
+            Environments = environments ?? ConnectionEnvironments.Default,
             Id = id,
             IsNew = isNew,
             PasswordSourceId = profile.Id,
@@ -194,10 +233,17 @@ public sealed class ConnectionForm
             : null;
         var profile = new ConnectionProfile(Id, Name.Trim(), Kind, address, User.Trim(), NullIfBlank(DefaultSchema), ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder), NullIfBlank(AppEnvironment),
             PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
-            AgentHiddenColumns: NullIfBlank(AgentHiddenColumns), AgentUi: AgentUi && AgentAccess != AgentAccess.Off);
+            AgentHiddenColumns: NullIfBlank(AgentHiddenColumns), AgentUi: AgentUi && AgentAccess != AgentAccess.Off).In(Environments);
         foreach (var (field, message) in ConnectionProfileValidator.Validate(profile))
         {
             errors[field] = message;
+        }
+
+        if (!Environments.Contains(Kind))
+        {
+            // Deleted meanwhile, or an environment nobody defined here (WP-103): saved like that it would count as production
+            // under a name nobody knows.
+            errors[ConnectionField.Environment] = ConnectionText.EnvironmentMissing;
         }
 
         return (profile, errors);

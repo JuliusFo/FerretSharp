@@ -13,7 +13,7 @@
     {
         <p class="hint">@Icons.Warning @note</p>
     }
-    @if (Active.Profile is { Kind: ConnectionKind.Prod } profile)
+    @if (Active.Profile is { IsProduction: true } profile)
     {
         <p><Fmt Text="@SqlEditorText.SqlView_ConfirmProd"><Arg0><strong>@ConnectionLabel.Of(profile, Settings.Current)</strong></Arg0></Fmt></p>
     }

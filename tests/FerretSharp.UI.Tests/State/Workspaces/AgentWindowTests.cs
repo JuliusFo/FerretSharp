@@ -40,9 +40,9 @@ public sealed class AgentWindowTests : IAsyncDisposable
     private static AgentProposal Proposal(Guid connection, params AgentProposedRow[] rows) => new(connection, TestApp.Kunden.Ref, ["ID"], rows, "because");
 
     /// <summary>A connection released to agents with "Agents may act in the window", saved as the dialog does, and opened.</summary>
-    private async Task<ConnectionScope> OpenAsync(string name, ConnectionKind kind = ConnectionKind.Test, bool readOnly = false)
+    private async Task<ConnectionScope> OpenAsync(string name, ConnectionKind? kind = null, bool readOnly = false)
     {
-        var profile = TestApp.Profile(name, kind) with { AgentAccess = AgentAccess.Schema, AgentUi = true };
+        var profile = TestApp.Profile(name, kind ?? ConnectionKind.Test) with { AgentAccess = AgentAccess.Schema, AgentUi = true };
         profile = readOnly ? profile with { ReadOnly = true } : profile;
         await _app.Connections.SaveAsync(profile, null, Ct);
         return await _app.OpenAsync(profile);

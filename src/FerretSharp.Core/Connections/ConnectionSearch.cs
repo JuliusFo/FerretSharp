@@ -10,15 +10,21 @@ public static class ConnectionSearch
 {
     private static readonly StringComparer GroupComparer = StringComparer.CurrentCultureIgnoreCase;
 
-    /// <summary>Every word must occur in the name, group, address, user or kind (<see cref="TextSearch"/>).</summary>
+    /// <summary>
+    /// Every word must occur in the name, group, address, user or environment (<see cref="TextSearch"/>; the environment by
+    /// its id, the name the user gave it and its short label, WP-103).
+    /// </summary>
     public static bool Matches(ConnectionProfile profile, string? query) =>
-        new TextSearch(query).Matches(profile.Name, profile.Group, profile.Address.Display, profile.User, profile.Kind.ToString());
+        new TextSearch(query).Matches(
+            profile.Name, profile.Group, profile.Address.Display, profile.User, profile.Kind.Id, profile.Environment.Name, profile.Environment.ShortLabel);
 
     /// <summary>
     /// Groups in the order the user gave them (<paramref name="order"/>, WP-66), the others alphabetically after them,
-    /// ungrouped last; within a group by kind (Dev, Test, Prod, Other), then name. Groups that differ only in case are merged.
+    /// ungrouped last; within a group in the order of the environments (<paramref name="environments"/>, WP-103; by default
+    /// Dev, Test, Prod, Other), then name. Groups that differ only in case are merged.
     /// </summary>
-    public static IReadOnlyList<ConnectionGroup> Group(IEnumerable<ConnectionProfile> profiles, string? query = null, IReadOnlyList<string>? order = null) =>
+    public static IReadOnlyList<ConnectionGroup> Group(
+        IEnumerable<ConnectionProfile> profiles, string? query = null, IReadOnlyList<string>? order = null, ConnectionEnvironments? environments = null) =>
         profiles
             .Where(p => Matches(p, query))
             .GroupBy(p => NormalizeGroup(p.Group), GroupComparer!)
@@ -27,12 +33,14 @@ public static class ConnectionSearch
             .ThenBy(g => g.Key, GroupComparer)
             .Select(g => new ConnectionGroup(
                 g.Key,
-                g.OrderBy(p => p.Kind).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList()))
+                g.OrderBy(p => (environments ?? ConnectionEnvironments.Default).OrderOf(p.Kind))
+                    .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList()))
             .ToList();
 
     /// <summary>All connections in the order of <see cref="Group"/>, for flat lists such as a native select.</summary>
-    public static IReadOnlyList<ConnectionProfile> InListOrder(IEnumerable<ConnectionProfile> profiles, IReadOnlyList<string>? order = null) =>
-        Group(profiles, order: order).SelectMany(g => g.Profiles).ToList();
+    public static IReadOnlyList<ConnectionProfile> InListOrder(
+        IEnumerable<ConnectionProfile> profiles, IReadOnlyList<string>? order = null, ConnectionEnvironments? environments = null) =>
+        Group(profiles, order: order, environments: environments).SelectMany(g => g.Profiles).ToList();
 
     /// <summary>Where the group stands in the user's order; after all of them if it has no place there.</summary>
     private static int Position(IReadOnlyList<string>? order, string? group)

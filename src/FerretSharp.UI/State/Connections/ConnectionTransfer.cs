@@ -15,6 +15,9 @@ public sealed class ConnectionTransfer(ConnectionManager connections, string app
 {
     public IReadOnlyList<ConnectionProfile> Profiles => connections.Profiles;
 
+    /// <summary>The user's environments (WP-103): an export takes the definitions of the own ones it uses along.</summary>
+    public ConnectionEnvironments Environments => connections.Environments;
+
     /// <summary>Only looks which folders exist; reads nothing.</summary>
     public IReadOnlyList<FoundInstallation> FindInstallations() => ConnectionInstallations.Find(appData);
 
@@ -26,14 +29,14 @@ public sealed class ConnectionTransfer(ConnectionManager connections, string app
     public Task<ImportFile> ReadFileAsync(string path, CancellationToken cancellationToken) =>
         Task.Run(() => ConnectionImportReader.ReadFileAsync(path, cancellationToken), cancellationToken);
 
-    public ConnectionImportPlan Plan(ImportFile file) => new(file, connections.Profiles);
+    public ConnectionImportPlan Plan(ImportFile file) => new(file, connections.Profiles, connections.Environments);
 
     /// <returns>How many connections were saved.</returns>
     /// <exception cref="InvalidOperationException">The plan has a <see cref="ConnectionImportPlan.Problem"/>.</exception>
     public async Task<int> ImportAsync(ConnectionImportPlan plan, CancellationToken cancellationToken)
     {
         var profiles = plan.Build();
-        await connections.SaveManyAsync(profiles, cancellationToken);
+        await connections.SaveManyAsync(profiles, cancellationToken, plan.NewEnvironments);
         return profiles.Count;
     }
 }
@@ -47,13 +50,17 @@ public sealed class ConnectionExportSelection
     private readonly IReadOnlyList<ConnectionProfile> _profiles;
     private readonly HashSet<Guid> _selected;
     private readonly IReadOnlyList<string>? _order;
+    private readonly ConnectionEnvironments? _environments;
 
     /// <param name="request">All connections start selected, or only those of the requested group (or connection).</param>
     /// <param name="order">The user's order of the groups (WP-66), as the connection list shows them.</param>
-    public ConnectionExportSelection(IReadOnlyList<ConnectionProfile> profiles, ConnectionExportRequest request, IReadOnlyList<string>? order = null)
+    /// <param name="environments">The user's environments (WP-103): their order sorts a group.</param>
+    public ConnectionExportSelection(
+        IReadOnlyList<ConnectionProfile> profiles, ConnectionExportRequest request, IReadOnlyList<string>? order = null, ConnectionEnvironments? environments = null)
     {
         _profiles = profiles;
         _order = order;
+        _environments = environments;
         _selected = profiles
             .Where(p => request.Connection is { } only ? p.Id == only : !request.OnlyGroup || SameGroup(p.Group, request.Group))
             .Select(p => p.Id)
@@ -65,13 +72,13 @@ public sealed class ConnectionExportSelection
     /// <summary>Keep the paths only valid on this computer (C# project, script folder).</summary>
     public bool IncludeLocalPaths { get; set; }
 
-    public IReadOnlyList<ConnectionGroup> Groups => ConnectionSearch.Group(_profiles, Query, _order);
+    public IReadOnlyList<ConnectionGroup> Groups => ConnectionSearch.Group(_profiles, Query, _order, _environments);
 
     public int SelectedCount => _selected.Count;
 
     /// <summary>In the order of the connections page.</summary>
     public IReadOnlyList<ConnectionProfile> Selected =>
-        ConnectionSearch.Group(_profiles, order: _order).SelectMany(g => g.Profiles).Where(p => _selected.Contains(p.Id)).ToList();
+        ConnectionSearch.Group(_profiles, order: _order, environments: _environments).SelectMany(g => g.Profiles).Where(p => _selected.Contains(p.Id)).ToList();
 
     public bool IsSelected(ConnectionProfile profile) => _selected.Contains(profile.Id);
 

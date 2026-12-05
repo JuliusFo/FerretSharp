@@ -30,8 +30,13 @@ public sealed class ImportRow
         _plan = plan;
         Candidate = candidate;
         _user = candidate.Profile?.User ?? "";
-        _kind = candidate.Profile?.Kind ?? ConnectionKind.Other;
+        _kind = plan.Matched(candidate.Profile?.Kind ?? ConnectionKind.Other);
         _guessed = candidate.KindGuessed;
+        if (_guessed)
+        {
+            // An own environment named in the connection's name (WP-103): "ERP Abnahme" → "Abnahme".
+            _kind = ConnectionKindGuess.Refine(_kind, candidate.Name, plan.Environments);
+        }
 
         // Checked like a saved connection, apart from the user (typed in the preview): a port of 99999 or a missing name
         // shows here instead of failing the whole import when saving.
@@ -53,12 +58,13 @@ public sealed class ImportRow
     public bool Selected { get; set; }
 
     /// <summary>
-    /// The source's kind (or the guess, or the user's pick) – but a saved Prod connection it overwrites stays Prod unless the
-    /// user picks another kind: most of the protection hangs on the kind (review 3.31.0, A5).
+    /// The source's environment (or the guess, or the user's pick) – but a saved production connection it overwrites keeps its
+    /// environment unless the user picks another: most of the protection hangs on it (review 3.31.0, A5; WP-103: production is
+    /// the flag of the environment).
     /// </summary>
-    public ConnectionKind Kind => KeepsProd ? ConnectionKind.Prod : _kind;
+    public ConnectionKind Kind => KeepsProd ? Overwrites!.Kind : _kind;
 
-    private bool KeepsProd => !_kindPicked && Overwrites is { Kind: ConnectionKind.Prod };
+    private bool KeepsProd => !_kindPicked && Overwrites is { IsProduction: true };
 
     /// <summary>The kind is still the guess from the name; the connection stays read-only until the user picks one.</summary>
     public bool KindGuessed => _guessed && !KeepsProd;
@@ -106,15 +112,16 @@ public sealed class ImportRow
     public ConnectionProfile? Overwrites => Selected && Action == DuplicateAction.Overwrite ? Duplicate : null;
 
     /// <summary>
-    /// Read-only when the kind is Prod or only guessed, when the source says so (a DBeaver connection marked read-only, a
-    /// FerretSharp connection saved read-only) – or when it overwrites a connection that is Prod or read-only: an import
-    /// never loosens protection.
+    /// Read-only when the environment is production here or only guessed, when the source says so (a DBeaver connection marked
+    /// read-only, a FerretSharp connection saved read-only, or in an environment the source file defines as production) – or
+    /// when it overwrites a connection that is production or read-only: an import never loosens protection.
     /// </summary>
     public bool ReadOnly =>
         KindGuessed
-        || ConnectionProfile.IsReadOnlyByDefault(Kind)
+        || _plan.Environments.IsProduction(Kind)
         || Candidate.Profile is { ReadOnly: true }
-        || Overwrites is { } existing && (existing.ReadOnly || ConnectionProfile.IsReadOnlyByDefault(existing.Kind));
+        || _plan.ProductionInSource(Kind)
+        || Overwrites is { } existing && (existing.ReadOnly || existing.IsProduction);
 
     /// <summary>What is saved for this row.</summary>
     internal ConnectionProfile Build(string? defaultGroup)
@@ -173,16 +180,27 @@ public sealed class ImportRow
 public sealed class ConnectionImportPlan
 {
     private readonly IReadOnlyList<ConnectionProfile> _existing;
+    private readonly ConnectionEnvironments _local;
+    private readonly Dictionary<ConnectionKind, ConnectionKind> _matched = [];
 
-    public ConnectionImportPlan(ImportFile file, IReadOnlyList<ConnectionProfile> existing)
+    /// <param name="environments">The environments of this computer; null = the default list.</param>
+    public ConnectionImportPlan(ImportFile file, IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments? environments = null)
     {
         File = file;
         _existing = existing;
+        _local = environments ?? ConnectionEnvironments.Default;
+        Environments = _local.With(Match(file.Environments ?? []));
         Rows = file.Candidates.Select(c => new ImportRow(this, c)).ToList();
         foreach (var row in Rows)
         {
             row.Selected = row.CanImport && row.Duplicate is null && row.SameAsEarlier is null;
         }
+
+        // A built-in environment this computer deleted (review WP-103): a guess or a FerretSharp file names it, the export brings
+        // only the own ones. Saved with the import as it is by default – a connection whose environment is not in the list
+        // blocks the environments dialog, and the preview had nothing to show.
+        var missing = Rows.Select(r => r.Kind).Where(k => k.IsBuiltIn && !Environments.Contains(k)).Distinct().Select(ConnectionEnvironments.BuiltIn);
+        Environments = Environments.With(missing);
 
         DefaultGroup = file.Source switch
         {
@@ -194,6 +212,67 @@ public sealed class ConnectionImportPlan
 
     public ImportFile File { get; }
 
+    /// <summary>
+    /// The environments to choose from: this computer's, then the ones the file defines and this computer does not know (WP-103;
+    /// the known ones keep their definition here).
+    /// </summary>
+    public ConnectionEnvironments Environments { get; private set; }
+
+    /// <summary>The environments the selected rows use that this computer does not know yet: saved with the import.</summary>
+    public IReadOnlyList<ConnectionEnvironment> NewEnvironments =>
+        [.. SelectedRows.Select(r => r.Kind).Distinct().Where(k => !_local.Contains(k) && Environments.Contains(k)).Select(Environments.Of)];
+
+    /// <summary>
+    /// Whether the file defines the environment as production – also where this computer defines the same id without the flag
+    /// (an import never loosens protection).
+    /// </summary>
+    internal bool ProductionInSource(ConnectionKind kind) => File.Environments?.Any(e => e.Kind == kind && e.IsProduction) == true;
+
+    /// <summary>The environment of this computer a file's environment was matched with by name (<see cref="Match"/>), else itself.</summary>
+    internal ConnectionKind Matched(ConnectionKind kind) => _matched.GetValueOrDefault(kind, kind);
+
+    /// <summary>
+    /// The file's environments this computer does not know by id, matched by name (review WP-103: two computers that both
+    /// created "Staging" have two ids). The same name and the same flag is this computer's environment; the same name with
+    /// another flag comes as its own, with a number after the name – the list never holds a name twice.
+    /// </summary>
+    private List<ConnectionEnvironment> Match(IEnumerable<ConnectionEnvironment> fromFile)
+    {
+        var names = _local.All.Where(e => e.Name is not null).Select(e => e.Name!).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var added = new List<ConnectionEnvironment>();
+        foreach (var environment in fromFile.Where(e => !_local.Contains(e.Kind) && !e.Kind.IsBuiltIn))
+        {
+            var name = environment.Name?.Trim();
+            var same = name is null ? null : _local.All.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.CurrentCultureIgnoreCase));
+            if (same is not null && same.IsProduction == environment.IsProduction)
+            {
+                _matched[environment.Kind] = same.Kind;
+                continue;
+            }
+
+            if (name is not null && !names.Add(name))
+            {
+                name = Numbered(name, names);
+            }
+
+            added.Add(environment with { Name = name });
+        }
+
+        return added;
+    }
+
+    private static string Numbered(string name, HashSet<string> names)
+    {
+        for (var n = 2; ; n++)
+        {
+            var suffix = $" ({n})";
+            var candidate = name[..Math.Min(name.Length, ConnectionEnvironments.MaxNameLength - suffix.Length)] + suffix;
+            if (names.Add(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
     public IReadOnlyList<ImportRow> Rows { get; }
 
     /// <summary>The group for imported connections that bring none; empty = no group.</summary>

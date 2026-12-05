@@ -27,7 +27,12 @@ public sealed record ImportCandidate(
 
 /// <summary>What a file or an installation holds.</summary>
 /// <param name="OtherDatabases">Connections to other databases than Oracle; they are left out.</param>
-public sealed record ImportFile(ConnectionImportSource Source, IReadOnlyList<ImportCandidate> Candidates, int OtherDatabases = 0);
+/// <param name="Environments">
+/// The environments a FerretSharp file defines (WP-103); the ones this computer does not know are added with the import.
+/// Empty for other sources.
+/// </param>
+public sealed record ImportFile(
+    ConnectionImportSource Source, IReadOnlyList<ImportCandidate> Candidates, int OtherDatabases = 0, IReadOnlyList<ConnectionEnvironment>? Environments = null);
 
 /// <summary>A file that cannot be imported; the message is for the user.</summary>
 public sealed class ConnectionImportException(string message, Exception? inner = null) : Exception(message, inner);

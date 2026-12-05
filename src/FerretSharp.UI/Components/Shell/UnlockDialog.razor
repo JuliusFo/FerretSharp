@@ -47,7 +47,7 @@
     [Parameter]
     public EventCallback OnCancel { get; set; }
 
-    private bool IsProd => Profile.Kind == ConnectionKind.Prod;
+    private bool IsProd => Profile.IsProduction;
 
     /// <summary>Exactly the name (surrounding blanks do not count), like GitHub's "type the repository name".</summary>
     private bool Confirmed => !IsProd || _typed.Trim() == Profile.Name.Trim();

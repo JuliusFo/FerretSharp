@@ -6,6 +6,8 @@ Ideen und Themen, die während der Arbeit auftauchen, aber nicht zum aktuellen P
 
 Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen.
 
+- `CopyTarget.Kind` (`SubgraphCopyDraft`) wird nirgends gelesen (Review WP-103, vorher schon so): Ein späterer Prod-Vergleich daran ginge am Haken „Produktion“ vorbei – entfernen oder `IsProduction` tragen.
+- Verbindungsmenü (`ConnectionMenuBody`): `kind-badge` und `env-prod` sitzen am selben Element, die Regel `.env-prod .kind-badge` färbt das Kürzel dort nicht rot (Review WP-103, mit `kind-prod` war es genauso).
 - Agenten teilen eine Session (Review WP-99 M4, vorher schon so): Gibt ein Agent einen Aufruf auf (Zeitgrenze, Abbruch), setzen `AgentRows`/`AgentDiagnostics` die Agenten-Session zurück – ein gleichzeitiger Aufruf eines anderen Agenten auf derselben Verbindung scheitert mit. Ausweg: eine Session je Agent oder Zurücksetzen nur, wenn kein anderer Aufruf läuft. Vorschlag (nicht bestätigt): WP-100, `docs/roadmap.md`.
 
 - `run_script` auf Prod (Review WP-99 M3): führt Skripte aus allen Ordnern aus (persönlich, allgemein, Gruppe); eine Funktion mit autonomer Transaktion in einem geteilten Skript könnte schreiben. Mittelweg: auf Prod nur der persönliche Ordner. Nutzer 2026-12-04: „Passt erstmal so, eventuell ändern wir das später.“
@@ -56,6 +58,7 @@ Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen
 - Verbindungsoptionen: TCPS/Wallet, Proxy-User, Kerberos/OS-Auth.
 - Tastenkürzel je Verbindung systemweit (aus der Planung von WP-66 herausgenommen, Entscheidung des Nutzers 2026-10-28): Die Taste holt FerretSharp aus einem anderen Programm nach vorne, etwa aus Visual Studio, und verbindet. Dafür bräuchte es `RegisterHotKey` im App-Projekt hinter einem Host-Interface (UI/Core kennen kein Win32), und die Taste fehlt dann allen anderen Programmen. Erst angehen, wenn die Tasten aus WP-66 im Alltag nicht reichen. Sie liegen dann schon in `AppSettings.ConnectionShortcuts`, systemweit wäre ein Schalter je Taste.
 - Team-Workspace im Repo (`.ferretsharp/`), Verbindungen ohne Passwörter. Einmaliger Import/Export von Verbindungen (auch aus DBeaver/SQL Developer) gibt es seit WP-35; die geteilte, immer aktuelle Datei bleibt hier.
+- DBeaver-Verbindungstypen (eigene Namen und Farben) beim Import als Umgebungen übernehmen (aus WP-103, dort bewusst nicht gebaut).
 - TNS-Verbindungen aus DBeaver und SQL Developer importieren (WP-35 zeigt sie als „nicht unterstützt“): FerretSharp kennt TNS-Aliase (`TnsAliasAddress`), es fehlten nur Beispieldateien, um die Felder (Alias, `TNS_ADMIN`-Pfad) sicher zu lesen. Ebenso URLs mit `(DESCRIPTION=…)`.
 - Meldungsverlauf (UX-Ideensammlung 2026-11-19, Nutzer: „finde ich gut“): Meldungen der Statusleiste (`FillNotice`, Export fertig, Neuverbinden, Verbindung im Hintergrund verloren, Fehler im Hintergrund) sind flüchtig. Eine Liste der letzten Meldungen (Vorschlag: 50, nur für die Laufzeit) mit Uhrzeit und Verbindung hinter einem Symbol in der Statusleiste, ungelesene Fehler markiert. Offen: Meldungen auf Prod ohne Werte wie im Log (`SqlRedaction`). Eingeplant als kleines Thema (`small-notice-history`), `docs/roadmap.md`.
 - Umgebung in Windows-Titelleiste und Taskleiste (Prod rot, Overlay-Symbol, `DWMWA_CAPTION_COLOR`): UX-Ideensammlung 2026-11-19, Nutzer: „brauche ich erstmal nicht“.

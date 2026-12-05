@@ -60,4 +60,33 @@ public class ArchitectureTests
 
         Assert.Empty(found);
     }
+
+    /// <summary>The files that name the built-in environments: labels and short labels, nothing that protects.</summary>
+    private static readonly string[] KindLabels =
+        ["src/FerretSharp.Core/Connections/ConnectionKind.cs", "src/FerretSharp.Core/Connections/ConnectionEnvironment.cs", "src/FerretSharp.UI/State/Connections/ConnectionKindInfo.cs"];
+
+    private static readonly System.Text.RegularExpressions.Regex ProdComparison = new(
+        @"[!=]=\s*ConnectionKind\.Prod\b|ConnectionKind\.Prod\s*[!=]=|Equals\(\s*ConnectionKind\.Prod\b|ConnectionKind\.Prod\.Equals\("
+        + @"|is\s+(not\s+)?ConnectionKind\.Prod\b|Kind:\s*(not\s+)?ConnectionKind\.Prod\b"
+        + @"|[!=]=\s*""prod""|""prod""\s*[!=]=|Equals\([^)]*""prod""", // the id itself (review WP-103)
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+
+    /// <summary>
+    /// WP-103: production is the flag of the user's environment – every check asks <c>ConnectionProfile.IsProduction</c>
+    /// (or the list), never compares the id with <c>ConnectionKind.Prod</c>: an own production environment would get through.
+    /// </summary>
+    [Fact]
+    public void Production_is_asked_by_its_flag_never_by_comparing_with_Prod()
+    {
+        var root = FerretSharp.Testing.Repository.Root;
+        var found = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
+            .Select(f => (File: f, Relative: Path.GetRelativePath(root, f).Replace('\\', '/')))
+            .Where(f => !f.Relative.Contains("/obj/", StringComparison.Ordinal) && !f.Relative.Contains("/bin/", StringComparison.Ordinal)
+                        && !KindLabels.Contains(f.Relative))
+            .SelectMany(f => File.ReadLines(f.File).Where(line => ProdComparison.IsMatch(line)).Select(line => f.Relative + ": " + line.Trim()))
+            .ToList();
+
+        Assert.Empty(found);
+    }
 }

@@ -1,0 +1,153 @@
+@* The user's environments (WP-103): one list for all connections – rename, recolor, move, add, delete (not while connections
+   use one, never Other), the production flag of the own ones. Production is always red. Taking the flag away names the
+   connections that lose their protection before saving. *@
+@using FerretSharp.Core.Connections
+@inject ConnectionManager Connections
+@inject ILogger<EnvironmentsDialog> Logger
+
+@{
+    var problems = _draft.Problems;
+    var losing = _draft.LoseProtection;
+}
+<ModalFrame Label="@ConnectionViewText.Environments_Title" Class="environments-dialog" OnCancel="OnClose">
+    <header>
+        <span>@ConnectionViewText.Environments_Title</span>
+        <button class="icon-btn ghost" title="@CommonText.Close" @onclick="OnClose">@Icons.Close</button>
+    </header>
+    <div class="dialog-body">
+        <p class="hint">@ConnectionViewText.Environments_Hint</p>
+        <table class="env-table">
+            <thead>
+                <tr>
+                    <th>@ConnectionViewText.Environments_Name</th>
+                    <th>@ConnectionViewText.Environments_Short</th>
+                    <th>@ConnectionViewText.Environments_Color</th>
+                    <th>@ConnectionViewText.Environments_Production</th>
+                    <th class="num">@ConnectionViewText.Environments_Connections</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _draft.Rows)
+                {
+                    var r = row;
+                    var builtIn = ConnectionEnvironments.BuiltIn(r.Kind);
+                    <tr @key="r.Kind" class="@ConnectionKindInfo.CssClass(Preview(r))">
+                        <td>
+                            <div class="env-name">
+                                <span class="dot"></span>
+                                <input class="field" maxlength="@ConnectionEnvironments.MaxNameLength" @bind="r.Name" @bind:event="oninput"
+                                       placeholder="@(r.IsBuiltIn ? ConnectionKindInfo.Label(builtIn) : ConnectionViewText.Environments_NamePlaceholder)"
+                                       aria-label="@ConnectionViewText.Environments_Name" />
+                            </div>
+                        </td>
+                        <td>
+                            <input class="field short" maxlength="@ConnectionEnvironments.MaxShortLength" @bind="r.Short" @bind:event="oninput"
+                                   placeholder="@(r.IsBuiltIn ? builtIn.ShortLabel : "")" aria-label="@ConnectionViewText.Environments_Short" />
+                        </td>
+                        <td>
+                            @if (r.IsProduction)
+                            {
+                                <span class="env-swatches" title="@ConnectionViewText.Environments_ProductionRed">
+                                    <span class="env-swatch env-prod active"></span>
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="env-swatches" role="radiogroup" aria-label="@ConnectionViewText.Environments_Color">
+                                    @for (var c = 1; c <= ConnectionEnvironments.PaletteSize; c++)
+                                    {
+                                        var color = c;
+                                        <button type="button" role="radio" aria-checked="@(r.Color == color ? "true" : "false")"
+                                                class="env-swatch env-c@(color) @(r.Color == color ? "active" : "")"
+                                                title="@TextFormat.Format(ConnectionViewText.Environments_ColorNumber, color)"
+                                                @onclick="() => r.Color = color"></button>
+                                    }
+                                </span>
+                            }
+                        </td>
+                        <td>
+                            <label class="check" title="@(r.CanChangeProduction ? ConnectionViewText.Environments_ProductionTitle : ConnectionViewText.Environments_BuiltInFixed)">
+                                <input type="checkbox" checked="@r.IsProduction" disabled="@(!r.CanChangeProduction)"
+                                       @onchange="e => r.IsProduction = e.Value is true" />
+                                @ConnectionViewText.Environments_ProductionShort
+                            </label>
+                        </td>
+                        <td class="num">@_draft.CountOf(r)</td>
+                        <td class="env-actions">
+                            <button type="button" class="icon-btn ghost" title="@ConnectionViewText.Environments_MoveUp" disabled="@(!_draft.CanMove(r, -1))"
+                                    @onclick="() => _draft.Move(r, -1)">@Icons.ArrowUp</button>
+                            <button type="button" class="icon-btn ghost" title="@ConnectionViewText.Environments_MoveDown" disabled="@(!_draft.CanMove(r, 1))"
+                                    @onclick="() => _draft.Move(r, 1)">@Icons.ArrowDown</button>
+                            <button type="button" class="icon-btn ghost" disabled="@(!_draft.CanDelete(r))" @onclick="() => _draft.Delete(r)"
+                                    title="@(r.Kind == ConnectionKind.Other ? ConnectionViewText.Environments_OtherStays : _draft.CanDelete(r) ? CommonText.Delete : ConnectionViewText.Environments_DeleteUsed)">@Icons.Close</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <button type="button" class="btn env-add" @onclick="Add">@Icons.Plus @ConnectionViewText.Environments_Add</button>
+        @if (problems.Count > 0)
+        {
+            <div class="settings-note error" role="alert">
+                @foreach (var problem in problems)
+                {
+                    <div>@problem</div>
+                }
+            </div>
+        }
+        else if (losing.Count > 0)
+        {
+            <div class="settings-note warn" role="alert">
+                @TextFormat.Format(ConnectionViewText.Environments_LosesProtection, string.Join(", ", losing.Select(p => p.Name)))
+            </div>
+        }
+        @if (_error is not null)
+        {
+            <div class="settings-note error" role="alert">@_error</div>
+        }
+    </div>
+    <footer>
+        <span class="spacer"></span>
+        <button class="btn ghost" @onclick="OnClose">@CommonText.Cancel</button>
+        <button class="btn @(losing.Count > 0 ? "danger-solid" : "primary")" disabled="@(problems.Count > 0 || !_draft.Changed || _saving)" @onclick="SaveAsync">
+            @(losing.Count > 0 ? ConnectionViewText.Environments_SaveAnyway : CommonText.Save)
+        </button>
+    </footer>
+</ModalFrame>
+
+@code {
+    private EnvironmentsDraft _draft = null!;
+    private string? _error;
+    private bool _saving;
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    protected override void OnInitialized() => _draft = new EnvironmentsDraft(Connections.Environments, Connections.Profiles);
+
+    /// <summary>The line as it would look: its color, red with the flag.</summary>
+    private static ConnectionEnvironment Preview(EnvironmentRow row) => new(row.Kind, null, null, row.Color, row.IsProduction);
+
+    private void Add() => _draft.Add();
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            await Connections.SaveEnvironmentsAsync(_draft.ToList(), CancellationToken.None);
+            await OnClose.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or ConnectionStoreException or UnauthorizedAccessException)
+        {
+            Logger.LogWarning(ex, "Saving the environments failed");
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

@@ -126,9 +126,9 @@ internal sealed class TestApp : IAsyncDisposable
     public SqlHistoryStore History { get; }
 
     /// <summary>A profile as the connection dialog creates it: Prod is read-only (locked workspaces) unless a test says otherwise.</summary>
-    public static ConnectionProfile Profile(string name, ConnectionKind kind = ConnectionKind.Test) => new(
-        Guid.NewGuid(), name, kind, new HostPortAddress("db01.example.com", 1521, "ORCLPDB", null), "app_user", null,
-        ConnectionProfile.IsReadOnlyByDefault(kind));
+    public static ConnectionProfile Profile(string name, ConnectionKind? kind = null) => new(
+        Guid.NewGuid(), name, kind ?? ConnectionKind.Test, new HostPortAddress("db01.example.com", 1521, "ORCLPDB", null), "app_user", null,
+        ConnectionEnvironments.Default.IsProduction(kind ?? ConnectionKind.Test));
 
     /// <summary>Opens and shows the connection, then aligns the shell's tabs with its workspaces (what Shell.razor does on events).</summary>
     public async Task<ConnectionScope> OpenAsync(ConnectionProfile profile)

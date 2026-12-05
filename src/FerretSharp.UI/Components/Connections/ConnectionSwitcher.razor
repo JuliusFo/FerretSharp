@@ -9,7 +9,7 @@
 @inject ConnectionGroups Groups
 
 <div class="switcher">
-    <button class="switcher-btn @(Shell.SwitcherOpen ? "open" : "") @(Active.Profile is { } ap ? ConnectionKindInfo.CssClass(ap.Kind) : "")"
+    <button class="switcher-btn @(Shell.SwitcherOpen ? "open" : "") @(Active.Profile is { } ap ? ConnectionKindInfo.CssClass(ap) : "")"
             title="@(ConnectionViewText.Switcher_ChooseConnection + Shortcuts.Hint(ShortcutAction.ConnectionSwitcher))" @onclick="Toggle">
         @if (Active.Status == ConnectionStatus.Connecting)
         {
@@ -27,7 +27,7 @@
                 <span class="switcher-sep">›</span>
             }
             <span class="switcher-name">@activeProfile.Name</span>
-            <span class="kind-badge">@ConnectionKindInfo.Short(activeProfile.Kind)</span>
+            <span class="kind-badge">@ConnectionKindInfo.Short(activeProfile)</span>
         }
         else
         {
@@ -152,7 +152,7 @@
 
     /// <param name="withGroup">The row is not under its group's heading (open, recent): the group goes in front of the name.</param>
     private RenderFragment Row(ConnectionProfile p, int rowIndex, bool withGroup = false) =>
-        @<div id="conn-row-@rowIndex" class="conn-row @ConnectionKindInfo.CssClass(p.Kind) @(rowIndex == _highlight ? "highlight" : "")"
+        @<div id="conn-row-@rowIndex" class="conn-row @ConnectionKindInfo.CssClass(p) @(rowIndex == _highlight ? "highlight" : "")"
               @onclick="() => Activate(p)" @onmouseenter="() => _highlight = rowIndex"
               @oncontextmenu="e => _rowMenu!.OpenAsync(e, p)" @oncontextmenu:preventDefault="true">
             <span class="dot"></span>
@@ -194,7 +194,7 @@
                     <kbd class="conn-key" title="@ConnectionViewText.ConnectionMenu_KeyTitle">@key</kbd>
                 }
             </span>
-            <span class="kind-badge">@ConnectionKindInfo.Short(p.Kind)</span>
+            <span class="kind-badge">@ConnectionKindInfo.Short(p)</span>
             <span class="addr">@p.Address.Display</span>
             @* Every row has the slot, empty for closed connections: the grid keeps its columns (an extra button pushed
                "⋯" into a second grid line that overlapped the row below). *@

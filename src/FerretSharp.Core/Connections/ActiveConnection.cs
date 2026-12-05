@@ -458,13 +458,14 @@ public sealed class ActiveConnection(
 
     /// <summary>
     /// The connection's profile was saved again (review of WP-66): name, group and paths apply at once – the group's audit
-    /// template and work clone are looked up by the group's name –, changes the session works with only after a new
-    /// connection (<see cref="ConnectionProfile.SessionDiffers"/>, the dialog offers it).
+    /// template and work clone are looked up by the group's name –, as does an environment that became production; other
+    /// changes the session works with only after a new connection (<see cref="ConnectionProfile.AppliesAtOnce"/>, the
+    /// dialog offers it).
     /// </summary>
     public void UseSaved(ConnectionProfile saved)
     {
         ArgumentNullException.ThrowIfNull(saved);
-        if (Profile is { } current && current.Id == saved.Id && current != saved && !current.SessionDiffers(saved))
+        if (Profile is { } current && current.Id == saved.Id && current != saved && current.AppliesAtOnce(saved))
         {
             Profile = saved;
             Changed?.Invoke();
@@ -476,7 +477,7 @@ public sealed class ActiveConnection(
     /// session it opened is the same, else the one it started with.
     /// </summary>
     private ConnectionProfile Saved(ConnectionProfile started) =>
-        Profile is { } now && now.Id == started.Id && !started.SessionDiffers(now) ? now : started;
+        Profile is { } now && now.Id == started.Id && started.AppliesAtOnce(now) ? now : started;
 
     private void Set(ConnectionStatus status, ConnectionProfile? profile, ConnectionError? error = null)
     {

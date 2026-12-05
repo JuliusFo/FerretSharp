@@ -148,7 +148,7 @@ public sealed partial class AgentToolbox
     /// together from literals – and no check of names holds that back; only <c>query_table</c> leaves the column out.
     /// </summary>
     public static string? RunSelectRefusal(ConnectionProfile profile) =>
-        profile.Kind == ConnectionKind.Prod
+        profile.IsProduction
             ? "run_select is not available on Prod connections (a function in a query could write through an autonomous transaction); use query_table and count."
         : AgentHiddenColumns.Parse(profile.AgentHiddenColumns).Count > 0
             ? "run_select is not available on this connection because it hides columns from agents (a free query could reach them without naming them); use query_table and count."

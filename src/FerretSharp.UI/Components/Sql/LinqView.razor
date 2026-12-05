@@ -536,7 +536,7 @@
     /// <summary>The button below the statement; on Prod it asks once more, like DML in the SQL editor (WP-17).</summary>
     private Task RequestWriteAsync()
     {
-        if (Active.Profile?.Kind == ConnectionKind.Prod)
+        if (Active.Profile?.IsProduction == true)
         {
             _confirmWrite = true;
             return Task.CompletedTask;

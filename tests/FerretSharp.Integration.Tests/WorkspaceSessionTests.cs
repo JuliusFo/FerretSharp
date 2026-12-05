@@ -133,9 +133,8 @@ public sealed class WorkspaceSessionTests(OracleContainerFixture oracle) : IAsyn
 
     private sealed class NoConnectionStore : IConnectionStore
     {
-        public Task<IReadOnlyList<ConnectionProfile>> LoadAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ConnectionProfile>>([]);
+        public Task<ConnectionsFile> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new ConnectionsFile([]));
 
-        public Task SaveAsync(IReadOnlyList<ConnectionProfile> profiles, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SaveAsync(ConnectionsFile file, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

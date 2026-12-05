@@ -29,8 +29,8 @@ public sealed class AgentToolboxTests
     private static readonly ColumnInfo[] KundenColumns =
         [Column("ID", "NUMBER", 1), Column("STATUS", "VARCHAR2", 2, 1), Column("NAME", "VARCHAR2", 3, 100, nullable: true)];
 
-    private static ConnectionProfile Profile(string name, AgentAccess access, ConnectionKind kind = ConnectionKind.Dev) =>
-        new(Guid.NewGuid(), name, kind, new HostPortAddress("db", 1521, "APP", null), "app", null, false, AgentAccess: access);
+    private static ConnectionProfile Profile(string name, AgentAccess access, ConnectionKind? kind = null) =>
+        new(Guid.NewGuid(), name, kind ?? ConnectionKind.Dev, new HostPortAddress("db", 1521, "APP", null), "app", null, false, AgentAccess: access);
 
     private AgentToolbox Box => new(new Connections(_open));
 
@@ -233,5 +233,19 @@ public sealed class AgentToolboxTests
     private sealed class Connections(List<AgentConnection> open) : IAgentConnections
     {
         public IReadOnlyList<AgentConnection> Open => open;
+    }
+
+    /// <summary>WP-103: an agent sees the name of an own environment and whether it is production (the limits follow the flag).</summary>
+    [Fact]
+    public async Task An_own_environment_is_listed_by_its_name_with_its_production_flag()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", IsProduction: true);
+        _open.Add(new AgentConnection(Profile("erp-staging", AgentAccess.Schema, staging.Kind).InEnvironment(staging), await SchemaAsync(), "19.0", null, null, null));
+        await OpenAsync("erp-dev");
+
+        var listed = Box.ListConnections().ToDictionary(c => c.Name);
+
+        Assert.Equal(("Staging", true), (listed["erp-staging"].Environment, listed["erp-staging"].Production));
+        Assert.Equal(("Dev", false), (listed["erp-dev"].Environment, listed["erp-dev"].Production));
     }
 }

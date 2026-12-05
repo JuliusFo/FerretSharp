@@ -497,6 +497,13 @@ public sealed partial class ShellState
 
     public void CloseExport() => Set(() => ExportRequest = null);
 
+    /// <summary>The dialog of the environments is open (WP-103): from the connections page or the connection dialog.</summary>
+    public bool EnvironmentsOpen { get; private set; }
+
+    public void OpenEnvironments() => Set(() => EnvironmentsOpen = true);
+
+    public void CloseEnvironments() => Set(() => EnvironmentsOpen = false);
+
     public void OpenSwitcher() => Set(() =>
     {
         SwitcherOpen = true;

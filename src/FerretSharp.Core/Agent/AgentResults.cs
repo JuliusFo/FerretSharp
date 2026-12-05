@@ -7,6 +7,7 @@ namespace FerretSharp.Core.Agent;
 // database or the linked project define (comments, view text, DDL, PL/SQL source).
 
 /// <param name="Id">The connection's id; the tools take it or the name.</param>
+/// <param name="Environment">Its environment: <c>Dev</c>, <c>Test</c>, <c>Prod</c>, <c>Other</c> or the name the user gave one (WP-103).</param>
 /// <param name="CSharpEntities">Entities of the C# model mapped onto the schema; null without a loaded model.</param>
 public sealed record AgentConnectionInfo(
     Guid Id, string Name, string? Group, string Environment, string Schema, AgentAccess Access, bool Connected, string? OracleVersion,
@@ -16,6 +17,11 @@ public sealed record AgentConnectionInfo(
     /// Whether run_select may run here (WP-99 M2): rows released, not Prod, no hidden columns; null below <see cref="AgentAccess.Data"/>.
     /// </summary>
     public bool? RunSelect { get; init; }
+
+    /// <summary>
+    /// Production (WP-103: the flag of its environment, also of one the user defined): everything said about Prod applies.
+    /// </summary>
+    public bool Production { get; init; }
 
     /// <summary>How many column patterns the connection hides from agents; null if none.</summary>
     public int? HiddenColumnPatterns { get; init; }

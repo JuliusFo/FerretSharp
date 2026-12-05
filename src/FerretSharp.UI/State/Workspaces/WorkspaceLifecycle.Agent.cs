@@ -99,7 +99,7 @@ public sealed partial class WorkspaceLifecycle
     private string ShowAgentProposal(AgentProposal proposal)
     {
         var (scope, workspace, _) = AgentTarget(proposal.ConnectionId);
-        if (AgentProfile(scope)?.Kind == ConnectionKind.Prod)
+        if (AgentProfile(scope)?.IsProduction == true)
         {
             throw new AgentException("propose_changes is not available on Prod connections.");
         }
@@ -303,7 +303,7 @@ public sealed partial class WorkspaceLifecycle
     /// or became Prod (in its dialog, while the proposal waited – review of WP-99 M3), or the workspace is not ready.
     /// </summary>
     private string? AcceptRefusal(ConnectionScope scope, Guid workspaceId) =>
-        AgentProfile(scope) is not { AgentUi: true, Kind: not ConnectionKind.Prod } ? ShellText.AgentProposal_Withdrawn : ProposalRefusal(workspaceId);
+        AgentProfile(scope) is not { AgentUi: true, IsProduction: false } ? ShellText.AgentProposal_Withdrawn : ProposalRefusal(workspaceId);
 
     /// <summary>The proposal as pending changes of <paramref name="tracker"/>, as the grid makes them; what failed, by row.</summary>
     private static List<string> Apply(

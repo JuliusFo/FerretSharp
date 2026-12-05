@@ -213,6 +213,88 @@ public class ConnectionImportPlanTests
         Assert.Equal("Die Datei stammt aus einer neueren Version von FerretSharp (Format 9).", newer.Message);
     }
 
+    /// <summary>
+    /// WP-103: an export carries the own environments its connections use; a computer that does not know one takes it along,
+    /// and its connections arrive read-only when the source defines it as production – an import never loosens protection.
+    /// </summary>
+    [Fact]
+    public void An_own_production_environment_of_the_file_comes_along_and_keeps_its_connections_read_only()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", "STG", 3, IsProduction: true);
+        var source = ConnectionEnvironments.Default.With([staging, new ConnectionEnvironment(ConnectionKind.FromId("env-unused"), "Unused")]);
+        var exported = FerretSharpConnections.Export(
+            [new ConnectionProfile(Guid.NewGuid(), "S", staging.Kind, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false)],
+            includeLocalPaths: false, source);
+
+        var plan = Plan(ReadContent(Utf8(exported)));
+        var row = Assert.Single(plan.Rows);
+
+        Assert.Contains("\"version\": 2", exported, StringComparison.Ordinal);
+        Assert.DoesNotContain("env-unused", exported, StringComparison.Ordinal);
+        Assert.Equal(staging.Kind, row.Kind);
+        Assert.True(row.ReadOnly);
+        Assert.Equal([staging], plan.NewEnvironments);
+        Assert.True(Assert.Single(plan.Build()).ReadOnly);
+    }
+
+    /// <summary>WP-103: the same id here without the flag keeps this computer's definition, but not less protection.</summary>
+    [Fact]
+    public void An_environment_known_here_keeps_its_definition_but_the_files_production_flag_still_protects()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", IsProduction: true);
+        var exported = FerretSharpConnections.Export(
+            [new ConnectionProfile(Guid.NewGuid(), "S", staging.Kind, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false)],
+            includeLocalPaths: false, ConnectionEnvironments.Default.With([staging]));
+        var local = ConnectionEnvironments.Default.With([staging with { Name = "Abnahme", IsProduction = false }]);
+
+        var plan = new ConnectionImportPlan(ReadContent(Utf8(exported)), [], local);
+
+        Assert.Equal("Abnahme", plan.Environments.Of(staging.Kind).Name);
+        Assert.Empty(plan.NewEnvironments);
+        Assert.True(Assert.Single(plan.Rows).ReadOnly);
+    }
+
+    /// <summary>
+    /// Review WP-103: a built-in environment this computer deleted comes back with a connection that uses it (a guess from the
+    /// name, an export, which brings only the own ones) – a connection outside the list blocked the environments dialog.
+    /// </summary>
+    [Fact]
+    public void A_deleted_built_in_environment_a_connection_uses_comes_back_with_the_import()
+    {
+        var withoutTest = ConnectionEnvironments.From(ConnectionEnvironments.Default.All.Where(e => e.Kind != ConnectionKind.Test));
+        var guessed = new ConnectionProfile(Guid.NewGuid(), "ERP Test", ConnectionKind.Test, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false);
+        var file = new ImportFile(ConnectionImportSource.DBeaver, [new ImportCandidate("ERP Test", "h:1521/S", guessed, KindGuessed: true)]);
+
+        var plan = new ConnectionImportPlan(file, [], withoutTest);
+
+        Assert.Equal(ConnectionKind.Test, Assert.Single(plan.Rows).Kind);
+        Assert.Equal([ConnectionEnvironments.BuiltIn(ConnectionKind.Test)], plan.NewEnvironments);
+    }
+
+    /// <summary>
+    /// Review WP-103: two computers that both created "Staging" have two ids. The same name and flag is this computer's
+    /// environment; with another flag the file's comes as its own under a numbered name – never one name twice. Two without a
+    /// name stay apart (second review of WP-103: the name put in their place was the same).
+    /// </summary>
+    [Theory]
+    [InlineData(true, "env-local", null, false)]
+    [InlineData(false, "env-colleague", "staging (2)", false)]
+    [InlineData(true, "env-colleague", "Umgebung ohne Namen (ague)", true)]
+    public void An_unknown_environment_of_the_same_name_is_this_computers_when_the_flag_matches(bool production, string kind, string? added, bool nameless)
+    {
+        var local = ConnectionEnvironments.Default.With([new ConnectionEnvironment(ConnectionKind.FromId("env-local"), nameless ? null : "Staging", IsProduction: true)]);
+        var colleague = new ConnectionEnvironment(ConnectionKind.FromId("env-colleague"), nameless ? null : "staging", Color: 4, IsProduction: production);
+        var exported = FerretSharpConnections.Export(
+            [new ConnectionProfile(Guid.NewGuid(), "S", colleague.Kind, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false)],
+            includeLocalPaths: false, ConnectionEnvironments.Default.With([colleague]));
+
+        var plan = new ConnectionImportPlan(ReadContent(Utf8(exported)), [], local);
+
+        Assert.Equal(ConnectionKind.FromId(kind), Assert.Single(plan.Rows).Kind);
+        Assert.Equal(added, plan.NewEnvironments.SingleOrDefault()?.Name);
+        Assert.Empty(ConnectionEnvironments.Problems(plan.Environments.All, []));
+    }
+
     private static ConnectionImportPlan Plan(ImportFile file, params ConnectionProfile[] existing) => new(file, existing);
 
     private static ImportFile ReadContent(byte[] content) => ConnectionImportReader.Read(content, TestContext.Current.CancellationToken);

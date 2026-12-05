@@ -737,4 +737,72 @@
   <data name="ConnectionDialog_AgentUiHint" xml:space="preserve">
     <value>Open a table tab, put SQL into a new editor tab and propose changes you accept or not – nothing runs, nothing is written without you. Proposed changes never on Prod.</value>
   </data>
+  <data name="ConnectionKind_Unknown" xml:space="preserve">
+    <value>Unknown environment</value>
+  </data>
+  <data name="Environments_Title" xml:space="preserve">
+    <value>Environments</value>
+  </data>
+  <data name="Environments_Hint" xml:space="preserve">
+    <value>One list for all connections. Production is always red: connections there start read-only, values stay out of logs and history, and changes ask first. The built-in environments keep their flag.</value>
+  </data>
+  <data name="Environments_Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Environments_Short" xml:space="preserve">
+    <value>Short</value>
+  </data>
+  <data name="Environments_Color" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="Environments_Production" xml:space="preserve">
+    <value>Production</value>
+  </data>
+  <data name="Environments_Connections" xml:space="preserve">
+    <value>Connections</value>
+  </data>
+  <data name="Environments_NamePlaceholder" xml:space="preserve">
+    <value>Name of the environment</value>
+  </data>
+  <data name="Environments_ProductionRed" xml:space="preserve">
+    <value>Production is always red</value>
+  </data>
+  <data name="Environments_ColorNumber" xml:space="preserve">
+    <value>Color {0}</value>
+    <comment>{0} = number of the palette color</comment>
+  </data>
+  <data name="Environments_ProductionTitle" xml:space="preserve">
+    <value>Production: read-only by default for new connections, values masked, changes confirmed</value>
+  </data>
+  <data name="Environments_BuiltInFixed" xml:space="preserve">
+    <value>Fixed for the built-in environments</value>
+  </data>
+  <data name="Environments_ProductionShort" xml:space="preserve">
+    <value>Prod</value>
+  </data>
+  <data name="Environments_MoveUp" xml:space="preserve">
+    <value>Move up</value>
+  </data>
+  <data name="Environments_MoveDown" xml:space="preserve">
+    <value>Move down</value>
+  </data>
+  <data name="Environments_OtherStays" xml:space="preserve">
+    <value>Other always stays (imports land there)</value>
+  </data>
+  <data name="Environments_DeleteUsed" xml:space="preserve">
+    <value>Connections use this environment</value>
+  </data>
+  <data name="Environments_Add" xml:space="preserve">
+    <value>New environment</value>
+  </data>
+  <data name="Environments_LosesProtection" xml:space="preserve">
+    <value>These connections are no longer production after saving (no masking, no confirmations; read-only stays as saved): {0}</value>
+    <comment>{0} = names of the connections, comma-separated</comment>
+  </data>
+  <data name="Environments_SaveAnyway" xml:space="preserve">
+    <value>Save anyway</value>
+  </data>
+  <data name="Environments_Button" xml:space="preserve">
+    <value>Manage environments…</value>
+  </data>
 </root>
