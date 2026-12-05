@@ -370,7 +370,8 @@ changes, and a new build is picked up automatically:
   colleague –, its *Columns* view shows a bar when the C# model of your linked project differs from it, and *Bring into
   project…* opens the same diff preview, built from the difference: a column without property, a property without
   column, a length, precision or NULL that differs, a type that does not fit. Each difference has a check box – adding, facets and type
-  are on, removing a property never, since the database may just be behind your code. A property without column and a
+  are on, removing a property never, since the database may just be behind your code; a `bool` on a text column without
+  converter is offered unchecked, since a converter is more likely missing. A property without column and a
   column of matching type are offered as a rename – checked when the column came while FerretSharp ran, since an old
   column without property is rather one your code does not use; when more columns fit, you pick one. After DDL the
   status bar names the tables whose model differs in a new way, each with a link to its preview. Entities on views count

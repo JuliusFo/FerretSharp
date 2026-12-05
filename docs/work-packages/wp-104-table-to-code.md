@@ -40,3 +40,29 @@ Eigener Container `ferret-wp104`, das Beispielprojekt als zwei Git-Klone im Scra
 - **Der Bericht verlinkt in drei Abschnitten** (Spalten ohne Property, Abweichungen, Properties ohne Spalte), nicht in einer eigenen Liste.
 - **Die Aktionsspalte der Abweichungen im Bericht** macht die Spalte „Folge“ schmaler (im E2E sechs bis sieben Zeilen je Eintrag) – offen, ob der Button kürzer oder die Spalte breiter werden soll.
 - **Auch „Schema neu laden“ und die Prüfung des zwischengespeicherten Schemas** nennen neue Unterschiede mit Links (gleicher Weg wie nach DDL); ohne Workspace des DDL öffnet der Link im aktiven Workspace der Verbindung.
+
+## Nachtrag: Code-Review (2026-12-05)
+Unabhängiger Reviewer (`/branch-code-review`), kein S-Befund, sechs M, sechs K. Entscheidung des Nutzers: „Alle beheben, bei 6 und Button deine Empfehlung“.
+
+- **#1 (M) Gleicher C#-Typ bei anderem Spaltentyp** (`VARCHAR2` → `NVARCHAR2`, `DATE` → `TIMESTAMP`): `Retype` endete still. Behoben: geht den Facetten-Weg (`Adjust`), ein Speichertyp mit anderem Grundtyp wird genannt.
+- **#2 (M) `int` → `long` mit `HasPrecision`:** `Retype` entfernte den Aufruf, `Adjust` ersetzte die Zahl darin – überlappend, die Datei wurde nicht geschrieben. Behoben: `Adjust` lässt aus, was `Retype` entfernt.
+- **#3 (M) Views:** Ein nullable gemeldeter Outer-Join wurde eine vorgewählte `int?`-Zeile, bei einer Entity auch auf einer Tabelle ein endloses Hin und Her. Behoben: NULL zählt auf Views nicht, der Zieltyp nimmt dort das NULL des Modells; eine View, deren Entity auch eine Tabelle hat, bekommt gar keine Zeilen (statt nur kein Umbenennen/Entfernen – alles für die View verschöbe auch die Tabelle).
+- **#4 (M) Designer-Lauf nur mit Index/Kommentar** ließ ein leeres `ForTable` stehen, Leiste, Bericht und Meldung fielen aus. Behoben: `ForTable.ChangesColumns` an allen drei Stellen.
+- **#5 (M) `[Column]` ohne `using`** beim Umbenennen ohne gefundene Konfiguration (CS0246). Behoben: `[Column]` nur, wo die Entity schon so arbeitet, sonst `HasColumnName` oder ein Hinweis.
+- **#6 (M) Paare mit alten Spalten ohne Property:** Entscheidung (Empfehlung von Claude): Paare weiter vorschlagen, **vorgewählt nur, wenn die Spalte neu ist** (kam, während die App lief: `ClrModelMapping.NewColumns`, gesetzt beim Neuzuordnen nach DDL/Abgleich).
+- **#7 (K) `<select>` ohne `@key`:** behoben; ohne Test (bUnit stellt das Verhalten des Browsers nicht nach).
+- **#8 (K) Hinweis „`HasColumnType` von Hand“**, obwohl das Literal ersetzt wurde; `[Column(TypeName)]` fehlte. Behoben.
+- **#9 (K) Modelldatei ohne Projekt:** Leiste und Meldung boten „Ins Projekt…“ an. Behoben: Leiste nur mit `Link`; die Meldung nennt die Tabellen weiter, nur ohne Links (Vorschlag, nicht bestätigt). Das gleiche Muster im Designer (seit WP-41) mitbehoben: der Abschnitt „C#“ nur mit verknüpftem Projekt – ohne Komponententest, nicht im E2E geprüft.
+- **#10 (K) Bericht:** Button an jeder Zeile einer Tabelle mit Drift. Behoben: nur an Zeilen, die die Vorschau behandelt (`ModelDrift.Treats`).
+- **#11 (K) `KeysOf` quadratisch:** behoben (einmal gruppiert), nicht gemessen.
+- **#12 (K) Kommentare, `architecture.md`, bUnit-Test der Leiste:** nachgezogen (`ColumnsViewDriftTests`).
+- **Button im Bericht:** Entscheidung (Empfehlung von Claude): kürzer, „Ins Projekt…“ / „Into project…“, mit Tooltip.
+
+Zweiter Durchgang (Fix-Commits), sechs Restpunkte; Entscheidung des Nutzers: „Ja, alle beheben“.
+- **M-a** Der Vergleich des Speichertyps aus #1 lief bei jeder Facetten-Änderung: `decimal(12,2)` für eine `NUMBER` bekam „von Hand“ und keine neue Zahl. Behoben: nur bei anderem Spaltentyp.
+- **M-b** Speichertypen ohne Klammern (`"DATE"`, `"CLOB"`) blieben beim Typwechsel still. Behoben: Grundtyp ohne Zahlen vergleichen, vor dem Muster.
+- **M-c** Protokoll, ADR-Nachtrag und Regeln: dieser Abschnitt.
+- **M-d** (vorher schon da) `bool` ohne Konverter auf einer Textspalte („Konverter vergessen“) war eine vorgewählte Zeile, die `string` schreibt. Reproduziert, behoben: angeboten, nicht vorgewählt.
+- **K-a** Aus #2: Wird aus `int` ein `decimal` (`NUMBER(20)`), blieb `HasPrecision(9)` stehen. Behoben: `Adjust` lässt nur aus, was der neue Typ nicht nimmt.
+- **K-b** Bedingung der Schwere vertauscht (`>= Warning` traf Hinweise). Behoben (`not Hint`); ohne Test, weil der Zieltyp auf Views es schon abfing.
+- **Bekannte Lücke (K-c):** Eine Spalte, die während eines laufenden Modell-Ladens kommt (~12 s nach einem Build), zählt nicht als neu – ihr Paar ist nicht vorgewählt (die sichere Richtung). `schemaChanged: true` beim Laden machte die Spalte einer im Code entfernten Property „neu“.
