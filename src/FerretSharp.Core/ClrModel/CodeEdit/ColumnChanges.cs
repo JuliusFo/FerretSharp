@@ -15,10 +15,10 @@ public enum ColumnChangeKind
     /// <summary>The column is gone: the property and its configuration lines go too.</summary>
     Dropped,
 
-    /// <summary>Renamed – not changed in the code yet (decision of the user, first stage), only named.</summary>
+    /// <summary>Renamed: the property keeps its name and gets the new column name (WP-104, decision of the user).</summary>
     Renamed,
 
-    /// <summary>Another type – not changed in the code (the C# type would change), only named.</summary>
+    /// <summary>Another type: the property's C# type is replaced unless a converter or enum mapping decides it (WP-104); the same C# type adjusts the facets.</summary>
     TypeChanged,
 }
 

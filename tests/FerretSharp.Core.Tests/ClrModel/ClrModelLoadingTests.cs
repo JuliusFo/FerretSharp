@@ -165,7 +165,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
     /// property" – without running the model host (about 12 s on a large project), whose export does not depend on the DB.
     /// </summary>
     [Fact]
-    public async Task Remap_matches_the_loaded_model_against_the_new_schema_without_the_model_host()
+    public async Task Remap_matches_the_loaded_model_against_the_new_schema_without_the_model_host_and_marks_new_columns()
     {
         IReadOnlyList<string> columns = ["KUNDE_ID"];
         _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -191,6 +191,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
 
         Assert.Same(mapping, _models.Mapping);
         Assert.Contains(mapping!.Issues, i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Column: "FAX" });
+        Assert.Equal([("KUNDEN", "FAX")], mapping.NewColumns.Select(c => (c.Table.Name, c.Column))); // a rename pair with it is preselected (review WP-104)
         Assert.Equal(ClrModelPhase.Loaded, _models.State.Phase);
         await _runner.DidNotReceive().ReadModelAsync(
             Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>());

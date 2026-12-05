@@ -133,6 +133,6 @@
     <value>{0}: {1} → {2}. Verwendungen, die nicht mehr passen, meldet dein Build.</value>
   </data>
   <data name="Note_StoreTypeByHand" xml:space="preserve">
-    <value>{0}: HasColumnType in {1}, Zeile {2} nennt noch den alten Speichertyp – bitte von Hand auf {3} setzen.</value>
+    <value>{0}: Der Speichertyp in {1}, Zeile {2} (HasColumnType oder [Column(TypeName)]) nennt noch den alten Typ – bitte von Hand auf {3} setzen.</value>
   </data>
 </root>

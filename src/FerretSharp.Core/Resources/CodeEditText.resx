@@ -165,7 +165,7 @@
     <comment>{0}: property; {1}: its old C# type; {2}: the new C# type</comment>
   </data>
   <data name="Note_StoreTypeByHand" xml:space="preserve">
-    <value>{0}: HasColumnType in {1}, line {2} still names the old store type – set it to {3} by hand.</value>
+    <value>{0}: the store type in {1}, line {2} (HasColumnType or [Column(TypeName)]) still names the old type – set it to {3} by hand.</value>
     <comment>{0}: property; {1}: file; {2}: line; {3}: the new Oracle type</comment>
   </data>
 </root>

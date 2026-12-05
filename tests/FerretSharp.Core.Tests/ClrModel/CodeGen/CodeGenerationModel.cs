@@ -46,10 +46,11 @@ internal static class CodeGenerationModel
     /// <param name="dropped">A column the database no longer has (the model laid over the schema after DDL, WP-41).</param>
     /// <param name="kunden">The columns KUNDEN has in the database, if not those of <see cref="Kunden"/> (WP-104: drift).</param>
     /// <param name="extra">More entities of the model (WP-104: a second entity on KUNDEN).</param>
+    /// <param name="viewColumns">The columns of V_KUNDEN, if not only KUNDE_ID (review WP-104: NULL on a view).</param>
     /// <param name="kunde">Changes the entity Kunde (WP-104: a configured length).</param>
     public static async Task<ClrModelMapping> MappingAsync(
         string? dbSet = "Kunden", string? dropped = null, IReadOnlyList<ColumnInfo>? kunden = null, IReadOnlyList<EntityExport>? extra = null,
-        Func<EntityExport, EntityExport>? kunde = null)
+        Func<EntityExport, EntityExport>? kunde = null, IReadOnlyList<ColumnInfo>? viewColumns = null)
     {
         var reader = Substitute.For<ISchemaReader>();
         reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[Kunden.Table, View.Table, Termine.Table]);
@@ -59,7 +60,7 @@ internal static class CodeGenerationModel
             new Dictionary<string, IReadOnlyList<ColumnInfo>>
             {
                 ["KUNDEN"] = (kunden ?? Kunden.Columns).Where(c => c.Name != dropped).ToList(),
-                ["V_KUNDEN"] = Kunden.Columns.Where(c => c.Name == "KUNDE_ID").ToList(),
+                ["V_KUNDEN"] = viewColumns ?? Kunden.Columns.Where(c => c.Name == "KUNDE_ID").ToList(),
                 ["TERMINE"] = Termine.Columns,
             });
         var schema = new SchemaCache(reader, Owner);

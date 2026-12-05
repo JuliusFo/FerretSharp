@@ -182,7 +182,7 @@ public sealed class ClrModelManager : IDisposable
         var model = state.Mapping!.Model;
         try
         {
-            var mapping = await Task.Run(() => ClrModelMapping.BuildAsync(model, schema, linked.Token), linked.Token);
+            var mapping = (await Task.Run(() => ClrModelMapping.BuildAsync(model, schema, linked.Token), linked.Token)).Since(state.Mapping, schemaChanged: true);
             linked.Token.ThrowIfCancellationRequested();
             schema.SetForeignKeys(FkSource.ClrModel, mapping.ForeignKeys);
             Set(state with { Mapping = mapping, LoadedAt = _time.GetLocalNow() }, cts);
@@ -337,7 +337,7 @@ public sealed class ClrModelManager : IDisposable
                 Report(ClrModelText.StepWaitForSchemaCheck);
                 await schema.WhenCheckedAsync(cts.Token);
             }
-            var mapping = await ClrModelMapping.BuildAsync(model, schema, cts.Token, new SyncProgress<string>(Report));
+            var mapping = (await ClrModelMapping.BuildAsync(model, schema, cts.Token, new SyncProgress<string>(Report))).Since(previous, schemaChanged: false);
             cts.Token.ThrowIfCancellationRequested();
             schema.SetForeignKeys(FkSource.ClrModel, mapping.ForeignKeys);
             Finish(ClrModelPhase.Loaded, mapping, null, _time.GetLocalNow());

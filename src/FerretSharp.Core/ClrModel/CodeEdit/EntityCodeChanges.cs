@@ -75,7 +75,7 @@ public static partial class EntityCodeChanges
                     Rename(context, PropertyOf(mapping, entity, table, change.Column), change.Column, change.After!.Name);
                     break;
                 case ColumnChangeKind.TypeChanged:
-                    Retype(context, PropertyOf(mapping, entity, table, change.Column), change.After!, tooSmall: false);
+                    Retype(context, PropertyOf(mapping, entity, table, change.Column), change.Before!, change.After!, tooSmall: false);
                     break;
             }
         }
@@ -204,10 +204,9 @@ public static partial class EntityCodeChanges
         // NUMBER(9) → NUMBER(12): an int no longer holds every value (the type follows how EF reads the column). The new type is
         // written with its question mark – a NULL change on top must not add a second one (WP-104).
         var retype = PropertyCode.DefaultType(before) is var was && PropertyCode.DefaultType(after) is var now && was != now && property.ClrType == was;
-        if (retype)
-        {
-            Retype(context, property, after, tooSmall: true);
-        }
+        // What the new type no longer takes (HasMaxLength, HasPrecision and the attributes) is removed by Retype: a second
+        // edit inside it would overlap, and the plan would write nothing for the file (review WP-104).
+        var rewritten = retype && Retype(context, property, before, after, tooSmall: true);
 
         var lengthTouched = false;
         var precisionTouched = false;
@@ -215,7 +214,7 @@ public static partial class EntityCodeChanges
         foreach (var (type, declaration) in context.Declarations(property.Name))
         {
             var file = type.File;
-            if (before.Nullable != after.Nullable && !(retype && CanRetype(property)))
+            if (before.Nullable != after.Nullable && !rewritten)
             {
                 Nullability(context, file, type, declaration, after.Nullable, reference);
             }
@@ -224,16 +223,16 @@ public static partial class EntityCodeChanges
             {
                 switch (AttributeName(attribute))
                 {
-                    case "MaxLength" or "StringLength" when after.Length is { } length && attribute.ArgumentList?.Arguments is { Count: > 0 } lengthArgs && lengthArgs[0].NameEquals is null:
+                    case "MaxLength" or "StringLength" when !rewritten && after.Length is { } length && attribute.ArgumentList?.Arguments is { Count: > 0 } lengthArgs && lengthArgs[0].NameEquals is null:
                         lengthTouched |= Number(context, file, lengthArgs[0].Expression, length, before.Length != after.Length);
                         break;
-                    case "Precision" when after.Precision is { } precision && attribute.ArgumentList?.Arguments is { Count: > 0 } precisionArgs:
+                    case "Precision" when !rewritten && after.Precision is { } precision && attribute.ArgumentList?.Arguments is { Count: > 0 } precisionArgs:
                         precisionTouched |= Number(context, file, precisionArgs[0].Expression, precision, before.Precision != after.Precision);
                         Scale(context, file, precisionArgs.Count > 1 ? precisionArgs[1].Expression : null, precisionArgs[0].Expression, before, after);
 
                         break;
                     case "Column" when attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "TypeName") is { } typeName:
-                        var touched = ColumnType(context, file, typeName.Expression, before, after);
+                        var touched = ColumnType(context, file, property.Name, typeName.Expression, before, after);
                         (lengthTouched, precisionTouched) = (lengthTouched || touched, precisionTouched || touched);
                         break;
                     case "Required" when after.Nullable && !before.Nullable: // only when NULL changes (review WP-41)
@@ -250,16 +249,16 @@ public static partial class EntityCodeChanges
                 var args = call.ArgumentList.Arguments;
                 switch (MethodName(call))
                 {
-                    case "HasMaxLength" when after.Length is { } length && args is [var first]:
+                    case "HasMaxLength" when !rewritten && after.Length is { } length && args is [var first]:
                         lengthTouched |= Number(context, site.File, first.Expression, length, before.Length != after.Length);
                         break;
-                    case "HasPrecision" when after.Precision is { } precision && args.Count > 0:
+                    case "HasPrecision" when !rewritten && after.Precision is { } precision && args.Count > 0:
                         precisionTouched |= Number(context, site.File, args[0].Expression, precision, before.Precision != after.Precision);
                         Scale(context, site.File, args.Count > 1 ? args[1].Expression : null, args[0].Expression, before, after);
 
                         break;
                     case "HasColumnType" when args is [var type]:
-                        var touched = ColumnType(context, site.File, type.Expression, before, after);
+                        var touched = ColumnType(context, site.File, property.Name, type.Expression, before, after);
                         (lengthTouched, precisionTouched) = (lengthTouched || touched, precisionTouched || touched);
                         break;
                     case "IsRequired" when before.Nullable != after.Nullable && Requires(args) is { } required && required == after.Nullable:
@@ -291,12 +290,16 @@ public static partial class EntityCodeChanges
     /// too. With a converter or enum mapping only a note: the project's own mapping decides. Usages that no longer fit are
     /// the user's build's to report (decision of the user).
     /// </summary>
-    /// <param name="tooSmall">An integer no longer holds the column (a designer facet change): its own note where nothing is written.</param>
-    private static void Retype(Context context, PropertyExport? property, ColumnInfo after, bool tooSmall)
+    /// <param name="tooSmall">
+    /// An integer no longer holds the column (a facet change, from <see cref="Adjust"/>): its own note where nothing is
+    /// written; the store type's numbers are <see cref="Adjust"/>'s.
+    /// </param>
+    /// <returns>Whether the declaration's type was replaced (and with it what the new type no longer takes).</returns>
+    private static bool Retype(Context context, PropertyExport? property, ColumnInfo before, ColumnInfo after, bool tooSmall)
     {
         if (property is null)
         {
-            return;
+            return false;
         }
 
         var type = PropertyCode.DefaultType(after);
@@ -306,12 +309,19 @@ public static partial class EntityCodeChanges
             context.Notes.Add(tooSmall
                 ? TextFormat.Format(CodeEditText.Note_ClrTypeTooSmall, property.Name, property.ClrType, after.DisplayType, type)
                 : TextFormat.Format(CodeEditText.Note_TypeChanged, after.Name, after.DisplayType, property.Name, property.ClrType));
-            return;
+            return false;
         }
 
         if (type == property.ClrType)
         {
-            return; // DATE → TIMESTAMP: still a DateTime
+            // VARCHAR2(50) → NVARCHAR2(100), DATE → TIMESTAMP: still the same C# type – length, precision and NULL follow
+            // as for a facet change; before, neither they nor a note came (review WP-104).
+            if (!tooSmall)
+            {
+                Adjust(context, property, before, after);
+            }
+
+            return false;
         }
 
         var reference = type is "string" or "byte[]";
@@ -333,6 +343,9 @@ public static partial class EntityCodeChanges
                     case "MaxLength" or "StringLength" when !reference:
                     case "Precision" when type != "decimal":
                         RemoveAttribute(context, file, attribute);
+                        break;
+                    case "Column" when !tooSmall && attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "TypeName") is { } typeName:
+                        context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property.Name, file.Relative, file.LineOf(typeName.SpanStart), after.DisplayType));
                         break;
                 }
             }
@@ -365,7 +378,7 @@ public static partial class EntityCodeChanges
                     case "HasPrecision" when type != "decimal":
                         RemoveCall(context, configSite.File, call);
                         break;
-                    case "HasColumnType":
+                    case "HasColumnType" when !tooSmall: // the same base type: Adjust replaces its numbers (review WP-104)
                         context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property.Name, configSite.File.Relative, configSite.File.LineOf(call.SpanStart), after.DisplayType));
                         break;
                 }
@@ -373,6 +386,7 @@ public static partial class EntityCodeChanges
         }
 
         context.Notes.Add(TextFormat.Format(CodeEditText.Note_TypeReplaced, property.Name, property.ClrType, type));
+        return true;
     }
 
     /// <summary>The empty value of a never-null reference type: <c>""</c> or <c>[]</c>.</summary>
@@ -439,8 +453,8 @@ public static partial class EntityCodeChanges
 
     /// <summary>
     /// A column name the project does not write yet, in the entity's style: <c>[Column("…")]</c> if its properties carry more
-    /// of those than its configuration has <c>HasColumnName</c> (or there is no configuration), else <c>.HasColumnName("…")</c>
-    /// behind the property's <c>Property(…)</c> or as a statement of its own.
+    /// of those than its configuration has <c>HasColumnName</c>, else <c>.HasColumnName("…")</c>
+    /// behind the property's <c>Property(…)</c> or as a statement of its own; without either only a note.
     /// </summary>
     private static void AddColumnName(Context context, PropertyExport property, string column)
     {
@@ -449,7 +463,9 @@ public static partial class EntityCodeChanges
             .Count(p => p.AttributeLists.SelectMany(l => l.Attributes).Any(a => AttributeName(a) == "Column" && a.ArgumentList?.Arguments is [{ NameEquals: null, NameColon: null }, ..])));
         var name = CSharpCode.String(column);
         var declarations = context.Declarations(property.Name).ToList();
-        if (declarations.Count > 0 && (attributed > configured || context.Sites.Count == 0))
+        // Without a configuration only where the class names columns already: [Column] needs its using, which a file without
+        // one lacks (CS0246) – then a note with the line instead (review WP-104).
+        if (declarations.Count > 0 && attributed > configured)
         {
             var (type, declaration) = declarations[0];
             var text = type.File.File.Text;
@@ -598,7 +614,7 @@ public static partial class EntityCodeChanges
     /// text as the project wrote it.
     /// </summary>
     /// <returns>Whether the text names a size.</returns>
-    private static bool ColumnType(Context context, ScannedFile file, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after)
+    private static bool ColumnType(Context context, ScannedFile file, string property, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after)
     {
         if (expression is not LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal || literal.Token.Text.StartsWith('@'))
         {
@@ -609,6 +625,13 @@ public static partial class EntityCodeChanges
         if (StoreType().Match(text) is not { Success: true } match)
         {
             return false;
+        }
+
+        // VARCHAR2(50) for a column that is NVARCHAR2(100) now: new numbers would leave the old type (review WP-104).
+        if (!string.Equals(match.Groups["type"].Value.Trim(), after.DataType.Split('(')[0].Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property, file.Relative, file.LineOf(literal.SpanStart), after.DisplayType));
+            return true;
         }
 
         var sized = OracleTypes.HasLength(after.DataType);
@@ -794,6 +817,6 @@ public static partial class EntityCodeChanges
     internal static partial Regex ReferenceNullable();
 
     /// <summary><c>VARCHAR2(50 CHAR)</c>, <c>NUMBER(12, 2)</c>, <c>nvarchar2(20)</c>: the type, its numbers and the semantics.</summary>
-    [GeneratedRegex(@"^\s*[A-Za-z_][A-Za-z0-9_ ]*?\s*\(\s*(?<a>\d+)\s*(?:,\s*(?<b>-?\d+)\s*)?(?:\s+(?<sem>CHAR|BYTE))?\s*\)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\s*(?<type>[A-Za-z_][A-Za-z0-9_ ]*?)\s*\(\s*(?<a>\d+)\s*(?:,\s*(?<b>-?\d+)\s*)?(?:\s+(?<sem>CHAR|BYTE))?\s*\)", RegexOptions.IgnoreCase)]
     private static partial Regex StoreType();
 }

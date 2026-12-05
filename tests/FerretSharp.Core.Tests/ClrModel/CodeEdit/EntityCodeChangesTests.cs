@@ -224,6 +224,51 @@ public sealed class EntityCodeChangesTests
         ], plan.Notes);
     }
 
+    /// <summary>
+    /// Review WP-104, M1: another type EF reads as the same C# type (VARCHAR2 → NVARCHAR2) adjusted nothing and said nothing; a
+    /// store type naming the old type is the user's.
+    /// </summary>
+    [Fact]
+    public async Task Another_type_with_the_same_CSharp_type_adjusts_the_length_a_store_type_of_the_old_type_is_named()
+    {
+        var mapping = await MappingAsync();
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "NAME" ? c with { Column = c.Column with { DataType = "NVARCHAR2", Length = 150 } } : c)] };
+        var storeType = Configurations.Replace("HasMaxLength(100).IsRequired()", "HasColumnType(\"VARCHAR2(100)\").IsRequired()", StringComparison.Ordinal);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+        var named = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(configurations: storeType));
+
+        Assert.Equal(Entity.Replace("[MaxLength(100)]", "[MaxLength(150)]", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+        Assert.Equal(Configurations.Replace("HasMaxLength(100)", "HasMaxLength(150)", StringComparison.Ordinal), TextOf(plan, "Configurations.cs"));
+        Assert.DoesNotContain(named.Files, f => f.Relative.EndsWith("Configurations.cs", StringComparison.Ordinal));
+        Assert.Contains(named.Notes, n => n.StartsWith("Name: Der Speichertyp in ", StringComparison.Ordinal) && n.EndsWith("NVARCHAR2(150) setzen.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Review WP-104, M2 and K2: an int that no longer holds the column becomes a long – its HasPrecision was removed and its
+    /// number replaced, overlapping, and nothing was written; a store type of the same base type gets its new number, with
+    /// no "by hand" note.
+    /// </summary>
+    [Theory]
+    [InlineData(".HasPrecision(9)", "")]
+    [InlineData(".HasColumnType(\"NUMBER(9)\")", ".HasColumnType(\"NUMBER(12)\")")]
+    public async Task An_int_that_becomes_a_long_loses_its_precision_and_keeps_its_store_type_with_the_new_number(string configured, string expected)
+    {
+        var kunden = Kunden with { Columns = [.. Kunden.Columns.Select(c => c.Name == "KUNDE_ID" ? c with { Precision = 9 } : c)] }; // an int
+        var mapping = await MappingAsync(kunden: kunden.Columns);
+        var configurations = Configurations.Replace("        b.ToTable(\"KUNDEN\");\n", $"        b.ToTable(\"KUNDEN\");\n        b.Property(k => k.KundeId){configured};\n", StringComparison.Ordinal);
+        var draft = TableDraft.Of(kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "KUNDE_ID" ? c with { Column = c.Column with { Precision = 12 } } : c)] };
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(kunden, draft), Scan(configurations: configurations));
+
+        Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
+        Assert.Equal(Entity.Replace("public int KundeId", "public long KundeId", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+        Assert.Equal(configurations.Replace($"k.KundeId){configured};", $"k.KundeId){expected};", StringComparison.Ordinal), TextOf(plan, "Configurations.cs"));
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("von Hand", StringComparison.Ordinal));
+    }
+
     /// <summary>Review WP-41, K11: a precision without scale got no scale, and a member sharing its line went with a dropped one.</summary>
     [Fact]
     public async Task A_precision_without_scale_gets_it_and_a_member_on_the_same_line_stays()

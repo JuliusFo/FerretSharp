@@ -16,8 +16,12 @@ public sealed class ModelDriftTests
 
     private static ColumnInfo Clob(string name) => new(name, "CLOB", null, false, null, null, true, false, null, 0);
 
+    /// <summary>KUNDEN changed by DDL while the app ran: its columns not in <see cref="Columns"/> count as new (<see cref="ClrModelMapping.NewColumns"/>).</summary>
+    private static async Task<ClrModelMapping> AfterDdlAsync(IReadOnlyList<ColumnInfo> columns, IReadOnlyList<EntityExport>? extra = null) =>
+        (await MappingAsync(kunden: columns, extra: extra)).Since(await MappingAsync(kunden: Columns(), extra: extra), schemaChanged: true);
+
     private static async Task<ModelDrift> DriftAsync(IReadOnlyList<ColumnInfo> columns, IReadOnlyList<EntityExport>? extra = null) =>
-        ModelDrift.Of(await MappingAsync(kunden: columns, extra: extra), Kunden.Table.Ref)!;
+        ModelDrift.Of(await AfterDdlAsync(columns, extra), Kunden.Table.Ref)!;
 
     private static CodeScan Scan(string? entity = null, string? configurations = null) =>
         CodeScan.Of(Root, [(Path.Combine("Entities", "Kunde.cs"), entity ?? EntityCodeChangesTests.Entity),
@@ -25,7 +29,7 @@ public sealed class ModelDriftTests
 
     private static async Task<CodeChangePlan> PlanAsync(IReadOnlyList<ColumnInfo> columns, DriftChoice? choice = null, CodeScan? scan = null)
     {
-        var mapping = await MappingAsync(kunden: columns);
+        var mapping = await AfterDdlAsync(columns);
         var drift = ModelDrift.Of(mapping, Kunden.Table.Ref)!;
         return EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, drift.Changes(choice ?? DriftChoice.Default), scan ?? Scan());
     }
@@ -109,6 +113,17 @@ public sealed class ModelDriftTests
         Assert.Equal(entity.Replace("    public string? Notiz { get; set; }\n", "    [Column(\"BEMERKUNG\")]\n    public string? Notiz { get; set; }\n", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
     }
 
+    /// <summary>Review WP-104, M5: <c>[Column]</c> in a file without its using did not build (CS0246).</summary>
+    [Fact]
+    public async Task Without_a_configuration_or_column_attributes_a_rename_is_only_named()
+    {
+        var plan = await PlanAsync(Columns(c => c.Name == "NOTIZ" ? Clob("BEMERKUNG") with { Position = c.Position } : c),
+            scan: Scan(configurations: "namespace Shop.Data;\n"));
+
+        Assert.Empty(plan.Files);
+        Assert.Contains(plan.Notes, n => n.Contains("HasColumnName(\"BEMERKUNG\")", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_rename_that_also_allows_NULL_is_still_a_pair_and_brings_the_facet_along()
     {
@@ -134,6 +149,50 @@ public sealed class ModelDriftTests
 
         // Back to none: the property stands for itself again, removing it unchecked.
         Assert.Equal(["add|BEMERKUNG", "add|KOMMENTAR", "remove|Notiz"], drift.Rows(assigned.Rename("Notiz", null)).Select(r => r.Id));
+    }
+
+    /// <summary>
+    /// Review WP-104, M6: the database behind the code, a long-standing column without property fits a new property –
+    /// suggested, but checked only for a column that came while the app ran (decision of the user).
+    /// </summary>
+    [Fact]
+    public async Task A_pair_is_checked_only_with_a_column_that_came_while_the_app_ran()
+    {
+        var columns = Columns(c => c.Name == "NOTIZ" ? Clob("BEMERKUNG") with { Position = c.Position } : c);
+        var loaded = await MappingAsync(kunden: columns); // BEMERKUNG was there when the model loaded
+        var afterDdl = await AfterDdlAsync(columns);
+        var reloaded = (await MappingAsync(kunden: columns)).Since(afterDdl, schemaChanged: false); // the model reloaded after a build
+
+        Assert.Equal(("rename|Notiz", false), ModelDrift.Of(loaded, Kunden.Table.Ref)!.Rows(DriftChoice.Default).Select(r => (r.Id, r.Checked)).Single());
+        Assert.Empty(ModelDrift.Of(loaded, Kunden.Table.Ref)!.Changes(DriftChoice.Default));
+        Assert.True(ModelDrift.Of(afterDdl, Kunden.Table.Ref)!.Rows(DriftChoice.Default).Single().Checked);
+        Assert.True(ModelDrift.Of(reloaded, Kunden.Table.Ref)!.Rows(DriftChoice.Default).Single().Checked);
+        Assert.True(ModelDrift.Of(loaded, Kunden.Table.Ref)!.Rows(DriftChoice.Default.Rename("Notiz", "BEMERKUNG")).Single().Checked); // the user's own
+    }
+
+    /// <summary>
+    /// Review WP-104, M3: Oracle reports an outer-joined view column as nullable – only a hint, no row writing <c>int?</c>; an
+    /// entity also on a table gets nothing for its view (the two would undo each other).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_view_gives_no_NULL_row_and_nothing_for_an_entity_also_on_a_table(bool alsoOnTable)
+    {
+        var view = Kunden.Columns.Where(c => c.Name == "KUNDE_ID").Select(c => c with { Nullable = true }).ToList();
+        var mapping = await MappingAsync(viewColumns: view, kunde: alsoOnTable ? k => k with { View = "V_KUNDEN" } : null);
+
+        var drift = ModelDrift.Of(mapping, View.Table.Ref);
+
+        if (alsoOnTable)
+        {
+            Assert.Null(drift);
+            Assert.DoesNotContain(View.Table.Ref, ModelDrift.KeysOf(mapping).Keys);
+        }
+        else
+        {
+            Assert.Empty(drift!.Rows(DriftChoice.Default));
+        }
     }
 
     [Fact]

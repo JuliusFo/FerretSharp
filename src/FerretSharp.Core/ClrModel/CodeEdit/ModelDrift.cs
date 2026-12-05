@@ -58,15 +58,18 @@ public sealed class ModelDrift
     private ModelDrift(
         EntityMapping entity, IReadOnlyList<ColumnInfo> unmapped, IReadOnlyList<PropertyExport> orphans,
         IReadOnlyList<(PropertyExport Property, ColumnInfo Column, DriftKind Kind, string Detail, bool Checked)> mismatched,
-        IReadOnlyDictionary<string, string> suggestedRenames, IReadOnlyList<string> otherEntities)
+        IReadOnlyDictionary<string, string> suggestedRenames, IReadOnlyList<string> otherEntities, IReadOnlySet<string> newColumns)
     {
         Entity = entity;
+        _newColumns = newColumns;
         Unmapped = unmapped;
         Orphans = orphans;
         Mismatched = mismatched;
         SuggestedRenames = suggestedRenames;
         OtherEntities = otherEntities;
     }
+
+    private readonly IReadOnlySet<string> _newColumns;
 
     public EntityMapping Entity { get; }
 
@@ -84,47 +87,67 @@ public sealed class ModelDrift
     /// <summary>
     /// Property → column: a property without column and a column without property of the same table, each the other's only
     /// candidate, whose type, length and precision fit (NULL may differ – then the facet comes along; decision of the user).
+    /// Preselected only if the column came while the app ran (<see cref="ClrModelMapping.NewColumns"/>): one that never had
+    /// a property is more likely an old column the code does not use than the renamed one (review WP-104).
     /// </summary>
     public IReadOnlyDictionary<string, string> SuggestedRenames { get; }
 
     /// <summary>Other entities of the table (owned types, table splitting): named, not written.</summary>
     public IReadOnlyList<string> OtherEntities { get; }
 
-    /// <summary>The differences of a mapped table; null if no entity maps it.</summary>
+    /// <summary>
+    /// The differences of a mapped table; null if no entity maps it, or for the view of an entity that also maps a table:
+    /// the table leads – a column name, property or facet written for the view would change the table's mapping too, and
+    /// the two would undo each other (review WP-104).
+    /// </summary>
     public static ModelDrift? Of(ClrModelMapping mapping, TableRef table)
     {
         ArgumentNullException.ThrowIfNull(mapping);
-        if (mapping.EntityOf(table) is not { } entity)
+        return Of(mapping, table, mapping.Issues.Where(i => i.Table == table), mapping.ColumnMismatches.Where(m => m.Table.Ref == table));
+    }
+
+    /// <param name="issues">The mapping's issues of the table.</param>
+    /// <param name="mismatches">The mapping's mismatches of the table.</param>
+    private static ModelDrift? Of(ClrModelMapping mapping, TableRef table, IEnumerable<MappingIssue> issues, IEnumerable<ColumnMismatch> mismatches)
+    {
+        if (mapping.EntityOf(table) is not { } entity
+            || entity.Table.Kind != TableKind.Table && mapping.Entities.Any(e => e.Entity == entity.Entity && e.Table.Kind == TableKind.Table))
         {
             return null;
         }
 
         var columns = mapping.ColumnsOf(table);
-        var unmapped = mapping.Issues
-            .Where(i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Column: not null } && i.Table == table)
+        var issueList = issues.ToList();
+        var unmapped = issueList
+            .Where(i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Column: not null })
             .Select(i => columns.FirstOrDefault(c => c.Name == i.Column))
             .OfType<ColumnInfo>()
             .OrderBy(c => c.Position)
             .ToList();
-        var orphans = mapping.Issues
-            .Where(i => i is { Kind: MappingIssueKind.PropertyWithoutColumn, Property: not null } && i.Table == table && i.Entity == entity.Entity.Name)
+        var orphans = issueList
+            .Where(i => i is { Kind: MappingIssueKind.PropertyWithoutColumn, Property: not null } && i.Entity == entity.Entity.Name)
             .Select(i => entity.Entity.Properties.FirstOrDefault(p => p.Name == i.Property))
             .OfType<PropertyExport>()
             .Distinct()
             .ToList();
         var mismatched = new List<(PropertyExport, ColumnInfo, DriftKind, string, bool)>();
-        foreach (var group in mapping.ColumnMismatches.Where(m => m.Table.Ref == table && m.Entity == entity.Entity).GroupBy(m => m.Property))
+        var readOnly = entity.Table.Kind != TableKind.Table;
+        foreach (var group in mismatches.Where(m => m.Entity == entity.Entity).GroupBy(m => m.Property))
         {
-            if (KindOf(group.Key, group.First().Column, group.ToList()) is { } kind)
+            if (KindOf(group.Key, group.First().Column, group.ToList(), readOnly) is { } kind)
             {
                 mismatched.Add((group.Key, group.First().Column, kind.Kind, string.Join(" ", group.Select(m => m.Message)), kind.Checked));
             }
         }
 
         var others = mapping.EntitiesOf(table).Where(e => e.Entity != entity.Entity).Select(e => ClrModelMapping.ShortName(e.Entity.ClrType)).Distinct().ToList();
+        var fresh = unmapped.Where(c => mapping.NewColumns.Contains((table, c.Name))).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         return new ModelDrift(entity, unmapped, orphans, [.. mismatched.OrderBy(m => m.Item2.Position)],
-            SuggestRenames(entity, unmapped, orphans), others);
+            SuggestRenames(entity, unmapped, orphans), others, fresh);
     }
+
+    /// <summary>A view of the entity: NULL there is only a hint (Oracle reports outer-joined columns as nullable).</summary>
+    private bool ReadOnly => Entity.Table.Kind != TableKind.Table;
 
     /// <summary>The lines of the preview with the user's choices, columns in their order, properties without column last.</summary>
     public IReadOnlyList<DriftRow> Rows(DriftChoice choice)
@@ -138,7 +161,8 @@ public sealed class ModelDrift
             {
                 var column = Unmapped.First(c => c.Name == target);
                 var id = $"rename|{property.Name}";
-                rows.Add((column.Position, new DriftRow(id, DriftKind.Rename, property, column, null, choice.Checks.GetValueOrDefault(id, true))));
+                var preselected = choice.Renames.ContainsKey(property.Name) || _newColumns.Contains(column.Name); // the user's own, or a new column
+                rows.Add((column.Position, new DriftRow(id, DriftKind.Rename, property, column, null, choice.Checks.GetValueOrDefault(id, preselected))));
             }
             else
             {
@@ -181,20 +205,20 @@ public sealed class ModelDrift
                     changes.Add(new ColumnChange(ColumnChangeKind.Dropped, row.Property!.Column!, ModelColumn(row.Property, null), null));
                     break;
                 case DriftKind.Facets:
-                    changes.Add(new ColumnChange(ColumnChangeKind.Facets, row.Column!.Name, ModelColumn(row.Property!, row.Column), row.Column));
+                    changes.Add(new ColumnChange(ColumnChangeKind.Facets, row.Column!.Name, ModelColumn(row.Property!, row.Column), Target(row.Property!, row.Column, ReadOnly)));
                     break;
                 case DriftKind.Type:
-                    changes.Add(new ColumnChange(ColumnChangeKind.TypeChanged, row.Column!.Name, ModelColumn(row.Property!, row.Column), row.Column));
+                    changes.Add(new ColumnChange(ColumnChangeKind.TypeChanged, row.Column!.Name, ModelColumn(row.Property!, row.Column), Target(row.Property!, row.Column, ReadOnly)));
                     break;
                 case DriftKind.Rename:
                     // Under the old name: the plan finds the property through the model's column (EntityCodeChanges.PropertyOf).
                     var old = row.Property!.Column!;
                     var before = ModelColumn(row.Property, row.Column) with { Name = old };
-                    changes.Add(new ColumnChange(ColumnChangeKind.Renamed, old, before, row.Column));
-                    var check = ColumnTypeCheck.Check(Entity.Entity, row.Property, Entity.Table, row.Column!, readOnly: Entity.Table.Kind != TableKind.Table).ToList();
-                    if (KindOf(row.Property, row.Column!, check) is { Kind: var kind })
+                    changes.Add(new ColumnChange(ColumnChangeKind.Renamed, old, before, Target(row.Property, row.Column!, ReadOnly)));
+                    var check = ColumnTypeCheck.Check(Entity.Entity, row.Property, Entity.Table, row.Column!, readOnly: ReadOnly).ToList();
+                    if (KindOf(row.Property, row.Column!, check, ReadOnly) is { Kind: var kind })
                     {
-                        changes.Add(new ColumnChange(kind == DriftKind.Type ? ColumnChangeKind.TypeChanged : ColumnChangeKind.Facets, old, before, row.Column));
+                        changes.Add(new ColumnChange(kind == DriftKind.Type ? ColumnChangeKind.TypeChanged : ColumnChangeKind.Facets, old, before, Target(row.Property, row.Column!, ReadOnly)));
                     }
 
                     break;
@@ -216,9 +240,12 @@ public sealed class ModelDrift
             return keys;
         }
 
+        // Grouped once: a search through all issues per table was ~1–2 million comparisons per refresh at 425 tables (review WP-104).
+        var issues = mapping.Issues.Where(i => i.Table is not null).ToLookup(i => i.Table!);
+        var mismatches = mapping.ColumnMismatches.ToLookup(m => m.Table.Ref);
         foreach (var table in mapping.Entities.Select(e => e.Table.Ref).Distinct())
         {
-            if (Of(mapping, table) is { } drift)
+            if (Of(mapping, table, issues[table], mismatches[table]) is { } drift)
             {
                 var ids = new HashSet<string>(StringComparer.Ordinal);
                 ids.UnionWith(drift.Unmapped.Select(c => $"add|{c.Name}"));
@@ -275,7 +302,8 @@ public sealed class ModelDrift
     /// change: <c>int</c> → <c>long</c>), else the facets. Type hints that are no error (a time zone lost, a RAW of another
     /// length) give no row – there is no type to write that the project would want.
     /// </summary>
-    private static (DriftKind Kind, bool Checked)? KindOf(PropertyExport property, ColumnInfo column, IReadOnlyList<ColumnMismatch> mismatches)
+    /// <param name="readOnly">A view: NULL counts only from a warning, which a view never gives (review WP-104).</param>
+    private static (DriftKind Kind, bool Checked)? KindOf(PropertyExport property, ColumnInfo column, IReadOnlyList<ColumnMismatch> mismatches, bool readOnly)
     {
         if (mismatches.Count == 0)
         {
@@ -294,11 +322,19 @@ public sealed class ModelDrift
         }
 
         // Only where the model's facets differ from the column's: a hint like "BYTE semantics" changes no number in the code.
-        return mismatches.Any(m => m.Kind is ColumnMismatchKind.Nullability or ColumnMismatchKind.Length or ColumnMismatchKind.Precision)
-               && ColumnChanges.FacetsDiffer(ModelColumn(property, column), column)
+        return mismatches.Any(m => m.Kind is ColumnMismatchKind.Length or ColumnMismatchKind.Precision
+                                   || m is { Kind: ColumnMismatchKind.Nullability, Severity: >= MismatchSeverity.Warning })
+               && ColumnChanges.FacetsDiffer(ModelColumn(property, column), Target(property, column, readOnly))
             ? (DriftKind.Facets, true)
             : null;
     }
+
+    /// <summary>
+    /// The column the code is brought to: as the table has it; on a view with the model's NULL – Oracle reports outer-joined
+    /// view columns as nullable, a length or type change must not bring a question mark along (review WP-104).
+    /// </summary>
+    private static ColumnInfo Target(PropertyExport property, ColumnInfo column, bool readOnly) =>
+        readOnly ? column with { Nullable = property.ColumnNullable ?? property.Nullable } : column;
 
     /// <summary>The column as the model describes it: configured length, precision and scale, EF's NULL; the rest as the table has it.</summary>
     private static ColumnInfo ModelColumn(PropertyExport property, ColumnInfo? column)
