@@ -14,6 +14,7 @@ public enum AddressMode { HostPort, TnsAlias }
 public sealed class ConnectionForm
 {
     private ConnectionKind _kind = ConnectionKind.Dev;
+    private ConnectionEnvironments _environments = ConnectionEnvironments.Default;
 
     public Guid Id { get; private init; } = Guid.NewGuid();
 
@@ -26,8 +27,22 @@ public sealed class ConnectionForm
     /// <summary>Profile whose stored password is used when <see cref="Password"/> is empty (edit: itself, duplicate: the original).</summary>
     public Guid? PasswordSourceId { get; private init; }
 
-    /// <summary>The environments to choose from (WP-103); they decide what is production.</summary>
-    public ConnectionEnvironments Environments { get; set; } = ConnectionEnvironments.Default;
+    /// <summary>
+    /// The environments to choose from (WP-103); they decide what is production. Saved anew while the dialog is open (the
+    /// environments dialog over it), the read-only default follows the chosen environment's flag (review WP-103).
+    /// </summary>
+    public ConnectionEnvironments Environments
+    {
+        get => _environments;
+        set
+        {
+            _environments = value;
+            if (!ReadOnlyTouched)
+            {
+                ReadOnly = value.IsProduction(_kind);
+            }
+        }
+    }
 
     /// <summary>The environment; picking one sets the read-only default unless the user set read-only by hand.</summary>
     public ConnectionKind Kind

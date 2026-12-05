@@ -169,4 +169,7 @@
   <data name="EnvironmentMissing" xml:space="preserve">
     <value>Wähle eine Umgebung: Diese steht nicht (mehr) in der Liste.</value>
   </data>
+  <data name="EnvironmentWithoutName" xml:space="preserve">
+    <value>Umgebung ohne Namen</value>
+  </data>
 </root>

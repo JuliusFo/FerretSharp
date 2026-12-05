@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json.Serialization;
 using FerretSharp.Core.Resources;
 
@@ -190,8 +192,15 @@ public sealed class ConnectionEnvironments
 
     private static ConnectionEnvironment Normalize(ConnectionEnvironment environment)
     {
-        var name = string.IsNullOrWhiteSpace(environment.Name) ? null : environment.Name.Trim();
-        var shortLabel = environment.Short?.Trim();
+        // From a file (edited by hand, an import): no invisible characters, no longer than the dialog allows, and an own one
+        // always with a name – the lists, the search and the agents show it (review WP-103).
+        var name = Visible(environment.Name, MaxNameLength);
+        var shortLabel = Visible(environment.Short, MaxShortLength);
+        if (name is null && !environment.Kind.IsBuiltIn)
+        {
+            name = shortLabel ?? ConnectionText.EnvironmentWithoutName;
+        }
+
         var color = environment.Color is >= 1 and <= PaletteSize ? environment.Color : 0;
         return environment with
         {
@@ -202,5 +211,38 @@ public sealed class ConnectionEnvironments
             // protected than a resolved one.
             IsProduction = environment.Kind.IsBuiltIn ? environment.Kind.ProductionUnresolved : environment.IsProduction,
         };
+    }
+
+    /// <summary>The text without control and format characters (bidi marks, tag characters), trimmed and cut; null if empty.</summary>
+    private static string? Visible(string? text, int max)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var kept = new StringBuilder();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format))
+            {
+                kept.Append(rune.ToString());
+            }
+        }
+
+        // Cut in characters, as the dialog counts them (Problems), never inside a pair.
+        var cut = new StringBuilder();
+        foreach (var rune in kept.ToString().Trim().EnumerateRunes())
+        {
+            if (cut.Length + rune.Utf16SequenceLength > max)
+            {
+                break;
+            }
+
+            cut.Append(rune.ToString());
+        }
+
+        var visible = cut.ToString().Trim();
+        return visible.Length == 0 ? null : visible;
     }
 }

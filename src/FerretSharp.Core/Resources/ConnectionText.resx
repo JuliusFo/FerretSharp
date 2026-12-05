@@ -195,4 +195,8 @@
   <data name="EnvironmentMissing" xml:space="preserve">
     <value>Choose an environment: this one is not in the list (any more).</value>
   </data>
+  <data name="EnvironmentWithoutName" xml:space="preserve">
+    <value>Unnamed environment</value>
+    <comment>An own environment from a file that has no name (WP-103).</comment>
+  </data>
 </root>
