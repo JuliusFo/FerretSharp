@@ -10,7 +10,7 @@ public sealed class EntityCodeChangesTests
 {
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "work-clone");
 
-    private static readonly string Entity = """
+    internal static readonly string Entity = """
         namespace Shop;
 
         public class Kunde
@@ -31,7 +31,7 @@ public sealed class EntityCodeChangesTests
         }
         """.ReplaceLineEndings("\n");
 
-    private static readonly string Configurations = """
+    internal static readonly string Configurations = """
         using Microsoft.EntityFrameworkCore;
 
         namespace Shop.Data;
@@ -193,8 +193,9 @@ public sealed class EntityCodeChangesTests
             TextOf(plan, "Configurations.cs"));
     }
 
+    /// <summary>WP-104: a rename writes the column name, a type EF reads the same way changes nothing, a shadow property is named.</summary>
     [Fact]
-    public async Task Renames_type_changes_and_facets_the_project_does_not_configure_are_named_not_changed()
+    public async Task A_designer_rename_writes_the_column_name_a_shadow_property_is_only_named()
     {
         var mapping = await MappingAsync();
         var draft = TableDraft.Of(Kunden);
@@ -211,12 +212,15 @@ public sealed class EntityCodeChangesTests
 
         var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
 
-        Assert.Empty(plan.Files);
+        Assert.Equal(Configurations.Replace(
+            "        b.Property(k => k.Gesperrt).HasConversion<JaNeinConverter>();\n",
+            "        b.Property(k => k.Gesperrt).HasConversion<JaNeinConverter>();\n        b.Property(k => k.Notiz).HasColumnName(\"BEMERKUNG\");\n", StringComparison.Ordinal),
+            TextOf(plan, "Configurations.cs"));
+        Assert.DoesNotContain(plan.Files, f => f.Relative.EndsWith("Kunde.cs", StringComparison.Ordinal)); // DATE → TIMESTAMP: still a DateTime
         Assert.Equal(
         [
-            "ERSTELLT_AM ist jetzt TIMESTAMP(6): den Typ von ErstelltAm (DateTime) bitte von Hand prüfen.",
             "MandantId: int fasst eventuell nicht jeden Wert von NUMBER(12) – EF liest die Spalte als long.",
-            "NOTIZ → BEMERKUNG: Umbenennungen werden im Code noch nicht angepasst – Notiz (HasColumnName) bitte von Hand ändern.",
+            "NOTIZ → BEMERKUNG: Notiz behält seinen Namen; samt Verwendungen umbenennen geht in Visual Studio (Ctrl+R, R).",
         ], plan.Notes);
     }
 

@@ -43,7 +43,7 @@
     <value>{0} wurde nicht gelesen (größer als 2 MB oder weder UTF-8 noch UTF-16).</value>
   </data>
   <data name="Note_Renamed" xml:space="preserve">
-    <value>{0} → {1}: Umbenennungen werden im Code noch nicht angepasst – {2} (HasColumnName) bitte von Hand ändern.</value>
+    <value>{0} → {1}: {2} behält seinen Namen; samt Verwendungen umbenennen geht in Visual Studio (Ctrl+R, R).</value>
   </data>
   <data name="Note_TypeChanged" xml:space="preserve">
     <value>{0} ist jetzt {1}: den Typ von {2} ({3}) bitte von Hand prüfen.</value>
@@ -128,5 +128,11 @@
   </data>
   <data name="Warning_Uncommitted" xml:space="preserve">
     <value>{0} hat nicht committete Änderungen.</value>
+  </data>
+  <data name="Note_TypeReplaced" xml:space="preserve">
+    <value>{0}: {1} → {2}. Verwendungen, die nicht mehr passen, meldet dein Build.</value>
+  </data>
+  <data name="Note_StoreTypeByHand" xml:space="preserve">
+    <value>{0}: HasColumnType in {1}, Zeile {2} nennt noch den alten Speichertyp – bitte von Hand auf {3} setzen.</value>
   </data>
 </root>
