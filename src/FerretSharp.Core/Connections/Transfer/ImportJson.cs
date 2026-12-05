@@ -53,6 +53,9 @@ internal static class ImportLimits
     public const long MaxFileBytes = 16 * 1024 * 1024;
     public const int MaxZipEntries = 10_000;
 
+    /// <summary>The environments a FerretSharp file brings (WP-103): more than anyone keeps, few enough for every row's choice.</summary>
+    public const int MaxEnvironments = 100;
+
     /// <summary>All entries of a zip together (a zip bomb could otherwise unpack 10,000 × 16 MB).</summary>
     public const long MaxZipBytes = 64 * 1024 * 1024;
 

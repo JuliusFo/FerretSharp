@@ -84,11 +84,11 @@
                                                     title="@(r.KindGuessed ? ConnectionViewText.Import_KindGuessedTitle : null)">
                                                 @if (r.KindGuessed)
                                                 {
-                                                    <option value="">@ConnectionKindInfo.Label(plan.Environments.Of(r.Kind)) (@ConnectionViewText.Import_KindGuessed)</option>
+                                                    <option value="">@ConnectionKindInfo.Choice(plan.Environments.Of(r.Kind)) (@ConnectionViewText.Import_KindGuessed)</option>
                                                 }
                                                 @foreach (var environment in plan.Environments.All)
                                                 {
-                                                    <option value="@environment.Kind.Id">@ConnectionKindInfo.Label(environment)</option>
+                                                    <option value="@environment.Kind.Id">@ConnectionKindInfo.Choice(environment)</option>
                                                 }
                                             </select>
                                             @if (r.Overwrites is { } overwritten && overwritten.Kind != r.Kind)

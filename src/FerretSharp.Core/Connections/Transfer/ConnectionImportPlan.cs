@@ -30,7 +30,7 @@ public sealed class ImportRow
         _plan = plan;
         Candidate = candidate;
         _user = candidate.Profile?.User ?? "";
-        _kind = candidate.Profile?.Kind ?? ConnectionKind.Other;
+        _kind = plan.Matched(candidate.Profile?.Kind ?? ConnectionKind.Other);
         _guessed = candidate.KindGuessed;
         if (_guessed)
         {
@@ -181,6 +181,7 @@ public sealed class ConnectionImportPlan
 {
     private readonly IReadOnlyList<ConnectionProfile> _existing;
     private readonly ConnectionEnvironments _local;
+    private readonly Dictionary<ConnectionKind, ConnectionKind> _matched = [];
 
     /// <param name="environments">The environments of this computer; null = the default list.</param>
     public ConnectionImportPlan(ImportFile file, IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments? environments = null)
@@ -188,12 +189,18 @@ public sealed class ConnectionImportPlan
         File = file;
         _existing = existing;
         _local = environments ?? ConnectionEnvironments.Default;
-        Environments = _local.With(file.Environments ?? []);
+        Environments = _local.With(Match(file.Environments ?? []));
         Rows = file.Candidates.Select(c => new ImportRow(this, c)).ToList();
         foreach (var row in Rows)
         {
             row.Selected = row.CanImport && row.Duplicate is null && row.SameAsEarlier is null;
         }
+
+        // A built-in environment this computer deleted (review WP-103): a guess or a FerretSharp file names it, the export brings
+        // only the own ones. Saved with the import as it is by default – a connection whose environment is not in the list
+        // blocks the environments dialog, and the preview had nothing to show.
+        var missing = Rows.Select(r => r.Kind).Where(k => k.IsBuiltIn && !Environments.Contains(k)).Distinct().Select(ConnectionEnvironments.BuiltIn);
+        Environments = Environments.With(missing);
 
         DefaultGroup = file.Source switch
         {
@@ -209,7 +216,7 @@ public sealed class ConnectionImportPlan
     /// The environments to choose from: this computer's, then the ones the file defines and this computer does not know (WP-103;
     /// the known ones keep their definition here).
     /// </summary>
-    public ConnectionEnvironments Environments { get; }
+    public ConnectionEnvironments Environments { get; private set; }
 
     /// <summary>The environments the selected rows use that this computer does not know yet: saved with the import.</summary>
     public IReadOnlyList<ConnectionEnvironment> NewEnvironments =>
@@ -220,6 +227,52 @@ public sealed class ConnectionImportPlan
     /// (an import never loosens protection).
     /// </summary>
     internal bool ProductionInSource(ConnectionKind kind) => File.Environments?.Any(e => e.Kind == kind && e.IsProduction) == true;
+
+    /// <summary>The environment of this computer a file's environment was matched with by name (<see cref="Match"/>), else itself.</summary>
+    internal ConnectionKind Matched(ConnectionKind kind) => _matched.GetValueOrDefault(kind, kind);
+
+    /// <summary>
+    /// The file's environments this computer does not know by id, matched by name (review WP-103: two computers that both
+    /// created "Staging" have two ids). The same name and the same flag is this computer's environment; the same name with
+    /// another flag comes as its own, with a number after the name – the list never holds a name twice.
+    /// </summary>
+    private List<ConnectionEnvironment> Match(IEnumerable<ConnectionEnvironment> fromFile)
+    {
+        var names = _local.All.Where(e => e.Name is not null).Select(e => e.Name!).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var added = new List<ConnectionEnvironment>();
+        foreach (var environment in fromFile.Where(e => !_local.Contains(e.Kind) && !e.Kind.IsBuiltIn))
+        {
+            var name = environment.Name?.Trim();
+            var same = name is null ? null : _local.All.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.CurrentCultureIgnoreCase));
+            if (same is not null && same.IsProduction == environment.IsProduction)
+            {
+                _matched[environment.Kind] = same.Kind;
+                continue;
+            }
+
+            if (name is not null && !names.Add(name))
+            {
+                name = Numbered(name, names);
+            }
+
+            added.Add(environment with { Name = name });
+        }
+
+        return added;
+    }
+
+    private static string Numbered(string name, HashSet<string> names)
+    {
+        for (var n = 2; ; n++)
+        {
+            var suffix = $" ({n})";
+            var candidate = name[..Math.Min(name.Length, ConnectionEnvironments.MaxNameLength - suffix.Length)] + suffix;
+            if (names.Add(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
     public IReadOnlyList<ImportRow> Rows { get; }
 
     /// <summary>The group for imported connections that bring none; empty = no group.</summary>

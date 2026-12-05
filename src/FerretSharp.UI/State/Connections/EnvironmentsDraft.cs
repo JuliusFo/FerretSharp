@@ -55,6 +55,11 @@ public sealed class EnvironmentsDraft
         _saved = saved;
         _profiles = profiles;
         _rows = [.. saved.All.Select(e => new EnvironmentRow(e))];
+        // An environment connections use that the list does not hold (a file edited by hand, an import from an older version):
+        // a line of its own, built-in as by default, an own one production and without a name – else the dialog could never
+        // save ("still used") and nothing showed why (review WP-103).
+        _rows.AddRange(profiles.Select(p => p.Kind).Where(k => !saved.Contains(k)).Distinct()
+            .Select(k => new EnvironmentRow(k.IsBuiltIn ? ConnectionEnvironments.BuiltIn(k) : new ConnectionEnvironment(k, IsProduction: true))));
     }
 
     public IReadOnlyList<EnvironmentRow> Rows => _rows;

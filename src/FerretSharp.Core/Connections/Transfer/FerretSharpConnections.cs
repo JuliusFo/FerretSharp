@@ -76,9 +76,12 @@ public static class FerretSharpConnections
             .Select(p => p with { Id = Guid.NewGuid() })
             .Select(p => new ImportCandidate(p.Name, p.Address.Display + (p.Address is TnsAliasAddress ? " (TNS)" : ""), p))
             .ToList();
-        // The definitions as a list would read them (built-in flags fixed, colors in the palette), without the default ones a
-        // connections.json of version 2 lists as well.
-        var environments = ConnectionEnvironments.From(document.Environments).All.Where(e => document.Environments?.Any(d => d?.Kind == e.Kind) == true).ToList();
+        // The definitions as a list would read them (built-in flags fixed, colors in the palette), only the ones the connections
+        // use – that also leaves out the default ones a connections.json of version 2 lists – and at most a list's worth (review
+        // WP-103: a file built with a million of them hung the import). One left out is unresolved: production, read-only.
+        var used = candidates.Select(c => c.Profile!.Kind).ToHashSet();
+        var environments = ConnectionEnvironments.From((document.Environments ?? []).Where(e => e is not null && used.Contains(e.Kind)).Take(ImportLimits.MaxEnvironments))
+            .All.Where(e => used.Contains(e.Kind)).ToList();
         return new ImportFile(ConnectionImportSource.FerretSharp, candidates, Environments: environments);
     }
 

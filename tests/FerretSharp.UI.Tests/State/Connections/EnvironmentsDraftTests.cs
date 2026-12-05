@@ -68,6 +68,27 @@ public sealed class EnvironmentsDraftTests
         Assert.Equal(("Live", null), (ConnectionEnvironments.From(draft.ToList()).Of(ConnectionKind.Prod).Name, ConnectionEnvironments.From(draft.ToList()).Of(ConnectionKind.Prod).Short));
     }
 
+    /// <summary>
+    /// Review WP-103: an environment connections use that the list does not hold gets a line – built-in as by default, an own
+    /// one production and waiting for a name; before, "still used" blocked saving with nothing to fix.
+    /// </summary>
+    [Fact]
+    public void An_environment_connections_use_outside_the_list_gets_a_line_to_save_it()
+    {
+        var withoutTest = ConnectionEnvironments.From(ConnectionEnvironments.Default.All.Where(e => e.Kind != ConnectionKind.Test));
+        var gone = ConnectionKind.FromId("env-gone");
+        var draft = new EnvironmentsDraft(withoutTest, [TestApp.Profile("A", ConnectionKind.Test), TestApp.Profile("B", gone), TestApp.Profile("C", gone)]);
+
+        Assert.Equal([ConnectionKind.Test, gone], draft.Rows.Skip(withoutTest.All.Count).Select(r => r.Kind));
+        Assert.True(RowOf(draft, gone).IsProduction);
+        Assert.Contains("Namen", Assert.Single(draft.Problems), StringComparison.Ordinal);
+
+        RowOf(draft, gone).Name = "Altsystem";
+
+        Assert.Empty(draft.Problems);
+        Assert.True(draft.Changed);
+    }
+
     [Fact]
     public void Taking_the_flag_away_names_the_connections_before_saving()
     {

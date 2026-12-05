@@ -148,6 +148,26 @@ public class ImportReaderTests
         Assert.Equal("Die Datei ist zu groß für eine Verbindungsdatei (mehr als 16 MB).", error.Message);
     }
 
+    /// <summary>
+    /// Review WP-103: a file's environments are only the ones its connections use, at most 100 – a file built with a million of
+    /// them hung the import (every row lists every environment). One left out is unresolved: production.
+    /// </summary>
+    [Fact]
+    public void A_file_brings_only_the_environments_its_connections_use_and_at_most_a_hundred()
+    {
+        var environments = Enumerable.Range(0, 101).Select(i => new ConnectionEnvironment(ConnectionKind.FromId($"env-{i:D3}"), $"E{i}")).ToList();
+        var profiles = environments.Select(e => new ConnectionProfile(Guid.NewGuid(), e.Name!, e.Kind, new HostPortAddress("h", 1521, e.Name!, null), "u", null, ReadOnly: false)).ToList();
+        var exported = FerretSharpConnections.Export(profiles, includeLocalPaths: false, ConnectionEnvironments.Default.With(environments));
+        var withUnused = exported.Replace("\"environments\": [", "\"environments\": [ { \"kind\": \"env-unused\", \"name\": \"Unused\" },", StringComparison.Ordinal);
+
+        var file = ReadContent(Utf8(withUnused));
+
+        Assert.NotEqual(exported, withUnused);
+        Assert.Equal(100, file.Environments!.Count);
+        Assert.DoesNotContain(file.Environments, e => e.Kind == ConnectionKind.FromId("env-unused"));
+        Assert.True(new ConnectionImportPlan(file, []).Rows.Single(r => r.Candidate.Name == "E100").ReadOnly);
+    }
+
     [Theory]
     [InlineData("ERP Prod", "prod")]
     [InlineData("erp_prd_01", "prod")]

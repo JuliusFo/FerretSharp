@@ -27,6 +27,13 @@ public static class ConnectionKindInfo
 
     public static string Label(ConnectionProfile profile) => Label(profile.Environment);
 
+    /// <summary>
+    /// The label in a plain list (an <c>option</c> has no color): production said in words, so two environments of the same
+    /// name stay apart (review WP-103).
+    /// </summary>
+    public static string Choice(ConnectionEnvironment environment) =>
+        environment.IsProduction ? Label(environment) + " · " + ConnectionViewText.Environments_ProductionShort : Label(environment);
+
     public static string Short(ConnectionEnvironment environment) => environment.ShortLabel;
 
     public static string Short(ConnectionProfile profile) => profile.Environment.ShortLabel;
