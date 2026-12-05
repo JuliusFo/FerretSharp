@@ -27,7 +27,8 @@ internal static class AgentTools
     [
         new("list_connections",
             "Lists the Oracle connections that are open in FerretSharp and released for agents (each connection's dialog sets this): " +
-            "name, id, environment (Dev/Test/Prod/Other), schema, whether it is connected and how many C# entities its EF Core model maps. " +
+            "name, id, environment (Dev/Test/Prod/Other or a name the user gave), production (protected like Prod), schema, whether it is connected " +
+            "and how many C# entities its EF Core model maps. " +
             "Call this first; every other tool takes one of these connections.",
             """{ "type": "object", "properties": {} }""",
             (_, _) => Task.FromResult<object>(box.ListConnections()),

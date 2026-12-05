@@ -50,7 +50,7 @@ public sealed class AgentUiToolsTests
         _ui.ProposeChangesAsync(Arg.Any<AgentProposal>(), Arg.Any<CancellationToken>()).Returns("shown");
     }
 
-    private async Task OpenAsync(bool ui = true, ConnectionKind kind = ConnectionKind.Dev, string? hidden = "*.EMAIL", string name = "erp-dev")
+    private async Task OpenAsync(bool ui = true, ConnectionKind? kind = null, string? hidden = "*.EMAIL", string name = "erp-dev")
     {
         _reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns([Kunden, Sicht]);
         _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
@@ -70,7 +70,7 @@ public sealed class AgentUiToolsTests
             [Prop("Id", "ID", "int"), Prop("Status", "STATUS", "KundenStatus", [new("Aktiv", "1", "A"), new("Gesperrt", "2", "G")]), Prop("Name", "NAME", "string")],
             ["Id"], [], "Kunden");
         var mapping = await ClrModelMapping.BuildAsync(new ModelExport(4, "8.0.11", "Shop.AppDbContext", "options", null, [kunde]), schema, Ct);
-        var profile = new ConnectionProfile(Guid.NewGuid(), name, kind, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
+        var profile = new ConnectionProfile(Guid.NewGuid(), name, kind ?? ConnectionKind.Dev, new HostPortAddress("db", 1521, "APP", null), "app", null, false,
             AgentAccess: AgentAccess.Schema, AgentHiddenColumns: hidden, AgentUi: ui);
         _open.Add(new AgentConnection(profile, schema, "19.0", mapping, null, null));
     }

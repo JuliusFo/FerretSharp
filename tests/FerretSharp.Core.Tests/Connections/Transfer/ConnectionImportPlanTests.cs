@@ -213,6 +213,47 @@ public class ConnectionImportPlanTests
         Assert.Equal("Die Datei stammt aus einer neueren Version von FerretSharp (Format 9).", newer.Message);
     }
 
+    /// <summary>
+    /// WP-103: an export carries the own environments its connections use; a computer that does not know one takes it along,
+    /// and its connections arrive read-only when the source defines it as production – an import never loosens protection.
+    /// </summary>
+    [Fact]
+    public void An_own_production_environment_of_the_file_comes_along_and_keeps_its_connections_read_only()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", "STG", 3, IsProduction: true);
+        var source = ConnectionEnvironments.Default.With([staging, new ConnectionEnvironment(ConnectionKind.FromId("env-unused"), "Unused")]);
+        var exported = FerretSharpConnections.Export(
+            [new ConnectionProfile(Guid.NewGuid(), "S", staging.Kind, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false)],
+            includeLocalPaths: false, source);
+
+        var plan = Plan(ReadContent(Utf8(exported)));
+        var row = Assert.Single(plan.Rows);
+
+        Assert.Contains("\"version\": 2", exported, StringComparison.Ordinal);
+        Assert.DoesNotContain("env-unused", exported, StringComparison.Ordinal);
+        Assert.Equal(staging.Kind, row.Kind);
+        Assert.True(row.ReadOnly);
+        Assert.Equal([staging], plan.NewEnvironments);
+        Assert.True(Assert.Single(plan.Build()).ReadOnly);
+    }
+
+    /// <summary>WP-103: the same id here without the flag keeps this computer's definition, but not less protection.</summary>
+    [Fact]
+    public void An_environment_known_here_keeps_its_definition_but_the_files_production_flag_still_protects()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", IsProduction: true);
+        var exported = FerretSharpConnections.Export(
+            [new ConnectionProfile(Guid.NewGuid(), "S", staging.Kind, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false)],
+            includeLocalPaths: false, ConnectionEnvironments.Default.With([staging]));
+        var local = ConnectionEnvironments.Default.With([staging with { Name = "Abnahme", IsProduction = false }]);
+
+        var plan = new ConnectionImportPlan(ReadContent(Utf8(exported)), [], local);
+
+        Assert.Equal("Abnahme", plan.Environments.Of(staging.Kind).Name);
+        Assert.Empty(plan.NewEnvironments);
+        Assert.True(Assert.Single(plan.Rows).ReadOnly);
+    }
+
     private static ConnectionImportPlan Plan(ImportFile file, params ConnectionProfile[] existing) => new(file, existing);
 
     private static ImportFile ReadContent(byte[] content) => ConnectionImportReader.Read(content, TestContext.Current.CancellationToken);

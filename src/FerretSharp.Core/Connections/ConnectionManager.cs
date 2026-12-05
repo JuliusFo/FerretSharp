@@ -10,6 +10,8 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 {
     private List<ConnectionProfile> _profiles = [];
 
+    private ConnectionEnvironments _environments = ConnectionEnvironments.Default;
+
     /// <summary>Passwords entered for this run only (WP-35: "Save in Credential Manager" unchecked).</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> _sessionPasswords = new();
 
@@ -19,7 +21,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// <summary>Raised after the list changed (load, save, delete).</summary>
     public event Action? Changed;
 
+    /// <summary>The saved connections, each resolved in <see cref="Environments"/> (<see cref="ConnectionProfile.In"/>).</summary>
     public IReadOnlyList<ConnectionProfile> Profiles => _profiles;
+
+    /// <summary>The user's list of environments (WP-103), saved with the connections.</summary>
+    public ConnectionEnvironments Environments => _environments;
 
     /// <summary>Set when the connections file could not be read; the list is empty in that case.</summary>
     public string? LoadError { get; private set; }
@@ -28,11 +34,14 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     {
         try
         {
-            _profiles = Sort(await store.LoadAsync(cancellationToken));
+            var file = await store.LoadAsync(cancellationToken);
+            _environments = ConnectionEnvironments.From(file?.Environments);
+            _profiles = Sort(file?.Profiles ?? []);
             LoadError = null;
         }
         catch (ConnectionStoreException ex)
         {
+            _environments = ConnectionEnvironments.Default;
             _profiles = [];
             LoadError = ex.Message;
         }
@@ -107,7 +116,12 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// Adds or replaces several profiles in one write (WP-35, import): one <see cref="Changed"/>, and nothing is saved if one
     /// is invalid. Passwords are left as they are.
     /// </summary>
-    public async Task SaveManyAsync(IReadOnlyList<ConnectionProfile> profiles, CancellationToken cancellationToken)
+    /// <param name="environments">
+    /// Environments the profiles bring (an import, WP-103): the ones this list does not hold yet are added at its end, the
+    /// known ones keep their definition here.
+    /// </param>
+    public async Task SaveManyAsync(
+        IReadOnlyList<ConnectionProfile> profiles, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? environments = null)
     {
         foreach (var profile in profiles)
         {
@@ -127,9 +141,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         }
 
         RefuseWithoutFile();
+        var list = _environments.With(environments ?? []);
         var updated = _profiles.Where(p => !ids.Contains(p.Id)).Concat(profiles).ToList();
-        await store.SaveAsync(updated, cancellationToken);
+        await store.SaveAsync(new ConnectionsFile(updated, list.All), cancellationToken);
 
+        _environments = list;
         _profiles = Sort(updated);
         Changed?.Invoke();
     }
@@ -145,7 +161,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
         RefuseWithoutFile();
         var updated = _profiles.Where(p => p.Id != profile.Id).Append(profile).ToList();
-        await store.SaveAsync(updated, cancellationToken);
+        await store.SaveAsync(new ConnectionsFile(updated, _environments.All), cancellationToken);
 
         if (newPassword is not null)
         {
@@ -179,7 +195,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     {
         RefuseWithoutFile();
         var updated = _profiles.Where(p => p.Id != profileId).ToList();
-        await store.SaveAsync(updated, cancellationToken);
+        await store.SaveAsync(new ConnectionsFile(updated, _environments.All), cancellationToken);
         secrets.DeletePassword(profileId);
         _sessionPasswords.TryRemove(profileId, out _);
 
@@ -200,6 +216,32 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         }
     }
 
-    private static List<ConnectionProfile> Sort(IEnumerable<ConnectionProfile> profiles) =>
-        profiles.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    /// <summary>
+    /// Saves the user's list of environments (WP-103) and resolves every connection in it. Refused while a connection uses an
+    /// environment the list leaves out, without <see cref="ConnectionKind.Other"/> or with a name missing or twice
+    /// (<see cref="ConnectionEnvironments.Problems"/>). Taking a production flag away is the dialog's question
+    /// (<see cref="ConnectionEnvironments.LoseProtection"/>); open sessions keep theirs until connected again.
+    /// </summary>
+    /// <exception cref="ArgumentException">The list cannot be saved; the message says why.</exception>
+    public async Task SaveEnvironmentsAsync(IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(environments);
+        var problems = ConnectionEnvironments.Problems(environments, _profiles.Select(p => p.Kind));
+        if (problems.Count > 0)
+        {
+            throw new ArgumentException(string.Join(" ", problems));
+        }
+
+        RefuseWithoutFile();
+        var list = ConnectionEnvironments.From(environments);
+        await store.SaveAsync(new ConnectionsFile(_profiles, list.All), cancellationToken);
+
+        _environments = list;
+        _profiles = Sort(_profiles);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Sorted by name, each resolved in the current list of environments.</summary>
+    private List<ConnectionProfile> Sort(IEnumerable<ConnectionProfile> profiles) =>
+        profiles.Select(p => p.In(_environments)).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 }

@@ -26,7 +26,7 @@ public sealed class SchemaCompareLoaderTests
     private async Task<SchemaCompareLoader> LoaderAsync()
     {
         var store = Substitute.For<IConnectionStore>();
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyList<ConnectionProfile>)[_dev, _test]);
+        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([_dev, _test]));
         _connections = new ConnectionManager(store, _secrets);
         await _connections.LoadAsync(Ct);
         return new SchemaCompareLoader(_connections, _connector);

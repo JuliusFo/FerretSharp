@@ -81,4 +81,18 @@ public class ConnectionSearchTests
         Assert.Equal(["Kasse", "Zoll", "ERP", null], groups.Select(g => g.Name));
         Assert.Equal("Kasse Test", ConnectionSearch.InListOrder(all, ["Kasse"])[0].Name);
     }
+
+    /// <summary>WP-103: the search finds an environment's name and short label; a group follows the order of the list.</summary>
+    [Fact]
+    public void Own_environments_are_found_by_name_and_sort_in_the_users_order()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Abnahme", "ABN", 3);
+        var list = ConnectionEnvironments.From([staging, .. ConnectionEnvironments.Default.All]);
+        var erpStaging = Make("ERP S", staging.Kind, "ERP").In(list);
+        ConnectionProfile[] all = [.. All.Select(p => p.In(list)), erpStaging];
+
+        Assert.Same(erpStaging, Assert.Single(ConnectionSearch.Group(all, "abnahme").SelectMany(g => g.Profiles)));
+        Assert.Same(erpStaging, Assert.Single(ConnectionSearch.Group(all, "abn erp").SelectMany(g => g.Profiles)));
+        Assert.Equal(["ERP S", "ERP Dev", "ERP Test", "ERP Prod"], ConnectionSearch.Group(all, environments: list)[0].Profiles.Select(p => p.Name));
+    }
 }

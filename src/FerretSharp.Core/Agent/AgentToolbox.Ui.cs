@@ -95,7 +95,7 @@ public sealed partial class AgentToolbox
         string? connection, string? table, IReadOnlyList<AgentChangeInput> changes, string? reason, CancellationToken cancellationToken)
     {
         var (c, schema, bridge) = ResolveUi(connection);
-        if (c.Profile.Kind == ConnectionKind.Prod)
+        if (c.Profile.IsProduction)
         {
             throw new AgentException("propose_changes is not available on Prod connections.");
         }

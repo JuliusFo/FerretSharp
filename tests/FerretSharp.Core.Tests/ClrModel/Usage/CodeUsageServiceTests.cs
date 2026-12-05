@@ -39,7 +39,7 @@ public sealed class CodeUsageServiceTests : IAsyncDisposable
         var secrets = new InMemorySecretStore();
         secrets.SetPassword(_profile.Id, "pw");
         var store = Substitute.For<IConnectionStore>();
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns([_profile]);
+        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([_profile]));
         _connections = new ConnectionManager(store, secrets);
         var connector = FakeDatabase.Connector(FakeDatabase.Connection(FakeDatabase.Reader()));
         var workspaces = new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, connector);
