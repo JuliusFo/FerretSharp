@@ -29,10 +29,12 @@ public static class ConnectionKindInfo
 
     /// <summary>
     /// The label in a plain list (an <c>option</c> has no color): production said in words, so two environments of the same
-    /// name stay apart (review WP-103).
+    /// name stay apart (review WP-103); not for the built-in Prod under its own label, which says it already.
     /// </summary>
     public static string Choice(ConnectionEnvironment environment) =>
-        environment.IsProduction ? Label(environment) + " · " + ConnectionViewText.Environments_ProductionShort : Label(environment);
+        environment.IsProduction && !(environment.Kind == ConnectionKind.Prod && environment.Name is null)
+            ? Label(environment) + " · " + ConnectionViewText.Environments_ProductionShort
+            : Label(environment);
 
     public static string Short(ConnectionEnvironment environment) => environment.ShortLabel;
 

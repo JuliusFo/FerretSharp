@@ -30,7 +30,7 @@ public sealed class ConnectionEnvironmentsTests
         ]);
 
         Assert.Equal(("Schulung" + new string('x', ConnectionEnvironments.MaxNameLength - 8), "TRAINI"), (list.Of(Training).Name, list.Of(Training).Short));
-        Assert.Equal("Umgebung ohne Namen", list.Of(ConnectionKind.FromId("env-nameless")).Name);
+        Assert.Equal("Umgebung ohne Namen (less)", list.Of(ConnectionKind.FromId("env-nameless")).Name);
         Assert.Equal([ConnectionKind.Prod, ConnectionKind.Dev, Staging, Training, ConnectionKind.FromId("env-nameless"), ConnectionKind.Other], list.All.Select(e => e.Kind));
         Assert.True(list.IsProduction(ConnectionKind.Prod));
         Assert.False(list.IsProduction(ConnectionKind.Dev));

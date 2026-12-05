@@ -273,15 +273,17 @@ public class ConnectionImportPlanTests
 
     /// <summary>
     /// Review WP-103: two computers that both created "Staging" have two ids. The same name and flag is this computer's
-    /// environment; with another flag the file's comes as its own under a numbered name – never one name twice.
+    /// environment; with another flag the file's comes as its own under a numbered name – never one name twice. Two without a
+    /// name stay apart (second review of WP-103: the name put in their place was the same).
     /// </summary>
     [Theory]
-    [InlineData(true, "env-local", null)]
-    [InlineData(false, "env-colleague", "staging (2)")]
-    public void An_unknown_environment_of_the_same_name_is_this_computers_when_the_flag_matches(bool production, string kind, string? added)
+    [InlineData(true, "env-local", null, false)]
+    [InlineData(false, "env-colleague", "staging (2)", false)]
+    [InlineData(true, "env-colleague", "Umgebung ohne Namen (ague)", true)]
+    public void An_unknown_environment_of_the_same_name_is_this_computers_when_the_flag_matches(bool production, string kind, string? added, bool nameless)
     {
-        var local = ConnectionEnvironments.Default.With([new ConnectionEnvironment(ConnectionKind.FromId("env-local"), "Staging", IsProduction: true)]);
-        var colleague = new ConnectionEnvironment(ConnectionKind.FromId("env-colleague"), "staging", Color: 4, IsProduction: production);
+        var local = ConnectionEnvironments.Default.With([new ConnectionEnvironment(ConnectionKind.FromId("env-local"), nameless ? null : "Staging", IsProduction: true)]);
+        var colleague = new ConnectionEnvironment(ConnectionKind.FromId("env-colleague"), nameless ? null : "staging", Color: 4, IsProduction: production);
         var exported = FerretSharpConnections.Export(
             [new ConnectionProfile(Guid.NewGuid(), "S", colleague.Kind, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false)],
             includeLocalPaths: false, ConnectionEnvironments.Default.With([colleague]));

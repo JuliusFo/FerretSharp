@@ -198,7 +198,8 @@ public sealed class ConnectionEnvironments
         var shortLabel = Visible(environment.Short, MaxShortLength);
         if (name is null && !environment.Kind.IsBuiltIn)
         {
-            name = shortLabel ?? ConnectionText.EnvironmentWithoutName;
+            // With the end of its id: two of them never share a name (the import matches by name – second review of WP-103).
+            name = shortLabel ?? $"{ConnectionText.EnvironmentWithoutName} ({environment.Kind.Id[^Math.Min(4, environment.Kind.Id.Length)..]})";
         }
 
         var color = environment.Color is >= 1 and <= PaletteSize ? environment.Color : 0;

@@ -21,6 +21,11 @@ public sealed class ShellTextTests
 
         // The badge is the same in both languages.
         Assert.Equal("PROD", ConnectionKindInfo.Short(ConnectionEnvironments.BuiltIn(ConnectionKind.Prod)));
+
+        // A plain list says production in words – not twice for the built-in Prod (second review of WP-103).
+        Assert.Equal("Produktion", ConnectionKindInfo.Choice(ConnectionEnvironments.BuiltIn(ConnectionKind.Prod)));
+        Assert.Equal("Abnahme · Prod", ConnectionKindInfo.Choice(new ConnectionEnvironment(ConnectionKind.FromId("env-a"), "Abnahme", IsProduction: true)));
+        Assert.Equal("Live · Prod", ConnectionKindInfo.Choice(ConnectionEnvironments.BuiltIn(ConnectionKind.Prod) with { Name = "Live" }));
     }
 
     [Fact]
