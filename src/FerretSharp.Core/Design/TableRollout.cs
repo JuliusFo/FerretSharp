@@ -176,7 +176,7 @@ public static class TableRollout
             if (!SameDefinition(there, comment ? added : added with { Comment = there.Comment }))
             {
                 // There with another definition: made like the column the change added – what that does there decides the reach.
-                differences.Add(TextFormat.Format(DesignText.RolloutColumnDiffers, added.Name, Describe(there), Describe(added)));
+                differences.Add(TextFormat.Format(DesignText.RolloutColumnDiffers, added.Name, Describe(there, comment), Describe(added, comment)));
                 columns[at] = columns[at] with { Column = Take(there, added, type: true, nulls: true, defaults: true, comment) };
             }
         }
@@ -378,12 +378,13 @@ public static class TableRollout
 
     /// <summary>
     /// A column for a difference, with all <see cref="SameDefinition"/> compares: <c>NUMBER(10) NOT NULL DEFAULT 0</c>,
-    /// <c>NUMBER(10) GENERATED AS IDENTITY</c>, <c>VARCHAR2(30) COMMENT 'Fax'</c>.
+    /// <c>NUMBER(10) GENERATED AS IDENTITY</c>, <c>VARCHAR2(30) COMMENT 'Fax'</c> – the comment only if the change gives one
+    /// (otherwise the one there stays and is no difference).
     /// </summary>
-    private static string Describe(ColumnInfo column) =>
+    private static string Describe(ColumnInfo column, bool comment) =>
         column.DisplayType + (column.IsIdentity ? " GENERATED AS IDENTITY" : "") + (column.IsVirtual ? " VIRTUAL" : "") + (column.Nullable ? "" : " NOT NULL")
         + (column.DefaultOnNull ? " DEFAULT ON NULL" : Default(column) is not null ? " DEFAULT" : "") + (Default(column) is { } value ? " " + value : "")
-        + (Comment(column) is { } comment ? " COMMENT '" + comment + "'" : "");
+        + (comment && Comment(column) is { } text ? " COMMENT '" + text + "'" : "");
 
     private static ColumnInfo? Find(TableDetails table, string name) => table.IndexOf(name) is var i and >= 0 ? table.Columns[i] : null;
 

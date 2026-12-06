@@ -143,8 +143,8 @@ public sealed class RolloutServiceTests : IAsyncDisposable
     }
 
     [Theory]
-    // the change extends, remembered after a run ticked on TEST only (ABNAHME could run, it drops out)
-    [InlineData(true, "Test,Werk")] // WERK, not connected, keeps its place though not ticked now
+    // TEST ticked and run; WERK (not connected) unticked by the user; ABNAHME done there already, untouched
+    [InlineData(true, "Abnahme,Test")] // unticking forgets, what could not run and was not unticked keeps its place
     [InlineData(false, "Abnahme,Test,Werk")] // a changing change is chosen case by case: nothing remembered anew (review WP-105)
     public async Task A_run_remembers_only_for_an_extending_change_and_keeps_what_could_not_run(bool extends, string expected)
     {
@@ -160,7 +160,14 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         await _app.Rollout.CheckAllAsync(_app.Shell);
         foreach (var target in _app.Rollout.Current!.Targets)
         {
-            target.Choose(target.Profile.Id == test.Id);
+            if (target.Profile.Id == other.Id)
+            {
+                target.Check = target.Check! with { State = RolloutState.Same, Steps = [] }; // done there already
+            }
+            else
+            {
+                target.Choose(target.Profile.Id == test.Id);
+            }
         }
 
         _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
@@ -169,6 +176,34 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         var names = new Dictionary<Guid, string> { [test.Id] = "Test", [werk.Id] = "Werk", [other.Id] = "Abnahme" };
         var remembered = _app.Groups.RolloutTargetsOf("Kunde")!.Select(id => names[id]).Order();
         Assert.Equal(expected, string.Join(",", remembered));
+    }
+
+    [Fact]
+    public async Task A_target_checked_again_runs_neither_the_new_plan_nor_while_checking_and_a_run_without_statements_leaves_the_offer()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var first = await SaveAsync("Test", "Kunde");
+        var second = await SaveAsync("Abnahme", "Kunde");
+        await _app.OpenAsync(source);
+        await _app.OpenAsync(first);
+        await _app.OpenAsync(second);
+        var change = AddFax();
+        _app.Rollout.Open(change, source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        var targets = _app.Rollout.Current!.Targets;
+
+        targets[0].Checking = true; // "Check again" going on: not to be confirmed with its old plan (review WP-105)
+        Assert.Equal(RolloutBlock.Checking, _app.Rollout.BlockOf(_app.Shell, _app.Lifecycle, targets[0]));
+        targets[0].Checking = false;
+
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        await _app.Rollout.CheckAsync(_app.Shell, targets[1]); // a new plan after the confirmation
+        _app.FailDdl = _ => new DatabaseException("ORA-00054: resource busy", "ORA-00054");
+        var ran = await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+
+        Assert.Equal([targets[0]], ran); // the second's plan was not the one confirmed
+        Assert.Empty(ran[0].Result!.Ran);
+        Assert.False(_app.Rollout.HasRun(change)); // nothing ran anywhere: the offer stays (review WP-105)
     }
 
     /// <summary>WP-47: the schema there shown from the cache – the check waits for it to be read again (review WP-105).</summary>
@@ -191,6 +226,28 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         await checking.WaitAsync(TimeSpan.FromSeconds(5), Ct);
 
         Assert.Equal(RolloutState.ToDo, Assert.Single(_app.Rollout.Current!.Targets).Check?.State); // not "table missing"
+    }
+
+    /// <summary>Lost while the check waits for the cached schema: the wait ends instead of "checking" for good (review WP-105).</summary>
+    [Fact]
+    public async Task A_check_waiting_for_the_cached_schema_ends_when_the_connection_is_lost()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var target = await SaveAsync("Test", "Kunde");
+        await _app.OpenAsync(source);
+        var scope = await _app.OpenAsync(target);
+        var schema = scope.Active.Schema!;
+        schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(schema.Owner, "ALT", TableKind.Table)], [], [], []));
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        var checking = _app.Rollout.CheckAllAsync(_app.Shell);
+        await Wait.UntilAsync(() => _app.Rollout.Current!.Targets[0].Checking, "the check waits");
+
+        scope.Active.ReportLost(TestApp.LostError());
+        await checking.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+        var row = Assert.Single(_app.Rollout.Current!.Targets);
+        Assert.False(row.Checking);
+        Assert.Null(row.Check);
     }
 
     [Fact]

@@ -31,6 +31,9 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
     /// <summary>The user ticked or unticked it; the suggestion no longer decides.</summary>
     public void Choose(bool chosen) => _chosen = chosen;
 
+    /// <summary>The user unticked it: it is forgotten for the group after a run (decision of the user, review WP-105).</summary>
+    public bool Unticked => _chosen == false;
+
     /// <summary>What the last check found there; null while not checked (not connected).</summary>
     public RolloutCheck? Check { get; internal set; }
 
@@ -194,7 +197,38 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             return;
         }
 
-        var token = _session.Token;
+        // Ends with the dialog, and when the connection there is lost or reads another schema: a check waiting for the
+        // cached schema's comparison with the database would wait for good (review WP-105). Checked again once ready.
+        using var watch = CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
+        var active = scope.Active;
+        void OnActiveChanged()
+        {
+            if (active.Lost is not null || !ReferenceEquals(active.Schema, schema))
+            {
+                try
+                {
+                    watch.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+        }
+
+        active.Changed += OnActiveChanged;
+        try
+        {
+            await CheckWithAsync(shell, session, target, scope, schema, watch.Token);
+        }
+        finally
+        {
+            active.Changed -= OnActiveChanged;
+        }
+    }
+
+    private async Task CheckWithAsync(ShellState shell, RolloutSession session, RolloutTarget target, ConnectionScope scope, SchemaCache schema,
+        CancellationToken token)
+    {
         (target.Checking, target.CheckError) = (true, null);
         Changed?.Invoke();
         var table = RolloutPlanner.TargetOf(session.Change, session.SourceSchema, schema.Owner);
@@ -294,6 +328,11 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             return RolloutBlock.NotConnected;
         }
 
+        if (target.Checking)
+        {
+            return RolloutBlock.Checking; // its plan is about to change: neither confirmed nor run with the old one (review WP-105)
+        }
+
         if (target.Check is not { CanRun: true })
         {
             return RolloutBlock.NothingToRun;
@@ -340,14 +379,14 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     }
 
     /// <summary>
-    /// The connections to remember for the group after a run (review WP-105): only for a change that extends – one that
-    /// changes is chosen case by case –; the ticked ones, and those remembered (or, never chosen, of the group) that could
-    /// not run now (not connected, done there, a conflict) keep their place.
+    /// The connections to remember for the group after a run (review WP-105, decisions of the user): only for a change that
+    /// extends – one that changes is chosen case by case –; the ticked ones, and those remembered (or, never chosen, of the
+    /// group) that could not run now (not connected, done there, a conflict) unless the user unticked them – unticking forgets.
     /// </summary>
     private static IReadOnlyList<Guid>? ToRemember(RolloutSession session) =>
         session.Change.Reach != ChangeReach.Extending
             ? null
-            : [.. session.Targets.Where(t => t.Chosen || (t.Suggested && t.Check is not { CanRun: true })).Select(t => t.Profile.Id)];
+            : [.. session.Targets.Where(t => t.Chosen || (t.Suggested && !t.Unticked && t.Check is not { CanRun: true })).Select(t => t.Profile.Id)];
 
     /// <summary>
     /// Runs the change on the ticked targets that can run, one after the other – each in its active workspace through the
@@ -367,7 +406,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         }
 
         // Running before the first await: a second click meanwhile starts no second run (review WP-105).
-        var runnable = confirmed.Where(c => ReferenceEquals(c.Target.Check, c.Check) && c.Target.Chosen).Select(c => c.Target).ToList();
+        var runnable = confirmed.Where(c => c.Target.Chosen).ToList();
         var remember = ToRemember(session);
         (session.Running, session.Confirmed) = (true, null);
         using var run = _run = new CancellationTokenSource();
@@ -380,16 +419,17 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
                 await groups.SetRolloutTargetsAsync(session.Source.Group, remember);
             }
 
-            foreach (var target in runnable)
+            foreach (var (target, plan) in runnable)
             {
-                if (run.IsCancellationRequested || Ready(target) is not { } scope || shell.ActiveWorkspaceOf(scope.Id) is not { } workspace
-                    || BlockOf(shell, lifecycle, target) is not null)
+                // The plan the confirmation showed, checked before each target: another one may have been checked meanwhile.
+                if (run.IsCancellationRequested || !ReferenceEquals(target.Check, plan) || Ready(target) is not { } scope
+                    || shell.ActiveWorkspaceOf(scope.Id) is not { } workspace || BlockOf(shell, lifecycle, target) is not null)
                 {
                     continue;
                 }
 
                 var discard = target.RollBack ? lifecycle.OpenTransactionOf(workspace.WorkspaceId)?.Workspace : null;
-                var statements = target.Check!.Steps.Where(s => s.IsExecutable).Select(s => s.Sql).ToList();
+                var statements = plan.Steps.Where(s => s.IsExecutable).Select(s => s.Sql).ToList();
                 (target.Result, target.RunningIn, target.RollingBack) = (null, workspace.WorkspaceId, discard is not null);
                 (target.Running, target.Started) = (discard is null ? statements[0] : "ROLLBACK", DateTimeOffset.Now);
                 Changed?.Invoke();
@@ -406,12 +446,14 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         }
         finally
         {
-            foreach (var target in runnable)
+            foreach (var (target, _) in runnable)
             {
                 target.Running = null;
             }
 
-            if (ran.Count > 0)
+            // Taken only once a statement ran somewhere – not after a rollback that failed, a refusal or a cancel before
+            // the first one (review WP-105).
+            if (ran.Any(t => t.Result is { Ran.Count: > 0 }))
             {
                 _ran.AddOrUpdate(session.Change, true);
             }
@@ -435,6 +477,10 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
 public enum RolloutBlock
 {
     NotConnected,
+
+    /// <summary>It is being checked (again): its plan is about to change.</summary>
+    Checking,
+
     NothingToRun,
 
     /// <summary>The active workspace there is locked (Prod not unlocked, a read-only profile).</summary>

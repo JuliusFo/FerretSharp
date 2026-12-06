@@ -140,7 +140,8 @@ public class TableRolloutTests
     [Fact]
     public void A_column_there_with_another_type_is_a_difference_and_made_like_the_new_one()
     {
-        var test = Table("TEST", Id, Name, Kunde, Budget(precision: 10, scale: 0) with { Position = 4 });
+        // Its comment there stays and is no difference – the change gives none (review WP-105).
+        var test = Table("TEST", Id, Name, Kunde, Budget(precision: 10, scale: 0) with { Position = 4, Comment = "Freigegeben" });
 
         var laid = TableRollout.Onto(Change(new ColumnDraft(null, Budget())), test, []);
 

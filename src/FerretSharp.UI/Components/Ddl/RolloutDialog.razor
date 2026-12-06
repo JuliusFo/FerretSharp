@@ -39,11 +39,12 @@
                 @ReachChip(change.Reach)
             </p>
             <p class="hint small">@SchemaViewText.Rollout_Note</p>
-            @if (session.Confirmed is { } listed && !session.Running)
+            @if (confirmed is { } listed && !session.Running)
             {
                 <div class="rollout-confirm">
                     <p><strong>@SchemaViewText.Rollout_ConfirmHeading</strong></p>
                     <ul>
+                        @* Only what will still run: one blocked or checked anew meanwhile drops out (review WP-105). *@
                         @foreach (var (target, _) in listed)
                         {
                             var discard = Rollout.Ready(target) is { } scope && Shell.ActiveWorkspaceOf(scope.Id) is { } ws && target.RollBack

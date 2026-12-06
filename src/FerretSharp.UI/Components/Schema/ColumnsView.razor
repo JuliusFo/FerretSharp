@@ -438,7 +438,6 @@
         }
     }
 
-    /// <summary>The index arrived or is out of date: mapped tables show the marker, and read it again while shown.</summary>
     /// <summary>The offered change ran somewhere: the bar goes (only a tab with an offer renders).</summary>
     private void OnRolloutChanged()
     {
@@ -449,6 +448,7 @@
         }
     }
 
+    /// <summary>The index arrived or is out of date: mapped tables show the marker, and read it again while shown.</summary>
     private void OnUsageChanged()
     {
         if (Models.Mapping?.EntityOf(Details.Table.Ref) is null)
