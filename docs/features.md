@@ -239,6 +239,12 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       table with its primary key) and suggests it from the column's name or a relationship of your C# model. You see the DDL before it runs – and the property and configuration lines
       for your entity – and what Oracle would refuse with the data at hand is reported up front. Run, Save and Close stay
       in view at the top, and a locked workspace shows as a bar across the designer.<br><br>
+      <b>On to your other systems:</b> after the designer ran, <i>Other connections…</i> in the table's columns view
+      brings the same change to the same table elsewhere – planned against each table there, so what is there already
+      drops out and its own data, tablespaces and audit template count. A change that only extends (new column with NULL
+      or a default, longer column, comment, new table) ticks the connections of its group, or the ones you picked last
+      time; one that changes what is there ticks none. Connect in the background, see each one's DDL, run them one after
+      the other with one confirmation – a failure stops only its own connection.<br><br>
       <b>Audit tables</b> and their trigger come from a template file (your company's pattern, or a built-in one) and
       follow the table's changes; a trigger is switched on only once it compiles. Each connection group – or a single
       connection – can have its own template.

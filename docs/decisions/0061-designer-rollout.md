@@ -1,0 +1,34 @@
+# ADR 0061: Designer-Änderung auf weitere Verbindungen
+
+- Status: akzeptiert (Einzelheiten unter „Vorschlag“ nicht bestätigt)
+- Datum: 2026-12-06
+- Paket: WP-105 (`docs/work-packages/wp-105-designer-rollout.md`)
+
+## Kontext
+
+Der Nutzer pflegt dieselbe Tabelle auf vielen Systemen (DEV, TEST, Abnahme, Prod – bei einem Projekt in einer Verbindungsgruppe, bei einem anderen auf zwei Gruppen für zwei Standorte). Eine Spalte, die er im Tabellen-Designer auf DEV anlegt, musste er bisher auf jedem weiteren System einzeln nachziehen: Skript speichern, auf der nächsten Verbindung öffnen, ausführen – oder je Ziel über den Schema-Vergleich (WP-83, dort bewusst ein Ziel je Lauf). Ob Flyway noch genutzt wird, ist offen (Backlog).
+
+## Entscheidung
+
+### Entschieden (Nutzer, 2026-12-06)
+
+- **Erweiternde Änderungen sollen sofort auf allen Systemen verfügbar sein**, Änderungen an Bestehendem kommen mit dem Release.
+- **Einstufung:** erweiternd sind eine neue Tabelle, eine neue Spalte mit NULL oder Default, ein Kommentar, eine längere Spalte; ändernd sind Löschen, Umbenennen, ein anderer oder kürzerer Typ, NOT NULL, ein Default, eine neue NOT-NULL-Spalte ohne Default, ein neuer FK oder Check.
+- **Gemerkte Auswahl je Gruppe:** Beim einen Projekt liegen alle DBs in einer Gruppe, beim anderen auf zwei – die Verbindungen des zweiten Standorts hakt man einmal an, danach sind sie vorgewählt.
+- Start des Pakets mit `/ship-wp` und „Wenn offene Fragen sind, mache bitte direkt Vorschläge“; der Plan unten wurde mit „Ja, loslegen“ angenommen.
+
+### Vorschlag (nicht bestätigt) – so gebaut
+
+- **Die Absicht wird übertragen, nicht der Skripttext.** `TableChange` hält die Tabelle vor dem Lauf, den Entwurf und ob die Audit-Tabelle mitlief. `TableRollout.Onto` legt den Entwurf auf die Tabelle des Ziels (Spalten und Constraints nach Namen, von Oracle benannte Constraints nach Inhalt, FK-Ziele im eigenen Schema auf das Schema des Ziels), nur die Attribute, die die Änderung anfasste; der Plan entsteht dann mit `TableDesign.Plan` gegen Tabelle und Daten des Ziels – dieselben Prüfungen und Zählungen wie im Designer. Was dort schon da ist, fällt weg; eine Spalte, die die Änderung ändert und die dort fehlt, ist ein Konflikt (nichts läuft).
+- **Die Einstufung (`ChangeReach`) gilt je Ziel:** Eine Spalte, die auf DEV länger wird und auf dem Ziel schon länger ist, würde dort gekürzt – ändernd. Sie steuert nur Vorauswahl und Hinweis, sperrt nichts.
+- **Vorauswahl:** erweiternd die gemerkte Auswahl der Gruppe der Quelle, ohne gemerkte Auswahl alle Verbindungen dieser Gruppe (Prod eingeschlossen); ändernd nichts. Gemerkt wird beim Lauf in `connection-groups.json` (`rollout`, Gruppe → Verbindungs-Ids, folgt Umbenennen und Zusammenlegen; Version bleibt 1).
+- **Kein neuer Weg zur Datenbank:** Gelesen wird über die Explorer-Session des Ziels (Schema-Cache), gezählt über den Leseweg seines aktiven Workspaces, ausgeführt über `StatementRunner.RunDdlAsync` im aktiven Workspace – der Schemaweg (`ExecuteDdlAsync`) mit allen Schranken (ADR 0019). Ein gesperrter Workspace (Prod) läuft erst nach dem Freischalten über den üblichen Dialog; eine offene Schreibtransaktion wird nur zurückgerollt, wenn die Zeile das sagt.
+- **Lauf nacheinander, nicht parallel** (VPN, Fehler zuordenbar, `ALTER TABLE` sperrt kurz). Ein Fehler stoppt nur sein Ziel, die übrigen laufen weiter; Abbrechen stoppt das laufende Statement und startet kein weiteres Ziel. Nach dem Lauf wird jedes Ziel neu geprüft.
+- **Tablespaces und Audit des Ziels:** neue Tabellen und Indizes gehen dorthin, wo das Schema des Ziels sie hinlegt (`Tablespaces.ForTable`/`ForIndexes`); die Audit-Tabelle folgt der Vorlage der Zielverbindung (WP-51) und wird dort nur angelegt, wenn der Lauf auf der Quelle sie angelegt hat und die Einstellung es erlaubt.
+- **Oberfläche:** Nach einem Designer-Lauf in einem Zug zeigt die Spaltenansicht eine Leiste „Weitere Verbindungen …“; der Dialog ist global (Zustand in `RolloutService`, Singleton), übersteht den Verbindungswechsel, verbindet Ziele im Hintergrund (`ConnectionHub.OpenInBackground`, `WorkspaceLifecycle.ConnectInBackgroundAsync`) und fragt eine Bestätigung für alle Ziele (Prod fett, Zurückrollen genannt).
+
+## Folgen
+
+- Ein neues Element des Designer-Entwurfs braucht eine Regel in `TableRollout` (Übertragen) und in `TableRollout.Reach` (Einstufung) – sonst geht es auf Zielen verloren oder zählt still als erweiternd.
+- Nach einem Lauf, der auf halbem Weg scheiterte, enthält der Entwurf nur noch den Rest: Dann wird nichts angeboten (Backlog).
+- Der Baustein (Zielliste mit Status, DDL und Ergebnis je Ziel) ist der Kandidat für den DDL-Vorschlag des Schema-Vergleichs auf mehreren Zielen (Backlog).
