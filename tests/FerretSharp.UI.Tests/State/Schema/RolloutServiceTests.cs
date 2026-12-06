@@ -96,7 +96,10 @@ public sealed class RolloutServiceTests : IAsyncDisposable
 
         var calls = 0;
         _app.FailDdl = sql => Interlocked.Increment(ref calls) == 1 ? new DatabaseException("ORA-01430: column being added already exists in table", "ORA-01430") : null;
-        var ran = await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        var running = _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+        Assert.Empty(await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle)); // a second click meanwhile runs nothing twice (review WP-105)
+        var ran = await running;
 
         Assert.Equal(2, ran.Count);
         Assert.False(ran[0].Result!.Succeeded);
@@ -106,6 +109,83 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         Assert.Equal(targets, ran); // in the order of the list
         Assert.False(_app.Rollout.Current.Running);
         Assert.Equal(new[] { first.Id, second.Id }.Order(), _app.Groups.RolloutTargetsOf("Kunde")!.Order());
+    }
+
+    [Fact]
+    public async Task Only_what_the_confirmation_listed_runs()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var listed = await SaveAsync("Test", "Kunde");
+        var late = await SaveAsync("Abnahme", "Kunde");
+        await _app.OpenAsync(source);
+        await _app.OpenAsync(listed);
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        // Connected and checked while the user reads the list (review WP-105): ticked and runnable, but not listed.
+        await _app.OpenAsync(late);
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        var lateTarget = _app.Rollout.Current!.Targets.Single(t => t.Profile.Id == late.Id);
+        Assert.Null(lateTarget.Check); // no check behind the confirmation's back
+        await _app.Rollout.CheckAsync(_app.Shell, lateTarget);
+        Assert.True(lateTarget.Chosen && _app.Rollout.BlockOf(_app.Shell, _app.Lifecycle, lateTarget) is null);
+
+        var ran = await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+
+        Assert.Equal([listed.Id], ran.Select(t => t.Profile.Id));
+        Assert.Single(_app.RanDdl);
+    }
+
+    [Theory]
+    // the change extends, remembered after a run ticked on TEST only (ABNAHME could run, it drops out)
+    [InlineData(true, "Test,Werk")] // WERK, not connected, keeps its place though not ticked now
+    [InlineData(false, "Abnahme,Test,Werk")] // a changing change is chosen case by case: nothing remembered anew (review WP-105)
+    public async Task A_run_remembers_only_for_an_extending_change_and_keeps_what_could_not_run(bool extends, string expected)
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var test = await SaveAsync("Test", "Kunde");
+        var werk = await SaveAsync("Werk", "Werk");
+        var other = await SaveAsync("Abnahme", "Kunde");
+        await _app.OpenAsync(source);
+        await _app.OpenAsync(test);
+        await _app.OpenAsync(other);
+        await _app.Groups.SetRolloutTargetsAsync("Kunde", [test.Id, werk.Id, other.Id]);
+        _app.Rollout.Open(AddFax(mandatory: !extends), source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        foreach (var target in _app.Rollout.Current!.Targets)
+        {
+            target.Choose(target.Profile.Id == test.Id);
+        }
+
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        Assert.Single(await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle));
+
+        var names = new Dictionary<Guid, string> { [test.Id] = "Test", [werk.Id] = "Werk", [other.Id] = "Abnahme" };
+        var remembered = _app.Groups.RolloutTargetsOf("Kunde")!.Select(id => names[id]).Order();
+        Assert.Equal(expected, string.Join(",", remembered));
+    }
+
+    /// <summary>WP-47: the schema there shown from the cache – the check waits for it to be read again (review WP-105).</summary>
+    [Fact]
+    public async Task A_target_shown_from_the_cache_is_checked_once_its_schema_was_read_again()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var target = await SaveAsync("Test", "Kunde");
+        await _app.OpenAsync(source);
+        var scope = await _app.OpenAsync(target);
+        var schema = scope.Active.Schema!;
+        schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(schema.Owner, "ALT", TableKind.Table)], [], [], []));
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+
+        var checking = _app.Rollout.CheckAllAsync(_app.Shell);
+        await Task.Delay(100, Ct); // room for the check to read the cached list too early – it must not
+        Assert.False(checking.IsCompleted);
+
+        await _app.Lifecycle.CheckCachedSchemaAsync(scope, schema);
+        await checking.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+        Assert.Equal(RolloutState.ToDo, Assert.Single(_app.Rollout.Current!.Targets).Check?.State); // not "table missing"
     }
 
     [Fact]

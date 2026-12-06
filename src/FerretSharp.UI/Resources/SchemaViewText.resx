@@ -2677,9 +2677,6 @@
   <data name="Rollout_RollBack" xml:space="preserve">
     <value>roll back first</value>
   </data>
-  <data name="Rollout_Running" xml:space="preserve">
-    <value>running …</value>
-  </data>
   <data name="Rollout_RanOne" xml:space="preserve">
     <value>ran: {0} statement</value>
     <comment>{0}: count</comment>

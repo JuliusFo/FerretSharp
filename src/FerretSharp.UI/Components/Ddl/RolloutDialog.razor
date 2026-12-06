@@ -8,6 +8,7 @@
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Ddl
 @using FerretSharp.Core.Design
+@using FerretSharp.Core.Query
 @inherits FerretComponent
 @implements IDisposable
 @inject RolloutService Rollout
@@ -20,6 +21,7 @@
 {
     Watch(session);
     var runnable = Rollout.Runnable(Shell, Lifecycle);
+    var confirmed = session.Confirmed?.Where(c => ReferenceEquals(c.Target.Check, c.Check) && Rollout.BlockOf(Shell, Lifecycle, c.Target) is null).ToList();
     var change = session.Change;
     var tableName = change.Table.Name;
     var sourceLabel = ConnectionLabel.Of(session.Source, Settings.Current);
@@ -37,12 +39,12 @@
                 @ReachChip(change.Reach)
             </p>
             <p class="hint small">@SchemaViewText.Rollout_Note</p>
-            @if (_confirming && !session.Running)
+            @if (session.Confirmed is { } listed && !session.Running)
             {
                 <div class="rollout-confirm">
                     <p><strong>@SchemaViewText.Rollout_ConfirmHeading</strong></p>
                     <ul>
-                        @foreach (var target in runnable)
+                        @foreach (var (target, _) in listed)
                         {
                             var discard = Rollout.Ready(target) is { } scope && Shell.ActiveWorkspaceOf(scope.Id) is { } ws && target.RollBack
                                 ? Lifecycle.WorkspaceName(ws.WorkspaceId)
@@ -101,11 +103,11 @@
                 <span class="spacer"></span>
                 <button class="btn" @onclick="Rollout.Cancel">@SchemaViewText.Rollout_CancelRun</button>
             }
-            else if (_confirming)
+            else if (confirmed is not null)
             {
                 <span class="spacer"></span>
-                <button class="btn ghost" @onclick="() => _confirming = false">@CommonText.Cancel</button>
-                <button class="btn danger-solid" disabled="@(runnable.Count == 0)" @onclick="RunAsync">@CommonText.Run</button>
+                <button class="btn ghost" @onclick="Rollout.Unconfirm">@CommonText.Cancel</button>
+                <button class="btn danger-solid" disabled="@(confirmed.Count == 0)" @onclick="RunAsync">@CommonText.Run</button>
             }
             else
             {
@@ -121,7 +123,7 @@
                     <span class="hint small">@SchemaViewText.Rollout_NothingToRun</span>
                 }
                 <button class="btn ghost" @onclick="Close">@CommonText.Close</button>
-                <button class="btn primary" disabled="@(runnable.Count == 0)" @onclick="() => _confirming = true">
+                <button class="btn primary" disabled="@(runnable.Count == 0)" @onclick="() => Rollout.Confirm(Shell, Lifecycle)">
                     @(runnable.Count == 0 ? SchemaViewText.Rollout_Run : TextFormat.Plural(runnable.Count, SchemaViewText.Rollout_RunOne, SchemaViewText.Rollout_RunOther))
                 </button>
             }
@@ -130,9 +132,6 @@
 }
 
 @code {
-    /// <summary>The confirmation is shown instead of the list.</summary>
-    private bool _confirming;
-
     /// <summary>The user opened "Other connections" (it is open anyway while one of them is ticked).</summary>
     private bool _othersOpen;
 
@@ -169,7 +168,7 @@
     {
         if (!ReferenceEquals(session, _session))
         {
-            (_session, _confirming, _othersOpen) = (session, false, false);
+            (_session, _othersOpen) = (session, false);
         }
 
         foreach (var target in session.Targets)
@@ -204,9 +203,17 @@
                 <span class="spacer"></span>
                 @Actions(session, target, scope, workspace, block)
             </div>
-            @if (target.Running is { } statement)
+            @if (target.Running is { } statement && scope is not null)
             {
-                <div class="rollout-detail"><span class="spinner small"></span> @SchemaViewText.Rollout_Running <code class="rollout-statement">@statement</code></div>
+                @* The DDL runs on the target's session: time, cancel and "Disconnect session" for that one (as the schema
+                   comparison, WP-83) – an ALTER waits for a lock without end, a connection over the VPN may go quiet. *@
+                <CascadingValue Value="scope.Workspaces">
+                    <CascadingValue Value="scope.Active">
+                        <RunProgress WorkspaceId="target.RunningIn" Title="@(target.RollingBack ? "ROLLBACK" : SqlScript.Analyze(statement).FirstWord)"
+                                     Detail="@statement" Started="target.Started" Hint="@(target.RollingBack ? null : SqlEditorText.Run_DdlWaiting)"
+                                     MayWaitForLock="@(!target.RollingBack)" OnCancel="Rollout.Cancel" />
+                    </CascadingValue>
+                </CascadingValue>
             }
             @if (target.Result is { } result)
             {
@@ -330,6 +337,13 @@
                 @SchemaViewText.Rollout_RollBack
             </label>
         }
+
+        if (target.Check is not null && target.CheckError is null && !target.Checking && scope is { Lost: null })
+        {
+            @* The table there may have changed since (another session, DDL by hand): read and plan it again. *@
+            <button class="icon-btn ghost small" title="@SchemaViewText.Rollout_CheckAgain" aria-label="@SchemaViewText.Rollout_CheckAgain"
+                    @onclick="() => CheckAgainAsync(target)">@Icons.Refresh</button>
+        }
     };
 
     private RenderFragment Name(ConnectionProfile profile) => __builder =>
@@ -422,7 +436,6 @@
     /// <summary>Runs the ticked ones; the shell says how it went (the dialog stays with each one's line).</summary>
     private async Task RunAsync()
     {
-        _confirming = false;
         var ran = await Rollout.RunAsync(Shell, Lifecycle);
         if (ran.Count > 0)
         {

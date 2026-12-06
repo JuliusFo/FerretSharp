@@ -50,6 +50,12 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
 
     public DateTimeOffset Started { get; internal set; }
 
+    /// <summary>The workspace the run there goes on (its session is the one "Disconnect session" gives up).</summary>
+    public Guid RunningIn { get; internal set; }
+
+    /// <summary>The open transaction there is being rolled back before the DDL.</summary>
+    public bool RollingBack { get; internal set; }
+
     /// <summary>How the last run there went; null if none ran.</summary>
     public DdlRunResult? Result { get; internal set; }
 }
@@ -69,6 +75,12 @@ public sealed class RolloutSession(TableChange change, ConnectionProfile source,
 
     /// <summary>A run is going on: the dialog cannot be closed (its progress, cancel and failures are there).</summary>
     public bool Running { get; internal set; }
+
+    /// <summary>
+    /// The targets the confirmation lists, each with the plan it showed; null while not confirming. Only these run, and only
+    /// with that plan (review WP-105: a target connected and checked while the user read the list ran unread).
+    /// </summary>
+    public IReadOnlyList<(RolloutTarget Target, RolloutCheck Check)>? Confirmed { get; internal set; }
 }
 
 /// <summary>
@@ -135,18 +147,21 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     public ConnectionScope? Ready(RolloutTarget target) =>
         hub.Find(target.Profile.Id) is { Active: { IsConnected: true, Lost: null, Schema: not null } } scope ? scope : null;
 
-    /// <summary>Checks every target that is connected and not checked yet, one after the other; a failed check waits for "Check again".</summary>
+    /// <summary>
+    /// Checks every target that is connected and not checked yet, one after the other; a failed check waits for "Check
+    /// again". Not while it runs or the confirmation is open.
+    /// </summary>
     public async Task CheckAllAsync(ShellState shell)
     {
         ArgumentNullException.ThrowIfNull(shell);
-        if (Current is not { } session)
+        if (Current is not { Running: false, Confirmed: null } session)
         {
-            return;
+            return; // while the confirmation is read, the list stays as it is
         }
 
         foreach (var target in session.Targets.Where(t => t.Check is null && t.CheckError is null && !t.Checking && Ready(t) is not null).ToList())
         {
-            if (!ReferenceEquals(session, Current))
+            if (!ReferenceEquals(session, Current) || session.Running || session.Confirmed is not null)
             {
                 return;
             }
@@ -201,6 +216,9 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     /// <summary>What the plan needs from the schema there, through its explorer session (the schema cache).</summary>
     private static async Task<RolloutRead> ReadAsync(SchemaCache schema, TableChange change, TableRef table, AuditTemplateLoad? audit, CancellationToken token)
     {
+        // Lists shown from the cache (WP-47) wait for their check against the database, as DDL does: a table created
+        // since would be "missing", a new one planned again (review WP-105).
+        await schema.WhenCheckedAsync(token);
         var taken = schema.Tables.Select(t => t.Synonym?.Name ?? t.Name).Concat(schema.PlSqlObjects.Select(u => u.Name)).ToList();
         var referenced = new Dictionary<TableRef, TableDetails>();
         foreach (var foreignKey in change.Draft.AddedConstraints.Where(c => c.References is not null))
@@ -287,34 +305,70 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     public IReadOnlyList<RolloutTarget> Runnable(ShellState shell, WorkspaceLifecycle lifecycle) =>
         Current?.Targets.Where(t => t.Chosen && BlockOf(shell, lifecycle, t) is null).ToList() ?? [];
 
+    /// <summary>Opens the confirmation: what can run now, with its plan, is what the run may do (<see cref="RolloutSession.Confirmed"/>).</summary>
+    public void Confirm(ShellState shell, WorkspaceLifecycle lifecycle)
+    {
+        if (Current is not { Running: false } session)
+        {
+            return;
+        }
+
+        var runnable = Runnable(shell, lifecycle);
+        session.Confirmed = runnable.Count == 0 ? null : [.. runnable.Select(t => (t, t.Check!))];
+        Changed?.Invoke();
+    }
+
+    /// <summary>Back from the confirmation to the list.</summary>
+    public void Unconfirm()
+    {
+        if (Current is { Running: false, Confirmed: not null } session)
+        {
+            session.Confirmed = null;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// The connections to remember for the group after a run (review WP-105): only for a change that extends – one that
+    /// changes is chosen case by case –; the ticked ones, and those remembered (or, never chosen, of the group) that could
+    /// not run now (not connected, done there, a conflict) keep their place.
+    /// </summary>
+    private static IReadOnlyList<Guid>? ToRemember(RolloutSession session) =>
+        session.Change.Reach != ChangeReach.Extending
+            ? null
+            : [.. session.Targets.Where(t => t.Chosen || (t.Suggested && t.Check is not { CanRun: true })).Select(t => t.Profile.Id)];
+
     /// <summary>
     /// Runs the change on the ticked targets that can run, one after the other – each in its active workspace through the
     /// schema path, after rolling back its open write transaction where its row said so. A failure stops only that target's
     /// statements; cancelling stops the statement running and starts no further target. Each target is checked again after
-    /// its run. The ticked connections are remembered for the group (also those that could not run now).
+    /// its run. Only what the confirmation listed runs, with the plan it showed (<see cref="Confirm"/>). The choice is
+    /// remembered for the group (<see cref="ToRemember"/>).
     /// </summary>
     /// <returns>The targets that ran, each with its <see cref="RolloutTarget.Result"/>.</returns>
     public async Task<IReadOnlyList<RolloutTarget>> RunAsync(ShellState shell, WorkspaceLifecycle lifecycle)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(lifecycle);
-        if (Current is not { Running: false } session)
+        if (Current is not { Running: false, Confirmed: { } confirmed } session)
         {
             return [];
         }
 
-        var runnable = Runnable(shell, lifecycle);
-        if (runnable.Count == 0)
-        {
-            return [];
-        }
-
-        await groups.SetRolloutTargetsAsync(session.Source.Group, [.. session.Targets.Where(t => t.Chosen).Select(t => t.Profile.Id)]);
+        // Running before the first await: a second click meanwhile starts no second run (review WP-105).
+        var runnable = confirmed.Where(c => ReferenceEquals(c.Target.Check, c.Check) && c.Target.Chosen).Select(c => c.Target).ToList();
+        var remember = ToRemember(session);
+        (session.Running, session.Confirmed) = (true, null);
         using var run = _run = new CancellationTokenSource();
-        session.Running = true;
+        Changed?.Invoke();
         var ran = new List<RolloutTarget>();
         try
         {
+            if (remember is not null)
+            {
+                await groups.SetRolloutTargetsAsync(session.Source.Group, remember);
+            }
+
             foreach (var target in runnable)
             {
                 if (run.IsCancellationRequested || Ready(target) is not { } scope || shell.ActiveWorkspaceOf(scope.Id) is not { } workspace
@@ -325,14 +379,15 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
 
                 var discard = target.RollBack ? lifecycle.OpenTransactionOf(workspace.WorkspaceId)?.Workspace : null;
                 var statements = target.Check!.Steps.Where(s => s.IsExecutable).Select(s => s.Sql).ToList();
-                (target.Result, target.Running, target.Started) = (null, discard is null ? statements[0] : "ROLLBACK", DateTimeOffset.Now);
+                (target.Result, target.RunningIn, target.RollingBack) = (null, workspace.WorkspaceId, discard is not null);
+                (target.Running, target.Started) = (discard is null ? statements[0] : "ROLLBACK", DateTimeOffset.Now);
                 Changed?.Invoke();
                 target.Result = await lifecycle.Statements.RunDdlAsync(workspace.WorkspaceId, statements, discard, statement =>
                 {
-                    (target.Running, target.Started) = (statement, DateTimeOffset.Now);
+                    (target.Running, target.Started, target.RollingBack) = (statement, DateTimeOffset.Now, false);
                     Changed?.Invoke();
                 }, null, run.Token);
-                (target.Running, target.RollBack) = (null, false);
+                (target.Running, target.RollBack, target.RollingBack) = (null, false, false);
                 ran.Add(target);
                 Changed?.Invoke();
                 await CheckAsync(shell, target);

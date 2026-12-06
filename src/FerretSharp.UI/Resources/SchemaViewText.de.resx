@@ -2222,9 +2222,6 @@
   <data name="Rollout_RollBack" xml:space="preserve">
     <value>vorher zurückrollen</value>
   </data>
-  <data name="Rollout_Running" xml:space="preserve">
-    <value>läuft …</value>
-  </data>
   <data name="Rollout_RanOne" xml:space="preserve">
     <value>ausgeführt: {0} Statement</value>
     <comment>{0}: count</comment>
