@@ -45,4 +45,32 @@ Ausgearbeitet mit dem Nutzer am 2026-12-06, ausgehend von der Frage „SQL-Skrip
 
 ## Offen
 - **Frage:** Nach „Entsperren …“ bleibt die entsperrte Verbindung angezeigt (der Freischalten-Dialog bedient nur die angezeigte). Soll der Dialog nach dem Lauf zur Quelle zurückwechseln? Vorschlag (nicht bestätigt): so lassen – der Nutzer sieht, welche Verbindung gerade freigeschaltet ist.
-- Linux-Lauf, Review: siehe Nachträge.
+- `tools/linux/Test-Linux.ps1` vor dem Review grün (Core 3985, UI 1279). Im vollen Windows-Lauf scheiterte `AppTraceSourceTests.On_oracle_the_statements_are_found_in_v_sql_…` zweimal (Cursor nicht in V$SQL), danach ohne Änderung grün, auf `main` ebenfalls grün – vermutlich gealterter Cursor bei zwei laufenden Oracle-Containern, nicht von diesem Paket berührt.
+
+## Nachtrag: Code-Review (2026-12-06)
+Getrennter Reviewer (Agent), zwei Durchgänge. Entscheidung des Nutzers zum ersten: „Alle, wie vorgeschlagen“ (auch 3, 5 und 9 nach den Vorschlägen); zum zweiten: „Ja, alle so“ (Abhaken heißt vergessen).
+
+**Erster Durchgang**
+1. S – Lauf ohne `RunProgress`, hängendes Ziel sperrte den modalen Dialog: behoben, `RunProgress` je Zeile mit den Diensten der Zielverbindung als `CascadingValue` (Zeit, Abbrechen, „Session trennen“); im E2E gesehen.
+2. M – Liste der Bestätigung war live, ein während des Lesens geprüftes Ziel lief ungelesen mit: behoben, `Confirm` hält Ziele und Plan fest, solange offen keine automatische Prüfung (Test).
+3. M – Jeder Lauf überschrieb die gemerkte Auswahl: behoben, gemerkt wird nur nach einer erweiternden Änderung; was gerade nicht laufen kann, behält seinen Platz (Test).
+4. M – Prüfen gegen den ungeprüften Schema-Cache (WP-47): behoben, `WhenCheckedAsync` vor dem Lesen; „Erneut prüfen“ (↻) in jedem Zustand (Test).
+5. M – Schließen ohne Lauf verwarf das Angebot: behoben, die Leiste bleibt bis zu einem Lauf oder ihrem ✕ (Test, E2E: Esc).
+6. K – `Running` erst nach dem ersten `await`: behoben (Test: zweiter Aufruf läuft nicht).
+7. K – Kommentar einer vorhandenen Spalte wurde still gelöscht: behoben, nur übernommen, wenn die Änderung einen angibt; die Unterschied-Zeile nennt Identity, Virtual, DEFAULT ON NULL (Test).
+8. K – Quellschema erst beim Klick bestimmt: behoben, `RolloutOffer` trägt das Schema des Laufs (ohne eigenen Test, Komponente).
+9. K – `NUMBER(p)` → `NUMBER` zählte als länger: behoben, ändernd (Entscheidung des Nutzers, Test).
+10. K – Von Oracle benannter Constraint mit anders geschriebenem Text galt beim Löschen als erledigt: behoben, Hinweis in den Unterschieden (Test).
+11. K – Falle aus ADR 0061 fehlte in `ddl.md`: ergänzt.
+12. K – Abos alter `ActiveConnection`s, Tippfehler, gelöschtes Profil im Hintergrund verbunden: behoben (Test für das Profil); „Prüfungen laufen parallel“ verworfen (je Ziel über `Checking` geschützt), Doc-Kommentar präzisiert.
+
+**Zweiter Durchgang**
+- A. M – Ein nach der Bestätigung neu geprüftes Ziel lief mit dem neuen Plan: behoben, ein Ziel in Prüfung ist nicht lauffähig (`RolloutBlock.Checking`), jedes Ziel läuft mit dem bestätigten Plan und nur, solange er gilt (Test).
+- B. K – Bestätigung listete Ziele, die nicht mehr laufen: behoben, nur was noch läuft.
+- C. K – Leiste verschwand nach einem Lauf ohne ausgeführtes Statement (im E2E gesehen: Sperre einer anderen Session): behoben, erst nach einem Statement (Test).
+- D. K – Prüfung wartete nach Verbindungsverlust ewig auf den Cache-Abgleich: behoben, das Warten endet bei Verlust oder Schemawechsel (Test).
+- E. K – Doc-Kommentar verrutscht, Kommentar in der Unterschied-Zeile ohne Angabe der Änderung: behoben (Test); **Abhaken heißt vergessen** (Entscheidung des Nutzers): ein bewusst abgehaktes Ziel fällt aus der gemerkten Auswahl, nur nicht angefasste, gerade nicht lauffähige behalten ihren Platz (Test).
+
+**E2E nach den Fixes:** Esc lässt die Leiste stehen; ↻ sichtbar; `RunProgress` erscheint im Lauf (ALTER, Zeit, Statement, Abbrechen); eine fremde Sperre auf der Zieltabelle erkennt der Schemaweg vor dem Start und läuft nicht; Log ohne Warnungen.
+
+**Regeln:** `ddl.md` (neues Entwurfselement braucht Regel in `TableRollout`), `ui-state.md` (`RunProgress` im Dialog außerhalb des `ConnectionScopeView`; Bestätigung für mehrere Ziele hält Ziele und Plan fest).
