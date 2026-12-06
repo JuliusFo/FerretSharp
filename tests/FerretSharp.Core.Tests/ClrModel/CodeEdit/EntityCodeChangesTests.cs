@@ -278,6 +278,7 @@ public sealed class EntityCodeChangesTests
     [Theory]
     [InlineData("Umsatz", "HasColumnType(\"decimal(12,2)\")", "HasColumnType(\"decimal(15,2)\")", false)]
     [InlineData("ErstelltAm", "HasColumnType(\"DATE\")", null, true)]
+    [InlineData("Name", "HasColumnType(\"NCHAR VARYING(100)\")", "HasColumnType(\"NCHAR VARYING(150)\")", false)] // a synonym of NVARCHAR2 (fourth pass, K-f)
     public async Task A_store_type_keeps_its_spelling_and_is_named_only_when_the_column_type_changes(string property, string configured, string? expected, bool named)
     {
         var mapping = await MappingAsync();
@@ -290,6 +291,7 @@ public sealed class EntityCodeChangesTests
             {
                 "UMSATZ" => c with { Column = c.Column with { Precision = 15 } },
                 "ERSTELLT_AM" => c with { Column = c.Column with { DataType = "TIMESTAMP(6)" } },
+                "NAME" when property == "Name" => c with { Column = c.Column with { DataType = "NVARCHAR2", Length = 150 } },
                 _ => c,
             })],
         };

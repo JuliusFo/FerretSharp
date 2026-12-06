@@ -848,6 +848,8 @@ public static partial class EntityCodeChanges
             "DECIMAL" or "DEC" or "NUMERIC" or "INTEGER" or "INT" or "SMALLINT" => "NUMBER",
             "VARCHAR" or "CHARACTER VARYING" or "CHAR VARYING" => "VARCHAR2",
             "CHARACTER" => "CHAR",
+            "NCHAR VARYING" or "NATIONAL CHARACTER VARYING" or "NATIONAL CHAR VARYING" => "NVARCHAR2",
+            "NATIONAL CHARACTER" or "NATIONAL CHAR" => "NCHAR",
             "DOUBLE PRECISION" or "REAL" => "FLOAT",
             var other => other,
         };
