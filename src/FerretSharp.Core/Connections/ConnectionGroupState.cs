@@ -3,7 +3,8 @@ using FerretSharp.Core.IO;
 namespace FerretSharp.Core.Connections;
 
 /// <summary>
-/// The order of the connection groups and which are collapsed (WP-66), shared by the switcher and the connections page:
+/// The order of the connection groups and which are collapsed (WP-66), shared by the switcher and the connections page,
+/// and per group the connections a designer change went to last (WP-105):
 /// state, not configuration – not exported. Groups are named as the lists show them (<see cref="ConnectionSearch.NormalizeGroup"/>,
 /// case ignored); the collapsed entry of connections without a group is the empty name. A broken or missing file just
 /// means "all expanded, alphabetical"; one of a newer FerretSharp is kept as it is, changes of this session stay in
@@ -16,7 +17,10 @@ public sealed class ConnectionGroupState(string filePath)
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IReadOnlyList<string> _order = [];
     private IReadOnlyList<string> _collapsed = [];
+    private IReadOnlyDictionary<string, IReadOnlyList<Guid>> _rollout = Empty;
     private bool _keepFile;
+
+    private static readonly IReadOnlyDictionary<string, IReadOnlyList<Guid>> Empty = new Dictionary<string, IReadOnlyList<Guid>>();
 
     /// <summary>Raised after the order or a collapsed group changed (on the caller's thread).</summary>
     public event Action? Changed;
@@ -26,6 +30,18 @@ public sealed class ConnectionGroupState(string filePath)
 
     /// <summary>Whether the group is collapsed; null for connections without a group.</summary>
     public bool IsCollapsed(string? group) => _collapsed.Any(c => SameKey(c, Key(group)));
+
+    /// <summary>
+    /// The connections a change of the table designer on a connection of <paramref name="group"/> went to last (WP-105) –
+    /// also ones deleted since; null if none was chosen yet.
+    /// </summary>
+    public IReadOnlyList<Guid>? RolloutTargetsOf(string? group) =>
+        _rollout.FirstOrDefault(r => SameKey(r.Key, Key(group))) is { Key: not null } entry ? entry.Value : null;
+
+    /// <summary>Remembers the connections a change from <paramref name="group"/> went to (<see cref="RolloutTargetsOf"/>).</summary>
+    /// <inheritdoc cref="SetCollapsedAsync" path="/returns"/>
+    public Task<bool> SetRolloutTargetsAsync(string? group, IReadOnlyList<Guid> targets, CancellationToken cancellationToken) =>
+        UpdateAsync(state => state with { Rollout = WithKey(state.Rollout, Key(group), [.. targets.Distinct()]) }, cancellationToken);
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
@@ -41,6 +57,10 @@ public sealed class ConnectionGroupState(string filePath)
             _collapsed = (read.Document?.Collapsed ?? []).OfType<string>().Select(Key)
                 .Distinct(ConnectionSearch.GroupNameComparer)
                 .ToList();
+            _rollout = (read.Document?.Rollout ?? Empty)
+                .Where(r => r.Value is not null)
+                .DistinctBy(r => Key(r.Key), ConnectionSearch.GroupNameComparer)
+                .ToDictionary(r => Key(r.Key), r => (IReadOnlyList<Guid>)[.. r.Value.Distinct()]);
         }
         finally
         {
@@ -121,7 +141,8 @@ public sealed class ConnectionGroupState(string filePath)
             return UpdateAsync(
                 state => new GroupState(
                     [.. state.Order.Where(o => !ConnectionSearch.SameGroup(o, from))],
-                    [.. state.Collapsed.Where(c => !ConnectionSearch.SameGroup(c, from) && !ConnectionSearch.SameGroup(c, target))]),
+                    [.. state.Collapsed.Where(c => !ConnectionSearch.SameGroup(c, from) && !ConnectionSearch.SameGroup(c, target))],
+                    Without(state.Rollout, from)), // the target keeps the connections its changes went to
                 cancellationToken);
         }
 
@@ -129,7 +150,10 @@ public sealed class ConnectionGroupState(string filePath)
         return UpdateAsync(
             state => new GroupState(
                 [.. state.Order.Where(o => renamesOnly || !ConnectionSearch.SameGroup(o, target)).Select(o => ConnectionSearch.SameGroup(o, from) ? target : o)],
-                [.. state.Collapsed.Where(c => renamesOnly || !ConnectionSearch.SameGroup(c, target)).Select(c => ConnectionSearch.SameGroup(c, from) ? target : c)]),
+                [.. state.Collapsed.Where(c => renamesOnly || !ConnectionSearch.SameGroup(c, target)).Select(c => ConnectionSearch.SameGroup(c, from) ? target : c)],
+                state.Rollout.FirstOrDefault(r => SameKey(r.Key, Key(from))) is { Key: not null } moved
+                    ? WithKey(Without(state.Rollout, from), Key(target), moved.Value)
+                    : Without(state.Rollout, target)),
             cancellationToken);
     }
 
@@ -140,10 +164,12 @@ public sealed class ConnectionGroupState(string filePath)
     /// <inheritdoc cref="SetCollapsedAsync" path="/returns"/>
     public Task<bool> ForgetAsync(string group, CancellationToken cancellationToken) =>
         _order.Any(o => ConnectionSearch.SameGroup(o, group)) || _collapsed.Any(c => ConnectionSearch.SameGroup(c, group))
+        || _rollout.Keys.Any(r => SameKey(r, Key(group)))
             ? UpdateAsync(
                 state => new GroupState(
                     [.. state.Order.Where(o => !ConnectionSearch.SameGroup(o, group))],
-                    [.. state.Collapsed.Where(c => !ConnectionSearch.SameGroup(c, group))]),
+                    [.. state.Collapsed.Where(c => !ConnectionSearch.SameGroup(c, group))],
+                    Without(state.Rollout, group)),
                 cancellationToken)
             : Task.FromResult(true);
 
@@ -162,14 +188,14 @@ public sealed class ConnectionGroupState(string filePath)
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var next = change(new GroupState(_order, _collapsed));
-            (_order, _collapsed) = (next.Order, next.Collapsed);
+            var next = change(new GroupState(_order, _collapsed, _rollout));
+            (_order, _collapsed, _rollout) = (next.Order, next.Collapsed, next.Rollout);
             saved = true;
             if (!_keepFile)
             {
                 try
                 {
-                    await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, next.Order, next.Collapsed), JsonFiles.Options, cancellationToken);
+                    await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, next.Order, next.Collapsed, next.Rollout.Count > 0 ? next.Rollout : null), JsonFiles.Options, cancellationToken);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -186,12 +212,24 @@ public sealed class ConnectionGroupState(string filePath)
         return saved;
     }
 
-    private sealed record GroupState(IReadOnlyList<string> Order, IReadOnlyList<string> Collapsed);
+    private sealed record GroupState(IReadOnlyList<string> Order, IReadOnlyList<string> Collapsed, IReadOnlyDictionary<string, IReadOnlyList<Guid>> Rollout);
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<Guid>> Without(IReadOnlyDictionary<string, IReadOnlyList<Guid>> rollout, string? group) =>
+        rollout.Where(r => !SameKey(r.Key, Key(group))).ToDictionary(r => r.Key, r => r.Value);
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<Guid>> WithKey(IReadOnlyDictionary<string, IReadOnlyList<Guid>> rollout, string key,
+        IReadOnlyList<Guid> targets) =>
+        new Dictionary<string, IReadOnlyList<Guid>>(Without(rollout, key)) { [key] = targets };
 
     /// <summary>The entry of a group in <see cref="Document.Collapsed"/>: its name as the lists show it, "" for none.</summary>
     private static string Key(string? group) => ConnectionSearch.NormalizeGroup(group) ?? "";
 
     private static bool SameKey(string a, string b) => ConnectionSearch.GroupNameComparer.Equals(a, b);
 
-    private sealed record Document(int Version, IReadOnlyList<string?>? Order, IReadOnlyList<string?>? Collapsed);
+    /// <param name="Rollout">
+    /// Per group (named like <see cref="Key"/>) the connections a designer change went to last (WP-105). Added within
+    /// version 1: an older FerretSharp ignores it and drops it with its next write.
+    /// </param>
+    private sealed record Document(int Version, IReadOnlyList<string?>? Order, IReadOnlyList<string?>? Collapsed,
+        IReadOnlyDictionary<string, IReadOnlyList<Guid>>? Rollout = null);
 }
