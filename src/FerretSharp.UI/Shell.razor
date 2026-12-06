@@ -288,6 +288,9 @@
         </ConnectionScopeView>
     </div>
 
+    @* WP-105: a designer change on its way to other connections; not per connection – it survives switching. Before the
+       shown connection's dialogs, so unlocking and the password stack above it. *@
+    <RolloutDialog />
     <ConnectionScopeView @key='(Shown, "dialogs")' Scope="Shown">
         <DialogHost Lifecycle="_lifecycle" />
     </ConnectionScopeView>

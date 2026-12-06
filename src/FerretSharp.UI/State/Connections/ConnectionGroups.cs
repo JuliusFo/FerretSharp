@@ -50,6 +50,13 @@ public sealed class ConnectionGroups : IDisposable
     /// <returns>False if the state could not be saved (it applies until quitting).</returns>
     public Task<bool> ToggleAsync(string? group) => _state.ToggleCollapsedAsync(group, CancellationToken.None);
 
+    /// <summary>The connections a designer change from <paramref name="group"/> went to last (WP-105); null if never chosen.</summary>
+    public IReadOnlyList<Guid>? RolloutTargetsOf(string? group) => _state.RolloutTargetsOf(group);
+
+    /// <inheritdoc cref="ToggleAsync" path="/returns"/>
+    public Task<bool> SetRolloutTargetsAsync(string? group, IReadOnlyList<Guid> targets) =>
+        _state.SetRolloutTargetsAsync(group, targets, CancellationToken.None);
+
     /// <summary>The group the one moves before with "up"; null if it is first (or no named group).</summary>
     public string? Previous(string group) => Previous(Names, group);
 

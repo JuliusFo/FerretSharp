@@ -46,7 +46,32 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
-    /// "Reconnect" after the connection was lost: its transactions are gone, nothing left to confirm. Its old
+    /// Connects without showing the connection (WP-105: the targets of a designer change): opens its scope in the
+    /// background and connects it there. One with no saved password is shown and asked for it like <see cref="ConnectAsync"/>
+    /// (the password dialog serves the shown connection only); a lost one is left to its banner.
+    /// </summary>
+    /// <returns>Ends when connecting has ended; false if it was not started here.</returns>
+    public async Task<bool> ConnectInBackgroundAsync(ConnectionProfile profile)
+    {
+        profile = connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile;
+        if (hub.Find(profile.Id) is { } open && (open.Lost is not null || !ConnectionHub.NeedsConnect(open)))
+        {
+            return false;
+        }
+
+        if (!connections.HasPassword(profile.Id))
+        {
+            await ConnectAsync(profile);
+            return false;
+        }
+
+        var scope = hub.OpenInBackground(profile);
+        await Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
+        return true;
+    }
+
+    /// <summary>
+    /// "Reconnect" after the connection was lost:its transactions are gone, nothing left to confirm. Its old
     /// sessions and workspace tabs are dropped; the workspaces are restored from what was saved. Connects with the profile as
     /// saved, like <see cref="ReconnectInPlaceAsync"/>: the banner holds the one of the lost session, and a change the session
     /// waited for (environment, read-only) would wait on (review WP-103).

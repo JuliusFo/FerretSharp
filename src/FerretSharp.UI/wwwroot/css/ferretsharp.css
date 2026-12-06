@@ -2600,3 +2600,31 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .agent-proposal td:first-child { width: 1%; white-space: nowrap; }
 .agent-proposal .proposal-delete td:first-child { color: var(--danger); }
 .agent-proposal .proposal-insert td:first-child { color: var(--accent); }
+
+/* Bringing a designer change to other connections (WP-105): the bar in the "Columns" view and the dialog. */
+.model-drift-bar.rollout-bar.extending { color: var(--muted); }
+.model-drift-bar.rollout-bar .icon-btn { margin-left: 2px; }
+.dialog.rollout-dialog { width: min(860px, 96vw); }
+.rollout-dialog .dialog-body { display: flex; flex-direction: column; gap: 8px; }
+.rollout-what { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; }
+.rollout-list { border: 1px solid var(--border); border-radius: 8px; padding: 4px 0; overflow: auto; }
+.rollout-group-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px 4px; border: 0; background: none; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); text-align: left; }
+.rollout-group-head.toggle { cursor: pointer; }
+.rollout-group-head .count { font-weight: 500; }
+.rollout-row { padding: 4px 12px; border-top: 1px solid transparent; }
+.rollout-row + .rollout-row { border-top-color: var(--border); }
+.rollout-line { display: flex; align-items: center; gap: 8px; min-height: 26px; flex-wrap: wrap; }
+.rollout-line input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.rollout-name { display: inline-flex; align-items: center; gap: 6px; min-width: 140px; }
+.rollout-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.rollout-state .ok, .rollout-detail.ok { color: var(--green-text); }
+.rollout-state .error, .rollout-detail.error { color: var(--danger); }
+.rollout-state .warn, .rollout-detail.warn, .rollout-warn { color: var(--warn); }
+.rollout-detail { margin: 2px 0 2px 23px; font-size: 12.5px; }
+.rollout-detail .icon, .rollout-warn .icon { width: 13px; height: 13px; vertical-align: -2px; }
+.rollout-statement { font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60ch; display: inline-block; vertical-align: bottom; }
+.rollout-ddl { margin: 4px 0 6px 23px; }
+.rollout-line .btn.small { height: 22px; padding: 0 8px; font-size: 11.5px; }
+.rollout-line .check.small { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.rollout-confirm ul { margin: 6px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.rollout-confirm li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

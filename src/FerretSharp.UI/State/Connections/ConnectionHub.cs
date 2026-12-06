@@ -193,22 +193,39 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     /// </summary>
     public ConnectionScope Show(ConnectionProfile profile)
     {
+        var scope = OpenInBackground(profile);
+        Show(scope);
+        return scope;
+    }
+
+    /// <summary>
+    /// Opens a scope for the connection without showing it (WP-105: the targets of a designer change connect where they
+    /// are), or returns the open one. Synchronous and meant for the UI thread like <see cref="Show(ConnectionProfile)"/>.
+    /// </summary>
+    public ConnectionScope OpenInBackground(ConnectionProfile profile)
+    {
         ConnectionScope scope;
+        bool added;
         lock (_lock)
         {
             if (_open.FirstOrDefault(s => s.Id == profile.Id) is { } open)
             {
-                scope = open;
+                (scope, added) = (open, false);
             }
             else
             {
-                scope = new ConnectionScope(scopes.CreateAsyncScope(), profile);
+                (scope, added) = (new ConnectionScope(scopes.CreateAsyncScope(), profile), true);
                 _open = [.. _open, scope];
             }
         }
 
-        Show(scope);
         _timer ??= _time.CreateTimer(_ => _ = StopIdleLinqHostsQuietlyAsync(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        if (added)
+        {
+            scope.HiddenSince = _time.GetUtcNow(); // hidden until shown (idle LINQ hosts stop by it)
+            Changed?.Invoke();
+        }
+
         return scope;
     }
 
