@@ -14,6 +14,7 @@
 @inject ConnectionHub Hub
 @inject ConnectionGroups Groups
 @inject AppSettingsService Settings
+@inject ConnectionManager Connections
 
 @if (Rollout.Current is { } session)
 {
@@ -121,7 +122,7 @@
                 }
                 <button class="btn ghost" @onclick="Close">@CommonText.Close</button>
                 <button class="btn primary" disabled="@(runnable.Count == 0)" @onclick="() => _confirming = true">
-                    @TextFormat.Plural(runnable.Count, SchemaViewText.Rollout_RunOne, SchemaViewText.Rollout_RunOther)
+                    @(runnable.Count == 0 ? SchemaViewText.Rollout_Run : TextFormat.Plural(runnable.Count, SchemaViewText.Rollout_RunOne, SchemaViewText.Rollout_RunOther))
                 </button>
             }
         </footer>
@@ -221,7 +222,7 @@
                 {
                     <div class="rollout-detail hint">@Icons.Info @line</div>
                 }
-                @if (target.Expanded)
+                @if (target.Expanded && check.Steps.Count > 0)
                 {
                     @foreach (var line in check.Warnings)
                     {
@@ -380,11 +381,26 @@
         await Lifecycle.ConnectInBackgroundAsync(target.Profile);
     }
 
-    /// <summary>"Connect ticked": all at once, each in the background; one without a password asks for it (and is shown).</summary>
+    /// <summary>
+    /// "Connect ticked": those with a password at once, each in the background; of those without, only the first – it is
+    /// shown and asked for its password, and the password dialog asks for one connection at a time (E2E: the second
+    /// request replaced the first). The others stay for the next click.
+    /// </summary>
     private void ConnectAll(IReadOnlyList<RolloutTarget> targets)
     {
+        var asking = false;
         foreach (var target in targets)
         {
+            if (!Connections.HasPassword(target.Profile.Id))
+            {
+                if (asking)
+                {
+                    continue;
+                }
+
+                asking = true;
+            }
+
             var each = target;
             Fire(() => ConnectAsync(each));
         }

@@ -2740,4 +2740,7 @@
     <value>The change ran on {0} of {1} connections.</value>
     <comment>{0}: succeeded, {1}: run</comment>
   </data>
+  <data name="Rollout_Run" xml:space="preserve">
+    <value>Run …</value>
+  </data>
 </root>

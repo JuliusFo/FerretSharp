@@ -1,5 +1,6 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
@@ -57,6 +58,24 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         await _app.Groups.SetRolloutTargetsAsync("Kunde", [other.Id]);
         _app.Rollout.Open(AddFax(), source, "APP_USER");
         Assert.Equal([other.Id], _app.Rollout.Current!.Targets.Where(t => t.Chosen).Select(t => t.Profile.Id));
+    }
+
+    [Theory]
+    // state there, ticked by the user → ticked
+    [InlineData(RolloutState.ToDo, true)]
+    [InlineData(RolloutState.Same, false)] // done there – also right after a run (E2E: stayed ticked and greyed)
+    [InlineData(RolloutState.Conflict, false)]
+    public void A_connection_with_nothing_to_run_is_never_ticked(RolloutState state, bool expected)
+    {
+        DdlStep[] steps = state == RolloutState.ToDo ? [new DdlStep("KUNDEN", DdlStepKind.AddColumn, "ALTER TABLE X ADD (FAX VARCHAR2(30))")] : [];
+        var target = new RolloutTarget(TestApp.Profile("Test"), suggested: true, ChangeReach.Extending)
+        {
+            Check = new RolloutCheck(state, steps, [], [], [], [], ChangeReach.Extending),
+        };
+
+        target.Choose(true);
+
+        Assert.Equal(expected, target.Chosen);
     }
 
     [Fact]

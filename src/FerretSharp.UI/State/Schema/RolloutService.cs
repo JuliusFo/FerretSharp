@@ -23,8 +23,10 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
     /// <summary>
     /// Ticked: the user's choice, else the suggestion – a suggested connection where the change extends and has statements to
     /// run (a changing one comes with the release, decision of the user 2026-12-06). Not checked yet, the change itself decides.
+    /// Nothing to run there (done, a conflict): never ticked – also not after a run made it so (E2E).
     /// </summary>
-    public bool Chosen => _chosen ?? (Suggested && (Check is null ? changeReach == ChangeReach.Extending : Check is { CanRun: true, Reach: ChangeReach.Extending }));
+    public bool Chosen => Check is null or { CanRun: true }
+                          && (_chosen ?? (Suggested && (Check is null ? changeReach == ChangeReach.Extending : Check.Reach == ChangeReach.Extending)));
 
     /// <summary>The user ticked or unticked it; the suggestion no longer decides.</summary>
     public void Choose(bool chosen) => _chosen = chosen;

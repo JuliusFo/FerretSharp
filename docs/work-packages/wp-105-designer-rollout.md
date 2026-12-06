@@ -32,5 +32,17 @@ Ausgearbeitet mit dem Nutzer am 2026-12-06, ausgehend von der Frage „SQL-Skrip
 - **Abweichende neue Tabelle:** Gibt es die Tabelle auf dem Ziel schon mit anderen Spalten, läuft nichts; die Zeile verweist auf den Schema-Vergleich.
 - **Prüfen automatisch, sobald ein Ziel verbunden ist;** eine gescheiterte Prüfung wartet auf „Erneut prüfen“. Ein Ziel, dessen Tabelle sich nach der Prüfung ändert, wird erst nach dem Lauf neu geprüft (wie der Designer: Plan gegen den gelesenen Stand).
 
+## E2E (2026-12-06, Testinstanz mit eigenem Container, echte Klicks)
+- Vier Verbindungen auf einer Test-DB (DEV, TEST, PROD in „Kunde“, WERK2 in „Werk 2“), je ein eigenes Schema mit KUNDEN.
+- **Runde 1:** RABATT NUMBER(4,1) → (5,2) auf DEV; Leiste, Dialog nach Gruppen (Werk 2 eingeklappt), PROD über den Passwort-Dialog über dem Rollout-Dialog verbunden, dort „ändernd“ (Abweichung gezeigt, nicht angehakt), gesperrt → „Entsperren …“ → Freischalten-Dialog; TEST über den Knopf der Zeile; Bestätigung mit PROD fett und rot; Lauf auf beiden, in der DB geprüft.
+- **Befunde aus Runde 1, behoben:**
+  - „Angehakte verbinden“ mit mehreren Zielen ohne Passwort: nur das letzte fragte, die übrigen Anfragen gingen verloren → je Klick fragt höchstens ein Ziel ohne Passwort, Ziele mit Passwort verbinden im Hintergrund.
+  - Nach dem Lauf zeigte ein aufgeklapptes Ziel einen leeren SQL-Block → nur mit Statements.
+  - Nach dem Lauf blieb ein Ziel angehakt und ausgegraut → ein Ziel ohne etwas zu tun ist nie angehakt, auch nicht durch den Nutzer (Test).
+  - „Auf 0 Verbindungen ausführen …“ → „Ausführen …“.
+  - „Verbinden“ und die Aktionen der Zeile standen nicht rechts → Abstandhalter in der Zeile.
+- **Runde 2:** WEBSEITE VARCHAR2(200) neu auf DEV: TEST und PROD aus dem letzten Lauf vorgewählt, „Angehakte verbinden (2)“ fragt TEST, der nächste Klick PROD, WERK2 aus der anderen Gruppe angehakt und verbunden; PROD entsperrt; Lauf auf drei Zielen, alle vier Schemas haben die Spalte. Danach nichts mehr angehakt. Kürzen auf 150 (ändernd, gelbe Leiste): nichts vorgewählt, Warnung ORA-01441 je Ziel; TEST aufgeklappt, angehakt, ausgeführt – kein leerer Block. Dunkel und hell geprüft, Log ohne Warnungen und Fehler.
+
 ## Offen
-- E2E, Linux-Lauf, Review: siehe Nachträge.
+- **Frage:** Nach „Entsperren …“ bleibt die entsperrte Verbindung angezeigt (der Freischalten-Dialog bedient nur die angezeigte). Soll der Dialog nach dem Lauf zur Quelle zurückwechseln? Vorschlag (nicht bestätigt): so lassen – der Nutzer sieht, welche Verbindung gerade freigeschaltet ist.
+- Linux-Lauf, Review: siehe Nachträge.

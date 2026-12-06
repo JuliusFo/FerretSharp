@@ -2285,4 +2285,7 @@
     <value>Die Änderung lief auf {0} von {1} Verbindungen.</value>
     <comment>{0}: succeeded, {1}: run</comment>
   </data>
+  <data name="Rollout_Run" xml:space="preserve">
+    <value>Ausführen …</value>
+  </data>
 </root>
