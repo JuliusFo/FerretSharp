@@ -10,7 +10,7 @@ public sealed class EntityCodeChangesTests
 {
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "work-clone");
 
-    private static readonly string Entity = """
+    internal static readonly string Entity = """
         namespace Shop;
 
         public class Kunde
@@ -31,7 +31,7 @@ public sealed class EntityCodeChangesTests
         }
         """.ReplaceLineEndings("\n");
 
-    private static readonly string Configurations = """
+    internal static readonly string Configurations = """
         using Microsoft.EntityFrameworkCore;
 
         namespace Shop.Data;
@@ -193,8 +193,9 @@ public sealed class EntityCodeChangesTests
             TextOf(plan, "Configurations.cs"));
     }
 
+    /// <summary>WP-104: a rename writes the column name, a type EF reads the same way changes nothing, a shadow property is named.</summary>
     [Fact]
-    public async Task Renames_type_changes_and_facets_the_project_does_not_configure_are_named_not_changed()
+    public async Task A_designer_rename_writes_the_column_name_a_shadow_property_is_only_named()
     {
         var mapping = await MappingAsync();
         var draft = TableDraft.Of(Kunden);
@@ -211,13 +212,95 @@ public sealed class EntityCodeChangesTests
 
         var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
 
-        Assert.Empty(plan.Files);
+        Assert.Equal(Configurations.Replace(
+            "        b.Property(k => k.Gesperrt).HasConversion<JaNeinConverter>();\n",
+            "        b.Property(k => k.Gesperrt).HasConversion<JaNeinConverter>();\n        b.Property(k => k.Notiz).HasColumnName(\"BEMERKUNG\");\n", StringComparison.Ordinal),
+            TextOf(plan, "Configurations.cs"));
+        Assert.DoesNotContain(plan.Files, f => f.Relative.EndsWith("Kunde.cs", StringComparison.Ordinal)); // DATE → TIMESTAMP: still a DateTime
         Assert.Equal(
         [
-            "ERSTELLT_AM ist jetzt TIMESTAMP(6): den Typ von ErstelltAm (DateTime) bitte von Hand prüfen.",
             "MandantId: int fasst eventuell nicht jeden Wert von NUMBER(12) – EF liest die Spalte als long.",
-            "NOTIZ → BEMERKUNG: Umbenennungen werden im Code noch nicht angepasst – Notiz (HasColumnName) bitte von Hand ändern.",
+            "NOTIZ → BEMERKUNG: Notiz behält seinen Namen; samt Verwendungen umbenennen geht in Visual Studio (Ctrl+R, R).",
         ], plan.Notes);
+    }
+
+    /// <summary>
+    /// Review WP-104, M1: another type EF reads as the same C# type (VARCHAR2 → NVARCHAR2) adjusted nothing and said nothing; a
+    /// store type naming the old type is the user's.
+    /// </summary>
+    [Fact]
+    public async Task Another_type_with_the_same_CSharp_type_adjusts_the_length_a_store_type_of_the_old_type_is_named()
+    {
+        var mapping = await MappingAsync();
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "NAME" ? c with { Column = c.Column with { DataType = "NVARCHAR2", Length = 150 } } : c)] };
+        var storeType = Configurations.Replace("HasMaxLength(100).IsRequired()", "HasColumnType(\"VARCHAR2(100)\").IsRequired()", StringComparison.Ordinal);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+        var named = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(configurations: storeType));
+
+        Assert.Equal(Entity.Replace("[MaxLength(100)]", "[MaxLength(150)]", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+        Assert.Equal(Configurations.Replace("HasMaxLength(100)", "HasMaxLength(150)", StringComparison.Ordinal), TextOf(plan, "Configurations.cs"));
+        Assert.DoesNotContain(named.Files, f => f.Relative.EndsWith("Configurations.cs", StringComparison.Ordinal));
+        Assert.Contains(named.Notes, n => n.StartsWith("Name: Der Speichertyp in ", StringComparison.Ordinal) && n.EndsWith("NVARCHAR2(150) setzen.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Review WP-104, M2 and K2: an int that no longer holds the column becomes a long – its HasPrecision was removed and its
+    /// number replaced, overlapping, and nothing was written; a store type of the same base type gets its new number, with
+    /// no "by hand" note. Second pass, K-a: an int that becomes a decimal kept its old HasPrecision, unnamed.
+    /// </summary>
+    [Theory]
+    [InlineData(".HasPrecision(9)", 12, "long", "")]
+    [InlineData(".HasColumnType(\"NUMBER(9)\")", 12, "long", ".HasColumnType(\"NUMBER(12)\")")]
+    [InlineData(".HasPrecision(9)", 20, "decimal", ".HasPrecision(20)")]
+    public async Task An_int_that_no_longer_holds_the_column_keeps_only_what_its_new_type_takes_with_the_new_number(string configured, int precision, string type, string expected)
+    {
+        var kunden = Kunden with { Columns = [.. Kunden.Columns.Select(c => c.Name == "KUNDE_ID" ? c with { Precision = 9 } : c)] }; // an int
+        var mapping = await MappingAsync(kunden: kunden.Columns);
+        var configurations = Configurations.Replace("        b.ToTable(\"KUNDEN\");\n", $"        b.ToTable(\"KUNDEN\");\n        b.Property(k => k.KundeId){configured};\n", StringComparison.Ordinal);
+        var draft = TableDraft.Of(kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "KUNDE_ID" ? c with { Column = c.Column with { Precision = precision } } : c)] };
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(kunden, draft), Scan(configurations: configurations));
+
+        Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
+        Assert.Equal(Entity.Replace("public int KundeId", $"public {type} KundeId", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+        Assert.Equal(configurations.Replace($"k.KundeId){configured};", $"k.KundeId){expected};", StringComparison.Ordinal), TextOf(plan, "Configurations.cs"));
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("von Hand", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Review WP-104, second pass: M-a – a store type in the project's own spelling ("decimal(12,2)" for a NUMBER) got a "by
+    /// hand" note on a mere precision change and lost its new number; M-b – one without numbers ("DATE") stayed silent when
+    /// the column became a TIMESTAMP.
+    /// </summary>
+    [Theory]
+    [InlineData("Umsatz", "HasColumnType(\"decimal(12,2)\")", "HasColumnType(\"decimal(15,2)\")", false)]
+    [InlineData("ErstelltAm", "HasColumnType(\"DATE\")", null, true)]
+    [InlineData("Name", "HasColumnType(\"NCHAR VARYING(100)\")", "HasColumnType(\"NCHAR VARYING(150)\")", false)] // a synonym of NVARCHAR2 (fourth pass, K-f)
+    public async Task A_store_type_keeps_its_spelling_and_is_named_only_when_the_column_type_changes(string property, string configured, string? expected, bool named)
+    {
+        var mapping = await MappingAsync();
+        var configurations = Configurations.Replace("        b.ToTable(\"KUNDEN\");\n", $"        b.ToTable(\"KUNDEN\");\n        b.Property(k => k.{property}).{configured};\n", StringComparison.Ordinal)
+            .Replace("        b.Property(k => k.Umsatz).HasPrecision(12, 2);\n", "", StringComparison.Ordinal);
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with
+        {
+            Columns = [.. draft.Columns.Select(c => c.Original switch
+            {
+                "UMSATZ" => c with { Column = c.Column with { Precision = 15 } },
+                "ERSTELLT_AM" => c with { Column = c.Column with { DataType = "TIMESTAMP(6)" } },
+                "NAME" when property == "Name" => c with { Column = c.Column with { DataType = "NVARCHAR2", Length = 150 } },
+                _ => c,
+            })],
+        };
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(configurations: configurations));
+
+        var written = plan.Files.Any(f => f.Relative.EndsWith("Configurations.cs", StringComparison.Ordinal)) ? TextOf(plan, "Configurations.cs") : configurations;
+        Assert.Contains($"k.{property}).{expected ?? configured};", written, StringComparison.Ordinal);
+        Assert.Equal(named, plan.Notes.Any(n => n.StartsWith($"{property}: Der Speichertyp in ", StringComparison.Ordinal)));
     }
 
     /// <summary>Review WP-41, K11: a precision without scale got no scale, and a member sharing its line went with a dropped one.</summary>

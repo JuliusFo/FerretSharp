@@ -51,7 +51,7 @@
     <comment>{0}: file path below the work clone</comment>
   </data>
   <data name="Note_Renamed" xml:space="preserve">
-    <value>{0} → {1}: renaming is not changed in the code yet – adjust {2} (HasColumnName) by hand.</value>
+    <value>{0} → {1}: {2} keeps its name; to rename it with its usages, use Visual Studio (Ctrl+R, R).</value>
     <comment>{0}: old column name; {1}: new column name; {2}: property name</comment>
   </data>
   <data name="Note_TypeChanged" xml:space="preserve">
@@ -159,5 +159,13 @@
   <data name="Warning_Uncommitted" xml:space="preserve">
     <value>{0} has uncommitted changes.</value>
     <comment>{0}: file path below the work clone</comment>
+  </data>
+  <data name="Note_TypeReplaced" xml:space="preserve">
+    <value>{0}: {1} → {2}. Usages that no longer fit are reported by your build.</value>
+    <comment>{0}: property; {1}: its old C# type; {2}: the new C# type</comment>
+  </data>
+  <data name="Note_StoreTypeByHand" xml:space="preserve">
+    <value>{0}: the store type in {1}, line {2} (HasColumnType or [Column(TypeName)]) still names the old type – set it to {3} by hand.</value>
+    <comment>{0}: property; {1}: file; {2}: line; {3}: the new Oracle type</comment>
   </data>
 </root>

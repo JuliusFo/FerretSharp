@@ -1,7 +1,8 @@
 @* A designer change in the C# project (WP-41, ADR 0050): where it goes (the group's work clone and its branch), what speaks
    against it, what is left to do by hand, and each file's diff – with "Write to project" once the DDL ran. The work clone
    is read and the change planned off the render thread; a new request (another draft, another entity name) plans again
-   after a short pause. *@
+   after a short pause. For the model brought in line with a table (WP-104) the differences come first, each with a
+   checkbox, a property without column with the column it may have been renamed to. *@
 @using FerretSharp.Core.ClrModel
 @using FerretSharp.Core.Connections
 @inherits FerretComponent
@@ -36,6 +37,48 @@
             <button type="button" class="icon-btn" title="@SchemaViewText.CodeChange_Dismiss" @onclick="() => OnDismiss.InvokeAsync()">@Icons.Close</button>
         }
     </div>
+    @if (Request is CodeChangeRequest.ForDrift drifted && Models.Mapping is { } driftMapping && ModelDrift.Of(driftMapping, drifted.Table) is { } drift)
+    {
+        var rows = drift.Rows(drifted.Choice);
+        <p class="hint small">@SchemaViewText.Drift_Direction</p>
+        <ul class="drift-rows">
+            @foreach (var row in rows)
+            {
+                <li class="drift-row @(row.Checked ? "" : "off")" @key="row.Id">
+                    <label class="check">
+                        <input type="checkbox" checked="@row.Checked" disabled="@(change?.Stage == CodeChangeStage.Writing)"
+                               @onchange="e => ChooseAsync(drifted with { Choice = drifted.Choice.Check(row.Id, e.Value is true) })" />
+                        <span class="drift-kind @row.Kind.ToString().ToLowerInvariant()">@KindLabel(row.Kind)</span>
+                        <span>@RowText(row)</span>
+                    </label>
+                    @if (row.Kind is DriftKind.Remove or DriftKind.Rename)
+                    {
+                        var taken = rows.Where(r => r.Kind == DriftKind.Rename && r.Id != row.Id).Select(r => r.Column!.Name).ToHashSet(StringComparer.Ordinal);
+                        var free = drift.Unmapped.Where(c => !taken.Contains(c.Name)).ToList();
+                        @if (free.Count > 0)
+                        {
+                            <label class="drift-rename">
+                                <span class="muted">@SchemaViewText.Drift_RenamedTo</span>
+                                @* keyed by its options: another list of free columns must not keep the old selection shown (review WP-104) *@
+                                <select class="field mono" @key="string.Join('|', free.Select(c => c.Name))" value="@(row.Kind == DriftKind.Rename ? row.Column!.Name : "")" disabled="@(change?.Stage == CodeChangeStage.Writing)"
+                                        @onchange="e => ChooseAsync(drifted with { Choice = drifted.Choice.Rename(row.Property!.Name, e.Value is string { Length: > 0 } column ? column : null) })">
+                                    <option value="">—</option>
+                                    @foreach (var column in free)
+                                    {
+                                        <option value="@column.Name">@column.Name</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                    }
+                    @if (row.Detail is { } detail)
+                    {
+                        <span class="muted drift-detail">@detail</span>
+                    }
+                </li>
+            }
+        </ul>
+    }
     @switch (change?.Stage)
     {
         case null or CodeChangeStage.Planning:
@@ -168,6 +211,31 @@
     [Parameter]
     public EventCallback OnWritten { get; set; }
 
+    /// <summary>The user changed what goes into the project (WP-104: a difference checked, a rename assigned).</summary>
+    [Parameter]
+    public EventCallback<CodeChangeRequest> OnRequestChanged { get; set; }
+
+    private Task ChooseAsync(CodeChangeRequest request) => OnRequestChanged.InvokeAsync(request);
+
+    private static string KindLabel(DriftKind kind) => kind switch
+    {
+        DriftKind.Add => SchemaViewText.Drift_KindAdd,
+        DriftKind.Rename => SchemaViewText.Drift_KindRename,
+        DriftKind.Facets => SchemaViewText.Drift_KindFacets,
+        DriftKind.Type => SchemaViewText.Drift_KindType,
+        _ => SchemaViewText.Drift_KindRemove,
+    };
+
+    /// <summary>What a difference does, with the names from the model and the database.</summary>
+    private static string RowText(DriftRow row) => row.Kind switch
+    {
+        DriftKind.Add => TextFormat.Format(SchemaViewText.Drift_Add, row.Column!.Name, row.Column.DisplayType),
+        DriftKind.Rename => TextFormat.Format(SchemaViewText.Drift_Rename, row.Property!.Column ?? "", row.Column!.Name, row.Property.Name),
+        DriftKind.Facets => TextFormat.Format(SchemaViewText.Drift_Facets, row.Property!.Name, row.Column!.Name, row.Column.DisplayType + (row.Column.Nullable ? "" : " NOT NULL")),
+        DriftKind.Type => TextFormat.Format(SchemaViewText.Drift_Type, row.Property!.Name, row.Property.ClrType, row.Column!.Name, row.Column.DisplayType),
+        _ => TextFormat.Format(SchemaViewText.Drift_Remove, row.Property!.Name, row.Property.Column ?? ""),
+    };
+
     /// <summary>The folders the user chose for a new entity's files; null for the most used (WP-41, second stage).</summary>
     private string? _entityFolder;
     private string? _configurationFolder;
@@ -226,6 +294,7 @@
     {
         CodeChangeRequest.ForTable table => (table.Before.Table.Ref, string.Join("|", table.Changes.Select(c => $"{c.Kind}:{c.Column}:{c.After}"))),
         CodeChangeRequest.ForNewEntity created => (created.Table.Table.Ref, created.Name.Trim(), string.Join("|", created.Outgoing.Select(f => f.Name)), created.EntityFolder, created.ConfigurationFolder),
+        CodeChangeRequest.ForDrift drifted => (drifted.Table, drifted.Choice.Key),
         _ => request,
     };
 

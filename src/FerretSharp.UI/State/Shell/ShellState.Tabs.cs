@@ -480,6 +480,32 @@ public sealed partial class ShellState
     }
 
     /// <summary>
+    /// The "Columns" view of <paramref name="table"/> in the workspace <paramref name="workspaceId"/> with the preview that brings
+    /// the C# model in line with it (WP-104: the notice after DDL, the model report). A designer change not yet written stays –
+    /// it knows its renames for sure – if it changed columns of the table as it is now (<paramref name="columns"/>; review
+    /// WP-104). Null if the workspace is gone.
+    /// </summary>
+    public TableTab? OpenModelDrift(Guid workspaceId, TableSummary table, IReadOnlyList<ColumnInfo> columns)
+    {
+        if (OpenTableIn(workspaceId, table) is not { } tab)
+        {
+            return null;
+        }
+
+        Set(() =>
+        {
+            tab.Mode = TabMode.Structure;
+            if (tab.CodeChange is not CodeChangeRequest.ForTable { Written: false } designed || !designed.ChangesColumns(columns))
+            {
+                tab.CodeChange = new CodeChangeRequest.ForDrift(table.Ref, Core.ClrModel.DriftChoice.Default);
+            }
+
+            Page = ShellPage.Explorer;
+        });
+        return tab;
+    }
+
+    /// <summary>
     /// The tab of <paramref name="table"/> as it is now in the workspace <paramref name="workspaceId"/> – whichever connection is
     /// shown –, opened after its active tab if there is none, on the data view (setting rows back, WP-78). <see cref="OpenTable"/>
     /// opens in the shown connection's workspace: a connection switched to while the rows were read would get the changes

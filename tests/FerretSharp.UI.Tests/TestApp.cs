@@ -146,6 +146,27 @@ internal sealed class TestApp : IAsyncDisposable
         return scope;
     }
 
+    /// <summary>
+    /// Opens a connection linked to a C# project (not a model file: <c>ClrModelState.Link</c> is set, as for writing into the
+    /// project) whose build the model host reads as <paramref name="model"/>; returns once the model is mapped.
+    /// </summary>
+    public async Task<ConnectionScope> OpenWithProjectAsync(ModelExport model)
+    {
+        var project = Path.Combine(Directory.CreateDirectory(_folder.Combine("Shop.Data")).FullName, "Shop.Data.csproj");
+        File.WriteAllText(project, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.SetLastWriteTimeUtc(project, DateTime.UtcNow.AddHours(-1)); // older than the build: no "build outdated"
+        var output = Directory.CreateDirectory(_folder.Combine("Shop.Data", "bin", "Debug", "net8.0"));
+        File.WriteAllText(Path.Combine(output.FullName, "Shop.Data.dll"), "");
+        File.WriteAllText(Path.Combine(output.FullName, "Shop.Data.deps.json"),
+            """{ "runtimeTarget": { "name": ".NETCoreApp,Version=v8.0" }, "libraries": { "Microsoft.EntityFrameworkCore/8.0.0": {} } }""");
+        _services.GetRequiredService<IModelHostRunner>()
+            .ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
+            .Returns(new ModelHostResult(model, null));
+        var scope = await OpenAsync(Profile("Test") with { ClrProject = new ClrProjectLink(project) });
+        await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the project's model is mapped");
+        return scope;
+    }
+
     /// <summary>The tabs of the connection's active workspace in the shell.</summary>
     public WorkspaceTabs WorkspaceOf(ConnectionScope scope) =>
         Shell.AllWorkspaces.Single(w => w.WorkspaceId == scope.Workspaces.Active!.Id);

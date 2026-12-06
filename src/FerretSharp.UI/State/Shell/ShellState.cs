@@ -307,8 +307,9 @@ public sealed partial class ShellState
 
     public void CloseError() => Set(() => ErrorDetails = null);
 
-    public void Notify(string text, IReadOnlyList<string>? warnings = null) =>
-        Set(() => Notice = new Notice(text, warnings ?? [], DateTimeOffset.UtcNow));
+    /// <param name="links">Actions under the text (WP-104: the tables whose C# model differs now).</param>
+    public void Notify(string text, IReadOnlyList<string>? warnings = null, IReadOnlyList<NoticeLink>? links = null) =>
+        Set(() => Notice = new Notice(text, warnings ?? [], DateTimeOffset.UtcNow) { Links = links ?? [] });
 
     public void DismissNotice(Notice notice) => Set(() =>
     {
@@ -551,4 +552,12 @@ public sealed record LeaveRequest(string What, IReadOnlyList<Guid> WorkspaceIds,
 }
 
 /// <param name="Warnings">Shown below the text, e.g. LOB values that were not exported.</param>
-public sealed record Notice(string Text, IReadOnlyList<string> Warnings, DateTimeOffset At);
+public sealed record Notice(string Text, IReadOnlyList<string> Warnings, DateTimeOffset At)
+{
+    /// <summary>Links below the warnings, each doing something (WP-104: open a table's preview); the notice closes on a click.</summary>
+    public IReadOnlyList<NoticeLink> Links { get; init; } = [];
+}
+
+/// <summary>A link of a <see cref="Notice"/>.</summary>
+/// <param name="Title">The tooltip: what a click does.</param>
+public sealed record NoticeLink(string Label, string Title, Action Open);

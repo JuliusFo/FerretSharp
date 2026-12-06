@@ -62,6 +62,10 @@ else
                     <span class="report-tag bad">@ModelViewText.Report_RequiredShort</span>
                 }
             </button>
+            @if (Drifts?.GetValueOrDefault(table.Ref) is { Unmapped.Count: > 0 })
+            {
+                <button class="report-act" title="@ModelViewText.Report_IntoProjectTitle" @onclick="() => OnIntoProject.InvokeAsync(table)">@ModelViewText.Report_IntoProject</button>
+            }
             <button class="report-act" @onclick="() => OnOpen.InvokeAsync(table)">@ModelViewText.Report_OpenTable</button>
             </div>
             @if (open)
@@ -89,6 +93,14 @@ else
 
     [Parameter]
     public EventCallback<TableSummary> OnOpen { get; set; }
+
+    /// <summary>The tables whose C# model differs (WP-104); null without a linked project – nothing can be written then.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<TableRef, ModelDrift>? Drifts { get; set; }
+
+    /// <summary>Opens the table's "Columns" view with the preview that brings the model in line with it (WP-104).</summary>
+    [Parameter]
+    public EventCallback<TableSummary> OnIntoProject { get; set; }
 
     /// <summary>Copies the code of a property for the column (<see cref="PropertyCode"/>).</summary>
     [Parameter]

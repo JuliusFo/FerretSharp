@@ -686,11 +686,12 @@ else
         }
     }
     /// <summary>
-    /// The draft for the C# project (WP-41): for an existing table the C# model maps, if a column change touches it; null
-    /// otherwise (a new table gets its entity in the "Columns" view once it exists).
+    /// The draft for the C# project (WP-41): for an existing table the C# model of a linked project maps (a model file has
+    /// nothing to write into, review WP-104), if a column change touches it; null otherwise (a new table gets its entity in
+    /// the "Columns" view once it exists).
     /// </summary>
     private CodeChangeRequest? CodeChangeOf(TableDesignerDraft designer, TableDraft draft) =>
-        NewTab is null && Models.Mapping?.EntityOf(Details.Table.Ref) is not null && CodeChangeRequest.ForTable.OfDraft(designer.Table, draft) is { HasChanges: true } request
+        NewTab is null && Models.State.Link is not null && Models.Mapping?.EntityOf(Details.Table.Ref) is not null && CodeChangeRequest.ForTable.OfDraft(designer.Table, draft) is { HasChanges: true } request
             ? request
             : null;
 
@@ -700,7 +701,7 @@ else
     /// </summary>
     private void KeepCodeChange(TableDesignerDraft designer)
     {
-        if (Tab is not null && Models.Mapping?.EntityOf(Details.Table.Ref) is not null)
+        if (Tab is not null && Models.State.Link is not null && Models.Mapping?.EntityOf(Details.Table.Ref) is not null)
         {
             Tab.CodeChange = CodeChangeRequest.ForTable.AfterRun(Tab.CodeChange as CodeChangeRequest.ForTable, designer.Table, designer.ToDraft().Draft);
         }

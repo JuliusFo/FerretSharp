@@ -54,6 +54,15 @@
         {
             <div class="toast-warning">@Icons.Warning @warning</div>
         }
+        @if (notice.Links.Count > 0)
+        {
+            <div class="toast-links">
+                @foreach (var link in notice.Links)
+                {
+                    <button type="button" class="link-btn" title="@link.Title" @onclick="() => { Shell.DismissNotice(notice); link.Open(); }">@link.Label</button>
+                }
+            </div>
+        }
         <button class="icon-btn ghost toast-close" title="@CommonText.Close" @onclick="() => Shell.DismissNotice(notice)">@Icons.Close</button>
     </div>
 }

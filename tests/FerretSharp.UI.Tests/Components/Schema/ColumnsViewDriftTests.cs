@@ -1,0 +1,107 @@
+using Bunit;
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Display;
+using FerretSharp.Core.Schema;
+using FerretSharp.Core.Workspaces;
+using FerretSharp.Testing;
+using FerretSharp.UI.Components.Schema;
+using FerretSharp.UI.State;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace FerretSharp.UI.Tests.Components.Schema;
+
+/// <summary>
+/// The bar of the "Columns" view that offers to bring the C# model in line with the table (WP-104): when it shows, and that
+/// its button opens the preview.
+/// </summary>
+public sealed class ColumnsViewDriftTests : ComponentTest
+{
+    private readonly TestFolder _folder = new();
+
+    public ColumnsViewDriftTests()
+    {
+        Services.AddSingleton(new DisplayColumnSource(App.Settings, _folder.Combine("display-columns.json"), watch: false));
+    }
+
+    /// <summary>KUNDEN maps only Id: NAME has no property – one difference.</summary>
+    private static readonly ModelExport Model = new(1, "8.0.0", "Shop.Ctx", "options", null,
+    [
+        new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+            [new("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], "Kunden"),
+    ]);
+
+    private async Task<(IRenderedComponent<ColumnsView> View, TableTab Tab)> RenderAsync(bool project, CodeChangeRequest? pending = null)
+    {
+        App.KundenDetails = App.KundenDetails with
+        {
+            Columns = [.. App.KundenDetails.Columns, new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)],
+        };
+        ConnectionScope scope;
+        if (project)
+        {
+            scope = await App.OpenWithProjectAsync(Model);
+        }
+        else
+        {
+            var file = _folder.Combine("shop.ferretmodel.json");
+            await ModelFile.WriteAsync(file, Model, new ModelFileOrigin("Shop", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+            scope = await App.OpenAsync(TestApp.Profile("Test") with { ClrModelFile = file });
+            await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the model file is loaded");
+        }
+
+        var tab = App.Shell.OpenTable(TestApp.Kunden, TabMode.Structure)!;
+        tab.CodeChange = pending;
+        var view = Render<ColumnsView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Models)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Usage)
+            .Add(v => v.Details, App.KundenDetails)
+            .Add(v => v.Tab, tab)
+            .Add(v => v.Shown, true));
+        return (view, tab);
+    }
+
+    [Fact]
+    public async Task With_a_linked_project_the_bar_names_the_differences_and_opens_the_preview()
+    {
+        var (view, tab) = await RenderAsync(project: true);
+
+        Assert.Equal("Das C#-Modell weicht von der Tabelle ab (1)", view.Find(".model-drift-bar span").TextContent);
+        await view.Find(".model-drift-bar button").ClickAsync(new());
+
+        Assert.Equal(new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default), tab.CodeChange);
+    }
+
+    /// <summary>
+    /// Review WP-104: K9 – a model file cannot be written into, the bar led to "no work clone"; M4 – a designer run that changed
+    /// only an index left a request without column changes that hid the bar until the tab was closed.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, true)]
+    public async Task The_bar_needs_a_linked_project_and_shows_beside_a_designer_run_without_column_changes(bool project, bool indexOnlyRun, bool shown)
+    {
+        var pending = indexOnlyRun ? new CodeChangeRequest.ForTable(App.KundenDetails with
+        {
+            Columns = [.. App.KundenDetails.Columns, new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)],
+        }, [], new Dictionary<string, string>()) : null;
+
+        var (view, _) = await RenderAsync(project, pending);
+
+        Assert.Equal(shown, view.FindAll(".model-drift-bar").Count == 1);
+    }
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        try
+        {
+            await base.DisposeAsyncCore();
+        }
+        finally
+        {
+            _folder.Dispose();
+        }
+    }
+}

@@ -90,6 +90,33 @@ public sealed class ClrModelMapping
     /// </summary>
     public IReadOnlyList<ColumnInfo> ColumnsOf(TableRef table) => _columns.GetValueOrDefault(table) ?? [];
 
+    /// <summary>
+    /// Columns without property that came while the app ran (a remap after DDL, "Schema neu laden", the check of a cached
+    /// schema): only those make a preselected rename pair (review WP-104) – a column that never had a property is no
+    /// renamed one. Empty after the first load of a model.
+    /// </summary>
+    public IReadOnlySet<(TableRef Table, string Column)> NewColumns { get; private set; } = new HashSet<(TableRef, string)>();
+
+    /// <summary>
+    /// Takes the new columns over from the mapping this one replaces; with <paramref name="schemaChanged"/> also those
+    /// without property here that had one or were not there before. Call before the mapping is published.
+    /// </summary>
+    internal ClrModelMapping Since(ClrModelMapping? previous, bool schemaChanged)
+    {
+        if (previous is null)
+        {
+            return this;
+        }
+
+        var unmapped = Unmapped(this);
+        var known = schemaChanged ? Unmapped(previous) : null;
+        NewColumns = unmapped.Where(c => previous.NewColumns.Contains(c) || known is not null && !known.Contains(c)).ToHashSet();
+        return this;
+
+        static HashSet<(TableRef, string)> Unmapped(ClrModelMapping mapping) =>
+            mapping.Issues.Where(i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Table: not null, Column: not null }).Select(i => (i.Table!, i.Column!)).ToHashSet();
+    }
+
     public PropertyExport? PropertyOf(TableRef table, string column) =>
         _byTable.TryGetValue(table, out var entities)
             ? entities.Select(e => e.Properties.GetValueOrDefault(column)).FirstOrDefault(p => p is not null)

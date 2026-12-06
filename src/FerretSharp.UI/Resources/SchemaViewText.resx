@@ -2519,4 +2519,58 @@
   <data name="Explorer_CachedTitle" xml:space="preserve">
     <value>The tables, views and PL/SQL shown are those of the last connect. Reading and opening tables works as always (their columns come from the database); DDL waits until the schema was read again. Reload schema reads it at once.</value>
   </data>
+  <data name="Drift_Bar" xml:space="preserve">
+    <value>The C# model differs from this table ({0})</value>
+    <comment>Bar in the Columns view of a mapped table. {0} = number of differences</comment>
+  </data>
+  <data name="Drift_BarAction" xml:space="preserve">
+    <value>Bring into project…</value>
+    <comment>Opens the preview of the changes for the C# project</comment>
+  </data>
+  <data name="Drift_BarTitle" xml:space="preserve">
+    <value>Bring entity and configuration in line with the table, whatever changed it – preview first, written only on request</value>
+  </data>
+  <data name="Drift_Direction" xml:space="preserve">
+    <value>A difference may also mean the database is behind the code (a migration not run on it yet, the work clone on a newer branch) – removing is therefore never checked.</value>
+  </data>
+  <data name="Drift_RenamedTo" xml:space="preserve">
+    <value>renamed to</value>
+    <comment>Before a list of columns without property</comment>
+  </data>
+  <data name="Drift_KindAdd" xml:space="preserve">
+    <value>new</value>
+    <comment>Kind of a difference</comment>
+  </data>
+  <data name="Drift_KindRename" xml:space="preserve">
+    <value>renamed</value>
+  </data>
+  <data name="Drift_KindFacets" xml:space="preserve">
+    <value>facets</value>
+  </data>
+  <data name="Drift_KindType" xml:space="preserve">
+    <value>type</value>
+  </data>
+  <data name="Drift_KindRemove" xml:space="preserve">
+    <value>remove</value>
+  </data>
+  <data name="Drift_Add" xml:space="preserve">
+    <value>{0} ({1}): add a property</value>
+    <comment>{0} = column, {1} = its Oracle type</comment>
+  </data>
+  <data name="Drift_Rename" xml:space="preserve">
+    <value>{0} → {1}: {2} keeps its name, the column name is written</value>
+    <comment>{0} = old column, {1} = new column, {2} = property</comment>
+  </data>
+  <data name="Drift_Facets" xml:space="preserve">
+    <value>{0}: adjust to {1} ({2})</value>
+    <comment>{0} = property, {1} = column, {2} = its type</comment>
+  </data>
+  <data name="Drift_Type" xml:space="preserve">
+    <value>{0}: {1} does not fit {2} ({3}) – replace the type</value>
+    <comment>{0} = property, {1} = its C# type, {2} = column, {3} = its Oracle type</comment>
+  </data>
+  <data name="Drift_Remove" xml:space="preserve">
+    <value>{0}: column {1} is missing – remove the property</value>
+    <comment>{0} = property, {1} = its column</comment>
+  </data>
 </root>

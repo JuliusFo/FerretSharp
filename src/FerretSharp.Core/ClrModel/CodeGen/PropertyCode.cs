@@ -158,6 +158,10 @@ public static partial class PropertyCode
     private static bool UsesConvention(IReadOnlyList<PropertyExport> properties) =>
         properties.Count > 0 && properties.Count(p => p.Column == UpperSnake(p.Name)) >= properties.Count * ConventionShare;
 
+    /// <summary>The model names its columns by <see cref="UpperSnake"/> (WP-104: a renamed column then needs no column name).</summary>
+    internal static bool UsesConvention(ModelExport model) =>
+        UsesConvention([.. model.Entities.SelectMany(e => e.Properties).Where(p => !p.IsShadow && p.Column is not null)]);
+
     // VARCHAR2 or CHAR; whether NCHAR(1) should count too is open (R6b protocol).
     private static bool IsOneCharacterText(ColumnInfo column) => OracleTypes.HasLengthSemantics(column.DataType) && column.Length == 1;
 

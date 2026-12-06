@@ -44,7 +44,13 @@ internal static class CodeGenerationModel
         new(name, type, nullable, false, column, null, null, null, false, null);
 
     /// <param name="dropped">A column the database no longer has (the model laid over the schema after DDL, WP-41).</param>
-    public static async Task<ClrModelMapping> MappingAsync(string? dbSet = "Kunden", string? dropped = null)
+    /// <param name="kunden">The columns KUNDEN has in the database, if not those of <see cref="Kunden"/> (WP-104: drift).</param>
+    /// <param name="extra">More entities of the model (WP-104: a second entity on KUNDEN).</param>
+    /// <param name="viewColumns">The columns of V_KUNDEN, if not only KUNDE_ID (review WP-104: NULL on a view).</param>
+    /// <param name="kunde">Changes the entity Kunde (WP-104: a configured length).</param>
+    public static async Task<ClrModelMapping> MappingAsync(
+        string? dbSet = "Kunden", string? dropped = null, IReadOnlyList<ColumnInfo>? kunden = null, IReadOnlyList<EntityExport>? extra = null,
+        Func<EntityExport, EntityExport>? kunde = null, IReadOnlyList<ColumnInfo>? viewColumns = null)
     {
         var reader = Substitute.For<ISchemaReader>();
         reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[Kunden.Table, View.Table, Termine.Table]);
@@ -53,14 +59,14 @@ internal static class CodeGenerationModel
         reader.GetColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns((IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)
             new Dictionary<string, IReadOnlyList<ColumnInfo>>
             {
-                ["KUNDEN"] = Kunden.Columns.Where(c => c.Name != dropped).ToList(),
-                ["V_KUNDEN"] = Kunden.Columns.Where(c => c.Name == "KUNDE_ID").ToList(),
+                ["KUNDEN"] = (kunden ?? Kunden.Columns).Where(c => c.Name != dropped).ToList(),
+                ["V_KUNDEN"] = viewColumns ?? Kunden.Columns.Where(c => c.Name == "KUNDE_ID").ToList(),
                 ["TERMINE"] = Termine.Columns,
             });
         var schema = new SchemaCache(reader, Owner);
         await schema.LoadAsync(TestContext.Current.CancellationToken);
 
-        var kunde = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+        var kundeEntity = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
             [
                 Property("KundeId", "int", "KUNDE_ID"),
                 Property("Name", "string", "NAME"),
@@ -79,11 +85,12 @@ internal static class CodeGenerationModel
                 Property("Notiz", "string", "NOTIZ", nullable: true),
             ],
             ["KundeId"], [], dbSet);
+        var kundeExport = kunde is null ? kundeEntity : kunde(kundeEntity);
         var view = new EntityExport("Shop.KundeView", "Shop.KundeView", false, null, null, null, "V_KUNDEN", null,
             [Property("KundeId", "int", "KUNDE_ID")], [], []);
         var termin = new EntityExport("Shop.Termin", "Shop.Termin", false, null, "TERMINE", null, null, null,
             [Property("TerminId", "int", "TERMIN_ID"), Property("Beginn", "DateTimeOffset", "BEGINN")], ["TerminId"], [], "Termine");
-        return await ClrModelMapping.BuildAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null, [kunde, view, termin]), schema,
+        return await ClrModelMapping.BuildAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null, [kundeExport, view, termin, .. extra ?? []]), schema,
             TestContext.Current.CancellationToken);
     }
 

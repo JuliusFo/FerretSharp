@@ -28,6 +28,10 @@
                     <td class="acts">
                         @if (issue.Table is { } table && Schema?.Find(table) is { } summary)
                         {
+                            @if (kind == MappingIssueKind.PropertyWithoutColumn && Drifts?.GetValueOrDefault(table)?.Treats(issue) == true)
+                            {
+                                <button class="report-act" title="@ModelViewText.Report_IntoProjectTitle" @onclick="() => OnIntoProject.InvokeAsync(summary)">@ModelViewText.Report_IntoProject</button>
+                            }
                             <button class="report-act" @onclick="() => OnOpen.InvokeAsync(summary)">@ModelViewText.Report_Open</button>
                         }
                     </td>
@@ -46,6 +50,14 @@
 
     [Parameter]
     public EventCallback<TableSummary> OnOpen { get; set; }
+
+    /// <summary>The tables whose C# model differs (WP-104); null without a linked project – nothing can be written then.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<TableRef, ModelDrift>? Drifts { get; set; }
+
+    /// <summary>Opens the table's "Columns" view with the preview that brings the model in line with it (WP-104).</summary>
+    [Parameter]
+    public EventCallback<TableSummary> OnIntoProject { get; set; }
 
     // A property, not a static field: the texts follow the UI language.
     private static (MappingIssueKind Kind, string Title, string Hint)[] Groups =>

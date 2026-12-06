@@ -6,7 +6,7 @@ paths:
   - "tests/FerretSharp.Core.Tests/ClrModel/CodeEdit/**"
 ---
 
-# Designer-Änderungen ins C#-Projekt (WP-41, ADR 0050)
+# Designer- und Tabellenänderungen ins C#-Projekt (WP-41, WP-104, ADR 0050)
 
 Das C#-Modell und der ModelHost: `clr-model.md`; Arbeits-Klone und Index: `code-usage.md`.
 
@@ -22,3 +22,7 @@ Das C#-Modell und der ModelHost: `clr-model.md`; Arbeits-Klone und Index: `code-
 - **Nicht doppelt schreiben:** Eine geschriebene, noch nicht gebaute Property steht in der Klasse, aber nicht im Modell – `Add` prüft beides. Die Ansicht plant nach dem Schreiben nicht von selbst neu (das neu geladene Modell nach dem Build löschte sonst das Ergebnis).
 - Ein kopiertes `DbSet` tauscht den Entity-Typ auch im Rumpf (`=> Set<Kunde>()`), nicht nur im Typargument.
 - Tests schreiben ihre Erwartungen mit `\n` (`ReplaceLineEndings("\n")` auf Raw-Strings): Ein Checkout mit CRLF ändert sonst die Literale der Testdatei.
+- **Eine Spanne nur einmal anfassen:** Initialisierer entfernen und an derselben Stelle neu einfügen sind zwei Spannen mit gleichem Start und gelten als überlappend – der Plan schreibt dann nichts. Ein einziges `Replace` (`Retype`, WP-104).
+- **Der Unterschied Modell ↔ DB (`ModelDrift`) vergleicht die Spalte, wie das Modell sie sieht** (`ColumnNullable ?? Nullable`, konfigurierte Länge/Stellen) mit `ColumnChanges.FacetsDiffer`, nicht die Meldungen von `ColumnTypeCheck`: Die nennen auch Hinweise (BYTE-Semantik, Zeitzone, RAW-Länge), bei denen sich im Code keine Zahl ändert – eine Zeile dafür schriebe nichts. Ein Umbenennen-Paar ignoriert beim Vergleich nur NULL und ist nur mit einer neuen Spalte vorgewählt (`ClrModelMapping.NewColumns`; Entscheidungen des Nutzers, WP-104). Auf einer View ist NULL nur ein Hinweis (Outer Joins), und hat die Entity auch eine Tabelle, führt die Tabelle – sonst schreiben Leiste der View und der Tabelle gegeneinander (Review WP-104).
+- **`Retype` und `Adjust` teilen sich die Aufrufe:** Was der neue Typ nicht nimmt, entfernt `Retype`; `Adjust` fasst genau diese nicht mehr an (überlappende Spanne → nichts geschrieben), setzt aber, was bleibt (`HasPrecision` eines `int`, der `decimal` wird). Einen Speichertyp (`HasColumnType`, `[Column(TypeName)]`) immer gegen den Typ der Spalte prüfen, nie gegen `before`: Aus der Drift trägt `before` schon den neuen Typ (`ModelDrift.ModelColumn`). Grundtyp ohne Zahlen, Oracle-Synonyme vereinheitlicht – `"decimal(12,2)"` ist Schreibweise des Projekts, `"DATE"` hat keine Klammern (Review WP-104, drei Durchgänge).
+- **Ein neues Attribut braucht sein `using`:** `[Column]` nur schreiben, wo die Entity schon `[Column]` nutzt; sonst `HasColumnName` in der Konfiguration oder ein Hinweis (CS0246, Review WP-104).

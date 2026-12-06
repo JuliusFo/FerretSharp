@@ -639,7 +639,7 @@
         _refreshError = result.Error?.Display;
         if (result.Warnings is { Count: > 0 } warnings)
         {
-            Shell.Notify(SchemaViewText.Explorer_SchemaReloaded, warnings);
+            Shell.Notify(SchemaViewText.Explorer_SchemaReloaded, warnings, result.Links);
         }
     }
 

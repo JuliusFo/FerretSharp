@@ -2073,4 +2073,49 @@
   <data name="Explorer_CachedTitle" xml:space="preserve">
     <value>Die gezeigten Tabellen, Views und PL/SQL sind die vom letzten Verbinden. Lesen und Tabellen öffnen geht wie immer (ihre Spalten kommen aus der Datenbank); DDL wartet, bis das Schema neu gelesen ist. „Schema neu laden“ liest es sofort.</value>
   </data>
+  <data name="Drift_Bar" xml:space="preserve">
+    <value>Das C#-Modell weicht von der Tabelle ab ({0})</value>
+  </data>
+  <data name="Drift_BarAction" xml:space="preserve">
+    <value>Ins Projekt übernehmen…</value>
+  </data>
+  <data name="Drift_BarTitle" xml:space="preserve">
+    <value>Entity und Konfiguration an die Tabelle angleichen, egal wo sie geändert wurde – erst die Vorschau, geschrieben wird nur auf Wunsch</value>
+  </data>
+  <data name="Drift_Direction" xml:space="preserve">
+    <value>Ein Unterschied kann auch heißen, dass die Datenbank hinter dem Code ist (Migration auf dieser DB noch nicht gelaufen, Arbeits-Klon auf einem neueren Branch) – Entfernen ist deshalb nie vorgewählt.</value>
+  </data>
+  <data name="Drift_RenamedTo" xml:space="preserve">
+    <value>umbenannt zu</value>
+  </data>
+  <data name="Drift_KindAdd" xml:space="preserve">
+    <value>neu</value>
+  </data>
+  <data name="Drift_KindRename" xml:space="preserve">
+    <value>umbenannt</value>
+  </data>
+  <data name="Drift_KindFacets" xml:space="preserve">
+    <value>Facetten</value>
+  </data>
+  <data name="Drift_KindType" xml:space="preserve">
+    <value>Typ</value>
+  </data>
+  <data name="Drift_KindRemove" xml:space="preserve">
+    <value>entfernen</value>
+  </data>
+  <data name="Drift_Add" xml:space="preserve">
+    <value>{0} ({1}): Property anlegen</value>
+  </data>
+  <data name="Drift_Rename" xml:space="preserve">
+    <value>{0} → {1}: {2} behält den Namen, der Spaltenname wird geschrieben</value>
+  </data>
+  <data name="Drift_Facets" xml:space="preserve">
+    <value>{0}: an {1} anpassen ({2})</value>
+  </data>
+  <data name="Drift_Type" xml:space="preserve">
+    <value>{0}: {1} passt nicht zu {2} ({3}) – Typ ersetzen</value>
+  </data>
+  <data name="Drift_Remove" xml:space="preserve">
+    <value>{0}: Spalte {1} fehlt – Property entfernen</value>
+  </data>
 </root>

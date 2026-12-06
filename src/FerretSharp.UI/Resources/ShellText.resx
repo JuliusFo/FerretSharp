@@ -664,14 +664,6 @@
     <value>Written, not committed</value>
     <comment>Section heading</comment>
   </data>
-  <data name="Schema_NewColumnsWithoutPropertyOne" xml:space="preserve">
-    <value>{0} new column without property in the C# model: {1}</value>
-    <comment>After reloading the schema. {0} = count, {1} = TABLE.COLUMN list</comment>
-  </data>
-  <data name="Schema_NewColumnsWithoutPropertyOther" xml:space="preserve">
-    <value>{0} new columns without property in the C# model: {1}</value>
-    <comment>After reloading the schema. {0} = count, {1} = TABLE.COLUMN list</comment>
-  </data>
   <data name="Schema_StaleTab" xml:space="preserve">
     <value>“{0}” keeps the old structure while it has uncommitted changes – after commit or rollback it shows the new one.</value>
     <comment>After reloading the schema. {0} = table name</comment>
@@ -1888,5 +1880,17 @@
   <data name="Visit_DbOnlyRelation" xml:space="preserve">
     <value>Foreign key without relationship in the model</value>
     <comment>WP-47 kind of a model report entry.</comment>
+  </data>
+  <data name="Schema_NewModelDriftOne" xml:space="preserve">
+    <value>The C# model differs from {0} table in a new way: {1}</value>
+    <comment>After DDL or reloading the schema. {0} = count, {1} = table list; the links below open each table's preview</comment>
+  </data>
+  <data name="Schema_NewModelDriftOther" xml:space="preserve">
+    <value>The C# model differs from {0} tables in a new way: {1}</value>
+    <comment>Plural of Schema_NewModelDriftOne. {0} = count, {1} = table list</comment>
+  </data>
+  <data name="Schema_NewModelDriftLink" xml:space="preserve">
+    <value>Open the Columns view with the changes for the C# project</value>
+    <comment>Tooltip of a table link in the notice</comment>
   </data>
 </root>

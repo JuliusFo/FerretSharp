@@ -130,7 +130,7 @@
                        What="@TextFormat.Plural(report.Columns.Select(c => c.Entity.Table.Ref).Distinct().Count(), ModelViewText.Report_ColumnsWhatOne, ModelViewText.Report_ColumnsWhatOther)">
             <Counts><span class="report-count @Tone(report.Columns.Count, "warn")">@report.Columns.Count</span></Counts>
             <ChildContent>
-                <ReportColumns Report="report" View="_view" OnOpen="Open" OnCopyProperty="CopyPropertyAsync" />
+                <ReportColumns Report="report" View="_view" OnOpen="Open" OnCopyProperty="CopyPropertyAsync" Drifts="Drifts(mapping)" OnIntoProject="IntoProject" />
             </ChildContent>
         </ReportSection>
         <ReportSection View="_view" Part="ReportPart.Relations" Title="@ModelViewText.Report_Relations" What="@ModelViewText.Report_RelationsWhat">
@@ -150,13 +150,13 @@
                 }
             </Counts>
             <ChildContent>
-                <ReportMismatches Report="report" View="_view" OnOpen="Open" />
+                <ReportMismatches Report="report" View="_view" OnOpen="Open" Drifts="Drifts(mapping)" OnIntoProject="IntoProject" />
             </ChildContent>
         </ReportSection>
         <ReportSection View="_view" Part="ReportPart.ModelWithoutMatch" Title="@ModelViewText.Report_ModelWithoutMatch" What="@ModelViewText.Report_ModelWithoutMatchWhat">
             <Counts><span class="report-count @Tone(report.ModelWithoutMatch.Count, "bad")">@report.ModelWithoutMatch.Count</span></Counts>
             <ChildContent>
-                <ReportModelIssues Report="report" Schema="Schema" OnOpen="Open" />
+                <ReportModelIssues Report="report" Schema="Schema" OnOpen="Open" Drifts="Drifts(mapping)" OnIntoProject="IntoProject" />
             </ChildContent>
         </ReportSection>
         <ReportSection View="_view" Part="ReportPart.Entities" Title="@ModelViewText.Report_Entities" What="@ModelViewText.Report_EntitiesWhat">
@@ -468,6 +468,36 @@
     }
 
     private Task ReadUsageAsync() => Usage.EnsureAsync(CancellationToken.None);
+
+    private (ClrModelMapping Mapping, IReadOnlyDictionary<TableRef, ModelDrift> Drifts)? _drift;
+
+    /// <summary>
+    /// The tables whose C# model differs, once per match (WP-104); null without a linked project – a model file cannot be
+    /// written into.
+    /// </summary>
+    private IReadOnlyDictionary<TableRef, ModelDrift>? Drifts(ClrModelMapping mapping)
+    {
+        if (State.Link is null)
+        {
+            return null;
+        }
+
+        if (_drift is not { } drift || drift.Mapping != mapping)
+        {
+            _drift = drift = (mapping, ModelDrift.AllOf(mapping));
+        }
+
+        return drift.Drifts;
+    }
+
+    /// <summary>The table's "Columns" view with the preview that brings the model in line with it (WP-104).</summary>
+    private void IntoProject(TableSummary table)
+    {
+        if (Shell.ActiveWorkspace is { } workspace)
+        {
+            Shell.OpenModelDrift(workspace.WorkspaceId, table, Models.Mapping?.ColumnsOf(table.Ref) ?? []);
+        }
+    }
 
     private void Open(TableSummary table)
     {
