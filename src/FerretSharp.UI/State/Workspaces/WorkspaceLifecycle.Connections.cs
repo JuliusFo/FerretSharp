@@ -53,7 +53,13 @@ public sealed partial class WorkspaceLifecycle
     /// <returns>Ends when connecting has ended; false if it was not started here.</returns>
     public async Task<bool> ConnectInBackgroundAsync(ConnectionProfile profile)
     {
-        profile = connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile;
+        // Deleted while the dialog was open: nothing to connect (review WP-105).
+        if (connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) is not { } saved)
+        {
+            return false;
+        }
+
+        profile = saved;
         if (hub.Find(profile.Id) is { } open && (open.Lost is not null || !ConnectionHub.NeedsConnect(open)))
         {
             return false;
@@ -71,7 +77,7 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
-    /// "Reconnect" after the connection was lost:its transactions are gone, nothing left to confirm. Its old
+    /// "Reconnect" after the connection was lost: its transactions are gone, nothing left to confirm. Its old
     /// sessions and workspace tabs are dropped; the workspaces are restored from what was saved. Connects with the profile as
     /// saved, like <see cref="ReconnectInPlaceAsync"/>: the banner holds the one of the lost session, and a change the session
     /// waited for (environment, read-only) would wait on (review WP-103).

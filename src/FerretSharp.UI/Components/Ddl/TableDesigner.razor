@@ -546,16 +546,16 @@ else
     }
 
     /// <summary>The change that ran in one go, for other connections (<see cref="RanChange"/>); null until then.</summary>
-    private TableChange? _ran;
+    private RolloutOffer? _ran;
 
     /// <summary>
     /// The change as it ran, to bring to other connections (WP-105): the table before it, the draft and whether the audit
     /// table took part. Null after an earlier run stopped halfway – what ran then is no longer in the draft, so other
     /// connections would get only the rest.
     /// </summary>
-    private TableChange? RanChange()
+    private RolloutOffer? RanChange()
     {
-        if (_designer is not { } designer || _failure is not null)
+        if (_designer is not { } designer || _failure is not null || Active.Schema is not { } schema)
         {
             return null;
         }
@@ -563,9 +563,10 @@ else
         var audit = AuditTemplates.For(Active.Profile);
         var withAudit = audit.Template is not null && AuditTakesPart(designer, audit);
         var draft = designer.ToDraft().Draft;
-        return NewTab is { } created
+        var change = NewTab is { } created
             ? new TableChange(designer.Table, [], draft, created.Table, withAudit, withAudit)
             : new TableChange(designer.Table, _constraints, draft, null, withAudit, withAudit && HasAuditTable(audit) == false);
+        return new RolloutOffer(change, schema.Owner);
     }
 
     /// <summary>The new table as a table tab on its columns – with what is left of the draft, if a statement after CREATE failed.</summary>

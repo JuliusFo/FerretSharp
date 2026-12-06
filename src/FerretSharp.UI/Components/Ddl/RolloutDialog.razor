@@ -171,9 +171,17 @@
             (_session, _othersOpen) = (session, false);
         }
 
-        foreach (var target in session.Targets)
+        // The targets' connections as they are now: one reconnected is a new ActiveConnection, the old one is let go (review WP-105).
+        var current = session.Targets.Select(t => Hub.Find(t.Profile.Id)?.Active).OfType<ActiveConnection>().ToHashSet();
+        foreach (var gone in _watched.Except(current).ToList())
         {
-            if (Hub.Find(target.Profile.Id)?.Active is { } active && _watched.Add(active))
+            gone.Changed -= OnChanged;
+            _watched.Remove(gone);
+        }
+
+        foreach (var active in current)
+        {
+            if (_watched.Add(active))
             {
                 active.Changed += OnChanged;
             }

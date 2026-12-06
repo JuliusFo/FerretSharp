@@ -60,6 +60,13 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
     public DdlRunResult? Result { get; internal set; }
 }
 
+/// <summary>
+/// A designer change offered for other connections (WP-105) in its table tab, with the schema its connection showed when
+/// it ran – the schema the change's tables map from (<see cref="RolloutPlanner.TargetOf"/>), not the one shown at the click
+/// (review WP-105).
+/// </summary>
+public sealed record RolloutOffer(TableChange Change, string SourceSchema);
+
 /// <summary>One designer change on its way to other connections: the dialog's state.</summary>
 /// <param name="SourceSchema">The schema the connection of the change shows (<see cref="RolloutPlanner.TargetOf"/>).</param>
 public sealed class RolloutSession(TableChange change, ConnectionProfile source, string sourceSchema, IReadOnlyList<RolloutTarget> targets)
@@ -151,8 +158,9 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         hub.Find(target.Profile.Id) is { Active: { IsConnected: true, Lost: null, Schema: not null } } scope ? scope : null;
 
     /// <summary>
-    /// Checks every target that is connected and not checked yet, one after the other; a failed check waits for "Check
-    /// again". Not while it runs or the confirmation is open.
+    /// Checks every target that is connected and not checked yet, one after the other within this call – a call while
+    /// another one goes on skips what that one checks (<see cref="RolloutTarget.Checking"/>), so targets connected meanwhile
+    /// may be checked alongside. A failed check waits for "Check again". Not while it runs or the confirmation is open.
     /// </summary>
     public async Task CheckAllAsync(ShellState shell)
     {

@@ -682,7 +682,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// A designer change that ran in one go (WP-105): the "Columns" view offers to bring it to other connections until that
     /// change ran on another connection or the offer is put away. Kept here because the DDL rebuilt the tab's views. Not saved.
     /// </summary>
-    public Core.Design.TableChange? Rollout { get; set; }
+    public RolloutOffer? Rollout { get; set; }
 
     private readonly List<ForeignKeyInfo> _designerForeignKeys = [];
 

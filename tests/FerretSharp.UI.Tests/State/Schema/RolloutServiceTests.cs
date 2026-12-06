@@ -228,6 +228,11 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         Assert.True(_app.Hub.Find(target.Id) is { Active.IsConnected: true });
         Assert.NotNull(_app.Hub.Find(target.Id)!.HiddenSince); // idle LINQ hosts of a hidden connection stop
         Assert.False(await _app.Lifecycle.ConnectInBackgroundAsync(target)); // connected already
+
+        var gone = TestApp.Profile("Gone"); // deleted while the dialog was open (review WP-105)
+        _app.Secrets.SetPassword(gone.Id, "pw");
+        Assert.False(await _app.Lifecycle.ConnectInBackgroundAsync(gone));
+        Assert.Null(_app.Hub.Find(gone.Id));
     }
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
