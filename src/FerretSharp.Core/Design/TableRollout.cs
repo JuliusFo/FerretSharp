@@ -157,7 +157,7 @@ public static class TableRollout
         {
             IndexTablespace = change.Draft.IndexTablespace,
         };
-        var (dropped, added, changed) = Constraints(change, target, targetConstraints, conflicts);
+        var (dropped, added, changed) = Constraints(change, target, targetConstraints, conflicts, differences);
         draft = draft with { DroppedConstraints = dropped, AddedConstraints = added, ChangedConstraints = changed };
         return new RolloutDraft(draft, conflicts, differences);
 
@@ -171,11 +171,13 @@ public static class TableRollout
             }
 
             var there = columns[at].Column;
-            if (!SameDefinition(there, added))
+            // A comment there stays unless the change gave the column one (review WP-105: it was dropped silently).
+            var comment = Comment(added) is not null;
+            if (!SameDefinition(there, comment ? added : added with { Comment = there.Comment }))
             {
                 // There with another definition: made like the column the change added – what that does there decides the reach.
                 differences.Add(TextFormat.Format(DesignText.RolloutColumnDiffers, added.Name, Describe(there), Describe(added)));
-                columns[at] = columns[at] with { Column = Take(there, added, type: true, nulls: true, defaults: true, comment: true) };
+                columns[at] = columns[at] with { Column = Take(there, added, type: true, nulls: true, defaults: true, comment) };
             }
         }
 
@@ -252,15 +254,27 @@ public static class TableRollout
     /// refers to the target's owner there.
     /// </summary>
     private static (IReadOnlyList<string> Dropped, IReadOnlyList<ConstraintDraft> Added, IReadOnlyList<ConstraintEdit> Changed) Constraints(
-        TableChange change, TableDetails target, IReadOnlyList<ConstraintInfo> targetConstraints, List<string> conflicts)
+        TableChange change, TableDetails target, IReadOnlyList<ConstraintInfo> targetConstraints, List<string> conflicts, List<string> differences)
     {
         var source = change.Before.Table.Ref;
         var dropped = new List<string>();
         foreach (var name in change.Draft.DroppedConstraints)
         {
-            if (change.Constraints.FirstOrDefault(c => c.Name == name) is { } before && Match(before, targetConstraints) is { } there)
+            if (change.Constraints.FirstOrDefault(c => c.Name == name) is not { } before)
+            {
+                continue;
+            }
+
+            if (Match(before, targetConstraints) is { } there)
             {
                 dropped.Add(there.Name);
+            }
+            else if (before.GeneratedName && targetConstraints.FirstOrDefault(c => c.Type == before.Type
+                         && c.Columns.SequenceEqual(before.Columns, StringComparer.Ordinal)) is { } alike)
+            {
+                // Oracle named it and its text differs there (spaces, case): gone or not, the user decides (review WP-105:
+                // "done there" while it stood).
+                differences.Add(TextFormat.Format(DesignText.RolloutConstraintNotFound, before.Name, alike.Name));
             }
         }
 
@@ -362,9 +376,14 @@ public static class TableRollout
         OracleTypes.ChangeOf(a, b) == ColumnTypeChange.Same && a.Nullable == b.Nullable && a.DefaultOnNull == b.DefaultOnNull
         && Default(a) == Default(b) && Comment(a) == Comment(b) && a.IsIdentity == b.IsIdentity && a.IsVirtual == b.IsVirtual;
 
-    /// <summary>A column for a difference: <c>NUMBER(10) NOT NULL DEFAULT 0</c>.</summary>
+    /// <summary>
+    /// A column for a difference, with all <see cref="SameDefinition"/> compares: <c>NUMBER(10) NOT NULL DEFAULT 0</c>,
+    /// <c>NUMBER(10) GENERATED AS IDENTITY</c>, <c>VARCHAR2(30) COMMENT 'Fax'</c>.
+    /// </summary>
     private static string Describe(ColumnInfo column) =>
-        column.DisplayType + (column.Nullable ? "" : " NOT NULL") + (Default(column) is { } value ? " DEFAULT " + value : "");
+        column.DisplayType + (column.IsIdentity ? " GENERATED AS IDENTITY" : "") + (column.IsVirtual ? " VIRTUAL" : "") + (column.Nullable ? "" : " NOT NULL")
+        + (column.DefaultOnNull ? " DEFAULT ON NULL" : Default(column) is not null ? " DEFAULT" : "") + (Default(column) is { } value ? " " + value : "")
+        + (Comment(column) is { } comment ? " COMMENT '" + comment + "'" : "");
 
     private static ColumnInfo? Find(TableDetails table, string name) => table.IndexOf(name) is var i and >= 0 ? table.Columns[i] : null;
 

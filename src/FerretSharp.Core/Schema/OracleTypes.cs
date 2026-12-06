@@ -344,14 +344,16 @@ public static partial class OracleTypes
 
     /// <summary>
     /// The column only gets longer (WP-105, decision of the user: "longer" extends, it does not change what is there): the
-    /// same type with the same length semantics and scale, a greater length or precision (or none, an unconstrained
-    /// NUMBER), and <c>MODIFY</c> takes it with any data. <c>NUMBER(10)</c> → <c>NUMBER(12,2)</c> is not – it gets decimals.
+    /// same type with the same length semantics and scale, a greater length or precision, and <c>MODIFY</c> takes it with
+    /// any data. <c>NUMBER(10)</c> → <c>NUMBER(12,2)</c> is not – it gets decimals –, nor is <c>NUMBER(10)</c> → an
+    /// unconstrained <c>NUMBER</c>, which takes decimals too (review WP-105, decision of the user: changing).
     /// </summary>
     public static bool IsWidening(ColumnInfo from, ColumnInfo to)
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
         return from.DataType == to.DataType && from.CharSemantics == to.CharSemantics && (from.Scale ?? 0) == (to.Scale ?? 0)
+               && (from.Precision is null || to.Precision is not null)
                && ChangeOf(from, to) == ColumnTypeChange.Free;
     }
 

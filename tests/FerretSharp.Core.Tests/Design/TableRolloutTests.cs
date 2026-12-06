@@ -62,6 +62,7 @@ public class TableRolloutTests
     [InlineData("default")]
     [InlineData("renamed")]
     [InlineData("other type")]
+    [InlineData("unconstrained")] // NUMBER(10) → NUMBER takes decimals too (review WP-105)
     public void Changing_an_existing_column_otherwise_changes(string how)
     {
         var draft = how switch
@@ -71,6 +72,7 @@ public class TableRolloutTests
             "not null" => new ColumnDraft("NAME", Name with { Nullable = false }),
             "default" => new ColumnDraft("NAME", Name with { Default = "'x'" }),
             "renamed" => new ColumnDraft("NAME", Name with { Name = "TITEL" }),
+            "unconstrained" => new ColumnDraft("ID", Id with { Precision = null, Scale = null }),
             _ => new ColumnDraft("NAME", Name with { DataType = "CLOB", Length = null }),
         };
 
@@ -122,10 +124,12 @@ public class TableRolloutTests
         Assert.Equal(ChangeReach.Extending, TableRollout.Reach(test, [], laid.Draft!));
     }
 
-    [Fact]
-    public void A_column_there_already_leaves_nothing_to_do()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Freigegeben")] // the comment there stays – the change gave none (review WP-105)
+    public void A_column_there_already_leaves_nothing_to_do(string? commentThere)
     {
-        var test = Table("TEST", Id, Name, Kunde, Budget() with { Position = 4 });
+        var test = Table("TEST", Id, Name, Kunde, Budget() with { Position = 4, Comment = commentThere });
 
         var laid = TableRollout.Onto(Change(new ColumnDraft(null, Budget())), test, []);
 
@@ -232,6 +236,21 @@ public class TableRolloutTests
         var laid = TableRollout.Onto(change, test, [Check("SYS_C777", "ID > 0", generated: true)]);
 
         Assert.Equal(["SYS_C777"], laid.Draft!.DroppedConstraints);
+        Assert.Empty(laid.Differences);
+    }
+
+    [Fact]
+    public void A_dropped_constraint_Oracle_named_that_is_written_otherwise_there_is_named_not_taken_as_done()
+    {
+        var test = Table("TEST", Id, Name, Kunde);
+        var before = Check("SYS_C001", "ID > 0", generated: true) with { Columns = ["ID"] };
+        var change = new TableChange(Dev, [before], Draft(Dev) with { DroppedConstraints = ["SYS_C001"] });
+
+        var laid = TableRollout.Onto(change, test, [Check("SYS_C777", "id>0", generated: true) with { Columns = ["ID"] }]);
+
+        Assert.Empty(laid.Draft!.DroppedConstraints);
+        Assert.Equal(["SYS_C001 ist dort nach seinem Inhalt nicht zu finden, auf denselben Spalten steht aber SYS_C777 – ist es derselbe, im Schema-Vergleich löschen."],
+            laid.Differences);
     }
 
     [Fact]

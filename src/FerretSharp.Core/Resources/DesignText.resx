@@ -293,4 +293,8 @@
   <data name="RolloutTableDiffers" xml:space="preserve">
     <value>The table exists there with other columns – align it in the schema comparison.</value>
   </data>
+  <data name="RolloutConstraintNotFound" xml:space="preserve">
+    <value>{0} is not found there by what it checks, but {1} stands on the same columns – if it is the same, drop it in the schema comparison.</value>
+    <comment>{0}: constraint named by Oracle on this connection, {1}: constraint on the other connection</comment>
+  </data>
 </root>
