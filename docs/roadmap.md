@@ -50,7 +50,7 @@ Branch `wp/43-relationship-check`.
 ### Kleine Themen
 Entschieden mit dem Nutzer am 2026-11-12 (vorher offene UX-Fragen), der Meldungsverlauf am 2026-11-19.
 - **„Kein Index“ in Spalten-Ansicht und Designer, „Index anlegen“** (`small-usage-filter-without-index.md`): Die Spalten-Ansicht markiert gefilterte Spalten ohne Index wie „ungenutzt“; der Hinweis des Designers nennt sie; der Hinweis bekommt einen Knopf „Index anlegen“, der einen Entwurf in der Index-Ansicht öffnet wie bei Fremdschlüsseln ohne Index.
-- **Meldungsverlauf** (`small-notice-history`, UX-Ideensammlung 2026-11-19, vom Nutzer gewünscht): die letzten Meldungen der Statusleiste mit Uhrzeit und Verbindung hinter einem Symbol in der Statusleiste (Backlog „Verbindungen, Sessions, Workspaces“). Vorschlag (nicht bestätigt): 50 Meldungen, nur für die Laufzeit, ungelesene Fehler markiert.
+- **Meldungsverlauf:** seit 2026-12-06 ein eigenes Paket, WP-110 (unten).
 - **Ctrl+C auf markierte ganze Spalten über der Grenze** (WP-58): Ist die Zeilenzahl bekannt und Zeilen × Spalten über 100 000, wird nicht gelesen, sondern sofort gemeldet, dass es zu viele Zellen sind, mit einem Knopf zum Export. Bei unbekannter Zeilenzahl bleibt es wie heute (lesen bis zur Grenze, dann „nichts kopiert“).
 
 ## Vorschläge aus der Backlog-Priorisierung (2026-11-12)
@@ -143,6 +143,105 @@ Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbin
 - `ActiveConnection.ConnectAsync`: Eine `OperationCanceledException` des Treibers ohne Abbruch durch den Nutzer zeigt still „getrennt“ statt eines Fehlers.
 - Weg überall derselbe wie bei `RunProgress`: „Session trennen“ (`WorkspaceLifecycle.ResetSessionAsync`) anbieten, sobald ein Aufruf über die Zeitgrenze läuft. Test über `BreakProxy` (Integrationstests, „Abbrechen über VPN“), erweitert um einen Modus, der ab einem Zeitpunkt nichts mehr weiterreicht.
 - Offen: Zeitgrenze je Art (Dictionary, Lesen, nach dem Schreiben) fest oder in den Einstellungen; was „Session trennen“ mitten in einer offenen Schreibtransaktion dem Nutzer sagt (die Transaktion ist dann weg).
+
+## Pakete aus der UX-Ideensammlung (2026-12-06)
+Claude hat am 2026-12-06 die UI/UX-Arbeit durchgesehen und Ideen gesammelt. Der Nutzer hat sechs davon als Pakete eintragen lassen: vier neue Ideen, dazu den Meldungsverlauf (bisher kleines Thema) und das Formatieren aus dem Backlog. **Zuschnitt und Inhalt sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Größen sind Schätzungen von Claude.
+
+Die Pakete hängen nicht voneinander ab. WP-108 und WP-111 bauen aber beide Monaco-Provider in `monaco.js` und `SqlView.razor` und sollten deshalb nacheinander laufen, nicht gleichzeitig.
+
+Nicht eingetragene Ideen derselben Sammlung (Entscheidung offen): Master-Detail im Tabellen-Tab, Merkliste für Testdatensätze, Oracle-Fehler mit Aktion, Grid-Dichte und Zoom, Diagramme als SVG/PNG, FK-Vorschau beim Hovern, zweites Fenster.
+
+### WP-106 Filtern aus dem Zellmenü
+Branch `wp/106-cell-menu-filter`. Größe: klein. Heute geht „nach diesem Wert filtern“ nur im Spalten-Inspektor (`ColumnInspection.FilterOf`, WP-92). In DBeaver und TablePlus ist das der häufigste Griff im Zellmenü.
+
+Vorschlag (nicht bestätigt):
+- **Neue Einträge im Zellmenü** (`GridContextMenu`): „= dieser Wert“, „≠ dieser Wert“, „ist NULL“ bzw. „ist nicht NULL“. Die Filterzeile entsteht über `FilterOf` und wird sofort angewendet, wie „Anwenden“ im Inspektor.
+- **Markierte Zellen einer Spalte:** zusätzlich „in markierten Werten“. Die Werte kommen aus demselben Lesen wie `MarksCopy.InList`.
+- **Kombination:** Eine neue Zeile hängt sich per UND an den bestehenden Filter. Mit Shift landet sie in einer ODER-Gruppe (WP-50).
+- **Wo es fehlt:** nur in Tabellen-Tabs. Nicht im SQL-Modus, nicht in der Zeitreise (wie beim Inspektor) und nicht bei LOB-Spalten.
+- **Werte:** über die Präsentationsschicht, also das Enum mit Namen.
+- Offen:
+  - Soll „≠ dieser Wert“ die NULL-Zeilen mit einschließen? Oracle-`<>` schließt sie aus, das überrascht oft.
+  - Im SQL-Ergebnis bei bekannter Herkunft (`SqlResultOrigins`) einen gefilterten Tabellen-Tab öffnen – hier mitnehmen oder später?
+
+### WP-107 Kopieren für Menschen: HTML und Markdown
+Branch `wp/107-copy-html-markdown`. Größe: klein. Fortsetzung von WP-58 („Als Tabelle kopieren“, `CellCopies`, `MarksCopy.Table`).
+
+Vorschlag (nicht bestätigt):
+- **„Als Tabelle kopieren“ mit HTML:** Neben dem Text liegt zusätzlich HTML auf der Zwischenablage. Teams, Outlook, Confluence und Word fügen dann eine echte Tabelle ein, mit Kopfzeile und rechtsbündigen Zahlen.
+- **Neuer Eintrag „Als Markdown kopieren“** für Tickets in Azure DevOps und GitHub. `|` und Zeilenumbrüche werden maskiert, wie im Markdown-Export des Schema-Vergleichs.
+- **Wo der Code liegt:**
+  - Den Text von HTML-Tabelle und CF_HTML-Kopf (Offsets in UTF-8-Bytes) baut Core, rein und testbar.
+  - Die App legt beides über WPF `DataObject` auf die Zwischenablage (`DataFormats.Html` und `UnicodeText`). `IClipboardService` bekommt dafür eine Methode für mehrere Formate.
+  - Kein Paket nötig.
+- **Sicherheit:** Jeder Zellwert ist fremder Text und wird HTML-kodiert. Es gibt keine Links und kein Markup aus Werten.
+- **Grenze:** dieselbe wie Ctrl+C (WP-58, 100 000 Zellen). Ab einer kleineren Grenze kommt nur noch Text, Vorschlag: 10 000 Zellen.
+- **Excel-Falle:** Liegt HTML auf der Zwischenablage, nimmt Excel das HTML statt des Texts. Werte wie `00123` oder lange Zahlen wandelt Excel dann um, und Text, der mit `=` beginnt, kann als Formel ankommen (Backlog „Formeln entschärfen“). Deshalb kommt HTML nur bei „Als Tabelle kopieren“ dazu, Ctrl+C bleibt reiner Text. Textzellen bekommen `mso-number-format:"\@"`, das Verhalten in Excel ist beim Start zu prüfen.
+- Offen: Soll die HTML-Tabelle die Farbe der Umgebung tragen oder neutral sein? Vorschlag: neutral.
+
+### WP-108 Der SQL-Editor kennt das Schema beim Tippen
+Branch `wp/108-sql-schema-hints`. Größe: mittel. Fortsetzung von WP-17 und WP-18. Die Vervollständigung (`SqlCompletion`) kennt Tabellen, Aliase und Spalten samt C#-Namen schon. Hover gibt es bisher nur für den Skriptkopf (`ScriptHeaderHelp.HoverAsync`). Fehler-Marker kommen erst nach ORA-00904 oder ORA-00942, also nach einem Roundtrip.
+
+Vorschlag (nicht bestätigt):
+- **Hover** über Tabelle, View, Synonym, Spalte oder Alias. Er zeigt:
+  - Typ, NULL und Kommentar,
+  - Entity und Property mit CLR-Typ,
+  - FK-Ziel,
+  - bei Enum-Spalten die Werte mit Namen.
+
+  Die Auflösung ist dieselbe wie bei der Vervollständigung (Owner, Synonyme, Aliase, WP-48).
+- **Inlay-Hints für Enum-Werte:** Hinter `STATUS = 'O'` und in `IN ('O', 'G')` steht grau `Offen` bzw. `Gesperrt`. Die Werte kommen aus dem C#-Modell (`ClrModelMapping`). Abschaltbar in den Einstellungen.
+- **Marker für unbekannte Namen:** aus dem Schema-Cache, ohne Roundtrip, als Warnung und nicht als Fehler.
+  - Eine Tabelle wird nur markiert, wenn die Objekte ihres Owners geladen sind und weder ein Synonym noch eine CTE passt.
+  - Eine Spalte wird nur markiert, wenn ihre Tabelle eindeutig aufgelöst ist und ihre Spalten schon im Cache liegen. Es gibt kein Nachladen nur für Marker.
+  - Nie markiert werden PL/SQL-Blöcke, DB-Links, Funktionen, Pseudospalten (`ROWID`, `LEVEL`, `NEXTVAL`) und Namen hinter Anführungszeichen mit Kleinbuchstaben, solange der Cache sie nicht kennt.
+- **Quick-Fix „Meintest du …?“** als Monaco-Code-Action. Er nimmt den nächsten Namen nach Editierdistanz. Ist das Geschriebene ein C#-Property- oder Entity-Name (`KundeId`), ersetzt er es durch den Spaltennamen (`KUNDE_ID`).
+- **Wo der Code liegt:** Die Logik steht in C# unter `Core/Query/SqlEditor`, auf `SqlTokenizer` und der Objektauflösung von `SqlCompletion`. `monaco.js` registriert nur die Provider (`registerHoverProvider` gibt es, dazu `registerInlayHintsProvider`, `registerCodeActionProvider` und `setModelMarkers`) und reicht an .NET weiter. Kein Paket nötig.
+- **Kosten:** Monaco fragt bei jeder Änderung. Marker und Hints laufen deshalb verzögert (Vorschlag: 300 ms Ruhe) und nur für das Statement am Cursor bzw. den sichtbaren Bereich.
+- Offen:
+  - Gilt das auch für den LINQ-Konsolen-Editor? Vorschlag: nein, der hat Roslyn (Backlog).
+  - Sollen Marker für Spalten nachladen dürfen? Das wäre eine Dictionary-Abfrage je Tabelle über das VPN.
+
+### WP-109 Tab beobachten
+Branch `wp/109-watch-tab`. Größe: klein bis mittel. Für die Fehlersuche in der eigenen App oder in Jobs: Man lässt einen gefilterten Tab offen und sieht, was sich ändert, ohne F5. Das Paket ergänzt den Daten-Diff (WP-44), der zwei Zeitpunkte vergleicht.
+
+Vorschlag (nicht bestätigt):
+- **Einschalten:** „Beobachten“ im Tab-Menü bzw. in der Fußzeile, mit Intervall. Vorschlag: 5, 10 oder 30 Sekunden, mindestens 5.
+- **Lesen:** Der Tab liest den ersten bzw. sichtbaren Block neu. C# vergleicht die Zeilen über PK bzw. ROWID mit dem vorigen Stand und gibt `grid.js` nur die geänderten Zellen. `grid.js` lässt sie über `flashCells` aufleuchten (Community, schon im Einsatz). Neue Zeilen werden markiert. Verschwundene Zeilen zählt die Fußzeile („−3 seit Beginn“). Keine Logik in JS.
+- **Pausen:**
+  - wenn der Tab nicht sichtbar oder das Fenster minimiert ist,
+  - wenn der Tab ausstehende Änderungen hat oder eine Zelle bearbeitet wird,
+  - wenn der Workspace gerade einen anderen Aufruf ausführt (`SessionGate`): Das Lesen steht dann nicht an.
+- **Ende:** von selbst nach einer Weile, Vorschlag: 15 Minuten, mit Hinweis und „weiter“. Kein Beobachten über einen Neustart hinweg.
+- **Prod:** erlaubt, nur lesend.
+- Offen:
+  - Liest der Tab in der Session des Workspaces (sieht die eigenen, nicht committeten Änderungen, belegt aber alle N Sekunden die Session) oder in einer eigenen Lese-Session (sieht nur Committetes, wie die App des Nutzers)? Vorschlag: eigene Lese-Session, weil man beobachtet, was andere schreiben.
+  - Auch für SQL-Ergebnisse? Dort fehlt oft ein Zeilenschlüssel.
+
+### WP-110 Meldungsverlauf
+Branch `wp/110-notice-history`. Größe: klein. Bisher ein kleines Thema (`small-notice-history`), vom Nutzer gewünscht (UX-Ideensammlung 2026-11-19); Backlog „Verbindungen, Sessions, Workspaces“. Meldungen der Statusleiste (`ShellState.Notice`, z. B. `FillNotice`, Export fertig, Neuverbinden, Verbindung im Hintergrund verloren, Fehler im Hintergrund) sind flüchtig: Die nächste Meldung ersetzt die vorige.
+
+Vorschlag (nicht bestätigt):
+- **Speicher:** `ShellState` hält die letzten 50 Meldungen, nur für die Laufzeit. Jede hat Uhrzeit, Verbindung (mit Farbe der Umgebung) und Warnungen.
+- **Statusleiste:** ein Symbol mit Zähler für ungelesene Fehler und Warnungen. Ein Klick öffnet die Liste, neueste oben. Das Öffnen setzt alles auf gelesen.
+- **Links** einer Meldung (`Notice.Links`) bleiben klickbar, solange ihr Ziel noch existiert, sonst grau.
+- **Fehlerdialoge** (`ErrorReport`) kommen mit ihrem Titel in die Liste, ohne Stapel und ohne SQL.
+- **Prod:** Meldungen ohne Bind-Werte und Text-Literale, wie das Log (`SqlRedaction`). Das ist die offene Frage aus dem Backlog. Vorschlag: dieselbe Regel wie im Log, angewendet beim Eintragen in die Liste.
+- Offen: Fehler beim Verbinden, die der Verbindungsbaum heute schon zeigt, zusätzlich in die Liste aufnehmen? Vorschlag: ja, eine Zeile je Fehlschlag.
+
+### WP-111 SQL formatieren
+Branch `wp/111-sql-format`. Größe: klein bis mittel. Backlog „SQL-Editor, PL/SQL, Explain-Plan“ (Fortsetzung von WP-17/18: Formatieren, Einrücken, Großschreibung der Schlüsselwörter).
+
+Vorschlag (nicht bestätigt):
+- **Bedienung:** Shift+Alt+F (Monacos Standard „Dokument formatieren“) formatiert das ganze Fenster oder die Markierung. Das geht als ein Schritt auf den Undo-Stapel von Monaco.
+- **Einstellungen:** Schreibweise der Schlüsselwörter (groß, klein, wie geschrieben) und Einrückung (2 oder 4 Leerzeichen).
+- **Was bleiben muss:** String-Literale, Bezeichner in Anführungszeichen, Kommentare, die Kopfzeilen eines Skripts (`-- @param`, WP-77/89), Binds `:name`, Trennzeilen `/` und Leerzeilen zwischen Statements. Ein Test prüft je Beispiel, dass die Tokenfolge ohne Leerraum gleich bleibt.
+- **Auch für angezeigtes SQL:** Langes einzeiliges SQL aus Serverlast (WP-76), Mitschnitt (WP-33) und Agenten-Protokoll bekommt einen Knopf „formatiert anzeigen“.
+- **Offen: woher der Formatierer kommt.** Das entscheidet ein ADR.
+  - (a) **[`sql-formatter`](https://github.com/sql-formatter-org/sql-formatter):** MIT, Dialekt `plsql`, Version 15.8.x, lokal als ES-Modul wie Monaco. Das ist Logik in JS, also eine Ausnahme von der Stack-Regel. Tests über `tests/js` (node:test). Größe und Umgang mit PL/SQL-Blöcken beim Start prüfen.
+  - (b) **Eigener Formatierer in `Core/Query` auf `SqlTokenizer`:** in C# testbar und auch ohne WebView nutzbar (MCP, Log), aber deutlich mehr Arbeit, vor allem für PL/SQL.
+
+  Vorschlag von Claude: (a) für den Editor. Braucht Core später einen Formatierer, kommt (b) als eigene Stufe dazu.
 
 ## Offene UX-Fragen
 (keine)
