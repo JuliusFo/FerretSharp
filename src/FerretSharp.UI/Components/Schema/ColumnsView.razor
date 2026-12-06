@@ -104,9 +104,11 @@
         @* WP-41: the designer changes that ran, against the table as it is now, for the C# project *@
         <ProjectCodeChangeView Request="codeChange" OnDismiss="() => Tab.CodeChange = null" OnWritten="() => Tab.CodeChange = pending with { Written = true }" />
     }
-    @if (Tab?.Rollout is { } ran && Connections.Profiles.Count > 1 && Active.Profile is not null && Active.Schema is not null)
+    @if (Tab?.Rollout is { } ran && !Rollout.HasRun(ran) && Connections.Profiles.Count > 1 && Active.Profile is not null && Active.Schema is not null)
     {
-        @* WP-105: the change that just ran, offered for the other connections – the reach says whether it goes there now *@
+        @* WP-105: the change that just ran, offered for the other connections – the reach says whether it goes there now.
+           It stays until it ran somewhere or its ✕ (decision of the user after the review: closing the dialog without a
+           run – Esc, an open transaction to commit first – keeps the way back). *@
         <div class="model-drift-bar rollout-bar @(ran.Reach == FerretSharp.Core.Design.ChangeReach.Extending ? "extending" : "")">
             @Icons.Transfer
             <span>@TextFormat.Format(ran.Reach == FerretSharp.Core.Design.ChangeReach.Extending ? SchemaViewText.Rollout_BarExtending : SchemaViewText.Rollout_BarChanging, ran.Table.Name)</span>
@@ -374,7 +376,7 @@
     /// <summary>The designer opens at this tab ("Edit" in the "Constraints" view, <see cref="TableTab.OpenDesignerAt"/>).</summary>
     private DesignerSection? _startAt;
 
-    /// <summary>Opens the dialog for the other connections (WP-105); the offer is gone from the tab once taken.</summary>
+    /// <summary>Opens the dialog for the other connections (WP-105); the offer stays until the change ran somewhere.</summary>
     private void OpenRollout(FerretSharp.Core.Design.TableChange ran)
     {
         if (Tab is null || Active.Profile is not { } profile || Active.Schema is not { } schema)
@@ -383,7 +385,6 @@
         }
 
         Rollout.Open(ran, profile, schema.Owner);
-        Tab.Rollout = null;
     }
 
     private async Task OnDesignRanAsync()
@@ -399,6 +400,7 @@
         Presentations.Changed += OnModelChanged;
         DisplaySource.Changed += OnDisplayColumnsChanged;
         Usage.Changed += OnUsageChanged;
+        Rollout.Changed += OnRolloutChanged;
         _editing = Tab?.Designer is not null; // a draft that outlived a rebuild of the tab (DDL that stopped halfway)
     }
 
@@ -436,6 +438,16 @@
     }
 
     /// <summary>The index arrived or is out of date: mapped tables show the marker, and read it again while shown.</summary>
+    /// <summary>The offered change ran somewhere: the bar goes (only a tab with an offer renders).</summary>
+    private void OnRolloutChanged()
+    {
+        if (Tab?.Rollout is { } ran && Rollout.HasRun(ran))
+        {
+            Tab.Rollout = null;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
     private void OnUsageChanged()
     {
         if (Models.Mapping?.EntityOf(Details.Table.Ref) is null)
@@ -538,6 +550,7 @@
         Presentations.Changed -= OnModelChanged;
         DisplaySource.Changed -= OnDisplayColumnsChanged;
         Usage.Changed -= OnUsageChanged;
+        Rollout.Changed -= OnRolloutChanged;
         await _lifetime.CancelAsync();
         _lifetime.Dispose();
         await Dom.DisposeAsync();

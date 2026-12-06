@@ -96,6 +96,9 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     private CancellationTokenSource _session = new();
     private CancellationTokenSource? _run;
 
+    /// <summary>The changes that ran on at least one other connection (their offer in the tab goes); weak, the tab holds them.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TableChange, object> _ran = [];
+
     /// <summary>The change on its way; null while the dialog is closed.</summary>
     public RolloutSession? Current { get; private set; }
 
@@ -400,6 +403,11 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
                 target.Running = null;
             }
 
+            if (ran.Count > 0)
+            {
+                _ran.AddOrUpdate(session.Change, true);
+            }
+
             session.Running = false;
             _run = null;
             Changed?.Invoke();
@@ -407,6 +415,9 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
 
         return ran;
     }
+
+    /// <summary>The change ran on at least one other connection (succeeded or not): its offer in the tab is taken.</summary>
+    public bool HasRun(TableChange change) => _ran.TryGetValue(change, out _);
 
     /// <summary>Cancels the statement running; no further target starts.</summary>
     public void Cancel() => _run?.Cancel();

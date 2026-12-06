@@ -88,7 +88,11 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         await _app.OpenAsync(first);
         await _app.OpenAsync(second);
 
-        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        var change = AddFax();
+        _app.Rollout.Open(change, source, "APP_USER");
+        _app.Rollout.Close(); // closed without a run: the offer in the tab stays (review WP-105)
+        Assert.False(_app.Rollout.HasRun(change));
+        _app.Rollout.Open(change, source, "APP_USER");
         await _app.Rollout.CheckAllAsync(_app.Shell);
         var targets = _app.Rollout.Current!.Targets;
         Assert.All(targets, t => Assert.Equal(RolloutState.ToDo, t.Check?.State));
@@ -109,6 +113,7 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         Assert.Equal(targets, ran); // in the order of the list
         Assert.False(_app.Rollout.Current.Running);
         Assert.Equal(new[] { first.Id, second.Id }.Order(), _app.Groups.RolloutTargetsOf("Kunde")!.Order());
+        Assert.True(_app.Rollout.HasRun(change)); // ran (one failed): the offer is taken
     }
 
     [Fact]
