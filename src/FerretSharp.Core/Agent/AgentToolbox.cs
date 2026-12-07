@@ -47,7 +47,7 @@ public sealed partial class AgentToolbox(
             c.Profile.AgentAccess, c.Schema is not null, c.ServerVersion, c.Mapping?.MappedEntityCount)
         {
             Production = c.Profile.IsProduction,
-            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? RunSelectRefusal(c.Profile) is null && !KnownToSeeLinks(c) : null,
+            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? RunSelectRefusal(c.Profile) is null && KnownLinks(c.Schema, c.Profile) != true : null,
             HiddenColumnPatterns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns).Count is > 0 and var n ? n : null,
             ActInWindow = c.Profile.AgentUi ? true : null,
         })];

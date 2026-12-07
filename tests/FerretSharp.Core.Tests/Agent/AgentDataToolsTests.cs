@@ -269,33 +269,35 @@ public sealed class AgentDataToolsTests
 
     /// <summary>
     /// A link reaches another database – Prod, say – and a function there may write (measured, review 3.75.0, A1; decision of
-    /// the user 2026-12-07). Only "sees one" is kept, for address and user; "sees none" is asked again on every call, so a link
-    /// created meanwhile is noticed.
+    /// the user 2026-12-07). The answer is asked once per login and kept for it (code review of R10, #2: no roundtrip on every
+    /// call over the VPN); a new connect – a new schema – or another user asks again.
     /// </summary>
     [Fact]
-    public async Task Run_select_does_not_run_where_the_user_sees_a_database_link_and_keeps_that_for_the_login()
+    public async Task Run_select_asks_once_per_login_whether_the_user_sees_a_database_link()
     {
         var connection = await OpenAsync(hidden: null);
-
-        await Box.RunSelectAsync("erp-dev", "SELECT 1 FROM DUAL", null, 1, Ct);
         var box = Box;
-        await box.RunSelectAsync("erp-dev", "SELECT 2 FROM DUAL", null, 1, Ct);
-        Assert.Equal(2, _rows.LinkProbes);
 
-        _rows.Links = true;
+        await box.RunSelectAsync("erp-dev", "SELECT 1 FROM DUAL", null, 1, Ct);
+        _rows.Links = true; // created while the connection is open: noticed after the next connect
+        await box.RunSelectAsync("erp-dev", "SELECT 2 FROM DUAL", null, 1, Ct);
+        Assert.Equal(1, _rows.LinkProbes);
+        Assert.True(Assert.Single(box.ListConnections()).RunSelect);
+
+        _open[0] = connection with { Schema = new SchemaCache(_reader, Owner) }; // connected again
         var error = await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 3 FROM DUAL", null, 1, Ct));
         await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 4 FROM DUAL", null, 1, Ct));
 
         Assert.Contains("sees a database link", error.Message, StringComparison.Ordinal);
         Assert.Equal("SELECT 2 FROM DUAL", _rows.Query!.Sql);
-        Assert.Equal(3, _rows.LinkProbes); // the second refusal needs no roundtrip
+        Assert.Equal(2, _rows.LinkProbes); // the second refusal needs no roundtrip
         Assert.False(Assert.Single(box.ListConnections()).RunSelect);
 
-        _open[0] = connection with { Profile = connection.Profile with { User = "other" } }; // reconnected as another user
+        _open[0] = _open[0] with { Profile = connection.Profile with { User = "other" } }; // the same schema, another user
         _rows.Links = false;
         Assert.True(Assert.Single(box.ListConnections()).RunSelect);
         await box.RunSelectAsync("erp-dev", "SELECT 5 FROM DUAL", null, 1, Ct);
-        Assert.Equal(4, _rows.LinkProbes);
+        Assert.Equal(3, _rows.LinkProbes);
     }
 
     [Fact]

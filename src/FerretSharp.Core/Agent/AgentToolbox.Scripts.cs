@@ -56,7 +56,7 @@ public sealed partial class AgentToolbox
     public async Task<AgentRowSet> RunScriptAsync(
         string? connection, string? script, IReadOnlyDictionary<string, IReadOnlyList<string?>>? parameters, int limit, CancellationToken cancellationToken)
     {
-        var (c, _, rows) = ResolveData(connection);
+        var (c, schema, rows) = ResolveData(connection);
         if (AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns).Count > 0)
         {
             throw new AgentException("run_script is not available on this connection because it hides columns from agents (a script could reach them); use query_table and count.");
@@ -132,7 +132,7 @@ public sealed partial class AgentToolbox
         }
 
         limit = Math.Clamp(limit, 1, MaxRows);
-        await RefuseWhereLinksAsync(rows, c.Profile, "run_script", cancellationToken);
+        await RefuseWhereLinksAsync(schema, rows, c.Profile, "run_script", cancellationToken);
         var page = await rows.ReadSqlAsync(query, limit + 1, cancellationToken);
         return SqlRows(IdOf(entry.Root, entry.Path), page, limit);
     }

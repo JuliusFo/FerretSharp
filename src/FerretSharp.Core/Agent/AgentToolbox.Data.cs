@@ -107,7 +107,7 @@ public sealed partial class AgentToolbox
     public async Task<AgentRowSet> RunSelectAsync(
         string? connection, string? sql, IReadOnlyDictionary<string, object?>? binds, int limit, CancellationToken cancellationToken)
     {
-        var (c, _, rows) = ResolveData(connection);
+        var (c, schema, rows) = ResolveData(connection);
         if (RunSelectRefusal(c.Profile) is { } refusal)
         {
             throw new AgentException(refusal);
@@ -116,7 +116,7 @@ public sealed partial class AgentToolbox
         var text = Query(sql);
         var parameters = Parameters(binds);
         limit = Math.Clamp(limit, 1, MaxRows);
-        await RefuseWhereLinksAsync(rows, c.Profile, "run_select", cancellationToken);
+        await RefuseWhereLinksAsync(schema, rows, c.Profile, "run_select", cancellationToken);
         var page = await rows.ReadSqlAsync(new QuerySpec(text, parameters), limit + 1, cancellationToken);
         return SqlRows("query", page, limit);
     }
@@ -126,37 +126,41 @@ public sealed partial class AgentToolbox
         $"{tool} is not available on this connection because its database user sees a database link: a query could read another "
         + "database through it – Prod, say – and a function there could write. Use query_table and count.";
 
-    /// <summary>The login found seeing a database link (address and user; a reconnect may change both).</summary>
-    private sealed record LinkLogin(OracleAddress Address, string User);
+    /// <summary>What the link check found for one login: its address and user (a reconnect may change both) and the answer.</summary>
+    private sealed record LinkCheck(OracleAddress Address, string User, bool SeesLinks);
 
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IAgentRows, LinkLogin> _seesLinks = new();
+    /// <summary>
+    /// Keyed by the schema of a connect: <see cref="ActiveConnection"/> builds a new one each time it connects, so a reconnect
+    /// asks again (decision of the user on review 3.75.0, A1, and on the code review of R10, #2: once per login).
+    /// </summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SchemaCache, LinkCheck> _linkChecks = new();
 
-    /// <summary>Whether <see cref="RefuseWhereLinksAsync"/> already found this connection's login seeing a link (no roundtrip).</summary>
-    private bool KnownToSeeLinks(AgentConnection connection) =>
-        connection.Rows is { } rows && _seesLinks.TryGetValue(rows, out var known) && known == new LinkLogin(connection.Profile.Address, connection.Profile.User);
+    /// <summary>The answer of <see cref="RefuseWhereLinksAsync"/> for this login, if it asked already (no roundtrip).</summary>
+    private bool? KnownLinks(SchemaCache? schema, ConnectionProfile profile) =>
+        schema is not null && _linkChecks.TryGetValue(schema, out var known) && known.Address == profile.Address && known.User == profile.User
+            ? known.SeesLinks
+            : null;
 
     /// <summary>
     /// Refuses <paramref name="tool"/> where the connection's user sees a database link (decision of the user 2026-12-07): a free
     /// query reaches the other side of a link, and the read-only snapshot holds back neither its rows nor a function there that
     /// writes (measured, review 3.75.0, A1). Which database a link leads to cannot be known, and a check of the query's words
-    /// misses a link inside a literal (<c>DBMS_XMLGEN.GETXML</c>) – so any link refuses. Only "sees one" is kept, for this
-    /// address and user (as in WP-99 M4): a link created while the connection is open is noticed at the next call, one roundtrip.
+    /// misses a link inside a literal (<c>DBMS_XMLGEN.GETXML</c>) – so any link refuses. Asked once per login and kept for its
+    /// address and user (as in WP-99 M4): a link created while the connection is open is noticed after the next connect.
     /// </summary>
-    private async Task RefuseWhereLinksAsync(IAgentRows rows, ConnectionProfile profile, string tool, CancellationToken cancellationToken)
+    private async Task RefuseWhereLinksAsync(SchemaCache schema, IAgentRows rows, ConnectionProfile profile, string tool, CancellationToken cancellationToken)
     {
-        var login = new LinkLogin(profile.Address, profile.User);
-        if (!(_seesLinks.TryGetValue(rows, out var known) && known == login))
+        if (KnownLinks(schema, profile) is not { } seesLinks)
         {
             var found = await rows.ReadSqlAsync(new QuerySpec(OracleCatalogProbes.DbLinks, []), 1, cancellationToken);
-            if (found.Rows.Count == 0)
-            {
-                return;
-            }
-
-            _seesLinks.AddOrUpdate(rows, login);
+            seesLinks = found.Rows.Count > 0;
+            _linkChecks.AddOrUpdate(schema, new LinkCheck(profile.Address, profile.User, seesLinks));
         }
 
-        throw new AgentException(LinksRefusal(tool));
+        if (seesLinks)
+        {
+            throw new AgentException(LinksRefusal(tool));
+        }
     }
 
     /// <summary>The rows of a plain query's page as an answer: at most <paramref name="limit"/>, values in the budget of one answer.</summary>
