@@ -229,7 +229,7 @@ public sealed partial class AgentToolbox
             Unseen(text, $"Change {index}: {column}");
             var at = full.IndexOf(column);
             var typed = presentation.ValuesOf(at) is { } table
-                ? table.Options.FirstOrDefault(o => Same(o.Name, text.Trim()) || o.Member is { } member && Same(member, text.Trim()))?.Value ?? text
+                ? table.OptionNamed(text)?.Value ?? text
                 : text;
             var parsed = OracleTypeMapper.Parse(full.Columns[at], typed);
             return parsed.IsValid ? typed : throw new AgentException($"Change {index}: {column}: {parsed.Error}");

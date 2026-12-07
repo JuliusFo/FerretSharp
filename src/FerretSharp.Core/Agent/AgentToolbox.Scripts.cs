@@ -76,7 +76,7 @@ public sealed partial class AgentToolbox
                 : $"The script cannot be read: {ex.Message}");
         }
 
-        var statements = SqlScript.Split(parsed.Body).Where(s => SqlClassifier.KindOf(s.Text) != SqlStatementKind.Empty).ToList();
+        var statements = SqlScript.Statements(parsed.Body);
         if (statements.Count != 1 || !SqlScript.Analyze(statements[0].Text).IsQuery)
         {
             throw new AgentException("Only a script that is a single plain query runs here (SELECT or WITH, one statement, no FOR UPDATE).");

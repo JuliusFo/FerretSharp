@@ -42,7 +42,7 @@ public static class ValuePickerItems
         // A value of its own: in no entry, no member's name (offen means Offen), without the separator (an "in" list would
         // split it). A text only differing in case from a member's value stays pickable after the member ("j" beside J).
         if (values.TypedValue(typed) is not { } value || value.Contains(FilterRow.ListSeparator) || all.Any(i => i.Value == value)
-            || values.Options.Any(o => Names(o, text)))
+            || values.OptionNamed(text) is not null)
         {
             return shown;
         }
@@ -68,12 +68,9 @@ public static class ValuePickerItems
     private static ValuePickerItem? Meant(ValueTable values, List<ValuePickerItem> all, string text)
     {
         var value = values.FindOption(text)?.Value
-            ?? values.Options.FirstOrDefault(o => Names(o, text) || string.Equals(o.Value, text, StringComparison.OrdinalIgnoreCase))?.Value
+            ?? values.OptionNamed(text)?.Value
+            ?? values.Options.FirstOrDefault(o => string.Equals(o.Value, text, StringComparison.OrdinalIgnoreCase))?.Value
             ?? values.TypedValue(text);
         return value is null ? null : all.FirstOrDefault(i => i.Value == value);
     }
-
-    private static bool Names(ValueOption option, string text) =>
-        string.Equals(option.Name, text, StringComparison.CurrentCultureIgnoreCase)
-        || string.Equals(option.Member, text, StringComparison.CurrentCultureIgnoreCase);
 }

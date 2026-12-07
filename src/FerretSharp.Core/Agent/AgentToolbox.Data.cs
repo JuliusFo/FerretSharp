@@ -383,7 +383,7 @@ public sealed partial class AgentToolbox
         }
 
         var values = presentation.ValuesOf(full.IndexOf(column)) is { } table
-            ? filter.Values.Select(v => table.Options.FirstOrDefault(o => Same(o.Name, v.Trim()) || o.Member is { } member && Same(member, v.Trim()))?.Value ?? v).ToList()
+            ? filter.Values.Select(v => table.OptionNamed(v)?.Value ?? v).ToList()
             : filter.Values;
         return new FilterCondition(column, op, values);
     }
