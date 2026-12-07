@@ -813,7 +813,7 @@ Double-click to rename the result.</value>
     <comment>Button in the footer of a SQL result (WP-81)</comment>
   </data>
   <data name="Result_LoadAllTitle" xml:space="preserve">
-    <value>Reads the remaining rows now, up to {0}. Then they sort in memory and stay as read – "Keep result" keeps them all.</value>
+    <value>Reads the remaining rows now, up to {0}. Then they sort in memory and stay as read – “Keep result” keeps them all.</value>
     <comment>{0}: the limit of rows</comment>
   </data>
   <data name="Result_LoadingAll" xml:space="preserve">

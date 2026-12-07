@@ -114,7 +114,7 @@
     <comment>Conflict mode: copy nothing</comment>
   </data>
   <data name="UpdateNeedsKey" xml:space="preserve">
-    <value>Updating needs the target's primary key.</value>
+    <value>Updating needs the target’s primary key.</value>
   </data>
   <data name="ParentsHeading" xml:space="preserve">
     <value>Parents</value>
@@ -132,7 +132,7 @@
     <comment>Button</comment>
   </data>
   <data name="CopyTitle" xml:space="preserve">
-    <value>Writes into the target workspace's transaction as one action – undo there with ↶, commit as usual.</value>
+    <value>Writes into the target workspace’s transaction as one action – undo there with ↶, commit as usual.</value>
   </data>
   <data name="Copied" xml:space="preserve">
     <value>{0} – in {1}, not committed yet.</value>

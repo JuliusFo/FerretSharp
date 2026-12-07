@@ -144,7 +144,7 @@
     <value>The file changed since the preview – not written. Look at the preview again.</value>
   </data>
   <data name="Warning_ConnectionBranch" xml:space="preserve">
-    <value>The work clone is on {0} – the branch of a connection's linked clone. Write only if you mean to.</value>
+    <value>The work clone is on {0} – the branch of a connection’s linked clone. Write only if you mean to.</value>
     <comment>{0}: branch name</comment>
   </data>
   <data name="Write_ReadOnly" xml:space="preserve">

@@ -47,7 +47,7 @@
     <value>Group before the connection name</value>
   </data>
   <data name="Settings_ConnectionGroupHint" xml:space="preserve">
-    <value>Shows a connection's group in front of its name in the connection switcher, the open and recent connections, the schema comparison and the confirmations, e.g. {0} – helpful when several groups have a DEV, TEST or PROD.</value>
+    <value>Shows a connection’s group in front of its name in the connection switcher, the open and recent connections, the schema comparison and the confirmations, e.g. {0} – helpful when several groups have a DEV, TEST or PROD.</value>
     <comment>{0}: an example, "Kunde A › DEV"</comment>
   </data>
   <data name="Settings_ExplorerViews" xml:space="preserve">
@@ -76,7 +76,7 @@
     <value>Type in the column header</value>
   </data>
   <data name="Settings_HeaderTypesHint" xml:space="preserve">
-    <value>Shows a column's Oracle type, e.g. {0}, under its name in the column header – in the grid of a table and in the result of a query.</value>
+    <value>Shows a column’s Oracle type, e.g. {0}, under its name in the column header – in the grid of a table and in the result of a query.</value>
     <comment>{0}: an Oracle type, "NUMBER(10)"</comment>
   </data>
   <data name="Settings_HeaderNotNull" xml:space="preserve">
@@ -90,7 +90,7 @@
     <value>SQL of a filter</value>
   </data>
   <data name="Settings_FilterSqlHint" xml:space="preserve">
-    <value>What “SQL” in the filter bar shows and opens in the SQL editor: the grid's own statement – ROWID, each column, LOBs as preview and length, the first page – or {0} with the filter and the sorting only.</value>
+    <value>What “SQL” in the filter bar shows and opens in the SQL editor: the grid’s own statement – ROWID, each column, LOBs as preview and length, the first page – or {0} with the filter and the sorting only.</value>
     <comment>{0}: "SELECT t.*"</comment>
   </data>
   <data name="Settings_DdlWithoutOwner" xml:space="preserve">
@@ -263,7 +263,7 @@
     <value>When a table has an audit table, the table designer starts with “Bring audit table and trigger up to date” ticked: changed columns go into the audit table and trigger in the same script. Off: the box starts unticked. Opened from the audit line above the columns, it is ticked either way.</value>
   </data>
   <data name="Settings_AuditTemplateHint" xml:space="preserve">
-    <value>Audit table and trigger of a table follow this template – e.g. a file in your company's repository. It applies to every connection without a template of its group or its own. Empty uses the built-in template.</value>
+    <value>Audit table and trigger of a table follow this template – e.g. a file in your company’s repository. It applies to every connection without a template of its group or its own. Empty uses the built-in template.</value>
   </data>
   <data name="Settings_AuditTemplateFilter" xml:space="preserve">
     <value>Audit template</value>
@@ -301,7 +301,7 @@
     <comment>Settings row: on/off</comment>
   </data>
   <data name="Settings_ShowDisplayNamesHint" xml:space="preserve">
-    <value>Shows the value of the referenced table's display column beside a foreign key value in the grid, e.g. {0}. Mark a display column in the context menu of a column header.</value>
+    <value>Shows the value of the referenced table’s display column beside a foreign key value in the grid, e.g. {0}. Mark a display column in the context menu of a column header.</value>
     <comment>{0}: an example, "4711 · PetersPizza"</comment>
   </data>
   <data name="Settings_DisplayColumnsFile" xml:space="preserve">
@@ -309,7 +309,7 @@
     <comment>Settings row: the file of the display columns</comment>
   </data>
   <data name="Settings_DisplayColumnsFileHint" xml:space="preserve">
-    <value>Where the display columns are kept – e.g. in your team's repository, so colleagues see the same names. Empty uses a file in FerretSharp's data folder.</value>
+    <value>Where the display columns are kept – e.g. in your team’s repository, so colleagues see the same names. Empty uses a file in FerretSharp’s data folder.</value>
   </data>
   <data name="Settings_DisplayColumnsDefault" xml:space="preserve">
     <value>display-columns.json in the data folder</value>
@@ -324,7 +324,7 @@
     <comment>Button: back to the file in the data folder</comment>
   </data>
   <data name="Settings_DisplayColumnsResetTitle" xml:space="preserve">
-    <value>Keep the display columns in FerretSharp's data folder again</value>
+    <value>Keep the display columns in FerretSharp’s data folder again</value>
   </data>
   <data name="Settings_DisplayColumnsCountOne" xml:space="preserve">
     <value>{0} display column in {1}.</value>
@@ -463,7 +463,7 @@
     <comment>WP-51: settings row</comment>
   </data>
   <data name="Settings_AuditTemplateConnectionsHint" xml:space="preserve">
-    <value>A connection whose audit tables follow another template than its group has its own, set in the connection dialog. It goes before the group's.</value>
+    <value>A connection whose audit tables follow another template than its group has its own, set in the connection dialog. It goes before the group’s.</value>
   </data>
   <data name="Settings_AuditTemplateNoConnections" xml:space="preserve">
     <value>No connection has its own template.</value>
@@ -476,7 +476,7 @@
     <value>Open code in</value>
   </data>
   <data name="Settings_CodeEditorHint" xml:space="preserve">
-    <value>Where a use of a column in the code opens ("Usage" view of a table). Visual Studio: the running instance that has the solution open, at the line; without one, a new window. VS Code at the line, or the program Windows opens .cs files with.</value>
+    <value>Where a use of a column in the code opens (“Usage” view of a table). Visual Studio: the running instance that has the solution open, at the line; without one, a new window. VS Code at the line, or the program Windows opens .cs files with.</value>
   </data>
   <data name="Settings_CodeEditorVisualStudio" xml:space="preserve">
     <value>Visual Studio</value>
@@ -498,7 +498,7 @@
     <value>Highlight changes in audit tables</value>
   </data>
   <data name="Settings_AuditHighlightChangesHint" xml:space="preserve">
-    <value>The grid of an audit table tints the values that differ from the version before and marks inserts and deletes – as the template says with @version-order and @action. Costs one query more per 500 rows, on the audit table by the base table's key: off for very large audit tables without an index on it.</value>
+    <value>The grid of an audit table tints the values that differ from the version before and marks inserts and deletes – as the template says with @version-order and @action. Costs one query more per 500 rows, on the audit table by the base table’s key: off for very large audit tables without an index on it.</value>
   </data>
   <data name="Shortcuts_ConnectionsGroup" xml:space="preserve">
     <value>Connections</value>
@@ -511,7 +511,7 @@
     <comment>Label of the exceptions file setting</comment>
   </data>
   <data name="Settings_ReportExceptionsFileHint" xml:space="preserve">
-    <value>Tables meant to have no entity, with a reason: the report does not count them as missing. E.g. a file in the company's repository, so colleagues share it.</value>
+    <value>Tables meant to have no entity, with a reason: the report does not count them as missing. E.g. a file in the company’s repository, so colleagues share it.</value>
   </data>
   <data name="Settings_ReportExceptionsDefault" xml:space="preserve">
     <value>report-exceptions.json in the data folder</value>
@@ -660,14 +660,14 @@
     <value>App statements for agents</value>
   </data>
   <data name="Settings_AgentAppStatementsHint" xml:space="preserve">
-    <value>Lets agents read the statements of the app you attached on the page “App statements” – each text without its string literals, errors only as their ORA code. Never the app's command line.</value>
+    <value>Lets agents read the statements of the app you attached on the page “App statements” – each text without its string literals, errors only as their ORA code. Never the app’s command line.</value>
   </data>
   <data name="Settings_SchemaFromCache" xml:space="preserve">
     <value>Show the schema from last time at once</value>
     <comment>Setting label (WP-47).</comment>
   </data>
   <data name="Settings_SchemaFromCacheHint" xml:space="preserve">
-    <value>Connecting fills the explorer at once with the tables, views and PL/SQL read last time and reads the schema again in the background. Until then the explorer shows when that state is from, and DDL waits for it. A table's columns are always read from the database.</value>
+    <value>Connecting fills the explorer at once with the tables, views and PL/SQL read last time and reads the schema again in the background. Until then the explorer shows when that state is from, and DDL waits for it. A table’s columns are always read from the database.</value>
   </data>
   <data name="Settings_SinceLastVisit" xml:space="preserve">
     <value>Changes since your last visit</value>

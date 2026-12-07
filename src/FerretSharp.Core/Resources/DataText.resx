@@ -184,7 +184,7 @@
     <comment>Data diff failed with ORA-01031; {0} = OWNER.TABLE</comment>
   </data>
   <data name="DiffUndoTooShort" xml:space="preserve">
-    <value>The database's undo no longer reaches back to the start point ({0:g}). How far it reaches depends on the table and the load, often a few hours. Set a new start point.</value>
+    <value>The database’s undo no longer reaches back to the start point ({0:g}). How far it reaches depends on the table and the load, often a few hours. Set a new start point.</value>
     <comment>Data diff failed with ORA-01555/08180/08181; {0} = time the start point was set</comment>
   </data>
   <data name="DiffTableChanged" xml:space="preserve">
@@ -199,7 +199,7 @@
     <comment>{0}: owner.table read as of an earlier time</comment>
   </data>
   <data name="TimeTravelUndoTooShort" xml:space="preserve">
-    <value>The database's undo no longer reaches back to {0:g}. How far it reaches depends on the table and the load, often a few hours. Choose a later time.</value>
+    <value>The database’s undo no longer reaches back to {0:g}. How far it reaches depends on the table and the load, often a few hours. Choose a later time.</value>
     <comment>{0}: the point in time chosen</comment>
   </data>
   <data name="TimeTravelTableChanged" xml:space="preserve">

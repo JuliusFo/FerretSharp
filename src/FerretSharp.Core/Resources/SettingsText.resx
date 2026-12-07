@@ -401,7 +401,7 @@
     <value>The clone you develop in, for the connections of the shown group: uses in the code open there.</value>
   </data>
   <data name="ActionCopyColumnValues" xml:space="preserve">
-    <value>Copy the column's values</value>
+    <value>Copy the column’s values</value>
     <comment>Shortcut action (WP-57)</comment>
   </data>
   <data name="HintCopyColumnValues" xml:space="preserve">
@@ -453,14 +453,14 @@
     <comment>Shortcut action (WP-68): opens the tab with the schema's private synonyms</comment>
   </data>
   <data name="HintSchemaSynonyms" xml:space="preserve">
-    <value>Lists the schema's private synonyms with their targets, to find and drop those leading nowhere.</value>
+    <value>Lists the schema’s private synonyms with their targets, to find and drop those leading nowhere.</value>
   </data>
   <data name="ActionSchemaGrants" xml:space="preserve">
     <value>Privileges in the schema</value>
     <comment>Shortcut action (WP-71): opens the tab with the object privileges of the schema</comment>
   </data>
   <data name="HintSchemaGrants" xml:space="preserve">
-    <value>Lists the privileges on the schema's objects, by grantee, and the objects a user has no privilege on.</value>
+    <value>Lists the privileges on the schema’s objects, by grantee, and the objects a user has no privilege on.</value>
   </data>
   <data name="ActionSaveScript" xml:space="preserve">
     <value>Save SQL script</value>
@@ -473,7 +473,7 @@
     <value>Time travel…</value>
   </data>
   <data name="HintTimeTravel" xml:space="preserve">
-    <value>The active table tab's table as it was at a chosen time, read only, in a tab of its own.</value>
+    <value>The active table tab’s table as it was at a chosen time, read only, in a tab of its own.</value>
   </data>
   <data name="ActionToggleCondition" xml:space="preserve">
     <value>Filter bar ↔ SQL condition</value>
@@ -501,7 +501,7 @@
     <comment>Shortcut action: opens or closes the column inspector in the dock on the right</comment>
   </data>
   <data name="HintToggleInspector" xml:space="preserve">
-    <value>The column of the focused cell in the dock on the right: type, keys, indexes, statistics, use in code. In a table's data view.</value>
+    <value>The column of the focused cell in the dock on the right: type, keys, indexes, statistics, use in code. In a table’s data view.</value>
   </data>
   <data name="ActionToggleWorkspaces" xml:space="preserve">
     <value>Show/hide workspace overview</value>

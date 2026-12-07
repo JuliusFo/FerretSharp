@@ -556,10 +556,10 @@
     <value>Kein Body sichtbar. Den Body eines Packages in einem anderen Schema zeigt Oracle nur mit dem Recht DEBUG darauf (oder dem Eigentümer); EXECUTE reicht nur für die Spezifikation.</value>
   </data>
   <data name="PlSql_InvokerRights" xml:space="preserve">
-    <value>Läuft mit den Rechten des Aufrufers (invoker's rights).</value>
+    <value>Läuft mit den Rechten des Aufrufers (invoker’s rights).</value>
   </data>
   <data name="PlSql_DefinerRights" xml:space="preserve">
-    <value>Läuft mit den Rechten des Eigentümers (definer's rights).</value>
+    <value>Läuft mit den Rechten des Eigentümers (definer’s rights).</value>
   </data>
   <data name="PlSql_LoadingSource" xml:space="preserve">
     <value>Lade Quelltext …</value>

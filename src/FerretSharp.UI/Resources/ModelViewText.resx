@@ -312,14 +312,14 @@
     <comment>{0} = name of the project built last</comment>
   </data>
   <data name="Usage_MissingNote" xml:space="preserve">
-    <value>Not built: {0} of the projects that can use the model. Their uses are missing – "unused" may be wrong.</value>
+    <value>Not built: {0} of the projects that can use the model. Their uses are missing – “unused” may be wrong.</value>
     <comment>{0} = number of projects</comment>
   </data>
   <data name="Usage_NotBuiltNoModel" xml:space="preserve">
     <value>not built; it does not reference the entities, so it cannot use them</value>
   </data>
   <data name="Usage_NotBuiltTest" xml:space="preserve">
-    <value>not built; a test project – "unused" leaves tests out anyway</value>
+    <value>not built; a test project – “unused” leaves tests out anyway</value>
   </data>
   <data name="Usage_Stale" xml:space="preserve">
     <value>out of date: {0} changed after the build</value>
@@ -348,7 +348,7 @@
     <value>No C# model loaded</value>
   </data>
   <data name="Usage_NoModelText" xml:space="preserve">
-    <value>Link the connection's C# project in the connection dialog; uses are read from its solution's build.</value>
+    <value>Link the connection’s C# project in the connection dialog; uses are read from its solution’s build.</value>
   </data>
   <data name="Usage_NoEntity" xml:space="preserve">
     <value>No entity of the C# model maps this table</value>
@@ -444,7 +444,7 @@
     <value>Through navigations</value>
   </data>
   <data name="Usage_NavigationsHint" xml:space="preserve">
-    <value>Navigations that load the table's rows: EF joins it without a Set&lt;T&gt;() of it.</value>
+    <value>Navigations that load the table’s rows: EF joins it without a Set&lt;T&gt;() of it.</value>
   </data>
   <data name="Usage_ReportHint" xml:space="preserve">
     <value>Mapped properties that no code of the solution reads or writes outside tests and mapping code – read from the build; accesses by string and raw SQL are not seen.</value>
@@ -478,7 +478,7 @@
     <value>Filter uses</value>
   </data>
   <data name="Usage_FilterTitle" xml:space="preserve">
-    <value>Reads include LINQ; mapping code is neither a read nor a write and shows under "All" only</value>
+    <value>Reads include LINQ; mapping code is neither a read nor a write and shows under “All” only</value>
   </data>
   <data name="Usage_FilterAll" xml:space="preserve">
     <value>All</value>
@@ -759,7 +759,7 @@
     <comment>{0}: count (exceptions and audit tables)</comment>
   </data>
   <data name="Report_TablesHiddenTitle" xml:space="preserve">
-    <value>Tables of the exceptions file and audit tables of the connection's audit template do not count as missing.</value>
+    <value>Tables of the exceptions file and audit tables of the connection’s audit template do not count as missing.</value>
   </data>
   <data name="Report_Show" xml:space="preserve">
     <value>show</value>
@@ -784,7 +784,7 @@
     <comment>Tag; {0}: base table</comment>
   </data>
   <data name="Report_AuditTitle" xml:space="preserve">
-    <value>Audit table by the connection's audit template: needs no entity of its own</value>
+    <value>Audit table by the connection’s audit template: needs no entity of its own</value>
   </data>
   <data name="Report_Exception" xml:space="preserve">
     <value>exception</value>
@@ -803,7 +803,7 @@
     <comment>Action</comment>
   </data>
   <data name="Report_CreateEntityTitle" xml:space="preserve">
-    <value>Opens the table's columns with “Entity from table”: the class and its configuration to copy</value>
+    <value>Opens the table’s columns with “Entity from table”: the class and its configuration to copy</value>
   </data>
   <data name="Report_MarkException" xml:space="preserve">
     <value>Mark as exception…</value>
@@ -996,7 +996,7 @@
     <comment>Section of the report</comment>
   </data>
   <data name="Report_EntitiesWhat" xml:space="preserve">
-    <value>the model's entities with their table, properties and converters</value>
+    <value>the model’s entities with their table, properties and converters</value>
   </data>
   <data name="Report_EntitiesSearch" xml:space="preserve">
     <value>Filter entity or table</value>

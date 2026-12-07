@@ -63,6 +63,14 @@ internal static partial class ResourceChecks
                 continue;
             }
 
+            foreach (var (language, text) in new[] { ("English", en), ("German", de) })
+            {
+                if (StraightQuote().Match(text) is { Success: true } quote)
+                {
+                    problems.Add($"{textClass.Name}.{key}: straight quote in {language} at {quote.Index} (prose takes ’ and “…”, docs/localization.md › Stil)");
+                }
+            }
+
             var (enHoles, deHoles) = (Placeholders(en), Placeholders(de));
             if (enHoles is null || deHoles is null)
             {
@@ -76,6 +84,13 @@ internal static partial class ResourceChecks
 
         return problems;
     }
+
+    /// <summary>
+    /// A straight apostrophe inside a word (“the table's”) or a straight opening quote of prose (“"Compare"”) – review 3.75.0,
+    /// A25: 114 such texts. Code keeps its quotes: SQL literals (<c>'OPEN'</c>), <c>sep="…"</c>, <c>Include("…")</c>, <c>\"</c>.
+    /// </summary>
+    [GeneratedRegex("""(?:(?<=[^\W\d_])|(?<=\}))'(?=[^\W\d_])|(?:^|(?<=[\s(]))"(?=[\w{+])""")]
+    private static partial Regex StraightQuote();
 
     private static Dictionary<string, string>? Read(ResourceManager manager, CultureInfo culture)
     {
