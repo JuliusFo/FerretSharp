@@ -7,7 +7,9 @@ namespace FerretSharp.Integration.Tests;
 /// <summary>
 /// How Oracle and ODP.NET (managed) behave when PL/SQL runs inside the open transaction of a workspace (WP-94) – the facts
 /// a PL/SQL path would rely on: <c>ALTER SESSION DISABLE COMMIT IN PROCEDURE</c>, what slips through it, how a commit inside
-/// a block shows, statement-level rollback, cancelling, <c>DBMS_OUTPUT</c>. Plain driver calls, no FerretSharp code.
+/// a block shows. Plain driver calls, no FerretSharp code. What FerretSharp's own path does with it – an error in a block,
+/// cancelling (ORA-01013 after a block that ran to its end), <c>DBMS_OUTPUT</c>, stored code that commits – is held in
+/// <c>PlSqlExecutionTests</c>; the driver-level copies of those went in review 3.75.0 (C14).
 /// </summary>
 public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLifetime
 {
@@ -70,7 +72,6 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
           COMMIT;
         END;
         """,
-        "CREATE OR REPLACE PROCEDURE PLX_INSERT_FAIL(p_id NUMBER) IS BEGIN INSERT INTO PLX_TEST VALUES (p_id, 'fail'); RAISE_APPLICATION_ERROR(-20001, 'plx failed'); END;",
         // A logging trigger with its own transaction (an audit pattern): DML in the block fires it.
         "CREATE TABLE PLX_TRIG (ID NUMBER) SEGMENT CREATION IMMEDIATE",
         """
@@ -169,10 +170,10 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
     /// ORA-00034 (cannot COMMIT or ROLLBACK in current PL/SQL session) for <b>stored</b> code – procedures, also with
     /// <c>PRAGMA AUTONOMOUS_TRANSACTION</c>, and triggers with their own transaction: the call's own work goes back, the open
     /// transaction stays. Measured against Oracle 23 Free (2026-12-02); before the spike the autonomous transaction was taken
-    /// for a gap.
+    /// for a gap. The plain call of a committing procedure goes through FerretSharp in
+    /// <c>PlSqlExecutionTests.Stored_code_that_commits_fails_and_keeps_the_open_transaction</c>.
     /// </summary>
     [Theory]
-    [InlineData("BEGIN PLX_COMMIT(2); END;")]
     [InlineData("CALL PLX_COMMIT(2)")]
     [InlineData("BEGIN PLX_ROLLBACK(2); END;")]
     [InlineData("BEGIN PLX_AUTONOMOUS(2); END;")]
@@ -344,24 +345,6 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
         await transaction.RollbackAsync(Ct);
     }
 
-    /// <summary>Statement-level atomicity: an unhandled error takes back everything the call did, nothing before it.</summary>
-    [Theory]
-    [InlineData("BEGIN PLX_INSERT_FAIL(2); END;", 20001)]
-    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); RAISE_APPLICATION_ERROR(-20002, 'block failed'); END;", 20002)]
-    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); INSERT INTO PLX_TEST VALUES (1, 'duplicate'); END;", 1)]
-    public async Task An_error_in_a_block_takes_back_only_the_block_s_own_work(string block, int expectedError)
-    {
-        var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
-        await using var _ = connection;
-
-        var error = await Assert.ThrowsAsync<OracleException>(() => ExecuteAsync(connection, transaction, block));
-
-        Assert.Equal(expectedError, error.Number);
-        Assert.True(await ExistsAsync(connection, 1));
-        Assert.False(await ExistsAsync(connection, 2));
-        await transaction.RollbackAsync(Ct);
-    }
-
     /// <summary>The setting only stops PL/SQL: the driver's commit and top-level DDL (the schema path) work as before.</summary>
     [Fact]
     public async Task With_commit_disabled_the_driver_commit_and_top_level_ddl_still_work()
@@ -428,92 +411,5 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
                 await DropIfExistsAsync(check, table);
             }
         }
-    }
-
-    /// <summary>
-    /// Cancelling a running block (<c>OracleCommand.Cancel</c>, as <c>OracleSession.RunAsync</c> does): SQL and plain PL/SQL
-    /// stop at once with ORA-01013 and take back the block's work. <c>DBMS_SESSION.SLEEP</c> ignores the break: the block
-    /// runs to its end, ODP.NET still reports ORA-01013 – and the block's work stays. Measured as well, too slow for a case
-    /// here: a loop of short queries (<c>SELECT … FROM dual</c>) also ran to its end (20 s), then ORA-01013, work gone. So an
-    /// ORA-01013 does not say what is left; only going back to the savepoint before the block does.
-    /// </summary>
-    [Theory]
-    [InlineData("DECLARE n NUMBER; BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); SELECT COUNT(*) INTO n FROM all_objects a CROSS JOIN all_objects b CROSS JOIN all_objects c; END;", true)]
-    [InlineData("DECLARE n NUMBER := 0; BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); FOR i IN 1 .. 2000000000 LOOP n := MOD(n + i, 7); END LOOP; END;", true)]
-    [InlineData("BEGIN INSERT INTO PLX_TEST VALUES (2, 'block'); DBMS_SESSION.SLEEP(5); END;", false)]
-    public async Task A_cancelled_block_ends_with_ORA_01013_and_only_the_savepoint_before_it_says_what_is_left(string block, bool stops)
-    {
-        var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
-        await using var _ = connection;
-        await ExecuteAsync(connection, transaction, "SAVEPOINT plx_before_block");
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        cancel.CancelAfter(TimeSpan.FromSeconds(1));
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => ExecuteAsync(connection, transaction, block, cancel.Token));
-
-        Assert.True(error is OperationCanceledException { InnerException: OracleException { Number: 1013 } } or OracleException { Number: 1013 }, error.ToString());
-        Assert.Equal(stops, watch.Elapsed < TimeSpan.FromSeconds(4));
-        Assert.Equal(!stops, await ExistsAsync(connection, 2));
-
-        await ExecuteAsync(connection, transaction, "ROLLBACK TO SAVEPOINT plx_before_block");
-        Assert.True(await ExistsAsync(connection, 1));
-        Assert.False(await ExistsAsync(connection, 2));
-        await transaction.RollbackAsync(Ct);
-    }
-
-    private static async Task<IReadOnlyList<string?>> GetLinesAsync(OracleConnection connection, int max = 100)
-    {
-        await using var command = connection.CreateCommand();
-        command.CommandText = "BEGIN DBMS_OUTPUT.GET_LINES(:lines, :count); END;";
-        var lines = new OracleParameter("lines", OracleDbType.Varchar2, ParameterDirection.Output)
-        {
-            CollectionType = OracleCollectionType.PLSQLAssociativeArray,
-            Size = max,
-            ArrayBindSize = Enumerable.Repeat(32767, max).ToArray(),
-        };
-        var count = new OracleParameter("count", OracleDbType.Int32, ParameterDirection.InputOutput) { Value = max };
-        command.Parameters.Add(lines);
-        command.Parameters.Add(count);
-        await command.ExecuteNonQueryAsync(Ct);
-
-        var n = ((OracleDecimal)count.Value).ToInt32();
-        return ((OracleString[])lines.Value).Take(n).Select(s => s.IsNull ? null : s.Value).ToList();
-    }
-
-    /// <summary>DBMS_OUTPUT: enabled per session, read after the call; a line still open (PUT without NEW_LINE) is not handed out.</summary>
-    [Fact]
-    public async Task Dbms_output_hands_out_the_finished_lines_once()
-    {
-        await using var connection = await OpenAsync();
-        await ExecuteAsync(connection, null, "BEGIN DBMS_OUTPUT.ENABLE(NULL); END;");
-
-        await ExecuteAsync(connection, null, """
-            BEGIN
-              DBMS_OUTPUT.PUT_LINE('eins');
-              DBMS_OUTPUT.PUT_LINE('Größe ä €');
-              DBMS_OUTPUT.PUT_LINE(NULL);
-              DBMS_OUTPUT.PUT('a');
-              DBMS_OUTPUT.PUT('b');
-              DBMS_OUTPUT.NEW_LINE;
-              DBMS_OUTPUT.PUT('halb');
-            END;
-            """);
-
-        Assert.Equal(["eins", "Größe ä €", null, "ab"], await GetLinesAsync(connection));
-        Assert.Empty(await GetLinesAsync(connection));
-    }
-
-    /// <summary>Output written before an error stays in the buffer – the debug lines that lead up to the failure.</summary>
-    [Fact]
-    public async Task Dbms_output_keeps_the_lines_written_before_an_error()
-    {
-        await using var connection = await OpenAsync();
-        await ExecuteAsync(connection, null, "BEGIN DBMS_OUTPUT.ENABLE(NULL); END;");
-
-        await Assert.ThrowsAsync<OracleException>(() => ExecuteAsync(connection, null,
-            "BEGIN DBMS_OUTPUT.PUT_LINE('vor dem Fehler'); RAISE_APPLICATION_ERROR(-20003, 'x'); END;"));
-
-        Assert.Equal(["vor dem Fehler"], await GetLinesAsync(connection));
     }
 }

@@ -268,7 +268,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
             }
             catch
             {
-                // Measured (PlSqlBehaviorTests): ORA-01013 does not say what is left – a block that ignored the break ran to
+                // Measured (WP-94, PlSqlExecutionTests): ORA-01013 does not say what is left – a block that ignored the break ran to
                 // its end and kept its work. Back to before it in every case.
                 await RollBackFlushAsync(savepoint);
                 throw;

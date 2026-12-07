@@ -196,7 +196,8 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
 
     /// <summary>
     /// A cancel goes back to the savepoint before the block: DBMS_SESSION.SLEEP ignores the break, the block runs to its end
-    /// and ODP.NET still reports ORA-01013 – its row would stay otherwise (PlSqlBehaviorTests).
+    /// and ODP.NET still reports ORA-01013 – its row would stay otherwise (measured in the WP-94 spike; SQL and plain PL/SQL stop at once, a loop of
+    /// short queries also runs to its end).
     /// </summary>
     [Fact]
     public async Task A_cancelled_block_leaves_nothing_behind_even_when_it_ran_to_its_end()
