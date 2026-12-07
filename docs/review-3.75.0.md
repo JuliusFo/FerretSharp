@@ -8,7 +8,7 @@ Auftrag des Nutzers (2026-12-07): `/complete-code-review` nach dem Release 3.75.
 
 Acht parallele Agenten nach Themen, nur lesend, auf einer festen Kopie von `e8ad33ea`: DB-Zugriff (DB), Zustand/Nebenläufigkeit (ST), UI/JS/CSS (UI), Host/Prozesse/Build (PH), Sicherheit (SE), Wiederverwendung/toter Code (RE), Tests (TE), Doku (DO). Befunde aus `docs/review-3.70.0.md` und dem Backlog wurden nur gemeldet, wenn ihre Umsetzung fehlt oder fehlerhaft ist. Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = zusätzlich von Hand im Code bestätigt; sonst die Einschätzung des Agenten.
 
-**Stand:** offen – wartet auf die Entscheidungen des Nutzers.
+**Stand:** in Arbeit als R10 (Branch `wp/r10-review-3.75`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
@@ -144,3 +144,15 @@ Zehn langsamste Tests: `SchemaSnapshotTests` 36,3 s, OOB `…loses_urgent_data�
 5. **D9** – Die persönliche Angabe neben der Anti-Cheat-Falle (vier Dateien) streichen und die Falle neutral halten?
 6. **C14** – `PlSqlBehaviorTests` (Spike von WP-94) als Kanarienvogel für Oracle-Updates behalten, oder die Fälle streichen, die `PlSqlExecutionTests` abdeckt?
 7. **Umfang und Reihenfolge** – wie bei 3.44/3.54/3.70 alles (Teil A bis D) in **einem** Paket R10 und einem Release, oder Fehler (Teil A) als Patch und Struktur/Tests/Doku als Minor?
+
+## Entscheidungen des Nutzers (2026-12-07)
+
+1. **Umfang** – Alles (Teil A bis D) in **einem** Paket R10 und einem Release.
+2. **A1** – Nach der Messung im Container: `run_select` und `run_script` gibt es nicht auf einer Verbindung, deren DB-User einen DB-Link sieht (`ALL_DB_LINKS` nicht leer; einmal je Verbindung über die Agenten-Session geprüft, an Adresse und User gemerkt). Die Meldung sagt dem Agenten, warum; `query_table`, `count` und `explain_plan` bleiben.
+3. **A5** – Vor einem Update sucht die App andere FerretSharp-Prozesse mit demselben Pfad und eigenem Fenster (ohne die `--mcp`-Relais) und fragt nativ „Trotzdem installieren / Abbrechen“; ADR 0024 wird nachgezogen.
+4. **A14** – `app_statements` maskiert Zahlen, wenn die Verbindung der Aufnahme Spalten ausblendet (wie `server_load`); an der Freigabe hängt das Werkzeug weiter nicht, ohne bekannte Verbindung bleibt es wie heute.
+5. **D8** – Ein Satz in `features.md` › „your data“: was unter `%LOCALAPPDATA%\FerretSharp\cache` liegt (Schema, Modell, Code-Index) und dass „Schema aus dem Cache“ das Speichern des Schemas abstellt.
+6. **D9** – Die persönliche Angabe wird gestrichen, die Falle neutral gehalten (Anti-Cheat-Treiber kann eingeschleuste Klicks filtern); die Git-Historie bleibt.
+7. **C14** – Mittelweg: die vier Gruppen, die `PlSqlExecutionTests` abdeckt, fallen weg; die Fälle, auf deren Oracle-Verhalten sich die Sperren verlassen, bleiben als Kanarienvogel für Oracle-Updates (die Messung zu A9 kommt dazu); `DBMS_SESSION.SLEEP(5)` wird gekürzt, wenn eine kürzere Pause dasselbe zeigt.
+
+Für alle übrigen Punkte gelten die Vorschläge oben. Verdachtsfälle werden vor einer Änderung nachgestellt bzw. gemessen; was sich nicht bestätigt, kommt mit Begründung ins Protokoll.
