@@ -28,7 +28,7 @@
     var own = session.Targets.Where(t => ConnectionSearch.SameGroup(t.Profile.Group, session.Source.Group)).ToList();
     var others = session.Targets.Except(own).ToList();
     var toConnect = session.Targets.Where(t => t.Chosen && NeedsConnect(t)).ToList();
-    <ModalFrame Label="@SchemaViewText.Rollout_Title" Class="rollout-dialog" OnCancel="Close" FocusOnOpen="true">
+    <ModalFrame Label="@SchemaViewText.Rollout_Title" Class="rollout-dialog" OnCancel="Escape" FocusOnOpen="true">
         <header>
             <span>@SchemaViewText.Rollout_Title</span>
             <button class="icon-btn ghost" title="@CommonText.Close" disabled="@session.Running" @onclick="Close">@Icons.Close</button>
@@ -454,6 +454,19 @@
 
     /// <summary>Esc, ✕: not while it runs – its progress, cancel and failures are here.</summary>
     private void Close() => Rollout.Close();
+
+    /// <summary>Esc in the confirmation goes back to the list like its "Cancel" (review 3.75.0, A21), elsewhere it closes.</summary>
+    private void Escape()
+    {
+        if (Rollout.Current is { Confirmed: not null, Running: false })
+        {
+            Rollout.Unconfirm();
+        }
+        else
+        {
+            Close();
+        }
+    }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 

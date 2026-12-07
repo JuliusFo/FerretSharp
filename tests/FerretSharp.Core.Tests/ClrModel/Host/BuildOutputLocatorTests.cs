@@ -73,6 +73,24 @@ public sealed class BuildOutputLocatorTests : IDisposable
         Assert.NotNull(BuildOutputLocator.Check(new ClrProjectLink(_folder.Combine("gone.csproj"))));
     }
 
+    /// <summary>
+    /// Review 3.75.0, A27: a helper project below the project writes its <c>obj/…AssemblyInfo.cs</c> on every build – only
+    /// <c>bin</c> and <c>obj</c> right under the project were left out, so the project always counted as stale.
+    /// </summary>
+    [Fact]
+    public void Build_folders_of_a_project_below_do_not_make_it_stale()
+    {
+        var project = Project("Shop.Data");
+        var dll = Built(project, "Shop.Data");
+        File.SetLastWriteTimeUtc(dll, DateTime.UtcNow.AddMinutes(-10));
+        var helperObj = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(project)!, "Tools", "Helper", "obj", "Debug", "net8.0"));
+        File.WriteAllText(Path.Combine(helperObj.FullName, "Helper.AssemblyInfo.cs"), "");
+
+        var output = BuildOutputLocator.Find(new ClrProjectLink(project));
+
+        Assert.Null(output.NewerSource);
+    }
+
     [Fact]
     public void A_source_file_newer_than_the_build_also_in_a_referenced_project_makes_it_stale()
     {

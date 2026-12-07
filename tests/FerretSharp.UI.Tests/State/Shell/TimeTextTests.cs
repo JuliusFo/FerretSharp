@@ -25,4 +25,27 @@ public sealed class TimeTextTests
             CultureInfo.CurrentCulture = culture;
         }
     }
+
+    /// <summary>Review 3.75.0, A26: dates and times follow the culture – fixed patterns showed the German form in en-US too.</summary>
+    [Theory]
+    [InlineData("de-DE", "12.10.2026 14:30", "12.10.2026", "14:30", "14:30:05")]
+    [InlineData("en-US", "10/12/2026 2:30 PM", "10/12/2026", "2:30 PM", "2:30:05 PM")]
+    public void Dates_and_times_follow_the_culture(string name, string dateAndTime, string date, string shortTime, string timeOfDay)
+    {
+        var local = new DateTime(2026, 10, 12, 14, 30, 5);
+        var at = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(name);
+        try
+        {
+            Assert.Equal(dateAndTime, TimeText.DateAndTime(at).Replace('\u202F', ' '));
+            Assert.Equal(date, TimeText.Date(at));
+            Assert.Equal(shortTime, TimeText.ShortTime(at).Replace('\u202F', ' '));
+            Assert.Equal(timeOfDay, TimeText.TimeOfDay(at).Replace('\u202F', ' '));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
 }

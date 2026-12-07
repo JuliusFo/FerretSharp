@@ -172,12 +172,16 @@ public class TableRolloutTests
         Assert.Equal(ChangeReach.Changing, TableRollout.Reach(test, [], laid.Draft!));
     }
 
-    [Fact]
-    public void A_rename_done_there_already_is_no_conflict()
+    /// <summary>A rename (false) or a dropped column (true) done there already: no conflict, no statement (review 3.75.0, C13).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_change_done_there_already_is_no_conflict_and_no_statement(bool dropped)
     {
-        var test = Table("TEST", Id, Name with { Name = "TITEL" }, Kunde);
+        var test = dropped ? Table("TEST", Id, Kunde) : Table("TEST", Id, Name with { Name = "TITEL" }, Kunde);
+        var column = dropped ? new ColumnDraft("NAME", Name, Dropped: true) : new ColumnDraft("NAME", Name with { Name = "TITEL" });
 
-        var laid = TableRollout.Onto(Change(new ColumnDraft("NAME", Name with { Name = "TITEL" })), test, []);
+        var laid = TableRollout.Onto(Change(column), test, []);
 
         Assert.Empty(laid.Conflicts);
         Assert.Empty(PlanOn(test, laid).Statements);
@@ -191,17 +195,6 @@ public class TableRolloutTests
         var laid = TableRollout.Onto(Change(new ColumnDraft("NAME", Name with { Length = 100 })), test, []);
 
         Assert.Equal(["Die Spalte NAME fehlt dort."], laid.Conflicts);
-    }
-
-    [Fact]
-    public void A_dropped_column_gone_there_already_is_done()
-    {
-        var test = Table("TEST", Id, Kunde);
-
-        var laid = TableRollout.Onto(Change(new ColumnDraft("NAME", Name, Dropped: true)), test, []);
-
-        Assert.Empty(laid.Conflicts);
-        Assert.Empty(PlanOn(test, laid).Statements);
     }
 
     [Fact]

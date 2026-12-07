@@ -109,7 +109,7 @@
     <value>Was abgelehnt wird</value>
   </data>
   <data name="PlSql_Refused" xml:space="preserve">
-    <value>Vor dem Ausführen wird der Text des Blocks geprüft: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE und DDL als Anweisungen des Blocks werden abgelehnt, ebenso EXEC (die Prozedur als BEGIN name; END; oder mit CALL ausführen). Wörter in Strings, Kommentaren und Namen zählen nicht. Ein schreibgeschützter Workspace führt keine Blöcke aus.</value>
+    <value>Vor dem Ausführen wird der Text des Blocks geprüft: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE und DDL als Anweisungen des Blocks werden abgelehnt, ebenso ein Block mit PRAGMA AUTONOMOUS_TRANSACTION (er würde selbst committen) und EXEC (die Prozedur als BEGIN name; END; oder mit CALL ausführen). Wörter in Strings, Kommentaren und Namen zählen nicht. Ein schreibgeschützter Workspace führt keine Blöcke aus.</value>
   </data>
   <data name="PlSql_StoredCode" xml:space="preserve">
     <value>Prozeduren, Funktionen und Trigger, die der Block aufruft, können ebenfalls nicht committen oder zurückrollen: Die Datenbank verweigert es (ORA-00034), der Block scheitert und wird zurückgenommen.</value>
@@ -130,7 +130,7 @@
     <value>Rückgängig</value>
   </data>
   <data name="PlSql_Undo" xml:space="preserve">
-    <value>↶ nimmt einen Block zurück wie ein Statement. Ein Block wird nicht wiederholt – im Editor neu ausführen.</value>
+    <value>↶ nimmt einen Block zurück wie ein Statement. Ein Block wird nicht wiederholt – im Editor neu ausführen. Danach nicht zu sehen: ein dynamisches ROLLBACK TO SAVEPOINT auf einen älteren Savepoint des Workspaces – es nimmt auch Änderungen vor dem Block zurück, und Rückgängig führt sie weiter.</value>
   </data>
   <data name="Agents_Title" xml:space="preserve">
     <value>Agenten (MCP)</value>
@@ -157,7 +157,7 @@
     <value>Im Verbindungsdialog unter Agenten (MCP): Kein Zugriff (Standard), Nur Schema oder Schema und Daten – und eigens „Agenten dürfen im Fenster handeln“. Die Freigabe gilt nur auf diesem Rechner: Export, Import und Duplikat tragen sie nie weiter.</value>
   </data>
   <data name="Agents_Hidden" xml:space="preserve">
-    <value>Unter „Für Agenten ausgeblendet“ im Verbindungsdialog, ein Muster je Zeile (*.EMAIL, KUNDE.IBAN): Diese Spalten fehlen ganz, wenn ein Agent eine Tabelle liest. Eine View unter anderem Namen zeigt den Wert trotzdem – ihre Spalte mit ausblenden. Solange dort ein Muster steht, bleiben freie Abfragen und Skripte auf der Verbindung aus – eine Abfrage käme an eine Spalte, ohne sie zu nennen.</value>
+    <value>Unter „Für Agenten ausgeblendet“ im Verbindungsdialog, ein Muster je Zeile (*.EMAIL, KUNDE.IBAN): Diese Spalten fehlen ganz, wenn ein Agent eine Tabelle liest. Eine View unter anderem Namen oder eine virtuelle Spalte, die aus ihr rechnet, zeigt den Wert trotzdem – ihre Spalte mit ausblenden. Solange dort ein Muster steht, bleiben freie Abfragen, Ausführungspläne und Skripte auf der Verbindung aus – eine Abfrage käme an eine Spalte, ohne sie zu nennen, und die geschätzten Zeilen eines Plans verraten, wie ihre Werte verteilt sind.</value>
   </data>
   <data name="Agents_SchemaTitle" xml:space="preserve">
     <value>Nur Schema</value>
@@ -175,7 +175,7 @@
     <value>Dazu Zeilen: über Filter gelesen und gezählt, freie Abfragen, Ausführungspläne und deine SQL-Skripte, die eine einzelne Abfrage sind (Parameter aus ihrem @param-Kopf). Agenten lesen auf einer eigenen Session (ACTION „Agent“) in einem Read-only-Snapshot – nie in deiner Transaktion –, höchstens 500 Zeilen je Antwort; Pläne kommen von der Session des Explorers.</value>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
-    <value>Freie Abfragen laufen nie auf Prod und nie mit ausgeblendeten Spalten; sie lesen, was der DB-User lesen darf, auch die V$-Views. Skripte laufen auch auf Prod. Eine Funktion in einer Abfrage oder einem Skript läuft mit den Rechten des DB-Users und kann über eine autonome Transaktion schreiben – nimm für Prod einen DB-User mit reinen SELECT-Rechten.</value>
+    <value>Freie Abfragen laufen nie auf Prod und nie mit ausgeblendeten Spalten; sie lesen, was der DB-User lesen darf, auch die V$-Views. Skripte laufen auch auf Prod. Sieht der DB-User einen DB-Link, bleiben freie Abfragen und Skripte aus – ein Link kann nach Prod führen. Es zählen nur Links, die der DB-User sieht: Ein View eines anderen Schemas über dessen eigenen Link liest trotzdem hindurch – das schließt nur ein DB-User aus, der SELECT-Rechte allein auf die Daten für Agenten hat. Eine Funktion in einer Abfrage oder einem Skript läuft mit den Rechten des DB-Users und kann über eine autonome Transaktion schreiben – nimm für Prod einen DB-User mit reinen SELECT-Rechten.</value>
   </data>
   <data name="Agents_DiagnosisTitle" xml:space="preserve">
     <value>Diagnose</value>
@@ -184,7 +184,7 @@
     <value>Mit Schema und Daten, auch auf Prod: die teuersten Statements und die aktiven Sessions und wer auf wessen Sperre wartet. SQL kommt ohne seine Text-Literale und Kommentare, Sessions mit DB-User, Programm und Modul – nie OS-User oder Rechner; ein DB-User, der ein OS-Konto nennt (OPS$…), kommt als „(external user)“. Der DB-User muss V$SQLSTATS, V$SQL und V$SESSION lesen dürfen.</value>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
-    <value>Die Statements der App, die du auf der Seite „Statements der App“ angehängt hast, liest ein Agent nur mit dem eigenen Schalter unter Einstellungen › Agenten – unabhängig von der Freigabe einer Verbindung, auch für eine App auf einer Datenbank, die Agenten sonst nicht sehen. Ohne Text-Literale und Kommentare (Zahlen bleiben), Fehler nur als ORA-Code.</value>
+    <value>Die Statements der App, die du auf der Seite „Statements der App“ angehängt hast, liest ein Agent nur mit dem eigenen Schalter unter Einstellungen › Agenten – unabhängig von der Freigabe einer Verbindung, auch für eine App auf einer Datenbank, die Agenten sonst nicht sehen. Ohne Text-Literale und Kommentare, Fehler nur als ORA-Code; Zahlen bleiben, außer die Verbindung der Aufnahme blendet Spalten vor Agenten aus.</value>
   </data>
   <data name="Agents_WindowTitle" xml:space="preserve">
     <value>Im Fenster handeln</value>

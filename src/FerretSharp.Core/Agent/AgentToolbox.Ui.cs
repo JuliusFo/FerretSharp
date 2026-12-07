@@ -46,32 +46,14 @@ public sealed partial class AgentToolbox
         string? connection, string? table, IReadOnlyList<AgentFilter> filters, IReadOnlyList<AgentSort> sorts, CancellationToken cancellationToken)
     {
         var (c, schema, bridge) = ResolveUi(connection);
-        var summary = FindTable(c, schema, table);
-        if (filters.Count > MaxFilters)
-        {
-            throw new AgentException($"At most {MaxFilters} filters.");
-        }
-
-        var full = await schema.GetDetailsAsync(summary, cancellationToken);
-        var hiddenColumns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
-        var visible = full.Columns.Where(col => !hiddenColumns.Hides(summary, col.Name)).ToList();
-        var presentation = TablePresentation.Create(full, c.Mapping, ClrNameDisplay.Off);
-        string ColumnName(string? text) => FindColumn(full, presentation, visible, summary, text);
-
-        var conditions = filters.Select(f => Condition(f, ColumnName(f.Column), presentation, full)).ToList();
-        var sortSpecs = sorts.Select(s => new SortSpec(ColumnName(s.Column), s.Descending)).ToList();
-        if (sortSpecs.FirstOrDefault(s => !ColumnCategories.IsSortable(ColumnCategories.Of(full.Columns[full.IndexOf(s.Column)]))) is { } unsortable)
-        {
-            throw new AgentException($"{Name(summary.Ref)} cannot be sorted by \"{unsortable.Column}\" (LOB, LONG or object type).");
-        }
-
-        var errors = QueryBuilder.Validate(full, conditions);
+        var query = await NarrowTableAsync(c, schema, table, filters, sorts, cancellationToken);
+        var errors = QueryBuilder.Validate(query.Full, query.Conditions);
         if (errors.Count > 0)
         {
             throw new AgentException($"Filter not usable: {string.Join(" ", errors.Values)}");
         }
 
-        return new AgentDone(await bridge.OpenTableAsync(new AgentTableRequest(c.Profile.Id, summary.Ref, conditions, sortSpecs), cancellationToken));
+        return new AgentDone(await bridge.OpenTableAsync(new AgentTableRequest(c.Profile.Id, query.Summary.Ref, query.Conditions, query.Sorts), cancellationToken));
     }
 
     /// <summary>Puts SQL into a new editor tab of the connection's active workspace; nothing runs – the user reads and runs it.</summary>
@@ -247,7 +229,7 @@ public sealed partial class AgentToolbox
             Unseen(text, $"Change {index}: {column}");
             var at = full.IndexOf(column);
             var typed = presentation.ValuesOf(at) is { } table
-                ? table.Options.FirstOrDefault(o => Same(o.Name, text.Trim()) || o.Member is { } member && Same(member, text.Trim()))?.Value ?? text
+                ? table.OptionNamed(text)?.Value ?? text
                 : text;
             var parsed = OracleTypeMapper.Parse(full.Columns[at], typed);
             return parsed.IsValid ? typed : throw new AgentException($"Change {index}: {column}: {parsed.Error}");

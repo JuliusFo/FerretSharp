@@ -36,4 +36,19 @@
   <data name="FileTooLarge" xml:space="preserve">
     <value>größer als {0} MB</value>
   </data>
+  <data name="ListFileInvalid" xml:space="preserve">
+    <value>{0} ist keine gültige Datei mit {1}: {2}</value>
+  </data>
+  <data name="ListFileInvalidNotOverwritten" xml:space="preserve">
+    <value>{0} ist keine gültige Datei mit {1} und wird nicht überschrieben: {2}</value>
+  </data>
+  <data name="ListFileUnreadable" xml:space="preserve">
+    <value>{0} konnte nicht gelesen werden: {1}</value>
+  </data>
+  <data name="ListNameFavorites" xml:space="preserve">
+    <value>Favoriten</value>
+  </data>
+  <data name="ListNameFilterPresets" xml:space="preserve">
+    <value>Filter-Vorlagen</value>
+  </data>
 </root>

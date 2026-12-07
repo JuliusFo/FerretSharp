@@ -68,8 +68,12 @@ internal sealed class TestApp : IAsyncDisposable
         Editing = new WorkspaceEditing(Shell, Hub, _services.GetRequiredService<AppSettingsService>(), NullLogger<WorkspaceEditing>.Instance, Time);
         Lifecycle = new WorkspaceLifecycle(
             Shell, Hub, _services.GetRequiredService<ConnectionManager>(), History = new SqlHistoryStore(_folder.Combine("history")),
-            new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), Editing, NullLogger<WorkspaceLifecycle>.Instance, Time);
+            new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), Editing, NullLogger<WorkspaceLifecycle>.Instance, Time,
+            schemaRunRunning: () => SchemaRunRunning);
     }
+
+    /// <summary>A rollout or a comparison's DDL runs (what the shell asks the two services).</summary>
+    public bool SchemaRunRunning { get; set; }
 
     /// <summary>The tables of the fake schema; KUNDEN unless a test adds some before connecting.</summary>
     public IReadOnlyList<TableSummary> Tables { get; set; } = [Kunden];
@@ -85,11 +89,14 @@ internal sealed class TestApp : IAsyncDisposable
 
     public bool DetailsHung { get; private set; }
 
+    /// <summary>What reading a table's structure does first; completes at once unless a test holds it.</summary>
+    public Func<Task>? OnDetails { get; set; }
+
     /// <summary>Rows a count on a workspace session finds (FK counts, references of changed keys); none unless a test says otherwise.</summary>
     public Func<IReadOnlyList<FilterCondition>, long> CountRows { get; set; } = _ => 0;
 
-    /// <summary>The clock of the editing (stuck writes and statements, review 3.44.0, C2).</summary>
-    public FakeTimeProvider Time { get; } = new();
+    /// <summary>The clock of the editing (stuck writes and statements, review 3.44.0, C2); it counts the timers started on it.</summary>
+    public CountingTimeProvider Time { get; } = new();
 
     public InMemorySecretStore Secrets { get; } = new();
 
@@ -297,7 +304,8 @@ internal sealed class TestApp : IAsyncDisposable
                 return new TaskCompletionSource<TableDetails>().Task;
             }
 
-            return Task.FromResult(OtherDetails.GetValueOrDefault(name) ?? KundenDetails);
+            var details = OtherDetails.GetValueOrDefault(name) ?? KundenDetails;
+            return OnDetails is { } hold ? hold().ContinueWith(_ => details, TaskScheduler.Default) : Task.FromResult(details);
         });
         reader.GetLockHoldersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => LockHolders);
         // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.

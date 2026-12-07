@@ -221,7 +221,7 @@
     <comment>{0}: current constraint name</comment>
   </data>
   <data name="ConstraintRenamed" xml:space="preserve">
-    <value>{0} → {1}: code that looks for the constraint's name (handling ORA-00001, ORA-02291 …) still expects the old one.</value>
+    <value>{0} → {1}: code that looks for the constraint’s name (handling ORA-00001, ORA-02291 …) still expects the old one.</value>
     <comment>{0}: old constraint name; {1}: new name</comment>
   </data>
   <data name="CheckReplaced" xml:space="preserve">

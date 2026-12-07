@@ -422,7 +422,7 @@ public sealed partial class WorkspaceEditing(
         Forget(workspaceId);
         if (dropped > 0)
         {
-            shell.Notify(TextFormat.Format(GridText.Editing_PendingDroppedWithTransaction, dropped));
+            shell.Notify(TextFormat.Plural(dropped, GridText.Editing_PendingDroppedWithTransactionOne, GridText.Editing_PendingDroppedWithTransactionOther));
         }
     }
 

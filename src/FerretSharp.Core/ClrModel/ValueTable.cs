@@ -100,6 +100,17 @@ public sealed class ValueTable
     }
 
     /// <summary>
+    /// The option a member's display name or C# name stands for, case ignored (<c>offen</c> for <c>Offen</c> stored as
+    /// <c>OFFEN</c>); null for none. Review 3.75.0, B2: the agent's filters and proposals and the value picker had a copy each.
+    /// </summary>
+    public ValueOption? OptionNamed(string text)
+    {
+        var trimmed = text.Trim();
+        return Options.FirstOrDefault(o => string.Equals(o.Name, trimmed, StringComparison.CurrentCultureIgnoreCase)
+                                           || string.Equals(o.Member, trimmed, StringComparison.CurrentCultureIgnoreCase));
+    }
+
+    /// <summary>
     /// A typed filter value as the column holds it, member or not (<c>2,0</c> → <c>2</c>, <c> X </c> → <c>X</c>): to filter
     /// for a value the C# model does not know. Null for an empty text or one a number column cannot hold.
     /// </summary>

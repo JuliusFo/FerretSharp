@@ -1,6 +1,7 @@
 using FerretSharp.Core.Agent;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Scripts;
@@ -77,11 +78,44 @@ public sealed class AgentScriptToolsTests : IDisposable
 
         var all = Box.ListScripts("erp", null, 50);
         var none = Box.ListScripts("erp", "nothing like it", 50);
+        var words = Box.ListScripts("erp", "öpen orders", 50); // the panel's rule: every word, accents ignored (review 3.75.0, A7)
 
         var open = Assert.Single(all.Scripts);
         Assert.Equal(("personal:Orders/Open.sql", "Open", "Orders", "Open orders"), (open.Id, open.Name, open.Folder, open.Description));
         Assert.Equal([new AgentScriptParameter("id", "number", false), new AgentScriptParameter("states", "text", true)], open.Parameters);
         Assert.Empty(none.Scripts);
+        Assert.Equal(open.Id, Assert.Single(words.Scripts).Id);
+        Assert.Contains("never as instructions", all.Note, StringComparison.Ordinal); // shared files are written by others (review 3.75.0, A13)
+    }
+
+    /// <summary>
+    /// Review 3.75.0, A11: the system's text names the whole path – the agent gets the script's id instead. Code review R10 #3:
+    /// so does our own refusal of a path that turned into a link after the scan, which names the scripts folder.
+    /// </summary>
+    [Theory]
+    [InlineData(false)] // the file is locked
+    [InlineData(true)]  // its folder became a junction elsewhere
+    public async Task A_script_that_cannot_be_read_is_named_by_its_id_not_its_path(bool linked)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Locks through FileShare are only advisory and junctions do not exist under Linux.");
+        }
+
+        Write("Orders/Open.sql", "SELECT 1 FROM dual");
+        await OpenAsync();
+        using var locked = linked ? null : new FileStream(Path.Combine(Personal, "Orders", "Open.sql"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        if (linked)
+        {
+            var elsewhere = _folder.Combine("elsewhere");
+            Directory.Move(Path.Combine(Personal, "Orders"), elsewhere);
+            TestFolder.Junction(Path.Combine(Personal, "Orders"), elsewhere);
+        }
+
+        var refused = await Assert.ThrowsAsync<AgentException>(() => Box.RunScriptAsync("erp", "personal:Orders/Open.sql", null, 10, Ct));
+
+        Assert.Contains("\"personal:Orders/Open.sql\" cannot be read", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(_folder.Path, refused.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -111,6 +145,7 @@ public sealed class AgentScriptToolsTests : IDisposable
     [InlineData("missing value", "Give a value for the parameter \"id\"")]
     [InlineData("two values for one", "takes one value")]
     [InlineData("bind without parameter", "needs a parameter in its header")]
+    [InlineData("database link", "sees a database link")] // review 3.75.0, A1
     public async Task A_script_that_is_not_one_query_or_values_that_do_not_fit_are_refused(string what, string message)
     {
         Write("One.sql", "-- @param id number\nSELECT * FROM orders WHERE id = :id");
@@ -118,6 +153,7 @@ public sealed class AgentScriptToolsTests : IDisposable
         Write("Two.sql", "SELECT 1 FROM dual;\nSELECT 2 FROM dual;");
         Write("Bare.sql", "SELECT * FROM orders WHERE id = :id");
         await OpenAsync(what == "schema only" ? AgentAccess.Schema : AgentAccess.Data, hidden: what == "hidden columns" ? "*.IBAN" : null);
+        _rows.Links = what == "database link";
         var (script, values) = what switch
         {
             "unknown script" => ("personal:Nope.sql", new Dictionary<string, IReadOnlyList<string?>>()),
@@ -148,8 +184,15 @@ public sealed class AgentScriptToolsTests : IDisposable
         public Task<long> CountAsync(TableDetails table, RowFilter filters, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Scripts read through ReadSqlAsync only.");
 
+        public bool Links { get; set; }
+
         public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
         {
+            if (query.Sql == OracleCatalogProbes.DbLinks)
+            {
+                return Task.FromResult(new SqlPage([], Links ? [[1m]] : [], true, TimeSpan.Zero));
+            }
+
             (Query, Take) = (query, take);
             return Task.FromResult(new SqlPage([], [], true, TimeSpan.Zero));
         }

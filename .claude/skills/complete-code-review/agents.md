@@ -10,9 +10,9 @@ and say whether it still holds for your topic.
 
 ## DB – DB access
 
-- The three paths (`ExecuteReaderAsync`, `ExecuteNonQueryAsync`, `ExecuteDdlAsync`) and every new way to run SQL since the
-  last review: does it go through one of them, or does it get its own narrow method with ADR and tests (`CLAUDE.md` §2)?
-- `IsReadOnlyStatement`, `IsWriteStatement`, `IsDdlStatement`: try to slip past them (comments, `WITH … DELETE`, two
+- The four paths (`ExecuteReaderAsync`, `ExecuteNonQueryAsync`, `ExecuteDdlAsync`, `ExecutePlSqlAsync`), the agents' reads
+  (`IAgentRows`, `IAgentDiagnostics` on their own session) and every new way to run SQL since the last review: does it go through one of them, or does it get its own narrow method with ADR and tests (`CLAUDE.md` §2)?
+- `IsReadOnlyStatement`, `IsWriteStatement`, `IsDdlStatement`, `SqlPlSql`: try to slip past them (comments, `WITH … DELETE`, two
   statements, `FOR UPDATE` in odd spacing, `TRUNCATE` look-alikes from `ddl.md`).
 - SQL text only in `Core/Query` and `Core/Oracle`, DDL only in `Core/Ddl`; values only as binds, every bind used in the SQL;
   column names validated against the schema and quoted; deterministic order (PK → ROWID).
@@ -36,7 +36,8 @@ and say whether it still holds for your topic.
 
 - Components follow `.claude/rules/ui*.md`: cascading scoped services (never `@inject`), `ModalFrame`/`PopoverMenu`/
   `MenuButton`, `SearchBox`, `title` tooltips, icons only from `Icons.cs`, shortcuts never as fixed text.
-- WebView2 host traps from `ui.md` (no `@ondblclick`, no `@onauxclick`, mouse capture, `<select>` value). A drag or click
+- WebView2 host traps from `ui.md` (no `@onauxclick`, mouse capture, `<select>` value; double click via `e.Detail` is a
+  proposal since WP-95, not a rule). A drag or click
   path that was only tested via CDP is a finding with "mit echter Maus prüfen".
 - JS: one ES module per topic via `JsModule`, no business logic in JS, listeners removed on destroy.
 - Every visible text in en and de (typed resx), no hard-coded strings in markup; German texts read naturally.
@@ -46,7 +47,8 @@ and say whether it still holds for your topic.
 
 ## PH – Host, processes, build
 
-- App host: `MainWindow`, `WindowTheme`, Velopack start order, instance lock, link pipe, editor launcher.
+- App host: `MainWindow`, `WindowTheme`, Velopack start order (also other instances and `--mcp` relays on an update),
+  instance lock, link pipe, MCP pipe (`McpPipe`, the `--mcp` relay), editor launcher, `StartAgain`, `UiStallMonitor`.
 - ModelHost and AppTrace: process start (`ArgumentList`, no shell), timeouts, what happens when the child hangs or dies.
 - Build: `Directory.Build.props`, central package versions (outdated or vulnerable packages: `dotnet list package
   --vulnerable --include-transitive` only reads, no restore changes), project references against the layer rules

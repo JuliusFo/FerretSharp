@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Agent;
@@ -59,7 +58,7 @@ public sealed class AgentHiddenColumns
         text.Split(['\r', '\n', ';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>One pattern: owner and table are null when not given (any).</summary>
-    private sealed class Pattern(Regex? owner, Regex? table, Regex column)
+    private sealed class Pattern(string? owner, string? table, string column)
     {
         public static Pattern? Of(string line)
         {
@@ -69,30 +68,23 @@ public sealed class AgentHiddenColumns
                 return null;
             }
 
-            var column = Glob(parts[^1]);
+            var column = parts[^1].Trim();
             return parts.Length switch
             {
                 1 => new Pattern(null, null, column),
-                2 => new Pattern(null, Glob(parts[0]), column),
-                _ => new Pattern(Glob(parts[0]), Glob(parts[1]), column),
+                2 => new Pattern(null, parts[0].Trim(), column),
+                _ => new Pattern(parts[0].Trim(), parts[1].Trim(), column),
             };
         }
 
+        /// <summary>Whole names, <c>*</c> for any characters, case ignored (<see cref="NamePattern"/>, linear: review WP-99 M2).</summary>
         public bool Matches(string owner, string table, string column) =>
-            _column.IsMatch(column)
-            && (_table is null || _table.IsMatch(table))
-            && (_owner is null || _owner.IsMatch(owner));
+            NamePattern.Fits(_column, column)
+            && (_table is null || NamePattern.Fits(_table, table))
+            && (_owner is null || NamePattern.Fits(_owner, owner));
 
-        private readonly Regex? _owner = owner;
-        private readonly Regex? _table = table;
-        private readonly Regex _column = column;
-
-        /// <summary>
-        /// <c>*</c> for any characters, everything else literally; whole name, case ignored. Without backtracking: several
-        /// <c>*</c> against a long name would otherwise take up to the timeout per check (review WP-99 M2).
-        /// </summary>
-        private static Regex Glob(string part) =>
-            new("^" + string.Join(".*", part.Trim().Split('*').Select(Regex.Escape)) + "$",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(1));
+        private readonly string? _owner = owner;
+        private readonly string? _table = table;
+        private readonly string _column = column;
     }
 }

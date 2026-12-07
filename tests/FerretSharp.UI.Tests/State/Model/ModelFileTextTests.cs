@@ -26,7 +26,7 @@ public sealed class ModelFileTextTests
         var detached = Origin with { Branch = "a1b2c3d" };
 
         Assert.EndsWith(" · a1b2c3d", ModelFileText.Short(detached));
-        Assert.StartsWith(Origin.ExportedAt.ToLocalTime().ToString("dd.MM.yyyy", System.Globalization.CultureInfo.CurrentCulture), ModelFileText.Short(Origin));
+        Assert.StartsWith(Origin.ExportedAt.ToLocalTime().ToString("d", System.Globalization.CultureInfo.CurrentCulture), ModelFileText.Short(Origin));
         Assert.EndsWith(" · release @ a1b2c3d", ModelFileText.Short(Origin));
     }
 }

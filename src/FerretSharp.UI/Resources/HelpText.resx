@@ -141,7 +141,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="PlSql_Refused" xml:space="preserve">
-    <value>Before it runs, the text of a block is checked: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE and DDL as statements of the block are refused, as is EXEC (run the procedure as BEGIN name; END; or with CALL). Words in strings, comments and names don’t count. A read-only workspace runs no blocks.</value>
+    <value>Before it runs, the text of a block is checked: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE and DDL as statements of the block are refused, as are a block with PRAGMA AUTONOMOUS_TRANSACTION (it would commit on its own) and EXEC (run the procedure as BEGIN name; END; or with CALL). Words in strings, comments and names don’t count. A read-only workspace runs no blocks.</value>
     <comment>Help on PL/SQL blocks</comment>
   </data>
   <data name="PlSql_StoredCode" xml:space="preserve">
@@ -169,7 +169,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="PlSql_Undo" xml:space="preserve">
-    <value>↶ takes a block back like a statement. A block is not redone – run it again in the editor.</value>
+    <value>↶ takes a block back like a statement. A block is not redone – run it again in the editor. Not to be seen afterwards: a dynamic ROLLBACK TO SAVEPOINT to an older savepoint of the workspace – it takes back changes before the block too, and undo still lists them.</value>
     <comment>Help on PL/SQL blocks</comment>
   </data>
   <data name="Agents_Title" xml:space="preserve">
@@ -205,7 +205,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_Hidden" xml:space="preserve">
-    <value>Under “Hidden from agents” in the connection dialog, one pattern per line (*.EMAIL, CUSTOMER.IBAN): those columns are missing entirely when an agent reads a table. A view under another name still shows the value – hide its column as well. As long as a pattern stands there, free queries and scripts stay off on that connection – a query could reach a column without naming it.</value>
+    <value>Under “Hidden from agents” in the connection dialog, one pattern per line (*.EMAIL, CUSTOMER.IBAN): those columns are missing entirely when an agent reads a table. A view under another name or a virtual column computed from it still shows the value – hide its column as well. As long as a pattern stands there, free queries, execution plans and scripts stay off on that connection – a query could reach a column without naming it, and a plan’s estimated rows tell how its values are spread.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_SchemaTitle" xml:space="preserve">
@@ -229,7 +229,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
-    <value>Free queries never run on Production and never with hidden columns; they read whatever the database user may read, the V$ views too. Scripts also run on Production. A function in a query or script runs with the database user’s rights and can write through an autonomous transaction – for Production, use a database user with plain SELECT grants.</value>
+    <value>Free queries never run on Production and never with hidden columns; they read whatever the database user may read, the V$ views too. Scripts also run on Production. Where the database user sees a database link, free queries and scripts stay off – a link may lead to Production. Only links the user sees count: a view of another schema over that schema’s own link still reads through it, which only a database user with SELECT grants on just the data meant for agents rules out. A function in a query or script runs with the database user’s rights and can write through an autonomous transaction – for Production, use a database user with plain SELECT grants.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_DiagnosisTitle" xml:space="preserve">
@@ -241,7 +241,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
-    <value>An agent reads the statements of the app you attached on the App statements page only with their own switch under Settings › Agents – independent of any connection’s release, also for an app on a database agents otherwise do not see. Without string literals and comments (numbers stay), errors only as their ORA code.</value>
+    <value>An agent reads the statements of the app you attached on the App statements page only with their own switch under Settings › Agents – independent of any connection’s release, also for an app on a database agents otherwise do not see. Without string literals and comments, errors only as their ORA code; numbers stay unless the connection the app was recorded on hides columns from agents.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_WindowTitle" xml:space="preserve">

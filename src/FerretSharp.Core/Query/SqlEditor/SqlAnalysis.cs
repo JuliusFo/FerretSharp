@@ -81,6 +81,7 @@ public sealed record SqlStatementInfo(
         SqlStatementKind.PlSqlObject => QueryText.SqlRejectPlSqlObject,
         SqlStatementKind.SystemTrigger => QueryText.SqlRejectSystemTrigger,
         SqlStatementKind.PlSql when BlockProblem is { ClosingCommit: true } => QueryText.SqlRejectClosingCommit,
+        SqlStatementKind.PlSql when BlockProblem is { Word: SqlPlSql.AutonomousTransaction } => QueryText.SqlRejectAutonomousBlock,
         SqlStatementKind.PlSql when BlockProblem is { } problem => TextFormat.Format(QueryText.SqlRejectBlockEndsTransaction, problem.Word),
         SqlStatementKind.PlSql => null,
         SqlStatementKind.Call when FirstWord == "CALL" => null,

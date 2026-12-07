@@ -47,10 +47,26 @@ public sealed partial class AgentToolbox(
             c.Profile.AgentAccess, c.Schema is not null, c.ServerVersion, c.Mapping?.MappedEntityCount)
         {
             Production = c.Profile.IsProduction,
-            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? RunSelectRefusal(c.Profile) is null : null,
+            RunSelect = c.Profile.AgentAccess >= AgentAccess.Data ? RunSelectRefusal(c.Profile) is null && KnownLinks(c.Schema, c.Profile) != true : null,
             HiddenColumnPatterns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns).Count is > 0 and var n ? n : null,
             ActInWindow = c.Profile.AgentUi ? true : null,
         })];
+
+    /// <summary>
+    /// The name of the open, released connection <paramref name="connection"/> names, or null (review 3.75.0, A12): the log file
+    /// names a connection the user has, never the agent's text – an agent might put a value it read there.
+    /// </summary>
+    public string? ConnectionName(string? connection)
+    {
+        try
+        {
+            return Resolve(connection).Connection.Profile.Name;
+        }
+        catch (AgentException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// The released connection named <paramref name="connection"/> (its name, case ignored, or its id) with its schema loaded.

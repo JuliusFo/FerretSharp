@@ -909,7 +909,7 @@
     <comment>Checkbox in the table designer (WP-26)</comment>
   </data>
   <data name="Audit_DesignerUnread" xml:space="preserve">
-    <value>The table's audit table and trigger could not be read, so the audit box is locked.</value>
+    <value>The table’s audit table and trigger could not be read, so the audit box is locked.</value>
     <comment>Audit tab of the table designer when reading the audit objects failed (e.g. connection lost); "Reload" follows</comment>
   </data>
   <data name="Audit_DesignerUnreadWarning" xml:space="preserve">
@@ -1339,7 +1339,7 @@
     <comment>{0}: rows read so far; {1}: level; {2}: levels in all; {3}: table</comment>
   </data>
   <data name="Records_LevelsTitle" xml:space="preserve">
-    <value>How far opening and the "+" handles go: 2 also brings the children of the children and their parents. Going up never turns down again, so no siblings come in. Each level reads once per relationship.</value>
+    <value>How far opening and the “+” handles go: 2 also brings the children of the children and their parents. Going up never turns down again, so no siblings come in. Each level reads once per relationship.</value>
   </data>
   <data name="Columns_PickTitle" xml:space="preserve">
     <value>Click, Ctrl+click or Shift+click picks columns; the right-click menu writes the ALTER TABLE that adds them elsewhere.</value>
@@ -1504,27 +1504,27 @@
     <comment>Link: take the suggested tablespace</comment>
   </data>
   <data name="Tablespace_SuggestTableIndexesOne" xml:space="preserve">
-    <value>Suggestion: {1} – where the table's index lies</value>
+    <value>Suggestion: {1} – where the table’s index lies</value>
     <comment>{1}: tablespace</comment>
   </data>
   <data name="Tablespace_SuggestTableIndexesOther" xml:space="preserve">
-    <value>Suggestion: {1} – where {2} of the table's {0} indexes lie</value>
+    <value>Suggestion: {1} – where {2} of the table’s {0} indexes lie</value>
     <comment>{0}: indexes counted, {1}: tablespace, {2}: indexes in it</comment>
   </data>
   <data name="Tablespace_SuggestSchemaIndexesOne" xml:space="preserve">
-    <value>Suggestion: {1} – where the schema's index lies</value>
+    <value>Suggestion: {1} – where the schema’s index lies</value>
     <comment>{1}: tablespace</comment>
   </data>
   <data name="Tablespace_SuggestSchemaIndexesOther" xml:space="preserve">
-    <value>Suggestion: {1} – where {2} of the schema's {0} indexes lie</value>
+    <value>Suggestion: {1} – where {2} of the schema’s {0} indexes lie</value>
     <comment>{0}: indexes counted, {1}: tablespace, {2}: indexes in it</comment>
   </data>
   <data name="Tablespace_SuggestSchemaTablesOne" xml:space="preserve">
-    <value>Suggestion: {1} – where the schema's table lies</value>
+    <value>Suggestion: {1} – where the schema’s table lies</value>
     <comment>{1}: tablespace</comment>
   </data>
   <data name="Tablespace_SuggestSchemaTablesOther" xml:space="preserve">
-    <value>Suggestion: {1} – where {2} of the schema's {0} tables lie</value>
+    <value>Suggestion: {1} – where {2} of the schema’s {0} tables lie</value>
     <comment>{0}: tables counted, {1}: tablespace, {2}: tables in it</comment>
   </data>
   <data name="Indexes_AscendingTitle" xml:space="preserve">
@@ -1544,7 +1544,7 @@
     <comment>{0}: index name, {1}: foreign key</comment>
   </data>
   <data name="Audit_TablespaceUnknown" xml:space="preserve">
-    <value>The table's tablespace could not be read – the new audit table goes into the schema's default tablespace.</value>
+    <value>The table’s tablespace could not be read – the new audit table goes into the schema’s default tablespace.</value>
     <comment>Designer: reading the tablespaces failed, a new audit table is planned</comment>
   </data>
   <data name="ObjectMenu_Open" xml:space="preserve">
@@ -1692,7 +1692,7 @@
     <comment>Caption of the tab with the schema's synonyms (WP-68)</comment>
   </data>
   <data name="SynonymList_Loading" xml:space="preserve">
-    <value>Loading the schema's synonyms …</value>
+    <value>Loading the schema’s synonyms …</value>
   </data>
   <data name="SynonymList_Heading" xml:space="preserve">
     <value>Private synonyms of {0}</value>
@@ -1714,7 +1714,7 @@
     <value>Public synonyms are not listed – there are often thousands. Each object shows its own in the view Synonyms.</value>
   </data>
   <data name="SynonymList_OtherSchema" xml:space="preserve">
-    <value>For a schema other than the login user's, Oracle lists only synonyms whose target you may read: those leading nowhere are missing here.</value>
+    <value>For a schema other than the login user’s, Oracle lists only synonyms whose target you may read: those leading nowhere are missing here.</value>
   </data>
   <data name="SynonymState_Ok" xml:space="preserve">
     <value>ok</value>
@@ -1723,7 +1723,7 @@
     <value>target missing</value>
   </data>
   <data name="SynonymState_MissingTitle" xml:space="preserve">
-    <value>The target was dropped, its owner is gone, or it would lie in the login user's own schema.</value>
+    <value>The target was dropped, its owner is gone, or it would lie in the login user’s own schema.</value>
   </data>
   <data name="SynonymState_MissingOrNoAccess" xml:space="preserve">
     <value>missing or no access</value>
@@ -1869,11 +1869,11 @@
     <comment>Note before revoking REFERENCES (WP-71)</comment>
   </data>
   <data name="Grants_HintNoPrivilege" xml:space="preserve">
-    <value>Granting on another schema's object takes the privilege WITH GRANT OPTION or the system privilege GRANT ANY OBJECT PRIVILEGE.</value>
+    <value>Granting on another schema’s object takes the privilege WITH GRANT OPTION or the system privilege GRANT ANY OBJECT PRIVILEGE.</value>
     <comment>After ORA-01031 (WP-71)</comment>
   </data>
   <data name="Grants_HintViewGrantOption" xml:space="preserve">
-    <value>The view's owner needs the privileges on the tables behind it WITH GRANT OPTION.</value>
+    <value>The view’s owner needs the privileges on the tables behind it WITH GRANT OPTION.</value>
     <comment>After ORA-01720 (WP-71)</comment>
   </data>
   <data name="Grants_HintOtherGrantor" xml:space="preserve">
@@ -1889,7 +1889,7 @@
     <comment>After ORA-01926 (WP-71)</comment>
   </data>
   <data name="Grants_OtherSchema" xml:space="preserve">
-    <value>On another schema's objects Oracle shows only the privileges your session takes part in: its own, those of its roles and of PUBLIC, and those it granted.</value>
+    <value>On another schema’s objects Oracle shows only the privileges your session takes part in: its own, those of its roles and of PUBLIC, and those it granted.</value>
     <comment>Note in the views of privileges (WP-71)</comment>
   </data>
   <data name="Grants_RolesNote" xml:space="preserve">
@@ -1949,7 +1949,7 @@
     <comment>Tooltip (WP-71)</comment>
   </data>
   <data name="GrantList_ColumnsInView" xml:space="preserve">
-    <value>Privileges on single columns: in the object's view Privileges.</value>
+    <value>Privileges on single columns: in the object’s view Privileges.</value>
     <comment>Note in the grant draft of the list (WP-71)</comment>
   </data>
   <data name="Grants_GrantableYes" xml:space="preserve">
@@ -1961,7 +1961,7 @@
     <comment>Problem before revoking someone else's grant (review of WP-71): {0} grantee, {1} privilege, {2} grantor</comment>
   </data>
   <data name="Grants_CreateSynonym" xml:space="preserve">
-    <value>Also create a synonym in {0}'s schema</value>
+    <value>Also create a synonym in {0}’s schema</value>
     <comment>Checkbox in the grant draft: {0} grantee</comment>
   </data>
   <data name="Grants_CreateSynonymTitle" xml:space="preserve">
@@ -1973,7 +1973,7 @@
     <comment>Note in the grant draft</comment>
   </data>
   <data name="Grants_SynonymNeedsPrivilege" xml:space="preserve">
-    <value>The privilege is granted, the synonym is not: creating it in {0}'s schema takes the privilege {1}. Copy the CREATE SYNONYM or open it in the SQL editor and let {0} run it – CREATE SYNONYM is enough there.</value>
+    <value>The privilege is granted, the synonym is not: creating it in {0}’s schema takes the privilege {1}. Copy the CREATE SYNONYM or open it in the SQL editor and let {0} run it – CREATE SYNONYM is enough there.</value>
     <comment>After ORA-01031 on the synonym of a grant: {0} grantee, {1} privilege</comment>
   </data>
   <data name="Grants_SynonymNameTaken" xml:space="preserve">
@@ -2081,10 +2081,10 @@
     <value>Choose at least one column (click a table in the diagram) – then LINQ and SQL appear here.</value>
   </data>
   <data name="Query_LoadingColumns" xml:space="preserve">
-    <value>Loading the columns of the query's tables …</value>
+    <value>Loading the columns of the query’s tables …</value>
   </data>
   <data name="Query_ColumnsFailed" xml:space="preserve">
-    <value>The columns of the query's tables could not be read.</value>
+    <value>The columns of the query’s tables could not be read.</value>
     <comment>In the side panel of a query built in the relationship diagram; the error itself was shown before</comment>
   </data>
   <data name="Query_OutputLinq" xml:space="preserve">
@@ -2243,7 +2243,7 @@
     <comment>Small marker in the picker button: the table was suggested, not chosen</comment>
   </data>
   <data name="TablePicker_SuggestedTitle" xml:space="preserve">
-    <value>Suggested from the column's name or a relationship without constraint – pick a table to choose another</value>
+    <value>Suggested from the column’s name or a relationship without constraint – pick a table to choose another</value>
   </data>
   <data name="TablePicker_Search" xml:space="preserve">
     <value>Search tables, also by C# name</value>

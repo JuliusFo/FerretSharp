@@ -890,7 +890,7 @@
     <comment>{0}: connection name</comment>
   </data>
   <data name="Link_AddressDiffers" xml:space="preserve">
-    <value>Found by name only: the link's connection is at {0}, none of yours is. Check that this is the same database.</value>
+    <value>Found by name only: the link’s connection is at {0}, none of yours is. Check that this is the same database.</value>
     <comment>{0}: address from the link (host:port/service)</comment>
   </data>
   <data name="Link_Open" xml:space="preserve">
@@ -917,7 +917,7 @@
     <comment>{0} connection name in the link, {1} its address, {2} the chosen connection</comment>
   </data>
   <data name="Link_TableMissing" xml:space="preserve">
-    <value>The link's table {0} does not exist in schema {1}.</value>
+    <value>The link’s table {0} does not exist in schema {1}.</value>
     <comment>{0}: table name; {1}: schema name</comment>
   </data>
   <data name="Link_Copied" xml:space="preserve">
@@ -955,6 +955,12 @@
   </data>
   <data name="Dialogs_ResetSessionTitle" xml:space="preserve">
     <value>Disconnect session?</value>
+  </data>
+  <data name="Dialogs_ExitRunTitle" xml:space="preserve">
+    <value>A schema run is in progress</value>
+  </data>
+  <data name="Dialogs_ExitRunText" xml:space="preserve">
+    <value>A rollout or a DDL run is executing statements. Quitting now would stop it in the middle of a statement, and it would stay unclear which targets got the change. Wait until it has finished, or cancel it in its dialog, then quit.</value>
   </data>
   <data name="Dialogs_ExitExportsTitle" xml:space="preserve">
     <value>Exports are still running</value>
@@ -1074,7 +1080,7 @@
     <value>Connections without a group</value>
   </data>
   <data name="WorkClone_Hint" xml:space="preserve">
-    <value>The clone you develop in, for all connections of this group. Uses in the code open there (same path as in the connection's linked clone); without one, in the linked clone.</value>
+    <value>The clone you develop in, for all connections of this group. Uses in the code open there (same path as in the connection’s linked clone); without one, in the linked clone.</value>
   </data>
   <data name="WorkClone_None" xml:space="preserve">
     <value>None – use the linked clone</value>
@@ -1095,7 +1101,7 @@
     <value>The work clone applies from now on, but could not be saved – it is lost on quitting.</value>
   </data>
   <data name="WorkClone_ProjectMissing" xml:space="preserve">
-    <value>does not contain the connection's C# project at the same path</value>
+    <value>does not contain the connection’s C# project at the same path</value>
   </data>
   <data name="WorkClone_LinkedNotInRepository" xml:space="preserve">
     <value>the linked project is not in a Git working copy: paths cannot be matched</value>
@@ -1228,18 +1234,18 @@
     <value>Views cannot be compared with an earlier state – compare their tables.</value>
   </data>
   <data name="DataDiff_StartedEmpty" xml:space="preserve">
-    <value>Start point set ({0:g}). Add the tables to compare in the tab "Data diff" or with "Compare this tab" in a tab's menu.</value>
+    <value>Start point set ({0:g}). Add the tables to compare in the tab “Data diff” or with “Compare this tab” in a tab’s menu.</value>
     <comment>{0} = time of the start point</comment>
   </data>
   <data name="DataDiff_Started" xml:space="preserve">
-    <value>Start point set ({0:g}) for {1}. "Compare" shows what changed since.</value>
+    <value>Start point set ({0:g}) for {1}. “Compare” shows what changed since.</value>
     <comment>{0} = time of the start point, {1} = table names</comment>
   </data>
   <data name="DataDiff_NoStartPoint" xml:space="preserve">
     <value>No start point set</value>
   </data>
   <data name="DataDiff_AlreadyRunning" xml:space="preserve">
-    <value>A comparison is running – wait for it or cancel it in the tab "Data diff".</value>
+    <value>A comparison is running – wait for it or cancel it in the tab “Data diff”.</value>
   </data>
   <data name="DataDiff_Cancelled" xml:space="preserve">
     <value>Cancelled.</value>
@@ -1257,14 +1263,14 @@
     <comment>Tab menu item (WP-44)</comment>
   </data>
   <data name="DataDiff_CompareTabTitle" xml:space="preserve">
-    <value>Compares the tab's table with its filter against the workspace's start point and adds it to the data diff</value>
+    <value>Compares the tab’s table with its filter against the workspace’s start point and adds it to the data diff</value>
   </data>
   <data name="DataDiff_ChipTitle" xml:space="preserve">
     <value>Data diff since {0:g} – click to compare</value>
     <comment>{0} = time of the start point</comment>
   </data>
   <data name="DataDiff_CompareTitle" xml:space="preserve">
-    <value>Compares the committed state of the tables now with the start point – in a session of its own, never with the workspace's uncommitted changes</value>
+    <value>Compares the committed state of the tables now with the start point – in a session of its own, never with the workspace’s uncommitted changes</value>
   </data>
   <data name="DataDiff_CompareSince" xml:space="preserve">
     <value>Compare (since {0})</value>
@@ -1289,7 +1295,7 @@
     <comment>Button/menu item: sets the start point of the data diff</comment>
   </data>
   <data name="DataDiff_StartTitle" xml:space="preserve">
-    <value>Remembers the database's state now (its SCN); later "Compare" shows which rows changed since – also those changed by other sessions or apps</value>
+    <value>Remembers the database’s state now (its SCN); later “Compare” shows which rows changed since – also those changed by other sessions or apps</value>
   </data>
   <data name="DataDiff_ScnTitle" xml:space="preserve">
     <value>SCN {0}</value>
@@ -1306,7 +1312,7 @@
     <value>Disconnect read session</value>
   </data>
   <data name="DataDiff_ResetReadsTitle" xml:space="preserve">
-    <value>The read does not end (silent VPN?): give up the read session the diff reads on. The workspace's session and its changes stay.</value>
+    <value>The read does not end (silent VPN?): give up the read session the diff reads on. The workspace’s session and its changes stay.</value>
   </data>
   <data name="DataDiff_Compare" xml:space="preserve">
     <value>Compare</value>
@@ -1323,13 +1329,13 @@
     <value>A table of the schema to compare as a whole – Enter adds and compares it</value>
   </data>
   <data name="DataDiff_Explain" xml:space="preserve">
-    <value>A start point remembers the database's state now. "Compare" then shows which rows of the chosen tables are new, changed or deleted since – whoever changed them. Over the line come only the rows that differ.</value>
+    <value>A start point remembers the database’s state now. “Compare” then shows which rows of the chosen tables are new, changed or deleted since – whoever changed them. Over the line come only the rows that differ.</value>
   </data>
   <data name="DataDiff_NoTables" xml:space="preserve">
     <value>No tables to compare</value>
   </data>
   <data name="DataDiff_NoTablesText" xml:space="preserve">
-    <value>Add a table with "+ Table" above, or use "Compare this tab" in a table tab's menu.</value>
+    <value>Add a table with “+ Table” above, or use “Compare this tab” in a table tab’s menu.</value>
   </data>
   <data name="DataDiff_Tables" xml:space="preserve">
     <value>Compared tables</value>
@@ -1347,7 +1353,7 @@
     <value>No row of the filter differs from the start point.</value>
   </data>
   <data name="DataDiff_NotComparedYet" xml:space="preserve">
-    <value>Not compared yet – "Compare" reads what changed since the start point.</value>
+    <value>Not compared yet – “Compare” reads what changed since the start point.</value>
   </data>
   <data name="DataDiff_Reading" xml:space="preserve">
     <value>Comparing {0} …</value>
@@ -1380,7 +1386,7 @@
     <value>Shows the key and the columns that differ in a changed row</value>
   </data>
   <data name="DataDiff_Truncated" xml:space="preserve">
-    <value>More than {0:N0} rows differ – only the first are shown. Narrow the filter of the table ("Compare this tab").</value>
+    <value>More than {0:N0} rows differ – only the first are shown. Narrow the filter of the table (“Compare this tab”).</value>
     <comment>{0} = limit of rows</comment>
   </data>
   <data name="DataDiff_Omitted" xml:space="preserve">
@@ -1427,7 +1433,7 @@
     <value>Start point from…</value>
   </data>
   <data name="DataDiff_StartAtTitle" xml:space="preserve">
-    <value>The start point lies at a time you choose before now – as far back as the database's undo reaches.</value>
+    <value>The start point lies at a time you choose before now – as far back as the database’s undo reaches.</value>
   </data>
   <data name="DataDiff_OpenAtStart" xml:space="preserve">
     <value>State at start point</value>
@@ -1440,7 +1446,7 @@
     <comment>{0}: the start point in time; {1}: number of rows chosen</comment>
   </data>
   <data name="DataDiff_RestoreTitle" xml:space="preserve">
-    <value>The ticked rows become pending changes of the table's tab: a deleted row is inserted again, a changed one gets its old values, an added one is deleted. Nothing is written until you write.</value>
+    <value>The ticked rows become pending changes of the table’s tab: a deleted row is inserted again, a changed one gets its old values, an added one is deleted. Nothing is written until you write.</value>
   </data>
   <data name="DataDiff_PickRows" xml:space="preserve">
     <value>Tick the rows to set back first.</value>
@@ -1484,13 +1490,13 @@
     <comment>{0}: number of rows</comment>
   </data>
   <data name="Restore_StructureChanged" xml:space="preserve">
-    <value>The table's tab works with another version of its columns. Write or discard its changes and reload it first.</value>
+    <value>The table’s tab works with another version of its columns. Write or discard its changes and reload it first.</value>
   </data>
   <data name="TimeTravel_Menu" xml:space="preserve">
     <value>Time travel…</value>
   </data>
   <data name="TimeTravel_MenuTitle" xml:space="preserve">
-    <value>The table as it was at a time you choose, with this tab's filter – read only, in a tab of its own.</value>
+    <value>The table as it was at a time you choose, with this tab’s filter – read only, in a tab of its own.</value>
   </data>
   <data name="TimePoint_TravelTitle" xml:space="preserve">
     <value>Time travel</value>
@@ -1516,15 +1522,15 @@
     <value>Date and time</value>
   </data>
   <data name="TimePoint_UndoReach" xml:space="preserve">
-    <value>The database's undo reaches back to about {0:t} – earlier states may be gone.</value>
+    <value>The database’s undo reaches back to about {0:t} – earlier states may be gone.</value>
     <comment>{0}: the earliest time the undo reaches</comment>
   </data>
   <data name="TimePoint_BeforeUndo" xml:space="preserve">
-    <value>Before {0:t}: the database's undo probably no longer reaches back so far.</value>
+    <value>Before {0:t}: the database’s undo probably no longer reaches back so far.</value>
     <comment>{0}: the earliest time the undo reaches</comment>
   </data>
   <data name="TimePoint_BeyondUndo" xml:space="preserve">
-    <value>Probably beyond the database's undo</value>
+    <value>Probably beyond the database’s undo</value>
   </data>
   <data name="TimePoint_Open" xml:space="preserve">
     <value>Open</value>
@@ -1681,10 +1687,6 @@
   <data name="Agents_NoCalls" xml:space="preserve">
     <value>No agent has asked anything yet.</value>
   </data>
-  <data name="Agents_Took" xml:space="preserve">
-    <value>{0} ms</value>
-    <comment>{0} milliseconds a call took</comment>
-  </data>
   <data name="Agents_Status" xml:space="preserve">
     <value>{0} · {1}</value>
     <comment>Status bar chip of the MCP server: {0} agents connected now, {1} calls in this run</comment>
@@ -1700,18 +1702,18 @@
     <comment>{0}: the table; {1}: the connection</comment>
   </data>
   <data name="Agent_OpenedSql" xml:space="preserve">
-    <value>An agent put SQL into the new tab "{1}" in {0} – nothing ran.</value>
+    <value>An agent put SQL into the new tab “{1}” in {0} – nothing ran.</value>
     <comment>{0}: the connection; {1}: the title of the new tab</comment>
   </data>
   <data name="AgentProposal_Title" xml:space="preserve">
     <value>Changes proposed by an agent</value>
   </data>
   <data name="AgentProposal_Intro" xml:space="preserve">
-    <value>An agent proposes these changes to {0} in the workspace {1} of {2}. Accepted, they become pending changes of the table's tab – nothing is written until you write and commit.</value>
+    <value>An agent proposes these changes to {0} in the workspace {1} of {2}. Accepted, they become pending changes of the table’s tab – nothing is written until you write and commit.</value>
     <comment>{0}: the table; {1}: the workspace; {2}: the connection</comment>
   </data>
   <data name="AgentProposal_Reason" xml:space="preserve">
-    <value>The agent's reason, in its own words:</value>
+    <value>The agent’s reason, in its own words:</value>
   </data>
   <data name="AgentProposal_Accept" xml:space="preserve">
     <value>Accept as pending</value>
@@ -1743,14 +1745,14 @@
     <comment>{0}: number of changes; {1}: the table</comment>
   </data>
   <data name="AgentProposal_NotApplied" xml:space="preserve">
-    <value>The agent's proposal was not taken: nothing changed.</value>
+    <value>The agent’s proposal was not taken: nothing changed.</value>
   </data>
   <data name="AgentProposal_RowGone" xml:space="preserve">
     <value>No row with the key {0}.</value>
     <comment>{0}: the key values of the row</comment>
   </data>
   <data name="AgentProposal_Gone" xml:space="preserve">
-    <value>The workspace of the agent's proposal is no longer open: nothing changed.</value>
+    <value>The workspace of the agent’s proposal is no longer open: nothing changed.</value>
   </data>
   <data name="AgentProposal_Busy" xml:space="preserve">
     <value>The workspace is writing right now.</value>
@@ -1765,11 +1767,11 @@
     <value>Agent</value>
   </data>
   <data name="AgentProposal_ReadingLabel" xml:space="preserve">
-    <value>Agent's proposal: {0}</value>
+    <value>Agent’s proposal: {0}</value>
     <comment>{0}: the table</comment>
   </data>
   <data name="AgentProposal_ReadingTitle" xml:space="preserve">
-    <value>Reading the rows of an agent's proposal on the workspace's session</value>
+    <value>Reading the rows of an agent’s proposal on the workspace’s session</value>
   </data>
   <data name="AgentProposal_TookTooLong" xml:space="preserve">
     <value>Reading the rows took longer than {0} s.</value>

@@ -114,6 +114,18 @@ public sealed class AgentUiToolsTests
         Assert.True(Assert.Single(Box.ListConnections()).ActInWindow);
     }
 
+    /// <summary>Review 3.75.0, B2: the tab had its own copy of the narrowing, without the case of every column hidden.</summary>
+    [Fact]
+    public async Task A_table_whose_every_column_is_hidden_opens_no_tab()
+    {
+        await OpenAsync(hidden: "KUNDEN.*");
+
+        var refused = await Assert.ThrowsAsync<AgentException>(() => Box.OpenTabAsync("erp-dev", "KUNDEN", [], [], Ct));
+
+        Assert.Contains("hides every column", refused.Message, StringComparison.Ordinal);
+        await _ui.DidNotReceive().OpenTableAsync(Arg.Any<AgentTableRequest>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task A_proposal_goes_to_the_window_by_the_key_in_its_order_with_enum_members_as_values()
     {

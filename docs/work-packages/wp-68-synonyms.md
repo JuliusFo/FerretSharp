@@ -1,4 +1,4 @@
-# WP-68 Synonyme anlegen und löschen → Release offen
+# WP-68 Synonyme anlegen und löschen → Release 3.57.0
 
 Branch `wp/68-synonyms`, 2026-10-31. Frage eines Kollegen, als Paket eingeplant vom Nutzer am 2026-10-30. Vorher ging das nur über den SQL-Editor (`CREATE`/`DROP [PUBLIC] SYNONYM` laufen dort seit WP-22 als DDL, eigens getestet war es nicht).
 

@@ -111,59 +111,18 @@ public static class FilterPresets
 /// The filter presets in <c>filter-presets.json</c> in the data folder (WP-37). A missing file means none. A broken file
 /// or one of a newer FerretSharp is reported and never overwritten – it holds the user's presets for every table.
 /// </summary>
-public sealed class FilterPresetStore(string filePath)
+public sealed class FilterPresetStore(string filePath) : UserListFile<FilterPreset, FilterPresetStore.Document>(filePath)
 {
-    private const int CurrentVersion = 1;
+    protected override int CurrentVersion => 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    protected override string ListName => CoreText.ListNameFilterPresets;
 
-    public string FilePath => filePath;
+    protected override IReadOnlyList<FilterPreset> EntriesOf(Document document) => [.. document.Presets!.OfType<FilterPreset>()];
 
-    /// <exception cref="IOException">The file is broken, unreadable or of a newer version.</exception>
-    public async Task<IReadOnlyList<FilterPreset>> LoadAsync(CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            var read = await ReadAsync(cancellationToken);
-            return read.State switch
-            {
-                JsonFileState.Missing or JsonFileState.Empty => [],
-                JsonFileState.Ok => read.Document!.Presets!.OfType<FilterPreset>().ToList(),
-                _ => throw Problem(read),
-            };
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <exception cref="IOException">The file on disk is broken or of a newer version (it is kept), or cannot be written.</exception>
-    public async Task SaveAsync(IReadOnlyList<FilterPreset> presets, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            var read = await ReadAsync(cancellationToken);
-            if (read.State is JsonFileState.Broken or JsonFileState.Newer)
-            {
-                throw Problem(read, saving: true);
-            }
-
-            await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, presets), JsonFiles.Options, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private Task<JsonFileRead<Document>> ReadAsync(CancellationToken cancellationToken) =>
-        VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken, normalize: Normalize);
+    protected override Document DocumentOf(IReadOnlyList<FilterPreset> entries) => new(CurrentVersion, entries);
 
     /// <summary>Entries edited by hand: presets without name or table are left out, lists set to null become empty.</summary>
-    private static Document Normalize(Document document) => document with
+    protected override Document Normalize(Document document) => document with
     {
         Presets = (document.Presets ?? [])
             .Where(p => p is { Name: not null, Table: not null })
@@ -175,12 +134,6 @@ public sealed class FilterPresetStore(string filePath)
             .ToList(),
     };
 
-    private IOException Problem(JsonFileRead<Document> read, bool saving = false) => read.State switch
-    {
-        JsonFileState.Newer => new IOException(TextFormat.Format(saving ? CoreText.FileFromNewerVersionNotOverwritten : CoreText.FileFromNewerVersion, filePath, read.Version)),
-        JsonFileState.Broken => new IOException(TextFormat.Format(saving ? QueryText.PresetFileInvalidNotOverwritten : QueryText.PresetFileInvalid, filePath, read.Error!.Message), read.Error),
-        _ => new IOException(TextFormat.Format(QueryText.PresetFileUnreadable, filePath, read.Error?.Message), read.Error),
-    };
-
-    private sealed record Document(int Version, IReadOnlyList<FilterPreset?>? Presets);
+    /// <summary>The file format (<c>filter-presets.json</c>).</summary>
+    public sealed record Document(int Version, IReadOnlyList<FilterPreset?>? Presets);
 }

@@ -18,6 +18,12 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// <summary>Passwords entered with "save" that wait for a connection to work with them (review 3.31.0, A11).</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _saveWhenConnected = new();
 
+    /// <summary>
+    /// One write of the file at a time, each computed from the list as it is after the one before (review 3.75.0, A18): the
+    /// code index saves a solution in the background while the user saves a connection – the last write dropped the first.
+    /// </summary>
+    private readonly SemaphoreSlim _writes = new(1, 1);
+
     /// <summary>Raised after the list changed (load, save, delete).</summary>
     public event Action? Changed;
 
@@ -140,13 +146,16 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             throw new ArgumentException("The same connection id is saved twice.");
         }
 
-        RefuseWithoutFile();
-        var list = _environments.With(environments ?? []);
-        var updated = _profiles.Where(p => !ids.Contains(p.Id)).Concat(profiles).ToList();
-        await store.SaveAsync(new ConnectionsFile(updated, list.All), cancellationToken);
+        await WriteAsync(async () =>
+        {
+            RefuseWithoutFile();
+            var list = _environments.With(environments ?? []);
+            var updated = _profiles.Where(p => !ids.Contains(p.Id)).Concat(profiles).ToList();
+            await store.SaveAsync(new ConnectionsFile(updated, list.All), cancellationToken);
 
-        _environments = list;
-        _profiles = Sort(updated);
+            _environments = list;
+            _profiles = Sort(updated);
+        }, cancellationToken);
         Changed?.Invoke();
     }
 
@@ -159,6 +168,12 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             throw new ArgumentException(string.Join(" ", errors.Values), nameof(profile));
         }
 
+        await WriteAsync(() => SaveCoreAsync(profile, newPassword, cancellationToken), cancellationToken);
+        Changed?.Invoke();
+    }
+
+    private async Task SaveCoreAsync(ConnectionProfile profile, string? newPassword, CancellationToken cancellationToken)
+    {
         RefuseWithoutFile();
         var updated = _profiles.Where(p => p.Id != profile.Id).Append(profile).ToList();
         await store.SaveAsync(new ConnectionsFile(updated, _environments.All), cancellationToken);
@@ -170,36 +185,59 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         }
 
         _profiles = Sort(updated);
-        Changed?.Invoke();
+    }
+
+    /// <summary>Changes one profile as it is when its turn comes (not as read before the wait); one that is gone is left alone.</summary>
+    private async Task UpdateOneAsync(Guid profileId, Func<ConnectionProfile, ConnectionProfile?> change, CancellationToken cancellationToken)
+    {
+        var changed = false;
+        await WriteAsync(async () =>
+        {
+            if (_profiles.FirstOrDefault(p => p.Id == profileId) is { } profile && change(profile) is { } updated)
+            {
+                await SaveCoreAsync(updated, null, cancellationToken);
+                changed = true;
+            }
+        }, cancellationToken);
+        if (changed)
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task WriteAsync(Func<Task> write, CancellationToken cancellationToken)
+    {
+        await _writes.WaitAsync(cancellationToken);
+        try
+        {
+            await write();
+        }
+        finally
+        {
+            _writes.Release();
+        }
     }
 
     /// <summary>Remembers where a DDL script of this connection was saved (WP-23); a profile that is gone is left alone.</summary>
-    public async Task SetScriptFolderAsync(Guid profileId, string folder, CancellationToken cancellationToken)
-    {
-        if (_profiles.FirstOrDefault(p => p.Id == profileId) is { } profile && profile.ScriptFolder != folder)
-        {
-            await SaveAsync(profile with { ScriptFolder = folder }, null, cancellationToken);
-        }
-    }
+    public Task SetScriptFolderAsync(Guid profileId, string folder, CancellationToken cancellationToken) =>
+        UpdateOneAsync(profileId, p => p.ScriptFolder == folder ? null : p with { ScriptFolder = folder }, cancellationToken);
 
     /// <summary>Remembers the solution of the code usage index (WP-40); a profile that is gone is left alone.</summary>
-    public async Task SetCodeSolutionAsync(Guid profileId, string? solution, CancellationToken cancellationToken)
-    {
-        if (_profiles.FirstOrDefault(p => p.Id == profileId) is { } profile && profile.CodeSolution != solution)
-        {
-            await SaveAsync(profile with { CodeSolution = solution }, null, cancellationToken);
-        }
-    }
+    public Task SetCodeSolutionAsync(Guid profileId, string? solution, CancellationToken cancellationToken) =>
+        UpdateOneAsync(profileId, p => p.CodeSolution == solution ? null : p with { CodeSolution = solution }, cancellationToken);
 
     public async Task DeleteAsync(Guid profileId, CancellationToken cancellationToken)
     {
-        RefuseWithoutFile();
-        var updated = _profiles.Where(p => p.Id != profileId).ToList();
-        await store.SaveAsync(new ConnectionsFile(updated, _environments.All), cancellationToken);
-        secrets.DeletePassword(profileId);
-        _sessionPasswords.TryRemove(profileId, out _);
+        await WriteAsync(async () =>
+        {
+            RefuseWithoutFile();
+            var updated = _profiles.Where(p => p.Id != profileId).ToList();
+            await store.SaveAsync(new ConnectionsFile(updated, _environments.All), cancellationToken);
+            secrets.DeletePassword(profileId);
+            _sessionPasswords.TryRemove(profileId, out _);
 
-        _profiles = updated;
+            _profiles = updated;
+        }, cancellationToken);
         Changed?.Invoke();
     }
 
@@ -226,18 +264,21 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     public async Task SaveEnvironmentsAsync(IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(environments);
-        var problems = ConnectionEnvironments.Problems(environments, _profiles.Select(p => p.Kind));
-        if (problems.Count > 0)
+        await WriteAsync(async () =>
         {
-            throw new ArgumentException(string.Join(" ", problems));
-        }
+            var problems = ConnectionEnvironments.Problems(environments, _profiles.Select(p => p.Kind));
+            if (problems.Count > 0)
+            {
+                throw new ArgumentException(string.Join(" ", problems));
+            }
 
-        RefuseWithoutFile();
-        var list = ConnectionEnvironments.From(environments);
-        await store.SaveAsync(new ConnectionsFile(_profiles, list.All), cancellationToken);
+            RefuseWithoutFile();
+            var list = ConnectionEnvironments.From(environments);
+            await store.SaveAsync(new ConnectionsFile(_profiles, list.All), cancellationToken);
 
-        _environments = list;
-        _profiles = Sort(_profiles);
+            _environments = list;
+            _profiles = Sort(_profiles);
+        }, cancellationToken);
         Changed?.Invoke();
     }
 

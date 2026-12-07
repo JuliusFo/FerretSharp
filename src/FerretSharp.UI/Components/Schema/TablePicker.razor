@@ -8,7 +8,7 @@
 @using FerretSharp.Core.Schema
 
 <MenuButton @ref="_button" Class="@(Class ?? $"field table-pick{(Suggested ? " suggested" : "")}")" OpenClass="open" Title="@ButtonTitle" AriaLabel="@AriaLabel"
-            Disabled="Disabled" BelowButton="true" Width="380" EstimatedHeight="340" KeyNavigation="true" OnOpening="Opening">
+            BelowButton="true" Width="380" EstimatedHeight="340" KeyNavigation="true" OnOpening="Opening">
     <Label>
         @if (ButtonContent is not null)
         {
@@ -98,9 +98,6 @@
 
     [Parameter]
     public string? AriaLabel { get; set; }
-
-    [Parameter]
-    public bool Disabled { get; set; }
 
     /// <summary>The button's class; null: the field look (with "suggested").</summary>
     [Parameter]

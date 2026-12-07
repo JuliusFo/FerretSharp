@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using FerretSharp.Core.AppTrace;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Settings;
 using FerretSharp.Testing;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -281,6 +282,24 @@ public sealed class AppTraceServiceTests : IAsyncDisposable
         await _service.AttachAsync(Worker);
 
         Assert.Equal((null, StatementSort.Count, true), (_service.OriginFilter, _service.Sort, _service.ShowTooling));
+    }
+
+    /// <summary>
+    /// Review of R10, #1: the agents' view of the recording says whether the app's saved connection hides columns – also when
+    /// it is not open in FerretSharp (attaching needs no open connection), so app_statements masks numbers there too.
+    /// </summary>
+    [Theory]
+    [InlineData("*.IBAN", true)]
+    [InlineData(null, false)]
+    public async Task The_agents_learn_whether_the_app_s_saved_connection_hides_columns(string? hidden, bool hides)
+    {
+        await _connections.SaveAsync(Profile("ERP Test", environment: "erp-test") with { AgentHiddenColumns = hidden }, "pw", Ct);
+        using var folder = new TestFolder();
+        var agents = new AgentAppTrace(_service, new AppSettingsService(new SettingsStore(folder.Combine("settings.json")), new AppSettings()));
+
+        await _service.AttachAsync(ErpApi);
+
+        Assert.Equal(hides, agents.Recording?.HidesColumns);
     }
 
     private sealed class FakeTraceSource : IAppTraceSource

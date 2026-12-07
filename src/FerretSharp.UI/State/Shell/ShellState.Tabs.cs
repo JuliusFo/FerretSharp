@@ -271,11 +271,19 @@ public sealed partial class ShellState
     /// the file and named after it. Nothing runs. A tab of the active workspace already linked to the same file is shown
     /// instead of a second one.
     /// </summary>
-    public SqlTab? OpenScript(Core.Scripts.ScriptRoot root, string path, Core.Scripts.ScriptDocument document)
+    public SqlTab? OpenScript(Core.Scripts.ScriptRoot root, string path, Core.Scripts.ScriptDocument document) =>
+        ActiveWorkspace is { } workspace ? OpenScriptIn(workspace.WorkspaceId, root, path, document) : null;
+
+    /// <summary>
+    /// <see cref="OpenScript"/> in the workspace that was active when the user chose the script (review 3.75.0, A16): the file
+    /// is read in between, and a switch meanwhile would open it – and F5 run it – against the other connection. Null if the
+    /// workspace is gone.
+    /// </summary>
+    public SqlTab? OpenScriptIn(Guid workspaceId, Core.Scripts.ScriptRoot root, string path, Core.Scripts.ScriptDocument document)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(document);
-        if (ActiveWorkspace is not { } workspace)
+        if (FindWorkspace(workspaceId) is not { } workspace)
         {
             return null;
         }

@@ -43,13 +43,17 @@ public sealed class SqlPlSqlTests
     [InlineData("BEGIN COMMIT; INSERT INTO t VALUES (1); END;", "COMMIT")]
     [InlineData("BEGIN $IF TRUE $THEN NULL; $END COMMIT; NULL; END;", "COMMIT")] // review WP-94, 2: after conditional compilation
     [InlineData("BEGIN $IF a $THEN NULL; $ELSE ROLLBACK; $END NULL; END;", "ROLLBACK")]
+    // Review 3.75.0, A9 (measured): an autonomous transaction commits past DISABLE COMMIT IN PROCEDURE, the ID stays.
+    [InlineData("DECLARE PRAGMA AUTONOMOUS_TRANSACTION; BEGIN DELETE FROM t; EXECUTE IMMEDIATE 'COMMIT'; END;", SqlPlSql.AutonomousTransaction)]
+    [InlineData("DECLARE PROCEDURE log IS pragma autonomous_transaction; BEGIN NULL; END; BEGIN log; END;", SqlPlSql.AutonomousTransaction)]
+    [InlineData("DECLARE PRAGMA \"AUTONOMOUS_TRANSACTION\"; BEGIN COMMIT; END;", SqlPlSql.AutonomousTransaction)] // code review R10 #5: Oracle takes it quoted
     public void A_statement_that_ends_the_transaction_is_found(string block, string word)
     {
         var problem = SqlPlSql.ProblemOf(block);
 
         Assert.NotNull(problem);
         Assert.Equal(word, problem.Word);
-        Assert.Equal(word, block.Substring(problem.Start, problem.Length).ToUpperInvariant());
+        Assert.Equal(word, block.Substring(problem.Start, problem.Length).Replace("\"", "", StringComparison.Ordinal).ToUpperInvariant());
         Assert.False(problem.ClosingCommit);
         Assert.Null(SqlPlSql.WithoutClosingCommit(block));
     }
@@ -74,6 +78,14 @@ public sealed class SqlPlSqlTests
     {
         Assert.NotNull(SqlPlSql.ProblemOf(block));
         Assert.Null(SqlPlSql.WithoutClosingCommit(block));
+    }
+
+    [Fact]
+    public void An_autonomous_block_is_refused_with_its_own_reason()
+    {
+        var info = SqlScript.Analyze("DECLARE PRAGMA AUTONOMOUS_TRANSACTION; BEGIN DELETE FROM t; COMMIT; END;");
+
+        Assert.StartsWith("Eine autonome Transaktion (PRAGMA AUTONOMOUS_TRANSACTION) im Block committet selbst", info.Rejection);
     }
 
     [Fact]

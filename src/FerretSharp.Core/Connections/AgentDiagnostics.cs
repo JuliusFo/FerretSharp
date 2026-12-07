@@ -6,7 +6,7 @@ namespace FerretSharp.Core.Connections;
 /// <summary>
 /// <see cref="IAgentDiagnostics"/> over the agents' <see cref="ReadSession"/> (WP-99 M4), like <see cref="AgentRows"/>: the
 /// tools see three reads, never the session or the reader. Sessions leave here as <see cref="AgentSession"/> – OS user, machine
-/// and client info never reach <c>Core.Agent</c>. A read given up on leaves the session at once (<see cref="ReadSession.Reset"/>).
+/// and client info never reach <c>Core.Agent</c>. A read given up on while it holds the session leaves it at once (<see cref="ReadSession.ReadInTurnAsync{T}"/>).
 /// </summary>
 internal sealed class AgentDiagnostics(ReadSession reads) : IAgentDiagnostics
 {
@@ -19,16 +19,6 @@ internal sealed class AgentDiagnostics(ReadSession reads) : IAgentDiagnostics
     public async Task<IReadOnlyList<AgentSession>> ReadBlockingSessionsAsync(CancellationToken cancellationToken) =>
         [.. (await ReadAsync((load, ct) => load.ReadBlockingSessionsAsync(ct), cancellationToken)).Select(AgentSession.Of)];
 
-    private async Task<T> ReadAsync<T>(Func<IServerLoadReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await reads.ReadServerLoadAsync(read, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            reads.Reset();
-            throw;
-        }
-    }
+    private Task<T> ReadAsync<T>(Func<IServerLoadReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
+        reads.ReadInTurnAsync(ct => reads.ReadServerLoadAsync(read, ct), cancellationToken);
 }

@@ -32,7 +32,7 @@ internal static class Program
 
         args = CommandLine.Effective(args); // a link's own options are ignored (WP-37, review)
         var paths = DataFolder(args);
-        if (args.Contains(CommandLine.Mcp, StringComparer.Ordinal))
+        if (CommandLine.Has(args, CommandLine.Mcp)) // the case of its name ignored, as every option (review 3.75.0, A20)
         {
             // An agent's MCP server (WP-99): no window, no instance lock – it talks to the running instance.
             return McpPipe.Relay(paths);

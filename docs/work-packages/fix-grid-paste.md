@@ -1,4 +1,4 @@
-# Fix: Ctrl+V auf eine Zelle ohne Editor
+# Fix: Ctrl+V auf eine Zelle ohne Editor → Release 3.57.2
 Rückmeldung des Nutzers am 2026-11-02: Ein kopierter Wert ließ sich mit Ctrl+V nur einfügen, wenn ein Doppelklick vorher den Editor geöffnet hatte. Vom Nutzer am selben Tag als Fix entschieden. Branch `fix/grid-paste`.
 - **Ursache:** AG Grid Community hat keine Zwischenablage (Enterprise-Modul). Auf einer fokussierten Zelle ohne Editor gab es niemanden, der das Einfügen annahm; im Editor fügt der Browser selbst ins Eingabefeld ein. In WP-58/59 war nur „mehrere Zellen aus Excel einfügen“ ausgenommen (Backlog), der einzelne Wert war nie gebaut.
 - **Weg:** `grid.js` hört auf das `paste`-Ereignis am Grid (Capture-Phase; der Browser löst es an der fokussierten Zelle aus, auch ohne Eingabefeld) – nur in Tabellen, nicht während einer Zelleingabe, auf einem gesperrten Workspace still nichts (wie Entf und Ctrl+D). Den Text nimmt `event.clipboardData`, also ohne `navigator.clipboard` und ohne Berechtigungsabfrage. .NET entscheidet: `FerretGrid.OnPaste` → `GridEditing.PasteAsync`.

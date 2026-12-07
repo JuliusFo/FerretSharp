@@ -170,7 +170,7 @@
     <comment>WP-51. {0}: column name, {1}: audit table name, {2}: type in the audit table, {3}: type in the template</comment>
   </data>
   <data name="PlanWiderThanTemplate" xml:space="preserve">
-    <value>{0} in {1} ({2}) is wider than in the template ({3}): the audit table probably comes from another template. The column stays, but the new trigger only writes values of the template's type – check that this is the right template for this connection.</value>
+    <value>{0} in {1} ({2}) is wider than in the template ({3}): the audit table probably comes from another template. The column stays, but the new trigger only writes values of the template’s type – check that this is the right template for this connection.</value>
     <comment>WP-51. {0}: column name, {1}: audit table name, {2}: type in the audit table, {3}: type in the template</comment>
   </data>
   <data name="PlanTriggerOnOtherTable" xml:space="preserve">
@@ -245,7 +245,7 @@
     <comment>{0}: column name; {1}: its type as in DDL</comment>
   </data>
   <data name="DirectiveColumnUnknown" xml:space="preserve">
-    <value>@{0} names {1}, which is not one of the template's own columns (after @columns).</value>
+    <value>@{0} names {1}, which is not one of the template’s own columns (after @columns).</value>
     <comment>{0}: directive name; {1}: column name</comment>
   </data>
   <data name="ActionPartInvalid" xml:space="preserve">

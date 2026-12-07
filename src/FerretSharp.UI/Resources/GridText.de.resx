@@ -1563,8 +1563,11 @@
   <data name="Editing_RedoPlSql" xml:space="preserve">
     <value>Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.</value>
   </data>
-  <data name="Editing_PendingDroppedWithTransaction" xml:space="preserve">
-    <value>Der PL/SQL-Block hat die Transaktion beendet: ausstehende Änderungen an {0} geschriebenen Zeile(n) (eingefügt, gelöscht oder mit geändertem Schlüssel) wurden mit verworfen.</value>
+  <data name="Editing_PendingDroppedWithTransactionOne" xml:space="preserve">
+    <value>Der PL/SQL-Block hat die Transaktion beendet (festgeschrieben oder verworfen – welches, lässt sich nicht sagen). Die ausstehenden Änderungen an einer darin geschriebenen Zeile (eingefügt, gelöscht oder mit geändertem Schlüssel) wurden verworfen.</value>
+  </data>
+  <data name="Editing_PendingDroppedWithTransactionOther" xml:space="preserve">
+    <value>Der PL/SQL-Block hat die Transaktion beendet (festgeschrieben oder verworfen – welches, lässt sich nicht sagen). Die ausstehenden Änderungen an {0:N0} darin geschriebenen Zeilen (eingefügt, gelöscht oder mit geändertem Schlüssel) wurden verworfen.</value>
   </data>
   <data name="FkJump_KeepOpenHint" xml:space="preserve">
     <value>Ctrl+Klick: eigener Tab, den der nächste Sprung nicht ersetzt.</value>

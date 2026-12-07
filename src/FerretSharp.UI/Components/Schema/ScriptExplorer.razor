@@ -165,8 +165,14 @@
         _error = null;
         try
         {
+            if (Shell.ActiveWorkspace is not { } workspace)
+            {
+                return;
+            }
+
+            // The workspace chosen in, not the one active after reading (review 3.75.0, A16).
             var document = await ScriptFiles.ReadAsync(script.Root.Path, script.Path, CancellationToken.None);
-            Shell.OpenScript(script.Root, script.Path, document);
+            Shell.OpenScriptIn(workspace.WorkspaceId, script.Root, script.Path, document);
         }
         catch (RefusedException ex)
         {

@@ -34,7 +34,7 @@ Entscheidungen des Nutzers: Downloads je Release sind `Setup.exe` und ein Portab
 - Daten bleiben in `%APPDATA%\FerretSharp`, eine Deinstallation lässt Verbindungen, Workspaces und Einstellungen stehen. Wer vom Zip umsteigt, installiert einmal und löscht den alten Ordner von Hand.
 - GitHub erlaubt ohne Token 60 Anfragen je Stunde und Adresse – eine Prüfung je Start und höchstens eine je Stunde im Lauf reicht weit. Ein Release ohne Velopack-Dateien (bis 3.28) gibt es für die App nicht.
 - Pakete sind ~95 MB (self-contained), Deltas bei kleinen Änderungen einige 100 KB.
-- Eine zweite Instanz mit **anderem** `--data-dir` aus derselben Installation hält beim Update Dateien in `current` offen; das betrifft nur Tests und ist nicht abgefangen. Wie der Updater dann reagiert, ist nicht geprüft.
+- Eine zweite Instanz mit **anderem** `--data-dir` aus derselben Installation: Der Updater beendet laut Quelltext von Velopack jeden Prozess unter dem Installationsordner, ohne Rückfrage – nicht committete Arbeit dort ginge verloren. Seit Review 3.75.0 (A5) fragt „Jetzt neu starten“ deshalb nativ, wenn weitere Fenster dieser Installation offen sind (siehe Nachtrag unten).
 - Nicht automatisch geprüft (nur von Hand, E2E): der echte Ablauf mit Velopack (`VelopackUpdater`, `Program.Main`, Fenster nach vorn holen).
 
 ## Nachtrag (2026-10-17, Gesamt-Review 3.40.0, D9): Bilder in den Release-Notizen (WP-49, 3.34.0)
@@ -50,3 +50,10 @@ Bisher ruhte die Prüfung, sobald eine neuere Version gemeldet war, und „Herun
 - **Vor dem Download:** `UpdateState` prüft beim Klick auf „Herunterladen“ noch einmal (abbrechbar, 30 s Zeitlimit) und lädt die Version dieser Antwort; ohne Antwort oder bei Fehler die bekannte. Kostet eine Anfrage an GitHub je Download, weit unter dem Limit von 60 je Stunde.
 - **Im Hintergrund:** Auch bei verfügbarem Update wird im eingestellten Abstand geprüft, still (keine Phase „Prüfen“, die Statusleiste bleibt); eine gescheiterte Prüfung nimmt nichts zurück, auch nicht „Jetzt prüfen“. Nicht bei offenem Dialog, beim Laden oder wenn das Update auf den Neustart wartet (Velopack hält einen wartenden Download, die Prüfung beim Start bietet danach die neuere an).
 - `VelopackUpdater` hält jedes gefundene `UpdateInfo` je Version, der Download fragt nach der Version der UI.
+
+## Nachtrag (2026-12-07, Gesamt-Review 3.75.0, A5): andere Fenster derselben Installation
+
+Velopacks Updater beendet vor dem Installieren jeden Prozess unter dem Installationsordner (laut Quelltext, nicht nachgestellt) – auch eine zweite FerretSharp-Instanz mit eigenem `--data-dir` und offener Transaktion, und seit WP-99 die `--mcp`-Relais der Agenten.
+- **Entscheidung des Nutzers:** Vor dem Neustart sucht `VelopackUpdater.MayEndOtherInstances` andere Prozesse mit demselben Programmpfad und eigenem Hauptfenster (`OtherInstances.Count`; Relais ohne Fenster zählen nicht, eine andere Installation auch nicht) und fragt nativ „Trotzdem installieren?“ (Ja/Nein, Nein ist Standard). Nein lässt alles offen, der Download bleibt.
+- Die Frage kommt vor der Frage nach nicht committeten Änderungen dieser Instanz; was die anderen Fenster offen haben, sieht diese Instanz nicht.
+- Nicht automatisch geprüft: Prozesse aufzählen und die native Frage (nur die Zählregel und der Abbruch in `UpdateState` haben Tests).

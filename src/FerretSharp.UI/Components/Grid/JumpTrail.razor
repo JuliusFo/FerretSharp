@@ -5,12 +5,15 @@
 @*
     The trail of FK jumps (WP-90): where the tab came from, itself, and the way forward – each link goes there (open, or put
     back on the place it was replaced on). Its neighbors name "Back"/"Forward" and their keys; a link that leads nowhere is
-    shown but not clickable. Long chains keep the last links before this tab.
+    shown but not clickable. Long chains keep the last links before this tab. The titles – each filter summary with the
+    table's presentation – only in the tab shown: every tab of a chain renders its trail with each change of the shell,
+    also hidden (review 3.75.0, A23).
 *@
 @if (Tab.Trail() is { Count: > 0 } trail)
 {
     var open = Shell.Tabs;
     var current = trail.ToList().IndexOf(Tab);
+    var shown = ReferenceEquals(Shell.ActiveTab, Tab);
     var first = Math.Max(0, current - TrailBefore);
     <nav class="jump-trail" aria-label="@GridText.Trail_Label">
         @if (first > 0)
@@ -27,16 +30,16 @@
             }
             if (link == Tab)
             {
-                <span class="trail-link current" aria-current="page" title="@NavLabel(link)">@TrailLabel(link)</span>
+                <span class="trail-link current" aria-current="page" title="@(shown ? NavLabel(link) : null)">@TrailLabel(link)</span>
             }
             else if (Tab.IsReachable(link, open))
             {
-                <button class="trail-link" title="@TrailTitle(link, i - current)" @onmousedown:preventDefault="true"
+                <button class="trail-link" title="@(shown ? TrailTitle(link, i - current) : null)" @onmousedown:preventDefault="true"
                         @onclick="() => GoAsync(link)">@TrailLabel(link)</button>
             }
             else
             {
-                <span class="trail-link gone" title="@TextFormat.Format(GridText.Trail_Closed, NavLabel(link))">@TrailLabel(link)</span>
+                <span class="trail-link gone" title="@(shown ? TextFormat.Format(GridText.Trail_Closed, NavLabel(link)) : null)">@TrailLabel(link)</span>
             }
         }
     </nav>

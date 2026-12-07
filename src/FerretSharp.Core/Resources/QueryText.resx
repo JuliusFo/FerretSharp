@@ -148,6 +148,10 @@
     <value>The block ends with COMMIT – it would commit the workspace’s whole transaction. Run it without the COMMIT and commit afterwards through the status bar.</value>
     <comment>Why the SQL editor does not run a PL/SQL block; the editor offers a button "Run without COMMIT" next to it</comment>
   </data>
+  <data name="SqlRejectAutonomousBlock" xml:space="preserve">
+    <value>An autonomous transaction (PRAGMA AUTONOMOUS_TRANSACTION) in the block commits on its own, past the workspace’s transaction – undo could not take it back. The block is not run.</value>
+    <comment>Why the SQL editor does not run a PL/SQL block</comment>
+  </data>
   <data name="SqlRejectBlockEndsTransaction" xml:space="preserve">
     <value>{0} in the block would end the workspace’s transaction (DDL commits implicitly) or change the session – the block is not run. Commit and roll back through the status bar.</value>
     <comment>Why the SQL editor does not run a PL/SQL block. {0} = the statement's first word in the block, e.g. ROLLBACK, CREATE</comment>
@@ -310,18 +314,6 @@
   <data name="PresetNameTooLong" xml:space="preserve">
     <value>The name may have at most {0} characters.</value>
     <comment>{0}: maximum length</comment>
-  </data>
-  <data name="PresetFileInvalid" xml:space="preserve">
-    <value>{0} is not a valid filter preset file: {1}</value>
-    <comment>{0}: file path; {1}: error message of the JSON reader</comment>
-  </data>
-  <data name="PresetFileInvalidNotOverwritten" xml:space="preserve">
-    <value>{0} is not a valid filter preset file and will not be overwritten: {1}</value>
-    <comment>{0}: file path; {1}: error message of the JSON reader</comment>
-  </data>
-  <data name="PresetFileUnreadable" xml:space="preserve">
-    <value>{0} could not be read: {1}</value>
-    <comment>{0}: file path; {1}: error message</comment>
   </data>
   <data name="LinkTooLong" xml:space="preserve">
     <value>The link is longer than {0} characters.</value>

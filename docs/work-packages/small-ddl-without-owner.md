@@ -1,6 +1,6 @@
 # Klein: DDL ohne Owner → Release 3.68.0
 
-Branch `feat/ddl-without-owner` (von `main`), 2026-11-10, Release offen. Baut auf v1.7 (Ansicht DDL) und WP-71 (GRANT-Statements im DDL-Tab).
+Branch `feat/ddl-without-owner` (von `main`), 2026-11-10, Release 3.68.0. Baut auf v1.7 (Ansicht DDL) und WP-71 (GRANT-Statements im DDL-Tab).
 
 ## Anlass (Wunsch des Nutzers, 2026-11-10)
 - Die Ansicht DDL zeigt jeden Namen mit Owner (`"OWNER"."TABELLE"`). Wer das DDL in eine Datenbank mit anderem Owner kopiert, muss den Owner jedes Mal erst von Hand entfernen. Erst bewerten, dann bauen.

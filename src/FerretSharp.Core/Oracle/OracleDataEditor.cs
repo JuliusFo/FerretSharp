@@ -255,27 +255,20 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
             await BeginIfNeededAsync(cancellationToken);
             var savepoint = NextSavepoint("FS_PLSQL_");
             await session.SavepointAsync(savepoint, cancellationToken);
-            var started = session.Transaction.StartedAt;
             PlSqlResult result;
             try
             {
                 result = await session.ExecutePlSqlAsync(statement.Sql, statement.Parameters, cancellationToken);
             }
-            catch (Exception ex)
+            catch (PlSqlException ended) when (ended.TransactionEnded)
             {
-                if (session.Transaction is not { Mode: TransactionMode.ReadWrite, StartedAt: var now } || now != started)
-                {
-                    // The block ended the transaction before it failed or was stopped: its savepoint is gone with it (ORA-01086).
-                    _log.Clear();
-                    if (ex is OperationCanceledException)
-                    {
-                        throw new PlSqlException(new DatabaseException(OracleText.PlSqlCancelledAfterTransactionEnded), [], false, transactionEnded: true);
-                    }
-
-                    throw;
-                }
-
-                // Measured (PlSqlBehaviorTests): ORA-01013 does not say what is left – a block that ignored the break ran to
+                // The block ended the transaction before it failed or was stopped: its savepoint is gone with it (ORA-01086).
+                _log.Clear();
+                throw;
+            }
+            catch
+            {
+                // Measured (WP-94, PlSqlExecutionTests): ORA-01013 does not say what is left – a block that ignored the break ran to
                 // its end and kept its work. Back to before it in every case.
                 await RollBackFlushAsync(savepoint);
                 throw;

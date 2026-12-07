@@ -1283,7 +1283,7 @@
     <comment>Menu group heading in the SQL editor result (WP-54); {0}: " · 12,345 rows" if all were loaded, or empty</comment>
   </data>
   <data name="GridMenu_AllRowsTitle" xml:space="preserve">
-    <value>Reads all rows again in the workspace's session and writes them straight into the file – written changes included, pending ones not. The workspace waits meanwhile.</value>
+    <value>Reads all rows again in the workspace’s session and writes them straight into the file – written changes included, pending ones not. The workspace waits meanwhile.</value>
     <comment>Second line of the tooltips of the all-rows export entries</comment>
   </data>
   <data name="Export_Cancelled" xml:space="preserve">
@@ -1318,11 +1318,11 @@
     <comment>Column header menu entry (WP-57)</comment>
   </data>
   <data name="ColumnMenu_AllValuesTitle" xml:space="preserve">
-    <value>Reads all values of the column again in the workspace's session – written changes included, pending ones not. The workspace waits meanwhile; more than {0:N0} values are not copied.</value>
+    <value>Reads all values of the column again in the workspace’s session – written changes included, pending ones not. The workspace waits meanwhile; more than {0:N0} values are not copied.</value>
     <comment>Tooltip, second line; {0}: 100000</comment>
   </data>
   <data name="ColumnMenu_AllResultValuesTitle" xml:space="preserve">
-    <value>Runs the query again in full in the workspace's session. Without a unique ORDER BY the order may differ; more than {0:N0} values are not copied.</value>
+    <value>Runs the query again in full in the workspace’s session. Without a unique ORDER BY the order may differ; more than {0:N0} values are not copied.</value>
     <comment>Tooltip, second line, SQL editor result; {0}: 100000</comment>
   </data>
   <data name="ColumnValues_CopiedOne" xml:space="preserve">
@@ -1794,14 +1794,14 @@
     <comment>{0}: the point in time the tab shows</comment>
   </data>
   <data name="TimeTravel_FooterTitle" xml:space="preserve">
-    <value>Read as of SCN {0} on the connection's own read session: committed data only, nothing of a workspace's open transaction.</value>
+    <value>Read as of SCN {0} on the connection’s own read session: committed data only, nothing of a workspace’s open transaction.</value>
     <comment>{0}: the SCN read as of</comment>
   </data>
   <data name="TimeTravel_OpenNow" xml:space="preserve">
     <value>Open as it is now</value>
   </data>
   <data name="TimeTravel_OpenNowTitle" xml:space="preserve">
-    <value>Opens the table as it is now, with this tab's filter, in a tab of its own.</value>
+    <value>Opens the table as it is now, with this tab’s filter, in a tab of its own.</value>
   </data>
   <data name="TimeTravel_NotHere" xml:space="preserve">
     <value>Not in a time travel tab: it would read the rows as they are now.</value>
@@ -1962,7 +1962,7 @@
     <value>Filter by this value</value>
   </data>
   <data name="Inspector_FilterValueTitle" xml:space="preserve">
-    <value>Adds a filter row for the column with the focused cell's value; Apply runs it.</value>
+    <value>Adds a filter row for the column with the focused cell’s value; Apply runs it.</value>
   </data>
   <data name="Inspector_CopyName" xml:space="preserve">
     <value>Copy name</value>
@@ -1981,8 +1981,11 @@
   <data name="Editing_RedoPlSql" xml:space="preserve">
     <value>Can’t redo a PL/SQL block – run it again in the SQL editor.</value>
   </data>
-  <data name="Editing_PendingDroppedWithTransaction" xml:space="preserve">
-    <value>The PL/SQL block ended the transaction: pending edits of {0} written row(s) (inserted, deleted or with a changed key) were dropped with them.</value>
+  <data name="Editing_PendingDroppedWithTransactionOne" xml:space="preserve">
+    <value>The PL/SQL block ended the transaction (committed or rolled back – it can’t be told which). The pending edits on a row written in it (inserted, deleted or with a changed key) were dropped.</value>
+  </data>
+  <data name="Editing_PendingDroppedWithTransactionOther" xml:space="preserve">
+    <value>The PL/SQL block ended the transaction (committed or rolled back – it can’t be told which). The pending edits on {0:N0} rows written in it (inserted, deleted or with a changed key) were dropped.</value>
     <comment>{0} = number of rows</comment>
   </data>
   <data name="FkJump_KeepOpenHint" xml:space="preserve">

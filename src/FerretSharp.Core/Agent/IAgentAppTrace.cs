@@ -20,4 +20,8 @@ public interface IAgentAppTrace
 /// <param name="App">The app's name (<see cref="TraceableProcess.NameOf"/>).</param>
 /// <param name="Recording">Attached and recording now; false once detached or ended.</param>
 /// <param name="ConnectionId">The connection of the app (<see cref="AppConnectionMatch"/>); named to the agent only if released.</param>
-public sealed record AgentAppRecording(string App, bool Recording, Guid? ConnectionId, RecordingSnapshot Snapshot);
+/// <param name="HidesColumns">
+/// The saved profile of that connection hides columns from agents – also when it is not open (review of R10, #1): numbers in
+/// the statements are then masked (decision of the user on review 3.75.0, A14).
+/// </param>
+public sealed record AgentAppRecording(string App, bool Recording, Guid? ConnectionId, RecordingSnapshot Snapshot, bool HidesColumns);

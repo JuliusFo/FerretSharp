@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -28,14 +29,21 @@ public sealed class ScriptHeaderHelpTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static async Task<SchemaCache> SchemaAsync(TableDetails? extra = null)
+    private static async Task<SchemaCache> SchemaAsync(TableDetails? extra = null, Exception? extraFails = null)
     {
         var reader = Substitute.For<ISchemaReader>();
         reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns(
             (IReadOnlyList<TableSummary>)[Customer.Table, Orders.Table, Foreign, .. extra is null ? [] : new[] { extra.Table }]);
         if (extra is not null)
         {
-            reader.GetDetailsAsync(Arg.Is<TableSummary>(t => t.Name == extra.Table.Name), Arg.Any<CancellationToken>()).Returns(extra);
+            if (extraFails is null)
+            {
+                reader.GetDetailsAsync(Arg.Is<TableSummary>(t => t.Name == extra.Table.Name), Arg.Any<CancellationToken>()).Returns(extra);
+            }
+            else
+            {
+                reader.GetDetailsAsync(Arg.Is<TableSummary>(t => t.Name == extra.Table.Name), Arg.Any<CancellationToken>()).Returns<TableDetails>(_ => throw extraFails);
+            }
         }
 
         reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new SynonymTargets([Country], []));
@@ -177,6 +185,19 @@ public sealed class ScriptHeaderHelpTests
 
         Assert.Contains("`" + type + "`", hover!.Paragraphs[1], StringComparison.Ordinal);
         Assert.Equal(1, hover.Paragraphs[1].Split(type).Length - 1);
+    }
+
+    /// <summary>Review WP-89, 2 (review 3.75.0, C5): the database's error text goes into the hover only as code, too.</summary>
+    [Fact]
+    public async Task An_error_text_of_the_database_stays_code_in_the_hover()
+    {
+        const string message = "ORA-00942: ![x](https://example.invalid/p.png)";
+        var broken = new TableDetails(new TableSummary(Owner, "BROKEN", TableKind.Table), [], [], [], false);
+
+        var hover = await ScriptHeaderHelp.HoverAsync(
+            "-- @target id BROKEN.ID\nSELECT :id FROM dual", 3, await SchemaAsync(broken, new DatabaseException(message)), Token);
+
+        Assert.Equal(TextFormat.Format(ScriptText.Hover_TargetUnchecked, "`" + message + "`"), hover!.Paragraphs[1]);
     }
 
     /// <summary>

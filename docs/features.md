@@ -265,7 +265,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   `MERGE` only in writable workspaces, inside their transaction (and part of its undo history).
 - **PL/SQL blocks and `CALL`** run in the workspace's transaction like a statement that writes: binds as usual, the
   `DBMS_OUTPUT` lines below the result (also after an error, up to 10,000 lines and 1,000,000 characters), undo back to before the block. A block that
-  would commit, roll back or run DDL itself is refused before it runs; one that ends with `COMMIT;` can run without it,
+  would commit, roll back or run DDL itself, or declares an autonomous transaction, is refused before it runs; one that ends with `COMMIT;` can run without it,
   so committing stays your step. Procedures and triggers it calls can't commit either. If dynamic SQL ends the
   transaction anyway, the editor says so, reloads the schema and open tables and forgets what the grid had written
   (pending edits stay). A help topic explains what is checked and what isn't.
@@ -404,14 +404,14 @@ changes, and a new build is picked up automatically:
   mismatches, finds the ways between two tables over every kind of relationship, reads DDL and PL/SQL source, searches
   PL/SQL, and asks the model report and the usage of a column in your code – only for connections open in FerretSharp,
   read only. With *Schema and data* it also reads rows: a table through the filter model with filters, sort and columns
-  (at most 500 rows), a count, the estimated plan of a query and – not on Production and not where columns are hidden – a
-  plain query of its own (it reads whatever the database user may read, the V$ views too), all on a read-only session of
+  (at most 500 rows), a count, the estimated plan of a query (not where columns are hidden) and – not on Production, not where columns are
+  hidden and not where the database user sees a database link (only its own and public links count, a view of another schema over that schema's link is not caught) – a plain query of its own (it reads whatever the database user may read, the V$ views too), all on a read-only session of
   its own, never in your transaction; enum and bool values come as the grid shows them, every
   value and answer has a size limit. Columns you list under *Hidden from agents* (`*.EMAIL`, `CUSTOMER.IBAN`) never
   reach it: reading a table leaves them out, and that connection has no free queries (a view under another name still
   shows the value – hide its column as well). With *Schema and data* the agent can also list your SQL scripts (personal,
   group and general folders) and run those that are a single plain query, its values bound to the script's `@param`
-  parameters – also on Production, not where columns are hidden. Tick *Agents may act in the window* in the connection
+  parameters – also on Production, not where columns are hidden or a database link is visible. Tick *Agents may act in the window* in the connection
   dialog and the agent can open a table with filters in a new tab, put SQL into a new editor tab without running it, and
   propose changes: a dialog lists them with the agent's reason, *Reject* is the default, and only *Accept as pending*
   makes them pending changes of the table's tab – writing and commit stay yours. Never on Production, never in a locked
@@ -420,7 +420,7 @@ changes, and a new build is picked up automatically:
   a call – and who waits for whose lock, also on Production: SQL text without its string literals and comments, sessions with
   database user, program and module, never OS user or machine (an externally identified database user such as `OPS$…`
   names the OS account and comes as `(external user)`). Turn on *App statements for agents* in *Settings › Agents*
-  and it also reads the statements of the app you attached on the *App statements* page (errors only as their ORA code).
+  and it also reads the statements of the app you attached on the *App statements* page (errors only as their ORA code, numbers masked where that app's connection hides columns).
   It reaches FerretSharp through
   `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
   how many agents are connected. A help topic *Agents (MCP)* in the help dock explains setting up, each release level with
@@ -459,7 +459,8 @@ changes, and a new build is picked up automatically:
    and run it – it installs FerretSharp for your user (no admin rights) with shortcuts on the desktop and in the start
    menu. The installer is not signed, so Windows SmartScreen warns once: *More info › Run anyway*.
 2. From then on FerretSharp checks for a new version at start and every 4 hours while it runs (*Settings › Updates*:
-   hourly, daily, only at start, or off) and shows it in the status bar; *Download* fetches it, *Restart now* installs it. Nothing is downloaded or installed without your
+   hourly, daily, only at start, or off) and shows it in the status bar; *Download* fetches it, *Restart now* installs it – it asks first when other FerretSharp windows of the same installation are open, as
+   installing ends them, and waits while a rollout or DDL run executes. Nothing is downloaded or installed without your
    click. The update dialog loads the images of the release notes from this repository on GitHub.
 
 Without installing: `FerretSharp-win-Portable.zip` – unzip anywhere and start `FerretSharp.exe`; it updates itself the
@@ -475,7 +476,9 @@ none, and read-only until you pick one –, the user and whether you have it alr
 enter them on the first connect. *⋯ › Export…* (or *Export group…* on a group) passes connections on, without passwords.
 
 Settings and workspaces live in `%APPDATA%\FerretSharp` (uninstalling keeps them); passwords are stored in the Windows
-Credential Manager, never in files. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; the workspace
+Credential Manager, never in files. Caches live in `%LOCALAPPDATA%\FerretSharp\cache`: the schema of each connection as read
+last (production ones too), the C# model and the index of code use; switching off *Show the schema from last time at once* and
+*Changes since your last visit* in the settings stops keeping the schema there. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; the workspace
 files keep what you work on – SQL text, filter and variable values – like an open document. One FerretSharp runs per data folder: starting it again brings the open window to
 the front.
 

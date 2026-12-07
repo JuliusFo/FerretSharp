@@ -11,7 +11,7 @@
         }
         @foreach (var action in Summary.Actions.Reverse())
         {
-            <li><span class="change-time">@action.At.ToLocalTime().ToString("HH:mm:ss")</span>@action.Display</li>
+            <li><span class="change-time">@TimeText.TimeOfDay(action.At)</span>@action.Display</li>
         }
     </ul>
 }

@@ -19,7 +19,8 @@
   --prod: #e5484d;
   --test: #30a46c;
   --dev: #8e7cf0;
-  /* Colors of environments (WP-103): the palette the user picks from. No red – red is production only. */
+  /* Colors of environments (WP-103): the palette the user picks from. No red – red is production only. No dark variants
+     (review 3.75.0, A28): they only fill dots and swatches, never text or a surface, and read on both backgrounds. */
   --env-1: var(--dev);
   --env-2: var(--test);
   --env-3: #3e8ed0;
@@ -2622,7 +2623,6 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .rollout-state .warn, .rollout-detail.warn, .rollout-warn { color: var(--warn); }
 .rollout-detail { margin: 2px 0 2px 23px; font-size: 12.5px; }
 .rollout-detail .icon, .rollout-warn .icon { width: 13px; height: 13px; vertical-align: -2px; }
-.rollout-statement { font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60ch; display: inline-block; vertical-align: bottom; }
 .rollout-ddl { margin: 4px 0 6px 23px; }
 .rollout-line .spacer { flex: 1; }
 .rollout-line .btn.small { height: 22px; padding: 0 8px; font-size: 11.5px; }

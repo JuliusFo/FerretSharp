@@ -696,7 +696,7 @@
     <comment>Tooltip of the menu entry</comment>
   </data>
   <data name="Switcher_TransactionAgeTitle" xml:space="preserve">
-    <value>Oldest open transaction of this connection's workspaces – it holds row locks until commit or rollback.</value>
+    <value>Oldest open transaction of this connection’s workspaces – it holds row locks until commit or rollback.</value>
   </data>
   <data name="ConnectionDialog_Agents" xml:space="preserve">
     <value>Agents (MCP)</value>
@@ -708,10 +708,10 @@
     <value>Schema only</value>
   </data>
   <data name="ConnectionDialog_AgentsHint" xml:space="preserve">
-    <value>What an agent (Claude Code, Copilot …) may read through FerretSharp's MCP server while this connection is open here. Schema only: tables, columns, relations, DDL, PL/SQL source and the C# model – no rows.</value>
+    <value>What an agent (Claude Code, Copilot …) may read through FerretSharp’s MCP server while this connection is open here. Schema only: tables, columns, relations, DDL, PL/SQL source and the C# model – no rows.</value>
   </data>
   <data name="ConnectionDialog_AgentsProd" xml:space="preserve">
-    <value>Production: an agent sees the structure of this database and the source of its PL/SQL, and its answers go to the agent's model provider. Release it only if that is allowed for this database.</value>
+    <value>Production: an agent sees the structure of this database and the source of its PL/SQL, and its answers go to the agent’s model provider. Release it only if that is allowed for this database.</value>
   </data>
   <data name="ConnectionDialog_AgentsData" xml:space="preserve">
     <value>Schema and data</value>
@@ -729,7 +729,7 @@
     <value>e.g. *.EMAIL, CUSTOMER.IBAN, *.PASSWORD*</value>
   </data>
   <data name="ConnectionDialog_AgentHiddenHint" xml:space="preserve">
-    <value>Columns an agent never reads, one per line: COLUMN, TABLE.COLUMN or OWNER.TABLE.COLUMN, * for any characters. Reading a table leaves them out entirely. With any pattern here, free queries stay off on this connection: a query could reach a column without naming it. A view under another name still shows the value – hide its column as well.</value>
+    <value>Columns an agent never reads, one per line: COLUMN, TABLE.COLUMN or OWNER.TABLE.COLUMN, * for any characters. Reading a table leaves them out entirely. With any pattern here, free queries, execution plans and scripts stay off on this connection: a query could reach a column without naming it. A view under another name or a virtual column computed from it still shows the value – hide its column as well.</value>
   </data>
   <data name="ConnectionDialog_AgentUi" xml:space="preserve">
     <value>Agents may act in the window</value>

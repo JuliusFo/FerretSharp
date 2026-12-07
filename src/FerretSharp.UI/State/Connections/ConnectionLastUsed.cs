@@ -26,7 +26,7 @@ public static class ConnectionLastUsed
             0 => TextFormat.Format(ConnectionViewText.Connections_TodayAt, local),
             1 => TextFormat.Format(ConnectionViewText.Connections_YesterdayAt, local),
             < 7 => TextFormat.Format(ConnectionViewText.Connections_DaysAgo, days),
-            _ => local.ToString("dd.MM.yyyy", CultureInfo.CurrentCulture),
+            _ => TimeText.Date(used),
         };
     }
 }

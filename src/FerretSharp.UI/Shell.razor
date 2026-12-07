@@ -24,6 +24,8 @@
 @inject AgentUiInbox AgentUi
 @inject SinceLastVisitService SinceLastVisit
 @inject FerretSharp.Core.Schema.SchemaStateStore SchemaStates
+@inject RolloutService Rollouts
+@inject SchemaCompareService SchemaCompare
 
 <CascadingValue Value="_state" IsFixed="true">
 <CascadingValue Value="_lifecycle" IsFixed="true">
@@ -390,7 +392,8 @@
     {
         _state.CurrentSettings = () => Settings.Current;
         _editing = new WorkspaceEditing(_state, Hub, Settings, LoggerFactory.CreateLogger<WorkspaceEditing>());
-        _lifecycle = new WorkspaceLifecycle(_state, Hub, Connections, SqlHistory, ConditionHistory, RecentObjectFiles, _editing, LoggerFactory.CreateLogger<WorkspaceLifecycle>(), TimeProvider.System, SchemaStates);
+        _lifecycle = new WorkspaceLifecycle(_state, Hub, Connections, SqlHistory, ConditionHistory, RecentObjectFiles, _editing, LoggerFactory.CreateLogger<WorkspaceLifecycle>(), TimeProvider.System, SchemaStates,
+            schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning);
         _afterConnect = new SchemaAfterConnect(_lifecycle, SinceLastVisit);
         _reconnect = new AutoReconnect(_state, Hub, _editing, Settings, _lifecycle.ReconnectInPlaceAsync, Run, LoggerFactory.CreateLogger<AutoReconnect>());
         ExitGuard.CanExit = () => _lifecycle.CanExit;
@@ -454,6 +457,12 @@
         await WorkClones.LoadAsync(CancellationToken.None);
         await ScriptUsage.LoadAsync(CancellationToken.None);
         await Groups.LoadAsync(CancellationToken.None);
+        if (_disposed)
+        {
+            // Reloaded early in the start (review 3.75.0, A19): Dispose ran already, the singletons would hold on to this
+            // dead shell – and agents' requests would land there.
+            return;
+        }
 
         // Links (WP-37): the start argument is waiting already; a second start hands one over through the host's pipe.
         Links.Received += OnLinkReceived;
@@ -940,8 +949,12 @@
 
     private static bool IsSidePage(ShellPage page) => page is ShellPage.Settings or ShellPage.Compare or ShellPage.AppStatements or ShellPage.Report or ShellPage.ServerLoad;
 
+    /// <summary>Set first in <see cref="DisposeAsync"/>: the start, still awaiting, subscribes nothing after it.</summary>
+    private bool _disposed;
+
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         ExitGuard.CanExit = null;
         ExitGuard.RequestExit = null;
         (ExitGuard.FinishAll, ExitGuard.PendingChanges, ExitGuard.FlushAll) = (null, null, null);

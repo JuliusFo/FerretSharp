@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FerretSharp.Core.IO;
+using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.ClrModel;
 
@@ -49,7 +50,7 @@ public sealed class ReportExceptions
             return new ReportException(table, reason);
         }
 
-        return _patterns.FirstOrDefault(p => Fits(p.Table, table));
+        return _patterns.FirstOrDefault(p => NamePattern.Fits(p.Table, table));
     }
 
     /// <summary>The same entries in the same spelling (to skip a reload that changed nothing).</summary>
@@ -100,43 +101,7 @@ public sealed class ReportExceptions
         return new ReportExceptions(sorted, ignored);
     }
 
-    /// <summary>
-    /// <paramref name="name"/> fits <paramref name="pattern"/>, where <c>*</c> stands for any characters (none too), case
-    /// ignored. Greedy with one fallback point – linear in practice, never exponential (a pattern is foreign input).
-    /// </summary>
-    internal static bool Fits(string pattern, string name)
-    {
-        int p = 0, n = 0, star = -1, mark = 0;
-        while (n < name.Length)
-        {
-            if (p < pattern.Length && pattern[p] == '*')
-            {
-                star = p++;
-                mark = n;
-            }
-            else if (p < pattern.Length && char.ToUpperInvariant(pattern[p]) == char.ToUpperInvariant(name[n]))
-            {
-                p++;
-                n++;
-            }
-            else if (star >= 0)
-            {
-                p = star + 1;
-                n = ++mark;
-            }
-            else
-            {
-                return false;
-            }
-        }
 
-        while (p < pattern.Length && pattern[p] == '*')
-        {
-            p++;
-        }
-
-        return p == pattern.Length;
-    }
 }
 
 /// <summary>

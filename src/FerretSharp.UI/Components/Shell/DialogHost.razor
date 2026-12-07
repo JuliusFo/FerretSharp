@@ -115,6 +115,14 @@
     </ConfirmDialog>
 }
 
+@* Review 3.75.0, A3: quitting (or the restart into an update) stopped a rollout or DDL run in the middle of a statement. *@
+@if (Lifecycle.ExitBlockedByRun)
+{
+    <ConfirmDialog Title="@ShellText.Dialogs_ExitRunTitle" Notice="true" OnConfirm="Lifecycle.DismissExitBlocked" OnCancel="Lifecycle.DismissExitBlocked">
+        <p>@ShellText.Dialogs_ExitRunText</p>
+    </ConfirmDialog>
+}
+
 @if (Lifecycle.ConfirmRollback is { } rollbackTabs)
 {
     <ConfirmDialog Title="Rollback" ConfirmLabel="@ShellText.DiscardAll" Danger="true"

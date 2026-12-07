@@ -74,38 +74,41 @@ public sealed class SqlResultOriginDriverTests(OracleContainerFixture oracle)
 
     /// <summary>
     /// Review 3.40.0, A23: a table over a database link comes back as the bare table name – what resolved to this
-    /// connection's table of that name (SqlResultOrigins now gives such references no origin).
+    /// connection's table of that name (SqlResultOrigins now gives such references no origin). The link belongs to a user of
+    /// its own: a link of the container's user would refuse the agents' free queries in <c>AgentDataTests</c> (review 3.75.0, A1).
     /// </summary>
     [Fact]
     public async Task A_table_over_a_database_link_comes_back_without_the_link()
     {
+        const string linkUser = "ORIGIN_LINKS";
+        const string linkPassword = "Origin_2026";
         var connectionString = oracle.RequireConnectionString();
         await SampleSchema.EnsureCreatedAsync(connectionString, Ct);
         var app = new OracleConnectionStringBuilder(connectionString);
-        await using (var system = new OracleConnection(new OracleConnectionStringBuilder(connectionString) { UserID = "system" }.ConnectionString))
-        {
-            await system.OpenAsync(Ct);
-            await using var grant = system.CreateCommand();
-            grant.CommandText = $"GRANT CREATE DATABASE LINK TO {app.UserID}";
-            await grant.ExecuteNonQueryAsync(Ct);
-        }
+        var linkLogin = new OracleConnectionStringBuilder(connectionString) { UserID = linkUser, Password = linkPassword }.ConnectionString;
+        await RunIgnoringAsync(new OracleConnectionStringBuilder(connectionString) { UserID = "system" }.ConnectionString, 1920,
+            $"CREATE USER {linkUser} IDENTIFIED BY \"{linkPassword}\"");
+        await RunIgnoringAsync(new OracleConnectionStringBuilder(connectionString) { UserID = "system" }.ConnectionString, null,
+            $"GRANT CREATE SESSION, CREATE DATABASE LINK TO {linkUser}");
+        await RunIgnoringAsync(linkLogin, 2011, // exists from an earlier run against the same container
+            $"CREATE DATABASE LINK ORIGIN_LOOP CONNECT TO {app.UserID} IDENTIFIED BY \"{app.Password}\" USING 'localhost:1521/FREEPDB1'");
 
-        await using (var connection = new OracleConnection(connectionString))
-        {
-            await connection.OpenAsync(Ct);
-            await using var create = connection.CreateCommand();
-            create.CommandText = $"CREATE DATABASE LINK ORIGIN_LOOP CONNECT TO {app.UserID} IDENTIFIED BY \"{app.Password}\" USING 'localhost:1521/FREEPDB1'";
-            try
-            {
-                await create.ExecuteNonQueryAsync(Ct);
-            }
-            catch (OracleException ex) when (ex.Number == 2011)
-            {
-                // exists from an earlier run against the same container
-            }
-        }
+        Assert.Equal(["∅.KUNDEN.KUNDE_ID"], await OriginsAsync(linkLogin, "SELECT KUNDE_ID FROM KUNDEN@ORIGIN_LOOP"));
+    }
 
-        Assert.Equal(["∅.KUNDEN.KUNDE_ID"], await OriginsAsync(connectionString, "SELECT KUNDE_ID FROM KUNDEN@ORIGIN_LOOP"));
+    private static async Task RunIgnoringAsync(string connectionString, int? ignoredError, string sql)
+    {
+        await using var connection = new OracleConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        try
+        {
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+        catch (OracleException ex) when (ex.Number == ignoredError)
+        {
+        }
     }
 
     private static async Task<string[]> OriginsAsync(string connectionString, string sql)

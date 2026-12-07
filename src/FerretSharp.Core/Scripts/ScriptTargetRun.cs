@@ -101,7 +101,7 @@ public sealed record ScriptTargetRun(
     /// <summary>The script has statements and all of them are plain queries – no FOR UPDATE (<see cref="SqlStatementInfo.IsQuery"/>).</summary>
     public static bool IsReadOnly(string body)
     {
-        var statements = SqlScript.Split(body).Where(s => SqlClassifier.KindOf(s.Text) != SqlStatementKind.Empty).ToList();
+        var statements = SqlScript.Statements(body);
         return statements.Count > 0 && statements.All(s => SqlScript.Analyze(s.Text).IsQuery);
     }
 

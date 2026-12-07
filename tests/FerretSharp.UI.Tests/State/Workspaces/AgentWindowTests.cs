@@ -326,5 +326,78 @@ public sealed class AgentWindowTests : IAsyncDisposable
         Assert.Contains(ShellText.AgentProposal_HasPending, _app.Shell.Notice?.Warnings ?? [], StringComparer.Ordinal);
     }
 
+    public enum Meanwhile { Locked, SwitchOff, PendingWork, StructureChanged }
+
+    /// <summary>
+    /// Review 3.75.0, C2: reading the rows takes a while – what happens meanwhile is checked again after the read (locked, the
+    /// switch turned off, own pending work started, the table's tab holding another structure); else the proposal would land.
+    /// </summary>
+    [Theory]
+    [InlineData(Meanwhile.Locked)]
+    [InlineData(Meanwhile.SwitchOff)]
+    [InlineData(Meanwhile.PendingWork)]
+    [InlineData(Meanwhile.StructureChanged)]
+    public async Task What_changed_while_the_rows_were_read_keeps_the_proposal_from_being_taken(Meanwhile meanwhile)
+    {
+        _app.KundenDetails = Kunden;
+        // Only a read-only connection locks again (unlocked first, as the user would to edit).
+        var scope = await OpenAsync("ERP Test", readOnly: meanwhile == Meanwhile.Locked);
+        if (meanwhile == Meanwhile.Locked)
+        {
+            await Lifecycle.UnlockAsync(scope.Workspaces.Active!.Id);
+        }
+
+        using var arrived = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _app.ByKeys = (_, _, _) =>
+        {
+            arrived.Set();
+            release.Wait(Ct);
+            return [Row(9, "Weg")];
+        };
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+
+        var accepting = Lifecycle.AcceptAgentProposalAsync();
+        await Wait.UntilAsync(() => arrived.IsSet, "the rows are being read");
+        var workspace = _app.WorkspaceOf(scope);
+        TableTab? other = null;
+        switch (meanwhile)
+        {
+            case Meanwhile.Locked:
+                await Lifecycle.LockAsync(workspace.WorkspaceId);
+                Assert.False(scope.Workspaces.IsWritable(workspace.WorkspaceId));
+                break;
+            case Meanwhile.SwitchOff:
+                var saved = _app.Connections.Profiles.Single(p => p.Id == scope.Id);
+                await _app.Connections.SaveAsync(saved with { AgentUi = false }, null, Ct);
+                break;
+            case Meanwhile.PendingWork:
+                other = _app.AddPendingWork(scope);
+                break;
+            case Meanwhile.StructureChanged:
+                other = new TableTab(workspace.WorkspaceId, TestApp.Kunden)
+                {
+                    Changes = new ChangeTracker(new TableDetails(
+                        TestApp.Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false)),
+                };
+                workspace.Tabs.Add(other);
+                break;
+        }
+
+        release.Set();
+        await accepting;
+
+        Assert.Equal(ShellText.AgentProposal_NotApplied, _app.Shell.Notice?.Text);
+        Assert.Contains(meanwhile switch
+        {
+            Meanwhile.Locked => DataText.WorkspaceReadOnlyUnlockToEdit,
+            Meanwhile.SwitchOff => ShellText.AgentProposal_Withdrawn,
+            Meanwhile.PendingWork => ShellText.AgentProposal_HasPending,
+            _ => ShellText.Restore_StructureChanged,
+        }, _app.Shell.Notice?.Warnings ?? [], StringComparer.Ordinal);
+        Assert.Equal(meanwhile == Meanwhile.PendingWork ? 1 : 0, other?.Changes!.PendingCount ?? 0);
+        Assert.DoesNotContain(_app.WorkspaceOf(scope).TableTabs, t => t != other && t.Changes is { PendingCount: > 0 });
+    }
+
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 }

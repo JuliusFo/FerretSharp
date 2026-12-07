@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup Label="UI">
-    <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" />
     <!-- BlazorWebView for WPF from ScarletKuro's fork (ADR 0054, as in RepoBoard ADR 0020): Microsoft's package shows the page
          through the composition control, whose captured picture froze, lagged and lost frames (ADR 0038/0039). The fork
          uses the HWND-based WebView2 control and keeps Microsoft's namespace and assembly name. Before raising it: read its
@@ -15,7 +15,7 @@
     <PackageVersion Include="Scarlet.AspNetCore.Components.WebView.Wpf" Version="1.3.0" />
     <!-- The fork references the core at 9.0.23: held at the servicing version of Components.Web, so fixes in the core do not
          wait for the fork. -->
-    <PackageVersion Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.15" />
     <!-- The fork's minimum (lower: NU1109). -->
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
@@ -27,7 +27,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Hosting">
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
   </ItemGroup>

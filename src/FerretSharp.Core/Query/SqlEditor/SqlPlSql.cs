@@ -34,8 +34,23 @@ public static class SqlPlSql
         "BEGIN", "THEN", "ELSE", "LOOP", "EXCEPTION",
     };
 
+    /// <summary>
+    /// <see cref="SqlBlockProblem.Word"/> of an autonomous transaction declared in the block (review 3.75.0, A9, measured in
+    /// <c>PlSqlBehaviorTests</c>): its commit passes DISABLE COMMIT IN PROCEDURE and leaves the transaction ID as it was – the
+    /// block would stand in the undo stack as one to take back, though what it did is committed.
+    /// </summary>
+    public const string AutonomousTransaction = "PRAGMA AUTONOMOUS_TRANSACTION";
+
     /// <summary>The first statement of <paramref name="block"/> that would end the transaction; null if there is none.</summary>
     public static SqlBlockProblem? ProblemOf(string block) => ProblemOf(SqlTokenizer.Significant(block));
+
+    /// <summary>
+    /// The pragma's name as a word in any case, or in quotes in upper case – Oracle takes "AUTONOMOUS_TRANSACTION" too, while
+    /// "autonomous_transaction" is PLS-00127 (code review R10 #5, measured).
+    /// </summary>
+    private static bool IsAutonomousTransaction(SqlToken token) =>
+        token.IsWord("AUTONOMOUS_TRANSACTION")
+        || (token.Kind == SqlTokenKind.QuotedIdentifier && string.Equals(token.Value, "AUTONOMOUS_TRANSACTION", StringComparison.Ordinal));
 
     /// <summary>The same for the block's tokens without spaces and comments (shared with the session's guard).</summary>
     internal static SqlBlockProblem? ProblemOf(IReadOnlyList<SqlToken> tokens)
@@ -43,6 +58,11 @@ public static class SqlPlSql
         for (var i = 1; i < tokens.Count; i++)
         {
             var token = tokens[i];
+            if (token.IsWord("PRAGMA") && i + 1 < tokens.Count && IsAutonomousTransaction(tokens[i + 1]))
+            {
+                return new SqlBlockProblem(AutonomousTransaction, token.Start, tokens[i + 1].End - token.Start, ClosingCommit: false);
+            }
+
             if (token.Kind != SqlTokenKind.Word || !StartsStatement(tokens, i)
                 || !(TransactionWords.Contains(token.Value) || SqlClassifier.DdlWords.Contains(token.Value)))
             {

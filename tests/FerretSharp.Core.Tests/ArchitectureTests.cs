@@ -63,12 +63,15 @@ public class ArchitectureTests
 
     /// <summary>The files that name the built-in environments: labels and short labels, nothing that protects.</summary>
     private static readonly string[] KindLabels =
-        ["src/FerretSharp.Core/Connections/ConnectionKind.cs", "src/FerretSharp.Core/Connections/ConnectionEnvironment.cs", "src/FerretSharp.UI/State/Connections/ConnectionKindInfo.cs"];
+        ["src/FerretSharp.Core/Connections/ConnectionKind.cs", "src/FerretSharp.Core/Connections/ConnectionEnvironment.cs", "src/FerretSharp.UI/State/Connections/ConnectionKindInfo.cs",
+            // DBeaver's own connection types ("prod" there is DBeaver's name), mapped to an environment on import.
+            "src/FerretSharp.Core/Connections/Transfer/DbeaverConnections.cs"];
 
     private static readonly System.Text.RegularExpressions.Regex ProdComparison = new(
         @"[!=]=\s*ConnectionKind\.Prod\b|ConnectionKind\.Prod\s*[!=]=|Equals\(\s*ConnectionKind\.Prod\b|ConnectionKind\.Prod\.Equals\("
         + @"|is\s+(not\s+)?ConnectionKind\.Prod\b|Kind:\s*(not\s+)?ConnectionKind\.Prod\b"
-        + @"|[!=]=\s*""prod""|""prod""\s*[!=]=|Equals\([^)]*""prod""", // the id itself (review WP-103)
+        + @"|[!=]=\s*""prod""|""prod""\s*[!=]=|Equals\([^)]*""prod""" // the id itself (review WP-103)
+        + @"|is\s+(not\s+)?""prod""|Id:\s*(not\s+)?""prod""|""prod""\s*=>|case\s+""prod""\s*:", // as a pattern (review 3.75.0, C9)
         System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
 
     /// <summary>

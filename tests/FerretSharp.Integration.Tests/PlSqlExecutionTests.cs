@@ -196,7 +196,8 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
 
     /// <summary>
     /// A cancel goes back to the savepoint before the block: DBMS_SESSION.SLEEP ignores the break, the block runs to its end
-    /// and ODP.NET still reports ORA-01013 – its row would stay otherwise (PlSqlBehaviorTests).
+    /// and ODP.NET still reports ORA-01013 – its row would stay otherwise (measured in the WP-94 spike; SQL and plain PL/SQL stop at once, a loop of
+    /// short queries also runs to its end).
     /// </summary>
     [Fact]
     public async Task A_cancelled_block_leaves_nothing_behind_even_when_it_ran_to_its_end()
@@ -205,10 +206,14 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         var first = await a.Editor.ExecuteAsync(new QuerySpec("INSERT INTO PLE_TEST VALUES (1, 'sql')", []), Ct);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         cancel.CancelAfter(TimeSpan.FromSeconds(1));
+        var watch = Stopwatch.StartNew();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => a.Editor.ExecutePlSqlAsync(
             new QuerySpec("BEGIN INSERT INTO PLE_TEST VALUES (2, 'block'); DBMS_SESSION.SLEEP(3); END;", []), cancel.Token));
 
+        // The canary (code review R10 #4): the block ran to its end despite the cancel. Should a driver stop it at once, the
+        // row would go with the block and this test would no longer prove the rollback to the savepoint.
+        Assert.True(watch.Elapsed >= TimeSpan.FromSeconds(2.5), $"The block stopped after {watch.Elapsed} – it no longer runs to its end.");
         Assert.Equal([first.Id], a.Editor.Actions.Select(x => x.Id));
         Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM PLE_TEST", a));
         await a.Editor.RollbackAsync(Ct);
@@ -221,10 +226,10 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         var watch = Stopwatch.StartNew();
 
         var run = await a.Editor.ExecutePlSqlAsync(new QuerySpec(
-            $"BEGIN FOR i IN 1 .. {OracleSession.MaxOutputLines + 5} LOOP DBMS_OUTPUT.PUT_LINE('line ' || i); END LOOP; END;", []), Ct);
+            $"BEGIN FOR i IN 1 .. {PlSqlRun.MaxOutputLines + 5} LOOP DBMS_OUTPUT.PUT_LINE('line ' || i); END LOOP; END;", []), Ct);
 
-        Assert.Equal(OracleSession.MaxOutputLines, run.Output.Count);
-        Assert.Equal($"line {OracleSession.MaxOutputLines}", run.Output[^1]);
+        Assert.Equal(PlSqlRun.MaxOutputLines, run.Output.Count);
+        Assert.Equal($"line {PlSqlRun.MaxOutputLines}", run.Output[^1]);
         Assert.True(run.OutputCut);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), watch.Elapsed.ToString());
         await a.Editor.RollbackAsync(Ct);

@@ -84,7 +84,7 @@
                     {
                         <dt>@ModelViewText.Model_Exported</dt>
                         <dd>
-                            @TextFormat.Format(ModelViewText.Model_ExportedInfo, origin.ExportedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.CurrentCulture), origin.AppVersion)
+                            @TextFormat.Format(ModelViewText.Model_ExportedInfo, TimeText.DateAndTime(origin.ExportedAt), origin.AppVersion)
                             <div class="hint">@ModelFileText.Source(origin)</div>
                         </dd>
                     }
@@ -103,7 +103,7 @@
                 {
                     <dt>@ModelViewText.Model_BuildLabel</dt>
                     <dd>
-                        @TextFormat.Format(ModelViewText.Model_BuildInfo, link.Configuration, output.TargetFramework, output.BuiltAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.CurrentCulture))
+                        @TextFormat.Format(ModelViewText.Model_BuildInfo, link.Configuration, output.TargetFramework, TimeText.DateAndTime(DateTime.SpecifyKind(output.BuiltAtUtc, DateTimeKind.Utc)))
                         <div class="hint mono ellipsis" title="@output.Assembly">@output.Assembly</div>
                     </dd>
                 }
@@ -123,7 +123,7 @@
                         @if (State.CachedAt is { } cachedAt)
                         {
                             <span class="model-chip" title="@ModelViewText.Model_CachedTitle">
-                                @TextFormat.Format(ModelViewText.Model_Cached, cachedAt.ToString("dd.MM.yyyy HH:mm", CultureInfo.CurrentCulture))
+                                @TextFormat.Format(ModelViewText.Model_Cached, TimeText.DateAndTime(cachedAt))
                             </span>
                         }
                         <div class="hint">@string.Join(" · ", steps.Select(s => $"{s.Name} {Duration(s.Duration)}"))</div>
@@ -191,7 +191,7 @@
                     <span class="model-chip @(serious > 0 ? "warn" : "")" title="@ModelViewText.Model_MismatchesTitle">@TextFormat.Plural(serious, ModelViewText.Model_MismatchesOne, ModelViewText.Model_MismatchesOther)</span>
                     @if (State.LoadedAt is { } loadedAt)
                     {
-                        <span class="hint">@TextFormat.Format(CommonText.AsOf, loadedAt.ToString("HH:mm:ss", CultureInfo.CurrentCulture))</span>
+                        <span class="hint">@TextFormat.Format(CommonText.AsOf, TimeText.TimeOfDay(loadedAt))</span>
                     }
                 </div>
                 @* WP-72: the lists moved to the report; the model page keeps where the model comes from. *@

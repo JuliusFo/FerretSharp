@@ -175,7 +175,20 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         await GrantCatalogAsync(profile.User);
         await using var app = await FakeApp.StartAsync(FakeAppPath, "oracle", connectionString, "-environment=fake-oracle");
 
-        var snapshot = await RecordAsync(app);
+        // The cursor is read while the app still holds its session: once it ended, a full run's other tests pushed the cursor
+        // out of the shared pool before it was read (review 3.75.0, C1).
+        FerretSharp.Core.Query.CursorInfo? cursor = null;
+        var snapshot = await RecordAsync(app, async seen =>
+        {
+            if (seen.Statements.SingleOrDefault(s => s.Origin == StatementOrigin.LazyLoading) is not { Count: 36 } seenLazy)
+            {
+                return false;
+            }
+
+            await using var lookup = await new OracleDatabaseConnector().OpenAsync(profile, password, "App trace lookup", Ct);
+            cursor = await lookup.Schema.GetCursorAsync(seenLazy.Text, Ct);
+            return true;
+        });
         var lazy = Assert.Single(snapshot.Statements, s => s.Origin == StatementOrigin.LazyLoading);
         Assert.Equal(36, lazy.Count);
 
@@ -183,8 +196,6 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         var match = AppConnectionMatch.Find([profile, profile with { Id = Guid.NewGuid(), Name = "Other", Address = new HostPortAddress("elsewhere", 1521, "X", null) }], null, snapshot.DataSource);
         Assert.Equal((profile.Id, MatchKind.DataSource), (match.Profile?.Id, match.Kind));
 
-        await using var connection = await new OracleDatabaseConnector().OpenAsync(profile, password, "App trace lookup", Ct);
-        var cursor = await connection.Schema.GetCursorAsync(lazy.Text, Ct);
         Assert.NotNull(cursor);
         Assert.Equal(36, cursor.Executions);
         Assert.Equal(lazy.Rows, cursor.RowsProcessed);
@@ -197,9 +208,19 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
     }
 
     /// <summary>Attaches, waits until the app's warm-up query shows up (the session is live), runs the app to its end.</summary>
-    private async Task<RecordingSnapshot> RecordAsync(FakeApp app)
+    /// <param name="beforeExit">
+    /// Gets the recording so far after each event until it returns true; the app is told to exit only then (at most a minute
+    /// after it is done) – for what has to be read while the app still holds its session.
+    /// </param>
+    private async Task<RecordingSnapshot> RecordAsync(FakeApp app, Func<RecordingSnapshot, Task<bool>>? beforeExit = null)
     {
         var recording = new StatementRecording();
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (beforeExit is null)
+        {
+            ready.SetResult();
+        }
+
         await using var events = _source.AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
         var next = events.MoveNextAsync(); // attaching happens here, before the first event
         await app.SendAsync("warm");
@@ -210,13 +231,18 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
             next = events.MoveNextAsync();
             if (e.Field(EfEvents.Text)?.Contains("warm-up", StringComparison.Ordinal) == true)
             {
-                done ??= app.GoAndExitWhenDoneAsync();
+                done ??= app.GoAndExitWhenDoneAsync(ready.Task);
                 continue;
             }
 
             recording.Apply(e);
+            if (!ready.Task.IsCompleted && await beforeExit!(recording.Snapshot()))
+            {
+                ready.SetResult();
+            }
         }
 
+        Assert.True(ready.Task.IsCompleted, "what had to be read before the app's exit was not seen");
         Assert.NotNull(done);
         await done;
         return recording.Snapshot();
@@ -296,10 +322,11 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
             await _process.StandardInput.FlushAsync(Ct);
         }
 
-        public async Task GoAndExitWhenDoneAsync()
+        public async Task GoAndExitWhenDoneAsync(Task beforeExit)
         {
             await SendAsync("go");
             await ExpectAsync("done");
+            await Task.WhenAny(beforeExit, Task.Delay(TimeSpan.FromMinutes(1), Ct));
             await SendAsync("exit");
             await _process.WaitForExitAsync(Ct);
         }

@@ -1,9 +1,9 @@
-# Klein: E2E-Hilfsskripte in `tools/e2e/`
+# Klein: E2E-Hilfsskripte in `tools/e2e/` → Release 3.57.0
 Anlass (2026-10-30): Seit WP-32 kamen Klicks per `SendInput` in vielen E2E-Läufen nicht an (Bewegungen ja, `mousedown` und Tasten nein), zuletzt in WP-67; geprüft wurde dann nur per CDP. Frage des Nutzers, ob sich das beheben lässt. Branch `feat/e2e-tools`, zugleich der Backlog-Punkt aus dem Gesamt-Review 3.31.0 (Skripte ins Repo).
 
 Ursache:
 - Die Shell von Claude ist nicht eingeschränkt: mittlere Integritätsstufe, Konsolensitzung, `WinSta0\Default`, Job-Objekt ohne UI-Beschränkungen – UIPI und Sandbox scheiden aus.
-- Auf dem Rechner läuft der Treiber von FACEIT Anti-Cheat (`FACEIT_AC.sys`, `SYSTEM_START`). Laut Nutzer lief FACEIT am Vorabend von WP-67; am Nachmittag danach (Dienst gestoppt, ohne Neustart) kamen eingeschleuster Klick und Taste wieder überall an: im eigenen Probefenster (Raw Input und Fensternachricht) und in einer Testinstanz (`pointerdown` bis `click`, Rechtsklick mit `auxclick`/`contextmenu`, Mittelklick, Doppelklick mit dem bekannten doppelten Mouse-down des Hosts). Die App reicht eingeschleuste Klicks also richtig weiter.
+- Ein Anti-Cheat-Treiber (z. B. FACEIT) kann eingeschleuste Klicks und Tasten filtern. Ohne ihn (Dienst gestoppt, ohne Neustart) kamen eingeschleuster Klick und Taste überall an: im eigenen Probefenster (Raw Input und Fensternachricht) und in einer Testinstanz (`pointerdown` bis `click`, Rechtsklick mit `auxclick`/`contextmenu`, Mittelklick, Doppelklick mit dem bekannten doppelten Mouse-down des Hosts). Die App reicht eingeschleuste Klicks also richtig weiter.
 
 Entscheidungen des Nutzers:
 - Probe und Klick-Skripte ins Repo übernehmen.

@@ -783,6 +783,12 @@
   <data name="Dialogs_ExitExportsConfirm" xml:space="preserve">
     <value>Exporte abbrechen und beenden</value>
   </data>
+  <data name="Dialogs_ExitRunTitle" xml:space="preserve">
+    <value>Ein Schema-Lauf läuft</value>
+  </data>
+  <data name="Dialogs_ExitRunText" xml:space="preserve">
+    <value>Ein Rollout oder DDL-Lauf führt gerade Statements aus. Beenden würde ihn mitten in einem Statement abbrechen, und es bliebe offen, welche Ziele die Änderung bekommen haben. Warte, bis er fertig ist, oder brich ihn in seinem Dialog ab, und beende dann.</value>
+  </data>
   <data name="Dialogs_ExitExportsKeep" xml:space="preserve">
     <value>Weiter exportieren</value>
   </data>
@@ -1382,9 +1388,6 @@
   </data>
   <data name="Agents_NoCalls" xml:space="preserve">
     <value>Noch hat kein Agent etwas gefragt.</value>
-  </data>
-  <data name="Agents_Took" xml:space="preserve">
-    <value>{0} ms</value>
   </data>
   <data name="Agents_Status" xml:space="preserve">
     <value>{0} · {1}</value>

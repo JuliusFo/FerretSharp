@@ -16,6 +16,10 @@ public static class SqlScript
     /// <inheritdoc cref="SqlSplitter.Split"/>
     public static IReadOnlyList<SqlStatement> Split(string text) => SqlSplitter.Split(text);
 
+    /// <summary>The statements of a script without empty ones (only comments or a lone semicolon; review 3.75.0, B2).</summary>
+    public static IReadOnlyList<SqlStatement> Statements(string text) =>
+        [.. SqlSplitter.Split(text).Where(s => SqlClassifier.KindOf(s.Text) != SqlStatementKind.Empty)];
+
     /// <inheritdoc cref="SqlSplitter.StatementAt"/>
     public static SqlStatement? StatementAt(string text, int selectionStart, int selectionEnd) => SqlSplitter.StatementAt(text, selectionStart, selectionEnd);
 

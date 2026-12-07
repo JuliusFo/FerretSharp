@@ -40,7 +40,25 @@
         ? SqlEditorText.PlSql_NoOutput
         : TextFormat.Plural(Lines.Count, SqlEditorText.PlSql_OutputLinesOne, SqlEditorText.PlSql_OutputLinesOther);
 
-    private string Text => string.Join("\n", Lines.Select(l => l ?? ""));
+    private IReadOnlyList<string?>? _joined;
+    private string _text = "";
+
+    /// <summary>
+    /// Joined once per output (review 3.75.0, A22): up to 1 MB, and the SQL view renders with every change of the shell, also
+    /// hidden.
+    /// </summary>
+    private string Text
+    {
+        get
+        {
+            if (!ReferenceEquals(_joined, Lines))
+            {
+                (_joined, _text) = (Lines, string.Join("\n", Lines.Select(l => l ?? "")));
+            }
+
+            return _text;
+        }
+    }
 
     private Task CopyAsync() => Dom.CopyTextAsync(Shell, Text);
 

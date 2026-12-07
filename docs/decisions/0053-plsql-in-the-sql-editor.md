@@ -39,3 +39,10 @@ Vorschläge von Claude, vom Nutzer am 2026-12-02 bestätigt:
 - **Session-Einstellungen:** Dynamisches SQL kann auch die Session selbst ändern (`ALTER SESSION SET NLS_SORT/CURRENT_SCHEMA`, `DBMS_APPLICATION_INFO.SET_CLIENT_INFO` – dann erkennt die App den Workspace nicht mehr als Sperrhalter, ADR 0027). Undo nimmt das nicht zurück; die Hilfe sagt es (Review WP-94).
 - Jeder Block kostet drei Roundtrips (davor, Block, danach) plus den Savepoint.
 - Stufe 2 (Prozedur mit Parameter-Dialog, OUT-Werte, `SYS_REFCURSOR`) und Kompilieren über den Schemaweg bleiben eigene Stufen (`docs/roadmap.md`).
+
+## Nachtrag (2026-12-07, Gesamt-Review 3.75.0, A9): autonome anonyme Blöcke
+
+Gemessen (`PlSqlBehaviorTests.An_autonomous_anonymous_block_commits_past_disabled_commit_and_the_transaction_id_stays`): Ein anonymer Block darf selbst `PRAGMA AUTONOMOUS_TRANSACTION` deklarieren. Sein `COMMIT` (auch `EXECUTE IMMEDIATE 'COMMIT'`) läuft an `DISABLE COMMIT IN PROCEDURE` vorbei, und die Transaktions-ID des Workspaces bleibt gleich – Netz 3 sieht nichts, der Block stünde als rücknehmbar im Undo-Stapel, obwohl sein `DELETE` fest ist.
+- Die Vorprüfung (`SqlPlSql.ProblemOf`) lehnt `PRAGMA AUTONOMOUS_TRANSACTION` irgendwo im Blocktext ab, auch in einer im Block deklarierten Prozedur; eigene Meldung (`SqlRejectAutonomousBlock`). Gespeicherter Code mit der Pragma bleibt wie bisher (ORA-00034 bei Commit).
+- Die Hilfe nennt jetzt auch die Lücke `ROLLBACK TO SAVEPOINT` auf einen älteren Savepoint (`PlSql_Undo`).
+

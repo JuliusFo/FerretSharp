@@ -132,6 +132,15 @@ Meist kannst du einfach weiterarbeiten. Zeichnet das Fenster nicht mehr richtig,
 
 FerretSharp jetzt neu starten?</value>
   </data>
+  <data name="Update_OtherInstancesTitle" xml:space="preserve">
+    <value>Weitere FerretSharp-Fenster offen</value>
+  </data>
+  <data name="Update_OtherInstancesOne" xml:space="preserve">
+    <value>Ein weiteres FerretSharp-Fenster dieser Installation ist offen. Das Update beendet es ohne Rückfrage – nicht committete Änderungen dort gehen verloren. Trotzdem installieren?</value>
+  </data>
+  <data name="Update_OtherInstancesOther" xml:space="preserve">
+    <value>{0:N0} weitere FerretSharp-Fenster dieser Installation sind offen. Das Update beendet sie ohne Rückfrage – nicht committete Änderungen dort gehen verloren. Trotzdem installieren?</value>
+  </data>
   <data name="WebViewCrash_Title" xml:space="preserve">
     <value>Anzeige abgestürzt</value>
   </data>

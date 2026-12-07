@@ -20,7 +20,7 @@
         {
             @if (flags.IsInvalid)
             {
-                <span class="chip invalid" title="@InvalidStatusText.For(Table.Kind == TableKind.MaterializedView ? "MATERIALIZED VIEW" : "VIEW")">@SchemaViewText.InvalidChip</span>
+                <span class="chip invalid" title="@InvalidStatusText.For(Table.Kind.ObjectType())">@SchemaViewText.InvalidChip</span>
             }
             @if (flags.Partitioned)
             {

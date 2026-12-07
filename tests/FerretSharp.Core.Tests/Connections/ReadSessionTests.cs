@@ -233,6 +233,46 @@ public sealed class ReadSessionTests
     }
 
     /// <summary>
+    /// Review 3.75.0, A10: the agents of a connection share its session. A call given up on while another agent's read runs
+    /// leaves that read alone; only the read that holds the session resets it.
+    /// </summary>
+    [Fact]
+    public async Task An_agent_read_given_up_on_while_it_waits_leaves_the_running_read_of_another_alone()
+    {
+        var reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _time, ReadSession.AgentAction, readOnlySnapshots: true);
+        reads.Attach(_profile);
+        var entered = new TaskCompletionSource();
+        var running = new TaskCompletionSource<long>();
+        _connector.Opens(_ =>
+        {
+            var connection = FakeDatabase.Connection();
+            var data = Substitute.For<IDataAccess>();
+            data.CountAsync(Arg.Any<FerretSharp.Core.Schema.TableDetails>(), Arg.Any<FerretSharp.Core.Query.RowFilter>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                entered.TrySetResult();
+                return running.Task;
+            });
+            connection.Data.Returns(data);
+            return connection;
+        });
+        var rows = new AgentRows(reads);
+        using var first = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        using var second = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var holding = rows.CountAsync(null!, [], first.Token);
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+        var waiting = rows.CountAsync(null!, [], second.Token);
+        await second.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Wait.Limit, Ct));
+
+        Assert.True(reads.HasSession);
+        Assert.False(holding.IsCompleted);
+        await first.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => holding.WaitAsync(Wait.Limit, Ct));
+        Assert.False(reads.HasSession);
+    }
+
+    /// <summary>
     /// Review WP-99 M2: every agent call reads the database as it is now – a count and a later page start a new snapshot; a
     /// first page and a free query start one themselves (OracleDataAccess), not twice.
     /// </summary>
