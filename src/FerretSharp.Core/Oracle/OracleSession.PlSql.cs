@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using Oracle.ManagedDataAccess.Client;
 using Oracle.ManagedDataAccess.Types;
 
@@ -10,7 +11,7 @@ namespace FerretSharp.Core.Oracle;
 
 /// <summary>What a PL/SQL block did (WP-94): its <c>DBMS_OUTPUT</c> and whether it ended the transaction.</summary>
 /// <param name="Output">The lines of <c>DBMS_OUTPUT</c>; a null line is an empty <c>PUT_LINE</c>.</param>
-/// <param name="OutputCut">More than <see cref="OracleSession.MaxOutputLines"/> lines or <see cref="PlSqlRun.MaxOutputChars"/> characters: the rest was dropped.</param>
+/// <param name="OutputCut">More than <see cref="PlSqlRun.MaxOutputLines"/> lines or <see cref="PlSqlRun.MaxOutputChars"/> characters: the rest was dropped.</param>
 /// <param name="TransactionEnded">
 /// The block ended the transaction it ran in (dynamic SQL past the text check): its transaction ID changed or is gone.
 /// </param>
@@ -22,8 +23,6 @@ internal sealed record PlSqlResult(IReadOnlyList<string?> Output, bool OutputCut
 /// </summary>
 public sealed partial class OracleSession
 {
-    /// <summary>Lines of <c>DBMS_OUTPUT</c> read after a block (<see cref="PlSqlRun.MaxOutputLines"/>).</summary>
-    internal const int MaxOutputLines = PlSqlRun.MaxOutputLines;
 
     /// <summary>
     /// Before the block, one round trip: stored code may not commit or roll back (ORA-00034 – also autonomous transactions
@@ -89,7 +88,10 @@ public sealed partial class OracleSession
     /// after tells whether dynamic SQL ended the transaction all the same; then a new one counts (or none, if Oracle has none
     /// open). The caller sets the savepoint before it and goes back there on any failure or cancel.
     /// </summary>
-    /// <exception cref="PlSqlException">The block failed; with its output up to the error.</exception>
+    /// <exception cref="PlSqlException">
+    /// The block failed, with its output up to the error; or it was stopped after it had ended the transaction – then the
+    /// savepoint before it is gone too (<see cref="PlSqlException.TransactionEnded"/>).
+    /// </exception>
     internal async Task<PlSqlResult> ExecutePlSqlAsync(string sql, IReadOnlyList<QueryParameter> parameters, CancellationToken cancellationToken)
     {
         if (!IsPlSqlStatement(sql))
@@ -144,6 +146,12 @@ public sealed partial class OracleSession
                 throw new PlSqlException(error, after.Output, after.Cut, ended);
             }
 
+            if (ended && failure?.SourceException is OperationCanceledException)
+            {
+                // Review 3.75.0, B7: the caller learns it from the exception, not from the transaction's start time.
+                throw new PlSqlException(new DatabaseException(OracleText.PlSqlCancelledAfterTransactionEnded), after.Output, after.Cut, transactionEnded: true);
+            }
+
             failure?.Throw();
             return new PlSqlResult(after.Output, after.Cut, ended);
         }, cancellationToken);
@@ -166,7 +174,7 @@ public sealed partial class OracleSession
         {
             var id = command.Parameters.Add(new OracleParameter("txid", OracleDbType.Varchar2, 200) { Direction = ParameterDirection.Output });
             var cut = command.Parameters.Add(new OracleParameter("cut", OracleDbType.Int32) { Direction = ParameterDirection.Output });
-            command.Parameters.Add(new OracleParameter("max_lines", OracleDbType.Int32) { Value = MaxOutputLines });
+            command.Parameters.Add(new OracleParameter("max_lines", OracleDbType.Int32) { Value = PlSqlRun.MaxOutputLines });
             command.Parameters.Add(new OracleParameter("max_chars", OracleDbType.Int32) { Value = PlSqlRun.MaxOutputChars });
             var lines = command.Parameters.Add(new OracleParameter("lines", OracleDbType.Int32) { Direction = ParameterDirection.Output });
             var output = command.Parameters.Add(new OracleParameter("output", OracleDbType.Clob) { Direction = ParameterDirection.Output });

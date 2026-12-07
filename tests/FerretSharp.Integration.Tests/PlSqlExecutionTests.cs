@@ -221,10 +221,10 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         var watch = Stopwatch.StartNew();
 
         var run = await a.Editor.ExecutePlSqlAsync(new QuerySpec(
-            $"BEGIN FOR i IN 1 .. {OracleSession.MaxOutputLines + 5} LOOP DBMS_OUTPUT.PUT_LINE('line ' || i); END LOOP; END;", []), Ct);
+            $"BEGIN FOR i IN 1 .. {PlSqlRun.MaxOutputLines + 5} LOOP DBMS_OUTPUT.PUT_LINE('line ' || i); END LOOP; END;", []), Ct);
 
-        Assert.Equal(OracleSession.MaxOutputLines, run.Output.Count);
-        Assert.Equal($"line {OracleSession.MaxOutputLines}", run.Output[^1]);
+        Assert.Equal(PlSqlRun.MaxOutputLines, run.Output.Count);
+        Assert.Equal($"line {PlSqlRun.MaxOutputLines}", run.Output[^1]);
         Assert.True(run.OutputCut);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), watch.Elapsed.ToString());
         await a.Editor.RollbackAsync(Ct);
