@@ -246,6 +246,32 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
         }
     }
 
+    /// <summary>
+    /// Review 3.75.0, A9 (measured): an anonymous block may declare an autonomous transaction itself. Its commit passes
+    /// DISABLE COMMIT IN PROCEDURE, the workspace's transaction keeps its id – the block would stand in the undo stack as one
+    /// to take back, though what it did is committed. The PL/SQL path refuses the pragma in the block's text (SqlPlSql).
+    /// </summary>
+    [Theory]
+    [InlineData("DECLARE PRAGMA AUTONOMOUS_TRANSACTION; BEGIN DELETE FROM PLX_TEST WHERE ID = 5; COMMIT; END;")]
+    [InlineData("DECLARE PRAGMA AUTONOMOUS_TRANSACTION; BEGIN DELETE FROM PLX_TEST WHERE ID = 5; EXECUTE IMMEDIATE 'COMMIT'; END;")]
+    public async Task An_autonomous_anonymous_block_commits_past_disabled_commit_and_the_transaction_id_stays(string block)
+    {
+        await using var check = await OpenAsync();
+        await ExecuteAsync(check, null, "INSERT INTO PLX_TEST VALUES (5, 'committed')");
+        var (connection, transaction) = await WorkspaceAsync(pendingRow: 1, disableCommit: true);
+        await using var _ = connection;
+        var before = await TransactionIdAsync(connection, transaction, create: false);
+
+        await ExecuteAsync(connection, transaction, block);
+        var after = await TransactionIdAsync(connection, transaction, create: false);
+        await transaction.RollbackAsync(Ct);
+
+        Assert.NotNull(before);
+        Assert.Equal(before, after);
+        Assert.False(await ExistsAsync(check, 5)); // the delete stays after the rollback
+        Assert.False(await ExistsAsync(check, 1));
+    }
+
     /// <summary>Disabling from inside the block (one round trip) already applies to the rest of that block.</summary>
     [Fact]
     public async Task Disabling_commit_inside_the_block_applies_to_that_block()

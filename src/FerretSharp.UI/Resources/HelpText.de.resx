@@ -109,7 +109,7 @@
     <value>Was abgelehnt wird</value>
   </data>
   <data name="PlSql_Refused" xml:space="preserve">
-    <value>Vor dem Ausführen wird der Text des Blocks geprüft: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE und DDL als Anweisungen des Blocks werden abgelehnt, ebenso EXEC (die Prozedur als BEGIN name; END; oder mit CALL ausführen). Wörter in Strings, Kommentaren und Namen zählen nicht. Ein schreibgeschützter Workspace führt keine Blöcke aus.</value>
+    <value>Vor dem Ausführen wird der Text des Blocks geprüft: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE und DDL als Anweisungen des Blocks werden abgelehnt, ebenso ein Block mit PRAGMA AUTONOMOUS_TRANSACTION (er würde selbst committen) und EXEC (die Prozedur als BEGIN name; END; oder mit CALL ausführen). Wörter in Strings, Kommentaren und Namen zählen nicht. Ein schreibgeschützter Workspace führt keine Blöcke aus.</value>
   </data>
   <data name="PlSql_StoredCode" xml:space="preserve">
     <value>Prozeduren, Funktionen und Trigger, die der Block aufruft, können ebenfalls nicht committen oder zurückrollen: Die Datenbank verweigert es (ORA-00034), der Block scheitert und wird zurückgenommen.</value>
@@ -130,7 +130,7 @@
     <value>Rückgängig</value>
   </data>
   <data name="PlSql_Undo" xml:space="preserve">
-    <value>↶ nimmt einen Block zurück wie ein Statement. Ein Block wird nicht wiederholt – im Editor neu ausführen.</value>
+    <value>↶ nimmt einen Block zurück wie ein Statement. Ein Block wird nicht wiederholt – im Editor neu ausführen. Danach nicht zu sehen: ein dynamisches ROLLBACK TO SAVEPOINT auf einen älteren Savepoint des Workspaces – es nimmt auch Änderungen vor dem Block zurück, und Rückgängig führt sie weiter.</value>
   </data>
   <data name="Agents_Title" xml:space="preserve">
     <value>Agenten (MCP)</value>

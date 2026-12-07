@@ -141,7 +141,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="PlSql_Refused" xml:space="preserve">
-    <value>Before it runs, the text of a block is checked: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE and DDL as statements of the block are refused, as is EXEC (run the procedure as BEGIN name; END; or with CALL). Words in strings, comments and names don’t count. A read-only workspace runs no blocks.</value>
+    <value>Before it runs, the text of a block is checked: COMMIT, ROLLBACK, SAVEPOINT, SET TRANSACTION, TRUNCATE and DDL as statements of the block are refused, as are a block with PRAGMA AUTONOMOUS_TRANSACTION (it would commit on its own) and EXEC (run the procedure as BEGIN name; END; or with CALL). Words in strings, comments and names don’t count. A read-only workspace runs no blocks.</value>
     <comment>Help on PL/SQL blocks</comment>
   </data>
   <data name="PlSql_StoredCode" xml:space="preserve">
@@ -169,7 +169,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="PlSql_Undo" xml:space="preserve">
-    <value>↶ takes a block back like a statement. A block is not redone – run it again in the editor.</value>
+    <value>↶ takes a block back like a statement. A block is not redone – run it again in the editor. Not to be seen afterwards: a dynamic ROLLBACK TO SAVEPOINT to an older savepoint of the workspace – it takes back changes before the block too, and undo still lists them.</value>
     <comment>Help on PL/SQL blocks</comment>
   </data>
   <data name="Agents_Title" xml:space="preserve">

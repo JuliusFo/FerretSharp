@@ -148,6 +148,10 @@
     <value>The block ends with COMMIT – it would commit the workspace’s whole transaction. Run it without the COMMIT and commit afterwards through the status bar.</value>
     <comment>Why the SQL editor does not run a PL/SQL block; the editor offers a button "Run without COMMIT" next to it</comment>
   </data>
+  <data name="SqlRejectAutonomousBlock" xml:space="preserve">
+    <value>An autonomous transaction (PRAGMA AUTONOMOUS_TRANSACTION) in the block commits on its own, past the workspace’s transaction – undo could not take it back. The block is not run.</value>
+    <comment>Why the SQL editor does not run a PL/SQL block</comment>
+  </data>
   <data name="SqlRejectBlockEndsTransaction" xml:space="preserve">
     <value>{0} in the block would end the workspace’s transaction (DDL commits implicitly) or change the session – the block is not run. Commit and roll back through the status bar.</value>
     <comment>Why the SQL editor does not run a PL/SQL block. {0} = the statement's first word in the block, e.g. ROLLBACK, CREATE</comment>

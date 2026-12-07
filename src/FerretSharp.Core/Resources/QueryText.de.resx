@@ -117,6 +117,9 @@
   <data name="SqlRejectClosingCommit" xml:space="preserve">
     <value>Der Block endet mit COMMIT – das würde die ganze Transaktion des Workspaces festschreiben. Ohne das COMMIT ausführen und danach über die Statusleiste committen.</value>
   </data>
+  <data name="SqlRejectAutonomousBlock" xml:space="preserve">
+    <value>Eine autonome Transaktion (PRAGMA AUTONOMOUS_TRANSACTION) im Block committet selbst, an der Transaktion des Workspaces vorbei – Rückgängig könnte sie nicht zurücknehmen. Der Block läuft nicht.</value>
+  </data>
   <data name="SqlRejectBlockEndsTransaction" xml:space="preserve">
     <value>{0} im Block würde die Transaktion des Workspaces beenden (DDL committet implizit) oder die Session ändern – der Block läuft nicht. Commit und Rollback über die Statusleiste.</value>
   </data>

@@ -34,6 +34,13 @@ public static class SqlPlSql
         "BEGIN", "THEN", "ELSE", "LOOP", "EXCEPTION",
     };
 
+    /// <summary>
+    /// <see cref="SqlBlockProblem.Word"/> of an autonomous transaction declared in the block (review 3.75.0, A9, measured in
+    /// <c>PlSqlBehaviorTests</c>): its commit passes DISABLE COMMIT IN PROCEDURE and leaves the transaction ID as it was – the
+    /// block would stand in the undo stack as one to take back, though what it did is committed.
+    /// </summary>
+    public const string AutonomousTransaction = "PRAGMA AUTONOMOUS_TRANSACTION";
+
     /// <summary>The first statement of <paramref name="block"/> that would end the transaction; null if there is none.</summary>
     public static SqlBlockProblem? ProblemOf(string block) => ProblemOf(SqlTokenizer.Significant(block));
 
@@ -43,6 +50,11 @@ public static class SqlPlSql
         for (var i = 1; i < tokens.Count; i++)
         {
             var token = tokens[i];
+            if (token.IsWord("PRAGMA") && i + 1 < tokens.Count && tokens[i + 1].IsWord("AUTONOMOUS_TRANSACTION"))
+            {
+                return new SqlBlockProblem(AutonomousTransaction, token.Start, tokens[i + 1].End - token.Start, ClosingCommit: false);
+            }
+
             if (token.Kind != SqlTokenKind.Word || !StartsStatement(tokens, i)
                 || !(TransactionWords.Contains(token.Value) || SqlClassifier.DdlWords.Contains(token.Value)))
             {
