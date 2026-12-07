@@ -5,6 +5,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using FerretSharp.Mcp;
 using FerretSharp.Testing;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using NSubstitute;
@@ -265,6 +266,24 @@ public sealed class FerretMcpServerTests
                 Assert.Equal(201, call.Connection!.Length); // 200 and the ellipsis
                 Assert.Equal("K UNDEN", call.Subject);
                 Assert.DoesNotContain('\n', call.Error!);
+            }
+        }
+    }
+
+    /// <summary>Review WP-99 M1-9: an unknown tool name goes into the error (and the SDK's log) as one short line too.</summary>
+    [Fact]
+    public async Task An_unknown_tool_name_comes_back_as_one_line()
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var error = await Assert.ThrowsAsync<McpProtocolException>(() =>
+                    client.CallToolAsync("drop_table\r\nINFO forged entry", new Dictionary<string, object?>(), cancellationToken: Ct).AsTask());
+
+                Assert.Contains("Unknown tool \"drop_table INFO forged entry\"", error.Message, StringComparison.Ordinal);
+                Assert.Empty(_log.Calls);
             }
         }
     }

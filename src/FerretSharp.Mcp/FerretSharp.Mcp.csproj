@@ -16,8 +16,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The help on agents names every tool (AgentHelpTests). -->
+    <!-- The help on agents names every tool (AgentHelpTests); the agent's arguments are checked in ToolArgsTests. -->
     <InternalsVisibleTo Include="FerretSharp.UI.Tests" />
+    <InternalsVisibleTo Include="FerretSharp.Core.Tests" />
   </ItemGroup>
 
 </Project>
