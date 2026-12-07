@@ -184,7 +184,7 @@
     <value>Mit Schema und Daten, auch auf Prod: die teuersten Statements und die aktiven Sessions und wer auf wessen Sperre wartet. SQL kommt ohne seine Text-Literale und Kommentare, Sessions mit DB-User, Programm und Modul – nie OS-User oder Rechner; ein DB-User, der ein OS-Konto nennt (OPS$…), kommt als „(external user)“. Der DB-User muss V$SQLSTATS, V$SQL und V$SESSION lesen dürfen.</value>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
-    <value>Die Statements der App, die du auf der Seite „Statements der App“ angehängt hast, liest ein Agent nur mit dem eigenen Schalter unter Einstellungen › Agenten – unabhängig von der Freigabe einer Verbindung, auch für eine App auf einer Datenbank, die Agenten sonst nicht sehen. Ohne Text-Literale und Kommentare (Zahlen bleiben), Fehler nur als ORA-Code.</value>
+    <value>Die Statements der App, die du auf der Seite „Statements der App“ angehängt hast, liest ein Agent nur mit dem eigenen Schalter unter Einstellungen › Agenten – unabhängig von der Freigabe einer Verbindung, auch für eine App auf einer Datenbank, die Agenten sonst nicht sehen. Ohne Text-Literale und Kommentare, Fehler nur als ORA-Code; Zahlen bleiben, außer die Verbindung der Aufnahme blendet Spalten vor Agenten aus.</value>
   </data>
   <data name="Agents_WindowTitle" xml:space="preserve">
     <value>Im Fenster handeln</value>

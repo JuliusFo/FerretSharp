@@ -241,7 +241,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_AppStatements" xml:space="preserve">
-    <value>An agent reads the statements of the app you attached on the App statements page only with their own switch under Settings › Agents – independent of any connection’s release, also for an app on a database agents otherwise do not see. Without string literals and comments (numbers stay), errors only as their ORA code.</value>
+    <value>An agent reads the statements of the app you attached on the App statements page only with their own switch under Settings › Agents – independent of any connection’s release, also for an app on a database agents otherwise do not see. Without string literals and comments, errors only as their ORA code; numbers stay unless the connection the app was recorded on hides columns from agents.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_WindowTitle" xml:space="preserve">

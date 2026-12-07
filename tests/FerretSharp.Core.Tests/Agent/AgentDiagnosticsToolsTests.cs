@@ -251,4 +251,27 @@ public sealed class AgentDiagnosticsToolsTests
         Assert.Equal(["SELECT 1 FROM dual"], byCount.Statements.Select(s => s.Sql));
         Assert.Throws<AgentException>(() => Box.AppStatements("slowest", null));
     }
+
+    /// <summary>
+    /// Decision of the user on review 3.75.0, A14: where the connection the app was recorded on hides columns, numbers are masked
+    /// as in server_load – released or not; without a known connection the text stays as it is.
+    /// </summary>
+    [Theory]
+    [InlineData("hides columns", AgentAccess.Data, "SELECT * FROM kunden WHERE id = ***")]
+    [InlineData("hides columns, not released", AgentAccess.Off, "SELECT * FROM kunden WHERE id = ***")]
+    [InlineData("hides nothing", AgentAccess.Data, "SELECT * FROM kunden WHERE id = 4711")]
+    [InlineData("not open", AgentAccess.Data, "SELECT * FROM kunden WHERE id = 4711")]
+    public async Task App_statements_mask_numbers_where_the_app_s_connection_hides_columns(string connection, AgentAccess access, string sql)
+    {
+        var profile = await OpenAsync(access, hidden: connection.StartsWith("hides columns", StringComparison.Ordinal) ? "*.IBAN" : null);
+        var at = DateTimeOffset.UnixEpoch;
+        var snapshot = RecordingSnapshot.Empty with
+        {
+            Statements = [new(StatementOrigin.Linq, "SELECT * FROM kunden WHERE id = 4711", 1, TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(5), 1, 0, null, null, 1, false, at, at)],
+        };
+        _app.Released.Returns(true);
+        _app.Recording.Returns(new AgentAppRecording("Shop", true, connection == "not open" ? Guid.NewGuid() : profile.Id, snapshot));
+
+        Assert.Equal(sql, Assert.Single(Box.AppStatements(null, null).Statements).Sql);
+    }
 }
