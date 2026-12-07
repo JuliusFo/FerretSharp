@@ -6,6 +6,8 @@ Ideen und Themen, die während der Arbeit auftauchen, aber nicht zum aktuellen P
 
 Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen.
 
+- `ConnectionManager.SaveAsync` ersetzt das ganze Profil (Code-Review R10, vorher schon so): Speichert der Verbindungsdialog ein Profil, das er vor einem `SetCodeSolutionAsync` im Hintergrund geöffnet hat, setzt er `CodeSolution` auf den alten Wert zurück. A18 sperrt nur die Datei, nicht diesen Fall. Selten.
+- Seite abgestürzt (`crashes.PageDead`) während eines Rollouts (Code-Review R10, vorher schon so): Der native Weg in `MainWindow` fragt nur nach nicht committeter Arbeit, nicht nach dem laufenden Schema-Lauf. Randfall.
 - `CopyTarget.Kind` (`SubgraphCopyDraft`) wird nirgends gelesen (Review WP-103, vorher schon so): Ein späterer Prod-Vergleich daran ginge am Haken „Produktion“ vorbei – entfernen oder `IsProduction` tragen.
 - Verbindungsmenü (`ConnectionMenuBody`): `kind-badge` und `env-prod` sitzen am selben Element, die Regel `.env-prod .kind-badge` färbt das Kürzel dort nicht rot (Review WP-103, mit `kind-prod` war es genauso).
 - Agenten teilen eine Session (Review WP-99 M4, vorher schon so): Gibt ein Agent einen Aufruf auf (Zeitgrenze, Abbruch), setzen `AgentRows`/`AgentDiagnostics` die Agenten-Session zurück – ein gleichzeitiger Aufruf eines anderen Agenten auf derselben Verbindung scheitert mit. Ausweg: eine Session je Agent oder Zurücksetzen nur, wenn kein anderer Aufruf läuft. Vorschlag (nicht bestätigt): WP-100, `docs/roadmap.md`.

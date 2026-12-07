@@ -120,7 +120,8 @@ public sealed class AgentDbLinkTests(OracleContainerFixture oracle) : IAsyncLife
     /// <summary>
     /// The gap of the link check (code review R10 #6, measured): a view of another schema over that schema's own link is
     /// readable by a user who sees no link – ALL_DB_LINKS shows only own and public ones, so run_select runs and reads the
-    /// other side. Help, tool description and rule name it; a user with SELECT grants only on its own data is the remedy.
+    /// other side. Help and rule name it, the tool description deliberately not (the agent reads it); a user with SELECT
+    /// grants only on the data meant for agents is the remedy.
     /// </summary>
     [Fact]
     public async Task A_view_over_another_schema_s_link_is_read_by_a_user_who_sees_no_link()
