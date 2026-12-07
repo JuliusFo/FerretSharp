@@ -18,7 +18,8 @@ Shared by `branch-code-review` and `complete-code-review`. Hand this file to eve
 
 ## Invariants (`CLAUDE.md` §2 and §4)
 
-- Read, write and schema paths stay separate; the read guard is never weakened. A new path gets its own narrow method, an ADR and tests.
+- Read, write, schema and PL/SQL paths stay separate (ADR 0006/0019/0053); the read guard is never weakened. A new path gets its own narrow method, an ADR and tests. Agents have no path of their own: they read through the existing ones (`IAgentRows`, `IAgentDiagnostics`, `IAgentUi`; ADR 0058, `ReadOnlyTests`).
+- Production protection asks only `ConnectionProfile.IsProduction`, never `Kind == ConnectionKind.Prod` (ADR 0060, `ArchitectureTests`).
 - SQL text only in `Core/Query/` and `Core/Oracle/`, DDL only in `Core/Ddl/`. Values as binds (each bind used in the SQL), identifiers validated against the schema and quoted, deterministic order (PK → ROWID).
 - No `System.Windows` or Windows-only APIs in Core and UI; host-only features behind interfaces implemented in `FerretSharp.App`.
 - Schema records stay the DB view; C# names, CLR types and enums go through `ClrModelMapping`; cell values and captions through the presentation layer.
@@ -38,6 +39,7 @@ Sources (untrusted):
 - Pasted text: filters, SQL, LINQ, IN lists.
 - Data from the database: values, comments, quoted names.
 - The user's project: Git files in work clones (`GitFolder`), build output, the ModelHost.
+- Agents (MCP, WP-99): every tool argument – names, filters, SQL, values, proposed changes – like a link (`.claude/rules/mcp.md`).
 
 Sinks (never unchecked):
 - Generated code: names from outside files in C# identifiers, type names, `//` comments (line breaks), string literals – pattern: `ModelFileCheck` (WP-64).
@@ -45,9 +47,10 @@ Sinks (never unchecked):
 - WebView: no `innerHTML` or `MarkupString` with outside text; `textContent`, `title` as a property; JS interop arguments as data.
 - Paths: `..`, absolute paths, UNC shares (login to a foreign host, reviews 3.31.0 A4 and 3.44.0 A31), refs or names joined into paths, links below a root (`UserFolderPaths`); deleting only via `SafeDelete`.
 - Writing into the user's repository (work clone, WP-41; shared script folders): only strictly below the root, never through a link, a new file never over one that came up meanwhile (`AtomicFile.CreateInUserFolderAsync`), whole or not at all.
-- Processes: only via `DotNetCli` and the few named starts (`CodeTarget.DirtyAsync` for git, `FileReveal`, `CodeEditorLauncher`), always with `ArgumentList`, a time limit and no arguments from outside data unchecked; ModelHost and LINQ console run project code, so only for a project the user chose.
+- Processes: only via `DotNetCli` and the few named starts (`CodeTarget.DirtyAsync` for git, `FileReveal`, `CodeEditorLauncher`, `App.StartAgain` after a crash, `UiStallMonitor` for a hang report, the `--mcp` relay over the pipe `McpPipe`), always with `ArgumentList`, a time limit and no arguments from outside data unchecked; ModelHost and LINQ console run project code, so only for a project the user chose.
 - Size and load: limits for files and lists, no unbounded loops (watchers, retries).
 - Log, history, error dialog, export, trace: no values or passwords on Prod (`SqlRedaction`), never a connection string.
+- The answer to an agent goes to its model's provider: nothing a release or hidden column keeps back, no paths, passwords or connection strings, errors without server and port (`mcp.md`).
 
 A security finding names the concrete path from source to sink, the check at the boundary (for exports also on the sending side) and a test that fails without the fix. Once fixed, it gets its line in the package protocol like every finding (see "Review" in `docs/work-packages/wp-64-model-file.md`).
 
