@@ -169,6 +169,23 @@ public sealed class UpdateStateTests : IDisposable
         Assert.Equal(UpdatePhase.Ready, updates.Phase);
     }
 
+    /// <summary>Review 3.75.0, A5: the update would end other windows of this installation – the user cancels, nothing closes.</summary>
+    [Fact]
+    public async Task A_restart_cancelled_because_of_other_windows_closes_nothing_and_keeps_the_update()
+    {
+        _updater.Downloaded = Next;
+        _updater.OthersMayEnd = false;
+        var updates = Create();
+        await updates.StartAsync();
+        var closeRequests = 0;
+        _exitGuard.CloseRequested += () => closeRequests++;
+
+        updates.Restart();
+
+        Assert.Equal(0, closeRequests);
+        Assert.Equal(UpdatePhase.Ready, updates.Phase);
+    }
+
     [Fact]
     public async Task A_canceled_download_leaves_the_update_available()
     {
@@ -463,6 +480,11 @@ public sealed class UpdateStateTests : IDisposable
         public bool ApplyFails { get; set; }
 
         public List<AppUpdate> Applied { get; } = [];
+
+        /// <summary>What the native question about other open windows answers (none open: true).</summary>
+        public bool OthersMayEnd { get; set; } = true;
+
+        public bool MayEndOtherInstances() => OthersMayEnd;
 
         public async Task<AppUpdate?> CheckAsync(CancellationToken cancellationToken)
         {

@@ -337,6 +337,11 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
             return;
         }
 
+        if (!updater.MayEndOtherInstances())
+        {
+            return; // the download stays for later
+        }
+
         // The question about uncommitted changes comes next and must not open behind the update dialog.
         DetailsOpen = false;
         Changed?.Invoke();

@@ -27,6 +27,33 @@ public sealed class HostRulesTests
         Assert.Equal(-1, VisualStudioMatch.Score(At("re", "Re.slnx"), At("repo", "x.cs"), null)); // re is no folder of repo
     }
 
+    /// <summary>
+    /// Review 3.75.0, A5: the updater ends every process below the installation folder – asked about are the other windows of
+    /// this installation, not this one, not an agent's relay (no window), not a FerretSharp installed elsewhere.
+    /// </summary>
+    [Theory]
+    [InlineData("this one", 0)]
+    [InlineData("another window", 1)]
+    [InlineData("another window, path in other case", 1)]
+    [InlineData("an agent's relay", 0)]
+    [InlineData("installed elsewhere", 0)]
+    [InlineData("path not readable", 0)]
+    public void An_update_asks_about_the_other_windows_of_this_installation(string process, int expected)
+    {
+        var path = At("Users", "me", "AppData", "Local", "FerretSharp", "current", "FerretSharp.exe");
+        var running = process switch
+        {
+            "this one" => new RunningProcess(1, path, true),
+            "another window" => new RunningProcess(2, path, true),
+            "another window, path in other case" => new RunningProcess(2, path.ToUpperInvariant(), true),
+            "an agent's relay" => new RunningProcess(3, path, false),
+            "installed elsewhere" => new RunningProcess(4, At("Tools", "FerretSharp", "FerretSharp.exe"), true),
+            _ => new RunningProcess(5, null, true),
+        };
+
+        Assert.Equal(expected, OtherInstances.Count(1, path, [running]));
+    }
+
     /// <summary>An absolute path on this platform (C:\… on Windows, /… elsewhere – the CI runs the UI tests on Linux).</summary>
     private static string At(params string[] parts) => Path.Combine([OperatingSystem.IsWindows() ? @"C:\" : "/", .. parts]);
 }

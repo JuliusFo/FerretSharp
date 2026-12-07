@@ -27,6 +27,13 @@ public interface IAppUpdater
     /// The caller ends the app right after (<see cref="ExitGuard.RequestClose"/>).
     /// </summary>
     void ApplyAfterExit(AppUpdate update);
+
+    /// <summary>
+    /// Whether the update may go on although other windows of this installation are open (review 3.75.0, A5): the updater ends
+    /// every process below the installation folder without a question – their uncommitted work would be gone. True if none
+    /// is open or the user says to install anyway (asked natively); false if the user cancels.
+    /// </summary>
+    bool MayEndOtherInstances();
 }
 
 /// <param name="Version">The version as released, e.g. <c>3.29.0</c>.</param>

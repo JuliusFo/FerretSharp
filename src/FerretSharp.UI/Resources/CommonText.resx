@@ -153,6 +153,16 @@ You can usually keep working. If the window no longer draws correctly, restart F
 
 Restart FerretSharp now?</value>
   </data>
+  <data name="Update_OtherInstancesTitle" xml:space="preserve">
+    <value>Other FerretSharp windows are open</value>
+  </data>
+  <data name="Update_OtherInstancesOne" xml:space="preserve">
+    <value>Another FerretSharp window of this installation is open. The update ends it without asking – uncommitted changes there are lost. Install anyway?</value>
+  </data>
+  <data name="Update_OtherInstancesOther" xml:space="preserve">
+    <value>{0:N0} more FerretSharp windows of this installation are open. The update ends them without asking – uncommitted changes there are lost. Install anyway?</value>
+    <comment>{0}: number of other windows</comment>
+  </data>
   <data name="WebViewCrash_Title" xml:space="preserve">
     <value>Display crashed</value>
   </data>

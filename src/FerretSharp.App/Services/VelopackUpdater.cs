@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Settings;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 using Velopack;
 using Velopack.Sources;
@@ -25,8 +28,11 @@ internal sealed class VelopackUpdater : IAppUpdater
     /// </summary>
     private readonly ConcurrentDictionary<string, UpdateInfo> _found = new();
 
-    public VelopackUpdater(string[] args)
+    private readonly IDialogService _dialogs;
+
+    public VelopackUpdater(string[] args, IDialogService dialogs)
     {
+        _dialogs = dialogs;
         var folder = CommandLine.ValueOf(args, CommandLine.UpdateSource);
         IUpdateSource source = string.IsNullOrWhiteSpace(folder)
             ? new GithubSource(RepositoryUrl, accessToken: null, prerelease: false)
@@ -71,6 +77,36 @@ internal sealed class VelopackUpdater : IAppUpdater
     {
         var asset = _manager.UpdatePendingRestart ?? throw new InvalidOperationException($"Update {update.Version} is not downloaded.");
         _manager.WaitExitThenApplyUpdates(asset, silent: false, restart: true, _restartArguments);
+    }
+
+    public bool MayEndOtherInstances()
+    {
+        var own = Process.GetCurrentProcess();
+        var path = Environment.ProcessPath;
+        if (path is null)
+        {
+            return true;
+        }
+
+        var others = OtherInstances.Count(own.Id, path, Process.GetProcessesByName(own.ProcessName).Select(Describe));
+        return others == 0
+            || _dialogs.Ask(CommonText.Update_OtherInstancesTitle, TextFormat.Plural(others, CommonText.Update_OtherInstancesOne, CommonText.Update_OtherInstancesOther));
+    }
+
+    /// <summary>Path and window of a process of the same name; a process that ended or cannot be read counts as none.</summary>
+    private static RunningProcess Describe(Process process)
+    {
+        using (process)
+        {
+            try
+            {
+                return new RunningProcess(process.Id, process.MainModule?.FileName, process.MainWindowHandle != IntPtr.Zero);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+            {
+                return new RunningProcess(process.Id, null, false);
+            }
+        }
     }
 
     private static VersionNotes Notes(VelopackAsset asset) => new(asset.Version.ToString(), asset.NotesMarkdown);
