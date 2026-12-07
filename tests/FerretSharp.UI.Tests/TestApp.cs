@@ -9,6 +9,7 @@ using FerretSharp.Testing;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -58,6 +59,8 @@ internal sealed class TestApp : IAsyncDisposable
         services.AddSingleton<ConnectionGroups>();
         services.AddScoped<CodeUsageService>();
         services.AddSingleton<ConnectionHub>();
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        services.AddSingleton<RolloutService>();
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         Hub = _services.GetRequiredService<ConnectionHub>();
@@ -107,6 +110,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     /// <summary>Order and collapsed connection groups, renaming and moving (WP-66).</summary>
     public ConnectionGroups Groups => _services.GetRequiredService<ConnectionGroups>();
+
+    /// <summary>A designer change brought to other connections (WP-105).</summary>
+    public RolloutService Rollout => _services.GetRequiredService<RolloutService>();
 
     public ShortcutService Shortcuts => _services.GetRequiredService<ShortcutService>();
 
@@ -294,6 +300,11 @@ internal sealed class TestApp : IAsyncDisposable
             return Task.FromResult(OtherDetails.GetValueOrDefault(name) ?? KundenDetails);
         });
         reader.GetLockHoldersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => LockHolders);
+        // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.
+        reader.GetConstraintsAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetNamesElsewhereAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(SchemaNames.None);
+        reader.GetTablespacesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(Tablespaces.None);
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(_ => ForeignKeys);
         // The columns of a schema, as a C# model maps them (WP-98): the structures its tables report – a table named twice
         // (a test that copies KundenDetails) takes the last, not a failure apart from the test.

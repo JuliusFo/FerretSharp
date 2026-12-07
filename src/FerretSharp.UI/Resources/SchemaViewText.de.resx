@@ -2118,4 +2118,171 @@
   <data name="Drift_Remove" xml:space="preserve">
     <value>{0}: Spalte {1} fehlt – Property entfernen</value>
   </data>
+  <data name="Rollout_BarExtending" xml:space="preserve">
+    <value>Die Änderung erweitert {0} – sie kann gleich auf die anderen Verbindungen.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Rollout_BarChanging" xml:space="preserve">
+    <value>Die Änderung verändert Bestehendes an {0} – sie kommt meist mit dem Release.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Rollout_BarAction" xml:space="preserve">
+    <value>Weitere Verbindungen …</value>
+  </data>
+  <data name="Rollout_BarTitle" xml:space="preserve">
+    <value>Diese Änderung auf anderen Verbindungen prüfen und dort ausführen</value>
+  </data>
+  <data name="Rollout_Title" xml:space="preserve">
+    <value>Änderung auf weitere Verbindungen bringen</value>
+  </data>
+  <data name="Rollout_Changed" xml:space="preserve">
+    <value>{0} auf {1} geändert.</value>
+    <comment>{0}: table, {1}: connection</comment>
+  </data>
+  <data name="Rollout_Created" xml:space="preserve">
+    <value>{0} auf {1} angelegt.</value>
+    <comment>{0}: table, {1}: connection</comment>
+  </data>
+  <data name="Rollout_ReachExtending" xml:space="preserve">
+    <value>erweiternd</value>
+  </data>
+  <data name="Rollout_ReachExtendingTitle" xml:space="preserve">
+    <value>Neue Spalten mit NULL oder Default, längere Spalten, Kommentare, eine neue Tabelle: geht gleich auf alle Systeme.</value>
+  </data>
+  <data name="Rollout_ReachChanging" xml:space="preserve">
+    <value>ändert Bestehendes</value>
+  </data>
+  <data name="Rollout_ReachChangingTitle" xml:space="preserve">
+    <value>Spalte gelöscht, umbenannt, anderer Typ, NOT NULL oder mit Default, ein Constraint: kommt meist mit dem Release – nicht von selbst angehakt.</value>
+  </data>
+  <data name="Rollout_Note" xml:space="preserve">
+    <value>Jede Verbindung bekommt die Änderung gegen ihre eigene Tabelle geplant: Was dort schon da ist, fällt weg, Zählungen und Audit-Tabelle sind ihre eigenen. Sie läuft im aktiven Workspace der jeweiligen Verbindung.</value>
+  </data>
+  <data name="Rollout_OtherGroups" xml:space="preserve">
+    <value>Weitere Verbindungen</value>
+  </data>
+  <data name="Rollout_NotConnected" xml:space="preserve">
+    <value>nicht verbunden</value>
+  </data>
+  <data name="Rollout_Connecting" xml:space="preserve">
+    <value>verbinde …</value>
+  </data>
+  <data name="Rollout_Lost" xml:space="preserve">
+    <value>Verbindung verloren</value>
+  </data>
+  <data name="Rollout_ConnectFailed" xml:space="preserve">
+    <value>Verbinden gescheitert: {0}</value>
+    <comment>{0}: error</comment>
+  </data>
+  <data name="Rollout_Checking" xml:space="preserve">
+    <value>prüfe …</value>
+  </data>
+  <data name="Rollout_CheckFailed" xml:space="preserve">
+    <value>Prüfen gescheitert: {0}</value>
+    <comment>{0}: error</comment>
+  </data>
+  <data name="Rollout_CheckAgain" xml:space="preserve">
+    <value>Erneut prüfen</value>
+  </data>
+  <data name="Rollout_StatementsOne" xml:space="preserve">
+    <value>{0} Statement</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_StatementsOther" xml:space="preserve">
+    <value>{0} Statements</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_Same" xml:space="preserve">
+    <value>schon da</value>
+  </data>
+  <data name="Rollout_Conflict" xml:space="preserve">
+    <value>passt nicht</value>
+  </data>
+  <data name="Rollout_TableMissing" xml:space="preserve">
+    <value>{0} fehlt dort</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Rollout_Different" xml:space="preserve">
+    <value>dort mit anderen Spalten vorhanden</value>
+  </data>
+  <data name="Rollout_Locked" xml:space="preserve">
+    <value>{0} ist gesperrt</value>
+    <comment>{0}: workspace</comment>
+  </data>
+  <data name="Rollout_Unlock" xml:space="preserve">
+    <value>Entsperren …</value>
+  </data>
+  <data name="Rollout_UnlockTitle" xml:space="preserve">
+    <value>Zeigt die Verbindung und fragt, ob ihr Workspace entsperrt werden soll</value>
+  </data>
+  <data name="Rollout_OpenTransaction" xml:space="preserve">
+    <value>{0} hat nicht committete Änderungen</value>
+    <comment>{0}: workspace</comment>
+  </data>
+  <data name="Rollout_RollBack" xml:space="preserve">
+    <value>vorher zurückrollen</value>
+  </data>
+  <data name="Rollout_RanOne" xml:space="preserve">
+    <value>ausgeführt: {0} Statement</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_RanOther" xml:space="preserve">
+    <value>ausgeführt: {0} Statements</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_Failed" xml:space="preserve">
+    <value>gescheitert bei Statement {0} von {1}: {2}</value>
+    <comment>{0}: number, {1}: total, {2}: error</comment>
+  </data>
+  <data name="Rollout_Cancelled" xml:space="preserve">
+    <value>abgebrochen nach {0} von {1} Statements</value>
+    <comment>{0}: ran, {1}: total</comment>
+  </data>
+  <data name="Rollout_NotDiscarded" xml:space="preserve">
+    <value>Zurückrollen hat nicht geklappt – nichts ausgeführt</value>
+  </data>
+  <data name="Rollout_ShowDdl" xml:space="preserve">
+    <value>DDL zeigen</value>
+  </data>
+  <data name="Rollout_HideDdl" xml:space="preserve">
+    <value>DDL ausblenden</value>
+  </data>
+  <data name="Rollout_ConnectChosen" xml:space="preserve">
+    <value>Angehakte verbinden ({0})</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_ConnectChosenTitle" xml:space="preserve">
+    <value>Verbindet die angehakten Verbindungen im Hintergrund; jede wird geprüft, sobald sie verbunden ist</value>
+  </data>
+  <data name="Rollout_RunOne" xml:space="preserve">
+    <value>Auf {0} Verbindung ausführen …</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_RunOther" xml:space="preserve">
+    <value>Auf {0} Verbindungen ausführen …</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_NothingToRun" xml:space="preserve">
+    <value>Noch kann nichts Angehaktes laufen.</value>
+  </data>
+  <data name="Rollout_ConfirmHeading" xml:space="preserve">
+    <value>Die Änderung nacheinander auf diesen Verbindungen ausführen?</value>
+  </data>
+  <data name="Rollout_ConfirmRollBack" xml:space="preserve">
+    <value>rollt vorher die nicht committeten Änderungen von {0} zurück</value>
+    <comment>{0}: workspace</comment>
+  </data>
+  <data name="Rollout_ConfirmNote" xml:space="preserve">
+    <value>DDL committet sofort und lässt sich nicht zurückrollen. Ein Fehler stoppt nur seine Verbindung, die anderen laufen weiter.</value>
+  </data>
+  <data name="Rollout_CancelRun" xml:space="preserve">
+    <value>Lauf abbrechen</value>
+  </data>
+  <data name="Rollout_RanNotice" xml:space="preserve">
+    <value>Die Änderung lief auf {0} von {1} Verbindungen.</value>
+    <comment>{0}: succeeded, {1}: run</comment>
+  </data>
+  <data name="Rollout_Run" xml:space="preserve">
+    <value>Ausführen …</value>
+  </data>
 </root>

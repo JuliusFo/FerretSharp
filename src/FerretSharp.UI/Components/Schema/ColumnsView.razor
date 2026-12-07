@@ -11,6 +11,7 @@
 @inject ShortcutService Shortcuts
 @inject FerretSharp.Core.Display.DisplayColumnSource DisplaySource
 @inject ConnectionManager Connections
+@inject RolloutService Rollout
 
 @{
     var fkColumns = (Active.Schema?.OutgoingOf(Details.Table.Ref) ?? [])
@@ -102,6 +103,19 @@
     {
         @* WP-41: the designer changes that ran, against the table as it is now, for the C# project *@
         <ProjectCodeChangeView Request="codeChange" OnDismiss="() => Tab.CodeChange = null" OnWritten="() => Tab.CodeChange = pending with { Written = true }" />
+    }
+    @if (Tab?.Rollout is { } offer && !Rollout.HasRun(offer.Change) && Connections.Profiles.Count > 1 && Active.Profile is not null)
+    {
+        @* WP-105: the change that just ran, offered for the other connections – the reach says whether it goes there now.
+           It stays until it ran somewhere or its ✕ (decision of the user after the review: closing the dialog without a
+           run – Esc, an open transaction to commit first – keeps the way back). *@
+        var ran = offer.Change;
+        <div class="model-drift-bar rollout-bar @(ran.Reach == FerretSharp.Core.Design.ChangeReach.Extending ? "extending" : "")">
+            @Icons.Transfer
+            <span>@TextFormat.Format(ran.Reach == FerretSharp.Core.Design.ChangeReach.Extending ? SchemaViewText.Rollout_BarExtending : SchemaViewText.Rollout_BarChanging, ran.Table.Name)</span>
+            <button type="button" class="link-btn" title="@SchemaViewText.Rollout_BarTitle" @onclick="() => OpenRollout(offer)">@SchemaViewText.Rollout_BarAction</button>
+            <button type="button" class="icon-btn ghost small" title="@CommonText.Close" @onclick="() => Tab.Rollout = null">@Icons.Close</button>
+        </div>
     }
     <table class="columns @(pickable ? "pickable" : "")">
         <thead>
@@ -363,6 +377,17 @@
     /// <summary>The designer opens at this tab ("Edit" in the "Constraints" view, <see cref="TableTab.OpenDesignerAt"/>).</summary>
     private DesignerSection? _startAt;
 
+    /// <summary>Opens the dialog for the other connections (WP-105); the offer stays until the change ran somewhere.</summary>
+    private void OpenRollout(RolloutOffer offer)
+    {
+        if (Active.Profile is not { } profile)
+        {
+            return;
+        }
+
+        Rollout.Open(offer.Change, profile, offer.SourceSchema);
+    }
+
     private async Task OnDesignRanAsync()
     {
         (_editing, _startWithAudit, _startAt) = (false, false, null);
@@ -376,6 +401,7 @@
         Presentations.Changed += OnModelChanged;
         DisplaySource.Changed += OnDisplayColumnsChanged;
         Usage.Changed += OnUsageChanged;
+        Rollout.Changed += OnRolloutChanged;
         _editing = Tab?.Designer is not null; // a draft that outlived a rebuild of the tab (DDL that stopped halfway)
     }
 
@@ -409,6 +435,16 @@
             {
                 (_editing, _startAt) = (true, at); // the designer takes requested foreign keys once loaded, also while it still loads
             }
+        }
+    }
+
+    /// <summary>The offered change ran somewhere: the bar goes (only a tab with an offer renders).</summary>
+    private void OnRolloutChanged()
+    {
+        if (Tab?.Rollout is { } offer && Rollout.HasRun(offer.Change))
+        {
+            Tab.Rollout = null;
+            _ = InvokeAsync(StateHasChanged);
         }
     }
 
@@ -515,6 +551,7 @@
         Presentations.Changed -= OnModelChanged;
         DisplaySource.Changed -= OnDisplayColumnsChanged;
         Usage.Changed -= OnUsageChanged;
+        Rollout.Changed -= OnRolloutChanged;
         await _lifetime.CancelAsync();
         _lifetime.Dispose();
         await Dom.DisposeAsync();

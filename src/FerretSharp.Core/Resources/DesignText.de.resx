@@ -213,4 +213,25 @@
   <data name="KeyMayUseDroppedIndex" xml:space="preserve">
     <value>{0} nutzt den Index {1}, falls er beim Löschen von {2} bleibt (vorher eigens angelegt) – sonst legt Oracle einen neuen im Standard-Tablespace an, nicht im Index-Tablespace.</value>
   </data>
+  <data name="RolloutColumnDiffers" xml:space="preserve">
+    <value>{0} ist dort {1}, nicht {2}.</value>
+  </data>
+  <data name="RolloutColumnsBoth" xml:space="preserve">
+    <value>Dort gibt es {0} und {1} – welche ist gemeint?</value>
+  </data>
+  <data name="RolloutColumnMissing" xml:space="preserve">
+    <value>Die Spalte {0} fehlt dort.</value>
+  </data>
+  <data name="RolloutConstraintMissing" xml:space="preserve">
+    <value>Der Constraint {0} fehlt dort.</value>
+  </data>
+  <data name="RolloutConstraintDiffers" xml:space="preserve">
+    <value>Den Constraint {0} gibt es dort schon, er prüft etwas anderes.</value>
+  </data>
+  <data name="RolloutTableDiffers" xml:space="preserve">
+    <value>Die Tabelle gibt es dort schon mit anderen Spalten – angleichen im Schema-Vergleich.</value>
+  </data>
+  <data name="RolloutConstraintNotFound" xml:space="preserve">
+    <value>{0} ist dort nach seinem Inhalt nicht zu finden, auf denselben Spalten steht aber {1} – ist es derselbe, im Schema-Vergleich löschen.</value>
+  </data>
 </root>

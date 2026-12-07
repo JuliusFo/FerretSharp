@@ -519,8 +519,10 @@ else
     {
         if (result.Succeeded)
         {
+            _ran = RanChange();
             if (NewTab is null && Tab is not null)
             {
+                Tab.Rollout = _ran; // the "Columns" view offers it for other connections (WP-105)
                 Tab.Designer = null;
                 if (_designer is { } designer)
                 {
@@ -543,6 +545,30 @@ else
         }
     }
 
+    /// <summary>The change that ran in one go, for other connections (<see cref="RanChange"/>); null until then.</summary>
+    private RolloutOffer? _ran;
+
+    /// <summary>
+    /// The change as it ran, to bring to other connections (WP-105): the table before it, the draft and whether the audit
+    /// table took part. Null after an earlier run stopped halfway – what ran then is no longer in the draft, so other
+    /// connections would get only the rest.
+    /// </summary>
+    private RolloutOffer? RanChange()
+    {
+        if (_designer is not { } designer || _failure is not null || Active.Schema is not { } schema)
+        {
+            return null;
+        }
+
+        var audit = AuditTemplates.For(Active.Profile);
+        var withAudit = audit.Template is not null && AuditTakesPart(designer, audit);
+        var draft = designer.ToDraft().Draft;
+        var change = NewTab is { } created
+            ? new TableChange(designer.Table, [], draft, created.Table, withAudit, withAudit)
+            : new TableChange(designer.Table, _constraints, draft, null, withAudit, withAudit && HasAuditTable(audit) == false);
+        return new RolloutOffer(change, schema.Owner);
+    }
+
     /// <summary>The new table as a table tab on its columns – with what is left of the draft, if a statement after CREATE failed.</summary>
     private void OpenCreated(NewTableTab created, DesignerSession? rest)
     {
@@ -551,6 +577,7 @@ else
             tab.Designer = rest;
             // WP-41, second stage: with a C# model the new table's entity opens, with "Write to project"
             tab.OpenEntityCode = rest is null && Models.Mapping is not null;
+            tab.Rollout = rest is null ? _ran : null;
         }
 
         Shell.CloseTab(created);

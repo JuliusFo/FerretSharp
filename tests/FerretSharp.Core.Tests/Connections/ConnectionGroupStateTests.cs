@@ -167,4 +167,30 @@ public sealed class ConnectionGroupStateTests : IDisposable
         await state.ForgetAsync("y", Ct);
         Assert.False(state.IsCollapsed("Y"));
     }
+
+    [Fact]
+    public async Task The_connections_a_change_went_to_are_kept_per_group_and_follow_renames_merges_and_new_names()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid();
+        var state = await LoadedAsync();
+        await state.SetRolloutTargetsAsync("Shop", [a, b, a], Ct);
+        await state.SetRolloutTargetsAsync("Kasse", [c], Ct);
+        await state.SetRolloutTargetsAsync(null, [], Ct); // chosen none: remembered as none, not as "never chosen"
+
+        var loaded = await LoadedAsync();
+        Assert.Equal([a, b], loaded.RolloutTargetsOf(" shop "));
+        Assert.Empty(loaded.RolloutTargetsOf(null)!);
+        Assert.Null(loaded.RolloutTargetsOf("ERP"));
+
+        await loaded.RenameAsync("Shop", "Laden", merges: false, Ct);
+        Assert.Equal([a, b], loaded.RolloutTargetsOf("Laden"));
+        Assert.Null(loaded.RolloutTargetsOf("Shop"));
+
+        await loaded.RenameAsync("Laden", "Kasse", merges: true, Ct);
+        Assert.Equal([c], loaded.RolloutTargetsOf("Kasse")); // the target keeps its own
+        Assert.Null(loaded.RolloutTargetsOf("Laden"));
+
+        await loaded.ForgetAsync("Kasse", Ct); // a group starting anew under that name
+        Assert.Null(loaded.RolloutTargetsOf("Kasse"));
+    }
 }

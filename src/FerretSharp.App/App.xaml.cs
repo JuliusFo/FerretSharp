@@ -174,6 +174,7 @@ public partial class App : Application
         builder.Services.AddSingleton(new ComparisonStore(paths.ComparisonsFile));
         builder.Services.AddSingleton<SchemaCompareLoader>();
         builder.Services.AddSingleton<SchemaCompareService>();
+        builder.Services.AddSingleton<RolloutService>();
         builder.Services.AddSingleton<SinceLastVisitService>();
         // Filter presets (WP-37): one file for all connections.
         builder.Services.AddSingleton(new FilterPresetStore(paths.FilterPresetsFile));

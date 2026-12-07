@@ -2573,4 +2573,171 @@
     <value>{0}: column {1} is missing – remove the property</value>
     <comment>{0} = property, {1} = its column</comment>
   </data>
+  <data name="Rollout_BarExtending" xml:space="preserve">
+    <value>The change extends {0}: it can go to the other connections right away.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Rollout_BarChanging" xml:space="preserve">
+    <value>The change alters what is there in {0}: it usually comes with the release.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Rollout_BarAction" xml:space="preserve">
+    <value>Other connections …</value>
+  </data>
+  <data name="Rollout_BarTitle" xml:space="preserve">
+    <value>Check this change on other connections and run it there</value>
+  </data>
+  <data name="Rollout_Title" xml:space="preserve">
+    <value>Bring the change to other connections</value>
+  </data>
+  <data name="Rollout_Changed" xml:space="preserve">
+    <value>{0} changed on {1}.</value>
+    <comment>{0}: table, {1}: connection</comment>
+  </data>
+  <data name="Rollout_Created" xml:space="preserve">
+    <value>{0} created on {1}.</value>
+    <comment>{0}: table, {1}: connection</comment>
+  </data>
+  <data name="Rollout_ReachExtending" xml:space="preserve">
+    <value>extends</value>
+  </data>
+  <data name="Rollout_ReachExtendingTitle" xml:space="preserve">
+    <value>New columns with NULL or a default, longer columns, comments, a new table: goes to every system at once.</value>
+  </data>
+  <data name="Rollout_ReachChanging" xml:space="preserve">
+    <value>changes what is there</value>
+  </data>
+  <data name="Rollout_ReachChangingTitle" xml:space="preserve">
+    <value>A column dropped, renamed, of another type, NOT NULL or with a default, a constraint: usually comes with the release – not ticked by itself.</value>
+  </data>
+  <data name="Rollout_Note" xml:space="preserve">
+    <value>Each connection gets the change as planned against its own table: what is there already drops out, counts and audit table are its own. It runs in the active workspace of each connection.</value>
+  </data>
+  <data name="Rollout_OtherGroups" xml:space="preserve">
+    <value>Other connections</value>
+  </data>
+  <data name="Rollout_NotConnected" xml:space="preserve">
+    <value>not connected</value>
+  </data>
+  <data name="Rollout_Connecting" xml:space="preserve">
+    <value>connecting …</value>
+  </data>
+  <data name="Rollout_Lost" xml:space="preserve">
+    <value>connection lost</value>
+  </data>
+  <data name="Rollout_ConnectFailed" xml:space="preserve">
+    <value>could not connect: {0}</value>
+    <comment>{0}: error</comment>
+  </data>
+  <data name="Rollout_Checking" xml:space="preserve">
+    <value>checking …</value>
+  </data>
+  <data name="Rollout_CheckFailed" xml:space="preserve">
+    <value>check failed: {0}</value>
+    <comment>{0}: error</comment>
+  </data>
+  <data name="Rollout_CheckAgain" xml:space="preserve">
+    <value>Check again</value>
+  </data>
+  <data name="Rollout_StatementsOne" xml:space="preserve">
+    <value>{0} statement</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_StatementsOther" xml:space="preserve">
+    <value>{0} statements</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_Same" xml:space="preserve">
+    <value>already there</value>
+  </data>
+  <data name="Rollout_Conflict" xml:space="preserve">
+    <value>does not fit</value>
+  </data>
+  <data name="Rollout_TableMissing" xml:space="preserve">
+    <value>{0} is missing there</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Rollout_Different" xml:space="preserve">
+    <value>exists there with other columns</value>
+  </data>
+  <data name="Rollout_Locked" xml:space="preserve">
+    <value>{0} is locked</value>
+    <comment>{0}: workspace</comment>
+  </data>
+  <data name="Rollout_Unlock" xml:space="preserve">
+    <value>Unlock …</value>
+  </data>
+  <data name="Rollout_UnlockTitle" xml:space="preserve">
+    <value>Shows the connection and asks to unlock its workspace</value>
+  </data>
+  <data name="Rollout_OpenTransaction" xml:space="preserve">
+    <value>{0} has uncommitted changes</value>
+    <comment>{0}: workspace</comment>
+  </data>
+  <data name="Rollout_RollBack" xml:space="preserve">
+    <value>roll back first</value>
+  </data>
+  <data name="Rollout_RanOne" xml:space="preserve">
+    <value>ran: {0} statement</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_RanOther" xml:space="preserve">
+    <value>ran: {0} statements</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_Failed" xml:space="preserve">
+    <value>failed at statement {0} of {1}: {2}</value>
+    <comment>{0}: number, {1}: total, {2}: error</comment>
+  </data>
+  <data name="Rollout_Cancelled" xml:space="preserve">
+    <value>cancelled after {0} of {1} statements</value>
+    <comment>{0}: ran, {1}: total</comment>
+  </data>
+  <data name="Rollout_NotDiscarded" xml:space="preserve">
+    <value>the rollback did not happen – nothing ran</value>
+  </data>
+  <data name="Rollout_ShowDdl" xml:space="preserve">
+    <value>Show DDL</value>
+  </data>
+  <data name="Rollout_HideDdl" xml:space="preserve">
+    <value>Hide DDL</value>
+  </data>
+  <data name="Rollout_ConnectChosen" xml:space="preserve">
+    <value>Connect ticked ({0})</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_ConnectChosenTitle" xml:space="preserve">
+    <value>Connects the ticked connections in the background; each is checked once connected</value>
+  </data>
+  <data name="Rollout_RunOne" xml:space="preserve">
+    <value>Run on {0} connection …</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_RunOther" xml:space="preserve">
+    <value>Run on {0} connections …</value>
+    <comment>{0}: count</comment>
+  </data>
+  <data name="Rollout_NothingToRun" xml:space="preserve">
+    <value>Nothing ticked can run yet.</value>
+  </data>
+  <data name="Rollout_ConfirmHeading" xml:space="preserve">
+    <value>Run the change on these connections, one after the other?</value>
+  </data>
+  <data name="Rollout_ConfirmRollBack" xml:space="preserve">
+    <value>rolls back the uncommitted changes of {0} first</value>
+    <comment>{0}: workspace</comment>
+  </data>
+  <data name="Rollout_ConfirmNote" xml:space="preserve">
+    <value>DDL commits at once and cannot be rolled back. A failure stops only its own connection; the others go on.</value>
+  </data>
+  <data name="Rollout_CancelRun" xml:space="preserve">
+    <value>Cancel run</value>
+  </data>
+  <data name="Rollout_RanNotice" xml:space="preserve">
+    <value>The change ran on {0} of {1} connections.</value>
+    <comment>{0}: succeeded, {1}: run</comment>
+  </data>
+  <data name="Rollout_Run" xml:space="preserve">
+    <value>Run …</value>
+  </data>
 </root>

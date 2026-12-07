@@ -1,0 +1,470 @@
+@* A designer change on its way to other connections (WP-105, ADR 0061): the other connections, those of the change's group
+   first, each checked once connected – the change planned against its own table (what is there drops out, counts and
+   audit table are its own) –, ticked as remembered for the group or, the first time, the group's when the change only
+   extends. One confirmation for all ticked, then one after the other in each one's active workspace through the schema
+   path; a failure stops only its own connection. Its state lives in RolloutService, so the dialog survives switching
+   connections (unlocking and the password are asked by the shown connection's dialogs, which stack above it). Mounted by
+   the shell. *@
+@using FerretSharp.Core.Connections
+@using FerretSharp.Core.Ddl
+@using FerretSharp.Core.Design
+@using FerretSharp.Core.Query
+@inherits FerretComponent
+@implements IDisposable
+@inject RolloutService Rollout
+@inject ConnectionHub Hub
+@inject ConnectionGroups Groups
+@inject AppSettingsService Settings
+@inject ConnectionManager Connections
+
+@if (Rollout.Current is { } session)
+{
+    Watch(session);
+    var runnable = Rollout.Runnable(Shell, Lifecycle);
+    var confirmed = session.Confirmed?.Where(c => ReferenceEquals(c.Target.Check, c.Check) && Rollout.BlockOf(Shell, Lifecycle, c.Target) is null).ToList();
+    var change = session.Change;
+    var tableName = change.Table.Name;
+    var sourceLabel = ConnectionLabel.Of(session.Source, Settings.Current);
+    var own = session.Targets.Where(t => ConnectionSearch.SameGroup(t.Profile.Group, session.Source.Group)).ToList();
+    var others = session.Targets.Except(own).ToList();
+    var toConnect = session.Targets.Where(t => t.Chosen && NeedsConnect(t)).ToList();
+    <ModalFrame Label="@SchemaViewText.Rollout_Title" Class="rollout-dialog" OnCancel="Close" FocusOnOpen="true">
+        <header>
+            <span>@SchemaViewText.Rollout_Title</span>
+            <button class="icon-btn ghost" title="@CommonText.Close" disabled="@session.Running" @onclick="Close">@Icons.Close</button>
+        </header>
+        <div class="dialog-body">
+            <p class="rollout-what">
+                <span>@TextFormat.Format(change.Created is null ? SchemaViewText.Rollout_Changed : SchemaViewText.Rollout_Created, tableName, sourceLabel)</span>
+                @ReachChip(change.Reach)
+            </p>
+            <p class="hint small">@SchemaViewText.Rollout_Note</p>
+            @if (confirmed is { } listed && !session.Running)
+            {
+                <div class="rollout-confirm">
+                    <p><strong>@SchemaViewText.Rollout_ConfirmHeading</strong></p>
+                    <ul>
+                        @* Only what will still run: one blocked or checked anew meanwhile drops out (review WP-105). *@
+                        @foreach (var (target, _) in listed)
+                        {
+                            var discard = Rollout.Ready(target) is { } scope && Shell.ActiveWorkspaceOf(scope.Id) is { } ws && target.RollBack
+                                ? Lifecycle.WorkspaceName(ws.WorkspaceId)
+                                : null;
+                            <li>
+                                @Name(target.Profile)
+                                <span class="hint">@Statements(target.Check!)</span>
+                                @if (target.Check!.Reach == ChangeReach.Changing)
+                                {
+                                    @ReachChip(ChangeReach.Changing)
+                                }
+                                @if (discard is not null)
+                                {
+                                    <span class="rollout-warn">@Icons.Warning @TextFormat.Format(SchemaViewText.Rollout_ConfirmRollBack, discard)</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    <p class="hint">@Icons.Warning @SchemaViewText.Rollout_ConfirmNote</p>
+                </div>
+            }
+            else
+            {
+                <div class="rollout-list">
+                    @if (own.Count > 0)
+                    {
+                        <div class="rollout-group-head">@(session.Source.Group is { Length: > 0 } group ? group : ConnectionViewText.Connection_NoGroup)</div>
+                        @foreach (var target in own)
+                        {
+                            @Row(session, target)
+                        }
+                    }
+                    @if (others.Count > 0)
+                    {
+                        var open = _othersOpen || others.Any(t => t.Chosen);
+                        <button type="button" class="rollout-group-head toggle" aria-expanded="@(open ? "true" : "false")" @onclick="() => _othersOpen = !open">
+                            <span class="chev @(open ? "" : "closed")">@Icons.ChevronDown</span>
+                            @SchemaViewText.Rollout_OtherGroups
+                            <span class="count">@others.Count</span>
+                        </button>
+                        @if (open)
+                        {
+                            @foreach (var target in others)
+                            {
+                                @Row(session, target)
+                            }
+                        }
+                    }
+                </div>
+            }
+        </div>
+        <footer>
+            @if (session.Running)
+            {
+                <span class="spinner small"></span>
+                <span class="spacer"></span>
+                <button class="btn" @onclick="Rollout.Cancel">@SchemaViewText.Rollout_CancelRun</button>
+            }
+            else if (confirmed is not null)
+            {
+                <span class="spacer"></span>
+                <button class="btn ghost" @onclick="Rollout.Unconfirm">@CommonText.Cancel</button>
+                <button class="btn danger-solid" disabled="@(confirmed.Count == 0)" @onclick="RunAsync">@CommonText.Run</button>
+            }
+            else
+            {
+                @if (toConnect.Count > 0)
+                {
+                    <button class="btn" title="@SchemaViewText.Rollout_ConnectChosenTitle" @onclick="() => ConnectAll(toConnect)">
+                        @Icons.Connect @TextFormat.Format(SchemaViewText.Rollout_ConnectChosen, toConnect.Count)
+                    </button>
+                }
+                <span class="spacer"></span>
+                @if (runnable.Count == 0)
+                {
+                    <span class="hint small">@SchemaViewText.Rollout_NothingToRun</span>
+                }
+                <button class="btn ghost" @onclick="Close">@CommonText.Close</button>
+                <button class="btn primary" disabled="@(runnable.Count == 0)" @onclick="() => Rollout.Confirm(Shell, Lifecycle)">
+                    @(runnable.Count == 0 ? SchemaViewText.Rollout_Run : TextFormat.Plural(runnable.Count, SchemaViewText.Rollout_RunOne, SchemaViewText.Rollout_RunOther))
+                </button>
+            }
+        </footer>
+    </ModalFrame>
+}
+
+@code {
+    /// <summary>The user opened "Other connections" (it is open anyway while one of them is ticked).</summary>
+    private bool _othersOpen;
+
+    /// <summary>The session the dialog was rendered for; a new one starts with the list and other groups closed.</summary>
+    private RolloutSession? _session;
+
+    /// <summary>The connections of the targets, watched while connecting (their events may come on a background thread).</summary>
+    private readonly HashSet<ActiveConnection> _watched = [];
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
+
+    protected override void OnInitialized()
+    {
+        Rollout.Changed += OnChanged;
+        Hub.Changed += OnChanged;
+        Shell.Changed += OnChanged;
+    }
+
+    /// <summary>A target connected meanwhile is checked (one after the other; a failed check waits for "Check again").</summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (Rollout.Current is { Running: false } session
+            && session.Targets.Any(t => t.Check is null && t.CheckError is null && !t.Checking && Rollout.Ready(t) is not null))
+        {
+            Fire(() => Rollout.CheckAllAsync(Shell));
+        }
+    }
+
+    private void Watch(RolloutSession session)
+    {
+        if (!ReferenceEquals(session, _session))
+        {
+            (_session, _othersOpen) = (session, false);
+        }
+
+        // The targets' connections as they are now: one reconnected is a new ActiveConnection, the old one is let go (review WP-105).
+        var current = session.Targets.Select(t => Hub.Find(t.Profile.Id)?.Active).OfType<ActiveConnection>().ToHashSet();
+        foreach (var gone in _watched.Except(current).ToList())
+        {
+            gone.Changed -= OnChanged;
+            _watched.Remove(gone);
+        }
+
+        foreach (var active in current)
+        {
+            if (_watched.Add(active))
+            {
+                active.Changed += OnChanged;
+            }
+        }
+    }
+
+    private RenderFragment Row(RolloutSession session, RolloutTarget target) => __builder =>
+    {
+        var scope = Hub.Find(target.Profile.Id);
+        var check = target.Check;
+        var block = Rollout.BlockOf(Shell, Lifecycle, target);
+        var workspace = scope is null ? null : Shell.ActiveWorkspaceOf(scope.Id);
+        var canTick = !session.Running && (check is null || check.CanRun);
+        <div class="rollout-row @(target.Chosen ? "chosen" : "")">
+            <div class="rollout-line">
+                <input type="checkbox" checked="@target.Chosen" disabled="@(!canTick)" aria-label="@target.Profile.Name"
+                       @onchange="e => target.Choose(e.Value is true)" />
+                @Name(target.Profile)
+                <span class="rollout-state">@State(target, scope, check)</span>
+                @if (check is { Steps.Count: > 0 })
+                {
+                    <button type="button" class="icon-btn ghost small" title="@(target.Expanded ? SchemaViewText.Rollout_HideDdl : SchemaViewText.Rollout_ShowDdl)"
+                            aria-expanded="@(target.Expanded ? "true" : "false")" @onclick="() => target.Expanded = !target.Expanded">
+                        <span class="chev @(target.Expanded ? "" : "closed")">@Icons.ChevronDown</span>
+                    </button>
+                }
+                <span class="spacer"></span>
+                @Actions(session, target, scope, workspace, block)
+            </div>
+            @if (target.Running is { } statement && scope is not null)
+            {
+                @* The DDL runs on the target's session: time, cancel and "Disconnect session" for that one (as the schema
+                   comparison, WP-83) – an ALTER waits for a lock without end, a connection over the VPN may go quiet. *@
+                <CascadingValue Value="scope.Workspaces">
+                    <CascadingValue Value="scope.Active">
+                        <RunProgress WorkspaceId="target.RunningIn" Title="@(target.RollingBack ? "ROLLBACK" : SqlScript.Analyze(statement).FirstWord)"
+                                     Detail="@statement" Started="target.Started" Hint="@(target.RollingBack ? null : SqlEditorText.Run_DdlWaiting)"
+                                     MayWaitForLock="@(!target.RollingBack)" OnCancel="Rollout.Cancel" />
+                    </CascadingValue>
+                </CascadingValue>
+            }
+            @if (target.Result is { } result)
+            {
+                <div class="rollout-detail @(result.Succeeded ? "ok" : "error")">@Outcome(result)</div>
+            }
+            @if (check is not null)
+            {
+                @foreach (var line in check.Conflicts.Concat(check.Problems))
+                {
+                    <div class="rollout-detail error">@line</div>
+                }
+                @foreach (var line in check.Differences)
+                {
+                    <div class="rollout-detail hint">@Icons.Info @line</div>
+                }
+                @if (target.Expanded && check.Steps.Count > 0)
+                {
+                    @foreach (var line in check.Warnings)
+                    {
+                        <div class="rollout-detail warn">@Icons.Warning @line</div>
+                    }
+                    <SqlCode Sql="@DdlScript.Render(check.Steps)" Class="rollout-ddl" />
+                }
+                else if (check.Warnings.Count > 0)
+                {
+                    <div class="rollout-detail warn" title="@string.Join("\n", check.Warnings)">@Icons.Warning @check.Warnings[0]@(check.Warnings.Count > 1 ? " …" : "")</div>
+                }
+            }
+        </div>
+    };
+
+    /// <summary>What the row says about the target: how far connecting is, what the check found.</summary>
+    private RenderFragment State(RolloutTarget target, ConnectionScope? scope, RolloutCheck? check) => __builder =>
+    {
+        if (target.Running is not null || target.Result is not null)
+        {
+            return; // the run's line says it
+        }
+
+        if (scope is null || scope.Active.Status is ConnectionStatus.Disconnected)
+        {
+            <span class="muted">@SchemaViewText.Rollout_NotConnected</span>
+        }
+        else if (scope.Lost is not null)
+        {
+            <span class="error">@SchemaViewText.Rollout_Lost</span>
+        }
+        else if (scope.Active.Status == ConnectionStatus.Failed)
+        {
+            <span class="error" title="@scope.Active.Error?.Message">@TextFormat.Format(SchemaViewText.Rollout_ConnectFailed, scope.Active.Error?.Message)</span>
+        }
+        else if (!scope.Active.IsConnected || Rollout.Ready(target) is null)
+        {
+            <span class="muted"><span class="spinner small"></span> @SchemaViewText.Rollout_Connecting</span>
+        }
+        else if (target.Checking)
+        {
+            <span class="muted"><span class="spinner small"></span> @SchemaViewText.Rollout_Checking</span>
+        }
+        else if (target.CheckError is { } error)
+        {
+            <span class="error" title="@error">@TextFormat.Format(SchemaViewText.Rollout_CheckFailed, error)</span>
+        }
+        else if (check is not null)
+        {
+            switch (check.State)
+            {
+                case RolloutState.ToDo:
+                    <span>@Statements(check)</span>
+                    @if (check.Reach == ChangeReach.Changing)
+                    {
+                        @ReachChip(ChangeReach.Changing)
+                    }
+                    break;
+                case RolloutState.Same:
+                    <span class="ok">@Icons.Check @SchemaViewText.Rollout_Same</span>
+                    break;
+                case RolloutState.Conflict:
+                    <span class="error">@SchemaViewText.Rollout_Conflict</span>
+                    break;
+                case RolloutState.TableMissing:
+                    <span class="muted">@TextFormat.Format(SchemaViewText.Rollout_TableMissing, Rollout.Current!.Change.Table.Name)</span>
+                    break;
+                default:
+                    <span class="warn">@SchemaViewText.Rollout_Different</span>
+                    break;
+            }
+        }
+    };
+
+    /// <summary>What the row offers: connecting, checking again, unlocking, rolling back first.</summary>
+    private RenderFragment Actions(RolloutSession session, RolloutTarget target, ConnectionScope? scope, WorkspaceTabs? workspace, RolloutBlock? block) => __builder =>
+    {
+        if (session.Running)
+        {
+            return;
+        }
+
+        if (scope is { Lost: not null })
+        {
+            <button class="btn small" @onclick="() => Lifecycle.ReconnectInPlaceAsync(scope)">@ConnectionViewText.Connection_Reconnect</button>
+        }
+        else if (NeedsConnect(target))
+        {
+            <button class="btn small" @onclick="() => ConnectAsync(target)">@ConnectionViewText.ConnectionMenu_Connect</button>
+        }
+        else if (target.CheckError is not null)
+        {
+            <button class="btn small" @onclick="() => CheckAgainAsync(target)">@SchemaViewText.Rollout_CheckAgain</button>
+        }
+        else if (block == RolloutBlock.Locked && scope is not null && workspace is not null)
+        {
+            <span class="hint small">@Icons.Locked @TextFormat.Format(SchemaViewText.Rollout_Locked, Lifecycle.WorkspaceName(workspace.WorkspaceId))</span>
+            <button class="btn small" title="@SchemaViewText.Rollout_UnlockTitle" @onclick="() => Unlock(scope, workspace.WorkspaceId)">@SchemaViewText.Rollout_Unlock</button>
+        }
+        else if (workspace is not null && target.Check is { CanRun: true } && Lifecycle.OpenTransactionOf(workspace.WorkspaceId) is not null)
+        {
+            <span class="hint small">@Icons.Warning @TextFormat.Format(SchemaViewText.Rollout_OpenTransaction, Lifecycle.WorkspaceName(workspace.WorkspaceId))</span>
+            <label class="check small">
+                <input type="checkbox" checked="@target.RollBack" @onchange="e => target.RollBack = e.Value is true" />
+                @SchemaViewText.Rollout_RollBack
+            </label>
+        }
+
+        if (target.Check is not null && target.CheckError is null && !target.Checking && scope is { Lost: null })
+        {
+            @* The table there may have changed since (another session, DDL by hand): read and plan it again. *@
+            <button class="icon-btn ghost small" title="@SchemaViewText.Rollout_CheckAgain" aria-label="@SchemaViewText.Rollout_CheckAgain"
+                    @onclick="() => CheckAgainAsync(target)">@Icons.Refresh</button>
+        }
+    };
+
+    private RenderFragment Name(ConnectionProfile profile) => __builder =>
+    {
+        <span class="rollout-name @ConnectionKindInfo.CssClass(profile)">
+            <span class="dot"></span>
+            @if (profile.IsProduction)
+            {
+                <strong>@profile.Name</strong>
+            }
+            else
+            {
+                <span>@profile.Name</span>
+            }
+            <span class="kind-badge">@ConnectionKindInfo.Short(profile)</span>
+        </span>
+    };
+
+    private static RenderFragment ReachChip(ChangeReach reach) => __builder =>
+    {
+        @if (reach == ChangeReach.Extending)
+        {
+            <span class="summary-chip" title="@SchemaViewText.Rollout_ReachExtendingTitle">@SchemaViewText.Rollout_ReachExtending</span>
+        }
+        else
+        {
+            <span class="summary-chip warn" title="@SchemaViewText.Rollout_ReachChangingTitle">@SchemaViewText.Rollout_ReachChanging</span>
+        }
+    };
+
+    private static string Statements(RolloutCheck check) =>
+        TextFormat.Plural(check.Steps.Count(s => s.IsExecutable), SchemaViewText.Rollout_StatementsOne, SchemaViewText.Rollout_StatementsOther);
+
+    private static string Outcome(DdlRunResult result) => result switch
+    {
+        { NotDiscarded: true } => SchemaViewText.Rollout_NotDiscarded,
+        { Cancelled: true } => TextFormat.Format(SchemaViewText.Rollout_Cancelled, result.Ran.Count, result.Total),
+        { Failed: not null } => TextFormat.Format(SchemaViewText.Rollout_Failed, result.Ran.Count + 1, result.Total, result.Error?.Display),
+        _ => TextFormat.Plural(result.Ran.Count, SchemaViewText.Rollout_RanOne, SchemaViewText.Rollout_RanOther),
+    };
+
+    /// <summary>Not open, or open and not connected (or the last attempt failed): "Connect" starts it in the background.</summary>
+    private bool NeedsConnect(RolloutTarget target) =>
+        Hub.Find(target.Profile.Id) is not { } scope || (scope.Lost is null && ConnectionHub.NeedsConnect(scope));
+
+    private async Task ConnectAsync(RolloutTarget target)
+    {
+        (target.Check, target.CheckError) = (null, null);
+        await Lifecycle.ConnectInBackgroundAsync(target.Profile);
+    }
+
+    /// <summary>
+    /// "Connect ticked": those with a password at once, each in the background; of those without, only the first – it is
+    /// shown and asked for its password, and the password dialog asks for one connection at a time (E2E: the second
+    /// request replaced the first). The others stay for the next click.
+    /// </summary>
+    private void ConnectAll(IReadOnlyList<RolloutTarget> targets)
+    {
+        var asking = false;
+        foreach (var target in targets)
+        {
+            if (!Connections.HasPassword(target.Profile.Id))
+            {
+                if (asking)
+                {
+                    continue;
+                }
+
+                asking = true;
+            }
+
+            var each = target;
+            Fire(() => ConnectAsync(each));
+        }
+    }
+
+    private Task CheckAgainAsync(RolloutTarget target)
+    {
+        target.CheckError = null;
+        return Rollout.CheckAsync(Shell, target);
+    }
+
+    /// <summary>Unlocking asks in the shell's dialog, which serves the shown connection only: show it first.</summary>
+    private void Unlock(ConnectionScope scope, Guid workspaceId)
+    {
+        Hub.ShowWorkspace(scope, workspaceId);
+        Shell.RequestUnlock(workspaceId);
+    }
+
+    /// <summary>Runs the ticked ones; the shell says how it went (the dialog stays with each one's line).</summary>
+    private async Task RunAsync()
+    {
+        var ran = await Rollout.RunAsync(Shell, Lifecycle);
+        if (ran.Count > 0)
+        {
+            Shell.Notify(TextFormat.Format(SchemaViewText.Rollout_RanNotice, ran.Count(t => t.Result?.Succeeded == true), ran.Count));
+        }
+    }
+
+    /// <summary>Esc, ✕: not while it runs – its progress, cancel and failures are here.</summary>
+    private void Close() => Rollout.Close();
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Rollout.Changed -= OnChanged;
+        Hub.Changed -= OnChanged;
+        Shell.Changed -= OnChanged;
+        foreach (var active in _watched)
+        {
+            active.Changed -= OnChanged;
+        }
+    }
+}

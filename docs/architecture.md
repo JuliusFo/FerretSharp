@@ -187,7 +187,7 @@ Geschrieben wird atomar (`AtomicJsonFile`) mit `JsonFiles.Options`, gelesen übe
 |---|---|---|---|
 | `connections.json` | Fehler, nie überschrieben (`LoadError`, R5a A6) | wie kaputt | Fehler, nie überschrieben |
 | `recent.json` | kein Verlauf | kein Verlauf | kein Verlauf, Datei bleibt (nur im Speicher) |
-| `connection-groups.json` (WP-66) | alles aufgeklappt, alphabetisch | wie kaputt | wie kaputt, Datei bleibt (Änderungen nur im Speicher) |
+| `connection-groups.json` (WP-66, gemerkte Ziele WP-105) | alles aufgeklappt, alphabetisch, nichts gemerkt | wie kaputt | wie kaputt, Datei bleibt (Änderungen nur im Speicher) |
 | `settings.json` | Standard, Kopie `.bad-…` vor dem ersten Speichern (R4a) | Standard, ohne Kopie nichts speichern | wie kaputt |
 | `workspaces*.json` | je Datei gemeldet (nur bei ihrer Verbindung), nicht angefasst | gemeldet | gemeldet |
 | `history*.json` | Kopie `.bad-…`, dann neuer Verlauf | nur anzeigen, nicht schreiben | nur anzeigen, nicht schreiben |

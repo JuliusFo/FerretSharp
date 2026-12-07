@@ -270,4 +270,31 @@
     <value>{0} uses the index {1} if it stays when {2} is dropped (created before the key) – otherwise Oracle creates a new one in the default tablespace, not in the index tablespace.</value>
     <comment>{0}: new key, {1}: index name, {2}: dropped key</comment>
   </data>
+  <data name="RolloutColumnDiffers" xml:space="preserve">
+    <value>{0} is {1} there, not {2}.</value>
+    <comment>{0}: column, {1}: its definition on the other connection, {2}: on this one</comment>
+  </data>
+  <data name="RolloutColumnsBoth" xml:space="preserve">
+    <value>Both {0} and {1} exist there – which one is meant?</value>
+    <comment>{0}: old column name, {1}: new column name</comment>
+  </data>
+  <data name="RolloutColumnMissing" xml:space="preserve">
+    <value>Column {0} is missing there.</value>
+    <comment>{0}: column</comment>
+  </data>
+  <data name="RolloutConstraintMissing" xml:space="preserve">
+    <value>Constraint {0} is missing there.</value>
+    <comment>{0}: constraint</comment>
+  </data>
+  <data name="RolloutConstraintDiffers" xml:space="preserve">
+    <value>Constraint {0} exists there and checks something else.</value>
+    <comment>{0}: constraint</comment>
+  </data>
+  <data name="RolloutTableDiffers" xml:space="preserve">
+    <value>The table exists there with other columns – align it in the schema comparison.</value>
+  </data>
+  <data name="RolloutConstraintNotFound" xml:space="preserve">
+    <value>{0} is not found there by what it checks, but {1} stands on the same columns – if it is the same, drop it in the schema comparison.</value>
+    <comment>{0}: constraint named by Oracle on this connection, {1}: constraint on the other connection</comment>
+  </data>
 </root>
