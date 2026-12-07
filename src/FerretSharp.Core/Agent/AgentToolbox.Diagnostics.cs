@@ -180,8 +180,8 @@ public sealed partial class AgentToolbox
         var f = row.Figures;
         return new AgentStatementLoad(
             row.SqlId, StatementText(row.Info?.Text, numbers), row.Info?.MayBeCut == true ? true : null, AgentSession.WithoutHost(row.Info?.Module), AgentSession.DatabaseUser(row.Info?.Schema),
-            f.Executions, Micros(f.ElapsedTime), Micros(f.PerExecution(f.ElapsedTime)), Micros(f.CpuTime), f.BufferGets, f.DiskReads, f.Rows,
-            Micros(f.UserIoWait), Micros(f.ConcurrencyWait), Micros(f.ApplicationWait), row.Plans, row.LastActive);
+            f.Executions, MsFromMicros(f.ElapsedTime), MsFromMicros(f.PerExecution(f.ElapsedTime)), MsFromMicros(f.CpuTime), f.BufferGets, f.DiskReads, f.Rows,
+            MsFromMicros(f.UserIoWait), MsFromMicros(f.ConcurrencyWait), MsFromMicros(f.ApplicationWait), row.Plans, row.LastActive);
     }
 
     /// <summary>
@@ -195,7 +195,7 @@ public sealed partial class AgentToolbox
     internal static string ErrorCode(string? error) =>
         error is not null && OraCode().Match(error) is { Success: true } code ? code.Value : "error";
 
-    private static double Micros(double micros) => Math.Round(micros / 1000, 3);
+    private static double MsFromMicros(double micros) => Math.Round(micros / 1000, 3);
 
     private static double Milliseconds(TimeSpan time) => Math.Round(time.TotalMilliseconds, 3);
 

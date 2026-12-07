@@ -32,9 +32,9 @@
         var pending = ChangeOverview.Pending(workspace, Presentations.For);
         <div class="changes-tx">
             <span class="changes-tx-text">
-                @if (summary.Transaction is { Mode: TransactionMode.ReadWrite, StartedAt: { } started })
+                @if (TransactionAge.Of(summary.Transaction, DateTimeOffset.Now) is { } age)
                 {
-                    @TextFormat.Format(ShellText.Changes_TransactionOpen, TransactionAge.Text(DateTimeOffset.Now - started))
+                    @TextFormat.Format(ShellText.Changes_TransactionOpen, TransactionAge.Text(age))
                 }
                 else
                 {

@@ -111,7 +111,7 @@ public sealed class ModelDrift
     private static ModelDrift? Of(ClrModelMapping mapping, TableRef table, IEnumerable<MappingIssue> issues, IEnumerable<ColumnMismatch> mismatches)
     {
         if (mapping.EntityOf(table) is not { } entity
-            || entity.Table.Kind != TableKind.Table && mapping.Entities.Any(e => e.Entity == entity.Entity && e.Table.Kind == TableKind.Table))
+            || OnView(entity.Table) && mapping.Entities.Any(e => e.Entity == entity.Entity && !OnView(e.Table)))
         {
             return null;
         }
@@ -131,7 +131,7 @@ public sealed class ModelDrift
             .Distinct()
             .ToList();
         var mismatched = new List<(PropertyExport, ColumnInfo, DriftKind, string, bool)>();
-        var readOnly = entity.Table.Kind != TableKind.Table;
+        var readOnly = OnView(entity.Table);
         foreach (var group in mismatches.Where(m => m.Entity == entity.Entity).GroupBy(m => m.Property))
         {
             if (KindOf(group.Key, group.First().Column, group.ToList(), readOnly) is { } kind)
@@ -147,7 +147,10 @@ public sealed class ModelDrift
     }
 
     /// <summary>A view of the entity: NULL there is only a hint (Oracle reports outer-joined columns as nullable).</summary>
-    private bool ReadOnly => Entity.Table.Kind != TableKind.Table;
+    private bool ReadOnly => OnView(Entity.Table);
+
+    /// <summary>A view or materialized view, no table (review 3.75.0, B6: the check stood three times).</summary>
+    private static bool OnView(TableSummary table) => table.Kind != TableKind.Table;
 
     /// <summary>The lines of the preview with the user's choices, columns in their order, properties without column last.</summary>
     public IReadOnlyList<DriftRow> Rows(DriftChoice choice)
