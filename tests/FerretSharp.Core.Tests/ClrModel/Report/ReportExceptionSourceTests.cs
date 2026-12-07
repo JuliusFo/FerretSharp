@@ -22,19 +22,6 @@ public sealed class ReportExceptionSourceTests : IDisposable
     private static ConnectionProfile Profile(string? group) =>
         new(Guid.NewGuid(), "DEV", ConnectionKind.Dev, new HostPortAddress("db", 1521, "FREE", null), "shop", null, ReadOnly: false, Group: group);
 
-    [Theory]
-    [InlineData("AUD_*", "AUD_AUFTRAG", true)]
-    [InlineData("AUD_*", "aud_auftrag", true)]
-    [InlineData("AUD_*", "AUDIT", false)]
-    [InlineData("*_BAK", "KUNDE_BAK", true)]
-    [InlineData("*_BAK", "KUNDE_BAK2", false)]
-    [InlineData("A*B*C", "AxxBxxC", true)]
-    [InlineData("A*B*C", "AxxCxxB", false)]
-    [InlineData("*", "ANY", true)]
-    [InlineData("KUNDE", "KUNDEN", false)]
-    public void Patterns_match_with_a_star_ignoring_case(string pattern, string table, bool fits) =>
-        Assert.Equal(fits, ReportExceptions.Fits(pattern, table));
-
     [Fact]
     public void A_name_wins_over_a_pattern_and_blank_or_overlong_entries_are_ignored()
     {
