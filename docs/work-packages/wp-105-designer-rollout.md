@@ -1,4 +1,4 @@
-# WP-105 Designer-Änderung auf weitere Verbindungen → Release offen
+# WP-105 Designer-Änderung auf weitere Verbindungen → Release 3.75.0
 
 Ausgearbeitet mit dem Nutzer am 2026-12-06, ausgehend von der Frage „SQL-Skript auf mehreren Systemen gleichzeitig einspielen“ (Antwort: bisher nicht). Fortsetzung von WP-23 (Designer) und WP-83 (DDL-Vorschlag auf dem Ziel ausführen, dort bewusst ein Ziel je Lauf). ADR 0061. Branch `wp/105-designer-rollout`.
 
