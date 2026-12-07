@@ -128,8 +128,6 @@
         </section>
     };
 
-    private static string TabCount(Workspace workspace) => TextFormat.Plural(workspace.Tabs.Count, ShellText.Workspaces_TabsOne, ShellText.Workspaces_TabsOther);
-
     /// <summary>
     /// Switches to the workspace – a closed one is opened again – and to <paramref name="tab"/> in it, if given. The tab
     /// becomes its workspace's active one first, so the shell shows it as soon as it follows the activation.
