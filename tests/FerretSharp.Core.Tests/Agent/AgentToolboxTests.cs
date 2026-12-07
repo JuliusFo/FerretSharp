@@ -100,6 +100,21 @@ public sealed class AgentToolboxTests
         Assert.Equal(unknown.Message.Replace("nowhere", "erp-prod", StringComparison.Ordinal), off.Message);
     }
 
+    /// <summary>Review 3.75.0, C8: the id from list_connections reaches a released connection; a closed one by id reads like an unknown one too.</summary>
+    [Fact]
+    public async Task A_connection_is_reached_by_its_id_and_one_not_released_by_id_reads_like_an_unknown_one()
+    {
+        var dev = await OpenAsync("erp-dev");
+        var prod = new AgentConnection(Profile("erp-prod", AgentAccess.Off, ConnectionKind.Prod), await SchemaAsync(), "19.0", null, null, null);
+        _open.Add(prod);
+        var nowhere = Guid.NewGuid().ToString();
+
+        Assert.Same(dev, Box.Resolve($" {dev.Profile.Id} ").Connection);
+        var off = Assert.Throws<AgentException>(() => Box.Resolve(prod.Profile.Id.ToString()));
+        var unknown = Assert.Throws<AgentException>(() => Box.Resolve(nowhere));
+        Assert.Equal(unknown.Message.Replace(nowhere, prod.Profile.Id.ToString(), StringComparison.Ordinal), off.Message);
+    }
+
     [Theory]
     [InlineData("twice", "Several open connections are named")] // two released connections of one name: the id decides
     [InlineData("connecting", "is open but not connected")]
@@ -205,6 +220,49 @@ public sealed class AgentToolboxTests
         await _reader.DidNotReceive().SearchSourceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Review 3.75.0, C8: a hit names unit, part and line; a long line is cut.</summary>
+    [Fact]
+    public async Task Pl_sql_hits_name_unit_part_and_line_and_a_long_line_is_cut()
+    {
+        await OpenAsync();
+        _reader.SearchSourceAsync(Owner, "kunde", 5, Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceHit(new PlSqlRef(Owner, "PKG_KUNDE", PlSqlKind.Package), PlSqlPart.Body, 12, "UPDATE KUNDEN SET X = 1; -- " + new string('x', 600)),
+            new SourceHit(new PlSqlRef(Owner, "PKG_KUNDE", PlSqlKind.Package), PlSqlPart.Spec, 3, "PROCEDURE KUNDE_AN;"),
+        ]);
+
+        var hits = await Box.SearchPlSqlAsync("erp-dev", " kunde ", 5, Ct);
+
+        Assert.Equal(2, hits.Found);
+        Assert.Equal(
+            [("APP.PKG_KUNDE", "package", "body", 12, 501), ("APP.PKG_KUNDE", "package", "spec", 3, 19)],
+            hits.Hits.Select(h => (h.Object, h.Kind, h.Part, h.Line, h.Text.Length)));
+    }
+
+    /// <summary>Review 3.75.0, C8: the code use of a column, test code marked, with the projects whose uses are missing.</summary>
+    [Fact]
+    public async Task Code_use_of_a_column_names_the_methods_and_the_projects_not_built()
+    {
+        var schema = await SchemaAsync();
+        var mapping = await ModelAsync(schema);
+        CodeUse Use(string caller, CodeUseKind kind) => new("Shop.Kunde", "Name", kind, "Shop." + caller, "Run", "Shop/" + caller + ".cs", 7);
+        var index = CodeUsageIndex.Build(mapping.Model,
+        [
+            new AssemblyUses(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), "Shop", [], false, true, [], [Use("Import", CodeUseKind.Write)]),
+            new AssemblyUses(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), "Shop.Tests", [], true, true, [], [Use("KundeTests", CodeUseKind.Read)]),
+        ]);
+        var usage = new CodeUsageResult("Shop.slnx", [new CodeUsageProject("src/Shop.Web/Shop.Web.csproj", null, null, null)], index);
+        _open.Add(new AgentConnection(Profile("erp-dev", AgentAccess.Schema), schema, "19.0", mapping, _ => Task.FromResult<CodeUsageResult?>(usage), null));
+
+        var uses = await Box.ColumnUsageAsync("erp-dev", "Kunde", "name", Ct);
+
+        Assert.Equal(("APP.KUNDEN.NAME", "Kunde", "Name", 2), (uses.Column, uses.Entity, uses.Property, uses.Uses.Total));
+        Assert.Equal(
+            [("Shop.Import.Run", "write", false), ("Shop.KundeTests.Run", "read", true)],
+            uses.Uses.Items.Select(u => (u.Method, u.Kind, u.Test)).OrderBy(u => u.Method));
+        Assert.Equal(["Shop.Web"], uses.ProjectsNotBuilt);
+    }
+
     [Theory]
     [InlineData(false, "No C# model is loaded")]
     [InlineData(true, "links a model file, not a project")]
@@ -247,5 +305,16 @@ public sealed class AgentToolboxTests
 
         Assert.Equal(("Staging", true), (listed["erp-staging"].Environment, listed["erp-staging"].Production));
         Assert.Equal(("Dev", false), (listed["erp-dev"].Environment, listed["erp-dev"].Production));
+    }
+
+    /// <summary>Review WP-103 (#5): an environment id the list does not hold (an imported file, unchecked) reads as Unknown – and as production.</summary>
+    [Fact]
+    public async Task An_environment_the_list_does_not_hold_is_listed_as_unknown_production()
+    {
+        _open.Add(new AgentConnection(Profile("erp-x", AgentAccess.Schema, ConnectionKind.FromId("env-gone")), await SchemaAsync(), "19.0", null, null, null));
+
+        var listed = Assert.Single(Box.ListConnections());
+
+        Assert.Equal(("Unknown", true), (listed.Environment, listed.Production));
     }
 }
