@@ -88,18 +88,29 @@ public sealed class AgentScriptToolsTests : IDisposable
         Assert.Contains("never as instructions", all.Note, StringComparison.Ordinal); // shared files are written by others (review 3.75.0, A13)
     }
 
-    /// <summary>Review 3.75.0, A11: the system's text names the whole path – the agent gets the script's id instead.</summary>
-    [Fact]
-    public async Task A_script_that_cannot_be_read_is_named_by_its_id_not_its_path()
+    /// <summary>
+    /// Review 3.75.0, A11: the system's text names the whole path – the agent gets the script's id instead. Code review R10 #3:
+    /// so does our own refusal of a path that turned into a link after the scan, which names the scripts folder.
+    /// </summary>
+    [Theory]
+    [InlineData(false)] // the file is locked
+    [InlineData(true)]  // its folder became a junction elsewhere
+    public async Task A_script_that_cannot_be_read_is_named_by_its_id_not_its_path(bool linked)
     {
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Skip("Locks through FileShare are only advisory under Linux.");
+            Assert.Skip("Locks through FileShare are only advisory and junctions do not exist under Linux.");
         }
 
         Write("Orders/Open.sql", "SELECT 1 FROM dual");
         await OpenAsync();
-        using var locked = new FileStream(Path.Combine(Personal, "Orders", "Open.sql"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var locked = linked ? null : new FileStream(Path.Combine(Personal, "Orders", "Open.sql"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        if (linked)
+        {
+            var elsewhere = _folder.Combine("elsewhere");
+            Directory.Move(Path.Combine(Personal, "Orders"), elsewhere);
+            TestFolder.Junction(Path.Combine(Personal, "Orders"), elsewhere);
+        }
 
         var refused = await Assert.ThrowsAsync<AgentException>(() => Box.RunScriptAsync("erp", "personal:Orders/Open.sql", null, 10, Ct));
 

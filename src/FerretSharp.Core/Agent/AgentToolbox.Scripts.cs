@@ -70,10 +70,11 @@ public sealed partial class AgentToolbox
         }
         catch (RefusedException ex)
         {
-            // The system's text names the whole path, maybe a server and a user (review 3.75.0, A11): the agent gets the script's.
+            // Neither the system's text nor ours goes to the agent: both may name the whole path, the scripts folder's too, and
+            // with it a server and a user (review 3.75.0, A11; code review R10 #3). The agent gets the script's id.
             throw new AgentException(ex.InnerException is IOException or UnauthorizedAccessException
                 ? $"The script \"{IdOf(entry.Root, entry.Path)}\" cannot be read (the file is locked or not accessible)."
-                : $"The script cannot be read: {ex.Message}");
+                : $"The script \"{IdOf(entry.Root, entry.Path)}\" cannot be read (it is gone, too large, or its path is refused).");
         }
 
         var statements = SqlScript.Statements(parsed.Body);
