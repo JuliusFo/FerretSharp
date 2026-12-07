@@ -54,6 +54,40 @@ public class ConnectionManagerTests
         Assert.Empty(_manager.Profiles);
     }
 
+    /// <summary>
+    /// Review 3.75.0, A18: the code index saves a connection's solution in the background while the user saves another
+    /// connection – each computed the list from before the other's write, and the last write dropped the first change.
+    /// </summary>
+    [Fact]
+    public async Task Two_saves_at_once_keep_both_changes()
+    {
+        var first = TestProfiles.HostPort("Erste");
+        _store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([first]));
+        await _manager.LoadAsync(Ct);
+        var held = new TaskCompletionSource();
+        var writes = 0;
+        ConnectionsFile? last = null;
+        _store.SaveAsync(Arg.Any<ConnectionsFile>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            var file = call.Arg<ConnectionsFile>();
+            if (Interlocked.Increment(ref writes) == 1)
+            {
+                await held.Task; // the first write is slow
+            }
+
+            last = file;
+        });
+
+        var solution = _manager.SetCodeSolutionAsync(first.Id, "Shop.slnx", Ct);
+        var second = _manager.SaveAsync(TestProfiles.HostPort("Zweite"), null, Ct);
+        held.SetResult();
+        await Task.WhenAll(solution, second);
+
+        Assert.Equal(["Erste", "Zweite"], _manager.Profiles.Select(p => p.Name));
+        Assert.Equal("Shop.slnx", _manager.Profiles[0].CodeSolution);
+        Assert.Equal(("Shop.slnx", 2), (last!.Profiles.Single(p => p.Id == first.Id).CodeSolution, last.Profiles.Count));
+    }
+
     [Fact]
     public async Task Save_new_profile_persists_profile_and_password_separately()
     {
