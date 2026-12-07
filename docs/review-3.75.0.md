@@ -8,7 +8,7 @@ Auftrag des Nutzers (2026-12-07): `/complete-code-review` nach dem Release 3.75.
 
 Acht parallele Agenten nach Themen, nur lesend, auf einer festen Kopie von `e8ad33ea`: DB-Zugriff (DB), Zustand/Nebenläufigkeit (ST), UI/JS/CSS (UI), Host/Prozesse/Build (PH), Sicherheit (SE), Wiederverwendung/toter Code (RE), Tests (TE), Doku (DO). Befunde aus `docs/review-3.70.0.md` und dem Backlog wurden nur gemeldet, wenn ihre Umsetzung fehlt oder fehlerhaft ist. Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = zusätzlich von Hand im Code bestätigt; sonst die Einschätzung des Agenten.
 
-**Stand:** in Arbeit als R10 (Branch `wp/r10-review-3.75`).
+**Stand:** umgesetzt mit R10 (`docs/work-packages/r10-review-3.75.md`, Branch `wp/r10-review-3.75`), noch ohne Release; A17 und A19 nicht nachgestellt, C1 einzeln nicht nachgestellt (Begründung im Protokoll); A3 als einfachste Variante (Frage im Protokoll); offen im Backlog: B8, die Umbenennung `ConnectionKindInfo`, C2 „Tab weg“, C6-Rest, C11 (Wert von `processes`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 

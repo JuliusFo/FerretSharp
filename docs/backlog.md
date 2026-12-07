@@ -281,3 +281,12 @@ Nicht planen, bevor die genannte Rückmeldung da ist.
 - B4-Rest: Erkennung von BOM und Kodierung bleibt bei Skripten (ANSI erlaubt) und C#-Dateien (abgelehnt) getrennt.
 - WebView: Ein Renderer, der dauerhaft nicht antwortet (`RenderProcessUnresponsive`), wird bewusst nicht neu geladen; mit offener Arbeit lässt sich das Fenster dann nicht schließen (die Shell fragt in der hängenden Seite). Prüfen, ob WebView2 meldet, wenn er wieder antwortet – dann `PageDead` setzen, damit das Schließen nativ fragt (Code-Review R9).
 - Schemaweg: Die Tabelle ist nur bis zum impliziten Commit vor dem DDL gesperrt; im Fenster dazwischen kann fremde DML beginnen, ein `ONLINE`-DDL wartete dann wieder (ADR 0019, Code-Review R9).
+
+## Aus dem Gesamt-Review 3.75.0 offen (R10)
+- A3: Beenden und Update warten mit einem Hinweis, solange ein Rollout oder DDL-Lauf läuft; „Lauf abbrechen und beenden“ (Vorschlag des Reviews) ist nicht gebaut – Frage an den Nutzer, ob es das braucht.
+- B8 (wahlweise): die An/Aus-Logik von `McpPipeServer` mit injizierbarer Listener-Fabrik nach `UI/State` ziehen und testen; heute kein Fehler bekannt.
+- B6-Rest (wahlweise): `ConnectionKindInfo` heißt seit WP-103 nach der Umgebung, nicht nach der Art – Umbenennung in `EnvironmentInfo`.
+- C2-Rest: Beim Annehmen eines Agenten-Vorschlags ist der Zweig „Tab weg nach dem Lesen“ (endet still) ohne Test.
+- C6-Rest: Razor-Anbindungen ohne Komponententest laut Protokollen – R9 A1c/A7, WP-89, WP-90, WP-92, WP-94, WP-97, WP-105, WP-39. Nur dort einen bUnit-Test, wo die Komponente selbst entscheidet (`ui-component-tests.md`).
+- C11: Mit `processes=1000` (WP-102, außerhalb der CI) laufen Data-Dictionary- und DDL-lastige Integrationstests 3–9× langsamer (drei Klassen zusammen 59–60 s gegen 19–20 s mit 200, 31 s mit 400). Ob 400 gegen ORA-12516 reicht, ist ungemessen; `RowExportTests` nicht gemessen. Frage an den Nutzer.
+- C1: Das Flackern von `AppTraceSourceTests` (Cursor verdrängt) ließ sich einzeln nicht nachstellen; der Test liest den Cursor jetzt, solange die App ihre Session hält – im vollen Lauf beobachten.

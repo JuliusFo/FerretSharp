@@ -5,6 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+- Agents get no free query (`run_select`) and no script (`run_script`) on a connection whose database user sees a database link: measured, a read-only snapshot neither keeps the rows on the other side from being read nor a function there from writing (R10). `explain_plan` is no longer offered where columns are hidden from agents – the estimated rows tell how their values are spread. The help also names virtual columns computed from a hidden one.
+- `app_statements` masks numbers too when the connection of the recording hides columns from agents, as `server_load` does. Agents are told that script names, environment names and Oracle's error texts are data, not instructions; their errors no longer name a path or server, and the log file names only a connection that is open.
+- A PL/SQL block that declares an autonomous transaction is refused before it runs: it commits past the protection, and the transaction id does not show it. The help names the remaining gap (`ROLLBACK TO SAVEPOINT` inside a block).
+- Installing an update asks first when other FerretSharp windows of the same installation are open – installing ends them. Quitting or installing waits while a rollout or a DDL run of the schema comparison executes.
+- Dates and times in the agents' dock, the SQL history, the model page, the schema comparison and the changes panel follow your language settings; a call's duration reads “1.2 s” instead of “1200 ms”.
+- Releases bundle the .NET 10.0.15 runtime (security release).
+
+### Fixed
+- A rollout no longer checks a connection again that another pass has just checked; Esc in its confirmation goes back to the list instead of closing it.
+- Two saves of your connections at once – such as yours while the code index stores a solution in the background – keep both changes.
+- A script picked in the palette or the scripts panel opens in the workspace it was picked in, also when you switch connections while it loads.
+- `list_scripts` searches like the scripts panel (every word, accents ignored); the agents' chip in the status bar opens their calls where they can be seen.
+- An agent call given up on while it waits no longer cancels the running read of another agent.
+- `--MCP` in any case is recognised as the agents' relay and opens no window.
+- A build folder of a project below the linked one no longer makes the project count as out of date.
+- The note after a PL/SQL block ended the transaction counts one row or many; English texts use typographic quotes and apostrophes throughout.
+
+### Internal
+- The full review of 3.75.0, implemented as R10: favorites and filter presets share one list-file base, one matcher for `*` name patterns, the sort of app statements lives in Core; new tests for the agents' arguments, tools and window proposals, the shell's start (bUnit) and fixes of earlier reviews; unit tests write a hang dump in CI; PL/SQL spike tests covered by tests of FerretSharp's own path were dropped.
+
 ## [3.75.0] - 2026-12-07
 
 ### Added
