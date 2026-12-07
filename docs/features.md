@@ -475,7 +475,9 @@ none, and read-only until you pick one –, the user and whether you have it alr
 enter them on the first connect. *⋯ › Export…* (or *Export group…* on a group) passes connections on, without passwords.
 
 Settings and workspaces live in `%APPDATA%\FerretSharp` (uninstalling keeps them); passwords are stored in the Windows
-Credential Manager, never in files. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; the workspace
+Credential Manager, never in files. Caches live in `%LOCALAPPDATA%\FerretSharp\cache`: the schema of each connection as read
+last (production ones too), the C# model and the index of code use; switching off *Show the schema from last time at once* and
+*Changes since your last visit* in the settings stops keeping the schema there. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; the workspace
 files keep what you work on – SQL text, filter and variable values – like an open document. One FerretSharp runs per data folder: starting it again brings the open window to
 the front.
 
