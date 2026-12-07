@@ -118,5 +118,22 @@ public sealed class AtomicFileTests : IDisposable
         Assert.False(File.Exists(path));
     }
 
+    /// <summary>Review 3.70.0, B4: a new file is never written over one that came up while it was written (review 3.75.0, C5).</summary>
+    [Fact]
+    public async Task A_new_file_in_a_folder_of_the_user_s_is_not_written_over_one_that_came_up_meanwhile()
+    {
+        var path = _folder.Combine("Neu.cs");
+
+        await Assert.ThrowsAsync<IOException>(() => AtomicFile.CreateInUserFolderAsync(path, async (stream, ct) =>
+        {
+            await File.WriteAllTextAsync(path, "// typed meanwhile", ct);
+            await stream.WriteAsync("class Neu {}"u8.ToArray(), ct);
+            return true;
+        }, Ct));
+
+        Assert.Equal("// typed meanwhile", await File.ReadAllTextAsync(path, Ct));
+        Assert.Empty(TempFiles());
+    }
+
     public void Dispose() => _folder.Dispose();
 }

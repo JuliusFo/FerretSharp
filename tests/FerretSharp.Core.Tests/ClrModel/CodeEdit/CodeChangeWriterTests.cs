@@ -149,4 +149,47 @@ public sealed class CodeChangeWriterTests
         Assert.Equal(FileWriteOutcome.Failed, Assert.Single(results).Outcome);
         Assert.False(File.Exists(target));
     }
+
+    /// <summary>
+    /// Review 3.70.0, A8 (review 3.75.0, C5): cancelling counts until the first file is written, then the plan is written whole
+    /// – closing the view stopped it between two files. The plan's list cancels when the loop moves past a written first file.
+    /// </summary>
+    [Fact]
+    public async Task Cancelled_after_the_first_file_the_plan_is_still_written_whole()
+    {
+        using var clone = new TestFolder();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var first = Created(clone, "Kunde.cs", "class Kunde {}");
+        var files = new CancelPastWritten([first, Created(clone, "KundeConfiguration.cs", "class KundeConfiguration {}")], first.Path, cancel);
+        var plan = new CodeChangePlan(clone.Path, files, [], []);
+
+        var results = await CodeChangeWriter.WriteAsync(plan, cancel.Token);
+
+        Assert.True(cancel.IsCancellationRequested);
+        Assert.Equal([FileWriteOutcome.Created, FileWriteOutcome.Created], results.Select(r => r.Outcome));
+        Assert.True(File.Exists(clone.Combine("KundeConfiguration.cs")));
+    }
+
+    /// <summary>The plan's files; moving on from the first one after it is on disk cancels – as if the view closed right then.</summary>
+    private sealed class CancelPastWritten(IReadOnlyList<FileChange> files, string firstPath, CancellationTokenSource cancel) : IReadOnlyList<FileChange>
+    {
+        public int Count => files.Count;
+
+        public FileChange this[int index] => files[index];
+
+        public IEnumerator<FileChange> GetEnumerator()
+        {
+            for (var i = 0; i < files.Count; i++)
+            {
+                if (i == 1 && File.Exists(firstPath))
+                {
+                    cancel.Cancel();
+                }
+
+                yield return files[i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }
