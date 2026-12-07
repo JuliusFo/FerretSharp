@@ -61,6 +61,10 @@ internal sealed class McpPipeServer(
 {
     public const int MaxAgents = 4;
 
+    /// <remarks>
+    /// Never disposed (review 3.75.0, A17): a session still ending after the host's stop time ran out releases it from its
+    /// <c>finally</c>, and a disposed one would throw there, unobserved. Without <c>AvailableWaitHandle</c> it holds nothing to free.
+    /// </remarks>
     private readonly SemaphoreSlim _free = new(MaxAgents, MaxAgents);
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _on;
@@ -197,11 +201,5 @@ internal sealed class McpPipeServer(
         {
             _free.Release();
         }
-    }
-
-    public override void Dispose()
-    {
-        _free.Dispose();
-        base.Dispose();
     }
 }
