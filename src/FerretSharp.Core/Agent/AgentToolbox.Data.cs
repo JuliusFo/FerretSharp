@@ -274,15 +274,24 @@ public sealed partial class AgentToolbox
         AgentConnection Connection, TableSummary Summary, TableDetails Details, IAgentRows Rows, RowFilter Filter, IReadOnlyList<SortSpec> Sorts,
         IReadOnlyList<int> Shown, IReadOnlyList<string> Hidden);
 
+    /// <summary>A table with the agent's filters and sort order, by the columns it may see (<see cref="NarrowTableAsync"/>).</summary>
+    private sealed record AgentTableQuery(
+        TableSummary Summary, TableDetails Full, IReadOnlySet<string> Hidden, IReadOnlyList<ColumnInfo> Visible, TablePresentation Presentation,
+        IReadOnlyList<FilterCondition> Conditions, IReadOnlyList<SortSpec> Sorts)
+    {
+        /// <summary>A column the agent may see by its name or its property's; hidden ones count as unknown.</summary>
+        public string ColumnName(string? text) => FindColumn(Full, Presentation, Visible, Summary, text);
+    }
+
     /// <summary>
-    /// The table narrowed to what the agent may see: hidden columns are not part of the query at all, so neither a value nor a
-    /// filter or sort reaches them. The key stays if none of its columns is hidden, otherwise the table is read by ROWID.
+    /// The agent's filters and sort order on <paramref name="table"/>, checked against the columns it may see – for reading
+    /// rows and for a tab it opens (review 3.75.0, B2: two copies, the tab's without the case of every column hidden). Refused
+    /// before a session opens what the query builder would refuse (over a VPN a login for an error message; review WP-99 M2).
     /// </summary>
-    private async Task<TableRead> ReadTableAsync(
-        string? connection, string? table, IReadOnlyList<AgentFilter> filters, IReadOnlyList<AgentSort> sorts, IReadOnlyList<string>? columns,
+    private async Task<AgentTableQuery> NarrowTableAsync(
+        AgentConnection c, SchemaCache schema, string? table, IReadOnlyList<AgentFilter> filters, IReadOnlyList<AgentSort> sorts,
         CancellationToken cancellationToken)
     {
-        var (c, schema, rows) = ResolveData(connection);
         var summary = FindTable(c, schema, table);
         if (filters.Count > MaxFilters)
         {
@@ -299,17 +308,29 @@ public sealed partial class AgentToolbox
         }
 
         var presentation = TablePresentation.Create(full, c.Mapping, ClrNameDisplay.Off);
-        string ColumnName(string? text) => FindColumn(full, presentation, visible, summary, text);
-
-        var conditions = filters.Select(f => Condition(f, ColumnName(f.Column), presentation, full)).ToList();
-        var sortSpecs = sorts.Select(s => new SortSpec(ColumnName(s.Column), s.Descending)).ToList();
-        // Before the session opens (over a VPN a login for an error message; review WP-99 M2): the query builder refuses it too.
+        var query = new AgentTableQuery(summary, full, hidden, visible, presentation, [], []);
+        var conditions = filters.Select(f => Condition(f, query.ColumnName(f.Column), presentation, full)).ToList();
+        var sortSpecs = sorts.Select(s => new SortSpec(query.ColumnName(s.Column), s.Descending)).ToList();
         if (sortSpecs.FirstOrDefault(s => !ColumnCategories.IsSortable(ColumnCategories.Of(full.Columns[full.IndexOf(s.Column)]))) is { } unsortable)
         {
             throw new AgentException($"{Name(summary.Ref)} cannot be sorted by \"{unsortable.Column}\" (LOB, LONG or object type).");
         }
 
-        var shownNames = columns is { Count: > 0 } ? columns.Select(ColumnName).Distinct().ToList() : visible.Select(col => col.Name).ToList();
+        return query with { Conditions = conditions, Sorts = sortSpecs };
+    }
+
+    /// <summary>
+    /// The table narrowed to what the agent may see: hidden columns are not part of the query at all, so neither a value nor a
+    /// filter or sort reaches them. The key stays if none of its columns is hidden, otherwise the table is read by ROWID.
+    /// </summary>
+    private async Task<TableRead> ReadTableAsync(
+        string? connection, string? table, IReadOnlyList<AgentFilter> filters, IReadOnlyList<AgentSort> sorts, IReadOnlyList<string>? columns,
+        CancellationToken cancellationToken)
+    {
+        var (c, schema, rows) = ResolveData(connection);
+        var query = await NarrowTableAsync(c, schema, table, filters, sorts, cancellationToken);
+        var (summary, full, hidden, visible, conditions, sortSpecs) = (query.Summary, query.Full, query.Hidden, query.Visible, query.Conditions, query.Sorts);
+        var shownNames = columns is { Count: > 0 } ? columns.Select(query.ColumnName).Distinct().ToList() : visible.Select(col => col.Name).ToList();
 
         // The key decides the order of pages; reading it costs nothing the agent does not see anyway (its columns are visible).
         var keyVisible = full.PrimaryKey.All(k => !hidden.Contains(k));
