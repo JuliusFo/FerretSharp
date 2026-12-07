@@ -78,11 +78,13 @@ public sealed class AgentScriptToolsTests : IDisposable
 
         var all = Box.ListScripts("erp", null, 50);
         var none = Box.ListScripts("erp", "nothing like it", 50);
+        var words = Box.ListScripts("erp", "öpen orders", 50); // the panel's rule: every word, accents ignored (review 3.75.0, A7)
 
         var open = Assert.Single(all.Scripts);
         Assert.Equal(("personal:Orders/Open.sql", "Open", "Orders", "Open orders"), (open.Id, open.Name, open.Folder, open.Description));
         Assert.Equal([new AgentScriptParameter("id", "number", false), new AgentScriptParameter("states", "text", true)], open.Parameters);
         Assert.Empty(none.Scripts);
+        Assert.Equal(open.Id, Assert.Single(words.Scripts).Id);
     }
 
     [Fact]

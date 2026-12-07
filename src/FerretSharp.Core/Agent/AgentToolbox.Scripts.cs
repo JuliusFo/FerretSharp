@@ -33,18 +33,16 @@ public sealed partial class AgentToolbox
         var (c, _, _) = ResolveData(connection);
         var scans = Library().For(c.Profile);
         limit = Math.Clamp(limit, 1, MaxScripts);
-        var text = query?.Trim() ?? "";
+        var search = new TextSearch(query); // the scripts panel's rule (review 3.75.0, A7): every word, accents and case ignored
         var found = scans.SelectMany(scan => scan.Scripts)
             .Where(s => s.Problems.Count == 0)
-            .Where(s => text.Length == 0 || Contains(s.Path, text) || Contains(s.Description, text))
+            .Where(s => search.Matches(s.Name, s.Description, s.Folder))
             .ToList();
         return new AgentScripts(
             [.. found.Take(limit).Select(s => new AgentScript(
                 IdOf(s.Root, s.Path), s.Name, s.Folder, CamelCase(s.Root.Kind.ToString()), s.Description,
                 [.. s.Parameters.Select(p => new AgentScriptParameter(p.Name, ScriptHeaders.TypeName(p.Type), p.List))]))],
             found.Count, scans.Any(scan => !scan.Loaded));
-
-        static bool Contains(string? text, string part) => text?.Contains(part, StringComparison.OrdinalIgnoreCase) == true;
     }
 
     /// <summary>
