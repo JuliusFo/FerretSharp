@@ -15,6 +15,10 @@ public sealed class AgentAppTrace(AppTraceService trace, AppSettingsService sett
 
     public AgentAppRecording? Recording =>
         trace.Process is { } process
-            ? new AgentAppRecording(TraceableProcess.NameOf(process.Name, process.CommandLine), trace.Status == TraceStatus.Recording, trace.Match.Profile?.Id, trace.Snapshot)
+            ? Of(process, trace.Match.Profile)
             : null;
+
+    private AgentAppRecording Of(TraceableProcess process, Core.Connections.ConnectionProfile? profile) => new(
+        TraceableProcess.NameOf(process.Name, process.CommandLine), trace.Status == TraceStatus.Recording, profile?.Id, trace.Snapshot,
+        profile is not null && AgentHiddenColumns.Parse(profile.AgentHiddenColumns).Count > 0);
 }

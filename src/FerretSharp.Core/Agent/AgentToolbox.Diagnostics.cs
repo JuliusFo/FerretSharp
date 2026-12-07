@@ -133,10 +133,11 @@ public sealed partial class AgentToolbox
         var snapshot = recording.Snapshot;
         // AppSorts are the names of StatementSort in lower case.
         var sorted = StatementSorting.Sorted(snapshot.Statements, Enum.Parse<StatementSort>(by, ignoreCase: true));
-        // The connection the app was recorded on, if it is open: one that hides columns masks numbers too, as server_load does
-        // (review 3.75.0, A14) – EF puts a LINQ constant into the text, and the release is no condition of this tool.
+        // The connection the app was recorded on: where its saved profile or, if open, its open one hides columns, numbers are
+        // masked too, as server_load does (review 3.75.0, A14) – EF puts a LINQ constant into the text, and the release is no
+        // condition of this tool. Open or not (review of R10, #1).
         var source = recording.ConnectionId is { } id ? connections.Open.FirstOrDefault(c => c.Profile.Id == id) : null;
-        var numbers = source is not null && AgentHiddenColumns.Parse(source.Profile.AgentHiddenColumns).Count > 0;
+        var numbers = recording.HidesColumns || (source is not null && AgentHiddenColumns.Parse(source.Profile.AgentHiddenColumns).Count > 0);
         var connection = source is { Profile.AgentAccess: not AgentAccess.Off } ? source.Profile.Name : null;
         return new AgentAppStatements(
             recording.App, recording.Recording, connection, snapshot.Since, snapshot.Count, Milliseconds(snapshot.Time),

@@ -213,7 +213,7 @@ public sealed class AgentDiagnosticsToolsTests
     public void The_app_statements_need_the_switch_and_an_attached_app(bool released, bool attached, string message)
     {
         _app.Released.Returns(released);
-        _app.Recording.Returns(attached ? new AgentAppRecording("Shop", true, null, RecordingSnapshot.Empty) : null);
+        _app.Recording.Returns(attached ? new AgentAppRecording("Shop", true, null, RecordingSnapshot.Empty, false) : null);
 
         var refused = Assert.Throws<AgentException>(() => Box.AppStatements(null, null));
 
@@ -239,7 +239,7 @@ public sealed class AgentDiagnosticsToolsTests
             Statements = [Totals("SELECT 1 FROM dual", 10, 5), Totals("SELECT * FROM kunden WHERE name = 'Müller'", 2, 90, "ORA-20001: Kunde Müller gesperrt")],
         };
         _app.Released.Returns(true);
-        _app.Recording.Returns(new AgentAppRecording("Shop", true, profile.Id, snapshot));
+        _app.Recording.Returns(new AgentAppRecording("Shop", true, profile.Id, snapshot, false));
 
         var byTime = Box.AppStatements(null, null);
         var byCount = Box.AppStatements("count", 1);
@@ -261,6 +261,7 @@ public sealed class AgentDiagnosticsToolsTests
     [InlineData("hides columns, not released", AgentAccess.Off, "SELECT * FROM kunden WHERE id = ***")]
     [InlineData("hides nothing", AgentAccess.Data, "SELECT * FROM kunden WHERE id = 4711")]
     [InlineData("not open", AgentAccess.Data, "SELECT * FROM kunden WHERE id = 4711")]
+    [InlineData("hides columns when saved, not open", AgentAccess.Data, "SELECT * FROM kunden WHERE id = ***")]
     public async Task App_statements_mask_numbers_where_the_app_s_connection_hides_columns(string connection, AgentAccess access, string sql)
     {
         var profile = await OpenAsync(access, hidden: connection.StartsWith("hides columns", StringComparison.Ordinal) ? "*.IBAN" : null);
@@ -270,7 +271,9 @@ public sealed class AgentDiagnosticsToolsTests
             Statements = [new(StatementOrigin.Linq, "SELECT * FROM kunden WHERE id = 4711", 1, TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(5), 1, 0, null, null, 1, false, at, at)],
         };
         _app.Released.Returns(true);
-        _app.Recording.Returns(new AgentAppRecording("Shop", true, connection == "not open" ? Guid.NewGuid() : profile.Id, snapshot));
+        var closed = connection.Contains("not open", StringComparison.Ordinal);
+        _app.Recording.Returns(new AgentAppRecording(
+            "Shop", true, closed ? Guid.NewGuid() : profile.Id, snapshot, HidesColumns: connection == "hides columns when saved, not open"));
 
         Assert.Equal(sql, Assert.Single(Box.AppStatements(null, null).Statements).Sql);
     }
