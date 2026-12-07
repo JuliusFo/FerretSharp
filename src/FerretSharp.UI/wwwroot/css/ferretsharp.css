@@ -19,7 +19,8 @@
   --prod: #e5484d;
   --test: #30a46c;
   --dev: #8e7cf0;
-  /* Colors of environments (WP-103): the palette the user picks from. No red – red is production only. */
+  /* Colors of environments (WP-103): the palette the user picks from. No red – red is production only. No dark variants
+     (review 3.75.0, A28): they only fill dots and swatches, never text or a surface, and read on both backgrounds. */
   --env-1: var(--dev);
   --env-2: var(--test);
   --env-3: #3e8ed0;

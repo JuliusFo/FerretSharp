@@ -1,6 +1,7 @@
 @* WP-99 M3: changes an agent proposes. Everything here is the agent's text – shown as text, never as markup; "Reject" is the
    safe answer (focused, also Esc). Accepted, the changes become pending; writing and commit stay the user's. *@
 @using FerretSharp.Core.Agent
+@inherits FerretComponent
 @implements IDisposable
 
 <ConfirmDialog Title="@ShellText.AgentProposal_Title" ConfirmLabel="@ShellText.AgentProposal_Accept" CancelLabel="@ShellText.AgentProposal_Reject"
@@ -71,7 +72,7 @@
     private readonly CancellationTokenSource _gone = new();
     private bool _waiting = true;
 
-    protected override void OnInitialized() => _ = EnableAcceptAsync();
+    protected override void OnInitialized() => Fire(EnableAcceptAsync);
 
     private async Task EnableAcceptAsync()
     {
