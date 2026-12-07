@@ -180,7 +180,11 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
                 return;
             }
 
-            await CheckAsync(shell, target);
+            // Another call may have checked it meanwhile – one per render of the dialog (review 3.75.0, A4).
+            if (target.Check is null && target.CheckError is null)
+            {
+                await CheckAsync(shell, target);
+            }
         }
     }
 

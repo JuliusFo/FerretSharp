@@ -89,6 +89,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     public bool DetailsHung { get; private set; }
 
+    /// <summary>What reading a table's structure does first; completes at once unless a test holds it.</summary>
+    public Func<Task>? OnDetails { get; set; }
+
     /// <summary>Rows a count on a workspace session finds (FK counts, references of changed keys); none unless a test says otherwise.</summary>
     public Func<IReadOnlyList<FilterCondition>, long> CountRows { get; set; } = _ => 0;
 
@@ -301,7 +304,8 @@ internal sealed class TestApp : IAsyncDisposable
                 return new TaskCompletionSource<TableDetails>().Task;
             }
 
-            return Task.FromResult(OtherDetails.GetValueOrDefault(name) ?? KundenDetails);
+            var details = OtherDetails.GetValueOrDefault(name) ?? KundenDetails;
+            return OnDetails is { } hold ? hold().ContinueWith(_ => details, TaskScheduler.Default) : Task.FromResult(details);
         });
         reader.GetLockHoldersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => LockHolders);
         // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.

@@ -116,6 +116,53 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         Assert.True(_app.Rollout.HasRun(change)); // ran (one failed): the offer is taken
     }
 
+    /// <summary>
+    /// Review 3.75.0, A4: every render of the dialog starts a pass over the unchecked targets. A pass that waited on the first
+    /// target checked the second again after another pass had checked it – reads over the VPN twice, "Run" locked meanwhile.
+    /// </summary>
+    [Fact]
+    public async Task A_target_checked_by_another_pass_is_not_checked_again()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var first = await SaveAsync("Test", "Kunde");
+        var second = await SaveAsync("Abnahme", "Kunde");
+        await _app.OpenAsync(source);
+        await _app.OpenAsync(first);
+        await _app.OpenAsync(second);
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        var checks = new Dictionary<Guid, int>();
+        var checking = new HashSet<Guid>();
+        _app.Rollout.Changed += () =>
+        {
+            lock (checks)
+            {
+                foreach (var t in _app.Rollout.Current!.Targets)
+                {
+                    if (t.Checking && checking.Add(t.Profile.Id))
+                    {
+                        checks[t.Profile.Id] = checks.GetValueOrDefault(t.Profile.Id) + 1; // a check starts
+                    }
+                    else if (!t.Checking)
+                    {
+                        checking.Remove(t.Profile.Id);
+                    }
+                }
+            }
+        };
+        var held = new TaskCompletionSource();
+        var reads = 0;
+        _app.OnDetails = () => Interlocked.Increment(ref reads) == 1 ? held.Task : Task.CompletedTask; // the first target's structure is slow
+
+        var slow = _app.Rollout.CheckAllAsync(_app.Shell);
+        await Wait.UntilAsync(() => Volatile.Read(ref reads) >= 1, "the first target's read");
+        await _app.Rollout.CheckAllAsync(_app.Shell); // a render meanwhile: checks the second
+        held.SetResult();
+        await slow;
+
+        Assert.All(_app.Rollout.Current!.Targets, t => Assert.Equal(RolloutState.ToDo, t.Check?.State));
+        Assert.Equal([1, 1], _app.Rollout.Current.Targets.Select(t => checks.GetValueOrDefault(t.Profile.Id)));
+    }
+
     [Fact]
     public async Task Only_what_the_confirmation_listed_runs()
     {
