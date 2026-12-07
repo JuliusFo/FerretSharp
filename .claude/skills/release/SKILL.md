@@ -10,6 +10,10 @@ disable-model-invocation: true
    Internal; the main topic may go first). Leave out empty sections. In `docs/work-packages/README.md` set the release
    column of every package in it, keep the rows in release order and extend the package range of its version line; in
    each of their protocols replace "noch ohne Release" in the head (review 3.70.0, D1). Run `git diff --stat` to verify.
+   Runtime check (review 3.75.0, A6): read `https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/10.0/releases.json`;
+   if a release newer than `MinimumBundledRuntime` (`Directory.Build.props`) has `"security": true`, raise it and the
+   10.0.x packages in `Directory.Packages.props` (Components.Web, Components.WebView, Extensions.Hosting) to that version in
+   this release, with a line under Security in the CHANGELOG.
 3. Build and run the full test suite.
 4. Create the PR using --body-file. Run `gh pr checks --watch` until green. Do NOT use --auto.
 5. Merge, pull main, tag vX.Y.Z and push the tag.
