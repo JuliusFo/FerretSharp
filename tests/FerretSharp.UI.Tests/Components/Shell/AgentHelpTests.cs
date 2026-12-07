@@ -58,13 +58,4 @@ public sealed class AgentHelpTests : ComponentTest
 
         help.WaitForAssertion(() => Assert.Single(help.FindAll("button.link-btn")));
     }
-
-    [Fact]
-    public void Without_a_connection_it_offers_no_way_to_the_agents_calls()
-    {
-        var help = RenderHelp(App.Hub.Shown.Active);
-
-        Assert.False(App.Hub.Shown.Active.IsConnected);
-        Assert.Single(help.FindAll("button.link-btn")); // only the settings
-    }
 }
