@@ -26,16 +26,6 @@ public enum TraceStatus
     Failed,
 }
 
-/// <summary>How the statements of the page are sorted (all descending).</summary>
-public enum StatementSort
-{
-    Time,
-    Count,
-    Average,
-    Max,
-    Rows,
-}
-
 /// <summary>What the database knows about the selected statement (<see cref="AppTraceService.Lookup"/>).</summary>
 /// <param name="Cursor">Null with <paramref name="Loading"/> or <paramref name="Error"/> set, or when the statement is not in the shared pool.</param>
 public sealed record CursorLookup(string Text, Guid ProfileId, bool Loading, Core.Query.CursorInfo? Cursor, string? Error);
@@ -123,14 +113,7 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
             }
 
             var statements = filter is null ? snapshot.Statements : snapshot.Statements.Where(s => s.Origin == filter);
-            IReadOnlyList<StatementTotals> ordered = (sort switch
-            {
-                StatementSort.Count => statements.OrderByDescending(s => s.Count),
-                StatementSort.Average => statements.OrderByDescending(s => s.Average),
-                StatementSort.Max => statements.OrderByDescending(s => s.Max),
-                StatementSort.Rows => statements.OrderByDescending(s => s.Rows),
-                _ => statements, // by time, as recorded
-            }).ToList();
+            IReadOnlyList<StatementTotals> ordered = [.. StatementSorting.Sorted(statements, sort)];
             lock (_lock)
             {
                 _shown = (snapshot.Version, filter, sort, ordered);

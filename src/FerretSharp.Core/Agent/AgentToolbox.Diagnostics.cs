@@ -131,14 +131,8 @@ public sealed partial class AgentToolbox
 
         var count = Math.Clamp(top ?? DefaultStatements, 1, MaxStatements);
         var snapshot = recording.Snapshot;
-        IEnumerable<StatementTotals> sorted = by switch
-        {
-            "count" => snapshot.Statements.OrderByDescending(s => s.Count),
-            "average" => snapshot.Statements.OrderByDescending(s => s.Count > 0 ? s.Time / s.Count : TimeSpan.Zero),
-            "max" => snapshot.Statements.OrderByDescending(s => s.Max),
-            "rows" => snapshot.Statements.OrderByDescending(s => s.Rows),
-            _ => snapshot.Statements.OrderByDescending(s => s.Time),
-        };
+        // AppSorts are the names of StatementSort in lower case.
+        var sorted = StatementSorting.Sorted(snapshot.Statements, Enum.Parse<StatementSort>(by, ignoreCase: true));
         // The connection the app was recorded on, if it is open: one that hides columns masks numbers too, as server_load does
         // (review 3.75.0, A14) – EF puts a LINQ constant into the text, and the release is no condition of this tool.
         var source = recording.ConnectionId is { } id ? connections.Open.FirstOrDefault(c => c.Profile.Id == id) : null;
@@ -147,7 +141,7 @@ public sealed partial class AgentToolbox
         return new AgentAppStatements(
             recording.App, recording.Recording, connection, snapshot.Since, snapshot.Count, Milliseconds(snapshot.Time),
             [.. sorted.Take(count).Select(s => new AgentAppStatement(
-                s.Origin.ToString(), StatementText(s.Text, numbers) ?? "", s.Count, Milliseconds(s.Time), s.Count > 0 ? Milliseconds(s.Time / s.Count) : 0,
+                s.Origin.ToString(), StatementText(s.Text, numbers) ?? "", s.Count, Milliseconds(s.Time), Milliseconds(s.Average),
                 Milliseconds(s.Max), s.Rows, s.Errors, s.Errors > 0 ? ErrorCode(s.LastError) : null, CutOrNull(s.Navigation),
                 s.Repeated ? true : null, s.Burst))],
             snapshot.Statements.Count, snapshot.Truncated, AppNote);
