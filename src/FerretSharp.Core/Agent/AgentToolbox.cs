@@ -53,6 +53,22 @@ public sealed partial class AgentToolbox(
         })];
 
     /// <summary>
+    /// The name of the open, released connection <paramref name="connection"/> names, or null (review 3.75.0, A12): the log file
+    /// names a connection the user has, never the agent's text – an agent might put a value it read there.
+    /// </summary>
+    public string? ConnectionName(string? connection)
+    {
+        try
+        {
+            return Resolve(connection).Connection.Profile.Name;
+        }
+        catch (AgentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// The released connection named <paramref name="connection"/> (its name, case ignored, or its id) with its schema loaded.
     /// A connection that is not open or not released is answered like one that does not exist.
     /// </summary>

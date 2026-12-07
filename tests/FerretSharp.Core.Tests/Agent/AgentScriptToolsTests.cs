@@ -87,6 +87,25 @@ public sealed class AgentScriptToolsTests : IDisposable
         Assert.Equal(open.Id, Assert.Single(words.Scripts).Id);
     }
 
+    /// <summary>Review 3.75.0, A11: the system's text names the whole path – the agent gets the script's id instead.</summary>
+    [Fact]
+    public async Task A_script_that_cannot_be_read_is_named_by_its_id_not_its_path()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Locks through FileShare are only advisory under Linux.");
+        }
+
+        Write("Orders/Open.sql", "SELECT 1 FROM dual");
+        await OpenAsync();
+        using var locked = new FileStream(Path.Combine(Personal, "Orders", "Open.sql"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        var refused = await Assert.ThrowsAsync<AgentException>(() => Box.RunScriptAsync("erp", "personal:Orders/Open.sql", null, 10, Ct));
+
+        Assert.Contains("\"personal:Orders/Open.sql\" cannot be read", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(_folder.Path, refused.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task A_script_runs_with_the_agent_s_values_as_binds_and_a_list_expanded()
     {

@@ -66,7 +66,10 @@ public sealed partial class AgentToolbox
         }
         catch (RefusedException ex)
         {
-            throw new AgentException($"The script cannot be read: {ex.Message}");
+            // The system's text names the whole path, maybe a server and a user (review 3.75.0, A11): the agent gets the script's.
+            throw new AgentException(ex.InnerException is IOException or UnauthorizedAccessException
+                ? $"The script \"{IdOf(entry.Root, entry.Path)}\" cannot be read (the file is locked or not accessible)."
+                : $"The script cannot be read: {ex.Message}");
         }
 
         var statements = SqlScript.Split(parsed.Body).Where(s => SqlClassifier.KindOf(s.Text) != SqlStatementKind.Empty).ToList();

@@ -268,4 +268,53 @@ public sealed class FerretMcpServerTests
             }
         }
     }
+
+    /// <summary>
+    /// Review 3.75.0, A11: an error the agent did not cause reaches it without what the driver or the system adds – server and
+    /// port of a network error, the path of a file; Oracle's text of a failed statement stays (it names what the agent sent).
+    /// </summary>
+    [Theory]
+    [InlineData("network", "ORA-50201: the database could not be reached")]
+    [InlineData("statement", "ORA-00942: table or view LINK_SECRET does not exist")]
+    [InlineData("refused", "The connection is not open.")]
+    [InlineData("bug", "an unexpected error (IOException).")]
+    public async Task An_error_the_agent_did_not_cause_reaches_it_without_server_or_path(string kind, string expected)
+    {
+        Exception ex = kind switch
+        {
+            "network" => new DatabaseException("Failed to connect to db-prod.example:1521", "ORA-50201"),
+            "statement" => new DatabaseException("table or view LINK_SECRET does not exist", "ORA-00942"),
+            "refused" => new RefusedException("The connection is not open."),
+            _ => new IOException(@"C:\Users\someone\secret.sql is locked"),
+        };
+
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<IReadOnlyList<SourceHit>>(ex));
+        var (client, _, stop) = await ConnectAsync();
+        string message;
+        using (stop)
+        {
+            await using (client)
+            {
+                var result = await client.CallToolAsync("search_plsql", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["text"] = "KUNDEN" }, cancellationToken: Ct);
+                message = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text.Replace("FerretSharp could not answer: ", "", StringComparison.Ordinal);
+            }
+        }
+
+        Assert.StartsWith(expected, message, StringComparison.Ordinal);
+        Assert.DoesNotContain("db-prod", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("someone", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Review 3.75.0, A12: the log file names a connection the user has, never the agent's text.</summary>
+    [Theory]
+    [InlineData("erp-dev", "erp-dev")]
+    [InlineData(" ERP-DEV ", "erp-dev")]
+    [InlineData("Meier, Hauptstr. 5", null)]
+    [InlineData(null, null)]
+    public async Task The_log_names_only_a_connection_that_is_open(string? sent, string? logged)
+    {
+        var toolbox = await ToolboxAsync();
+
+        Assert.Equal(logged, toolbox.ConnectionName(sent));
+    }
 }
