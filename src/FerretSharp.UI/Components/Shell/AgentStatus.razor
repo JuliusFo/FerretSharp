@@ -1,6 +1,8 @@
-@* The MCP server in the status bar (WP-99): only while it is on – agents connected now and calls of this run; a click opens
-   their calls in the dock. *@
+@* The MCP server in the status bar (WP-99): only while it is on – agents connected now and calls of this run; with a
+   connection a click opens their calls in the dock beside the tabs. Without one there is no dock to show them in (review
+   3.75.0, A8): the chip only tells. *@
 @using FerretSharp.Core.Agent
+@using FerretSharp.Core.Connections
 @implements IDisposable
 @inject AgentCallLog Log
 @inject AppSettingsService Settings
@@ -8,20 +10,59 @@
 @if (Settings.Current.AgentServer)
 {
     var sessions = Log.Sessions;
-    <button class="status-link agent-status @(sessions > 0 ? "active" : "")" title="@ShellText.Agents_StatusTitle"
-            @onclick="() => Shell.ToggleDock(DockPanel.Agents)">
-        @Icons.Agents @TextFormat.Format(ShellText.Agents_Status, sessions, Log.Total)
-    </button>
+    var text = TextFormat.Format(ShellText.Agents_Status, sessions, Log.Total);
+    @if (Active is { IsConnected: true })
+    {
+        <button class="status-link agent-status @(sessions > 0 ? "active" : "")" title="@ShellText.Agents_StatusTitle" @onclick="ToggleCalls">
+            @Icons.Agents @text
+        </button>
+    }
+    else
+    {
+        <span class="item agent-status @(sessions > 0 ? "active" : "")">@Icons.Agents @text</span>
+    }
 }
 
 @code {
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
+    [CascadingParameter]
+    public ActiveConnection? Active { get; set; }
+
+    private ActiveConnection? _watched;
+
     protected override void OnInitialized()
     {
         Log.Changed += OnChanged;
         Settings.Changed += OnChanged;
+    }
+
+    // Without parameters of its own the chip follows the connection itself (connected or not), as the help does.
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_watched, Active))
+        {
+            _watched?.Changed -= OnChanged;
+            _watched = Active;
+            _watched?.Changed += OnChanged;
+        }
+    }
+
+    /// <summary>
+    /// The calls beside the tabs – the dock lives there, hidden on the other pages (review 3.75.0, A8: a click on the settings
+    /// page opened it unseen). A second click closes it where it is seen.
+    /// </summary>
+    private void ToggleCalls()
+    {
+        if (Shell.Page == ShellPage.Explorer && Shell.Dock == DockPanel.Agents)
+        {
+            Shell.CloseDock(DockPanel.Agents);
+            return;
+        }
+
+        Shell.ShowExplorer();
+        Shell.ShowDock(DockPanel.Agents);
     }
 
     /// <summary>The log changes on the pipe's threads: render on the UI thread.</summary>
@@ -31,5 +72,6 @@
     {
         Log.Changed -= OnChanged;
         Settings.Changed -= OnChanged;
+        _watched?.Changed -= OnChanged;
     }
 }
