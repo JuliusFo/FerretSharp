@@ -281,11 +281,11 @@ Vorschlag (nicht bestätigt):
   - **Anwendungsfall:** zwei unabhängige Arbeiten nebeneinander, kein Vergleich derselben Tabelle. Deshalb gibt es keinen „gleichen Filter im anderen Fenster“ und keine Kopplung zwischen den Fenstern.
   - **Dieselbe Verbindung in zwei Fenstern:** nein. Eine Verbindung gehört genau einem Fenster (siehe oben).
   - **Geteilte Ansicht im selben Fenster:** eventuell später, als eigenes Paket nach WP-112, das auf denselben Zuschnitt des Zustands baut. Steht im Backlog.
-- **Wie viele Fenster** (Frage des Nutzers, wie relevant das ist): Für den Aufwand kaum.
+- **Wie viele Fenster: beliebig viele** (entschieden, Nutzer 2026-12-07). Zur Frage des Nutzers, wie relevant das ist: Für den Aufwand kaum.
   - Ist der Zustand je Fenster getrennt, kostet ein N-tes Fenster im Code nicht mehr als das zweite. Eine Festlegung auf genau zwei spart nichts, schafft aber Sonderfälle („Fenster 2“).
   - Begrenzt ist die Zahl ohnehin durch die Verbindungen, weil jede genau einem Fenster gehört.
   - Spürbar ist nur der Speicher: ein Renderer-Prozess von WebView2 je Fenster.
-  - Vorschlag (nicht bestätigt): beliebig viele, als Liste von Fenstern gebaut. Menü „In neuem Fenster öffnen“ und „In Fenster ‹Titel› verschieben“, kein festes Limit.
+  - Gebaut als Liste von Fenstern, ohne festes Limit. Vorschlag (nicht bestätigt) für das Menü: „In neuem Fenster öffnen“ und „In Fenster ‹Titel› verschieben“.
 
 ## Offene UX-Fragen
 (keine)
