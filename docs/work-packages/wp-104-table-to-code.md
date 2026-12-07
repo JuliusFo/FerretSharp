@@ -1,4 +1,4 @@
-# WP-104 Tabellenänderungen ins C#-Projekt, auch ohne Designer → Release offen
+# WP-104 Tabellenänderungen ins C#-Projekt, auch ohne Designer → Release 3.75.0
 
 Wunsch des Nutzers (2026-12-05): eine geänderte Tabelle ins Modell übertragen, egal wo sie geändert wurde. Fortsetzung von WP-41 (ADR 0050, Nachtrag WP-104), Backlog „Designer-Änderungen ins C#-Projekt (nach WP-41)“. Branch `wp/104-table-to-code`.
 

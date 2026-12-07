@@ -1,4 +1,4 @@
-# WP-103 Frei definierbare Umgebungen, „Produktiv“ als Haken → Release offen
+# WP-103 Frei definierbare Umgebungen, „Produktiv“ als Haken → Release 3.75.0
 
 Idee des Nutzers (2026-12-05): statt der festen Umgebungen Dev/Test/Prod/Sonstige eine frei definierbare Liste, Prod als zusätzlicher Haken. Branch `wp/103-custom-environments`, ADR 0060.
 

@@ -1,4 +1,4 @@
-# WP-102 Integrationstests unter Windows zuverlässig → Release offen
+# WP-102 Integrationstests unter Windows zuverlässig → Release 3.75.0
 
 „Fertig“ verlangt `dotnet test` grün; lokal scheiterten die Integrationstests unter Windows immer wieder ohne eigenes Verschulden. Branch `wp/102-integration-tests-windows`.
 
