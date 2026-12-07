@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.ClrModel;
@@ -259,7 +260,6 @@ public static partial class BuildOutputLocator
 
         var builtAt = File.GetLastWriteTimeUtc(assembly);
         var newer = SourceFiles(projectDirectory)
-            .Append(projectFile)
             .Select(f => (File: f, At: File.GetLastWriteTimeUtc(f)))
             .Where(f => f.At > builtAt)
             .OrderByDescending(f => f.At)
@@ -361,16 +361,13 @@ public static partial class BuildOutputLocator
         }
     }
 
+    /// <summary>
+    /// The <c>.cs</c> files below the folder and its project files; <c>bin</c>, <c>obj</c>, dot folders and links skipped at
+    /// every depth (review 3.75.0, A27: a helper project below wrote its <c>obj/…AssemblyInfo.cs</c> on every build, and the
+    /// project always counted as stale).
+    /// </summary>
     private static IEnumerable<string> SourceFiles(string directory) =>
-        Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories)
-            .Where(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-            .Where(f => !IsBuildFolder(Path.GetRelativePath(directory, f)));
-
-    private static bool IsBuildFolder(string relative)
-    {
-        var first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-        return first.Equals("bin", StringComparison.OrdinalIgnoreCase) || first.Equals("obj", StringComparison.OrdinalIgnoreCase);
-    }
+        UserFolderPaths.SourceFiles(directory).Concat(Directory.EnumerateFiles(directory, "*.csproj"));
 
     [GeneratedRegex(@"Version=v(\d+)\.(\d+)")]
     private static partial Regex FrameworkVersion();
