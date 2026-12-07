@@ -246,15 +246,6 @@
   <data name="PresetNameTooLong" xml:space="preserve">
     <value>Der Name darf höchstens {0} Zeichen haben.</value>
   </data>
-  <data name="PresetFileInvalid" xml:space="preserve">
-    <value>{0} ist keine gültige Datei mit Filter-Vorlagen: {1}</value>
-  </data>
-  <data name="PresetFileInvalidNotOverwritten" xml:space="preserve">
-    <value>{0} ist keine gültige Datei mit Filter-Vorlagen und wird nicht überschrieben: {1}</value>
-  </data>
-  <data name="PresetFileUnreadable" xml:space="preserve">
-    <value>{0} konnte nicht gelesen werden: {1}</value>
-  </data>
   <data name="LinkTooLong" xml:space="preserve">
     <value>Der Link ist länger als {0} Zeichen.</value>
   </data>

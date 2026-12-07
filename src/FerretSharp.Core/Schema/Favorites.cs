@@ -20,66 +20,24 @@ public sealed record Favorite(SchemaObjectKind Kind, string Name)
 /// The favorites of all connections in one file (<c>favorites.json</c>, WP-91). The user sets them one by one, so a file
 /// that is broken, unreadable or of a newer FerretSharp is reported and never overwritten – as the filter presets.
 /// </summary>
-public sealed class FavoriteStore(string filePath)
+public sealed class FavoriteStore(string filePath) : UserListFile<Favorite, FavoriteStore.Document>(filePath)
 {
-    private const int CurrentVersion = 1;
-
     /// <summary>More would be no list to pick from; a file edited by hand keeps the first ones.</summary>
     public const int MaxEntries = 500;
 
     /// <summary>Longer than any Oracle name (128 bytes) in quotes: a file edited by hand cannot make the list huge.</summary>
     private const int MaxNameLength = 260;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    protected override int CurrentVersion => 1;
 
-    public string FilePath => filePath;
+    protected override string ListName => CoreText.ListNameFavorites;
 
-    /// <exception cref="IOException">The file is broken, unreadable or of a newer version.</exception>
-    public async Task<IReadOnlyList<Favorite>> LoadAsync(CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            var read = await ReadAsync(cancellationToken);
-            return read.State switch
-            {
-                JsonFileState.Missing or JsonFileState.Empty => [],
-                JsonFileState.Ok => read.Document!.Favorites!.OfType<Favorite>().ToList(),
-                _ => throw Problem(read),
-            };
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+    protected override IReadOnlyList<Favorite> EntriesOf(Document document) => [.. document.Favorites!.OfType<Favorite>()];
 
-    /// <exception cref="IOException">The file on disk is broken or of a newer version (it is kept), or cannot be written.</exception>
-    public async Task SaveAsync(IReadOnlyList<Favorite> favorites, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(favorites);
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            var read = await ReadAsync(cancellationToken);
-            if (read.State is JsonFileState.Broken or JsonFileState.Newer)
-            {
-                throw Problem(read, saving: true);
-            }
-
-            await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, favorites), JsonFiles.Options, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private Task<JsonFileRead<Document>> ReadAsync(CancellationToken cancellationToken) =>
-        VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken, normalize: Normalize);
+    protected override Document DocumentOf(IReadOnlyList<Favorite> entries) => new(CurrentVersion, entries);
 
     /// <summary>Entries edited by hand: without a name, of an unknown kind or twice are left out; null lists become empty.</summary>
-    private static Document Normalize(Document document) => document with
+    protected override Document Normalize(Document document) => document with
     {
         Favorites = (document.Favorites ?? [])
             .OfType<Favorite>()
@@ -89,12 +47,6 @@ public sealed class FavoriteStore(string filePath)
             .ToList(),
     };
 
-    private IOException Problem(JsonFileRead<Document> read, bool saving = false) => read.State switch
-    {
-        JsonFileState.Newer => new IOException(TextFormat.Format(saving ? CoreText.FileFromNewerVersionNotOverwritten : CoreText.FileFromNewerVersion, filePath, read.Version)),
-        JsonFileState.Broken => new IOException(TextFormat.Format(saving ? WorkspaceText.FavoritesFileInvalidNotOverwritten : WorkspaceText.FavoritesFileInvalid, filePath, read.Error!.Message), read.Error),
-        _ => new IOException(TextFormat.Format(WorkspaceText.FavoritesFileUnreadable, filePath, read.Error?.Message), read.Error),
-    };
-
-    private sealed record Document(int Version, IReadOnlyList<Favorite?>? Favorites);
+    /// <summary>The file format (<c>favorites.json</c>).</summary>
+    public sealed record Document(int Version, IReadOnlyList<Favorite?>? Favorites);
 }
