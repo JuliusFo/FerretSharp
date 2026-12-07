@@ -44,13 +44,21 @@ public static class SqlPlSql
     /// <summary>The first statement of <paramref name="block"/> that would end the transaction; null if there is none.</summary>
     public static SqlBlockProblem? ProblemOf(string block) => ProblemOf(SqlTokenizer.Significant(block));
 
+    /// <summary>
+    /// The pragma's name as a word in any case, or in quotes in upper case – Oracle takes "AUTONOMOUS_TRANSACTION" too, while
+    /// "autonomous_transaction" is PLS-00127 (code review R10 #5, measured).
+    /// </summary>
+    private static bool IsAutonomousTransaction(SqlToken token) =>
+        token.IsWord("AUTONOMOUS_TRANSACTION")
+        || (token.Kind == SqlTokenKind.QuotedIdentifier && string.Equals(token.Value, "AUTONOMOUS_TRANSACTION", StringComparison.Ordinal));
+
     /// <summary>The same for the block's tokens without spaces and comments (shared with the session's guard).</summary>
     internal static SqlBlockProblem? ProblemOf(IReadOnlyList<SqlToken> tokens)
     {
         for (var i = 1; i < tokens.Count; i++)
         {
             var token = tokens[i];
-            if (token.IsWord("PRAGMA") && i + 1 < tokens.Count && tokens[i + 1].IsWord("AUTONOMOUS_TRANSACTION"))
+            if (token.IsWord("PRAGMA") && i + 1 < tokens.Count && IsAutonomousTransaction(tokens[i + 1]))
             {
                 return new SqlBlockProblem(AutonomousTransaction, token.Start, tokens[i + 1].End - token.Start, ClosingCommit: false);
             }

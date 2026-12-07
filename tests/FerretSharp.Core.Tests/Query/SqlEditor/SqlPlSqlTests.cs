@@ -46,13 +46,14 @@ public sealed class SqlPlSqlTests
     // Review 3.75.0, A9 (measured): an autonomous transaction commits past DISABLE COMMIT IN PROCEDURE, the ID stays.
     [InlineData("DECLARE PRAGMA AUTONOMOUS_TRANSACTION; BEGIN DELETE FROM t; EXECUTE IMMEDIATE 'COMMIT'; END;", SqlPlSql.AutonomousTransaction)]
     [InlineData("DECLARE PROCEDURE log IS pragma autonomous_transaction; BEGIN NULL; END; BEGIN log; END;", SqlPlSql.AutonomousTransaction)]
+    [InlineData("DECLARE PRAGMA \"AUTONOMOUS_TRANSACTION\"; BEGIN COMMIT; END;", SqlPlSql.AutonomousTransaction)] // code review R10 #5: Oracle takes it quoted
     public void A_statement_that_ends_the_transaction_is_found(string block, string word)
     {
         var problem = SqlPlSql.ProblemOf(block);
 
         Assert.NotNull(problem);
         Assert.Equal(word, problem.Word);
-        Assert.Equal(word, block.Substring(problem.Start, problem.Length).ToUpperInvariant());
+        Assert.Equal(word, block.Substring(problem.Start, problem.Length).Replace("\"", "", StringComparison.Ordinal).ToUpperInvariant());
         Assert.False(problem.ClosingCommit);
         Assert.Null(SqlPlSql.WithoutClosingCommit(block));
     }

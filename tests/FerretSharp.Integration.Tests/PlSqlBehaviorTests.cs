@@ -250,11 +250,13 @@ public sealed class PlSqlBehaviorTests(OracleContainerFixture oracle) : IAsyncLi
     /// <summary>
     /// Review 3.75.0, A9 (measured): an anonymous block may declare an autonomous transaction itself. Its commit passes
     /// DISABLE COMMIT IN PROCEDURE, the workspace's transaction keeps its id – the block would stand in the undo stack as one
-    /// to take back, though what it did is committed. The PL/SQL path refuses the pragma in the block's text (SqlPlSql).
+    /// to take back, though what it did is committed. The PL/SQL path refuses the pragma in the block's text (SqlPlSql). Code
+    /// review R10 #5 (measured): the name in quotes counts too, upper case only ("autonomous_transaction" is PLS-00127).
     /// </summary>
     [Theory]
     [InlineData("DECLARE PRAGMA AUTONOMOUS_TRANSACTION; BEGIN DELETE FROM PLX_TEST WHERE ID = 5; COMMIT; END;")]
     [InlineData("DECLARE PRAGMA AUTONOMOUS_TRANSACTION; BEGIN DELETE FROM PLX_TEST WHERE ID = 5; EXECUTE IMMEDIATE 'COMMIT'; END;")]
+    [InlineData("DECLARE PRAGMA \"AUTONOMOUS_TRANSACTION\"; BEGIN DELETE FROM PLX_TEST WHERE ID = 5; COMMIT; END;")]
     public async Task An_autonomous_anonymous_block_commits_past_disabled_commit_and_the_transaction_id_stays(string block)
     {
         await using var check = await OpenAsync();
