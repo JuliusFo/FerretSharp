@@ -10,7 +10,6 @@ paths:
   - "src/FerretSharp.UI/State/Shell/AgentUiInbox.cs"
   - "src/FerretSharp.UI/State/Shell/ShellState.Agent.cs"
   - "src/FerretSharp.UI/State/Workspaces/WorkspaceLifecycle.Agent.cs"
-  - "src/FerretSharp.Core/Scripts/**"
   - "tests/FerretSharp.UI.Tests/State/Workspaces/AgentWindowTests.cs"
   - "tests/FerretSharp.Core.Tests/Agent/**"
 ---

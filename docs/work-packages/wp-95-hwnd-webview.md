@@ -56,3 +56,11 @@ Separater Reviewer (Dekompilat des Forks 1.3.0 gegen Microsofts 10.0.120), 7 Bef
 - **6 (K) `Measure-PictureDelay.ps1` las hinter dem Bild:** behoben – nur Elemente ganz in der Seite, Pixel auf das Bild begrenzt, nach einem Größenwechsel kein Bild. Geprüft: 10 Läufe Hover, Median 18 ms, kein verlorenes Bild.
 - **7 (K) Hintergrund-Variable blieb ohne WebView gesetzt:** behoben – `WindowTheme` löscht sie auch beim Schließen des Fensters.
 - Vorher schon da: kein Tab nach dem Neuladen durch `WebViewCrashGuard` (Backlog).
+
+## Nachtrag: Geschichte aus den Regeln (Review 3.75.0, D3)
+
+Die Regeln nennen seit R10 nur noch die heute gültige Falle; die Geschichte steht hier:
+- **Doppelklick:** Das `WebView2CompositionControl` reichte beim zweiten Klick das Mouse-down doppelt weiter (`detail` 1 → 2 → 3, `dblclick` feuerte nie); deshalb `@onclick` mit `e.Detail >= 2` (`ui.md`) und in Monaco `dropRepeatedMouseDown`, sonst wurde jeder Doppelklick ein Dreifachklick (`ui-monaco.md`).
+- **Ziehen über das Fenster hinaus:** Das Composition-Control hielt die Maus nicht fest; `MainWindow.HoldMouseWhileDragging` sprang ein (WP-58, WP-66).
+- **Bild:** ADR 0038/0039 umgingen ein stehendes Bild nach Ruhezustand/RDP, verlorene Bilder, Getipptes erst mit dem nächsten Blinken und ein Bild der alten Größe (`WebViewCapture`, `CopyFence`, `WebViewSizeWatch`).
+- Ein Revert auf Microsofts Paket brächte alle drei Fallen zurück.
