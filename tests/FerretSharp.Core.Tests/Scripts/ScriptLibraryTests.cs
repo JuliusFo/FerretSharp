@@ -166,7 +166,8 @@ public sealed class ScriptLibraryTests : IDisposable
             if (root.Kind == ScriptRootKind.General)
             {
                 arrived.Set();
-                hanging.Wait(TestContext.Current.CancellationToken);
+                // Bounded (review 3.75.0, C3): if the fixed bug comes back, the test fails instead of hanging the suite.
+                hanging.Wait(Wait.Limit, TestContext.Current.CancellationToken);
             }
         };
 
@@ -175,14 +176,14 @@ public sealed class ScriptLibraryTests : IDisposable
         Write(Path.Combine(Personal, "saved.sql"), "SELECT 2 FROM dual");
         Write(Path.Combine(general, "pulled.sql"), "SELECT 3 FROM dual");
 
-        await library.RefreshAsync(Ct); // returns while the share still hangs: its read asked for once more
+        await library.RefreshAsync(Ct).WaitAsync(Wait.Limit, Ct); // returns while the share still hangs: its read asked for once more
 
         await Wait.UntilAsync(() => library.For(null)[0].Scripts.Any(s => s.Path == "saved.sql"), "the personal folder is read while the share hangs");
         Assert.False(library.For(null)[1].Loaded);
 
         library.AfterRead = null;
         hanging.Set();
-        await first;
+        await first.WaitAsync(Wait.Limit, Ct);
         // The hanging read was done before "pulled.sql" was written: only the read asked for meanwhile can list it.
         Assert.Contains(library.For(null)[1].Scripts, s => s.Path == "pulled.sql");
     }
