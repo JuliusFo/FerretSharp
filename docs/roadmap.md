@@ -145,11 +145,11 @@ Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbin
 - Offen: Zeitgrenze je Art (Dictionary, Lesen, nach dem Schreiben) fest oder in den Einstellungen; was „Session trennen“ mitten in einer offenen Schreibtransaktion dem Nutzer sagt (die Transaktion ist dann weg).
 
 ## Pakete aus der UX-Ideensammlung (2026-12-06)
-Claude hat am 2026-12-06 die UI/UX-Arbeit durchgesehen und Ideen gesammelt. Der Nutzer hat sechs davon als Pakete eintragen lassen: vier neue Ideen, dazu den Meldungsverlauf (bisher kleines Thema) und das Formatieren aus dem Backlog. **Zuschnitt und Inhalt sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Größen sind Schätzungen von Claude.
+Claude hat am 2026-12-06 die UI/UX-Arbeit durchgesehen und Ideen gesammelt. Der Nutzer hat sechs davon als Pakete eintragen lassen: vier neue Ideen, dazu den Meldungsverlauf (bisher kleines Thema) und das Formatieren aus dem Backlog. Am 2026-12-07 kam das zweite Fenster als WP-112 dazu. **Zuschnitt und Inhalt sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Größen sind Schätzungen von Claude.
 
 Die Pakete hängen nicht voneinander ab. WP-108 und WP-111 bauen aber beide Monaco-Provider in `monaco.js` und `SqlView.razor` und sollten deshalb nacheinander laufen, nicht gleichzeitig.
 
-Nicht eingetragene Ideen derselben Sammlung (Entscheidung offen): Master-Detail im Tabellen-Tab, Merkliste für Testdatensätze, Oracle-Fehler mit Aktion, Grid-Dichte und Zoom, Diagramme als SVG/PNG, FK-Vorschau beim Hovern, zweites Fenster.
+Nicht eingetragene Ideen derselben Sammlung (Entscheidung offen): Master-Detail im Tabellen-Tab, Merkliste für Testdatensätze, Oracle-Fehler mit Aktion, Grid-Dichte und Zoom, Diagramme als SVG/PNG, FK-Vorschau beim Hovern.
 
 ### WP-106 Filtern aus dem Zellmenü
 Branch `wp/106-cell-menu-filter`. Größe: klein. Heute geht „nach diesem Wert filtern“ nur im Spalten-Inspektor (`ColumnInspection.FilterOf`, WP-92). In DBeaver und TablePlus ist das der häufigste Griff im Zellmenü.
@@ -242,6 +242,46 @@ Vorschlag (nicht bestätigt):
   - (b) **Eigener Formatierer in `Core/Query` auf `SqlTokenizer`:** in C# testbar und auch ohne WebView nutzbar (MCP, Log), aber deutlich mehr Arbeit, vor allem für PL/SQL.
 
   Vorschlag von Claude: (a) für den Editor. Braucht Core später einen Formatierer, kommt (b) als eigene Stufe dazu.
+
+### WP-112 Zweites Fenster
+Branch `wp/112-second-window`. Größe: groß, mit ADR. Ziel: zwei Verbindungen gleichzeitig sehen, z. B. Prod auf dem zweiten Monitor neben Test.
+
+**Entschieden (Nutzer, 2026-12-07):** ein zweites Fenster statt einer geteilten Ansicht im selben Fenster, auch wenn es mehr Arbeit ist.
+
+**Ausgangslage im Code (2026-12-07):**
+- `Shell.razor` legt seinen `ShellState` selbst an (`new()`). Eine zweite `Shell` in einem zweiten Fenster hätte also ihren eigenen.
+- Gemeinsam bleiben die Singletons des Hosts: `ConnectionHub` (ein DI-Scope je offener Verbindung mit `ActiveConnection` und `WorkspaceManager`), `ConnectionManager`, die Stores, die Einstellungen und `ShortcutService`.
+- `ShellState` hält aber auch, was für die ganze App gilt: die Tab-Modelle (`WorkspaceTabs`) aller Verbindungen, Meldungen und den Agenten-Eingang.
+- Der Host kennt genau ein `MainWindow` (rund 17 Stellen: Besitzer der Dialoge, Theme, Beenden, Absturzschutz).
+
+Vorschlag (nicht bestätigt):
+- **Eine Verbindung gehört genau einem Fenster.**
+  - „In neuem Fenster öffnen“ gibt es im Verbindungsbaum und in der Befehlspalette. Die Verbindung zieht mit ihren Workspaces, Tabs und offenen Transaktionen um, nichts wird neu verbunden.
+  - Das andere Fenster zeigt sie als „in Fenster 2“ mit einem Sprung dorthin.
+  - Damit gibt es nie zwei Tab-Modelle für denselben Workspace und keinen Abgleich zwischen Fenstern.
+- **Zuschnitt des Zustands, als erste Stufe ohne sichtbare Änderung** (Refactoring, Tests grün, eigener Commit):
+  - *für die ganze App:* offene Verbindungen, Workspaces und ihre Tabs, Meldungsverlauf (WP-110), Agenten-Eingang, `ExitGuard`;
+  - *je Fenster:* Seite, aktuelle Verbindung, aktiver Workspace, Dock, Dialoge, Fokus.
+
+  Das ist der Großteil der Arbeit. Danach erst das Fenster.
+- **Host:**
+  - Ein `IWindowService` liegt in UI, die Umsetzung in App. Jedes Fenster ist ein WPF-Fenster mit eigener BlazorWebView auf derselben WebView2-Umgebung: ein gemeinsamer Browserprozess, ein eigener Renderer je Fenster.
+  - Dialoge, native Datei-Dialoge und Fehlerberichte gehören dem Fenster, aus dem sie kommen.
+  - Dunkle Titelleiste (`WindowTheme`), Render- und Absturzschutz gibt es je Fenster.
+  - Die Prüfliste des Forks (`app-host.md`) für zwei WebViews durchgehen.
+- **Tastenkürzel** gelten im Fenster mit dem Fokus.
+- **Kennzeichnung:** Der Fenstertitel nennt die Verbindungen, damit man die Fenster in der Taskleiste unterscheidet. Die Umgebung in Titelleiste und Taskleiste hat der Nutzer am 2026-11-19 abgelehnt, deshalb gibt es keine Farbe dort; die Kennzeichnung im Fenster selbst bleibt wie heute.
+- **Schließen:**
+  - Schließt man ein zweites Fenster, wandern seine Verbindungen ins Hauptfenster zurück. Keine Transaktion endet.
+  - Beenden der App über das Hauptfenster fragt wie heute nach offenen Transaktionen, jetzt über alle Fenster.
+- **Merken:** Position, Größe und Monitor jedes Fensters und welche Verbindungen es zeigte. Beim nächsten Start gehen die Fenster wieder dorthin. Fehlt der Monitor, öffnet das Fenster auf dem Monitor des Hauptfensters.
+- **Links und Agenten:** Links (ADR 0026) und `open_tab` (WP-99) öffnen in dem Fenster, das die Verbindung zeigt.
+- **E2E:** zwei Fenster mit echter Windows-Eingabe prüfen (`docs/e2e-testing.md`), auch Ziehen zwischen Monitoren mit verschiedener DPI.
+- Offen:
+  - Der Anwendungsfall: dieselbe Tabelle auf zwei Systemen vergleichen (dann wäre „gleicher Filter im anderen Fenster“ nützlich) oder zwei unabhängige Arbeiten nebeneinander?
+  - Soll dieselbe Verbindung mit verschiedenen Workspaces in zwei Fenstern stehen können? Vorschlag: nicht in der ersten Stufe.
+  - Wie viele Fenster? Vorschlag: technisch beliebig viele, im Alltag zwei.
+  - Ob die geteilte Ansicht im selben Fenster später noch kommen soll. Sie bräuchte denselben Zuschnitt des Zustands und wäre danach vergleichsweise klein.
 
 ## Offene UX-Fragen
 (keine)
