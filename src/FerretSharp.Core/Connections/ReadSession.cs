@@ -38,6 +38,7 @@ public sealed class ReadSession(
     private Task<IDatabaseConnection>? _session;
     private int _reads;
     private ITimer? _idle;
+    private readonly SemaphoreSlim _turn = new(1, 1);
 
     /// <summary>
     /// Why the database refused to log in (review of WP-44): no further attempt until the connection is opened again – a
@@ -193,6 +194,31 @@ public sealed class ReadSession(
     {
         ArgumentNullException.ThrowIfNull(read);
         return ReadOnSessionAsync((connection, ct) => read(connection.ServerLoad, ct), cancellationToken);
+    }
+
+    /// <summary>
+    /// One agent read at a time on this session (review 3.75.0, A10): the agents of a connection share it, and the session's own
+    /// gate lets them wait one behind the other anyway. A read given up on while it holds the turn leaves the session at once
+    /// (<see cref="Reset"/>, WP-99 M2: a read hanging over a silent VPN would hold every later call); one given up on while it
+    /// waits leaves the running read of another agent alone.
+    /// </summary>
+    internal async Task<T> ReadInTurnAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        await _turn.WaitAsync(cancellationToken);
+        try
+        {
+            return await read(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Reset();
+            throw;
+        }
+        finally
+        {
+            _turn.Release();
+        }
     }
 
     private async Task<T> ReadOnSessionAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
