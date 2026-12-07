@@ -63,6 +63,7 @@ Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen
 - TNS-Verbindungen aus DBeaver und SQL Developer importieren (WP-35 zeigt sie als „nicht unterstützt“): FerretSharp kennt TNS-Aliase (`TnsAliasAddress`), es fehlten nur Beispieldateien, um die Felder (Alias, `TNS_ADMIN`-Pfad) sicher zu lesen. Ebenso URLs mit `(DESCRIPTION=…)`.
 - Meldungsverlauf (UX-Ideensammlung 2026-11-19, Nutzer: „finde ich gut“): Meldungen der Statusleiste (`FillNotice`, Export fertig, Neuverbinden, Verbindung im Hintergrund verloren, Fehler im Hintergrund) sind flüchtig. Eine Liste der letzten Meldungen (Vorschlag: 50, nur für die Laufzeit) mit Uhrzeit und Verbindung hinter einem Symbol in der Statusleiste, ungelesene Fehler markiert. Offen: Meldungen auf Prod ohne Werte wie im Log (`SqlRedaction`). Eingeplant als WP-110 (vorher kleines Thema `small-notice-history`), `docs/roadmap.md`.
 - Umgebung in Windows-Titelleiste und Taskleiste (Prod rot, Overlay-Symbol, `DWMWA_CAPTION_COLOR`): UX-Ideensammlung 2026-11-19, Nutzer: „brauche ich erstmal nicht“.
+- Geteilte Ansicht im selben Fenster (Nutzer, 2026-12-07: „eventuell, ja“, nach WP-112): zwei Verbindungen links und rechts in einem Fenster, je Bereich eigene Verbindung, eigener Workspace und eigene Tab-Leiste, der Explorer folgt dem Bereich mit dem Fokus, Umgebung je Bereich gekennzeichnet. Baut auf dem Zustand je Fenster aus WP-112 auf (`docs/roadmap.md`), danach vergleichsweise klein.
 
 ## Schema und Explorer
 

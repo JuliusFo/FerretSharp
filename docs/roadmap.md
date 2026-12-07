@@ -255,9 +255,9 @@ Branch `wp/112-second-window`. Größe: groß, mit ADR. Ziel: zwei Verbindungen 
 - Der Host kennt genau ein `MainWindow` (rund 17 Stellen: Besitzer der Dialoge, Theme, Beenden, Absturzschutz).
 
 Vorschlag (nicht bestätigt):
-- **Eine Verbindung gehört genau einem Fenster.**
+- **Eine Verbindung gehört genau einem Fenster** (entschieden, Nutzer 2026-12-07).
   - „In neuem Fenster öffnen“ gibt es im Verbindungsbaum und in der Befehlspalette. Die Verbindung zieht mit ihren Workspaces, Tabs und offenen Transaktionen um, nichts wird neu verbunden.
-  - Das andere Fenster zeigt sie als „in Fenster 2“ mit einem Sprung dorthin.
+  - Die übrigen Fenster zeigen sie als „in Fenster ‹Titel›“ mit einem Sprung dorthin.
   - Damit gibt es nie zwei Tab-Modelle für denselben Workspace und keinen Abgleich zwischen Fenstern.
 - **Zuschnitt des Zustands, als erste Stufe ohne sichtbare Änderung** (Refactoring, Tests grün, eigener Commit):
   - *für die ganze App:* offene Verbindungen, Workspaces und ihre Tabs, Meldungsverlauf (WP-110), Agenten-Eingang, `ExitGuard`;
@@ -277,11 +277,15 @@ Vorschlag (nicht bestätigt):
 - **Merken:** Position, Größe und Monitor jedes Fensters und welche Verbindungen es zeigte. Beim nächsten Start gehen die Fenster wieder dorthin. Fehlt der Monitor, öffnet das Fenster auf dem Monitor des Hauptfensters.
 - **Links und Agenten:** Links (ADR 0026) und `open_tab` (WP-99) öffnen in dem Fenster, das die Verbindung zeigt.
 - **E2E:** zwei Fenster mit echter Windows-Eingabe prüfen (`docs/e2e-testing.md`), auch Ziehen zwischen Monitoren mit verschiedener DPI.
-- Offen:
-  - Der Anwendungsfall: dieselbe Tabelle auf zwei Systemen vergleichen (dann wäre „gleicher Filter im anderen Fenster“ nützlich) oder zwei unabhängige Arbeiten nebeneinander?
-  - Soll dieselbe Verbindung mit verschiedenen Workspaces in zwei Fenstern stehen können? Vorschlag: nicht in der ersten Stufe.
-  - Wie viele Fenster? Vorschlag: technisch beliebig viele, im Alltag zwei.
-  - Ob die geteilte Ansicht im selben Fenster später noch kommen soll. Sie bräuchte denselben Zuschnitt des Zustands und wäre danach vergleichsweise klein.
+- **Entschieden (Nutzer, 2026-12-07), zu den offenen Fragen:**
+  - **Anwendungsfall:** zwei unabhängige Arbeiten nebeneinander, kein Vergleich derselben Tabelle. Deshalb gibt es keinen „gleichen Filter im anderen Fenster“ und keine Kopplung zwischen den Fenstern.
+  - **Dieselbe Verbindung in zwei Fenstern:** nein. Eine Verbindung gehört genau einem Fenster (siehe oben).
+  - **Geteilte Ansicht im selben Fenster:** eventuell später, als eigenes Paket nach WP-112, das auf denselben Zuschnitt des Zustands baut. Steht im Backlog.
+- **Wie viele Fenster** (Frage des Nutzers, wie relevant das ist): Für den Aufwand kaum.
+  - Ist der Zustand je Fenster getrennt, kostet ein N-tes Fenster im Code nicht mehr als das zweite. Eine Festlegung auf genau zwei spart nichts, schafft aber Sonderfälle („Fenster 2“).
+  - Begrenzt ist die Zahl ohnehin durch die Verbindungen, weil jede genau einem Fenster gehört.
+  - Spürbar ist nur der Speicher: ein Renderer-Prozess von WebView2 je Fenster.
+  - Vorschlag (nicht bestätigt): beliebig viele, als Liste von Fenstern gebaut. Menü „In neuem Fenster öffnen“ und „In Fenster ‹Titel› verschieben“, kein festes Limit.
 
 ## Offene UX-Fragen
 (keine)
