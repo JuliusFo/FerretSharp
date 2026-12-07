@@ -343,7 +343,10 @@
             case { Script: { } script }:
                 try
                 {
-                    Shell.OpenScript(script.Root, script.Path, await ScriptFiles.ReadAsync(script.Root.Path, script.Path, CancellationToken.None));
+                    if (Shell.ActiveWorkspace is { } workspace) // chosen here, read next (review 3.75.0, A16)
+                    {
+                        Shell.OpenScriptIn(workspace.WorkspaceId, script.Root, script.Path, await ScriptFiles.ReadAsync(script.Root.Path, script.Path, CancellationToken.None));
+                    }
                 }
                 catch (RefusedException ex)
                 {

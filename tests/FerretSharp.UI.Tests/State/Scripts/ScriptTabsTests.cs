@@ -30,6 +30,23 @@ public sealed class ScriptTabsTests : IAsyncDisposable
         Assert.Same(tab, _app.Shell.ActiveTab);
     }
 
+    /// <summary>
+    /// Review 3.75.0, A16: the palette and the scripts panel read the file before opening it – the user may switch the
+    /// connection meanwhile. The script opens where it was chosen.
+    /// </summary>
+    [Fact]
+    public async Task A_script_opens_in_the_workspace_it_was_chosen_in_after_a_switch()
+    {
+        var chosenIn = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(chosenIn).WorkspaceId;
+        await _app.OpenAsync(TestApp.Profile("Abnahme")); // the switch while the file is read
+
+        var tab = _app.Shell.OpenScriptIn(workspace, Personal, "a.sql", Document("SELECT 1 FROM dual"))!;
+
+        Assert.Equal(workspace, tab.WorkspaceId);
+        Assert.NotEqual(workspace, _app.Shell.ActiveWorkspace!.WorkspaceId);
+    }
+
     [Fact]
     public async Task Opening_the_same_script_again_shows_its_tab()
     {
