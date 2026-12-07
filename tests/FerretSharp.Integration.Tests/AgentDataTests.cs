@@ -82,7 +82,7 @@ public sealed class AgentDataTests(OracleContainerFixture oracle) : IAsyncLifeti
         var set = await _box.QueryTableAsync("Container", "AGENT_KUNDEN",
             [new AgentFilter("ANGELEGT", "gte", ["2026-01-01"])], [new AgentSort("NAME", false)], null, 1, 0, Ct);
         var count = await _box.CountAsync("Container", "agent_kunden", [new AgentFilter("NAME", "in", ["Meier", "Schulz"])], Ct);
-        var plan = await _box.ExplainPlanAsync("Container", "SELECT * FROM AGENT_KUNDEN WHERE ID = :id", Ct);
+        var plan = await _open.ExplainPlanAsync("Container", "SELECT * FROM AGENT_KUNDEN WHERE ID = :id", Ct); // not where columns are hidden (review 3.75.0, A2)
 
         Assert.Equal(["ID", "NAME", "ANGELEGT"], set.Columns.Select(c => c.Name));
         Assert.Equal([2m, "Huber", "2026-02-01T00:00:00"], Assert.Single(set.Rows));

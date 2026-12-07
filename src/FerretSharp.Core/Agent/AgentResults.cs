@@ -14,7 +14,8 @@ public sealed record AgentConnectionInfo(
     int? CSharpEntities)
 {
     /// <summary>
-    /// Whether run_select may run here (WP-99 M2): rows released, not Prod, no hidden columns; null below <see cref="AgentAccess.Data"/>.
+    /// Whether run_select may run here (WP-99 M2): rows released, not Prod, no hidden columns, the user not already found seeing a
+    /// database link (review 3.75.0, A1; true does not promise it – the first call asks the database); null below <see cref="AgentAccess.Data"/>.
     /// </summary>
     public bool? RunSelect { get; init; }
 

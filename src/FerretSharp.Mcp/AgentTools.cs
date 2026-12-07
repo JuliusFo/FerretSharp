@@ -100,7 +100,7 @@ internal static class AgentTools
             TableAndFilters),
         new("run_select",
             """Runs one plain query (SELECT or WITH, no FOR UPDATE, no second statement) and returns its first rows – only on connections released for "schema and data" """ +
-            """and never on Prod or on a connection that hides columns from agents (list_connections: runSelect). Prefer query_table where it fits. """ +
+            """and never on Prod, on a connection that hides columns from agents or where the database user sees a database link (list_connections: runSelect). Prefer query_table where it fits. """ +
             """Binds by name (:id → "id"), each name once. Values as in query_table; """ +
             $"at most {AgentToolbox.MaxRows} rows.",
             $$"""{ "type": "object", "properties": { {{Connection}}, "sql": { "type": "string", "description": "The query, without a trailing semicolon." }, "binds": { "type": "object", "additionalProperties": { "type": ["string", "number", "null"] }, "description": "Bind values by name." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxRows}}, "default": {{AgentToolbox.DefaultRows}} } }, "required": ["connection", "sql"] }""",
@@ -108,7 +108,8 @@ internal static class AgentTools
             a => Sql(a.Sql("sql"))),
         new("explain_plan",
             "Returns the optimizer's estimated plan of a plain query without running it (EXPLAIN PLAN): operations, objects, cost, estimated rows, " +
-            """access and filter predicates. Binds stay unbound. Only on connections released for "schema and data"; also on Prod (no row is read).""",
+            """access and filter predicates. Binds stay unbound. Only on connections released for "schema and data" and not where columns are hidden from agents """ +
+            "(the estimated rows would tell how their values are spread); also on Prod.",
             $$"""{ "type": "object", "properties": { {{Connection}}, "sql": { "type": "string", "description": "The query, without a trailing semicolon." } }, "required": ["connection", "sql"] }""",
             (a, ct) => Boxed(box.ExplainPlanAsync(a.Text("connection"), a.Sql("sql"), ct)),
             a => Sql(a.Sql("sql"))),
@@ -122,7 +123,8 @@ internal static class AgentTools
         new("run_script",
             "Runs one of the user's SQL scripts (id from list_scripts) that is a single plain query, with a value for each of its parameters " +
             "(as text as a user types it: numbers with a point, dates ISO; null for NULL; an array for a list parameter), and returns its first rows. " +
-            """Only on connections released for "schema and data" and not where columns are hidden from agents; also on Prod (the text is the user's). """ +
+            """Only on connections released for "schema and data", not where columns are hidden from agents and not where the database user sees a database link; """ +
+            "also on Prod (the text is the user's). " +
             $"Values as in query_table; at most {AgentToolbox.MaxRows} rows.",
             $$"""{ "type": "object", "properties": { {{Connection}}, "script": { "type": "string", "description": "The id from list_scripts." }, "parameters": { "type": "object", "additionalProperties": { "type": ["string", "number", "null", "array"] }, "description": "A value per parameter by name; an array for a list parameter." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxRows}}, "default": {{AgentToolbox.DefaultRows}} } }, "required": ["connection", "script"] }""",
             (a, ct) => Boxed(box.RunScriptAsync(a.Text("connection"), a.Text("script"), a.ScriptValues("parameters"), a.Number("limit", AgentToolbox.DefaultRows), ct)),

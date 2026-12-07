@@ -2,6 +2,7 @@ using FerretSharp.Core.Agent;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using NSubstitute;
@@ -266,10 +267,41 @@ public sealed class AgentDataToolsTests
         Assert.Contains("given twice", twice.Message, StringComparison.Ordinal); // review WP-99 M2: was "An item with the same key"
     }
 
+    /// <summary>
+    /// A link reaches another database – Prod, say – and a function there may write (measured, review 3.75.0, A1; decision of
+    /// the user 2026-12-07). Only "sees one" is kept, for address and user; "sees none" is asked again on every call, so a link
+    /// created meanwhile is noticed.
+    /// </summary>
+    [Fact]
+    public async Task Run_select_does_not_run_where_the_user_sees_a_database_link_and_keeps_that_for_the_login()
+    {
+        var connection = await OpenAsync(hidden: null);
+
+        await Box.RunSelectAsync("erp-dev", "SELECT 1 FROM DUAL", null, 1, Ct);
+        var box = Box;
+        await box.RunSelectAsync("erp-dev", "SELECT 2 FROM DUAL", null, 1, Ct);
+        Assert.Equal(2, _rows.LinkProbes);
+
+        _rows.Links = true;
+        var error = await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 3 FROM DUAL", null, 1, Ct));
+        await Assert.ThrowsAsync<AgentException>(() => box.RunSelectAsync("erp-dev", "SELECT 4 FROM DUAL", null, 1, Ct));
+
+        Assert.Contains("sees a database link", error.Message, StringComparison.Ordinal);
+        Assert.Equal("SELECT 2 FROM DUAL", _rows.Query!.Sql);
+        Assert.Equal(3, _rows.LinkProbes); // the second refusal needs no roundtrip
+        Assert.False(Assert.Single(box.ListConnections()).RunSelect);
+
+        _open[0] = connection with { Profile = connection.Profile with { User = "other" } }; // reconnected as another user
+        _rows.Links = false;
+        Assert.True(Assert.Single(box.ListConnections()).RunSelect);
+        await box.RunSelectAsync("erp-dev", "SELECT 5 FROM DUAL", null, 1, Ct);
+        Assert.Equal(4, _rows.LinkProbes);
+    }
+
     [Fact]
     public async Task Explain_plan_reads_no_row_and_so_runs_on_prod_too()
     {
-        await OpenAsync(kind: ConnectionKind.Prod, name: "erp-prod");
+        await OpenAsync(kind: ConnectionKind.Prod, hidden: null, name: "erp-prod");
         _reader.ExplainAsync(Arg.Any<QuerySpec>(), Arg.Any<CancellationToken>()).Returns(call => new ExecutionPlan(PlanSource.Estimated, call.Arg<QuerySpec>().Sql,
             [new PlanStep(0, 0, "SELECT STATEMENT", null, null, null, 3, 1, 20, null, null), new PlanStep(1, 1, "TABLE ACCESS", "FULL", Owner, "KUNDEN", 3, 1, 20, null, "\"ID\"=1")]));
 
@@ -279,6 +311,18 @@ public sealed class AgentDataToolsTests
         Assert.Equal(("APP.KUNDEN", "\"ID\"=1"), (plan.Steps[1].Object, plan.Steps[1].Filter));
         Assert.Null(_rows.Query);
         await Assert.ThrowsAsync<AgentException>(() => Box.ExplainPlanAsync("erp-prod", "DELETE FROM KUNDEN", Ct));
+    }
+
+    /// <summary>The estimated rows of a filter on a hidden column tell how its values are spread (review 3.75.0, A2).</summary>
+    [Fact]
+    public async Task Explain_plan_does_not_run_where_columns_are_hidden()
+    {
+        await OpenAsync(hidden: "*.EMAIL");
+
+        var error = await Assert.ThrowsAsync<AgentException>(() => Box.ExplainPlanAsync("erp-dev", "SELECT * FROM KUNDEN WHERE EMAIL = 'x'", Ct));
+
+        Assert.Equal(AgentToolbox.ExplainPlanHiddenRefusal, error.Message);
+        await _reader.DidNotReceive().ExplainAsync(Arg.Any<QuerySpec>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -327,8 +371,19 @@ public sealed class AgentDataToolsTests
             return Task.FromResult(42L);
         }
 
+        /// <summary>Whether the user sees a database link (<see cref="OracleCatalogProbes.DbLinks"/>).</summary>
+        public bool Links { get; set; }
+
+        public int LinkProbes { get; private set; }
+
         public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
         {
+            if (query.Sql == OracleCatalogProbes.DbLinks)
+            {
+                LinkProbes++;
+                return Task.FromResult(new SqlPage([], Links ? [[1m]] : [], true, TimeSpan.Zero));
+            }
+
             (Query, Take) = (query, take);
             return Task.FromResult(Sql ?? new SqlPage([], [], true, TimeSpan.Zero));
         }

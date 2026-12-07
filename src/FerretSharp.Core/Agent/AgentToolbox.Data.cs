@@ -13,7 +13,7 @@ namespace FerretSharp.Core.Agent;
 /// The data tools (WP-99 M2, ADR 0058): rows of a connection released for <see cref="AgentAccess.Data"/>, read on the agents'
 /// own session (<see cref="IAgentRows"/>) – never a workspace's, never in the user's transaction. Columns the connection hides
 /// (<see cref="AgentHiddenColumns"/>) do not exist for <see cref="QueryTableAsync"/> and <see cref="CountAsync"/>; a free query
-/// (<see cref="RunSelectAsync"/>) only runs off Prod and where no column is hidden. Every answer has a row limit and a size.
+/// (<see cref="RunSelectAsync"/>) only runs off Prod, where no column is hidden and where the user sees no database link. Every answer has a row limit and a size.
 /// </summary>
 public sealed partial class AgentToolbox
 {
@@ -100,8 +100,9 @@ public sealed partial class AgentToolbox
     /// <summary>
     /// The first rows of a plain query (SELECT or WITH, one statement) on the agents' session. Not on Prod (a function in the
     /// query may write through an autonomous transaction, which no read-only snapshot holds back) and not on a connection that
-    /// hides columns (<see cref="RunSelectRefusal"/>). Also where the database user may read the V$ views or the audit trail
-    /// (decision of the user 2026-12-04: no extra user only for agents).
+    /// hides columns (<see cref="RunSelectRefusal"/>), nor where the user sees a database link (<see cref="RefuseWhereLinksAsync"/>).
+    /// Also where the database user may read the V$ views or the audit trail (decision of the user 2026-12-04: no extra user only
+    /// for agents).
     /// </summary>
     public async Task<AgentRowSet> RunSelectAsync(
         string? connection, string? sql, IReadOnlyDictionary<string, object?>? binds, int limit, CancellationToken cancellationToken)
@@ -115,8 +116,47 @@ public sealed partial class AgentToolbox
         var text = Query(sql);
         var parameters = Parameters(binds);
         limit = Math.Clamp(limit, 1, MaxRows);
+        await RefuseWhereLinksAsync(rows, c.Profile, "run_select", cancellationToken);
         var page = await rows.ReadSqlAsync(new QuerySpec(text, parameters), limit + 1, cancellationToken);
         return SqlRows("query", page, limit);
+    }
+
+    /// <summary>Why a free query or a script does not run where the user sees a database link (review 3.75.0, A1).</summary>
+    public static string LinksRefusal(string tool) =>
+        $"{tool} is not available on this connection because its database user sees a database link: a query could read another "
+        + "database through it – Prod, say – and a function there could write. Use query_table and count.";
+
+    /// <summary>The login found seeing a database link (address and user; a reconnect may change both).</summary>
+    private sealed record LinkLogin(OracleAddress Address, string User);
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IAgentRows, LinkLogin> _seesLinks = new();
+
+    /// <summary>Whether <see cref="RefuseWhereLinksAsync"/> already found this connection's login seeing a link (no roundtrip).</summary>
+    private bool KnownToSeeLinks(AgentConnection connection) =>
+        connection.Rows is { } rows && _seesLinks.TryGetValue(rows, out var known) && known == new LinkLogin(connection.Profile.Address, connection.Profile.User);
+
+    /// <summary>
+    /// Refuses <paramref name="tool"/> where the connection's user sees a database link (decision of the user 2026-12-07): a free
+    /// query reaches the other side of a link, and the read-only snapshot holds back neither its rows nor a function there that
+    /// writes (measured, review 3.75.0, A1). Which database a link leads to cannot be known, and a check of the query's words
+    /// misses a link inside a literal (<c>DBMS_XMLGEN.GETXML</c>) – so any link refuses. Only "sees one" is kept, for this
+    /// address and user (as in WP-99 M4): a link created while the connection is open is noticed at the next call, one roundtrip.
+    /// </summary>
+    private async Task RefuseWhereLinksAsync(IAgentRows rows, ConnectionProfile profile, string tool, CancellationToken cancellationToken)
+    {
+        var login = new LinkLogin(profile.Address, profile.User);
+        if (!(_seesLinks.TryGetValue(rows, out var known) && known == login))
+        {
+            var found = await rows.ReadSqlAsync(new QuerySpec(OracleCatalogProbes.DbLinks, []), 1, cancellationToken);
+            if (found.Rows.Count == 0)
+            {
+                return;
+            }
+
+            _seesLinks.AddOrUpdate(rows, login);
+        }
+
+        throw new AgentException(LinksRefusal(tool));
     }
 
     /// <summary>The rows of a plain query's page as an answer: at most <paramref name="limit"/>, values in the budget of one answer.</summary>
@@ -154,6 +194,9 @@ public sealed partial class AgentToolbox
             ? "run_select is not available on this connection because it hides columns from agents (a free query could reach them without naming them); use query_table and count."
         : null;
 
+    public const string ExplainPlanHiddenRefusal =
+        "explain_plan is not available on this connection because it hides columns from agents (the estimated rows of a filter on one would tell how its values are spread).";
+
     /// <summary>The binds by name (a leading <c>:</c> left out); a name twice is refused (review WP-99 M2).</summary>
     private static List<QueryParameter> Parameters(IReadOnlyDictionary<string, object?>? binds)
     {
@@ -180,11 +223,19 @@ public sealed partial class AgentToolbox
 
     /// <summary>
     /// The optimizer's plan of a plain query without running it (<c>EXPLAIN PLAN</c> on the explorer session, as the SQL
-    /// editor's "Plan" does): reads no row, so also on Prod.
+    /// editor's "Plan" does): reads no row of its own, so also on Prod. Not on a connection that hides columns (review 3.75.0,
+    /// A2): the estimated rows of a filter on a hidden column tell how its values are spread – value by value with a histogram,
+    /// and without statistics dynamic sampling reads rows while parsing; a free query reaches the column without naming it, so
+    /// no check of names holds that back, as with <see cref="RunSelectRefusal"/>.
     /// </summary>
     public async Task<AgentPlan> ExplainPlanAsync(string? connection, string? sql, CancellationToken cancellationToken)
     {
-        var (_, schema, _) = ResolveData(connection);
+        var (c, schema, _) = ResolveData(connection);
+        if (AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns).Count > 0)
+        {
+            throw new AgentException(ExplainPlanHiddenRefusal);
+        }
+
         var text = Query(sql);
         ExecutionPlan plan;
         try

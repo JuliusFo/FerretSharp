@@ -729,7 +729,7 @@
     <value>e.g. *.EMAIL, CUSTOMER.IBAN, *.PASSWORD*</value>
   </data>
   <data name="ConnectionDialog_AgentHiddenHint" xml:space="preserve">
-    <value>Columns an agent never reads, one per line: COLUMN, TABLE.COLUMN or OWNER.TABLE.COLUMN, * for any characters. Reading a table leaves them out entirely. With any pattern here, free queries stay off on this connection: a query could reach a column without naming it. A view under another name still shows the value – hide its column as well.</value>
+    <value>Columns an agent never reads, one per line: COLUMN, TABLE.COLUMN or OWNER.TABLE.COLUMN, * for any characters. Reading a table leaves them out entirely. With any pattern here, free queries, execution plans and scripts stay off on this connection: a query could reach a column without naming it. A view under another name or a virtual column computed from it still shows the value – hide its column as well.</value>
   </data>
   <data name="ConnectionDialog_AgentUi" xml:space="preserve">
     <value>Agents may act in the window</value>

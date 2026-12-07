@@ -20,7 +20,8 @@ public sealed record AgentScripts(IReadOnlyList<AgentScript> Scripts, int Found,
 /// The user's SQL scripts as tools (WP-99 M3, ADR 0058, WP-77): the scripts the window offers for the connection (personal,
 /// its group's, the general folder), listed with their header, and run if the whole script is one plain query – with the
 /// agent's values as binds, on the agents' session like <see cref="RunSelectAsync"/>. The text is the user's: it runs on Prod
-/// too (decision of the user, 2026-12-04), but not on a connection that hides columns (it could reach them, like run_select).
+/// too (decision of the user, 2026-12-04), but not on a connection that hides columns (it could reach them, like run_select)
+/// and not where the user sees a database link (review 3.75.0, A1).
 /// </summary>
 public sealed partial class AgentToolbox
 {
@@ -126,6 +127,7 @@ public sealed partial class AgentToolbox
         }
 
         limit = Math.Clamp(limit, 1, MaxRows);
+        await RefuseWhereLinksAsync(rows, c.Profile, "run_script", cancellationToken);
         var page = await rows.ReadSqlAsync(query, limit + 1, cancellationToken);
         return SqlRows(IdOf(entry.Root, entry.Path), page, limit);
     }

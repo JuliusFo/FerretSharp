@@ -157,7 +157,7 @@
     <value>Im Verbindungsdialog unter Agenten (MCP): Kein Zugriff (Standard), Nur Schema oder Schema und Daten – und eigens „Agenten dürfen im Fenster handeln“. Die Freigabe gilt nur auf diesem Rechner: Export, Import und Duplikat tragen sie nie weiter.</value>
   </data>
   <data name="Agents_Hidden" xml:space="preserve">
-    <value>Unter „Für Agenten ausgeblendet“ im Verbindungsdialog, ein Muster je Zeile (*.EMAIL, KUNDE.IBAN): Diese Spalten fehlen ganz, wenn ein Agent eine Tabelle liest. Eine View unter anderem Namen zeigt den Wert trotzdem – ihre Spalte mit ausblenden. Solange dort ein Muster steht, bleiben freie Abfragen und Skripte auf der Verbindung aus – eine Abfrage käme an eine Spalte, ohne sie zu nennen.</value>
+    <value>Unter „Für Agenten ausgeblendet“ im Verbindungsdialog, ein Muster je Zeile (*.EMAIL, KUNDE.IBAN): Diese Spalten fehlen ganz, wenn ein Agent eine Tabelle liest. Eine View unter anderem Namen oder eine virtuelle Spalte, die aus ihr rechnet, zeigt den Wert trotzdem – ihre Spalte mit ausblenden. Solange dort ein Muster steht, bleiben freie Abfragen, Ausführungspläne und Skripte auf der Verbindung aus – eine Abfrage käme an eine Spalte, ohne sie zu nennen, und die geschätzten Zeilen eines Plans verraten, wie ihre Werte verteilt sind.</value>
   </data>
   <data name="Agents_SchemaTitle" xml:space="preserve">
     <value>Nur Schema</value>
@@ -175,7 +175,7 @@
     <value>Dazu Zeilen: über Filter gelesen und gezählt, freie Abfragen, Ausführungspläne und deine SQL-Skripte, die eine einzelne Abfrage sind (Parameter aus ihrem @param-Kopf). Agenten lesen auf einer eigenen Session (ACTION „Agent“) in einem Read-only-Snapshot – nie in deiner Transaktion –, höchstens 500 Zeilen je Antwort; Pläne kommen von der Session des Explorers.</value>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
-    <value>Freie Abfragen laufen nie auf Prod und nie mit ausgeblendeten Spalten; sie lesen, was der DB-User lesen darf, auch die V$-Views. Skripte laufen auch auf Prod. Eine Funktion in einer Abfrage oder einem Skript läuft mit den Rechten des DB-Users und kann über eine autonome Transaktion schreiben – nimm für Prod einen DB-User mit reinen SELECT-Rechten.</value>
+    <value>Freie Abfragen laufen nie auf Prod und nie mit ausgeblendeten Spalten; sie lesen, was der DB-User lesen darf, auch die V$-Views. Skripte laufen auch auf Prod. Sieht der DB-User einen DB-Link, bleiben freie Abfragen und Skripte aus – ein Link kann nach Prod führen. Eine Funktion in einer Abfrage oder einem Skript läuft mit den Rechten des DB-Users und kann über eine autonome Transaktion schreiben – nimm für Prod einen DB-User mit reinen SELECT-Rechten.</value>
   </data>
   <data name="Agents_DiagnosisTitle" xml:space="preserve">
     <value>Diagnose</value>

@@ -1,6 +1,7 @@
 using FerretSharp.Core.Agent;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Scripts;
@@ -111,6 +112,7 @@ public sealed class AgentScriptToolsTests : IDisposable
     [InlineData("missing value", "Give a value for the parameter \"id\"")]
     [InlineData("two values for one", "takes one value")]
     [InlineData("bind without parameter", "needs a parameter in its header")]
+    [InlineData("database link", "sees a database link")] // review 3.75.0, A1
     public async Task A_script_that_is_not_one_query_or_values_that_do_not_fit_are_refused(string what, string message)
     {
         Write("One.sql", "-- @param id number\nSELECT * FROM orders WHERE id = :id");
@@ -118,6 +120,7 @@ public sealed class AgentScriptToolsTests : IDisposable
         Write("Two.sql", "SELECT 1 FROM dual;\nSELECT 2 FROM dual;");
         Write("Bare.sql", "SELECT * FROM orders WHERE id = :id");
         await OpenAsync(what == "schema only" ? AgentAccess.Schema : AgentAccess.Data, hidden: what == "hidden columns" ? "*.IBAN" : null);
+        _rows.Links = what == "database link";
         var (script, values) = what switch
         {
             "unknown script" => ("personal:Nope.sql", new Dictionary<string, IReadOnlyList<string?>>()),
@@ -148,8 +151,15 @@ public sealed class AgentScriptToolsTests : IDisposable
         public Task<long> CountAsync(TableDetails table, RowFilter filters, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Scripts read through ReadSqlAsync only.");
 
+        public bool Links { get; set; }
+
         public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
         {
+            if (query.Sql == OracleCatalogProbes.DbLinks)
+            {
+                return Task.FromResult(new SqlPage([], Links ? [[1m]] : [], true, TimeSpan.Zero));
+            }
+
             (Query, Take) = (query, take);
             return Task.FromResult(new SqlPage([], [], true, TimeSpan.Zero));
         }
