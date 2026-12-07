@@ -26,7 +26,7 @@ public sealed class ConnectionLastUsedTests
     {
         var used = At(Today.AddDays(-7).AddHours(9));
 
-        Assert.Equal(used.ToLocalTime().ToString("dd.MM.yyyy", CultureInfo.CurrentCulture), ConnectionLastUsed.Text(used, Today));
+        Assert.Equal(used.ToLocalTime().ToString("d", CultureInfo.CurrentCulture), ConnectionLastUsed.Text(used, Today));
         Assert.Equal("", ConnectionLastUsed.Text(new Dictionary<Guid, DateTimeOffset>(), Guid.NewGuid(), Today));
     }
 }
