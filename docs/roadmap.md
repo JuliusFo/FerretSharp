@@ -285,7 +285,7 @@ Vorschlag (nicht bestätigt):
   - Ist der Zustand je Fenster getrennt, kostet ein N-tes Fenster im Code nicht mehr als das zweite. Eine Festlegung auf genau zwei spart nichts, schafft aber Sonderfälle („Fenster 2“).
   - Begrenzt ist die Zahl ohnehin durch die Verbindungen, weil jede genau einem Fenster gehört.
   - Spürbar ist nur der Speicher: ein Renderer-Prozess von WebView2 je Fenster.
-  - Gebaut als Liste von Fenstern, ohne festes Limit. Vorschlag (nicht bestätigt) für das Menü: „In neuem Fenster öffnen“ und „In Fenster ‹Titel› verschieben“.
+  - Gebaut als Liste von Fenstern, ohne festes Limit. Menütexte (entschieden, Nutzer 2026-12-07): „In neuem Fenster öffnen“ und „In Fenster ‹Titel› verschieben“.
 
 ## Offene UX-Fragen
 (keine)
