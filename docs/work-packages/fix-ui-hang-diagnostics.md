@@ -1,4 +1,4 @@
-# Diagnose: UI-Hänger beim Commit über RDP (`fix/ui-hang-diagnostics`)
+# Diagnose: UI-Hänger beim Commit über RDP (`fix/ui-hang-diagnostics`) → Release 3.57.1
 Meldung des Nutzers (2026-11-02, Arbeits-Laptop per RDP, kein Dock): Neue Zeilen in einer neuen Tabelle eingefügt und committet, das Fenster stand mit „(Keine Rückmeldung)“; nach dem Minimieren ging es weiter. Auftrag: Diagnose einbauen, kein Fix der Ursache.
 
 ## Log des Nutzers

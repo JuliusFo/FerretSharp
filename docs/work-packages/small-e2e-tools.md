@@ -1,4 +1,4 @@
-# Klein: E2E-Hilfsskripte in `tools/e2e/`
+# Klein: E2E-Hilfsskripte in `tools/e2e/` → Release 3.57.0
 Anlass (2026-10-30): Seit WP-32 kamen Klicks per `SendInput` in vielen E2E-Läufen nicht an (Bewegungen ja, `mousedown` und Tasten nein), zuletzt in WP-67; geprüft wurde dann nur per CDP. Frage des Nutzers, ob sich das beheben lässt. Branch `feat/e2e-tools`, zugleich der Backlog-Punkt aus dem Gesamt-Review 3.31.0 (Skripte ins Repo).
 
 Ursache:

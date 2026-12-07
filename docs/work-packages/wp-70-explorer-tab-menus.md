@@ -1,4 +1,4 @@
-# WP-70 Kontextmenüs im Explorer und an Tabs → Release offen
+# WP-70 Kontextmenüs im Explorer und an Tabs → Release 3.57.0
 
 Branch `wp/70-explorer-tab-menus`, 2026-10-31. Wunsch des Nutzers am selben Tag: Rechtsklick im Explorer, dabei das Menü am Tab-Kopf anpassen; als Basis für WP-68 (Synonyme) und WP-69 (Abfrage aus dem Beziehungsdiagramm) vorgezogen.
 

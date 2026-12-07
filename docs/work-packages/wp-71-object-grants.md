@@ -1,4 +1,4 @@
-# WP-71 Berechtigungen an Objekten → Release offen
+# WP-71 Berechtigungen an Objekten → Release 3.57.0
 
 Branch `wp/71-object-grants`, 2026-11-01. Frage des Nutzers („Kann man für Tabellen/Views/etc schon Berechtigungen verwalten?“), als Paket eingeplant am selben Tag. Vorher gingen `GRANT`/`REVOKE` nur von Hand im SQL-Editor (seit WP-22 als DDL).
 

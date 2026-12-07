@@ -1,4 +1,4 @@
-# Fix: Getipptes erscheint verzögert (`fix/typing-delay`)
+# Fix: Getipptes erscheint verzögert (`fix/typing-delay`) → Release 3.57.0
 Meldung des Nutzers (2026-10-30, 3.56.1): Im Dialog „Neue Verbindung“ ins Feld Name tippen, 5–10 s warten, weitertippen – es „braucht ewig“, bis das Getippte zu sehen ist; der Cursor blinkt stellenweise unregelmäßig.
 
 ## Analyse
