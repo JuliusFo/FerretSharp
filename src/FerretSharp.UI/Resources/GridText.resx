@@ -1981,8 +1981,11 @@
   <data name="Editing_RedoPlSql" xml:space="preserve">
     <value>Can’t redo a PL/SQL block – run it again in the SQL editor.</value>
   </data>
-  <data name="Editing_PendingDroppedWithTransaction" xml:space="preserve">
-    <value>The PL/SQL block ended the transaction: pending edits of {0} written row(s) (inserted, deleted or with a changed key) were dropped with them.</value>
+  <data name="Editing_PendingDroppedWithTransactionOne" xml:space="preserve">
+    <value>The PL/SQL block ended the transaction (committed or rolled back – it can’t be told which). The pending edits on a row written in it (inserted, deleted or with a changed key) were dropped.</value>
+  </data>
+  <data name="Editing_PendingDroppedWithTransactionOther" xml:space="preserve">
+    <value>The PL/SQL block ended the transaction (committed or rolled back – it can’t be told which). The pending edits on {0:N0} rows written in it (inserted, deleted or with a changed key) were dropped.</value>
     <comment>{0} = number of rows</comment>
   </data>
   <data name="FkJump_KeepOpenHint" xml:space="preserve">
