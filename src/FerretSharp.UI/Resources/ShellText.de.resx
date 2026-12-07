@@ -1389,9 +1389,6 @@
   <data name="Agents_NoCalls" xml:space="preserve">
     <value>Noch hat kein Agent etwas gefragt.</value>
   </data>
-  <data name="Agents_Took" xml:space="preserve">
-    <value>{0} ms</value>
-  </data>
   <data name="Agents_Status" xml:space="preserve">
     <value>{0} · {1}</value>
   </data>

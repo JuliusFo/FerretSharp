@@ -251,7 +251,7 @@
 
     private RenderFragment ActionHead(WorkspaceTabs workspace, WriteAction action) =>
         @<div class="change-action-head">
-            <span class="change-time">@action.At.ToLocalTime().ToString("HH:mm:ss")</span>
+            <span class="change-time">@TimeText.TimeOfDay(action.At)</span>
             <span class="change-desc" title="@action.Display">@action.Display</span>
         </div>;
 

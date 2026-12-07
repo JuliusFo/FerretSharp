@@ -18,7 +18,7 @@ public static class ModelFileText
     /// <summary>"12.10.2026 · release @ a1b2c3d": when exported and from which branch, for the status bar's tooltip.</summary>
     public static string Short(ModelFileOrigin origin)
     {
-        var date = origin.ExportedAt.ToLocalTime().ToString("dd.MM.yyyy", System.Globalization.CultureInfo.CurrentCulture);
+        var date = TimeText.Date(origin.ExportedAt);
         return Git(origin) is { } git ? $"{date} · {git}" : date;
     }
 

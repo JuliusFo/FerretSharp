@@ -75,7 +75,7 @@
                         }
                         else if (state.Snapshot is { } snapshot)
                         {
-                            <span class="muted">@TextFormat.Plural(snapshot.Objects.Count, CompareViewText.Compare_SideLoadedOne, CompareViewText.Compare_SideLoadedOther, snapshot.ReadAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture))</span>
+                            <span class="muted">@TextFormat.Plural(snapshot.Objects.Count, CompareViewText.Compare_SideLoadedOne, CompareViewText.Compare_SideLoadedOther, TimeText.ShortTime(snapshot.ReadAt))</span>
                             @if (snapshot.Objects.Count == 0)
                             {
                                 <span class="warn" title="@CompareViewText.Compare_EmptyTitle">@CompareViewText.Compare_Empty</span>

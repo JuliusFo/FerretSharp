@@ -1687,10 +1687,6 @@
   <data name="Agents_NoCalls" xml:space="preserve">
     <value>No agent has asked anything yet.</value>
   </data>
-  <data name="Agents_Took" xml:space="preserve">
-    <value>{0} ms</value>
-    <comment>{0} milliseconds a call took</comment>
-  </data>
   <data name="Agents_Status" xml:space="preserve">
     <value>{0} · {1}</value>
     <comment>Status bar chip of the MCP server: {0} agents connected now, {1} calls in this run</comment>

@@ -27,4 +27,16 @@ public static class TimeText
 
     /// <summary>A time of day in the user's culture and time zone ("14:30:05"), e.g. of a read-only snapshot.</summary>
     public static string TimeOfDay(DateTimeOffset at) => at.ToLocalTime().ToString("T", CultureInfo.CurrentCulture);
+
+    /// <summary>
+    /// A time of day without seconds ("14:30", "2:30 PM"). Review 3.75.0, A26: fixed patterns like <c>HH:mm</c> showed the
+    /// German form under every culture.
+    /// </summary>
+    public static string ShortTime(DateTimeOffset at) => at.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+
+    /// <summary>A date in the user's culture and time zone ("12.10.2026", "10/12/2026").</summary>
+    public static string Date(DateTimeOffset at) => at.ToLocalTime().ToString("d", CultureInfo.CurrentCulture);
+
+    /// <summary>Date and time without seconds in the user's culture and time zone ("12.10.2026 14:30").</summary>
+    public static string DateAndTime(DateTimeOffset at) => at.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
 }

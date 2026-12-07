@@ -62,7 +62,7 @@
                         <div class="agent-call-head">
                             <span class="mono">@call.Tool</span>
                             <span class="spacer"></span>
-                            <span class="hint">@call.At.ToLocalTime().ToString("T", CultureInfo.CurrentCulture) · @TextFormat.Format(ShellText.Agents_Took, (int)call.Took.TotalMilliseconds)</span>
+                            <span class="hint">@TimeText.TimeOfDay(call.At) · @TimeText.Duration(call.Took)</span>
                         </div>
                         @if (call.Connection is not null || call.Subject is not null)
                         {
