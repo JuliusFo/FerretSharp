@@ -24,6 +24,8 @@
 @inject AgentUiInbox AgentUi
 @inject SinceLastVisitService SinceLastVisit
 @inject FerretSharp.Core.Schema.SchemaStateStore SchemaStates
+@inject RolloutService Rollouts
+@inject SchemaCompareService SchemaCompare
 
 <CascadingValue Value="_state" IsFixed="true">
 <CascadingValue Value="_lifecycle" IsFixed="true">
@@ -390,7 +392,8 @@
     {
         _state.CurrentSettings = () => Settings.Current;
         _editing = new WorkspaceEditing(_state, Hub, Settings, LoggerFactory.CreateLogger<WorkspaceEditing>());
-        _lifecycle = new WorkspaceLifecycle(_state, Hub, Connections, SqlHistory, ConditionHistory, RecentObjectFiles, _editing, LoggerFactory.CreateLogger<WorkspaceLifecycle>(), TimeProvider.System, SchemaStates);
+        _lifecycle = new WorkspaceLifecycle(_state, Hub, Connections, SqlHistory, ConditionHistory, RecentObjectFiles, _editing, LoggerFactory.CreateLogger<WorkspaceLifecycle>(), TimeProvider.System, SchemaStates,
+            schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning);
         _afterConnect = new SchemaAfterConnect(_lifecycle, SinceLastVisit);
         _reconnect = new AutoReconnect(_state, Hub, _editing, Settings, _lifecycle.ReconnectInPlaceAsync, Run, LoggerFactory.CreateLogger<AutoReconnect>());
         ExitGuard.CanExit = () => _lifecycle.CanExit;

@@ -183,7 +183,22 @@ public sealed partial class WorkspaceLifecycle
     /// Quitting with uncommitted work in any open connection, or while exports run (review 3.44.0, A5), asks first (the
     /// window's closing handler, <see cref="ExitGuard"/>).
     /// </summary>
-    public bool CanExit => shell.BackgroundReads.Running.Count == 0 && editing.WithWork().All(w => IsLost(w.WorkspaceId));
+    public bool CanExit => !SchemaRunRunning && shell.BackgroundReads.Running.Count == 0 && editing.WithWork().All(w => IsLost(w.WorkspaceId));
+
+    /// <summary>
+    /// A rollout or a comparison's DDL runs (review 3.75.0, A3): quitting – or the restart into an update – would stop it in the
+    /// middle of a statement, and nobody would know which targets got the change. Quitting waits; the run's own dialog cancels it.
+    /// </summary>
+    private bool SchemaRunRunning => schemaRunRunning?.Invoke() == true;
+
+    /// <summary>Quitting was asked for while a schema run runs: the notice says to wait or cancel the run first.</summary>
+    public bool ExitBlockedByRun { get; private set; }
+
+    public void DismissExitBlocked()
+    {
+        ExitBlockedByRun = false;
+        shell.NotifyChanged();
+    }
 
     /// <summary>Asking before quitting while these exports run: they would be cancelled (review 3.44.0, A5).</summary>
     public IReadOnlyList<BackgroundRead>? ConfirmExitExports { get; private set; }
@@ -192,6 +207,13 @@ public sealed partial class WorkspaceLifecycle
 
     public Task RequestExitAsync(Action approve)
     {
+        if (SchemaRunRunning)
+        {
+            ExitBlockedByRun = true;
+            shell.NotifyChanged();
+            return Task.CompletedTask;
+        }
+
         if (shell.BackgroundReads.Running is { Count: > 0 } running)
         {
             (ConfirmExitExports, _approveExit) = (running.ToList(), approve);

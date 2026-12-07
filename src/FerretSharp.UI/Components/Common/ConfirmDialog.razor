@@ -3,17 +3,25 @@
     <div class="dialog-body">@ChildContent</div>
     <footer>
         <span class="spacer"></span>
-        <button class="btn ghost" @ref="_cancelButton" @onclick="OnCancel">@(CancelLabel ?? CommonText.Cancel)</button>
+        @if (!Notice)
+        {
+            <button class="btn ghost" @ref="_cancelButton" @onclick="OnCancel">@(CancelLabel ?? CommonText.Cancel)</button>
+        }
         @if (SecondaryLabel is not null)
         {
             <button class="btn" @onclick="OnSecondary">@SecondaryLabel</button>
         }
-        <button class="btn @(Danger ? "danger-solid" : "primary")" disabled="@ConfirmDisabled" @onclick="OnConfirm">@ConfirmLabel</button>
+        <button class="btn @(Danger ? "danger-solid" : "primary")" @ref="_confirmButton" disabled="@ConfirmDisabled" @onclick="OnConfirm">@ConfirmLabel</button>
     </footer>
 </ModalFrame>
 
 @code {
     private ElementReference _cancelButton;
+    private ElementReference _confirmButton;
+
+    /// <summary>Only a notice: one button (<see cref="ConfirmLabel"/>, OK by default), Esc answers like it (review 3.75.0, A3).</summary>
+    [Parameter]
+    public bool Notice { get; set; }
 
     [Parameter, EditorRequired]
     public string Title { get; set; } = "";
@@ -53,7 +61,7 @@
     {
         if (firstRender)
         {
-            await _cancelButton.FocusAsync();
+            await (Notice ? _confirmButton : _cancelButton).FocusAsync();
         }
     }
 }

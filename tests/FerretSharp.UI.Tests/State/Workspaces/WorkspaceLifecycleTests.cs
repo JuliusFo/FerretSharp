@@ -441,5 +441,27 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         Assert.Equal(1, approved);
     }
 
+    /// <summary>
+    /// Review 3.75.0, A3: closing the window or restarting into an update stopped a rollout or DDL run in the middle of a
+    /// statement. Quitting waits with a notice; once the run has ended it goes as usual.
+    /// </summary>
+    [Fact]
+    public async Task Quitting_while_a_schema_run_runs_waits_with_a_notice()
+    {
+        _app.SchemaRunRunning = true;
+        var approved = 0;
+
+        Assert.False(Lifecycle.CanExit);
+        await Lifecycle.RequestExitAsync(() => approved++);
+        Assert.True(Lifecycle.ExitBlockedByRun);
+        Lifecycle.DismissExitBlocked();
+
+        _app.SchemaRunRunning = false;
+        Assert.True(Lifecycle.CanExit);
+        await Lifecycle.RequestExitAsync(() => approved++);
+        Assert.False(Lifecycle.ExitBlockedByRun);
+        Assert.Equal(1, approved);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

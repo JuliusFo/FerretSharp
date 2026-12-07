@@ -956,6 +956,12 @@
   <data name="Dialogs_ResetSessionTitle" xml:space="preserve">
     <value>Disconnect session?</value>
   </data>
+  <data name="Dialogs_ExitRunTitle" xml:space="preserve">
+    <value>A schema run is in progress</value>
+  </data>
+  <data name="Dialogs_ExitRunText" xml:space="preserve">
+    <value>A rollout or a DDL run is executing statements. Quitting now would stop it in the middle of a statement, and it would stay unclear which targets got the change. Wait until it has finished, or cancel it in its dialog, then quit.</value>
+  </data>
   <data name="Dialogs_ExitExportsTitle" xml:space="preserve">
     <value>Exports are still running</value>
   </data>

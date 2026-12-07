@@ -68,8 +68,12 @@ internal sealed class TestApp : IAsyncDisposable
         Editing = new WorkspaceEditing(Shell, Hub, _services.GetRequiredService<AppSettingsService>(), NullLogger<WorkspaceEditing>.Instance, Time);
         Lifecycle = new WorkspaceLifecycle(
             Shell, Hub, _services.GetRequiredService<ConnectionManager>(), History = new SqlHistoryStore(_folder.Combine("history")),
-            new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), Editing, NullLogger<WorkspaceLifecycle>.Instance, Time);
+            new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), Editing, NullLogger<WorkspaceLifecycle>.Instance, Time,
+            schemaRunRunning: () => SchemaRunRunning);
     }
+
+    /// <summary>A rollout or a comparison's DDL runs (what the shell asks the two services).</summary>
+    public bool SchemaRunRunning { get; set; }
 
     /// <summary>The tables of the fake schema; KUNDEN unless a test adds some before connecting.</summary>
     public IReadOnlyList<TableSummary> Tables { get; set; } = [Kunden];

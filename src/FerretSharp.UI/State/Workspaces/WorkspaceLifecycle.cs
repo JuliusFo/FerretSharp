@@ -24,7 +24,8 @@ public sealed partial class WorkspaceLifecycle(
     WorkspaceEditing editing,
     ILogger<WorkspaceLifecycle> logger,
     TimeProvider? time = null,
-    FerretSharp.Core.Schema.SchemaStateStore? schemaStates = null)
+    FerretSharp.Core.Schema.SchemaStateStore? schemaStates = null,
+    Func<bool>? schemaRunRunning = null)
 {
     /// <summary>The clock of time travel and diff points (review 3.70.0, C11: the tests computed with the real one).</summary>
     private readonly TimeProvider _time = time ?? TimeProvider.System;
