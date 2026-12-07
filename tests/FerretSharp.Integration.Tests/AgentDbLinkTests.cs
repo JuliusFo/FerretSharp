@@ -19,6 +19,8 @@ public sealed class AgentDbLinkTests(OracleContainerFixture oracle) : IAsyncLife
 {
     private const string LinkUser = "AGENT_LINKS";
     private const string LinkPassword = "Links_2026";
+    private const string ViewOwner = "LINK_VIEWS";
+    private const string Reader = "AGENT_NO_LINKS";
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static bool _created;
 
@@ -115,6 +117,47 @@ public sealed class AgentDbLinkTests(OracleContainerFixture oracle) : IAsyncLife
         Assert.True(count.Rows >= 1);
     }
 
+    /// <summary>
+    /// The gap of the link check (code review R10 #6, measured): a view of another schema over that schema's own link is
+    /// readable by a user who sees no link – ALL_DB_LINKS shows only own and public ones, so run_select runs and reads the
+    /// other side. Help, tool description and rule name it; a user with SELECT grants only on its own data is the remedy.
+    /// </summary>
+    [Fact]
+    public async Task A_view_over_another_schema_s_link_is_read_by_a_user_who_sees_no_link()
+    {
+        var (profile, _) = oracle.RequireProfile();
+        var service = ((HostPortAddress)profile.Address).ServiceName;
+        await RunOnAsync(System(),
+            $"CREATE USER {ViewOwner} IDENTIFIED BY \"{LinkPassword}\" QUOTA UNLIMITED ON users",
+            $"GRANT CREATE SESSION, CREATE VIEW, CREATE DATABASE LINK TO {ViewOwner}",
+            $"CREATE USER {Reader} IDENTIFIED BY \"{LinkPassword}\"",
+            $"GRANT CREATE SESSION TO {Reader}");
+        await RunOnAsync(Login(ViewOwner),
+            $"CREATE DATABASE LINK BACK CONNECT TO {LinkUser} IDENTIFIED BY \"{LinkPassword}\" USING '//localhost:1521/{service}'",
+            "CREATE VIEW REMOTE_WRITES AS SELECT n FROM link_writes@back",
+            $"GRANT SELECT ON REMOTE_WRITES TO {Reader}");
+        var reader = profile with { Id = Guid.NewGuid(), Name = "No link", User = Reader, DefaultSchema = null, AgentAccess = AgentAccess.Data };
+        var secrets = new InMemorySecretStore();
+        secrets.SetPassword(reader.Id, LinkPassword);
+        var reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), secrets), new OracleDatabaseConnector(), null, ReadSession.AgentAction, readOnlySnapshots: true);
+        reads.Attach(reader);
+        try
+        {
+            var connections = Substitute.For<IAgentConnections>();
+            connections.Open.Returns([new AgentConnection(reader, new SchemaCache(Substitute.For<ISchemaReader>(), Reader), null, null, null, null, new AgentRows(reads))]);
+            var box = new AgentToolbox(connections);
+
+            var set = await box.RunSelectAsync(reader.Name, $"SELECT COUNT(*) AS N FROM {ViewOwner}.REMOTE_WRITES WHERE n = 1", null, 5, Ct);
+
+            Assert.Equal(1m, Convert.ToDecimal(Assert.Single(set.Rows)[0], CultureInfo.InvariantCulture));
+            Assert.True(box.ListConnections().Single().RunSelect);
+        }
+        finally
+        {
+            await reads.DetachAsync();
+        }
+    }
+
     private async Task<int> CountWrittenAsync()
     {
         await using var connection = new OracleConnection(Login());
@@ -126,7 +169,7 @@ public sealed class AgentDbLinkTests(OracleContainerFixture oracle) : IAsyncLife
 
     private string System() => new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = "system" }.ConnectionString;
 
-    private string Login() => new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = LinkUser, Password = LinkPassword }.ConnectionString;
+    private string Login(string user = LinkUser) => new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = user, Password = LinkPassword }.ConnectionString;
 
     private static async Task RunOnAsync(string connectionString, params string[] statements)
     {

@@ -229,7 +229,7 @@
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
-    <value>Free queries never run on Production and never with hidden columns; they read whatever the database user may read, the V$ views too. Scripts also run on Production. Where the database user sees a database link, free queries and scripts stay off – a link may lead to Production. A function in a query or script runs with the database user’s rights and can write through an autonomous transaction – for Production, use a database user with plain SELECT grants.</value>
+    <value>Free queries never run on Production and never with hidden columns; they read whatever the database user may read, the V$ views too. Scripts also run on Production. Where the database user sees a database link, free queries and scripts stay off – a link may lead to Production. Only links the user sees count: a view of another schema over that schema’s own link still reads through it, which only a database user with SELECT grants on just the data meant for agents rules out. A function in a query or script runs with the database user’s rights and can write through an autonomous transaction – for Production, use a database user with plain SELECT grants.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_DiagnosisTitle" xml:space="preserve">

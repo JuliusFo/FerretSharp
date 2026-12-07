@@ -175,7 +175,7 @@
     <value>Dazu Zeilen: über Filter gelesen und gezählt, freie Abfragen, Ausführungspläne und deine SQL-Skripte, die eine einzelne Abfrage sind (Parameter aus ihrem @param-Kopf). Agenten lesen auf einer eigenen Session (ACTION „Agent“) in einem Read-only-Snapshot – nie in deiner Transaktion –, höchstens 500 Zeilen je Antwort; Pläne kommen von der Session des Explorers.</value>
   </data>
   <data name="Agents_RunSelect" xml:space="preserve">
-    <value>Freie Abfragen laufen nie auf Prod und nie mit ausgeblendeten Spalten; sie lesen, was der DB-User lesen darf, auch die V$-Views. Skripte laufen auch auf Prod. Sieht der DB-User einen DB-Link, bleiben freie Abfragen und Skripte aus – ein Link kann nach Prod führen. Eine Funktion in einer Abfrage oder einem Skript läuft mit den Rechten des DB-Users und kann über eine autonome Transaktion schreiben – nimm für Prod einen DB-User mit reinen SELECT-Rechten.</value>
+    <value>Freie Abfragen laufen nie auf Prod und nie mit ausgeblendeten Spalten; sie lesen, was der DB-User lesen darf, auch die V$-Views. Skripte laufen auch auf Prod. Sieht der DB-User einen DB-Link, bleiben freie Abfragen und Skripte aus – ein Link kann nach Prod führen. Es zählen nur Links, die der DB-User sieht: Ein View eines anderen Schemas über dessen eigenen Link liest trotzdem hindurch – das schließt nur ein DB-User aus, der SELECT-Rechte allein auf die Daten für Agenten hat. Eine Funktion in einer Abfrage oder einem Skript läuft mit den Rechten des DB-Users und kann über eine autonome Transaktion schreiben – nimm für Prod einen DB-User mit reinen SELECT-Rechten.</value>
   </data>
   <data name="Agents_DiagnosisTitle" xml:space="preserve">
     <value>Diagnose</value>

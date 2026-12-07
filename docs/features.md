@@ -405,7 +405,7 @@ changes, and a new build is picked up automatically:
   PL/SQL, and asks the model report and the usage of a column in your code – only for connections open in FerretSharp,
   read only. With *Schema and data* it also reads rows: a table through the filter model with filters, sort and columns
   (at most 500 rows), a count, the estimated plan of a query (not where columns are hidden) and – not on Production, not where columns are
-  hidden and not where the database user sees a database link – a plain query of its own (it reads whatever the database user may read, the V$ views too), all on a read-only session of
+  hidden and not where the database user sees a database link (only its own and public links count, a view of another schema over that schema's link is not caught) – a plain query of its own (it reads whatever the database user may read, the V$ views too), all on a read-only session of
   its own, never in your transaction; enum and bool values come as the grid shows them, every
   value and answer has a size limit. Columns you list under *Hidden from agents* (`*.EMAIL`, `CUSTOMER.IBAN`) never
   reach it: reading a table leaves them out, and that connection has no free queries (a view under another name still
