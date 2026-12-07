@@ -95,8 +95,8 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>Rows a count on a workspace session finds (FK counts, references of changed keys); none unless a test says otherwise.</summary>
     public Func<IReadOnlyList<FilterCondition>, long> CountRows { get; set; } = _ => 0;
 
-    /// <summary>The clock of the editing (stuck writes and statements, review 3.44.0, C2).</summary>
-    public FakeTimeProvider Time { get; } = new();
+    /// <summary>The clock of the editing (stuck writes and statements, review 3.44.0, C2); it counts the timers started on it.</summary>
+    public CountingTimeProvider Time { get; } = new();
 
     public InMemorySecretStore Secrets { get; } = new();
 

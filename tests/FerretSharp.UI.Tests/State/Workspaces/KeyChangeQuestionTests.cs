@@ -1,5 +1,6 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Testing;
 using FerretSharp.UI.State;
@@ -253,14 +254,11 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
         var flush = _app.Editing.FlushAsync(workspace);
         await Wait.UntilAsync(() => _app.DetailsHung, "the structure is asked for");
         Assert.False(_app.Editing.IsStuck(workspace.WorkspaceId));
-        for (var i = 0; i < 100 && !flush.IsCompleted; i++)
-        {
-            _app.Time.Advance(TimeSpan.FromSeconds(1)); // in steps: the time limit's timer may start after the first one
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
+        // On once the time limit's timer is set (review 3.75.0, C10: steps of a second with a fixed pause).
+        await Wait.UntilAsync(() => _app.Time.DueTimes.Contains(FkNavigation.CountTimeout), "the count's time limit is set");
+        _app.Time.Advance(FkNavigation.CountTimeout);
 
-        Assert.True(flush.IsCompleted, "The write still waits for the structure."); // fails instead of hanging
-        Assert.False(await flush);
+        Assert.False(await flush.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken)); // fails instead of hanging
         Assert.IsType<FkCount.TimedOut>(Assert.Single(_app.Editing.KeyQuestion!.References).Count);
     }
 
