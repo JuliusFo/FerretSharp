@@ -1,0 +1,263 @@
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Schema;
+using FerretSharp.Core.Settings;
+using FerretSharp.Core.Workspaces;
+using Microsoft.Extensions.Logging;
+
+namespace FerretSharp.UI.State;
+
+/// <summary>
+/// What the shell's controller needs of the component that hosts it: the UI thread and a render. The shell runs on Blazor's
+/// dispatcher; the tests on a queue they work off themselves (<c>TestApp</c>).
+/// </summary>
+public interface IShellHost
+{
+    /// <summary>
+    /// Runs <paramref name="work"/> on the UI thread – at once if called there –, not waited for: an exception is logged and
+    /// shown, a cancel ends quietly (review 3.31.0, A23; review 3.54.0, A18).
+    /// </summary>
+    void Run(Func<Task> work);
+
+    /// <summary>Runs <paramref name="work"/> on the UI thread and waits for it: calls from another thread (the window closing).</summary>
+    Task InvokeAsync(Func<Task> work);
+
+    /// <summary>Renders the shell again; called on the UI thread.</summary>
+    void Render();
+}
+
+/// <summary>
+/// The shell's wiring, out of <c>Shell.razor</c> so the tests run the same (review 3.76.0 structure, A14): editing and
+/// lifecycle of the workspaces, reconnecting by itself and the work after a connect; the open connections followed and the
+/// shell's tabs aligned with their workspaces; the exit guard. Rendering, keys and JS stay with the component.
+/// </summary>
+public sealed class ShellController : IDisposable
+{
+    private readonly ShellState _state;
+    private readonly ConnectionHub _hub;
+    private readonly ConnectionManager _connections;
+    private readonly IShellHost _host;
+    private readonly ExitGuard? _exitGuard;
+    private readonly SchemaAfterConnect? _afterConnect;
+
+    /// <summary>Per open connection: the handler for its connection and workspaces, and the one for its model.</summary>
+    private readonly Dictionary<ConnectionScope, (Action Scope, Action Model)> _subscribed = [];
+
+    /// <summary>Per open connection: whether a C# project is linked ("+ LINQ"), the only model state the shell renders.</summary>
+    private readonly Dictionary<ConnectionScope, bool> _linked = [];
+
+    private bool _started;
+
+    /// <param name="sinceLastVisit">The work after a connect (WP-47); none without it (tests that do not need it).</param>
+    /// <param name="exitGuard">The host's veto on closing the window; none in tests.</param>
+    public ShellController(
+        ShellState state,
+        ConnectionHub hub,
+        ConnectionManager connections,
+        AppSettingsService settings,
+        SqlHistoryStore sqlHistory,
+        ConditionHistoryStore conditionHistory,
+        RecentObjectStore recentObjects,
+        IShellHost host,
+        ILoggerFactory loggers,
+        TimeProvider? time = null,
+        SchemaStateStore? schemaStates = null,
+        Func<bool>? schemaRunRunning = null,
+        SinceLastVisitService? sinceLastVisit = null,
+        ExitGuard? exitGuard = null)
+    {
+        _state = state;
+        _hub = hub;
+        _connections = connections;
+        _host = host;
+        _exitGuard = exitGuard;
+        state.CurrentSettings = () => settings.Current;
+        Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time);
+        Lifecycle = new WorkspaceLifecycle(
+            state, hub, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
+            schemaStates, schemaRunRunning);
+        _afterConnect = sinceLastVisit is null ? null : new SchemaAfterConnect(Lifecycle, sinceLastVisit);
+        Reconnect = new AutoReconnect(state, hub, Editing, settings, Lifecycle.ReconnectInPlaceAsync, host.Run, loggers.CreateLogger<AutoReconnect>(), time);
+    }
+
+    public WorkspaceEditing Editing { get; }
+
+    public WorkspaceLifecycle Lifecycle { get; }
+
+    public AutoReconnect Reconnect { get; }
+
+    /// <summary>
+    /// Follows the services and takes over the connections already open. After the page was loaded anew (WebViewCrashGuard),
+    /// the connections are still open in the singleton hub and report no change: without taking them over the new state had
+    /// no workspace, and "+ SQL" or opening a table did nothing. Call it before the shell's first await: Blazor renders there,
+    /// and the explorer (drawn from <see cref="ConnectionHub.Open"/>) would take clicks without an active workspace. The page
+    /// shows the explorer again, the new state starts on the connections. On a normal start the hub is empty.
+    /// </summary>
+    public void Start()
+    {
+        if (_exitGuard is { } guard)
+        {
+            guard.CanExit = () => Lifecycle.CanExit;
+            guard.RequestExit = () => _host.InvokeAsync(() => Lifecycle.RequestExitAsync(guard.ApproveExit));
+            guard.FinishAll = async commit =>
+            {
+                var finished = false;
+                await _host.InvokeAsync(async () => finished = await Lifecycle.FinishAllAsync(commit));
+                return finished;
+            };
+            guard.PendingChanges = async () =>
+            {
+                var pending = 0;
+                await _host.InvokeAsync(() =>
+                {
+                    pending = Lifecycle.PendingChanges;
+                    return Task.CompletedTask;
+                });
+                return pending;
+            };
+            guard.FlushAll = async () =>
+            {
+                var flushed = false;
+                await _host.InvokeAsync(async () => flushed = await Lifecycle.FlushAllAsync());
+                return flushed;
+            };
+        }
+
+        _state.Dirty += Lifecycle.SaveTabs;
+        _state.ConnectRequested += OnConnectRequested;
+        _connections.Changed += OnConnectionsSaved;
+        _hub.Changed += OnHubChanged;
+        _started = true;
+
+        if (_hub.Current is not null)
+        {
+            _state.ShowExplorer();
+        }
+
+        OnHubChanged();
+    }
+
+    /// <summary>Raised by <see cref="ShellState.Connect"/> from anywhere; the lifecycle asks about open changes first.</summary>
+    private void OnConnectRequested(ConnectionProfile profile) => _host.Run(() => Lifecycle.ConnectAsync(profile));
+
+    /// <summary>Open connections take what applies at once from their saved profile (review of WP-66).</summary>
+    private void OnConnectionsSaved() => _hub.UseSaved(_connections.Profiles);
+
+    private void Run(Action work) => _host.Run(() =>
+    {
+        work();
+        return Task.CompletedTask;
+    });
+
+    /// <summary>
+    /// A connection was opened, closed or shown (WP-24): follow its events, and on a switch let the tabs follow the shown
+    /// connection (the lost banner reads the shown connection's own state).
+    /// </summary>
+    private void OnHubChanged() => Run(() =>
+    {
+        var open = _hub.Open;
+        foreach (var scope in open.Where(s => !_subscribed.ContainsKey(s)))
+        {
+            Action handler = () => OnScopeChanged(scope);
+            Action model = () => OnModelChanged(scope);
+            _subscribed[scope] = (handler, model);
+            _linked[scope] = scope.Models.State.Link is not null;
+            scope.Active.Changed += handler;
+            scope.Workspaces.Changed += handler;
+            // Not every loading step, not the presentation: the shell renders every mounted tab of every workspace
+            // (ADR 0016). The status bar, model page and the views follow model and presentation themselves.
+            scope.Models.Changed += model;
+
+            // It connects in the background and may have reported before this handler was attached.
+            OnScopeChanged(scope);
+        }
+
+        foreach (var (scope, handlers) in _subscribed.Where(e => !open.Contains(e.Key)).ToList())
+        {
+            Unsubscribe(scope, handlers);
+        }
+
+        if (_state.CurrentConnection != _hub.Current?.Id)
+        {
+            _state.ShowConnection(_hub.Current?.Id);
+        }
+
+        _host.Render();
+    });
+
+    private void Unsubscribe(ConnectionScope scope, (Action Scope, Action Model) handlers)
+    {
+        scope.Active.Changed -= handlers.Scope;
+        scope.Workspaces.Changed -= handlers.Scope;
+        scope.Models.Changed -= handlers.Model;
+        Reconnect.Stop(scope);
+        _subscribed.Remove(scope);
+        _linked.Remove(scope);
+    }
+
+    /// <summary>
+    /// The model manager reports every loading step; the shell renders only when a project gets linked or unlinked
+    /// ("+ LINQ", the empty state's text).
+    /// </summary>
+    private void OnModelChanged(ConnectionScope scope) => Run(() =>
+    {
+        var linked = scope.Models.State.Link is not null;
+        if (_linked.TryGetValue(scope, out var before) && before != linked)
+        {
+            _linked[scope] = linked;
+            _host.Render();
+        }
+    });
+
+    /// <summary>A connection (shown or not) connected, failed or its workspaces changed: align its tabs.</summary>
+    private void OnScopeChanged(ConnectionScope scope) => Run(() =>
+    {
+        if (!_hub.Open.Contains(scope))
+        {
+            return; // closed meanwhile
+        }
+
+        _state.ReportConnectionFailure(scope.Id, scope.Lost ?? (object?)(scope.Active.Status == ConnectionStatus.Failed ? scope.Active.Error : null));
+        if (scope.Active.IsConnected && scope.Active.Schema is { } schema && scope.Workspaces.Profile?.Id == scope.Id)
+        {
+            _state.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, schema);
+
+            // Once per connect (WP-47): a schema from the cache is checked, then the changes since the last visit.
+            if (_afterConnect?.Next(scope) is { } afterConnect)
+            {
+                _host.Run(afterConnect);
+            }
+        }
+        else if (_state.AllWorkspaces.Any(w => w.ConnectionId == scope.Id))
+        {
+            _state.ClearWorkspaces(scope.Id);
+        }
+
+        Reconnect.Check(scope); // a loss starts reconnecting by itself, if switched on
+        _host.Render();
+    });
+
+    public void Dispose()
+    {
+        if (_exitGuard is { } guard)
+        {
+            guard.CanExit = null;
+            guard.RequestExit = null;
+            (guard.FinishAll, guard.PendingChanges, guard.FlushAll) = (null, null, null);
+        }
+
+        if (_started)
+        {
+            _state.Dirty -= Lifecycle.SaveTabs;
+            _state.ConnectRequested -= OnConnectRequested;
+            _connections.Changed -= OnConnectionsSaved;
+            _hub.Changed -= OnHubChanged;
+        }
+
+        foreach (var (scope, handlers) in _subscribed.ToList())
+        {
+            Unsubscribe(scope, handlers);
+        }
+
+        Reconnect.Dispose();
+    }
+}
