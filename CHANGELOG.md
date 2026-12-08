@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Installing an update asks first when other FerretSharp windows of the same installation are open – installing ends them. Quitting or installing waits while a rollout or a DDL run of the schema comparison executes.
 - Dates and times in the agents' dock, the SQL history, the model page, the schema comparison and the changes panel follow your language settings; a call's duration reads “1.2 s” instead of “1200 ms”.
 - Releases bundle the .NET 10.0.15 runtime (security release).
+- A written row shows what the database stored – identity, defaults, trigger values, padded `CHAR` – instead of what was typed, and the next write compares with that: an edit back to NULL of a default you never saw is a change again, and a second edit of a `CHAR` value no longer reports a conflict with yourself (R11).
+- A delete, and an update of a table keyed by ROWID, compare the whole row with what you saw before writing: Oracle hands the ROWID of a deleted, committed row on to a new one. The conflict dialog then says the row was deleted or changed and offers “Delete anyway”.
+- On production connections the log and the SQL history keep only the codes of an Oracle error – Oracle 23 writes column values into the message of plain DML errors. The error dialog stays complete.
+- The LINQ console refuses a script that builds a context or a connection of its own, and stops any other context at run time – it would have written past the workspace’s transaction, committed at once.
+- Number input says what Oracle would round (`FLOAT(p)`, negative scale) and takes values of `NUMBER(p,s)` with s > p.
+- Copying rows warns where a value is cut when read (`TIMESTAMP(8/9)`, time zone regions); in a key column it is an error.
 
 ### Fixed
 - A rollout no longer checks a connection again that another pass has just checked; Esc in its confirmation goes back to the list instead of closing it.
@@ -22,9 +28,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - `--MCP` in any case is recognised as the agents' relay and opens no window.
 - A build folder of a project below the linked one no longer makes the project count as out of date.
 - The note after a PL/SQL block ended the transaction counts one row or many; English texts use typographic quotes and apostrophes throughout.
+- A table tab with pending changes no longer closes while a write of its workspace runs – the write had taken them already and the commit took what you had just discarded.
+- A deleted row set back to its start point gets its NULLs back instead of the column defaults.
+- A marked range whose rows are read again must join the loaded ones, else nothing is set or copied – rows committed meanwhile by others no longer shift the values onto other rows.
+- A row of a partitioned table that moves to another partition by an update goes on under its new ROWID.
+- A commit continued after a write problem or a key question commits only the list you confirmed; write problems and key questions wait per workspace.
+- A row redone and edited again no longer blocks the redo of another write.
+- Reconnecting by itself stops when you typed something while the connection was lost; the banner says why. A failed commit says when written rows of a closed tab were discarded.
+- Commit and rollback no longer hold FerretSharp on a connection gone silent.
+- A save in a locked workspace says it is read-only, as a copy or a statement does.
 
 ### Internal
 - The full review of 3.75.0, implemented as R10: favorites and filter presets share one list-file base, one matcher for `*` name patterns, the sort of app statements lives in Core; new tests for the agents' arguments, tools and window proposals, the shell's start (bUnit) and fixes of earlier reviews; unit tests write a hang dump in CI; PL/SQL spike tests covered by tests of FerretSharp's own path were dropped.
+- The deep review of the write path, implemented as R11: the data editor writes through a narrow internal session seam and its error exits have unit tests; the UI tests' fake data editor holds a transaction like the session; races of a flush with a statement or a commit are tested by holding one step instead of by chance; tests covered by others were dropped.
 
 ## [3.75.0] - 2026-12-07
 

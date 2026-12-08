@@ -195,7 +195,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Read-only connections** (default for production) run in `SET TRANSACTION READ ONLY` – Oracle rejects DML. Unlock a
   single workspace on purpose by typing the connection's name.
 - Lock conflicts are detected after a short wait (`SELECT … FOR UPDATE WAIT n`) and shown with the blocking session.
-- Optimistic concurrency check on the changed columns; insert and delete rows; edit CLOBs and BLOBs in a dialog
+- Optimistic concurrency check on the changed columns – and on the whole row for a delete and for tables keyed by ROWID,
+  since Oracle hands the ROWID of a deleted row on to a new one. After a write the row shows what the database stored
+  (identity, defaults, trigger values, padded `CHAR`), and the next check compares with that. Insert and delete rows; edit CLOBs and BLOBs in a dialog
   (text in the code editor with line wrap, JSON/XML coloring and JSON indenting).
 - **Change primary keys** of existing rows like any other value. Before writing, FerretSharp counts the rows that still
   point to the old key – along constraints and relationships without one (by convention, from the C# model) –
@@ -347,7 +349,8 @@ changes, and a new build is picked up automatically:
 - **LINQ console**: paste a query from your code – unknown variables become suggested declarations, your context and
   cancellation token are recognized, and `using` lines at the top are taken along. FerretSharp shows the SQL EF Core
   would send and runs it in the workspace's session,
-  so your uncommitted changes are visible. Completion knows your DbSets, properties, enums and the LINQ/EF methods.
+  so your uncommitted changes are visible. A script that builds a context or connection of its own is refused – it would
+  write past the workspace's transaction. Completion knows your DbSets, properties, enums and the LINQ/EF methods.
 - **Code generation**: the grid's filters as a LINQ `Where`, rows as C# objects or `HasData` seed data – and, DB-first,
   the entity class and its `IEntityTypeConfiguration` for a table the model does not know yet (or the property and
   configuration line for a new column), in the style of your project.
@@ -478,7 +481,7 @@ enter them on the first connect. *⋯ › Export…* (or *Export group…* on a 
 Settings and workspaces live in `%APPDATA%\FerretSharp` (uninstalling keeps them); passwords are stored in the Windows
 Credential Manager, never in files. Caches live in `%LOCALAPPDATA%\FerretSharp\cache`: the schema of each connection as read
 last (production ones too), the C# model and the index of code use; switching off *Show the schema from last time at once* and
-*Changes since your last visit* in the settings stops keeping the schema there. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; the workspace
+*Changes since your last visit* in the settings stops keeping the schema there. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; of an Oracle error both keep only its codes (Oracle 23 puts values into the message); the workspace
 files keep what you work on – SQL text, filter and variable values – like an open document. One FerretSharp runs per data folder: starting it again brings the open window to
 the front.
 

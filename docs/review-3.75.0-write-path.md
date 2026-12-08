@@ -16,7 +16,7 @@ Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = vo
 3. Undo und Redo nehmen genau das zurück bzw. wieder auf, was die Anzeige nennt; UI, Tracker und DB stimmen auch nach Fehler, Abbruch und Teilerfolg überein.
 4. Nichts wird außerhalb der Workspace-Transaktion geschrieben oder committet; eine gesperrte Session schreibt nie.
 
-**Stand:** Entscheidungen des Nutzers am Ende; Umsetzung als R11 (Branch `wp/r11-review-write-path`) läuft.
+**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R11 (Branch `wp/r11-review-write-path`, Protokoll `docs/work-packages/r11-review-write-path.md`), Release mit R10 als 3.76.0. Offen nur A18 (Backlog).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
