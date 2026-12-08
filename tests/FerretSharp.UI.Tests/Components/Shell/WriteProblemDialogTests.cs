@@ -1,4 +1,5 @@
 using Bunit;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Components.Shell;
@@ -23,14 +24,32 @@ public sealed class WriteProblemDialogTests : ComponentTest
 
     private static readonly RowData Row = new(new RowKey.RowId("AAAX"), ["Müller", "Bonn"]);
 
-    private IRenderedComponent<WriteProblemDialog> Conflict(Action<ChangeTracker> change)
+    private IRenderedComponent<WriteProblemDialog> Conflict(Action<ChangeTracker> change) =>
+        Dialog(change, operation => new ConcurrencyConflictException(operation, [new ConcurrencyDifference(1, "Bonn", "Köln")]));
+
+    private IRenderedComponent<WriteProblemDialog> Dialog(Action<ChangeTracker> change, Func<PendingOperation, FlushException> error)
     {
         var tracker = new ChangeTracker(Table);
         change(tracker);
         var operation = Assert.Single(tracker.PendingOperations());
         var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden) { Changes = tracker };
-        var error = new ConcurrencyConflictException(operation, [new ConcurrencyDifference(1, "Bonn", "Köln")]);
-        return Render<WriteProblemDialog>(p => p.Add(d => d.Problem, new FlushProblem(tab.WorkspaceId, tab, error, false, null)));
+        return Render<WriteProblemDialog>(p => p.Add(d => d.Problem, new FlushProblem(tab.WorkspaceId, tab, error(operation), false, null)));
+    }
+
+    /// <summary>
+    /// Review 3.75.0 write path, C10 (M33): Oracle refused the write (a constraint). The dialog says so with Oracle's message,
+    /// and OK is the only answer – there is nothing to retry or overwrite.
+    /// </summary>
+    [Fact]
+    public void A_write_oracle_refused_shows_why_and_offers_only_ok()
+    {
+        var dialog = Dialog(
+            tracker => tracker.SetValue(Row, 0, "Meier"),
+            operation => new WriteFailedException(operation, new DatabaseException("check constraint violated", "ORA-02290")));
+
+        Assert.Equal(GridText.Problem_WriteRefused, dialog.Find("header span").TextContent);
+        Assert.Contains("ORA-02290: check constraint violated", dialog.Find(".dialog-body").TextContent);
+        Assert.Equal([CommonText.Ok], dialog.FindAll("footer button").Select(b => b.TextContent.Trim()));
     }
 
     [Fact]
