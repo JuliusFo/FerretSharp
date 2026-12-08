@@ -142,6 +142,10 @@ internal sealed class LinqConsole
                 ModelHostErrorKind.ConsoleNeedsOptions, Program.Text(ModelHostText.ConsoleNotIntercepted, _contextType.Name)));
         }
 
+        // A design-time factory brings the project's real connection string. The interceptors keep EF from sending, but
+        // GetDbConnection() hands the connection itself to the script or a project method – an extension like Dapper's
+        // would open it past EF (code review R11 #1). With the placeholder no connection of the console reaches a database.
+        context.Database.SetConnectionString(ContextFactory.PlaceholderConnectionString);
         return context;
     }
 

@@ -72,6 +72,12 @@
   <data name="ScriptUsesConnection" xml:space="preserve">
     <value>{0} geht an EF vorbei direkt zur Datenbank; die LINQ-Konsole sendet nichts an eine Datenbank.</value>
   </data>
+  <data name="ScriptHoldsConnection" xml:space="preserve">
+    <value>Das Skript nimmt eine {0} in die Hand: Damit könnte Code an EF vorbei eine Datenbank erreichen. Die LINQ-Konsole sendet nichts an eine Datenbank – frag über ihren Context ab.</value>
+  </data>
+  <data name="ScriptLoadsCode" xml:space="preserve">
+    <value>{0} bringt Code, den die LINQ-Konsole nicht prüft; schreib ihn stattdessen in die Konsole.</value>
+  </data>
   <data name="ScriptForeignContext" xml:space="preserve">
     <value>{0} wollte ohne die Interceptors der Konsole zur Datenbank (ein Context, den das Skript oder das Projekt selbst gebaut hat). Die LINQ-Konsole hat das angehalten, nichts wurde gesendet.</value>
   </data>

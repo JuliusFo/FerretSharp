@@ -38,6 +38,12 @@ public sealed class LinqConsoleOptionsTests
     [InlineData("var options = new DbContextOptionsBuilder<FactoryContext>().Options; return 0;", "DbContextOptionsBuilder")]
     [InlineData("FactoryContext own = new(null!); return 0;", "FactoryContext")]
     [InlineData("var connection = db.Database.GetDbConnection(); connection.Open(); return 0;", "DbConnection.Open")]
+    // A connection as a value: an extension method (Dapper's Execute) would open it past EF (code review R11 #1).
+    [InlineData("return db.Database.GetDbConnection().State.ToString();", "DbConnection")]
+    [InlineData("System.Data.IDbConnection connection = db.Database.GetDbConnection(); return 0;", "DbConnection")]
+    // Code the check would not see.
+    [InlineData("#load \"other.csx\"\nreturn 0;", "#load")]
+    [InlineData("#r \"Other.dll\"\nreturn 0;", "#r")]
     public async Task A_script_that_builds_its_own_way_to_the_database_does_not_run(string code, string named)
     {
         var link = ModelHostTests.FakeEfModelLink("FactoryContext");
@@ -45,12 +51,36 @@ public sealed class LinqConsoleOptionsTests
 
         var result = await console.RunAsync(code, "", Ct);
 
-        var refused = Assert.Single(result.Diagnostics, d => d.Id == "FERRET01");
-        Assert.Equal("error", refused.Severity);
-        Assert.Equal(LinqProtocol.CodeSection, refused.Section);
-        Assert.Contains(named, refused.Message, StringComparison.Ordinal);
+        var refused = result.Diagnostics.Where(d => d.Id == "FERRET01").ToList();
+        Assert.Contains(refused, d => d.Message.Contains(named, StringComparison.Ordinal));
+        Assert.All(refused, d =>
+        {
+            Assert.Equal("error", d.Severity);
+            Assert.Equal(LinqProtocol.CodeSection, d.Section);
+        });
         Assert.Empty(result.Commands);
         Assert.Null(result.Exception);
+    }
+
+    /// <summary>
+    /// The factory brings the project's connection string; a method of the project takes the console's connection as
+    /// Dapper's extensions do – past both checks (code review R11 #1). The console's context carries the placeholder, so
+    /// the connection reaches no database.
+    /// </summary>
+    [Fact]
+    public async Task The_console_s_connection_points_nowhere_also_when_a_factory_brings_a_real_one()
+    {
+        var link = ModelHostTests.FakeEfModelLink("FactoryContext");
+        await using var console = await ModelHostTests.Runner().StartConsoleAsync(link, BuildOutputLocator.Find(link), Ct);
+
+        var result = await console.RunAsync("throw new InvalidOperationException(db.ConnectionStringOf());", "", Ct);
+        var own = await console.RunAsync("return db.Things.ExecuteDelete();", "", Ct);
+
+        Assert.NotNull(result.Exception);
+        Assert.Contains("ferretsharp-model-only", result.Exception, StringComparison.Ordinal);
+        Assert.DoesNotContain("NOWHERE", result.Exception, StringComparison.Ordinal);
+        Assert.Null(own.Exception);
+        Assert.Single(own.Commands);
     }
 
     /// <summary>

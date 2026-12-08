@@ -15,8 +15,11 @@ namespace FerretSharp.ModelHost;
 /// </summary>
 internal static class ContextFactory
 {
-    /// <summary>Never opened: the model is built without a connection.</summary>
-    private const string PlaceholderConnectionString = "Data Source=ferretsharp-model-only;User Id=ferretsharp;Password=none";
+    /// <summary>
+    /// Never opened: the model is built without a connection, and the console's context gets it in place of any connection
+    /// string a design-time factory brings (code review R11 #1).
+    /// </summary>
+    internal const string PlaceholderConnectionString = "Data Source=ferretsharp-model-only;User Id=ferretsharp;Password=none";
 
     private const BindingFlags Constructors = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 

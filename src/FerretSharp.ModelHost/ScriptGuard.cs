@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using FerretSharp.ModelHost.Resources;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -13,19 +14,29 @@ namespace FerretSharp.ModelHost;
 /// <c>ExecuteDelete</c> straight to the project's database, committed, without a workspace and without showing SQL.
 /// Two nets: <see cref="Check"/> refuses such code before the run; <see cref="Guard"/> stops every EF connection and
 /// command of a context without the console's interceptors while it runs (a project method that builds its own
-/// context). A trip wire against habits, not a sandbox: reflection or plain ADO.NET behind the project's own methods
-/// pass both.
+/// context). The console's own context carries a placeholder connection string, so a connection taken from it reaches
+/// no database either (code review R11 #1). A trip wire against habits, not a sandbox: reflection, <c>dynamic</c> or
+/// plain ADO.NET with a connection string of its own behind the project's methods pass the checks.
 /// </summary>
 internal static class ScriptGuard
 {
     internal const string DiagnosticId = "FERRET01";
 
-    /// <summary>Object creations and ADO.NET calls in the script that could reach a database past the console.</summary>
+    /// <summary>
+    /// Object creations, ADO.NET calls and values in the script that could reach a database past the console, and
+    /// <c>#load</c>/<c>#r</c>, which bring code this check does not see.
+    /// </summary>
     public static IEnumerable<Diagnostic> Check(Compilation compilation, SyntaxTree tree)
     {
         var known = new Known(compilation);
         var model = compilation.GetSemanticModel(tree);
-        foreach (var node in tree.GetRoot().DescendantNodes())
+        var root = tree.GetCompilationUnitRoot();
+        foreach (var directive in root.GetLoadDirectives().Concat<DirectiveTriviaSyntax>(root.GetReferenceDirectives()))
+        {
+            yield return Refused(directive, Program.Text(ModelHostText.ScriptLoadsCode, "#" + directive.DirectiveNameToken.Text));
+        }
+
+        foreach (var node in root.DescendantNodes())
         {
             switch (node)
             {
@@ -37,9 +48,24 @@ internal static class ScriptGuard
                     when model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { IsStatic: false } method && known.IsAdo(method.ContainingType):
                     yield return Refused(invocation, Program.Text(ModelHostText.ScriptUsesConnection, method.ContainingType.Name + "." + method.Name));
                     break;
+                case ExpressionSyntax expression when Yields(expression)
+                    && (model.GetTypeInfo(expression).Type ?? model.GetTypeInfo(expression).ConvertedType) is INamedTypeSymbol type && known.IsAdo(type):
+                    // A connection or command as a value (GetDbConnection(), a factory, a property): an extension method
+                    // like Dapper's takes it to the database past both the check above and EF (code review R11 #1).
+                    yield return Refused(expression, Program.Text(ModelHostText.ScriptHoldsConnection, type.Name));
+                    break;
             }
         }
     }
+
+    /// <summary>
+    /// An expression that produces a value – not a plain name (a variable's value was refused where it came from) and
+    /// not the creation of one (refused above).
+    /// </summary>
+    private static bool Yields(ExpressionSyntax expression) =>
+        expression is InvocationExpressionSyntax or MemberAccessExpressionSyntax or ElementAccessExpressionSyntax
+            or ConditionalAccessExpressionSyntax or CastExpressionSyntax or BinaryExpressionSyntax or AwaitExpressionSyntax
+            or ConditionalExpressionSyntax or SwitchExpressionSyntax;
 
     private static Diagnostic Refused(SyntaxNode node, string message) => Diagnostic.Create(
         new DiagnosticDescriptor(DiagnosticId, message, "{0}", "FerretSharp", DiagnosticSeverity.Error, isEnabledByDefault: true),

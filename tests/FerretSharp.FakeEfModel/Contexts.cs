@@ -46,6 +46,15 @@ public static class ThingCleanup
     }
 }
 
+/// <summary>
+/// Takes the connection of a context inside a method of the project, as an extension of Dapper would before opening it
+/// (code review R11 #1): no check before the run sees inside, and EF's diagnostics do not see a connection opened past EF.
+/// </summary>
+public static class ConnectionPeek
+{
+    public static string ConnectionStringOf(this DbContext context) => context.Database.GetDbConnection().ConnectionString;
+}
+
 /// <summary>Configures itself in <c>OnConfiguring</c>; there is no constructor taking options.</summary>
 public class SelfConfiguredContext : DbContext
 {
