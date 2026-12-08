@@ -181,7 +181,7 @@ public sealed partial class ChangeTracker
     /// do not, nor fractions of a second beyond what .NET holds, nor a time zone region (read as a fixed offset). LOBs and
     /// identity columns by default are written here although the grid does not take them typed.
     /// </summary>
-    private static bool ExactlyWritable(ColumnInfo column) =>
+    internal static bool ExactlyWritable(ColumnInfo column) =>
         (OracleTypeMapper.IsEditableType(column) || OracleTypeMapper.IsLob(column))
         && !ColumnCategories.LosesFractionsWhenRead(column)
         && !(ColumnCategories.Of(column) == ColumnCategory.TimestampWithTimeZone && !OracleTypeMapper.IsLocalTimeZone(column));

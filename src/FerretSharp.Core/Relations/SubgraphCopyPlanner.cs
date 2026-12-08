@@ -269,6 +269,15 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
                 continue;
             }
 
+            if (hasValues && !ChangeTracker.ExactlyWritable(column))
+            {
+                // Read as .NET holds it: TIMESTAMP(8/9) loses its last digits, a time zone region becomes a fixed offset
+                // (R11 A6, as setting back refuses it). In a key the row and its children would get another key.
+                var key = source.Details.PrimaryKey.Contains(column.Name) || target.PrimaryKey.Contains(targetColumn.Name);
+                Issue(key ? CopySeverity.Error : CopySeverity.Warning, key ? RelationText.CopyKeyValueCut : RelationText.CopyValueCut,
+                    column.Name, column.DisplayType);
+            }
+
             if (column.DisplayType != targetColumn.DisplayType)
             {
                 Issue(CopySeverity.Warning, RelationText.CopyColumnType, column.Name, column.DisplayType, targetColumn.DisplayType);

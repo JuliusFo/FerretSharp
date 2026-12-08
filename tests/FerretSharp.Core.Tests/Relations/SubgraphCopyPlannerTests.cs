@@ -200,6 +200,33 @@ public class SubgraphCopyPlannerTests
         Assert.Equal([new ColumnMapping(0, 1), new ColumnMapping(1, 0), new ColumnMapping(2, 2)], plan.Tables[2].Columns);
     }
 
+    /// <summary>
+    /// R11 A6: TIMESTAMP(9) arrived as …,123456700 and a time zone region as a fixed offset, unsaid – in a key column the row
+    /// and its children got another key.
+    /// </summary>
+    [Fact]
+    public async Task Values_cut_when_read_are_a_warning_and_in_a_key_an_error()
+    {
+        var source = new MemoryTables();
+        var log = source.Add(Table("PROTOKOLL", ["AM"],
+                Col("AM", "TIMESTAMP(9)", nullable: false) with { Scale = 9 },
+                Col("ZONE", "TIMESTAMP(6) WITH TIME ZONE") with { Scale = 6 },
+                Col("BIS", "TIMESTAMP(6)") with { Scale = 6 }),
+            [new DateTime(2026, 1, 1), new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(1)), new DateTime(2026, 1, 2)]);
+        _target.Add(In(Target, log));
+        var relations = new RelationGraph([]);
+        var graph = await new RowTraversal(source.Data, relations, source.DetailsOf, wholeLobs: true)
+            .CollectAsync(log, [new RowKey.PrimaryKey([new DateTime(2026, 1, 1)])], TraversalPlan.Default(relations, log.Table.Ref), null, Ct);
+
+        var plan = await new SubgraphCopyPlanner("APP", await _target.SchemaAsync(Target), _target.Data).PlanAsync(graph, Ct);
+
+        Assert.Equal(
+        [
+            (CopySeverity.Error, "Die Schlüsselspalte PROTOKOLL.AM (TIMESTAMP(9)) verlöre Stellen einer Sekunde nach der siebten bzw. ihre Zeitzonen-Region: Die Zeilen bekämen einen anderen Schlüssel."),
+            (CopySeverity.Warning, "Die Spalte PROTOKOLL.ZONE (TIMESTAMP(6) WITH TIME ZONE) wird kopiert, wie .NET sie liest: Stellen einer Sekunde nach der siebten bzw. die Zeitzonen-Region (als fester Offset) gehen verloren."),
+        ], plan.Issues.Select(i => (i.Severity, i.Message)));
+    }
+
     [Fact]
     public async Task An_identity_generated_always_cannot_keep_its_key_and_takes_no_other_value()
     {
