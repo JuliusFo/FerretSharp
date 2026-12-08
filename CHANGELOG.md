@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.76.0] - 2026-12-08
+
+### Security
+- Releases bundle the .NET 10.0.16 runtime (security release).
+
 ### Changed
 - Results of the SQL editor and the LINQ console load further rows like a table: a block that takes longer shows a panel with *Cancel*, a sort click or closing the result stops it, and a cancelled load says so in the footer (R12).
 - A schema change (DDL) is refused while a write, a statement or an export runs in its workspace, instead of waiting behind it unseen; a commit is refused while DDL runs, and leaving or reconnecting counts a running DDL as work (R12).
@@ -14,7 +19,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A PL/SQL block that declares an autonomous transaction (also with the name in quotes) is refused before it runs: it commits past the protection, and the transaction id does not show it. The help names the remaining gap (`ROLLBACK TO SAVEPOINT` inside a block).
 - Installing an update asks first when other FerretSharp windows of the same installation are open – installing ends them. Quitting or installing waits while a rollout or a DDL run of the schema comparison executes.
 - Dates and times in the agents' dock, the SQL history, the model page, the schema comparison and the changes panel follow your language settings; a call's duration reads “1.2 s” instead of “1200 ms”.
-- Releases bundle the .NET 10.0.15 runtime (security release).
 - A written row shows what the database stored – identity, defaults, trigger values, padded `CHAR` – instead of what was typed, and the next write compares with that: an edit back to NULL of a default you never saw is a change again, and a second edit of a `CHAR` value no longer reports a conflict with yourself (R11).
 - A delete, and an update of a table keyed by ROWID, compare the whole row with what you saw before writing: Oracle hands the ROWID of a deleted, committed row on to a new one. The conflict dialog then says the row was deleted or changed and offers “Delete anyway”.
 - On production connections the log and the SQL history keep only the codes of an Oracle error – Oracle 23 writes column values into the message of plain DML errors. The error dialog stays complete.

@@ -1,5 +1,5 @@
-# R12 Struktur nach dem Tiefen-Review 3.76.0
-Teil A (A1–A21) und die Fehler aus Teil B des Struktur-Reviews (`docs/review-3.76.0-structure.md`) in **einem** Paket („Wie vorgeschlagen, aber alles in einem Paket.“, Entscheidung des Nutzers, 2026-12-08). Branch `wp/r12-review-structure` mit dem Review-Commit vorne, 2026-12-08, noch ohne Release. Gebaut in einer Session ohne weitere Agenten. Reihenfolge: Teil B, Schreibweg, Shell und Tabs, Grid, Core; Regeln und Doku je Schritt, E2E am Ende. Refactors ohne Verhaltensänderung nebenbei; wo sich etwas sichtbar ändert, steht es unten. Jeder neue Test mit Gegenprobe (Code zurückgedreht bzw. mutiert → rot).
+# R12 Struktur nach dem Tiefen-Review 3.76.0 → Release 3.76.0
+Teil A (A1–A21) und die Fehler aus Teil B des Struktur-Reviews (`docs/review-3.76.0-structure.md`) in **einem** Paket („Wie vorgeschlagen, aber alles in einem Paket.“, Entscheidung des Nutzers, 2026-12-08). Branch `wp/r12-review-structure` mit dem Review-Commit vorne, 2026-12-08. Gebaut in einer Session ohne weitere Agenten. Reihenfolge: Teil B, Schreibweg, Shell und Tabs, Grid, Core; Regeln und Doku je Schritt, E2E am Ende. Refactors ohne Verhaltensänderung nebenbei; wo sich etwas sichtbar ändert, steht es unten. Jeder neue Test mit Gegenprobe (Code zurückgedreht bzw. mutiert → rot).
 
 ## Teil B – Fehler nebenbei
 - **B1:** Ein als Ganzes zurückgenommener Bearbeitungsschritt ließ einen geschriebenen Schlüssel bei der verdrängten Zeile. `Keep` lässt verdrängte Änderungen aus der Schlüsselbuchführung (später `RowIndex`, A12).

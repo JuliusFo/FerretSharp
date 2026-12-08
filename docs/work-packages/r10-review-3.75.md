@@ -1,5 +1,5 @@
-# R10 Fehler, Struktur, Tests und Doku nach dem Gesamt-Review 3.75.0
-Teil A bis D des Gesamt-Reviews (`docs/review-3.75.0.md`) in **einem** Paket und einem Release (Entscheidung 1 des Nutzers, 2026-12-07). Branch `wp/r10-review-3.75` mit dem Review-Commit vorne, 2026-12-07, noch ohne Release. Gebaut in einer Session ohne weitere Agenten. Reihenfolge: reine Verschiebungen, Teil A mit Tests, B, C, D, E2E. Die Entscheidungen des Nutzers stehen im Review.
+# R10 Fehler, Struktur, Tests und Doku nach dem Gesamt-Review 3.75.0 → Release 3.76.0
+Teil A bis D des Gesamt-Reviews (`docs/review-3.75.0.md`) in **einem** Paket und einem Release (Entscheidung 1 des Nutzers, 2026-12-07). Branch `wp/r10-review-3.75` mit dem Review-Commit vorne, 2026-12-07. Gebaut in einer Session ohne weitere Agenten. Reihenfolge: reine Verschiebungen, Teil A mit Tests, B, C, D, E2E. Die Entscheidungen des Nutzers stehen im Review.
 
 ## Verschiebungen
 - `SchemaObjectKind`/`SchemaObjects` aus `Favorites.cs` in eine eigene Datei (B6); tot entfernt: `.rollout-statement`, `TablePicker.Disabled`, `WorkspaceOverview.TabCount`, `MoreMenu.OnAction` (B5).
