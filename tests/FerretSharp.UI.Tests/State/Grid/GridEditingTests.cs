@@ -1,6 +1,7 @@
 using System.Globalization;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Schema;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -158,7 +159,7 @@ public sealed class GridEditingTests
 
         Assert.Null(result.Error);
         Assert.Equal([0, 1], result.Rows.Select(u => u.RowIndex)); // the row not loaded shows the change once it is
-        Assert.Equal([(2, 1)], _grid.Reads);
+        Assert.Equal([(1, 2)], _grid.Reads); // with the loaded row before it: the gap must join it (review 3.75.0 write path, A7)
         Assert.Equal(3, _grid.Changes!.PendingCount);
         Assert.Equal(3, _grid.Queued.Count);
         Assert.Equal("3 Zellen gesetzt.", Assert.Single(_grid.Notices));
@@ -313,11 +314,26 @@ public sealed class GridEditingTests
     }
 
     [Fact]
+    public async Task Marked_cells_whose_gap_no_longer_joins_the_loaded_rows_get_nothing()
+    {
+        _grid.Rows[0] = Row(1, "Peter");
+        _grid.Rows[1] = Row(2, "Paul");
+        _grid.Database[1] = Row(7, "Neu"); // committed in front meanwhile: the database has another row at index 1
+        _grid.Database[2] = Row(2, "Paul");
+
+        var result = await Editing.FillAsync(new GridMarks(0, 2, ["c2"], false), CellFill.Value("X"));
+
+        Assert.Equal(GridText.Marks_Shifted, result.Error);
+        Assert.False(_grid.Changes!.HasChanges);
+    }
+
+    [Fact]
     public async Task Only_changed_rows_still_at_their_index_are_drawn_and_looked_up()
     {
         _grid.Rows[0] = Row(1, "Peter");
         _grid.Rows[1] = Row(2, "Paul");
         _grid.Rows[2] = Row(3, "Mary");
+        _grid.Database[2] = Row(3, "Mary"); // the read joins the range as it was marked
         _grid.Database[3] = Row(4, "Anna");
         _grid.Changes!.Delete(_grid.Rows[1]);
         _grid.DuringRead = () => _grid.Rows[2] = Row(9, "Other"); // sorted while the gap was read
@@ -343,7 +359,7 @@ public sealed class GridEditingTests
 
     private sealed class FakeGrid : IEditableGrid
     {
-        /// <summary>Rows not loaded, by grid index, as a read returns them.</summary>
+        /// <summary>Rows not loaded, by grid index, as a read returns them; a read returns loaded rows (<see cref="Rows"/>) as they are.</summary>
         public Dictionary<int, RowData> Database { get; } = [];
 
         public List<(int Start, int Count)> Reads { get; } = [];
@@ -357,7 +373,7 @@ public sealed class GridEditingTests
         {
             Reads.Add((start, count));
             DuringRead?.Invoke();
-            return Task.FromResult<IReadOnlyList<RowData>?>([.. Enumerable.Range(start, count).Where(Database.ContainsKey).Select(i => Database[i])]);
+            return Task.FromResult<IReadOnlyList<RowData>?>([.. Enumerable.Range(start, count).Select(i => Database.GetValueOrDefault(i) ?? Rows.GetValueOrDefault(i)).OfType<RowData>()]);
         }
 
         public ChangeTracker? Changes { get; set; } = new(Kunden);

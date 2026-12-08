@@ -253,9 +253,10 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
 
         var changes = grid.Changes;
-        if (await CellCopies.RowsAsync(grid.RowAt, grid.ReadRowsAsync, from, to, CancellationToken.None) is not { } rows)
+        var shifted = false;
+        if (await CellCopies.RowsAsync(grid.RowAt, grid.ReadRowsAsync, from, to, () => shifted = true, CancellationToken.None) is not { } rows)
         {
-            return GridFill.Refused(""); // the read said why
+            return GridFill.Refused(shifted ? GridText.Marks_Shifted : ""); // else the read said why
         }
 
         // Reading rows over the VPN takes a moment: a write may have started meanwhile, or the tab dropped or replaced its

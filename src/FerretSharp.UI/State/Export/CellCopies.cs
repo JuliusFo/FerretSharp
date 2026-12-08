@@ -80,10 +80,11 @@ public static class CellCopies
         }
 
         var missing = Missing(grid.RowAt, marks.FromRow, marks.ToRow);
+        void Shifted() => shell.Notify(GridText.Marks_Shifted);
         IReadOnlyList<RowData>? rows;
         if (missing == 0)
         {
-            rows = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, CancellationToken.None);
+            rows = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Shifted, CancellationToken.None);
         }
         else
         {
@@ -97,7 +98,7 @@ public static class CellCopies
                 TextFormat.Format(ShellText.Status_CopyValuesLabel, label), missing, TextFormat.Format(ShellText.Status_CopyValuesTitle, label), grid.WorkspaceId,
                 async (progress, token) =>
                 {
-                    var found = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, token, progress);
+                    var found = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Shifted, token, progress);
                     token.ThrowIfCancellationRequested(); // a cancelled read says null, like a failed one
                     return found;
                 });
@@ -156,12 +157,19 @@ public static class CellCopies
     /// Null if a read failed. A read that returns fewer rows than asked for ends the range there (the result shrank meanwhile).
     /// Also for changing marked cells (WP-59, <see cref="GridEditing"/>), there with the rows as loaded.
     /// </summary>
+    /// <remarks>
+    /// A gap is read in a new query, by position: rows committed or deleted since the loaded ones were read shift it, and a
+    /// value would go to rows behind the range while marked ones stay as they were (review 3.75.0 write path, A7). So each
+    /// read takes the row before the gap and a loaded row after it along; both must be the rows the range has there, or
+    /// the range is refused (<paramref name="shifted"/>, null).
+    /// </remarks>
     /// <param name="rowAt">A loaded row by grid index; null if its block is not loaded.</param>
     /// <param name="read">Reads rows from a grid index on (start, count); null if the read failed or was cancelled.</param>
+    /// <param name="shifted">Called when a gap no longer lines up with the rows around it (then null).</param>
     /// <param name="progress">Rows read so far (not those already loaded).</param>
     internal static async Task<IReadOnlyList<RowData>?> RowsAsync(
         Func<int, RowData?> rowAt, Func<int, int, CancellationToken, Task<IReadOnlyList<RowData>?>> read, int from, int to,
-        CancellationToken cancellationToken, IProgress<long>? progress = null)
+        Action shifted, CancellationToken cancellationToken, IProgress<long>? progress = null)
     {
         long readSoFar = 0;
         var rows = new List<RowData>(to - from + 1);
@@ -180,9 +188,36 @@ public static class CellCopies
                 count++;
             }
 
-            if (await read(i, count, cancellationToken) is not { } block)
+            // The row before: the last one of the range so far, else the loaded one in front of it.
+            var before = rows.Count > 0 ? rows[^1] : i > 0 ? rowAt(i - 1) : null;
+            var after = rowAt(i + count);
+            var start = before is null ? i : i - 1;
+            if (await read(start, count + (before is null ? 0 : 1) + (after is null ? 0 : 1), cancellationToken) is not { } found)
             {
                 return null;
+            }
+
+            var block = found.ToList();
+            if (before is not null)
+            {
+                if (block.Count == 0 || !SameRow(block[0], before))
+                {
+                    shifted();
+                    return null;
+                }
+
+                block.RemoveAt(0);
+            }
+
+            if (after is not null)
+            {
+                if (block.Count <= count || !SameRow(block[count], after))
+                {
+                    shifted();
+                    return null;
+                }
+
+                block.RemoveRange(count, block.Count - count);
             }
 
             rows.AddRange(block);
@@ -198,6 +233,15 @@ public static class CellCopies
 
         return rows;
     }
+
+    /// <summary>
+    /// The same row of the database: by key; rows without one (a view, a result of the SQL editor) by their values, as
+    /// <see cref="RowKey.PrimaryKey"/> compares them (RAW by content).
+    /// </summary>
+    private static bool SameRow(RowData read, RowData loaded) =>
+        read.Key is RowKey.None || loaded.Key is RowKey.None
+            ? new RowKey.PrimaryKey(read.Values) == new RowKey.PrimaryKey(loaded.Values)
+            : read.Key == loaded.Key;
 
     /// <summary>Rows of the range whose block is not loaded.</summary>
     private static int Missing(Func<int, RowData?> rowAt, int from, int to) =>

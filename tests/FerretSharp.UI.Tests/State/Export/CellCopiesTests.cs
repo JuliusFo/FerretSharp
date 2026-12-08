@@ -42,13 +42,14 @@ public sealed class CellCopiesTests
         ? new ExportColumn("Art", 2, Kunden.Columns[2]) { Present = v => v is 2m ? "Gewerbe (2)" : v }
         : new ExportColumn(Kunden.Columns[column].Name, column, Kunden.Columns[column]);
 
-    private MarkedCells Grid(Func<IReadOnlyList<int>, AllColumnValues>? all = null, int pending = 0, int rowsInDatabase = int.MaxValue) => new(
+    /// <param name="added">Rows committed in front of the loaded ones since they were read: the database's row at index i is row i - added.</param>
+    private MarkedCells Grid(Func<IReadOnlyList<int>, AllColumnValues>? all = null, int pending = 0, int rowsInDatabase = int.MaxValue, int added = 0) => new(
         ColumnOf,
         i => _loaded.GetValueOrDefault(i),
         (start, count, _) =>
         {
             _reads.Add((start, count));
-            return Task.FromResult<IReadOnlyList<RowData>?>([.. Enumerable.Range(start, Math.Max(0, Math.Min(count, rowsInDatabase - start))).Select(Row)]);
+            return Task.FromResult<IReadOnlyList<RowData>?>([.. Enumerable.Range(start, Math.Max(0, Math.Min(count, rowsInDatabase - start))).Select(i => Row(i - added))]);
         },
         all,
         _ => pending,
@@ -125,7 +126,7 @@ public sealed class CellCopiesTests
 
         await CopyAsync(Grid(), new GridMarks(498, 1501, ["c0"], false), MarksCopy.Cells);
 
-        Assert.Equal([(500, 1000)], _reads); // one query for the gap, not a block at a time
+        Assert.Equal([(499, 1002)], _reads); // one query for the gap and its loaded neighbours, not a block at a time
         var lines = _copied.Single().Split("\r\n");
         Assert.Equal(1004, lines.Length);
         Assert.Equal(Enumerable.Range(498, 1004).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)), lines);
@@ -136,8 +137,30 @@ public sealed class CellCopiesTests
     {
         await CopyAsync(Grid(), new GridMarks(0, CellCopies.ReadSize + 9, ["c0"], false), MarksCopy.Cells);
 
-        Assert.Equal([(0, CellCopies.ReadSize), (CellCopies.ReadSize, 10)], _reads);
+        Assert.Equal([(0, CellCopies.ReadSize), (CellCopies.ReadSize - 1, 11)], _reads); // the second part checks where the first ended
         Assert.Equal(CellCopies.ReadSize + 10, _copied.Single().Split("\r\n").Length);
+    }
+
+    /// <summary>
+    /// Review 3.75.0 write path, A7: a gap is read in a new query. Rows committed in front meanwhile shift it, and rows of
+    /// the range were taken twice while rows behind it came in. The loaded neighbours are read along and must match.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 0, 2, 6, 9)] // a gap between loaded rows
+    [InlineData(2, 3, 9, -1, -1)] // a gap at the start, before loaded rows
+    [InlineData(2, 0, 4, -1, -1)] // a gap at the end, after loaded rows
+    public async Task A_gap_that_no_longer_lines_up_with_the_loaded_rows_copies_nothing(int added, int loadedFrom, int loadedTo, int alsoFrom, int alsoTo)
+    {
+        Load(loadedFrom, loadedTo);
+        if (alsoFrom >= 0)
+        {
+            Load(alsoFrom, alsoTo);
+        }
+
+        await CopyAsync(Grid(added: added), new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Empty(_copied);
+        Assert.Equal(GridText.Marks_Shifted, _shell.Notice?.Text);
     }
 
     [Fact]
