@@ -63,24 +63,47 @@ public sealed class LinqConsoleOptionsTests
     }
 
     /// <summary>
-    /// The factory brings the project's connection string; a method of the project takes the console's connection as
-    /// Dapper's extensions do – past both checks (code review R11 #1). The console's context carries the placeholder, so
-    /// the connection reaches no database.
+    /// The factory brings the project's connection string or a connection object; a method of the project takes the
+    /// console's connection as Dapper's extensions do (code review R11 #1), or builds one from the options (#6). Both carry
+    /// the placeholder, so nothing reaches a database – and a connection object the project shares is left as it was (#7).
     /// </summary>
-    [Fact]
-    public async Task The_console_s_connection_points_nowhere_also_when_a_factory_brings_a_real_one()
+    [Theory]
+    [InlineData("FactoryContext", "ConnectionStringOf")]
+    [InlineData("FactoryContext", "OptionsConnectionStringOf")]
+    [InlineData("SharedConnectionContext", "ConnectionStringOf")]
+    [InlineData("SharedConnectionContext", "OptionsConnectionStringOf")]
+    public async Task The_console_s_connection_points_nowhere_also_when_a_factory_brings_a_real_one(string context, string peek)
     {
-        var link = ModelHostTests.FakeEfModelLink("FactoryContext");
+        var link = ModelHostTests.FakeEfModelLink(context);
         await using var console = await ModelHostTests.Runner().StartConsoleAsync(link, BuildOutputLocator.Find(link), Ct);
 
-        var result = await console.RunAsync("throw new InvalidOperationException(db.ConnectionStringOf());", "", Ct);
+        var result = await console.RunAsync($"throw new InvalidOperationException(db.{peek}());", "", Ct);
+        var shared = await console.RunAsync("throw new InvalidOperationException(SharedConnectionContextFactory.SharedConnectionString);", "", Ct);
         var own = await console.RunAsync("return db.Things.ExecuteDelete();", "", Ct);
 
         Assert.NotNull(result.Exception);
         Assert.Contains("ferretsharp-model-only", result.Exception, StringComparison.Ordinal);
         Assert.DoesNotContain("NOWHERE", result.Exception, StringComparison.Ordinal);
+        Assert.Contains("NOWHERE", shared.Exception, StringComparison.Ordinal);
         Assert.Null(own.Exception);
         Assert.Single(own.Commands);
+    }
+
+    /// <summary>
+    /// A command as a value only shows the SQL – running it stays refused (code review R11 #8): EF's
+    /// <c>CreateDbCommand</c> is how a script reads the statement with its parameters.
+    /// </summary>
+    [Fact]
+    public async Task A_script_may_read_the_command_ef_would_send()
+    {
+        var link = ModelHostTests.FakeEfModelLink("FactoryContext");
+        await using var console = await ModelHostTests.Runner().StartConsoleAsync(link, BuildOutputLocator.Find(link), Ct);
+
+        var result = await console.RunAsync("return db.Things.Where(t => t.Id > 1).CreateDbCommand().CommandText;", "", Ct);
+
+        Assert.DoesNotContain(result.Diagnostics, d => d.Id == "FERRET01");
+        Assert.Null(result.Exception);
+        Assert.Empty(result.Commands);
     }
 
     /// <summary>

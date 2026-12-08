@@ -51,6 +51,7 @@ internal static class ContextFactory
             }
 
             var rebuilt = new DbContextOptionsBuilder(options);
+            WithPlaceholder(rebuilt);
             configure(rebuilt);
             var constructor = OptionsConstructor(contextType, rebuilt.Options.GetType()) ?? throw ConsoleNeedsOptions(contextType);
             return ((DbContext)constructor.Invoke([rebuilt.Options]), "factory");
@@ -84,6 +85,27 @@ internal static class ContextFactory
 
     private static ModelHostException ConsoleNeedsOptions(Type contextType) => new(new ModelHostError(
         ModelHostErrorKind.ConsoleNeedsOptions, Program.Text(ModelHostText.ConsoleNeedsOptions, contextType.Name)));
+
+    /// <summary>
+    /// The factory's provider settings stay (they shape the SQL), its way to the database does not: the connection string
+    /// becomes the placeholder and a connection object it brings is dropped (code review R11 #6, #7). Changing only the
+    /// context's connection afterwards left the real string readable in the options and wrote onto the factory's shared
+    /// connection object (which throws while it is open).
+    /// </summary>
+    private static void WithPlaceholder(DbContextOptionsBuilder builder)
+    {
+        if (builder.Options.Extensions.OfType<RelationalOptionsExtension>().FirstOrDefault() is not { } relational)
+        {
+            return;
+        }
+
+        var nowhere = relational.WithConnection(null).WithConnectionString(PlaceholderConnectionString);
+
+        // Keyed by the provider's own extension type (OracleOptionsExtension), not by the base class: replace, not add.
+        typeof(IDbContextOptionsBuilderInfrastructure).GetMethod(nameof(IDbContextOptionsBuilderInfrastructure.AddOrUpdateExtension))!
+            .MakeGenericMethod(relational.GetType())
+            .Invoke(builder, [nowhere]);
+    }
 
     /// <summary>
     /// <c>UseOracle</c> of the project's provider, by reflection: FerretSharp does not compile against a particular

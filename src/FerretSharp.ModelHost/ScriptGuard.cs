@@ -49,9 +49,10 @@ internal static class ScriptGuard
                     yield return Refused(invocation, Program.Text(ModelHostText.ScriptUsesConnection, method.ContainingType.Name + "." + method.Name));
                     break;
                 case ExpressionSyntax expression when Yields(expression)
-                    && (model.GetTypeInfo(expression).Type ?? model.GetTypeInfo(expression).ConvertedType) is INamedTypeSymbol type && known.IsAdo(type):
-                    // A connection or command as a value (GetDbConnection(), a factory, a property): an extension method
-                    // like Dapper's takes it to the database past both the check above and EF (code review R11 #1).
+                    && (model.GetTypeInfo(expression).Type ?? model.GetTypeInfo(expression).ConvertedType) is INamedTypeSymbol type && known.IsConnection(type):
+                    // A connection as a value (GetDbConnection(), a factory, a property): an extension method like Dapper's
+                    // takes it to the database past both the check above and EF (code review R11 #1). A command as a value
+                    // stays allowed (CreateDbCommand().CommandText shows the SQL); running it is refused above (#8).
                     yield return Refused(expression, Program.Text(ModelHostText.ScriptHoldsConnection, type.Name));
                     break;
             }
@@ -91,7 +92,11 @@ internal static class ScriptGuard
 
         /// <summary>A connection or command used directly: opening, executing, creating commands.</summary>
         public bool IsAdo(INamedTypeSymbol type) =>
-            Derives(type, _connection) || Derives(type, _command) || Derives(type, _dataSource) || Implements(type, _iConnection) || Implements(type, _iCommand);
+            IsConnection(type) || Derives(type, _command) || Implements(type, _iCommand);
+
+        /// <summary>A way to the database that a script could hand to a method that opens it.</summary>
+        public bool IsConnection(INamedTypeSymbol type) =>
+            Derives(type, _connection) || Derives(type, _dataSource) || Implements(type, _iConnection);
 
         private static bool Derives(INamedTypeSymbol type, INamedTypeSymbol? baseType)
         {

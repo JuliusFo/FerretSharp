@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Oracle.ManagedDataAccess.Client;
 
 namespace FerretSharp.FakeEfModel;
 
@@ -53,6 +55,32 @@ public static class ThingCleanup
 public static class ConnectionPeek
 {
     public static string ConnectionStringOf(this DbContext context) => context.Database.GetDbConnection().ConnectionString;
+
+    /// <summary>What the options hold – a method of the project could build its own connection from it (code review R11 #6).</summary>
+    public static string OptionsConnectionStringOf(this DbContext context) =>
+        context.GetService<IDbContextOptions>().Extensions.OfType<RelationalOptionsExtension>().Single().ConnectionString ?? "(none)";
+}
+
+/// <summary>
+/// Its factory hands over a connection object the project shares (code review R11 #7): the console must not write onto
+/// it – open, it would throw – but drop it from the options.
+/// </summary>
+public class SharedConnectionContext(DbContextOptions<SharedConnectionContext> options) : DbContext(options)
+{
+    public DbSet<Thing> Things => Set<Thing>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().ToTable("THINGS");
+}
+
+public sealed class SharedConnectionContextFactory : IDesignTimeDbContextFactory<SharedConnectionContext>
+{
+    private static readonly OracleConnection Shared = new(Unreachable.ConnectionString);
+
+    /// <summary>The shared object's connection string, as text – a script may not hold the connection itself.</summary>
+    public static string SharedConnectionString => Shared.ConnectionString;
+
+    public SharedConnectionContext CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<SharedConnectionContext>().UseOracle(Shared).Options);
 }
 
 /// <summary>Configures itself in <c>OnConfiguring</c>; there is no constructor taking options.</summary>
