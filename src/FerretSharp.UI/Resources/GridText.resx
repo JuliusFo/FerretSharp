@@ -940,6 +940,10 @@
     <value>Undone: {0} – its tab is closed, so the changes are discarded.</value>
     <comment>{0}: the undone grid write (table and rows)</comment>
   </data>
+  <data name="Editing_RestoredTabClosed" xml:space="preserve">
+    <value>Not in the database: the written changes of {0} – their tab is closed, so they are discarded.</value>
+    <comment>{0}: tables whose tab is closed</comment>
+  </data>
   <data name="Editing_UndoneGrid" xml:space="preserve">
     <value>Undone: {0} – the changes are pending again.</value>
     <comment>{0}: the undone grid write (table and rows)</comment>

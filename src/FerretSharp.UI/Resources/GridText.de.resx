@@ -741,6 +741,9 @@
   <data name="Editing_UndoneGridTabClosed" xml:space="preserve">
     <value>Zurückgenommen: {0} – der Tab ist geschlossen, die Änderungen sind verworfen.</value>
   </data>
+  <data name="Editing_RestoredTabClosed" xml:space="preserve">
+    <value>Nicht in der Datenbank: die geschriebenen Änderungen an {0} – ihr Tab ist geschlossen, sie sind verworfen.</value>
+  </data>
   <data name="Editing_UndoneGrid" xml:space="preserve">
     <value>Zurückgenommen: {0} – die Änderungen sind wieder ausstehend.</value>
   </data>

@@ -386,6 +386,27 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Null(_app.Editing.GridWriteOf(workspace.WorkspaceId, write.Id));
     }
 
+    /// <summary>R11 A15: the writes of a closed tab became pending again on a tracker nobody sees – without a word.</summary>
+    [Fact]
+    public async Task A_commit_oracle_rolled_back_says_the_writes_of_a_closed_tab_are_discarded()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        workspace.Tabs.Remove(tab);
+        _app.OnCommit = () =>
+        {
+            _app.EndTransactions();
+            return Task.FromException(new DatabaseException("ORA-02091: Transaktion zurückgesetzt", "ORA-02091"));
+        };
+
+        Assert.False(await _app.Editing.CommitAsync(workspace));
+
+        Assert.Equal("ORA-02091", _app.Shell.ErrorDetails?.ErrorCode);
+        Assert.StartsWith("Nicht in der Datenbank: die geschriebenen Änderungen an KUNDEN", _app.Shell.Notice?.Text);
+    }
+
     /// <summary>
     /// Review 3.40.0, A6: a connection lost during the COMMIT was taken for a rollback – the changes came back as pending
     /// with nothing said, though the commit may well have arrived (writing again would insert rows twice).
@@ -596,6 +617,26 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
     }
 
+    /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>
+    [Fact]
+    public async Task A_row_redone_and_edited_again_does_not_block_the_redo_of_another_write()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+
+        Assert.True(await _app.Editing.RedoGridAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id)); // row 1
+        tab.Changes.SetValue(Row(1, "Meier"), 1, "Schulz");
+
+        Assert.Null(_app.Editing.RedoBlocker(workspace));
+        Assert.True(await _app.Editing.RedoGridAsync(workspace, Assert.Single(_app.Editing.SummaryOf(workspace).Undone).Id)); // row 2
+    }
+
     [Fact]
     public async Task A_redo_stopped_by_a_problem_stays_redoable()
     {
@@ -617,26 +658,6 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         await _app.Editing.ResolveAsync(ProblemChoice.Cancel);
         editor.FailFlush = null;
-    /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>
-    [Fact]
-    public async Task A_row_redone_and_edited_again_does_not_block_the_redo_of_another_write()
-    {
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var (workspace, tab) = AddTab(scope);
-        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
-        Assert.True(await _app.Editing.FlushAsync(workspace));
-        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
-        Assert.True(await _app.Editing.FlushAsync(workspace));
-        Assert.True(await _app.Editing.UndoLastAsync(workspace));
-        Assert.True(await _app.Editing.UndoLastAsync(workspace));
-
-        Assert.True(await _app.Editing.RedoGridAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id)); // row 1
-        tab.Changes.SetValue(Row(1, "Meier"), 1, "Schulz");
-
-        Assert.Null(_app.Editing.RedoBlocker(workspace));
-        Assert.True(await _app.Editing.RedoGridAsync(workspace, Assert.Single(_app.Editing.SummaryOf(workspace).Undone).Id)); // row 2
-    }
-
         Assert.True(await _app.Editing.RedoGridAsync(workspace, undone.Id));
         Assert.Equal((0, 1), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
         Assert.Equal(undone.Id, Assert.Single(editor.Actions).RedoOf);

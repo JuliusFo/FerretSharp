@@ -548,10 +548,22 @@ public sealed partial class WorkspaceEditing(
     /// <summary>The transaction ended without commit: every write is taken back, newest first, like undo.</summary>
     private void RestorePending(WorkspaceTabs workspace)
     {
+        var closed = new List<string>();
         foreach (var write in History.TakeAll(workspace.WorkspaceId))
         {
             write.Tab.Changes?.UndoFlush(write.Batch);
             shell.RequestTabCommand(write.Tab, TabCommand.Reload);
+            if (!workspace.TableTabs.Contains(write.Tab) && !closed.Contains(write.Tab.Table.DisplayName))
+            {
+                closed.Add(write.Tab.Table.DisplayName);
+            }
+        }
+
+        if (closed.Count > 0)
+        {
+            // Pending again on the tracker of a closed tab: nobody sees them, and they are not in the database (R11 A15, as
+            // undo says it).
+            shell.Notify(TextFormat.Format(GridText.Editing_RestoredTabClosed, string.Join(", ", closed)));
         }
     }
 
