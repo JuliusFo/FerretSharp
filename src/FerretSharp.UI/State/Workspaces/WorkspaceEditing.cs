@@ -44,6 +44,9 @@ public sealed record FlushProblem(Guid WorkspaceId, TableTab Tab, FlushException
 {
     /// <summary>The grid write a redo applied again: resolving continues that redo, not a write of everything pending.</summary>
     public Guid? RedoOf { get; init; }
+
+    /// <summary>The writes the commit's confirmation listed: the commit continues with them (R11 A9), not unchecked.</summary>
+    public IReadOnlyList<WriteAction>? Shown { get; init; }
 }
 
 public enum ProblemChoice
@@ -244,7 +247,7 @@ public sealed partial class WorkspaceEditing(
             throw new RefusedException(GridText.Editing_TransactionGone);
         }
 
-        if (!await FlushCoreAsync(workspace, duringCommit: true))
+        if (!await FlushCoreAsync(workspace, duringCommit: true, shown))
         {
             return false;
         }
@@ -365,7 +368,7 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
-        _ = problem.DuringCommit ? await CommitAsync(workspace) : await FlushAsync(workspace);
+        _ = problem.DuringCommit ? await CommitAsync(workspace, problem.Shown) : await FlushAsync(workspace);
     }
 
     /// <summary>
@@ -443,7 +446,8 @@ public sealed partial class WorkspaceEditing(
         }
     }
 
-    private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, bool duringCommit)
+    /// <param name="shown">The writes a commit's confirmation listed: a problem or key question keeps them for the commit's continuation.</param>
+    private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, bool duringCommit, IReadOnlyList<WriteAction>? shown = null)
     {
         var tabs = workspace.TableTabs.Where(t => t.Changes?.PendingCount > 0).ToList();
         if (tabs.Count == 0)
@@ -457,7 +461,7 @@ public sealed partial class WorkspaceEditing(
         {
             foreach (var tab in tabs)
             {
-                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, duringCommit))
+                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, duringCommit, shown))
                 {
                     return false; // the problem dialog (or the key question) decides; "retry" keeps an "overwrite" chosen before
                 }
@@ -478,10 +482,11 @@ public sealed partial class WorkspaceEditing(
     /// the user (<see cref="KeyQuestion"/>).
     /// </summary>
     private async Task<bool> FlushTabAsync(
-        WorkspaceTabs workspace, IDataEditor editor, TableTab tab, IReadOnlyList<PendingOperation> operations, FlushOptions options, bool duringCommit)
+        WorkspaceTabs workspace, IDataEditor editor, TableTab tab, IReadOnlyList<PendingOperation> operations, FlushOptions options, bool duringCommit,
+        IReadOnlyList<WriteAction>? shown = null)
     {
         var tracker = tab.Changes!;
-        if (await KeyQuestionAsync(workspace, tab, operations, duringCommit, options.RedoOf) is { } question)
+        if (await KeyQuestionAsync(workspace, tab, operations, duringCommit, options.RedoOf, shown) is { } question)
         {
             KeyQuestion = question; // nothing of the tab written; the tab keeps showing its pending changes
             return false;
@@ -519,7 +524,7 @@ public sealed partial class WorkspaceEditing(
                 holders = holders?.Where(h => own is null || h.ClientInfo != own).ToList();
             }
 
-            Problem = new FlushProblem(workspace.WorkspaceId, tab, ex, duringCommit, holders) { RedoOf = options.RedoOf };
+            Problem = new FlushProblem(workspace.WorkspaceId, tab, ex, duringCommit, holders) { RedoOf = options.RedoOf, Shown = shown };
             return false;
         }
         finally

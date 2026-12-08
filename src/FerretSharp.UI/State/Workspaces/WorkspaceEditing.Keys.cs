@@ -27,6 +27,9 @@ public sealed record KeyChangeQuestion(
     /// <summary>The grid write a redo applied again: "write anyway" continues that redo.</summary>
     public Guid? RedoOf { get; init; }
 
+    /// <summary>The writes the commit's confirmation listed: "write anyway" continues the commit with them (R11 A9).</summary>
+    public IReadOnlyList<WriteAction>? Shown { get; init; }
+
     /// <summary>
     /// A relationship counted rows that still point to an old key; false if the question comes only because something could
     /// not be counted or looked at – then the dialog does not claim the key is in use (the user's decision, E2E of
@@ -83,7 +86,7 @@ public sealed partial class WorkspaceEditing
             return;
         }
 
-        _ = question.DuringCommit ? await CommitAsync(workspace) : await FlushAsync(workspace);
+        _ = question.DuringCommit ? await CommitAsync(workspace, question.Shown) : await FlushAsync(workspace);
     }
 
     /// <summary>
@@ -92,7 +95,8 @@ public sealed partial class WorkspaceEditing
     /// session, in its transaction – what was written there already counts.
     /// </summary>
     private async Task<KeyChangeQuestion?> KeyQuestionAsync(
-        WorkspaceTabs workspace, TableTab tab, IReadOnlyList<PendingOperation> operations, bool duringCommit, Guid? redoOf)
+        WorkspaceTabs workspace, TableTab tab, IReadOnlyList<PendingOperation> operations, bool duringCommit, Guid? redoOf,
+        IReadOnlyList<WriteAction>? shown)
     {
         var id = workspace.WorkspaceId;
         var table = tab.Changes!.Table;
@@ -119,6 +123,7 @@ public sealed partial class WorkspaceEditing
             : new KeyChangeQuestion(id, tab, [.. changes.Select(o => o.Change.Id)], references, duringCommit)
             {
                 RedoOf = redoOf,
+                Shown = shown,
                 Unchecked = gap,
                 Confirms = changes.ToDictionary(o => o.Change.Id, o => (IReadOnlyDictionary<int, object?>)new Dictionary<int, object?>(o.Values)),
             };

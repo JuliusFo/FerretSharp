@@ -140,6 +140,34 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// R11 A9: a write problem during a confirmed commit – resolved, the commit went on without the list it was confirmed with,
+    /// and a write that came in while the problem dialog was open was committed unseen.
+    /// </summary>
+    [Fact]
+    public async Task A_commit_continued_after_a_write_problem_still_refuses_writes_it_did_not_show()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        var (workspace, tab) = AddTab(scope);
+        var id = scope.Workspaces.Active!.Id;
+        await scope.Workspaces.UnlockAsync(id, TestContext.Current.CancellationToken);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => editor.LastFlush!.Overwrite?.Contains(operations[0].Change.Id) == true
+            ? null
+            : new ConcurrencyConflictException(operations[0], []);
+        var committed = false;
+        _app.OnCommit = () => { committed = true; return Task.CompletedTask; };
+
+        Assert.False(await _app.Editing.CommitAsync(workspace, _app.Editing.SummaryOf(workspace).Actions));
+        Assert.True(_app.Editing.Problem?.DuringCommit);
+        await scope.Workspaces.ExecuteAsync(id, new QuerySpec("UPDATE kunden SET name = 'b'", []), TestContext.Current.CancellationToken);
+        await _app.Editing.ResolveAsync(ProblemChoice.Overwrite);
+
+        Assert.False(committed);
+        Assert.StartsWith("Nicht committet:", _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>
     /// Review 3.40.0, A1: an UPDATE of the SQL editor waiting for a lock holds the editor but is not in its log yet. A commit
     /// confirmed meanwhile waited for it and committed it unseen; a rollback took it back unseen.
     /// </summary>
