@@ -431,9 +431,9 @@ public sealed partial class WorkspaceEditing(
             {
                 // The session was given up while the COMMIT hung, and it came back after all (review 3.76.0 structure, B11):
                 // the changes are pending again (RestorePending) and in the database. Finish would also clear what was edited
-                // since – say so instead.
-                shell.Notify(GridText.Editing_CommitAfterReset);
-                return false;
+                // since – say so instead, as an error that stays until read (R12 review, 3: a notice can go by unseen, and
+                // writing the changes again would insert the rows twice).
+                throw new DatabaseException(GridText.Editing_CommitAfterReset);
             }
         }
 
@@ -454,7 +454,9 @@ public sealed partial class WorkspaceEditing(
 
         if (run.Stale)
         {
-            return false; // the session was given up meanwhile: what is pending now belongs to the new one (B11)
+            // The session was given up meanwhile: what is pending now belongs to the new one (B11) – say why it stays.
+            shell.Notify(GridText.Editing_RollbackAfterReset);
+            return false;
         }
 
         Finish(workspace);

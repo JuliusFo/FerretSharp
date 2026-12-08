@@ -1011,6 +1011,9 @@
   <data name="Editing_CommitOutcomeUnknown" xml:space="preserve">
     <value>Die Verbindung brach während des Commits ab – ob er angekommen ist, ist offen. Die Änderungen stehen wieder als ausstehend da: Nach dem Neuverbinden erst prüfen, ob sie schon in der Datenbank sind, bevor du sie erneut schreibst (ein INSERT legte die Zeilen sonst doppelt an).</value>
   </data>
+  <data name="Editing_RollbackAfterReset" xml:space="preserve">
+    <value>Die Session wurde während des Rollbacks aufgegeben: Die als ausstehend gezeigten Änderungen gehören zur neuen Session und bleiben. Verwirf sie noch einmal, wenn sie weg sollen.</value>
+  </data>
   <data name="Editing_CommitAfterReset" xml:space="preserve">
     <value>Der Commit der aufgegebenen Session kam doch noch zurück: Er ist durchgegangen. Die wieder als ausstehend gezeigten Änderungen stehen schon in der Datenbank – verwirf sie, statt sie erneut zu schreiben (ein INSERT legte die Zeilen sonst doppelt an).</value>
   </data>

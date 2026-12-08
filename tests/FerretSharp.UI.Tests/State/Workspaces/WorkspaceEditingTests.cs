@@ -888,7 +888,8 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
     /// <summary>
     /// Review 3.76.0 structure, B11: a commit that hung while its session was given up and came back after all cleared every
-    /// tab's changes – also those edited on the new session. It says the commit went through and clears nothing.
+    /// tab's changes – also those edited on the new session. It says the commit went through and clears nothing; as an error
+    /// that stays, not a notice that goes by (R12 review, 3).
     /// </summary>
     [Fact]
     public async Task A_commit_that_comes_back_after_its_session_was_given_up_clears_nothing_edited_since()
@@ -913,7 +914,37 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.False(await hanging);
         Assert.Equal((2, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_CommitAfterReset, _app.Shell.Notice?.Text);
+        Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_CommitAfterReset, _app.Shell.ErrorDetails?.Message);
+    }
+
+    /// <summary>
+    /// B11, R12 review 3: a rollback that hung while its session was given up keeps what is pending now (it belongs to the new
+    /// session) – and says why, instead of leaving "Rollback" without a word.
+    /// </summary>
+    [Fact]
+    public async Task A_rollback_that_comes_back_after_its_session_was_given_up_keeps_the_pending_changes_and_says_so()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldRollback = () =>
+        {
+            reached.SetResult();
+            return held.Task;
+        };
+
+        var hanging = _app.Editing.RollbackAsync(workspace);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace); // the written change is pending again
+        held.SetResult();
+
+        Assert.False(await hanging);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_RollbackAfterReset, _app.Shell.Notice?.Text);
     }
 
     /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>

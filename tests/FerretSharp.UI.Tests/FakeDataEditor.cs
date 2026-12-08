@@ -189,11 +189,19 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         }
     }
 
-    public Task RollbackAsync(CancellationToken cancellationToken)
+    /// <summary>The rollback waits for this before it rolls back (a round trip hanging on the VPN); null at once.</summary>
+    public Func<Task>? HoldRollback { get; set; }
+
+    public async Task RollbackAsync(CancellationToken cancellationToken)
     {
+        if (HoldRollback is { } hold)
+        {
+            await hold();
+        }
+
         if (FailRollback is { } failure)
         {
-            return Task.FromException(failure);
+            throw failure;
         }
 
         lock (_gate)
@@ -201,8 +209,6 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
             _log.Clear();
             _started = null;
         }
-
-        return Task.CompletedTask;
     }
 
     public async Task<WriteAction> ExecuteAsync(QuerySpec statement, CancellationToken cancellationToken)

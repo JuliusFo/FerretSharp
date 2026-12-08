@@ -1284,6 +1284,9 @@
   <data name="Editing_CommitOutcomeUnknown" xml:space="preserve">
     <value>The connection broke while committing – whether the commit arrived is not known. The changes are shown as pending again: after reconnecting, check whether they are already in the database before you write them again (an INSERT would add the rows twice).</value>
   </data>
+  <data name="Editing_RollbackAfterReset" xml:space="preserve">
+    <value>The session was given up while the rollback ran: the changes shown as pending belong to the new session and stay. Discard them again if they should go.</value>
+  </data>
   <data name="Editing_CommitAfterReset" xml:space="preserve">
     <value>The commit of the session given up came back after all: it went through. The changes shown as pending again are already in the database – discard them instead of writing them again (an INSERT would add the rows twice).</value>
   </data>
