@@ -68,8 +68,12 @@
     <value>The LINQ console needs a constructor of {0} that takes DbContextOptions: only then can FerretSharp keep EF away from the database. Without one, a query would run against the database the project configures itself.</value>
     <comment>{0} = DbContext type name</comment>
   </data>
+  <data name="ConsoleSetupFailed" xml:space="preserve">
+    <value>{0} could not be set up for the LINQ console: {1} The console does not run it; nothing was sent.</value>
+    <comment>{0} = DbContext type name, {1} = message of the error, a sentence</comment>
+  </data>
   <data name="ConsoleOwnConnection" xml:space="preserve">
-    <value>{0} brings its own open connection to the database. The LINQ console cannot point it elsewhere and does not run it.</value>
+    <value>{0} brings its own connection to the database. The LINQ console cannot point it elsewhere and does not run it.</value>
     <comment>{0} = DbContext type name</comment>
   </data>
   <data name="ConsoleNotIntercepted" xml:space="preserve">

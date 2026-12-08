@@ -140,6 +140,36 @@ public sealed class LinqConsoleOptionsTests
         Assert.Equal("parameterless", model.Model?.CreatedBy);
     }
 
+    /// <summary>
+    /// A context that sets a connection object of its own in <c>OnConfiguring</c> keeps the interceptors and the
+    /// placeholder in its options, but the object holds the project's string (code review R11 #10). EF writes the
+    /// placeholder onto it while it sets the context up: closed, the console's connection then points nowhere; open, it does
+    /// not take it – refused with a message naming the cause. The stand-in throws as an open ADO.NET connection does.
+    /// </summary>
+    [Fact]
+    public async Task A_context_with_an_open_connection_of_its_own_is_refused_by_the_console()
+    {
+        var link = ModelHostTests.FakeEfModelLink("OwnOpenConnectionContext");
+
+        var failure = await Assert.ThrowsAsync<ClrModelException>(() => ModelHostTests.Runner().StartConsoleAsync(link, BuildOutputLocator.Find(link), Ct));
+
+        Assert.Equal(ModelHostErrorKind.ConsoleNeedsOptions, failure.Kind);
+        Assert.Contains("OwnOpenConnectionContext ließ sich für die LINQ-Konsole nicht einrichten: The connection is open.", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_context_with_a_closed_connection_of_its_own_gets_the_placeholder()
+    {
+        var link = ModelHostTests.FakeEfModelLink("OwnClosedConnectionContext");
+        await using var console = await ModelHostTests.Runner().StartConsoleAsync(link, BuildOutputLocator.Find(link), Ct);
+
+        var result = await console.RunAsync("throw new InvalidOperationException(db.ConnectionStringOf());", "", Ct);
+
+        Assert.NotNull(result.Exception);
+        Assert.Contains("ferretsharp-model-only", result.Exception, StringComparison.Ordinal);
+        Assert.DoesNotContain("NOWHERE", result.Exception, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_model_of_a_factory_context_is_still_read_through_the_factory()
     {

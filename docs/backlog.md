@@ -293,4 +293,5 @@ Nicht planen, bevor die genannte Rückmeldung da ist.
 - C1: Das Flackern von `AppTraceSourceTests` (Cursor verdrängt) ließ sich einzeln nicht nachstellen; der Test liest den Cursor jetzt, solange die App ihre Session hält – im vollen Lauf beobachten.
 
 ## Aus dem Schreibweg-Review 3.75.0 offen (R11)
+- Code-Review R11 (vorher schon da): Eine `DatabaseException`, die an `RunDbAsync` vorbei bis zum `LogError` der Shell durchschlägt, loggt auf Prod den vollen Text – Oracle 23 schreibt Spaltenwerte in die Meldung. Heute kein Weg mit Zeilenwerten; den Shell-Logger wie `RunDbAsync` schwärzen lassen.
 - A18: `RECYCLEBIN` lesen und die Bestätigung eines einfachen `DROP TABLE` danach formulieren (bei `OFF` oder im SYSTEM-Tablespace ist es endgültig); heute nur in `ddl.md` genannt.

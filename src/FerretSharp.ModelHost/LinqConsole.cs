@@ -135,7 +135,22 @@ internal sealed class LinqConsole
     private DbContext Create()
     {
         var context = Program.CreateContext(_contextType, _types, builder => builder.AddInterceptors(_capture, _capture.Connections)).Context;
-        if (!IsIntercepted(context))
+        bool intercepted;
+        try
+        {
+            // The first look at the services sets the context up – OnConfiguring included.
+            intercepted = IsIntercepted(context);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // EF writes the options' connection string – the placeholder – onto a connection object OnConfiguring brings;
+            // an open one does not take it (code review R11 #7, #10). Nothing has run; say what failed.
+            context.Dispose();
+            throw new ModelHostException(new ModelHostError(
+                ModelHostErrorKind.ConsoleNeedsOptions, Program.Text(ModelHostText.ConsoleSetupFailed, _contextType.Name, ex.Message), ex.ToString()));
+        }
+
+        if (!intercepted)
         {
             context.Dispose();
             throw new ModelHostException(new ModelHostError(
@@ -144,23 +159,25 @@ internal sealed class LinqConsole
 
         // The interceptors keep EF from sending, but GetDbConnection() hands the connection itself to the script or a project
         // method – an extension like Dapper's would open it past EF (code review R11 #1). The options already carry the
-        // placeholder (ContextFactory); an OnConfiguring that sets its own connection string anyway is caught here.
-        if (context.Database.GetConnectionString() != ContextFactory.PlaceholderConnectionString)
+        // placeholder (ContextFactory); an OnConfiguring that sets its own connection string anyway is caught here. The
+        // connection itself is checked, not GetConnectionString(): that reads the options, not the object (#10).
+        if (context.Database.GetDbConnection().ConnectionString != ContextFactory.PlaceholderConnectionString)
         {
-            try
+            context.Database.SetConnectionString(ContextFactory.PlaceholderConnectionString);
+            if (context.Database.GetDbConnection().ConnectionString != ContextFactory.PlaceholderConnectionString)
             {
-                context.Database.SetConnectionString(ContextFactory.PlaceholderConnectionString);
-            }
-            catch (InvalidOperationException)
-            {
-                // A connection object opened by the project itself (code review R11 #7): it cannot be pointed elsewhere.
-                context.Dispose();
-                throw new ModelHostException(new ModelHostError(
-                    ModelHostErrorKind.ConsoleNeedsOptions, Program.Text(ModelHostText.ConsoleOwnConnection, _contextType.Name)));
+                throw OwnConnection(context);
             }
         }
 
         return context;
+    }
+
+    private ModelHostException OwnConnection(DbContext context)
+    {
+        context.Dispose();
+        return new ModelHostException(new ModelHostError(
+            ModelHostErrorKind.ConsoleNeedsOptions, Program.Text(ModelHostText.ConsoleOwnConnection, _contextType.Name)));
     }
 
     /// <summary>The context carries both interceptors – it never reaches a database.</summary>

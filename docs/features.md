@@ -349,8 +349,8 @@ changes, and a new build is picked up automatically:
 - **LINQ console**: paste a query from your code – unknown variables become suggested declarations, your context and
   cancellation token are recognized, and `using` lines at the top are taken along. FerretSharp shows the SQL EF Core
   would send and runs it in the workspace's session,
-  so your uncommitted changes are visible. A script that builds a context or connection of its own is refused – it would
-  write past the workspace's transaction. Completion knows your DbSets, properties, enums and the LINQ/EF methods.
+  so your uncommitted changes are visible. A script that builds a context or connection of its own, or takes a connection as a
+  value, is refused – it would write past the workspace's transaction. Completion knows your DbSets, properties, enums and the LINQ/EF methods.
 - **Code generation**: the grid's filters as a LINQ `Where`, rows as C# objects or `HasData` seed data – and, DB-first,
   the entity class and its `IEntityTypeConfiguration` for a table the model does not know yet (or the property and
   configuration line for a new column), in the style of your project.

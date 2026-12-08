@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A written row shows what the database stored – identity, defaults, trigger values, padded `CHAR` – instead of what was typed, and the next write compares with that: an edit back to NULL of a default you never saw is a change again, and a second edit of a `CHAR` value no longer reports a conflict with yourself (R11).
 - A delete, and an update of a table keyed by ROWID, compare the whole row with what you saw before writing: Oracle hands the ROWID of a deleted, committed row on to a new one. The conflict dialog then says the row was deleted or changed and offers “Delete anyway”.
 - On production connections the log and the SQL history keep only the codes of an Oracle error – Oracle 23 writes column values into the message of plain DML errors. The error dialog stays complete.
-- The LINQ console refuses a script that builds a context or a connection of its own, and stops any other context at run time – it would have written past the workspace’s transaction, committed at once.
+- The LINQ console refuses a script that builds a context or a connection of its own, takes a connection as a value or loads code with `#load`/`#r`, and stops any other context at run time – it would have written past the workspace’s transaction, committed at once. The console’s own connection points nowhere, also when your design-time factory brings the real one; reading the SQL of `CreateDbCommand()` still works.
 - Number input says what Oracle would round (`FLOAT(p)`, negative scale) and takes values of `NUMBER(p,s)` with s > p.
 - Copying rows warns where a value is cut when read (`TIMESTAMP(8/9)`, time zone regions); in a key column it is an error.
 
@@ -30,9 +30,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The note after a PL/SQL block ended the transaction counts one row or many; English texts use typographic quotes and apostrophes throughout.
 - A table tab with pending changes no longer closes while a write of its workspace runs – the write had taken them already and the commit took what you had just discarded.
 - A deleted row set back to its start point gets its NULLs back instead of the column defaults.
-- A marked range whose rows are read again must join the loaded ones, else nothing is set or copied – rows committed meanwhile by others no longer shift the values onto other rows.
+- A marked range whose rows are read again must join the loaded ones, else nothing is set or copied – rows committed meanwhile by others no longer shift the values onto other rows. A range with no loaded row in it or next to it is refused: nothing could check what is read.
 - A row of a partitioned table that moves to another partition by an update goes on under its new ROWID.
-- A commit continued after a write problem or a key question commits only the list you confirmed; write problems and key questions wait per workspace.
+- A commit continued after a write problem or a key question commits only the list you confirmed and what its own save wrote before it stopped; write problems and key questions wait per workspace.
 - A row redone and edited again no longer blocks the redo of another write.
 - Reconnecting by itself stops when you typed something while the connection was lost; the banner says why. A failed commit says when written rows of a closed tab were discarded.
 - Commit and rollback no longer hold FerretSharp on a connection gone silent.

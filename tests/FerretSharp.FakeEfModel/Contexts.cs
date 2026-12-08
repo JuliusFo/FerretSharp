@@ -1,3 +1,6 @@
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -81,6 +84,65 @@ public sealed class SharedConnectionContextFactory : IDesignTimeDbContextFactory
 
     public SharedConnectionContext CreateDbContext(string[] args) =>
         new(new DbContextOptionsBuilder<SharedConnectionContext>().UseOracle(Shared).Options);
+}
+
+/// <summary>
+/// Takes the console's options but sets a connection of its own in <c>OnConfiguring</c>, already open (code review R11
+/// #10). It cannot be opened against <see cref="Unreachable"/>, so it only says it is open – the console must refuse
+/// before it would point it elsewhere.
+/// </summary>
+public class OwnOpenConnectionContext(DbContextOptions<OwnOpenConnectionContext> options) : DbContext(options)
+{
+    public DbSet<Thing> Things => Set<Thing>();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseOracle(new OpenConnection());
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().ToTable("THINGS");
+
+    private sealed class OpenConnection : DbConnection
+    {
+        private readonly string _connectionString = Unreachable.ConnectionString;
+
+        /// <summary>Like any ADO.NET connection: an open one does not take a new string.</summary>
+        [AllowNull]
+        public override string ConnectionString
+        {
+            get => _connectionString;
+            set => throw new InvalidOperationException("The connection is open.");
+        }
+
+        public override string Database => "NOWHERE";
+
+        public override string DataSource => "NOWHERE";
+
+        public override string ServerVersion => "19.0";
+
+        public override ConnectionState State => ConnectionState.Open;
+
+        public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+
+        public override void Close() => throw new NotSupportedException();
+
+        public override void Open() => throw new NotSupportedException();
+
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+
+        protected override DbCommand CreateDbCommand() => throw new NotSupportedException();
+    }
+}
+
+/// <summary>
+/// Takes the console's options but sets a closed connection object of its own in <c>OnConfiguring</c> (code review R11
+/// #10): the options then keep the placeholder while the object holds the project's string.
+/// </summary>
+public class OwnClosedConnectionContext(DbContextOptions<OwnClosedConnectionContext> options) : DbContext(options)
+{
+    public DbSet<Thing> Things => Set<Thing>();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+        optionsBuilder.UseOracle(new OracleConnection(Unreachable.ConnectionString));
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().ToTable("THINGS");
 }
 
 /// <summary>Configures itself in <c>OnConfiguring</c>; there is no constructor taking options.</summary>

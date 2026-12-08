@@ -54,8 +54,11 @@
   <data name="ConsoleNeedsOptions" xml:space="preserve">
     <value>Die LINQ-Konsole braucht einen Konstruktor von {0}, der DbContextOptions nimmt: Nur dann kann FerretSharp EF von der Datenbank fernhalten. Ohne ihn liefe eine Abfrage gegen die Datenbank, die das Projekt selbst einstellt.</value>
   </data>
+  <data name="ConsoleSetupFailed" xml:space="preserve">
+    <value>{0} ließ sich für die LINQ-Konsole nicht einrichten: {1} Die Konsole führt ihn nicht aus; gesendet wurde nichts.</value>
+  </data>
   <data name="ConsoleOwnConnection" xml:space="preserve">
-    <value>{0} bringt eine eigene, offene Verbindung zur Datenbank mit. Die LINQ-Konsole kann sie nicht umlenken und führt ihn nicht aus.</value>
+    <value>{0} bringt eine eigene Verbindung zur Datenbank mit. Die LINQ-Konsole kann sie nicht umlenken und führt ihn nicht aus.</value>
   </data>
   <data name="ConsoleNotIntercepted" xml:space="preserve">
     <value>{0} verwendet die Optionen von FerretSharp nicht (es fehlen die Interceptors, die EF von der Datenbank fernhalten). Die LINQ-Konsole führt ihn nicht aus.</value>
