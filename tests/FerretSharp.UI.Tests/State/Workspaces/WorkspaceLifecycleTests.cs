@@ -339,6 +339,7 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         Assert.Null(scope.Workspaces.Find(other));
     }
 
+    /// <summary>The grid writes become pending again; what the history knew of them and of statements goes (review 3.75.0 write path, C12).</summary>
     [Fact]
     public async Task Giving_up_the_session_makes_the_written_changes_pending_again()
     {
@@ -346,10 +347,12 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = _app.AddPendingWork(scope);
         Assert.True(await _app.Editing.FlushAsync(workspace));
+        _app.Editing.NoteStatement(new SqlTab(workspace.WorkspaceId, "SQL 1"), await _app.WriteAsync(scope));
 
         await Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
 
         Assert.Equal((1, 0), (tab.Changes!.PendingCount, tab.Changes.FlushedCount));
+        Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
         Assert.Equal(TextFormat.Format(ShellText.Lifecycle_SessionReset, Lifecycle.WorkspaceName(workspace.WorkspaceId)), _app.Shell.Notice?.Text);
     }
 

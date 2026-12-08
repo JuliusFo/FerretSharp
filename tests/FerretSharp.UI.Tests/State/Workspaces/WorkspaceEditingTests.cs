@@ -533,22 +533,6 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
     }
 
-    [Fact]
-    public async Task A_session_given_up_makes_the_grid_writes_pending_again_and_forgets_their_history()
-    {
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var (workspace, tab) = AddTab(scope);
-        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
-        Assert.True(await _app.Editing.FlushAsync(workspace));
-        var statement = await (await EditorAsync(scope)).ExecuteAsync(new QuerySpec("UPDATE KUNDEN SET NAME = 'x'", []), CancellationToken.None);
-        _app.Editing.NoteStatement(new SqlTab(workspace.WorkspaceId, "SQL 1"), statement);
-
-        _app.Editing.SessionReset(workspace);
-
-        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
-    }
-
     /// <summary>
     /// Review 3.75.0 write path, C7: a flush over two tabs stops at the second. The first stays written, with its history
     /// (undo finds its tab), the second stays pending, and retry writes only the second.
@@ -821,38 +805,14 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(await _app.Editing.RedoGridAsync(workspace, Assert.Single(_app.Editing.SummaryOf(workspace).Undone).Id)); // row 2
     }
 
-    [Fact]
-    public async Task A_redo_stopped_by_a_problem_stays_redoable()
-    {
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var (workspace, tab) = AddTab(scope);
-        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
-        Assert.True(await _app.Editing.FlushAsync(workspace));
-        Assert.True(await _app.Editing.UndoLastAsync(workspace));
-        var undone = Assert.Single(_app.Editing.SummaryOf(workspace).Undone);
-        var editor = await EditorAsync(scope);
-        editor.FailFlush = operations => Locked(operations[0]);
-
-        Assert.False(await _app.Editing.RedoGridAsync(workspace, undone.Id));
-
-        Assert.NotNull(_app.Editing.Problem);
-        Assert.Null(_app.Editing.RedoBlocker(workspace));
-        Assert.NotNull(_app.Editing.History.Undone(workspace.WorkspaceId, undone.Id));
-        Assert.Equal(1, tab.Changes.PendingCount);
-
-        await _app.Editing.ResolveAsync(ProblemChoice.Cancel);
-        editor.FailFlush = null;
-        Assert.True(await _app.Editing.RedoGridAsync(workspace, undone.Id));
-        Assert.Equal((0, 1), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.Equal(undone.Id, Assert.Single(editor.Actions).RedoOf);
-    }
-
     /// <summary>
-    /// WP-85 (code review of `small-pk-edit`): a redo that failed with something other than a write problem was no longer
-    /// taken back – ↷ said "tab closed" though its changes were pending again.
+    /// A redo stopped by a write problem, or failing with another database error (WP-85, code review of `small-pk-edit`: it was
+    /// no longer taken back – ↷ said "tab closed" though its changes were pending again), stays redoable.
     /// </summary>
-    [Fact]
-    public async Task A_redo_that_fails_with_a_database_error_stays_redoable()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_redo_that_fails_stays_redoable(bool writeProblem)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var (workspace, tab) = AddTab(scope);
@@ -861,14 +821,19 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(await _app.Editing.UndoLastAsync(workspace));
         var undone = Assert.Single(_app.Editing.SummaryOf(workspace).Undone);
         var editor = await EditorAsync(scope);
-        editor.FailFlush = _ => new DatabaseException("ORA-00600: interner Fehler", "ORA-00600");
+        editor.FailFlush = operations => writeProblem ? Locked(operations[0]) : new DatabaseException("ORA-00600: interner Fehler", "ORA-00600");
 
         Assert.False(await _app.Editing.RedoGridAsync(workspace, undone.Id));
 
-        Assert.Null(_app.Editing.Problem); // no write problem: the error was shown
+        Assert.Equal(writeProblem, _app.Editing.Problem is not null); // else the error was shown
         Assert.Null(_app.Editing.RedoBlocker(workspace));
         Assert.NotNull(_app.Editing.History.Undone(workspace.WorkspaceId, undone.Id));
         Assert.Equal(1, tab.Changes.PendingCount);
+
+        if (writeProblem)
+        {
+            await _app.Editing.ResolveAsync(ProblemChoice.Cancel);
+        }
 
         editor.FailFlush = null;
         Assert.True(await _app.Editing.RedoGridAsync(workspace, undone.Id));
