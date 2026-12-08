@@ -88,9 +88,10 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
 
     /// <summary>
     /// The plan with the text binds of each statement national where they are compared with a national column
-    /// (<see cref="SqlBinds.FollowColumnsAsync(QuerySpec, SqlStatementInfo, SchemaCache?, CancellationToken)"/>, review 3.76.0
-    /// structure, A3); a plan with a problem as it is.
+    /// (<see cref="SqlBinds.FollowColumnsAsync(QuerySpec, SqlStatementInfo, SchemaCache?, IReadOnlyDictionary{string, ColumnInfo}?, CancellationToken)"/>,
+    /// review 3.76.0 structure, A3); a plan with a problem as it is.
     /// </summary>
+    /// <exception cref="Connections.DatabaseException">A table the plan compares a text bind with could not be read.</exception>
     public Task<SqlScriptPlan> FollowColumnsAsync(SchemaCache? schema, CancellationToken cancellationToken) =>
         FollowColumnsAsync(schema, null, cancellationToken);
 
@@ -116,13 +117,15 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
     }
 
     /// <summary>
-    /// <see cref="FollowColumnsAsync(SchemaCache?, CancellationToken)"/> for a run: a plan that writes waits for the columns
-    /// however long it takes – a text bound in the database character set stores "?" for what it lacks (R12 review, 1); one
-    /// that only reads waits up to <paramref name="limit"/> and then runs as typed, <c>TimedOut</c> says so – only
+    /// <see cref="FollowColumnsAsync(SchemaCache?, CancellationToken)"/> for a run. A plan that writes waits for the columns
+    /// however long it takes – a text bound in the database character set stores "?" for what it lacks (R12 review, 1) –, and
+    /// a table it cannot read throws (R12 review, 10): nothing of it may run. One that only reads waits up to
+    /// <paramref name="limit"/>, or until a table cannot be read, and then runs as typed – <c>AsTyped</c> says so, only
     /// <paramref name="valuesFrom"/> counts then. The schema goes on reading the table, so the next run has its columns.
     /// </summary>
     /// <param name="valuesFrom">The column a bind's value was taken from, for a bind compared with none (R12 review, 2).</param>
-    public async Task<(SqlScriptPlan Plan, bool TimedOut)> FollowColumnsAsync(
+    /// <exception cref="Connections.DatabaseException">The plan writes, and a table it compares a text bind with could not be read.</exception>
+    public async Task<(SqlScriptPlan Plan, bool AsTyped)> FollowColumnsAsync(
         SchemaCache? schema, IReadOnlyDictionary<string, ColumnInfo>? valuesFrom, TimeSpan limit, CancellationToken cancellationToken)
     {
         if (Statements.Any(s => s.Info.Writes))
@@ -136,7 +139,7 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
         {
             return (await FollowColumnsAsync(schema, valuesFrom, timeout.Token), false);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (ex is Connections.DatabaseException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             return (await FollowColumnsAsync(null, valuesFrom, cancellationToken), true);
         }

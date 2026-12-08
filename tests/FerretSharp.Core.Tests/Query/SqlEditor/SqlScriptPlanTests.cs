@@ -223,20 +223,44 @@ public sealed class SqlScriptPlanTests
         var write = SqlScriptPlan.Prepare(Script("UPDATE kunden SET ort = :ort"), variables, writable: true, single: true);
         var limit = TimeSpan.FromMilliseconds(20);
 
-        var (asTyped, timedOut) = await query.FollowColumnsAsync(slow, null, limit, Ct);
+        var (late, lateAsTyped) = await query.FollowColumnsAsync(slow, null, limit, Ct);
         var writing = write.FollowColumnsAsync(slow, null, limit, Ct);
         await Task.Delay(limit * 5, Ct); // well past the limit: the write still waits
         var waited = !writing.IsCompleted;
         answered.SetResult();
-        var (written, writeTimedOut) = await writing;
-        var (known, knownTimedOut) = await query.FollowColumnsAsync(schema, null, limit, Ct);
+        var (written, writeAsTyped) = await writing;
+        var (known, knownAsTyped) = await query.FollowColumnsAsync(schema, null, limit, Ct);
 
-        Assert.True(timedOut);
-        Assert.Same(query, asTyped);
+        Assert.True(lateAsTyped);
+        Assert.Same(query, late);
         Assert.True(waited);
-        Assert.False(writeTimedOut);
+        Assert.False(writeAsTyped);
         Assert.Equal(OracleTypeHint.NVarchar2, Assert.Single(Assert.Single(written.Statements).Query.Parameters).Type);
-        Assert.False(knownTimedOut); // read before: in time
+        Assert.False(knownAsTyped); // read before: in time
         Assert.Equal(OracleTypeHint.NVarchar2, Assert.Single(Assert.Single(known.Statements).Query.Parameters).Type);
+    }
+
+    /// <summary>
+    /// R12 review, 10: a table whose columns could not be read left the binds as typed without a word – a write then bound
+    /// VARCHAR2 to an NVARCHAR2 column. A write throws now, a query runs as typed and says so.
+    /// </summary>
+    [Fact]
+    public async Task A_table_that_cannot_be_read_stops_a_write_and_leaves_a_query_as_typed()
+    {
+        var (_, reader) = await KundenAsync();
+        var broken = new SchemaCache(reader, "APP");
+        await broken.LoadAsync(Ct);
+        reader.GetDetailsAsync(Kunden, Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("insufficient privileges", "ORA-01031"));
+        IReadOnlyList<SqlVariable> variables = [new("ort", SqlVariableType.Text, "Łódź")];
+        var query = SqlScriptPlan.Prepare(Script("SELECT * FROM kunden WHERE ort = :ort"), variables, writable: true, single: true);
+        var write = SqlScriptPlan.Prepare(Script("UPDATE kunden SET ort = :ort"), variables, writable: true, single: true);
+        var limit = TimeSpan.FromMinutes(1);
+
+        var (read, asTyped) = await query.FollowColumnsAsync(broken, null, limit, Ct);
+        var error = await Assert.ThrowsAsync<DatabaseException>(() => write.FollowColumnsAsync(broken, null, limit, Ct));
+
+        Assert.True(asTyped);
+        Assert.Same(query, read);
+        Assert.Equal("ORA-01031", error.ErrorCode);
     }
 }

@@ -123,7 +123,7 @@ public static class SqlBinds
     /// </summary>
     public static async Task<SqlVariable?> SuggestAsync(
         SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken) =>
-        await ColumnOfAsync(info, bind, schema, [], cancellationToken) is { } column ? For(bind, column) : null;
+        await ColumnOfAsync(info, bind, schema, [], strict: false, cancellationToken) is { } column ? For(bind, column) : null;
 
     /// <summary>
     /// <paramref name="query"/> with its text binds in the national character set where <paramref name="info"/> compares them
@@ -133,16 +133,24 @@ public static class SqlBinds
     /// </summary>
     public static Task<QuerySpec> FollowColumnsAsync(
         QuerySpec query, SqlStatementInfo info, SchemaCache? schema, CancellationToken cancellationToken) =>
-        FollowColumnsAsync(query, info, schema, null, cancellationToken);
+        FollowAsync(query, info, schema, null, strict: false, cancellationToken);
 
     /// <summary>
-    /// <see cref="FollowColumnsAsync(QuerySpec, SqlStatementInfo, SchemaCache?, CancellationToken)"/>; a bind compared with no
-    /// known column follows the column its value was taken from, if <paramref name="valuesFrom"/> names one – a script started
-    /// from a cell of an NVARCHAR2 column, whose bind sits in <c>LIKE '%' || :p || '%'</c> (R12 review, 2).
+    /// <see cref="FollowColumnsAsync(QuerySpec, SqlStatementInfo, SchemaCache?, CancellationToken)"/> for the editor's run: a
+    /// bind compared with no known column follows the column its value was taken from, if <paramref name="valuesFrom"/> names
+    /// one – a script started from a cell of an NVARCHAR2 column, whose bind sits in <c>LIKE '%' || :p || '%'</c> (R12 review,
+    /// 2) –, and a table that cannot be read throws instead of leaving its binds as typed (R12 review, 10): the caller decides
+    /// whether that may run.
     /// </summary>
     /// <param name="valuesFrom">The column each of these binds got its value from (any case); null for none.</param>
-    public static async Task<QuerySpec> FollowColumnsAsync(
+    /// <exception cref="Connections.DatabaseException">A table the statement compares a text bind with could not be read.</exception>
+    public static Task<QuerySpec> FollowColumnsAsync(
         QuerySpec query, SqlStatementInfo info, SchemaCache? schema, IReadOnlyDictionary<string, ColumnInfo>? valuesFrom,
+        CancellationToken cancellationToken) =>
+        FollowAsync(query, info, schema, valuesFrom, strict: true, cancellationToken);
+
+    private static async Task<QuerySpec> FollowAsync(
+        QuerySpec query, SqlStatementInfo info, SchemaCache? schema, IReadOnlyDictionary<string, ColumnInfo>? valuesFrom, bool strict,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -157,7 +165,7 @@ public static class SqlBinds
         foreach (var parameter in query.Parameters)
         {
             parameters.Add(IsText(parameter)
-                           && ((schema is null ? null : await ColumnOfAsync(info, parameter.Name, schema, columns, cancellationToken))
+                           && ((schema is null ? null : await ColumnOfAsync(info, parameter.Name, schema, columns, strict, cancellationToken))
                                ?? ValueFrom(valuesFrom, parameter.Name)) is { } column
                            && OracleTypes.IsNational(column.DataType)
                 ? parameter with { Type = parameter.Type == OracleTypeHint.Char ? OracleTypeHint.NChar : OracleTypeHint.NVarchar2 }
@@ -174,10 +182,11 @@ public static class SqlBinds
 
     /// <summary>
     /// The column <paramref name="bind"/> is compared with in <paramref name="info"/>, if the schema knows it; null if unknown
-    /// or its table could not be read. <paramref name="known"/> keeps what was looked up (a list of 1,000 binds, one column).
+    /// or its table could not be read – unless <paramref name="strict"/>, which throws then. <paramref name="known"/> keeps what
+    /// was looked up (a list of 1,000 binds, one column).
     /// </summary>
     private static async Task<ColumnInfo?> ColumnOfAsync(
-        SqlStatementInfo info, string bind, SchemaCache schema, Dictionary<(string?, string), ColumnInfo?> known,
+        SqlStatementInfo info, string bind, SchemaCache schema, Dictionary<(string?, string), ColumnInfo?> known, bool strict,
         CancellationToken cancellationToken)
     {
         if (info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is not { } use)
@@ -190,14 +199,14 @@ public static class SqlBinds
             return found;
         }
 
-        found = await LookUpAsync(info, use, schema, cancellationToken);
+        found = await LookUpAsync(info, use, schema, strict, cancellationToken);
         known[(use.Qualifier, use.Column)] = found;
         return found;
     }
 
-    private static async Task<ColumnInfo?> LookUpAsync(SqlStatementInfo info, SqlBindUse use, SchemaCache schema, CancellationToken cancellationToken)
+    private static async Task<ColumnInfo?> LookUpAsync(
+        SqlStatementInfo info, SqlBindUse use, SchemaCache schema, bool strict, CancellationToken cancellationToken)
     {
-
         var candidates = use.Qualifier is { } qualifier
             ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
             : info.Tables;
@@ -216,7 +225,7 @@ public static class SqlBinds
                     return column;
                 }
             }
-            catch (Connections.DatabaseException)
+            catch (Connections.DatabaseException) when (!strict)
             {
                 return null; // a suggestion, or a bind left as typed
             }
