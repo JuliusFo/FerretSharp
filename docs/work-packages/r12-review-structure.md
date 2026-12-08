@@ -1,0 +1,61 @@
+# R12 Struktur nach dem Tiefen-Review 3.76.0
+Teil A (A1–A21) und die Fehler aus Teil B des Struktur-Reviews (`docs/review-3.76.0-structure.md`) in **einem** Paket („Wie vorgeschlagen, aber alles in einem Paket.“, Entscheidung des Nutzers, 2026-12-08). Branch `wp/r12-review-structure` mit dem Review-Commit vorne, 2026-12-08, noch ohne Release. Gebaut in einer Session ohne weitere Agenten. Reihenfolge: Teil B, Schreibweg, Shell und Tabs, Grid, Core; Regeln und Doku je Schritt, E2E am Ende. Refactors ohne Verhaltensänderung nebenbei; wo sich etwas sichtbar ändert, steht es unten. Jeder neue Test mit Gegenprobe (Code zurückgedreht bzw. mutiert → rot).
+
+## Teil B – Fehler nebenbei
+- **B1:** Ein als Ganzes zurückgenommener Bearbeitungsschritt ließ einen geschriebenen Schlüssel bei der verdrängten Zeile. `Keep` lässt verdrängte Änderungen aus der Schlüsselbuchführung (später `RowIndex`, A12).
+- **B5:** Der Designer öffnet die angelegte Tabelle im eigenen Workspace (`OpenTableIn`), nicht im gerade angezeigten.
+- **B6:** Ein Explorer im Hintergrund markiert die Tabs seiner eigenen Verbindung.
+- **B8:** Die Prod-Bestätigung des Commits nennt die Verbindung des Workspaces, nicht die angezeigte.
+- **B18–B20:** veralteter Kommentar in `grid.js`, doppelte Summary, tote Tab-Klassen.
+- **B21:** kein Fehler – „Rollback“ ist laut `docs/localization.md` Fachbegriff in beiden Sprachen.
+- **B23:** Der Abfrage-Designer zerlegt einen Namen wie die Konvention des C#-Modells in Wörter (`PropertyCode.UpperSnake`: `XMLData` → `XML_DATA`). Das Beispiel „OrderID“ im Review war falsch – beide Regeln geben `ORDER_ID`; der Unterschied zeigt sich nur bei Akronym plus Wort.
+- **B24:** Kommentar, warum Anzeigenamen exakte TIMESTAMP-Schlüssel (> 7 Stellen, Zone) nicht nachschlagen.
+- **B16:** keine Änderung (Frage 7 unten).
+- In den A-Schritten behoben: B2 (A1), B3 und B22 teilweise (A3), B4 (A17), B7 (A4), B9 (A10), B10/B11/B13 (A7), B12 (A6), B14 (A8), B15 (A16), B17 (A15), B19 Teil 2 (A9).
+
+## Schreibweg
+- **A2:** `WriteAttempt` trägt, womit ein angehaltener Schreibvorgang weiterläuft (Workspace, während Commit, Redo, gezeigte Liste); `FlushProblem` und `KeyChangeQuestion` teilen die Basis `WriteHalt`, ein Halt je Workspace, `ContinueAsync` statt zwei Kopien.
+- **A7:** `WorkspaceWrites` je Workspace-Session (Läufe, Überschreiben, bestätigte Schlüssel); `SessionReset` ersetzt das Objekt (Identität statt Epoche). Läufe beginnen über `TryBegin(workspace, WorkKind)` mit **einer** Matrix (Schreiben, Statement, DDL, Export) und bekommen einen `WriteRun` (`Stale`, `Budget`). Behebt B10, B11 (neuer Text „Commit nach Zurücksetzen“), B13.
+  - **Abweichung:** `GridWriteHistory` und die Halte bleiben außerhalb von `WorkspaceWrites` (die History liest man von außen, die Halte brauchen die Reihenfolge über alle Workspaces).
+  - **Sichtbar:** DDL wird abgelehnt, solange im Workspace geschrieben, ein Statement ausgeführt oder exportiert wird (vorher wartete es still am Gate); ein Commit während DDL wird mit „wird geschrieben“ abgelehnt.
+- **A6:** Der Tracker lehnt Bearbeitungen selbst ab, solange sein Workspace schreibt (`WriteGate`, `RefusedException`); vier Texte werden einer. B12: Verwerfen im Konfliktdialog fängt die Ablehnung.
+- **A12:** Die Schlüsselbuchführung des Trackers ist eine eigene Klasse (`RowIndex`) mit einem Test, der einen ganzen Weg geht (verschieben, schreiben, Undo/Redo, zurücksetzen).
+- **A20:** Zeilen, die als ausstehende Änderungen eingelesen werden (Agentenvorschlag, Zurücksetzen aus dem Diff), gehen durch ein Gerüst (`ImportPendingAsync`). **Abweichung:** Die Anzeige des Lesens bleibt beim Aufrufer (Statusleiste bzw. Abbrechen im Diff-Tab) – zusammengelegt hätte sich geändert, was der Nutzer sieht; die Backlog-Zeile „Session trennen“ für diese Lesevorgänge bleibt offen.
+
+## Shell und Tabs
+- **A4 (B7):** Verbinden nimmt immer das gespeicherte Profil (`WorkspaceLifecycle.Saved`), auch nach einem gescheiterten Versuch.
+- **A10 (B9):** Die Tab-Liste eines Workspaces hält ihre Regeln selbst (`WorkspaceTabs`: aktivieren, auswählen, einfügen mit einer Pin-Regel, ersetzen, entfernen, verschieben). **Verbreiterung:** Ein Tab eines nicht aktiven Workspaces wird dort ausgewählt (vorher nichts).
+- **A9 (B19 Teil 2, B21):** Was eine Tab-Art ist (Titel, Icon, Kommandos, Arbeit stoppen, verschwunden), steht in ihrer Klasse; Tab-Leiste, Dialog und Palette fragen dort. **Abweichung:** Tooltip bleibt in der Tab-Leiste, keine Registry für das Wiederherstellen (die Kette ist schon die eine Stelle, ein Test fängt eine vergessene Art).
+- **A8 (B14):** Jeder Öffner nennt seinen Workspace, jedes Ersetzen eines Vorschau-Tabs fragt eine Prüfung (`CanReplace`) – auch `Jump`. **Abweichung:** Zwei Öffner bleiben (`OpenTable` für Klicks, `OpenTableIn` nach einem `await`), beide mit Workspace; der Compiler erzwingt ihn, ein ArchitectureTest ist unnötig.
+- **A14:** Die Verdrahtung der Shell ist eine Klasse (`ShellController`), die die UI-Tests über `TestApp` mitlaufen lassen (`Pump`). `Shell.razor` 993 → 657 Zeilen (mit A18).
+- **A18:** Jede globale Aktion sagt in einer Tabelle, wann sie läuft und was sie tut (`ShellActions`); Seitenleisten über `ToggleSidePage`. **Abweichung:** Der Name bleibt `ShellActions` (Review: `ShellCommands`).
+- **A19:** Eine Einstellungszeile nimmt Beschriftung und Hinweis aus dem Katalog (`SettingsRow`, `SettingsSection`). Falle gefunden: `SettingsPage.s_part` ist statisch, Tests wählen Bereiche per Klick (Regel in `ui-component-tests.md`). Unterzeilen je Gruppe/Verbindung bleiben von Hand.
+- **A23:** Entsperren fragen zeigt erst den Workspace (`WorkspaceLifecycle.RequestUnlock`). Offen bleibt der optionale eine Slot für alle Bestätigungen.
+
+## Grid
+- **A1 (B2, Entscheidung 4):** Das Ergebnis-Grid lädt spätere Blöcke wie das Tabellen-Grid über `GridBridge.Loads`: **Ladepanel nach 400 ms mit Abbrechen**, ein Sortierklick oder Schließen löst ab; abgebrochen zeigt die Fußzeile „abgebrochen“. Fähigkeiten als Flags (`GridOptions.ForTable`/`ForResult`); `GridContractTests` prüft, dass jede Grid-Komponente die Aufrufe ihrer Flags beantwortet.
+- **A5:** Die Zelleditoren starten und schreiben über je eine Funktion (`cellTyping.startKeyOf`, `commitEdit`).
+- **A16 (B15):** Die Fußzeile des Ergebnisses liest den Status des Grids selbst (`ResultPane`); kein `_grid = null` mehr in SQL- und LINQ-Ansicht.
+- **A15 (B16, B17):** `GridFormActions` für beide Grids; Spalten, Startwerte der Editoren (eine Nachschlage-Stelle für gespeicherte und getippte Werte, B17) und Redraw-Mengen als State (`TableGridColumns`, `TableCellEdits`, `GridRedraw`); `GridBase` für das Gemeinsame. **Abweichungen:** Anzeigenamen bleiben je Grid (die Pläne unterscheiden sich), kein `GridPages` (Blöcke und `Loads` in der Basis sind das Gemeinsame), Kontextmenüs und Kopieren bleiben je Grid.
+
+## Core
+- **A3 (B3, B22 teilweise):** National gebunden wird über die verglichene Spalte, nicht über ein Flag der Variable: `SqlBinds.FollowColumnsAsync` nach dem Binden (Editor mit 5 s Grenze, Skripte, Agent); `SqlVariable.National` entfällt (alte Dateien lesen weiter). `BindUses` erkennt Binds in `UPPER`/`LOWER`/`TRIM`/`LTRIM`/`RTRIM`. Bindtypen in `OracleTypes.BindTypeOf`/`TextBindTypeOf`. **Abweichung:** ein Schritt nach `Bind`, nicht darin (`Bind` ist synchron).
+- **A11:** Werte für die Parameter eines Skripts setzt nur `ScriptRun.Prepare` zusammen (Namensabgleich, NULL, Listen; Zellmenü und Agent). **Abweichung:** Der SQL-Editor bleibt, wie er ist (er bekommt die Variablen fertig). Der Agent meldet Ablehnungen vor fehlenden Werten.
+- **A17 (B4):** Datumsbereich und CHAR-Auffüllung von Filtern einmal entschieden (`DateRange.Of`, `FilterSemantics.TrimsPadding`) für SQL und LINQ; das SQL ist byteweise gleich. **Behoben:** „endet mit“ auf einer CHAR-Spalte fand in LINQ keine aufgefüllten Werte (`.TrimEnd()`, Integrationstest gegen EF Core 8). **Abweichung:** `DateRange.Of` statt `FilterDate.Range`.
+- **A21:** Ein Gerüst für Direktivzeilen von Skripten und Audit-Vorlagen (`DirectiveLines`, `LineError`). **Behoben:** Audit-Vorlagen trennen Zeilen jetzt wie Skripte und Editor (auch NEL, LS, FF, PS) – Fehlerzeilen nennen die Zeile, die der Editor zeigt.
+- **A13 (vollständig, Frage 5):** `ProjectStyle` liest einmal, wie das Projekt schreibt (`?` an Referenztypen, Namenskonvention, `global using`, `[Column]` je Entity). `EntityCodeChanges` liest Attribute und Konfigurationsaufrufe einer Property einmal als Facetten; `Follow` entscheidet je Facette einmal und ersetzt `Adjust` und `Retype` samt ihrer Flags. Neue Tests: NULL-Änderung auf einem zu kleinen `int`, Hinweis bei einer Länge, die nichts konfiguriert. **Kleine Abweichung:** „Typ ersetzt“ steht in den Hinweisen jetzt vor denen zu Speichertyp und Zahlen. File-scoped Namespaces bleiben in `NewEntityCode.Place` (je Ordner).
+
+## Regeln
+Mit der Umsetzung gestrichen oder gekürzt (Teil D des Reviews): R1, R3, R4 (bis auf `CanReplace`), R5 (Teil), R7, R16, R17, R19–R21, R23, R24, R27, R29, `code-edit.md` (eine Spanne, Retype/Adjust → Facetten, `ProjectStyle`), `ui-grid.md:16`. Neu: `tests.md` (`TestApp.Pump`), `ui-component-tests.md` (statischer Bereich der Einstellungsseite), `app-host.md` (Start statt `OnInitializedAsync`).
+
+## Fragen (ohne ausdrückliche Antwort, einfachste Variante gebaut)
+- **Frage 5 (A13):** ganz umgesetzt (Facetten-Sicht und `ProjectStyle`).
+- **Frage 6 (A20):** Das Gerüst nimmt die Zeitgrenze als Parameter (Agent 30 s); das Zurücksetzen aus dem Diff bleibt ohne.
+- **Frage 7 (B16):** Beide Grids behalten ihr Verhalten beim Öffnen des Formulars (Tabelle ohne, Ergebnis mit Auswahl der Zeile).
+- **Frage 8:** Die If-Kette in `Shell.razor` bleibt (kein `DynamicComponent`); die Messskripte kommen nicht ins Repo.
+
+## Offen
+- A22, A24–A30: kein Schritt hat ihren Bereich berührt (A23 umgesetzt ohne den optionalen Slot).
+- B22 Rest (`TableDesign`, `DesignColumn`, `OracleDataAccess`, `OracleTypeMapper`): kein Fehlverhalten, nicht angefasst.
+- Backlog „Session trennen“ für die Lesevorgänge von A20.
+- Nicht abgedeckt (defensiv): ein zweites „Schreiben“ der Code-Änderung, dessen Typ schon ersetzt ist.

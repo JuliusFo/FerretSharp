@@ -18,7 +18,7 @@ Jeder Agent hat zuerst seinen Bereich kartiert (Anhang B) und erst dann Vorschl�
 
 Nicht gesucht: Aufteilen nur wegen der Zeilenzahl, Frameworks und Muster, die `CLAUDE.md` §3 ausschließt, Änderungen an den Invarianten aus §2, Umbenennungen ohne Nutzen.
 
-**Stand:** Entscheidungen des Nutzers am Ende (vor Anhang A); Umsetzung als R12 (Branch `wp/r12-review-structure`, Protokoll `docs/work-packages/r12-review-structure.md`), in Arbeit.
+**Stand:** Entscheidungen des Nutzers am Ende (vor Anhang A); Umsetzung als R12 (Branch `wp/r12-review-structure`, Protokoll `docs/work-packages/r12-review-structure.md`), noch ohne Release. Umgesetzt: Teil B und A1–A21 sowie A23 (ohne den optionalen Slot); offen A22, A24–A30 (kein Schritt berührte den Bereich) und der Rest von B22.
 
 ## Ergebnis in Kürze
 
