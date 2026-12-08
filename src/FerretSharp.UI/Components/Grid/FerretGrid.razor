@@ -136,8 +136,9 @@
         _displayVersion = DisplayColumns.Version;
         _presentationWatch = new PresentationWatch(Presentations);
         _presentation = Presentations.For(Details);
-        _shownColumns = ShownColumns(Enumerable.Range(0, Details.Columns.Count).Select(ColumnMeta).ToList());
-        var columns = ColumnPinning.DisplayOrder(Details, Tab.PinnedColumns).Select(ColumnMeta).ToList();
+        var meta = Columns;
+        _shownColumns = ShownColumns(meta.All());
+        var columns = meta.InDisplayOrder();
         var sorts = GridSorts(Tab.Sorts);
 
         // Closed while grid.js loaded or the grid was created (closing the tab, switching connections): nothing to show.
@@ -160,41 +161,9 @@
 
     private int? HeaderHeight => _header.HeightWith(Presentation.ShowsClrNames);
 
-    /// <summary>What grid.js needs to know about a column (header, editing, member list).</summary>
-    private GridColumn ColumnMeta(int i)
-    {
-        var c = Details.Columns[i];
-        var category = ColumnCategories.Of(c);
-        var label = Presentation.LabelOf(i);
-        var values = Presentation.ValuesOf(i);
-        var (fk, fkModel) = ForeignKeyBadges.Of(Active.Schema?.LinksOf(Details.Table.Ref) ?? [], c.Name);
-        var lob = OracleTypeMapper.IsLob(c);
-        var named = Names.Shows(i);
-        return new GridColumn(ColumnId(i), c.Name, label.Name, _header.TextOf(c), category.ToString(), c.Nullable)
-        {
-            TypeLine = _header.TypeLine,
-            TypeHint = _header.HintOf(c),
-            Alternate = label.AlternateName,
-            ClrType = label.ClrType,
-            ClrLine = Presentation.ShowsClrNames,
-            Pk = Details.PrimaryKey.Contains(c.Name),
-            Fk = fk,
-            FkModel = fkModel,
-            DisplayBadge = GridColumn.DisplayBadgeOf(Details, DisplayColumns.Current().Columns, i),
-            Numeric = category == ColumnCategory.Number && values is null && !named,
-            Named = named,
-            Sortable = ColumnCategories.IsSortable(category),
-            Pinned = ColumnPinning.IsPinned(Details, Tab.PinnedColumns, c.Name),
-            Comment = c.Comment,
-            // LOBs are not edited in the cell: they open the LOB editor (also to read them whole on a locked workspace).
-            Editable = !lob && OracleTypeMapper.NotEditableReason(Details, c) is null,
-            Lob = lob,
-            Multiline = category == ColumnCategory.Text && (c.Length ?? 0) > 200,
-            Options = values?.Options,
-            Flags = values?.Flags is not null,
-            UnknownText = values?.UnknownText,
-        };
-    }
+    /// <summary>What grid.js needs to know about the columns (header, editing, member list).</summary>
+    private TableGridColumns Columns => new(Details, Presentation, _header, [.. Active.Schema?.LinksOf(Details.Table.Ref) ?? []], Names,
+        DisplayColumns.Current().Columns, Tab.PinnedColumns);
 
     /// <summary>
     /// The C# model was loaded (or unlinked) or the name setting changed: relabel the columns in place and redraw the
@@ -232,7 +201,7 @@
     /// </summary>
     private async Task UpdateColumnsAsync()
     {
-        var columns = Enumerable.Range(0, Details.Columns.Count).Select(ColumnMeta).ToList();
+        var columns = Columns.All();
         // A new build reloads the whole model; most tables read exactly as before – their rows are not fetched again.
         var shown = ShownColumns(columns);
         if (shown == _shownColumns)
@@ -354,10 +323,7 @@
 
     async Task IAuditChangesGrid.RedrawAsync(IReadOnlySet<RowKey> keys)
     {
-        var updates = _blocks.All()
-            .Where(r => keys.Contains(r.Row.Key))
-            .Select(r => new GridRowUpdate(r.Index, GridRow(r.Row)))
-            .ToList();
+        var updates = GridRedraw.Where(_blocks, r => keys.Contains(r.Key), GridRow);
         if (updates.Count > 0)
         {
             await _grid.CallAsync("updateRows", updates);
@@ -384,7 +350,7 @@
     /// </summary>
     public async Task RelabelAsync()
     {
-        var columns = Enumerable.Range(0, Details.Columns.Count).Select(ColumnMeta).ToList();
+        var columns = Columns.All();
         var shown = ShownColumns(columns);
         if (shown != _shownColumns && _grid.IsCreated)
         {
@@ -410,10 +376,7 @@
     /// <summary>Redraws the held rows (and new rows) whose values <paramref name="touches"/> selects (names arrived for them).</summary>
     public async Task RedrawAsync(Func<IReadOnlyList<object?>, bool> touches)
     {
-        var updates = _blocks.All()
-            .Where(r => touches(ValuesOf(r.Row)))
-            .Select(r => new GridRowUpdate(r.Index, GridRow(r.Row)))
-            .ToList();
+        var updates = GridRedraw.Where(_blocks, r => touches(ValuesOf(r)), GridRow);
         if (updates.Count > 0)
         {
             await _grid.CallAsync("updateRows", updates);
@@ -430,9 +393,6 @@
         }
     }
 
-    /// <summary>Rows sent to grid.js per call when every held row is redrawn (up to 40 blocks).</summary>
-    private const int RedrawBatch = 1000;
-
     /// <summary>Redraws every held row (the links changed: names come or go).</summary>
     public async Task RedrawAllAsync()
     {
@@ -441,9 +401,9 @@
             return;
         }
 
-        foreach (var batch in _blocks.All().Chunk(RedrawBatch))
+        foreach (var batch in GridRedraw.All(_blocks, GridRow))
         {
-            await _grid.CallAsync("updateRows", batch.Select(r => new GridRowUpdate(r.Index, GridRow(r.Row))).ToList());
+            await _grid.CallAsync("updateRows", batch);
         }
 
         await UpdateNewRowsAsync();
@@ -635,35 +595,19 @@
 
     private RowChange? NewRow(string? newId) => GridRows.NewRow(Tab.Changes, newId);
 
+    /// <summary>The values the cell editors start from and check.</summary>
+    private TableCellEdits Edits => new(Details, Presentation, _blocks, Tab.Changes);
+
     /// <summary>Full value of a cell for the editor (pending value if any); null if it cannot be edited.</summary>
     [JSInvokable]
-    public string? GetEditText(int rowIndex, string? newId, string colId) => Guard(() => EditTextOf(rowIndex, newId, colId), null);
-
-    private string? EditTextOf(int rowIndex, string? newId, string colId)
-    {
-        var column = ColumnIndex(colId);
-        if (NewRow(newId) is { } added)
-        {
-            return EditText(column, added.ValueOf(column));
-        }
-
-        return _blocks.At(rowIndex) is { } row
-            ? EditText(column, Tab.Changes?.Find(row.Key)?.ValueOf(column) ?? row.Values[column])
-            : null;
-    }
+    public string? GetEditText(int rowIndex, string? newId, string colId) => Guard(() => Edits.EditText(rowIndex, newId, ColumnIndex(colId)), null);
 
     /// <summary>
     /// The flags editor of a cell (flags enum stored as its number): which boxes there are and which are ticked comes from
     /// .NET, grid.js only shows them and adds up the ticked values. Null if the cell cannot be edited.
     /// </summary>
     [JSInvokable]
-    public FlagsEdit? GetFlagsEdit(int rowIndex, string? newId, string colId) => Guard(() =>
-    {
-        var column = ColumnIndex(colId);
-        return EditTextOf(rowIndex, newId, colId) is { } text
-            ? Presentation.ValuesOf(column)?.FlagsEditOf(text, nullAllowed: Details.Columns[column].Nullable || newId is not null)
-            : null;
-    }, null);
+    public FlagsEdit? GetFlagsEdit(int rowIndex, string? newId, string colId) => Guard(() => Edits.FlagsEdit(rowIndex, newId, ColumnIndex(colId)), null);
 
     /// <summary>
     /// The flags editor for a value typed as digits (the sum): the boxes it ticks and the bits no member stands for as a
@@ -671,35 +615,13 @@
     /// Null if the cell cannot be edited.
     /// </summary>
     [JSInvokable]
-    public FlagsEdit? GetFlagsEditOf(int rowIndex, string? newId, string colId, string text) => Guard(() =>
-    {
-        var column = ColumnIndex(colId);
-        return EditTextOf(rowIndex, newId, colId) is not null
-            ? Presentation.ValuesOf(column)?.FlagsEditOf(text, nullAllowed: Details.Columns[column].Nullable || newId is not null)
-            : null;
-    }, null);
-
-    /// <summary>The edit text; for enum and bool columns the member's database value as the member list has it.</summary>
-    private string EditText(int column, object? value) =>
-        Presentation.ValuesOf(column)?.OptionOf(value) is { } option
-            ? option.Value
-            : OracleTypeMapper.EditText(Details.Columns[column], value);
+    public FlagsEdit? GetFlagsEditOf(int rowIndex, string? newId, string colId, string text) =>
+        Guard(() => Edits.FlagsEdit(rowIndex, newId, ColumnIndex(colId), text), null);
 
     /// <summary>Enter in the editor: the message if the text cannot be taken; the editor then stays open.</summary>
     [JSInvokable]
-    public string? ValidateEdit(int rowIndex, string? newId, string colId, string text) => Guard(() =>
-    {
-        var column = Details.Columns[ColumnIndex(colId)];
-        if (NewRow(newId) is not null)
-        {
-            // Empty stays allowed while filling a new row (see ChangeTracker.SetValue).
-            return string.IsNullOrEmpty(text) ? null : OracleTypeMapper.Parse(column, text).Error;
-        }
-
-        return _blocks.At(rowIndex) is null
-            ? RowNotLoaded
-            : OracleTypeMapper.Parse(column, text).Error;
-    }, CommonText.UnexpectedError);
+    public string? ValidateEdit(int rowIndex, string? newId, string colId, string text) =>
+        Guard(() => Edits.Validate(rowIndex, newId, ColumnIndex(colId), text, RowNotLoaded), CommonText.UnexpectedError);
 
     /// <summary>The user finished editing a cell: check the text in .NET and keep it as a pending change.</summary>
     [JSInvokable]
@@ -856,15 +778,7 @@
     /// <summary>Redraws the rows of changes made outside the grid's own edits (edit history, change overview).</summary>
     public async Task RedrawAsync(IReadOnlyList<RowChange> changes)
     {
-        var updates = changes
-            .Where(c => c is not { IsNew: true, IsInserted: false })
-            .Select(c => IndexOf(c.Key))
-            .OfType<int>()
-            .Distinct()
-            .Select(i => (Index: i, Row: _blocks.At(i)))
-            .Where(r => r.Row is not null)
-            .Select(r => new GridRowUpdate(r.Index, GridRow(r.Row!)))
-            .ToList();
+        var updates = GridRedraw.OfChanges(_blocks, changes, GridRow);
         if (updates.Count > 0)
         {
             await _grid.CallAsync("updateRows", updates);

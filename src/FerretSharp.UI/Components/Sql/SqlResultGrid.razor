@@ -411,10 +411,7 @@
     private async Task RedrawAsync(Func<IReadOnlyList<object?>, bool> touches)
     {
         var (presentation, names) = (_presentation, Names);
-        var updates = _blocks.All()
-            .Where(r => touches(r.Row.Values))
-            .Select(r => new GridRowUpdate(r.Index, presentation.Row(r.Row.Values, names)))
-            .ToList();
+        var updates = GridRedraw.Where(_blocks, r => touches(r.Values), r => presentation.Row(r.Values, names));
         if (updates.Count > 0)
         {
             await _grid.CallAsync("updateRows", updates);
