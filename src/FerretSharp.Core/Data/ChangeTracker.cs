@@ -1044,6 +1044,19 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>A write, its undo, commit or rollback: the pending state the history describes is gone.</summary>
     private void ForgetEdits() => _edits.Clear();
 
+    /// <summary>
+    /// Only the rows of <paramref name="undone"/> – the writes of the tab still taken back – wait as undone (R11 A12): a row
+    /// redone since and edited again no longer blocks the redo of another write.
+    /// </summary>
+    public void KeepAsUndone(IEnumerable<FlushBatch> undone)
+    {
+        var rows = undone.SelectMany(b => b.Items).Select(i => i.Change).ToHashSet();
+        foreach (var change in _asUndone.Keys.Where(c => !rows.Contains(c)).ToList())
+        {
+            _asUndone.Remove(change);
+        }
+    }
+
     private void RefreshAsUndone()
     {
         foreach (var change in _asUndone.Keys.ToList())
