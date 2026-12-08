@@ -205,6 +205,26 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         Assert.Null(_reconnect.RunOf(test));
     }
 
+    /// <summary>R11 A14: changes typed while a write held the session were dropped by the reconnect after it, unasked.</summary>
+    [Fact]
+    public async Task Work_typed_while_holding_keeps_the_connection_lost()
+    {
+        await SwitchOnAsync();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var running = _app.Editing.StatementRunning(test.Workspaces.Active!.Id);
+        var before = _app.OpenAttempts;
+        await LoseAsync(test);
+        Assert.Equal(ReconnectPhase.Holding, _reconnect.RunOf(test)?.Phase);
+
+        _app.AddPendingWork(test);
+        running.Dispose();
+        await AdvanceAsync(AutoReconnect.HoldRecheck);
+
+        Assert.Equal(before, _app.OpenAttempts);
+        Assert.Null(_reconnect.RunOf(test));
+        Assert.True(_reconnect.KeptForWork(test));
+    }
+
     [Fact]
     public async Task Reconnecting_by_hand_while_holding_ends_the_run()
     {
