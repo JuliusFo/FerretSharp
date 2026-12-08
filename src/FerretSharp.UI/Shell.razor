@@ -38,7 +38,7 @@
             @if (Active.Status != ConnectionStatus.Disconnected)
             {
                 <button class="icon-btn ghost @(_state.Page == ShellPage.Connections ? "active" : "")" title="@ShellText.Shell_AllConnections"
-                        @onclick="ToggleHome">@Icons.Home</button>
+                        @onclick="_state.ToggleHome">@Icons.Home</button>
             }
             <ConnectionSwitcher />
             @if (Active.IsConnected)
@@ -367,9 +367,6 @@
 
     private DomModule Dom => _dom ??= new(JS);
 
-    /// <summary>Where settings or the schema comparison were opened from, to go back there.</summary>
-    private ShellPage _pageBefore = ShellPage.Connections;
-
     /// <summary>The connection the bars and pages show (an idle one if none is open).</summary>
     private ConnectionScope Shown => Hub.Shown;
 
@@ -561,141 +558,10 @@
         SettingsText.ActionQuickOpen + Shortcuts.Hint(ShortcutAction.QuickOpen) + (QuickOpenUnavailable is { } reason ? Environment.NewLine + reason : "");
 
     /// <summary>What decides whether a global action can run now (<see cref="ShellActions"/>).</summary>
-    private ShellActionContext ActionContext() => new(
-        InExplorer: _state.Page == ShellPage.Explorer,
-        Connected: Active.IsConnected,
-        ActiveTab: _state.ActiveTab,
-        Writable: _state.ActiveWorkspace is { } workspace && Shown.Workspaces.IsWritable(workspace.WorkspaceId),
-        LinkedProject: HasLinkedProject,
-        CanGoBack: _state.BackTarget() is not null,
-        CanGoForward: _state.ForwardTarget() is not null,
-        PreviousConnection: Hub.Previous is { } previous && Hub.Open.Contains(previous),
-        OpenWorkspaces: Active.IsConnected ? Shown.Workspaces.Open.Count : 0,
-        CanReopenClosedTab: _state.CanReopenClosedTab);
+    private ShellActionContext ActionContext() => _controller.ActionContext();
 
-    /// <summary>
-    /// Runs a global action from its shortcut or the command palette (WP-38); one that cannot run now does nothing – the
-    /// same rule greys it out in the palette.
-    /// </summary>
-    /// <param name="cellEditing">A grid cell of the visible tab is being edited: closing the tab would lose the value.</param>
-    private void RunAction(ShortcutAction action, bool cellEditing = false)
-    {
-        if (ShellActions.Unavailable(action, ActionContext()) is not null)
-        {
-            return;
-        }
-
-        // Review of WP-38: an action through its key while the box is open acts on what is behind it – the box closes
-        // first (its own keys toggle it, the switcher replaces it).
-        if (_state.Palette is not null && action is not (ShortcutAction.QuickOpen or ShortcutAction.CommandPalette))
-        {
-            _state.ClosePalette();
-        }
-
-        switch (action)
-        {
-            case ShortcutAction.Flush or ShortcutAction.Commit when _state.ActiveWorkspace is { } workspace:
-                Run(() => action == ShortcutAction.Flush ? Editing.FlushAsync(workspace) : Lifecycle.RequestCommitAsync(workspace));
-                break;
-            case ShortcutAction.ConnectionSwitcher:
-                _state.OpenSwitcher();
-                break;
-            case ShortcutAction.QuickOpen or ShortcutAction.CommandPalette:
-                _state.TogglePalette(commands: action == ShortcutAction.CommandPalette);
-                break;
-            case ShortcutAction.ApplyFilters:
-                _state.RequestTabCommand(TabCommand.ApplyFilters);
-                break;
-            case ShortcutAction.Refresh:
-                _state.RequestTabCommand(TabCommand.Refresh);
-                break;
-            case ShortcutAction.FindColumn:
-                _state.RequestTabCommand(TabCommand.FindColumn);
-                break;
-            case ShortcutAction.ToggleCondition when _state.ActiveTab is TableTab { TimeTravel: null }:
-                _state.RequestTabCommand(TabCommand.ToggleCondition);
-                break;
-            case ShortcutAction.Back:
-                _state.GoBack(cellEditing);
-                break;
-            case ShortcutAction.Forward:
-                _state.GoForward(cellEditing);
-                break;
-            case ShortcutAction.CloseTab when _state.ActiveTab is { } tab:
-                Lifecycle.CloseTab(tab, cellEditing);
-                break;
-            case ShortcutAction.CloseOtherTabs or ShortcutAction.CloseAllTabs when _state.ActiveTab is { } tab:
-                Lifecycle.CloseTabs(tab, action == ShortcutAction.CloseOtherTabs ? TabCloseScope.Others : TabCloseScope.All, cellEditing);
-                break;
-            case ShortcutAction.PinTab when _state.ActiveTab is { } tab:
-                _state.SetPinned(tab, !tab.Pinned);
-                break;
-            case ShortcutAction.DuplicateTab when _state.ActiveTab is TableTab tab:
-                _state.DuplicateTab(tab);
-                break;
-            case ShortcutAction.ReopenClosedTab:
-                _state.ReopenClosedTab();
-                break;
-            case ShortcutAction.TimeTravel when _state.ActiveTab is TableTab tab && WorkspaceLifecycle.DataDiffUnavailable(tab) is null:
-                _state.AskTimeTravel(tab);
-                break;
-            case ShortcutAction.RevealInExplorer when _state.ActiveTab is { } tab:
-                _state.RevealInExplorer(tab);
-                break;
-            case ShortcutAction.RunScript:
-                _state.RequestTabCommand(TabCommand.RunScript);
-                break;
-            case ShortcutAction.SaveScript:
-                _state.RequestTabCommand(TabCommand.SaveScript);
-                break;
-            case ShortcutAction.KeepResult:
-                _state.RequestTabCommand(TabCommand.KeepResult);
-                break;
-            case ShortcutAction.NewSql:
-                _state.OpenSql();
-                break;
-            case ShortcutAction.ScriptHelp:
-                _state.ShowScriptHelp();
-                break;
-            case ShortcutAction.SchemaSynonyms:
-                _state.OpenSynonymList();
-                break;
-            case ShortcutAction.SchemaGrants:
-                _state.OpenGrantList();
-                break;
-            case ShortcutAction.NewLinq:
-                _state.OpenLinq();
-                break;
-            case ShortcutAction.PreviousConnection:
-                if (Hub.ShowPrevious())
-                {
-                    _state.ShowExplorer();
-                }
-
-                break;
-            case ShortcutAction.ToggleChanges:
-                _state.ToggleChanges();
-                break;
-            case ShortcutAction.ToggleInspector:
-                _state.ToggleDock(DockPanel.Inspector);
-                break;
-            case ShortcutAction.ToggleWorkspaces:
-                _state.ToggleDock(DockPanel.Workspaces);
-                break;
-            case ShortcutAction.ToggleAgents:
-                _state.ToggleDock(DockPanel.Agents);
-                break;
-            case >= ShortcutAction.SwitchWorkspace1 and <= ShortcutAction.SwitchWorkspace9
-                when Shown.Workspaces.Open.ElementAtOrDefault(ShortcutMap.WorkspacePosition(action)!.Value - 1) is { } target:
-                // WP-39: the workspace at that place in the bar – the pinned ones first, so they keep their keys.
-                Shown.Workspaces.Activate(target.Id);
-                _state.ShowExplorer();
-                break;
-            case ShortcutAction.SwitchWorkClone:
-                _state.OpenWorkClones();
-                break;
-        }
-    }
+    /// <inheritdoc cref="ShellController.RunAction"/>
+    private void RunAction(ShortcutAction action, bool cellEditing = false) => _controller.RunAction(action, cellEditing);
 
     /// <summary>
     /// An action chosen in the command palette (WP-38); the palette closed before. Logged and shown like a shortcut's
@@ -734,68 +600,9 @@
         }
     });
 
-    /// <summary>Settings, the schema comparison, the app statements and the report: open from anywhere, the same button goes back.</summary>
-    private void ToggleSidePage(ShellPage page)
-    {
-        if (_state.Page == page)
-        {
-            LeaveSidePage();
-            return;
-        }
+    private void ToggleSidePage(ShellPage page) => _state.ToggleSidePage(page, Active);
 
-        if (!IsSidePage(_state.Page))
-        {
-            _pageBefore = _state.Page;
-        }
-
-        switch (page)
-        {
-            case ShellPage.Compare:
-                _state.ShowCompare();
-                break;
-            case ShellPage.AppStatements:
-                _state.ShowAppStatements();
-                break;
-            case ShellPage.Report:
-                _state.ShowReport();
-                break;
-            case ShellPage.ServerLoad:
-                _state.ShowServerLoad();
-                break;
-            default:
-                _state.ShowSettings();
-                break;
-        }
-    }
-
-    /// <summary>Back to where the user came from; the explorer only if still connected.</summary>
-    private void LeaveSidePage()
-    {
-        if (_pageBefore == ShellPage.Explorer && Active.Status != ConnectionStatus.Disconnected)
-        {
-            _state.ShowExplorer();
-        }
-        else if (_pageBefore == ShellPage.Model && Active.IsConnected)
-        {
-            _state.ShowModel();
-        }
-        else
-        {
-            _state.ShowConnections();
-        }
-    }
-
-    private void ToggleHome()
-    {
-        if (_state.Page == ShellPage.Connections)
-        {
-            _state.ShowExplorer();
-        }
-        else
-        {
-            _state.ShowConnections();
-        }
-    }
+    private void LeaveSidePage() => _state.LeaveSidePage(Active);
 
     /// <summary>Errors of a tab's view stay in its <see cref="TabFrame"/>; this one is outside the tabs – show them again.</summary>
     private void RecoverFromError() => _errorBoundary?.Recover();
@@ -811,20 +618,12 @@
 
     private void OnChanged()
     {
-        // Also a side page opened by a link (the report from the LINQ console or the model page) goes back there.
-        if (!IsSidePage(_state.Page))
-        {
-            _pageBefore = _state.Page;
-        }
-
         InvokeAsync(() =>
         {
             RecentObjects.Track(_state.CurrentConnection, _state.ActiveTab); // WP-91: the active table or PL/SQL tab, on the UI thread
             StateHasChanged();
         });
     }
-
-    private static bool IsSidePage(ShellPage page) => page is ShellPage.Settings or ShellPage.Compare or ShellPage.AppStatements or ShellPage.Report or ShellPage.ServerLoad;
 
     /// <summary>Set first in <see cref="DisposeAsync"/>: the start, still awaiting, subscribes nothing after it.</summary>
     private bool _disposed;

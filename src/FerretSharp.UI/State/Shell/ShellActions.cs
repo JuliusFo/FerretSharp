@@ -27,8 +27,8 @@ public sealed record ShellActionContext(
     bool CanReopenClosedTab = false);
 
 /// <summary>
-/// When the global actions can run (WP-38): one rule for their shortcuts and the command palette, which greys out what
-/// would do nothing now and says why.
+/// The global actions (WP-38): when each can run – one rule for their shortcuts and the command palette, which greys out what
+/// would do nothing now and says why – and what it does, side by side in one table (review 3.76.0 structure, A18).
 /// </summary>
 public static class ShellActions
 {
@@ -42,40 +42,123 @@ public static class ShellActions
             && d.Action is not (ShortcutAction.QuickOpen or ShortcutAction.CommandPalette)
             && ShortcutMap.WorkspacePosition(d.Action) is null)];
 
-    /// <summary>Why the action cannot run now; null if it can.</summary>
-    public static string? Unavailable(ShortcutAction action, ShellActionContext context) => action switch
+    /// <summary>One global action: why it cannot run now (null if it can), and running it once it can.</summary>
+    /// <param name="Run">The shell's wiring, the context it was allowed in, and whether a grid cell of the visible tab is being edited.</param>
+    private sealed record Command(Func<ShellActionContext, string?> Unavailable, Action<ShellController, ShellActionContext, bool> Run);
+
+    /// <summary>A command on the active tab, which its rule makes sure of (<see cref="WithTab"/>).</summary>
+    private static Command OnTab(Func<ShellActionContext, string?> unavailable, Action<ShellController, WorkspaceTab, bool> run) =>
+        new(unavailable, (shell, context, cellEditing) => run(shell, context.ActiveTab!, cellEditing));
+
+    /// <summary>A command the active tab carries out itself, if it handles <paramref name="handled"/> (<see cref="WorkspaceTab.Handles"/>).</summary>
+    private static Command ForTab(TabCommand command, TabCommand handled, string notHere) => new(
+        context => WithTab(context) ?? (context.ActiveTab?.Handles(handled) == true ? null : notHere),
+        (shell, _, _) => shell.State.RequestTabCommand(command));
+
+    private static Command InExplorerOnly(Action<ShellState> run) => new(InExplorer, (shell, _, _) => run(shell.State));
+
+    private static readonly Dictionary<ShortcutAction, Command> Commands = Build();
+
+    private static Dictionary<ShortcutAction, Command> Build()
     {
-        ShortcutAction.ConnectionSwitcher or ShortcutAction.CommandPalette => null,
-        ShortcutAction.QuickOpen => context.Connected ? null : WorkspaceText.NoActiveConnection,
-        ShortcutAction.PreviousConnection => context.PreviousConnection ? null : ShellText.Palette_NoPreviousConnection,
-        ShortcutAction.Back => InExplorer(context) ?? (context.CanGoBack ? null : ShellText.Palette_NothingToGoBackTo),
-        ShortcutAction.Forward => InExplorer(context) ?? (context.CanGoForward ? null : ShellText.Palette_NothingToGoForwardTo),
-        ShortcutAction.CloseTab or ShortcutAction.CloseOtherTabs or ShortcutAction.CloseAllTabs or ShortcutAction.PinTab => WithTab(context),
-        ShortcutAction.ApplyFilters => WithTab(context) ?? (context.ActiveTab?.Handles(TabCommand.ApplyFilters) == true ? null : ShellText.Palette_NotInThisTab),
-        ShortcutAction.Refresh =>
-            WithTab(context) ?? (context.ActiveTab?.Handles(TabCommand.Refresh) == true ? null : ShellText.Palette_NotInThisTab),
-        ShortcutAction.FindColumn =>
-            WithTab(context) ?? (context.ActiveTab?.Handles(TabCommand.FindColumn) == true ? null : ShellText.Palette_NotInThisTab),
-        ShortcutAction.RunScript or ShortcutAction.SaveScript or ShortcutAction.KeepResult => WithTab(context) ?? (context.ActiveTab?.Handles(TabCommand.RunScript) == true ? null : ShellText.Palette_OnlyInSqlTab),
-        ShortcutAction.DuplicateTab => WithTab(context) ?? (context.ActiveTab is TableTab ? null : ShellText.Palette_NotInThisTab),
-        ShortcutAction.ReopenClosedTab => InExplorer(context) ?? (context.CanReopenClosedTab ? null : ShellText.Palette_NoClosedTab),
-        ShortcutAction.TimeTravel => WithTab(context)
-            ?? (context.ActiveTab is TableTab table ? WorkspaceLifecycle.DataDiffUnavailable(table) : ShellText.Palette_NotInThisTab),
-        ShortcutAction.ToggleCondition => WithTab(context)
-            ?? (context.ActiveTab is TableTab { TimeTravel: null } ? null : ShellText.Palette_NotInThisTab),
-        ShortcutAction.RevealInExplorer => WithTab(context) ?? (context.ActiveTab is TableTab or PlSqlTab ? null : ShellText.Palette_NotInThisTab),
-        ShortcutAction.NewSql or ShortcutAction.ToggleChanges or ShortcutAction.SchemaSynonyms or ShortcutAction.SchemaGrants
-            or ShortcutAction.ScriptHelp or ShortcutAction.ToggleInspector or ShortcutAction.ToggleWorkspaces or ShortcutAction.ToggleAgents => InExplorer(context),
-        >= ShortcutAction.SwitchWorkspace1 and <= ShortcutAction.SwitchWorkspace9 =>
-            !context.Connected ? WorkspaceText.NoActiveConnection
-            : ShortcutMap.WorkspacePosition(action) > context.OpenWorkspaces ? TextFormat.Format(ShellText.Palette_NoWorkspaceAt, ShortcutMap.WorkspacePosition(action))
-            : null,
-        ShortcutAction.NewLinq => InExplorer(context) ?? (context.LinkedProject ? null : ShellText.Palette_NoLinkedProject),
-        ShortcutAction.SwitchWorkClone => !context.Connected ? WorkspaceText.NoActiveConnection : context.LinkedProject ? null : ShellText.Palette_NoLinkedProject,
-        ShortcutAction.Flush or ShortcutAction.Commit => InExplorer(context) ?? (context.Writable ? null : ShellText.Palette_ReadOnly),
+        var commands = new Dictionary<ShortcutAction, Command>
+        {
+            [ShortcutAction.Flush] = new(Writable, (shell, _, _) => shell.Run(() => shell.Editing.FlushAsync(shell.State.ActiveWorkspace!))),
+            [ShortcutAction.Commit] = new(Writable, (shell, _, _) => shell.Run(() => shell.Lifecycle.RequestCommitAsync(shell.State.ActiveWorkspace!))),
+            [ShortcutAction.ConnectionSwitcher] = new(_ => null, (shell, _, _) => shell.State.OpenSwitcher()),
+            [ShortcutAction.QuickOpen] = new(
+                context => context.Connected ? null : WorkspaceText.NoActiveConnection, (shell, _, _) => shell.State.TogglePalette(commands: false)),
+            [ShortcutAction.CommandPalette] = new(_ => null, (shell, _, _) => shell.State.TogglePalette(commands: true)),
+            [ShortcutAction.ApplyFilters] = ForTab(TabCommand.ApplyFilters, TabCommand.ApplyFilters, ShellText.Palette_NotInThisTab),
+            [ShortcutAction.Refresh] = ForTab(TabCommand.Refresh, TabCommand.Refresh, ShellText.Palette_NotInThisTab),
+            [ShortcutAction.FindColumn] = ForTab(TabCommand.FindColumn, TabCommand.FindColumn, ShellText.Palette_NotInThisTab),
+            [ShortcutAction.RunScript] = ForTab(TabCommand.RunScript, TabCommand.RunScript, ShellText.Palette_OnlyInSqlTab),
+            [ShortcutAction.SaveScript] = ForTab(TabCommand.SaveScript, TabCommand.RunScript, ShellText.Palette_OnlyInSqlTab),
+            [ShortcutAction.KeepResult] = ForTab(TabCommand.KeepResult, TabCommand.RunScript, ShellText.Palette_OnlyInSqlTab),
+            [ShortcutAction.ToggleCondition] = new(
+                context => WithTab(context) ?? (context.ActiveTab is TableTab { TimeTravel: null } ? null : ShellText.Palette_NotInThisTab),
+                (shell, _, _) => shell.State.RequestTabCommand(TabCommand.ToggleCondition)),
+            [ShortcutAction.Back] = new(
+                context => InExplorer(context) ?? (context.CanGoBack ? null : ShellText.Palette_NothingToGoBackTo),
+                (shell, _, cellEditing) => shell.State.GoBack(cellEditing)),
+            [ShortcutAction.Forward] = new(
+                context => InExplorer(context) ?? (context.CanGoForward ? null : ShellText.Palette_NothingToGoForwardTo),
+                (shell, _, cellEditing) => shell.State.GoForward(cellEditing)),
+            [ShortcutAction.CloseTab] = OnTab(WithTab, (shell, tab, cellEditing) => shell.Lifecycle.CloseTab(tab, cellEditing)),
+            [ShortcutAction.CloseOtherTabs] = OnTab(WithTab, (shell, tab, cellEditing) => shell.Lifecycle.CloseTabs(tab, TabCloseScope.Others, cellEditing)),
+            [ShortcutAction.CloseAllTabs] = OnTab(WithTab, (shell, tab, cellEditing) => shell.Lifecycle.CloseTabs(tab, TabCloseScope.All, cellEditing)),
+            [ShortcutAction.PinTab] = OnTab(WithTab, (shell, tab, _) => shell.State.SetPinned(tab, !tab.Pinned)),
+            [ShortcutAction.DuplicateTab] = OnTab(
+                context => WithTab(context) ?? (context.ActiveTab is TableTab ? null : ShellText.Palette_NotInThisTab),
+                (shell, tab, _) => shell.State.DuplicateTab((TableTab)tab)),
+            [ShortcutAction.ReopenClosedTab] = new(
+                context => InExplorer(context) ?? (context.CanReopenClosedTab ? null : ShellText.Palette_NoClosedTab),
+                (shell, _, _) => shell.State.ReopenClosedTab()),
+            [ShortcutAction.TimeTravel] = OnTab(
+                context => WithTab(context)
+                    ?? (context.ActiveTab is TableTab table ? WorkspaceLifecycle.DataDiffUnavailable(table) : ShellText.Palette_NotInThisTab),
+                (shell, tab, _) => shell.State.AskTimeTravel((TableTab)tab)),
+            [ShortcutAction.RevealInExplorer] = OnTab(
+                context => WithTab(context) ?? (context.ActiveTab is TableTab or PlSqlTab ? null : ShellText.Palette_NotInThisTab),
+                (shell, tab, _) => shell.State.RevealInExplorer(tab)),
+            [ShortcutAction.NewSql] = InExplorerOnly(state => state.OpenSql()),
+            [ShortcutAction.ScriptHelp] = InExplorerOnly(state => state.ShowScriptHelp()),
+            [ShortcutAction.SchemaSynonyms] = InExplorerOnly(state => state.OpenSynonymList()),
+            [ShortcutAction.SchemaGrants] = InExplorerOnly(state => state.OpenGrantList()),
+            [ShortcutAction.ToggleChanges] = InExplorerOnly(state => state.ToggleChanges()),
+            [ShortcutAction.ToggleInspector] = InExplorerOnly(state => state.ToggleDock(DockPanel.Inspector)),
+            [ShortcutAction.ToggleWorkspaces] = InExplorerOnly(state => state.ToggleDock(DockPanel.Workspaces)),
+            [ShortcutAction.ToggleAgents] = InExplorerOnly(state => state.ToggleDock(DockPanel.Agents)),
+            [ShortcutAction.NewLinq] = new(
+                context => InExplorer(context) ?? (context.LinkedProject ? null : ShellText.Palette_NoLinkedProject), (shell, _, _) => shell.State.OpenLinq()),
+            [ShortcutAction.PreviousConnection] = new(
+                context => context.PreviousConnection ? null : ShellText.Palette_NoPreviousConnection,
+                (shell, _, _) =>
+                {
+                    if (shell.Hub.ShowPrevious())
+                    {
+                        shell.State.ShowExplorer();
+                    }
+                }),
+            [ShortcutAction.SwitchWorkClone] = new(
+                context => !context.Connected ? WorkspaceText.NoActiveConnection : context.LinkedProject ? null : ShellText.Palette_NoLinkedProject,
+                (shell, _, _) => shell.State.OpenWorkClones()),
+        };
+
+        for (var action = ShortcutAction.SwitchWorkspace1; action <= ShortcutAction.SwitchWorkspace9; action++)
+        {
+            var position = ShortcutMap.WorkspacePosition(action)!.Value;
+            commands[action] = new(
+                context => !context.Connected ? WorkspaceText.NoActiveConnection
+                    : position > context.OpenWorkspaces ? TextFormat.Format(ShellText.Palette_NoWorkspaceAt, position)
+                    : null,
+                (shell, _, _) =>
+                {
+                    // WP-39: the workspace at that place in the bar – the pinned ones first, so they keep their keys.
+                    var workspaces = shell.Hub.Shown.Workspaces;
+                    workspaces.Activate(workspaces.Open[position - 1].Id);
+                    shell.State.ShowExplorer();
+                });
+        }
+
+        return commands;
+    }
+
+    /// <summary>The actions this table knows: every global one (a test holds that), none of the grid's or the form's.</summary>
+    internal static IEnumerable<ShortcutAction> Known => Commands.Keys;
+
+    /// <summary>Why the action cannot run now; null if it can.</summary>
+    public static string? Unavailable(ShortcutAction action, ShellActionContext context) =>
         // The grid's and the form's own keys never reach the shell (not global) and are not in the palette.
-        _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Not a global action."),
-    };
+        Commands.TryGetValue(action, out var command)
+            ? command.Unavailable(context)
+            : throw new ArgumentOutOfRangeException(nameof(action), action, "Not a global action.");
+
+    /// <summary>Runs the action in <paramref name="context"/>, which its rule allowed (<see cref="ShellController.RunAction"/> asks first).</summary>
+    internal static void Run(ShortcutAction action, ShellController shell, ShellActionContext context, bool cellEditing) =>
+        Commands[action].Run(shell, context, cellEditing);
+
+    private static string? Writable(ShellActionContext context) => InExplorer(context) ?? (context.Writable ? null : ShellText.Palette_ReadOnly);
 
     private static string? InExplorer(ShellActionContext context) =>
         !context.Connected ? WorkspaceText.NoActiveConnection

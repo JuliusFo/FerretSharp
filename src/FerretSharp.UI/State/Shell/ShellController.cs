@@ -85,6 +85,53 @@ public sealed class ShellController : IDisposable
 
     public AutoReconnect Reconnect { get; }
 
+    internal ShellState State => _state;
+
+    internal ConnectionHub Hub => _hub;
+
+    /// <inheritdoc cref="IShellHost.Run"/>
+    internal void Run(Func<Task> work) => _host.Run(work);
+
+    /// <summary>What decides whether a global action can run now (<see cref="ShellActions"/>).</summary>
+    public ShellActionContext ActionContext()
+    {
+        var shown = _hub.Shown;
+        return new(
+            InExplorer: _state.Page == ShellPage.Explorer,
+            Connected: shown.Active.IsConnected,
+            ActiveTab: _state.ActiveTab,
+            Writable: _state.ActiveWorkspace is { } workspace && shown.Workspaces.IsWritable(workspace.WorkspaceId),
+            LinkedProject: shown.Models.State.Link is not null,
+            CanGoBack: _state.BackTarget() is not null,
+            CanGoForward: _state.ForwardTarget() is not null,
+            PreviousConnection: _hub.Previous is { } previous && _hub.Open.Contains(previous),
+            OpenWorkspaces: shown.Active.IsConnected ? shown.Workspaces.Open.Count : 0,
+            CanReopenClosedTab: _state.CanReopenClosedTab);
+    }
+
+    /// <summary>
+    /// Runs a global action from its shortcut or the command palette (WP-38); one that cannot run now does nothing – the
+    /// same rule greys it out in the palette.
+    /// </summary>
+    /// <param name="cellEditing">A grid cell of the visible tab is being edited: closing the tab would lose the value.</param>
+    public void RunAction(ShortcutAction action, bool cellEditing = false)
+    {
+        var context = ActionContext();
+        if (ShellActions.Unavailable(action, context) is not null)
+        {
+            return;
+        }
+
+        // Review of WP-38: an action through its key while the box is open acts on what is behind it – the box closes
+        // first (its own keys toggle it, the switcher replaces it).
+        if (_state.Palette is not null && action is not (ShortcutAction.QuickOpen or ShortcutAction.CommandPalette))
+        {
+            _state.ClosePalette();
+        }
+
+        ShellActions.Run(action, this, context, cellEditing);
+    }
+
     /// <summary>
     /// Follows the services and takes over the connections already open. After the page was loaded anew (WebViewCrashGuard),
     /// the connections are still open in the singleton hub and report no change: without taking them over the new state had
