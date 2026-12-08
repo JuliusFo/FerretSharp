@@ -1122,6 +1122,12 @@ public sealed partial class ChangeTracker(TableDetails table)
 
     private void Keep(RowChange change)
     {
+        if (_displaced.Contains(change))
+        {
+            // A written change kept aside: the key belongs to the row that took it over (review 3.76.0 structure, B1).
+            return;
+        }
+
         if (change.HasPending || change.HasFlushed)
         {
             _byKey[change.Key] = change;

@@ -233,6 +233,30 @@ public class KeyChangeTests
         Assert.False(DmlBuilder.ChangesKey(notEnforced, [0]));
     }
 
+    [Fact]
+    public void Edits_taken_back_as_a_whole_leave_a_written_key_with_the_row_that_took_it_over()
+    {
+        // Review 3.76.0 structure, B1: a failed agent proposal put every row back – also the written delete kept aside, and
+        // it took the key back from the row that has it now in the database.
+        var tracker = new ChangeTracker(Kunden);
+        tracker.Delete(Row(3, "C"));
+        tracker.SetValue(Row(1, "A"), 0, "3");
+        var moved = tracker.Find(Key(1))!;
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [moved.Id] = Key(3) });
+        Assert.Same(moved, tracker.Find(Key(3)));
+
+        var problems = tracker.AllOrNone(t =>
+        {
+            t.SetValue(Row(2, "B"), 1, "X");
+            return ["no row with the key 4"];
+        });
+
+        Assert.Single(problems);
+        Assert.Same(moved, tracker.Find(Key(3)));
+        Assert.Equal(2, tracker.Changes.Distinct().Count());
+        Assert.Equal(2, tracker.Changes.Count());
+    }
+
     // ---------- references ----------
 
     [Fact]
