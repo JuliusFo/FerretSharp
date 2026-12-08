@@ -1,10 +1,11 @@
+using System.Text.RegularExpressions;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Connections;
 
 /// <summary>Failure with a user-facing message and, if available, the Oracle error code (<c>ORA-01017</c>).</summary>
-public class DatabaseException(string message, string? errorCode = null, Exception? inner = null) : Exception(message, inner)
+public partial class DatabaseException(string message, string? errorCode = null, Exception? inner = null) : Exception(message, inner)
 {
     /// <summary>
     /// Errors after which the session is gone: killed, idle timeout (profile <c>IDLE_TIME</c>), network or instance
@@ -34,6 +35,20 @@ public class DatabaseException(string message, string? errorCode = null, Excepti
 
     /// <summary>"ORA-00942: Tabelle … ist nicht vorhanden" or just the message.</summary>
     public string Display => ErrorCode is null ? Message : $"{ErrorCode}: {Message}";
+
+    /// <summary>
+    /// The error for log and SQL history: on Prod (<paramref name="codesOnly"/>) only the Oracle error codes – Oracle 23 puts
+    /// column values into the text of plain DML errors (ORA-00001 with ORA-03301 "row with column values …", ORA-01722 with the
+    /// string), PL/SQL whatever it raises (R11 A17, decision of the user). The error dialog stays complete (<see cref="Display"/>).
+    /// A message of FerretSharp's own (no code) stays as it is.
+    /// </summary>
+    public string LogText(bool codesOnly) =>
+        !codesOnly || ErrorCode is null
+            ? Display
+            : string.Join(", ", new[] { ErrorCode }.Concat(OracleCode().Matches(Message).Select(m => m.Value)).Distinct(StringComparer.Ordinal));
+
+    [GeneratedRegex(@"\b(?:ORA|PLS)-\d{5}\b")]
+    private static partial Regex OracleCode();
 }
 
 /// <summary>

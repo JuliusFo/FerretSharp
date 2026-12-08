@@ -8,7 +8,8 @@ public static partial class QueryErrorLog
 {
     /// <summary>
     /// Logs a failed query with its statement; passwords in the text are masked, and on Prod connections the bind values and
-    /// the string literals of the text too (review 3.40.0, SE-6). The error message itself stays: without it the entry says nothing.
+    /// the string literals of the text too (review 3.40.0, SE-6) – and of the error only its Oracle codes: Oracle 23 puts
+    /// column values into the message (R11 A17).
     /// </summary>
     public static void Log(ILogger logger, DatabaseException error, ConnectionProfile? profile)
     {
@@ -17,11 +18,11 @@ public static partial class QueryErrorLog
         statement = masks ? SqlRedaction.WithoutLiterals(statement) : statement;
         if (error.SessionHistory is { } history)
         {
-            Lost(logger, error.Display, history, statement);
+            Lost(logger, error.LogText(masks), history, statement);
         }
         else
         {
-            Failed(logger, error.Display, error.IsConnectionLost, statement);
+            Failed(logger, error.LogText(masks), error.IsConnectionLost, statement);
         }
     }
 
