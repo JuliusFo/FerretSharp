@@ -26,6 +26,9 @@ internal sealed class FakeWriteSession : IWriteSession
 
     public Func<PlSqlResult> PlSql { get; set; } = () => new PlSqlResult([], false, false);
 
+    /// <summary>The next savepoint waits for this (a round trip on the VPN); null sets it at once.</summary>
+    public Func<Task>? HoldSavepoint { get; set; }
+
     /// <summary>Thrown by <see cref="RollbackToSavepointAsync"/> (the connection is gone by then).</summary>
     public Exception? RollbackToSavepointFails { get; set; }
 
@@ -41,7 +44,9 @@ internal sealed class FakeWriteSession : IWriteSession
     public Task SavepointAsync(string name, CancellationToken cancellationToken)
     {
         Calls.Add($"SAVEPOINT {name}");
-        return Task.CompletedTask;
+        var hold = HoldSavepoint;
+        HoldSavepoint = null;
+        return hold?.Invoke() ?? Task.CompletedTask;
     }
 
     public Task RollbackToSavepointAsync(string name, CancellationToken cancellationToken)

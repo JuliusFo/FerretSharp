@@ -221,7 +221,9 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
 
         // Oracle 23 answers an expired WAIT with ORA-00054 ("… or timeout expired"); older versions with ORA-30006.
         Assert.Contains(error.Error.ErrorCode, new[] { "ORA-00054", "ORA-30006" });
-        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(6));
+        // It waited (a little less is Oracle's rounding) and gave up; the upper bound only rules out the unbounded wait of a plain
+        // UPDATE – the container is shared with the other tests (review 3.75.0 write path, C9).
+        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(30));
         Assert.Equal(1, trackerB.PendingCount); // still pending, nothing half written
 
         await a.Editor.CommitAsync(Ct);
@@ -558,33 +560,6 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
 
         Assert.Equal(2, a.Editor.Actions.Count);
         Assert.Equal("sql", (await RowAsync(a, table, 720))!.Values[I(table, "TXT")]);
-        await a.Editor.RollbackAsync(Ct);
-    }
-
-    /// <summary>
-    /// A grid flush and a SQL statement of the same workspace at the same time: both begin the transaction if needed and
-    /// record their action – before R3a one could fail ("bereits eine Transaktion offen") or lose its action.
-    /// </summary>
-    [Fact]
-    public async Task Concurrent_flush_and_statement_both_become_actions_of_one_transaction()
-    {
-        await ExecuteAsync("INSERT INTO ED_TYPES (ID, TXT) VALUES (730, 'a')");
-        await ExecuteAsync("INSERT INTO ED_TYPES (ID, TXT) VALUES (731, 'a')");
-        await using var a = await OpenAsync("Workspace A");
-        var table = await DetailsAsync(a, "ED_TYPES");
-        var tracker = new ChangeTracker(table);
-        tracker.SetValue((await RowAsync(a, table, 730))!, I(table, "TXT"), "grid");
-
-        await Task.WhenAll(
-            FlushAsync(a, tracker),
-            a.Editor.ExecuteAsync(new QuerySpec("UPDATE ED_TYPES SET TXT = 'sql' WHERE ID = 731", []), Ct));
-
-        Assert.Equal(2, a.Editor.Actions.Count);
-        Assert.Equal(TransactionMode.ReadWrite, a.Editor.Transaction.Mode);
-        await a.Editor.UndoNewestAsync(Ct);
-        await a.Editor.UndoNewestAsync(Ct);
-        Assert.Equal("a", (await RowAsync(a, table, 730))!.Values[I(table, "TXT")]);
-        Assert.Equal("a", (await RowAsync(a, table, 731))!.Values[I(table, "TXT")]);
         await a.Editor.RollbackAsync(Ct);
     }
 

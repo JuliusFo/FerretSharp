@@ -144,6 +144,32 @@ public sealed class OracleDataEditorTests
     }
 
     /// <summary>
+    /// A grid flush and a statement of one workspace at once (R3a: one could fail with "a transaction is open already" or lose
+    /// its action): the statement waits until the flush is done, then both are actions of one transaction. Review 3.75.0
+    /// write path, C9: here the statement starts while the flush is held at its savepoint; against Oracle the race was met
+    /// only by chance (<c>EditingTests</c>).
+    /// </summary>
+    [Fact]
+    public async Task A_flush_and_a_statement_at_once_run_one_after_the_other_in_one_transaction()
+    {
+        var editor = Editor();
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _session.HoldSavepoint = () => { reached.SetResult(); return held.Task; };
+        var flush = FlushAsync(editor);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        var statement = editor.ExecuteAsync(Statement("DELETE FROM CUSTOMERS"), Ct);
+
+        Assert.False(statement.IsCompleted);
+        Assert.Equal(["BEGIN", "SAVEPOINT FS_FLUSH_1"], _session.Calls);
+        held.SetResult();
+        var written = (await flush).Action!;
+        Assert.Equal([written, await statement], editor.Actions);
+        Assert.Single(_session.Calls, "BEGIN");
+    }
+
+    /// <summary>
     /// The transaction ended elsewhere (a lost connection, M05): the next write begins a new one, and the actions of the old
     /// one are gone with their savepoints – an undo would roll back to one that no longer exists.
     /// </summary>
