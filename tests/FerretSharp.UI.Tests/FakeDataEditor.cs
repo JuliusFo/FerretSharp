@@ -245,6 +245,15 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         await (onExecute?.Invoke()?.Invoke() ?? Task.CompletedTask);
         if (FailPlSql?.Invoke(statement.Sql) is { } failure)
         {
+            if (failure is PlSqlException { TransactionEnded: true })
+            {
+                lock (_gate)
+                {
+                    _log.Clear();
+                    _started = null; // the block ended the transaction before it failed
+                }
+            }
+
             throw failure;
         }
 

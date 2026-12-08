@@ -195,6 +195,27 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
     }
 
     /// <summary>
+    /// Review 3.75.0 write path, C3: a block that commits through dynamic SQL and fails afterwards. The error says the
+    /// transaction ended, nothing is left to undo – the savepoints went with it (ORA-01086) – and the next write is undone as usual.
+    /// </summary>
+    [Fact]
+    public async Task A_block_that_fails_after_a_dynamic_commit_says_so_and_leaves_nothing_to_undo()
+    {
+        await using var a = await OpenAsync("PL/SQL dynamic fail");
+        await a.Editor.ExecuteAsync(new QuerySpec("INSERT INTO PLE_TEST VALUES (1, 'sql')", []), Ct);
+
+        var error = await Assert.ThrowsAsync<PlSqlException>(() => a.Editor.ExecutePlSqlAsync(new QuerySpec(
+            "BEGIN EXECUTE IMMEDIATE 'COMMIT'; RAISE_APPLICATION_ERROR(-20001, 'after the commit'); END;", []), Ct));
+
+        Assert.True(error.TransactionEnded);
+        Assert.Empty(a.Editor.Actions);
+        Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM PLE_TEST")); // row 1 committed by the block
+        var next = await a.Editor.ExecuteAsync(new QuerySpec("INSERT INTO PLE_TEST VALUES (2, 'sql')", []), Ct);
+        Assert.Equal([next], await a.Editor.UndoToAsync(next.Id, next.Id, Ct));
+        await a.Editor.RollbackAsync(Ct);
+    }
+
+    /// <summary>
     /// A cancel goes back to the savepoint before the block: DBMS_SESSION.SLEEP ignores the break, the block runs to its end
     /// and ODP.NET still reports ORA-01013 – its row would stay otherwise (measured in the WP-94 spike; SQL and plain PL/SQL stop at once, a loop of
     /// short queries also runs to its end).
