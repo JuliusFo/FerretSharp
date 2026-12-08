@@ -105,6 +105,15 @@ public sealed class RowChange
         : IsNew ? ChangeStage.Pending
         : null;
 
+    // Columns whose NULL an INSERT writes, instead of leaving them out for the default (R11 A5): a deleted row set back to its
+    // start point. A new row of the grid leaves NULLs out (decision of the user).
+    private HashSet<int>? _writesNull;
+
+    /// <summary>An INSERT of this row writes NULL into <paramref name="column"/> rather than leaving it to the default.</summary>
+    internal void WriteNull(int column) => (_writesNull ??= []).Add(column);
+
+    internal bool WritesNull(int column) => _writesNull?.Contains(column) == true;
+
     internal void Set(int column, object? value, bool equalsExpected)
     {
         if (equalsExpected && !(IsNew && !IsInserted))
@@ -736,10 +745,14 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// </summary>
     internal static bool Comparable(ColumnInfo column) => OracleTypeMapper.IsEditableType(column);
 
-    /// <summary>Only the filled values are inserted; the NULLs are covered too (defaults apply to them).</summary>
+    /// <summary>
+    /// Only the filled values are inserted, and the NULLs a restored row writes (R11 A5); the other NULLs are covered too
+    /// (defaults apply to them).
+    /// </summary>
     private static PendingOperation InsertOf(RowChange change) =>
         new(change, OperationKind.Insert, RowKey.None.Instance,
-            change.PendingValues.Where(v => v.Value is not null).ToDictionary(v => v.Key, v => v.Value), new Dictionary<int, object?>())
+            change.PendingValues.Where(v => v.Value is not null || change.WritesNull(v.Key)).ToDictionary(v => v.Key, v => v.Value),
+            new Dictionary<int, object?>())
         {
             Covers = new Dictionary<int, object?>(change.PendingValues),
         };

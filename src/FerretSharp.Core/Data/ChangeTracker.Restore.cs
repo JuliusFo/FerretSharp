@@ -77,6 +77,10 @@ public sealed partial class ChangeTracker
                     foreach (var (column, value) in values)
                     {
                         added.Set(column, value, equalsExpected: false);
+                        if (value is null)
+                        {
+                            added.WriteNull(column); // NULL as it was, not the column's default (R11 A5)
+                        }
                     }
 
                     _newRows.Add(added);
@@ -129,7 +133,7 @@ public sealed partial class ChangeTracker
 
     /// <summary>
     /// The values of <paramref name="row"/> to write back: every writable column (<paramref name="all"/>, an INSERT – NULLs
-    /// left out, as a new row of the grid leaves them) or those that differ from <paramref name="compareTo"/> (an UPDATE).
+    /// too, written as NULL and not left to the default, R11 A5) or those that differ from <paramref name="compareTo"/> (an UPDATE).
     /// False if a value cannot be written: a LONG or object type that was not NULL, a number beyond decimal.
     /// </summary>
     private bool Writable(RowData row, bool all, RowData? compareTo, out List<(int Column, object? Value)> values)
@@ -159,10 +163,10 @@ public sealed partial class ChangeTracker
                 continue; // NULL then: a LONG or object type is not compared and left as it is
             }
 
-            if (value is null && (all || !column.Nullable))
+            if (value is null && !column.Nullable)
             {
-                // An INSERT leaves NULLs out like a new row of the grid. An UPDATE never sets a NOT NULL column to NULL: it was
-                // added since the start point and reads NULL then (review of WP-78) – the whole write failed with ORA-01407.
+                // Never NULL into a NOT NULL column: it was added since the start point and reads NULL then (review of WP-78) –
+                // the whole write failed with ORA-01407; an INSERT leaves it to the default.
                 continue;
             }
 
