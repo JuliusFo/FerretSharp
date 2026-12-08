@@ -819,10 +819,17 @@
             StateHasChanged(); // the line with Cancel; started from a shortcut, not a UI event
         }
 
-        var result = await Shell.CallDbAsync(Logger, Active, () => following);
-        if (ReferenceEquals(_columns, cts))
+        DbResult<(SqlScriptPlan Plan, bool AsTyped)> result;
+        try
         {
-            _columns = null;
+            result = await Shell.CallDbAsync(Logger, Active, () => following);
+        }
+        finally
+        {
+            if (ReferenceEquals(_columns, cts))
+            {
+                _columns = null; // also when a bug throws past CallDbAsync: no Cancel on a disposed source
+            }
         }
 
         if (result.Value is ({ } followed, var asTyped) && result.Succeeded)

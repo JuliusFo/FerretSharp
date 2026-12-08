@@ -213,6 +213,7 @@
   </data>
   <data name="SqlView_ColumnsNotRead" xml:space="preserve">
     <value>Nothing was run: the column types of the text binds could not be read – a text bound in the database character set could store "?" in an NVARCHAR2 column. {0}</value>
+    <comment>{0} = the database error (code and message)</comment>
   </data>
   <data name="SqlView_ReadingColumns" xml:space="preserve">
     <value>Reading the column types of the text binds …</value>
