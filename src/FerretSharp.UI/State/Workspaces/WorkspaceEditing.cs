@@ -636,6 +636,7 @@ public sealed partial class WorkspaceEditing(
         }
 
         DropHalts(workspaceId);
+        _gates.Remove(workspaceId); // nor its gate (R12 review, 8): it holds nothing, one a tracker keeps still asks the runs
     }
 
     private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, WriteAttempt attempt, WriteRun run)

@@ -1051,7 +1051,10 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Equal((1, 0), (other.Changes.PendingCount, other.Changes.FlushedCount));
     }
 
-    /// <summary>R4b: closing a workspace from the workspace bar left what the editing kept of it until the connection closed.</summary>
+    /// <summary>
+    /// R4b: closing a workspace from the workspace bar left what the editing kept of it until the connection closed; R12
+    /// review, 8: its trackers' gate stayed until the app ended.
+    /// </summary>
     [Fact]
     public async Task Closing_a_workspace_forgets_its_write_history()
     {
@@ -1063,6 +1066,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         tab.Changes.DiscardPending(); // nothing left to lose, but the write taken back is still known
         ((FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None)).End(); // nor a transaction
         Assert.True(_app.Editing.History.Knows(workspace.WorkspaceId));
+        var gate = _app.Editing.GateOf(workspace.WorkspaceId);
         await scope.Workspaces.CreateAsync();
         _app.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, scope.Active.Schema!);
 
@@ -1071,6 +1075,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Null(_app.Lifecycle.PendingLeave);
         Assert.False(scope.Workspaces.Find(workspace.WorkspaceId)!.IsOpen);
         Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
+        Assert.NotSame(gate, _app.Editing.GateOf(workspace.WorkspaceId)); // a new one: the old was let go
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
