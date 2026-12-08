@@ -48,3 +48,15 @@ M05, M14, M16, M18, M19, M23, M27, M28, M31, M33 aus der Mutations-Stichprobe de
 
 ## Teil D – Doku
 - D1 `architecture.md` 1.6 (Reihenfolge von `ValueOf`, gespeicherte Zeile als Basis), D2 `oracle.md` › Row-Key (ROWID kein Ausweis, A2, A11), D3 ADR 0011 Nachtrag, D4 Roadmap (Prod-Log erledigt) und `ddl.md` (`RECYCLEBIN=OFF`), D5 `ui-state.md` (wer Ausstehendes verwirft, prüft `IsBusy` wie wer es anlegt), D6 `tests.md` (Transaktionsmodell des Fakes, `FakeWriteSession`, fünf Learnings).
+
+## Prüfung
+- `dotnet build -warnaserror` ohne Warnung; Core 4077, UI 1325, Integration 444 ausgeführte Fälle grün; `tools/linux/Test-Linux.ps1` Core und UI grün (nach dem Fix des A10-Tests).
+
+## E2E
+Eigene Testinstanz (`tools/e2e`, `--data-dir` im Scratchpad, `--lang=de`), eigener Container `ferret-r11` (Beispielschema, Port 1548, danach entfernt), Passwort nur für den Lauf, nicht im Credential Manager. Tabelle `E2E_STORED` (Identity-PK, `KZ CHAR(3)`, `MENGE DEFAULT 5`, `TXT` mit Trigger `UPPER`, `WERT FLOAT(10)`). `Test-InjectedInput.ps1`: Klicks kommen an, Tasten nicht – Klicks mit echter Windows-Eingabe, Tastatur über CDP. `Start-TestInstance.ps1` lief wieder in die Falle mit `Get-NetTCPConnection`: Instanz per Pfad und DOM geprüft, Fenster selbst platziert.
+- **A1 (Trigger):** `TXT` „geändert“ geschrieben – das Grid zeigt danach „GEÄNDERT“.
+- **A1 (Insert):** neue Zeile nur mit `TXT` „neu“ – nach Ctrl+S ID 3, `MENGE` 5, „NEU“.
+- **A4:** `KZ` „XY“ geschrieben, der Editor öffnet danach mit „XY␣“; „QQ“ darüber schreibt ohne Konfliktdialog.
+- **A10:** 123456 in `FLOAT(10)` – „Höchstens 4 gültige Stellen (FLOAT(10)): Oracle würde den Wert runden.“
+- **A2:** Eine andere Session setzt `MENGE` von Zeile 2 auf 99 und committet; „Zeile löschen“ und Ctrl+S zeigt „Inzwischen geändert“ (MENGE 2 → 99, „gelöscht“) mit „Trotzdem löschen“. Abbrechen, Rollback: die DB wie vor dem Lauf. Log der Instanz ohne `[WRN]`/`[ERR]`.
+- Nicht im E2E: A3 (Tab schließen während eines Schreibvorgangs), A7, A8 (braucht das verknüpfte Modell), A9, A11–A16 – Unit- bzw. Integrationstests.
