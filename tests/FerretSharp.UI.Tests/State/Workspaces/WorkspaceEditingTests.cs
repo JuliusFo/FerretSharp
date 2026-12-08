@@ -549,6 +549,39 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
     }
 
+    /// <summary>
+    /// Review 3.75.0 write path, C7: a flush over two tabs stops at the second. The first stays written, with its history
+    /// (undo finds its tab), the second stays pending, and retry writes only the second.
+    /// </summary>
+    [Fact]
+    public async Task A_flush_that_stops_at_the_second_tab_keeps_the_first_written_and_retries_only_the_second()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, first) = AddTab(scope);
+        var (_, second) = AddTab(scope);
+        first.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        second.Changes!.SetValue(Row(2, "Schulz"), 1, "Schmidt");
+        var secondChanges = second.Changes.PendingOperations().Select(o => o.Change.Id).ToList();
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => operations.Any(o => secondChanges.Contains(o.Change.Id)) ? Locked(operations[0]) : null;
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+
+        Assert.Same(second, _app.Editing.Problem?.Tab);
+        Assert.Equal(((0, 1), (1, 0)), ((first.Changes.PendingCount, first.Changes.FlushedCount), (second.Changes.PendingCount, second.Changes.FlushedCount)));
+        var written = Assert.Single(_app.Editing.SummaryOf(workspace).Actions);
+        Assert.Same(first, _app.Editing.History.Find(workspace.WorkspaceId, written.Id)?.Tab);
+
+        var retried = new List<Guid>();
+        editor.FailFlush = operations => { retried.AddRange(operations.Select(o => o.Change.Id)); return null; };
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+
+        Assert.Null(_app.Editing.Problem);
+        Assert.Equal(secondChanges, retried);
+        Assert.Equal(((0, 1), (0, 1)), ((first.Changes.PendingCount, first.Changes.FlushedCount), (second.Changes.PendingCount, second.Changes.FlushedCount)));
+        Assert.Equal(2, _app.Editing.SummaryOf(workspace).Actions.Count);
+    }
+
     [Fact]
     public async Task A_lock_conflict_names_who_holds_the_row_and_retry_writes_once_the_other_session_is_done()
     {
