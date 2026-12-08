@@ -13,8 +13,13 @@ namespace FerretSharp.Core.Oracle;
 /// <c>SELECT … FOR UPDATE WAIT n</c> (lock + current values for the concurrency check), then the DML. Any failure
 /// rolls the flush back to its savepoint, so a flush is all or nothing.
 /// </summary>
-internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
+internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
 {
+    public OracleDataEditor(OracleSession session)
+        : this(new OracleWriteSession(session))
+    {
+    }
+
     private const string CurrentSchemaSql = "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL";
 
     private const string TriggerStatusSql = "SELECT status FROM all_objects WHERE owner = :owner AND object_name = :name AND object_type = 'TRIGGER'";
@@ -87,29 +92,6 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
         return new FlushResult(newKeys) { Action = action, Stored = stored };
     }
 
-    /// <summary>
-    /// Takes back the newest action, whoever wrote it: a savepoint cannot be rolled back selectively – everything after
-    /// it goes, so undo always takes the last action and never reaches past a statement to an older grid write.
-    /// </summary>
-    public Task<WriteAction?> UndoLastAsync(Guid? expected, CancellationToken cancellationToken) =>
-        OneAtATimeAsync(async () =>
-        {
-            if (Actions is not [.., var last])
-            {
-                return null;
-            }
-
-            if (expected is { } id && last.Id != id)
-            {
-                // Written meanwhile (a statement that was still running): ↶ would take back something the user did not pick.
-                throw new RefusedException(TextFormat.Format(OracleText.UndoWrittenMeanwhile, last.Display));
-            }
-
-            await session.RollbackToSavepointAsync(_log.SavepointFor(last.Id, last.Id), cancellationToken);
-            _log.TakeBack(last.Id);
-            return (WriteAction?)last;
-        }, cancellationToken);
-
     public Task<IReadOnlyList<WriteAction>> UndoToAsync(Guid actionId, Guid newest, CancellationToken cancellationToken) =>
         OneAtATimeAsync(async () =>
         {
@@ -178,7 +160,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
                         break;
                     case CopyUpdate update:
                         var spec = DmlBuilder.Lock(update.Table, update.Key, [], copy.LockWaitSeconds);
-                        var found = await session.ExecuteLockingReaderAsync(spec.Sql, spec.Parameters, (reader, ct) => reader.ReadAsync(ct), cancellationToken);
+                        var found = (await session.LockAsync(spec, update.Table, [], cancellationToken)).Count > 0;
                         var statement = DmlBuilder.Update(update.Table, update.Key, update.Values);
                         if (!found || (await session.ExecuteNonQueryAsync(statement.Sql, statement.Parameters, cancellationToken)).Rows != 1)
                         {
@@ -390,13 +372,12 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
 
     /// <summary>Where an unqualified name lands.</summary>
     private Task<string> CurrentSchemaAsync() =>
-        session.ExecuteReaderAsync(CurrentSchemaSql, [], async (reader, ct) =>
-            await reader.ReadAsync(ct) ? reader.GetString(0) : throw new InvalidOperationException("No current schema."), CancellationToken.None);
+        session.ReadTextAsync(CurrentSchemaSql, [], CancellationToken.None)
+            .ContinueWith(read => read.Result ?? throw new InvalidOperationException("No current schema."), TaskScheduler.Default);
 
     /// <summary>The trigger's <c>ALL_OBJECTS.STATUS</c> (VALID/INVALID); null if there is none – never enable it then.</summary>
     private Task<string?> TriggerStatusAsync(string owner, string name) =>
-        session.ExecuteReaderAsync(TriggerStatusSql, [new("owner", owner), new("name", name)], async (reader, ct) =>
-            await reader.ReadAsync(ct) ? reader.GetString(0) : null, CancellationToken.None);
+        session.ReadTextAsync(TriggerStatusSql, [new("owner", owner), new("name", name)], CancellationToken.None);
 
     /// <summary>
     /// The trigger's compile errors (errors before warnings) through the read path, with the select of the PL/SQL view
@@ -406,7 +387,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
     {
         try
         {
-            var errors = await new OracleSchemaReader(session).GetErrorsAsync(
+            var errors = await session.GetErrorsAsync(
                 new PlSqlObjectSummary(owner, name, PlSqlKind.Trigger, "INVALID"), CancellationToken.None);
             return [.. errors.OrderBy(e => e.IsWarning)];
         }
@@ -564,8 +545,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
         TableDetails table, PendingOperation operation, string rowId, Dictionary<Guid, RowData> stored, CancellationToken cancellationToken)
     {
         var query = QueryBuilder.BuildSelectByRowId(table, rowId);
-        var row = await session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
-            await reader.ReadAsync(ct) ? OracleDataAccess.ReadRow((OracleDataReader)reader, query, table) : null, cancellationToken);
+        var row = await session.ReadRowAsync(query, table, cancellationToken);
         if (row is not null)
         {
             stored[operation.Change.Id] = row;
@@ -602,21 +582,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
         TableDetails table, PendingOperation operation, IReadOnlyList<int> columns, int waitSeconds, CancellationToken cancellationToken)
     {
         var spec = DmlBuilder.Lock(table, operation.Key, columns, waitSeconds);
-        var (values, rows) = await session.ExecuteLockingReaderAsync(spec.Sql, spec.Parameters, async (reader, ct) =>
-        {
-            object?[]? first = null;
-            var count = 0;
-            var oracle = (OracleDataReader)reader;
-            while (await reader.ReadAsync(ct))
-            {
-                count++;
-                first ??= columns
-                    .Select((column, i) => oracle.IsDBNull(i) ? null : OracleDataAccess.ReadValue(oracle, i, table.Columns[column]))
-                    .ToArray();
-            }
-
-            return (first, count);
-        }, cancellationToken);
+        var (values, rows) = await session.LockAsync(spec, table, columns, cancellationToken);
         if (rows > 1)
         {
             throw new KeyNotUniqueException(operation, rows);

@@ -90,7 +90,7 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         Assert.Equal(3, await CountAsync("SELECT COUNT(*) FROM PLE_TEST", a));
         Assert.Equal(0, await CountAsync("SELECT COUNT(*) FROM PLE_TEST")); // nothing committed
 
-        Assert.Equal(run.Action.Id, (await a.Editor.UndoLastAsync(null, Ct))?.Id);
+        Assert.Equal(run.Action.Id, (await a.Editor.UndoNewestAsync(Ct))?.Id);
         Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM PLE_TEST", a));
         Assert.Equal([first.Id], a.Editor.Actions.Select(x => x.Id));
 

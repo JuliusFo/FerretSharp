@@ -486,7 +486,7 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         var second = await FlushAsync(a, tracker);
         Assert.Equal(2, a.Editor.Actions.Count);
 
-        Assert.Equal(WriteActionKind.Grid, (await a.Editor.UndoLastAsync(null, Ct))?.Kind);
+        Assert.Equal(WriteActionKind.Grid, (await a.Editor.UndoNewestAsync(Ct))?.Kind);
         tracker.UndoFlush(second);
 
         Assert.Equal("erster", (await RowAsync(a, table, 700))!.Values[I(table, "TXT")]);
@@ -519,14 +519,14 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
             [(WriteActionKind.Grid, "ED_TYPES: 1 geändert", 1), (WriteActionKind.Statement, "UPDATE ED_TYPES", 1)],
             a.Editor.Actions.Select(x => (x.Kind, x.Description, x.Rows)));
 
-        Assert.Equal(statement.Id, (await a.Editor.UndoLastAsync(null, Ct))?.Id); // the statement, not the older grid write
+        Assert.Equal(statement.Id, (await a.Editor.UndoNewestAsync(Ct))?.Id); // the statement, not the older grid write
         Assert.Equal("grid", (await RowAsync(a, table, 710))!.Values[I(table, "TXT")]);
         Assert.Equal("a", (await RowAsync(a, table, 711))!.Values[I(table, "TXT")]);
 
-        Assert.Equal(WriteActionKind.Grid, (await a.Editor.UndoLastAsync(null, Ct))?.Kind);
+        Assert.Equal(WriteActionKind.Grid, (await a.Editor.UndoNewestAsync(Ct))?.Kind);
         Assert.Equal("a", (await RowAsync(a, table, 710))!.Values[I(table, "TXT")]);
         Assert.Empty(a.Editor.Actions);
-        Assert.Null(await a.Editor.UndoLastAsync(null, Ct));
+        Assert.Null(await a.Editor.UndoNewestAsync(Ct));
 
         await a.Editor.RollbackAsync(Ct);
         Assert.Empty(a.Editor.Actions);
@@ -548,7 +548,7 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         var seen = a.Editor.Actions[^1];
         await a.Editor.ExecuteAsync(new QuerySpec("UPDATE ED_TYPES SET TXT = 'sql' WHERE ID = 720", []), Ct);
 
-        await Assert.ThrowsAsync<RefusedException>(() => a.Editor.UndoLastAsync(seen.Id, Ct));
+        await Assert.ThrowsAsync<RefusedException>(() => a.Editor.UndoToAsync(seen.Id, seen.Id, Ct));
 
         Assert.Equal(2, a.Editor.Actions.Count);
         Assert.Equal("sql", (await RowAsync(a, table, 720))!.Values[I(table, "TXT")]);
@@ -575,8 +575,8 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
 
         Assert.Equal(2, a.Editor.Actions.Count);
         Assert.Equal(TransactionMode.ReadWrite, a.Editor.Transaction.Mode);
-        await a.Editor.UndoLastAsync(null, Ct);
-        await a.Editor.UndoLastAsync(null, Ct);
+        await a.Editor.UndoNewestAsync(Ct);
+        await a.Editor.UndoNewestAsync(Ct);
         Assert.Equal("a", (await RowAsync(a, table, 730))!.Values[I(table, "TXT")]);
         Assert.Equal("a", (await RowAsync(a, table, 731))!.Values[I(table, "TXT")]);
         await a.Editor.RollbackAsync(Ct);
@@ -637,7 +637,7 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         Assert.Equal("sql", (await RowAsync(a, table, 742))!.Values[I(table, "TXT")]);
 
         // A new write ends redo.
-        await a.Editor.UndoLastAsync(null, Ct);
+        await a.Editor.UndoNewestAsync(Ct);
         Assert.Single(a.Editor.Undone);
         await a.Editor.ExecuteAsync(new QuerySpec("UPDATE ED_TYPES SET TXT = 'neu' WHERE ID = 740", []), Ct);
         Assert.Empty(a.Editor.Undone);
@@ -655,7 +655,7 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         await using var a = await OpenAsync("Workspace A");
         var statement = await a.Editor.ExecuteAsync(new QuerySpec("UPDATE ED_TYPES SET TXT = 'z' WHERE ID IN (750, 751) AND TXT = 'x'", []), Ct);
         Assert.Equal(1, statement.Rows);
-        await a.Editor.UndoLastAsync(statement.Id, Ct);
+        await a.Editor.UndoToAsync(statement.Id, statement.Id, Ct);
 
         await ExecuteAsync("UPDATE ED_TYPES SET TXT = 'x' WHERE ID = 751"); // another session, committed
 
@@ -794,9 +794,9 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         var further = await FlushAsync(a, tracker);
         Assert.Equal("neu", (await ParentAsync(a, table, 11)).Values[I(table, "TXT")]);
 
-        await a.Editor.UndoLastAsync(null, Ct);
+        await a.Editor.UndoNewestAsync(Ct);
         tracker.UndoFlush(further);
-        await a.Editor.UndoLastAsync(null, Ct);
+        await a.Editor.UndoNewestAsync(Ct);
         tracker.UndoFlush(batch);
         Assert.Same(change, tracker.Find(row.Key));
         Assert.Equal("frei", (await ParentAsync(a, table, 1)).Values[I(table, "TXT")]);

@@ -108,18 +108,6 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         }));
     }
 
-    public Task<WriteAction?> UndoLastAsync(Guid? expected, CancellationToken cancellationToken) => Task.FromResult(Locked(() =>
-    {
-        if (_log.Actions is not [.., var last])
-        {
-            return null;
-        }
-
-        _log.SavepointFor(last.Id, expected ?? last.Id);
-        _log.TakeBack(last.Id);
-        return (WriteAction?)last;
-    }));
-
     public Task<IReadOnlyList<WriteAction>> UndoToAsync(Guid actionId, Guid newest, CancellationToken cancellationToken) => Task.FromResult(Locked(() =>
     {
         _log.SavepointFor(actionId, newest);

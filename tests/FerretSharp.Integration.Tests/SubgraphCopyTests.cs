@@ -112,7 +112,7 @@ public sealed class SubgraphCopyTests(OracleContainerFixture oracle) : IAsyncLif
         Assert.Equal(2, await CountAsync("CP_LIEFERUNG"));
         Assert.Equal(2, await CountAsync("CP_AUFTRAG_LOG")); // the trigger fired
 
-        await editor.UndoLastAsync(action.Id, Ct);
+        await editor.UndoToAsync(action.Id, action.Id, Ct);
         Assert.Equal(0, await CountAsync("CP_AUFTRAG"));
         Assert.Equal("Peters Pizza (Test)", await ScalarAsync<string>("SELECT NAME FROM CP_KUNDE WHERE ID = 1"));
 
