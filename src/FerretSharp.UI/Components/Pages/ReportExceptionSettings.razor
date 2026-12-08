@@ -2,16 +2,12 @@
    the audit templates. *@
 @using FerretSharp.Core.Settings
 @inject ConnectionGroups Groups
-@inject AppSettingsService Settings
 @inject FerretSharp.Core.ClrModel.ReportExceptionSource ExceptionSource
 @inject FerretSharp.Core.Connections.ConnectionManager Connections
 @inject IFileOpenService Files
+@inherits SettingsSection
 
-<div class="settings-row @Filter.HideClass(SettingKey.ReportExceptionsFile)">
-    <div class="settings-label">
-        <span>@SettingsViewText.Settings_ReportExceptionsFile</span>
-        <span class="hint">@SettingsViewText.Settings_ReportExceptionsFileHint</span>
-    </div>
+<SettingsRow Filter="Filter" Key="SettingKey.ReportExceptionsFile">
     <div class="settings-path">
         <input class="field mono" spellcheck="false" placeholder="@SettingsViewText.Settings_ReportExceptionsDefault" value="@_path"
                @onchange="e => SetPathAsync((string?)e.Value)" aria-label="@SettingsViewText.Settings_ReportExceptionsFile" />
@@ -21,15 +17,10 @@
             <button class="btn ghost" title="@SettingsViewText.Settings_ReportExceptionsResetTitle" @onclick="() => SetPathAsync(null)">@SettingsViewText.Settings_DisplayColumnsReset</button>
         }
     </div>
-</div>
+</SettingsRow>
 @Check(ExceptionSource.Load(_path), SettingKey.ReportExceptionsFile)
 
-<div class="settings-row @Filter.HideClass(SettingKey.ReportExceptionsGroups)">
-    <div class="settings-label">
-        <span>@SettingsViewText.Settings_ReportExceptionsGroups</span>
-        <span class="hint">@SettingsViewText.Settings_ReportExceptionsGroupsHint</span>
-    </div>
-</div>
+<SettingsRow Filter="Filter" Key="SettingKey.ReportExceptionsGroups" />
 @{ var groups = AuditGroupTemplates.Of(Connections.Profiles, Settings.Current.ReportExceptionsGroups, Groups.Order); }
 @if (groups.Count == 0)
 {
@@ -65,12 +56,6 @@
 }
 
 @code {
-    [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SettingsFilter Filter { get; set; } = null!;
-
     /// <summary>The file as the field shows it; null = the data folder.</summary>
     private string? _path;
 
@@ -108,6 +93,4 @@
             await SetGroupAsync(group, path);
         }
     }
-
-    private Task UpdateAsync(Func<AppSettings, AppSettings> change) => Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(change, CancellationToken.None));
 }

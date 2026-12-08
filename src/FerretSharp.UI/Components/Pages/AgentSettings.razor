@@ -3,31 +3,23 @@
 @using FerretSharp.Core.Agent
 @using FerretSharp.Core.Settings
 @implements IAsyncDisposable
-@inject AppSettingsService Settings
 @inject IProtocolRegistration Protocol
 @inject AppPaths Paths
 @inject IJSRuntime JS
+@inherits SettingsSection
 
 <section class="settings-section">
     <h2>@SettingsViewText.Settings_Agents</h2>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AgentServer" Label="@SettingsViewText.Settings_AgentServer" Options="SettingsOptions.OnOff"
-                    Value="Settings.Current.AgentServer" OnChange="on => UpdateAsync(s => s with { AgentServer = on })">
-        <Hint>@SettingsViewText.Settings_AgentServerHint</Hint>
-    </SettingsChoice>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AgentAppStatements" Label="@SettingsViewText.Settings_AgentAppStatements" Options="SettingsOptions.OnOff"
-                    Value="Settings.Current.AgentAppStatements" OnChange="on => UpdateAsync(s => s with { AgentAppStatements = on })">
-        <Hint>@SettingsViewText.Settings_AgentAppStatementsHint</Hint>
-    </SettingsChoice>
-    <div class="settings-row @Filter.HideClass(SettingKey.AgentSetup)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_AgentSetup</span>
-            <span class="hint">@SettingsViewText.Settings_AgentSetupHint</span>
-        </div>
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AgentServer" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.AgentServer" OnChange="on => UpdateAsync(s => s with { AgentServer = on })" />
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AgentAppStatements" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.AgentAppStatements" OnChange="on => UpdateAsync(s => s with { AgentAppStatements = on })" />
+    <SettingsRow Filter="Filter" Key="SettingKey.AgentSetup">
         <div class="settings-path">
             <span class="mono grow" title="@Command">@Command</span>
             <button class="btn" @onclick="CopyAsync">@Icons.Copy @(_copied ? CommonText.CopiedCheck : CommonText.Copy)</button>
         </div>
-    </div>
+    </SettingsRow>
     <button class="link-btn script-help-link" @onclick="Shell.ShowAgentHelp">@Icons.Help @HelpText.Agents_Link</button>
 </section>
 
@@ -38,19 +30,11 @@
     /// <summary>dom.js, imported on first use (<see cref="DomModule"/>).</summary>
     private DomModule Dom => _dom ??= new(JS);
 
-    [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SettingsFilter Filter { get; set; } = null!;
-
     /// <summary>The command for this copy of FerretSharp and its data folder (<c>--data-dir</c> only if it is not the default).</summary>
     private string Command => AgentSetup.ClaudeCommand(Protocol.OwnProgram,
         string.Equals(Path.GetFullPath(Paths.Root), Path.GetFullPath(AppPaths.Default.Root), StringComparison.OrdinalIgnoreCase) ? null : Paths.Root);
 
     private async Task CopyAsync() => _copied = await Dom.CopyTextAsync(Shell, Command);
-
-    private Task UpdateAsync(Func<AppSettings, AppSettings> change) => Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(change, CancellationToken.None));
 
     public async ValueTask DisposeAsync()
     {

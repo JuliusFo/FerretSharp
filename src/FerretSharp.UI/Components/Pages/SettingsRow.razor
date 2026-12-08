@@ -1,0 +1,35 @@
+@* One row of the settings page (review 3.76.0 structure, A19): label and hint come from the catalog the search reads, so the
+   page and the search cannot drift apart; a hint with code in it passes its own markup (Hint). *@
+
+<div class="settings-row @Filter.HideClass(Key)" data-key="@Key">
+    <div class="settings-label">
+        <span>@Entry.Label</span>
+        @if (Hint is not null)
+        {
+            <span class="hint">@Hint</span>
+        }
+        else if (Entry.Hint is { Length: > 0 } hint)
+        {
+            <span class="hint">@hint</span>
+        }
+    </div>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public SettingsFilter Filter { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public SettingKey Key { get; set; }
+
+    /// <summary>The hint as markup (code in it); without it the catalog's text.</summary>
+    [Parameter]
+    public RenderFragment? Hint { get; set; }
+
+    /// <summary>The row's control: buttons, a path, a value.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private SettingsEntry Entry => SettingsCatalog.Of(Key);
+}

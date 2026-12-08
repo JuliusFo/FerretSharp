@@ -1,4 +1,5 @@
 using FerretSharp.Core.Resources;
+using FerretSharp.Core.Settings;
 using FerretSharp.UI.Resources;
 using Microsoft.Extensions.Logging;
 
@@ -28,5 +29,13 @@ public static class SettingsSaving
             shell.Notify(TextFormat.Format(SettingsViewText.Settings_NotSaved, ex.Message));
             return false;
         }
+    }
+
+    /// <summary>Changes a setting from the UI (review 3.76.0 structure, A19: ten sections had a copy of this).</summary>
+    /// <returns>False if it was not saved (<see cref="TrySaveSettingsAsync"/>).</returns>
+    public static Task<bool> UpdateSettingsAsync(this ShellState shell, AppSettingsService settings, Func<AppSettings, AppSettings> change)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return shell.TrySaveSettingsAsync(() => settings.UpdateAsync(change, CancellationToken.None));
     }
 }

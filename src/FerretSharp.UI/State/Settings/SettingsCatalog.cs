@@ -122,6 +122,24 @@ public static class SettingsCatalog
         ShortcutMap shortcuts, bool installed, IEnumerable<ConnectionProfile>? connections = null, IReadOnlyList<string>? order = null)
     {
         ArgumentNullException.ThrowIfNull(shortcuts);
+        var entries = Settings(installed);
+        entries.AddRange(ShortcutMap.Definitions.Select(d => new SettingsEntry(
+            IdOf(d.Action), SettingsPart.Shortcuts, d.Label, d.Hint, d.Group, shortcuts.Chord(d.Action) is { } chord ? [chord.Label] : [])));
+        entries.AddRange(ShortcutMap.Fixed.Select(f => new SettingsEntry(IdOf(f), SettingsPart.Shortcuts, f.Label, f.Hint, f.Group, [f.Keys])));
+        entries.AddRange(ConnectionKeys(shortcuts, connections ?? [], order).Select(c => new SettingsEntry(
+            IdOf(c.Profile.Id), SettingsPart.Shortcuts, c.Profile.Name, null, SettingsViewText.Shortcuts_ConnectionsGroup,
+            [c.Key.Label, .. c.Profile.Group is { } group ? [group] : Array.Empty<string>()])));
+        return entries;
+    }
+
+    /// <summary>
+    /// The row of a setting with its label and hint (review 3.76.0 structure, A19: the page shows them from here, so they
+    /// cannot differ from what the search finds). The hint of the version is the one of an installed FerretSharp.
+    /// </summary>
+    public static SettingsEntry Of(SettingKey key) => Settings(installed: true).Single(e => e.Id == IdOf(key));
+
+    private static List<SettingsEntry> Settings(bool installed)
+    {
         List<SettingsEntry> entries =
         [
             Setting(SettingKey.Language, SettingsPart.Appearance, SettingsViewText.Settings_Language, SettingsViewText.Settings_LanguageHint),
@@ -184,12 +202,6 @@ public static class SettingsCatalog
             ]);
         }
 
-        entries.AddRange(ShortcutMap.Definitions.Select(d => new SettingsEntry(
-            IdOf(d.Action), SettingsPart.Shortcuts, d.Label, d.Hint, d.Group, shortcuts.Chord(d.Action) is { } chord ? [chord.Label] : [])));
-        entries.AddRange(ShortcutMap.Fixed.Select(f => new SettingsEntry(IdOf(f), SettingsPart.Shortcuts, f.Label, f.Hint, f.Group, [f.Keys])));
-        entries.AddRange(ConnectionKeys(shortcuts, connections ?? [], order).Select(c => new SettingsEntry(
-            IdOf(c.Profile.Id), SettingsPart.Shortcuts, c.Profile.Name, null, SettingsViewText.Shortcuts_ConnectionsGroup,
-            [c.Key.Label, .. c.Profile.Group is { } group ? [group] : Array.Empty<string>()])));
         return entries;
     }
 

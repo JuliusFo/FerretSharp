@@ -3,31 +3,21 @@
 @using FerretSharp.Core.Settings
 @implements IAsyncDisposable
 @inject ConnectionGroups Groups
-@inject AppSettingsService Settings
 @inject FerretSharp.Core.Audit.AuditTemplateSource AuditTemplates
 @inject FerretSharp.Core.Connections.ConnectionManager Connections
 @inject IFileOpenService Files
 @inject IJSRuntime JS
+@inherits SettingsSection
 
 <section class="settings-section">
     <h2>@SettingsViewText.Settings_Audit</h2>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AuditSyncInDesigner" Label="@SettingsViewText.Settings_AuditSyncInDesigner" Options="SettingsOptions.OnOff"
-                    Value="Settings.Current.SyncAuditInDesigner" OnChange="on => UpdateAsync(s => s with { SyncAuditInDesigner = on })">
-        <Hint>@SettingsViewText.Settings_AuditSyncInDesignerHint</Hint>
-    </SettingsChoice>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AuditCreateTables" Label="@SettingsViewText.Settings_AuditCreateTables" Options="SettingsOptions.OnOff"
-                    Value="Settings.Current.CreateAuditTables" OnChange="on => UpdateAsync(s => s with { CreateAuditTables = on })">
-        <Hint>@SettingsViewText.Settings_AuditCreateTablesHint</Hint>
-    </SettingsChoice>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AuditHighlightChanges" Label="@SettingsViewText.Settings_AuditHighlightChanges" Options="SettingsOptions.OnOff"
-                    Value="Settings.Current.HighlightAuditChanges" OnChange="on => UpdateAsync(s => s with { HighlightAuditChanges = on })">
-        <Hint>@SettingsViewText.Settings_AuditHighlightChangesHint</Hint>
-    </SettingsChoice>
-    <div class="settings-row @Filter.HideClass(SettingKey.AuditTemplate)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_AuditTemplate</span>
-            <span class="hint">@SettingsViewText.Settings_AuditTemplateHint</span>
-        </div>
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AuditSyncInDesigner" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.SyncAuditInDesigner" OnChange="on => UpdateAsync(s => s with { SyncAuditInDesigner = on })" />
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AuditCreateTables" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.CreateAuditTables" OnChange="on => UpdateAsync(s => s with { CreateAuditTables = on })" />
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AuditHighlightChanges" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.HighlightAuditChanges" OnChange="on => UpdateAsync(s => s with { HighlightAuditChanges = on })" />
+    <SettingsRow Filter="Filter" Key="SettingKey.AuditTemplate">
         <div class="settings-path">
             <input class="field mono" spellcheck="false" placeholder="@ShellText.AuditTemplate_BuiltIn" value="@_auditPath"
                    @onchange="e => SetAuditTemplateAsync((string?)e.Value)" aria-label="@SettingsViewText.Settings_AuditTemplate" />
@@ -37,7 +27,7 @@
                 <button class="btn ghost" title="@SettingsViewText.Settings_AuditTemplateResetTitle" @onclick="() => SetAuditTemplateAsync(null)">@SettingsViewText.Settings_AuditTemplateReset</button>
             }
         </div>
-    </div>
+    </SettingsRow>
     @{ var audit = AuditTemplates.Load(_auditPath); }
     <AuditTemplateCheck Load="audit" Filter="Filter" Key="SettingKey.AuditTemplate" />
     @if (audit.IsDefault)
@@ -48,12 +38,7 @@
     }
 
     @* WP-51: each group of systems its own template; a group without one takes the template above. *@
-    <div class="settings-row @Filter.HideClass(SettingKey.AuditTemplateGroups)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_AuditTemplateGroups</span>
-            <span class="hint">@SettingsViewText.Settings_AuditTemplateGroupsHint</span>
-        </div>
-    </div>
+    <SettingsRow Filter="Filter" Key="SettingKey.AuditTemplateGroups" />
     @{ var groups = AuditGroupTemplates.Of(Connections.Profiles, Settings.Current.AuditTemplateGroups, Groups.Order); }
     @if (groups.Count == 0)
     {
@@ -89,12 +74,7 @@
     }
 
     @* WP-51: a connection's own template is set in the connection dialog; listed here so it is not forgotten. *@
-    <div class="settings-row @Filter.HideClass(SettingKey.AuditTemplateConnections)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_AuditTemplateConnections</span>
-            <span class="hint">@SettingsViewText.Settings_AuditTemplateConnectionsHint</span>
-        </div>
-    </div>
+    <SettingsRow Filter="Filter" Key="SettingKey.AuditTemplateConnections" />
     @{ var ownTemplates = Connections.Profiles.Where(p => !string.IsNullOrWhiteSpace(p.AuditTemplatePath)).ToList(); }
     @if (ownTemplates.Count == 0)
     {
@@ -115,12 +95,6 @@
 </section>
 
 @code {
-    [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SettingsFilter Filter { get; set; } = null!;
-
     /// <summary>The template file as the field shows it: saved as typed (also when it has errors, which show below).</summary>
     private string? _auditPath;
 
@@ -162,8 +136,6 @@
             Shell.Notify(SettingsViewText.Settings_AuditTemplateCopied);
         }
     }
-
-    private Task UpdateAsync(Func<AppSettings, AppSettings> change) => Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(change, CancellationToken.None));
 
     public async ValueTask DisposeAsync()
     {
