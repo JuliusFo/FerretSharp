@@ -14,6 +14,8 @@
 @inherits FerretComponent
 @implements IAsyncDisposable
 @implements IFormGrid
+@implements IFocusGrid
+@implements IFormHost
 @implements ISelectionGrid
 @implements IDisplayNamesGrid
 @inject IJSRuntime JS
@@ -34,7 +36,7 @@
     </div>
     @if (FormShown && FormTab is { } formTab)
     {
-        <ResultFormPanel @ref="_form" Tab="formTab" Grid="this" WorkspaceId="WorkspaceId" OnClose="CloseFormAsync" />
+        <ResultFormPanel @ref="_form" Tab="formTab" Grid="this" WorkspaceId="WorkspaceId" OnClose="FormActions.CloseAsync" />
     }
 </div>
 
@@ -43,7 +45,7 @@
     <ResultMenu Request="menu" Result="AsTable()" Sources="_presentation.Sources" ExportColumns="_presentation.ExportColumns(Names)"
                 ExportColumnsToSave="() => _presentation.ExportColumns(Names.Copy())" WorkspaceId="WorkspaceId" InsertTarget="InsertTarget"
                 ExportName="@ExportName" AllRows="@(ExportsAllRows ? AllRowsOf() : null)" OnClose="() => _menu = null"
-                OffersForm="@(FormTab is not null)" OnOpenForm="() => OpenFormAsync(menu.RowIndex, menu.Column)" OnCompare="Compare"
+                OffersForm="@(FormTab is not null)" OnOpenForm="() => FormActions.OpenAsync(menu.RowIndex, menu.Column)" OnCompare="FormActions.Compare"
                 OffersPin="@(PinTab is not null)" Pinned="IsPinned(menu.Column)" OnTogglePin="TogglePinAsync" />
 }
 
@@ -55,10 +57,10 @@
                       OnTogglePin="TogglePinAsync" />
 }
 
-@if (_compare is { } compare)
+@if (FormActions.Compared is { } compare)
 {
     <RowCompareDialog Title="@ExportName" Presentation="_presentation" Order="@DisplayOrder" Rows="compare.Rows" Missing="compare.Missing" Note="@GridText.Compare_FooterNoteResult"
-                      OnClose="() => _compare = null" OnShow="ShowComparedRowAsync" />
+                      OnClose="FormActions.CloseComparison" OnShow="FormActions.ShowComparedAsync" />
 }
 
 @code {
@@ -163,7 +165,9 @@
 
     /// <summary>Ctrl+F: the form's field search if the focus is in the form; false otherwise (the editor searches).</summary>
     public Task<bool> FindInFormAsync() => _form?.FindInFormAsync() ?? Task.FromResult(false);
-    private RowCompareRequest? _compare;
+
+    /// <summary>Alt+Enter, "Open form", the comparison and the form's ✕ – opening also selects the row (question 7).</summary>
+    private GridFormActions FormActions => field ??= new(Shell, this, selectsRow: true);
 
     /// <summary>The cell with the focus (click, arrow keys, the form's ▲ ▼); null before any.</summary>
     public GridCell? Focused { get; private set; }
@@ -817,19 +821,8 @@
     [JSInvokable]
     public Task OnFormKey(int rowIndex, string? newId, int[] selectedRows) => GuardAsync(async () =>
     {
-        if (selectedRows.Length > 1)
-        {
-            Compare(selectedRows.Order().ToList());
-            await InvokeAsync(StateHasChanged);
-        }
-        else if (FormShown)
-        {
-            await CloseFormAsync();
-        }
-        else if (FormTab is { } tab)
-        {
-            await SetFormOpenAsync(tab, true);
-        }
+        await FormActions.KeyAsync(selectedRows.Order().ToList());
+        await InvokeAsync(StateHasChanged); // a comparison opens
     });
 
     public FormRow? RowOf(GridCell cell) => cell.IsNew ? null : RowAt(cell.RowIndex);
@@ -860,7 +853,13 @@
     /// </summary>
     private bool FormShown => FormTab is not null && Shell.Dock == DockPanel.Form && ReferenceEquals(Shell.ActiveTab, FormTab);
 
-    private async Task SetFormOpenAsync(IFormTab tab, bool open)
+    bool IFormHost.HasForm => FormTab is not null;
+
+    bool IFormHost.FormShown => FormShown;
+
+    IFocusGrid IFormHost.Grid => this;
+
+    async Task IFormHost.SetFormOpenAsync(bool open)
     {
         if (open)
         {
@@ -873,52 +872,6 @@
 
         await InvokeAsync(StateHasChanged);
         await OnFormChanged.InvokeAsync();
-    }
-
-    /// <summary>The context menu or a compared row's heading: the form on that row.</summary>
-    private async Task OpenFormAsync(int rowIndex, int? column)
-    {
-        if (FormTab is not { } tab)
-        {
-            return;
-        }
-
-        if (!FormShown)
-        {
-            await SetFormOpenAsync(tab, true);
-        }
-
-        await FocusRowAsync(new GridCell(rowIndex, null, column), keepFocus: false, select: true);
-    }
-
-    /// <summary>The form's ✕ (or Alt+Enter in it): closed, the keyboard back in the grid.</summary>
-    private async Task CloseFormAsync()
-    {
-        if (FormTab is not { } tab)
-        {
-            return;
-        }
-
-        await SetFormOpenAsync(tab, false);
-        await FocusRowAsync(Focused ?? new GridCell(0, null, null), keepFocus: false);
-    }
-
-    /// <summary>The selected rows side by side; rows no longer loaded are counted, not compared.</summary>
-    private void Compare(IReadOnlyList<int> selected)
-    {
-        var (request, refusal) = RowCompareRequest.Of(selected, RowAt);
-        if (refusal is not null)
-        {
-            Shell.Notify(refusal);
-        }
-
-        _compare = request;
-    }
-
-    private Task ShowComparedRowAsync(int rowIndex)
-    {
-        _compare = null;
-        return OpenFormAsync(rowIndex, null);
     }
 
     public async ValueTask DisposeAsync()
