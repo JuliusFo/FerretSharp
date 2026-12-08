@@ -1,6 +1,7 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
 
@@ -84,6 +85,24 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.False(committed);
         Assert.StartsWith("Nicht committet: Die Transaktion endete ohne Commit", _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Review 3.75.0 write path, C4 (M28): ↶ names the write it takes back; a statement that finished after the tooltip showed
+    /// is not taken back unseen.
+    /// </summary>
+    [Fact]
+    public async Task Undo_is_refused_when_another_write_finished_after_the_button_named_one()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var named = await _app.WriteAsync(scope);
+        var meanwhile = await _app.WriteAsync(scope);
+
+        Assert.False(await _app.Editing.UndoLastAsync(workspace, named.Id));
+
+        Assert.Equal(TextFormat.Format(DataText.WrittenMeanwhile, meanwhile.Display), _app.Shell.Notice?.Text);
+        Assert.Equal([named, meanwhile], scope.Workspaces.ActionsOf(workspace.WorkspaceId));
     }
 
     /// <summary>
@@ -224,9 +243,14 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(committed);
     }
 
-    /// <summary>Review 3.40.0, A1: a statement started while a commit runs would wait for it and land in the commit unseen.</summary>
-    [Fact]
-    public async Task A_writing_statement_is_refused_while_a_commit_runs()
+    /// <summary>
+    /// Review 3.40.0, A1: a statement started while a commit runs would wait for it and land in the commit unseen. A PL/SQL
+    /// block as well (review 3.75.0 write path, C5, M19).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_writing_statement_is_refused_while_a_commit_runs(bool plsql)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
@@ -239,7 +263,9 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         var commit = _app.Editing.CommitAsync(workspace);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        var outcome = await _app.Lifecycle.Statements.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, TestContext.Current.CancellationToken);
+        var outcome = plsql
+            ? await _app.Lifecycle.Statements.PlSqlAsync(sql, new QuerySpec("BEGIN NULL; END;", []), null, TestContext.Current.CancellationToken)
+            : await _app.Lifecycle.Statements.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Refused);
         Assert.StartsWith("Änderungen dieses Workspaces werden gerade geschrieben", outcome.Error?.Message);
