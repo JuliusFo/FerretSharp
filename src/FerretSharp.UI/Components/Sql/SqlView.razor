@@ -13,6 +13,7 @@
 @implements IDisposable
 @inject SqlHistoryStore History
 @inject ShortcutService Shortcuts
+@inject ILogger<SqlView> Logger
 @inject AppSettingsService Settings
 
 <div class="sqlview" style="@PanelSizes.Property(PanelSizes.SqlEditorHeight, Tab.EditorHeight)">
@@ -94,6 +95,14 @@
         @if (_notice is not null)
         {
             <div class="linq-notice muted">@_notice</div>
+        }
+
+        @if (_columns is not null)
+        {
+            <div class="linq-notice muted">
+                @SqlEditorText.SqlView_ReadingColumns
+                <button class="link-btn" @onclick="() => _columns?.Cancel()">@CommonText.Cancel</button>
+            </div>
         }
 
         @if (_error is not null)
@@ -354,6 +363,9 @@
     private bool _starting;
 
     private bool Busy => _starting || _running || _confirm is not null;
+
+    /// <summary>While a run waits for the column types of its text binds (R12 review, 9): cancels the wait, nothing runs.</summary>
+    private CancellationTokenSource? _columns;
 
     /// <summary>While running: the statement at work, since when, and of how many (a script).</summary>
     private SqlRun? _current;
@@ -762,7 +774,11 @@
     /// </summary>
     private async Task StartAsync(IReadOnlyList<SqlStatement> statements, bool single)
     {
-        var plan = await NationalBindsAsync(SqlScriptPlan.Prepare(statements, Tab.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single));
+        if (await NationalBindsAsync(SqlScriptPlan.Prepare(statements, Tab.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single)) is not { } plan)
+        {
+            return;
+        }
+
         if (plan.Problem is { } problem)
         {
             (_error, _needsUnlock) = (problem.Message, problem.NeedsUnlock);
@@ -790,18 +806,44 @@
     /// <summary>
     /// Text binds compared with an NVARCHAR2/NCHAR column bind nationally (R12 A3). The columns come from the schema, which may
     /// have to read a table's details first: a script that writes waits for them, one that only reads runs as typed after
-    /// <see cref="ColumnLookupLimit"/> and says so (R12 review, 1).
+    /// <see cref="ColumnLookupLimit"/> or a failed read and says so (R12 review, 1, 10). The wait shows with Cancel; cancelled,
+    /// cut off with the session or failed, nothing runs and the editor says so (R12 review, 9).
     /// </summary>
-    private async Task<SqlScriptPlan> NationalBindsAsync(SqlScriptPlan plan)
+    /// <returns>The plan to run, null if nothing runs.</returns>
+    private async Task<SqlScriptPlan?> NationalBindsAsync(SqlScriptPlan plan)
     {
-        var (followed, timedOut) = await plan.FollowColumnsAsync(Active.Schema, Tab.ValuesFrom, ColumnLookupLimit, CancellationToken.None);
-        if (timedOut)
+        using var cts = _columns = new CancellationTokenSource();
+        var following = plan.FollowColumnsAsync(Active.Schema, Tab.ValuesFrom, ColumnLookupLimit, cts.Token);
+        if (!following.IsCompleted)
         {
-            _notice = _notice is null ? SqlEditorText.SqlView_BindsAsTyped : $"{_notice} {SqlEditorText.SqlView_BindsAsTyped}";
+            StateHasChanged(); // the line with Cancel; started from a shortcut, not a UI event
         }
 
-        return followed;
+        var result = await Shell.CallDbAsync(Logger, Active, () => following);
+        if (ReferenceEquals(_columns, cts))
+        {
+            _columns = null;
+        }
+
+        if (result.Value is ({ } followed, var asTyped) && result.Succeeded)
+        {
+            if (asTyped)
+            {
+                Notice(SqlEditorText.SqlView_BindsAsTyped);
+            }
+
+            return followed;
+        }
+
+        _error = result.Error is { } error
+            ? TextFormat.Format(SqlEditorText.SqlView_ColumnsNotRead, error.Display)
+            : SqlEditorText.SqlView_ColumnsCanceled;
+        StateHasChanged();
+        return null;
     }
+
+    /// <summary>Adds to the notice of this run: one part does not replace another (R12 review, 11).</summary>
+    private void Notice(string text) => _notice = _notice is null ? text : $"{_notice} {text}";
 
     private static readonly TimeSpan ColumnLookupLimit = TimeSpan.FromSeconds(5);
 
@@ -867,9 +909,9 @@
         if (results.Count < runs.Count)
         {
             var rest = runs.Count - results.Count;
-            _notice = TextFormat.Plural(rest, SqlEditorText.SqlView_ScriptStoppedOne, SqlEditorText.SqlView_ScriptStoppedOther, results[^1].Number)
-                      + (changedSchema ? " " + SqlEditorText.SqlView_DdlStays : "")
-                      + (wrote ? " " + SqlEditorText.SqlView_WrittenStaysInTransaction : "");
+            Notice(TextFormat.Plural(rest, SqlEditorText.SqlView_ScriptStoppedOne, SqlEditorText.SqlView_ScriptStoppedOther, results[^1].Number)
+                   + (changedSchema ? " " + SqlEditorText.SqlView_DdlStays : "")
+                   + (wrote ? " " + SqlEditorText.SqlView_WrittenStaysInTransaction : ""));
         }
 
         if (changedSchema)
@@ -1318,6 +1360,7 @@
         Workspaces.Changed -= OnWorkspacesChanged;
         Library.Changed -= OnLibraryChanged;
         _cts?.Cancel();
+        _columns?.Cancel();
         _loadingAll?.Cancel();
     }
 }

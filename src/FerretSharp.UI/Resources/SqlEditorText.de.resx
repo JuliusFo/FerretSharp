@@ -172,7 +172,16 @@
     <value>Kein Statement am Cursor – Statements trennt ; oder eine Zeile nur mit /.</value>
   </data>
   <data name="SqlView_BindsAsTyped" xml:space="preserve">
-    <value>Die Spaltentypen kamen nicht rechtzeitig: Text-Binds liefen diesmal im Zeichensatz der Datenbank (VARCHAR2). Der nächste Lauf bindet sie national, wo sie mit einer NVARCHAR2- oder NCHAR-Spalte verglichen werden.</value>
+    <value>Die Spaltentypen ließen sich nicht oder nicht rechtzeitig lesen: Text-Binds ohne bekannte Spalte liefen diesmal im Zeichensatz der Datenbank (VARCHAR2), auch wo sie mit einer NVARCHAR2- oder NCHAR-Spalte verglichen werden.</value>
+  </data>
+  <data name="SqlView_ColumnsCanceled" xml:space="preserve">
+    <value>Nichts ausgeführt: Das Lesen der Spaltentypen der Text-Binds wurde abgebrochen.</value>
+  </data>
+  <data name="SqlView_ColumnsNotRead" xml:space="preserve">
+    <value>Nichts ausgeführt: Die Spaltentypen der Text-Binds ließen sich nicht lesen – ein Text im Zeichensatz der Datenbank könnte in einer NVARCHAR2-Spalte „?“ speichern. {0}</value>
+  </data>
+  <data name="SqlView_ReadingColumns" xml:space="preserve">
+    <value>Spaltentypen der Text-Binds werden gelesen …</value>
   </data>
   <data name="SqlView_SelectionHasStatements" xml:space="preserve">
     <value>Die Markierung enthält {0} Statements – ausgeführt wird das erste ({1} führt alle aus).</value>

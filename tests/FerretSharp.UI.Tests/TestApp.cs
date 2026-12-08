@@ -97,6 +97,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     public bool DetailsHung { get; private set; }
 
+    /// <summary>Reading a table's structure fails with what this returns for its name; reads when null.</summary>
+    public Func<string, Exception?>? FailDetails { get; set; }
+
     /// <summary>What reading a table's structure does first; completes at once unless a test holds it.</summary>
     public Func<Task>? OnDetails { get; set; }
 
@@ -317,6 +320,11 @@ internal sealed class TestApp : IAsyncDisposable
             {
                 DetailsHung = true;
                 return new TaskCompletionSource<TableDetails>().Task;
+            }
+
+            if (FailDetails?.Invoke(name) is { } failure)
+            {
+                return Task.FromException<TableDetails>(failure);
             }
 
             var details = OtherDetails.GetValueOrDefault(name) ?? KundenDetails;
