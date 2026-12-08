@@ -323,6 +323,36 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         await Assert.ThrowsAsync<RowGoneException>(() => FlushAsync(a, tracker));
     }
 
+    /// <summary>
+    /// R11 A10: FLOAT(p) keeps ⌈p × 0.30103⌉ decimal digits (Oracle's documentation, measured here): the input check refuses
+    /// one more, which Oracle would round.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(10)]
+    [InlineData(20)]
+    [InlineData(63)] // 19 digits; FLOAT(126) has 38, beyond decimal
+    public async Task A_float_keeps_the_digits_the_input_check_allows(int bits)
+    {
+        var digits = OracleTypeMapper.FloatDigits(bits);
+        var kept = decimal.Parse("0." + new string('7', digits), System.Globalization.CultureInfo.InvariantCulture);
+        var rounded = decimal.Parse("0." + new string('7', digits + 1), System.Globalization.CultureInfo.InvariantCulture);
+        await using var connection = new OracleConnection(oracle.RequireConnectionString());
+        await connection.OpenAsync(Ct);
+
+        async Task<decimal> AsFloatAsync(decimal value)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT TO_CHAR(CAST(:v AS FLOAT({bits})), 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''') FROM dual";
+            command.Parameters.Add(new OracleParameter("v", OracleDbType.Decimal) { Value = value });
+            return decimal.Parse((string)(await command.ExecuteScalarAsync(Ct))!, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        Assert.Equal(kept, await AsFloatAsync(kept));
+        Assert.NotEqual(rounded, await AsFloatAsync(rounded));
+    }
+
     [Fact]
     public async Task A_delete_is_a_conflict_when_someone_changed_the_row_unless_deleted_anyway()
     {

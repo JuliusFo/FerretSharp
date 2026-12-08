@@ -162,6 +162,18 @@
     <value>Too large: at most {0} digits before the decimal point ({1}).</value>
     <comment>{0}: allowed digits before the decimal point; {1}: Oracle data type, e.g. NUMBER(5,2)</comment>
   </data>
+  <data name="MultiplesOnly" xml:space="preserve">
+    <value>Only multiples of {0} ({1}): Oracle would round the value.</value>
+    <comment>{0}: 10, 100 …; {1}: type, e.g. NUMBER(5,-2)</comment>
+  </data>
+  <data name="SmallerThan" xml:space="preserve">
+    <value>Only values smaller than {0} ({1}).</value>
+    <comment>{0}: a limit like 0.01; {1}: type, e.g. NUMBER(3,5)</comment>
+  </data>
+  <data name="TooManySignificantDigits" xml:space="preserve">
+    <value>At most {0} significant digits ({1}): Oracle would round the value.</value>
+    <comment>{0}: digit count; {1}: type, e.g. FLOAT(10)</comment>
+  </data>
   <data name="SnapshotStepObjects" xml:space="preserve">
     <value>Objects</value>
     <comment>Progress step while reading a schema for the schema comparison</comment>

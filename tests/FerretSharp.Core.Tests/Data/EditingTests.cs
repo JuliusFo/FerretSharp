@@ -44,6 +44,31 @@ public class EditingTests
     public void Numbers_are_parsed_german_or_invariant(string column, string text, double expected) =>
         Assert.Equal((decimal)expected, OracleTypeMapper.Parse(C(column), text).Value);
 
+    /// <summary>R11 A10: FLOAT(p) and NUMBER(p,-s) rounded silently, NUMBER(3,5) refused every value.</summary>
+    [Theory]
+    [InlineData("FLOAT", 10, null, "123456", "Höchstens 4 gültige Stellen (FLOAT(10))")]
+    [InlineData("FLOAT", 10, null, "123500", null)]
+    [InlineData("FLOAT", 10, null, "0,001234", null)]
+    [InlineData("NUMBER", 5, -2, "12345", "Nur Vielfache von 100 (NUMBER(5,-2))")]
+    [InlineData("NUMBER", 5, -2, "1234500", null)]
+    [InlineData("NUMBER", 5, -2, "123450000", "Zu groß: höchstens 7 Stellen vor dem Komma")]
+    [InlineData("NUMBER", 3, 5, "0,00123", null)]
+    [InlineData("NUMBER", 3, 5, "0,0123", "Nur Werte kleiner als 0,01 (NUMBER(3,5))")]
+    [InlineData("NUMBER", 3, 5, "0,000123", "Höchstens 5 Nachkommastellen")]
+    public void Numbers_that_oracle_would_round_or_refuse_are_explained(string type, int precision, int? scale, string text, string? message)
+    {
+        var parsed = OracleTypeMapper.Parse(Col("N", type, precision: precision, scale: scale), text);
+
+        if (message is null)
+        {
+            Assert.True(parsed.IsValid, parsed.Error);
+        }
+        else
+        {
+            Assert.StartsWith(message, parsed.Error);
+        }
+    }
+
     [Theory]
     [InlineData("BETRAG", "1,234", "Höchstens 2 Nachkommastellen")]
     [InlineData("BETRAG", "12345", "höchstens 4 Stellen vor dem Komma")]
