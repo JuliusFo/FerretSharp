@@ -64,7 +64,10 @@ internal static class AuditPattern
     /// <summary>The placeholder as written in a template, for messages.</summary>
     public static string Written(string name) => "{" + name + "}";
 
-    /// <param name="text">The pattern; line breaks as <c>\n</c>.</param>
+    /// <param name="text">
+    /// The pattern; CR and LF as <c>\n</c>. Other line breaks (NEL, LS, FF, PS) stay part of the text and count as lines, as in
+    /// the editor (<see cref="DirectiveLines.IsLineBreak"/>).
+    /// </param>
     /// <param name="firstLine">Template line of the pattern's first character.</param>
     /// <param name="directive">The directive the pattern stands in (<c>audit-table</c> …); null for the trigger source,
     /// which also takes loops and <c>{column}</c>/<c>{type}</c> inside them.</param>
@@ -196,7 +199,7 @@ internal static class AuditPattern
             var line = firstLine;
             for (var k = 0; k < at; k++)
             {
-                if (text[k] == '\n')
+                if (DirectiveLines.IsLineBreak(text[k]))
                 {
                     line++;
                 }

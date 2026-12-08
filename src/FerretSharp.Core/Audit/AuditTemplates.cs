@@ -46,7 +46,7 @@ public static class AuditTemplates
     public static AuditTemplate Parse(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var lines = DirectiveLines.Read(text);
+        var (spans, lines) = DirectiveLines.Split(text);
         var errors = new List<LineError>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         IReadOnlyList<PatternPart>? auditTable = null, trigger = null, tableComment = null, source = null;
@@ -124,7 +124,7 @@ public static class AuditTemplates
                         break;
                     case "trigger-source":
                         NoValue();
-                        source = TriggerSource(lines, n + 1, errors);
+                        source = TriggerSource(text, spans, lines, n + 1, errors);
                         break;
                     default:
                         errors.Add(new(number, TextFormat.Format(AuditText.UnknownDirective, name)));
@@ -228,8 +228,13 @@ public static class AuditTemplates
         }
     }
 
-    /// <summary>The rest of the file from <paramref name="start"/> on, without blank lines around it and a final <c>/</c> line.</summary>
-    private static List<PatternPart> TriggerSource(string[] lines, int start, List<LineError> errors)
+    /// <summary>
+    /// The rest of the file from <paramref name="start"/> on, without blank lines around it and a final <c>/</c> line. Only
+    /// CR and LF end its lines (R12 review, 4): NEL, LS, FF or PS in a literal of the trigger stay as written – the lines are
+    /// counted as the editor counts them all the same (<see cref="AuditPattern"/>).
+    /// </summary>
+    private static List<PatternPart> TriggerSource(
+        string template, (int Start, int Length)[] spans, string[] lines, int start, List<LineError> errors)
     {
         var directiveLine = start; // 1-based line of the directive = index of the line after it
         var end = lines.Length;
@@ -258,7 +263,8 @@ public static class AuditTemplates
             return [];
         }
 
-        var text = string.Join("\n", lines[start..end].Select(l => l.TrimEnd()));
+        var written = template[spans[start].Start..(spans[end - 1].Start + spans[end - 1].Length)];
+        var text = string.Join("\n", written.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').Select(l => l.TrimEnd()));
         return [.. AuditPattern.Parse(text, start + 1, null, AllNames, errors)];
     }
 
