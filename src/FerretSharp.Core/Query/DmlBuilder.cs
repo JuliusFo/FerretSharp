@@ -116,7 +116,7 @@ public static class DmlBuilder
         var parameters = columns.Select((column, i) => new BatchParameter(
             "v" + column.ToString(CultureInfo.InvariantCulture),
             [.. rows.Select(r => r[i])],
-            OracleTypeMapper.BindType(table.Columns[column]))).ToList();
+            OracleTypes.BindTypeOf(table.Columns[column].DataType))).ToList();
         var sql = $"INSERT INTO {Target(table)} ({string.Join(", ", columns.Select(c => OracleIdentifier.Quote(table.Columns[c].Name)))})"
                   + $"\nVALUES ({string.Join(", ", parameters.Select(p => ":" + p.Name))})";
         return new BatchSpec(sql, parameters, rows.Count);
@@ -152,7 +152,7 @@ public static class DmlBuilder
     private static string Bind(TableDetails table, int column, object? value, List<QueryParameter> parameters)
     {
         var name = "v" + column.ToString(CultureInfo.InvariantCulture);
-        parameters.Add(new QueryParameter(name, value, OracleTypeMapper.BindType(table.Columns[column])));
+        parameters.Add(new QueryParameter(name, value, OracleTypes.BindTypeOf(table.Columns[column].DataType)));
         return ":" + name;
     }
 
@@ -172,7 +172,7 @@ public static class DmlBuilder
                     }
 
                     var name = "k" + i.ToString(CultureInfo.InvariantCulture);
-                    parameters.Add(new QueryParameter(name, pk.Values[i], OracleTypeMapper.BindType(column)));
+                    parameters.Add(new QueryParameter(name, pk.Values[i], OracleTypes.BindTypeOf(column.DataType)));
                     conditions.Add($"{OracleIdentifier.Quote(column.Name)} = :{name}");
                 }
 

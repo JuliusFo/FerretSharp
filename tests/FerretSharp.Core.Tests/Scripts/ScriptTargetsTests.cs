@@ -171,7 +171,7 @@ public sealed class ScriptTargetsTests
     }
 
     [Fact]
-    public void A_national_column_binds_its_text_nationally_and_a_date_in_iso_form()
+    public void A_cell_s_text_goes_as_it_is_and_a_date_in_iso_form()
     {
         var nvarchar = new ColumnInfo("NAME", "NVARCHAR2", 50, true, null, null, true, false, null, 1);
         var date = new ColumnInfo("BORN", "DATE", null, false, null, null, true, false, null, 2);
@@ -181,7 +181,6 @@ public sealed class ScriptTargetsTests
         var name = ScriptTargetRun.Of(text, "SELECT :n FROM dual", text.Targets[0], nvarchar, ["Ünal"], NoneTyped, out _)!;
         var born = ScriptTargetRun.Of(day, "SELECT :d FROM dual", day.Targets[0], date, [new DateTime(2026, 11, 11, 8, 30, 0)], NoneTyped, out _)!;
 
-        Assert.True(name.Variables[0].National);
         Assert.Equal("Ünal", name.Variables[0].Value);
         Assert.Equal("2026-11-11 08:30:00", born.Variables[0].Value);
         Assert.True(ValueInput.TryParseDate(born.Variables[0].Value, out var parsed, out _));

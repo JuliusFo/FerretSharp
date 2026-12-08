@@ -562,6 +562,10 @@ public sealed class SqlScriptTests
                AND k.kundenart IN (:art1, 2, :art2)
                AND umsatz > :min
                AND upper(name) LIKE :muster
+               AND UPPER(RTRIM(k."KUERZEL")) LIKE UPPER(:p0) ESCAPE ''
+               AND :ort = lower(k.ort)
+               AND nvl(k.land, 'x') = :land
+               AND (a + b) = :summe
             """);
 
         Assert.Equal(
@@ -573,6 +577,9 @@ public sealed class SqlScriptTests
                 new SqlBindUse("art1", "K", "KUNDENART"),
                 new SqlBindUse("art2", "K", "KUNDENART"),
                 new SqlBindUse("min", null, "UMSATZ"),
+                new SqlBindUse("muster", null, "NAME"), // review 3.76.0 structure, A3: inside text functions, as the filter writes it
+                new SqlBindUse("p0", "K", "KUERZEL"),
+                new SqlBindUse("ort", "K", "ORT"),
             ],
             info.BindUses);
     }

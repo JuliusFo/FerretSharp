@@ -340,7 +340,7 @@ public static partial class QueryBuilder
         }
 
         var columns = keyColumns.Select(c => table.Columns[c]).ToList();
-        var types = columns.Select(OracleTypeMapper.BindType).ToList();
+        var types = columns.Select(c => OracleTypes.BindTypeOf(c.DataType)).ToList();
         var tuples = Enumerable.Range(0, size).Select(i =>
         {
             var key = keys[Math.Min(i, keys.Count - 1)];
@@ -667,14 +667,11 @@ public static partial class QueryBuilder
             column.Nullable ? $"({condition} OR {c} IS NULL)" : condition;
 
         /// <summary>
-        /// Case-insensitive; the bind value is already escaped and wrapped in wildcards. National for NCHAR/NVARCHAR2: in the
-        /// database character set, characters it lacks became "?" and found nothing (review 3.31.0, A18).
+        /// Case-insensitive; the bind value is already escaped and wrapped in wildcards. National for NCHAR/NVARCHAR2/NCLOB: in
+        /// the database character set, characters it lacks became "?" and found nothing (review 3.31.0, A18; 3.40.0, A21).
         /// </summary>
         private string Like(ColumnInfo column, string c, string pattern) =>
-            $"UPPER({c}) LIKE UPPER({Add(new QueryParameter(NextName(), pattern, IsNational(column) ? OracleTypeHint.NVarchar2 : OracleTypeHint.Varchar2))}) ESCAPE '\\'";
-
-        /// <summary>NCHAR, NVARCHAR2 and NCLOB: "contains" and the like work on an NCLOB too (review 3.40.0, A21 – it was bound as VARCHAR2).</summary>
-        private static bool IsNational(ColumnInfo column) => OracleTypes.IsNational(column.DataType);
+            $"UPPER({c}) LIKE UPPER({Add(new QueryParameter(NextName(), pattern, OracleTypes.TextBindTypeOf(column.DataType, padded: false)))}) ESCAPE '\\'";
 
         private string Bind(ColumnInfo column, string text)
         {
@@ -692,8 +689,7 @@ public static partial class QueryBuilder
             }
 
             // The bind type of writing too (A18: NVARCHAR2/NCHAR were bound in the database character set here).
-            var hint = OracleTypes.IsCharacter(column.DataType) ? OracleTypeMapper.BindType(column) : OracleTypeHint.Varchar2;
-            return Add(new QueryParameter(NextName(), text, hint));
+            return Add(new QueryParameter(NextName(), text, OracleTypes.TextBindTypeOf(column.DataType)));
         }
 
         /// <summary>

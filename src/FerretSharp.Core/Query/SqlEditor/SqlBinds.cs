@@ -19,15 +19,12 @@ public enum SqlVariableType
     Null,
 }
 
-/// <summary>A bind variable of the SQL editor: its name (without colon), type and value as typed.</summary>
-public sealed record SqlVariable(string Name, SqlVariableType Type, string Value)
-{
-    /// <summary>
-    /// Text bound in the national character set (NVARCHAR2, NCHAR), like the column it was suggested for – as the filter
-    /// does, it follows the column and is not chosen (review 3.31.0, rest of A18).
-    /// </summary>
-    public bool National { get; init; }
-}
+/// <summary>
+/// A bind variable of the SQL editor: its name (without colon), type and value as typed. Whether a text binds in the national
+/// character set is no part of it: that follows the column it is compared with (<see cref="SqlBinds.FollowColumnsAsync"/>;
+/// review 3.76.0 structure, A3). Files written before still hold a <c>National</c>, which is not read.
+/// </summary>
+public sealed record SqlVariable(string Name, SqlVariableType Type, string Value);
 
 /// <summary>A variable whose value does not fit its type, or one that is missing.</summary>
 public sealed class SqlBindException(string message) : Connections.RefusedException(message);
@@ -61,9 +58,9 @@ public static class SqlBinds
             case SqlVariableType.Null:
                 return new QueryParameter(name, null, OracleTypeHint.Varchar2);
             case SqlVariableType.Text:
-                return new QueryParameter(name, variable.Value, variable.National ? OracleTypeHint.NVarchar2 : OracleTypeHint.Varchar2);
+                return new QueryParameter(name, variable.Value, OracleTypeHint.Varchar2);
             case SqlVariableType.Char:
-                return new QueryParameter(name, variable.Value, variable.National ? OracleTypeHint.NChar : OracleTypeHint.Char);
+                return new QueryParameter(name, variable.Value, OracleTypeHint.Char);
             case SqlVariableType.Number when ValueInput.TryParseNumber(text, out var number):
                 return new QueryParameter(name, number, OracleTypeHint.Number);
             case SqlVariableType.Number:
@@ -104,7 +101,7 @@ public static class SqlBinds
         return result;
     }
 
-    /// <summary>A new variable for comparing with the column: its type, and national for NVARCHAR2/NCHAR.</summary>
+    /// <summary>A new variable for comparing with the column: its type.</summary>
     public static SqlVariable For(string bind, ColumnInfo column)
     {
         var category = ColumnCategories.Of(column);
@@ -116,7 +113,7 @@ public static class SqlBinds
             ColumnCategory.Text when OracleTypes.IsFixedChar(column.DataType) => SqlVariableType.Char,
             _ => SqlVariableType.Text,
         };
-        return new SqlVariable(bind, type, "") { National = category == ColumnCategory.Text && OracleTypes.IsNational(column.DataType) };
+        return new SqlVariable(bind, type, "");
     }
 
     /// <summary>
@@ -125,12 +122,66 @@ public static class SqlBinds
     /// could not be read.
     /// </summary>
     public static async Task<SqlVariable?> SuggestAsync(
-        SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken)
+        SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken) =>
+        await ColumnOfAsync(info, bind, schema, [], cancellationToken) is { } column ? For(bind, column) : null;
+
+    /// <summary>
+    /// <paramref name="query"/> with its text binds in the national character set where <paramref name="info"/> compares them
+    /// with an NCHAR, NVARCHAR2 or NCLOB column the schema knows – as the filter binds; in the database character set,
+    /// characters it lacks become "?" (review 3.31.0, A18). Review 3.76.0 structure, A3: this was a flag of the variable,
+    /// set at four places and missing at two (B3). A bind compared with no known column stays as typed.
+    /// </summary>
+    public static async Task<QuerySpec> FollowColumnsAsync(
+        QuerySpec query, SqlStatementInfo info, SchemaCache? schema, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(info);
+        if (schema is null || !query.Parameters.Any(IsText))
+        {
+            return query;
+        }
+
+        var columns = new Dictionary<(string?, string), ColumnInfo?>();
+        var parameters = new List<QueryParameter>(query.Parameters.Count);
+        foreach (var parameter in query.Parameters)
+        {
+            parameters.Add(IsText(parameter)
+                           && await ColumnOfAsync(info, parameter.Name, schema, columns, cancellationToken) is { } column
+                           && OracleTypes.IsNational(column.DataType)
+                ? parameter with { Type = parameter.Type == OracleTypeHint.Char ? OracleTypeHint.NChar : OracleTypeHint.NVarchar2 }
+                : parameter);
+        }
+
+        return query with { Parameters = parameters };
+    }
+
+    private static bool IsText(QueryParameter parameter) => parameter is { Value: string, Type: OracleTypeHint.Varchar2 or OracleTypeHint.Char };
+
+    /// <summary>
+    /// The column <paramref name="bind"/> is compared with in <paramref name="info"/>, if the schema knows it; null if unknown
+    /// or its table could not be read. <paramref name="known"/> keeps what was looked up (a list of 1,000 binds, one column).
+    /// </summary>
+    private static async Task<ColumnInfo?> ColumnOfAsync(
+        SqlStatementInfo info, string bind, SchemaCache schema, Dictionary<(string?, string), ColumnInfo?> known,
+        CancellationToken cancellationToken)
     {
         if (info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is not { } use)
         {
             return null;
         }
+
+        if (known.TryGetValue((use.Qualifier, use.Column), out var found))
+        {
+            return found;
+        }
+
+        found = await LookUpAsync(info, use, schema, cancellationToken);
+        known[(use.Qualifier, use.Column)] = found;
+        return found;
+    }
+
+    private static async Task<ColumnInfo?> LookUpAsync(SqlStatementInfo info, SqlBindUse use, SchemaCache schema, CancellationToken cancellationToken)
+    {
 
         var candidates = use.Qualifier is { } qualifier
             ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
@@ -147,12 +198,12 @@ public static class SqlBinds
                 var details = await schema.GetDetailsAsync(table, cancellationToken);
                 if (details.Columns.FirstOrDefault(c => c.Name == use.Column) is { } column)
                 {
-                    return For(bind, column);
+                    return column;
                 }
             }
             catch (Connections.DatabaseException)
             {
-                return null; // only a suggestion
+                return null; // a suggestion, or a bind left as typed
             }
         }
 
@@ -170,10 +221,7 @@ public static class SqlBinds
         DateTimeOffset stamp => new SqlVariable(parameter.Name, SqlVariableType.Date,
             stamp.ToString(stamp.Ticks % TimeSpan.TicksPerSecond == 0 ? "yyyy-MM-dd HH:mm:ss zzz" : "yyyy-MM-dd HH:mm:ss.fffffff zzz", CultureInfo.InvariantCulture)),
         byte[] bytes => new SqlVariable(parameter.Name, SqlVariableType.Raw, Convert.ToHexString(bytes)),
-        string text => new SqlVariable(parameter.Name, parameter.Type is OracleTypeHint.Char or OracleTypeHint.NChar ? SqlVariableType.Char : SqlVariableType.Text, text)
-        {
-            National = parameter.Type is OracleTypeHint.NVarchar2 or OracleTypeHint.NChar,
-        },
+        string text => new SqlVariable(parameter.Name, parameter.Type is OracleTypeHint.Char or OracleTypeHint.NChar ? SqlVariableType.Char : SqlVariableType.Text, text),
         _ => new SqlVariable(parameter.Name, SqlVariableType.Text, Convert.ToString(parameter.Value, CultureInfo.InvariantCulture) ?? ""),
     };
 }

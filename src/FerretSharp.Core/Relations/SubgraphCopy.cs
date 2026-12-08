@@ -51,7 +51,7 @@ public sealed record ColumnMapping(int Source, int Target, bool Convert = false)
         : ColumnCategories.Of(target) == ColumnCategory.Clob ? ParsedValue.Ok(OracleTypeMapper.EditText(source, value))
         : OracleTypeMapper.Parse(target, OracleTypeMapper.EditText(source, value));
 
-    /// <summary>The value has the type the session binds for the column (<see cref="OracleTypeMapper.BindType"/>).</summary>
+    /// <summary>The value has the type the session binds for the column (<see cref="OracleTypes.BindTypeOf"/>).</summary>
     internal static bool Fits(ColumnInfo target, object value) => (ColumnCategories.Of(target), value) switch
     {
         (ColumnCategory.Text or ColumnCategory.Clob, string) => true,

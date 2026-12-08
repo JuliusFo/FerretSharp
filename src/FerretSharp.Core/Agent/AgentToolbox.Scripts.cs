@@ -132,6 +132,9 @@ public sealed partial class AgentToolbox
             throw new AgentException($"{ex.Message} Every bind of the script needs a parameter in its header (list_scripts names them).");
         }
 
+        // Text compared with an NVARCHAR2/NCHAR column binds nationally, as in the editor (review 3.76.0 structure, A3, B3).
+        query = await SqlBinds.FollowColumnsAsync(query, SqlScript.Analyze(text), schema, cancellationToken);
+
         limit = Math.Clamp(limit, 1, MaxRows);
         await RefuseWhereLinksAsync(schema, rows, c.Profile, "run_script", cancellationToken);
         var page = await rows.ReadSqlAsync(query, limit + 1, cancellationToken);

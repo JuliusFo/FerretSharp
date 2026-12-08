@@ -762,7 +762,7 @@
     /// </summary>
     private async Task StartAsync(IReadOnlyList<SqlStatement> statements, bool single)
     {
-        var plan = SqlScriptPlan.Prepare(statements, Tab.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single);
+        var plan = await NationalBindsAsync(SqlScriptPlan.Prepare(statements, Tab.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single));
         if (plan.Problem is { } problem)
         {
             (_error, _needsUnlock) = (problem.Message, problem.NeedsUnlock);
@@ -786,6 +786,25 @@
 
         await ExecuteAsync(runs);
     }
+
+    /// <summary>
+    /// Text binds compared with an NVARCHAR2/NCHAR column bind nationally (R12 A3). The columns come from the schema, which may
+    /// have to read a table's details first: if that takes longer than <see cref="ColumnLookupLimit"/>, the binds stay as typed.
+    /// </summary>
+    private async Task<SqlScriptPlan> NationalBindsAsync(SqlScriptPlan plan)
+    {
+        using var limit = new CancellationTokenSource(ColumnLookupLimit);
+        try
+        {
+            return await plan.FollowColumnsAsync(Active.Schema, limit.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return plan; // the schema did not answer in time: the binds as typed
+        }
+    }
+
+    private static readonly TimeSpan ColumnLookupLimit = TimeSpan.FromSeconds(5);
 
     /// <param name="discard">
     /// DDL with an open write transaction in the workspace (WP-22): it is rolled back first, as the dialog said – DDL would

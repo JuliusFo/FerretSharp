@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FerretSharp.Core.Resources;
+using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Query;
 
@@ -83,6 +84,26 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
         }
 
         return new SqlScriptPlan(planned, null);
+    }
+
+    /// <summary>
+    /// The plan with the text binds of each statement national where they are compared with a national column
+    /// (<see cref="SqlBinds.FollowColumnsAsync"/>, review 3.76.0 structure, A3); a plan with a problem as it is.
+    /// </summary>
+    public async Task<SqlScriptPlan> FollowColumnsAsync(SchemaCache? schema, CancellationToken cancellationToken)
+    {
+        if (Problem is not null || schema is null)
+        {
+            return this;
+        }
+
+        var statements = new List<PlannedStatement>(Statements.Count);
+        foreach (var statement in Statements)
+        {
+            statements.Add(statement with { Query = await SqlBinds.FollowColumnsAsync(statement.Query, statement.Info, schema, cancellationToken) });
+        }
+
+        return this with { Statements = statements };
     }
 
     /// <summary>DDL among the statements (WP-22): asked before, with the open transaction rolled back first.</summary>

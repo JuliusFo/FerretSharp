@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using FerretSharp.Core.Query;
 
 namespace FerretSharp.Core.Schema;
 
@@ -112,6 +113,39 @@ public static partial class OracleTypes
     /// character set, characters it lacks become "?" (review 3.31.0, A18).
     /// </summary>
     public static bool IsNational(string dataType) => dataType is "NCHAR" or "NVARCHAR2" or "NCLOB";
+
+    /// <summary>
+    /// How a value of the type is bound – written, or compared in a filter: CHAR blank-padding, the national character set,
+    /// RAW, DATE vs. TIMESTAMP; <see cref="OracleTypeHint.Auto"/> for types the value decides (review 3.76.0 structure, A3:
+    /// was in <c>OracleTypeMapper</c>, the filter chose national beside it).
+    /// </summary>
+    public static OracleTypeHint BindTypeOf(string dataType) => dataType switch
+    {
+        _ when IsCharacter(dataType) => TextBindTypeOf(dataType),
+        "NUMBER" or "FLOAT" or "INTEGER" => OracleTypeHint.Number,
+        "DATE" => OracleTypeHint.Date,
+        "RAW" => OracleTypeHint.Raw,
+        "CLOB" => OracleTypeHint.Clob,
+        "NCLOB" => OracleTypeHint.NClob,
+        "BLOB" => OracleTypeHint.Blob,
+        _ when IsLocalTimeZone(dataType) => OracleTypeHint.TimeStampLTZ,
+        _ when HasTimeZone(dataType) => OracleTypeHint.TimeStampTZ,
+        _ when IsTimestamp(dataType) => OracleTypeHint.TimeStamp,
+        _ => OracleTypeHint.Auto,
+    };
+
+    /// <summary>
+    /// How a text compared with a column of the type is bound: in the national character set for NCHAR, NVARCHAR2 and NCLOB
+    /// (in the database's, characters it lacks become "?", review 3.31.0, A18), blank-padded for CHAR and NCHAR unless
+    /// <paramref name="padded"/> is false (a LIKE pattern); VARCHAR2 for any other type (ROWID, an interval as text).
+    /// </summary>
+    public static OracleTypeHint TextBindTypeOf(string dataType, bool padded = true) => dataType switch
+    {
+        "CHAR" when padded => OracleTypeHint.Char,
+        "NCHAR" when padded => OracleTypeHint.NChar,
+        _ when IsNational(dataType) => OracleTypeHint.NVarchar2,
+        _ => OracleTypeHint.Varchar2,
+    };
 
     /// <summary>
     /// NUMBER, FLOAT and INTEGER: Oracle's decimal NUMBER (FLOAT is one with a binary precision, INTEGER is how a query

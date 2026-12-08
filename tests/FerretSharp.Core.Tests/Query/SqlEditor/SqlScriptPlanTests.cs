@@ -102,10 +102,11 @@ public sealed class SqlScriptPlanTests
     public void Error_location(string statement, string code, string message, int? start, int? length) =>
         Assert.Equal(start is null ? null : (start.Value, length!.Value), SqlScriptPlan.LocateError(statement, code, message));
 
-    [Fact]
-    public async Task Bind_type_comes_from_the_column_it_is_compared_with()
+    private static readonly TableSummary Kunden = new("APP", "KUNDEN", TableKind.Table);
+
+    private static async Task<(SchemaCache Schema, ISchemaReader Reader)> KundenAsync()
     {
-        var kunden = new TableSummary("APP", "KUNDEN", TableKind.Table);
+        var kunden = Kunden;
         var reader = Substitute.For<ISchemaReader>();
         reader.GetTablesAsync("APP", Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[kunden]);
         reader.GetSynonymTargetsAsync("APP", Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
@@ -120,18 +121,57 @@ public sealed class SqlScriptPlanTests
             ], ["KUNDE_ID"], [], false));
         var schema = new SchemaCache(reader, "APP");
         await schema.LoadAsync(Ct);
+        return (schema, reader);
+    }
+
+    [Fact]
+    public async Task Bind_type_comes_from_the_column_it_is_compared_with()
+    {
+        var (schema, reader) = await KundenAsync();
+        var kunden = Kunden;
         var info = SqlScript.Analyze("SELECT * FROM kunden k WHERE k.kunde_id = :id AND erstellt_am > :von AND kuerzel = :k AND ort = :ort AND land = :land AND 1 = :x");
 
         Assert.Equal(new SqlVariable("id", SqlVariableType.Number, ""), await SqlBinds.SuggestAsync(info, "id", schema, Ct));
         Assert.Equal(new SqlVariable("von", SqlVariableType.Date, ""), await SqlBinds.SuggestAsync(info, "von", schema, Ct));
         Assert.Equal(new SqlVariable("k", SqlVariableType.Char, ""), await SqlBinds.SuggestAsync(info, "k", schema, Ct));
-        Assert.Equal(new SqlVariable("ort", SqlVariableType.Text, "") { National = true }, await SqlBinds.SuggestAsync(info, "ort", schema, Ct));
-        Assert.Equal(new SqlVariable("land", SqlVariableType.Char, "") { National = true }, await SqlBinds.SuggestAsync(info, "land", schema, Ct));
+        Assert.Equal(new SqlVariable("ort", SqlVariableType.Text, ""), await SqlBinds.SuggestAsync(info, "ort", schema, Ct));
+        Assert.Equal(new SqlVariable("land", SqlVariableType.Char, ""), await SqlBinds.SuggestAsync(info, "land", schema, Ct));
         Assert.Null(await SqlBinds.SuggestAsync(info, "x", schema, Ct)); // not compared with a column
 
         reader.GetDetailsAsync(kunden, Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("weg"));
         var other = new SchemaCache(reader, "APP");
         await other.LoadAsync(Ct);
         Assert.Null(await SqlBinds.SuggestAsync(info, "id", other, Ct)); // only a suggestion: no error
+    }
+
+    /// <summary>
+    /// Review 3.76.0 structure, A3 (B3): a text bind compared with an NVARCHAR2 or NCHAR column binds nationally – also inside
+    /// UPPER as the filter writes it ("Open in SQL editor"), whatever the variable says; one compared with no known column
+    /// or with a VARCHAR2 stays as typed. A plan with a problem is not looked at.
+    /// </summary>
+    [Fact]
+    public async Task Text_binds_follow_the_national_column_they_are_compared_with()
+    {
+        var (schema, _) = await KundenAsync();
+        IReadOnlyList<SqlVariable> variables =
+        [
+            new("ort", SqlVariableType.Text, "Łódź"), new("land", SqlVariableType.Char, "ŁD"), new("muster", SqlVariableType.Text, "%Ł%"),
+            new("k", SqlVariableType.Char, "AB"), new("id", SqlVariableType.Number, "1"), new("frei", SqlVariableType.Text, "Ł"),
+            new("leer", SqlVariableType.Null, ""),
+        ];
+        var sql = "SELECT * FROM kunden k WHERE k.ort = :ort AND land = :land AND UPPER(k.ort) LIKE UPPER(:muster) AND kuerzel = :k"
+                  + " AND kunde_id = :id AND :frei = 'Ł' AND ort = :leer";
+
+        var plan = await SqlScriptPlan.Prepare(Script(sql), variables, writable: true, single: true).FollowColumnsAsync(schema, Ct);
+        var refused = SqlScriptPlan.Prepare(Script("SELECT * FROM kunden WHERE ort = :ort"), [], writable: true, single: true);
+
+        Assert.Equal(
+            [
+                OracleTypeHint.NVarchar2, OracleTypeHint.NChar, OracleTypeHint.NVarchar2, OracleTypeHint.Char, OracleTypeHint.Number,
+                OracleTypeHint.Varchar2, OracleTypeHint.Varchar2,
+            ],
+            Assert.Single(plan.Statements).Query.Parameters.Select(p => p.Type));
+        Assert.Same(refused, await refused.FollowColumnsAsync(schema, Ct));
+        Assert.Same(plan, await plan.FollowColumnsAsync(null, Ct)); // no schema yet: as typed
     }
 }

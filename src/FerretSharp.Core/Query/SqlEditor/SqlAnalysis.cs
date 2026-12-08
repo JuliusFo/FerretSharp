@@ -123,6 +123,15 @@ public static class SqlAnalysis
     };
 
     /// <summary>
+    /// Functions that keep a text a text of its character set (<c>UPPER(col) LIKE UPPER(:b)</c>, as the filter writes it): a
+    /// bind or column inside one is still compared with the column (review 3.76.0 structure, A3).
+    /// </summary>
+    private static readonly HashSet<string> TextFunctions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "UPPER", "LOWER", "TRIM", "LTRIM", "RTRIM",
+    };
+
+    /// <summary>
     /// Why the schema path (WP-22) would refuse <paramref name="statement"/>, for the user; null if it takes it. Lets a caller
     /// with several statements check all of them before the first runs – each DDL commits at once (R4a).
     /// </summary>
@@ -436,7 +445,10 @@ public static class SqlAnalysis
         return (new SqlTableReference(owner, name, alias, depth) { DbLink = link }, next);
     }
 
-    /// <summary>Binds compared with a column: <c>col = :b</c>, <c>:b = t.col</c>, <c>col BETWEEN :a AND :b</c>, <c>col IN (:a, :b)</c>.</summary>
+    /// <summary>
+    /// Binds compared with a column: <c>col = :b</c>, <c>:b = t.col</c>, <c>col BETWEEN :a AND :b</c>, <c>col IN (:a, :b)</c>,
+    /// also inside text functions (<c>UPPER(RTRIM(col)) LIKE UPPER(:b)</c>).
+    /// </summary>
     private static List<SqlBindUse> BindUsesOf(List<SqlToken> tokens)
     {
         var uses = new List<SqlBindUse>();
@@ -450,13 +462,14 @@ public static class SqlAnalysis
 
             var bind = tokens[k].Value;
             (string? Qualifier, string Column)? column = null;
-            if (k >= 2 && IsComparison(tokens[k - 1]))
+            var (left, right) = Unwrapped(tokens, k);
+            if (left >= 1 && IsComparison(tokens[left]))
             {
-                column = ColumnBefore(tokens, k - 2);
+                column = ColumnBefore(tokens, left - 1);
             }
-            else if (k + 2 < tokens.Count && IsComparison(tokens[k + 1]))
+            else if (right + 1 < tokens.Count && IsComparison(tokens[right]))
             {
-                column = ColumnAfter(tokens, k + 2);
+                column = ColumnAfter(tokens, right + 1);
             }
             else if (k >= 2 && tokens[k - 1].IsWord("BETWEEN"))
             {
@@ -499,18 +512,53 @@ public static class SqlAnalysis
         return i >= 2 && tokens[i].IsSymbol("(") && tokens[i - 1].IsWord("IN") ? ColumnBefore(tokens, i - 2) : null;
     }
 
+    /// <summary>The tokens left and right of the bind at <paramref name="k"/> outside the text functions around it (<c>UPPER(:b)</c>).</summary>
+    private static (int Left, int Right) Unwrapped(List<SqlToken> tokens, int k)
+    {
+        var (left, right) = (k - 1, k + 1);
+        while (left >= 1 && tokens[left].IsSymbol("(") && IsTextFunction(tokens[left - 1]) && right < tokens.Count && tokens[right].IsSymbol(")"))
+        {
+            (left, right) = (left - 2, right + 1);
+        }
+
+        return (left, right);
+    }
+
+    private static bool IsTextFunction(SqlToken token) => token.Kind == SqlTokenKind.Word && TextFunctions.Contains(token.Value);
+
+    /// <summary>The column ending at <paramref name="i"/>, also inside text functions (<c>UPPER(RTRIM(k.col))</c>).</summary>
     private static (string? Qualifier, string Column)? ColumnBefore(List<SqlToken> tokens, int i)
     {
+        var wraps = 0;
+        while (i >= 0 && tokens[i].IsSymbol(")"))
+        {
+            (wraps, i) = (wraps + 1, i - 1);
+        }
+
         if (i < 0 || Name(tokens, i) is not { } column)
         {
             return null;
         }
 
-        return i >= 2 && tokens[i - 1].IsSymbol(".") && Name(tokens, i - 2) is { } qualifier ? (qualifier, column) : (null, column);
+        var (qualifier, start) = i >= 2 && tokens[i - 1].IsSymbol(".") && Name(tokens, i - 2) is { } q ? (q, i - 2) : (null, i);
+        for (; wraps > 0; wraps--, start -= 2)
+        {
+            if (start < 2 || !tokens[start - 1].IsSymbol("(") || !IsTextFunction(tokens[start - 2]))
+            {
+                return null;
+            }
+        }
+
+        return (qualifier, column);
     }
 
     private static (string? Qualifier, string Column)? ColumnAfter(List<SqlToken> tokens, int i)
     {
+        while (i + 1 < tokens.Count && IsTextFunction(tokens[i]) && tokens[i + 1].IsSymbol("("))
+        {
+            i += 2;
+        }
+
         if (Name(tokens, i) is not { } first)
         {
             return null;

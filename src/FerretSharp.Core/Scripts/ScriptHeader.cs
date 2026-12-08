@@ -488,7 +488,7 @@ public static partial class ScriptHeaders
         ArgumentNullException.ThrowIfNull(variables);
         ArgumentNullException.ThrowIfNull(parameters);
         var typed = variables.Select(v => parameters.FirstOrDefault(p => string.Equals(p.Name, v.Name, StringComparison.OrdinalIgnoreCase)) is { } p && p.Type != v.Type
-            ? v with { Type = p.Type, National = false }
+            ? v with { Type = p.Type }
             : v).ToList();
         return AddTo(typed, parameters);
     }

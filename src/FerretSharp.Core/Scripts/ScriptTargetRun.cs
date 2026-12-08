@@ -66,14 +66,13 @@ public sealed record ScriptTargetRun(
             (text, names) = (list.Text, list.Names);
         }
 
-        var national = parameter.Type is SqlVariableType.Text or SqlVariableType.Char && OracleTypes.IsNational(column.DataType);
         var variables = new List<SqlVariable>();
         var missing = new List<ScriptParameter>();
         foreach (var other in header.Parameters)
         {
             if (other == parameter)
             {
-                variables.AddRange(names.Select((n, i) => new SqlVariable(n, parameter.Type, texts[i]) { National = national }));
+                variables.AddRange(names.Select((n, i) => new SqlVariable(n, parameter.Type, texts[i])));
             }
             else
             {
