@@ -38,6 +38,18 @@ internal sealed class BreakProxy : IAsyncDisposable
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
+    /// <summary>
+    /// A path gone silent (a VPN that drops everything without closing the connection): while set, nothing is passed on in
+    /// either direction; what arrives meanwhile is passed on once it is cleared.
+    /// </summary>
+    public bool Silent
+    {
+        get => Volatile.Read(ref _silent);
+        set => Volatile.Write(ref _silent, value);
+    }
+
+    private bool _silent;
+
     private async Task AcceptAsync()
     {
         while (!_stop.IsCancellationRequested)
@@ -84,6 +96,11 @@ internal sealed class BreakProxy : IAsyncDisposable
                 {
                     to.Shutdown(SocketShutdown.Send);
                     return;
+                }
+
+                while (Silent)
+                {
+                    await Task.Delay(20, _stop.Token);
                 }
 
                 await to.SendAsync(buffer.AsMemory(0, read), SocketFlags.None, _stop.Token);

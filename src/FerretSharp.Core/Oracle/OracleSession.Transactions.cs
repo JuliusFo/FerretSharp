@@ -98,7 +98,8 @@ public sealed partial class OracleSession
             var transaction = WritingTransaction();
             try
             {
-                await TransactionControlAsync(() => transaction.CommitAsync(cancellationToken));
+                // The caller's token stays away from ODP.NET (review 3.40.0, A3): a commit cannot be called back anyway.
+                await TransactionControlAsync(() => OffCaller(() => transaction.CommitAsync(CancellationToken.None)));
             }
             catch (OracleStatementException ex) when (
                 ex.Oracle is null or { Number: OracleErrorCodes.TransactionRolledBack } || _connection.State != ConnectionState.Open)
@@ -223,8 +224,18 @@ public sealed partial class OracleSession
             table = await IndexTableCoreAsync(index, cancellationToken);
         }
 
-        await using var hold = table is not null ? await HoldForDdlCoreAsync(table, cancellationToken) : null;
-        return await RunAsync(sql, [], (command, ct) => command.ExecuteNonQueryAsync(ct), cancellationToken);
+        var hold = table is not null ? await HoldForDdlCoreAsync(table, cancellationToken) : null;
+        try
+        {
+            return await RunAsync(sql, [], (command, ct) => command.ExecuteNonQueryAsync(ct), cancellationToken);
+        }
+        finally
+        {
+            if (hold is not null)
+            {
+                await OffCaller(() => hold.DisposeAsync().AsTask());
+            }
+        }
     }
 
     /// <summary>The table of an index, in the current schema without an owner; null if Oracle does not show it.</summary>
@@ -274,14 +285,14 @@ public sealed partial class OracleSession
     {
         try
         {
-            await transaction.RollbackAsync();
+            await OffCaller(() => transaction.RollbackAsync());
         }
         catch (Exception ex) when (ex is OracleException or InvalidOperationException)
         {
             // connection gone: nothing is held any more
         }
 
-        await transaction.DisposeAsync();
+        await OffCaller(() => transaction.DisposeAsync().AsTask());
     }
 
     /// <summary>
@@ -320,7 +331,7 @@ public sealed partial class OracleSession
         }
         catch
         {
-            await transaction.DisposeAsync();
+            await OffCaller(() => transaction.DisposeAsync().AsTask());
             throw;
         }
 
@@ -374,12 +385,12 @@ public sealed partial class OracleSession
         {
             if (rollback && _connection.State == ConnectionState.Open)
             {
-                await transaction.RollbackAsync();
+                await OffCaller(() => transaction.RollbackAsync());
             }
         }
         finally
         {
-            await transaction.DisposeAsync();
+            await OffCaller(() => transaction.DisposeAsync().AsTask());
         }
     }
 
@@ -408,6 +419,13 @@ public sealed partial class OracleSession
             await RunAsync(sql, [], (command, ct) => command.ExecuteNonQueryAsync(ct), cancellationToken);
         }, cancellationToken);
     }
+
+    /// <summary>
+    /// A call on the <see cref="OracleTransaction"/> on a pool thread. ODP.NET's <c>CommitAsync</c>/<c>RollbackAsync</c> do
+    /// the round trip before they return (measured on a path gone silent, R11 A16): on the caller's (UI) thread the window
+    /// froze until TCP gave up. The caller holds the gate meanwhile, so nothing else runs on the session.
+    /// </summary>
+    private static Task OffCaller(Func<Task> call) => Task.Run(call);
 
     /// <summary>
     /// Oracle errors of transaction control carry a label instead of a statement, like those of queries. A connection that
