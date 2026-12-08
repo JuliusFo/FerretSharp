@@ -325,6 +325,45 @@ public class EditingTests
     }
 
     [Fact]
+    public void A_delete_and_an_update_by_rowid_expect_the_whole_row_an_update_by_key_its_columns()
+    {
+        // R11 A2: a ROWID can belong to another row by now; the grid's own types are compared, not the LOB preview.
+        var comparable = new[] { "ID", "NAME", "KZ", "BETRAG", "DATUM", "TS", "DATEN", "LFD", "GROSS" }.Select(I);
+        var byKey = new ChangeTracker(Kunden);
+        var row = Row(1, "Müller", 10m);
+        byKey.Delete(row);
+        Assert.Equal(comparable, Assert.Single(byKey.PendingOperations()).Expected.Keys.Order());
+
+        byKey.Revert(row.Key);
+        byKey.SetValue(row, I("BETRAG"), "20");
+        Assert.Equal([I("BETRAG")], Assert.Single(byKey.PendingOperations()).Expected.Keys);
+
+        var byRowId = new ChangeTracker(Kunden);
+        var unkeyed = new RowData(new RowKey.RowId("AAAX"), row.Values);
+        byRowId.SetValue(unkeyed, I("BETRAG"), "20");
+        var update = Assert.Single(byRowId.PendingOperations());
+        Assert.Equal(comparable, update.Expected.Keys.Order());
+        Assert.Equal("Müller", update.Expected[I("NAME")]);
+    }
+
+    [Fact]
+    public void A_row_written_in_this_transaction_is_not_compared_whole_again()
+    {
+        // It is locked since the write: nobody else changed it, and a trigger's value not read back would look like a change.
+        var tracker = new ChangeTracker(Kunden);
+        var row = new RowData(new RowKey.RowId("AAAX"), Row(1, "Müller", 10m).Values);
+        tracker.SetValue(row, I("BETRAG"), "20");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+
+        tracker.SetValue(row, I("NAME"), "Meier");
+        Assert.Equal([I("NAME")], Assert.Single(tracker.PendingOperations()).Expected.Keys);
+
+        tracker.Revert(row.Key);
+        tracker.Delete(row);
+        Assert.Empty(Assert.Single(tracker.PendingOperations()).Expected);
+    }
+
+    [Fact]
     public void New_rows_insert_only_filled_columns_and_vanish_when_deleted_before_flush()
     {
         var tracker = new ChangeTracker(Kunden);

@@ -522,6 +522,15 @@
   <data name="Problem_Overwrite" xml:space="preserve">
     <value>Überschreiben</value>
   </data>
+  <data name="Problem_DeleteAnyway" xml:space="preserve">
+    <value>Trotzdem löschen</value>
+  </data>
+  <data name="Problem_NotChanging" xml:space="preserve">
+    <value>unverändert</value>
+  </data>
+  <data name="Problem_Deleting" xml:space="preserve">
+    <value>gelöscht</value>
+  </data>
   <data name="Problem_DiscardChange" xml:space="preserve">
     <value>Änderung verwerfen</value>
   </data>

@@ -515,7 +515,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
         {
             case OperationKind.Delete:
             {
-                _ = await LockAsync(table, operation, [], options.LockWaitSeconds, cancellationToken) ?? throw new RowGoneException(operation);
+                await LockAndCompareAsync(table, operation, options, cancellationToken);
                 var delete = DmlBuilder.Delete(table, operation.Key);
                 OneRow(operation, (await session.ExecuteNonQueryAsync(delete.Sql, delete.Parameters, cancellationToken)).Rows);
                 return delete;
@@ -523,21 +523,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
 
             case OperationKind.Update:
             {
-                var columns = operation.Values.Keys.Order().ToList();
-                var current = await LockAsync(table, operation, columns, options.LockWaitSeconds, cancellationToken) ?? throw new RowGoneException(operation);
-                if (options.Overwrite?.Contains(operation.Change.Id) != true)
-                {
-                    var differences = columns
-                        .Select((column, i) => (column, actual: current[i]))
-                        .Where(c => operation.Expected.TryGetValue(c.column, out var expected) && !OracleTypeMapper.ValuesEqual(expected, c.actual))
-                        .Select(c => new ConcurrencyDifference(c.column, operation.Expected[c.column], c.actual))
-                        .ToList();
-                    if (differences.Count > 0)
-                    {
-                        throw new ConcurrencyConflictException(operation, differences);
-                    }
-                }
-
+                await LockAndCompareAsync(table, operation, options, cancellationToken);
                 var update = DmlBuilder.Update(table, operation.Key, operation.Values);
                 var updated = await session.ExecuteNonQueryAsync(update.Sql, update.Parameters, cancellationToken);
                 OneRow(operation, updated.Rows);
@@ -586,22 +572,54 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
         return row?.Key ?? WrittenKey.Of(table, operation) ?? new RowKey.RowId(rowId);
     }
 
-    /// <summary>Current values of <paramref name="columns"/> with the row locked; null if the row is gone.</summary>
-    private Task<object?[]?> LockAsync(
+    /// <summary>
+    /// Locks the row and checks it still holds what the change was based on (<see cref="PendingOperation.Expected"/>; by ROWID
+    /// and for a delete the whole row, R11 A2) – unless the user chose to overwrite.
+    /// </summary>
+    private async Task LockAndCompareAsync(TableDetails table, PendingOperation operation, FlushOptions options, CancellationToken cancellationToken)
+    {
+        var overwrite = options.Overwrite?.Contains(operation.Change.Id) == true;
+        var columns = overwrite ? [] : operation.Expected.Keys.Order().ToList();
+        var current = await LockAsync(table, operation, columns, options.LockWaitSeconds, cancellationToken) ?? throw new RowGoneException(operation);
+        var differences = columns
+            .Select((column, i) => (column, actual: current[i]))
+            .Where(c => !OracleTypeMapper.ValuesEqual(operation.Expected[c.column], c.actual))
+            .Select(c => new ConcurrencyDifference(c.column, operation.Expected[c.column], c.actual))
+            .ToList();
+        if (differences.Count > 0)
+        {
+            throw new ConcurrencyConflictException(operation, differences);
+        }
+    }
+
+    /// <summary>
+    /// Current values of <paramref name="columns"/> with the row locked; null if the row is gone. A key that matches several
+    /// rows (a primary key disabled after the table was opened) is refused here, before any row's values are compared.
+    /// </summary>
+    private async Task<object?[]?> LockAsync(
         TableDetails table, PendingOperation operation, IReadOnlyList<int> columns, int waitSeconds, CancellationToken cancellationToken)
     {
         var spec = DmlBuilder.Lock(table, operation.Key, columns, waitSeconds);
-        return session.ExecuteLockingReaderAsync(spec.Sql, spec.Parameters, async (reader, ct) =>
+        var (values, rows) = await session.ExecuteLockingReaderAsync(spec.Sql, spec.Parameters, async (reader, ct) =>
         {
-            if (!await reader.ReadAsync(ct))
+            object?[]? first = null;
+            var count = 0;
+            var oracle = (OracleDataReader)reader;
+            while (await reader.ReadAsync(ct))
             {
-                return null;
+                count++;
+                first ??= columns
+                    .Select((column, i) => oracle.IsDBNull(i) ? null : OracleDataAccess.ReadValue(oracle, i, table.Columns[column]))
+                    .ToArray();
             }
 
-            var oracle = (OracleDataReader)reader;
-            return columns
-                .Select((column, i) => oracle.IsDBNull(i) ? null : OracleDataAccess.ReadValue(oracle, i, table.Columns[column]))
-                .ToArray();
+            return (first, count);
         }, cancellationToken);
+        if (rows > 1)
+        {
+            throw new KeyNotUniqueException(operation, rows);
+        }
+
+        return values;
     }
 }

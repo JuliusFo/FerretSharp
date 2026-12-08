@@ -324,6 +324,62 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_delete_is_a_conflict_when_someone_changed_the_row_unless_deleted_anyway()
+    {
+        await ExecuteAsync("INSERT INTO ED_TYPES (ID, TXT, BETRAG) VALUES (510, 'a', 1)");
+        await using var a = await OpenAsync("Workspace A");
+        var table = await DetailsAsync(a, "ED_TYPES");
+        var tracker = new ChangeTracker(table);
+        tracker.Delete((await RowAsync(a, table, 510))!);
+        await ExecuteAsync("UPDATE ED_TYPES SET BETRAG = 2 WHERE ID = 510"); // someone else, committed
+
+        var conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => FlushAsync(a, tracker));
+        var difference = Assert.Single(conflict.Differences);
+        Assert.Equal((I(table, "BETRAG"), 1m, 2m), (difference.Column, difference.Expected, difference.Actual));
+        Assert.NotNull(await RowAsync(a, table, 510));
+
+        await FlushAsync(a, tracker, new FlushOptions(Overwrite: new HashSet<Guid> { conflict.Operation.Change.Id }));
+        Assert.Null(await RowAsync(a, table, 510));
+        await a.Editor.RollbackAsync(Ct);
+    }
+
+    /// <summary>
+    /// R11 A2, measured in the review of the write path (WD3): Oracle gives a ROWID freed by a committed delete to a later insert
+    /// into the same block – a delete by that ROWID removed the other row, an update changed it. Which block an insert takes is
+    /// not under a test's control (ASSM picks by session), so another row's content under the same ROWID stands in for it.
+    /// </summary>
+    [Fact]
+    public async Task A_row_by_rowid_that_holds_another_row_by_now_is_neither_deleted_nor_updated()
+    {
+        await ExecuteAsync("INSERT INTO ED_NOKEY VALUES ('x', 3)");
+        await using var a = await OpenAsync("Workspace A");
+        var table = await DetailsAsync(a, "ED_NOKEY");
+        var x = Assert.Single((await a.Data.ReadPageAsync(table, [FilterCondition.Of("TXT", FilterOperator.Equals, "x")], [], new PageSpec(0, 10), Ct)).Rows);
+        Assert.IsType<RowKey.RowId>(x.Key);
+        await ExecuteAsync("UPDATE ED_NOKEY SET TXT = 'y' WHERE TXT = 'x'"); // the place of x holds y now, committed
+
+        try
+        {
+            var delete = new ChangeTracker(table);
+            delete.Delete(x);
+            var conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => FlushAsync(a, delete));
+            Assert.Equal([I(table, "TXT")], conflict.Differences.Select(d => d.Column)); // N is the same
+
+            var update = new ChangeTracker(table);
+            update.SetValue(x, I(table, "N"), "30");
+            await Assert.ThrowsAsync<ConcurrencyConflictException>(() => FlushAsync(a, update));
+
+            var y = Assert.Single((await a.Data.ReadPageAsync(table, [FilterCondition.Of("TXT", FilterOperator.Equals, "y")], [], new PageSpec(0, 10), Ct)).Rows);
+            Assert.Equal(3m, y.Values[I(table, "N")]);
+        }
+        finally
+        {
+            await a.Editor.RollbackAsync(Ct); // first: a failed check leaves the row locked by A, the delete would wait for it
+            await ExecuteAsync("DELETE FROM ED_NOKEY WHERE TXT = 'y'");
+        }
+    }
+
+    [Fact]
     public async Task A_failing_statement_rolls_back_the_whole_flush()
     {
         await ExecuteAsync("INSERT INTO ED_TYPES (ID, TXT, MENGE) VALUES (600, 'bleibt', 1)");

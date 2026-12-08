@@ -236,8 +236,8 @@ public sealed class FlushBatch
 
 /// <summary>A pending change as it will be written: the input for the DML.</summary>
 /// <param name="Values">New values by column index (INSERT: all filled columns, UPDATE: changed columns).</param>
-/// <param name="Expected">UPDATE: what the changed columns must still hold in the database (concurrency check);
-/// empty for rows inserted in this transaction.</param>
+/// <param name="Expected">What the row must still hold in the database (concurrency check): an UPDATE's changed columns, by
+/// ROWID and for a DELETE the whole row (R11 A2); empty for rows inserted in this transaction.</param>
 public sealed record PendingOperation(
     RowChange Change,
     OperationKind Kind,
@@ -683,15 +683,12 @@ public sealed partial class ChangeTracker(TableDetails table)
         var operations = new List<PendingOperation>();
         foreach (var change in _byKey.Values.Where(c => c.Deleted == ChangeStage.Pending))
         {
-            operations.Add(new PendingOperation(change, OperationKind.Delete, change.Key, new Dictionary<int, object?>(), new Dictionary<int, object?>()));
+            operations.Add(DeleteOf(change));
         }
 
         foreach (var change in _byKey.Values.Where(c => c.Deleted is null && c.PendingValues.Count > 0))
         {
-            var expected = change.IsNew
-                ? new Dictionary<int, object?>()
-                : change.PendingColumns.ToDictionary(c => c, change.ExpectedOf);
-            operations.Add(new PendingOperation(change, OperationKind.Update, change.Key, new Dictionary<int, object?>(change.PendingValues), expected));
+            operations.Add(UpdateOf(change, change.PendingValues));
         }
 
         foreach (var change in _newRows.Where(c => !c.IsInserted))
@@ -701,6 +698,43 @@ public sealed partial class ChangeTracker(TableDetails table)
 
         return operations;
     }
+
+    /// <summary>
+    /// A delete checks the whole row (R11 A2): it removes what the user saw, not what someone made of the row since – also not
+    /// another row that took over the ROWID of one deleted meanwhile (Oracle reuses it).
+    /// </summary>
+    private PendingOperation DeleteOf(RowChange change) =>
+        new(change, OperationKind.Delete, change.Key, new Dictionary<int, object?>(), WholeRow(change));
+
+    /// <summary>
+    /// An update checks the columns it changes; by ROWID the whole row (R11 A2): a ROWID taken over by another row would
+    /// otherwise pass if only the changed columns happen to match.
+    /// </summary>
+    private PendingOperation UpdateOf(RowChange change, IReadOnlyDictionary<int, object?> values)
+    {
+        var expected = change.IsNew ? new Dictionary<int, object?>()
+            : change.Key is RowKey.RowId && !change.HasFlushed ? WholeRow(change)
+            : values.Keys.ToDictionary(c => c, change.ExpectedOf);
+        return new PendingOperation(change, OperationKind.Update, change.Key, new Dictionary<int, object?>(values), expected);
+    }
+
+    /// <summary>
+    /// What the row held as the user saw it, in every column that reads back comparably (<see cref="Comparable"/>); empty for a
+    /// row inserted or already written in this transaction – it is locked since, nobody else can have changed it (and a trigger's
+    /// value not read back yet would look like someone else's change).
+    /// </summary>
+    private Dictionary<int, object?> WholeRow(RowChange change) => change.IsNew || change.HasFlushed
+        ? new Dictionary<int, object?>()
+        : Enumerable.Range(0, Table.Columns.Count)
+            .Select(column => (column, expected: change.ExpectedOf(column)))
+            .Where(c => Comparable(Table.Columns[c.column]) && OracleTypeMapper.IsEditableValue(c.expected))
+            .ToDictionary(c => c.column, c => c.expected);
+
+    /// <summary>
+    /// A column the lock reads back as the grid loaded it: the grid's own types. LOBs (preview and length in the grid) and the
+    /// types shown as text are left out (R11 A2).
+    /// </summary>
+    internal static bool Comparable(ColumnInfo column) => OracleTypeMapper.IsEditableType(column);
 
     /// <summary>Only the filled values are inserted; the NULLs are covered too (defaults apply to them).</summary>
     private static PendingOperation InsertOf(RowChange change) =>
@@ -721,13 +755,12 @@ public sealed partial class ChangeTracker(TableDetails table)
         var operations = new List<PendingOperation>();
         foreach (var (change, _, _, _) in batch.Items.Where(i => i.Kind == OperationKind.Delete))
         {
-            operations.Add(new PendingOperation(change, OperationKind.Delete, change.Key, new Dictionary<int, object?>(), new Dictionary<int, object?>()));
+            operations.Add(DeleteOf(change));
         }
 
         foreach (var (change, _, _, values) in batch.Items.Where(i => i.Kind == OperationKind.Update))
         {
-            var expected = change.IsNew ? new Dictionary<int, object?>() : values.Keys.ToDictionary(c => c, change.ExpectedOf);
-            operations.Add(new PendingOperation(change, OperationKind.Update, change.Key, new Dictionary<int, object?>(values), expected));
+            operations.Add(UpdateOf(change, values));
         }
 
         foreach (var (change, _, _, _) in batch.Items.Where(i => i.Kind == OperationKind.Insert))

@@ -664,6 +664,18 @@
     <value>Overwrite</value>
     <comment>Button: write the change anyway</comment>
   </data>
+  <data name="Problem_DeleteAnyway" xml:space="preserve">
+    <value>Delete anyway</value>
+    <comment>Button: delete the row although someone changed it</comment>
+  </data>
+  <data name="Problem_NotChanging" xml:space="preserve">
+    <value>unchanged</value>
+    <comment>Conflict table cell: you do not change this column</comment>
+  </data>
+  <data name="Problem_Deleting" xml:space="preserve">
+    <value>deleted</value>
+    <comment>Conflict table cell: you delete the row</comment>
+  </data>
   <data name="Problem_DiscardChange" xml:space="preserve">
     <value>Discard change</value>
     <comment>Button</comment>
