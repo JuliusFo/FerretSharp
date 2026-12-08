@@ -47,12 +47,17 @@ internal sealed class LinqConsole
     private readonly HashSet<string> _contextMembers;
     private readonly HashSet<string> _projectNamespaces;
 
+    /// <summary>Stops EF connections and commands of contexts without the interceptors (R11 A8); lives as long as the process.</summary>
+    private readonly IDisposable _guard;
+
     private LinqConsole(Type contextType, Type[] types)
     {
         _contextType = contextType;
         _types = types;
         _contextMembers = contextType.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
             .Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+
+        _guard = new ScriptGuard.Guard(IsIntercepted).Start();
 
         // One context up front: builds the model (and fails early if it cannot), and loads the assemblies scripts refer to.
         using var context = Create();
@@ -130,8 +135,7 @@ internal sealed class LinqConsole
     private DbContext Create()
     {
         var context = Program.CreateContext(_contextType, _types, builder => builder.AddInterceptors(_capture, _capture.Connections)).Context;
-        var interceptors = context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors ?? [];
-        if (!interceptors.Contains(_capture) || !interceptors.Contains(_capture.Connections))
+        if (!IsIntercepted(context))
         {
             context.Dispose();
             throw new ModelHostException(new ModelHostError(
@@ -139,6 +143,13 @@ internal sealed class LinqConsole
         }
 
         return context;
+    }
+
+    /// <summary>The context carries both interceptors – it never reaches a database.</summary>
+    private bool IsIntercepted(DbContext context)
+    {
+        var interceptors = context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors ?? [];
+        return interceptors.Contains(_capture) && interceptors.Contains(_capture.Connections);
     }
 
     /// <summary>
@@ -181,7 +192,9 @@ internal sealed class LinqConsole
             return new LinqRunResult(others, suggestions, [], null, null, watch.Elapsed);
         }
 
-        var diagnostics = analysis.Diagnostics.Select(d => Map(d, analysis.Layout)).OfType<LinqDiagnostic>().ToList();
+        // A context, options or connection the script builds itself would reach the database (R11 A8).
+        var diagnostics = analysis.Diagnostics.Concat(ScriptGuard.Check(analysis.Compilation, analysis.Tree))
+            .Select(d => Map(d, analysis.Layout)).OfType<LinqDiagnostic>().ToList();
         if (diagnostics.Any(d => d.Severity == "error"))
         {
             return new LinqRunResult(diagnostics, [], [], null, null, watch.Elapsed);

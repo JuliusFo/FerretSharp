@@ -83,4 +83,16 @@
     <value>fill in type and value</value>
     <comment>Comment in a generated variable declaration of the LINQ console: object? name = null; // fill in type and value</comment>
   </data>
+  <data name="ScriptBuildsContext" xml:space="preserve">
+    <value>{0} is built in the script: the LINQ console only shows SQL through its own context, and a context, options or connection built here could reach the database. Use the console’s context (context, db, _context …).</value>
+    <comment>{0} = type name (DbContext, DbContextOptionsBuilder, design-time factory, connection)</comment>
+  </data>
+  <data name="ScriptUsesConnection" xml:space="preserve">
+    <value>{0} goes to the database directly, past EF; the LINQ console sends nothing to a database.</value>
+    <comment>{0} = type and method, e.g. DbConnection.Open</comment>
+  </data>
+  <data name="ScriptForeignContext" xml:space="preserve">
+    <value>{0} tried to reach the database without the console’s interceptors (a context the script or the project built itself). The LINQ console stopped it; nothing was sent.</value>
+    <comment>{0} = DbContext type name</comment>
+  </data>
 </root>

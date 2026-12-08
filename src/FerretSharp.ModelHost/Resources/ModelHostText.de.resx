@@ -66,4 +66,13 @@
   <data name="FillInTypeAndValue" xml:space="preserve">
     <value>Typ und Wert eintragen</value>
   </data>
+  <data name="ScriptBuildsContext" xml:space="preserve">
+    <value>{0} wird im Skript gebaut: Die LINQ-Konsole zeigt SQL nur über ihren eigenen Context, ein hier gebauter Context, eigene Optionen oder eine Verbindung könnten die Datenbank erreichen. Den Context der Konsole verwenden (context, db, _context …).</value>
+  </data>
+  <data name="ScriptUsesConnection" xml:space="preserve">
+    <value>{0} geht an EF vorbei direkt zur Datenbank; die LINQ-Konsole sendet nichts an eine Datenbank.</value>
+  </data>
+  <data name="ScriptForeignContext" xml:space="preserve">
+    <value>{0} wollte ohne die Interceptors der Konsole zur Datenbank (ein Context, den das Skript oder das Projekt selbst gebaut hat). Die LINQ-Konsole hat das angehalten, nichts wurde gesendet.</value>
+  </data>
 </root>

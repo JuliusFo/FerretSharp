@@ -17,6 +17,7 @@ Schicht und Begründung: ADR 0009/0010/0011/0016; Invariante „C#-Modell als ei
 - Größenordnung: 425 Entities, ~4000 Properties; ohne Cache braucht der ModelHost ~12 s (meist `OnModelCreating`). Beziehungen ohne FK-Constraint sind häufig.
 - Der Oracle-EF-Provider quotet alle Namen: Spalten mit gemischter Schreibweise im Modell (`Lieferdatum` gegen `LIEFERDATUM`) ergeben ORA-00904.
 - Kollegen nutzen auch `IDesignTimeDbContextFactory` oder `OnConfiguring` mit echtem Connection-String: Die LINQ-Konsole baut deren Optionen mit ihren Interceptors neu und prüft nach jedem Erzeugen, dass beide aktiv sind – sonst liefe `SaveChanges` echt gegen die DB (R5a, A1, ADR 0011; Test gegen `tests/FerretSharp.FakeEfModel`).
+- Ein Skript, das sich selbst einen Context, Optionen oder eine Verbindung baut, lehnt `ScriptGuard` vor dem Lauf ab (`FERRET01`); was eine Methode des Projekts baut, hält der Beobachter auf EFs `DiagnosticListener` an (jeder Context ohne die Interceptors der Konsole, R11 A8, ADR 0011). Neue Wege, über die ein Skript EF erreicht, gegen beide Netze prüfen; ein Context mit den Optionen der Konsole darf durch.
 
 ## Abgleich und Code
 - Was nach dem Verbinden auf den Listen des Schemas aufbaut (Modell zuordnen), wartet auf `SchemaCache.WhenCheckedAsync`: Ein Schema aus dem Cache (WP-47) hat bis zum Abgleich die alten Listen, und das Neuzuordnen des Abgleichs (`RemapAsync`) tut nichts, solange ein Laden läuft – eine neue Tabelle blieb ohne Entity (Review WP-47).

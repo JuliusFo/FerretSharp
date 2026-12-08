@@ -36,6 +36,16 @@ public sealed class FactoryContextFactory : IDesignTimeDbContextFactory<FactoryC
         new(new DbContextOptionsBuilder<FactoryContext>().UseOracle(Unreachable.ConnectionString).Options);
 }
 
+/// <summary>A method of the project that builds its own context, as project code often does (R11 A8).</summary>
+public static class ThingCleanup
+{
+    public static int DeleteAll()
+    {
+        using var context = new FactoryContextFactory().CreateDbContext([]);
+        return context.Things.ExecuteDelete();
+    }
+}
+
 /// <summary>Configures itself in <c>OnConfiguring</c>; there is no constructor taking options.</summary>
 public class SelfConfiguredContext : DbContext
 {
