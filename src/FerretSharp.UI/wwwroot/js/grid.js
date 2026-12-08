@@ -6,7 +6,7 @@ import {
   anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, spanOf,
 } from './gridSelection.js';
 import {
-  ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, typedCharOf,
+  ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
 
 const grids = new Map();
@@ -228,6 +228,20 @@ async function fillAll(params, value, showError) {
   return true;
 }
 
+/**
+ * Enter in an editor, the same in each (review 3.76.0 structure, A5): Ctrl+Enter fills the marks or rows the cell lies in
+ * (fillAll); else .NET checks the value, and the editor closes or stays open with the reason below it.
+ */
+async function commitEdit(params, eGui, value, fill) {
+  if (fill && await fillAll(params, value, message => showEditorError(eGui, message))) return;
+  const error = await validateEdit(params, value);
+  if (error) {
+    showEditorError(eGui, error);
+  } else {
+    params.stopEditing();
+  }
+}
+
 /** The current value could not be read from .NET: the editor ends without a value – left open and empty, it wrote NULL (A47). */
 function cancelEditor(params, e) {
   if (e) callFailed(e);
@@ -241,6 +255,7 @@ class FerretCellEditor {
     const state = params.state;
     const retry = state.retry && state.retry.key === cellKey(params.node, params.column.getColId()) ? state.retry : null;
     state.retry = null;
+    this.start = startKeyOf(params.eventKey);
 
     this.eGui = document.createElement('div');
     this.eGui.className = 'fs-editor' + (meta.multiline ? ' multiline' : '');
@@ -254,9 +269,9 @@ class FerretCellEditor {
       error.className = 'fs-editor-error';
       error.textContent = retry.error;
       this.eGui.appendChild(error);
-    } else if (params.eventKey && params.eventKey.length === 1) {
-      this.input.value = params.eventKey; // typing starts editing: replace the value
-    } else if (params.eventKey === 'Backspace' || params.eventKey === 'Delete' || params.eventKey === ALTGR_FOLLOWS) {
+    } else if (this.start.typed) {
+      this.input.value = this.start.typed; // typing starts editing: replace the value
+    } else if (this.start.clear || this.start.follows) {
       this.input.value = ''; // AltGr: the character follows as text input into the focused box
     } else {
       this.input.disabled = true;
@@ -281,13 +296,7 @@ class FerretCellEditor {
       if (e.key !== 'Enter' || (params.meta.multiline && e.shiftKey)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (isFillKey(e) && await fillAll(params, this.input.value, message => this.showError(message))) return;
-      const error = await validateEdit(params, this.input.value);
-      if (error) {
-        this.showError(error);
-      } else {
-        params.stopEditing();
-      }
+      await commitEdit(params, this.eGui, this.input.value, isFillKey(e));
     });
     this.input.addEventListener('input', () => this.showError(null));
   }
@@ -296,7 +305,7 @@ class FerretCellEditor {
   afterGuiAttached() {
     this.listenForEnter();
     this.input.focus();
-    if (!this.params.eventKey || this.params.eventKey.length !== 1) this.input.select();
+    if (!this.start.typed) this.input.select();
     else this.input.setSelectionRange(this.input.value.length, this.input.value.length);
   }
   getValue() { return this.input.value; }
@@ -326,8 +335,7 @@ class FerretSelectEditor {
     this.eGui.appendChild(this.select);
     this.select.disabled = true;
     this.typed = new TypedText();
-    const clear = params.eventKey === 'Backspace' || params.eventKey === 'Delete';
-    const started = params.eventKey?.length === 1 ? params.eventKey : null;
+    const { typed: started, clear } = startKeyOf(params.eventKey);
     params.state.dotnet.invokeMethodAsync('GetEditText', ...rowArgs(params.node, params.data), params.column.getColId())
       .then(text => {
         const value = clear ? '' : text ?? '';
@@ -354,16 +362,7 @@ class FerretSelectEditor {
     const value = pickTyped(optionsOf(this.select.options), text, current);
     if (value !== null) this.select.value = value;
   }
-  async commit(fill) {
-    const params = this.params;
-    if (fill && await fillAll(params, this.select.value, message => showEditorError(this.eGui, message))) return;
-    const error = await validateEdit(params, this.select.value);
-    if (error) {
-      showEditorError(this.eGui, error);
-    } else {
-      params.stopEditing();
-    }
-  }
+  commit(fill) { return commitEdit(this.params, this.eGui, this.select.value, fill); }
   afterGuiAttached() {
     let pointer = false;
     this.select.addEventListener('pointerdown', () => { pointer = true; });
@@ -421,8 +420,8 @@ class FerretFlagsEditor {
     this.typedRequests = 0;
     this.typedEdit = null; // the boxes for typed digits, on their way from .NET
     this.list.addEventListener('change', e => this.onChange(e.target));
-    const clear = params.eventKey === 'Backspace' || params.eventKey === 'Delete';
-    const started = params.eventKey?.length === 1 && params.eventKey !== ' ' ? params.eventKey : null;
+    const { typed, clear } = startKeyOf(params.eventKey);
+    const started = typed !== ' ' ? typed : null; // a space ticks, it types nothing
     params.state.dotnet.invokeMethodAsync('GetFlagsEdit', ...rowArgs(params.node, params.data), params.column.getColId())
       .then(edit => {
         if (!edit) {
@@ -523,15 +522,8 @@ class FerretFlagsEditor {
     (this.list.querySelector('input:checked') ?? this.list.querySelector('input'))?.focus();
   }
   async commit(fill) {
-    const params = this.params;
     await this.typedEdit; // Enter right after typing digits: their boxes first
-    if (fill && await fillAll(params, this.value(), message => showEditorError(this.eGui, message))) return;
-    const error = await validateEdit(params, this.value());
-    if (error) {
-      showEditorError(this.eGui, error);
-    } else {
-      params.stopEditing();
-    }
+    await commitEdit(this.params, this.eGui, this.value(), fill);
   }
   afterGuiAttached() {
     this.list.addEventListener('keydown', e => {

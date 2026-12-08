@@ -31,6 +31,20 @@ export class TypedText {
 export const ALTGR_FOLLOWS = 'AltGraph';
 
 /**
+ * How the key that opened a cell editor (AG Grid's eventKey) starts it – every editor reads it here, two lost the key
+ * before (small-enum-editor-typing.md; review 3.76.0 structure, A5):
+ * { typed }: a character typed onto the cell – it replaces the value (or picks, in a list);
+ * { clear }: Backspace or Delete – the editor starts empty (NULL where it can be chosen);
+ * { follows }: AltGr whose character only follows as text input (ALTGR_FOLLOWS) – a text box starts empty;
+ * {}: anything else (F2, a double click) – the current value.
+ */
+export function startKeyOf(eventKey) {
+  if (eventKey?.length === 1) return { typed: eventKey };
+  if (eventKey === 'Backspace' || eventKey === 'Delete') return { clear: true };
+  return eventKey === ALTGR_FOLLOWS ? { follows: true } : {};
+}
+
+/**
  * A key pressed with AltGr whose character the event does not carry: in the WPF host (WebView2) AltGr+Q arrives as `q`
  * with the AltGraph modifier and neither Ctrl nor Alt; the character (`@`) follows as text input. AG Grid took the `q`
  * for typed and suppressed the `@` (found in the E2E with a real keyboard).
