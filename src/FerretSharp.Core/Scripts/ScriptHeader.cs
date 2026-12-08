@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -22,12 +23,6 @@ public sealed record ScriptParameter(string Name, SqlVariableType Type, bool Lis
 /// <param name="Table">The table or view without owner, as the dictionary has it (<c>kunde</c> → <c>KUNDE</c>).</param>
 /// <param name="Column">The column, as the dictionary has it.</param>
 public sealed record ScriptTarget(string Parameter, string Table, string Column);
-
-/// <summary>A line of a script's header that cannot be used, with its number in the file (1-based).</summary>
-public sealed record ScriptHeaderError(int Line, string Message)
-{
-    public override string ToString() => TextFormat.Format(CoreText.ErrorInLine, Line, Message);
-}
 
 /// <summary>
 /// The comment lines at the top of a SQL script (WP-77, ADR 0046): <c>-- @description …</c>, <c>-- @param name type</c> and
@@ -59,7 +54,7 @@ public sealed record ScriptHeader(string? Description, IReadOnlyList<ScriptParam
 /// <summary>A script split into its header and the SQL below it.</summary>
 /// <param name="Body">The text below the header, with <c>\n</c> line breaks; what a SQL tab shows.</param>
 /// <param name="Errors">Header lines that could not be used (kept in <see cref="ScriptHeader.Other"/>).</param>
-public sealed record ParsedScript(ScriptHeader Header, string Body, IReadOnlyList<ScriptHeaderError> Errors);
+public sealed record ParsedScript(ScriptHeader Header, string Body, IReadOnlyList<LineError> Errors);
 
 /// <summary>What saving a SQL tab's text writes, and the tab afterwards (<see cref="ScriptHeaders.ForSave"/>).</summary>
 /// <param name="Header">The header to write.</param>
@@ -87,7 +82,7 @@ public sealed record ScriptSave(ScriptHeader Header, string Body, string Text, I
     /// The header lines that cannot be used, by their number in the text saved (1-based) – what <see cref="Problems"/> names;
     /// the editor marks them while typing (WP-89).
     /// </summary>
-    public IReadOnlyList<ScriptHeaderError> Errors { get; init; } = [];
+    public IReadOnlyList<LineError> Errors { get; init; } = [];
 
     /// <summary>
     /// The link after writing, <paramref name="link"/> made for <see cref="Text"/>: a tab that did not get the text with
@@ -141,7 +136,7 @@ public static partial class ScriptHeaders
     public static ParsedScript Parse(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        var lines = DirectiveLines.Read(text);
         var read = ReadLines(lines);
         if (read.End == 0)
         {
@@ -174,7 +169,7 @@ public static partial class ScriptHeaders
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(variables);
-        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        var lines = DirectiveLines.Read(text);
         var read = ReadLines(lines);
         var body = string.Join('\n', lines[read.End..]);
         var other = read.Other.Select(o => o.Text).ToList();
@@ -258,11 +253,11 @@ public static partial class ScriptHeaders
     }
 
     private static bool IsParameterLine(string line) =>
-        Directive().Match(OneLine(line)) is { Success: true } match && match.Groups["name"].Value.Equals("param", StringComparison.OrdinalIgnoreCase);
+        DirectiveLines.Directive().Match(OneLine(line)) is { Success: true } match && match.Groups["name"].Value.Equals("param", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The name a <c>@param</c> line gives, also with a wrong or missing type; null for another line.</summary>
     private static string? ParameterNameOf(string line) =>
-        Directive().Match(OneLine(line)) is { Success: true } match && match.Groups["name"].Value.Equals("param", StringComparison.OrdinalIgnoreCase)
+        DirectiveLines.Directive().Match(OneLine(line)) is { Success: true } match && match.Groups["name"].Value.Equals("param", StringComparison.OrdinalIgnoreCase)
         && ParamNameAtStart().Match(match.Groups["value"].Value.Trim()) is { Success: true } name
             ? name.Groups["quoted"].Success ? name.Groups["quoted"].Value : name.Groups["plain"].Value
             : null;
@@ -283,7 +278,7 @@ public static partial class ScriptHeaders
 
     /// <summary>A kept header line the tab shows: a header line that is no <c>@param</c> or <c>@description</c>.</summary>
     private static bool ShownInText(string line) =>
-        Directive().Match(OneLine(line)) is { Success: true } match && match.Groups["name"].Value.ToLowerInvariant() is not ("param" or "description");
+        DirectiveLines.Directive().Match(OneLine(line)) is { Success: true } match && match.Groups["name"].Value.ToLowerInvariant() is not ("param" or "description");
 
     /// <summary>The header lines at the top of <paramref name="lines"/>, with what each one is; never throws.</summary>
     internal static HeaderLines ReadLines(string[] lines)
@@ -294,7 +289,7 @@ public static partial class ScriptHeaders
             first++;
         }
 
-        if (first >= lines.Length || !Directive().IsMatch(lines[first]))
+        if (first >= lines.Length || !DirectiveLines.Directive().IsMatch(lines[first]))
         {
             return new HeaderLines(null, [], [], [], [], [], [], 0, 0, 0);
         }
@@ -304,10 +299,10 @@ public static partial class ScriptHeaders
         var parameterLines = new List<int>();
         var targets = new List<(ScriptTarget Target, int Line)>();
         var other = new List<(string Text, int Line)>();
-        var errors = new List<ScriptHeaderError>();
+        var errors = new List<LineError>();
         var taken = new List<int>();
         var n = first;
-        for (; n < lines.Length && Directive().Match(lines[n]) is { Success: true } directive; n++)
+        for (; n < lines.Length && DirectiveLines.Directive().Match(lines[n]) is { Success: true } directive; n++)
         {
             var name = directive.Groups["name"].Value;
             var value = directive.Groups["value"].Value.Trim();
@@ -364,7 +359,7 @@ public static partial class ScriptHeaders
     /// parameter reported with <paramref name="unknown"/> (a file needs its @param, a tab only the bind).
     /// </summary>
     private static List<ScriptTarget> Checked(
-        IReadOnlyList<(ScriptTarget Target, int Line)> targets, IReadOnlyList<ScriptParameter> parameters, string[] lines, List<string> other, List<ScriptHeaderError> errors,
+        IReadOnlyList<(ScriptTarget Target, int Line)> targets, IReadOnlyList<ScriptParameter> parameters, string[] lines, List<string> other, List<LineError> errors,
         string unknown)
     {
         var known = new List<ScriptTarget>();
@@ -399,7 +394,7 @@ public static partial class ScriptHeaders
     /// <param name="End">The index of the body's first line (one blank line after the header belongs to it).</param>
     internal sealed record HeaderLines(
         string? Description, List<ScriptParameter> Parameters, List<int> ParameterLines, List<(ScriptTarget Target, int Line)> Targets,
-        List<(string Text, int Line)> Other, List<ScriptHeaderError> Errors, List<int> Taken, int First, int DirectivesEnd, int End);
+        List<(string Text, int Line)> Other, List<LineError> Errors, List<int> Taken, int First, int DirectivesEnd, int End);
 
     /// <summary>
     /// The file's text: the header's lines (description, parameters, targets, then the kept ones), a blank line and the body. Line
@@ -488,7 +483,7 @@ public static partial class ScriptHeaders
         ArgumentNullException.ThrowIfNull(variables);
         ArgumentNullException.ThrowIfNull(parameters);
         var typed = variables.Select(v => parameters.FirstOrDefault(p => string.Equals(p.Name, v.Name, StringComparison.OrdinalIgnoreCase)) is { } p && p.Type != v.Type
-            ? v with { Type = p.Type, National = false }
+            ? v with { Type = p.Type }
             : v).ToList();
         return AddTo(typed, parameters);
     }
@@ -507,7 +502,7 @@ public static partial class ScriptHeaders
     /// Only lines that are header lines: one from a workspace file edited by hand ("GRANT …") would end up as SQL in the
     /// shared script (review WP-77, K1) – or end the header in the editor.
     /// </summary>
-    private static IEnumerable<string> KeptLines(IEnumerable<string> other) => other.Select(OneLine).Where(l => Directive().IsMatch(l));
+    private static IEnumerable<string> KeptLines(IEnumerable<string> other) => other.Select(OneLine).Where(l => DirectiveLines.Directive().IsMatch(l));
 
     /// <summary>A name with characters a bind written without quotes cannot have, in quotes (as in the SQL: <c>:"a b"</c>).</summary>
     private static string ParameterName(string name) => QuotedName(OneLine(name));
@@ -518,7 +513,7 @@ public static partial class ScriptHeaders
     /// <summary>A table or column of a target as written: plain if Oracle takes it so, else in quotes.</summary>
     private static string TargetName(string name) => OracleIdentifier.QuoteIfNeeded(OneLine(name).Replace("\"", "", StringComparison.Ordinal));
 
-    private static ScriptTarget? Target(string value, int line, List<ScriptHeaderError> errors)
+    private static ScriptTarget? Target(string value, int line, List<LineError> errors)
     {
         if (TargetValue().Match(value) is not { Success: true } match)
         {
@@ -530,7 +525,7 @@ public static partial class ScriptHeaders
         return new ScriptTarget(name, OracleIdentifier.Normalize(match.Groups["table"].Value), OracleIdentifier.Normalize(match.Groups["column"].Value));
     }
 
-    private static ScriptParameter? Parameter(string value, int line, List<ScriptHeaderError> errors)
+    private static ScriptParameter? Parameter(string value, int line, List<LineError> errors)
     {
         if (ParamValue().Match(value) is not { Success: true } match)
         {
@@ -550,17 +545,14 @@ public static partial class ScriptHeaders
         return new ScriptParameter(name, type, match.Groups["list"].Success);
     }
 
-    [GeneratedRegex(@"^\s*--\s*@(?<name>[A-Za-z][A-Za-z-]*)(\s+(?<value>.*))?\s*$")]
-    internal static partial Regex Directive();
-
-    [GeneratedRegex(@"^:?(?:""(?<quoted>[^""]+)""|(?<plain>[\p{L}\p{N}_$#]+))\s+(?<type>\S+)(?:\s+(?<list>[Ll][Ii][Ss][Tt]))?$")]
+    [GeneratedRegex("^:?" + DirectiveLines.Name + @"\s+(?<type>\S+)(?:\s+(?<list>[Ll][Ii][Ss][Tt]))?$")]
     private static partial Regex ParamValue();
 
     /// <summary>The name at the start of a <c>@param</c> value, whatever follows.</summary>
-    [GeneratedRegex(@"^:?(?:""(?<quoted>[^""]+)""|(?<plain>[\p{L}\p{N}_$#]+))(?:\s|$)")]
+    [GeneratedRegex("^:?" + DirectiveLines.Name + @"(?:\s|$)")]
     private static partial Regex ParamNameAtStart();
 
     /// <summary>Parameter, then <c>TABLE.COLUMN</c> – each name plain or in quotes, no owner (a script runs on any schema).</summary>
-    [GeneratedRegex(@"^:?(?:""(?<quoted>[^""]+)""|(?<plain>[\p{L}\p{N}_$#]+))\s+(?<table>""[^""]+""|[\p{L}_$#][\p{L}\p{N}_$#]*)\s*\.\s*(?<column>""[^""]+""|[\p{L}_$#][\p{L}\p{N}_$#]*)$")]
+    [GeneratedRegex("^:?" + DirectiveLines.Name + @"\s+(?<table>""[^""]+""|[\p{L}_$#][\p{L}\p{N}_$#]*)\s*\.\s*(?<column>""[^""]+""|[\p{L}_$#][\p{L}\p{N}_$#]*)$")]
     private static partial Regex TargetValue();
 }

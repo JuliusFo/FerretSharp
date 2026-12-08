@@ -13,6 +13,7 @@
 @implements IDisposable
 @inject SqlHistoryStore History
 @inject ShortcutService Shortcuts
+@inject ILogger<SqlView> Logger
 @inject AppSettingsService Settings
 
 <div class="sqlview" style="@PanelSizes.Property(PanelSizes.SqlEditorHeight, Tab.EditorHeight)">
@@ -96,13 +97,21 @@
             <div class="linq-notice muted">@_notice</div>
         }
 
+        @if (_columns is not null)
+        {
+            <div class="linq-notice muted">
+                @SqlEditorText.SqlView_ReadingColumns
+                <button class="link-btn" @onclick="() => _columns?.Cancel()">@CommonText.Cancel</button>
+            </div>
+        }
+
         @if (_error is not null)
         {
             <div class="tab-error">
                 <span>@_error</span>
                 @if (_needsUnlock)
                 {
-                    <button class="link-btn" @onclick="() => Shell.RequestUnlock(Tab.WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
+                    <button class="link-btn" @onclick="() => Lifecycle.RequestUnlock(Tab.WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
                 }
                 @if (_withoutCommit is not null)
                 {
@@ -199,15 +208,11 @@
                 var kept = Tab.Results.IsKept(run);
                 <ResultHeader Run="run" Kept="kept" Open="Tab.ResultHeaderOpen" OnToggle="ToggleResultHeader" OnKeep="() => Keep(run)"
                               OnRelease="() => Release(run)" OnTakeToEditor="() => TakeToEditorAsync(run)" />
-                <div class="grid-host">
-                    @* A new key when the rows come to be held (kept, all loaded): the grid starts over from them and never reads again. *@
-                    <SqlResultGrid @key="@($"{run.Id}-{run.Held?.Rows.Count}")" @ref="_resultGrid" WorkspaceId="Tab.WorkspaceId" Query="run.Query" FirstPage="run.FirstPage"
-                                   Held="run.Held" HeldHeading="@HeldHeading(run, kept)"
-                                   OnStatus="OnGridStatus" InsertTarget="InsertTarget(run.Info)" ExportName="@ExportName(run.Info)" ExportsAllRows="true"
-                                   FormTab="Tab" PinTab="Tab" OnFormChanged="StateHasChanged" />
-                </div>
-                <ResultFooter Status="_grid" Grid="_resultGrid" FormTab="Tab" OnToggleForm="ToggleForm"
-                              OnLoadAll="LoadAllCallback(run)" LoadingAll="_loadingAllOf == run.Id" OnCancelLoadAll="() => _loadingAll?.Cancel()" />
+                @* A new key when the rows come to be held (kept, all loaded): the grid starts over from them and never reads again. *@
+                <ResultPane @ref="_result" GridKey="@($"{run.Id}-{run.Held?.Rows.Count}")" WorkspaceId="Tab.WorkspaceId" Query="run.Query" FirstPage="run.FirstPage"
+                            Held="run.Held" HeldHeading="@HeldHeading(run, kept)" InsertTarget="InsertTarget(run.Info)" ExportName="@ExportName(run.Info)" ExportsAllRows="true"
+                            FormTab="Tab" PinTab="Tab" OnFormChanged="StateHasChanged" OnToggleForm="ToggleForm"
+                            OnLoadAll="LoadAllCallback(run)" LoadingAll="_loadingAllOf == run.Id" OnCancelLoadAll="() => _loadingAll?.Cancel()" />
             }
             else if (run.SchemaChanged)
             {
@@ -359,6 +364,9 @@
 
     private bool Busy => _starting || _running || _confirm is not null;
 
+    /// <summary>While a run waits for the column types of its text binds (R12 review, 9): cancels the wait, nothing runs.</summary>
+    private CancellationTokenSource? _columns;
+
     /// <summary>While running: the statement at work, since when, and of how many (a script).</summary>
     private SqlRun? _current;
     private DateTimeOffset _currentStarted;
@@ -368,8 +376,7 @@
     private string? _error;
     private bool _needsUnlock;
     private string? _notice;
-    private SqlGridStatus? _grid;
-    private SqlResultGrid? _resultGrid;
+    private ResultPane? _result;
 
     private IReadOnlyList<SqlRun>? _confirm;
     private bool _historyOpen;
@@ -495,7 +502,7 @@
                 // The focus in the result's form: its field search (review 3.44.0, A9), else the editor's search.
                 Fire(async () =>
                 {
-                    if (_resultGrid is null || !await _resultGrid.FindInFormAsync())
+                    if (_result?.Grid is not { } grid || !await grid.FindInFormAsync())
                     {
                         await _editor.FindAsync();
                     }
@@ -767,7 +774,11 @@
     /// </summary>
     private async Task StartAsync(IReadOnlyList<SqlStatement> statements, bool single)
     {
-        var plan = SqlScriptPlan.Prepare(statements, Tab.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single);
+        if (await NationalBindsAsync(SqlScriptPlan.Prepare(statements, Tab.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single)) is not { } plan)
+        {
+            return;
+        }
+
         if (plan.Problem is { } problem)
         {
             (_error, _needsUnlock) = (problem.Message, problem.NeedsUnlock);
@@ -791,6 +802,57 @@
 
         await ExecuteAsync(runs);
     }
+
+    /// <summary>
+    /// Text binds compared with an NVARCHAR2/NCHAR column bind nationally (R12 A3). The columns come from the schema, which may
+    /// have to read a table's details first: a script that writes waits for them, one that only reads runs as typed after
+    /// <see cref="ColumnLookupLimit"/> or a failed read and says so (R12 review, 1, 10). The wait shows with Cancel; cancelled,
+    /// cut off with the session or failed, nothing runs and the editor says so (R12 review, 9).
+    /// </summary>
+    /// <returns>The plan to run, null if nothing runs.</returns>
+    private async Task<SqlScriptPlan?> NationalBindsAsync(SqlScriptPlan plan)
+    {
+        using var cts = _columns = new CancellationTokenSource();
+        var following = plan.FollowColumnsAsync(Active.Schema, Tab.ValuesFrom, ColumnLookupLimit, cts.Token);
+        if (!following.IsCompleted)
+        {
+            StateHasChanged(); // the line with Cancel; started from a shortcut, not a UI event
+        }
+
+        DbResult<(SqlScriptPlan Plan, bool AsTyped)> result;
+        try
+        {
+            result = await Shell.CallDbAsync(Logger, Active, () => following);
+        }
+        finally
+        {
+            if (ReferenceEquals(_columns, cts))
+            {
+                _columns = null; // also when a bug throws past CallDbAsync: no Cancel on a disposed source
+            }
+        }
+
+        if (result.Value is ({ } followed, var asTyped) && result.Succeeded)
+        {
+            if (asTyped)
+            {
+                Notice(SqlEditorText.SqlView_BindsAsTyped);
+            }
+
+            return followed;
+        }
+
+        _error = result.Error is { } error
+            ? TextFormat.Format(SqlEditorText.SqlView_ColumnsNotRead, error.Display)
+            : SqlEditorText.SqlView_ColumnsCanceled;
+        StateHasChanged();
+        return null;
+    }
+
+    /// <summary>Adds to the notice of this run: one part does not replace another (R12 review, 11).</summary>
+    private void Notice(string text) => _notice = _notice is null ? text : $"{_notice} {text}";
+
+    private static readonly TimeSpan ColumnLookupLimit = TimeSpan.FromSeconds(5);
 
     /// <param name="discard">
     /// DDL with an open write transaction in the workspace (WP-22): it is rolled back first, as the dialog said – DDL would
@@ -816,7 +878,6 @@
         var token = cts.Token;
         _loadingAll?.Cancel(); // its rows would belong to a result the run replaces
         Tab.Results.StartRun();
-        _grid = null;
         (_total, _scriptStarted) = (runs.Count, DateTimeOffset.Now);
         var (first, last) = (runs[0].Statement, runs[^1].Statement);
         await _editor!.FlashAsync(first.Start, last.End - first.Start);
@@ -832,7 +893,6 @@
                 var result = await RunOneAsync(run, token);
                 results.Add(result);
                 Tab.Results.Add(result);
-                _grid = null;
                 StateHasChanged();
                 if (result.Error is not null)
                 {
@@ -856,9 +916,9 @@
         if (results.Count < runs.Count)
         {
             var rest = runs.Count - results.Count;
-            _notice = TextFormat.Plural(rest, SqlEditorText.SqlView_ScriptStoppedOne, SqlEditorText.SqlView_ScriptStoppedOther, results[^1].Number)
-                      + (changedSchema ? " " + SqlEditorText.SqlView_DdlStays : "")
-                      + (wrote ? " " + SqlEditorText.SqlView_WrittenStaysInTransaction : "");
+            Notice(TextFormat.Plural(rest, SqlEditorText.SqlView_ScriptStoppedOne, SqlEditorText.SqlView_ScriptStoppedOther, results[^1].Number)
+                   + (changedSchema ? " " + SqlEditorText.SqlView_DdlStays : "")
+                   + (wrote ? " " + SqlEditorText.SqlView_WrittenStaysInTransaction : ""));
         }
 
         if (changedSchema)
@@ -990,7 +1050,7 @@
             NoteTransaction(run.Id); // the rows taken now may have been read after a write began
         }
 
-        var rows = run.Held ?? (Tab.ShownRun?.Id == run.Id ? _resultGrid?.Hold(ResultShelf.MaxRows) : null) ?? HeldOf(run);
+        var rows = run.Held ?? (Tab.ShownRun?.Id == run.Id ? _result?.Grid?.Hold(ResultShelf.MaxRows) : null) ?? HeldOf(run);
         if ((rows is null ? KeepRefusal.NotAResult : Tab.Results.Keep(run, rows)) is { } refusal)
         {
             Shell.Notify(refusal == KeepRefusal.Full ? TextFormat.Format(SqlEditorText.Result_KeepFull, ResultShelf.MaxKept) : SqlEditorText.Result_KeepNotAResult);
@@ -1050,7 +1110,6 @@
     private void CloseResult(SqlRun run)
     {
         Tab.Results.Close(run);
-        _grid = null;
     }
 
     /// <summary>A click shows the kept result, a double click renames it (Detail ≥ 2: the WPF host doubles the mouse-down).</summary>
@@ -1128,7 +1187,7 @@
     /// </summary>
     private async Task LoadAllAsync(SqlRun run)
     {
-        if (_resultGrid is not { } grid || _loadingAll is not null)
+        if (_result?.Grid is not { } grid || _loadingAll is not null)
         {
             return;
         }
@@ -1141,12 +1200,6 @@
                 && Tab.Results.All.FirstOrDefault(r => r.Id == run.Id) is { } current)
             {
                 Tab.Results.Update(current with { Held = held, ReadInTransaction = current.ReadInTransaction ?? OpenTransactionStart });
-
-                // Its grid starts over and reports anew; another result shown meanwhile keeps its footer (review).
-                if (Tab.ShownRun?.Id == run.Id)
-                {
-                    _grid = null;
-                }
             }
         }
         finally
@@ -1158,12 +1211,8 @@
     private void SelectRun(SqlRun run)
     {
         Tab.Results.Show(run);
-        _grid = null;
         (_error, _needsUnlock) = (null, false); // a kept result is shown instead of the last run's problem
     }
-
-    /// <summary>Later pages of a result are read by the grid; it reports them (and their failures) here.</summary>
-    private void OnGridStatus(SqlGridStatus status) => _grid = status;
 
     /// <summary>Marks the name an ORA-00904/00942 complains about, if it is in the statement.</summary>
     private async Task MarkAsync(SqlRun run, DatabaseException ex)
@@ -1318,6 +1367,7 @@
         Workspaces.Changed -= OnWorkspacesChanged;
         Library.Changed -= OnLibraryChanged;
         _cts?.Cancel();
+        _columns?.Cancel();
         _loadingAll?.Cancel();
     }
 }

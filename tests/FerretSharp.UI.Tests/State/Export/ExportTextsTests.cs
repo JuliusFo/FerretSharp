@@ -37,7 +37,7 @@ public sealed class ExportTextsTests
         Assert.Equal("{0} (kein Member)", new GridTexts().NoMember);
         using (UiCulture.Use("en"))
         {
-            Assert.Equal("{0} (no member)", new GridOptions([], 0, false, null, true).Texts.NoMember);
+            Assert.Equal("{0} (no member)", GridOptions.ForResult(null, headerMenu: false, pinning: false).Texts.NoMember);
         }
     }
 }

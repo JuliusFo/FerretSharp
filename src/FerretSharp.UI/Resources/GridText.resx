@@ -23,18 +23,12 @@
   <data name="Grid_TableNotEditable" xml:space="preserve">
     <value>This table cannot be edited here.</value>
   </data>
-  <data name="Editing_Busy" xml:space="preserve">
-    <value>Changes of this workspace are being written or committed – try again once that is done.</value>
-  </data>
   <data name="Editing_ExportReading" xml:space="preserve">
     <value>An export is reading through this workspace’s session ({0}) – wait for it, or cancel it in the status bar.</value>
     <comment>{0}: what the export reads (file name or column)</comment>
   </data>
   <data name="Editing_StatementRunning" xml:space="preserve">
     <value>A statement of this workspace is still running – wait for it or cancel it first; it would otherwise be committed or rolled back unseen.</value>
-  </data>
-  <data name="Grid_WriteRunning" xml:space="preserve">
-    <value>Changes are being written – edit again once that is done.</value>
   </data>
   <data name="Grid_RowNotLoaded" xml:space="preserve">
     <value>The row is no longer loaded – please reload{0}.</value>
@@ -1289,6 +1283,12 @@
   </data>
   <data name="Editing_CommitOutcomeUnknown" xml:space="preserve">
     <value>The connection broke while committing – whether the commit arrived is not known. The changes are shown as pending again: after reconnecting, check whether they are already in the database before you write them again (an INSERT would add the rows twice).</value>
+  </data>
+  <data name="Editing_RollbackAfterReset" xml:space="preserve">
+    <value>The session was given up while the rollback ran: the changes shown as pending belong to the new session and stay. Discard them again if they should go.</value>
+  </data>
+  <data name="Editing_CommitAfterReset" xml:space="preserve">
+    <value>The commit of the session given up came back after all: it went through. The changes shown as pending again are already in the database – discard them instead of writing them again (an INSERT would add the rows twice).</value>
   </data>
   <data name="GridMenu_AllRowsGroup" xml:space="preserve">
     <value>All rows of the filter{0}</value>

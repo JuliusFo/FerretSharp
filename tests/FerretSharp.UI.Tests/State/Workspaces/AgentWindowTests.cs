@@ -84,8 +84,8 @@ public sealed class AgentWindowTests : IAsyncDisposable
     {
         var test = await OpenAsync("ERP Test");
         var mine = new SqlTab(_app.WorkspaceOf(test).WorkspaceId, "SQL 1");
-        _app.WorkspaceOf(test).Tabs.Add(mine);
-        _app.WorkspaceOf(test).ActiveTab = mine;
+        _app.WorkspaceOf(test).Add(mine);
+        _app.WorkspaceOf(test).Activate(mine);
         await OpenAsync("ERP Dev", ConnectionKind.Dev); // shown
 
         await Ask(new AgentTableRequest(test.Id, TestApp.Kunden.Ref, [new FilterCondition("ID", FilterOperator.Gt, ["10"])], [new SortSpec("ID", true)]));
@@ -375,12 +375,11 @@ public sealed class AgentWindowTests : IAsyncDisposable
                 other = _app.AddPendingWork(scope);
                 break;
             case Meanwhile.StructureChanged:
-                other = new TableTab(workspace.WorkspaceId, TestApp.Kunden)
-                {
-                    Changes = new ChangeTracker(new TableDetails(
-                        TestApp.Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false)),
-                };
-                workspace.Tabs.Add(other);
+                other = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+                other.TrackerFor(
+                    new TableDetails(TestApp.Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false),
+                    _app.Editing.GateOf(workspace.WorkspaceId));
+                workspace.Add(other);
                 break;
         }
 

@@ -131,6 +131,21 @@ public sealed partial class WorkspaceLifecycle(
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Asks before unlocking a workspace for writing (WP-10) – shown first, with its connection: the shell's dialog serves the
+    /// shown connection only, and a request for another one stayed and opened later unasked (review WP-83; review 3.76.0
+    /// structure, A23: every caller had to remember it).
+    /// </summary>
+    public void RequestUnlock(Guid workspaceId)
+    {
+        if (hub.OwnerOf(workspaceId) is { } scope)
+        {
+            hub.ShowWorkspace(scope, workspaceId);
+        }
+
+        shell.RequestUnlock(workspaceId);
+    }
+
     /// <summary>Asks before deleting a closed workspace for good (<see cref="ConfirmDeleteWorkspace"/>); an open one stays.</summary>
     public void RequestDeleteWorkspace(Guid workspaceId)
     {
@@ -452,10 +467,10 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     private List<WorkspaceTab> KeptForWrite(IReadOnlyList<WorkspaceTab> tabs)
     {
-        var free = tabs.Where(tab => tab is not TableTab { Changes.PendingCount: > 0 } || !editing.IsBusy(tab.WorkspaceId)).ToList();
+        var free = tabs.Where(tab => tab is not TableTab { Changes.PendingCount: > 0 } || !editing.GateOf(tab.WorkspaceId).IsHeld).ToList();
         if (free.Count < tabs.Count)
         {
-            shell.Notify(GridText.Editing_Busy);
+            shell.Notify(DataText.WorkspaceWriting);
         }
 
         return free;

@@ -52,42 +52,27 @@ public sealed record ScriptTargetRun(
             return null;
         }
 
-        var text = body;
-        IReadOnlyList<string> names = [parameter.Name];
-        if (texts.Count > 1)
+        var given = new Dictionary<string, IReadOnlyList<string?>> { [parameter.Name] = texts };
+        if (ScriptRun.Prepare(body, header.Parameters, given, remembered, out var problem) is not { } run)
         {
-            // The other parameters get a variable each: no spread name may be one of them (review WP-84, K3).
-            if (SqlBindLists.Expand(body, parameter.Name, texts.Count, out refusal,
-                    header.Parameters.Where(p => p != parameter).Select(p => p.Name)) is not { } list)
-            {
-                return null;
-            }
-
-            (text, names) = (list.Text, list.Names);
-        }
-
-        var national = parameter.Type is SqlVariableType.Text or SqlVariableType.Char && OracleTypes.IsNational(column.DataType);
-        var variables = new List<SqlVariable>();
-        var missing = new List<ScriptParameter>();
-        foreach (var other in header.Parameters)
-        {
-            if (other == parameter)
-            {
-                variables.AddRange(names.Select((n, i) => new SqlVariable(n, parameter.Type, texts[i]) { National = national }));
-            }
-            else
-            {
-                variables.Add(new SqlVariable(other.Name, other.Type, remembered.FirstOrDefault(kv => string.Equals(kv.Key, other.Name, StringComparison.OrdinalIgnoreCase)).Value ?? ""));
-                if (other.Type != SqlVariableType.Null)
-                {
-                    missing.Add(other);
-                }
-            }
+            refusal = problem?.Detail;
+            return null;
         }
 
         refusal = null;
-        return new ScriptTargetRun(text, variables, missing, texts.Count > 1, texts.Count, IsReadOnly(body));
+        var others = header.Parameters.Where(p => p != parameter).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new ScriptTargetRun(run.Text, run.Variables, run.Missing, run.Spread, texts.Count, IsReadOnly(body))
+        {
+            ValuesFrom = run.Variables.Where(v => !others.Contains(v.Name)).ToDictionary(v => v.Name, _ => column, StringComparer.OrdinalIgnoreCase),
+        };
     }
+
+    /// <summary>
+    /// The binds of the target's parameter (one per value of a spread list), each with the column its value comes from: a
+    /// text bind the script compares with no column follows it (R12 review, 2) – before A3 the target's column made it
+    /// national, whatever the script did with it.
+    /// </summary>
+    public IReadOnlyDictionary<string, ColumnInfo> ValuesFrom { get; init; } = new Dictionary<string, ColumnInfo>();
 
     /// <summary>Why the cell's value cannot be handed to a script; null if it can.</summary>
     public static string? Refusal(ColumnInfo column, object? value)
@@ -109,7 +94,7 @@ public sealed record ScriptTargetRun(
     /// The value texts the parameter gets: the clicked cell's, or for a list parameter every value of the marked rows once
     /// (in their order, NULL left out). Null with <paramref name="refusal"/> if there is none to give.
     /// </summary>
-    private static List<string>? Texts(ScriptParameter parameter, ColumnInfo column, IReadOnlyList<object?> values, out string? refusal)
+    private static List<string?>? Texts(ScriptParameter parameter, ColumnInfo column, IReadOnlyList<object?> values, out string? refusal)
     {
         var given = parameter.List ? values.Where(v => v is not (null or DBNull)).ToList() : values.Take(1).ToList();
         if (given.Count == 0)
@@ -118,7 +103,7 @@ public sealed record ScriptTargetRun(
             return null;
         }
 
-        var texts = new List<string>();
+        var texts = new List<string?>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var value in given)
         {

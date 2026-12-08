@@ -336,7 +336,7 @@
         else if (block == RolloutBlock.Locked && scope is not null && workspace is not null)
         {
             <span class="hint small">@Icons.Locked @TextFormat.Format(SchemaViewText.Rollout_Locked, Lifecycle.WorkspaceName(workspace.WorkspaceId))</span>
-            <button class="btn small" title="@SchemaViewText.Rollout_UnlockTitle" @onclick="() => Unlock(scope, workspace.WorkspaceId)">@SchemaViewText.Rollout_Unlock</button>
+            <button class="btn small" title="@SchemaViewText.Rollout_UnlockTitle" @onclick="() => Lifecycle.RequestUnlock(workspace.WorkspaceId)">@SchemaViewText.Rollout_Unlock</button>
         }
         else if (workspace is not null && target.Check is { CanRun: true } && Lifecycle.OpenTransactionOf(workspace.WorkspaceId) is not null)
         {
@@ -433,13 +433,6 @@
     {
         target.CheckError = null;
         return Rollout.CheckAsync(Shell, target);
-    }
-
-    /// <summary>Unlocking asks in the shell's dialog, which serves the shown connection only: show it first.</summary>
-    private void Unlock(ConnectionScope scope, Guid workspaceId)
-    {
-        Hub.ShowWorkspace(scope, workspaceId);
-        Shell.RequestUnlock(workspaceId);
     }
 
     /// <summary>Runs the ticked ones; the shell says how it went (the dialog stays with each one's line).</summary>

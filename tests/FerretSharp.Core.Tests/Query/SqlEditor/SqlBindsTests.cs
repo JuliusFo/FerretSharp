@@ -34,19 +34,19 @@ public sealed class SqlBindsTests
     }
 
     /// <summary>
-    /// R5b (review 3.31.0, rest of A18): a variable compared with an NVARCHAR2 or NCHAR column binds nationally, as the
-    /// filter does – in the database character set, characters it lacks became "?" and found nothing.
+    /// Review 3.76.0 structure, A3: national follows the column a bind is compared with (<c>SqlScriptPlanTests</c>), not the
+    /// variable. A tab or history entry written before still holds <c>National</c>; it is read without it.
     /// </summary>
     [Fact]
-    public void National_variables_bind_in_the_national_character_set()
+    public void Variables_bind_as_typed_and_an_old_national_flag_is_not_read()
     {
-        var spec = SqlBinds.Bind("x", ["t", "c"],
-        [
-            new SqlVariable("t", SqlVariableType.Text, "Łódź") { National = true },
-            new SqlVariable("c", SqlVariableType.Char, "ŁD") { National = true },
-        ]);
+        var spec = SqlBinds.Bind("x", ["t", "c"], [new SqlVariable("t", SqlVariableType.Text, "Łódź"), new SqlVariable("c", SqlVariableType.Char, "ŁD")]);
+        var variable = new SqlVariable("t", SqlVariableType.Text, "Łódź");
+        var old = System.Text.Json.JsonSerializer.SerializeToNode(variable, FerretSharp.Core.IO.JsonFiles.Options)!.AsObject();
+        old["National"] = true;
 
-        Assert.Equal([OracleTypeHint.NVarchar2, OracleTypeHint.NChar], spec.Parameters.Select(p => p.Type));
+        Assert.Equal([OracleTypeHint.Varchar2, OracleTypeHint.Char], spec.Parameters.Select(p => p.Type));
+        Assert.Equal(variable, System.Text.Json.JsonSerializer.Deserialize<SqlVariable>(old, FerretSharp.Core.IO.JsonFiles.Options));
     }
 
     [Theory]
@@ -90,14 +90,21 @@ public sealed class SqlBindsTests
             new("p_5", "%meier%", OracleTypeHint.Varchar2),
             new("p_6", new DateTimeOffset(2026, 10, 8, 12, 0, 0, TimeSpan.FromHours(2)), OracleTypeHint.TimeStampTZ),
             new("p_7", new DateTimeOffset(2026, 10, 8, 12, 0, 0, 250, TimeSpan.FromHours(-5.5)), OracleTypeHint.TimeStampTZ),
-            new("p_8", "Łódź", OracleTypeHint.NVarchar2), // R5b: national stays national (A18)
+            new("p_8", "Łódź", OracleTypeHint.NVarchar2), // national again from the column at the run (R12 A3)
             new("p_9", "ŁD", OracleTypeHint.NChar),
         ];
 
         var variables = parameters.Select(SqlBinds.FromParameter).ToList();
         var bound = SqlBinds.Bind("x", parameters.Select(p => p.Name).ToList(), variables).Parameters;
 
-        Assert.Equal(parameters.Select(p => (p.Name, p.Value is byte[] b ? Convert.ToHexString(b) : p.Value, p.Type)),
+        static OracleTypeHint Typed(OracleTypeHint type) => type switch
+        {
+            OracleTypeHint.NVarchar2 => OracleTypeHint.Varchar2,
+            OracleTypeHint.NChar => OracleTypeHint.Char,
+            _ => type,
+        };
+
+        Assert.Equal(parameters.Select(p => (p.Name, p.Value is byte[] b ? Convert.ToHexString(b) : p.Value, Typed(p.Type))),
             bound.Select(p => (p.Name, p.Value is byte[] b ? Convert.ToHexString(b) : p.Value, p.Type)));
     }
 }

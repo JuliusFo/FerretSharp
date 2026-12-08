@@ -17,4 +17,5 @@ paths:
 - **Fallen von bUnit 2.15.2:**
   - Nach dem Neurendern steht im Markup `blazor:elementreference=""` – `ShouldBeElementReferenceTo` scheitert, obwohl das richtige Element gemeint war. Die ID beim ersten Rendern lesen (`ReferenceOf`) und mit `AssertFocused` vergleichen.
   - `TestContext` gibt es in `Bunit` und `Xunit`: in Dateien mit `using Bunit;` `Xunit.TestContext` schreiben oder `Ct` aus `ComponentTest` nehmen.
+  - Statischer Zustand einer Komponente gilt für alle parallel laufenden Tests: `SettingsPage` merkt sich den Abschnitt in `s_part`, `SettingsPageTests` stellt ihn um – ein Test wählt Abschnitte per Klick in der Liste (Instanzfeld), nicht über `ShowSettings` (`SettingsRowsTests`, nur im Gesamtlauf rot, R12 A19).
   - Nicht nachzustellen: ein Ereignis mit der Handler-ID eines älteren Renderns (Wettlauf Browser/Renderer, small-fk-target-picker Punkt 5) – bUnit rendert nach jedem Ereignis sofort.

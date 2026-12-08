@@ -340,7 +340,7 @@ public static partial class QueryBuilder
         }
 
         var columns = keyColumns.Select(c => table.Columns[c]).ToList();
-        var types = columns.Select(OracleTypeMapper.BindType).ToList();
+        var types = columns.Select(c => OracleTypes.BindTypeOf(c.DataType)).ToList();
         var tuples = Enumerable.Range(0, size).Select(i =>
         {
             var key = keys[Math.Min(i, keys.Count - 1)];
@@ -582,8 +582,7 @@ public static partial class QueryBuilder
                 case FilterOperator.StartsWith:
                     return Like(column, c, EscapeLike(filter.Values[0]) + "%");
                 case FilterOperator.EndsWith:
-                    // CHAR/NCHAR values end in their padding: without RTRIM "ends with AB" found no 'XAB  ' (review 3.31.0, A32).
-                    return Like(column, OracleTypes.IsFixedChar(column.DataType) ? $"RTRIM({c})" : c, "%" + EscapeLike(filter.Values[0]));
+                    return Like(column, FilterSemantics.TrimsPadding(filter.Op, column) ? $"RTRIM({c})" : c, "%" + EscapeLike(filter.Values[0]));
             }
 
             if (category is ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone)
@@ -617,44 +616,38 @@ public static partial class QueryBuilder
             }
         }
 
-        /// <summary>A date without time means the whole day: "= 1.10." covers 00:00 to before 2.10.</summary>
+        /// <summary>A date without time means the whole day (<see cref="DateRange"/>, the same as <c>LinqFilter</c>).</summary>
         private string DateCondition(ColumnInfo column, string c, FilterCondition filter)
         {
-            // Only bind what the condition uses: unused bind variables fail with ORA-01036.
-            var first = ParseDate(column, filter.Values[0]);
-            switch (filter.Op)
+            if (filter.Op == FilterOperator.In)
             {
-                case FilterOperator.Equals:
-                    return DayOrInstant(column, c, first);
-                case FilterOperator.NotEquals:
-                    return NotEqualsIncludingNull(column, c, first.DateOnly
-                        ? $"({c} < {Add(column, first)} OR {c} >= {Add(column, first.NextDay)})"
-                        : $"{c} <> {Add(column, first)}");
-                case FilterOperator.Gt:
-                    return first.DateOnly ? $"{c} >= {Add(column, first.NextDay)}" : $"{c} > {Add(column, first)}";
-                case FilterOperator.Gte:
-                    return $"{c} >= {Add(column, first)}";
-                case FilterOperator.Lt:
-                    return $"{c} < {Add(column, first)}";
-                case FilterOperator.Lte:
-                    return first.DateOnly ? $"{c} < {Add(column, first.NextDay)}" : $"{c} <= {Add(column, first)}";
-                case FilterOperator.Between:
-                    var to = ParseDate(column, filter.Values[1]);
-                    return to.DateOnly
-                        ? $"({c} >= {Add(column, first)} AND {c} < {Add(column, to.NextDay)})"
-                        : $"{c} BETWEEN {Add(column, first)} AND {Add(column, to)}";
-                case FilterOperator.In:
-                    var parts = filter.Values.Select(v => DayOrInstant(column, c, ParseDate(column, v))).ToList();
-                    return parts.Count == 1 ? parts[0] : "(" + string.Join(" OR ", parts) + ")";
-                default:
-                    throw new InvalidOperationException($"Unhandled operator {filter.Op}.");
+                var parts = filter.Values.Select(v => ParseDate(column, v)).Select(d => DateCondition(column, c, FilterOperator.Equals, d, null)).ToList();
+                return parts.Count == 1 ? parts[0] : "(" + string.Join(" OR ", parts) + ")";
             }
+
+            // Only bind what the condition uses: unused bind variables fail with ORA-01036.
+            var second = filter.Op == FilterOperator.Between ? ParseDate(column, filter.Values[1]) : (FilterDate?)null;
+            return DateCondition(column, c, filter.Op, ParseDate(column, filter.Values[0]), second);
         }
 
-        private string DayOrInstant(ColumnInfo column, string c, FilterDate date) =>
-            date.DateOnly
-                ? $"({c} >= {Add(column, date)} AND {c} < {Add(column, date.NextDay)})"
-                : $"{c} = {Add(column, date)}";
+        private string DateCondition(ColumnInfo column, string c, FilterOperator op, FilterDate first, FilterDate? second)
+        {
+            var range = DateRange.Of(op, first, second) ?? throw new InvalidOperationException($"Unhandled operator {op}.");
+            string Bound(DateBound? bound) => Add(column, bound!.Value.Of(first, second));
+            return range.Comparison switch
+            {
+                DateComparison.Equal => $"{c} = {Bound(range.From)}",
+                DateComparison.NotEqual => NotEqualsIncludingNull(column, c, $"{c} <> {Bound(range.From)}"),
+                DateComparison.Greater => $"{c} > {Bound(range.From)}",
+                DateComparison.GreaterOrEqual => $"{c} >= {Bound(range.From)}",
+                DateComparison.Less => $"{c} < {Bound(range.From)}",
+                DateComparison.LessOrEqual => $"{c} <= {Bound(range.From)}",
+                DateComparison.Between => $"{c} BETWEEN {Bound(range.From)} AND {Bound(range.To)}",
+                DateComparison.Within => $"({c} >= {Bound(range.From)} AND {c} < {Bound(range.To)})",
+                DateComparison.Outside => NotEqualsIncludingNull(column, c, $"({c} < {Bound(range.From)} OR {c} >= {Bound(range.To)})"),
+                _ => throw new InvalidOperationException($"Unhandled comparison {range.Comparison}."),
+            };
+        }
 
         private static FilterDate ParseDate(ColumnInfo column, string text)
         {
@@ -667,14 +660,11 @@ public static partial class QueryBuilder
             column.Nullable ? $"({condition} OR {c} IS NULL)" : condition;
 
         /// <summary>
-        /// Case-insensitive; the bind value is already escaped and wrapped in wildcards. National for NCHAR/NVARCHAR2: in the
-        /// database character set, characters it lacks became "?" and found nothing (review 3.31.0, A18).
+        /// Case-insensitive; the bind value is already escaped and wrapped in wildcards. National for NCHAR/NVARCHAR2/NCLOB: in
+        /// the database character set, characters it lacks became "?" and found nothing (review 3.31.0, A18; 3.40.0, A21).
         /// </summary>
         private string Like(ColumnInfo column, string c, string pattern) =>
-            $"UPPER({c}) LIKE UPPER({Add(new QueryParameter(NextName(), pattern, IsNational(column) ? OracleTypeHint.NVarchar2 : OracleTypeHint.Varchar2))}) ESCAPE '\\'";
-
-        /// <summary>NCHAR, NVARCHAR2 and NCLOB: "contains" and the like work on an NCLOB too (review 3.40.0, A21 – it was bound as VARCHAR2).</summary>
-        private static bool IsNational(ColumnInfo column) => OracleTypes.IsNational(column.DataType);
+            $"UPPER({c}) LIKE UPPER({Add(new QueryParameter(NextName(), pattern, OracleTypes.TextBindTypeOf(column.DataType, padded: false)))}) ESCAPE '\\'";
 
         private string Bind(ColumnInfo column, string text)
         {
@@ -692,8 +682,7 @@ public static partial class QueryBuilder
             }
 
             // The bind type of writing too (A18: NVARCHAR2/NCHAR were bound in the database character set here).
-            var hint = OracleTypes.IsCharacter(column.DataType) ? OracleTypeMapper.BindType(column) : OracleTypeHint.Varchar2;
-            return Add(new QueryParameter(NextName(), text, hint));
+            return Add(new QueryParameter(NextName(), text, OracleTypes.TextBindTypeOf(column.DataType)));
         }
 
         /// <summary>

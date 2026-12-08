@@ -21,15 +21,10 @@ public sealed record KeyReference(FkJump Jump, string Table, FkCount Count)
 /// </summary>
 /// <param name="Changes">The rows whose key changes (<see cref="RowChange.Id"/>): "write anyway" confirms these.</param>
 /// <param name="References">Relationships with rows behind them, or whose count is unknown; never one counted 0.</param>
+/// <param name="Attempt">What "write anyway" continues: the write, the commit with the writes its confirmation listed, or the redo.</param>
 public sealed record KeyChangeQuestion(
-    Guid WorkspaceId, TableTab Tab, IReadOnlyList<Guid> Changes, IReadOnlyList<KeyReference> References, bool DuringCommit)
+    WriteAttempt Attempt, TableTab Tab, IReadOnlyList<Guid> Changes, IReadOnlyList<KeyReference> References) : WriteHalt(Attempt, Tab)
 {
-    /// <summary>The grid write a redo applied again: "write anyway" continues that redo.</summary>
-    public Guid? RedoOf { get; init; }
-
-    /// <summary>The writes the commit's confirmation listed: "write anyway" continues the commit with them (R11 A9).</summary>
-    public IReadOnlyList<WriteAction>? Shown { get; init; }
-
     /// <summary>
     /// A relationship counted rows that still point to an old key; false if the question comes only because something could
     /// not be counted or looked at – then the dialog does not claim the key is in use (the user's decision, E2E of
@@ -50,40 +45,11 @@ public sealed record KeyChangeQuestion(
 /// <summary>Changed primary keys: count the rows still pointing to the old keys before writing (ADR 0007 addendum).</summary>
 public sealed partial class WorkspaceEditing
 {
-    /// <summary>Per workspace: the rows whose changed key the user chose to write anyway, with the values confirmed.</summary>
-    private readonly Dictionary<Guid, Dictionary<Guid, IReadOnlyDictionary<int, object?>>> _keysConfirmed = [];
-
-    /// <summary>Per workspace the question its write waits for, oldest first (R11 A13, like <see cref="Problem"/>).</summary>
-    private readonly List<KeyChangeQuestion> _keyQuestions = [];
-
-    /// <summary>Asked before a write of changed primary keys: the oldest of all workspaces; null while nothing waits for an answer.</summary>
-    public KeyChangeQuestion? KeyQuestion
-    {
-        get
-        {
-            lock (_keyQuestions)
-            {
-                return _keyQuestions.FirstOrDefault();
-            }
-        }
-    }
-
-    private void SetKeyQuestion(KeyChangeQuestion question)
-    {
-        lock (_keyQuestions)
-        {
-            _keyQuestions.RemoveAll(q => q.WorkspaceId == question.WorkspaceId);
-            _keyQuestions.Add(question);
-        }
-    }
-
-    private void DropKeyQuestion(Predicate<KeyChangeQuestion> which)
-    {
-        lock (_keyQuestions)
-        {
-            _keyQuestions.RemoveAll(which);
-        }
-    }
+    /// <summary>
+    /// Asked before a write of changed primary keys (<see cref="Halt"/>); null while nothing waits for an answer or a write
+    /// problem comes first.
+    /// </summary>
+    public KeyChangeQuestion? KeyQuestion => Halt as KeyChangeQuestion;
 
     /// <summary>
     /// The user answered <see cref="KeyQuestion"/>: "write anyway" goes on with the write (and the commit or redo it was part of),
@@ -91,15 +57,13 @@ public sealed partial class WorkspaceEditing
     /// </summary>
     public async Task AnswerKeyQuestionAsync(bool write)
     {
-        if (KeyQuestion is not { } question)
+        if (KeyQuestion is not { } question || !TakeHalt(question))
         {
             return;
         }
 
-        DropKeyQuestion(q => ReferenceEquals(q, question));
         shell.NotifyChanged();
-        var workspace = shell.FindWorkspace(question.WorkspaceId);
-        if (workspace is null || !write)
+        if (shell.FindWorkspace(question.WorkspaceId) is null || !write)
         {
             ClearDecisions(question.WorkspaceId);
             return;
@@ -109,13 +73,8 @@ public sealed partial class WorkspaceEditing
         {
             KeysConfirmed(question.WorkspaceId)[change] = values;
         }
-        if (question.RedoOf is { } redo)
-        {
-            await RedoGridAsync(workspace, redo);
-            return;
-        }
 
-        _ = question.DuringCommit ? await CommitAsync(workspace, question.Shown) : await FlushAsync(workspace);
+        await ContinueAsync(question.Attempt);
     }
 
     /// <summary>
@@ -124,8 +83,7 @@ public sealed partial class WorkspaceEditing
     /// session, in its transaction – what was written there already counts.
     /// </summary>
     private async Task<KeyChangeQuestion?> KeyQuestionAsync(
-        WorkspaceTabs workspace, TableTab tab, IReadOnlyList<PendingOperation> operations, bool duringCommit, Guid? redoOf,
-        IReadOnlyList<WriteAction>? shown)
+        WorkspaceTabs workspace, TableTab tab, IReadOnlyList<PendingOperation> operations, WriteAttempt attempt, WriteRun run)
     {
         var id = workspace.WorkspaceId;
         var table = tab.Changes!.Table;
@@ -144,15 +102,13 @@ public sealed partial class WorkspaceEditing
         var references = new List<KeyReference>();
         if (jumps.Count > 0)
         {
-            await CountReferencesAsync(id, schema!, active, jumps, references);
+            await CountReferencesAsync(id, schema!, active, jumps, references, run);
         }
 
         return references.Count == 0 && gap is null
             ? null
-            : new KeyChangeQuestion(id, tab, [.. changes.Select(o => o.Change.Id)], references, duringCommit)
+            : new KeyChangeQuestion(attempt, tab, [.. changes.Select(o => o.Change.Id)], references)
             {
-                RedoOf = redoOf,
-                Shown = shown,
                 Unchecked = gap,
                 Confirms = changes.ToDictionary(o => o.Change.Id, o => (IReadOnlyDictionary<int, object?>)new Dictionary<int, object?>(o.Values)),
             };
@@ -160,11 +116,13 @@ public sealed partial class WorkspaceEditing
 
     /// <summary>Counts the rows behind each jump into <paramref name="references"/>, leaving out those counted 0.</summary>
     private async Task CountReferencesAsync(
-        Guid id, SchemaCache schema, ActiveConnection active, IReadOnlyList<FkJump> jumps, List<KeyReference> references)
+        Guid id, SchemaCache schema, ActiveConnection active, IReadOnlyList<FkJump> jumps, List<KeyReference> references, WriteRun run)
     {
         var data = await WorkspacesOf(id).GetDataAsync(id, CancellationToken.None);
-        var writes = RunningOn(id).Where(w => !w.Statement).ToList();
-        SetCounting(writes, true);
+
+        // Counting may take the budget without counting as stuck, but no longer (review of `small-pk-edit`, 4 and 12: "give up
+        // the session" came after 5 s, then never); afterwards the stuck clock starts anew.
+        run.Budget(KeyCountBudget);
         try
         {
             // One budget for all relationships (review of `small-pk-edit`, 4): unindexed columns over the VPN, one after the
@@ -184,7 +142,7 @@ public sealed partial class WorkspaceEditing
         }
         finally
         {
-            SetCounting(writes, false);
+            run.Budget(TimeSpan.Zero);
         }
     }
 
@@ -221,24 +179,7 @@ public sealed partial class WorkspaceEditing
     /// <summary>How long counting the rows behind changed keys may take in all, before writing (the user's decision).</summary>
     public static readonly TimeSpan KeyCountBudget = TimeSpan.FromSeconds(10);
 
-    /// <summary>
-    /// The write counts the rows behind changed keys: it may take <see cref="KeyCountBudget"/> without counting as stuck, but no
-    /// longer (review of `small-pk-edit`, 4 and 12: "give up the session" came after 5 s, then never). Afterwards its stuck clock
-    /// starts anew.
-    /// </summary>
-    private void SetCounting(IReadOnlyList<Work> writes, bool counting)
-    {
-        var started = _time.GetUtcNow() + (counting ? KeyCountBudget : TimeSpan.Zero);
-        foreach (var work in writes)
-        {
-            work.Started = started;
-        }
-
-        shell.NotifyChanged();
-    }
-
-    private Dictionary<Guid, IReadOnlyDictionary<int, object?>> KeysConfirmed(Guid workspaceId) =>
-        _keysConfirmed.TryGetValue(workspaceId, out var set) ? set : _keysConfirmed[workspaceId] = [];
+    private Dictionary<Guid, IReadOnlyDictionary<int, object?>> KeysConfirmed(Guid workspaceId) => WritesOf(workspaceId).KeysConfirmed;
 
     /// <summary>
     /// The user chose to write exactly these values of the row anyway. A confirmation that outlived its write (the commit was

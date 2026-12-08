@@ -145,25 +145,6 @@ public static class OracleTypeMapper
         _ => Equals(a, b),
     };
 
-    /// <summary>How the value is bound (CHAR blank-padding, national character set, RAW, DATE vs. TIMESTAMP).</summary>
-    public static OracleTypeHint BindType(ColumnInfo column) => column.DataType switch
-    {
-        "CHAR" => OracleTypeHint.Char,
-        "NCHAR" => OracleTypeHint.NChar,
-        "NVARCHAR2" => OracleTypeHint.NVarchar2,
-        "VARCHAR2" => OracleTypeHint.Varchar2,
-        "NUMBER" or "FLOAT" or "INTEGER" => OracleTypeHint.Number,
-        "DATE" => OracleTypeHint.Date,
-        "RAW" => OracleTypeHint.Raw,
-        "CLOB" => OracleTypeHint.Clob,
-        "NCLOB" => OracleTypeHint.NClob,
-        "BLOB" => OracleTypeHint.Blob,
-        _ when ColumnCategories.Of(column) == ColumnCategory.Timestamp => OracleTypeHint.TimeStamp,
-        _ when ColumnCategories.Of(column) == ColumnCategory.TimestampWithTimeZone =>
-            IsLocalTimeZone(column) ? OracleTypeHint.TimeStampLTZ : OracleTypeHint.TimeStampTZ,
-        _ => OracleTypeHint.Auto,
-    };
-
     private static ParsedValue ParseText(ColumnInfo column, string text)
     {
         if (column.Length is not { } max)

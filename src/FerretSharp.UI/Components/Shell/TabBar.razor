@@ -133,14 +133,21 @@
 
     /// <summary>One tab, in the pinned group or after it.</summary>
     private RenderFragment TabItem(WorkspaceTab tab) =>
-        @<div class="tab @KindClass(tab) @(tab == Shell.ActiveTab ? "active" : "") @(tab.Pinned ? "pinned" : "") @(tab is TableTab { IsPreview: true } ? "preview" : "")" title="@Tooltip(tab)" data-drop="@tab.Id"
+        @<div class="tab @tab.KindClass @(tab == Shell.ActiveTab ? "active" : "") @(tab.Pinned ? "pinned" : "") @(tab is TableTab { IsPreview: true } ? "preview" : "")" title="@Tooltip(tab)" data-drop="@tab.Id"
              @onclick="e => OnClick(e, tab)" @onmouseup="e => CloseOnMiddleClick(e, tab)" @onpointerdown="e => DragAsync(tab, e)"
              @oncontextmenu="e => OpenMenuAsync(e, tab)" @oncontextmenu:preventDefault="true">
+            @tab.Icon
+            @if (_renaming == tab && tab is ITitledTab titled)
+            {
+                <TitleEditor Value="@titled.Title" Class="tab-rename" OnCommit="name => Rename(tab, name)" OnCancel="() => _renaming = null" />
+            }
+            else
+            {
+                <span class="tab-name">@tab.Caption</span>
+            }
             @switch (tab)
             {
                 case TableTab table:
-                    @(table.TimeTravel is null ? Icons.For(table.Table.Kind) : Icons.TimeTravel)
-                    <span class="tab-name">@tab.Caption</span>
                     @if (table.TimeTravel is { } travel)
                     {
                         <span class="filter-pill time-travel">@TimeText.TimeOfDay(travel.At)</span>
@@ -159,50 +166,15 @@
                         <span class="filter-pill">@TextFormat.Plural(table.ActiveFilterCount, ShellText.TabBar_FiltersOne, ShellText.TabBar_FiltersOther)</span>
                     }
                     break;
-                case NewTableTab draft:
-                    @Icons.For(FerretSharp.Core.Schema.TableKind.Table)
-                    <span class="tab-name">@tab.Caption</span>
+                case NewTableTab:
                     <span class="filter-pill">@ShellText.TabBar_NewTableBadge</span>
                     break;
-                case RecordTab:
-                    @Icons.Records
-                    <span class="tab-name">@tab.Caption</span>
+                case PlSqlTab { Unit.IsInvalid: true }:
+                    <span class="dot err" title="@ShellText.TabBar_Invalid"></span>
                     break;
-                case SynonymListTab:
-                    @Icons.Synonyms
-                    <span class="tab-name">@tab.Caption</span>
-                    break;
-                case GrantListTab:
-                    @Icons.Grants
-                    <span class="tab-name">@tab.Caption</span>
-                    break;
-                case DataDiffTab:
-                    @Icons.DataDiff
-                    <span class="tab-name">@tab.Caption</span>
-                    break;
-                case PlSqlTab plSql:
-                    @Icons.For(plSql.Unit.Kind)
-                    <span class="tab-name">@tab.Caption</span>
-                    @if (plSql.Unit.IsInvalid)
-                    {
-                        <span class="dot err" title="@ShellText.TabBar_Invalid"></span>
-                    }
-                    break;
-                case ITitledTab titled:
-                    @(tab is LinqTab ? Icons.Code : Icons.Database)
-                    @if (_renaming == tab)
-                    {
-                        <TitleEditor Value="@titled.Title" Class="tab-rename" OnCommit="name => Rename(tab, name)" OnCancel="() => _renaming = null" />
-                    }
-                    else
-                    {
-                        <span class="tab-name">@tab.Caption</span>
-                    }
-                    @if (tab is SqlTab { ScriptChanged: true })
-                    {
-                        @* WP-77: the tab differs from its script file. *@
-                        <span class="dot pending" title="@ScriptViewText.SqlView_Unsaved"></span>
-                    }
+                case SqlTab { ScriptChanged: true }:
+                    @* WP-77: the tab differs from its script file. *@
+                    <span class="dot pending" title="@ScriptViewText.SqlView_Unsaved"></span>
                     break;
             }
             @if (tab.FromAgent)
@@ -264,18 +236,6 @@
     /// <summary>A parameter (not only cascaded), so the bar renders again whenever the shell does.</summary>
     [Parameter, EditorRequired]
     public WorkspaceLifecycle Lifecycle { get; set; } = null!;
-
-    private static string KindClass(WorkspaceTab tab) => tab switch
-    {
-        LinqTab => "linq",
-        SqlTab => "sql",
-        PlSqlTab => "plsql",
-        RecordTab => "records",
-        SynonymListTab => "synonyms",
-        GrantListTab => "grants",
-        DataDiffTab => "diff",
-        _ => "",
-    };
 
     /// <summary>
     /// Double click renames a SQL or LINQ tab and keeps a preview tab (WP-90). Not via @@ondblclick: in the WPF host a real double

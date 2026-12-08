@@ -270,8 +270,8 @@
     {
         var key = new System.Text.StringBuilder();
         key.Append(Active.Schema?.LoadedAt?.UtcTicks).Append(Active.Schema?.IsFromCache).Append(Active.Schema?.IsChecking).Append('|');
-        Append(Shell.ActiveTab);
-        foreach (var tab in Shell.Tabs)
+        Append(ShownTab);
+        foreach (var tab in ShownTabs)
         {
             Append(tab);
         }
@@ -392,9 +392,9 @@
         var front = entity is not null && Presentation.Names == ClrNameDisplay.Front;
         var revealed = !inFavorites && _revealed is { Table: { } r } && r == t.Ref;
         return @<div class="item-row">
-                    <button class="table-item @((Shell.ActiveTab as TableTab)?.Table.Ref == t.Ref ? "active" : "") @(IsOpen(t) ? "open" : "") @(t.IsInvalid ? "invalid" : "")"
+                    <button class="table-item @((ShownTab as TableTab)?.Table.Ref == t.Ref ? "active" : "") @(IsOpen(t) ? "open" : "") @(t.IsInvalid ? "invalid" : "")"
                             id="@(revealed ? RevealId : null)" title="@Tooltip(t, entity)"
-                            @onclick="() => Shell.OpenTable(t)" @oncontextmenu="e => _tableMenu!.OpenAsync(e, t)" @oncontextmenu:preventDefault="true">
+                            @onclick="() => Shell.OpenTable(Scope.Workspaces.Active?.Id, t)" @oncontextmenu="e => _tableMenu!.OpenAsync(e, t)" @oncontextmenu:preventDefault="true">
                         <ObjectItemContent Table="t" Entity="@entity" EntityFirst="front" />
                     </button>
                     @FavoriteToggle(Favorite.Of(t), Favorites.IsFavorite(t))
@@ -405,7 +405,7 @@
     {
         var revealed = !inFavorites && _revealed is { Unit: { } r } && r == u.Ref;
         return @<div class="item-row">
-            <button class="table-item @((Shell.ActiveTab as PlSqlTab)?.Unit.Ref == u.Ref ? "active" : "") @(IsOpen(u) ? "open" : "") @(u.IsInvalid ? "invalid" : "") @(u.IsDisabled ? "disabled-unit" : "")"
+            <button class="table-item @((ShownTab as PlSqlTab)?.Unit.Ref == u.Ref ? "active" : "") @(IsOpen(u) ? "open" : "") @(u.IsInvalid ? "invalid" : "") @(u.IsDisabled ? "disabled-unit" : "")"
                     id="@(revealed ? RevealId : null)" title="@Tooltip(u)"
                     @onclick="() => Shell.OpenPlSql(u)" @oncontextmenu="e => _unitMenu!.OpenAsync(e, u)" @oncontextmenu:preventDefault="true">
                 <ObjectItemContent Unit="u" />
@@ -557,9 +557,17 @@
         _ => TextFormat.Plural(count, SchemaViewText.Explorer_HitsInTablesOne, SchemaViewText.Explorer_HitsInTablesOther),
     };
 
-    private bool IsOpen(TableSummary table) => Shell.Tabs.OfType<TableTab>().Any(t => t.Table.Ref == table.Ref);
+    /// <summary>
+    /// The tabs of this explorer's connection – the explorers of all open connections stay mounted, and the shell's own tabs
+    /// are those of the connection shown (review 3.76.0 structure, B6).
+    /// </summary>
+    private IReadOnlyList<WorkspaceTab> ShownTabs => Shell.ActiveWorkspaceOf(Scope.Id)?.Tabs ?? [];
 
-    private bool IsOpen(PlSqlObjectSummary unit) => Shell.Tabs.OfType<PlSqlTab>().Any(t => t.Unit.Ref == unit.Ref);
+    private WorkspaceTab? ShownTab => Shell.ActiveWorkspaceOf(Scope.Id)?.ActiveTab;
+
+    private bool IsOpen(TableSummary table) => ShownTabs.OfType<TableTab>().Any(t => t.Table.Ref == table.Ref);
+
+    private bool IsOpen(PlSqlObjectSummary unit) => ShownTabs.OfType<PlSqlTab>().Any(t => t.Unit.Ref == unit.Ref);
 
     /// <summary>
     /// The explorers of all open connections stay mounted (hidden ones with display:none): with ids shared between them, the

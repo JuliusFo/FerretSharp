@@ -184,9 +184,10 @@ public class QueryBuilderDesignTests
     public void Column_names_follow_the_path_or_the_name_given_and_stay_unique()
     {
         var state = QueryDesignState.Empty
-            .Update([], n => n with { Columns = [new QueryColumn("NR"), new QueryColumn("ID", "KundeName")] })
+            .Update([], n => n with { Columns = [new QueryColumn("NR"), new QueryColumn("ID", "KundeName"), new QueryColumn("DATUM", "XMLData")] })
             .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => Columns(n, "NAME"));
 
-        Assert.Equal(["NR", "KUNDE_NAME", "KUNDE_NAME_2"], Build(state).Columns.Select(c => c.Name));
+        // XMLData: the word boundaries of the C# model's convention (review 3.76.0 structure, B23: was XMLDATA)
+        Assert.Equal(["NR", "KUNDE_NAME", "XML_DATA", "KUNDE_NAME_2"], Build(state).Columns.Select(c => c.Name));
     }
 }

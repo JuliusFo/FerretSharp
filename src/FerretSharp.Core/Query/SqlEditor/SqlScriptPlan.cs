@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FerretSharp.Core.Resources;
+using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Query;
 
@@ -83,6 +84,65 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
         }
 
         return new SqlScriptPlan(planned, null);
+    }
+
+    /// <summary>
+    /// The plan with the text binds of each statement national where they are compared with a national column
+    /// (<see cref="SqlBinds.FollowColumnsAsync(QuerySpec, SqlStatementInfo, SchemaCache?, IReadOnlyDictionary{string, ColumnInfo}?, CancellationToken)"/>,
+    /// review 3.76.0 structure, A3); a plan with a problem as it is.
+    /// </summary>
+    /// <exception cref="Connections.DatabaseException">A table the plan compares a text bind with could not be read.</exception>
+    public Task<SqlScriptPlan> FollowColumnsAsync(SchemaCache? schema, CancellationToken cancellationToken) =>
+        FollowColumnsAsync(schema, null, cancellationToken);
+
+    /// <param name="valuesFrom">The column a bind's value was taken from, for a bind compared with none (R12 review, 2).</param>
+    private async Task<SqlScriptPlan> FollowColumnsAsync(
+        SchemaCache? schema, IReadOnlyDictionary<string, ColumnInfo>? valuesFrom, CancellationToken cancellationToken)
+    {
+        if (Problem is not null || (schema is null && valuesFrom is null))
+        {
+            return this;
+        }
+
+        var statements = new List<PlannedStatement>(Statements.Count);
+        foreach (var statement in Statements)
+        {
+            statements.Add(statement with
+            {
+                Query = await SqlBinds.FollowColumnsAsync(statement.Query, statement.Info, schema, valuesFrom, cancellationToken),
+            });
+        }
+
+        return this with { Statements = statements };
+    }
+
+    /// <summary>
+    /// <see cref="FollowColumnsAsync(SchemaCache?, CancellationToken)"/> for a run. A plan that writes waits for the columns
+    /// however long it takes – a text bound in the database character set stores "?" for what it lacks (R12 review, 1) –, and
+    /// a table it cannot read throws (R12 review, 10): nothing of it may run. One that only reads waits up to
+    /// <paramref name="limit"/>, or until a table cannot be read, and then runs as typed – <c>AsTyped</c> says so, only
+    /// <paramref name="valuesFrom"/> counts then. The schema goes on reading the table, so the next run has its columns.
+    /// </summary>
+    /// <param name="valuesFrom">The column a bind's value was taken from, for a bind compared with none (R12 review, 2).</param>
+    /// <exception cref="Connections.DatabaseException">The plan writes, and a table it compares a text bind with could not be read.</exception>
+    public async Task<(SqlScriptPlan Plan, bool AsTyped)> FollowColumnsAsync(
+        SchemaCache? schema, IReadOnlyDictionary<string, ColumnInfo>? valuesFrom, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        if (Statements.Any(s => s.Info.Writes))
+        {
+            return (await FollowColumnsAsync(schema, valuesFrom, cancellationToken), false);
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(limit);
+        try
+        {
+            return (await FollowColumnsAsync(schema, valuesFrom, timeout.Token), false);
+        }
+        catch (Exception ex) when (ex is Connections.DatabaseException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return (await FollowColumnsAsync(null, valuesFrom, cancellationToken), true);
+        }
     }
 
     /// <summary>DDL among the statements (WP-22): asked before, with the open transaction rolled back first.</summary>

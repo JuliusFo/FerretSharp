@@ -64,13 +64,21 @@ internal sealed class TestApp : IAsyncDisposable
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         Hub = _services.GetRequiredService<ConnectionHub>();
-        Shell.CurrentSettings = () => Settings.Current;
-        Editing = new WorkspaceEditing(Shell, Hub, _services.GetRequiredService<AppSettingsService>(), NullLogger<WorkspaceEditing>.Instance, Time);
-        Lifecycle = new WorkspaceLifecycle(
-            Shell, Hub, _services.GetRequiredService<ConnectionManager>(), History = new SqlHistoryStore(_folder.Combine("history")),
-            new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), Editing, NullLogger<WorkspaceLifecycle>.Instance, Time,
-            schemaRunRunning: () => SchemaRunRunning);
+        Controller = new ShellController(
+            Shell, Hub, Connections, Settings, History = new SqlHistoryStore(_folder.Combine("history")),
+            new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
+            NullLoggerFactory.Instance, Time, schemaRunRunning: () => SchemaRunRunning);
+        Controller.Start();
     }
+
+    /// <summary>The UI thread of the shell's wiring: what its events started runs once a test pumps it (<see cref="OpenAsync"/>).</summary>
+    private readonly QueuedShellHost _ui = new();
+
+    /// <summary>The shell's wiring as the app has it (review 3.76.0 structure, A14).</summary>
+    public ShellController Controller { get; }
+
+    /// <summary>Runs on the test's thread what the services' events started for the shell (aligning tabs and workspaces).</summary>
+    public void Pump() => _ui.Pump();
 
     /// <summary>A rollout or a comparison's DDL runs (what the shell asks the two services).</summary>
     public bool SchemaRunRunning { get; set; }
@@ -88,6 +96,9 @@ internal sealed class TestApp : IAsyncDisposable
     public string? HangDetailsOf { get; set; }
 
     public bool DetailsHung { get; private set; }
+
+    /// <summary>Reading a table's structure fails with what this returns for its name; reads when null.</summary>
+    public Func<string, Exception?>? FailDetails { get; set; }
 
     /// <summary>What reading a table's structure does first; completes at once unless a test holds it.</summary>
     public Func<Task>? OnDetails { get; set; }
@@ -131,9 +142,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     public ConnectionHub Hub { get; }
 
-    public WorkspaceEditing Editing { get; }
+    public WorkspaceEditing Editing => Controller.Editing;
 
-    public WorkspaceLifecycle Lifecycle { get; }
+    public WorkspaceLifecycle Lifecycle => Controller.Lifecycle;
 
     /// <summary>The SQL history the lifecycle writes (WP-23: DDL of the designer).</summary>
     public SqlHistoryStore History { get; }
@@ -143,7 +154,7 @@ internal sealed class TestApp : IAsyncDisposable
         Guid.NewGuid(), name, kind ?? ConnectionKind.Test, new HostPortAddress("db01.example.com", 1521, "ORCLPDB", null), "app_user", null,
         ConnectionEnvironments.Default.IsProduction(kind ?? ConnectionKind.Test));
 
-    /// <summary>Opens and shows the connection, then aligns the shell's tabs with its workspaces (what Shell.razor does on events).</summary>
+    /// <summary>Opens and shows the connection, then lets the shell align its tabs with the workspaces (<see cref="Pump"/>).</summary>
     public async Task<ConnectionScope> OpenAsync(ConnectionProfile profile)
     {
         Secrets.SetPassword(profile.Id, "pw");
@@ -154,8 +165,7 @@ internal sealed class TestApp : IAsyncDisposable
         }
 
         Assert.True(scope.Active.IsConnected, scope.Active.Error?.Message);
-        Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, scope.Active.Schema!);
-        Shell.ShowConnection(Hub.Current?.Id);
+        Pump();
         return scope;
     }
 
@@ -198,13 +208,11 @@ internal sealed class TestApp : IAsyncDisposable
     public TableTab AddPendingWork(ConnectionScope scope)
     {
         var workspace = WorkspaceOf(scope);
-        var tab = new TableTab(workspace.WorkspaceId, Kunden)
-        {
-            Changes = new ChangeTracker(new TableDetails(
-                Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false)),
-        };
-        tab.Changes.AddRow();
-        workspace.Tabs.Add(tab);
+        var tab = new TableTab(workspace.WorkspaceId, Kunden);
+        tab.TrackerFor(
+            new TableDetails(Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false),
+            Editing.GateOf(workspace.WorkspaceId))!.AddRow();
+        workspace.Add(tab);
         return tab;
     }
 
@@ -312,6 +320,11 @@ internal sealed class TestApp : IAsyncDisposable
             {
                 DetailsHung = true;
                 return new TaskCompletionSource<TableDetails>().Task;
+            }
+
+            if (FailDetails?.Invoke(name) is { } failure)
+            {
+                return Task.FromException<TableDetails>(failure);
             }
 
             var details = OtherDetails.GetValueOrDefault(name) ?? KundenDetails;
@@ -432,6 +445,7 @@ internal sealed class TestApp : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Controller.Dispose();
         await _services.DisposeAsync();
         _folder.Dispose(); // retries: a reconnect may still write recent.json in the background
     }

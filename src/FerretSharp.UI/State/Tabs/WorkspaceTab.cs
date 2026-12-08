@@ -2,7 +2,9 @@ using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Components;
 using FerretSharp.UI.Resources;
+using Microsoft.AspNetCore.Components;
 
 namespace FerretSharp.UI.State;
 
@@ -47,22 +49,34 @@ public abstract class WorkspaceTab(Guid workspaceId, string idPrefix)
     /// <summary>The tab is saved with the workspace (not the draft of a new table, WP-23).</summary>
     public virtual bool IsSaved => true;
 
+    // What a kind of tab is, at one place (review 3.76.0 structure, A9): before, a new kind touched nine files and about
+    // fourteen switches and type checks; the bar, the dialogs, the palette and the shell read it from here now.
+
     /// <summary>
     /// How the tab is named in the tab bar, the dialogs and the change overview (R5b: written three times; the overview
     /// named PL/SQL tabs with nothing).
     /// </summary>
-    public string Caption => this switch
+    public abstract string Caption { get; }
+
+    /// <summary>The tab's icon in the tab bar.</summary>
+    internal abstract MarkupString Icon { get; }
+
+    /// <summary>A class of the tab in the bar for kinds whose icon has its own colour (ferretsharp.css); empty for the others.</summary>
+    public virtual string KindClass => "";
+
+    /// <summary>Whether the tab's view carries out <paramref name="command"/> – the palette greys out what it does not.</summary>
+    public virtual bool Handles(TabCommand command) => false;
+
+    /// <summary>The tab leaves its workspace: work it runs ends (a data diff could otherwise no longer be cancelled, review of WP-44).</summary>
+    public virtual void StopWork()
     {
-        TableTab table => table.Table.DisplayName,
-        NewTableTab draft => draft.Table.Name.Length > 0 ? draft.Table.Name : ShellText.TabBar_NewTable,
-        PlSqlTab plSql => plSql.Unit.DisplayName,
-        RecordTab records => records.Title,
-        SynonymListTab => SchemaViewText.SynonymList_Title,
-        GrantListTab => SchemaViewText.GrantList_Title,
-        DataDiffTab => ShellText.DataDiff_Title,
-        ITitledTab titled => titled.Title,
-        _ => "",
-    };
+    }
+
+    /// <summary>After a schema refresh: whether the tab's object is gone from <paramref name="schema"/>, so the tab closes.</summary>
+    public virtual bool IsVanished(SchemaCache schema) => false;
+
+    /// <summary>The explorer's entry of the tab's table or unit in <paramref name="schema"/> ("Show in explorer", WP-70); neither if it has none.</summary>
+    public virtual (TableSummary? Table, PlSqlObjectSummary? Unit) ListedIn(SchemaCache schema) => (null, null);
 }
 
 /// <summary>A tab with a title of its own ("SQL 1", "Kunden suchen") that the user can rename – unlike a table tab, named after its table.</summary>
@@ -110,6 +124,14 @@ public sealed class LinqTab(Guid workspaceId, string title) : WorkspaceTab(works
 {
     public string Title { get; set; } = title;
 
+    public override string Caption => Title;
+
+    internal override MarkupString Icon => Icons.Code;
+
+    public override string KindClass => "linq";
+
+    public override bool Handles(TabCommand command) => command is TabCommand.ApplyFilters or TabCommand.Refresh or TabCommand.FindColumn;
+
     public string Code { get; set; } = "";
 
     /// <summary>Declarations the code uses (<c>var customerId = 4711;</c>), kept apart so a copied query stays as it was.</summary>
@@ -140,6 +162,15 @@ public sealed class SqlTab(Guid workspaceId, string title) : WorkspaceTab(worksp
 {
     public string Title { get; set; } = title;
 
+    public override string Caption => Title;
+
+    internal override MarkupString Icon => Icons.Database;
+
+    public override string KindClass => "sql";
+
+    public override bool Handles(TabCommand command) => command is TabCommand.ApplyFilters or TabCommand.Refresh or TabCommand.FindColumn
+        or TabCommand.RunScript or TabCommand.SaveScript or TabCommand.KeepResult;
+
     public string Text { get; set; } = "";
 
     /// <summary>Bind variables in order of use, with type and value; unused ones are kept at the end.</summary>
@@ -167,6 +198,12 @@ public sealed class SqlTab(Guid workspaceId, string title) : WorkspaceTab(worksp
     /// the view is there, else on its first render. Not saved.
     /// </summary>
     public bool RunOnOpen { get; set; }
+
+    /// <summary>
+    /// Started from a cell (<see cref="Core.Scripts.ScriptTargetRun.ValuesFrom"/>): the column the target's binds got their
+    /// value from – a text bind compared with no column follows it (R12 review, 2). Replaced by the next start; not saved.
+    /// </summary>
+    public IReadOnlyDictionary<string, Core.Schema.ColumnInfo>? ValuesFrom { get; set; }
 
     /// <summary>Height of the editor as dragged, in CSS pixels; null for the default (decision of the user: per tab).</summary>
     public int? EditorHeight { get; set; }
@@ -229,6 +266,21 @@ public sealed class PlSqlTab(Guid workspaceId, Core.Schema.PlSqlObjectSummary un
 {
     public Core.Schema.PlSqlObjectSummary Unit { get; } = unit;
 
+    public override string Caption => Unit.DisplayName;
+
+    internal override MarkupString Icon => Icons.For(Unit.Kind);
+
+    public override bool Handles(TabCommand command) => command is TabCommand.Refresh or TabCommand.FindColumn;
+
+    /// <summary>
+    /// A unit of another schema stays like a table there: dropping its last synonym (WP-68) closed the very tab that had just
+    /// dropped it (review of WP-68).
+    /// </summary>
+    public override bool IsVanished(SchemaCache schema) =>
+        schema.FindPlSql(Unit.Ref) is null && string.Equals(Unit.Owner, schema.Owner, StringComparison.Ordinal);
+
+    public override (TableSummary? Table, PlSqlObjectSummary? Unit) ListedIn(SchemaCache schema) => (null, schema.FindPlSql(Unit.Ref));
+
     /// <summary>The view shown; another one than "Synonyms" gives up a requested drop (as <see cref="TableTab.Mode"/>).</summary>
     public PlSqlView View
     {
@@ -287,6 +339,15 @@ public sealed class PlSqlTab(Guid workspaceId, Core.Schema.PlSqlObjectSummary un
 /// </summary>
 public sealed class RecordTab(Guid workspaceId, TableSummary table, RecordDiagramState diagram) : WorkspaceTab(workspaceId, "records-")
 {
+    public override string Caption => Title;
+
+    internal override MarkupString Icon => Icons.Records;
+
+    public override bool Handles(TabCommand command) => command is TabCommand.Refresh;
+
+    public override bool IsVanished(SchemaCache schema) =>
+        schema.Find(Table.Ref) is null && string.Equals(Table.Owner, schema.Owner, StringComparison.Ordinal);
+
     /// <summary>The table of the start rows.</summary>
     public TableSummary Table { get; } = table;
 
@@ -328,6 +389,12 @@ public interface ISynonymTab
 /// </summary>
 public sealed class SynonymListTab(Guid workspaceId) : WorkspaceTab(workspaceId, "synonyms-")
 {
+    public override string Caption => SchemaViewText.SynonymList_Title;
+
+    internal override MarkupString Icon => Icons.Synonyms;
+
+    public override bool Handles(TabCommand command) => command is TabCommand.Refresh;
+
     /// <summary>Only the synonyms whose target is missing or not visible (not those over a database link).</summary>
     public bool OnlyBroken { get; set; }
 
@@ -342,6 +409,12 @@ public sealed class SynonymListTab(Guid workspaceId) : WorkspaceTab(workspaceId,
 /// </summary>
 public sealed class GrantListTab(Guid workspaceId) : WorkspaceTab(workspaceId, "grants-")
 {
+    public override string Caption => SchemaViewText.GrantList_Title;
+
+    internal override MarkupString Icon => Icons.Grants;
+
+    public override bool Handles(TabCommand command) => command is TabCommand.Refresh;
+
     /// <summary>The grantee the list is filtered by, as in the dictionary; null for every grantee.</summary>
     public string? Grantee { get; set; }
 
@@ -360,6 +433,10 @@ public sealed class GrantListTab(Guid workspaceId) : WorkspaceTab(workspaceId, "
 /// </summary>
 public sealed class NewTableTab : WorkspaceTab
 {
+    public override string Caption => Table.Name.Length > 0 ? Table.Name : ShellText.TabBar_NewTable;
+
+    internal override MarkupString Icon => Icons.For(TableKind.Table);
+
     public NewTableTab(Guid workspaceId, string owner) : base(workspaceId, "newtable-")
     {
         Owner = owner;

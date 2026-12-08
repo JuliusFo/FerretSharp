@@ -248,4 +248,34 @@ public sealed class DdlRunTests
         Assert.False(schema.IsFromCache);
         Assert.Equal([TestApp.Kunden], schema.Tables);
     }
+
+    /// <summary>
+    /// Review 3.76.0 structure, B13: DDL ran on the workspace's session but counted nowhere – the leave dialog and the
+    /// auto-reconnect did not see it hold the session, and a commit waited behind it without a word. It counts like a write,
+    /// and it does not start beside one.
+    /// </summary>
+    [Fact]
+    public async Task Ddl_holds_the_session_like_a_write_and_does_not_start_beside_one()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = scope.Workspaces.Active!.Id;
+        bool? held = null;
+        app.FailDdl = _ =>
+        {
+            held = app.Editing.HoldsSession(workspace) && app.Editing.IsBusy(workspace);
+            return null;
+        };
+
+        Assert.True((await app.Lifecycle.Statements.DdlAsync(workspace, First, null, Ct)).Error is null);
+        Assert.True(held);
+        Assert.False(app.Editing.HoldsSession(workspace));
+
+        using (app.Editing.TryBegin(workspace, WorkKind.Write).Run)
+        {
+            var refused = await app.Lifecycle.Statements.DdlAsync(workspace, Second, null, Ct);
+            Assert.True(refused.Refused);
+            Assert.Equal([First], app.RanDdl);
+        }
+    }
 }

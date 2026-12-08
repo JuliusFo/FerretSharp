@@ -53,9 +53,9 @@ public sealed partial class ShellState
         var at = _workspaces.FindIndex(w => w.ConnectionId == connectionId);
         _workspaces.RemoveAll(w => w.ConnectionId == connectionId);
         var synced = open.Select(workspace => existing.GetValueOrDefault(workspace.Id) ?? Restore(workspace, connectionId, schema)).ToList();
-        foreach (var closed in existing.Values.Except(synced).SelectMany(w => w.Tabs))
+        foreach (var closed in existing.Values.Except(synced))
         {
-            StopWork(closed); // a workspace closed meanwhile (second review of WP-44)
+            closed.Clear(remember: false); // a workspace closed meanwhile: its tabs stop their work (second review of WP-44)
         }
 
         _schemas[connectionId] = schema;
@@ -121,13 +121,14 @@ public sealed partial class ShellState
     public Func<Core.Settings.AppSettings> CurrentSettings { get; set; } = () => Core.Settings.AppSettings.Default;
 
     /// <summary>
-    /// Activates the tab of <paramref name="table"/> in the active workspace or opens a new one – without
-    /// <paramref name="mode"/> on the view of the setting, its rows loaded now or on request (<see cref="TableOpening"/>).
-    /// An open tab keeps its view and rows.
+    /// Activates the tab of <paramref name="table"/> in the workspace <paramref name="workspaceId"/> or opens a new one at the
+    /// end – without <paramref name="mode"/> on the view of the setting, its rows loaded now or on request
+    /// (<see cref="TableOpening"/>). An open tab keeps its view and rows. A click of the user: the workspace is the one of the
+    /// tab or the connection it was made in, never "the shown one" (review 3.76.0 structure, A8). Null if the workspace is gone.
     /// </summary>
-    public TableTab? OpenTable(TableSummary table, TabMode? mode = null)
+    public TableTab? OpenTable(Guid? workspaceId, TableSummary table, TabMode? mode = null)
     {
-        if (ActiveWorkspace is not { } workspace)
+        if (workspaceId is not { } id || FindWorkspace(id) is not { } workspace)
         {
             return null;
         }
@@ -151,7 +152,7 @@ public sealed partial class ShellState
                     tab.StartCondition("");
                 }
 
-                workspace.Tabs.Add(tab);
+                workspace.Add(tab);
             }
 
             if (mode is { } m)
@@ -159,8 +160,7 @@ public sealed partial class ShellState
                 tab.Mode = m;
             }
 
-            tab.Visited = true;
-            workspace.ActiveTab = tab;
+            workspace.Activate(tab);
             Page = ShellPage.Explorer;
         });
         return tab;
@@ -202,13 +202,12 @@ public sealed partial class ShellState
         }
 
         tab.StartPreview();
-        if (tab.Origin is { IsPreview: true } origin && !origin.LeavePreviewIfTouched() && workspace.Tabs.IndexOf(origin) is var index and >= 0)
+        if (tab.Origin is { IsPreview: true } origin && !origin.LeavePreviewIfTouched() && workspace.Tabs.Contains(origin) && CanReplace(origin))
         {
             tab.ReplacedOrigin = true;
             Set(() =>
             {
-                workspace.Tabs[index] = tab;
-                workspace.ActiveTab = tab;
+                workspace.Replace(origin, tab);
                 Page = ShellPage.Explorer;
             });
             return tab;
@@ -223,7 +222,7 @@ public sealed partial class ShellState
         var origin = workspace.ActiveTab as TableTab;
         var tab = new TableTab(workspace.WorkspaceId, table)
         {
-            AppliedFilters = filters, Visited = true, Origin = origin, TimeTravel = now ? null : origin?.TimeTravel,
+            AppliedFilters = filters, Origin = origin, TimeTravel = now ? null : origin?.TimeTravel,
             PointChecked = origin?.PointChecked == true,
         };
         tab.SetFilterRows(filters);
@@ -244,7 +243,7 @@ public sealed partial class ShellState
         }
 
         var title = Workspace.FirstFreeName("LINQ ", workspace.Tabs.OfType<LinqTab>().Select(t => t.Title));
-        var tab = new LinqTab(workspace.WorkspaceId, title) { Code = code ?? "", Variables = variables ?? "", Visited = true };
+        var tab = new LinqTab(workspace.WorkspaceId, title) { Code = code ?? "", Variables = variables ?? "" };
         return code is null ? AddAtEnd(workspace, tab) : InsertAfterActive(workspace, tab);
     }
 
@@ -262,7 +261,7 @@ public sealed partial class ShellState
         }
 
         var title = Workspace.FirstFreeName("SQL ", workspace.Tabs.OfType<SqlTab>().Select(t => t.Title));
-        var tab = new SqlTab(workspace.WorkspaceId, title) { Text = text ?? "", Variables = variables ?? [], Visited = true, FocusOnOpen = true };
+        var tab = new SqlTab(workspace.WorkspaceId, title) { Text = text ?? "", Variables = variables ?? [], FocusOnOpen = true };
         return text is null ? AddAtEnd(workspace, tab) : InsertAfterActive(workspace, tab);
     }
 
@@ -302,7 +301,7 @@ public sealed partial class ShellState
             Text = text,
             Variables = Core.Scripts.ScriptHeaders.Apply([], script.Header.Parameters),
             Script = Core.Scripts.ScriptLink.To(root, path, script.Header, text, document.FileHash),
-            Visited = true,
+           
             FocusOnOpen = true,
         };
         return InsertAfterActive(workspace, tab);
@@ -319,7 +318,8 @@ public sealed partial class ShellState
     /// </summary>
     public SqlTab? OpenScriptRun(
         Guid workspaceId, Core.Scripts.ScriptRoot root, string path, Core.Scripts.ScriptDocument document,
-        IReadOnlyList<Core.Query.SqlVariable> variables, string? spread, bool run)
+        IReadOnlyList<Core.Query.SqlVariable> variables, string? spread, bool run,
+        IReadOnlyDictionary<string, Core.Schema.ColumnInfo>? valuesFrom = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(document);
@@ -348,8 +348,8 @@ public sealed partial class ShellState
                     .. variables.Where(n => !open.Variables.Any(v => string.Equals(v.Name, n.Name, StringComparison.OrdinalIgnoreCase))),
                 ];
                 open.RunOnOpen = run;
-                open.Visited = true;
-                workspace.ActiveTab = open;
+                open.ValuesFrom = valuesFrom;
+                workspace.Activate(open);
                 Page = ShellPage.Explorer;
             });
         }
@@ -361,9 +361,10 @@ public sealed partial class ShellState
                 Text = spread ?? (linked is null ? text : script.Body),
                 Variables = variables,
                 Script = spread is null && linked is null ? Core.Scripts.ScriptLink.To(root, path, script.Header, text, document.FileHash) : null,
-                Visited = true,
+               
                 FocusOnOpen = !run,
                 RunOnOpen = run,
+                ValuesFrom = valuesFrom,
             });
         }
 
@@ -429,7 +430,7 @@ public sealed partial class ShellState
         }
 
         var rowIds = QueryBuilder.RowKeyOf(details) == RowKeyKind.RowId;
-        var tab = new RecordTab(workspace.WorkspaceId, table, new RecordDiagramState(table.Ref, rowIds, keys, steps: null)) { Visited = true };
+        var tab = new RecordTab(workspace.WorkspaceId, table, new RecordDiagramState(table.Ref, rowIds, keys, steps: null));
         return InsertAfterActive(workspace, tab);
     }
 
@@ -447,7 +448,7 @@ public sealed partial class ShellState
             return open;
         }
 
-        return InsertAfterActive(workspace, new SynonymListTab(workspace.WorkspaceId) { Visited = true });
+        return InsertAfterActive(workspace, new SynonymListTab(workspace.WorkspaceId));
     }
 
     /// <summary>Activates the tab of the schema's object privileges in the active workspace or opens it after the active tab (WP-71).</summary>
@@ -464,7 +465,7 @@ public sealed partial class ShellState
             return open;
         }
 
-        return InsertAfterActive(workspace, new GrantListTab(workspace.WorkspaceId) { Visited = true });
+        return InsertAfterActive(workspace, new GrantListTab(workspace.WorkspaceId));
     }
 
     /// <summary>
@@ -477,14 +478,13 @@ public sealed partial class ShellState
         {
             Set(() =>
             {
-                open.Visited = true;
-                workspace.ActiveTab = open;
+                workspace.Activate(open);
                 Page = ShellPage.Explorer;
             });
             return open;
         }
 
-        return InsertAfterActive(workspace, new DataDiffTab(workspace.WorkspaceId) { Visited = true });
+        return InsertAfterActive(workspace, new DataDiffTab(workspace.WorkspaceId));
     }
 
     /// <summary>
@@ -515,11 +515,11 @@ public sealed partial class ShellState
 
     /// <summary>
     /// The tab of <paramref name="table"/> as it is now in the workspace <paramref name="workspaceId"/> – whichever connection is
-    /// shown –, opened after its active tab if there is none, on the data view (setting rows back, WP-78). <see cref="OpenTable"/>
-    /// opens in the shown connection's workspace: a connection switched to while the rows were read would get the changes
-    /// (review of WP-78). Null if the workspace is gone.
+    /// shown –, opened after its active tab if there is none, on the data view (setting rows back, WP-78; unlike
+    /// <see cref="OpenTable"/>, which follows the settings and opens at the end). Null if the workspace is gone.
+    /// <paramref name="mode"/>: the designer opens a table it created on its columns (review 3.76.0 structure, B5).
     /// </summary>
-    public TableTab? OpenTableIn(Guid workspaceId, TableSummary table)
+    public TableTab? OpenTableIn(Guid workspaceId, TableSummary table, TabMode mode = TabMode.Data)
     {
         if (FindWorkspace(workspaceId) is not { } workspace)
         {
@@ -530,14 +530,13 @@ public sealed partial class ShellState
         {
             Set(() =>
             {
-                open.Mode = TabMode.Data;
-                open.Visited = true;
-                workspace.ActiveTab = open;
+                open.Mode = mode;
+                workspace.Activate(open);
             });
             return open;
         }
 
-        return InsertAfterActive(workspace, new TableTab(workspaceId, table) { Visited = true });
+        return InsertAfterActive(workspace, new TableTab(workspaceId, table) { Mode = mode });
     }
 
     /// <summary>
@@ -552,7 +551,7 @@ public sealed partial class ShellState
             return null;
         }
 
-        var tab = new TableTab(workspaceId, table) { TimeTravel = at, PointChecked = true, AppliedFilters = filters, Sorts = sorts, Visited = true };
+        var tab = new TableTab(workspaceId, table) { TimeTravel = at, PointChecked = true, AppliedFilters = filters, Sorts = sorts };
         tab.SetFilterRows(filters);
         return InsertAfterActive(workspace, tab);
     }
@@ -563,7 +562,7 @@ public sealed partial class ShellState
     /// </summary>
     public void RequestSynonymDrop(TableSummary table, SynonymInfo synonym)
     {
-        if (OpenTable(table, TabMode.Synonyms) is { } tab)
+        if (OpenTable(ActiveWorkspace?.WorkspaceId, table, TabMode.Synonyms) is { } tab)
         {
             Set(() => tab.DropRequested = synonym);
         }
@@ -596,7 +595,7 @@ public sealed partial class ShellState
             return null;
         }
 
-        var tab = InsertAfterActive(workspace, new NewTableTab(workspace.WorkspaceId, owner) { Visited = true });
+        var tab = InsertAfterActive(workspace, new NewTableTab(workspace.WorkspaceId, owner));
         tab.Designer.AddColumn(); // something to start with: the key, usually
         return tab;
     }
@@ -615,7 +614,7 @@ public sealed partial class ShellState
         var tab = workspace.Tabs.OfType<PlSqlTab>().FirstOrDefault(t => t.Unit.Ref == unit.Ref);
         if (tab is null)
         {
-            tab = InsertAfterActive(workspace, new PlSqlTab(workspace.WorkspaceId, unit) { Visited = true });
+            tab = InsertAfterActive(workspace, new PlSqlTab(workspace.WorkspaceId, unit));
         }
 
         Set(() =>
@@ -629,8 +628,7 @@ public sealed partial class ShellState
                 tab.View = v;
             }
 
-            tab.Visited = true;
-            workspace.ActiveTab = tab;
+            workspace.Activate(tab);
             Page = ShellPage.Explorer;
         });
         return tab;
@@ -638,7 +636,7 @@ public sealed partial class ShellState
 
     /// <summary>A new tab right after the active one (or at the end) – after the pinned tabs, if the active one is pinned –, activated, with the explorer shown.</summary>
     private T InsertAfterActive<T>(WorkspaceTabs workspace, T tab) where T : WorkspaceTab =>
-        Insert(workspace, tab, workspace.ActiveTab is { } active ? workspace.Tabs.IndexOf(active) + 1 : workspace.Tabs.Count);
+        Insert(workspace, tab, workspace.ActiveTab is { } active ? workspace.IndexOf(active) + 1 : workspace.Tabs.Count);
 
     /// <summary>A new tab at the end of the list, activated, with the explorer shown.</summary>
     private T AddAtEnd<T>(WorkspaceTabs workspace, T tab) where T : WorkspaceTab => Insert(workspace, tab, workspace.Tabs.Count);
@@ -647,8 +645,8 @@ public sealed partial class ShellState
     {
         Set(() =>
         {
-            workspace.Tabs.Insert(Math.Max(index, workspace.PinnedCount), tab); // never among the pinned tabs (WP-34)
-            workspace.ActiveTab = tab;
+            workspace.Insert(tab, index);
+            workspace.Activate(tab);
             Page = ShellPage.Explorer;
         });
         return tab;
@@ -713,16 +711,24 @@ public sealed partial class ShellState
             }
         }
 
-        Bring(place, link, after: from > trail.IndexOf(place), typing: (cellEditing && place == ActiveTab) || HasTypedValues(place));
+        Bring(place, link, after: from > trail.IndexOf(place), cellEditing);
     }
 
     /// <summary>
-    /// Activates <paramref name="target"/>, an open tab – or one out of the bar because a preview jump replaced it (WP-90):
-    /// it takes the place of <paramref name="current"/> if that is still an untouched preview without values
-    /// <paramref name="typing"/>, else it opens beside it (before it going back, after it going forward), so a tab the user
-    /// touched stays.
+    /// Whether a preview tab (WP-90) may give its place to another – every replacement asks here (review 3.76.0 structure, A8;
+    /// B14: the jump out of the form did not, and a value typed there was gone): untouched, not pinned, and no value typed but
+    /// not confirmed – in the form (<see cref="HasTypedValues"/>) or, with <paramref name="cellEditing"/>, in a grid cell of
+    /// the active tab (review of WP-90). Removing a tab otherwise asks like <see cref="CloseTabQuestion"/>.
     /// </summary>
-    private void Bring(TableTab current, TableTab target, bool after, bool typing)
+    private bool CanReplace(TableTab preview, bool cellEditing = false) =>
+        preview is { IsPreview: true, Pinned: false } && !(cellEditing && preview == ActiveTab) && !HasTypedValues(preview);
+
+    /// <summary>
+    /// Activates <paramref name="target"/>, an open tab – or one out of the bar because a preview jump replaced it (WP-90):
+    /// it takes the place of <paramref name="current"/> if that may be replaced (<see cref="CanReplace"/>), else it opens
+    /// beside it (before it going back, after it going forward), so a tab the user touched stays.
+    /// </summary>
+    private void Bring(TableTab current, TableTab target, bool after, bool cellEditing)
     {
         if (ActiveWorkspace is not { } workspace)
         {
@@ -735,25 +741,19 @@ public sealed partial class ShellState
             return;
         }
 
-        var index = workspace.Tabs.IndexOf(current);
+        var index = workspace.IndexOf(current);
         if (index < 0)
         {
             return;
         }
 
         current.LeavePreviewIfTouched();
-        if (current.IsPreview && !current.Pinned && !typing)
+        if (CanReplace(current, cellEditing))
         {
-            Set(() =>
-            {
-                target.Visited = true;
-                workspace.Tabs[index] = target;
-                workspace.ActiveTab = target;
-            });
+            Set(() => workspace.Replace(current, target));
             return;
         }
 
-        target.Visited = true;
         Insert(workspace, target, index + (after ? 1 : 0));
     }
 
@@ -769,15 +769,7 @@ public sealed partial class ShellState
     /// Shows an open tab of the active workspace with the explorer (quick open, WP-38): that tab, also if another tab has
     /// the same table (FK jumps open a second one).
     /// </summary>
-    public void ShowTab(WorkspaceTab tab) => Set(() =>
-    {
-        if (ActiveWorkspace is { } workspace && workspace.Tabs.Contains(tab))
-        {
-            tab.Visited = true;
-            workspace.ActiveTab = tab;
-            Page = ShellPage.Explorer;
-        }
-    });
+    public void ShowTab(WorkspaceTab tab) => ActivateTab(tab, showExplorer: true);
 
     /// <summary>
     /// Shows a table tab in one of its views (the views of the right-click menu, WP-70) – that tab, not the first one of its
@@ -785,12 +777,10 @@ public sealed partial class ShellState
     /// </summary>
     public void ShowTab(TableTab tab, TabMode mode, DesignerSection? designer = null) => Set(() =>
     {
-        if (ActiveWorkspace is { } workspace && workspace.Tabs.Contains(tab))
+        if (ActiveWorkspace is { } workspace && workspace.Activate(tab))
         {
             tab.Mode = designer is null ? mode : TabMode.Structure;
             tab.OpenDesignerAt = designer ?? tab.OpenDesignerAt;
-            tab.Visited = true;
-            workspace.ActiveTab = tab;
             Page = ShellPage.Explorer;
         }
     });
@@ -816,11 +806,11 @@ public sealed partial class ShellState
             Mode = source.Mode,
             PinnedColumns = source.PinnedColumns,
             RowsDeferred = source.RowsDeferred, // a copy of a tab that has not read its rows does not read them either
-            Visited = true,
+           
         };
         copy.SetFilterRows(source.AppliedFilters);
         copy.UseCondition(source.SqlCondition is { } condition ? condition with { Text = condition.Applied ?? condition.Origin } : null);
-        return Insert(workspace, copy, workspace.Tabs.IndexOf(source) + 1);
+        return Insert(workspace, copy, workspace.IndexOf(source) + 1);
     }
 
     /// <summary>The last "Show in explorer" (WP-70): the explorer of <see cref="ExplorerReveal.ConnectionId"/> takes it once, by its id.</summary>
@@ -847,12 +837,7 @@ public sealed partial class ShellState
         var (table, unit) = (listed.Table, listed.Unit);
         Set(() =>
         {
-            if (workspace.Tabs.Contains(tab))
-            {
-                tab.Visited = true;
-                workspace.ActiveTab = tab;
-            }
-
+            workspace.Activate(tab);
             Page = ShellPage.Explorer;
             Reveal = new ExplorerReveal((Reveal?.Id ?? 0) + 1, workspace.ConnectionId, table?.Ref, unit?.Ref);
         });
@@ -865,34 +850,18 @@ public sealed partial class ShellState
 
     /// <summary>The explorer's entry of the tab's table or unit (none of either if it lists neither); null without a schema.</summary>
     private (TableSummary? Table, PlSqlObjectSummary? Unit)? ListedIn(WorkspaceTab tab) =>
-        FindWorkspace(tab.WorkspaceId) is { } workspace && _schemas.TryGetValue(workspace.ConnectionId, out var schema)
-            ? tab switch
-            {
-                TableTab t => (schema.Tables.FirstOrDefault(s => s.Ref == t.Table.Ref), null),
-                PlSqlTab p => (null, schema.FindPlSql(p.Unit.Ref)),
-                _ => (null, null),
-            }
-            : null;
+        FindWorkspace(tab.WorkspaceId) is { } workspace && _schemas.TryGetValue(workspace.ConnectionId, out var schema) ? tab.ListedIn(schema) : null;
 
     /// <summary>
     /// The tab becomes the active one of its own workspace, active or not (WP-39: the workspace overview opens a tab of another
-    /// workspace, which the caller then activates).
+    /// workspace, which the caller then activates). With <paramref name="showExplorer"/> the explorer shows it, if its workspace
+    /// is the active one. One way for what were three (review 3.76.0 structure, A10).
     /// </summary>
-    public void SelectInWorkspace(WorkspaceTab tab) => Set(() =>
+    public void ActivateTab(WorkspaceTab tab, bool showExplorer = false) => Set(() =>
     {
-        if (FindWorkspace(tab.WorkspaceId) is { } workspace && workspace.Tabs.Contains(tab))
+        if (FindWorkspace(tab.WorkspaceId) is { } workspace && workspace.Activate(tab) && showExplorer && workspace == ActiveWorkspace)
         {
-            tab.Visited = true;
-            workspace.ActiveTab = tab;
-        }
-    });
-
-    public void ActivateTab(WorkspaceTab tab) => Set(() =>
-    {
-        if (ActiveWorkspace is { } workspace && workspace.Tabs.Contains(tab))
-        {
-            tab.Visited = true;
-            workspace.ActiveTab = tab;
+            Page = ShellPage.Explorer;
         }
     });
 
@@ -900,16 +869,7 @@ public sealed partial class ShellState
     /// Pins or unpins a tab (WP-34). Pinned tabs stand first: a pinned tab goes to the end of them, an unpinned one right
     /// after them, so the order of the others stays.
     /// </summary>
-    public void SetPinned(WorkspaceTab tab, bool pinned) => Set(() =>
-    {
-        if (FindWorkspace(tab.WorkspaceId) is not { } workspace || tab.Pinned == pinned || !workspace.Tabs.Remove(tab))
-        {
-            return;
-        }
-
-        tab.Pinned = pinned;
-        workspace.Tabs.Insert(workspace.PinnedCount, tab);
-    });
+    public void SetPinned(WorkspaceTab tab, bool pinned) => Set(() => FindWorkspace(tab.WorkspaceId)?.Pin(tab, pinned));
 
     /// <summary>
     /// Moves a tab before or after another one of its workspace (dragged in the tab bar). Only within its group: a pinned
@@ -926,22 +886,8 @@ public sealed partial class ShellState
             return false;
         }
 
-        var moved = false;
-        if (tab != target)
-        {
-            var from = workspace.Tabs.IndexOf(tab);
-            workspace.Tabs.RemoveAt(from);
-            var to = workspace.Tabs.IndexOf(target) + (after ? 1 : 0);
-            workspace.Tabs.Insert(to, tab);
-            moved = to != from;
-        }
-
-        var activated = activate && workspace.ActiveTab != tab;
-        if (activated)
-        {
-            tab.Visited = true;
-            workspace.ActiveTab = tab;
-        }
+        var moved = workspace.Move(tab, target, after);
+        var activated = activate && workspace.ActiveTab != tab && workspace.Activate(tab);
 
         if (moved || activated)
         {
@@ -963,19 +909,7 @@ public sealed partial class ShellState
             return;
         }
 
-        var index = workspace.Tabs.IndexOf(tab);
-        if (remember)
-        {
-            workspace.RememberClosed(tab);
-        }
-
-        workspace.Tabs.Remove(tab);
-        StopWork(tab);
-        if (workspace.ActiveTab == tab)
-        {
-            workspace.ActiveTab = workspace.Tabs.Count == 0 ? null : workspace.Tabs[Math.Min(index, workspace.Tabs.Count - 1)];
-            workspace.ActiveTab?.Visited = true;
-        }
+        workspace.Remove(tab, remember);
     });
 
     /// <summary>
@@ -990,40 +924,16 @@ public sealed partial class ShellState
             return;
         }
 
-        var activeIndex = workspace.ActiveIndex;
-        var after = workspace.Tabs.Skip(Math.Max(activeIndex, 0)).Where(t => !tabs.Contains(t)).ToList();
-        // Left to right, so "Reopen closed tab" brings the rightmost back first; each at its place before any was removed.
-        foreach (var closing in workspace.Tabs.Where(tabs.Contains).ToList())
+        var after = workspace.Tabs.Skip(Math.Max(workspace.ActiveIndex, 0)).Where(t => !tabs.Contains(t)).ToList();
+        workspace.RemoveAll(tabs.Contains, remember: true);
+        if (workspace.ActiveTab is null)
         {
-            workspace.RememberClosed(closing);
+            workspace.Activate(workspace.Tabs.Contains(target) ? target : after.FirstOrDefault() ?? workspace.Tabs.LastOrDefault());
         }
-
-        workspace.Tabs.RemoveAll(tabs.Contains);
-        foreach (var closed in tabs)
-        {
-            StopWork(closed);
-        }
-
-        if (workspace.ActiveTab is { } active && workspace.Tabs.Contains(active))
-        {
-            return;
-        }
-
-        workspace.ActiveTab = workspace.Tabs.Contains(target) ? target : after.FirstOrDefault() ?? workspace.Tabs.LastOrDefault();
-        workspace.ActiveTab?.Visited = true;
     });
 
     /// <param name="remember">False after an error of the tab bar (review of WP-90): reopening could bring the error back.</param>
-    public void CloseAllTabs(bool remember = true) => Set(() =>
-    {
-        foreach (var tab in remember ? ActiveWorkspace?.Tabs.ToList() ?? [] : [])
-        {
-            ActiveWorkspace!.RememberClosed(tab);
-        }
-
-        ActiveWorkspace?.Tabs.Clear();
-        ActiveWorkspace?.ActiveTab = null;
-    });
+    public void CloseAllTabs(bool remember = true) => Set(() => ActiveWorkspace?.Clear(remember));
 
     /// <summary>Whether "Reopen closed tab" (WP-90) has something to bring back in the active workspace.</summary>
     public bool CanReopenClosedTab => ActiveWorkspace is { Closed.Count: > 0 };
@@ -1058,11 +968,8 @@ public sealed partial class ShellState
             Set(() =>
             {
                 // Pinned tabs come back among the pinned ones, the others after them (WP-34).
-                var pinned = workspace.PinnedCount;
-                var index = tab.Pinned ? Math.Min(closed.Index, pinned) : Math.Clamp(closed.Index, pinned, workspace.Tabs.Count);
-                workspace.Tabs.Insert(index, tab);
-                tab.Visited = true;
-                workspace.ActiveTab = tab;
+                workspace.Insert(tab, closed.Index);
+                workspace.Activate(tab);
                 Page = ShellPage.Explorer;
             });
             return tab;
@@ -1086,49 +993,23 @@ public sealed partial class ShellState
     /// that connection only, another connection's schema may well have the object. A unit of another schema stays like a
     /// table there: dropping its last synonym (WP-68) closed the very tab that had just dropped it (review of WP-68).
     /// </summary>
-    public void RemoveVanishedTabs(Guid connectionId, SchemaCache schema) => RemoveWhere(connectionId, tab => tab switch
-    {
-        TableTab table => Vanished(table, schema),
-        PlSqlTab plSql => schema.FindPlSql(plSql.Unit.Ref) is null && string.Equals(plSql.Unit.Owner, schema.Owner, StringComparison.Ordinal),
-        RecordTab records => schema.Find(records.Table.Ref) is null && string.Equals(records.Table.Owner, schema.Owner, StringComparison.Ordinal),
-        _ => false,
-    });
-
-    /// <summary>
-    /// A saved tab on a table of another schema that no synonym reaches: it was opened by name and is restored the same way
-    /// (review 3.40.0, A5) – before, it was dropped on every start. A table of the browsed schema that is gone stays dropped.
-    /// </summary>
-    /// <summary>A closed tab's running work ends: a data diff (WP-44) could otherwise no longer be cancelled (review of WP-44).</summary>
-    private static void StopWork(WorkspaceTab tab) => (tab as DataDiffTab)?.Cancel();
+    public void RemoveVanishedTabs(Guid connectionId, SchemaCache schema) => RemoveWhere(connectionId, tab => tab.IsVanished(schema));
 
     /// <summary>A table of another schema that the cache does not know, as opened by name (an FK jump); null in the browsed schema.</summary>
+    /// <remarks>
+    /// A saved tab on a table of another schema that no synonym reaches was opened by name and is restored the same way
+    /// (review 3.40.0, A5) – before, it was dropped on every start. A table of the browsed schema that is gone stays dropped.
+    /// </remarks>
     internal static TableSummary? OpenedByName(TableRef table, SchemaCache schema) =>
         string.Equals(table.Owner, schema.Owner, StringComparison.Ordinal) ? null : new TableSummary(table.Owner, table.Name, TableKind.Table);
-
-    /// <summary>
-    /// A table tab whose table is gone from the browsed schema (review 3.40.0, A5). A table of another schema that no synonym
-    /// reaches was opened by name (an FK jump, <see cref="FkTargets.SummaryOf"/>) and is never in the cache – its tab stays, as
-    /// does a tab with pending or written changes: closing it lost them without a word. Its next load names the problem.
-    /// </summary>
-    private static bool Vanished(TableTab tab, SchemaCache schema) =>
-        schema.Find(tab.Table.Ref) is null
-        && string.Equals(tab.Table.Owner, schema.Owner, StringComparison.Ordinal)
-        && tab.Changes is not { PendingCount: > 0 } and not { FlushedCount: > 0 };
 
     private void RemoveWhere(Guid connectionId, Predicate<WorkspaceTab> predicate) => Set(() =>
     {
         foreach (var workspace in _workspaces.Where(w => w.ConnectionId == connectionId))
         {
-            foreach (var removed in workspace.Tabs.Where(t => predicate(t)).ToList())
+            if (workspace.RemoveAll(predicate, remember: false))
             {
-                StopWork(removed);
-            }
-
-            workspace.Tabs.RemoveAll(predicate);
-            if (workspace.ActiveTab is not null && !workspace.Tabs.Contains(workspace.ActiveTab))
-            {
-                workspace.ActiveTab = workspace.Tabs.LastOrDefault();
-                workspace.ActiveTab?.Visited = true;
+                workspace.Activate(workspace.Tabs.LastOrDefault());
             }
         }
     });
@@ -1176,7 +1057,7 @@ public sealed partial class ShellState
             }
 
             tab.Pinned = state.Pinned;
-            result.Tabs.Add(tab);
+            result.Add(tab); // pinned tabs first (WP-34), whatever order the file has
             if (i == workspace.ActiveTabIndex)
             {
                 active = tab;
@@ -1191,11 +1072,7 @@ public sealed partial class ShellState
             }
         }
 
-        // Pinned tabs first (WP-34), whatever order the file has.
-        var ordered = result.Tabs.Where(t => t.Pinned).Concat(result.Tabs.Where(t => !t.Pinned)).ToList();
-        result.Tabs.Clear();
-        result.Tabs.AddRange(ordered);
-        result.ActiveTab = active ?? result.Tabs.FirstOrDefault();
+        result.Select(active ?? result.Tabs.FirstOrDefault()); // visited once shown
         return result;
     }
 
@@ -1203,7 +1080,7 @@ public sealed partial class ShellState
     /// One saved tab as a tab again (on start, and "Reopen closed tab", WP-90) – without its pin and origin, which the caller
     /// sets. Null if its object is gone or no longer reachable through a synonym.
     /// </summary>
-    private static WorkspaceTab? RestoreTab(Guid workspaceId, TabState state, SchemaCache schema)
+    internal static WorkspaceTab? RestoreTab(Guid workspaceId, TabState state, SchemaCache schema)
     {
         if (state.Linq is { } linq)
         {

@@ -38,7 +38,8 @@ public sealed class WorkspaceOverviewTests : ComponentTest
         scope.Workspaces.Activate(first.Id);
         var tabs = App.Shell.FindWorkspace(second.Id)!;
         var sql = new SqlTab(second.Id, "SQL 7");
-        tabs.Tabs.AddRange([new SqlTab(second.Id, "SQL 6"), sql]);
+        tabs.Add(new SqlTab(second.Id, "SQL 6"));
+        tabs.Add(sql);
         overview.Render();
 
         var button = overview.FindAll($"{Card(second.Id)} .wso-tab").Single(b => b.TextContent.Trim() == "SQL 7");

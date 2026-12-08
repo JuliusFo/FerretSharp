@@ -1,12 +1,12 @@
 @* Settings › Connection: keep-alive, reconnecting by itself, lock wait, incoming FK counts, and which FerretSharp opens links (R6b: a section of its own). *@
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Settings
-@inject AppSettingsService Settings
 @inject IProtocolRegistration Protocol
+@inherits SettingsSection
 
 <section class="settings-section">
     <h2>@SettingsViewText.Settings_Connection</h2>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.KeepAlive" Label="@SettingsViewText.Settings_KeepAlive" Options="SettingsOptions.OnOff"
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.KeepAlive" Options="SettingsOptions.OnOff"
                     Value="Settings.Current.KeepAlive" OnChange="on => UpdateAsync(s => s with { KeepAlive = on })">
         <Hint>
             <Fmt Text="@SettingsViewText.Settings_KeepAliveHint">
@@ -15,33 +15,23 @@
             </Fmt>
         </Hint>
     </SettingsChoice>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AutoReconnect" Label="@SettingsViewText.Settings_AutoReconnect" Options="SettingsOptions.OnOff"
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.AutoReconnect" Options="SettingsOptions.OnOff"
                     Value="Settings.Current.AutoReconnect" OnChange="on => UpdateAsync(s => s with { AutoReconnect = on })">
         <Hint>@TextFormat.Format(SettingsViewText.Settings_AutoReconnectHint, (int)ReconnectPolicy.GiveUpAfter.TotalMinutes)</Hint>
     </SettingsChoice>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SchemaFromCache" Label="@SettingsViewText.Settings_SchemaFromCache" Options="SettingsOptions.OnOff"
-                    Value="Settings.Current.SchemaFromCache" OnChange="on => UpdateAsync(s => s with { SchemaFromCache = on })">
-        <Hint>@SettingsViewText.Settings_SchemaFromCacheHint</Hint>
-    </SettingsChoice>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SinceLastVisit" Label="@SettingsViewText.Settings_SinceLastVisit" Options="SettingsOptions.OnOff"
-                    Value="Settings.Current.SinceLastVisit" OnChange="on => UpdateAsync(s => s with { SinceLastVisit = on })">
-        <Hint>@SettingsViewText.Settings_SinceLastVisitHint</Hint>
-    </SettingsChoice>
-    <SettingsChoice TValue="int" Filter="Filter" Key="SettingKey.LockWait" Label="@SettingsViewText.Settings_LockWait" Options="SettingsOptions.LockWaits"
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SchemaFromCache" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.SchemaFromCache" OnChange="on => UpdateAsync(s => s with { SchemaFromCache = on })" />
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SinceLastVisit" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.SinceLastVisit" OnChange="on => UpdateAsync(s => s with { SinceLastVisit = on })" />
+    <SettingsChoice TValue="int" Filter="Filter" Key="SettingKey.LockWait" Options="SettingsOptions.LockWaits"
                     Value="Settings.Current.LockWaitSeconds" OnChange="seconds => UpdateAsync(s => s with { LockWaitSeconds = seconds })">
         <Hint><Fmt Text="@SettingsViewText.Settings_LockWaitHint"><Arg0><code>@SettingsCatalog.LockWaitClause</code></Arg0></Fmt></Hint>
     </SettingsChoice>
-    <SettingsChoice TValue="FkCountMode" Filter="Filter" Key="SettingKey.FkCounts" Label="@SettingsViewText.Settings_FkCounts" Options="SettingsOptions.FkCounts"
-                    Value="Settings.Current.FkCounts" OnChange="mode => UpdateAsync(s => s with { FkCounts = mode })">
-        <Hint>@SettingsViewText.Settings_FkCountsHint</Hint>
-    </SettingsChoice>
+    <SettingsChoice TValue="FkCountMode" Filter="Filter" Key="SettingKey.FkCounts" Options="SettingsOptions.FkCounts"
+                    Value="Settings.Current.FkCounts" OnChange="mode => UpdateAsync(s => s with { FkCounts = mode })" />
     @* WP-37: which FerretSharp opens ferretsharp:// links – the installer registers itself; a portable copy or a build here. *@
     @{ var registered = Protocol.RegisteredProgram; var mine = IsOwnProgram(registered); }
-    <div class="settings-row @Filter.HideClass(SettingKey.LinkProtocol)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_LinkProtocol</span>
-            <span class="hint">@SettingsViewText.Settings_LinkProtocolHint</span>
-        </div>
+    <SettingsRow Filter="Filter" Key="SettingKey.LinkProtocol">
         <div class="settings-path">
             @if (mine)
             {
@@ -52,7 +42,7 @@
                 <button class="btn" @onclick="() => ChangeLinks(Protocol.Register)">@(registered is null ? SettingsViewText.Settings_LinkProtocolRegister : SettingsViewText.Settings_LinkProtocolTakeOver)</button>
             }
         </div>
-    </div>
+    </SettingsRow>
     <div class="settings-note @(_protocolError is null ? "" : "error") @Filter.HideClass(SettingKey.LinkProtocol)">
         @(_protocolError ?? (mine ? SettingsViewText.Settings_LinkProtocolMine
             : registered is null ? SettingsViewText.Settings_LinkProtocolNone
@@ -61,12 +51,6 @@
 </section>
 
 @code {
-    [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SettingsFilter Filter { get; set; } = null!;
-
     /// <summary>Why registering or removing the link protocol failed (WP-37); null if it did not.</summary>
     private string? _protocolError;
 
@@ -84,6 +68,4 @@
             _protocolError = TextFormat.Format(SettingsViewText.Settings_LinkProtocolFailed, ex.Message);
         }
     }
-
-    private Task UpdateAsync(Func<AppSettings, AppSettings> change) => Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(change, CancellationToken.None));
 }

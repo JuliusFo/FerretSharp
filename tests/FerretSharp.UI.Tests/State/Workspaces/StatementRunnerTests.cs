@@ -68,7 +68,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         await Runner.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), Log("UPDATE kunden SET name = 'a'"), Ct); // keeps the transaction open
         var outcome = await Runner.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'x'", []), Log("UPDATE kunden SET name = 'x'"), Ct);
         var written = Assert.IsType<WriteAction>(outcome.Written);
@@ -87,7 +87,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         var table = _app.AddPendingWork(scope);
         var reloaded = new List<WorkspaceTab>();
         _app.Shell.TabCommandRequested += (tab, command) =>
@@ -122,7 +122,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         var scope = await _app.OpenAsync(profile);
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         const string block = "BEGIN p(:id); END;";
         await Runner.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, Ct); // opens the session
         _app.Editors[^1].PlSqlOutput = ["done", null];
@@ -160,7 +160,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.True(await _app.Editing.FlushAsync(workspace));
         table.Changes!.AddRow(); // pending, not written: stays
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         if (failedAfter)
         {
             _app.Editors[^1].FailPlSql = _ => new PlSqlException(new DatabaseException("unhandled", "ORA-06510"), [], false, transactionEnded: true);
@@ -191,7 +191,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         await Runner.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, Ct);
         _app.Editors[^1].FailPlSql = _ => new PlSqlException(new DatabaseException("stop here", "ORA-20001"), ["before"], false, transactionEnded: false);
 

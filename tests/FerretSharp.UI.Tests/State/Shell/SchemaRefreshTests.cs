@@ -26,7 +26,8 @@ public sealed class SchemaRefreshTests
         var loaded = await scope.Active.Schema!.GetDetailsAsync(TestApp.Kunden, Ct);
         var plain = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Details = loaded };
         var notLoaded = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
-        workspace.Tabs.AddRange([plain, notLoaded]);
+        workspace.Add(plain);
+        workspace.Add(notLoaded);
         var pending = app.AddPendingWork(scope);
         pending.Details = loaded;
 
@@ -64,8 +65,9 @@ public sealed class SchemaRefreshTests
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
         var workspace = app.WorkspaceOf(scope);
         var loaded = await scope.Active.Schema!.GetDetailsAsync(TestApp.Kunden, Ct);
-        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Details = loaded, Changes = new ChangeTracker(loaded) };
-        workspace.Tabs.Add(tab);
+        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Details = loaded };
+        tab.TrackerFor(loaded, app.Editing.GateOf(workspace.WorkspaceId));
+        workspace.Add(tab);
 
         app.KundenDetails = app.KundenDetails with
         {
@@ -86,13 +88,13 @@ public sealed class SchemaRefreshTests
     {
         var old = new TableDetails(TestApp.Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false);
         var current = old with { Columns = [.. old.Columns, new ColumnInfo("FAX", "VARCHAR2", 30, false, null, null, true, false, null, 2)] };
-        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden) { Changes = new ChangeTracker(old) };
-        tab.Changes.AddRow();
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        tab.TrackerFor(old, WriteGate.Open)!.AddRow();
 
         Assert.Same(old, tab.UseStructure(current));
         Assert.Same(old, tab.Details);
 
-        tab.Changes.Clear();
+        tab.Changes!.Clear();
         Assert.Same(current, tab.UseStructure(current));
         Assert.Null(tab.Changes);
     }
@@ -147,7 +149,7 @@ public sealed class SchemaRefreshTests
         await using var app = new TestApp();
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
         var workspace = app.WorkspaceOf(scope);
-        workspace.Tabs.Add(new TableTab(workspace.WorkspaceId, new TableSummary("APP_USER", "GIBT_ES_NICHT_MEHR", TableKind.Table)));
+        workspace.Add(new TableTab(workspace.WorkspaceId, new TableSummary("APP_USER", "GIBT_ES_NICHT_MEHR", TableKind.Table)));
 
         await app.Lifecycle.RefreshSchemaAsync(scope);
 

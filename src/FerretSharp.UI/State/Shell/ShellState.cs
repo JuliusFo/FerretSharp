@@ -86,7 +86,88 @@ public sealed partial class ShellState
     public bool HasTypedValues(WorkspaceTab tab) =>
         (TypedValuesOf?.GetInvocationList() ?? []).Cast<Func<WorkspaceTab, bool>>().Any(handler => handler(tab));
 
-    public ShellPage Page { get; private set; } = ShellPage.Connections;
+    public ShellPage Page
+    {
+        get;
+        private set
+        {
+            field = value;
+
+            // Also a side page opened by a link (the report from the LINQ console or the model page) goes back there.
+            if (!IsSidePage(value))
+            {
+                _pageBefore = value;
+            }
+        }
+    } = ShellPage.Connections;
+
+    /// <summary>The last page that was not a side page: where settings, the schema comparison … go back to.</summary>
+    private ShellPage _pageBefore = ShellPage.Connections;
+
+    private static bool IsSidePage(ShellPage page) =>
+        page is ShellPage.Settings or ShellPage.Compare or ShellPage.AppStatements or ShellPage.Report or ShellPage.ServerLoad;
+
+    /// <summary>
+    /// Settings, the schema comparison, the app statements, the server load and the report: open from anywhere, the same
+    /// button goes back (<see cref="LeaveSidePage"/>). <paramref name="shown"/>: the shown connection.
+    /// </summary>
+    public void ToggleSidePage(ShellPage page, ActiveConnection shown)
+    {
+        if (Page == page)
+        {
+            LeaveSidePage(shown);
+            return;
+        }
+
+        switch (page)
+        {
+            case ShellPage.Compare:
+                ShowCompare();
+                break;
+            case ShellPage.AppStatements:
+                ShowAppStatements();
+                break;
+            case ShellPage.Report:
+                ShowReport();
+                break;
+            case ShellPage.ServerLoad:
+                ShowServerLoad();
+                break;
+            default:
+                ShowSettings();
+                break;
+        }
+    }
+
+    /// <summary>Back to where the user came from; the explorer or the model page only if <paramref name="shown"/> is still connected.</summary>
+    public void LeaveSidePage(ActiveConnection shown)
+    {
+        if (_pageBefore == ShellPage.Explorer && shown.Status != ConnectionStatus.Disconnected)
+        {
+            ShowExplorer();
+        }
+        else if (_pageBefore == ShellPage.Model && shown.IsConnected)
+        {
+            ShowModel();
+        }
+        else
+        {
+            ShowConnections();
+        }
+    }
+
+    /// <summary>The home button: the connections, or back to the explorer from there.</summary>
+    public void ToggleHome()
+    {
+        if (Page == ShellPage.Connections)
+        {
+            ShowExplorer();
+        }
+        else
+        {
+            ShowConnections();
+        }
+    }
 
     /// <summary>
     /// The page <see cref="Connect"/> left for the explorer, until the lifecycle takes it (<see cref="TakeConnectOrigin"/>):
@@ -230,7 +311,8 @@ public sealed partial class ShellState
     /// <summary>Workspace the user wants to unlock for writing; the shell asks first (WP-10).</summary>
     public Guid? PendingUnlock { get; private set; }
 
-    public void RequestUnlock(Guid workspaceId) => Set(() => PendingUnlock = workspaceId);
+    /// <summary>Only through <see cref="WorkspaceLifecycle.RequestUnlock"/>, which shows the workspace first.</summary>
+    internal void RequestUnlock(Guid workspaceId) => Set(() => PendingUnlock = workspaceId);
 
     public void CloseUnlock() => Set(() => PendingUnlock = null);
 

@@ -126,6 +126,9 @@
   <data name="RedoNotPossible" xml:space="preserve">
     <value>Die Aktion lässt sich nicht mehr wiederholen – das geht nur mit der zuletzt zurückgenommenen Aktion, solange nichts Neues geschrieben wurde.</value>
   </data>
+  <data name="WorkspaceWriting" xml:space="preserve">
+    <value>Änderungen dieses Workspaces werden gerade geschrieben oder committet – versuch es noch einmal, sobald das fertig ist.</value>
+  </data>
   <data name="ExportResultChanged" xml:space="preserve">
     <value>Die Abfrage liefert inzwischen andere Spalten als das Ergebnis – bitte erneut ausführen und dann exportieren.</value>
   </data>

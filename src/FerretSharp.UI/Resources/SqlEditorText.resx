@@ -205,6 +205,19 @@
   <data name="SqlView_NoStatementAtCursor" xml:space="preserve">
     <value>No statement at the cursor – statements are separated by ; or a line with only /.</value>
   </data>
+  <data name="SqlView_BindsAsTyped" xml:space="preserve">
+    <value>The column types could not be read, or not in time: text binds without a known column ran in the database character set (VARCHAR2) this time, also where they are compared with an NVARCHAR2 or NCHAR column.</value>
+  </data>
+  <data name="SqlView_ColumnsCanceled" xml:space="preserve">
+    <value>Nothing was run: reading the column types of the text binds was cancelled.</value>
+  </data>
+  <data name="SqlView_ColumnsNotRead" xml:space="preserve">
+    <value>Nothing was run: the column types of the text binds could not be read – a text bound in the database character set could store "?" in an NVARCHAR2 column. {0}</value>
+    <comment>{0} = the database error (code and message)</comment>
+  </data>
+  <data name="SqlView_ReadingColumns" xml:space="preserve">
+    <value>Reading the column types of the text binds …</value>
+  </data>
   <data name="SqlView_SelectionHasStatements" xml:space="preserve">
     <value>The selection contains {0} statements – the first one runs ({1} runs all of them).</value>
     <comment>{0} = number of statements (more than one), {1} = shortcut or button that runs the whole script</comment>

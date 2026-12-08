@@ -56,6 +56,7 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
         Assert.Equal([new SqlVariable("id", SqlVariableType.Number, "4711")], tab.Variables);
         Assert.Equal("orders.sql", tab.Script?.Path);
         Assert.True(tab.RunOnOpen);
+        Assert.Same(Id, tab.ValuesFrom?["id"]); // its bind follows the cell's column (R12 review, 2)
         Assert.Same(tab, _app.Shell.ActiveTab);
         Assert.Equal(match.Script, Usage.Ordered([Write("other.sql", "-- @param id number\n-- @target id CUSTOMER.ID\nSELECT :id FROM dual"), match])[0].Script);
     }
@@ -78,6 +79,7 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
         Assert.Same(tab, _app.Shell.ActiveTab);
         Assert.Equal([new SqlVariable("id", SqlVariableType.Number, "2"), new SqlVariable("x", SqlVariableType.Text, "kept")], tab.Variables);
         Assert.True(tab.RunOnOpen);
+        Assert.Same(Id, tab.ValuesFrom?["id"]);
     }
 
     /// <summary>Review WP-84, S1: the linked tab ran its own edited text – an UPDATE added to it – because the file only reads.</summary>

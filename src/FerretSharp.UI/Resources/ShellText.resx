@@ -1538,9 +1538,6 @@
   <data name="TimePoint_SetStart" xml:space="preserve">
     <value>Set start point</value>
   </data>
-  <data name="Restore_Busy" xml:space="preserve">
-    <value>The workspace is writing or committing – wait until it is done.</value>
-  </data>
   <data name="Restore_RowMovement" xml:space="preserve">
     <value>This table allows row movement and is compared by ROWID: a moved row looks deleted and new, bringing the deleted one back would double it. Untick the deleted rows.</value>
   </data>
@@ -1753,9 +1750,6 @@
   </data>
   <data name="AgentProposal_Gone" xml:space="preserve">
     <value>The workspace of the agent’s proposal is no longer open: nothing changed.</value>
-  </data>
-  <data name="AgentProposal_Busy" xml:space="preserve">
-    <value>The workspace is writing right now.</value>
   </data>
   <data name="AgentProposal_HasPending" xml:space="preserve">
     <value>The workspace has pending changes of its own; write or discard them first.</value>

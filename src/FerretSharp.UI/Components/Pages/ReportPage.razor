@@ -201,6 +201,10 @@
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
+    /// <summary>The workspaces of this connection: a table opens in its active one (review 3.76.0 structure, A8).</summary>
+    [CascadingParameter]
+    public WorkspaceManager Workspaces { get; set; } = null!;
+
     [CascadingParameter]
     public CodeUsageService Usage { get; set; } = null!;
 
@@ -502,7 +506,7 @@
     private void Open(TableSummary table)
     {
         Shell.ShowExplorer();
-        Shell.OpenTable(table, TabMode.Structure);
+        Shell.OpenTable(Workspaces.Active?.Id, table, TabMode.Structure);
     }
 
     private void OpenRef(TableRef table)
@@ -517,7 +521,7 @@
     private void CreateEntity(TableSummary table)
     {
         Shell.ShowExplorer();
-        if (Shell.OpenTable(table, TabMode.Structure) is { } tab)
+        if (Shell.OpenTable(Workspaces.Active?.Id, table, TabMode.Structure) is { } tab)
         {
             tab.OpenEntityCode = true;
             Shell.NotifyChanged();
@@ -533,7 +537,7 @@
         }
 
         Shell.ShowExplorer();
-        if (Shell.OpenTable(table) is { } tab)
+        if (Shell.OpenTable(Workspaces.Active?.Id, table) is { } tab)
         {
             tab.RequestForeignKey(relation);
             Shell.ShowTab(tab, TabMode.Structure, DesignerSection.Constraints);

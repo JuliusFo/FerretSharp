@@ -7,6 +7,7 @@
 @using FerretSharp.Core.Schema
 @inherits FerretComponent
 @implements IDisposable
+@implements IFormHost
 @inject ILogger<TabView> Logger
 @inject ShortcutService Shortcuts
 @inject AppSettingsService Settings
@@ -166,7 +167,7 @@
    window's, and a form or inspector in every mounted tab would each read and count. *@
 @if (_dockShown == DockPanel.Form)
 {
-    <RowFormPanel @ref="_form" Tab="Tab" Details="_details!" Grid="_grid" OnClose="CloseFormAsync" />
+    <RowFormPanel @ref="_form" Tab="Tab" Details="_details!" Grid="_grid" OnClose="FormActions.CloseAsync" />
 }
 else if (_dockShown == DockPanel.Inspector)
 {
@@ -182,7 +183,7 @@ else if (_dockShown == DockPanel.Inspector)
                      OnDeleteRows="rows => _grid?.ChangeRowsAsync(rows, delete: true) ?? Task.CompletedTask"
                      OnRevertRows="rows => _grid?.ChangeRowsAsync(rows, delete: false) ?? Task.CompletedTask"
                      OnOpenLob="() => _grid?.OpenLobAsync(menu.RowIndex, menu.Column) ?? Task.CompletedTask"
-                     OnOpenForm="() => OpenFormAsync(menu.RowIndex, menu.Column)" OnCompare="Compare"
+                     OnOpenForm="() => FormActions.OpenAsync(menu.RowIndex, menu.Column)" OnCompare="FormActions.Compare"
                      OnFillMarks="fill => _grid?.FillAsync(menu.Marks!.Marks, fill) ?? Task.CompletedTask" OnSetValue="r => _setValue = r"
                      CopyUnavailable="@CopyUnavailable" OnCopyToConnection="() => OpenCopy(menu)"
                      RecordsUnavailable="@RecordsUnavailable(menu)" OnShowRecords="() => ShowRecords(menu)"
@@ -204,11 +205,11 @@ else if (_dockShown == DockPanel.Inspector)
     <SetValueDialog @key="setValue" Request="setValue" Details="_details" Tab="Tab" OnApply="ApplySetValueAsync" OnClose="() => _setValue = null" />
 }
 
-@if (_compare is { } compare && _details is not null)
+@if (FormActions.Compared is { } compare && _details is not null)
 {
     <RowCompareDialog Title="@_details.Table.DisplayName" Presentation="Presentations.For(_details)" Order="ColumnPinning.DisplayOrder(_details, Tab.PinnedColumns)"
                       KeyText="r => r.KeyText(_details)" KeyTitle="@string.Join(", ", _details.PrimaryKey)" Rows="compare.Rows" Missing="compare.Missing"
-                      OnClose="() => _compare = null" OnShow="ShowComparedRowAsync" />
+                      OnClose="FormActions.CloseComparison" OnShow="FormActions.ShowComparedAsync" />
 }
 
 @if (_lob is { } lob && _details is not null)
@@ -289,7 +290,9 @@ else if (_dockShown == DockPanel.Inspector)
     private ColumnMenuRequest? _columnMenu;
     private ColumnJump? _jump;
     private RowFormPanel? _form;
-    private RowCompareRequest? _compare;
+
+    /// <summary>Alt+Enter, "Open form", the comparison and the form's ✕ – opening focuses the row without selecting it (question 7).</summary>
+    private GridFormActions FormActions => field ??= new(Shell, this, selectsRow: false);
 
     /// <summary>"Set value…" of the cell menu, open (WP-59).</summary>
     private SetValueRequest? _setValue;
@@ -533,7 +536,7 @@ else if (_dockShown == DockPanel.Inspector)
             Tab.RequestForeignKey(relation);
             OpenDesigner(DesignerSection.Constraints);
         }
-        else if (Active.Schema?.Find(relation.From) is { } table && Shell.OpenTable(table) is { } other)
+        else if (Active.Schema?.Find(relation.From) is { } table && Shell.OpenTable(Tab.WorkspaceId, table) is { } other)
         {
             other.RequestForeignKey(relation);
             Shell.ShowTab(other, TabMode.Structure, DesignerSection.Constraints);
@@ -717,61 +720,27 @@ else if (_dockShown == DockPanel.Inspector)
     /// <summary>The form in the dock (WP-21, WP-92): open or close – for the window, it stays open in the next tab.</summary>
     private void ToggleForm() => Shell.ToggleDock(DockPanel.Form);
 
-    private Task CloseFormAsync()
-    {
-        Shell.CloseDock(DockPanel.Form);
-        return _grid?.FocusRowAsync(_grid.Focused ?? new GridCell(0, null, null), keepFocus: false) ?? Task.CompletedTask;
-    }
-
-    /// <summary>Opens the form on a row (context menu, a compared row's heading).</summary>
-    private async Task OpenFormAsync(int rowIndex, int? column)
-    {
-        Shell.ShowDock(DockPanel.Form);
-        if (_grid is not null)
-        {
-            await _grid.FocusRowAsync(new GridCell(rowIndex, null, column), keepFocus: false);
-        }
-    }
-
     /// <summary>Alt+Enter in the grid: several selected rows are compared, otherwise the form opens or closes.</summary>
-    private Task OnFormRequested(FerretGrid.FormRequest request)
+    private Task OnFormRequested(FerretGrid.FormRequest request) => FormActions.KeyAsync(request.Selected);
+
+    bool IFormHost.HasForm => true;
+
+    bool IFormHost.FormShown => FormShown;
+
+    IFocusGrid? IFormHost.Grid => _grid;
+
+    Task IFormHost.SetFormOpenAsync(bool open)
     {
-        if (request.Selected.Count > 1)
+        if (open)
         {
-            Compare(request.Selected);
-            return Task.CompletedTask;
+            Shell.ShowDock(DockPanel.Form);
+        }
+        else
+        {
+            Shell.CloseDock(DockPanel.Form);
         }
 
-        if (FormShown)
-        {
-            return CloseFormAsync();
-        }
-
-        Shell.ShowDock(DockPanel.Form);
         return Task.CompletedTask;
-    }
-
-    /// <summary>The selected rows side by side; rows no longer loaded are counted, not compared.</summary>
-    private void Compare(IReadOnlyList<int> selected)
-    {
-        if (_grid is null)
-        {
-            return;
-        }
-
-        var (request, refusal) = RowCompareRequest.Of(selected, _grid.RowAt);
-        if (refusal is not null)
-        {
-            Shell.Notify(refusal);
-        }
-
-        _compare = request;
-    }
-
-    private Task ShowComparedRowAsync(int rowIndex)
-    {
-        _compare = null;
-        return OpenFormAsync(rowIndex, null);
     }
 
     /// <summary>"+ Row": with the form open the new row is filled there, otherwise in the grid.</summary>

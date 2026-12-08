@@ -168,56 +168,32 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
-        using var limit = new CancellationTokenSource(AgentProposalReadTime, _time);
-        var read = await shell.RunInBackgroundAsync(
-            logger, scope.Active, TextFormat.Format(ShellText.AgentProposal_ReadingLabel, summary.DisplayName), proposal.Rows.Count(r => r.Key is not null),
-            ShellText.AgentProposal_ReadingTitle, workspaceId, async (_, cancel) =>
-            {
-                using var both = CancellationTokenSource.CreateLinkedTokenSource(cancel, limit.Token);
-                return await ReadProposalRowsAsync(scope, workspaceId, schema, summary, proposal, both.Token);
-            });
-        if (read.Cancelled)
-        {
-            shell.Notify(ShellText.AgentProposal_NotApplied, [limit.IsCancellationRequested
+        var imported = await ImportPendingAsync(
+            workspaceId,
+            AgentProposalReadTime,
+            read: limit => shell.RunInBackgroundAsync(
+                logger, scope.Active, TextFormat.Format(ShellText.AgentProposal_ReadingLabel, summary.DisplayName), proposal.Rows.Count(r => r.Key is not null),
+                ShellText.AgentProposal_ReadingTitle, workspaceId, async (_, cancel) =>
+                {
+                    using var both = CancellationTokenSource.CreateLinkedTokenSource(cancel, limit);
+                    return await ReadProposalRowsAsync(scope, workspaceId, schema, summary, proposal, both.Token);
+                }),
+            cancelled: timedOut => shell.Notify(ShellText.AgentProposal_NotApplied, [timedOut
                 ? TextFormat.Format(ShellText.AgentProposal_TookTooLong, AgentProposalReadTime.TotalSeconds.ToString("0", System.Globalization.CultureInfo.CurrentCulture))
-                : ShellText.AgentProposal_Cancelled]);
-            return;
-        }
-
-        if (!shell.ShowFailure(read))
+                : ShellText.AgentProposal_Cancelled]),
+            explained: _ => false,
+            // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (ui-state.md),
+            // and the connection's switch may have been turned off.
+            refusal: found => found.Missing is { } missing ? TextFormat.Format(ShellText.AgentProposal_ColumnGone, missing) : AcceptRefusal(scope, workspaceId),
+            refuse: why => shell.Notify(ShellText.AgentProposal_NotApplied, [why]),
+            openTab: _ => shell.OpenTableIn(workspaceId, summary) is { } tab && tab.WorkspaceId == workspaceId ? tab : null,
+            details: found => found.Details,
+            apply: (tracker, found) => tracker.AllOrNone(t => Apply(t, found.Details, proposal, found.KeyColumns, found.Found)));
+        if (imported is not { Result: var problems })
         {
             return;
         }
 
-        var (details, keyColumns, found, missing) = read.Value!;
-        if (missing is not null)
-        {
-            shell.Notify(ShellText.AgentProposal_NotApplied, [TextFormat.Format(ShellText.AgentProposal_ColumnGone, missing)]);
-            return;
-        }
-
-        // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (ui-state.md), and
-        // the connection's switch may have been turned off.
-        if (AcceptRefusal(scope, workspaceId) is { } nowWhy)
-        {
-            shell.Notify(ShellText.AgentProposal_NotApplied, [nowWhy]);
-            return;
-        }
-
-        if (shell.OpenTableIn(workspaceId, summary) is not { } tab || tab.WorkspaceId != workspaceId)
-        {
-            return;
-        }
-
-        if (tab.Changes is { } existing && !SameColumns(existing.Table, details))
-        {
-            shell.Notify(ShellText.AgentProposal_NotApplied, [ShellText.Restore_StructureChanged]);
-            return;
-        }
-
-        var tracker = tab.Changes ??= new ChangeTracker(details);
-        var problems = tracker.AllOrNone(t => Apply(t, details, proposal, keyColumns, found));
-        shell.RequestTabCommand(tab, TabCommand.Reload); // the grid lays the pending changes over its rows, new ones on top
         if (problems.Count > 0)
         {
             shell.Notify(ShellText.AgentProposal_NotApplied, [.. problems.Take(10)]);
@@ -285,7 +261,7 @@ public sealed partial class WorkspaceLifecycle
     /// <summary>Why a proposal cannot become pending in the workspace now; null if it can.</summary>
     private Block? ProposalBlock(Guid workspaceId) =>
         !ScopeOf(workspaceId).Workspaces.IsWritable(workspaceId) ? Block.Locked
-        : Editing.IsBusy(workspaceId) ? Block.Busy
+        : Editing.GateOf(workspaceId).IsHeld ? Block.Busy
         : shell.FindWorkspace(workspaceId) is { } tabs && WorkspaceEditing.Trackers(tabs).Any(t => t.PendingCount > 0) ? Block.Pending
         : null;
 
@@ -293,7 +269,7 @@ public sealed partial class WorkspaceLifecycle
     private string? ProposalRefusal(Guid workspaceId) => ProposalBlock(workspaceId) switch
     {
         Block.Locked => DataText.WorkspaceReadOnlyUnlockToEdit,
-        Block.Busy => ShellText.AgentProposal_Busy,
+        Block.Busy => DataText.WorkspaceWriting,
         Block.Pending => ShellText.AgentProposal_HasPending,
         _ => null,
     };

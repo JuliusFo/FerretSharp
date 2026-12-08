@@ -1,4 +1,5 @@
 using System.Text;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
@@ -63,13 +64,16 @@ internal static class AuditPattern
     /// <summary>The placeholder as written in a template, for messages.</summary>
     public static string Written(string name) => "{" + name + "}";
 
-    /// <param name="text">The pattern; line breaks as <c>\n</c>.</param>
+    /// <param name="text">
+    /// The pattern; CR and LF as <c>\n</c>. Other line breaks (NEL, LS, FF, PS) stay part of the text and count as lines, as in
+    /// the editor (<see cref="DirectiveLines.IsLineBreak"/>).
+    /// </param>
     /// <param name="firstLine">Template line of the pattern's first character.</param>
     /// <param name="directive">The directive the pattern stands in (<c>audit-table</c> …); null for the trigger source,
     /// which also takes loops and <c>{column}</c>/<c>{type}</c> inside them.</param>
     /// <param name="allowed">The placeholders outside loops.</param>
     public static IReadOnlyList<PatternPart> Parse(
-        string text, int firstLine, string? directive, IReadOnlySet<AuditPlaceholder> allowed, List<AuditTemplateError> errors)
+        string text, int firstLine, string? directive, IReadOnlySet<AuditPlaceholder> allowed, List<LineError> errors)
     {
         var top = new List<PatternPart>();
         List<PatternPart>? body = null;
@@ -195,7 +199,7 @@ internal static class AuditPattern
             var line = firstLine;
             for (var k = 0; k < at; k++)
             {
-                if (text[k] == '\n')
+                if (DirectiveLines.IsLineBreak(text[k]))
                 {
                     line++;
                 }
@@ -295,7 +299,7 @@ internal static class AuditPattern
     }
 
     /// <summary><c>comparable</c> or <c>incomparable</c>, and <c>sep="…"</c> with the escapes <c>\n \t \" \\</c>.</summary>
-    private static (AuditLoopFilter Filter, string? Separator) LoopOptions(string options, int line, List<AuditTemplateError> errors)
+    private static (AuditLoopFilter Filter, string? Separator) LoopOptions(string options, int line, List<LineError> errors)
     {
         var filter = AuditLoopFilter.All;
         string? separator = null;

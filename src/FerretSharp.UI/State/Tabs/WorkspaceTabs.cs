@@ -1,18 +1,161 @@
 namespace FerretSharp.UI.State;
 
-/// <summary>Tabs of one open workspace.</summary>
+/// <summary>
+/// Tabs of one open workspace. The list keeps its rules itself (review 3.76.0 structure, A10): pinned tabs stand first, the
+/// active tab is one of the list and visited once it is made active, and a tab leaving the list stops its work.
+/// </summary>
 /// <param name="connectionId">The connection the workspace belongs to (WP-24: several can be open).</param>
 public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
 {
+    private readonly List<WorkspaceTab> _tabs = [];
+
     public Guid WorkspaceId { get; } = workspaceId;
 
     public Guid ConnectionId { get; } = connectionId;
 
-    public List<WorkspaceTab> Tabs { get; } = [];
+    public IReadOnlyList<WorkspaceTab> Tabs => _tabs;
 
-    public WorkspaceTab? ActiveTab { get; set; }
+    public WorkspaceTab? ActiveTab { get; private set; }
 
-    public int ActiveIndex => ActiveTab is null ? -1 : Tabs.IndexOf(ActiveTab);
+    public int ActiveIndex => ActiveTab is null ? -1 : _tabs.IndexOf(ActiveTab);
+
+    public int IndexOf(WorkspaceTab tab) => _tabs.IndexOf(tab);
+
+    /// <summary>Makes an open tab the active one and marks it visited; null makes none active. False if the tab is not open here.</summary>
+    public bool Activate(WorkspaceTab? tab)
+    {
+        if (tab is not null && !_tabs.Contains(tab))
+        {
+            return false;
+        }
+
+        ActiveTab = tab;
+        tab?.Visited = true;
+        return true;
+    }
+
+    /// <summary>
+    /// Makes an open tab the active one without marking it visited: restored tabs and an agent's tab (WP-99 M3) are mounted,
+    /// and read, only once shown.
+    /// </summary>
+    public void Select(WorkspaceTab? tab)
+    {
+        if (tab is null || _tabs.Contains(tab))
+        {
+            ActiveTab = tab;
+        }
+    }
+
+    /// <summary>Puts a tab at the end of its group: pinned ones first (WP-34).</summary>
+    public void Add(WorkspaceTab tab) => Insert(tab, _tabs.Count);
+
+    /// <summary>Puts a tab at <paramref name="index"/>, moved into its group: a pinned tab among the pinned ones, another after them (WP-34).</summary>
+    public void Insert(WorkspaceTab tab, int index)
+    {
+        var pinned = PinnedCount;
+        _tabs.Insert(tab.Pinned ? Math.Clamp(index, 0, pinned) : Math.Clamp(index, pinned, _tabs.Count), tab);
+    }
+
+    /// <summary>
+    /// <paramref name="now"/> takes the place of <paramref name="old"/> (a preview tab, WP-90) and becomes active; the old one
+    /// stops its work. False if <paramref name="old"/> is not open here.
+    /// </summary>
+    public bool Replace(WorkspaceTab old, WorkspaceTab now)
+    {
+        if (_tabs.IndexOf(old) is not (var index and >= 0))
+        {
+            return false;
+        }
+
+        _tabs[index] = now;
+        old.StopWork();
+        Activate(now);
+        return true;
+    }
+
+    /// <summary>
+    /// Takes a tab out (closed); with <paramref name="remember"/> "Reopen closed tab" brings it back. The active one hands over
+    /// to the tab on its place, or the last one.
+    /// </summary>
+    public void Remove(WorkspaceTab tab, bool remember)
+    {
+        var index = _tabs.IndexOf(tab);
+        if (remember)
+        {
+            RememberClosed(tab);
+        }
+
+        _tabs.Remove(tab);
+        tab.StopWork();
+        if (ActiveTab == tab)
+        {
+            Activate(_tabs.Count == 0 ? null : _tabs[Math.Min(index, _tabs.Count - 1)]);
+        }
+    }
+
+    /// <summary>Takes several tabs out, left to right; the active tab is none afterwards if it was among them.</summary>
+    /// <returns>Whether the active tab was among them.</returns>
+    public bool RemoveAll(Predicate<WorkspaceTab> match, bool remember)
+    {
+        var removed = _tabs.Where(t => match(t)).ToList();
+        if (remember)
+        {
+            // Left to right, so "Reopen closed tab" brings the rightmost back first; each at its place before any was removed.
+            foreach (var tab in removed)
+            {
+                RememberClosed(tab);
+            }
+        }
+
+        _tabs.RemoveAll(match);
+        foreach (var tab in removed)
+        {
+            tab.StopWork();
+        }
+
+        var wasActive = ActiveTab is not null && removed.Contains(ActiveTab);
+        if (wasActive)
+        {
+            ActiveTab = null;
+        }
+
+        return wasActive;
+    }
+
+    /// <summary>
+    /// Takes every tab out – also with the work they run (review 3.76.0 structure, B9: after an error of the tab bar a data diff
+    /// went on comparing and could no longer be cancelled).
+    /// </summary>
+    public void Clear(bool remember) => RemoveAll(_ => true, remember);
+
+    /// <summary>Moves a tab before or after another one of its group. False if its place did not change.</summary>
+    public bool Move(WorkspaceTab tab, WorkspaceTab target, bool after)
+    {
+        if (tab == target || tab.Pinned != target.Pinned || !_tabs.Contains(tab) || !_tabs.Contains(target))
+        {
+            return false;
+        }
+
+        var from = _tabs.IndexOf(tab);
+        _tabs.RemoveAt(from);
+        var to = _tabs.IndexOf(target) + (after ? 1 : 0);
+        _tabs.Insert(to, tab);
+        return to != from;
+    }
+
+    /// <summary>Pins or unpins a tab: it goes to the end of the pinned ones, or right after them, so the order of the others stays.</summary>
+    public bool Pin(WorkspaceTab tab, bool pinned)
+    {
+        if (tab.Pinned == pinned || !_tabs.Remove(tab))
+        {
+            return false;
+        }
+
+        tab.Pinned = pinned;
+        _tabs.Insert(PinnedCount, tab);
+        return true;
+    }
+
 
     /// <summary>The pinned tabs stand first (WP-34); this many.</summary>
     public int PinnedCount => Tabs.TakeWhile(t => t.Pinned).Count();
@@ -34,7 +177,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
     /// <summary>Remembers a tab the user is closing, while it is still in <see cref="Tabs"/> (its state and place). Not for tabs that are not saved.</summary>
     public void RememberClosed(WorkspaceTab tab)
     {
-        if (!tab.IsSaved || Tabs.IndexOf(tab) is not (var index and >= 0))
+        if (!tab.IsSaved || _tabs.IndexOf(tab) is not (var index and >= 0))
         {
             return;
         }

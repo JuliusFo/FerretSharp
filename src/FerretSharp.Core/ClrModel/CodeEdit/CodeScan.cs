@@ -57,6 +57,7 @@ public sealed class CodeScan
     private const string ConfigurationInterface = "IEntityTypeConfiguration";
 
     private readonly Lazy<IReadOnlyList<TypeSite>> _types;
+    private readonly Lazy<IReadOnlyList<UsingDirectiveSyntax>> _globalUsings;
 
     private CodeScan(string root, IReadOnlyList<ScannedFile> files, IReadOnlyList<string> unreadable)
     {
@@ -64,6 +65,7 @@ public sealed class CodeScan
         Files = files;
         Unreadable = unreadable;
         _types = new Lazy<IReadOnlyList<TypeSite>>(() => [.. Files.SelectMany(f => f.Root.DescendantNodes().OfType<TypeDeclarationSyntax>().Select(t => new TypeSite(f, t, FullName(t))))]);
+        _globalUsings = new Lazy<IReadOnlyList<UsingDirectiveSyntax>>(() => [.. Files.SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))]);
     }
 
     public string Root { get; }
@@ -75,6 +77,9 @@ public sealed class CodeScan
 
     /// <summary>Every type declared in the scanned files.</summary>
     public IReadOnlyList<TypeSite> Types => _types.Value;
+
+    /// <summary>The <c>global using</c> directives of the scanned files.</summary>
+    public IReadOnlyList<UsingDirectiveSyntax> GlobalUsings => _globalUsings.Value;
 
     /// <summary>
     /// The <c>.cs</c> files below <paramref name="root"/> that hold one of <paramref name="words"/> as an identifier, and
@@ -319,7 +324,7 @@ public sealed class CodeScan
         }
 
         var usings = node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => n.Usings).Concat(file.Root.Usings)
-            .Concat(Files.SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))));
+            .Concat(GlobalUsings);
         return usings.Any(u => u.Alias is null && u.StaticKeyword.IsKind(SyntaxKind.None) && u.NamespaceOrType.ToString().Replace(" ", "", StringComparison.Ordinal) == ns);
     }
 

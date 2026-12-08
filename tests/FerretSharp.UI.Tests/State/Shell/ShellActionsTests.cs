@@ -126,11 +126,15 @@ public sealed class ShellActionsTests
         Assert.Null(ShellActions.Unavailable(ShortcutAction.NewSql, Ready with { ActiveTab = null }));
     }
 
-    [Theory]
-    [InlineData(ShortcutAction.UndoEdit)]
-    [InlineData(ShortcutAction.ToggleForm)]
-    public void The_grids_own_actions_are_no_global_ones(ShortcutAction action) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => ShellActions.Unavailable(action, Ready));
+    /// <summary>Review 3.76.0 structure, A18: a global action without a command did nothing, silently.</summary>
+    [Fact]
+    public void Every_global_action_has_a_command_and_the_grids_own_have_none()
+    {
+        var global = ShortcutMap.Definitions.Where(d => d.Scope == ShortcutScope.Global).Select(d => d.Action);
+
+        Assert.Equal(global.Order(), ShellActions.Known.Order());
+        Assert.Throws<ArgumentOutOfRangeException>(() => ShellActions.Unavailable(ShortcutAction.UndoEdit, Ready));
+    }
 
     /// <summary>Review of WP-38: the palette greys out what the active tab's view does not handle.</summary>
     [Fact]

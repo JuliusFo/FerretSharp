@@ -12,10 +12,12 @@ public sealed partial class WorkspaceLifecycle
     /// Shows the connection, opening it if it is not open yet (WP-24): the connection shown so far stays open in the
     /// background with its workspaces and transactions, so there is nothing to ask. A connection found lost in the
     /// background is only shown – with the banner, so the user sees that its uncommitted work is gone – and connected
-    /// again through <see cref="Reconnect"/>; a failed one is connected again right away.
+    /// again through <see cref="Reconnect"/>; a failed one is connected again right away. Always with the profile as saved
+    /// (<see cref="Saved"/>).
     /// </summary>
     public Task ConnectAsync(ConnectionProfile profile)
     {
+        profile = Saved(profile);
         var origin = shell.TakeConnectOrigin(profile.Id);
         SaveTabs();
         if (hub.Find(profile.Id) is { Lost: not null } lost)
@@ -54,12 +56,12 @@ public sealed partial class WorkspaceLifecycle
     public async Task<bool> ConnectInBackgroundAsync(ConnectionProfile profile)
     {
         // Deleted while the dialog was open: nothing to connect (review WP-105).
-        if (connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) is not { } saved)
+        if (!connections.Profiles.Any(p => p.Id == profile.Id))
         {
             return false;
         }
 
-        profile = saved;
+        profile = Saved(profile);
         if (hub.Find(profile.Id) is { } open && (open.Lost is not null || !ConnectionHub.NeedsConnect(open)))
         {
             return false;
@@ -84,7 +86,7 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public void Reconnect(ConnectionProfile profile)
     {
-        profile = connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile;
+        profile = Saved(profile);
         if (hub.Find(profile.Id) is not { } scope)
         {
             shell.Connect(profile);
@@ -104,10 +106,12 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public Task ReconnectInPlaceAsync(ConnectionScope scope)
     {
-        if ((connections.Profiles.FirstOrDefault(p => p.Id == scope.Id) ?? scope.Profile) is not { } profile)
+        if (scope.Profile is not { } shown)
         {
             return Task.CompletedTask;
         }
+
+        var profile = Saved(shown);
 
         if (scope.Lost is not null)
         {
@@ -116,6 +120,13 @@ public sealed partial class WorkspaceLifecycle
 
         return Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
     }
+
+    /// <summary>
+    /// The profile as saved now (review 3.76.0 structure, A4): whoever connects passes the one they hold – the banner the lost
+    /// session's, "Try again" the failed one's –, and a change saved since (address, user, environment) would not apply
+    /// (review WP-103, B7). The one passed if it is not saved (deleted meanwhile).
+    /// </summary>
+    private ConnectionProfile Saved(ConnectionProfile profile) => connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile;
 
     /// <summary>The lost connection's transactions are gone: its tabs' changes are forgotten, the workspaces restored from what was saved.</summary>
     private void DropLost(ConnectionScope scope)
@@ -145,7 +156,7 @@ public sealed partial class WorkspaceLifecycle
         return GuardAsync(TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, profile.Name), WorkspacesOf(scope), async () =>
         {
             await DisconnectCoreAsync(scope);
-            await ConnectAsync(connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile);
+            await ConnectAsync(profile);
         });
     }
 

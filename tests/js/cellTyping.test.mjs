@@ -2,7 +2,9 @@
 // JsTests) through `node --test`; on its own: node --test tests/js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TYPE_PAUSE, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, typedCharOf } from '../../src/FerretSharp.UI/wwwroot/js/cellTyping.js';
+import {
+  ALTGR_FOLLOWS, TYPE_PAUSE, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
+} from '../../src/FerretSharp.UI/wwwroot/js/cellTyping.js';
 
 const key = (k, mods = {}) => ({ key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 const altGr = k => key(k, { ctrlKey: true, altKey: true });
@@ -50,6 +52,19 @@ const states = [
   { value: '2', label: 'Gesperrt (2)' },
   { value: '10', label: 'Nachlass (10)' },
 ];
+
+// Review 3.76.0 structure, A5: every editor reads the key that opened it here (small-enum-editor-typing.md: two lost it).
+test('the key that opened an editor types, clears, lets AltGr follow or keeps the value', () => {
+  assert.deepEqual(startKeyOf('x'), { typed: 'x' });
+  assert.deepEqual(startKeyOf(' '), { typed: ' ' });
+  assert.deepEqual(startKeyOf('Backspace'), { clear: true });
+  assert.deepEqual(startKeyOf('Delete'), { clear: true });
+  assert.deepEqual(startKeyOf(ALTGR_FOLLOWS), { follows: true });
+  assert.deepEqual(startKeyOf('F2'), {});
+  assert.deepEqual(startKeyOf('Enter'), {});
+  assert.deepEqual(startKeyOf(undefined), {}); // a double click
+  assert.deepEqual(startKeyOf(null), {});
+});
 
 test('the value comes first: a number picks its member, more digits the longer value', () => {
   assert.equal(pickTyped(states, '0', '2'), '0');

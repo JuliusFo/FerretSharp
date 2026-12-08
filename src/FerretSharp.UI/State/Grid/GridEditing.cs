@@ -80,7 +80,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
             return false;
         }
 
-        grid.Notify(GridText.Grid_WriteRunning);
+        grid.Notify(DataText.WorkspaceWriting);
         return true;
     }
 
@@ -94,7 +94,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
         if (grid.WriteRunning)
         {
-            return new GridEdit(null, GridText.Grid_WriteRunning);
+            return new GridEdit(null, DataText.WorkspaceWriting);
         }
 
         EditResult result;
@@ -137,7 +137,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
         if (grid.WriteRunning)
         {
-            return GridText.Grid_WriteRunning;
+            return DataText.WorkspaceWriting;
         }
 
         EditResult result;
@@ -349,7 +349,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
         if (grid.WriteRunning)
         {
-            return GridFill.Refused(GridText.Grid_WriteRunning);
+            return GridFill.Refused(DataText.WorkspaceWriting);
         }
 
         // Before reading rows that are not loaded: the tracker would refuse them anyway.

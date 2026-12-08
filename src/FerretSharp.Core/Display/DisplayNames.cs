@@ -494,8 +494,13 @@ public sealed class DisplayNames
 
         /// <summary>
         /// A value as a dictionary key: RAW by content, numbers as decimal, CHAR without its padding; null for NULL and for
-        /// values that cannot be looked up (NUMBER beyond 28 digits, floating point).
+        /// values that cannot be looked up (NUMBER beyond 28 digits, floating point, and TIMESTAMP values that do not fit a
+        /// <see cref="DateTime"/>: beyond 7 fractional digits or with a time zone).
         /// </summary>
+        /// <remarks>
+        /// The last on purpose: a display name over a key of that kind is rare, and asking for it would need a bind of its own
+        /// that keeps every digit and the zone; a rounded key would name another row (review 3.76.0 structure, B24).
+        /// </remarks>
         public object? KeyOf(object? value) => value switch
         {
             null => null,

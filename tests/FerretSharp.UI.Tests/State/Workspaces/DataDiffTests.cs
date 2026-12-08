@@ -24,8 +24,8 @@ public sealed class DataDiffTests : IAsyncDisposable
     {
         var workspace = _app.WorkspaceOf(scope);
         var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { AppliedFilters = [Open] };
-        workspace.Tabs.Add(tab);
-        workspace.ActiveTab = tab;
+        workspace.Add(tab);
+        workspace.Activate(tab);
         return tab;
     }
 
@@ -172,9 +172,14 @@ public sealed class DataDiffTests : IAsyncDisposable
         Assert.False(tab.Running);
     }
 
-    /// <summary>Review of WP-44: a closed diff tab went on comparing, and nothing could cancel it any more.</summary>
-    [Fact]
-    public async Task Closing_the_diff_tab_stops_its_comparison_after_the_running_table()
+    /// <summary>
+    /// Review of WP-44: a closed diff tab went on comparing, and nothing could cancel it any more. Also when the tab bar's
+    /// error boundary closes all tabs (review 3.76.0 structure, B9).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Closing_the_diff_tab_stops_its_comparison_after_the_running_table(bool allTabs)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
         var id = scope.Workspaces.Active!.Id;
@@ -187,7 +192,15 @@ public sealed class DataDiffTests : IAsyncDisposable
 
         var comparing = Lifecycle.CompareDataDiffAsync(id);
         await arrived.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
-        _app.Shell.CloseTab(_app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single());
+        if (allTabs)
+        {
+            _app.Shell.CloseAllTabs(remember: false);
+        }
+        else
+        {
+            _app.Shell.CloseTab(_app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single());
+        }
+
         release.SetResult(OneNew);
         await comparing;
 

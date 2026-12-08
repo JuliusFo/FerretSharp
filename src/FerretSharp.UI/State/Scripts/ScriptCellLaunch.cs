@@ -72,7 +72,7 @@ public static class ScriptCellLaunch
         }
 
         var tab = shell.OpenScriptRun(start.WorkspaceId, start.Match.Script.Root, start.Match.Script.Path, start.Document, variables,
-            start.Run.Spread ? start.Run.Text : null, run && start.Run.ReadOnly);
+            start.Run.Spread ? start.Run.Text : null, run && start.Run.ReadOnly, start.Run.ValuesFrom);
         if (tab is not null)
         {
             await usage.UsedAsync(start.Match.Script, cancellationToken); // a file that cannot be written: the order counts until quitting

@@ -4,6 +4,7 @@
    pages follow the shown one (keyed, so they start fresh when another is shown). *@
 @using FerretSharp.Core.Connections
 @implements IAsyncDisposable
+@implements IShellHost
 @inject ConnectionManager Connections
 @inject ConnectionHub Hub
 @inject RecentConnections Recent
@@ -28,21 +29,21 @@
 @inject SchemaCompareService SchemaCompare
 
 <CascadingValue Value="_state" IsFixed="true">
-<CascadingValue Value="_lifecycle" IsFixed="true">
-<CascadingValue Value="_reconnect" IsFixed="true">
-    <div class="app @(_lifecycle.IsProd ? "is-prod" : "")" style="@(_shownSizes = PanelSizes.Style(Settings.Current))">
+<CascadingValue Value="Lifecycle" IsFixed="true">
+<CascadingValue Value="Reconnect" IsFixed="true">
+    <div class="app @(Lifecycle.IsProd ? "is-prod" : "")" style="@(_shownSizes = PanelSizes.Style(Settings.Current))">
         <header class="topbar">
             <ConnectionScopeView @key='(Shown, "header")' Scope="Shown">
             <div class="brand">Ferret<span>Sharp</span></div>
             @if (Active.Status != ConnectionStatus.Disconnected)
             {
                 <button class="icon-btn ghost @(_state.Page == ShellPage.Connections ? "active" : "")" title="@ShellText.Shell_AllConnections"
-                        @onclick="ToggleHome">@Icons.Home</button>
+                        @onclick="_state.ToggleHome">@Icons.Home</button>
             }
             <ConnectionSwitcher />
             @if (Active.IsConnected)
             {
-                <WorkspaceBar Lifecycle="_lifecycle" />
+                <WorkspaceBar Lifecycle="Lifecycle" />
             }
             <div class="topbar-right">
                 <button class="icon-btn ghost @(_state.Palette is not null ? "active" : "")" title="@QuickOpenTitle"
@@ -57,13 +58,13 @@
                         @onclick="() => ToggleSidePage(ShellPage.Report)">@Icons.Report</button>
                 <button class="icon-btn ghost @(_state.Page == ShellPage.Settings ? "active" : "")" title="@ShellText.Shell_Settings"
                         @onclick="() => ToggleSidePage(ShellPage.Settings)">@Icons.Settings</button>
-                <WorkspaceBadge Lifecycle="_lifecycle" />
+                <WorkspaceBadge Lifecycle="Lifecycle" />
             </div>
             </ConnectionScopeView>
         </header>
 
         <ConnectionScopeView @key='(Shown, "banner")' Scope="Shown">
-            <ConnectionLostBanner Lifecycle="_lifecycle" />
+            <ConnectionLostBanner Lifecycle="Lifecycle" />
         </ConnectionScopeView>
 
         <div class="body">
@@ -88,7 +89,7 @@
                         {
                             <div class="workarea @(ShowExplorer && Active.IsConnected ? "" : "hidden")">
                                 <ConnectionScopeView @key='(Shown, "tabbar")' Scope="Shown">
-                                    <TabBar Lifecycle="_lifecycle" />
+                                    <TabBar Lifecycle="Lifecycle" />
                                 </ConnectionScopeView>
                                 <div class="work-split">
                                 <div class="pages">
@@ -100,7 +101,7 @@
                                         foreach (var tab in workspace.Tabs.Where(t => t.Visited))
                                         {
                                             <div class="page @(workspace == _state.ActiveWorkspace && tab == workspace.ActiveTab ? "active" : "")" @key="tab.Id">
-                                                <TabFrame OnClose="() => _lifecycle.CloseTab(tab)">
+                                                <TabFrame OnClose="() => Lifecycle.CloseTab(tab)">
                                                     @if (tab is TableTab tableTab)
                                                     {
                                                         <TabView @key="tableTab.StructureVersion" Tab="tableTab" />
@@ -155,13 +156,13 @@
                                     @if (_state.Dock == DockPanel.Changes)
                                     {
                                         <ConnectionScopeView @key='(Shown, "changes")' Scope="Shown">
-                                            <ChangesPanel Lifecycle="_lifecycle" />
+                                            <ChangesPanel Lifecycle="Lifecycle" />
                                         </ConnectionScopeView>
                                     }
                                     else if (_state.Dock == DockPanel.Workspaces)
                                     {
                                         <ConnectionScopeView @key='(Shown, "workspaces")' Scope="Shown">
-                                            <WorkspaceOverview Lifecycle="_lifecycle" />
+                                            <WorkspaceOverview Lifecycle="Lifecycle" />
                                         </ConnectionScopeView>
                                     }
                                     else if (_state.Dock == DockPanel.Agents)
@@ -175,7 +176,7 @@
                                             <HelpPanel Topic="_state.HelpTopic" OnClose="() => _state.CloseDock(DockPanel.Help)" />
                                         </ConnectionScopeView>
                                     }
-                                    <DockRail Lifecycle="_lifecycle" />
+                                    <DockRail Lifecycle="Lifecycle" />
                                 }
                                 </div>
                             </div>
@@ -230,7 +231,7 @@
                                 <ConnectProgress Active="Active" />
                             </EmptyState>
                         }
-                        else if (Active.Status == ConnectionStatus.Failed && Active.Profile is { } waiting && _reconnect.RunOf(Shown) is { Phase: ReconnectPhase.Waiting, NextAt: not null } run)
+                        else if (Active.Status == ConnectionStatus.Failed && Active.Profile is { } waiting && Reconnect.RunOf(Shown) is { Phase: ReconnectPhase.Waiting, NextAt: not null } run)
                         {
                             <ReconnectWaiting Run="run" Profile="waiting" />
                         }
@@ -286,7 +287,7 @@
         </div>
 
         <ConnectionScopeView @key='(Shown, "status")' Scope="Shown">
-            <StatusBar Lifecycle="_lifecycle" />
+            <StatusBar Lifecycle="Lifecycle" />
         </ConnectionScopeView>
     </div>
 
@@ -294,7 +295,7 @@
        shown connection's dialogs, so unlocking and the password stack above it. *@
     <RolloutDialog />
     <ConnectionScopeView @key='(Shown, "dialogs")' Scope="Shown">
-        <DialogHost Lifecycle="_lifecycle" />
+        <DialogHost Lifecycle="Lifecycle" />
     </ConnectionScopeView>
     @* WP-38: quick open and command palette, of the shown connection. *@
     <ConnectionScopeView @key='(Shown, "palette")' Scope="Shown">
@@ -308,10 +309,15 @@
 
 @code {
     private readonly ShellState _state = new();
-    private WorkspaceEditing _editing = null!;
-    private WorkspaceLifecycle _lifecycle = null!;
-    private AutoReconnect _reconnect = null!;
-    private SchemaAfterConnect _afterConnect = null!;
+
+    /// <summary>The wiring of editing, lifecycle and the open connections (review 3.76.0 structure, A14).</summary>
+    private ShellController _controller = null!;
+
+    private WorkspaceEditing Editing => _controller.Editing;
+
+    private WorkspaceLifecycle Lifecycle => _controller.Lifecycle;
+
+    private AutoReconnect Reconnect => _controller.Reconnect;
 
     /// <summary>
     /// Work the shell starts outside a Blazor event handler (shortcut, service event). No error boundary sits above the
@@ -342,6 +348,12 @@
         return Task.CompletedTask;
     });
 
+    void IShellHost.Run(Func<Task> work) => Run(work);
+
+    Task IShellHost.InvokeAsync(Func<Task> work) => InvokeAsync(work);
+
+    void IShellHost.Render() => StateHasChanged();
+
     private void Failed(Exception ex)
     {
         LoggerFactory.CreateLogger("FerretSharp.UI.Shell").LogError(ex, "Shell action failed");
@@ -354,14 +366,6 @@
     private DomModule? _dom;
 
     private DomModule Dom => _dom ??= new(JS);
-    /// <summary>Per open connection: the handler for its connection and workspaces, and the one for its model.</summary>
-    private readonly Dictionary<ConnectionScope, (Action Scope, Action Model)> _subscribed = [];
-
-    /// <summary>Per open connection: whether a C# project is linked ("+ LINQ"), the only model state the shell renders.</summary>
-    private readonly Dictionary<ConnectionScope, bool> _linked = [];
-
-    /// <summary>Where settings or the schema comparison were opened from, to go back there.</summary>
-    private ShellPage _pageBefore = ShellPage.Connections;
 
     /// <summary>The connection the bars and pages show (an idle one if none is open).</summary>
     private ConnectionScope Shown => Hub.Shown;
@@ -390,56 +394,20 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _state.CurrentSettings = () => Settings.Current;
-        _editing = new WorkspaceEditing(_state, Hub, Settings, LoggerFactory.CreateLogger<WorkspaceEditing>());
-        _lifecycle = new WorkspaceLifecycle(_state, Hub, Connections, SqlHistory, ConditionHistory, RecentObjectFiles, _editing, LoggerFactory.CreateLogger<WorkspaceLifecycle>(), TimeProvider.System, SchemaStates,
-            schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning);
-        _afterConnect = new SchemaAfterConnect(_lifecycle, SinceLastVisit);
-        _reconnect = new AutoReconnect(_state, Hub, _editing, Settings, _lifecycle.ReconnectInPlaceAsync, Run, LoggerFactory.CreateLogger<AutoReconnect>());
-        ExitGuard.CanExit = () => _lifecycle.CanExit;
-        ExitGuard.RequestExit = () => InvokeAsync(() => _lifecycle.RequestExitAsync(ExitGuard.ApproveExit));
-        ExitGuard.FinishAll = async commit =>
-        {
-            var finished = false;
-            await InvokeAsync(async () => finished = await _lifecycle.FinishAllAsync(commit));
-            return finished;
-        };
-        ExitGuard.PendingChanges = async () =>
-        {
-            var pending = 0;
-            await InvokeAsync(() => pending = _lifecycle.PendingChanges);
-            return pending;
-        };
-        ExitGuard.FlushAll = async () =>
-        {
-            var flushed = false;
-            await InvokeAsync(async () => flushed = await _lifecycle.FlushAllAsync());
-            return flushed;
-        };
+        _controller = new ShellController(
+            _state, Hub, Connections, Settings, SqlHistory, ConditionHistory, RecentObjectFiles, this, LoggerFactory, TimeProvider.System, SchemaStates,
+            schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning, SinceLastVisit, ExitGuard);
         _state.Changed += OnChanged;
-        _state.Dirty += _lifecycle.SaveTabs;
-        _state.ConnectRequested += OnConnectRequested;
         _state.RestoreDock(Settings.Current.ShownDock);
         _state.DockChanged += OnDockChanged;
         Connections.Changed += OnChanged;
-        Connections.Changed += OnConnectionsSaved;
-        Hub.Changed += OnHubChanged;
         KeepAlive.ConnectionLost += OnKeepAliveLost;
         Shortcuts.Changed += OnShortcutsChanged;
         Settings.Changed += OnSettingsChanged;
         KeepAlive.Start();
 
-        // After the page was loaded anew (WebViewCrashGuard), the connections are still open in the singleton hub and
-        // report no change: take them over now – without this the new state had no workspace, and "+ SQL" or opening a
-        // table did nothing. Before the first await: Blazor renders there, and the explorer (drawn from Hub.Open) would
-        // take clicks without an active workspace. The page shows the explorer again, the new state starts on the
-        // connections. On a normal start the hub is empty and this does nothing.
-        if (Hub.Current is not null)
-        {
-            _state.ShowExplorer();
-        }
-
-        OnHubChanged();
+        // Before the first await: the connections still open after the page was loaded anew are taken over here.
+        _controller.Start();
         if (Settings.StartupNotice is { } notice)
         {
             _state.Notify(SettingsViewText.Settings_NotRead, [notice]); // the settings file could not be read (R4a); a warning stays longer
@@ -480,12 +448,9 @@
     {
         while (AgentUi.TryTake(out var request))
         {
-            _lifecycle.HandleAgentRequest(request);
+            Lifecycle.HandleAgentRequest(request);
         }
     }
-
-    /// <summary>Open connections take what applies at once from their saved profile (review of WP-66).</summary>
-    private void OnConnectionsSaved() => Hub.UseSaved(Connections.Profiles);
 
     private void OnLinkReceived() => Run(TakeLinks);
 
@@ -593,141 +558,10 @@
         SettingsText.ActionQuickOpen + Shortcuts.Hint(ShortcutAction.QuickOpen) + (QuickOpenUnavailable is { } reason ? Environment.NewLine + reason : "");
 
     /// <summary>What decides whether a global action can run now (<see cref="ShellActions"/>).</summary>
-    private ShellActionContext ActionContext() => new(
-        InExplorer: _state.Page == ShellPage.Explorer,
-        Connected: Active.IsConnected,
-        ActiveTab: _state.ActiveTab,
-        Writable: _state.ActiveWorkspace is { } workspace && Shown.Workspaces.IsWritable(workspace.WorkspaceId),
-        LinkedProject: HasLinkedProject,
-        CanGoBack: _state.BackTarget() is not null,
-        CanGoForward: _state.ForwardTarget() is not null,
-        PreviousConnection: Hub.Previous is { } previous && Hub.Open.Contains(previous),
-        OpenWorkspaces: Active.IsConnected ? Shown.Workspaces.Open.Count : 0,
-        CanReopenClosedTab: _state.CanReopenClosedTab);
+    private ShellActionContext ActionContext() => _controller.ActionContext();
 
-    /// <summary>
-    /// Runs a global action from its shortcut or the command palette (WP-38); one that cannot run now does nothing – the
-    /// same rule greys it out in the palette.
-    /// </summary>
-    /// <param name="cellEditing">A grid cell of the visible tab is being edited: closing the tab would lose the value.</param>
-    private void RunAction(ShortcutAction action, bool cellEditing = false)
-    {
-        if (ShellActions.Unavailable(action, ActionContext()) is not null)
-        {
-            return;
-        }
-
-        // Review of WP-38: an action through its key while the box is open acts on what is behind it – the box closes
-        // first (its own keys toggle it, the switcher replaces it).
-        if (_state.Palette is not null && action is not (ShortcutAction.QuickOpen or ShortcutAction.CommandPalette))
-        {
-            _state.ClosePalette();
-        }
-
-        switch (action)
-        {
-            case ShortcutAction.Flush or ShortcutAction.Commit when _state.ActiveWorkspace is { } workspace:
-                Run(() => action == ShortcutAction.Flush ? _editing.FlushAsync(workspace) : _lifecycle.RequestCommitAsync(workspace));
-                break;
-            case ShortcutAction.ConnectionSwitcher:
-                _state.OpenSwitcher();
-                break;
-            case ShortcutAction.QuickOpen or ShortcutAction.CommandPalette:
-                _state.TogglePalette(commands: action == ShortcutAction.CommandPalette);
-                break;
-            case ShortcutAction.ApplyFilters:
-                _state.RequestTabCommand(TabCommand.ApplyFilters);
-                break;
-            case ShortcutAction.Refresh:
-                _state.RequestTabCommand(TabCommand.Refresh);
-                break;
-            case ShortcutAction.FindColumn:
-                _state.RequestTabCommand(TabCommand.FindColumn);
-                break;
-            case ShortcutAction.ToggleCondition when _state.ActiveTab is TableTab { TimeTravel: null }:
-                _state.RequestTabCommand(TabCommand.ToggleCondition);
-                break;
-            case ShortcutAction.Back:
-                _state.GoBack(cellEditing);
-                break;
-            case ShortcutAction.Forward:
-                _state.GoForward(cellEditing);
-                break;
-            case ShortcutAction.CloseTab when _state.ActiveTab is { } tab:
-                _lifecycle.CloseTab(tab, cellEditing);
-                break;
-            case ShortcutAction.CloseOtherTabs or ShortcutAction.CloseAllTabs when _state.ActiveTab is { } tab:
-                _lifecycle.CloseTabs(tab, action == ShortcutAction.CloseOtherTabs ? TabCloseScope.Others : TabCloseScope.All, cellEditing);
-                break;
-            case ShortcutAction.PinTab when _state.ActiveTab is { } tab:
-                _state.SetPinned(tab, !tab.Pinned);
-                break;
-            case ShortcutAction.DuplicateTab when _state.ActiveTab is TableTab tab:
-                _state.DuplicateTab(tab);
-                break;
-            case ShortcutAction.ReopenClosedTab:
-                _state.ReopenClosedTab();
-                break;
-            case ShortcutAction.TimeTravel when _state.ActiveTab is TableTab tab && WorkspaceLifecycle.DataDiffUnavailable(tab) is null:
-                _state.AskTimeTravel(tab);
-                break;
-            case ShortcutAction.RevealInExplorer when _state.ActiveTab is { } tab:
-                _state.RevealInExplorer(tab);
-                break;
-            case ShortcutAction.RunScript:
-                _state.RequestTabCommand(TabCommand.RunScript);
-                break;
-            case ShortcutAction.SaveScript:
-                _state.RequestTabCommand(TabCommand.SaveScript);
-                break;
-            case ShortcutAction.KeepResult:
-                _state.RequestTabCommand(TabCommand.KeepResult);
-                break;
-            case ShortcutAction.NewSql:
-                _state.OpenSql();
-                break;
-            case ShortcutAction.ScriptHelp:
-                _state.ShowScriptHelp();
-                break;
-            case ShortcutAction.SchemaSynonyms:
-                _state.OpenSynonymList();
-                break;
-            case ShortcutAction.SchemaGrants:
-                _state.OpenGrantList();
-                break;
-            case ShortcutAction.NewLinq:
-                _state.OpenLinq();
-                break;
-            case ShortcutAction.PreviousConnection:
-                if (Hub.ShowPrevious())
-                {
-                    _state.ShowExplorer();
-                }
-
-                break;
-            case ShortcutAction.ToggleChanges:
-                _state.ToggleChanges();
-                break;
-            case ShortcutAction.ToggleInspector:
-                _state.ToggleDock(DockPanel.Inspector);
-                break;
-            case ShortcutAction.ToggleWorkspaces:
-                _state.ToggleDock(DockPanel.Workspaces);
-                break;
-            case ShortcutAction.ToggleAgents:
-                _state.ToggleDock(DockPanel.Agents);
-                break;
-            case >= ShortcutAction.SwitchWorkspace1 and <= ShortcutAction.SwitchWorkspace9
-                when Shown.Workspaces.Open.ElementAtOrDefault(ShortcutMap.WorkspacePosition(action)!.Value - 1) is { } target:
-                // WP-39: the workspace at that place in the bar – the pinned ones first, so they keep their keys.
-                Shown.Workspaces.Activate(target.Id);
-                _state.ShowExplorer();
-                break;
-            case ShortcutAction.SwitchWorkClone:
-                _state.OpenWorkClones();
-                break;
-        }
-    }
+    /// <inheritdoc cref="ShellController.RunAction"/>
+    private void RunAction(ShortcutAction action, bool cellEditing = false) => _controller.RunAction(action, cellEditing);
 
     /// <summary>
     /// An action chosen in the command palette (WP-38); the palette closed before. Logged and shown like a shortcut's
@@ -753,97 +587,6 @@
         InvokeAsync(() => _state.TrySaveSettingsAsync(() =>
             Settings.UpdateAsync(s => s with { Dock = panel, ChangesPanelOpen = panel == DockPanel.Changes }, CancellationToken.None)));
 
-    /// <summary>Raised by <see cref="ShellState.Connect"/> from anywhere; the lifecycle asks about open changes first.</summary>
-    private void OnConnectRequested(ConnectionProfile profile) => Run(() => _lifecycle.ConnectAsync(profile));
-
-    /// <summary>
-    /// A connection was opened, closed or shown (WP-24): follow its events, and on a switch let the tabs follow the shown
-    /// connection (the lost banner reads the shown connection's own state).
-    /// </summary>
-    private void OnHubChanged() => Run(() =>
-    {
-        var open = Hub.Open;
-        foreach (var scope in open.Where(s => !_subscribed.ContainsKey(s)))
-        {
-            Action handler = () => OnScopeChanged(scope);
-            Action model = () => OnModelChanged(scope);
-            _subscribed[scope] = (handler, model);
-            _linked[scope] = scope.Models.State.Link is not null;
-            scope.Active.Changed += handler;
-            scope.Workspaces.Changed += handler;
-            // Not every loading step, not the presentation: the shell renders every mounted tab of every workspace
-            // (ADR 0016). The status bar, model page and the views follow model and presentation themselves.
-            scope.Models.Changed += model;
-
-            // It connects in the background and may have reported before this handler was attached.
-            OnScopeChanged(scope);
-        }
-
-        foreach (var (scope, handler) in _subscribed.Where(e => !open.Contains(e.Key)).ToList())
-        {
-            Unsubscribe(scope, handler);
-        }
-
-        if (_state.CurrentConnection != Hub.Current?.Id)
-        {
-            _state.ShowConnection(Hub.Current?.Id);
-        }
-
-        StateHasChanged();
-    });
-
-    private void Unsubscribe(ConnectionScope scope, (Action Scope, Action Model) handlers)
-    {
-        scope.Active.Changed -= handlers.Scope;
-        scope.Workspaces.Changed -= handlers.Scope;
-        scope.Models.Changed -= handlers.Model;
-        _reconnect.Stop(scope);
-        _subscribed.Remove(scope);
-        _linked.Remove(scope);
-    }
-
-    /// <summary>
-    /// The model manager reports every loading step; the shell renders only when a project gets linked or unlinked
-    /// ("+ LINQ", the empty state's text).
-    /// </summary>
-    private void OnModelChanged(ConnectionScope scope) => Run(() =>
-    {
-        var linked = scope.Models.State.Link is not null;
-        if (_linked.TryGetValue(scope, out var before) && before != linked)
-        {
-            _linked[scope] = linked;
-            StateHasChanged();
-        }
-    });
-
-    /// <summary>A connection (shown or not) connected, failed or its workspaces changed: align its tabs.</summary>
-    private void OnScopeChanged(ConnectionScope scope) => Run(() =>
-    {
-        if (!Hub.Open.Contains(scope))
-        {
-            return; // closed meanwhile
-        }
-
-        _state.ReportConnectionFailure(scope.Id, scope.Lost ?? (object?)(scope.Active.Status == ConnectionStatus.Failed ? scope.Active.Error : null));
-        if (scope.Active.IsConnected && scope.Active.Schema is { } schema && scope.Workspaces.Profile?.Id == scope.Id)
-        {
-            _state.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, schema);
-
-            // Once per connect (WP-47): a schema from the cache is checked, then the changes since the last visit.
-            if (_afterConnect.Next(scope) is { } afterConnect)
-            {
-                Run(afterConnect);
-            }
-        }
-        else if (_state.AllWorkspaces.Any(w => w.ConnectionId == scope.Id))
-        {
-            _state.ClearWorkspaces(scope.Id);
-        }
-
-        _reconnect.Check(scope); // a loss starts reconnecting by itself, if switched on
-        StateHasChanged();
-    });
-
     /// <summary>
     /// The keep-alive found a session gone: the same banner as a failed query, without waiting for the next click (a
     /// connection in the background is marked in the switcher and shows the banner once it is shown).
@@ -857,75 +600,16 @@
         }
     });
 
-    /// <summary>Settings, the schema comparison, the app statements and the report: open from anywhere, the same button goes back.</summary>
-    private void ToggleSidePage(ShellPage page)
-    {
-        if (_state.Page == page)
-        {
-            LeaveSidePage();
-            return;
-        }
+    private void ToggleSidePage(ShellPage page) => _state.ToggleSidePage(page, Active);
 
-        if (!IsSidePage(_state.Page))
-        {
-            _pageBefore = _state.Page;
-        }
-
-        switch (page)
-        {
-            case ShellPage.Compare:
-                _state.ShowCompare();
-                break;
-            case ShellPage.AppStatements:
-                _state.ShowAppStatements();
-                break;
-            case ShellPage.Report:
-                _state.ShowReport();
-                break;
-            case ShellPage.ServerLoad:
-                _state.ShowServerLoad();
-                break;
-            default:
-                _state.ShowSettings();
-                break;
-        }
-    }
-
-    /// <summary>Back to where the user came from; the explorer only if still connected.</summary>
-    private void LeaveSidePage()
-    {
-        if (_pageBefore == ShellPage.Explorer && Active.Status != ConnectionStatus.Disconnected)
-        {
-            _state.ShowExplorer();
-        }
-        else if (_pageBefore == ShellPage.Model && Active.IsConnected)
-        {
-            _state.ShowModel();
-        }
-        else
-        {
-            _state.ShowConnections();
-        }
-    }
-
-    private void ToggleHome()
-    {
-        if (_state.Page == ShellPage.Connections)
-        {
-            _state.ShowExplorer();
-        }
-        else
-        {
-            _state.ShowConnections();
-        }
-    }
+    private void LeaveSidePage() => _state.LeaveSidePage(Active);
 
     /// <summary>Errors of a tab's view stay in its <see cref="TabFrame"/>; this one is outside the tabs – show them again.</summary>
     private void RecoverFromError() => _errorBoundary?.Recover();
 
     /// <summary>If the tab bar itself keeps failing: close the active workspace's tabs, asking first if they hold changes.</summary>
     private Task CloseTabsAfterErrorAsync() =>
-        _lifecycle.GuardAsync(ShellText.Shell_CloseTabs, _state.ActiveWorkspace is { } active ? [active] : [], () =>
+        Lifecycle.GuardAsync(ShellText.Shell_CloseTabs, _state.ActiveWorkspace is { } active ? [active] : [], () =>
         {
             _state.CloseAllTabs(remember: false);
             _errorBoundary?.Recover();
@@ -934,12 +618,6 @@
 
     private void OnChanged()
     {
-        // Also a side page opened by a link (the report from the LINQ console or the model page) goes back there.
-        if (!IsSidePage(_state.Page))
-        {
-            _pageBefore = _state.Page;
-        }
-
         InvokeAsync(() =>
         {
             RecentObjects.Track(_state.CurrentConnection, _state.ActiveTab); // WP-91: the active table or PL/SQL tab, on the UI thread
@@ -947,31 +625,17 @@
         });
     }
 
-    private static bool IsSidePage(ShellPage page) => page is ShellPage.Settings or ShellPage.Compare or ShellPage.AppStatements or ShellPage.Report or ShellPage.ServerLoad;
-
     /// <summary>Set first in <see cref="DisposeAsync"/>: the start, still awaiting, subscribes nothing after it.</summary>
     private bool _disposed;
 
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
-        ExitGuard.CanExit = null;
-        ExitGuard.RequestExit = null;
-        (ExitGuard.FinishAll, ExitGuard.PendingChanges, ExitGuard.FlushAll) = (null, null, null);
+        _controller.Dispose();
         _state.Changed -= OnChanged;
-        _state.Dirty -= _lifecycle.SaveTabs;
-        _state.ConnectRequested -= OnConnectRequested;
         _state.DockChanged -= OnDockChanged;
         Connections.Changed -= OnChanged;
-        Connections.Changed -= OnConnectionsSaved;
-        Hub.Changed -= OnHubChanged;
-        foreach (var (scope, handler) in _subscribed.ToList())
-        {
-            Unsubscribe(scope, handler);
-        }
-
         KeepAlive.ConnectionLost -= OnKeepAliveLost;
-        _reconnect.Dispose();
         Shortcuts.Changed -= OnShortcutsChanged;
         Settings.Changed -= OnSettingsChanged;
         Links.Received -= OnLinkReceived;

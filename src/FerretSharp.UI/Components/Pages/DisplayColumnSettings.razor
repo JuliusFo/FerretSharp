@@ -1,21 +1,17 @@
 @* Settings › Display columns (WP-31): names beside foreign keys on or off, and the file that lists the display columns
    (R6b: a section of its own). *@
 @using FerretSharp.Core.Settings
-@inject AppSettingsService Settings
 @inject FerretSharp.Core.Display.DisplayColumnSource DisplaySource
 @inject IFileOpenService Files
+@inherits SettingsSection
 
 <section class="settings-section">
     <h2>@SettingsViewText.Settings_DisplayColumns</h2>
-    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.ShowDisplayNames" Label="@SettingsViewText.Settings_ShowDisplayNames" Options="SettingsOptions.OnOff"
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.ShowDisplayNames" Options="SettingsOptions.OnOff"
                     Value="Settings.Current.ShowDisplayNames" OnChange="on => UpdateAsync(s => s with { ShowDisplayNames = on })">
         <Hint><Fmt Text="@SettingsViewText.Settings_ShowDisplayNamesHint"><Arg0><code>@SettingsCatalog.DisplayNameExample</code></Arg0></Fmt></Hint>
     </SettingsChoice>
-    <div class="settings-row @Filter.HideClass(SettingKey.DisplayColumnsFile)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_DisplayColumnsFile</span>
-            <span class="hint">@SettingsViewText.Settings_DisplayColumnsFileHint</span>
-        </div>
+    <SettingsRow Filter="Filter" Key="SettingKey.DisplayColumnsFile">
         <div class="settings-path">
             <input class="field mono" spellcheck="false" placeholder="@SettingsViewText.Settings_DisplayColumnsDefault" value="@_displayPath"
                    @onchange="e => SetDisplayColumnsPathAsync((string?)e.Value)" aria-label="@SettingsViewText.Settings_DisplayColumnsFile" />
@@ -25,7 +21,7 @@
                 <button class="btn ghost" title="@SettingsViewText.Settings_DisplayColumnsResetTitle" @onclick="() => SetDisplayColumnsPathAsync(null)">@SettingsViewText.Settings_DisplayColumnsReset</button>
             }
         </div>
-    </div>
+    </SettingsRow>
     @{ var display = DisplaySource.Load(_displayPath); }
     @if ((display.Error ?? display.ReadOnly) is { } problem)
     {
@@ -42,12 +38,6 @@
 </section>
 
 @code {
-    [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SettingsFilter Filter { get; set; } = null!;
-
     /// <summary>The display columns file as the field shows it (WP-31); null = the data folder.</summary>
     private string? _displayPath;
 
@@ -66,6 +56,4 @@
             await SetDisplayColumnsPathAsync(path);
         }
     }
-
-    private Task UpdateAsync(Func<AppSettings, AppSettings> change) => Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(change, CancellationToken.None));
 }

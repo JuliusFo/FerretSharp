@@ -101,7 +101,7 @@ public sealed class ScriptHeadersTests
         Assert.Equal([new SqlVariable("id", SqlVariableType.Text, "4711"), new SqlVariable("since", SqlVariableType.Date, "")], result);
 
         // A tab that shows the file (opened, reloaded after a pull): the file decides the types, the values stay.
-        var applied = ScriptHeaders.Apply([new SqlVariable("id", SqlVariableType.Text, "4711") { National = true }], [new("ID", SqlVariableType.Number)]);
+        var applied = ScriptHeaders.Apply([new SqlVariable("id", SqlVariableType.Text, "4711")], [new("ID", SqlVariableType.Number)]);
         Assert.Equal([new SqlVariable("id", SqlVariableType.Number, "4711")], applied);
     }
 

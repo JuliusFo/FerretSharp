@@ -156,6 +156,9 @@
   <data name="RedoNotPossible" xml:space="preserve">
     <value>The action can no longer be redone – only the action undone last can, as long as nothing new was written.</value>
   </data>
+  <data name="WorkspaceWriting" xml:space="preserve">
+    <value>Changes of this workspace are being written or committed – try again once that is done.</value>
+  </data>
   <data name="ExportResultChanged" xml:space="preserve">
     <value>The query now returns other columns than the result shows – run it again, then export.</value>
     <comment>Export of all rows of a SQL result refused: the re-run query has different columns</comment>

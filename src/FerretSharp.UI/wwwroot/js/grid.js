@@ -6,7 +6,7 @@ import {
   anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, spanOf,
 } from './gridSelection.js';
 import {
-  ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, typedCharOf,
+  ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
 
 const grids = new Map();
@@ -228,6 +228,20 @@ async function fillAll(params, value, showError) {
   return true;
 }
 
+/**
+ * Enter in an editor, the same in each (review 3.76.0 structure, A5): Ctrl+Enter fills the marks or rows the cell lies in
+ * (fillAll); else .NET checks the value, and the editor closes or stays open with the reason below it.
+ */
+async function commitEdit(params, eGui, value, fill) {
+  if (fill && await fillAll(params, value, message => showEditorError(eGui, message))) return;
+  const error = await validateEdit(params, value);
+  if (error) {
+    showEditorError(eGui, error);
+  } else {
+    params.stopEditing();
+  }
+}
+
 /** The current value could not be read from .NET: the editor ends without a value – left open and empty, it wrote NULL (A47). */
 function cancelEditor(params, e) {
   if (e) callFailed(e);
@@ -241,6 +255,7 @@ class FerretCellEditor {
     const state = params.state;
     const retry = state.retry && state.retry.key === cellKey(params.node, params.column.getColId()) ? state.retry : null;
     state.retry = null;
+    this.start = startKeyOf(params.eventKey);
 
     this.eGui = document.createElement('div');
     this.eGui.className = 'fs-editor' + (meta.multiline ? ' multiline' : '');
@@ -254,9 +269,9 @@ class FerretCellEditor {
       error.className = 'fs-editor-error';
       error.textContent = retry.error;
       this.eGui.appendChild(error);
-    } else if (params.eventKey && params.eventKey.length === 1) {
-      this.input.value = params.eventKey; // typing starts editing: replace the value
-    } else if (params.eventKey === 'Backspace' || params.eventKey === 'Delete' || params.eventKey === ALTGR_FOLLOWS) {
+    } else if (this.start.typed) {
+      this.input.value = this.start.typed; // typing starts editing: replace the value
+    } else if (this.start.clear || this.start.follows) {
       this.input.value = ''; // AltGr: the character follows as text input into the focused box
     } else {
       this.input.disabled = true;
@@ -281,13 +296,7 @@ class FerretCellEditor {
       if (e.key !== 'Enter' || (params.meta.multiline && e.shiftKey)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (isFillKey(e) && await fillAll(params, this.input.value, message => this.showError(message))) return;
-      const error = await validateEdit(params, this.input.value);
-      if (error) {
-        this.showError(error);
-      } else {
-        params.stopEditing();
-      }
+      await commitEdit(params, this.eGui, this.input.value, isFillKey(e));
     });
     this.input.addEventListener('input', () => this.showError(null));
   }
@@ -296,7 +305,7 @@ class FerretCellEditor {
   afterGuiAttached() {
     this.listenForEnter();
     this.input.focus();
-    if (!this.params.eventKey || this.params.eventKey.length !== 1) this.input.select();
+    if (!this.start.typed) this.input.select();
     else this.input.setSelectionRange(this.input.value.length, this.input.value.length);
   }
   getValue() { return this.input.value; }
@@ -326,8 +335,7 @@ class FerretSelectEditor {
     this.eGui.appendChild(this.select);
     this.select.disabled = true;
     this.typed = new TypedText();
-    const clear = params.eventKey === 'Backspace' || params.eventKey === 'Delete';
-    const started = params.eventKey?.length === 1 ? params.eventKey : null;
+    const { typed: started, clear } = startKeyOf(params.eventKey);
     params.state.dotnet.invokeMethodAsync('GetEditText', ...rowArgs(params.node, params.data), params.column.getColId())
       .then(text => {
         const value = clear ? '' : text ?? '';
@@ -354,16 +362,7 @@ class FerretSelectEditor {
     const value = pickTyped(optionsOf(this.select.options), text, current);
     if (value !== null) this.select.value = value;
   }
-  async commit(fill) {
-    const params = this.params;
-    if (fill && await fillAll(params, this.select.value, message => showEditorError(this.eGui, message))) return;
-    const error = await validateEdit(params, this.select.value);
-    if (error) {
-      showEditorError(this.eGui, error);
-    } else {
-      params.stopEditing();
-    }
-  }
+  commit(fill) { return commitEdit(this.params, this.eGui, this.select.value, fill); }
   afterGuiAttached() {
     let pointer = false;
     this.select.addEventListener('pointerdown', () => { pointer = true; });
@@ -421,8 +420,8 @@ class FerretFlagsEditor {
     this.typedRequests = 0;
     this.typedEdit = null; // the boxes for typed digits, on their way from .NET
     this.list.addEventListener('change', e => this.onChange(e.target));
-    const clear = params.eventKey === 'Backspace' || params.eventKey === 'Delete';
-    const started = params.eventKey?.length === 1 && params.eventKey !== ' ' ? params.eventKey : null;
+    const { typed, clear } = startKeyOf(params.eventKey);
+    const started = typed !== ' ' ? typed : null; // a space ticks, it types nothing
     params.state.dotnet.invokeMethodAsync('GetFlagsEdit', ...rowArgs(params.node, params.data), params.column.getColId())
       .then(edit => {
         if (!edit) {
@@ -523,15 +522,8 @@ class FerretFlagsEditor {
     (this.list.querySelector('input:checked') ?? this.list.querySelector('input'))?.focus();
   }
   async commit(fill) {
-    const params = this.params;
     await this.typedEdit; // Enter right after typing digits: their boxes first
-    if (fill && await fillAll(params, this.value(), message => showEditorError(this.eGui, message))) return;
-    const error = await validateEdit(params, this.value());
-    if (error) {
-      showEditorError(this.eGui, error);
-    } else {
-      params.stopEditing();
-    }
+    await commitEdit(this.params, this.eGui, this.value(), fill);
   }
   afterGuiAttached() {
     this.list.addEventListener('keydown', e => {
@@ -643,20 +635,19 @@ function reportPinned(api, dotnet) {
  *   firstRow: rough scroll position to restore (0 = top); the block containing it is loaded on demand.
  *   editable: whether the workspace may write (v2); the columns say whether they can be edited at all.
  *   headerHeight: with the line for C# names (WP-12), without the type line; null for the theme default.
- *   table: a table tab – header menu, Del, pinning and scroll position are reported to .NET. A query result only
- *     answers GetRows, OnCopy, OnCopyColumn (WP-57), OnCopyCells (WP-58) and OnCellContextMenu, and what the options below
- *     ask for.
- *   form: the grid reports its focus (OnFocused) and the form key (OnFormKey) – always for a table, for a query result since
- *     WP-56.
- *   headerMenu: a query result reports a right click on a column header too (OnHeaderContextMenu, SQL editor, WP-57).
- *     Whole columns can be marked (WP-58) where there is a header menu: they mean all rows, read again.
- *   pinning: a query result reports pinning by dragging too (OnPinnedChanged, WP-73) – its tab keeps the pins.
+ *   What the grid reports to .NET besides GetRows, OnCopy, OnCopyColumn, OnCopyCells, OnSelectionChanged and
+ *   OnCellContextMenu, each by its flag (GridOptions.ForTable/ForResult; review 3.76.0 structure, A1):
+ *   edit: keys that change rows (Del, Ctrl+D, paste, Ctrl+Enter into marks, undo/redo) – a table.
+ *   scrollReport: the first visible row after scrolling (OnScrolled).
+ *   sortReport: a header click that sorts (OnSortChanged) – .NET supersedes the old order's blocks still loading.
+ *   form: the focus (OnFocused) and the form key (OnFormKey, WP-56).
+ *   headerMenu: a right click on a column header (OnHeaderContextMenu, WP-57).
+ *   pinning: pinning by dragging (OnPinnedChanged, WP-73).
+ *   markColumns: whole columns can be marked (WP-58) – they mean all rows, read again.
  */
 export function create(elementId, dotnet, columns, options) {
   // texts: what the grid shows itself (header tooltips, the member list), in the UI language – JS holds no texts.
-  const { sorts, firstRow, editable, headerHeight, table, form, headerMenu, pinning, texts } = options;
-  const reportsForm = table || !!form;
-  const reportsPins = table || !!pinning;
+  const { sorts, firstRow, editable, headerHeight, edit, scrollReport, sortReport, form, headerMenu, pinning, markColumns, texts } = options;
   registerModules();
   destroy(elementId);
   let restoreRow = firstRow > 0 ? firstRow : null;
@@ -693,12 +684,12 @@ export function create(elementId, dotnet, columns, options) {
   let markAnchor = null; // the column a Ctrl+Shift+click on a header marks from
   let order = []; // the displayed columns when the marks were drawn
   let rect = null; // `cells` as rows and display positions (rectOf), for drawing
-  const marksColumns = table || !!headerMenu; // whole columns need a way to read all rows: a table, the SQL editor
+  const marksColumns = !!markColumns; // whole columns need a way to read all rows: a table, the SQL editor
 
   // Ctrl+Enter in a cell editor (WP-59): the marked cells or columns, or the selected rows, the edited cell lies in; null
   // if only the cell itself – the value is then an ordinary edit.
   editState.fillTargets = (node, colId) => {
-    if (!table || node.rowPinned || node.rowIndex == null) return null;
+    if (!edit || node.rowPinned || node.rowIndex == null) return null;
     const rows = selectedRows();
     const target = fillTargetOf(rect, marked, order, rows, node.rowIndex, colId);
     return target === 'marks' ? { marks: marksOf(), rows: [] } : target === 'rows' ? { marks: null, rows } : null;
@@ -769,7 +760,7 @@ export function create(elementId, dotnet, columns, options) {
   element.addEventListener('contextmenu', e => {
     e.preventDefault();
     const colId = e.target.closest?.('.ag-header-cell')?.getAttribute('col-id');
-    if (colId && (table || headerMenu)) {
+    if (colId && headerMenu) {
       dotnet.invokeMethodAsync('OnHeaderContextMenu', colId, e.clientX, e.clientY, window.innerWidth, window.innerHeight, marksOf()).catch(callFailed);
     }
   });
@@ -786,7 +777,7 @@ export function create(elementId, dotnet, columns, options) {
   // value from the text and says why it set nothing (GridEditing.PasteAsync). The browser raises paste on the focused
   // cell; a cell editor keeps its own. Nothing on a locked workspace, like Del and Ctrl+D.
   element.addEventListener('paste', e => {
-    if (!table || api.getEditingCells().length > 0 || !e.target.closest?.('.ag-cell')) return;
+    if (!edit || api.getEditingCells().length > 0 || !e.target.closest?.('.ag-cell')) return;
     const marks = marksOf();
     const cell = api.getFocusedCell();
     if (!marks && (!cell || cell.rowIndex == null)) return;
@@ -1141,7 +1132,7 @@ export function create(elementId, dotnet, columns, options) {
   // Del (not while editing): mark the selected rows for deletion – pending until written, can be reverted. .NET decides
   // between the focused new row and the selected loaded rows. On marked cells or columns: NULL (WP-59).
   function onDeleteKey(e) {
-    if (!table || e.key !== 'Delete' || e.ctrlKey || e.altKey || api.getEditingCells().length > 0) return false;
+    if (!edit || e.key !== 'Delete' || e.ctrlKey || e.altKey || api.getEditingCells().length > 0) return false;
     const marks = marksOf();
     if (marks) {
       e.preventDefault();
@@ -1160,7 +1151,7 @@ export function create(elementId, dotnet, columns, options) {
   // Ctrl+D on marked cells or columns (WP-59): the top row's values into the rows below, as in Excel. Without marks the key
   // does nothing here.
   function onFillDownKey(e) {
-    if (!table || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'd' || api.getEditingCells().length > 0) return false;
+    if (!edit || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'd' || api.getEditingCells().length > 0) return false;
     const marks = marksOf();
     if (!marks) return false;
     e.preventDefault();
@@ -1218,8 +1209,8 @@ export function create(elementId, dotnet, columns, options) {
   // Shift+click selects a range of rows; without this the browser would also mark text across the cells.
   element.addEventListener('mousedown', e => { if (e.shiftKey) e.preventDefault(); }, true);
 
-  // Double click starts editing. The WPF host passes the second mouse-down of a real double click twice, so the
-  // browser never raises dblclick (.claude/rules/ui.md) – AG Grid's own double-click editing would not react.
+  // Double click starts editing, read from the click's detail (.claude/rules/ui.md): the earlier composition host never
+  // raised dblclick; the HWND control does (ADR 0054), and the detail way works with both.
   element.addEventListener('click', e => {
     if (e.detail < 2 || api.getEditingCells().length > 0) return;
     const cell = e.target.closest?.('.ag-cell');
@@ -1247,7 +1238,7 @@ export function create(elementId, dotnet, columns, options) {
   // of the selected rows (WP-21). Only in the grid, not a global shortcut – the SQL and LINQ editors keep their keys.
   function onFormKey(e) {
     const formKey = localCombo('form');
-    if (!reportsForm || !formKey || comboOf(e) !== formKey || api.getEditingCells().length > 0) return false;
+    if (!form || !formKey || comboOf(e) !== formKey || api.getEditingCells().length > 0) return false;
     e.preventDefault();
     e.stopPropagation();
     const cell = api.getFocusedCell();
@@ -1259,7 +1250,7 @@ export function create(elementId, dotnet, columns, options) {
   // not while a cell is edited (the input's own undo) – the SQL and LINQ editors keep their keys; written changes are
   // taken back with ↶.
   function onEditHistoryKey(e) {
-    if (!table || api.getEditingCells().length > 0) return false;
+    if (!edit || api.getEditingCells().length > 0) return false;
     const combo = comboOf(e);
     const undo = combo !== null && combo === localCombo('undoEdit');
     if (!undo && (combo === null || combo !== localCombo('redoEdit'))) return false;
@@ -1288,7 +1279,7 @@ export function create(elementId, dotnet, columns, options) {
   // The form follows the focused cell; arrow keys move it fast, so only the last position within a moment is reported.
   let focusTimer = null;
   function reportFocus(e) {
-    if (!reportsForm || e.rowIndex == null) return;
+    if (!form || e.rowIndex == null) return;
     const newId = newIdOf(e.api, e);
     if (e.rowPinned && !newId) return;
     const colId = typeof e.column === 'string' ? e.column : e.column?.getColId?.() ?? null;
@@ -1386,7 +1377,7 @@ export function create(elementId, dotnet, columns, options) {
       pendingEdits.add(edit);
       edit.finally(() => pendingEdits.delete(edit));
     },
-    onBodyScrollEnd: () => { if (table) dotnet.invokeMethodAsync('OnScrolled', firstVisibleRow(api)).catch(callFailed); },
+    onBodyScrollEnd: () => { if (scrollReport) dotnet.invokeMethodAsync('OnScrolled', firstVisibleRow(api)).catch(callFailed); },
     onCellFocused,
     // A click without Shift sets where a Shift+↑ ↓ range starts (the selection itself is AG Grid's).
     onCellClicked: e => { if (!e.event?.shiftKey && !e.node.rowPinned) anchor = e.rowIndex; },
@@ -1396,7 +1387,7 @@ export function create(elementId, dotnet, columns, options) {
     onSortChanged: e => {
       span = null;
       clearCells();
-      if (!table) return;
+      if (!sortReport) return;
       const sortModel = e.api.getColumnState()
         .filter(s => s.sort)
         .sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0))
@@ -1407,12 +1398,12 @@ export function create(elementId, dotnet, columns, options) {
     // Pinned or reordered within the pinned area by dragging (changes from setPinned have source 'api'). Marked cells mean
     // other columns afterwards; marked columns get their outline anew.
     onColumnPinned: e => {
-      if (reportsPins && e.source?.startsWith('ui')) reportPinned(api, dotnet);
+      if (pinning && e.source?.startsWith('ui')) reportPinned(api, dotnet);
       clearMarksAfterMove();
     },
     onColumnMoved: e => {
       if (!e.finished) return;
-      if (reportsPins && e.source?.startsWith('ui') && e.column?.getPinned()) reportPinned(api, dotnet);
+      if (pinning && e.source?.startsWith('ui') && e.column?.getPinned()) reportPinned(api, dotnet);
       clearMarksAfterMove();
     },
     // The menu itself is a Blazor component; the grid only reports where the user right-clicked.

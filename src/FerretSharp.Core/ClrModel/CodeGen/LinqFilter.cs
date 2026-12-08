@@ -298,16 +298,19 @@ public static class LinqFilter
         /// <summary>Case-insensitive like the grid: <c>x.Name.ToUpper().Contains("MEIER")</c>.</summary>
         private CSharpValue Like(FilterCondition filter, string method) =>
             IsString
-                ? new CSharpValue($"{m}.ToUpper().{method}({CSharpCode.String(filter.Values[0].ToUpperInvariant())})")
+                ? new CSharpValue($"{Padded(filter)}.ToUpper().{method}({CSharpCode.String(filter.Values[0].ToUpperInvariant())})")
                 : CSharpValue.Fails(TextFormat.Format(ClrModelText.OperatorStringOnly, OperatorLabels.Label(filter.Op), TablePresentation.ClrTypeText(property)));
+
+        /// <summary>The member, without the blank padding of a CHAR where the grid's SQL trims it too (<c>RTRIM</c>, review 3.76.0 B4).</summary>
+        private string Padded(FilterCondition filter) => FilterSemantics.TrimsPadding(filter.Op, column) ? $"{m}.TrimEnd()" : m;
 
         private CSharpValue In(IReadOnlyList<string> texts)
         {
             if (ByDay && texts.Any(t => Date(t).DateOnly))
             {
-                var parts = texts.Select(t => Date(t) is { DateOnly: true } day
-                    ? $"({m} >= {DateLiteral(day)} && {m} < {DateLiteral(day.NextDay)})"
-                    : $"{m} == {Literal(t)}").ToList();
+                var parts = texts.Select(Date)
+                    .Select(date => DayCode(DateRange.Of(FilterOperator.Equals, date)!.Value, bound => DateLiteral(bound.Of(date, null)), parens: true))
+                    .ToList();
                 return new CSharpValue(parts.Count == 1 ? parts[0] : $"({string.Join(" || ", parts)})");
             }
 
@@ -333,31 +336,40 @@ public static class LinqFilter
             return new CSharpValue(positive ? m : $"!{m}");
         }
 
-        /// <summary>The same ranges as <see cref="QueryBuilder"/>: "= 1.10." covers 00:00 to before 2.10.</summary>
+        /// <summary>The same ranges as <see cref="QueryBuilder"/> (<see cref="DateRange"/>): "= 1.10." covers 00:00 to before 2.10.</summary>
         private CSharpValue DayCondition(FilterCondition filter)
         {
             var first = Date(filter.Values[0]);
-            if (!first.DateOnly && filter.Op != FilterOperator.Between)
-            {
-                return new CSharpValue(Compare(Symbol(filter.Op), filter.Values[0]));
-            }
-
-            var day = DateLiteral(first);
-            var next = DateLiteral(first.NextDay);
-            return new CSharpValue(filter.Op switch
-            {
-                FilterOperator.Equals => $"{m} >= {day} && {m} < {next}",
-                FilterOperator.NotEquals => $"({m} < {day} || {m} >= {next}{(property.Nullable ? $" || {m} == null" : "")})",
-                FilterOperator.Gt => $"{m} >= {next}",
-                FilterOperator.Gte => $"{m} >= {day}",
-                FilterOperator.Lt => $"{m} < {day}",
-                FilterOperator.Lte => $"{m} < {next}",
-                FilterOperator.Between => Date(filter.Values[1]) is { DateOnly: true } to
-                    ? $"{m} >= {Literal(filter.Values[0])} && {m} < {DateLiteral(to.NextDay)}"
-                    : $"{m} >= {Literal(filter.Values[0])} && {m} <= {Literal(filter.Values[1])}",
-                _ => throw new NoLiteralException(TextFormat.Format(ClrModelText.OperatorNotForDates, OperatorLabels.Label(filter.Op))),
-            });
+            var second = filter.Op == FilterOperator.Between ? Date(filter.Values[1]) : (FilterDate?)null;
+            var range = DateRange.Of(filter.Op, first, second) ?? throw NotForDates(filter.Op);
+            return new CSharpValue(DayCode(range, bound => DateLiteral(bound.Of(first, second)), parens: false));
         }
+
+        /// <summary>
+        /// The C# of a date range, as <see cref="QueryBuilder"/> writes its SQL; <paramref name="bound"/> writes a bound (a
+        /// literal, or a parameter's expression). <paramref name="parens"/> around a range of one day (inside an OR).
+        /// </summary>
+        private string DayCode(DateRange range, Func<DateBound, string> bound, bool parens)
+        {
+            string To() => bound(range.To!.Value);
+            var code = range.Comparison switch
+            {
+                DateComparison.Equal => CompareCode("==", bound(range.From)),
+                DateComparison.NotEqual => CompareCode("!=", bound(range.From)),
+                DateComparison.Greater => CompareCode(">", bound(range.From)),
+                DateComparison.GreaterOrEqual => CompareCode(">=", bound(range.From)),
+                DateComparison.Less => CompareCode("<", bound(range.From)),
+                DateComparison.LessOrEqual => CompareCode("<=", bound(range.From)),
+                DateComparison.Between => $"{m} >= {bound(range.From)} && {m} <= {To()}",
+                DateComparison.Within => $"{m} >= {bound(range.From)} && {m} < {To()}",
+                DateComparison.Outside => $"({m} < {bound(range.From)} || {m} >= {To()}{(property.Nullable ? $" || {m} == null" : "")})",
+                _ => throw new InvalidOperationException($"Unhandled comparison {range.Comparison}."),
+            };
+            return parens && range.Comparison == DateComparison.Within ? $"({code})" : code;
+        }
+
+        private static NoLiteralException NotForDates(FilterOperator op) =>
+            new(TextFormat.Format(ClrModelText.OperatorNotForDates, OperatorLabels.Label(op)));
 
         /// <summary>
         /// The condition with the value as a parameter (WP-69): <c>a.Datum &gt;= ab</c>, the same semantics as with the
@@ -391,7 +403,7 @@ public static class LinqFilter
 
                     var text = Declare(name, "string", CSharpCode.String(filter.Values[0]));
                     var method = filter.Op switch { FilterOperator.Contains => "Contains", FilterOperator.StartsWith => "StartsWith", _ => "EndsWith" };
-                    return new CSharpValue($"{m}.ToUpper().{method}({text}.ToUpper())");
+                    return new CSharpValue($"{Padded(filter)}.ToUpper().{method}({text}.ToUpper())");
                 case FilterOperator.In:
                     if (ByDay && filter.Values.Any(v => Date(v).DateOnly))
                     {
@@ -405,8 +417,8 @@ public static class LinqFilter
                 case FilterOperator.Between:
                     var from = Declare(name + "From", type, Literal(filter.Values[0]));
                     var to = Declare(name + "To", type, Literal(filter.Values[1]));
-                    return new CSharpValue(ByDay && Date(filter.Values[1]).DateOnly
-                        ? $"{m} >= {from} && {m} < {to}.Date.AddDays(1)"
+                    return new CSharpValue(ByDay
+                        ? DayCode(DateRange.Of(filter.Op, Date(filter.Values[0]), Date(filter.Values[1]))!.Value, bound => Expression(bound.Value == 0 ? from : to, bound), parens: false)
                         : $"{CompareCode(">=", from)} && {CompareCode("<=", to)}");
             }
 
@@ -423,19 +435,17 @@ public static class LinqFilter
                 return new CSharpValue(CompareCode(Symbol(filter.Op), value));
             }
 
-            var start = $"{value}.Date";
-            var next = $"{value}.Date.AddDays(1)";
-            return new CSharpValue(filter.Op switch
-            {
-                FilterOperator.Equals => $"{m} >= {start} && {m} < {next}",
-                FilterOperator.NotEquals => $"({m} < {start} || {m} >= {next}{(property.Nullable ? $" || {m} == null" : "")})",
-                FilterOperator.Gt => $"{m} >= {next}",
-                FilterOperator.Gte => $"{m} >= {start}",
-                FilterOperator.Lt => $"{m} < {start}",
-                FilterOperator.Lte => $"{m} < {next}",
-                _ => throw new NoLiteralException(TextFormat.Format(ClrModelText.OperatorNotForDates, OperatorLabels.Label(filter.Op))),
-            });
+            var range = DateRange.Of(filter.Op, Date(filter.Values[0])) ?? throw NotForDates(filter.Op);
+            return new CSharpValue(DayCode(range, bound => Expression(value, bound), parens: false));
         }
+
+        /// <summary>A bound as the expression of the parameter <paramref name="name"/>: the day of a value passed in is <c>p.Date</c>.</summary>
+        private static string Expression(string name, DateBound bound) => bound.Kind switch
+        {
+            DateBoundKind.Day => $"{name}.Date",
+            DateBoundKind.NextDay => $"{name}.Date.AddDays(1)",
+            _ => name,
+        };
 
         /// <summary><c>x.Wert &gt; 5</c>; strings through <c>string.Compare</c> (EF translates it to the plain comparison).</summary>
         private string Compare(string symbol, string text) => CompareCode(symbol, Literal(text));

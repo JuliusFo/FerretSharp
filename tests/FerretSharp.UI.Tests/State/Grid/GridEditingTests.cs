@@ -55,7 +55,7 @@ public sealed class GridEditingTests
         Assert.Equal("Zeile nicht geladen", Editing.Edit(5, null, 2, "x").Error);
 
         _grid.WriteRunning = true;
-        Assert.Equal("Änderungen werden gerade geschrieben – bearbeite weiter, sobald das fertig ist.", Editing.Edit(0, null, 2, "x").Error);
+        Assert.Equal("Änderungen dieses Workspaces werden gerade geschrieben oder committet – versuch es noch einmal, sobald das fertig ist.", Editing.Edit(0, null, 2, "x").Error);
 
         _grid.Changes = null;
         Assert.Equal("Diese Tabelle lässt sich hier nicht bearbeiten.", Editing.Edit(0, null, 2, "x").Error);
@@ -307,7 +307,7 @@ public sealed class GridEditingTests
         _grid.DuringRead = () => _grid.Changes = new ChangeTracker(Kunden); // a new structure, or locked again
         var replaced = await Editing.FillAsync(marks, CellFill.Value("X"));
 
-        Assert.StartsWith("Änderungen werden gerade geschrieben", writing.Error);
+        Assert.StartsWith("Änderungen dieses Workspaces werden gerade geschrieben", writing.Error);
         Assert.Equal("Zeile nicht geladen", replaced.Error);
         Assert.False(tracker!.HasChanges);
         Assert.False(_grid.Changes!.HasChanges);

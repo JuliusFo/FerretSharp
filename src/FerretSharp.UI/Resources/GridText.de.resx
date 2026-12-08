@@ -21,17 +21,11 @@
   <data name="Grid_TableNotEditable" xml:space="preserve">
     <value>Diese Tabelle lässt sich hier nicht bearbeiten.</value>
   </data>
-  <data name="Editing_Busy" xml:space="preserve">
-    <value>Änderungen dieses Workspaces werden gerade geschrieben oder committet – versuch es noch einmal, sobald das fertig ist.</value>
-  </data>
   <data name="Editing_ExportReading" xml:space="preserve">
     <value>Ein Export liest gerade über die Session dieses Workspaces ({0}) – abwarten oder ihn in der Statusleiste abbrechen.</value>
   </data>
   <data name="Editing_StatementRunning" xml:space="preserve">
     <value>Ein Statement dieses Workspaces läuft noch – erst abwarten oder abbrechen; es würde sonst ungesehen committet oder zurückgerollt.</value>
-  </data>
-  <data name="Grid_WriteRunning" xml:space="preserve">
-    <value>Änderungen werden gerade geschrieben – bearbeite weiter, sobald das fertig ist.</value>
   </data>
   <data name="Grid_RowNotLoaded" xml:space="preserve">
     <value>Die Zeile ist nicht mehr geladen – bitte neu laden{0}.</value>
@@ -1016,6 +1010,12 @@
   </data>
   <data name="Editing_CommitOutcomeUnknown" xml:space="preserve">
     <value>Die Verbindung brach während des Commits ab – ob er angekommen ist, ist offen. Die Änderungen stehen wieder als ausstehend da: Nach dem Neuverbinden erst prüfen, ob sie schon in der Datenbank sind, bevor du sie erneut schreibst (ein INSERT legte die Zeilen sonst doppelt an).</value>
+  </data>
+  <data name="Editing_RollbackAfterReset" xml:space="preserve">
+    <value>Die Session wurde während des Rollbacks aufgegeben: Die als ausstehend gezeigten Änderungen gehören zur neuen Session und bleiben. Verwirf sie noch einmal, wenn sie weg sollen.</value>
+  </data>
+  <data name="Editing_CommitAfterReset" xml:space="preserve">
+    <value>Der Commit der aufgegebenen Session kam doch noch zurück: Er ist durchgegangen. Die wieder als ausstehend gezeigten Änderungen stehen schon in der Datenbank – verwirf sie, statt sie erneut zu schreiben (ein INSERT legte die Zeilen sonst doppelt an).</value>
   </data>
   <data name="GridMenu_AllRowsGroup" xml:space="preserve">
     <value>Alle Zeilen des Filters{0}</value>

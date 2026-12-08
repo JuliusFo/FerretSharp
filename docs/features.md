@@ -301,7 +301,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Results know where their columns come from: C# names, enum members, names beside foreign keys and foreign-key jumps
   as in a table – also with the quoted aliases EF Core writes and through synonyms. Columns of a result can be pinned;
   the tab keeps them for every result it shows.
-- Sort the results of the SQL editor and the LINQ console by a click on a header.
+- Sort the results of the SQL editor and the LINQ console by a click on a header. Further rows load as you scroll;
+  a block that takes longer shows a panel with *Cancel*, as in a table.
 - Execution plans: estimated (`EXPLAIN PLAN`) or actual, with row counts from the real execution and misestimates flagged.
 
 <picture>

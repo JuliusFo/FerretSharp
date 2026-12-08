@@ -1,31 +1,24 @@
 @* Settings › Updates (WP-32): the version, when to check, and what the last check found (R6b: a section of its own). The
    page renders it anew whenever the update state changes. *@
 @using FerretSharp.Core.Settings
-@inject AppSettingsService Settings
 @inject UpdateState Updates
+@inherits SettingsSection
 
 <section class="settings-section">
     <h2>@SettingsViewText.Settings_Updates</h2>
-    <div class="settings-row @Filter.HideClass(SettingKey.Version)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_Version</span>
-            <span class="hint">
-                @(Updates.Phase == UpdatePhase.NotInstalled ? SettingsViewText.Settings_VersionNotInstalled : SettingsViewText.Settings_VersionInstalled)
-            </span>
-        </div>
-        <span class="settings-value">@CurrentVersion</span>
-    </div>
+    <SettingsRow Filter="Filter" Key="SettingKey.Version">
+        <Hint>@(Updates.Phase == UpdatePhase.NotInstalled ? SettingsViewText.Settings_VersionNotInstalled : SettingsViewText.Settings_VersionInstalled)</Hint>
+        <ChildContent>
+            <span class="settings-value">@CurrentVersion</span>
+        </ChildContent>
+    </SettingsRow>
     @if (Updates.Phase != UpdatePhase.NotInstalled)
     {
-        <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.CheckForUpdates" Label="@SettingsViewText.Settings_CheckForUpdates" Options="SettingsOptions.OnOff"
-                        Value="Settings.Current.CheckForUpdates" OnChange="on => UpdateAsync(s => s with { CheckForUpdates = on })">
-            <Hint>@SettingsViewText.Settings_CheckForUpdatesHint</Hint>
-        </SettingsChoice>
-        <SettingsChoice TValue="int" Filter="Filter" Key="SettingKey.UpdateCheckInterval" Label="@SettingsViewText.Settings_UpdateCheckInterval" Options="SettingsOptions.UpdateIntervals"
+        <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.CheckForUpdates" Options="SettingsOptions.OnOff"
+                        Value="Settings.Current.CheckForUpdates" OnChange="on => UpdateAsync(s => s with { CheckForUpdates = on })" />
+        <SettingsChoice TValue="int" Filter="Filter" Key="SettingKey.UpdateCheckInterval" Options="SettingsOptions.UpdateIntervals"
                         Value="Math.Max(Settings.Current.UpdateCheckHours, 0)" Disabled="!Settings.Current.CheckForUpdates"
-                        OnChange="hours => UpdateAsync(s => s with { UpdateCheckHours = hours })">
-            <Hint>@SettingsViewText.Settings_UpdateCheckIntervalHint</Hint>
-        </SettingsChoice>
+                        OnChange="hours => UpdateAsync(s => s with { UpdateCheckHours = hours })" />
         <div class="settings-note update-status @(Updates.Phase is UpdatePhase.DownloadFailed ? "error" : "") @Filter.HideClass(SettingKey.CheckForUpdates)">
             @switch (Updates.Phase)
             {
@@ -63,13 +56,5 @@
 </section>
 
 @code {
-    [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SettingsFilter Filter { get; set; } = null!;
-
     private static readonly string CurrentVersion = AppVersion.Current;
-
-    private Task UpdateAsync(Func<AppSettings, AppSettings> change) => Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(change, CancellationToken.None));
 }

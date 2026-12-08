@@ -4,17 +4,13 @@
 @using FerretSharp.Core.Settings
 @implements IDisposable
 @inject ConnectionGroups Groups
-@inject AppSettingsService Settings
 @inject ScriptLibrary Library
 @inject FerretSharp.Core.Connections.ConnectionManager Connections
+@inherits SettingsSection
 
 <section class="settings-section">
     <h2>@SettingsViewText.Settings_Scripts</h2>
-    <div class="settings-row @Filter.HideClass(SettingKey.ScriptsPersonal)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_ScriptsPersonal</span>
-            <span class="hint">@SettingsViewText.Settings_ScriptsPersonalHint</span>
-        </div>
+    <SettingsRow Filter="Filter" Key="SettingKey.ScriptsPersonal">
         <div class="settings-path">
             <input class="field mono" spellcheck="false" placeholder="@Library.DefaultPersonal" value="@Settings.Current.SqlScriptsPath"
                    @onchange="e => UpdateAsync(s => s with { SqlScriptsPath = PathInput.Normalize((string?)e.Value) })" aria-label="@SettingsViewText.Settings_ScriptsPersonal" />
@@ -23,27 +19,18 @@
                 <button class="btn ghost" @onclick="() => UpdateAsync(s => s with { SqlScriptsPath = null })">@SettingsViewText.Settings_DisplayColumnsReset</button>
             }
         </div>
-    </div>
+    </SettingsRow>
     @Check(ScriptRootKind.Personal, null, SettingKey.ScriptsPersonal)
 
-    <div class="settings-row @Filter.HideClass(SettingKey.ScriptsGeneral)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_ScriptsGeneral</span>
-            <span class="hint">@SettingsViewText.Settings_ScriptsGeneralHint</span>
-        </div>
+    <SettingsRow Filter="Filter" Key="SettingKey.ScriptsGeneral">
         <div class="settings-path">
             <input class="field mono" spellcheck="false" placeholder="@SettingsViewText.Settings_ScriptsNone" value="@Settings.Current.SqlScriptsGeneralPath"
                    @onchange="e => UpdateAsync(s => s with { SqlScriptsGeneralPath = PathInput.Normalize((string?)e.Value) })" aria-label="@SettingsViewText.Settings_ScriptsGeneral" />
         </div>
-    </div>
+    </SettingsRow>
     @Check(ScriptRootKind.General, null, SettingKey.ScriptsGeneral)
 
-    <div class="settings-row @Filter.HideClass(SettingKey.ScriptsGroups)">
-        <div class="settings-label">
-            <span>@SettingsViewText.Settings_ScriptsGroups</span>
-            <span class="hint">@SettingsViewText.Settings_ScriptsGroupsHint</span>
-        </div>
-    </div>
+    <SettingsRow Filter="Filter" Key="SettingKey.ScriptsGroups" />
     @{ var groups = AuditGroupTemplates.Of(Connections.Profiles, Settings.Current.SqlScriptsGroups, Groups.Order); }
     @if (groups.Count == 0)
     {
@@ -78,12 +65,6 @@
 </section>
 
 @code {
-    [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SettingsFilter Filter { get; set; } = null!;
-
     protected override void OnInitialized() => Library.Changed += OnLibraryChanged;
 
     private void OnLibraryChanged() => InvokeAsync(StateHasChanged);
@@ -109,8 +90,6 @@
 
     private Task SetGroupAsync(string group, string? path) =>
         UpdateAsync(s => s with { SqlScriptsGroups = AuditGroupTemplates.With(s.SqlScriptsGroups, group, path) });
-
-    private Task UpdateAsync(Func<AppSettings, AppSettings> change) => Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(change, CancellationToken.None));
 
     public void Dispose() => Library.Changed -= OnLibraryChanged;
 }

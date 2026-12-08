@@ -151,13 +151,14 @@
 @if (Lifecycle.ConfirmCommit is { } commitTabs)
 {
     var commitSummary = Editing.SummaryOf(commitTabs);
+    @* The connection of the workspace, which need not be the shown one (review 3.76.0 structure, B8). *@
     <ConfirmDialog Title="@ShellText.Dialogs_CommitProdTitle" ConfirmLabel="@ShellText.CommitButton" Danger="true"
                    OnConfirm="() => Lifecycle.CommitAsync(commitTabs, commitSummary.Actions)" OnCancel="Lifecycle.CancelConfirmation">
         <Fmt Text="@ShellText.Dialogs_CommitProdText">
             <Arg0><strong>@Lifecycle.WorkspaceName(commitTabs.WorkspaceId)</strong></Arg0>
             <Arg1>@commitSummary.Pending</Arg1>
             <Arg2>@commitSummary.Flushed</Arg2>
-            <Arg3><strong>@(Active.Profile is { } activeProfile ? ConnectionLabel.Of(activeProfile, Settings.Current) : null)</strong></Arg3>
+            <Arg3><strong>@(Hub.ScopeOf(commitTabs).Profile is { } commitProfile ? ConnectionLabel.Of(commitProfile, Settings.Current) : null)</strong></Arg3>
         </Fmt>
         @* WP-30: what exactly is committed. *@
         <OpenChangesList Workspace="commitTabs" Summary="commitSummary" Heading="@ShellText.Dialogs_CommitActions" />
@@ -222,7 +223,7 @@
                 <Fmt Text="@ShellText.Dialogs_CloseTabTypedValue"><Arg0><strong>@table.Table.DisplayName</strong></Arg0></Fmt>
                 break;
             case { Loss: CloseTabLoss.TableDraft }:
-                <Fmt Text="@ShellText.Dialogs_CloseTabTableDraft"><Arg0><strong>@(closing.Tab switch { NewTableTab draft => draft.Table.Name.Length > 0 ? draft.Table.Name : ShellText.TabBar_NewTable, TableTab table => table.Table.DisplayName, _ => "" })</strong></Arg0></Fmt>
+                <Fmt Text="@ShellText.Dialogs_CloseTabTableDraft"><Arg0><strong>@closing.Tab.Caption</strong></Arg0></Fmt>
                 break;
             case { Tab: ITitledTab titled }:
                 <Fmt Text="@ShellText.Dialogs_CloseTabEditorText"><Arg0><strong>@titled.Title</strong></Arg0></Fmt>

@@ -4,6 +4,8 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Components;
+using Microsoft.AspNetCore.Components;
 
 namespace FerretSharp.UI.State;
 
@@ -67,6 +69,24 @@ public sealed class FilterRowGroup
 public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTab(workspaceId, "grid-"), IFormTab, ISynonymTab
 {
     public TableSummary Table { get; } = table;
+
+    public override string Caption => Table.DisplayName;
+
+    internal override MarkupString Icon => TimeTravel is null ? Icons.For(Table.Kind) : Icons.TimeTravel;
+
+    public override bool Handles(TabCommand command) => command is TabCommand.ApplyFilters or TabCommand.Refresh or TabCommand.FindColumn;
+
+    /// <summary>
+    /// The table is gone from the browsed schema (review 3.40.0, A5). A table of another schema that no synonym reaches was
+    /// opened by name (an FK jump, <see cref="FkTargets.SummaryOf"/>) and is never in the cache – its tab stays, as does a tab
+    /// with pending or written changes: closing it lost them without a word. Its next load names the problem.
+    /// </summary>
+    public override bool IsVanished(SchemaCache schema) =>
+        schema.Find(Table.Ref) is null
+        && string.Equals(Table.Owner, schema.Owner, StringComparison.Ordinal)
+        && Changes is not { PendingCount: > 0 } and not { FlushedCount: > 0 };
+
+    public override (TableSummary? Table, PlSqlObjectSummary? Unit) ListedIn(SchemaCache schema) => (schema.Tables.FirstOrDefault(s => s.Ref == Table.Ref), null);
 
     /// <summary>
     /// The point the tab shows its table at (time travel, WP-78): read only, on the connection's read session, each statement
@@ -418,7 +438,36 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// Edits of this tab (v2); null while the table cannot be edited (read-only connection, view, no row key) or
     /// its structure is not loaded yet. Not saved with the workspace: uncommitted work is confirmed before leaving.
     /// </summary>
-    public ChangeTracker? Changes { get; set; }
+    public ChangeTracker? Changes { get; private set; }
+
+    /// <summary>
+    /// The tab's tracker for rows of <paramref name="details"/>: the one it has, or a new one with the gate of its workspace
+    /// (review 3.76.0 structure, A6: the tracker refuses edits while the workspace writes; before, it was made at seven places,
+    /// each its own way). Null if the tab holds a tracker for other columns – it addresses columns by position.
+    /// </summary>
+    public ChangeTracker? TrackerFor(TableDetails details, WriteGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+        if (Changes is null)
+        {
+            return Changes = new ChangeTracker(details, gate);
+        }
+
+        return SameColumns(Changes.Table, details) ? Changes : null;
+    }
+
+    /// <summary>Editing switched off (locked again after commit or rollback): a tracker without changes goes, there is nothing to keep.</summary>
+    public void DropEmptyTracker()
+    {
+        if (Changes is { HasChanges: false })
+        {
+            Changes = null;
+        }
+    }
+
+    /// <summary>A tracker made for another version of the table addresses columns by position: only the same columns in the same order do.</summary>
+    private static bool SameColumns(TableDetails tracked, TableDetails read) =>
+        tracked.Columns.Select(c => c.Name).SequenceEqual(read.Columns.Select(c => c.Name), StringComparer.Ordinal);
 
     /// <summary>A row to focus once the grid has loaded it (change overview, WP-30); not saved.</summary>
     public RowChange? FocusRequest { get; set; }

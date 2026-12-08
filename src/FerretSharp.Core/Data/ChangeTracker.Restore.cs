@@ -48,6 +48,7 @@ public sealed partial class ChangeTracker
     public RestoreResult Restore(IReadOnlyList<RestoreRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
+        Gate.ThrowIfHeld();
         if (RestoreUnavailable(Table, rows.Any(r => r.Status == DiffStatus.Deleted)) is { } why)
         {
             throw new Connections.RefusedException(why);
@@ -58,7 +59,7 @@ public sealed partial class ChangeTracker
         var (already, notRestorable) = (0, 0);
         foreach (var row in rows)
         {
-            if ((row.Now is { } now && _byKey.ContainsKey(now.Key)) || (row.Status == DiffStatus.Deleted && row.Then is { } gone && NewRowHas(gone)))
+            if ((row.Now is { } now && _rows.Find(now.Key) is not null) || (row.Status == DiffStatus.Deleted && row.Then is { } gone && NewRowHas(gone)))
             {
                 already++;
                 continue;
@@ -83,7 +84,7 @@ public sealed partial class ChangeTracker
                         }
                     }
 
-                    _newRows.Add(added);
+                    _rows.AddNew(added);
                     before.Add(RowState.Untouched(added));
                     changes.Add(added);
                     break;
@@ -114,14 +115,14 @@ public sealed partial class ChangeTracker
                     }
 
                     before.Add(RowState.Untouched(change));
-                    Keep(change);
+                    _rows.Keep(change);
                     changes.Add(change);
                     break;
 
                 case DiffStatus.Added when row.Now is { } current:
                     var deleted = new RowChange(current.Key, current.Values) { Deleted = ChangeStage.Pending };
                     before.Add(RowState.Untouched(deleted));
-                    Keep(deleted);
+                    _rows.Keep(deleted);
                     changes.Add(deleted);
                     break;
             }
@@ -188,6 +189,6 @@ public sealed partial class ChangeTracker
 
     /// <summary>A new row of the tab, not inserted yet, has the primary key of <paramref name="row"/> already: bringing it back would collide (ORA-00001).</summary>
     private bool NewRowHas(RowData row) =>
-        row.Key is RowKey.PrimaryKey key && _newRows.Any(n => !n.IsInserted
+        row.Key is RowKey.PrimaryKey key && _rows.NewRows.Any(n => !n.IsInserted
             && new RowKey.PrimaryKey([.. Table.PrimaryKey.Select(name => n.ValueOf(Table.IndexOf(name)))]).Equals(key));
 }

@@ -47,6 +47,34 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Review 3.76.0 structure, A6: the gate belongs to the workspace, not to a tracker – a tab the agent or a restore opens
+    /// while a commit runs gets a tracker that refuses as well (before, 17 callers checked this each themselves). Another
+    /// workspace edits on, and the tab edits once the commit is done.
+    /// </summary>
+    [Fact]
+    public async Task A_tracker_made_while_its_workspace_commits_refuses_edits_until_the_commit_is_done()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        await _app.WriteAsync(test);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _app.OnCommit = () => { reached.SetResult(); return held.Task; };
+        var commit = _app.Editing.CommitAsync(_app.WorkspaceOf(test));
+        await reached.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        var opened = new TableTab(test.Workspaces.Active!.Id, TestApp.Kunden).TrackerFor(_app.KundenDetails, _app.Editing.GateOf(test.Workspaces.Active!.Id))!;
+        var elsewhere = new TableTab(dev.Workspaces.Active!.Id, TestApp.Kunden).TrackerFor(_app.KundenDetails, _app.Editing.GateOf(dev.Workspaces.Active!.Id))!;
+
+        Assert.Equal(DataText.WorkspaceWriting, Assert.Throws<RefusedException>(() => opened.AddRow()).Message);
+        elsewhere.AddRow();
+        held.SetResult();
+        Assert.True(await commit);
+        opened.AddRow();
+        Assert.Single(opened.NewRows);
+    }
+
+    /// <summary>
     /// R4a: a rollback that failed with the connection left the grid writes marked as written; a later commit said
     /// "committed" for data Oracle had rolled back.
     /// </summary>
@@ -76,7 +104,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = _app.AddPendingWork(scope);
         Assert.True(await _app.Editing.FlushAsync(workspace));
-        workspace.Tabs.Remove(tab);
+        workspace.Remove(tab, remember: false);
         var committed = false;
         _app.OnCommit = () => { committed = true; return Task.CompletedTask; };
         _app.EndTransactions();
@@ -178,7 +206,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = _app.AddPendingWork(scope);
         Assert.True(await _app.Editing.FlushAsync(workspace));
-        workspace.Tabs.Remove(tab);
+        workspace.Remove(tab, remember: false);
 
         Assert.True(await _app.Editing.UndoLastAsync(workspace));
 
@@ -284,7 +312,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
         _app.OnExecute = () => { reached.SetResult(); return held.Task; };
@@ -321,7 +349,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         var written = await _app.WriteAsync(scope);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
@@ -397,7 +425,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Null(_app.Editing.RefusedByExport(_app.WorkspaceOf(dev).WorkspaceId));
 
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         var outcome = await _app.Lifecycle.Statements.WriteAsync(
             sql, new QuerySpec("UPDATE kunden SET name = 'x'", []), null, TestContext.Current.CancellationToken);
         Assert.Equal((true, null), (outcome.Refused, outcome.Written));
@@ -417,7 +445,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
 
-        var statement = _app.Editing.StatementRunning(workspace.WorkspaceId);
+        var statement = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Statement).Run!;
         Assert.True(_app.Editing.HoldsSession(workspace.WorkspaceId));
         Assert.False(_app.Editing.IsBusy(workspace.WorkspaceId)); // the grid may still edit
         Assert.False(_app.Editing.IsStuck(workspace.WorkspaceId));
@@ -429,7 +457,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(_app.Editing.IsStatementRunning(workspace.WorkspaceId));
 
         // The old statement ends late: it does not touch what runs on the new session.
-        var next = _app.Editing.StatementRunning(workspace.WorkspaceId);
+        var next = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Statement).Run!;
         statement.Dispose();
         Assert.True(_app.Editing.IsStatementRunning(workspace.WorkspaceId));
         next.Dispose();
@@ -473,8 +501,9 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     private (WorkspaceTabs Workspace, TableTab Tab) AddTab(ConnectionScope scope)
     {
         var workspace = _app.WorkspaceOf(scope);
-        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Changes = new ChangeTracker(Kunden) };
-        workspace.Tabs.Add(tab);
+        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        tab.TrackerFor(Kunden, _app.Editing.GateOf(workspace.WorkspaceId));
+        workspace.Add(tab);
         return (workspace, tab);
     }
 
@@ -512,7 +541,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var (workspace, tab) = AddTab(scope);
         tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
         Assert.True(await _app.Editing.FlushAsync(workspace));
-        workspace.Tabs.Remove(tab);
+        workspace.Remove(tab, remember: false);
         _app.OnCommit = () =>
         {
             _app.EndTransactions();
@@ -824,6 +853,100 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
     }
 
+    /// <summary>
+    /// Review 3.76.0 structure, B10: a redo that hung while its session was given up put its write back into the history – of
+    /// the new session, which never wrote it. ↷ offered it again on a transaction that does not hold it.
+    /// </summary>
+    [Fact]
+    public async Task A_redo_that_ends_after_its_session_was_given_up_leaves_nothing_in_the_new_history()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        var undone = Assert.Single(_app.Editing.SummaryOf(workspace).Undone);
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldFlush = () =>
+        {
+            reached.SetResult();
+            return held.Task;
+        };
+
+        var hanging = _app.Editing.RedoGridAsync(workspace, undone.Id);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace);
+        editor.HoldFlush = null;
+        held.SetResult();
+
+        Assert.False(await hanging);
+        Assert.Null(_app.Editing.History.Undone(workspace.WorkspaceId, undone.Id));
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
+    /// <summary>
+    /// Review 3.76.0 structure, B11: a commit that hung while its session was given up and came back after all cleared every
+    /// tab's changes – also those edited on the new session. It says the commit went through and clears nothing; as an error
+    /// that stays, not a notice that goes by (R12 review, 3).
+    /// </summary>
+    [Fact]
+    public async Task A_commit_that_comes_back_after_its_session_was_given_up_clears_nothing_edited_since()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _app.OnCommit = () =>
+        {
+            reached.SetResult();
+            return held.Task;
+        };
+
+        var hanging = _app.Editing.CommitAsync(workspace);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace); // the written change is pending again
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz"); // edited on the new session
+        held.SetResult();
+
+        Assert.False(await hanging);
+        Assert.Equal((2, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_CommitAfterReset, _app.Shell.ErrorDetails?.Message);
+    }
+
+    /// <summary>
+    /// B11, R12 review 3: a rollback that hung while its session was given up keeps what is pending now (it belongs to the new
+    /// session) – and says why, instead of leaving "Rollback" without a word.
+    /// </summary>
+    [Fact]
+    public async Task A_rollback_that_comes_back_after_its_session_was_given_up_keeps_the_pending_changes_and_says_so()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldRollback = () =>
+        {
+            reached.SetResult();
+            return held.Task;
+        };
+
+        var hanging = _app.Editing.RollbackAsync(workspace);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace); // the written change is pending again
+        held.SetResult();
+
+        Assert.False(await hanging);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_RollbackAfterReset, _app.Shell.Notice?.Text);
+    }
+
     /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>
     [Fact]
     public async Task A_row_redone_and_edited_again_does_not_block_the_redo_of_another_write()
@@ -918,7 +1041,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         editor.FailFlush = operations => Locked(operations[0]);
 
         Assert.False(await _app.Editing.RedoGridAsync(workspace, undone.Id));
-        Assert.Equal(undone.Id, _app.Editing.Problem?.RedoOf);
+        Assert.Equal(undone.Id, _app.Editing.Problem?.Attempt.RedoOf);
         editor.FailFlush = null;
         await _app.Editing.ResolveAsync(ProblemChoice.Retry);
 
@@ -928,7 +1051,10 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Equal((1, 0), (other.Changes.PendingCount, other.Changes.FlushedCount));
     }
 
-    /// <summary>R4b: closing a workspace from the workspace bar left what the editing kept of it until the connection closed.</summary>
+    /// <summary>
+    /// R4b: closing a workspace from the workspace bar left what the editing kept of it until the connection closed; R12
+    /// review, 8: its trackers' gate stayed until the app ended.
+    /// </summary>
     [Fact]
     public async Task Closing_a_workspace_forgets_its_write_history()
     {
@@ -940,6 +1066,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         tab.Changes.DiscardPending(); // nothing left to lose, but the write taken back is still known
         ((FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None)).End(); // nor a transaction
         Assert.True(_app.Editing.History.Knows(workspace.WorkspaceId));
+        var gate = _app.Editing.GateOf(workspace.WorkspaceId);
         await scope.Workspaces.CreateAsync();
         _app.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, scope.Active.Schema!);
 
@@ -948,6 +1075,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Null(_app.Lifecycle.PendingLeave);
         Assert.False(scope.Workspaces.Find(workspace.WorkspaceId)!.IsOpen);
         Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
+        Assert.NotSame(gate, _app.Editing.GateOf(workspace.WorkspaceId)); // a new one: the old was let go
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();

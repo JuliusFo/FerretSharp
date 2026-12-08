@@ -1,4 +1,5 @@
 using FerretSharp.Core.Audit;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
@@ -458,10 +459,43 @@ public sealed class AuditTemplateTests
     {
         var error = Assert.Throws<AuditTemplateException>(() => AuditTemplates.Parse(text));
 
-        Assert.Contains(new AuditTemplateError(line, message), error.Errors);
+        Assert.Contains(new LineError(line, message), error.Errors);
     }
 
-    private const string WithColumns = "-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @columns\nA_ID NUMBER NOT NULL\nA_TRANS CHAR(1)\nA_NOTE CLOB\n-- @base-columns nullable\n";
+    [Fact]
+    public void Errors_name_the_line_the_editor_shows_at_every_line_break()
+    {
+        // Review 3.76.0 structure, A21: audit templates split only at CR and LF, scripts (and the editor) also at NEL, LS, FF, PS.
+        const string lines = "-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {end}\nEND;";
+        var odd = new[] { "\u0085", "\u2028", "\f", "\u2029", "\r", "\r\n" };
+        var parts = lines.Split('\n');
+        var text = parts[0] + string.Concat(parts.Skip(1).Select((p, i) => odd[i] + p));
+
+        var expected = Assert.Throws<AuditTemplateException>(() => AuditTemplates.Parse(lines));
+        var error = Assert.Throws<AuditTemplateException>(() => AuditTemplates.Parse(text));
+
+        Assert.Equal(expected.Errors, error.Errors);
+        Assert.Equal(6, Assert.Single(error.Errors).Line);
+    }
+
+    /// <summary>
+    /// R12 review, 4: since A21 the trigger's lines were joined with LF again – an LS or FF in a literal of the trigger became a
+    /// line feed. They stay as written, also at the end of a line (review, 12); an error after one still names the line the
+    /// editor shows.
+    /// </summary>
+    [Fact]
+    public void Odd_line_breaks_in_the_trigger_stay_as_written()
+    {
+        const string head = "-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\n";
+
+        var sql = AuditTemplates.Parse(head + "BEGIN\n  x := 'a\u2028b\fc\u2028\nd\f  \ne';\nEND;").TriggerFor(Kunde, KundeColumns).Sql;
+        var error = Assert.Throws<AuditTemplateException>(() => AuditTemplates.Parse(head + "BEGIN\n  x := 'a\u2028b';\n  {end}\nEND;"));
+
+        Assert.Contains("'a\u2028b\fc\u2028\nd\f\ne'", sql, StringComparison.Ordinal);
+        Assert.Equal(8, Assert.Single(error.Errors).Line);
+    }
+
+    private const string WithColumns ="-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @columns\nA_ID NUMBER NOT NULL\nA_TRANS CHAR(1)\nA_NOTE CLOB\n-- @base-columns nullable\n";
 
     [Fact]
     public void Version_order_and_action_name_own_columns()
@@ -520,7 +554,7 @@ public sealed class AuditTemplateTests
     {
         var error = Assert.Throws<AuditTemplateException>(() => AuditTemplates.Parse(text));
 
-        Assert.Contains(new AuditTemplateError(line, message), error.Errors);
+        Assert.Contains(new LineError(line, message), error.Errors);
     }
 
     [Fact]

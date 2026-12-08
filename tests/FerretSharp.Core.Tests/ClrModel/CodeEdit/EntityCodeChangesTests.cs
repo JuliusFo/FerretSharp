@@ -248,19 +248,22 @@ public sealed class EntityCodeChangesTests
     /// <summary>
     /// Review WP-104, M2 and K2: an int that no longer holds the column becomes a long – its HasPrecision was removed and its
     /// number replaced, overlapping, and nothing was written; a store type of the same base type gets its new number, with
-    /// no "by hand" note. Second pass, K-a: an int that becomes a decimal kept its old HasPrecision, unnamed.
+    /// no "by hand" note. Second pass, K-a: an int that becomes a decimal kept its old HasPrecision, unnamed. A NULL change on
+    /// top is written with the new type, not as a second "?" (review 3.76.0 structure, A13).
     /// </summary>
     [Theory]
     [InlineData(".HasPrecision(9)", 12, "long", "")]
     [InlineData(".HasColumnType(\"NUMBER(9)\")", 12, "long", ".HasColumnType(\"NUMBER(12)\")")]
     [InlineData(".HasPrecision(9)", 20, "decimal", ".HasPrecision(20)")]
-    public async Task An_int_that_no_longer_holds_the_column_keeps_only_what_its_new_type_takes_with_the_new_number(string configured, int precision, string type, string expected)
+    [InlineData(".HasPrecision(9)", 12, "long?", "", true)]
+    public async Task An_int_that_no_longer_holds_the_column_keeps_only_what_its_new_type_takes_with_the_new_number(
+        string configured, int precision, string type, string expected, bool nullable = false)
     {
         var kunden = Kunden with { Columns = [.. Kunden.Columns.Select(c => c.Name == "KUNDE_ID" ? c with { Precision = 9 } : c)] }; // an int
         var mapping = await MappingAsync(kunden: kunden.Columns);
         var configurations = Configurations.Replace("        b.ToTable(\"KUNDEN\");\n", $"        b.ToTable(\"KUNDEN\");\n        b.Property(k => k.KundeId){configured};\n", StringComparison.Ordinal);
         var draft = TableDraft.Of(kunden);
-        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "KUNDE_ID" ? c with { Column = c.Column with { Precision = precision } } : c)] };
+        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "KUNDE_ID" ? c with { Column = c.Column with { Precision = precision, Nullable = nullable } } : c)] };
 
         var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(kunden, draft), Scan(configurations: configurations));
 
@@ -301,6 +304,23 @@ public sealed class EntityCodeChangesTests
         var written = plan.Files.Any(f => f.Relative.EndsWith("Configurations.cs", StringComparison.Ordinal)) ? TextOf(plan, "Configurations.cs") : configurations;
         Assert.Contains($"k.{property}).{expected ?? configured};", written, StringComparison.Ordinal);
         Assert.Equal(named, plan.Notes.Any(n => n.StartsWith($"{property}: Der Speichertyp in ", StringComparison.Ordinal)));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith($"{property}: Das Projekt konfiguriert keine ", StringComparison.Ordinal)); // the store type configures it
+    }
+
+    /// <summary>A new length nothing in the code configures is named, not added (WP-41: adjust what is there, add nothing).</summary>
+    [Fact]
+    public async Task A_length_nothing_configures_is_named()
+    {
+        var mapping = await MappingAsync();
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "NAME" ? c with { Column = c.Column with { Length = 150 } } : c)] };
+        var entity = Entity.Replace("[MaxLength(100)]", "", StringComparison.Ordinal);
+        var configurations = Configurations.Replace(".HasMaxLength(100)", "", StringComparison.Ordinal);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(entity, configurations));
+
+        Assert.Empty(plan.Files);
+        Assert.Contains(plan.Notes, n => n.StartsWith("Name: Das Projekt konfiguriert keine Länge", StringComparison.Ordinal));
     }
 
     /// <summary>Review WP-41, K11: a precision without scale got no scale, and a member sharing its line went with a dropped one.</summary>

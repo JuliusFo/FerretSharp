@@ -50,13 +50,18 @@ public sealed class AgentScriptToolsTests : IDisposable
         File.WriteAllText(path, text);
     }
 
-    private async Task OpenAsync(AgentAccess access = AgentAccess.Data, ConnectionKind? kind = null, string? hidden = null)
+    private async Task OpenAsync(AgentAccess access = AgentAccess.Data, ConnectionKind? kind = null, string? hidden = null, TableDetails? table = null)
     {
         var service = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default);
         _library = new ScriptLibrary(service, Personal, watch: false);
         await _library.RefreshAsync(Ct);
         var reader = Substitute.For<ISchemaReader>();
-        reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns(table is null ? [] : [table.Table]);
+        if (table is not null)
+        {
+            reader.GetDetailsAsync(table.Table, Arg.Any<CancellationToken>()).Returns(table);
+        }
+
         reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
         reader.GetPlSqlObjectsAsync(Owner, Arg.Any<CancellationToken>()).Returns([]);
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
@@ -118,11 +123,17 @@ public sealed class AgentScriptToolsTests : IDisposable
         Assert.DoesNotContain(_folder.Path, refused.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Review 3.76.0 structure, A3 (B3): text compared with an NVARCHAR2 column binds nationally, as in the editor.</summary>
     [Fact]
     public async Task A_script_runs_with_the_agent_s_values_as_binds_and_a_list_expanded()
     {
         Write("Orders/Open.sql", "-- @param id number\n-- @param states text list\nSELECT * FROM orders WHERE id = :id AND state IN (:states);");
-        await OpenAsync(kind: ConnectionKind.Prod);
+        var orders = new TableSummary(Owner, "ORDERS", TableKind.Table);
+        await OpenAsync(kind: ConnectionKind.Prod, table: new TableDetails(orders,
+            [
+                new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1),
+                new ColumnInfo("STATE", "NVARCHAR2", 20, true, null, null, true, false, null, 2),
+            ], ["ID"], [], false));
 
         await Box.RunScriptAsync("erp", "personal:orders/open.sql",
             new Dictionary<string, IReadOnlyList<string?>> { [":ID"] = ["7"], ["states"] = ["A", "B' OR 1=1 --"] }, 10, Ct);
@@ -131,6 +142,7 @@ public sealed class AgentScriptToolsTests : IDisposable
         Assert.DoesNotContain("1=1", query.Sql, StringComparison.Ordinal);
         Assert.DoesNotContain(";", query.Sql, StringComparison.Ordinal);
         Assert.Equal([7m, "A", "B' OR 1=1 --"], query.Parameters.Select(p => p.Value));
+        Assert.Equal([OracleTypeHint.Number, OracleTypeHint.NVarchar2, OracleTypeHint.NVarchar2], query.Parameters.Select(p => p.Type));
         Assert.Equal(11, _rows.Take);
     }
 

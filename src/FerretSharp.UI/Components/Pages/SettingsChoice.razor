@@ -2,15 +2,8 @@
    eleven copies of this). *@
 @typeparam TValue
 
-<div class="settings-row @Filter.HideClass(Key)">
-    <div class="settings-label">
-        <span>@Label</span>
-        @if (Hint is not null)
-        {
-            <span class="hint">@Hint</span>
-        }
-    </div>
-    <div class="segmented" role="radiogroup" aria-label="@Label">
+<SettingsRow Filter="Filter" Key="Key" Hint="Hint">
+    <div class="segmented" role="radiogroup" aria-label="@SettingsCatalog.Of(Key).Label">
         @foreach (var (value, label) in Options)
         {
             var option = value;
@@ -19,7 +12,7 @@
                     disabled="@Disabled" @onclick="() => OnChange.InvokeAsync(option)">@label</button>
         }
     </div>
-</div>
+</SettingsRow>
 
 @code {
     [Parameter, EditorRequired]
@@ -28,9 +21,7 @@
     [Parameter, EditorRequired]
     public SettingKey Key { get; set; }
 
-    [Parameter, EditorRequired]
-    public string Label { get; set; } = "";
-
+    /// <summary>The hint as markup (code in it); without it the catalog's text (<see cref="SettingsRow"/>).</summary>
     [Parameter]
     public RenderFragment? Hint { get; set; }
 

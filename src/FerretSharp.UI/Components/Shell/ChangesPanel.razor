@@ -219,9 +219,9 @@
             return;
         }
 
-        if (Editing.IsBusy(tab.WorkspaceId))
+        if (Editing.GateOf(tab.WorkspaceId).IsHeld)
         {
-            Shell.Notify(GridText.Grid_WriteRunning); // a write in progress keeps its changes (review 3.31.0, A3)
+            Shell.Notify(DataText.WorkspaceWriting); // a write in progress keeps its changes (review 3.31.0, A3)
             return;
         }
 

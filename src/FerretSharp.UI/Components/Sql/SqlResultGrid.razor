@@ -11,9 +11,11 @@
 @using FerretSharp.Core.Query
 @using FerretSharp.Core.Schema
 @using FerretSharp.Core.Workspaces
-@inherits FerretComponent
+@inherits GridBase
 @implements IAsyncDisposable
 @implements IFormGrid
+@implements IFocusGrid
+@implements IFormHost
 @implements ISelectionGrid
 @implements IDisplayNamesGrid
 @inject IJSRuntime JS
@@ -24,10 +26,17 @@
 <div class="grid-split result-split">
     <div class="grid-host">
         <div id="@_id" class="ag-host"></div>
+        @if (Bridge.Loads.Shown is { } load)
+        {
+            @* A later block read again by the database (review 3.76.0 structure, B2): as slow as the query, so it can be cancelled. *@
+            <div class="grid-loading">
+                <RunProgress @key="load" WorkspaceId="WorkspaceId" Title="@GridText.Load_Running" Started="load.Started" OnCancel="Bridge.Loads.Cancel" />
+            </div>
+        }
     </div>
     @if (FormShown && FormTab is { } formTab)
     {
-        <ResultFormPanel @ref="_form" Tab="formTab" Grid="this" WorkspaceId="WorkspaceId" OnClose="CloseFormAsync" />
+        <ResultFormPanel @ref="_form" Tab="formTab" Grid="this" WorkspaceId="WorkspaceId" OnClose="FormActions.CloseAsync" />
     }
 </div>
 
@@ -36,7 +45,7 @@
     <ResultMenu Request="menu" Result="AsTable()" Sources="_presentation.Sources" ExportColumns="_presentation.ExportColumns(Names)"
                 ExportColumnsToSave="() => _presentation.ExportColumns(Names.Copy())" WorkspaceId="WorkspaceId" InsertTarget="InsertTarget"
                 ExportName="@ExportName" AllRows="@(ExportsAllRows ? AllRowsOf() : null)" OnClose="() => _menu = null"
-                OffersForm="@(FormTab is not null)" OnOpenForm="() => OpenFormAsync(menu.RowIndex, menu.Column)" OnCompare="Compare"
+                OffersForm="@(FormTab is not null)" OnOpenForm="() => FormActions.OpenAsync(menu.RowIndex, menu.Column)" OnCompare="FormActions.Compare"
                 OffersPin="@(PinTab is not null)" Pinned="IsPinned(menu.Column)" OnTogglePin="TogglePinAsync" />
 }
 
@@ -48,10 +57,10 @@
                       OnTogglePin="TogglePinAsync" />
 }
 
-@if (_compare is { } compare)
+@if (FormActions.Compared is { } compare)
 {
     <RowCompareDialog Title="@ExportName" Presentation="_presentation" Order="@DisplayOrder" Rows="compare.Rows" Missing="compare.Missing" Note="@GridText.Compare_FooterNoteResult"
-                      OnClose="() => _compare = null" OnShow="ShowComparedRowAsync" />
+                      OnClose="FormActions.CloseComparison" OnShow="FormActions.ShowComparedAsync" />
 }
 
 @code {
@@ -77,16 +86,11 @@
     public const int PageSize = 500;
 
     private readonly string _id = "sqlgrid-" + Guid.NewGuid().ToString("N");
-    private readonly RowBlocks _blocks = new();
-    private GridBridge _grid = null!;
     private IReadOnlyList<SqlColumn> _columns = [];
     private SqlPage? _firstPage;
 
     /// <summary>The order the headers ask for, and whether the rows for it are known in memory.</summary>
     private ResultOrder _order = new(new QuerySpec("", []), []);
-
-    [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
 
     [Parameter, EditorRequired]
     public Guid WorkspaceId { get; set; }
@@ -95,9 +99,15 @@
     [Parameter, EditorRequired]
     public QuerySpec Query { get; set; } = null!;
 
-    /// <summary>After every page or failure.</summary>
+    /// <summary>After every page or failure: <see cref="Status"/> changed.</summary>
     [Parameter]
-    public EventCallback<SqlGridStatus> OnStatus { get; set; }
+    public EventCallback OnStatusChanged { get; set; }
+
+    /// <summary>
+    /// Loading, rows, time and the failure of a later page, for the footer; null before the first report. It belongs to the
+    /// grid (review 3.76.0 structure, A16): a copy in the view was reset while the grid stayed, the footer stayed empty (B15).
+    /// </summary>
+    public SqlGridStatus? Status { get; private set; }
 
     /// <summary>
     /// The first <see cref="PageSize"/> rows, already read (SQL editor: when the statement ran); null = read them here.
@@ -150,16 +160,14 @@
 
     /// <summary>Ctrl+F: the form's field search if the focus is in the form; false otherwise (the editor searches).</summary>
     public Task<bool> FindInFormAsync() => _form?.FindInFormAsync() ?? Task.FromResult(false);
-    private RowCompareRequest? _compare;
 
-    /// <summary>The cell with the focus (click, arrow keys, the form's ▲ ▼); null before any.</summary>
-    public GridCell? Focused { get; private set; }
+    /// <summary>Alt+Enter, "Open form", the comparison and the form's ✕ – opening also selects the row (question 7).</summary>
+    private GridFormActions FormActions => field ??= new(Shell, this, selectsRow: true);
 
-    /// <summary>The focused cell moved: the form follows.</summary>
-    public event Action? FocusChanged;
+    protected override ILogger Log => Logger;
 
-    /// <summary>Rows were loaded or the columns relabelled: the form may show its row now.</summary>
-    public event Action? RowsChanged;
+    /// <summary>A result has no new rows: a row index below 0 is no cell.</summary>
+    protected override GridCell? FocusedCell(int rowIndex, string? newId, int? column) => rowIndex < 0 ? null : new GridCell(rowIndex, null, column);
 
     /// <summary>How the result is shown (also in the form and the comparison).</summary>
     public SqlResultPresentation Presentation => _presentation;
@@ -186,7 +194,7 @@
 
     protected override void OnInitialized()
     {
-        _grid = new GridBridge(JS, _id, DotNetObjectReference.Create(this));
+        Bridge = new GridBridge(JS, _id, DotNetObjectReference.Create(this));
         Presentations.HeaderChanged += OnHeaderChanged;
         DisplayColumns.Changed += OnDisplayColumnsChanged;
         _displayVersion = DisplayColumns.Version;
@@ -199,13 +207,13 @@
     private void OnHeaderChanged() => Fire(async () =>
     {
         var header = Presentations.Header;
-        if (_disposed || !_grid.IsCreated || header == _header)
+        if (_disposed || !Bridge.IsCreated || header == _header)
         {
             return;
         }
 
         _header = header;
-        await _grid.CallAsync("updateColumns", GridColumns(_presentation), _presentation.HeaderHeight(header), true);
+        await Bridge.CallAsync("updateColumns", GridColumns(_presentation), _presentation.HeaderHeight(header), true);
     });
 
     /// <summary>The columns for grid.js, with the headers that sort now and the columns with names.</summary>
@@ -214,7 +222,7 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // Replaced while grid.js loaded: the query need not run at all.
-        if (firstRender && await _grid.LoadAsync())
+        if (firstRender && await Bridge.LoadAsync())
         {
             await StartAsync();
         }
@@ -226,10 +234,10 @@
         // A menu still open belongs to the result before: its row and column indexes would point into the new one.
         _menu = null;
         _columnMenu = null;
-        _blocks.Clear();
+        Blocks.Clear();
         _rowsLoaded = 0;
         _allLoaded = false;
-        await Status(new SqlGridStatus(true, 0, false, null, null, null));
+        await ReportAsync(new SqlGridStatus(true, 0, false, null, null, null));
         if (Held is { } held)
         {
             _columns = held.Columns;
@@ -245,11 +253,12 @@
             else
             {
                 var query = Query;
+                var token = _cts.Token; // closing the result stops the query (review 3.76.0 structure, B2)
                 var result = await Shell.RunDbAsync(Logger, Active, async () =>
-                    await Workspaces.ReadSqlAsync(WorkspaceId, query, 0, PageSize, CancellationToken.None));
+                    await Workspaces.ReadSqlAsync(WorkspaceId, query, 0, PageSize, token), token);
                 if (result.Value is not { } first)
                 {
-                    await Status(new SqlGridStatus(false, 0, false, null, null, result.Error));
+                    await ReportAsync(new SqlGridStatus(false, 0, false, null, null, result.Error));
                     return;
                 }
 
@@ -272,8 +281,8 @@
         _header = Presentations.Header;
         var pinned = Pins;
         var columns = GridColumns(_presentation);
-        await _grid.CreateAsync(ResultPinning.DisplayOrder(pinned, ColumnNames()).Select(i => columns[i] with { Pinned = ResultPinning.IsPinned(pinned, ColumnNames(), i) }).ToList(),
-            new GridOptions([], 0, Editable: false, _presentation.HeaderHeight(_header), Table: false) { Form = true, HeaderMenu = ExportsAllRows, Pinning = PinTab is not null });
+        await Bridge.CreateAsync(ResultPinning.DisplayOrder(pinned, ColumnNames()).Select(i => columns[i] with { Pinned = ResultPinning.IsPinned(pinned, ColumnNames(), i) }).ToList(),
+            GridOptions.ForResult(_presentation.HeaderHeight(_header), headerMenu: ExportsAllRows, pinning: PinTab is not null));
         OnHeaderChanged(); // header lines that came while the grid was created (R4a)
         if (!traced.IsCompletedSuccessfully)
         {
@@ -313,12 +322,12 @@
         }
 
         _presentation = presentation;
-        if (await _grid.CallAsync("updateColumns", GridColumns(presentation), presentation.HeaderHeight(_header)))
+        if (await Bridge.CallAsync("updateColumns", GridColumns(presentation), presentation.HeaderHeight(_header)))
         {
             await RedrawAsync(_ => true);
         }
 
-        RowsChanged?.Invoke();
+        RaiseRowsChanged();
         await DisplayNamesOf.PlanAsync(); // the sources are known only now
     }
 
@@ -342,7 +351,7 @@
     /// <summary>The display columns file or the setting changed: which columns get names.</summary>
     private void OnDisplayColumnsChanged() => Fire(async () =>
     {
-        if (_disposed || !_grid.IsCreated || DisplayColumns.Version == _displayVersion)
+        if (_disposed || !Bridge.IsCreated || DisplayColumns.Version == _displayVersion)
         {
             return;
         }
@@ -368,16 +377,16 @@
         return planned.Value ?? [];
     }
 
-    bool IDisplayNamesGrid.IsAlive => !_disposed && _grid.IsCreated;
+    bool IDisplayNamesGrid.IsAlive => !_disposed && Bridge.IsCreated;
 
-    IEnumerable<IReadOnlyList<object?>> IDisplayNamesGrid.HeldRows() => _blocks.All().Select(r => r.Row.Values);
+    IEnumerable<IReadOnlyList<object?>> IDisplayNamesGrid.HeldRows() => Blocks.All().Select(r => r.Row.Values);
 
     /// <summary>Columns with names are laid out for them (left-aligned, wider); the rows are redrawn from the held values.</summary>
     async Task IDisplayNamesGrid.RelabelAsync()
     {
-        if (!_disposed && _grid.IsCreated)
+        if (!_disposed && Bridge.IsCreated)
         {
-            await _grid.CallAsync("updateColumns", GridColumns(_presentation), _presentation.HeaderHeight(_header), true);
+            await Bridge.CallAsync("updateColumns", GridColumns(_presentation), _presentation.HeaderHeight(_header), true);
         }
     }
 
@@ -393,14 +402,11 @@
     private async Task RedrawAsync(Func<IReadOnlyList<object?>, bool> touches)
     {
         var (presentation, names) = (_presentation, Names);
-        var updates = _blocks.All()
-            .Where(r => touches(r.Row.Values))
-            .Select(r => new GridRowUpdate(r.Index, presentation.Row(r.Row.Values, names)))
-            .ToList();
+        var updates = GridRedraw.Where(Blocks, r => touches(r.Values), r => presentation.Row(r.Values, names));
         if (updates.Count > 0)
         {
-            await _grid.CallAsync("updateRows", updates);
-            RowsChanged?.Invoke();
+            await Bridge.CallAsync("updateRows", updates);
+            RaiseRowsChanged();
         }
     }
 
@@ -426,8 +432,8 @@
 
         tab.ResultPins = ResultPinning.Toggle(tab.ResultPins, ColumnNames(), column);
         Shell.MarkDirty();
-        RowsChanged?.Invoke(); // the form follows the order
-        await _grid.CallAsync("setPinned", ResultPinning.Pinned(tab.ResultPins, ColumnNames()).Select(GridColumn.IdOf).ToList());
+        RaiseRowsChanged(); // the form follows the order
+        await Bridge.CallAsync("setPinned", ResultPinning.Pinned(tab.ResultPins, ColumnNames()).Select(GridColumn.IdOf).ToList());
     }
 
     /// <summary>
@@ -441,35 +447,35 @@
         {
             tab.ResultPins = ResultPinning.FromGrid(tab.ResultPins, ColumnNames(), colIds.Select(GridColumn.IndexOf).Where(i => i < _columns.Count));
             Shell.MarkDirty();
-            RowsChanged?.Invoke();
+            RaiseRowsChanged();
             var kept = ResultPinning.Pinned(tab.ResultPins, ColumnNames());
             if (kept.Count < colIds.Length)
             {
-                Fire(() => _grid.CallAsync("setPinned", kept.Select(GridColumn.IdOf).ToList()));
+                Fire(() => Bridge.CallAsync("setPinned", kept.Select(GridColumn.IdOf).ToList()));
             }
         }
     });
 
     /// <summary>A grid already replaced reports nothing: its status would overwrite the one of the grid shown now.</summary>
-    private Task Status(SqlGridStatus status) => _disposed ? Task.CompletedTask : OnStatus.InvokeAsync(status);
-
-    /// <summary>Review 3.40.0, A29: a failure of the presentation went back to grid.js – an empty grid, nothing in the log.</summary>
-    [JSInvokable]
-    public Task<GridPage> GetRows(int startRow, int endRow, GridSort[] sortModel) =>
-        GuardAsync(() => GetRowsCoreAsync(startRow, endRow, ResultOrder.Of(sortModel)), GridPage.Failure);
-
-    private async Task<GridPage> GetRowsCoreAsync(int startRow, int endRow, IReadOnlyList<ResultSort> sorts)
+    private Task ReportAsync(SqlGridStatus status)
     {
-        if (startRow < 0)
+        if (_disposed)
         {
-            Logger.LogWarning("Result grid asked for rows from {StartRow}: answered without a query", startRow);
-            return GridPage.BeforeFirstRow;
+            return Task.CompletedTask;
         }
+
+        Status = status;
+        return OnStatusChanged.InvokeAsync();
+    }
+
+    protected override async Task<GridPage> GetRowsCoreAsync(int startRow, int endRow, GridSort[] sortModel)
+    {
+        var sorts = ResultOrder.Of(sortModel);
 
         if (_order.Apply(sorts))
         {
             // Another order: the kept blocks hold other rows at these indexes, and the first page is the query's own.
-            _blocks.Clear();
+            Blocks.Clear();
             _firstPage = null;
             _rowsLoaded = 0;
             _allLoaded = false;
@@ -488,30 +494,42 @@
         }
         else
         {
+            // Read like a table's block (review 3.76.0 structure, B2): shown with "Cancel" when slow, superseded by another
+            // order and by closing – it holds the workspace's session, a table's F5 there waited behind it.
             var query = _order.Query;
+            var load = Bridge.Loads.Start(firstPage: startRow == 0, PageLoads.SortKey(sortModel));
+            Fire(() => ShowLoadAsync(load));
+            var token = load.Token;
             var result = await Shell.RunDbAsync(Logger, Active, async () =>
-                await Workspaces.ReadSqlAsync(WorkspaceId, query, startRow, endRow - startRow, CancellationToken.None));
+                await Workspaces.ReadSqlAsync(WorkspaceId, query, startRow, endRow - startRow, token), token);
+            var cancelledByUser = load.CancelledByUser;
+            if (!Bridge.Loads.End(load))
+            {
+                return GridPage.Failure; // superseded: grid.js has dropped the block, its rows are stale
+            }
+
+            StateHasChanged(); // the loading panel goes
             if (result.Value is not { } read)
             {
-                await Status(new SqlGridStatus(false, _rowsLoaded, false, null, null, result.Error));
+                await ReportAsync(new SqlGridStatus(false, _rowsLoaded, false, null, null, result.Error) { Cancelled = cancelledByUser });
                 return GridPage.Failure;
             }
 
             page = read;
         }
 
-        _blocks.Keep(startRow, page.Rows.Select(values => new RowData(RowKey.None.Instance, values)).ToList());
+        Blocks.Keep(startRow, page.Rows.Select(values => new RowData(RowKey.None.Instance, values)).ToList());
         _rowsLoaded = Math.Max(_rowsLoaded, startRow + page.Rows.Count);
         _allLoaded |= page.IsLastPage;
         (_dataAsOf, _snapshotMoved) = Snapshots.Next(startRow, _dataAsOf, _snapshotMoved, page.DataAsOf);
-        await Status(new SqlGridStatus(false, _rowsLoaded, page.IsLastPage, page.Elapsed, _dataAsOf, null, _snapshotMoved));
+        await ReportAsync(new SqlGridStatus(false, _rowsLoaded, page.IsLastPage, page.Elapsed, _dataAsOf, null, _snapshotMoved));
         var (presentation, names) = (_presentation, Names);
         var rows = page.Rows.Select(values => presentation.Row(values, names)).ToList();
         DisplayNamesOf.Queue(page.Rows); // names come after the block, the rows are redrawn then
-        RowsChanged?.Invoke();
+        RaiseRowsChanged();
         if (_allLoaded && _order.Sorts.Count == 0 && LoadedRows() is { } all && _order.Loaded(all))
         {
-            Fire(() => _grid.CallAsync("updateColumns", GridColumns(_presentation), _presentation.HeaderHeight(_header), true));
+            Fire(() => Bridge.CallAsync("updateColumns", GridColumns(_presentation), _presentation.HeaderHeight(_header), true));
         }
 
         return new GridPage(rows, page.IsLastPage ? startRow + page.Rows.Count : -1);
@@ -521,12 +539,12 @@
     private async Task<GridPage> FromMemoryAsync(IReadOnlyList<RowData> ordered, int startRow, int endRow)
     {
         var block = ordered.Skip(startRow).Take(endRow - startRow).ToList();
-        _blocks.Keep(startRow, block);
+        Blocks.Keep(startRow, block);
         _rowsLoaded = ordered.Count;
         _allLoaded = true;
 
         // Held rows that are not the whole result (WP-81): the footer says "≥", the rows say no more.
-        await Status(new SqlGridStatus(false, _rowsLoaded, Held?.Complete ?? true, null, _dataAsOf, null, _snapshotMoved));
+        await ReportAsync(new SqlGridStatus(false, _rowsLoaded, Held?.Complete ?? true, null, _dataAsOf, null, _snapshotMoved));
         var (presentation, names) = (_presentation, Names);
         var rows = block.Select(r => presentation.Row(r.Values, names)).ToList();
         if (Held is not null)
@@ -534,7 +552,7 @@
             DisplayNamesOf.Queue([.. block.Select(r => r.Values)]); // a new grid: its names were never looked up
         }
 
-        RowsChanged?.Invoke();
+        RaiseRowsChanged();
         return new GridPage(rows, ordered.Count);
     }
 
@@ -551,7 +569,7 @@
             return null;
         }
 
-        var kept = _blocks.All();
+        var kept = Blocks.All();
         return kept.Count() == _rowsLoaded ? [.. kept.OrderBy(r => r.Index).Select(r => r.Row)] : null;
     }
 
@@ -564,12 +582,12 @@
     {
         if (selectedRows.Length > 1)
         {
-            await ExportActions.CopyRowsAsync(Shell, _grid, AsTable(), selectedRows.Order().Select(_blocks.At).ToList());
+            await ExportActions.CopyRowsAsync(Shell, Bridge, AsTable(), selectedRows.Order().Select(Blocks.At).ToList());
         }
-        else if (_blocks.At(rowIndex) is { } row)
+        else if (Blocks.At(rowIndex) is { } row)
         {
             var column = GridColumn.IndexOf(colId);
-            await ExportActions.CopyCellAsync(Shell, _grid, _columns[column].Column, row.Values[column]);
+            await ExportActions.CopyCellAsync(Shell, Bridge, _columns[column].Column, row.Values[column]);
         }
     });
 
@@ -583,8 +601,8 @@
             return;
         }
 
-        var rows = (selectedRows.Length > 0 ? selectedRows.Order().ToArray() : [rowIndex]).Select(_blocks.At).ToList();
-        await ColumnValueCopies.CopyRowsAsync(Shell, text => _grid.CopyTextAsync(Shell, text), PresentedColumn(column), _columns[column].Name,
+        var rows = (selectedRows.Length > 0 ? selectedRows.Order().ToArray() : [rowIndex]).Select(Blocks.At).ToList();
+        await ColumnValueCopies.CopyRowsAsync(Shell, text => Bridge.CopyTextAsync(Shell, text), PresentedColumn(column), _columns[column].Name,
             ColumnValuesFormat.Lines, rows.OfType<RowData>().ToList(), rows.Count(r => r is null));
     });
 
@@ -636,7 +654,7 @@
             return null;
         }
 
-        return HeldRows.Of(_columns, _order.All, Held?.Complete ?? true, _blocks.At, _rowsLoaded, _allLoaded, _firstPage ?? FirstPage,
+        return HeldRows.Of(_columns, _order.All, Held?.Complete ?? true, Blocks.At, _rowsLoaded, _allLoaded, _firstPage ?? FirstPage,
             _dataAsOf, _snapshotMoved, max);
     }
 
@@ -672,14 +690,14 @@
     private Task OnCellContextMenuCoreAsync(
         int rowIndex, string colId, int[] selectedRows, GridMarks? marks, double x, double y, double viewportWidth, double viewportHeight)
     {
-        if (_blocks.At(rowIndex) is not { } row)
+        if (Blocks.At(rowIndex) is not { } row)
         {
             return Task.CompletedTask;
         }
 
         var column = GridColumn.IndexOf(colId);
         var indexes = selectedRows.Contains(rowIndex) ? selectedRows.Order().ToArray() : [rowIndex];
-        var selected = indexes.Select(_blocks.At).OfType<RowData>().ToList();
+        var selected = indexes.Select(Blocks.At).OfType<RowData>().ToList();
         _menu = new GridContextMenuRequest(row, column, _presentation.Present(column, row.Values[column]).Text,
             selected, indexes.Length - selected.Count, x, y, viewportWidth, viewportHeight, indexes, rowIndex, marks is null ? null : MenuOf(marks));
         return InvokeAsync(StateHasChanged);
@@ -703,14 +721,11 @@
     /// </summary>
     private MarkedCells Marked => new(
         PresentedColumn,
-        _blocks.At,
+        Blocks.At,
         ReadRowsAsync,
         ExportsAllRows ? AllValuesOf : null,
         _ => 0,
         WorkspaceId);
-
-    /// <summary>Cancels reads of a marked range's rows when the result goes away (review of R8, like FerretGrid); never disposed.</summary>
-    private readonly CancellationTokenSource _closing = new();
 
     /// <summary>
     /// Rows of a marked range that are not loaded: from the rows sorted in memory, else the query read for them like a
@@ -724,7 +739,7 @@
         }
 
         var query = _order.Query;
-        using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Closing.Token);
         var token = reading.Token;
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
             await Workspaces.ReadSqlAsync(WorkspaceId, query, start, count, token), token);
@@ -732,60 +747,22 @@
     }
 
     /// <summary>Marks a whole column (the header menu's "Select column").</summary>
-    private Task MarkColumnAsync(int column) => _grid.CallAsync("markColumn", GridColumn.IdOf(column));
+    private Task MarkColumnAsync(int column) => Bridge.CallAsync("markColumn", GridColumn.IdOf(column));
 
-    /// <summary>Copies marked cells or columns (Ctrl+C, the cell menu).</summary>
-    private Task CopyMarksAsync(GridMarks marks, MarksCopy kind) =>
-        CellCopies.CopyAsync(Shell, text => _grid.CopyTextAsync(Shell, text), Clipboard, Logger, Active, Marked, marks, kind);
-
-    /// <summary>Ctrl+C on marked cells or columns (WP-58); <paramref name="header"/> copies them as a table.</summary>
-    [JSInvokable]
-    public Task OnCopyCells(GridMarks marks, bool header) => GuardAsync(() => CopyMarksAsync(marks, header ? MarksCopy.Table : MarksCopy.Cells));
-
-    /// <summary>The focused cell moved (grid.js reports the last position after a short pause).</summary>
-    [JSInvokable]
-    public void OnFocused(int rowIndex, string? newId, string? colId) => Guard(() =>
-    {
-        Focused = rowIndex < 0 ? null : new GridCell(rowIndex, null, colId is not null && colId.StartsWith('c') ? GridColumn.IndexOf(colId) : null);
-        FocusChanged?.Invoke();
-    });
-
-    public GridSelection Selection { get; private set; } = GridSelection.None;
-
-    public event Action? SelectionChanged;
-
-    /// <summary>
-    /// The selection or the marked cells changed (grid.js reports the last state after a short pause); the footer shows it.
-    /// </summary>
-    [JSInvokable]
-    public void OnSelectionChanged(int count, bool toEnd, int markedRows, int markedColumns, bool wholeColumns) => Guard(() =>
-    {
-        Selection = new GridSelection(count, toEnd, markedRows, markedColumns, wholeColumns);
-        SelectionChanged?.Invoke();
-    });
+    protected override Task CopyMarksAsync(GridMarks marks, MarksCopy kind) =>
+        CellCopies.CopyAsync(Shell, text => Bridge.CopyTextAsync(Shell, text), Clipboard, Logger, Active, Marked, marks, kind);
 
     /// <summary>Alt+Enter in the grid: several selected rows are compared, otherwise the form opens or closes (as in a table, WP-21).</summary>
     [JSInvokable]
     public Task OnFormKey(int rowIndex, string? newId, int[] selectedRows) => GuardAsync(async () =>
     {
-        if (selectedRows.Length > 1)
-        {
-            Compare(selectedRows.Order().ToList());
-            await InvokeAsync(StateHasChanged);
-        }
-        else if (FormShown)
-        {
-            await CloseFormAsync();
-        }
-        else if (FormTab is { } tab)
-        {
-            await SetFormOpenAsync(tab, true);
-        }
+        await FormActions.KeyAsync(selectedRows.Order().ToList());
+        await InvokeAsync(StateHasChanged); // a comparison opens
     });
 
     public FormRow? RowOf(GridCell cell) => cell.IsNew ? null : RowAt(cell.RowIndex);
 
-    public FormRow? RowAt(int rowIndex) => _blocks.At(rowIndex) is { } row ? new FormRow(row, null) : null;
+    public FormRow? RowAt(int rowIndex) => Blocks.At(rowIndex) is { } row ? new FormRow(row, null) : null;
 
     public int? RowCount => _allLoaded ? _rowsLoaded : null;
 
@@ -799,11 +776,11 @@
     public Task FocusRowAsync(GridCell cell, bool keepFocus, bool select = false)
     {
         Focused = cell;
-        return _grid.CallAsync("focusRow", cell.RowIndex, cell.Column is { } column ? GridColumn.IdOf(column) : null, false, keepFocus, select);
+        return Bridge.CallAsync("focusRow", cell.RowIndex, cell.Column is { } column ? GridColumn.IdOf(column) : null, false, keepFocus, select);
     }
 
     /// <summary>The form's copy button: the whole value, with the notes of Ctrl+C.</summary>
-    public Task CopyValueAsync(ColumnInfo column, object? value) => ExportActions.CopyCellAsync(Shell, _grid, column, value);
+    public Task CopyValueAsync(ColumnInfo column, object? value) => ExportActions.CopyCellAsync(Shell, Bridge, column, value);
 
     /// <summary>
     /// The form of this result is in the dock (WP-92): the dock shows the form and this grid's tab is the active one – the
@@ -811,7 +788,13 @@
     /// </summary>
     private bool FormShown => FormTab is not null && Shell.Dock == DockPanel.Form && ReferenceEquals(Shell.ActiveTab, FormTab);
 
-    private async Task SetFormOpenAsync(IFormTab tab, bool open)
+    bool IFormHost.HasForm => FormTab is not null;
+
+    bool IFormHost.FormShown => FormShown;
+
+    IFocusGrid IFormHost.Grid => this;
+
+    async Task IFormHost.SetFormOpenAsync(bool open)
     {
         if (open)
         {
@@ -826,52 +809,6 @@
         await OnFormChanged.InvokeAsync();
     }
 
-    /// <summary>The context menu or a compared row's heading: the form on that row.</summary>
-    private async Task OpenFormAsync(int rowIndex, int? column)
-    {
-        if (FormTab is not { } tab)
-        {
-            return;
-        }
-
-        if (!FormShown)
-        {
-            await SetFormOpenAsync(tab, true);
-        }
-
-        await FocusRowAsync(new GridCell(rowIndex, null, column), keepFocus: false, select: true);
-    }
-
-    /// <summary>The form's ✕ (or Alt+Enter in it): closed, the keyboard back in the grid.</summary>
-    private async Task CloseFormAsync()
-    {
-        if (FormTab is not { } tab)
-        {
-            return;
-        }
-
-        await SetFormOpenAsync(tab, false);
-        await FocusRowAsync(Focused ?? new GridCell(0, null, null), keepFocus: false);
-    }
-
-    /// <summary>The selected rows side by side; rows no longer loaded are counted, not compared.</summary>
-    private void Compare(IReadOnlyList<int> selected)
-    {
-        var (request, refusal) = RowCompareRequest.Of(selected, RowAt);
-        if (refusal is not null)
-        {
-            Shell.Notify(refusal);
-        }
-
-        _compare = request;
-    }
-
-    private Task ShowComparedRowAsync(int rowIndex)
-    {
-        _compare = null;
-        return OpenFormAsync(rowIndex, null);
-    }
-
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
@@ -882,9 +819,9 @@
             await _displayNames.DisposeAsync(); // a running lookup stops; queued ones are not run
         }
 
-        CancelOffThread.Run(_closing);
+        CancelOffThread.Run(Closing);
         await _cts.CancelAsync();
         _cts.Dispose();
-        await _grid.DisposeAsync();
+        await Bridge.DisposeAsync();
     }
 }

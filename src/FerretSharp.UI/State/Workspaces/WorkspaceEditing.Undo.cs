@@ -26,14 +26,14 @@ public sealed partial class WorkspaceEditing
     /// "undone").
     /// </summary>
     /// <param name="newest">The newest action the user saw; refused if another one was written meanwhile.</param>
-    public Task<bool> UndoToAsync(WorkspaceTabs workspace, Guid actionId, Guid newest) => RunAsync(workspace, async () =>
+    public Task<bool> UndoToAsync(WorkspaceTabs workspace, Guid actionId, Guid newest) => RunAsync(workspace, async run =>
     {
         var id = workspace.WorkspaceId;
         var editor = await WorkspacesOf(id).GetEditorAsync(id, CancellationToken.None);
         var undone = await editor.UndoToAsync(actionId, newest, CancellationToken.None);
-        if (undone.Count == 0)
+        if (undone.Count == 0 || run.Stale)
         {
-            return false;
+            return false; // stale: the session was given up meanwhile, its writes are pending again already (review 3.76.0 structure, A7)
         }
 
         KeepRedoable(id);
@@ -100,7 +100,7 @@ public sealed partial class WorkspaceEditing
     /// after the user confirmed.
     /// </summary>
     /// <param name="expected">The write the user chose to redo; refused if it is no longer the next one.</param>
-    public Task<bool> RedoGridAsync(WorkspaceTabs workspace, Guid expected) => RunAsync(workspace, async () =>
+    public Task<bool> RedoGridAsync(WorkspaceTabs workspace, Guid expected) => RunAsync(workspace, async run =>
     {
         var id = workspace.WorkspaceId;
         if (RedoBlocker(workspace) is { } blocker)
@@ -120,14 +120,15 @@ public sealed partial class WorkspaceEditing
             var editor = await WorkspacesOf(id).GetEditorAsync(id, CancellationToken.None);
             var tracker = undone.Tab.Changes!;
             var options = new FlushOptions(settings.Current.LockWaitSeconds, Overwrites(id), RedoOf: next.Id);
-            redone = await FlushTabAsync(workspace, editor, undone.Tab, tracker.PendingOperations(undone.Batch), options, duringCommit: false);
+            redone = await FlushTabAsync(workspace, editor, undone.Tab, tracker.PendingOperations(undone.Batch), options, WriteAttempt.Redo(id, next.Id), run);
         }
         finally
         {
-            if (!redone)
+            if (!redone && !run.Stale)
             {
                 // Still taken back: the problem dialog decides – or, after an error that is no write problem (a database
-                // error, a lost connection), ↷ offers it again instead of saying "tab closed" (WP-85).
+                // error, a lost connection), ↷ offers it again instead of saying "tab closed" (WP-85). Not once the session
+                // was given up: its history is gone, and the write would wait in the new one's (review 3.76.0 structure, B10).
                 History.RedoStopped(id, undone);
             }
         }
@@ -150,7 +151,7 @@ public sealed partial class WorkspaceEditing
     public async Task<WriteAction?> RedoStatementAsync(WorkspaceTabs workspace, Guid expected)
     {
         WriteAction? again = null;
-        await RunAsync(workspace, async () =>
+        await RunAsync(workspace, async _ =>
         {
             var id = workspace.WorkspaceId;
             var editor = await WorkspacesOf(id).GetEditorAsync(id, CancellationToken.None);
@@ -171,7 +172,7 @@ public sealed partial class WorkspaceEditing
     public async Task<WriteAction?> CopyAsync(WorkspaceTabs workspace, CopyWrite copy, CancellationToken cancellationToken = default)
     {
         WriteAction? done = null;
-        await RunAsync(workspace, async () =>
+        await RunAsync(workspace, async _ =>
         {
             var id = workspace.WorkspaceId;
             done = await WorkspacesOf(id).CopyAsync(id, copy, cancellationToken);

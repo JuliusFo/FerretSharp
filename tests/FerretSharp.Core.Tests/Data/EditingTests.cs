@@ -159,8 +159,8 @@ public class EditingTests
         var table = new TableDetails(new TableSummary("APP", "ZEITEN", TableKind.Table), [Col("ID", "NUMBER", nullable: false), Tz, Ltz], ["ID"], [], false);
         Assert.Null(OracleTypeMapper.NotEditableReason(table, Tz));
         Assert.Null(OracleTypeMapper.NotEditableReason(table, Ltz));
-        Assert.Equal(OracleTypeHint.TimeStampTZ, OracleTypeMapper.BindType(Tz));
-        Assert.Equal(OracleTypeHint.TimeStampLTZ, OracleTypeMapper.BindType(Ltz));
+        Assert.Equal(OracleTypeHint.TimeStampTZ, OracleTypes.BindTypeOf(Tz.DataType));
+        Assert.Equal(OracleTypeHint.TimeStampLTZ, OracleTypes.BindTypeOf(Ltz.DataType));
 
         // LOCAL TIME ZONE is a time in the session's time zone, without offset.
         Assert.Equal(new DateTime(2026, 10, 8, 12, 0, 0, 500), OracleTypeMapper.Parse(Ltz, "08.10.2026 12:00:00,5").Value);
@@ -220,9 +220,9 @@ public class EditingTests
     [Fact]
     public void Bind_types_follow_the_column()
     {
-        Assert.Equal(OracleTypeHint.Char, OracleTypeMapper.BindType(C("KZ")));
-        Assert.Equal(OracleTypeHint.TimeStamp, OracleTypeMapper.BindType(C("TS")));
-        Assert.Equal(OracleTypeHint.NVarchar2, OracleTypeMapper.BindType(Col("N", "NVARCHAR2", 5)));
+        Assert.Equal(OracleTypeHint.Char, OracleTypes.BindTypeOf(C("KZ").DataType));
+        Assert.Equal(OracleTypeHint.TimeStamp, OracleTypes.BindTypeOf(C("TS").DataType));
+        Assert.Equal(OracleTypeHint.NVarchar2, OracleTypes.BindTypeOf(Col("N", "NVARCHAR2", 5).DataType));
     }
 
     // ---------- ChangeTracker ----------
@@ -587,9 +587,9 @@ public class EditingTests
         Assert.Contains("erwartet Bytes", OracleTypeMapper.CheckContent(Bild, "text").Error);
         Assert.Contains("NOT NULL", OracleTypeMapper.CheckContent(Col("PFLICHT", "CLOB", nullable: false), null).Error);
 
-        Assert.Equal(OracleTypeHint.Clob, OracleTypeMapper.BindType(C("NOTIZ")));
-        Assert.Equal(OracleTypeHint.NClob, OracleTypeMapper.BindType(Col("N", "NCLOB")));
-        Assert.Equal(OracleTypeHint.Blob, OracleTypeMapper.BindType(Bild));
+        Assert.Equal(OracleTypeHint.Clob, OracleTypes.BindTypeOf(C("NOTIZ").DataType));
+        Assert.Equal(OracleTypeHint.NClob, OracleTypes.BindTypeOf(Col("N", "NCLOB").DataType));
+        Assert.Equal(OracleTypeHint.Blob, OracleTypes.BindTypeOf(Bild.DataType));
     }
 
     [Fact]

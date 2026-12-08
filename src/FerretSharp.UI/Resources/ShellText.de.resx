@@ -1263,9 +1263,6 @@
   <data name="TimePoint_SetStart" xml:space="preserve">
     <value>Startpunkt setzen</value>
   </data>
-  <data name="Restore_Busy" xml:space="preserve">
-    <value>Der Workspace schreibt oder committet gerade – warte, bis er fertig ist.</value>
-  </data>
   <data name="Restore_RowMovement" xml:space="preserve">
     <value>Diese Tabelle erlaubt Row Movement und wird über die ROWID verglichen: eine verschobene Zeile erscheint als gelöscht und neu, sie zurückzuholen verdoppelte sie. Nimm die Haken bei den gelöschten Zeilen heraus.</value>
   </data>
@@ -1448,9 +1445,6 @@
   </data>
   <data name="AgentProposal_Gone" xml:space="preserve">
     <value>Der Workspace des Vorschlags ist nicht mehr offen: Nichts hat sich geändert.</value>
-  </data>
-  <data name="AgentProposal_Busy" xml:space="preserve">
-    <value>Der Workspace schreibt gerade.</value>
   </data>
   <data name="AgentProposal_HasPending" xml:space="preserve">
     <value>Der Workspace hat eigene ausstehende Änderungen; erst schreiben oder verwerfen.</value>

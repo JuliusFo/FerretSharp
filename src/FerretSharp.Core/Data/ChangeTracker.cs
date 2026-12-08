@@ -280,10 +280,16 @@ public sealed record EditResult(RowChange? Change, string? Error)
 /// row key, so the changes survive reloading (F5, filters) and are laid over the fresh rows again. The pending edits keep a
 /// history (WP-30): <see cref="UndoEdit"/>/<see cref="RedoEdit"/> step through it cell by cell; a write ends it.
 /// </summary>
-public sealed partial class ChangeTracker(TableDetails table)
+public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = null)
 {
-    private readonly Dictionary<RowKey, RowChange> _byKey = [];
-    private readonly List<RowChange> _newRows = [];
+    /// <summary>
+    /// Held while the workspace writes: edits by the user are refused with one text (review 3.76.0 structure, A6); what the
+    /// write itself does (<see cref="MarkFlushed"/>, <see cref="UndoFlush"/>, <see cref="Adopt"/>, <see cref="Clear"/>,
+    /// <see cref="ForgetFlushed"/>) stays open.
+    /// </summary>
+    public WriteGate Gate { get; } = gate ?? WriteGate.Open;
+
+    private readonly RowIndex _rows = new();
     private readonly EditHistory _edits = new();
 
     /// <summary>
@@ -292,21 +298,12 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// </summary>
     private readonly Dictionary<RowChange, RowState> _asUndone = [];
 
-    /// <summary>
-    /// Written changes whose key another written row took (a deleted row's key, inserted again or changed to): they stay
-    /// counted and come back under their key when that write is taken back (review of `small-pk-edit`, 5).
-    /// </summary>
-    private readonly List<RowChange> _displaced = [];
-
-    /// <summary>Keys rows moved away from by a written change of their primary key, with the change that moved (<see cref="KeyNow"/>).</summary>
-    private readonly Dictionary<RowKey, RowChange> _movedFrom = [];
-
     public TableDetails Table { get; } = table;
 
     /// <summary>New rows that are not inserted yet, in the order they were added.</summary>
-    public IReadOnlyList<RowChange> NewRows => _newRows.Where(r => !r.IsInserted).ToList();
+    public IReadOnlyList<RowChange> NewRows => _rows.NewRows.Where(r => !r.IsInserted).ToList();
 
-    public IEnumerable<RowChange> Changes => _byKey.Values.Concat(_displaced).Concat(_newRows.Where(r => !r.IsInserted));
+    public IEnumerable<RowChange> Changes => _rows.All;
 
     public int PendingCount => Changes.Count(c => c.HasPending);
 
@@ -319,7 +316,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     public int PendingIn(IReadOnlyCollection<int> columns) => Changes.Count(c =>
         c.Deleted == ChangeStage.Pending || (c.IsNew && !c.IsInserted && c.Deleted is null) || c.PendingColumns.Any(columns.Contains));
 
-    public bool HasChanges => _byKey.Count > 0 || _newRows.Count > 0;
+    public bool HasChanges => _rows.HasAny;
 
     /// <summary>A pending edit can be taken back (tests).</summary>
     internal bool CanUndoEdit => _edits.CanUndo;
@@ -327,7 +324,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>An edit taken back can be applied again – until the next edit or write (tests).</summary>
     internal bool CanRedoEdit => _edits.CanRedo;
 
-    public RowChange? Find(RowKey key) => _byKey.GetValueOrDefault(key);
+    public RowChange? Find(RowKey key) => _rows.Find(key);
 
     /// <summary>Whether <paramref name="change"/> is one of the tab's changes – also one kept aside; false after commit or rollback.</summary>
     public bool Tracks(RowChange change) => Changes.Contains(change);
@@ -337,14 +334,14 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// back); <paramref name="key"/> itself if no tracked row moved away from it. Kept past commit and rollback – the grid
     /// reloads after them, and the form must still find its row (review of `small-pk-edit`, 3).
     /// </summary>
-    public RowKey KeyNow(RowKey key) =>
-        !_byKey.ContainsKey(key) && _movedFrom.TryGetValue(key, out var change) ? change.Key : key;
+    public RowKey KeyNow(RowKey key) => _rows.KeyNow(key);
 
     /// <summary>Edit a cell of a loaded row.</summary>
     public EditResult SetValue(RowData row, int column, string text)
     {
+        Gate.ThrowIfHeld();
         var info = Table.Columns[column];
-        var existing = _byKey.GetValueOrDefault(row.Key);
+        var existing = _rows.Find(row.Key);
         if (OracleTypeMapper.NotEditableReason(Table, info) is { } reason)
         {
             return new EditResult(null, reason);
@@ -374,7 +371,7 @@ public sealed partial class ChangeTracker(TableDetails table)
         var before = existing is null ? null : State(existing);
         var change = existing ?? new RowChange(row.Key, row.Values);
         change.Set(column, parsed.Value, EqualsExpected(change, column, parsed.Value));
-        Keep(change);
+        _rows.Keep(change);
         Remember([before ?? RowState.Untouched(change)]);
         return new EditResult(change, null);
     }
@@ -382,6 +379,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Edit a cell of a new row that is not inserted yet.</summary>
     public EditResult SetValue(RowChange newRow, int column, string text)
     {
+        Gate.ThrowIfHeld();
         var info = Table.Columns[column];
         if (OracleTypeMapper.NotEditableReason(Table, info) is { } reason)
         {
@@ -407,6 +405,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// </summary>
     public EditResult SetContent(RowData row, int column, object? loaded, object? value)
     {
+        Gate.ThrowIfHeld();
         var info = Table.Columns[column];
         if (!OracleTypeMapper.IsLob(info))
         {
@@ -418,7 +417,7 @@ public sealed partial class ChangeTracker(TableDetails table)
             return new EditResult(null, reason);
         }
 
-        var existing = _byKey.GetValueOrDefault(row.Key);
+        var existing = _rows.Find(row.Key);
         if (existing?.Deleted is not null)
         {
             return new EditResult(null, DataText.RowMarkedForDeletion);
@@ -434,7 +433,7 @@ public sealed partial class ChangeTracker(TableDetails table)
         var change = existing ?? new RowChange(row.Key, row.Values);
         change.SetLoaded(column, loaded);
         change.Set(column, checkedValue.Value, EqualsExpected(change, column, checkedValue.Value));
-        Keep(change);
+        _rows.Keep(change);
         Remember([before ?? RowState.Untouched(change)]);
         return new EditResult(change, null);
     }
@@ -442,6 +441,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Sets the whole value of a LOB column of a new row that is not inserted yet.</summary>
     public EditResult SetContent(RowChange newRow, int column, object? value)
     {
+        Gate.ThrowIfHeld();
         var info = Table.Columns[column];
         if (!OracleTypeMapper.IsLob(info))
         {
@@ -476,8 +476,9 @@ public sealed partial class ChangeTracker(TableDetails table)
 
     public RowChange AddRow()
     {
+        Gate.ThrowIfHeld();
         var row = new RowChange(RowKey.None.Instance, null);
-        _newRows.Add(row);
+        _rows.AddNew(row);
         Remember([RowState.Untouched(row)]);
         return row;
     }
@@ -488,15 +489,16 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Marks loaded rows for deletion (Del on several rows): one step in the edit history (WP-59).</summary>
     public void Delete(IReadOnlyList<RowData> rows)
     {
+        Gate.ThrowIfHeld();
         var before = new List<RowState>(rows.Count);
         foreach (var row in rows.DistinctBy(r => r.Key))
         {
-            var existing = _byKey.GetValueOrDefault(row.Key);
+            var existing = _rows.Find(row.Key);
             var change = existing ?? new RowChange(row.Key, row.Values);
             before.Add(existing is null ? RowState.Untouched(change) : State(existing));
             change.DiscardPending();
             change.Deleted ??= ChangeStage.Pending;
-            Keep(change);
+            _rows.Keep(change);
         }
 
         Remember(before);
@@ -513,6 +515,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <param name="rows">The rows top to bottom, as loaded (a fill down takes the first one's values, as shown).</param>
     public CellFillResult SetCells(IReadOnlyList<RowData> rows, IReadOnlyList<int> columns, CellFill fill)
     {
+        Gate.ThrowIfHeld();
         if (FillRefusal(rows.Count, fill) is { } refusal)
         {
             return CellFillResult.Failed(refusal);
@@ -555,7 +558,7 @@ public sealed partial class ChangeTracker(TableDetails table)
                 continue;
             }
 
-            var existing = _byKey.GetValueOrDefault(row.Key);
+            var existing = _rows.Find(row.Key);
             if (existing?.Deleted is not null)
             {
                 deleted++;
@@ -582,7 +585,7 @@ public sealed partial class ChangeTracker(TableDetails table)
             {
                 before.Add(state);
                 changed.Add(row.Key);
-                Keep(change);
+                _rows.Keep(change);
             }
         }
 
@@ -640,10 +643,11 @@ public sealed partial class ChangeTracker(TableDetails table)
 
     public void Delete(RowChange newRow)
     {
+        Gate.ThrowIfHeld();
         if (newRow.IsNew && !newRow.IsInserted)
         {
             var before = State(newRow);
-            _newRows.Remove(newRow);
+            _rows.RemoveNew(newRow);
             Remember([before]);
         }
     }
@@ -654,14 +658,15 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Undoes the pending changes of rows (also pending deletes): one step in the edit history (WP-59).</summary>
     public void Revert(IReadOnlyList<RowKey> keys)
     {
+        Gate.ThrowIfHeld();
         var before = new List<RowState>(keys.Count);
         foreach (var key in keys.Distinct())
         {
-            if (_byKey.GetValueOrDefault(key) is { } change)
+            if (_rows.Find(key) is { } change)
             {
                 before.Add(State(change));
                 change.DiscardPending();
-                Forget(change);
+                _rows.Release(change);
             }
         }
 
@@ -671,6 +676,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Undoes the pending value of one cell (change overview, WP-30); a pending delete stays.</summary>
     public void Revert(RowChange change, int column)
     {
+        Gate.ThrowIfHeld();
         if (!change.PendingColumns.Contains(column))
         {
             return;
@@ -680,7 +686,7 @@ public sealed partial class ChangeTracker(TableDetails table)
         change.DiscardPending(column);
         if (!change.IsNew || change.IsInserted)
         {
-            Forget(change);
+            _rows.Release(change);
         }
 
         Remember([before]);
@@ -690,17 +696,17 @@ public sealed partial class ChangeTracker(TableDetails table)
     public IReadOnlyList<PendingOperation> PendingOperations()
     {
         var operations = new List<PendingOperation>();
-        foreach (var change in _byKey.Values.Where(c => c.Deleted == ChangeStage.Pending))
+        foreach (var change in _rows.Keyed.Where(c => c.Deleted == ChangeStage.Pending))
         {
             operations.Add(DeleteOf(change));
         }
 
-        foreach (var change in _byKey.Values.Where(c => c.Deleted is null && c.PendingValues.Count > 0))
+        foreach (var change in _rows.Keyed.Where(c => c.Deleted is null && c.PendingValues.Count > 0))
         {
             operations.Add(UpdateOf(change, change.PendingValues));
         }
 
-        foreach (var change in _newRows.Where(c => !c.IsInserted))
+        foreach (var change in _rows.NewRows.Where(c => !c.IsInserted))
         {
             operations.Add(InsertOf(change));
         }
@@ -792,9 +798,9 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// </summary>
     public bool IsPendingAsUndone(FlushBatch batch) => _asUndone.All(p => p.Value.Same(State(p.Key))) && batch.Items.All(item => item.Kind switch
     {
-        OperationKind.Delete => item.Change.Deleted == ChangeStage.Pending && IsTracked(item.Change),
-        OperationKind.Insert => !item.Change.IsInserted && _newRows.Contains(item.Change),
-        _ => IsTracked(item.Change),
+        OperationKind.Delete => item.Change.Deleted == ChangeStage.Pending && _rows.IsTracked(item.Change),
+        OperationKind.Insert => !item.Change.IsInserted && _rows.NewRows.Contains(item.Change),
+        _ => _rows.IsTracked(item.Change),
     });
 
     /// <summary>
@@ -820,12 +826,12 @@ public sealed partial class ChangeTracker(TableDetails table)
             change.MarkFlushed(written, newKeys.GetValueOrDefault(change.Id), AsStored);
             if (operation.Kind == OperationKind.Insert)
             {
-                _newRows.Remove(change);
-                Place(change);
+                _rows.RemoveNew(change);
+                _rows.Place(change);
             }
             else if (!Equals(oldKey, change.Key))
             {
-                Rekey(change, oldKey);
+                _rows.Rekey(change, oldKey);
             }
         }
 
@@ -854,7 +860,7 @@ public sealed partial class ChangeTracker(TableDetails table)
         ArgumentNullException.ThrowIfNull(rows);
         foreach (var row in rows)
         {
-            if (_byKey.GetValueOrDefault(row.Key) is { HasFlushed: true, Deleted: null or ChangeStage.Pending } change)
+            if (_rows.Find(row.Key) is { HasFlushed: true, Deleted: null or ChangeStage.Pending } change)
             {
                 Store(change, row);
             }
@@ -891,21 +897,21 @@ public sealed partial class ChangeTracker(TableDetails table)
             var writtenKey = change.Key;
             if (kind == OperationKind.Insert)
             {
-                Vacate(change.Key, change);
+                _rows.Vacate(change.Key, change);
             }
 
             change.Restore(before, values, kind);
             if (kind == OperationKind.Insert)
             {
-                _newRows.Add(change);
+                _rows.AddNew(change);
             }
             else if (!Equals(writtenKey, change.Key))
             {
-                Rekey(change, writtenKey); // the changed primary key is pending again: the row has its old key back
+                _rows.Rekey(change, writtenKey); // the changed primary key is pending again: the row has its old key back
             }
             else
             {
-                Keep(change);
+                _rows.Keep(change);
             }
         }
 
@@ -921,12 +927,13 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Drops pending changes; flushed ones stay (they are in the transaction).</summary>
     public void DiscardPending()
     {
+        Gate.ThrowIfHeld();
         var before = Changes.Where(c => c.HasPending).Select(State).ToList();
-        _newRows.RemoveAll(r => !r.IsInserted);
-        foreach (var change in _byKey.Values.ToList())
+        _rows.RemoveNew(r => !r.IsInserted);
+        foreach (var change in _rows.Keyed.ToList())
         {
             change.DiscardPending();
-            Forget(change);
+            _rows.Release(change);
         }
 
         Remember(before);
@@ -940,6 +947,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <returns>The problems <paramref name="edits"/> reported; empty if the edits were kept.</returns>
     public IReadOnlyList<string> AllOrNone(Func<ChangeTracker, IReadOnlyList<string>> edits)
     {
+        Gate.ThrowIfHeld();
         ArgumentNullException.ThrowIfNull(edits);
         var before = Changes.Select(State).ToList();
         var history = _edits.Save();
@@ -972,9 +980,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>After commit or rollback: nothing is pending or flushed any more.</summary>
     public void Clear()
     {
-        _byKey.Clear();
-        _displaced.Clear();
-        _newRows.Clear();
+        _rows.Clear();
         ForgetEdits();
         _asUndone.Clear();
     }
@@ -989,22 +995,17 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <returns>Rows whose pending edits were dropped.</returns>
     public int ForgetFlushed()
     {
-        var all = _byKey.Values.Concat(_displaced).ToList();
+        var all = _rows.Loaded.ToList();
         // A written change of the primary key goes as well (review WP-94, second pass B): which key the row has now is not
         // known, and its pending edits would hang on a key the reloaded row may not have.
         var kept = all.Where(c => c.HasPending && !c.IsInserted && c.Deleted != ChangeStage.Flushed && Equals(c.Key, c.LoadedKey)).ToList();
         var dropped = all.Count(c => c.HasPending) - kept.Count;
-        _byKey.Clear();
-        _displaced.Clear();
-        _newRows.RemoveAll(r => r.IsInserted);
         foreach (var change in kept)
         {
             change.ForgetFlushed();
-            if (!_byKey.TryAdd(change.Key, change))
-            {
-                dropped++; // a written change kept aside under a key another row has now
-            }
         }
+
+        dropped += _rows.Reset(kept);
 
         ForgetEdits();
         _asUndone.Clear();
@@ -1013,11 +1014,19 @@ public sealed partial class ChangeTracker(TableDetails table)
 
     /// <summary>Takes back the last pending edit (Ctrl+Z in the grid).</summary>
     /// <returns>The rows it touched; empty if there was nothing to take back.</returns>
-    public IReadOnlyList<RowChange> UndoEdit() => Restore(_edits.Undo());
+    public IReadOnlyList<RowChange> UndoEdit()
+    {
+        Gate.ThrowIfHeld();
+        return Restore(_edits.Undo());
+    }
 
     /// <summary>Applies the last edit taken back again (Ctrl+Y in the grid).</summary>
     /// <returns>The rows it touched; empty if there was nothing to apply again.</returns>
-    public IReadOnlyList<RowChange> RedoEdit() => Restore(_edits.Redo());
+    public IReadOnlyList<RowChange> RedoEdit()
+    {
+        Gate.ThrowIfHeld();
+        return Restore(_edits.Redo());
+    }
 
     private IReadOnlyList<RowChange> Restore(IReadOnlyList<RowState> states)
     {
@@ -1036,20 +1045,20 @@ public sealed partial class ChangeTracker(TableDetails table)
         change.RestorePending(state.Pending, state.Deleted);
         if (change.IsNew && !change.IsInserted)
         {
-            _newRows.Remove(change);
+            _rows.RemoveNew(change);
             if (state.NewRowIndex >= 0)
             {
-                _newRows.Insert(Math.Min(state.NewRowIndex, _newRows.Count), change);
+                _rows.InsertNew(state.NewRowIndex, change);
             }
         }
         else
         {
-            Keep(change);
+            _rows.Keep(change);
         }
     }
 
     private RowState State(RowChange change) =>
-        new(change, new Dictionary<int, object?>(change.PendingValues), change.Deleted, _newRows.IndexOf(change));
+        new(change, new Dictionary<int, object?>(change.PendingValues), change.Deleted, _rows.NewRowIndex(change));
 
     /// <summary>One edit done: its step goes on the history (if it changed anything) and ends redo.</summary>
     private void Remember(IReadOnlyList<RowState> before) => _edits.Remember(before, State);
@@ -1075,68 +1084,6 @@ public sealed partial class ChangeTracker(TableDetails table)
         foreach (var change in _asUndone.Keys.ToList())
         {
             _asUndone[change] = State(change);
-        }
-    }
-
-    private bool IsTracked(RowChange change) => _byKey.TryGetValue(change.Key, out var tracked) && ReferenceEquals(tracked, change);
-
-    /// <summary>The row's primary key changed (written, or taken back): it is tracked under the key it has now.</summary>
-    private void Rekey(RowChange change, RowKey previous)
-    {
-        Vacate(previous, change);
-        _movedFrom[previous] = change;
-        _movedFrom.Remove(change.Key); // a row has this key now: nothing moved away from it any more
-        if (change.HasPending || change.HasFlushed)
-        {
-            Place(change);
-        }
-    }
-
-    /// <summary>Tracks a written change under its key; a written change of another row there is kept aside (<see cref="_displaced"/>).</summary>
-    private void Place(RowChange change)
-    {
-        if (_byKey.TryGetValue(change.Key, out var other) && !ReferenceEquals(other, change) && other.HasFlushed)
-        {
-            _displaced.Add(other);
-        }
-
-        _byKey[change.Key] = change;
-        _movedFrom.Remove(change.Key); // a row has this key now – also a new row (review of `small-pk-edit`, 11)
-    }
-
-    /// <summary><paramref name="change"/> leaves <paramref name="key"/>: a change kept aside under that key comes back.</summary>
-    private void Vacate(RowKey key, RowChange change)
-    {
-        if (!_byKey.TryGetValue(key, out var tracked) || !ReferenceEquals(tracked, change))
-        {
-            return;
-        }
-
-        _byKey.Remove(key);
-        if (_displaced.FindLast(d => Equals(d.Key, key)) is { } back)
-        {
-            _displaced.Remove(back);
-            _byKey[key] = back;
-        }
-    }
-
-    private void Keep(RowChange change)
-    {
-        if (change.HasPending || change.HasFlushed)
-        {
-            _byKey[change.Key] = change;
-        }
-        else
-        {
-            _byKey.Remove(change.Key);
-        }
-    }
-
-    private void Forget(RowChange change)
-    {
-        if (!change.HasPending && !change.HasFlushed)
-        {
-            _byKey.Remove(change.Key);
         }
     }
 }
