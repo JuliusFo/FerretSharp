@@ -444,6 +444,67 @@ public class EditingTests
         Assert.Equal(20m, tracker.Find(row.Key)!.ValueOf(I("BETRAG")));
     }
 
+    [Fact]
+    public void An_inserted_row_shows_what_the_database_filled_in_and_an_edit_to_null_is_one()
+    {
+        // Review 3.75.0 write path, A1: the row showed NULL where an identity or default filled it, and setting such a column
+        // to NULL was taken for "unchanged" – the default was committed unseen.
+        var tracker = new ChangeTracker(Kunden);
+        var row = tracker.AddRow();
+        tracker.SetValue(row, I("ID"), "7");
+        tracker.SetValue(row, I("NAME"), "Neu");
+        var key = new RowKey.PrimaryKey([7m]);
+        var read = new RowData(key, [7m, "Neu", "NEU", 5m, null, null, null, null, 2m, "NEU"]);
+
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [row.Id] = key }, new Dictionary<Guid, RowData> { [row.Id] = read });
+
+        Assert.Equal(2m, row.ValueOf(I("LFD")));
+        Assert.Equal("NEU", row.ValueOf(I("KZ")));
+        tracker.SetValue(read, I("BETRAG"), "");
+        var update = Assert.Single(tracker.PendingOperations());
+        Assert.Null(update.Values[I("BETRAG")]);
+    }
+
+    [Fact]
+    public void A_written_row_takes_what_the_next_read_finds_and_gives_it_back_when_the_write_is_taken_back()
+    {
+        // A1: a trigger rewrote the value and set another column; the grid showed the value typed and the old column.
+        var tracker = new ChangeTracker(Kunden);
+        var loaded = Row(1, "Alt", 10m);
+        tracker.SetValue(loaded, I("NAME"), "neu");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        var change = tracker.Find(loaded.Key)!;
+
+        tracker.Adopt([loaded with { Values = [1m, "NEU", null, 11m, null, null, null, null, 1m, "NEU"] }]);
+
+        Assert.Equal("NEU", change.ValueOf(I("NAME")));
+        Assert.Equal(11m, change.ValueOf(I("BETRAG")));
+        tracker.SetValue(loaded, I("BETRAG"), "12");
+        Assert.Equal(11m, Assert.Single(tracker.PendingOperations()).Expected[I("BETRAG")]);
+
+        tracker.DiscardPending();
+        tracker.UndoFlush(batch);
+        Assert.Equal(10m, change.ValueOf(I("BETRAG")));
+        Assert.Equal("neu", change.ValueOf(I("NAME"))); // pending again, as typed
+    }
+
+    [Fact]
+    public void A_char_value_is_compared_as_stored_padded_with_blanks()
+    {
+        // Review 3.75.0 write path, A4: after writing "AB" into a CHAR(3) the next write expected "AB" and the lock read
+        // "AB␣" – a conflict "changed by someone else" with oneself; and typing the value shown made a pending change.
+        var tracker = new ChangeTracker(Kunden);
+        var loaded = new RowData(new RowKey.PrimaryKey([1m]), [1m, "A", "XY ", null, null, null, null, null, 1m, "A"]);
+
+        tracker.SetValue(loaded, I("KZ"), "XY");
+        Assert.Empty(tracker.PendingOperations());
+
+        tracker.SetValue(loaded, I("KZ"), "AB");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SetValue(loaded, I("KZ"), "CD");
+        Assert.Equal("AB ", Assert.Single(tracker.PendingOperations()).Expected[I("KZ")]);
+    }
+
     // ---------- LOB editor (WP-10) ----------
 
     private static readonly ColumnInfo Bild = Col("BILD", "BLOB");

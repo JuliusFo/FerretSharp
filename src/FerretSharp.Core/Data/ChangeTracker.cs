@@ -34,6 +34,11 @@ public sealed class RowChange
     // preview the row was loaded with.
     private readonly Dictionary<int, object?> _loaded = [];
 
+    // What the database holds in the workspace's transaction for a written row, as read after the write (review 3.75.0
+    // write path, A1): defaults, identity values, triggers and padding decide that, not the values typed. Only columns
+    // whose value comes back exactly as stored (no LOB preview, no cut fractions); null until read.
+    private Dictionary<int, object?>? _stored;
+
     internal RowChange(RowKey key, IReadOnlyList<object?>? original)
     {
         Key = key;
@@ -74,17 +79,22 @@ public sealed class RowChange
         : IsNew && !IsInserted ? OperationKind.Insert
         : OperationKind.Update;
 
-    /// <summary>Current value: pending, else flushed, else as loaded.</summary>
+    /// <summary>Current value: pending, else as stored after a write, else flushed, else as loaded.</summary>
     public object? ValueOf(int column) =>
         _pending.TryGetValue(column, out var pending) ? pending
+        : _stored is not null && _stored.TryGetValue(column, out var stored) ? stored
         : _flushed.TryGetValue(column, out var flushed) ? flushed
         : Original?[column];
 
     /// <summary>What the database holds in the workspace's transaction (before the pending change).</summary>
     public object? ExpectedOf(int column) =>
-        _flushed.TryGetValue(column, out var flushed) ? flushed
+        _stored is not null && _stored.TryGetValue(column, out var stored) ? stored
+        : _flushed.TryGetValue(column, out var flushed) ? flushed
         : _loaded.TryGetValue(column, out var loaded) ? loaded
         : Original?[column];
+
+    /// <summary>The row as read after it was written (<see cref="ChangeTracker.Adopt"/>): what the database holds now.</summary>
+    internal void Store(IReadOnlyDictionary<int, object?> values) => _stored = new Dictionary<int, object?>(values);
 
     /// <summary>The whole value of a column as read from the database in the workspace's transaction (LOB editor).</summary>
     internal void SetLoaded(int column, object? value) => _loaded[column] = value;
@@ -119,7 +129,11 @@ public sealed class RowChange
     internal void DiscardPending(int column) => _pending.Remove(column);
 
     /// <summary>The written values are no longer known to be in the database (<see cref="ChangeTracker.ForgetFlushed"/>).</summary>
-    internal void ForgetFlushed() => _flushed.Clear();
+    internal void ForgetFlushed()
+    {
+        _flushed.Clear();
+        _stored = null;
+    }
 
     /// <summary>Back to a pending state of the edit history (WP-30); flushed values stay as they are.</summary>
     internal void RestorePending(IReadOnlyDictionary<int, object?> pending, ChangeStage? deleted)
@@ -138,11 +152,14 @@ public sealed class RowChange
     /// newer value of one of them, or a pending delete, stays pending (R4a); so does a value typed while the write ran
     /// (review 3.31.0, A3).
     /// </param>
-    internal void MarkFlushed(IReadOnlyDictionary<int, object?>? written, RowKey? newKey)
+    /// <param name="asStored">A value as the database stores it in a column (CHAR padded, DATE without fractions).</param>
+    internal void MarkFlushed(IReadOnlyDictionary<int, object?>? written, RowKey? newKey, Func<int, object?, object?> asStored)
     {
         foreach (var (column, value) in written ?? _pending)
         {
-            _flushed[column] = value;
+            // As stored, so the next write's concurrency check compares like with like (review 3.75.0 write path, A4).
+            _flushed[column] = asStored(column, value);
+            _stored?.Remove(column); // until the next read: a trigger may store something else
         }
 
         if (written is null)
@@ -177,7 +194,8 @@ public sealed class RowChange
 
     internal IReadOnlyDictionary<int, object?> PendingValues => _pending;
 
-    internal Snapshot Take() => new(new Dictionary<int, object?>(_flushed), Deleted, IsInserted, Key);
+    internal Snapshot Take() =>
+        new(new Dictionary<int, object?>(_flushed), Deleted, IsInserted, Key, _stored is null ? null : new Dictionary<int, object?>(_stored));
 
     /// <summary>
     /// Undo of a flush: back to the state before it, with the flushed values pending again – unless the cell was
@@ -200,9 +218,11 @@ public sealed class RowChange
         Deleted = kind == OperationKind.Delete || Deleted == ChangeStage.Pending ? ChangeStage.Pending : before.Deleted;
         IsInserted = before.IsInserted;
         Key = before.Key;
+        _stored = before.Stored is null ? null : new Dictionary<int, object?>(before.Stored);
     }
 
-    internal sealed record Snapshot(IReadOnlyDictionary<int, object?> Flushed, ChangeStage? Deleted, bool IsInserted, RowKey Key);
+    internal sealed record Snapshot(
+        IReadOnlyDictionary<int, object?> Flushed, ChangeStage? Deleted, bool IsInserted, RowKey Key, IReadOnlyDictionary<int, object?>? Stored);
 }
 
 /// <summary>What one flush changed in a tracker; <see cref="ChangeTracker.UndoFlush"/> turns it back into pending changes.</summary>
@@ -344,7 +364,7 @@ public sealed partial class ChangeTracker(TableDetails table)
 
         var before = existing is null ? null : State(existing);
         var change = existing ?? new RowChange(row.Key, row.Values);
-        change.Set(column, parsed.Value, OracleTypeMapper.ValuesEqual(parsed.Value, change.ExpectedOf(column)));
+        change.Set(column, parsed.Value, EqualsExpected(change, column, parsed.Value));
         Keep(change);
         Remember([before ?? RowState.Untouched(change)]);
         return new EditResult(change, null);
@@ -404,7 +424,7 @@ public sealed partial class ChangeTracker(TableDetails table)
         var before = existing is null ? null : State(existing);
         var change = existing ?? new RowChange(row.Key, row.Values);
         change.SetLoaded(column, loaded);
-        change.Set(column, checkedValue.Value, OracleTypeMapper.ValuesEqual(checkedValue.Value, change.ExpectedOf(column)));
+        change.Set(column, checkedValue.Value, EqualsExpected(change, column, checkedValue.Value));
         Keep(change);
         Remember([before ?? RowState.Untouched(change)]);
         return new EditResult(change, null);
@@ -544,7 +564,7 @@ public sealed partial class ChangeTracker(TableDetails table)
                     continue;
                 }
 
-                change.Set(column, value, OracleTypeMapper.ValuesEqual(value, change.ExpectedOf(column)));
+                change.Set(column, value, EqualsExpected(change, column, value));
                 cells++;
                 touched = true;
             }
@@ -736,8 +756,13 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// was changed go on with the new one.
     /// </summary>
     /// <param name="newKeys">Key of each inserted row and each row whose key changed (from <see cref="PendingOperation.Change"/>).</param>
+    /// <param name="stored">
+    /// The rows the write read back (inserted rows, changed keys; <see cref="FlushResult.Stored"/>): what the database holds now.
+    /// The other rows take it from the next read (<see cref="Adopt"/>).
+    /// </param>
     /// <returns>What changed, for <see cref="UndoFlush"/> after the transaction went back to the flush's savepoint.</returns>
-    public FlushBatch MarkFlushed(IReadOnlyList<PendingOperation> operations, IReadOnlyDictionary<Guid, RowKey> newKeys)
+    public FlushBatch MarkFlushed(
+        IReadOnlyList<PendingOperation> operations, IReadOnlyDictionary<Guid, RowKey> newKeys, IReadOnlyDictionary<Guid, RowData>? stored = null)
     {
         var batch = new FlushBatch();
         foreach (var operation in operations)
@@ -746,7 +771,7 @@ public sealed partial class ChangeTracker(TableDetails table)
             var written = operation.Written;
             var oldKey = change.Key;
             batch.Items.Add((change, operation.Kind, change.Take(), new Dictionary<int, object?>(written ?? change.PendingValues)));
-            change.MarkFlushed(written, newKeys.GetValueOrDefault(change.Id));
+            change.MarkFlushed(written, newKeys.GetValueOrDefault(change.Id), AsStored);
             if (operation.Kind == OperationKind.Insert)
             {
                 _newRows.Remove(change);
@@ -758,10 +783,59 @@ public sealed partial class ChangeTracker(TableDetails table)
             }
         }
 
+        foreach (var operation in operations)
+        {
+            if (stored?.GetValueOrDefault(operation.Change.Id) is { } row)
+            {
+                Store(operation.Change, row);
+            }
+        }
+
         ForgetEdits();
         RefreshAsUndone(); // a redo: the next write taken back is pending as this one left it
         return batch;
     }
+
+    /// <summary>
+    /// Rows read in the workspace's transaction (the grid's reload after a write): a written row takes what the database holds
+    /// as its values and as the reference for the next write (review 3.75.0 write path, A1) – an inserted row showed NULL where
+    /// a default, an identity or a trigger had filled it, and an edit back to NULL was taken for "unchanged". Only rows with
+    /// written changes: their rows are locked by this transaction, so nobody else changed them since. A row only edited keeps
+    /// comparing with the values it was edited on.
+    /// </summary>
+    public void Adopt(IEnumerable<RowData> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        foreach (var row in rows)
+        {
+            if (_byKey.GetValueOrDefault(row.Key) is { HasFlushed: true, Deleted: null or ChangeStage.Pending } change)
+            {
+                Store(change, row);
+            }
+        }
+    }
+
+    private void Store(RowChange change, RowData row)
+    {
+        var values = new Dictionary<int, object?>();
+        for (var i = 0; i < Table.Columns.Count && i < row.Values.Count; i++)
+        {
+            var column = Table.Columns[i];
+            if (!OracleTypeMapper.IsLob(column) && ExactlyWritable(column) && OracleTypeMapper.IsEditableValue(row.Values[i]))
+            {
+                values[i] = row.Values[i];
+            }
+        }
+
+        change.Store(values);
+    }
+
+    /// <summary>A value as the database stores it in <paramref name="column"/> (CHAR padded, DATE without fractions).</summary>
+    private object? AsStored(int column, object? value) => value is null ? null : WrittenKey.AsStored(Table.Columns[column], value);
+
+    /// <summary>Whether <paramref name="value"/> is what the database holds already: typed "AB" in a CHAR(3) holding "AB␣" is.</summary>
+    private bool EqualsExpected(RowChange change, int column, object? value) =>
+        OracleTypeMapper.ValuesEqual(AsStored(column, value), change.ExpectedOf(column));
 
     /// <summary>The flush was rolled back (to its savepoint): its changes are pending again.</summary>
     public void UndoFlush(FlushBatch batch)

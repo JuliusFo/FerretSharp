@@ -490,7 +490,7 @@ public sealed partial class WorkspaceEditing(
         try
         {
             var result = await editor.FlushAsync(tracker.Table, operations, options, CancellationToken.None);
-            var batch = tracker.MarkFlushed(operations, result.NewKeys);
+            var batch = tracker.MarkFlushed(operations, result.NewKeys, result.Stored);
             if (operations.Any(o => o.Kind == OperationKind.Insert))
             {
                 // Rows still waiting for "Load": the reload after this write reads them, or an inserted row – no longer a new

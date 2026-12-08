@@ -55,13 +55,13 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
         await session.SavepointAsync(savepoint, cancellationToken);
 
         var newKeys = new Dictionary<Guid, RowKey>();
-        var inserted = new Dictionary<Guid, RowData>();
+        var stored = new Dictionary<Guid, RowData>();
         var statements = new List<QuerySpec>();
         foreach (var operation in operations)
         {
             try
             {
-                statements.Add(await ApplyAsync(table, operation, options, newKeys, inserted, cancellationToken));
+                statements.Add(await ApplyAsync(table, operation, options, newKeys, stored, cancellationToken));
             }
             catch (Exception ex)
             {
@@ -84,7 +84,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
             RedoOf = redone?.Origin,
         };
         _log.Add(action, savepoint);
-        return new FlushResult(newKeys) { Action = action };
+        return new FlushResult(newKeys) { Action = action, Stored = stored };
     }
 
     /// <summary>
@@ -509,7 +509,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
     /// <returns>The DML that ran (for <see cref="WriteAction.Statements"/>).</returns>
     private async Task<QuerySpec> ApplyAsync(
         TableDetails table, PendingOperation operation, FlushOptions options,
-        Dictionary<Guid, RowKey> newKeys, Dictionary<Guid, RowData> inserted, CancellationToken cancellationToken)
+        Dictionary<Guid, RowKey> newKeys, Dictionary<Guid, RowData> stored, CancellationToken cancellationToken)
     {
         switch (operation.Kind)
         {
@@ -544,7 +544,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
                 if (updated.Outputs.GetValueOrDefault(DmlBuilder.RowIdOutput) is string movedRowId)
                 {
                     // The primary key changed: the row goes on with the key it has now (as stored – a trigger may have had a say).
-                    newKeys[operation.Change.Id] = await ReadKeyAsync(table, operation, movedRowId, cancellationToken);
+                    newKeys[operation.Change.Id] = await ReadBackAsync(table, operation, movedRowId, stored, cancellationToken);
                 }
 
                 return update;
@@ -558,7 +558,7 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
                             ?? throw new RefusedException(OracleText.NoRowIdReturned);
 
                 // Reload: defaults, identity values and triggers decide what was stored – and the row's real key.
-                newKeys[operation.Change.Id] = await ReadKeyAsync(table, operation, rowId, cancellationToken);
+                newKeys[operation.Change.Id] = await ReadBackAsync(table, operation, rowId, stored, cancellationToken);
                 return insert;
             }
 
@@ -568,15 +568,21 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
     }
 
     /// <summary>
-    /// The key of the row at <paramref name="rowId"/> as stored. A row that cannot be read back (a policy hides it, VPD) gets
-    /// the key from the values written (WP-85: its ROWID matched no row the grid loads by primary key); the ROWID only if those
-    /// do not make the key either.
+    /// The key of the row at <paramref name="rowId"/> as stored, and the row itself into <paramref name="stored"/> (A1: what the
+    /// database filled in). A row that cannot be read back (a policy hides it, VPD) gets the key from the values written (WP-85:
+    /// its ROWID matched no row the grid loads by primary key); the ROWID only if those do not make the key either.
     /// </summary>
-    private async Task<RowKey> ReadKeyAsync(TableDetails table, PendingOperation operation, string rowId, CancellationToken cancellationToken)
+    private async Task<RowKey> ReadBackAsync(
+        TableDetails table, PendingOperation operation, string rowId, Dictionary<Guid, RowData> stored, CancellationToken cancellationToken)
     {
         var query = QueryBuilder.BuildSelectByRowId(table, rowId);
         var row = await session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
             await reader.ReadAsync(ct) ? OracleDataAccess.ReadRow((OracleDataReader)reader, query, table) : null, cancellationToken);
+        if (row is not null)
+        {
+            stored[operation.Change.Id] = row;
+        }
+
         return row?.Key ?? WrittenKey.Of(table, operation) ?? new RowKey.RowId(rowId);
     }
 

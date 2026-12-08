@@ -23,6 +23,12 @@ public sealed record FlushResult(IReadOnlyDictionary<Guid, RowKey> NewKeys)
 
     /// <summary>The flush as one of <see cref="IDataEditor.Actions"/>; null if there was nothing to write.</summary>
     public WriteAction? Action { get; init; }
+
+    /// <summary>
+    /// The rows read back after the write (inserted rows, changed keys), by <see cref="RowChange.Id"/>: what the database holds
+    /// (review 3.75.0 write path, A1). Missing for a row that cannot be read back (VPD).
+    /// </summary>
+    public IReadOnlyDictionary<Guid, RowData> Stored { get; init; } = new Dictionary<Guid, RowData>();
 }
 
 public enum WriteActionKind

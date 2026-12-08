@@ -54,11 +54,20 @@ public static class WrittenKey
     /// <see cref="PreciseTimestamp"/> (a key keeps all its digits). Also for finding a row read by a key typed elsewhere (an
     /// agent's proposal, review of WP-99 M3).
     /// </summary>
-    public static object AsRead(ColumnInfo column, object value)
+    public static object AsRead(ColumnInfo column, object value) =>
+        value is DateTime time ? PreciseTimestamp.AsKey(column, Stored(column, time))! : AsStored(column, value);
+
+    /// <summary>
+    /// A value as typed in the form the database stores and a read returns it: CHAR and NCHAR filled with blanks, DATE without
+    /// fractions, TIMESTAMP(n) rounded to n digits (unlike <see cref="AsRead"/> a time stays a <see cref="DateTime"/>). For
+    /// comparing a written value with the next read (review 3.75.0 write path, A4).
+    /// </summary>
+    public static object AsStored(ColumnInfo column, object value)
     {
+        ArgumentNullException.ThrowIfNull(column);
         if (value is DateTime time)
         {
-            return PreciseTimestamp.AsKey(column, Stored(column, time))!;
+            return Stored(column, time);
         }
 
         if (value is not string text || !OracleTypes.IsFixedChar(column.DataType) || column.Length is not { } length)

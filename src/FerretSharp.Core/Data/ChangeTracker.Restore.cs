@@ -94,7 +94,7 @@ public sealed partial class ChangeTracker
                     var change = new RowChange(current.Key, current.Values);
                     foreach (var (column, value) in changed)
                     {
-                        change.Set(column, value, OracleTypeMapper.ValuesEqual(value, change.ExpectedOf(column)));
+                        change.Set(column, value, EqualsExpected(change, column, value));
                     }
 
                     if (!change.HasPending)
