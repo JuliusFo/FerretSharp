@@ -280,5 +280,41 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
         Assert.True(stuck);
     }
 
+    /// <summary>
+    /// Review 3.76.0 structure, A2: a key question and a write problem share one slot – the dialog showed both at once when two
+    /// workspaces stopped, one with each. One at a time, oldest first, and both commits go on with their attempt.
+    /// </summary>
+    [Fact]
+    public async Task A_key_question_and_a_write_problem_of_two_workspaces_come_one_after_the_other()
+    {
+        var (asking, askingTab, _) = await OpenAsync();
+        var (locked, lockedTab, lockedEditor) = await OpenAsync();
+        _app.CountRows = filters => filters is [{ Column: "KUNDE_ID", Values: ["1"] }] ? 3 : 0;
+        lockedEditor.FailFlush = operations => new LockConflictException(operations[0], new DatabaseException("ORA-00054: Ressource belegt", "ORA-00054"));
+        var commits = 0;
+        _app.OnCommit = () =>
+        {
+            Interlocked.Increment(ref commits);
+            return Task.CompletedTask;
+        };
+        askingTab.Changes!.SetValue(Row(1, "Meier"), 0, "7");
+        lockedTab.Changes!.SetValue(Row(2, "Lang"), 1, "Kurz");
+
+        Assert.False(await _app.Editing.CommitAsync(asking));
+        Assert.False(await _app.Editing.CommitAsync(locked));
+
+        Assert.Same(askingTab, _app.Editing.KeyQuestion?.Tab);
+        Assert.Null(_app.Editing.Problem); // waits behind the question
+        await _app.Editing.AnswerKeyQuestionAsync(write: true);
+        Assert.Same(lockedTab, _app.Editing.Problem?.Tab);
+        Assert.True(_app.Editing.Problem!.DuringCommit);
+        lockedEditor.FailFlush = null;
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+
+        Assert.Null(_app.Editing.Halt);
+        Assert.Equal(2, commits);
+        Assert.Equal((0, 0), (askingTab.Changes.PendingCount, lockedTab.Changes.PendingCount));
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

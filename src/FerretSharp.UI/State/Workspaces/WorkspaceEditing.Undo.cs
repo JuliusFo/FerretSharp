@@ -120,7 +120,7 @@ public sealed partial class WorkspaceEditing
             var editor = await WorkspacesOf(id).GetEditorAsync(id, CancellationToken.None);
             var tracker = undone.Tab.Changes!;
             var options = new FlushOptions(settings.Current.LockWaitSeconds, Overwrites(id), RedoOf: next.Id);
-            redone = await FlushTabAsync(workspace, editor, undone.Tab, tracker.PendingOperations(undone.Batch), options, duringCommit: false);
+            redone = await FlushTabAsync(workspace, editor, undone.Tab, tracker.PendingOperations(undone.Batch), options, WriteAttempt.Redo(id, next.Id));
         }
         finally
         {

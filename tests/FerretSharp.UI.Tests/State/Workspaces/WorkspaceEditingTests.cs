@@ -918,7 +918,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         editor.FailFlush = operations => Locked(operations[0]);
 
         Assert.False(await _app.Editing.RedoGridAsync(workspace, undone.Id));
-        Assert.Equal(undone.Id, _app.Editing.Problem?.RedoOf);
+        Assert.Equal(undone.Id, _app.Editing.Problem?.Attempt.RedoOf);
         editor.FailFlush = null;
         await _app.Editing.ResolveAsync(ProblemChoice.Retry);
 

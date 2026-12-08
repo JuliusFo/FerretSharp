@@ -33,7 +33,7 @@ public sealed class WriteProblemDialogTests : ComponentTest
         change(tracker);
         var operation = Assert.Single(tracker.PendingOperations());
         var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden) { Changes = tracker };
-        return Render<WriteProblemDialog>(p => p.Add(d => d.Problem, new FlushProblem(tab.WorkspaceId, tab, error(operation), false, null)));
+        return Render<WriteProblemDialog>(p => p.Add(d => d.Problem, new FlushProblem(WriteAttempt.Write(tab.WorkspaceId), tab, error(operation), null)));
     }
 
     /// <summary>

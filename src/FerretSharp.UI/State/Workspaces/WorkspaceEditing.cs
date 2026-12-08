@@ -37,17 +37,42 @@ public enum WriteFate
     Ended,
 }
 
-/// <summary>A write stopped; shown as a dialog until the user decides.</summary>
-/// <param name="DuringCommit">Commit continues once the problem is resolved.</param>
-/// <param name="Holders">Sessions locking the table (lock conflict); null if unknown (no rights on the V$ views).</param>
-public sealed record FlushProblem(Guid WorkspaceId, TableTab Tab, FlushException Error, bool DuringCommit, IReadOnlyList<LockHolder>? Holders)
+/// <summary>
+/// One attempt to write a workspace's pending changes – a write, a commit or a redo – with everything its continuation needs
+/// after a problem or a key question (review 3.76.0 structure, A2): the continuation lost one of them twice before (3.31.0
+/// A14, R11 A9), while each was a parameter of its own.
+/// </summary>
+/// <param name="DuringCommit">Commit continues once the write went through.</param>
+public sealed record WriteAttempt(Guid WorkspaceId, bool DuringCommit)
 {
-    /// <summary>The grid write a redo applied again: resolving continues that redo, not a write of everything pending.</summary>
+    /// <summary>The grid write a redo applies again: the continuation is that redo, not a write of everything pending.</summary>
     public Guid? RedoOf { get; init; }
 
     /// <summary>The writes the commit's confirmation listed: the commit continues with them (R11 A9), not unchecked.</summary>
     public IReadOnlyList<WriteAction>? Shown { get; init; }
+
+    public static WriteAttempt Write(Guid workspaceId) => new(workspaceId, DuringCommit: false);
+
+    public static WriteAttempt Commit(Guid workspaceId, IReadOnlyList<WriteAction>? shown) => new(workspaceId, DuringCommit: true) { Shown = shown };
+
+    public static WriteAttempt Redo(Guid workspaceId, Guid redoOf) => new(workspaceId, DuringCommit: false) { RedoOf = redoOf };
 }
+
+/// <summary>
+/// What stopped a write until the user decides: a write problem or a question about changed keys. One per workspace – the
+/// dialog shows the oldest of all workspaces, the others wait behind it.
+/// </summary>
+public abstract record WriteHalt(WriteAttempt Attempt, TableTab Tab)
+{
+    public Guid WorkspaceId => Attempt.WorkspaceId;
+
+    /// <summary>Commit continues once the user lets the write go on.</summary>
+    public bool DuringCommit => Attempt.DuringCommit;
+}
+
+/// <summary>A write stopped; shown as a dialog until the user decides.</summary>
+/// <param name="Holders">Sessions locking the table (lock conflict); null if unknown (no rights on the V$ views).</param>
+public sealed record FlushProblem(WriteAttempt Attempt, TableTab Tab, FlushException Error, IReadOnlyList<LockHolder>? Holders) : WriteHalt(Attempt, Tab);
 
 public enum ProblemChoice
 {
@@ -187,37 +212,50 @@ public sealed partial class WorkspaceEditing(
     }
 
     /// <summary>
-    /// Per workspace the problem that stopped its write, oldest first (R11 A13): one for all let a problem of another
-    /// workspace replace the one waiting, and that commit never went on.
+    /// Per workspace what stopped its write, oldest first (R11 A13): one for all let a problem of another workspace replace the
+    /// one waiting, and that commit never went on. One slot for problems and key questions (review 3.76.0 structure, A2): a
+    /// workspace waits for one answer at a time, and the dialog shows one at a time.
     /// </summary>
-    private readonly List<FlushProblem> _problems = [];
+    private readonly List<WriteHalt> _halts = [];
 
-    /// <summary>The problem the dialog shows: the oldest of all workspaces; the others wait behind it.</summary>
-    public FlushProblem? Problem
+    /// <summary>What the dialog shows: the oldest halt of all workspaces; the others wait behind it.</summary>
+    public WriteHalt? Halt
     {
         get
         {
-            lock (_problems)
+            lock (_halts)
             {
-                return _problems.FirstOrDefault();
+                return _halts.FirstOrDefault();
             }
         }
     }
 
-    private void SetProblem(FlushProblem problem)
+    /// <summary>The write problem the dialog shows; null while there is none or a key question comes first.</summary>
+    public FlushProblem? Problem => Halt as FlushProblem;
+
+    private void SetHalt(WriteHalt halt)
     {
-        lock (_problems)
+        lock (_halts)
         {
-            _problems.RemoveAll(p => p.WorkspaceId == problem.WorkspaceId);
-            _problems.Add(problem);
+            _halts.RemoveAll(h => h.WorkspaceId == halt.WorkspaceId);
+            _halts.Add(halt);
         }
     }
 
-    private void DropProblem(Predicate<FlushProblem> which)
+    /// <summary>Takes <paramref name="halt"/> out of the slot; false if it is no longer there (answered twice, or forgotten).</summary>
+    private bool TakeHalt(WriteHalt halt)
     {
-        lock (_problems)
+        lock (_halts)
         {
-            _problems.RemoveAll(which);
+            return _halts.Remove(halt);
+        }
+    }
+
+    private void DropHalts(Guid workspaceId)
+    {
+        lock (_halts)
+        {
+            _halts.RemoveAll(h => h.WorkspaceId == workspaceId);
         }
     }
 
@@ -262,7 +300,7 @@ public sealed partial class WorkspaceEditing(
 
     /// <summary>Writes the pending changes of all tabs; false if a problem stopped it (see <see cref="Problem"/>).</summary>
     public Task<bool> FlushAsync(WorkspaceTabs workspace) =>
-        StoppedByForm(workspace) ? Task.FromResult(false) : RunAsync(workspace, () => FlushCoreAsync(workspace, duringCommit: false));
+        StoppedByForm(workspace) ? Task.FromResult(false) : RunAsync(workspace, () => FlushCoreAsync(workspace, WriteAttempt.Write(workspace.WorkspaceId)));
 
     /// <summary>Writes what is pending, then commits; false if a write problem stopped it.</summary>
     /// <param name="shown">
@@ -288,7 +326,7 @@ public sealed partial class WorkspaceEditing(
             throw new RefusedException(GridText.Editing_TransactionGone);
         }
 
-        if (!await FlushCoreAsync(workspace, duringCommit: true, shown))
+        if (!await FlushCoreAsync(workspace, WriteAttempt.Commit(workspace.WorkspaceId, shown)))
         {
             return false;
         }
@@ -368,15 +406,13 @@ public sealed partial class WorkspaceEditing(
     /// <summary>The user decided about <see cref="Problem"/>; writing (and committing) continues where useful.</summary>
     public async Task ResolveAsync(ProblemChoice choice)
     {
-        if (Problem is not { } problem)
+        if (Problem is not { } problem || !TakeHalt(problem))
         {
             return;
         }
 
-        DropProblem(p => ReferenceEquals(p, problem));
         shell.NotifyChanged();
-        var workspace = shell.FindWorkspace(problem.WorkspaceId);
-        if (workspace is null || choice == ProblemChoice.Cancel)
+        if (shell.FindWorkspace(problem.WorkspaceId) is null || choice == ProblemChoice.Cancel)
         {
             // An "overwrite" chosen before belonged to this attempt: a later write checks the row again (review 3.31.0, A13).
             ClearDecisions(problem.WorkspaceId);
@@ -398,18 +434,30 @@ public sealed partial class WorkspaceEditing(
                 break;
         }
 
-        if (problem.RedoOf is { } redo)
+        // A redo writes only its own changes (review 3.31.0, A14); discarded, there is nothing left to redo.
+        if (choice != ProblemChoice.Discard || problem.Attempt.RedoOf is null)
         {
-            // A redo writes only its own changes (review 3.31.0, A14); discarded, there is nothing left to redo.
-            if (choice != ProblemChoice.Discard)
-            {
-                await RedoGridAsync(workspace, redo);
-            }
+            await ContinueAsync(problem.Attempt);
+        }
+    }
 
+    /// <summary>
+    /// Goes on with an attempt the user let continue: the redo it was, or the write or commit – the commit with the writes its
+    /// confirmation listed. The one way back into writing after a halt (review 3.76.0 structure, A2).
+    /// </summary>
+    private async Task ContinueAsync(WriteAttempt attempt)
+    {
+        if (shell.FindWorkspace(attempt.WorkspaceId) is not { } workspace)
+        {
             return;
         }
 
-        _ = problem.DuringCommit ? await CommitAsync(workspace, problem.Shown) : await FlushAsync(workspace);
+        _ = attempt switch
+        {
+            { RedoOf: { } redo } => await RedoGridAsync(workspace, redo),
+            { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown),
+            _ => await FlushAsync(workspace),
+        };
     }
 
     /// <summary>
@@ -477,12 +525,10 @@ public sealed partial class WorkspaceEditing(
         History.Forget(workspaceId);
         _overwrite.Remove(workspaceId);
         _keysConfirmed.Remove(workspaceId);
-        DropProblem(p => p.WorkspaceId == workspaceId);
-        DropKeyQuestion(q => q.WorkspaceId == workspaceId);
+        DropHalts(workspaceId);
     }
 
-    /// <param name="shown">The writes a commit's confirmation listed: a problem or key question keeps them for the commit's continuation.</param>
-    private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, bool duringCommit, IReadOnlyList<WriteAction>? shown = null)
+    private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, WriteAttempt attempt)
     {
         var tabs = workspace.TableTabs.Where(t => t.Changes?.PendingCount > 0).ToList();
         if (tabs.Count == 0)
@@ -496,12 +542,12 @@ public sealed partial class WorkspaceEditing(
 
         // What this commit's flush writes was confirmed with the list (it was pending there): a problem at a later tab
         // continues with it, or the continued commit would count it as written since (code review R11 #2).
-        var confirmed = shown is null ? null : new List<WriteAction>(shown);
+        var confirmed = attempt.Shown is null ? null : new List<WriteAction>(attempt.Shown);
         try
         {
             foreach (var tab in tabs)
             {
-                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, duringCommit, confirmed))
+                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, attempt, confirmed))
                 {
                     return false; // the problem dialog (or the key question) decides; "retry" keeps an "overwrite" chosen before
                 }
@@ -530,18 +576,20 @@ public sealed partial class WorkspaceEditing(
     /// Writes operations of one tab; false if a problem stopped it (see <see cref="Problem"/>) or changed primary keys wait for
     /// the user (<see cref="KeyQuestion"/>).
     /// </summary>
+    /// <param name="shown">A commit's: the writes its confirmation listed, and those this attempt wrote since.</param>
     private async Task<bool> FlushTabAsync(
-        WorkspaceTabs workspace, IDataEditor editor, TableTab tab, IReadOnlyList<PendingOperation> operations, FlushOptions options, bool duringCommit,
+        WorkspaceTabs workspace, IDataEditor editor, TableTab tab, IReadOnlyList<PendingOperation> operations, FlushOptions options, WriteAttempt attempt,
         List<WriteAction>? shown = null)
     {
         var tracker = tab.Changes!;
         var epoch = EpochOf(workspace.WorkspaceId);
         bool Stale() => EpochOf(workspace.WorkspaceId) != epoch;
-        if (await KeyQuestionAsync(workspace, tab, operations, duringCommit, options.RedoOf, shown?.ToList()) is { } question)
+        WriteAttempt Halted() => shown is null ? attempt : attempt with { Shown = shown.ToList() };
+        if (await KeyQuestionAsync(workspace, tab, operations, Halted()) is { } question)
         {
             if (!Stale())
             {
-                SetKeyQuestion(question); // nothing of the tab written; the tab keeps showing its pending changes
+                SetHalt(question); // nothing of the tab written; the tab keeps showing its pending changes
             }
 
             return false;
@@ -592,7 +640,7 @@ public sealed partial class WorkspaceEditing(
                 holders = holders?.Where(h => own is null || h.ClientInfo != own).ToList();
             }
 
-            SetProblem(new FlushProblem(workspace.WorkspaceId, tab, ex, duringCommit, holders) { RedoOf = options.RedoOf, Shown = shown?.ToList() });
+            SetHalt(new FlushProblem(Halted(), tab, ex, holders));
             return false;
         }
         finally
