@@ -185,4 +185,29 @@ public sealed class OracleDataEditorTests
         Assert.Equal([after], editor.Actions);
         Assert.Equal(2, _session.Calls.Count(c => c == "BEGIN"));
     }
+
+    /// <summary>
+    /// A trigger without an owner asks for the current schema first. A connection lost there goes on as the database's
+    /// error – an AggregateException around it was neither a lost connection nor a cancel to the caller (code review R11 #3).
+    /// </summary>
+    [Theory]
+    [InlineData("lost")]
+    [InlineData("cancelled")]
+    public async Task A_trigger_whose_schema_cannot_be_read_reports_the_error_as_it_is(string what)
+    {
+        _session.ReadText = _ => what == "cancelled" ? throw new OperationCanceledException() : throw new DatabaseException("lost", "ORA-03113");
+
+        var ddl = Editor().ExecuteDdlAsync("CREATE TRIGGER trg BEFORE INSERT ON customers FOR EACH ROW BEGIN NULL; END;", Ct);
+
+        if (what == "cancelled")
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => ddl);
+        }
+        else
+        {
+            Assert.True((await Assert.ThrowsAsync<DatabaseException>(() => ddl)).IsConnectionLost);
+        }
+
+        Assert.DoesNotContain(_session.Calls, c => c.StartsWith("DDL", StringComparison.Ordinal));
+    }
 }

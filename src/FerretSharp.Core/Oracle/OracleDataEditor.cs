@@ -377,9 +377,8 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
     }
 
     /// <summary>Where an unqualified name lands.</summary>
-    private Task<string> CurrentSchemaAsync() =>
-        session.ReadTextAsync(CurrentSchemaSql, [], CancellationToken.None)
-            .ContinueWith(read => read.Result ?? throw new InvalidOperationException("No current schema."), TaskScheduler.Default);
+    private async Task<string> CurrentSchemaAsync() =>
+        await session.ReadTextAsync(CurrentSchemaSql, [], CancellationToken.None) ?? throw new InvalidOperationException("No current schema.");
 
     /// <summary>The trigger's <c>ALL_OBJECTS.STATUS</c> (VALID/INVALID); null if there is none – never enable it then.</summary>
     private Task<string?> TriggerStatusAsync(string owner, string name) =>

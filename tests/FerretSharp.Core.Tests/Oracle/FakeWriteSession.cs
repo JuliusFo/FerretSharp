@@ -93,8 +93,15 @@ internal sealed class FakeWriteSession : IWriteSession
         return Task.FromResult(PlSql());
     }
 
-    public Task<string?> ReadTextAsync(string sql, IReadOnlyList<QueryParameter> parameters, CancellationToken cancellationToken) =>
-        Task.FromResult<string?>(null);
+    /// <summary>What a single-value read returns or throws – after a yield, as a round trip would.</summary>
+    public Func<string, string?> ReadText { get; set; } = _ => null;
+
+    public async Task<string?> ReadTextAsync(string sql, IReadOnlyList<QueryParameter> parameters, CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Calls.Add("READ TEXT");
+        return ReadText(sql);
+    }
 
     public Task<RowData?> ReadRowAsync(SelectQuery query, TableDetails table, CancellationToken cancellationToken)
     {
