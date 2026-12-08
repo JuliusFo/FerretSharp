@@ -39,7 +39,8 @@ public static class DmlBuilder
 
     /// <summary>
     /// UPDATE by row key. One that changes the primary key the row is found by (<see cref="ChangesKey"/>) returns the
-    /// row's ROWID in <see cref="RowIdOutput"/>: the row is read again by it for its new key.
+    /// row's ROWID in <see cref="RowIdOutput"/>: the row is read again by it for its new key. So does every update by
+    /// ROWID: with ENABLE ROW MOVEMENT a new partition key moves the row to a new ROWID (R11 A11).
     /// </summary>
     public static QuerySpec Update(TableDetails table, RowKey key, IReadOnlyDictionary<int, object?> values)
     {
@@ -54,7 +55,7 @@ public static class DmlBuilder
             .Append("UPDATE ").Append(Target(table))
             .Append("\n   SET ").AppendJoin(",\n       ", assignments)
             .Append("\n WHERE ").Append(KeyCondition(table, key, parameters));
-        if (key is RowKey.PrimaryKey && ChangesKey(table, values.Keys))
+        if (key is RowKey.RowId || (key is RowKey.PrimaryKey && ChangesKey(table, values.Keys)))
         {
             sql.Append("\nRETURNING ROWID INTO :").Append(RowIdOutput);
             parameters.Add(new QueryParameter(RowIdOutput, null, OracleTypeHint.RowId, Output: true));

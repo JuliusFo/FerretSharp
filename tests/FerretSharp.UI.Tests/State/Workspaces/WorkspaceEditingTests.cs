@@ -1,6 +1,7 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
 
@@ -19,6 +20,8 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     {
         var test = await _app.OpenAsync(TestApp.Profile("Test"));
         var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        await _app.WriteAsync(test);
+        await _app.WriteAsync(dev);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
         _app.OnCommit = () => { reached.SetResult(); return held.Task; };
@@ -84,6 +87,71 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.StartsWith("Nicht committet: Die Transaktion endete ohne Commit", _app.Shell.Notice?.Text);
     }
 
+    /// <summary>
+    /// Review 3.75.0 write path, C6 (M31): a form beside the grid holds a typed value it cannot take (WP-21). Writing and
+    /// committing stop before anything is written, and the reason shows; every form is asked, a null answer stops nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_form_that_cannot_take_a_typed_value_stops_writing_and_committing(bool commit)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var written = await _app.WriteAsync(scope);
+        var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+        var asked = new List<string>();
+        _app.Shell.BeforeWrite += _ => { asked.Add("fine"); return null; };
+        _app.Shell.BeforeWrite += _ => { asked.Add("invalid"); return "Kein gültiges Datum."; };
+
+        Assert.False(commit ? await _app.Editing.CommitAsync(workspace) : await _app.Editing.FlushAsync(workspace));
+
+        Assert.Equal(["fine", "invalid"], asked);
+        Assert.Equal("Kein gültiges Datum.", _app.Shell.Notice?.Text);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        Assert.Equal([written], scope.Workspaces.ActionsOf(workspace.WorkspaceId));
+        Assert.Equal(0, editor.Commits);
+    }
+
+    /// <summary>
+    /// Review 3.75.0 write path, C4 (M28): ↶ names the write it takes back; a statement that finished after the tooltip showed
+    /// is not taken back unseen.
+    /// </summary>
+    [Fact]
+    public async Task Undo_is_refused_when_another_write_finished_after_the_button_named_one()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var named = await _app.WriteAsync(scope);
+        var meanwhile = await _app.WriteAsync(scope);
+
+        Assert.False(await _app.Editing.UndoLastAsync(workspace, named.Id));
+
+        Assert.Equal(TextFormat.Format(DataText.WrittenMeanwhile, meanwhile.Display), _app.Shell.Notice?.Text);
+        Assert.Equal([named, meanwhile], scope.Workspaces.ActionsOf(workspace.WorkspaceId));
+    }
+
+    /// <summary>
+    /// Review 3.75.0 write path, C1 (M27): with nothing written yet, the commit's own flush opens the transaction – the
+    /// commit must ask the session after it, not before, or it says "committed" for writes it left open.
+    /// </summary>
+    [Fact]
+    public async Task A_commit_of_pending_changes_only_commits_the_transaction_its_flush_opened()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+        Assert.Equal(TransactionMode.None, editor.Transaction.Mode);
+
+        Assert.True(await _app.Editing.CommitAsync(workspace));
+
+        Assert.Equal(1, editor.Commits);
+        Assert.Equal(TransactionMode.None, editor.Transaction.Mode);
+        Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
     /// <summary>Review 3.31.0, A31: a new write ends redo, but the history kept the writes taken back until the transaction ended.</summary>
     [Fact]
     public async Task A_new_write_forgets_the_writes_taken_back_before()
@@ -140,6 +208,73 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// R11 A9: a write problem during a confirmed commit – resolved, the commit went on without the list it was confirmed with,
+    /// and a write that came in while the problem dialog was open was committed unseen.
+    /// </summary>
+    [Fact]
+    public async Task A_commit_continued_after_a_write_problem_still_refuses_writes_it_did_not_show()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        var (workspace, tab) = AddTab(scope);
+        var id = scope.Workspaces.Active!.Id;
+        await scope.Workspaces.UnlockAsync(id, TestContext.Current.CancellationToken);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => editor.LastFlush!.Overwrite?.Contains(operations[0].Change.Id) == true
+            ? null
+            : new ConcurrencyConflictException(operations[0], []);
+        var committed = false;
+        _app.OnCommit = () => { committed = true; return Task.CompletedTask; };
+
+        Assert.False(await _app.Editing.CommitAsync(workspace, _app.Editing.SummaryOf(workspace).Actions));
+        Assert.True(_app.Editing.Problem?.DuringCommit);
+        await scope.Workspaces.ExecuteAsync(id, new QuerySpec("UPDATE kunden SET name = 'b'", []), TestContext.Current.CancellationToken);
+        await _app.Editing.ResolveAsync(ProblemChoice.Overwrite);
+
+        Assert.False(committed);
+        Assert.StartsWith("Nicht committet:", _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Code review R11 #2: the commit's own flush wrote the first tab before the second ran into a conflict. That write is
+    /// part of what was confirmed (it was pending in the list); continuing must not count it as written since – only a
+    /// write of someone else during the dialog.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_commit_continued_after_a_problem_at_the_second_tab_takes_the_first_tab_it_wrote_itself(bool statementMeanwhile)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        var (workspace, first) = AddTab(scope);
+        var (_, second) = AddTab(scope);
+        var id = scope.Workspaces.Active!.Id;
+        await scope.Workspaces.UnlockAsync(id, TestContext.Current.CancellationToken);
+        first.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        second.Changes!.SetValue(Row(2, "Schulz"), 1, "Schmidt");
+        var secondChanges = second.Changes.PendingOperations().Select(o => o.Change.Id).ToList();
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => !operations.Any(o => secondChanges.Contains(o.Change.Id))
+                                         || editor.LastFlush!.Overwrite?.Contains(operations[0].Change.Id) == true
+            ? null
+            : new ConcurrencyConflictException(operations[0], []);
+        var committed = false;
+        _app.OnCommit = () => { committed = true; return Task.CompletedTask; };
+
+        Assert.False(await _app.Editing.CommitAsync(workspace, _app.Editing.SummaryOf(workspace).Actions));
+        Assert.Same(second, _app.Editing.Problem?.Tab);
+        if (statementMeanwhile)
+        {
+            await scope.Workspaces.ExecuteAsync(id, new QuerySpec("UPDATE kunden SET name = 'b'", []), TestContext.Current.CancellationToken);
+        }
+
+        await _app.Editing.ResolveAsync(ProblemChoice.Overwrite);
+
+        Assert.Equal(!statementMeanwhile, committed);
+        Assert.Equal(statementMeanwhile, _app.Shell.Notice?.Text?.StartsWith("Nicht committet:", StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>
     /// Review 3.40.0, A1: an UPDATE of the SQL editor waiting for a lock holds the editor but is not in its log yet. A commit
     /// confirmed meanwhile waited for it and committed it unseen; a rollback took it back unseen.
     /// </summary>
@@ -174,25 +309,33 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(committed);
     }
 
-    /// <summary>Review 3.40.0, A1: a statement started while a commit runs would wait for it and land in the commit unseen.</summary>
-    [Fact]
-    public async Task A_writing_statement_is_refused_while_a_commit_runs()
+    /// <summary>
+    /// Review 3.40.0, A1: a statement started while a commit runs would wait for it and land in the commit unseen. A PL/SQL
+    /// block as well (review 3.75.0 write path, C5, M19).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_writing_statement_is_refused_while_a_commit_runs(bool plsql)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
         workspace.Tabs.Add(sql);
+        var written = await _app.WriteAsync(scope);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
         _app.OnCommit = () => { reached.SetResult(); return held.Task; };
 
         var commit = _app.Editing.CommitAsync(workspace);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        var outcome = await _app.Lifecycle.Statements.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, TestContext.Current.CancellationToken);
+        var outcome = plsql
+            ? await _app.Lifecycle.Statements.PlSqlAsync(sql, new QuerySpec("BEGIN NULL; END;", []), null, TestContext.Current.CancellationToken)
+            : await _app.Lifecycle.Statements.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Refused);
         Assert.StartsWith("Änderungen dieses Workspaces werden gerade geschrieben", outcome.Error?.Message);
-        Assert.Empty(scope.Workspaces.ActionsOf(workspace.WorkspaceId));
+        Assert.Equal([written], scope.Workspaces.ActionsOf(workspace.WorkspaceId));
         held.SetResult();
         Assert.True(await commit);
     }
@@ -207,6 +350,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
+        await _app.WriteAsync(scope);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
         _app.OnCommit = () => { reached.SetResult(); return held.Task; };
@@ -302,6 +446,8 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var prod = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
         await prod.Workspaces.UnlockAsync(prod.Workspaces.Active!.Id, TestContext.Current.CancellationToken);
         var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        await _app.WriteAsync(prod);
+        await _app.WriteAsync(dev);
         _app.Hub.Show(dev);
         _app.OnCommit = () => Task.FromException(new DatabaseException("ORA-02291: integrity constraint violated", "ORA-02291"));
 
@@ -358,6 +504,27 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Null(_app.Editing.GridWriteOf(workspace.WorkspaceId, write.Id));
     }
 
+    /// <summary>R11 A15: the writes of a closed tab became pending again on a tracker nobody sees – without a word.</summary>
+    [Fact]
+    public async Task A_commit_oracle_rolled_back_says_the_writes_of_a_closed_tab_are_discarded()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        workspace.Tabs.Remove(tab);
+        _app.OnCommit = () =>
+        {
+            _app.EndTransactions();
+            return Task.FromException(new DatabaseException("ORA-02091: Transaktion zurückgesetzt", "ORA-02091"));
+        };
+
+        Assert.False(await _app.Editing.CommitAsync(workspace));
+
+        Assert.Equal("ORA-02091", _app.Shell.ErrorDetails?.ErrorCode);
+        Assert.StartsWith("Nicht in der Datenbank: die geschriebenen Änderungen an KUNDEN", _app.Shell.Notice?.Text);
+    }
+
     /// <summary>
     /// Review 3.40.0, A6: a connection lost during the COMMIT was taken for a rollback – the changes came back as pending
     /// with nothing said, though the commit may well have arrived (writing again would insert rows twice).
@@ -405,20 +572,37 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
     }
 
+    /// <summary>
+    /// Review 3.75.0 write path, C7: a flush over two tabs stops at the second. The first stays written, with its history
+    /// (undo finds its tab), the second stays pending, and retry writes only the second.
+    /// </summary>
     [Fact]
-    public async Task A_session_given_up_makes_the_grid_writes_pending_again_and_forgets_their_history()
+    public async Task A_flush_that_stops_at_the_second_tab_keeps_the_first_written_and_retries_only_the_second()
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var (workspace, tab) = AddTab(scope);
-        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
-        Assert.True(await _app.Editing.FlushAsync(workspace));
-        var statement = await (await EditorAsync(scope)).ExecuteAsync(new QuerySpec("UPDATE KUNDEN SET NAME = 'x'", []), CancellationToken.None);
-        _app.Editing.NoteStatement(new SqlTab(workspace.WorkspaceId, "SQL 1"), statement);
+        var (workspace, first) = AddTab(scope);
+        var (_, second) = AddTab(scope);
+        first.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        second.Changes!.SetValue(Row(2, "Schulz"), 1, "Schmidt");
+        var secondChanges = second.Changes.PendingOperations().Select(o => o.Change.Id).ToList();
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => operations.Any(o => secondChanges.Contains(o.Change.Id)) ? Locked(operations[0]) : null;
 
-        _app.Editing.SessionReset(workspace);
+        Assert.False(await _app.Editing.FlushAsync(workspace));
 
-        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
+        Assert.Same(second, _app.Editing.Problem?.Tab);
+        Assert.Equal(((0, 1), (1, 0)), ((first.Changes.PendingCount, first.Changes.FlushedCount), (second.Changes.PendingCount, second.Changes.FlushedCount)));
+        var written = Assert.Single(_app.Editing.SummaryOf(workspace).Actions);
+        Assert.Same(first, _app.Editing.History.Find(workspace.WorkspaceId, written.Id)?.Tab);
+
+        var retried = new List<Guid>();
+        editor.FailFlush = operations => { retried.AddRange(operations.Select(o => o.Change.Id)); return null; };
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+
+        Assert.Null(_app.Editing.Problem);
+        Assert.Equal(secondChanges, retried);
+        Assert.Equal(((0, 1), (0, 1)), ((first.Changes.PendingCount, first.Changes.FlushedCount), (second.Changes.PendingCount, second.Changes.FlushedCount)));
+        Assert.Equal(2, _app.Editing.SummaryOf(workspace).Actions.Count);
     }
 
     [Fact]
@@ -568,38 +752,106 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
     }
 
+    /// <summary>
+    /// R11 A13: one problem for all workspaces – a commit of another workspace that ran into a problem meanwhile replaced the
+    /// one waiting, and the first commit never went on. Each workspace keeps its problem; the dialog shows one at a time.
+    /// </summary>
     [Fact]
-    public async Task A_redo_stopped_by_a_problem_stays_redoable()
+    public async Task A_problem_of_another_workspace_waits_behind_the_one_shown_and_both_commits_go_on()
     {
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var (workspace, tab) = AddTab(scope);
-        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
-        Assert.True(await _app.Editing.FlushAsync(workspace));
-        Assert.True(await _app.Editing.UndoLastAsync(workspace));
-        var undone = Assert.Single(_app.Editing.SummaryOf(workspace).Undone);
-        var editor = await EditorAsync(scope);
-        editor.FailFlush = operations => Locked(operations[0]);
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var (first, firstTab) = AddTab(test);
+        var (second, secondTab) = AddTab(dev);
+        firstTab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        secondTab.Changes!.SetValue(Row(2, "Lang"), 1, "Kurz");
+        var (firstEditor, secondEditor) = (await EditorAsync(test), await EditorAsync(dev));
+        firstEditor.FailFlush = operations => Locked(operations[0]);
+        secondEditor.FailFlush = operations => Locked(operations[0]);
+        var commits = 0;
+        _app.OnCommit = () =>
+        {
+            Interlocked.Increment(ref commits);
+            return Task.CompletedTask;
+        };
 
-        Assert.False(await _app.Editing.RedoGridAsync(workspace, undone.Id));
+        Assert.False(await _app.Editing.CommitAsync(first));
+        Assert.False(await _app.Editing.CommitAsync(second));
 
-        Assert.NotNull(_app.Editing.Problem);
-        Assert.Null(_app.Editing.RedoBlocker(workspace));
-        Assert.NotNull(_app.Editing.History.Undone(workspace.WorkspaceId, undone.Id));
-        Assert.Equal(1, tab.Changes.PendingCount);
+        Assert.Same(firstTab, _app.Editing.Problem?.Tab);
+        firstEditor.FailFlush = null;
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+        Assert.Same(secondTab, _app.Editing.Problem?.Tab);
+        secondEditor.FailFlush = null;
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
 
-        await _app.Editing.ResolveAsync(ProblemChoice.Cancel);
-        editor.FailFlush = null;
-        Assert.True(await _app.Editing.RedoGridAsync(workspace, undone.Id));
-        Assert.Equal((0, 1), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.Equal(undone.Id, Assert.Single(editor.Actions).RedoOf);
+        Assert.Null(_app.Editing.Problem);
+        Assert.Equal(2, commits);
+        Assert.Equal((0, 0, 0, 0), (firstTab.Changes.PendingCount, firstTab.Changes.FlushedCount, secondTab.Changes.PendingCount, secondTab.Changes.FlushedCount));
     }
 
     /// <summary>
-    /// WP-85 (code review of `small-pk-edit`): a redo that failed with something other than a write problem was no longer
-    /// taken back – ↷ said "tab closed" though its changes were pending again.
+    /// R11 A13: a write that hung while its session was given up ended later on the old session. Done, it marked the
+    /// changes as written – a commit on the new session would have said "committed" without them; failed, its problem
+    /// asked about a session that is gone. Neither applies to the new session.
     /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_write_that_ends_after_its_session_was_given_up_leaves_the_changes_pending(bool fails)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldFlush = () =>
+        {
+            reached.SetResult();
+            return held.Task;
+        };
+        editor.FailFlush = fails ? operations => Locked(operations[0]) : null;
+
+        var hanging = _app.Editing.FlushAsync(workspace);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace);
+        editor.HoldFlush = null;
+        held.SetResult();
+
+        Assert.False(await hanging);
+        Assert.Null(_app.Editing.Problem);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
+    /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>
     [Fact]
-    public async Task A_redo_that_fails_with_a_database_error_stays_redoable()
+    public async Task A_row_redone_and_edited_again_does_not_block_the_redo_of_another_write()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+
+        Assert.True(await _app.Editing.RedoGridAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id)); // row 1
+        tab.Changes.SetValue(Row(1, "Meier"), 1, "Schulz");
+
+        Assert.Null(_app.Editing.RedoBlocker(workspace));
+        Assert.True(await _app.Editing.RedoGridAsync(workspace, Assert.Single(_app.Editing.SummaryOf(workspace).Undone).Id)); // row 2
+    }
+
+    /// <summary>
+    /// A redo stopped by a write problem, or failing with another database error (WP-85, code review of `small-pk-edit`: it was
+    /// no longer taken back – ↷ said "tab closed" though its changes were pending again), stays redoable.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_redo_that_fails_stays_redoable(bool writeProblem)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var (workspace, tab) = AddTab(scope);
@@ -608,14 +860,19 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(await _app.Editing.UndoLastAsync(workspace));
         var undone = Assert.Single(_app.Editing.SummaryOf(workspace).Undone);
         var editor = await EditorAsync(scope);
-        editor.FailFlush = _ => new DatabaseException("ORA-00600: interner Fehler", "ORA-00600");
+        editor.FailFlush = operations => writeProblem ? Locked(operations[0]) : new DatabaseException("ORA-00600: interner Fehler", "ORA-00600");
 
         Assert.False(await _app.Editing.RedoGridAsync(workspace, undone.Id));
 
-        Assert.Null(_app.Editing.Problem); // no write problem: the error was shown
+        Assert.Equal(writeProblem, _app.Editing.Problem is not null); // else the error was shown
         Assert.Null(_app.Editing.RedoBlocker(workspace));
         Assert.NotNull(_app.Editing.History.Undone(workspace.WorkspaceId, undone.Id));
         Assert.Equal(1, tab.Changes.PendingCount);
+
+        if (writeProblem)
+        {
+            await _app.Editing.ResolveAsync(ProblemChoice.Cancel);
+        }
 
         editor.FailFlush = null;
         Assert.True(await _app.Editing.RedoGridAsync(workspace, undone.Id));
@@ -681,6 +938,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(await _app.Editing.FlushAsync(workspace));
         Assert.True(await _app.Editing.UndoLastAsync(workspace));
         tab.Changes.DiscardPending(); // nothing left to lose, but the write taken back is still known
+        ((FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None)).End(); // nor a transaction
         Assert.True(_app.Editing.History.Knows(workspace.WorkspaceId));
         await scope.Workspaces.CreateAsync();
         _app.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, scope.Active.Schema!);

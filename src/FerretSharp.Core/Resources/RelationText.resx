@@ -76,6 +76,14 @@
     <value>Column {0}.{1} ({2}) is not copied: FerretSharp does not write values of this type.</value>
     <comment>{0}: table; {1}: column; {2}: Oracle type, e.g. INTERVAL DAY TO SECOND</comment>
   </data>
+  <data name="CopyValueCut" xml:space="preserve">
+    <value>Column {0}.{1} ({2}) is copied as .NET reads it: digits of a second beyond the seventh or the time zone region (as a fixed offset) are lost.</value>
+    <comment>{0}: table; {1}: column; {2}: Oracle type, e.g. TIMESTAMP(9)</comment>
+  </data>
+  <data name="CopyKeyValueCut" xml:space="preserve">
+    <value>Key column {0}.{1} ({2}) would lose digits of a second beyond the seventh or its time zone region: the rows would get another key.</value>
+    <comment>{0}: table; {1}: column; {2}: Oracle type</comment>
+  </data>
   <data name="CopyColumnType" xml:space="preserve">
     <value>Column {0}.{1} is {2} in the source and {3} in the target: values may not fit.</value>
     <comment>{0}: table; {1}: column; {2}, {3}: types, e.g. VARCHAR2(50)</comment>

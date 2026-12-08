@@ -193,6 +193,15 @@ public sealed partial class WorkspaceEditing
     /// A new write ends redo for the writes taken back (except a redo, which keeps the later ones): the history follows the
     /// session's list instead of keeping writes nobody can redo (review 3.31.0, A31).
     /// </summary>
-    private void KeepRedoable(Guid workspaceId) =>
+    private void KeepRedoable(Guid workspaceId)
+    {
         History.KeepRedoable(workspaceId, WorkspacesOf(workspaceId).UndoneOf(workspaceId).Select(a => a.Id));
+
+        // A row redone (or of a write no longer redoable) no longer waits as undone: edited later, it blocked the redo of
+        // another write of the tab (R11 A12).
+        foreach (var tab in shell.FindWorkspace(workspaceId)?.TableTabs ?? [])
+        {
+            tab.Changes?.KeepAsUndone(History.UndoneOf(workspaceId, tab));
+        }
+    }
 }

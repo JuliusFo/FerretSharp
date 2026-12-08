@@ -664,6 +664,18 @@
     <value>Overwrite</value>
     <comment>Button: write the change anyway</comment>
   </data>
+  <data name="Problem_DeleteAnyway" xml:space="preserve">
+    <value>Delete anyway</value>
+    <comment>Button: delete the row although someone changed it</comment>
+  </data>
+  <data name="Problem_NotChanging" xml:space="preserve">
+    <value>unchanged</value>
+    <comment>Conflict table cell: you do not change this column</comment>
+  </data>
+  <data name="Problem_Deleting" xml:space="preserve">
+    <value>deleted</value>
+    <comment>Conflict table cell: you delete the row</comment>
+  </data>
   <data name="Problem_DiscardChange" xml:space="preserve">
     <value>Discard change</value>
     <comment>Button</comment>
@@ -927,6 +939,10 @@
   <data name="Editing_UndoneGridTabClosed" xml:space="preserve">
     <value>Undone: {0} – its tab is closed, so the changes are discarded.</value>
     <comment>{0}: the undone grid write (table and rows)</comment>
+  </data>
+  <data name="Editing_RestoredTabClosed" xml:space="preserve">
+    <value>Not in the database: the written changes of {0} – their tab is closed, so they are discarded.</value>
+    <comment>{0}: tables whose tab is closed</comment>
   </data>
   <data name="Editing_UndoneGrid" xml:space="preserve">
     <value>Undone: {0} – the changes are pending again.</value>
@@ -2003,5 +2019,13 @@
   <data name="Trail_Closed" xml:space="preserve">
     <value>{0} – no longer open</value>
     <comment>Tooltip of a link of the FK jump trail that leads nowhere: its tab was closed, or replaced on a place outside the trail (WP-90, review); {0} = table with its filters</comment>
+  </data>
+  <data name="Marks_NotLoaded" xml:space="preserve">
+    <value>None of the marked rows is loaded any more, so it can’t be checked that they are still the rows you marked. Nothing was set or copied – scroll back to them and try again.</value>
+    <comment>Notice when a marked range and the rows next to it are no longer loaded (code review R11 #4)</comment>
+  </data>
+  <data name="Marks_Shifted" xml:space="preserve">
+    <value>The marked range no longer lines up: rows were added or removed in the database since the visible rows were read. Nothing was set or copied – reload and mark again.</value>
+    <comment>Notice when rows of a marked range read again do not join the loaded rows (review 3.75.0 write path, A7)</comment>
   </data>
 </root>

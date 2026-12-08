@@ -28,7 +28,8 @@ public sealed class QueryErrorLogTests
         Assert.DoesNotContain("4711", line);
         Assert.DoesNotContain("'Müller'", line);
         Assert.DoesNotContain("geheim", line);
-        Assert.Contains("ORA-20001: Kunde Müller gesperrt", line); // the message says what failed
+        Assert.Contains("ORA-20001", line); // the code says what failed
+        Assert.DoesNotContain("Müller", line); // R11 A17 (decision of the user): the message can carry the row's values
     }
 
     [Fact]

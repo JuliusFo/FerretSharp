@@ -144,29 +144,15 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.Equal("Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.", _app.Editing.RedoBlocker(workspace));
     }
 
-    [Fact]
-    public async Task A_plsql_block_that_ended_the_transaction_leaves_nothing_to_undo()
-    {
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var workspace = _app.WorkspaceOf(scope);
-        var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
-        await Runner.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'a'", []), null, Ct);
-        _app.Editors[^1].PlSqlEndsTransaction = true;
-
-        var outcome = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN EXECUTE IMMEDIATE 'COMMIT'; END;", []), null, Ct);
-
-        Assert.True(outcome.PlSql!.TransactionEnded);
-        Assert.Null(outcome.Written);
-        Assert.Empty(scope.Workspaces.ActionsOf(workspace.WorkspaceId));
-    }
-
     /// <summary>
     /// Review WP-94, 1: after a block committed through dynamic SQL, the grid still showed its write as written – a commit
-    /// then made it pending again ("transaction ended without commit"), and writing it again inserted the row twice.
+    /// then made it pending again ("transaction ended without commit"), and writing it again inserted the row twice. The
+    /// same when the block failed after it had ended the transaction (review 3.75.0 write path, C3, M18).
     /// </summary>
-    [Fact]
-    public async Task Grid_writes_are_forgotten_when_a_plsql_block_ended_the_transaction_and_a_commit_keeps_them_out()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Grid_writes_are_forgotten_when_a_plsql_block_ended_the_transaction_and_a_commit_keeps_them_out(bool failedAfter)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
@@ -175,13 +161,23 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         table.Changes!.AddRow(); // pending, not written: stays
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
         workspace.Tabs.Add(sql);
-        _app.Editors[^1].PlSqlEndsTransaction = true;
+        if (failedAfter)
+        {
+            _app.Editors[^1].FailPlSql = _ => new PlSqlException(new DatabaseException("unhandled", "ORA-06510"), [], false, transactionEnded: true);
+        }
+        else
+        {
+            _app.Editors[^1].PlSqlEndsTransaction = true;
+        }
+
         var reloads = 0;
         _app.Shell.TabCommandRequested += (tab, command) => reloads += tab == table && command == TabCommand.Reload ? 1 : 0;
 
-        var outcome = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN EXECUTE IMMEDIATE 'COMMIT'; END;", []), null, Ct);
+        var outcome = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN EXECUTE IMMEDIATE 'COMMIT'; RAISE PROGRAM_ERROR; END;", []), null, Ct);
 
-        Assert.True(outcome.PlSql!.TransactionEnded);
+        Assert.Equal((!failedAfter, failedAfter), (outcome.PlSql?.TransactionEnded == true, outcome.Error is PlSqlException { TransactionEnded: true }));
+        Assert.Null(outcome.Written);
+        Assert.Empty(scope.Workspaces.ActionsOf(workspace.WorkspaceId));
         Assert.Equal((1, 0), (table.Changes.PendingCount, table.Changes.FlushedCount));
         await Runner.FinishAsync(workspace.WorkspaceId, wrote: true, changedSchema: false);
         Assert.Equal(1, reloads); // once, after the run (review WP-94, second pass C)

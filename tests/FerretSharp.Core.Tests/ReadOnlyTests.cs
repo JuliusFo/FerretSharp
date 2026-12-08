@@ -283,6 +283,12 @@ public class ReadOnlyTests
         Assert.All(methods, m => Assert.True(m.IsAssembly, name));
     }
 
+    /// <summary>R11 B1: the data editor's seam carries the write, schema and PL/SQL paths – as internal as the methods it calls.</summary>
+    [Theory]
+    [InlineData(typeof(IWriteSession))]
+    [InlineData(typeof(OracleWriteSession))]
+    public void The_session_seam_of_the_data_editor_stays_internal(Type type) => Assert.False(type.IsVisible, type.Name);
+
     /// <summary>
     /// Review 3.44.0, C3: the reads of an export (WP-54) – the streaming reader and the queries it runs while its cursor is
     /// open – check the statement themselves; only a test against a database covered the first, nothing the second.

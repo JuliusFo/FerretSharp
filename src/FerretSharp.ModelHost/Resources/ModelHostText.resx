@@ -68,6 +68,14 @@
     <value>The LINQ console needs a constructor of {0} that takes DbContextOptions: only then can FerretSharp keep EF away from the database. Without one, a query would run against the database the project configures itself.</value>
     <comment>{0} = DbContext type name</comment>
   </data>
+  <data name="ConsoleSetupFailed" xml:space="preserve">
+    <value>{0} could not be set up for the LINQ console: {1} The console does not run it; nothing was sent.</value>
+    <comment>{0} = DbContext type name, {1} = message of the error, a sentence</comment>
+  </data>
+  <data name="ConsoleOwnConnection" xml:space="preserve">
+    <value>{0} brings its own connection to the database. The LINQ console cannot point it elsewhere and does not run it.</value>
+    <comment>{0} = DbContext type name</comment>
+  </data>
   <data name="ConsoleNotIntercepted" xml:space="preserve">
     <value>{0} does not use the options FerretSharp passed in (the interceptors that keep EF away from the database are missing). The LINQ console does not run it.</value>
     <comment>{0} = DbContext type name</comment>
@@ -82,5 +90,25 @@
   <data name="FillInTypeAndValue" xml:space="preserve">
     <value>fill in type and value</value>
     <comment>Comment in a generated variable declaration of the LINQ console: object? name = null; // fill in type and value</comment>
+  </data>
+  <data name="ScriptBuildsContext" xml:space="preserve">
+    <value>{0} is built in the script: the LINQ console only shows SQL through its own context, and a context, options or connection built here could reach the database. Use the console’s context (context, db, _context …).</value>
+    <comment>{0} = type name (DbContext, DbContextOptionsBuilder, design-time factory, connection)</comment>
+  </data>
+  <data name="ScriptUsesConnection" xml:space="preserve">
+    <value>{0} goes to the database directly, past EF; the LINQ console sends nothing to a database.</value>
+    <comment>{0} = type and method, e.g. DbConnection.Open</comment>
+  </data>
+  <data name="ScriptHoldsConnection" xml:space="preserve">
+    <value>The script takes a {0} into its hands: with it, code past EF could reach a database. The LINQ console sends nothing to a database – query through its context.</value>
+    <comment>{0} = type name, e.g. DbConnection, DbCommand</comment>
+  </data>
+  <data name="ScriptLoadsCode" xml:space="preserve">
+    <value>{0} brings code the LINQ console does not check; write it in the console instead.</value>
+    <comment>{0} = #load or #r</comment>
+  </data>
+  <data name="ScriptForeignContext" xml:space="preserve">
+    <value>{0} tried to reach the database without the console’s interceptors (a context the script or the project built itself). The LINQ console stopped it; nothing was sent.</value>
+    <comment>{0} = DbContext type name</comment>
   </data>
 </root>

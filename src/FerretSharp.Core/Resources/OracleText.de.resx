@@ -141,6 +141,15 @@
   <data name="TooManyIntegerDigits" xml:space="preserve">
     <value>Zu groß: höchstens {0} Stellen vor dem Komma ({1}).</value>
   </data>
+  <data name="MultiplesOnly" xml:space="preserve">
+    <value>Nur Vielfache von {0} ({1}): Oracle würde den Wert runden.</value>
+  </data>
+  <data name="SmallerThan" xml:space="preserve">
+    <value>Nur Werte kleiner als {0} ({1}).</value>
+  </data>
+  <data name="TooManySignificantDigits" xml:space="preserve">
+    <value>Höchstens {0} gültige Stellen ({1}): Oracle würde den Wert runden.</value>
+  </data>
   <data name="SnapshotStepObjects" xml:space="preserve">
     <value>Objekte</value>
   </data>

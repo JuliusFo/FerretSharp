@@ -417,6 +417,11 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     public void CloseTab(WorkspaceTab tab, bool cellEditing = false)
     {
+        if (KeptForWrite([tab]).Count == 0)
+        {
+            return;
+        }
+
         if (CloseTabQuestion.For(tab, cellEditing || shell.HasTypedValues(tab)) is { } question)
         {
             ConfirmCloseTab = question;
@@ -431,7 +436,29 @@ public sealed partial class WorkspaceLifecycle(
     public void CloseTabConfirmed(WorkspaceTab tab)
     {
         ConfirmCloseTab = null;
+        if (KeptForWrite([tab]).Count == 0)
+        {
+            shell.NotifyChanged(); // the question ends anyway
+            return;
+        }
+
         shell.CloseTab(tab);
+    }
+
+    /// <summary>
+    /// The tabs that may close now: not a table tab with pending changes while a write of its workspace runs (R11 A3) – the
+    /// write took them already, and marks them written on the tracker of the closed tab; the commit would take what the user
+    /// just discarded. Asked before the question and again after the answer (a write may have started meanwhile).
+    /// </summary>
+    private List<WorkspaceTab> KeptForWrite(IReadOnlyList<WorkspaceTab> tabs)
+    {
+        var free = tabs.Where(tab => tab is not TableTab { Changes.PendingCount: > 0 } || !editing.IsBusy(tab.WorkspaceId)).ToList();
+        if (free.Count < tabs.Count)
+        {
+            shell.Notify(GridText.Editing_Busy);
+        }
+
+        return free;
     }
 
     /// <summary>Asking before closing several tabs of which some would lose something (<see cref="CloseTabsQuestion"/>).</summary>
@@ -449,7 +476,7 @@ public sealed partial class WorkspaceLifecycle(
             return;
         }
 
-        var tabs = CloseTabsQuestion.Select(workspace.Tabs, target, scope);
+        var tabs = KeptForWrite(CloseTabsQuestion.Select(workspace.Tabs, target, scope));
         if (tabs.Count <= 1)
         {
             if (tabs is [var only])
@@ -483,7 +510,7 @@ public sealed partial class WorkspaceLifecycle(
         }
 
         ConfirmCloseTabs = null;
-        shell.CloseTabs(question.Target, keepLosing ? question.Others : question.Tabs);
+        shell.CloseTabs(question.Target, KeptForWrite(keepLosing ? question.Others : question.Tabs));
         shell.NotifyChanged(); // closing nothing still ends the question
     }
 

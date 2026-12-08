@@ -34,7 +34,7 @@ public sealed class DataRestoreTests
         Assert.Equal((3, 0, 0, 3), (result.Restored, result.AlreadyChanged, result.NotRestorable, result.Changes.Count));
         var operations = tracker.PendingOperations();
         var insert = operations.Single(o => o.Kind == OperationKind.Insert);
-        // The identity BY DEFAULT keeps its value, the virtual column is left out, so are NULLs (as a new row of the grid).
+        // The identity BY DEFAULT keeps its value, the virtual column is left out (and the LONG, not read).
         Assert.Equal(new Dictionary<int, object?> { [0] = 1m, [1] = "open", [2] = "a long text" }, insert.Values);
         var update = operations.Single(o => o.Kind == OperationKind.Update);
         Assert.Equal(new Dictionary<int, object?> { [1] = "open", [2] = "old" }, update.Values);
@@ -43,6 +43,24 @@ public sealed class DataRestoreTests
 
         tracker.UndoEdit(); // one step: Ctrl+Z takes all of it back
         Assert.False(tracker.HasChanges);
+    }
+
+    /// <summary>
+    /// R11 A5: a deleted row whose column was NULL came back with the column's default – the INSERT left the NULL out, as a new
+    /// row of the grid does (which keeps doing so, decision of the user).
+    /// </summary>
+    [Fact]
+    public void A_deleted_row_comes_back_with_its_nulls_written_not_the_defaults()
+    {
+        var tracker = new ChangeTracker(Orders);
+        tracker.Restore([new RestoreRow(DiffStatus.Deleted, Row(1, null), null)]);
+        var grid = tracker.AddRow();
+        tracker.SetValue(grid, 1, "x");
+        tracker.SetValue(grid, 1, ""); // emptied again
+
+        var inserts = tracker.PendingOperations().Where(o => o.Kind == OperationKind.Insert).ToList();
+        Assert.Equal(new Dictionary<int, object?> { [0] = 1m, [1] = null, [2] = null }, inserts[0].Values);
+        Assert.Empty(inserts[1].Values); // the grid's own row: the default applies
     }
 
     [Fact]

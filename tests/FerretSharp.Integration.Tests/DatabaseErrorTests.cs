@@ -113,7 +113,7 @@ public sealed class DatabaseErrorTests(OracleContainerFixture oracle)
 
         await KillAsync(action);
 
-        var undo = await Assert.ThrowsAsync<DatabaseException>(() => connection.Editor.UndoLastAsync(null, Ct));
+        var undo = await Assert.ThrowsAsync<DatabaseException>(() => connection.Editor.UndoNewestAsync(Ct));
         var commit = await Assert.ThrowsAsync<DatabaseException>(() => connection.Editor.CommitAsync(Ct));
 
         Assert.True(undo.IsConnectionLost, undo.Display);

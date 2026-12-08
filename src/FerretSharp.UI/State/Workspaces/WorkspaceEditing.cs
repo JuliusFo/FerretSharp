@@ -44,6 +44,9 @@ public sealed record FlushProblem(Guid WorkspaceId, TableTab Tab, FlushException
 {
     /// <summary>The grid write a redo applied again: resolving continues that redo, not a write of everything pending.</summary>
     public Guid? RedoOf { get; init; }
+
+    /// <summary>The writes the commit's confirmation listed: the commit continues with them (R11 A9), not unchecked.</summary>
+    public IReadOnlyList<WriteAction>? Shown { get; init; }
 }
 
 public enum ProblemChoice
@@ -183,7 +186,48 @@ public sealed partial class WorkspaceEditing(
         }
     }
 
-    public FlushProblem? Problem { get; private set; }
+    /// <summary>
+    /// Per workspace the problem that stopped its write, oldest first (R11 A13): one for all let a problem of another
+    /// workspace replace the one waiting, and that commit never went on.
+    /// </summary>
+    private readonly List<FlushProblem> _problems = [];
+
+    /// <summary>The problem the dialog shows: the oldest of all workspaces; the others wait behind it.</summary>
+    public FlushProblem? Problem
+    {
+        get
+        {
+            lock (_problems)
+            {
+                return _problems.FirstOrDefault();
+            }
+        }
+    }
+
+    private void SetProblem(FlushProblem problem)
+    {
+        lock (_problems)
+        {
+            _problems.RemoveAll(p => p.WorkspaceId == problem.WorkspaceId);
+            _problems.Add(problem);
+        }
+    }
+
+    private void DropProblem(Predicate<FlushProblem> which)
+    {
+        lock (_problems)
+        {
+            _problems.RemoveAll(which);
+        }
+    }
+
+    /// <summary>
+    /// Per workspace, how often its session was given up (<see cref="SessionReset"/>). A write that started before belongs
+    /// to the old session (R11 A13): what it ends with – written, a problem, decisions cleared – no longer applies.
+    /// </summary>
+    private readonly Dictionary<Guid, int> _sessionEpochs = [];
+
+    private int EpochOf(Guid workspaceId) => _sessionEpochs.GetValueOrDefault(workspaceId);
 
     public static IEnumerable<ChangeTracker> Trackers(WorkspaceTabs workspace) =>
         workspace.TableTabs.Select(t => t.Changes).OfType<ChangeTracker>();
@@ -244,7 +288,7 @@ public sealed partial class WorkspaceEditing(
             throw new RefusedException(GridText.Editing_TransactionGone);
         }
 
-        if (!await FlushCoreAsync(workspace, duringCommit: true))
+        if (!await FlushCoreAsync(workspace, duringCommit: true, shown))
         {
             return false;
         }
@@ -329,7 +373,7 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
-        Problem = null;
+        DropProblem(p => ReferenceEquals(p, problem));
         shell.NotifyChanged();
         var workspace = shell.FindWorkspace(problem.WorkspaceId);
         if (workspace is null || choice == ProblemChoice.Cancel)
@@ -365,7 +409,7 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
-        _ = problem.DuringCommit ? await CommitAsync(workspace) : await FlushAsync(workspace);
+        _ = problem.DuringCommit ? await CommitAsync(workspace, problem.Shown) : await FlushAsync(workspace);
     }
 
     /// <summary>
@@ -396,6 +440,7 @@ public sealed partial class WorkspaceEditing(
     {
         // What hangs on the old session no longer holds the workspace (review 3.44.0, A1): commit and rollback work again.
         _running.Remove(workspace.WorkspaceId);
+        _sessionEpochs[workspace.WorkspaceId] = EpochOf(workspace.WorkspaceId) + 1;
         RestorePending(workspace);
         Forget(workspace.WorkspaceId);
         shell.ReloadTableTabs(workspace.WorkspaceId);
@@ -432,18 +477,12 @@ public sealed partial class WorkspaceEditing(
         History.Forget(workspaceId);
         _overwrite.Remove(workspaceId);
         _keysConfirmed.Remove(workspaceId);
-        if (Problem?.WorkspaceId == workspaceId)
-        {
-            Problem = null;
-        }
-
-        if (KeyQuestion?.WorkspaceId == workspaceId)
-        {
-            KeyQuestion = null;
-        }
+        DropProblem(p => p.WorkspaceId == workspaceId);
+        DropKeyQuestion(q => q.WorkspaceId == workspaceId);
     }
 
-    private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, bool duringCommit)
+    /// <param name="shown">The writes a commit's confirmation listed: a problem or key question keeps them for the commit's continuation.</param>
+    private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, bool duringCommit, IReadOnlyList<WriteAction>? shown = null)
     {
         var tabs = workspace.TableTabs.Where(t => t.Changes?.PendingCount > 0).ToList();
         if (tabs.Count == 0)
@@ -451,13 +490,18 @@ public sealed partial class WorkspaceEditing(
             return true;
         }
 
+        var epoch = EpochOf(workspace.WorkspaceId);
         var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
         var options = new FlushOptions(settings.Current.LockWaitSeconds, Overwrites(workspace.WorkspaceId));
+
+        // What this commit's flush writes was confirmed with the list (it was pending there): a problem at a later tab
+        // continues with it, or the continued commit would count it as written since (code review R11 #2).
+        var confirmed = shown is null ? null : new List<WriteAction>(shown);
         try
         {
             foreach (var tab in tabs)
             {
-                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, duringCommit))
+                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, duringCommit, confirmed))
                 {
                     return false; // the problem dialog (or the key question) decides; "retry" keeps an "overwrite" chosen before
                 }
@@ -465,8 +509,17 @@ public sealed partial class WorkspaceEditing(
         }
         catch
         {
-            ClearDecisions(workspace.WorkspaceId); // not a write problem (connection lost …): no decision carries over (A13)
+            if (EpochOf(workspace.WorkspaceId) == epoch)
+            {
+                ClearDecisions(workspace.WorkspaceId); // not a write problem (connection lost …): no decision carries over (A13)
+            }
+
             throw;
+        }
+
+        if (EpochOf(workspace.WorkspaceId) != epoch)
+        {
+            return false; // the session was given up meanwhile: the decisions belong to the new one (R11 A13)
         }
 
         ClearDecisions(workspace.WorkspaceId);
@@ -478,19 +531,33 @@ public sealed partial class WorkspaceEditing(
     /// the user (<see cref="KeyQuestion"/>).
     /// </summary>
     private async Task<bool> FlushTabAsync(
-        WorkspaceTabs workspace, IDataEditor editor, TableTab tab, IReadOnlyList<PendingOperation> operations, FlushOptions options, bool duringCommit)
+        WorkspaceTabs workspace, IDataEditor editor, TableTab tab, IReadOnlyList<PendingOperation> operations, FlushOptions options, bool duringCommit,
+        List<WriteAction>? shown = null)
     {
         var tracker = tab.Changes!;
-        if (await KeyQuestionAsync(workspace, tab, operations, duringCommit, options.RedoOf) is { } question)
+        var epoch = EpochOf(workspace.WorkspaceId);
+        bool Stale() => EpochOf(workspace.WorkspaceId) != epoch;
+        if (await KeyQuestionAsync(workspace, tab, operations, duringCommit, options.RedoOf, shown?.ToList()) is { } question)
         {
-            KeyQuestion = question; // nothing of the tab written; the tab keeps showing its pending changes
+            if (!Stale())
+            {
+                SetKeyQuestion(question); // nothing of the tab written; the tab keeps showing its pending changes
+            }
+
             return false;
         }
 
         try
         {
             var result = await editor.FlushAsync(tracker.Table, operations, options, CancellationToken.None);
-            var batch = tracker.MarkFlushed(operations, result.NewKeys);
+            if (Stale())
+            {
+                // The session was given up while this write hung (R11 A13): its transaction is gone, the changes are pending
+                // again (RestorePending). Marked as written, a commit on the new session would say "committed" without them.
+                return false;
+            }
+
+            var batch = tracker.MarkFlushed(operations, result.NewKeys, result.Stored);
             if (operations.Any(o => o.Kind == OperationKind.Insert))
             {
                 // Rows still waiting for "Load": the reload after this write reads them, or an inserted row – no longer a new
@@ -502,12 +569,18 @@ public sealed partial class WorkspaceEditing(
             {
                 History.Written(workspace.WorkspaceId, action.Id, tab, batch);
                 KeepRedoable(workspace.WorkspaceId);
+                shown?.Add(action);
             }
 
             return true;
         }
         catch (FlushException ex)
         {
+            if (Stale())
+            {
+                return false; // a problem of the old session: nothing to decide on the new one
+            }
+
             IReadOnlyList<LockHolder>? holders = null;
             if (ex is LockConflictException && ScopeOf(workspace.WorkspaceId).Active.Schema is { } schema)
             {
@@ -519,7 +592,7 @@ public sealed partial class WorkspaceEditing(
                 holders = holders?.Where(h => own is null || h.ClientInfo != own).ToList();
             }
 
-            Problem = new FlushProblem(workspace.WorkspaceId, tab, ex, duringCommit, holders) { RedoOf = options.RedoOf };
+            SetProblem(new FlushProblem(workspace.WorkspaceId, tab, ex, duringCommit, holders) { RedoOf = options.RedoOf, Shown = shown?.ToList() });
             return false;
         }
         finally
@@ -543,10 +616,22 @@ public sealed partial class WorkspaceEditing(
     /// <summary>The transaction ended without commit: every write is taken back, newest first, like undo.</summary>
     private void RestorePending(WorkspaceTabs workspace)
     {
+        var closed = new List<string>();
         foreach (var write in History.TakeAll(workspace.WorkspaceId))
         {
             write.Tab.Changes?.UndoFlush(write.Batch);
             shell.RequestTabCommand(write.Tab, TabCommand.Reload);
+            if (!workspace.TableTabs.Contains(write.Tab) && !closed.Contains(write.Tab.Table.DisplayName))
+            {
+                closed.Add(write.Tab.Table.DisplayName);
+            }
+        }
+
+        if (closed.Count > 0)
+        {
+            // Pending again on the tracker of a closed tab: nobody sees them, and they are not in the database (R11 A15, as
+            // undo says it).
+            shell.Notify(TextFormat.Format(GridText.Editing_RestoredTabClosed, string.Join(", ", closed)));
         }
     }
 

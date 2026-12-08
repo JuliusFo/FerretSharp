@@ -3,6 +3,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Relations;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Integration.Tests;
@@ -112,7 +113,7 @@ public sealed class SubgraphCopyTests(OracleContainerFixture oracle) : IAsyncLif
         Assert.Equal(2, await CountAsync("CP_LIEFERUNG"));
         Assert.Equal(2, await CountAsync("CP_AUFTRAG_LOG")); // the trigger fired
 
-        await editor.UndoLastAsync(action.Id, Ct);
+        await editor.UndoToAsync(action.Id, action.Id, Ct);
         Assert.Equal(0, await CountAsync("CP_AUFTRAG"));
         Assert.Equal("Peters Pizza (Test)", await ScalarAsync<string>("SELECT NAME FROM CP_KUNDE WHERE ID = 1"));
 
@@ -184,8 +185,12 @@ public sealed class SubgraphCopyTests(OracleContainerFixture oracle) : IAsyncLif
         var kunde = await DetailsAsync(target, "CP_KUNDE");
         await _target!.UseReadOnlySnapshotsAsync(Ct);
 
-        await Assert.ThrowsAsync<RefusedException>(() => new OracleDataEditor(_target).CopyAsync(
+        var editor = new OracleDataEditor(_target);
+        var error = await Assert.ThrowsAsync<RefusedException>(() => editor.CopyAsync(
             new CopyWrite("Kopie", [new CopyInsert(kunde, DmlBuilder.InsertBatch(kunde, [0, 1], [[4m, "x"]]))]), Ct));
+
+        Assert.Equal(OracleText.WorkspaceReadOnly, error.Message); // review 3.75.0 write path, C8: refused before the session
+        Assert.Empty(editor.Actions);
     }
 
     [Fact]

@@ -90,7 +90,7 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         Assert.Equal(3, await CountAsync("SELECT COUNT(*) FROM PLE_TEST", a));
         Assert.Equal(0, await CountAsync("SELECT COUNT(*) FROM PLE_TEST")); // nothing committed
 
-        Assert.Equal(run.Action.Id, (await a.Editor.UndoLastAsync(null, Ct))?.Id);
+        Assert.Equal(run.Action.Id, (await a.Editor.UndoNewestAsync(Ct))?.Id);
         Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM PLE_TEST", a));
         Assert.Equal([first.Id], a.Editor.Actions.Select(x => x.Id));
 
@@ -192,6 +192,27 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         Assert.Equal(TransactionMode.ReadWrite, a.Editor.Transaction.Mode);
         await a.Editor.RollbackAsync(Ct);
         Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM PLE_TEST"));
+    }
+
+    /// <summary>
+    /// Review 3.75.0 write path, C3: a block that commits through dynamic SQL and fails afterwards. The error says the
+    /// transaction ended, nothing is left to undo – the savepoints went with it (ORA-01086) – and the next write is undone as usual.
+    /// </summary>
+    [Fact]
+    public async Task A_block_that_fails_after_a_dynamic_commit_says_so_and_leaves_nothing_to_undo()
+    {
+        await using var a = await OpenAsync("PL/SQL dynamic fail");
+        await a.Editor.ExecuteAsync(new QuerySpec("INSERT INTO PLE_TEST VALUES (1, 'sql')", []), Ct);
+
+        var error = await Assert.ThrowsAsync<PlSqlException>(() => a.Editor.ExecutePlSqlAsync(new QuerySpec(
+            "BEGIN EXECUTE IMMEDIATE 'COMMIT'; RAISE_APPLICATION_ERROR(-20001, 'after the commit'); END;", []), Ct));
+
+        Assert.True(error.TransactionEnded);
+        Assert.Empty(a.Editor.Actions);
+        Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM PLE_TEST")); // row 1 committed by the block
+        var next = await a.Editor.ExecuteAsync(new QuerySpec("INSERT INTO PLE_TEST VALUES (2, 'sql')", []), Ct);
+        Assert.Equal([next], await a.Editor.UndoToAsync(next.Id, next.Id, Ct));
+        await a.Editor.RollbackAsync(Ct);
     }
 
     /// <summary>

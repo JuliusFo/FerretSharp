@@ -51,6 +51,10 @@ public sealed class GridWriteHistory
     public GridWrite? StartRedo(Guid workspaceId, Guid actionId) =>
         _undone.GetValueOrDefault(workspaceId)?.Remove(actionId, out var write) == true ? write : null;
 
+    /// <summary>The writes of <paramref name="tab"/> still taken back (R11 A12: what its tracker keeps as undone).</summary>
+    public IEnumerable<FlushBatch> UndoneOf(Guid workspaceId, TableTab tab) =>
+        _undone.GetValueOrDefault(workspaceId)?.Values.Where(w => w.Tab == tab).Select(w => w.Batch) ?? [];
+
     /// <summary>The redo stopped (the write problem dialog decides): the write is still taken back.</summary>
     public void RedoStopped(Guid workspaceId, GridWrite write) => Get(_undone, workspaceId)[write.ActionId] = write;
 

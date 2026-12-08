@@ -23,6 +23,12 @@ public sealed record FlushResult(IReadOnlyDictionary<Guid, RowKey> NewKeys)
 
     /// <summary>The flush as one of <see cref="IDataEditor.Actions"/>; null if there was nothing to write.</summary>
     public WriteAction? Action { get; init; }
+
+    /// <summary>
+    /// The rows read back after the write (inserted rows, changed keys), by <see cref="RowChange.Id"/>: what the database holds
+    /// (review 3.75.0 write path, A1). Missing for a row that cannot be read back (VPD).
+    /// </summary>
+    public IReadOnlyDictionary<Guid, RowData> Stored { get; init; } = new Dictionary<Guid, RowData>();
 }
 
 public enum WriteActionKind
@@ -200,7 +206,7 @@ public interface IDataEditor
     /// <summary>
     /// The writes of the open transaction, oldest first – grid flushes and statements alike, because they share the
     /// transaction: rolling back to a savepoint takes back everything after it, whoever wrote it.
-    /// <see cref="UndoLastAsync"/> takes back the last one. Empty after commit or rollback.
+    /// <see cref="UndoToAsync"/> takes back one and every later one. Empty after commit or rollback.
     /// </summary>
     IReadOnlyList<WriteAction> Actions { get; }
 
@@ -215,14 +221,6 @@ public interface IDataEditor
     /// savepoint and a <see cref="FlushException"/> names the operation).
     /// </summary>
     Task<FlushResult> FlushAsync(TableDetails table, IReadOnlyList<PendingOperation> operations, FlushOptions options, CancellationToken cancellationToken);
-
-    /// <summary>Rolls back to the savepoint of the last of <see cref="Actions"/>; the transaction stays open.</summary>
-    /// <param name="expected">
-    /// The action the user chose to take back (the ↶ tooltip names it); if another one has become the last meanwhile,
-    /// a <see cref="Connections.RefusedException"/> instead. Null: whichever is last.
-    /// </param>
-    /// <returns>The action taken back; null if there is none.</returns>
-    Task<WriteAction?> UndoLastAsync(Guid? expected, CancellationToken cancellationToken);
 
     /// <summary>
     /// Rolls back to the savepoint of <paramref name="actionId"/> (WP-30): it and every later action are taken back – a

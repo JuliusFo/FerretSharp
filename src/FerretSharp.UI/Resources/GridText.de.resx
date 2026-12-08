@@ -522,6 +522,15 @@
   <data name="Problem_Overwrite" xml:space="preserve">
     <value>Überschreiben</value>
   </data>
+  <data name="Problem_DeleteAnyway" xml:space="preserve">
+    <value>Trotzdem löschen</value>
+  </data>
+  <data name="Problem_NotChanging" xml:space="preserve">
+    <value>unverändert</value>
+  </data>
+  <data name="Problem_Deleting" xml:space="preserve">
+    <value>gelöscht</value>
+  </data>
   <data name="Problem_DiscardChange" xml:space="preserve">
     <value>Änderung verwerfen</value>
   </data>
@@ -731,6 +740,9 @@
   </data>
   <data name="Editing_UndoneGridTabClosed" xml:space="preserve">
     <value>Zurückgenommen: {0} – der Tab ist geschlossen, die Änderungen sind verworfen.</value>
+  </data>
+  <data name="Editing_RestoredTabClosed" xml:space="preserve">
+    <value>Nicht in der Datenbank: die geschriebenen Änderungen an {0} – ihr Tab ist geschlossen, sie sind verworfen.</value>
   </data>
   <data name="Editing_UndoneGrid" xml:space="preserve">
     <value>Zurückgenommen: {0} – die Änderungen sind wieder ausstehend.</value>
@@ -1580,5 +1592,11 @@
   </data>
   <data name="Trail_Closed" xml:space="preserve">
     <value>{0} – nicht mehr offen</value>
+  </data>
+  <data name="Marks_NotLoaded" xml:space="preserve">
+    <value>Keine der markierten Zeilen ist mehr geladen, deshalb lässt sich nicht prüfen, ob es noch die markierten Zeilen sind. Nichts wurde gesetzt oder kopiert – zu ihnen zurückscrollen und erneut versuchen.</value>
+  </data>
+  <data name="Marks_Shifted" xml:space="preserve">
+    <value>Der markierte Bereich passt nicht mehr: In der Datenbank kamen Zeilen hinzu oder fielen weg, seit die sichtbaren Zeilen gelesen wurden. Nichts wurde gesetzt oder kopiert – neu laden und erneut markieren.</value>
   </data>
 </root>

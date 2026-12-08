@@ -320,7 +320,8 @@ public sealed class StatementRunner(
             return new StatementOutcome(at, elapsed) { Cancelled = true };
         }
 
-        var logged = result.IsRefusal ? null : await LogAsync(scope, log, at, elapsed, error: error.Display);
+        // On Prod only the error codes (R11 A17): the message can carry the row's values.
+        var logged = result.IsRefusal ? null : await LogAsync(scope, log, at, elapsed, error: error.LogText(scope.Profile?.MasksValues == true));
         var tableLock = ddl is null ? null : await lifecycle.LockOfAsync(scope, ddl, error);
         return new StatementOutcome(at, elapsed) { Error = error, Refused = result.IsRefusal, Lock = tableLock, History = logged };
     }

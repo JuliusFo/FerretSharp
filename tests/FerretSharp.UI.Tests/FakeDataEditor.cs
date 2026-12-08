@@ -9,8 +9,10 @@ namespace FerretSharp.UI.Tests;
 
 /// <summary>
 /// A workspace session's editor without a database: writes write nothing but become actions of a <see cref="WriteLog"/>,
-/// so undo up to an action and redo behave as with Oracle (WP-30). The transaction is always open, like the mock before.
-/// A locked session (<see cref="ReadOnly"/>, Prod by default) refuses to write as <c>OracleDataEditor</c> and Oracle do.
+/// so undo up to an action and redo behave as with Oracle (WP-30). The transaction follows the session's (R11 C1): the
+/// first write opens it, commit, rollback and <see cref="End"/> close it; without one there are no actions and nothing to
+/// undo, and the next write opens a new one. A locked session (<see cref="ReadOnly"/>, Prod by default) refuses to write as
+/// the session does.
 /// One call at a time, like <c>OracleDataEditor</c>: the calls come from pool threads (no UI dispatcher in the tests).
 /// Review 3.40.0, C1: statements go through the session's own guards (<see cref="StatementGuard"/>), and DDL is refused
 /// while something is written and neither committed nor rolled back – as the session does (<c>DdlOnlyWithoutTransaction</c>),
@@ -23,14 +25,24 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     private readonly List<string> _ddl = [];
     private int _savepoints;
 
-    /// <summary>Something was written since the last commit or rollback: the real session has its transaction open.</summary>
-    private bool _written;
+    /// <summary>When the open writing transaction began; null without one. Each start is a new value (<c>FateOf</c> compares them).</summary>
+    private DateTimeOffset? _started;
 
-    private readonly TransactionInfo _transaction = new(TransactionMode.ReadWrite, DateTimeOffset.Now);
+    private DateTimeOffset _lastStart;
+
     private readonly TransactionInfo _readOnly = new(TransactionMode.ReadOnly, DateTimeOffset.Now);
 
-    /// <summary>The transaction ended without commit behind FerretSharp's back (a rollback that failed with the connection).</summary>
-    public bool Ended { get; set; }
+    /// <summary>The transaction ends without commit behind FerretSharp's back (a rollback that failed with the connection).</summary>
+    public void End()
+    {
+        lock (_gate)
+        {
+            _started = null;
+        }
+    }
+
+    /// <summary>Commits that reached the session.</summary>
+    public int Commits { get; private set; }
 
     /// <summary>
     /// The session is locked (WP-08): in the read-only transaction of <c>UseReadOnlySnapshotsAsync</c> until
@@ -38,11 +50,12 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     /// </summary>
     public bool ReadOnly { get; set; }
 
-    public TransactionInfo Transaction => Ended ? TransactionInfo.None : ReadOnly ? _readOnly : _transaction;
+    public TransactionInfo Transaction => ReadOnly ? _readOnly : Locked(() => _started) is { } started ? new(TransactionMode.ReadWrite, started) : TransactionInfo.None;
 
-    public IReadOnlyList<WriteAction> Actions => Locked(() => (IReadOnlyList<WriteAction>)[.. _log.Actions]);
+    /// <summary>Like <c>OracleDataEditor</c>: only while a writing transaction is open.</summary>
+    public IReadOnlyList<WriteAction> Actions => Locked(() => _started is null ? [] : (IReadOnlyList<WriteAction>)[.. _log.Actions]);
 
-    public IReadOnlyList<WriteAction> Undone => Locked(() => (IReadOnlyList<WriteAction>)[.. _log.Undone]);
+    public IReadOnlyList<WriteAction> Undone => Locked(() => _started is null ? [] : (IReadOnlyList<WriteAction>)[.. _log.Undone]);
 
     /// <summary>The rows the next statement reports (to let a redo find other data).</summary>
     public int StatementRows { get; set; } = 1;
@@ -59,13 +72,26 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     /// <summary>The DDL statements run, in order (WP-22).</summary>
     public IReadOnlyList<string> Ddl => Locked(() => (IReadOnlyList<string>)[.. _ddl]);
 
-    public Task<FlushResult> FlushAsync(TableDetails table, IReadOnlyList<PendingOperation> operations, FlushOptions options, CancellationToken cancellationToken)
+    /// <summary>The flush waits for this before it writes (a round trip hanging on the VPN); null writes at once.</summary>
+    public Func<Task>? HoldFlush { get; set; }
+
+    public async Task<FlushResult> FlushAsync(TableDetails table, IReadOnlyList<PendingOperation> operations, FlushOptions options, CancellationToken cancellationToken)
+    {
+        if (HoldFlush is { } hold)
+        {
+            await hold();
+        }
+
+        return await FlushNowAsync(table, operations, options);
+    }
+
+    private Task<FlushResult> FlushNowAsync(TableDetails table, IReadOnlyList<PendingOperation> operations, FlushOptions options)
     {
         LastFlush = options;
         if (ReadOnly && operations.Count > 0)
         {
-            // OracleDataEditor does not check; Oracle refuses DML in the read-only transaction.
-            return Task.FromException<FlushResult>(new DatabaseException("ORA-01456: may not perform insert/delete/update operation inside a READ ONLY transaction", "ORA-01456"));
+            // As OracleDataEditor refuses it (R11 C8).
+            return Task.FromException<FlushResult>(new RefusedException(OracleText.WorkspaceReadOnly));
         }
 
         if (FailFlush?.Invoke(operations) is { } failure)
@@ -81,13 +107,13 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         return Task.FromResult(Locked(() =>
         {
             var redone = options.RedoOf is { } id ? _log.CheckRedo(id) : null;
+            Begin();
             var action = new WriteAction(Guid.NewGuid(), WriteActionKind.Grid, $"{table.Table.Name}: {operations.Count}", operations.Count, DateTimeOffset.Now)
             {
                 Statements = operations.Select(o => new QuerySpec($"{o.Kind} {table.Table.Name}", [])).ToList(),
                 RedoOf = redone?.Origin,
             };
             _log.Add(action, Savepoint());
-            _written = true;
             var keys = operations
                 .Where(o => o.Kind == OperationKind.Insert)
                 .ToDictionary(o => o.Change.Id, RowKey (_) => new RowKey.RowId("ROW" + _savepoints));
@@ -95,20 +121,13 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         }));
     }
 
-    public Task<WriteAction?> UndoLastAsync(Guid? expected, CancellationToken cancellationToken) => Task.FromResult(Locked(() =>
-    {
-        if (_log.Actions is not [.., var last])
-        {
-            return null;
-        }
-
-        _log.SavepointFor(last.Id, expected ?? last.Id);
-        _log.TakeBack(last.Id);
-        return (WriteAction?)last;
-    }));
-
     public Task<IReadOnlyList<WriteAction>> UndoToAsync(Guid actionId, Guid newest, CancellationToken cancellationToken) => Task.FromResult(Locked(() =>
     {
+        if (_started is null)
+        {
+            throw new RefusedException(DataText.ActionNoLongerOpen);
+        }
+
         _log.SavepointFor(actionId, newest);
         return _log.TakeBack(actionId);
     }));
@@ -147,7 +166,7 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     /// <summary>Under <see cref="_gate"/>.</summary>
     private WriteAction Copy(CopyWrite copy, WriteAction? redone)
     {
-        _written = true;
+        Begin();
         _copies.Add(copy);
         var action = new WriteAction(Guid.NewGuid(), WriteActionKind.Copy, copy.Description, copy.Rows, DateTimeOffset.Now)
         {
@@ -165,7 +184,8 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         lock (_gate)
         {
             _log.Clear();
-            _written = false;
+            _started = null;
+            Commits++;
         }
     }
 
@@ -179,7 +199,7 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         lock (_gate)
         {
             _log.Clear();
-            _written = false;
+            _started = null;
         }
 
         return Task.CompletedTask;
@@ -225,19 +245,28 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         await (onExecute?.Invoke()?.Invoke() ?? Task.CompletedTask);
         if (FailPlSql?.Invoke(statement.Sql) is { } failure)
         {
+            if (failure is PlSqlException { TransactionEnded: true })
+            {
+                lock (_gate)
+                {
+                    _log.Clear();
+                    _started = null; // the block ended the transaction before it failed
+                }
+            }
+
             throw failure;
         }
 
         return Locked(() =>
         {
-            _written = true;
             if (PlSqlEndsTransaction)
             {
                 _log.Clear();
-                Ended = true; // like a dynamic COMMIT at the end of the block: no transaction open any more
+                _started = null; // like a dynamic COMMIT at the end of the block: no transaction open any more
                 return new PlSqlRun(null, PlSqlOutput, false, TransactionEnded: true);
             }
 
+            Begin();
             var action = new WriteAction(Guid.NewGuid(), WriteActionKind.PlSql, OracleDataEditor.DescribePlSql(statement.Sql), 0, DateTimeOffset.Now)
             {
                 Statements = [statement],
@@ -259,7 +288,7 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
             return Task.FromException(new RefusedException(OracleText.WorkspaceReadOnly));
         }
 
-        if (Locked(() => _written))
+        if (Locked(() => _started is not null))
         {
             return Task.FromException(new RefusedException(OracleText.DdlOnlyWithoutTransaction));
         }
@@ -289,7 +318,7 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     /// <summary>Under <see cref="_gate"/>.</summary>
     private WriteAction Execute(QuerySpec statement, WriteAction? redone)
     {
-        _written = true;
+        Begin();
         var action = new WriteAction(Guid.NewGuid(), WriteActionKind.Statement, statement.Sql, StatementRows, DateTimeOffset.Now)
         {
             Statements = [statement],
@@ -300,4 +329,15 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     }
 
     private string Savepoint() => "SP" + ++_savepoints;
+
+    /// <summary>Under <see cref="_gate"/>: the first write opens the transaction (<c>BeginIfNeededAsync</c>), without the actions of one before.</summary>
+    private void Begin()
+    {
+        if (_started is null)
+        {
+            _log.Clear();
+            var now = DateTimeOffset.Now;
+            _started = _lastStart = now > _lastStart ? now : _lastStart.AddTicks(1);
+        }
+    }
 }

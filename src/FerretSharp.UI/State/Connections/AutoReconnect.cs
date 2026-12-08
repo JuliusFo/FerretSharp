@@ -138,6 +138,15 @@ public sealed class AutoReconnect(
             return;
         }
 
+        if (HasWork(scope))
+        {
+            // Typed while an export held the session or between attempts (R11 A14): reconnecting would drop it unasked. The
+            // banner says why it stays lost (KeptForWork).
+            logger.LogInformation("{Connection}: uncommitted work since the loss, not reconnecting by itself", NameOf(scope));
+            Stop(scope);
+            return;
+        }
+
         if (run.Attempts == 0 && Busy(scope))
         {
             // Rendered only on the way in: every recheck rendered the whole shell, every 2 s for as long as an export ran

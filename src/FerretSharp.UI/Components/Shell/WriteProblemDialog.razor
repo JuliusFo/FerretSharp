@@ -25,7 +25,7 @@
                                 <td class="mono">@column.Name</td>
                                 <td>@Show(column, difference.Expected)</td>
                                 <td><strong>@Show(column, difference.Actual)</strong></td>
-                                <td>@Show(column, Problem.Error.Operation.Values.GetValueOrDefault(difference.Column))</td>
+                                <td>@YourChange(difference.Column)</td>
                             </tr>
                         }
                     </tbody>
@@ -55,7 +55,9 @@
                 break;
             case ConcurrencyConflictException:
                 <button class="btn" @onclick="() => OnChoice.InvokeAsync(ProblemChoice.Discard)">@GridText.Problem_DiscardMine</button>
-                <button class="btn danger-solid" @onclick="() => OnChoice.InvokeAsync(ProblemChoice.Overwrite)">@GridText.Problem_Overwrite</button>
+                <button class="btn danger-solid" @onclick="() => OnChoice.InvokeAsync(ProblemChoice.Overwrite)">
+                    @(Problem.Error.Operation.Kind == OperationKind.Delete ? GridText.Problem_DeleteAnyway : GridText.Problem_Overwrite)
+                </button>
                 break;
             case RowGoneException:
                 <button class="btn primary" @onclick="() => OnChoice.InvokeAsync(ProblemChoice.Discard)">@GridText.Problem_DiscardChange</button>
@@ -92,6 +94,14 @@
             : string.Join(", ", pk.Values.Select(v => Show(null, v)))),
         { Kind: OperationKind.Delete } => GridText.Problem_RowToDelete,
         _ => GridText.Problem_ChangedRow,
+    };
+
+    /// <summary>What the user writes into a column that differs: a delete and a column the update does not set are no value (R11 A2).</summary>
+    private string YourChange(int column) => Problem.Error.Operation switch
+    {
+        { Kind: OperationKind.Delete } => GridText.Problem_Deleting,
+        var operation when operation.Values.TryGetValue(column, out var value) => Show(Problem.Tab.Changes!.Table.Columns[column], value),
+        _ => GridText.Problem_NotChanging,
     };
 
     private static string Show(Core.Schema.ColumnInfo? column, object? value) =>

@@ -196,15 +196,57 @@ public static class OracleTypeMapper
 
         if (OracleTypes.IsNumber(column.DataType) && column.Precision is { } p && scale is { } sc)
         {
-            var integerDigits = decimal.Truncate(decimal.Abs(value)).ToString(System.Globalization.CultureInfo.InvariantCulture).TrimStart('0').Length;
-            if (integerDigits > p - sc)
+            if (sc < 0 && value % Power(-sc) != 0)
             {
-                return ParsedValue.Fail(TextFormat.Format(OracleText.TooManyIntegerDigits, p - sc, column.DisplayType));
+                // NUMBER(p,-s) rounds to tens, hundreds … (R11 A10): said, not done silently.
+                return ParsedValue.Fail(TextFormat.Format(OracleText.MultiplesOnly, Power(-sc), column.DisplayType));
             }
+
+            if (sc > p)
+            {
+                // NUMBER(3,5): only values below 10^(p-s) with s-p leading zeros (R11 A10: every value was refused).
+                var below = 1m / Power(sc - p);
+                if (decimal.Abs(value) >= below)
+                {
+                    return ParsedValue.Fail(TextFormat.Format(OracleText.SmallerThan, below, column.DisplayType));
+                }
+            }
+            else
+            {
+                var integerDigits = decimal.Truncate(decimal.Abs(value)).ToString(System.Globalization.CultureInfo.InvariantCulture).TrimStart('0').Length;
+                if (integerDigits > p - sc)
+                {
+                    return ParsedValue.Fail(TextFormat.Format(OracleText.TooManyIntegerDigits, p - sc, column.DisplayType));
+                }
+            }
+        }
+
+        if (column.DataType == "FLOAT" && column.Precision is { } bits && SignificantDigits(value) > FloatDigits(bits))
+        {
+            // FLOAT(p) has a binary precision: p × 0.30103 decimal digits, rounded up (Oracle: FLOAT(5) stores 123.45 as 120).
+            return ParsedValue.Fail(TextFormat.Format(OracleText.TooManySignificantDigits, FloatDigits(bits), column.DisplayType));
         }
 
         return ParsedValue.Ok(value);
     }
+
+    private static decimal Power(int exponent)
+    {
+        var result = 1m;
+        for (var i = 0; i < exponent; i++)
+        {
+            result *= 10;
+        }
+
+        return result;
+    }
+
+    /// <summary>Decimal digits a FLOAT(<paramref name="bits"/>) holds.</summary>
+    internal static int FloatDigits(int bits) => (int)Math.Ceiling(bits * 0.30103);
+
+    /// <summary>Digits of <paramref name="value"/> without leading and trailing zeros: 123500 has 4, 0.0012 has 2.</summary>
+    private static int SignificantDigits(decimal value) =>
+        decimal.Abs(value).ToString(System.Globalization.CultureInfo.InvariantCulture).Replace(".", "", StringComparison.Ordinal).Trim('0').Length;
 
     /// <summary>
     /// A time with an optional offset at the end – <c>+02:00</c>, <c>-0530</c>, <c>+2</c> or <c>Z</c>, with or without a

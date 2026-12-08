@@ -60,6 +60,12 @@
   <data name="CopyColumnNotCopyable" xml:space="preserve">
     <value>Die Spalte {0}.{1} ({2}) wird nicht kopiert: Werte dieses Typs schreibt FerretSharp nicht.</value>
   </data>
+  <data name="CopyValueCut" xml:space="preserve">
+    <value>Die Spalte {0}.{1} ({2}) wird kopiert, wie .NET sie liest: Stellen einer Sekunde nach der siebten bzw. die Zeitzonen-Region (als fester Offset) gehen verloren.</value>
+  </data>
+  <data name="CopyKeyValueCut" xml:space="preserve">
+    <value>Die Schlüsselspalte {0}.{1} ({2}) verlöre Stellen einer Sekunde nach der siebten bzw. ihre Zeitzonen-Region: Die Zeilen bekämen einen anderen Schlüssel.</value>
+  </data>
   <data name="CopyColumnType" xml:space="preserve">
     <value>Die Spalte {0}.{1} ist in der Quelle {2} und im Ziel {3}: Werte passen womöglich nicht.</value>
   </data>

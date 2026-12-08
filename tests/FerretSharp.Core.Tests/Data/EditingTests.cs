@@ -44,6 +44,32 @@ public class EditingTests
     public void Numbers_are_parsed_german_or_invariant(string column, string text, double expected) =>
         Assert.Equal((decimal)expected, OracleTypeMapper.Parse(C(column), text).Value);
 
+    /// <summary>R11 A10: FLOAT(p) and NUMBER(p,-s) rounded silently, NUMBER(3,5) refused every value.</summary>
+    [Theory]
+    [InlineData("FLOAT", 10, null, "123456", "Höchstens 4 gültige Stellen (FLOAT(10))")]
+    [InlineData("FLOAT", 10, null, "123500", null)]
+    [InlineData("FLOAT", 10, null, "0,001234", null)]
+    [InlineData("NUMBER", 5, -2, "12345", "Nur Vielfache von 100 (NUMBER(5,-2))")]
+    [InlineData("NUMBER", 5, -2, "1234500", null)]
+    [InlineData("NUMBER", 5, -2, "123450000", "Zu groß: höchstens 7 Stellen vor dem Komma")]
+    [InlineData("NUMBER", 3, 5, "0,00123", null)]
+    [InlineData("NUMBER", 3, 5, "0,0123", "Nur Werte kleiner als {0} (NUMBER(3,5))")]
+    [InlineData("NUMBER", 3, 5, "0,000123", "Höchstens 5 Nachkommastellen")]
+    public void Numbers_that_oracle_would_round_or_refuse_are_explained(string type, int precision, int? scale, string text, string? message)
+    {
+        var parsed = OracleTypeMapper.Parse(Col("N", type, precision: precision, scale: scale), text);
+
+        if (message is null)
+        {
+            Assert.True(parsed.IsValid, parsed.Error);
+        }
+        else
+        {
+            // The limit is a number in the machine's culture, as the code formats it: "0,01" here, "0.01" under Linux.
+            Assert.StartsWith(string.Format(System.Globalization.CultureInfo.CurrentCulture, message, 0.01m), parsed.Error);
+        }
+    }
+
     [Theory]
     [InlineData("BETRAG", "1,234", "Höchstens 2 Nachkommastellen")]
     [InlineData("BETRAG", "12345", "höchstens 4 Stellen vor dem Komma")]
@@ -325,6 +351,45 @@ public class EditingTests
     }
 
     [Fact]
+    public void A_delete_and_an_update_by_rowid_expect_the_whole_row_an_update_by_key_its_columns()
+    {
+        // R11 A2: a ROWID can belong to another row by now; the grid's own types are compared, not the LOB preview.
+        var comparable = new[] { "ID", "NAME", "KZ", "BETRAG", "DATUM", "TS", "DATEN", "LFD", "GROSS" }.Select(I);
+        var byKey = new ChangeTracker(Kunden);
+        var row = Row(1, "Müller", 10m);
+        byKey.Delete(row);
+        Assert.Equal(comparable, Assert.Single(byKey.PendingOperations()).Expected.Keys.Order());
+
+        byKey.Revert(row.Key);
+        byKey.SetValue(row, I("BETRAG"), "20");
+        Assert.Equal([I("BETRAG")], Assert.Single(byKey.PendingOperations()).Expected.Keys);
+
+        var byRowId = new ChangeTracker(Kunden);
+        var unkeyed = new RowData(new RowKey.RowId("AAAX"), row.Values);
+        byRowId.SetValue(unkeyed, I("BETRAG"), "20");
+        var update = Assert.Single(byRowId.PendingOperations());
+        Assert.Equal(comparable, update.Expected.Keys.Order());
+        Assert.Equal("Müller", update.Expected[I("NAME")]);
+    }
+
+    [Fact]
+    public void A_row_written_in_this_transaction_is_not_compared_whole_again()
+    {
+        // It is locked since the write: nobody else changed it, and a trigger's value not read back would look like a change.
+        var tracker = new ChangeTracker(Kunden);
+        var row = new RowData(new RowKey.RowId("AAAX"), Row(1, "Müller", 10m).Values);
+        tracker.SetValue(row, I("BETRAG"), "20");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+
+        tracker.SetValue(row, I("NAME"), "Meier");
+        Assert.Equal([I("NAME")], Assert.Single(tracker.PendingOperations()).Expected.Keys);
+
+        tracker.Revert(row.Key);
+        tracker.Delete(row);
+        Assert.Empty(Assert.Single(tracker.PendingOperations()).Expected);
+    }
+
+    [Fact]
     public void New_rows_insert_only_filled_columns_and_vanish_when_deleted_before_flush()
     {
         var tracker = new ChangeTracker(Kunden);
@@ -442,6 +507,67 @@ public class EditingTests
         Assert.Empty(tracker.PendingOperations());
         Assert.Equal(1, tracker.FlushedCount);
         Assert.Equal(20m, tracker.Find(row.Key)!.ValueOf(I("BETRAG")));
+    }
+
+    [Fact]
+    public void An_inserted_row_shows_what_the_database_filled_in_and_an_edit_to_null_is_one()
+    {
+        // Review 3.75.0 write path, A1: the row showed NULL where an identity or default filled it, and setting such a column
+        // to NULL was taken for "unchanged" – the default was committed unseen.
+        var tracker = new ChangeTracker(Kunden);
+        var row = tracker.AddRow();
+        tracker.SetValue(row, I("ID"), "7");
+        tracker.SetValue(row, I("NAME"), "Neu");
+        var key = new RowKey.PrimaryKey([7m]);
+        var read = new RowData(key, [7m, "Neu", "NEU", 5m, null, null, null, null, 2m, "NEU"]);
+
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [row.Id] = key }, new Dictionary<Guid, RowData> { [row.Id] = read });
+
+        Assert.Equal(2m, row.ValueOf(I("LFD")));
+        Assert.Equal("NEU", row.ValueOf(I("KZ")));
+        tracker.SetValue(read, I("BETRAG"), "");
+        var update = Assert.Single(tracker.PendingOperations());
+        Assert.Null(update.Values[I("BETRAG")]);
+    }
+
+    [Fact]
+    public void A_written_row_takes_what_the_next_read_finds_and_gives_it_back_when_the_write_is_taken_back()
+    {
+        // A1: a trigger rewrote the value and set another column; the grid showed the value typed and the old column.
+        var tracker = new ChangeTracker(Kunden);
+        var loaded = Row(1, "Alt", 10m);
+        tracker.SetValue(loaded, I("NAME"), "neu");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        var change = tracker.Find(loaded.Key)!;
+
+        tracker.Adopt([loaded with { Values = [1m, "NEU", null, 11m, null, null, null, null, 1m, "NEU"] }]);
+
+        Assert.Equal("NEU", change.ValueOf(I("NAME")));
+        Assert.Equal(11m, change.ValueOf(I("BETRAG")));
+        tracker.SetValue(loaded, I("BETRAG"), "12");
+        Assert.Equal(11m, Assert.Single(tracker.PendingOperations()).Expected[I("BETRAG")]);
+
+        tracker.DiscardPending();
+        tracker.UndoFlush(batch);
+        Assert.Equal(10m, change.ValueOf(I("BETRAG")));
+        Assert.Equal("neu", change.ValueOf(I("NAME"))); // pending again, as typed
+    }
+
+    [Fact]
+    public void A_char_value_is_compared_as_stored_padded_with_blanks()
+    {
+        // Review 3.75.0 write path, A4: after writing "AB" into a CHAR(3) the next write expected "AB" and the lock read
+        // "AB␣" – a conflict "changed by someone else" with oneself; and typing the value shown made a pending change.
+        var tracker = new ChangeTracker(Kunden);
+        var loaded = new RowData(new RowKey.PrimaryKey([1m]), [1m, "A", "XY ", null, null, null, null, null, 1m, "A"]);
+
+        tracker.SetValue(loaded, I("KZ"), "XY");
+        Assert.Empty(tracker.PendingOperations());
+
+        tracker.SetValue(loaded, I("KZ"), "AB");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SetValue(loaded, I("KZ"), "CD");
+        Assert.Equal("AB ", Assert.Single(tracker.PendingOperations()).Expected[I("KZ")]);
     }
 
     // ---------- LOB editor (WP-10) ----------

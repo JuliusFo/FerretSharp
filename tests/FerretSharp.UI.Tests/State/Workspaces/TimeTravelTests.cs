@@ -324,6 +324,7 @@ public sealed class TimeTravelTests : IAsyncDisposable
         var commitReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var commitHeld = new TaskCompletionSource();
         _app.OnCommit = () => { commitReached.TrySetResult(); return commitHeld.Task; };
+        await _app.WriteAsync(scope);
 
         var restoring = Lifecycle.RestoreAsync(id, diff, diff.Rows);
         await readArrived.Task.WaitAsync(Wait.Limit, Ct);

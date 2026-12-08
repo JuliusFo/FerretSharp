@@ -50,7 +50,7 @@ public class DmlBuilderTests
         var update = DmlBuilder.Update(Notizen, RowIdKey, new Dictionary<int, object?> { [0] = "neu" });
         var delete = DmlBuilder.Delete(Notizen, RowIdKey);
 
-        Assert.EndsWith("WHERE ROWID = :k_rowid", update.Sql);
+        Assert.EndsWith("WHERE ROWID = :k_rowid\nRETURNING ROWID INTO :p_rowid", update.Sql); // the row may move (R11 A11)
         Assert.Equal("DELETE FROM \"APP\".\"NOTIZEN\"\n WHERE ROWID = :k_rowid", delete.Sql);
         Assert.Equal("AAAR3sAAEAAAACXAAA", delete.Parameters.Single().Value);
         AssertBindsMatch(update);
