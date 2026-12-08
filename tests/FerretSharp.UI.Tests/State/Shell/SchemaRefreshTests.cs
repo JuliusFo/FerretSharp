@@ -64,7 +64,8 @@ public sealed class SchemaRefreshTests
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
         var workspace = app.WorkspaceOf(scope);
         var loaded = await scope.Active.Schema!.GetDetailsAsync(TestApp.Kunden, Ct);
-        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Details = loaded, Changes = new ChangeTracker(loaded) };
+        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Details = loaded };
+        tab.TrackerFor(loaded, app.Editing.GateOf(workspace.WorkspaceId));
         workspace.Tabs.Add(tab);
 
         app.KundenDetails = app.KundenDetails with
@@ -86,13 +87,13 @@ public sealed class SchemaRefreshTests
     {
         var old = new TableDetails(TestApp.Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false);
         var current = old with { Columns = [.. old.Columns, new ColumnInfo("FAX", "VARCHAR2", 30, false, null, null, true, false, null, 2)] };
-        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden) { Changes = new ChangeTracker(old) };
-        tab.Changes.AddRow();
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        tab.TrackerFor(old, WriteGate.Open)!.AddRow();
 
         Assert.Same(old, tab.UseStructure(current));
         Assert.Same(old, tab.Details);
 
-        tab.Changes.Clear();
+        tab.Changes!.Clear();
         Assert.Same(current, tab.UseStructure(current));
         Assert.Null(tab.Changes);
     }

@@ -375,11 +375,10 @@ public sealed class AgentWindowTests : IAsyncDisposable
                 other = _app.AddPendingWork(scope);
                 break;
             case Meanwhile.StructureChanged:
-                other = new TableTab(workspace.WorkspaceId, TestApp.Kunden)
-                {
-                    Changes = new ChangeTracker(new TableDetails(
-                        TestApp.Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false)),
-                };
+                other = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+                other.TrackerFor(
+                    new TableDetails(TestApp.Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false),
+                    _app.Editing.GateOf(workspace.WorkspaceId));
                 workspace.Tabs.Add(other);
                 break;
         }

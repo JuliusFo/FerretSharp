@@ -81,8 +81,7 @@ public sealed class PreviewTabsTests : IAsyncDisposable
                 preview.Mode = TabMode.Structure;
                 break;
             case "edit":
-                preview.Changes = new ChangeTracker(_app.KundenDetails);
-                preview.Changes.AddRow();
+                preview.TrackerFor(_app.KundenDetails, _app.Editing.GateOf(preview.WorkspaceId))!.AddRow();
                 break;
             case "pin":
                 _app.Shell.SetPinned(preview, true);

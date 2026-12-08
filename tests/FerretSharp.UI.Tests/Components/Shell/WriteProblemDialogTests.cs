@@ -29,10 +29,10 @@ public sealed class WriteProblemDialogTests : ComponentTest
 
     private IRenderedComponent<WriteProblemDialog> Dialog(Action<ChangeTracker> change, Func<PendingOperation, FlushException> error)
     {
-        var tracker = new ChangeTracker(Table);
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        var tracker = tab.TrackerFor(Table, WriteGate.Open)!;
         change(tracker);
         var operation = Assert.Single(tracker.PendingOperations());
-        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden) { Changes = tracker };
         return Render<WriteProblemDialog>(p => p.Add(d => d.Problem, new FlushProblem(WriteAttempt.Write(tab.WorkspaceId), tab, error(operation), null)));
     }
 

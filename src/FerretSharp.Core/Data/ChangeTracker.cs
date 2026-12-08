@@ -280,8 +280,15 @@ public sealed record EditResult(RowChange? Change, string? Error)
 /// row key, so the changes survive reloading (F5, filters) and are laid over the fresh rows again. The pending edits keep a
 /// history (WP-30): <see cref="UndoEdit"/>/<see cref="RedoEdit"/> step through it cell by cell; a write ends it.
 /// </summary>
-public sealed partial class ChangeTracker(TableDetails table)
+public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = null)
 {
+    /// <summary>
+    /// Held while the workspace writes: edits by the user are refused with one text (review 3.76.0 structure, A6); what the
+    /// write itself does (<see cref="MarkFlushed"/>, <see cref="UndoFlush"/>, <see cref="Adopt"/>, <see cref="Clear"/>,
+    /// <see cref="ForgetFlushed"/>) stays open.
+    /// </summary>
+    public WriteGate Gate { get; } = gate ?? WriteGate.Open;
+
     private readonly Dictionary<RowKey, RowChange> _byKey = [];
     private readonly List<RowChange> _newRows = [];
     private readonly EditHistory _edits = new();
@@ -343,6 +350,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Edit a cell of a loaded row.</summary>
     public EditResult SetValue(RowData row, int column, string text)
     {
+        Gate.ThrowIfHeld();
         var info = Table.Columns[column];
         var existing = _byKey.GetValueOrDefault(row.Key);
         if (OracleTypeMapper.NotEditableReason(Table, info) is { } reason)
@@ -382,6 +390,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Edit a cell of a new row that is not inserted yet.</summary>
     public EditResult SetValue(RowChange newRow, int column, string text)
     {
+        Gate.ThrowIfHeld();
         var info = Table.Columns[column];
         if (OracleTypeMapper.NotEditableReason(Table, info) is { } reason)
         {
@@ -407,6 +416,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// </summary>
     public EditResult SetContent(RowData row, int column, object? loaded, object? value)
     {
+        Gate.ThrowIfHeld();
         var info = Table.Columns[column];
         if (!OracleTypeMapper.IsLob(info))
         {
@@ -442,6 +452,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Sets the whole value of a LOB column of a new row that is not inserted yet.</summary>
     public EditResult SetContent(RowChange newRow, int column, object? value)
     {
+        Gate.ThrowIfHeld();
         var info = Table.Columns[column];
         if (!OracleTypeMapper.IsLob(info))
         {
@@ -476,6 +487,7 @@ public sealed partial class ChangeTracker(TableDetails table)
 
     public RowChange AddRow()
     {
+        Gate.ThrowIfHeld();
         var row = new RowChange(RowKey.None.Instance, null);
         _newRows.Add(row);
         Remember([RowState.Untouched(row)]);
@@ -488,6 +500,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Marks loaded rows for deletion (Del on several rows): one step in the edit history (WP-59).</summary>
     public void Delete(IReadOnlyList<RowData> rows)
     {
+        Gate.ThrowIfHeld();
         var before = new List<RowState>(rows.Count);
         foreach (var row in rows.DistinctBy(r => r.Key))
         {
@@ -513,6 +526,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <param name="rows">The rows top to bottom, as loaded (a fill down takes the first one's values, as shown).</param>
     public CellFillResult SetCells(IReadOnlyList<RowData> rows, IReadOnlyList<int> columns, CellFill fill)
     {
+        Gate.ThrowIfHeld();
         if (FillRefusal(rows.Count, fill) is { } refusal)
         {
             return CellFillResult.Failed(refusal);
@@ -640,6 +654,7 @@ public sealed partial class ChangeTracker(TableDetails table)
 
     public void Delete(RowChange newRow)
     {
+        Gate.ThrowIfHeld();
         if (newRow.IsNew && !newRow.IsInserted)
         {
             var before = State(newRow);
@@ -654,6 +669,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Undoes the pending changes of rows (also pending deletes): one step in the edit history (WP-59).</summary>
     public void Revert(IReadOnlyList<RowKey> keys)
     {
+        Gate.ThrowIfHeld();
         var before = new List<RowState>(keys.Count);
         foreach (var key in keys.Distinct())
         {
@@ -671,6 +687,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Undoes the pending value of one cell (change overview, WP-30); a pending delete stays.</summary>
     public void Revert(RowChange change, int column)
     {
+        Gate.ThrowIfHeld();
         if (!change.PendingColumns.Contains(column))
         {
             return;
@@ -921,6 +938,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <summary>Drops pending changes; flushed ones stay (they are in the transaction).</summary>
     public void DiscardPending()
     {
+        Gate.ThrowIfHeld();
         var before = Changes.Where(c => c.HasPending).Select(State).ToList();
         _newRows.RemoveAll(r => !r.IsInserted);
         foreach (var change in _byKey.Values.ToList())
@@ -940,6 +958,7 @@ public sealed partial class ChangeTracker(TableDetails table)
     /// <returns>The problems <paramref name="edits"/> reported; empty if the edits were kept.</returns>
     public IReadOnlyList<string> AllOrNone(Func<ChangeTracker, IReadOnlyList<string>> edits)
     {
+        Gate.ThrowIfHeld();
         ArgumentNullException.ThrowIfNull(edits);
         var before = Changes.Select(State).ToList();
         var history = _edits.Save();
@@ -1013,11 +1032,19 @@ public sealed partial class ChangeTracker(TableDetails table)
 
     /// <summary>Takes back the last pending edit (Ctrl+Z in the grid).</summary>
     /// <returns>The rows it touched; empty if there was nothing to take back.</returns>
-    public IReadOnlyList<RowChange> UndoEdit() => Restore(_edits.Undo());
+    public IReadOnlyList<RowChange> UndoEdit()
+    {
+        Gate.ThrowIfHeld();
+        return Restore(_edits.Undo());
+    }
 
     /// <summary>Applies the last edit taken back again (Ctrl+Y in the grid).</summary>
     /// <returns>The rows it touched; empty if there was nothing to apply again.</returns>
-    public IReadOnlyList<RowChange> RedoEdit() => Restore(_edits.Redo());
+    public IReadOnlyList<RowChange> RedoEdit()
+    {
+        Gate.ThrowIfHeld();
+        return Restore(_edits.Redo());
+    }
 
     private IReadOnlyList<RowChange> Restore(IReadOnlyList<RowState> states)
     {

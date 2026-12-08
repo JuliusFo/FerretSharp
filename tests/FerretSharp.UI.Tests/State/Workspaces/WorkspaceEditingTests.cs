@@ -47,6 +47,34 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Review 3.76.0 structure, A6: the gate belongs to the workspace, not to a tracker – a tab the agent or a restore opens
+    /// while a commit runs gets a tracker that refuses as well (before, 17 callers checked this each themselves). Another
+    /// workspace edits on, and the tab edits once the commit is done.
+    /// </summary>
+    [Fact]
+    public async Task A_tracker_made_while_its_workspace_commits_refuses_edits_until_the_commit_is_done()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        await _app.WriteAsync(test);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _app.OnCommit = () => { reached.SetResult(); return held.Task; };
+        var commit = _app.Editing.CommitAsync(_app.WorkspaceOf(test));
+        await reached.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        var opened = new TableTab(test.Workspaces.Active!.Id, TestApp.Kunden).TrackerFor(_app.KundenDetails, _app.Editing.GateOf(test.Workspaces.Active!.Id))!;
+        var elsewhere = new TableTab(dev.Workspaces.Active!.Id, TestApp.Kunden).TrackerFor(_app.KundenDetails, _app.Editing.GateOf(dev.Workspaces.Active!.Id))!;
+
+        Assert.Equal(DataText.WorkspaceWriting, Assert.Throws<RefusedException>(() => opened.AddRow()).Message);
+        elsewhere.AddRow();
+        held.SetResult();
+        Assert.True(await commit);
+        opened.AddRow();
+        Assert.Single(opened.NewRows);
+    }
+
+    /// <summary>
     /// R4a: a rollback that failed with the connection left the grid writes marked as written; a later commit said
     /// "committed" for data Oracle had rolled back.
     /// </summary>
@@ -473,7 +501,8 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     private (WorkspaceTabs Workspace, TableTab Tab) AddTab(ConnectionScope scope)
     {
         var workspace = _app.WorkspaceOf(scope);
-        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Changes = new ChangeTracker(Kunden) };
+        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        tab.TrackerFor(Kunden, _app.Editing.GateOf(workspace.WorkspaceId));
         workspace.Tabs.Add(tab);
         return (workspace, tab);
     }

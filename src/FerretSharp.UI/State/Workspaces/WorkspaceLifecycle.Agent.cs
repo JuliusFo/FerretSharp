@@ -209,14 +209,23 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
-        if (tab.Changes is { } existing && !SameColumns(existing.Table, details))
+        if (tab.TrackerFor(details, Editing.GateOf(workspaceId)) is not { } tracker)
         {
             shell.Notify(ShellText.AgentProposal_NotApplied, [ShellText.Restore_StructureChanged]);
             return;
         }
 
-        var tracker = tab.Changes ??= new ChangeTracker(details);
-        var problems = tracker.AllOrNone(t => Apply(t, details, proposal, keyColumns, found));
+        IReadOnlyList<string> problems;
+        try
+        {
+            problems = tracker.AllOrNone(t => Apply(t, details, proposal, keyColumns, found));
+        }
+        catch (RefusedException ex)
+        {
+            shell.Notify(ShellText.AgentProposal_NotApplied, [ex.Message]);
+            return;
+        }
+
         shell.RequestTabCommand(tab, TabCommand.Reload); // the grid lays the pending changes over its rows, new ones on top
         if (problems.Count > 0)
         {
@@ -285,7 +294,7 @@ public sealed partial class WorkspaceLifecycle
     /// <summary>Why a proposal cannot become pending in the workspace now; null if it can.</summary>
     private Block? ProposalBlock(Guid workspaceId) =>
         !ScopeOf(workspaceId).Workspaces.IsWritable(workspaceId) ? Block.Locked
-        : Editing.IsBusy(workspaceId) ? Block.Busy
+        : Editing.GateOf(workspaceId).IsHeld ? Block.Busy
         : shell.FindWorkspace(workspaceId) is { } tabs && WorkspaceEditing.Trackers(tabs).Any(t => t.PendingCount > 0) ? Block.Pending
         : null;
 
@@ -293,7 +302,7 @@ public sealed partial class WorkspaceLifecycle
     private string? ProposalRefusal(Guid workspaceId) => ProposalBlock(workspaceId) switch
     {
         Block.Locked => DataText.WorkspaceReadOnlyUnlockToEdit,
-        Block.Busy => ShellText.AgentProposal_Busy,
+        Block.Busy => DataText.WorkspaceWriting,
         Block.Pending => ShellText.AgentProposal_HasPending,
         _ => null,
     };

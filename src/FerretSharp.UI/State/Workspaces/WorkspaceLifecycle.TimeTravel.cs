@@ -218,13 +218,12 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
-        if (tab.Changes is { } existing && !SameColumns(existing.Table, table))
+        if (tab.TrackerFor(table, Editing.GateOf(workspaceId)) is not { } tracker)
         {
             shell.Notify(ShellText.Restore_StructureChanged);
             return;
         }
 
-        var tracker = tab.Changes ??= new ChangeTracker(table);
         RestoreResult result;
         try
         {
@@ -270,7 +269,7 @@ public sealed partial class WorkspaceLifecycle
         var deleted = rows.Any(r => r.Status == DiffStatus.Deleted);
         return !ScopeOf(workspaceId).Workspaces.IsWritable(workspaceId) ? DataText.WorkspaceReadOnlyUnlockToEdit
             // Like the grid while it writes (review of WP-78): a commit now would clear the changes or take them along unseen.
-            : Editing.IsBusy(workspaceId) ? ShellText.Restore_Busy
+            : Editing.GateOf(workspaceId).IsHeld ? DataText.WorkspaceWriting
             // A row moved by row movement looks deleted and added: bringing the "deleted" one back would double it.
             : deleted && diff.RowMovement ? ShellText.Restore_RowMovement
             : ChangeTracker.RestoreUnavailable(diff.Table, deleted);
@@ -285,8 +284,4 @@ public sealed partial class WorkspaceLifecycle
         ScopeOf(workspaceId).Workspaces.Activate(workspaceId);
         return shell.OpenTableIn(workspaceId, table) is { } tab && tab.WorkspaceId == workspaceId ? tab : null;
     }
-
-    /// <summary>A tracker made for another version of the table addresses columns by position: only the same columns in the same order do.</summary>
-    private static bool SameColumns(TableDetails tracked, TableDetails read) =>
-        tracked.Columns.Select(c => c.Name).SequenceEqual(read.Columns.Select(c => c.Name), StringComparer.Ordinal);
 }

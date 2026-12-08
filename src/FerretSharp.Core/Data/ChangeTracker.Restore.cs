@@ -48,6 +48,7 @@ public sealed partial class ChangeTracker
     public RestoreResult Restore(IReadOnlyList<RestoreRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
+        Gate.ThrowIfHeld();
         if (RestoreUnavailable(Table, rows.Any(r => r.Status == DiffStatus.Deleted)) is { } why)
         {
             throw new Connections.RefusedException(why);

@@ -198,12 +198,10 @@ internal sealed class TestApp : IAsyncDisposable
     public TableTab AddPendingWork(ConnectionScope scope)
     {
         var workspace = WorkspaceOf(scope);
-        var tab = new TableTab(workspace.WorkspaceId, Kunden)
-        {
-            Changes = new ChangeTracker(new TableDetails(
-                Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false)),
-        };
-        tab.Changes.AddRow();
+        var tab = new TableTab(workspace.WorkspaceId, Kunden);
+        tab.TrackerFor(
+            new TableDetails(Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false),
+            Editing.GateOf(workspace.WorkspaceId))!.AddRow();
         workspace.Tabs.Add(tab);
         return tab;
     }

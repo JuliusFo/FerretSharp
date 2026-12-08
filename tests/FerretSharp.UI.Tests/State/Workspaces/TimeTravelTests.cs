@@ -237,7 +237,7 @@ public sealed class TimeTravelTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
         var id = scope.Workspaces.Active!.Id;
         var tab = ActiveKunden(scope);
-        tab.Changes = new ChangeTracker(Kunden);
+        var tracker = tab.TrackerFor(Kunden, _app.Editing.GateOf(id))!;
         await Lifecycle.StartDataDiffAsync(id);
         _app.Shell.OpenDataDiff(_app.WorkspaceOf(scope));
         _app.ByKeys = (scn, _, _) => scn is null ? [] : [Row(12, "deleted since")];
@@ -247,7 +247,7 @@ public sealed class TimeTravelTests : IAsyncDisposable
         await Lifecycle.RestoreAsync(id, diff, diff.Rows);
 
         Assert.Equal(UI.Resources.ShellText.Restore_StructureChanged, _app.Shell.Notice?.Text);
-        Assert.Empty(tab.Changes.PendingOperations());
+        Assert.Empty(tracker.PendingOperations());
     }
 
     [Fact]
@@ -330,12 +330,12 @@ public sealed class TimeTravelTests : IAsyncDisposable
         await readArrived.Task.WaitAsync(Wait.Limit, Ct);
         var commit = _app.Editing.CommitAsync(_app.WorkspaceOf(scope));
         await commitReached.Task.WaitAsync(Wait.Limit, Ct);
-        Assert.Equal(UI.Resources.ShellText.Restore_Busy, Lifecycle.RestoreUnavailable(id, diff, diff.Rows));
+        Assert.Equal(Core.Resources.DataText.WorkspaceWriting, Lifecycle.RestoreUnavailable(id, diff, diff.Rows));
         readHeld.SetResult();
         await restoring.WaitAsync(Wait.Limit, Ct);
 
         Assert.Null(tab.Changes);
-        Assert.Equal(UI.Resources.ShellText.Restore_Busy, _app.Shell.Notice?.Text);
+        Assert.Equal(Core.Resources.DataText.WorkspaceWriting, _app.Shell.Notice?.Text);
         commitHeld.SetResult();
         await commit;
     }

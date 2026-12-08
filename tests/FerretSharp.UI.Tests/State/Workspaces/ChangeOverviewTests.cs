@@ -25,7 +25,8 @@ public sealed class ChangeOverviewTests : IAsyncDisposable
     private (WorkspaceTabs Workspace, TableTab Tab) AddTab(ConnectionScope scope)
     {
         var workspace = _app.WorkspaceOf(scope);
-        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Changes = new ChangeTracker(Kunden) };
+        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        tab.TrackerFor(Kunden, _app.Editing.GateOf(workspace.WorkspaceId));
         workspace.Tabs.Add(tab);
         return (workspace, tab);
     }

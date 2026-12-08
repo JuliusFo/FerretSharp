@@ -418,7 +418,36 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// Edits of this tab (v2); null while the table cannot be edited (read-only connection, view, no row key) or
     /// its structure is not loaded yet. Not saved with the workspace: uncommitted work is confirmed before leaving.
     /// </summary>
-    public ChangeTracker? Changes { get; set; }
+    public ChangeTracker? Changes { get; private set; }
+
+    /// <summary>
+    /// The tab's tracker for rows of <paramref name="details"/>: the one it has, or a new one with the gate of its workspace
+    /// (review 3.76.0 structure, A6: the tracker refuses edits while the workspace writes; before, it was made at seven places,
+    /// each its own way). Null if the tab holds a tracker for other columns – it addresses columns by position.
+    /// </summary>
+    public ChangeTracker? TrackerFor(TableDetails details, WriteGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+        if (Changes is null)
+        {
+            return Changes = new ChangeTracker(details, gate);
+        }
+
+        return SameColumns(Changes.Table, details) ? Changes : null;
+    }
+
+    /// <summary>Editing switched off (locked again after commit or rollback): a tracker without changes goes, there is nothing to keep.</summary>
+    public void DropEmptyTracker()
+    {
+        if (Changes is { HasChanges: false })
+        {
+            Changes = null;
+        }
+    }
+
+    /// <summary>A tracker made for another version of the table addresses columns by position: only the same columns in the same order do.</summary>
+    private static bool SameColumns(TableDetails tracked, TableDetails read) =>
+        tracked.Columns.Select(c => c.Name).SequenceEqual(read.Columns.Select(c => c.Name), StringComparer.Ordinal);
 
     /// <summary>A row to focus once the grid has loaded it (change overview, WP-30); not saved.</summary>
     public RowChange? FocusRequest { get; set; }

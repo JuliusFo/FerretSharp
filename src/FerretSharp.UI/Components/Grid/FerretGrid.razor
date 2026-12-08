@@ -123,7 +123,7 @@
         _editable = CanEdit;
         if (_editable)
         {
-            Tab.Changes ??= new ChangeTracker(Details);
+            Tab.TrackerFor(Details, Lifecycle.Editing.GateOf(Tab.WorkspaceId));
         }
 
         Workspaces.Changed += OnWorkspacesChanged;
@@ -518,7 +518,7 @@
     /// The workspace writes or commits: an edit now could be marked written without being sent, or be cleared by the
     /// commit (review 3.31.0, A3). The grid stops editing meanwhile; edits that still arrive are refused.
     /// </summary>
-    private bool WriteRunning => Lifecycle.Editing.IsBusy(Tab.WorkspaceId);
+    private bool WriteRunning => Lifecycle.Editing.GateOf(Tab.WorkspaceId).IsHeld;
 
     /// <summary>Typed values, Del, delete and revert, new rows, LOB contents (R6b, review 3.40.0, B10).</summary>
     private GridEditing Editing => new(this, Details);
@@ -583,11 +583,11 @@
         _editable = CanEdit;
         if (_editable)
         {
-            Tab.Changes ??= new ChangeTracker(Details);
+            Tab.TrackerFor(Details, Lifecycle.Editing.GateOf(Tab.WorkspaceId));
         }
-        else if (Tab.Changes is { HasChanges: false })
+        else
         {
-            Tab.Changes = null; // locked again (after commit or rollback): nothing to keep
+            Tab.DropEmptyTracker(); // locked again (after commit or rollback): nothing to keep
         }
 
         if (await _grid.CallAsync("setEditable", _editable))

@@ -214,7 +214,7 @@ public sealed partial class WorkspaceEditing(
     public (WriteRun? Run, string? Refused) TryBegin(Guid workspaceId, WorkKind kind)
     {
         var running = RunningOn(workspaceId).ToList();
-        var refused = running.Any(r => r.Kind != WorkKind.Statement) ? GridText.Editing_Busy
+        var refused = running.Any(r => r.Kind != WorkKind.Statement) ? DataText.WorkspaceWriting
             : kind == WorkKind.Ddl && running.Count > 0 ? GridText.Editing_StatementRunning
             : RefusedByExport(workspaceId);
         if (refused is not null)
@@ -240,6 +240,16 @@ public sealed partial class WorkspaceEditing(
     /// must not silently swallow Ctrl+S in another.
     /// </summary>
     public bool IsBusy(Guid workspaceId) => RunningOn(workspaceId).Any(w => w.Kind != WorkKind.Statement);
+
+    private readonly Dictionary<Guid, WriteGate> _gates = [];
+
+    /// <summary>
+    /// The gate of the workspace's trackers (review 3.76.0 structure, A6): held while a write, commit, rollback, undo, redo or
+    /// copy runs – the tracker refuses edits of the user meanwhile. Not for statements and DDL, which leave the tabs' changes
+    /// alone. Ends with the run, also when the session is given up.
+    /// </summary>
+    public WriteGate GateOf(Guid workspaceId) =>
+        _gates.TryGetValue(workspaceId, out var gate) ? gate : _gates[workspaceId] = new WriteGate(() => RunningOn(workspaceId).Any(w => w.Kind == WorkKind.Write));
 
     /// <summary>
     /// A write, commit, rollback or writing statement holds the workspace's session: the leave dialog waits for it or offers
@@ -498,19 +508,30 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
-        switch (choice)
+        try
         {
-            case ProblemChoice.Overwrite:
-                Overwrites(problem.WorkspaceId).Add(problem.Error.Operation.Change.Id);
-                break;
-            case ProblemChoice.Discard when problem.Error.Operation.Change is { IsNew: true, IsInserted: false } added:
-                problem.Tab.Changes?.Delete(added);
-                shell.RequestTabCommand(problem.Tab, TabCommand.Reload);
-                break;
-            case ProblemChoice.Discard:
-                problem.Tab.Changes?.Revert(problem.Error.Operation.Change.Key);
-                shell.RequestTabCommand(problem.Tab, TabCommand.Reload);
-                break;
+            switch (choice)
+            {
+                case ProblemChoice.Overwrite:
+                    Overwrites(problem.WorkspaceId).Add(problem.Error.Operation.Change.Id);
+                    break;
+                case ProblemChoice.Discard when problem.Error.Operation.Change is { IsNew: true, IsInserted: false } added:
+                    problem.Tab.Changes?.Delete(added);
+                    shell.RequestTabCommand(problem.Tab, TabCommand.Reload);
+                    break;
+                case ProblemChoice.Discard:
+                    problem.Tab.Changes?.Revert(problem.Error.Operation.Change.Key);
+                    shell.RequestTabCommand(problem.Tab, TabCommand.Reload);
+                    break;
+            }
+        }
+        catch (RefusedException ex)
+        {
+            // Another write of the workspace started meanwhile (review 3.76.0 structure, B12: "discard" checked nothing): the
+            // change stays, and nothing goes on.
+            ClearDecisions(problem.WorkspaceId);
+            shell.Notify(ex.Message);
+            return;
         }
 
         // A redo writes only its own changes (review 3.31.0, A14); discarded, there is nothing left to redo.

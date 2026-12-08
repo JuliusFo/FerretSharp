@@ -452,10 +452,10 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     private List<WorkspaceTab> KeptForWrite(IReadOnlyList<WorkspaceTab> tabs)
     {
-        var free = tabs.Where(tab => tab is not TableTab { Changes.PendingCount: > 0 } || !editing.IsBusy(tab.WorkspaceId)).ToList();
+        var free = tabs.Where(tab => tab is not TableTab { Changes.PendingCount: > 0 } || !editing.GateOf(tab.WorkspaceId).IsHeld).ToList();
         if (free.Count < tabs.Count)
         {
-            shell.Notify(GridText.Editing_Busy);
+            shell.Notify(DataText.WorkspaceWriting);
         }
 
         return free;
