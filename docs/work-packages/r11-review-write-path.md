@@ -1,5 +1,5 @@
-# R11 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review des Schreibwegs
-Teil A bis D des Tiefen-Reviews (`docs/review-3.75.0-write-path.md`) in **einem** Paket, Release zusammen mit R10 als 3.76.0 (Entscheidung 6 des Nutzers, 2026-12-08). Branch `wp/r11-review-write-path` mit dem Review-Commit vorne, 2026-12-08, noch ohne Release. Gebaut in einer Session ohne weitere Agenten. Reihenfolge: Teil A mit Tests, B, C, D, E2E. Die Entscheidungen des Nutzers stehen im Review.
+# R11 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review des Schreibwegs → Release 3.76.0
+Teil A bis D des Tiefen-Reviews (`docs/review-3.75.0-write-path.md`) in **einem** Paket, Release zusammen mit R10 als 3.76.0 (Entscheidung 6 des Nutzers, 2026-12-08). Branch `wp/r11-review-write-path` mit dem Review-Commit vorne, 2026-12-08. Gebaut in einer Session ohne weitere Agenten. Reihenfolge: Teil A mit Tests, B, C, D, E2E. Die Entscheidungen des Nutzers stehen im Review.
 
 ## Teil A – Fehler und Sicherheit
 - **A1/A4 (nachgestellt, Entscheidung 1):** Nach dem Schreiben wird die gespeicherte Zeile die Basis der Änderung: bei INSERT und Schlüsseländerung aus dem Lesen, das ohnehin läuft (`FlushResult.Stored`), sonst aus dem Reload des Tabs in der Workspace-Session (`ChangeTracker.Reloaded`). Anzeige und Concurrency-Check nehmen sie; geschriebene Werte stehen so, wie Oracle sie hält (CHAR aufgefüllt, DATE ohne Bruchteile), der nächste Flush meldet keinen Konflikt mit sich selbst. Tests: Core am Tracker, Integration gegen `ED_STORED` (Identity, Default, CHAR, Trigger `UPPER`).
