@@ -18,7 +18,7 @@ Jeder Agent hat zuerst seinen Bereich kartiert (Anhang B) und erst dann Vorschl�
 
 Nicht gesucht: Aufteilen nur wegen der Zeilenzahl, Frameworks und Muster, die `CLAUDE.md` §3 ausschließt, Änderungen an den Invarianten aus §2, Umbenennungen ohne Nutzen.
 
-**Stand:** Vorschläge und Fragen an den Nutzer (am Ende); noch nichts entschieden, nichts umgesetzt.
+**Stand:** Entscheidungen des Nutzers am Ende (vor Anhang A); Umsetzung als R12 (Branch `wp/r12-review-structure`, Protokoll `docs/work-packages/r12-review-structure.md`), in Arbeit.
 
 ## Ergebnis in Kürze
 
@@ -199,6 +199,20 @@ Groß oder oft geändert, aber gut geschnitten:
 6. **A20:** Soll auch das Zurücksetzen aus dem Diff (Zeitreise) eine Zeitgrenze bekommen wie der Agentenvorschlag (30 s)?
 7. **B16:** Soll „Formular öffnen“ aus Menü und Vergleich die Zeile auch in der Tabelle auswählen (wie im Ergebnis-Grid) oder nur fokussieren?
 8. **A9 letzter Schritt** (`DynamicComponent` statt der If-Kette in `Shell.razor`) – mitnehmen oder die If-Kette lassen? Und: Die Messskripte als `tools/hotspots/` ins Repo?
+
+## Entscheidungen des Nutzers (2026-12-08)
+
+„Wie vorgeschlagen, aber alles in einem Paket.“
+1. **Umfang:** A1–A21 (die billigen, die großen Hebel und der mittlere Teil). A22–A30 nur, wenn ein Schritt den Bereich ohnehin anfasst.
+2. **Ein Paket** (R12) statt fünf, in der vorgeschlagenen Reihenfolge: zuerst die Fehler aus Teil B, dann Schreibweg, Shell und Tabs, Grid, Core; Regeln und Doku je Schritt, E2E am Ende.
+3. **Fehler:** im selben Paket, als erster Schritt (Frage 3 erledigt durch „ein Paket“).
+4. **A1/A15:** Das Ergebnis-Grid bekommt Ladepanel und Abbrechen wie das Tabellen-Grid (Frage 4 war als Vorschlag gestellt).
+
+Ohne ausdrückliche Antwort, deshalb die einfachste Variante ohne Verhaltensänderung, als Frage im Protokoll (`CLAUDE.md` §6):
+- **Frage 5 (A13):** wie vorgeschlagen ganz – A13 gehört zu A1–A15.
+- **Frage 6 (A20):** Das gemeinsame Gerüst nimmt eine Zeitgrenze als Parameter; das Zurücksetzen aus dem Diff bleibt ohne, wie heute.
+- **Frage 7 (B16):** Beide Grids behalten ihr heutiges Verhalten beim Öffnen des Formulars; `GridFormActions` nimmt es als Parameter.
+- **Frage 8:** Die If-Kette in `Shell.razor` bleibt (der `DynamicComponent`-Schritt war als optional markiert); die Messskripte kommen nicht ins Repo.
 
 ## Anhang A – Messung (Snapshot `5ee118d9`)
 
