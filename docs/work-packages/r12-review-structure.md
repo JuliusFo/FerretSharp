@@ -54,6 +54,12 @@ Mit der Umsetzung gestrichen oder gekürzt (Teil D des Reviews): R1, R3, R4 (bis
 - **Frage 7 (B16):** Beide Grids behalten ihr Verhalten beim Öffnen des Formulars (Tabelle ohne, Ergebnis mit Auswahl der Zeile).
 - **Frage 8:** Die If-Kette in `Shell.razor` bleibt (kein `DynamicComponent`); die Messskripte kommen nicht ins Repo.
 
+## E2E (2026-12-08, Testinstanz mit eigenem Container, echte Klicks)
+- **A1, Ergebnis-Grid:** Eine langsame Abfrage zeigt nach dem Scrollen über Zeile 500 das Panel mit *Abbrechen*; ein echter Klick bricht ab („Laden der Zeilen abgebrochen.“). Den Tab mitten im Laden zu schließen gibt die Session sofort frei: Die nächste Abfrage kam rund 65 ms nach dem Schließen, der Block hätte noch etwa 3 s gebraucht. Ein Sortierklick während des Ladens löst das Laden ab, auf- und absteigend richtig.
+- **A5, A15, Tabellen-Grid:** Tippen über eine Textzelle überschreibt (ausstehend). Backspace leert die Zelle und öffnet den Editor, „AB“ landet ausstehend in einer CHAR-Spalte. Klick und Shift+Klick markieren Zeilen, getippt und Ctrl+Enter setzt den Wert in allen markierten Zeilen der Spalte. Ctrl+C kopiert die markierten Zeilen mit Kopfzeile und den ausstehenden Werten. Alt+Enter vergleicht bei mehreren Zeilen (mit den ausstehenden Werten) und öffnet bei einer das Formular; der Fokus bleibt im Grid, und ↓ nimmt das Formular mit. Rollback mit Bestätigung stellt alles wieder her. Das Log blieb ohne Warnungen und Fehler.
+- **Beobachtet, wie auf `main`:** Nach *Abbrechen* lädt erneutes Scrollen an dieselbe Stelle den Block nicht neu: AG Grid merkt sich den Block als fehlgeschlagen (`failCallback`), wie in der Tabelle. Nach dem Schließen des Vergleichs mit Esc liegt der Fokus nicht mehr im Grid. Beides steht im Backlog.
+- **Nicht geprüft:** AltGr im Zelleditor, Enum- und Flags-Zellen (kein C#-Modell in der Testinstanz), Ctrl+C auf einem markierten Zellrechteck, Formular und Vergleich im Ergebnis-Grid, Einstellungsseite und Tabs der Shell.
+
 ## Offen
 - A22, A24–A30: kein Schritt hat ihren Bereich berührt (A23 umgesetzt ohne den optionalen Slot).
 - B22 Rest (`TableDesign`, `DesignColumn`, `OracleDataAccess`, `OracleTypeMapper`): kein Fehlverhalten, nicht angefasst.
