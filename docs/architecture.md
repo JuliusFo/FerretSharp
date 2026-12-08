@@ -155,7 +155,7 @@ class RowChange {                       // Data/ChangeTracker.cs
     Guid Id; RowKey Key;                // neue Zeile: RowKey.None bis zum INSERT
     IReadOnlyList<object?>? Original;   // wie geladen, null bei neuen Zeilen; Spalten nach Position
     ChangeStage? Deleted; bool IsInserted;
-    // je Spalte: ausstehender und geschriebener Wert; ValueOf = ausstehend → geschrieben → geladen
+    // je Spalte: ausstehender, geschriebener und gespeicherter Wert; ValueOf = ausstehend → gespeichert → geschrieben → geladen
 }
 record PendingOperation(RowChange Change, OperationKind Kind, RowKey Key, IReadOnlyDictionary<int, object?> Values, …);   // Expected: Vergleichswerte
 ```
@@ -169,6 +169,7 @@ record PendingOperation(RowChange Change, OperationKind Kind, RowKey Key, IReadO
   - `UPDATE t SET c=:v WHERE <RowKey>`, `DELETE FROM t WHERE <RowKey>` – trifft eins davon nicht genau eine Zeile, geht der Flush zum Savepoint zurück (`RowGoneException`/`KeyNotUniqueException`, R5a)
   - ein UPDATE, das den PK (als Row-Key) ändert, liefert `RETURNING ROWID`; die Zeile wird darüber neu gelesen und geht mit dem gespeicherten Schlüssel weiter (`FlushResult.NewKeys`, Tracker hängt um, Undo zurück). Vorher zählt die UI die Zeilen, die über eingehende Beziehungen noch auf den alten Wert zeigen, und fragt bei Treffern (`KeyChanges`, `WorkspaceEditing.KeyQuestion`; ADR 0007, Nachtrag)
   - `INSERT INTO t (...) VALUES (...) RETURNING ROWID INTO :rid`, danach die Zeile neu lesen (Defaults, Identity, Trigger)
+  - nach dem Schreiben ist die **gespeicherte** Zeile die Basis, nicht die getippte (R11 A1): bei INSERT und PK-Änderung die zurückgelesene (`FlushResult.Stored` → `ChangeTracker.MarkFlushed`), sonst das nächste Lesen des Tabs in der Session des Workspaces (`ChangeTracker.Adopt`, kein eigener Roundtrip). Anzeige und Vergleichswerte des nächsten Schreibens folgen ihr; Geschriebenes zählt bis dahin wie gespeichert (CHAR aufgefüllt, DATE ohne Sekundenbruchteile – A4), sonst meldet der nächste Flush einen Konflikt mit sich selbst. Leert der Nutzer in einer **neuen** Zeile ein Feld, setzt Oracle den Default (INSERT ohne die Spalte; Entscheidung des Nutzers, A5); nach dem Schreiben sieht er ihn
   - SQL aus `DmlBuilder` (Core/Query), alles mit `BindByName = true`
 - Commit/Rollback nur auf expliziten Nutzerbefehl. Nach Rollback die betroffenen Tabs neu abfragen.
 - **DDL (WP-22, ADR 0019)** läuft über einen eigenen Weg außerhalb jeder Transaktion: `OracleSession.ExecuteDdlAsync` (`internal`, ein DDL-Statement, nie bei offener Transaktion, nie gesperrt) ← `IDataEditor.ExecuteDdlAsync` ← `WorkspaceManager.ExecuteDdlAsync` (prüft `IsWritable`). Oracle committet das DDL sofort; es wird keine Aktion des Undo-Stapels. Hat der Workspace Arbeit, verwirft der SQL-Editor sie vorher – nur nach Bestätigung mit der Liste der offenen Änderungen. Skripte: keine DML vor einem DDL-Statement (sie würde still committet), DML danach bleibt in der Transaktion.
