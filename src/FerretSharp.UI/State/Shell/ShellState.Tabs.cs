@@ -517,9 +517,10 @@ public sealed partial class ShellState
     /// The tab of <paramref name="table"/> as it is now in the workspace <paramref name="workspaceId"/> – whichever connection is
     /// shown –, opened after its active tab if there is none, on the data view (setting rows back, WP-78). <see cref="OpenTable"/>
     /// opens in the shown connection's workspace: a connection switched to while the rows were read would get the changes
-    /// (review of WP-78). Null if the workspace is gone.
+    /// (review of WP-78). Null if the workspace is gone. <paramref name="mode"/>: the designer opens a table it created on its
+    /// columns (review 3.76.0 structure, B5).
     /// </summary>
-    public TableTab? OpenTableIn(Guid workspaceId, TableSummary table)
+    public TableTab? OpenTableIn(Guid workspaceId, TableSummary table, TabMode mode = TabMode.Data)
     {
         if (FindWorkspace(workspaceId) is not { } workspace)
         {
@@ -530,14 +531,14 @@ public sealed partial class ShellState
         {
             Set(() =>
             {
-                open.Mode = TabMode.Data;
+                open.Mode = mode;
                 open.Visited = true;
                 workspace.ActiveTab = open;
             });
             return open;
         }
 
-        return InsertAfterActive(workspace, new TableTab(workspaceId, table) { Visited = true });
+        return InsertAfterActive(workspace, new TableTab(workspaceId, table) { Visited = true, Mode = mode });
     }
 
     /// <summary>

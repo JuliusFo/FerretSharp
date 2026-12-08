@@ -44,6 +44,26 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Review 3.76.0 structure, B5: the designer opens the table it created after the DDL ran – by then the user may show
+    /// another connection; the tab belongs to the designer's workspace, on its columns.
+    /// </summary>
+    [Fact]
+    public async Task A_table_opened_in_a_workspace_lands_there_in_the_asked_view_also_in_the_background()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev")); // shown
+        var background = _app.WorkspaceOf(test);
+
+        var tab = _app.Shell.OpenTableIn(background.WorkspaceId, TestApp.Kunden, TabMode.Structure);
+
+        Assert.NotNull(tab);
+        Assert.Contains(tab, background.Tabs);
+        Assert.DoesNotContain(tab, _app.WorkspaceOf(dev).Tabs);
+        Assert.Equal(TabMode.Structure, tab.Mode);
+        Assert.Same(tab, _app.Shell.OpenTableIn(background.WorkspaceId, TestApp.Kunden, TabMode.Structure));
+    }
+
+    /// <summary>
     /// Review 3.40.0, A17: a script for a connection whose password was cancelled, which failed or which the user left kept
     /// waiting – and opened hours later when the user connected by hand. Links already behaved so (review of WP-37).
     /// </summary>
