@@ -37,7 +37,7 @@ public sealed class LockedWorkspaceTests : IAsyncDisposable
     {
         var (scope, workspace) = await OpenProdAsync();
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
 
         var outcome = await Runner.WriteAsync(sql, new QuerySpec(Update, []), StatementLog.Of(Update), Ct);
 
@@ -51,7 +51,7 @@ public sealed class LockedWorkspaceTests : IAsyncDisposable
     {
         var (_, workspace) = await OpenProdAsync();
         var linq = new LinqTab(workspace.WorkspaceId, "LINQ 1");
-        workspace.Tabs.Add(linq);
+        workspace.Add(linq);
 
         var outcome = await Runner.WriteAsync(linq, new QuerySpec("DELETE FROM kunden WHERE id = :p0", [new QueryParameter("p0", 1m)]), null, Ct);
 
@@ -101,7 +101,7 @@ public sealed class LockedWorkspaceTests : IAsyncDisposable
     {
         var (scope, workspace) = await OpenProdAsync();
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         await scope.Workspaces.UnlockAsync(workspace.WorkspaceId, Ct);
 
         var outcome = await Runner.WriteAsync(sql, new QuerySpec(Update, []), null, Ct);

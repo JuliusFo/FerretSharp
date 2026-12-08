@@ -27,7 +27,7 @@ public sealed class ChangeOverviewTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
         tab.TrackerFor(Kunden, _app.Editing.GateOf(workspace.WorkspaceId));
-        workspace.Tabs.Add(tab);
+        workspace.Add(tab);
         return (workspace, tab);
     }
 
@@ -99,7 +99,7 @@ public sealed class ChangeOverviewTests : IAsyncDisposable
         Assert.True(await _app.Editing.FlushAsync(workspace));
         var editor = await EditorAsync(scope);
         var sqlTab = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sqlTab);
+        workspace.Add(sqlTab);
         var statement = await editor.ExecuteAsync(new QuerySpec("UPDATE KUNDEN SET NAME = 'x'", []), CancellationToken.None);
         _app.Editing.NoteStatement(sqlTab, statement);
         var grid = editor.Actions[0];
@@ -141,7 +141,7 @@ public sealed class ChangeOverviewTests : IAsyncDisposable
         tab.Changes.UndoEdit(); // Ctrl+Z in the grid
         Assert.Null(_app.Editing.RedoBlocker(workspace));
 
-        workspace.Tabs.Remove(tab);
+        workspace.Remove(tab, remember: false);
         Assert.NotNull(_app.Editing.RedoBlocker(workspace));
     }
 

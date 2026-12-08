@@ -84,8 +84,8 @@ public sealed class AgentWindowTests : IAsyncDisposable
     {
         var test = await OpenAsync("ERP Test");
         var mine = new SqlTab(_app.WorkspaceOf(test).WorkspaceId, "SQL 1");
-        _app.WorkspaceOf(test).Tabs.Add(mine);
-        _app.WorkspaceOf(test).ActiveTab = mine;
+        _app.WorkspaceOf(test).Add(mine);
+        _app.WorkspaceOf(test).Activate(mine);
         await OpenAsync("ERP Dev", ConnectionKind.Dev); // shown
 
         await Ask(new AgentTableRequest(test.Id, TestApp.Kunden.Ref, [new FilterCondition("ID", FilterOperator.Gt, ["10"])], [new SortSpec("ID", true)]));
@@ -379,7 +379,7 @@ public sealed class AgentWindowTests : IAsyncDisposable
                 other.TrackerFor(
                     new TableDetails(TestApp.Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false),
                     _app.Editing.GateOf(workspace.WorkspaceId));
-                workspace.Tabs.Add(other);
+                workspace.Add(other);
                 break;
         }
 

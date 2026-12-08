@@ -49,7 +49,7 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
         tab.TrackerFor(Kunden, _app.Editing.GateOf(workspace.WorkspaceId));
-        workspace.Tabs.Add(tab);
+        workspace.Add(tab);
         var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
         return (workspace, tab, editor);
     }
@@ -230,7 +230,7 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
         tab.TrackerFor(Kunden, _app.Editing.GateOf(workspace.WorkspaceId));
-        workspace.Tabs.Add(tab);
+        workspace.Add(tab);
         tab.Changes!.SetValue(Row(1, "Meier"), 0, "7"); // nothing counted behind the declared relationship
 
         Assert.False(await _app.Editing.FlushAsync(workspace));

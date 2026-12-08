@@ -26,7 +26,8 @@ public sealed class SchemaRefreshTests
         var loaded = await scope.Active.Schema!.GetDetailsAsync(TestApp.Kunden, Ct);
         var plain = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Details = loaded };
         var notLoaded = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
-        workspace.Tabs.AddRange([plain, notLoaded]);
+        workspace.Add(plain);
+        workspace.Add(notLoaded);
         var pending = app.AddPendingWork(scope);
         pending.Details = loaded;
 
@@ -66,7 +67,7 @@ public sealed class SchemaRefreshTests
         var loaded = await scope.Active.Schema!.GetDetailsAsync(TestApp.Kunden, Ct);
         var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Details = loaded };
         tab.TrackerFor(loaded, app.Editing.GateOf(workspace.WorkspaceId));
-        workspace.Tabs.Add(tab);
+        workspace.Add(tab);
 
         app.KundenDetails = app.KundenDetails with
         {
@@ -148,7 +149,7 @@ public sealed class SchemaRefreshTests
         await using var app = new TestApp();
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
         var workspace = app.WorkspaceOf(scope);
-        workspace.Tabs.Add(new TableTab(workspace.WorkspaceId, new TableSummary("APP_USER", "GIBT_ES_NICHT_MEHR", TableKind.Table)));
+        workspace.Add(new TableTab(workspace.WorkspaceId, new TableSummary("APP_USER", "GIBT_ES_NICHT_MEHR", TableKind.Table)));
 
         await app.Lifecycle.RefreshSchemaAsync(scope);
 

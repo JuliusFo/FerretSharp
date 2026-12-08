@@ -202,7 +202,7 @@ internal sealed class TestApp : IAsyncDisposable
         tab.TrackerFor(
             new TableDetails(Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false),
             Editing.GateOf(workspace.WorkspaceId))!.AddRow();
-        workspace.Tabs.Add(tab);
+        workspace.Add(tab);
         return tab;
     }
 

@@ -25,8 +25,8 @@ public sealed class TimeTravelTests : IAsyncDisposable
     {
         var workspace = _app.WorkspaceOf(scope);
         var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { AppliedFilters = [Open], Sorts = [new SortSpec("ID", true)] };
-        workspace.Tabs.Add(tab);
-        workspace.ActiveTab = tab;
+        workspace.Add(tab);
+        workspace.Activate(tab);
         return tab;
     }
 

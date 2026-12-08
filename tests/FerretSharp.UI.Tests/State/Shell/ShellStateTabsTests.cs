@@ -260,7 +260,7 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
     {
         var workspace = _app.WorkspaceOf(scope);
         var tab = new TableTab(workspace.WorkspaceId, table);
-        workspace.Tabs.Add(tab);
+        workspace.Add(tab);
         return tab;
     }
 

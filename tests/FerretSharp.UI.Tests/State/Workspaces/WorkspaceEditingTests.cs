@@ -104,7 +104,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = _app.AddPendingWork(scope);
         Assert.True(await _app.Editing.FlushAsync(workspace));
-        workspace.Tabs.Remove(tab);
+        workspace.Remove(tab, remember: false);
         var committed = false;
         _app.OnCommit = () => { committed = true; return Task.CompletedTask; };
         _app.EndTransactions();
@@ -206,7 +206,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = _app.AddPendingWork(scope);
         Assert.True(await _app.Editing.FlushAsync(workspace));
-        workspace.Tabs.Remove(tab);
+        workspace.Remove(tab, remember: false);
 
         Assert.True(await _app.Editing.UndoLastAsync(workspace));
 
@@ -312,7 +312,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
         _app.OnExecute = () => { reached.SetResult(); return held.Task; };
@@ -349,7 +349,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         var written = await _app.WriteAsync(scope);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
@@ -425,7 +425,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Null(_app.Editing.RefusedByExport(_app.WorkspaceOf(dev).WorkspaceId));
 
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
-        workspace.Tabs.Add(sql);
+        workspace.Add(sql);
         var outcome = await _app.Lifecycle.Statements.WriteAsync(
             sql, new QuerySpec("UPDATE kunden SET name = 'x'", []), null, TestContext.Current.CancellationToken);
         Assert.Equal((true, null), (outcome.Refused, outcome.Written));
@@ -503,7 +503,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
         tab.TrackerFor(Kunden, _app.Editing.GateOf(workspace.WorkspaceId));
-        workspace.Tabs.Add(tab);
+        workspace.Add(tab);
         return (workspace, tab);
     }
 
@@ -541,7 +541,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var (workspace, tab) = AddTab(scope);
         tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
         Assert.True(await _app.Editing.FlushAsync(workspace));
-        workspace.Tabs.Remove(tab);
+        workspace.Remove(tab, remember: false);
         _app.OnCommit = () =>
         {
             _app.EndTransactions();

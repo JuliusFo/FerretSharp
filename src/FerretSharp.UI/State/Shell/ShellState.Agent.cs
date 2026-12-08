@@ -15,13 +15,13 @@ public sealed partial class ShellState
     public T OpenForAgent<T>(WorkspaceTabs workspace, T tab) where T : WorkspaceTab
     {
         ArgumentNullException.ThrowIfNull(workspace);
-        var index = workspace.ActiveTab is { } active ? workspace.Tabs.IndexOf(active) + 1 : workspace.Tabs.Count;
+        var index = workspace.ActiveTab is { } active ? workspace.IndexOf(active) + 1 : workspace.Tabs.Count;
         Set(() =>
         {
-            workspace.Tabs.Insert(Math.Max(index, workspace.PinnedCount), tab); // never among the pinned tabs (WP-34)
+            workspace.Insert(tab, index);
             if (workspace.ActiveTab is null)
             {
-                workspace.ActiveTab = tab;
+                workspace.Select(tab);
             }
 
             // Mounted (and reading) only once shown, like a restored tab: a tab of an agent read at once on the workspace's
