@@ -1,6 +1,6 @@
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Oracle;
 using System.Text;
-using System.Text.RegularExpressions;
 using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -14,7 +14,7 @@ namespace FerretSharp.Core.Audit;
 /// (WP-63), <c>-- @trigger-source</c>). Syntax and rules:
 /// <c>docs/audit-templates.md</c>.
 /// </summary>
-public static partial class AuditTemplates
+public static class AuditTemplates
 {
     private const string DefaultResource = "FerretSharp.Core.Audit.DefaultAuditTemplate.sql";
 
@@ -46,8 +46,8 @@ public static partial class AuditTemplates
     public static AuditTemplate Parse(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
-        var errors = new List<AuditTemplateError>();
+        var lines = DirectiveLines.Read(text);
+        var errors = new List<LineError>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         IReadOnlyList<PatternPart>? auditTable = null, trigger = null, tableComment = null, source = null;
         AuditBaseColumns? baseColumns = null;
@@ -61,7 +61,7 @@ public static partial class AuditTemplates
         {
             var line = lines[n];
             var number = n + 1;
-            if (Directive().Match(line) is { Success: true } directive)
+            if (DirectiveLines.Directive().Match(line) is { Success: true } directive)
             {
                 var name = directive.Groups["name"].Value;
                 var value = directive.Groups["value"].Value.Trim();
@@ -229,7 +229,7 @@ public static partial class AuditTemplates
     }
 
     /// <summary>The rest of the file from <paramref name="start"/> on, without blank lines around it and a final <c>/</c> line.</summary>
-    private static List<PatternPart> TriggerSource(string[] lines, int start, List<AuditTemplateError> errors)
+    private static List<PatternPart> TriggerSource(string[] lines, int start, List<LineError> errors)
     {
         var directiveLine = start; // 1-based line of the directive = index of the line after it
         var end = lines.Length;
@@ -276,7 +276,7 @@ public static partial class AuditTemplates
     }
 
     /// <summary><c>COLUMN insert=I update=U delete=D</c>, each value optional but one at least (WP-63).</summary>
-    private static AuditAction? ParseAction(string value, int number, List<AuditTemplateError> errors)
+    private static AuditAction? ParseAction(string value, int number, List<LineError> errors)
     {
         var (column, rest) = ColumnName(value);
         if (column is null)
@@ -315,7 +315,7 @@ public static partial class AuditTemplates
     /// <summary>
     /// <c>NAME TYPE [GENERATED [ALWAYS | BY DEFAULT [ON NULL]] AS IDENTITY | DEFAULT [ON NULL] expr] [NOT NULL | NULL] [-- comment]</c>.
     /// </summary>
-    private static ColumnInfo? ParseColumn(string line, int number, List<AuditTemplateError> errors)
+    private static ColumnInfo? ParseColumn(string line, int number, List<LineError> errors)
     {
         var tokens = SqlTokenizer.Tokenize(line).Where(t => t.Kind != SqlTokenKind.Space).ToList();
         string? comment = null;
@@ -460,7 +460,4 @@ public static partial class AuditTemplates
             return null;
         }
     }
-
-    [GeneratedRegex(@"^\s*--\s*@(?<name>[A-Za-z][A-Za-z-]*)(\s+(?<value>.*))?\s*$")]
-    private static partial Regex Directive();
 }

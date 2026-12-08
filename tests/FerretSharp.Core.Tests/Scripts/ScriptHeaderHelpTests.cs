@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -304,7 +305,7 @@ public sealed class ScriptHeaderHelpTests
     {
         const string text = "a\r\nb\rc\nd\u0085e\u2028f\u2029g\fh";
 
-        var (spans, lines) = ScriptHeaderHelp.Lines(text);
+        var (spans, lines) = DirectiveLines.Split(text);
 
         Assert.Equal(text.ReplaceLineEndings("\n").Split('\n'), lines);
         Assert.All(spans.Zip(lines), s => Assert.Equal(s.Second, text.Substring(s.First.Start, s.First.Length)));

@@ -1,4 +1,5 @@
 using System.Text;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
@@ -69,7 +70,7 @@ internal static class AuditPattern
     /// which also takes loops and <c>{column}</c>/<c>{type}</c> inside them.</param>
     /// <param name="allowed">The placeholders outside loops.</param>
     public static IReadOnlyList<PatternPart> Parse(
-        string text, int firstLine, string? directive, IReadOnlySet<AuditPlaceholder> allowed, List<AuditTemplateError> errors)
+        string text, int firstLine, string? directive, IReadOnlySet<AuditPlaceholder> allowed, List<LineError> errors)
     {
         var top = new List<PatternPart>();
         List<PatternPart>? body = null;
@@ -295,7 +296,7 @@ internal static class AuditPattern
     }
 
     /// <summary><c>comparable</c> or <c>incomparable</c>, and <c>sep="…"</c> with the escapes <c>\n \t \" \\</c>.</summary>
-    private static (AuditLoopFilter Filter, string? Separator) LoopOptions(string options, int line, List<AuditTemplateError> errors)
+    private static (AuditLoopFilter Filter, string? Separator) LoopOptions(string options, int line, List<LineError> errors)
     {
         var filter = AuditLoopFilter.All;
         string? separator = null;

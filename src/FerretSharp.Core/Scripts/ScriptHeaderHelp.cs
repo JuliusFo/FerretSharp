@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -42,7 +43,7 @@ public static partial class ScriptHeaderHelp
     public static IReadOnlyList<ScriptHeaderMarker> Markers(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var (spans, lines) = Lines(text);
+        var (spans, lines) = DirectiveLines.Split(text);
         var read = ScriptHeaders.ReadLines(lines);
         var markers = new List<ScriptHeaderMarker>();
         if (read.DirectivesEnd > 0)
@@ -54,7 +55,7 @@ public static partial class ScriptHeaderHelp
 
             for (var i = read.First; i < read.DirectivesEnd; i++)
             {
-                var name = ScriptHeaders.Directive().Match(lines[i]).Groups["name"].Value;
+                var name = DirectiveLines.Directive().Match(lines[i]).Groups["name"].Value;
                 if (!IsKnown(name))
                 {
                     markers.Add(Similar(name) is { } meant
@@ -66,7 +67,7 @@ public static partial class ScriptHeaderHelp
 
         for (var i = read.DirectivesEnd; i < lines.Length; i++)
         {
-            if (ScriptHeaders.Directive().Match(lines[i]) is { Success: true } directive && IsKnown(directive.Groups["name"].Value))
+            if (DirectiveLines.Directive().Match(lines[i]) is { Success: true } directive && IsKnown(directive.Groups["name"].Value))
             {
                 markers.Add(Mark(text, spans[i], ScriptMarkerSeverity.Warning, ScriptText.Marker_NotHeader));
             }
@@ -84,7 +85,7 @@ public static partial class ScriptHeaderHelp
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(schema);
-        var (spans, lines) = Lines(text);
+        var (spans, lines) = DirectiveLines.Split(text);
         var markers = new List<ScriptHeaderMarker>();
         foreach (var (target, line) in ScriptHeaders.ReadLines(lines).Targets)
         {
@@ -106,14 +107,14 @@ public static partial class ScriptHeaderHelp
     {
         ArgumentNullException.ThrowIfNull(text);
         // Every hover anywhere in the SQL asks: the line under the mouse first, the whole text only for a header line (review WP-89, 6).
-        if (!ScriptHeaders.Directive().IsMatch(LineAround(text, offset)))
+        if (!DirectiveLines.Directive().IsMatch(LineAround(text, offset)))
         {
             return null;
         }
 
-        var (spans, lines) = Lines(text);
+        var (spans, lines) = DirectiveLines.Split(text);
         var index = LineAt(spans, offset);
-        if (index < 0 || ScriptHeaders.Directive().Match(lines[index]) is not { Success: true } directive)
+        if (index < 0 || DirectiveLines.Directive().Match(lines[index]) is not { Success: true } directive)
         {
             return null;
         }
@@ -170,7 +171,7 @@ public static partial class ScriptHeaderHelp
             return null;
         }
 
-        var (spans, lines) = Lines(text);
+        var (spans, lines) = DirectiveLines.Split(text);
         var index = LineAt(spans, offset);
         if (index < 0 || !OnlyHeaderAbove(lines, index))
         {
@@ -260,7 +261,7 @@ public static partial class ScriptHeaderHelp
             return statement; // asked on every render (result header, chips): most statements have no header (review WP-89, 6)
         }
 
-        var lines = statement.ReplaceLineEndings("\n").Split('\n');
+        var lines = DirectiveLines.Read(statement);
         var read = ScriptHeaders.ReadLines(lines);
         if (read.DirectivesEnd == 0)
         {
@@ -413,7 +414,7 @@ public static partial class ScriptHeaderHelp
 
         for (; i < index; i++)
         {
-            if (!ScriptHeaders.Directive().IsMatch(lines[i]))
+            if (!DirectiveLines.Directive().IsMatch(lines[i]))
             {
                 return false;
             }
@@ -447,21 +448,19 @@ public static partial class ScriptHeaderHelp
     {
         offset = Math.Clamp(offset, 0, text.Length);
         var start = offset;
-        while (start > 0 && !IsLineBreak(text[start - 1]))
+        while (start > 0 && !DirectiveLines.IsLineBreak(text[start - 1]))
         {
             start--;
         }
 
         var end = offset;
-        while (!toOffset && end < text.Length && !IsLineBreak(text[end]))
+        while (!toOffset && end < text.Length && !DirectiveLines.IsLineBreak(text[end]))
         {
             end++;
         }
 
         return text[start..end];
     }
-
-    private static bool IsLineBreak(char c) => c is '\r' or '\n' or '\f' or '\u0085' or '\u2028' or '\u2029';
 
     /// <summary>The line holding <paramref name="offset"/> (its end belongs to it); -1 outside the text.</summary>
     private static int LineAt(IReadOnlyList<(int Start, int Length)> spans, int offset)
@@ -477,32 +476,6 @@ public static partial class ScriptHeaderHelp
         return -1;
     }
 
-    /// <summary>
-    /// The lines of <paramref name="text"/> with their offsets – split where <see cref="string.ReplaceLineEndings()"/> splits
-    /// (CR, LF, CRLF, NEL, LS, FF, PS), so line numbers agree with <see cref="ScriptHeaders"/>.
-    /// </summary>
-    internal static ((int Start, int Length)[] Spans, string[] Lines) Lines(string text)
-    {
-        var spans = new List<(int Start, int Length)>();
-        var start = 0;
-        for (var i = 0; i < text.Length; i++)
-        {
-            if (IsLineBreak(text[i]))
-            {
-                spans.Add((start, i - start));
-                if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
-                {
-                    i++;
-                }
-
-                start = i + 1;
-            }
-        }
-
-        spans.Add((start, text.Length - start));
-        return ([.. spans], [.. spans.Select(s => text.Substring(s.Start, s.Length))]);
-    }
-
     /// <summary>The start of a header line up to the cursor: <c>-- @</c> and what follows it.</summary>
     [GeneratedRegex(@"^\s*--\s*@(?<rest>[^\r\n]*)$")]
     private static partial Regex HeaderStart();
@@ -510,10 +483,10 @@ public static partial class ScriptHeaderHelp
     [GeneratedRegex(@"^[A-Za-z-]*$")]
     private static partial Regex DirectiveTyped();
 
-    [GeneratedRegex(@"^param\s+:?(?:""[^""]+""|[\p{L}\p{N}_$#]+)\s+[A-Za-z]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^param\s+:?" + DirectiveLines.Name + @"\s+[A-Za-z]*$", RegexOptions.IgnoreCase)]
     private static partial Regex ParamTypeTyped();
 
-    [GeneratedRegex(@"^param\s+:?(?:""[^""]+""|[\p{L}\p{N}_$#]+)\s+[A-Za-z]+\s+[A-Za-z]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^param\s+:?" + DirectiveLines.Name + @"\s+[A-Za-z]+\s+[A-Za-z]*$", RegexOptions.IgnoreCase)]
     private static partial Regex ParamListTyped();
 
     [GeneratedRegex(@"^(?<directive>param|target)\s+:?[\p{L}\p{N}_$#]*$", RegexOptions.IgnoreCase)]

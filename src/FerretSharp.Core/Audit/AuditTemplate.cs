@@ -1,4 +1,5 @@
 using System.Text;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -74,17 +75,11 @@ public enum AuditActionKind
     Delete,
 }
 
-/// <param name="Line">Line in the template (1-based); 0 for the template as a whole (a directive is missing).</param>
-public sealed record AuditTemplateError(int Line, string Message)
-{
-    public override string ToString() => Line > 0 ? TextFormat.Format(CoreText.ErrorInLine, Line, Message) : Message;
-}
-
 /// <summary>The template has errors; <see cref="Errors"/> lists them with their lines, the message too.</summary>
-public sealed class AuditTemplateException(IReadOnlyList<AuditTemplateError> errors)
+public sealed class AuditTemplateException(IReadOnlyList<LineError> errors)
     : Exception(AuditText.TemplateHasErrors + "\n" + string.Join("\n", errors))
 {
-    public IReadOnlyList<AuditTemplateError> Errors { get; } = errors;
+    public IReadOnlyList<LineError> Errors { get; } = errors;
 }
 
 /// <summary>
