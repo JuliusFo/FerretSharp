@@ -31,6 +31,7 @@ public sealed class LinqFilterGroupTests(OracleContainerFixture oracle) : IAsync
         $"INSERT INTO {Table} VALUES (4, 'd', NULL, NULL)",
         $"INSERT INTO {Table} VALUES (5, 'e', 'XYZ', 9000)",
         $"INSERT INTO {Table} VALUES (6, 'f', 'ABC', 9000)",
+        $"INSERT INTO {Table} VALUES (7, 'g', 'AB', 500)", // CHAR(3): 'AB ' (review 3.76.0 structure, B4)
         "COMMIT",
     ];
 
@@ -105,6 +106,7 @@ public sealed class LinqFilterGroupTests(OracleContainerFixture oracle) : IAsync
         { "NOT (Kuerzel ≠ ABC)", Group(FilterGroupKind.None, FilterCondition.Of("KUERZEL", FilterOperator.NotEquals, "ABC")) },
         { "NOT (Umsatz between)", Group(FilterGroupKind.None, new FilterCondition("UMSATZ", FilterOperator.Between, ["500", "5000"])) },
         { "NOT (Kuerzel in)", Group(FilterGroupKind.None, new FilterCondition("KUERZEL", FilterOperator.In, ["ABC", "XYZ"])) },
+        { "Kuerzel ends with B (CHAR padding, B4)", [FilterCondition.Of("KUERZEL", FilterOperator.EndsWith, "b")] },
         { "OR (Umsatz > 5000, Kuerzel is NULL)", Group(FilterGroupKind.Any, FilterCondition.Of("UMSATZ", FilterOperator.Gt, "5000"), new FilterCondition("KUERZEL", FilterOperator.IsNull, [])) },
     };
 

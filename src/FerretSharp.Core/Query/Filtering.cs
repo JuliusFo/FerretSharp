@@ -21,6 +21,19 @@ public enum FilterOperator
 }
 
 /// <summary>
+/// What a filter means where the grid's SQL (<see cref="QueryBuilder"/>) and the C# of <c>LinqFilter</c> must agree, decided
+/// once (review 3.76.0 structure, A17; date ranges: <see cref="DateRange"/>).
+/// </summary>
+public static class FilterSemantics
+{
+    /// <summary>
+    /// "Ends with" on CHAR/NCHAR compares without the blank padding: 'XAB  ' ends with AB (review 3.31.0, A32; 3.76.0 B4 –
+    /// the C# had no <c>TrimEnd()</c>).
+    /// </summary>
+    public static bool TrimsPadding(FilterOperator op, ColumnInfo column) => op == FilterOperator.EndsWith && OracleTypes.IsFixedChar(column.DataType);
+}
+
+/// <summary>
 /// One filter row of the filter bar. <paramref name="Values"/> holds the text as typed (German or ISO formats);
 /// count by operator: 0 (IS [NOT] NULL), 2 (BETWEEN), n (IN), otherwise 1. Disabled rows are kept but ignored.
 /// </summary>

@@ -70,6 +70,47 @@ public sealed class LinqFilterTests
         Assert.Equal($".Where(x => {expected})", LinqFilter.Build(presentation, [FilterCondition.Of("BEGINN", op, value)]).Text);
     }
 
+    /// <summary>
+    /// A condition as a parameter (WP-69) has the ranges of the literal (<see cref="DateRange"/>, review 3.76.0 structure,
+    /// A17): a date without time means the whole day of the value passed in.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, new[] { "2026-10-01 08:30" }, "x.ErstelltAm == p")]
+    [InlineData(FilterOperator.Gt, new[] { "01.10.2026" }, "x.ErstelltAm >= p.Date.AddDays(1)")]
+    [InlineData(FilterOperator.Gte, new[] { "01.10.2026" }, "x.ErstelltAm >= p.Date")]
+    [InlineData(FilterOperator.Lt, new[] { "01.10.2026" }, "x.ErstelltAm < p.Date")]
+    [InlineData(FilterOperator.Lte, new[] { "01.10.2026" }, "x.ErstelltAm < p.Date.AddDays(1)")]
+    [InlineData(FilterOperator.NotEquals, new[] { "01.10.2026" }, "(x.ErstelltAm < p.Date || x.ErstelltAm >= p.Date.AddDays(1))")]
+    [InlineData(FilterOperator.Between, new[] { "01.10.2026", "31.10.2026" }, "x.ErstelltAm >= pFrom && x.ErstelltAm < pTo.Date.AddDays(1)")]
+    [InlineData(FilterOperator.Between, new[] { "01.10.2026 08:00", "31.10.2026 18:00" }, "x.ErstelltAm >= pFrom && x.ErstelltAm <= pTo")]
+    public async Task A_date_as_parameter_covers_the_days_the_literal_covers(FilterOperator op, string[] values, string expected)
+    {
+        var terms = LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(), [new FilterCondition("ERSTELLT_AM", op, values)],
+            property => LinqFilter.Member("x", property), null, ["p"]);
+
+        Assert.Equal(expected, Assert.Single(terms.Conditions));
+    }
+
+    /// <summary>
+    /// Review 3.76.0 structure, B4: "ends with" on a CHAR column compares without the padding in C# too, as the grid's
+    /// <c>RTRIM</c> does – 'XAB  ' ends with AB; "starts with" needs no trim.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.EndsWith, false, "x.Name.TrimEnd().ToUpper().EndsWith(\"AB\")")]
+    [InlineData(FilterOperator.EndsWith, true, "x.Name.TrimEnd().ToUpper().EndsWith(p.ToUpper())")]
+    [InlineData(FilterOperator.StartsWith, false, "x.Name.ToUpper().StartsWith(\"AB\")")]
+    public async Task Ends_with_on_a_char_column_leaves_out_the_padding(FilterOperator op, bool asParameter, string expected)
+    {
+        IReadOnlyList<ColumnInfo> columns = [.. CodeGenerationModel.Kunden.Columns.Select(c => c.Name == "NAME" ? c with { DataType = "CHAR" } : c)];
+        var presentation = TablePresentation.Create(
+            CodeGenerationModel.Kunden with { Columns = columns }, await CodeGenerationModel.MappingAsync(kunden: columns), ClrNameDisplay.Beside);
+
+        var terms = LinqFilter.Terms(presentation, [FilterCondition.Of("NAME", op, "ab")], property => LinqFilter.Member("x", property), null,
+            [asParameter ? "p" : null]);
+
+        Assert.Equal(expected, Assert.Single(terms.Conditions));
+    }
+
     [Fact]
     public async Task Untranslatable_filters_stay_as_comments_disabled_ones_are_ignored()
     {
