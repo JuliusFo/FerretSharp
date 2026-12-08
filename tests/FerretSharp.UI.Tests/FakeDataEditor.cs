@@ -59,7 +59,20 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     /// <summary>The DDL statements run, in order (WP-22).</summary>
     public IReadOnlyList<string> Ddl => Locked(() => (IReadOnlyList<string>)[.. _ddl]);
 
-    public Task<FlushResult> FlushAsync(TableDetails table, IReadOnlyList<PendingOperation> operations, FlushOptions options, CancellationToken cancellationToken)
+    /// <summary>The flush waits for this before it writes (a round trip hanging on the VPN); null writes at once.</summary>
+    public Func<Task>? HoldFlush { get; set; }
+
+    public async Task<FlushResult> FlushAsync(TableDetails table, IReadOnlyList<PendingOperation> operations, FlushOptions options, CancellationToken cancellationToken)
+    {
+        if (HoldFlush is { } hold)
+        {
+            await hold();
+        }
+
+        return await FlushNowAsync(table, operations, options);
+    }
+
+    private Task<FlushResult> FlushNowAsync(TableDetails table, IReadOnlyList<PendingOperation> operations, FlushOptions options)
     {
         LastFlush = options;
         if (ReadOnly && operations.Count > 0)

@@ -31,6 +31,38 @@ public sealed class CloseTabTests : IAsyncDisposable
         Assert.Contains(tab, _app.WorkspaceOf(scope).Tabs);
     }
 
+    /// <summary>
+    /// R11 A3: a write of the workspace has taken the pending changes already – closing the tab "discarding" them left them
+    /// written on the closed tab's tracker, and the commit took them. Checked before the question and after the answer.
+    /// </summary>
+    [Fact]
+    public async Task Pending_changes_do_not_close_while_a_write_of_the_workspace_runs()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(scope);
+        _app.Lifecycle.CloseTab(tab);
+        Assert.NotNull(_app.Lifecycle.ConfirmCloseTab);
+
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(scope.Workspaces.Active!.Id, CancellationToken.None);
+        editor.HoldFlush = () => { reached.TrySetResult(); return held.Task; };
+        var flush = _app.Editing.FlushAsync(_app.WorkspaceOf(scope));
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        _app.Lifecycle.CloseTabConfirmed(tab); // the answer came while the write hung on its round trip
+        Assert.Contains(tab, _app.WorkspaceOf(scope).Tabs);
+        _app.Lifecycle.CloseTab(tab);
+        _app.Lifecycle.CloseTabs(tab, TabCloseScope.All);
+        Assert.Null(_app.Lifecycle.ConfirmCloseTab);
+        Assert.Null(_app.Lifecycle.ConfirmCloseTabs);
+        Assert.Contains(tab, _app.WorkspaceOf(scope).Tabs);
+        Assert.StartsWith("Änderungen dieses Workspaces werden gerade geschrieben", _app.Shell.Notice?.Text);
+
+        held.SetResult();
+        Assert.True(await flush);
+    }
+
     [Fact]
     public async Task A_value_being_typed_in_the_grid_asks_first()
     {
