@@ -199,15 +199,11 @@
                 var kept = Tab.Results.IsKept(run);
                 <ResultHeader Run="run" Kept="kept" Open="Tab.ResultHeaderOpen" OnToggle="ToggleResultHeader" OnKeep="() => Keep(run)"
                               OnRelease="() => Release(run)" OnTakeToEditor="() => TakeToEditorAsync(run)" />
-                <div class="grid-host">
-                    @* A new key when the rows come to be held (kept, all loaded): the grid starts over from them and never reads again. *@
-                    <SqlResultGrid @key="@($"{run.Id}-{run.Held?.Rows.Count}")" @ref="_resultGrid" WorkspaceId="Tab.WorkspaceId" Query="run.Query" FirstPage="run.FirstPage"
-                                   Held="run.Held" HeldHeading="@HeldHeading(run, kept)"
-                                   OnStatus="OnGridStatus" InsertTarget="InsertTarget(run.Info)" ExportName="@ExportName(run.Info)" ExportsAllRows="true"
-                                   FormTab="Tab" PinTab="Tab" OnFormChanged="StateHasChanged" />
-                </div>
-                <ResultFooter Status="_grid" Grid="_resultGrid" FormTab="Tab" OnToggleForm="ToggleForm"
-                              OnLoadAll="LoadAllCallback(run)" LoadingAll="_loadingAllOf == run.Id" OnCancelLoadAll="() => _loadingAll?.Cancel()" />
+                @* A new key when the rows come to be held (kept, all loaded): the grid starts over from them and never reads again. *@
+                <ResultPane @ref="_result" GridKey="@($"{run.Id}-{run.Held?.Rows.Count}")" WorkspaceId="Tab.WorkspaceId" Query="run.Query" FirstPage="run.FirstPage"
+                            Held="run.Held" HeldHeading="@HeldHeading(run, kept)" InsertTarget="InsertTarget(run.Info)" ExportName="@ExportName(run.Info)" ExportsAllRows="true"
+                            FormTab="Tab" PinTab="Tab" OnFormChanged="StateHasChanged" OnToggleForm="ToggleForm"
+                            OnLoadAll="LoadAllCallback(run)" LoadingAll="_loadingAllOf == run.Id" OnCancelLoadAll="() => _loadingAll?.Cancel()" />
             }
             else if (run.SchemaChanged)
             {
@@ -368,8 +364,7 @@
     private string? _error;
     private bool _needsUnlock;
     private string? _notice;
-    private SqlGridStatus? _grid;
-    private SqlResultGrid? _resultGrid;
+    private ResultPane? _result;
 
     private IReadOnlyList<SqlRun>? _confirm;
     private bool _historyOpen;
@@ -495,7 +490,7 @@
                 // The focus in the result's form: its field search (review 3.44.0, A9), else the editor's search.
                 Fire(async () =>
                 {
-                    if (_resultGrid is null || !await _resultGrid.FindInFormAsync())
+                    if (_result?.Grid is not { } grid || !await grid.FindInFormAsync())
                     {
                         await _editor.FindAsync();
                     }
@@ -816,7 +811,6 @@
         var token = cts.Token;
         _loadingAll?.Cancel(); // its rows would belong to a result the run replaces
         Tab.Results.StartRun();
-        _grid = null;
         (_total, _scriptStarted) = (runs.Count, DateTimeOffset.Now);
         var (first, last) = (runs[0].Statement, runs[^1].Statement);
         await _editor!.FlashAsync(first.Start, last.End - first.Start);
@@ -832,7 +826,6 @@
                 var result = await RunOneAsync(run, token);
                 results.Add(result);
                 Tab.Results.Add(result);
-                _grid = null;
                 StateHasChanged();
                 if (result.Error is not null)
                 {
@@ -990,7 +983,7 @@
             NoteTransaction(run.Id); // the rows taken now may have been read after a write began
         }
 
-        var rows = run.Held ?? (Tab.ShownRun?.Id == run.Id ? _resultGrid?.Hold(ResultShelf.MaxRows) : null) ?? HeldOf(run);
+        var rows = run.Held ?? (Tab.ShownRun?.Id == run.Id ? _result?.Grid?.Hold(ResultShelf.MaxRows) : null) ?? HeldOf(run);
         if ((rows is null ? KeepRefusal.NotAResult : Tab.Results.Keep(run, rows)) is { } refusal)
         {
             Shell.Notify(refusal == KeepRefusal.Full ? TextFormat.Format(SqlEditorText.Result_KeepFull, ResultShelf.MaxKept) : SqlEditorText.Result_KeepNotAResult);
@@ -1050,7 +1043,6 @@
     private void CloseResult(SqlRun run)
     {
         Tab.Results.Close(run);
-        _grid = null;
     }
 
     /// <summary>A click shows the kept result, a double click renames it (Detail ≥ 2: the WPF host doubles the mouse-down).</summary>
@@ -1128,7 +1120,7 @@
     /// </summary>
     private async Task LoadAllAsync(SqlRun run)
     {
-        if (_resultGrid is not { } grid || _loadingAll is not null)
+        if (_result?.Grid is not { } grid || _loadingAll is not null)
         {
             return;
         }
@@ -1141,12 +1133,6 @@
                 && Tab.Results.All.FirstOrDefault(r => r.Id == run.Id) is { } current)
             {
                 Tab.Results.Update(current with { Held = held, ReadInTransaction = current.ReadInTransaction ?? OpenTransactionStart });
-
-                // Its grid starts over and reports anew; another result shown meanwhile keeps its footer (review).
-                if (Tab.ShownRun?.Id == run.Id)
-                {
-                    _grid = null;
-                }
             }
         }
         finally
@@ -1158,12 +1144,8 @@
     private void SelectRun(SqlRun run)
     {
         Tab.Results.Show(run);
-        _grid = null;
         (_error, _needsUnlock) = (null, false); // a kept result is shown instead of the last run's problem
     }
-
-    /// <summary>Later pages of a result are read by the grid; it reports them (and their failures) here.</summary>
-    private void OnGridStatus(SqlGridStatus status) => _grid = status;
 
     /// <summary>Marks the name an ORA-00904/00942 complains about, if it is in the statement.</summary>
     private async Task MarkAsync(SqlRun run, DatabaseException ex)

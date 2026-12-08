@@ -155,14 +155,8 @@
                                      Detail="@command.Sql" OnCancel="Cancel" />
                         break;
                     case LinqCommandKind.Query when _query is not null:
-                        @if (_firstPage is not null)
-                        {
-                            <div class="grid-host">
-                                <SqlResultGrid @key="_runKey" @ref="_resultGrid" WorkspaceId="Tab.WorkspaceId" Query="_query" FirstPage="_firstPage" OnStatus="OnGridStatus"
-                                               FormTab="Tab" PinTab="Tab" OnFormChanged="StateHasChanged" />
-                            </div>
-                        }
-                        <ResultFooter Status="_grid" Grid="_resultGrid" FormTab="Tab" OnToggleForm="ToggleForm">
+                        <ResultPane @ref="_result" GridKey="_runKey" ShowsGrid="_firstPage is not null" Failure="_failure" WorkspaceId="Tab.WorkspaceId" Query="_query"
+                                    FirstPage="_firstPage" FormTab="Tab" PinTab="Tab" OnFormChanged="StateHasChanged" OnToggleForm="ToggleForm">
                             <ErrorActions Context="error">
                                 @if (error.ErrorCode == "ORA-00904")
                                 {
@@ -171,7 +165,7 @@
                                             @onclick="() => Shell.ShowReport(ReportPart.ModelWithoutMatch)">@SqlEditorText.Linq_ShowModelMismatches</button>
                                 }
                             </ErrorActions>
-                        </ResultFooter>
+                        </ResultPane>
                         break;
                     case LinqCommandKind.Write:
                         <div class="linq-write">
@@ -255,8 +249,10 @@
     private string? _errorDetail;
     private QuerySpec? _query;
     private int _runKey;
-    private SqlGridStatus? _grid;
-    private SqlResultGrid? _resultGrid;
+    private ResultPane? _result;
+
+    /// <summary>Why the selected query has no first page; the footer shows it in place of a grid.</summary>
+    private DatabaseException? _failure;
     private WriteAction? _written;
     private TimeSpan? _writtenElapsed;
 
@@ -407,7 +403,7 @@
                 // The focus in the result's form: its field search (review 3.44.0, A9), else the editor's search.
                 Fire(async () =>
                 {
-                    if (_resultGrid is null || !await _resultGrid.FindInFormAsync())
+                    if (_result?.Grid is not { } grid || !await grid.FindInFormAsync())
                     {
                         await _codeEditor.FindAsync();
                     }
@@ -495,7 +491,7 @@
     /// </summary>
     private async Task ShowCommandAsync(CancellationToken token)
     {
-        (_written, _grid, _firstPage, _query) = (null, null, null, null);
+        (_written, _failure, _firstPage, _query) = (null, null, null, null);
         _runKey++;
         if (Tab.LastRun is not { Commands.Count: > 0 } run
             || run.Commands[Math.Clamp(Tab.SelectedCommand, 0, run.Commands.Count - 1)] is not { } command
@@ -514,7 +510,7 @@
         }
 
         _firstPage = outcome.FirstPage;
-        _grid = outcome.Error is { } error ? new SqlGridStatus(false, 0, false, null, null, error) : null;
+        _failure = outcome.Error;
     }
 
     private Task SelectCommandAsync(int index)
@@ -530,8 +526,6 @@
     }
 
     private void Cancel() => _cts?.Cancel();
-
-    private void OnGridStatus(SqlGridStatus status) => _grid = status;
 
     /// <summary>The button below the statement; on Prod it asks once more, like DML in the SQL editor (WP-17).</summary>
     private Task RequestWriteAsync()

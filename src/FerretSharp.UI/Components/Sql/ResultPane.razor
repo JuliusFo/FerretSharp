@@ -1,0 +1,102 @@
+@* The result of a query in the SQL editor or the LINQ console: the grid and the footer below it. The footer reads the grid's
+   own status (review 3.76.0 structure, A16): each view kept a copy and reset it while the shown grid stayed the same – the
+   footer then stayed empty until the next block, and once all rows were loaded for good (B15). *@
+@using FerretSharp.Core.Connections
+@using FerretSharp.Core.Data
+@using FerretSharp.Core.Query
+@using FerretSharp.Core.Schema
+
+@if (ShowsGrid)
+{
+    <div class="grid-host">
+        <SqlResultGrid @key="GridKey" @ref="_grid" WorkspaceId="WorkspaceId" Query="Query" FirstPage="FirstPage" Held="Held" HeldHeading="@HeldHeading"
+                       OnStatusChanged="StateHasChanged" InsertTarget="InsertTarget" ExportName="@ExportName" ExportsAllRows="ExportsAllRows"
+                       FormTab="FormTab" PinTab="PinTab" OnFormChanged="OnFormChanged" />
+    </div>
+}
+<ResultFooter Status="Status" Grid="Grid" FormTab="FormTab" OnToggleForm="OnToggleForm" ErrorActions="ErrorActions"
+              OnLoadAll="OnLoadAll" LoadingAll="LoadingAll" OnCancelLoadAll="OnCancelLoadAll" />
+
+@code {
+    private SqlResultGrid? _grid;
+
+    /// <summary>A new key starts a new grid, which runs the query again (or starts over from <see cref="Held"/> rows).</summary>
+    [Parameter, EditorRequired]
+    public object GridKey { get; set; } = null!;
+
+    /// <summary>False: no grid, only the footer with <see cref="Failure"/> (the LINQ console when the first page failed or was cancelled).</summary>
+    [Parameter]
+    public bool ShowsGrid { get; set; } = true;
+
+    /// <summary>Why there is no grid; the footer shows it with "Details".</summary>
+    [Parameter]
+    public DatabaseException? Failure { get; set; }
+
+    [Parameter, EditorRequired]
+    public Guid WorkspaceId { get; set; }
+
+    [Parameter, EditorRequired]
+    public QuerySpec Query { get; set; } = null!;
+
+    /// <inheritdoc cref="SqlResultGrid.FirstPage"/>
+    [Parameter]
+    public SqlPage? FirstPage { get; set; }
+
+    /// <inheritdoc cref="SqlResultGrid.Held"/>
+    [Parameter]
+    public HeldRows? Held { get; set; }
+
+    /// <inheritdoc cref="SqlResultGrid.HeldHeading"/>
+    [Parameter]
+    public string? HeldHeading { get; set; }
+
+    /// <inheritdoc cref="SqlResultGrid.InsertTarget"/>
+    [Parameter]
+    public TableSummary? InsertTarget { get; set; }
+
+    /// <inheritdoc cref="SqlResultGrid.ExportName"/>
+    [Parameter]
+    public string ExportName { get; set; } = SqlEditorText.Result_DefaultExportName;
+
+    /// <inheritdoc cref="SqlResultGrid.ExportsAllRows"/>
+    [Parameter]
+    public bool ExportsAllRows { get; set; }
+
+    /// <inheritdoc cref="SqlResultGrid.FormTab"/>
+    [Parameter]
+    public IFormTab? FormTab { get; set; }
+
+    /// <inheritdoc cref="SqlResultGrid.PinTab"/>
+    [Parameter]
+    public IResultPinTab? PinTab { get; set; }
+
+    /// <inheritdoc cref="SqlResultGrid.OnFormChanged"/>
+    [Parameter]
+    public EventCallback OnFormChanged { get; set; }
+
+    /// <inheritdoc cref="ResultFooter.OnToggleForm"/>
+    [Parameter]
+    public EventCallback OnToggleForm { get; set; }
+
+    /// <inheritdoc cref="ResultFooter.ErrorActions"/>
+    [Parameter]
+    public RenderFragment<DatabaseException>? ErrorActions { get; set; }
+
+    /// <inheritdoc cref="ResultFooter.OnLoadAll"/>
+    [Parameter]
+    public EventCallback OnLoadAll { get; set; }
+
+    /// <inheritdoc cref="ResultFooter.LoadingAll"/>
+    [Parameter]
+    public bool LoadingAll { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancelLoadAll { get; set; }
+
+    /// <summary>The grid shown; null without one.</summary>
+    public SqlResultGrid? Grid => ShowsGrid ? _grid : null;
+
+    /// <summary>What the footer shows: the grid's status, or the failure in place of a grid.</summary>
+    private SqlGridStatus? Status => ShowsGrid ? _grid?.Status
+        : Failure is { } failure ? new SqlGridStatus(false, 0, false, null, null, failure) : null;
+}

@@ -102,9 +102,15 @@
     [Parameter, EditorRequired]
     public QuerySpec Query { get; set; } = null!;
 
-    /// <summary>After every page or failure.</summary>
+    /// <summary>After every page or failure: <see cref="Status"/> changed.</summary>
     [Parameter]
-    public EventCallback<SqlGridStatus> OnStatus { get; set; }
+    public EventCallback OnStatusChanged { get; set; }
+
+    /// <summary>
+    /// Loading, rows, time and the failure of a later page, for the footer; null before the first report. It belongs to the
+    /// grid (review 3.76.0 structure, A16): a copy in the view was reset while the grid stayed, the footer stayed empty (B15).
+    /// </summary>
+    public SqlGridStatus? Status { get; private set; }
 
     /// <summary>
     /// The first <see cref="PageSize"/> rows, already read (SQL editor: when the statement ran); null = read them here.
@@ -236,7 +242,7 @@
         _blocks.Clear();
         _rowsLoaded = 0;
         _allLoaded = false;
-        await Status(new SqlGridStatus(true, 0, false, null, null, null));
+        await ReportAsync(new SqlGridStatus(true, 0, false, null, null, null));
         if (Held is { } held)
         {
             _columns = held.Columns;
@@ -257,7 +263,7 @@
                     await Workspaces.ReadSqlAsync(WorkspaceId, query, 0, PageSize, token), token);
                 if (result.Value is not { } first)
                 {
-                    await Status(new SqlGridStatus(false, 0, false, null, null, result.Error));
+                    await ReportAsync(new SqlGridStatus(false, 0, false, null, null, result.Error));
                     return;
                 }
 
@@ -459,7 +465,16 @@
     });
 
     /// <summary>A grid already replaced reports nothing: its status would overwrite the one of the grid shown now.</summary>
-    private Task Status(SqlGridStatus status) => _disposed ? Task.CompletedTask : OnStatus.InvokeAsync(status);
+    private Task ReportAsync(SqlGridStatus status)
+    {
+        if (_disposed)
+        {
+            return Task.CompletedTask;
+        }
+
+        Status = status;
+        return OnStatusChanged.InvokeAsync();
+    }
 
     /// <summary>Review 3.40.0, A29: a failure of the presentation went back to grid.js – an empty grid, nothing in the log.</summary>
     [JSInvokable]
@@ -514,7 +529,7 @@
             StateHasChanged(); // the loading panel goes
             if (result.Value is not { } read)
             {
-                await Status(new SqlGridStatus(false, _rowsLoaded, false, null, null, result.Error) { Cancelled = cancelledByUser });
+                await ReportAsync(new SqlGridStatus(false, _rowsLoaded, false, null, null, result.Error) { Cancelled = cancelledByUser });
                 return GridPage.Failure;
             }
 
@@ -525,7 +540,7 @@
         _rowsLoaded = Math.Max(_rowsLoaded, startRow + page.Rows.Count);
         _allLoaded |= page.IsLastPage;
         (_dataAsOf, _snapshotMoved) = Snapshots.Next(startRow, _dataAsOf, _snapshotMoved, page.DataAsOf);
-        await Status(new SqlGridStatus(false, _rowsLoaded, page.IsLastPage, page.Elapsed, _dataAsOf, null, _snapshotMoved));
+        await ReportAsync(new SqlGridStatus(false, _rowsLoaded, page.IsLastPage, page.Elapsed, _dataAsOf, null, _snapshotMoved));
         var (presentation, names) = (_presentation, Names);
         var rows = page.Rows.Select(values => presentation.Row(values, names)).ToList();
         DisplayNamesOf.Queue(page.Rows); // names come after the block, the rows are redrawn then
@@ -560,7 +575,7 @@
         _allLoaded = true;
 
         // Held rows that are not the whole result (WP-81): the footer says "≥", the rows say no more.
-        await Status(new SqlGridStatus(false, _rowsLoaded, Held?.Complete ?? true, null, _dataAsOf, null, _snapshotMoved));
+        await ReportAsync(new SqlGridStatus(false, _rowsLoaded, Held?.Complete ?? true, null, _dataAsOf, null, _snapshotMoved));
         var (presentation, names) = (_presentation, Names);
         var rows = block.Select(r => presentation.Row(r.Values, names)).ToList();
         if (Held is not null)
