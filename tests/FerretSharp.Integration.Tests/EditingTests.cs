@@ -3,6 +3,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using Oracle.ManagedDataAccess.Client;
 
@@ -323,7 +324,12 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         tracker.SetValue((await RowAsync(a, table, 500))!, I(table, "TXT"), "y");
         await ExecuteAsync("DELETE FROM ED_TYPES WHERE ID = 500");
 
-        await Assert.ThrowsAsync<RowGoneException>(() => FlushAsync(a, tracker));
+        var error = await Assert.ThrowsAsync<RowGoneException>(() => FlushAsync(a, tracker));
+
+        Assert.Equal(OperationKind.Update, error.Operation.Kind); // review 3.75.0 write path, C8: not only the type
+        Assert.Empty(a.Editor.Actions);
+        Assert.Null(await RowAsync(a, table, 500));
+        Assert.Equal(1, tracker.PendingCount);
     }
 
     /// <summary>
@@ -925,7 +931,12 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         var tracker = new ChangeTracker(table);
         tracker.SetValue(tracker.AddRow(), I(table, "ID"), "800");
 
-        await Assert.ThrowsAsync<RefusedException>(() => FlushAsync(a, tracker));
+        var error = await Assert.ThrowsAsync<RefusedException>(() => FlushAsync(a, tracker));
+
+        Assert.Equal(OracleText.WorkspaceReadOnly, error.Message); // review 3.75.0 write path, C8: says why, as a copy does
+        Assert.Equal(TransactionMode.ReadOnly, a.Editor.Transaction.Mode);
+        Assert.Empty(a.Editor.Actions);
+        Assert.Null(await RowAsync(a, table, 800));
     }
 
     /// <summary>As SYSTEM (same password as the app user in the gvenzl image); new sessions get the role.</summary>
