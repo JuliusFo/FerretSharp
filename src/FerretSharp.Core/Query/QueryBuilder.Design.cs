@@ -112,19 +112,17 @@ public static partial class QueryBuilder
         return node.From is { IsRoot: false } from ? $"{Prefix(from)}_{own}" : own;
     }
 
-    /// <summary><c>KundeName</c> → <c>KUNDE_NAME</c>: a name the user gave a value, as a column name.</summary>
+    /// <summary>
+    /// <c>KundeName</c> → <c>KUNDE_NAME</c>, <c>XMLData</c> → <c>XML_DATA</c>: a name the user gave a value, as a column name.
+    /// Word boundaries as the C# model's convention (<see cref="ClrModel.PropertyCode.UpperSnake"/>, review 3.76.0 structure,
+    /// B23), then only what an unquoted Oracle name may hold.
+    /// </summary>
     private static string UpperSnake(string name)
     {
         var text = new StringBuilder();
-        for (var i = 0; i < name.Length; i++)
+        foreach (var c in ClrModel.PropertyCode.UpperSnake(name))
         {
-            var c = name[i];
-            if (char.IsUpper(c) && i > 0 && (char.IsLower(name[i - 1]) || char.IsDigit(name[i - 1])))
-            {
-                text.Append('_');
-            }
-
-            text.Append(char.IsAsciiLetterOrDigit(c) || c is '_' or '$' or '#' ? char.ToUpperInvariant(c) : '_');
+            text.Append(char.IsAsciiLetterOrDigit(c) || c is '_' or '$' or '#' ? c : '_');
         }
 
         return text.Length > 0 && char.IsAsciiLetter(text[0]) ? text.ToString() : "C_" + text;
