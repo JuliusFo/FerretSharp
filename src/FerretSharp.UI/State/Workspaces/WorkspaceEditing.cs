@@ -493,11 +493,15 @@ public sealed partial class WorkspaceEditing(
         var epoch = EpochOf(workspace.WorkspaceId);
         var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
         var options = new FlushOptions(settings.Current.LockWaitSeconds, Overwrites(workspace.WorkspaceId));
+
+        // What this commit's flush writes was confirmed with the list (it was pending there): a problem at a later tab
+        // continues with it, or the continued commit would count it as written since (code review R11 #2).
+        var confirmed = shown is null ? null : new List<WriteAction>(shown);
         try
         {
             foreach (var tab in tabs)
             {
-                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, duringCommit, shown))
+                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, duringCommit, confirmed))
                 {
                     return false; // the problem dialog (or the key question) decides; "retry" keeps an "overwrite" chosen before
                 }
@@ -528,12 +532,12 @@ public sealed partial class WorkspaceEditing(
     /// </summary>
     private async Task<bool> FlushTabAsync(
         WorkspaceTabs workspace, IDataEditor editor, TableTab tab, IReadOnlyList<PendingOperation> operations, FlushOptions options, bool duringCommit,
-        IReadOnlyList<WriteAction>? shown = null)
+        List<WriteAction>? shown = null)
     {
         var tracker = tab.Changes!;
         var epoch = EpochOf(workspace.WorkspaceId);
         bool Stale() => EpochOf(workspace.WorkspaceId) != epoch;
-        if (await KeyQuestionAsync(workspace, tab, operations, duringCommit, options.RedoOf, shown) is { } question)
+        if (await KeyQuestionAsync(workspace, tab, operations, duringCommit, options.RedoOf, shown?.ToList()) is { } question)
         {
             if (!Stale())
             {
@@ -565,6 +569,7 @@ public sealed partial class WorkspaceEditing(
             {
                 History.Written(workspace.WorkspaceId, action.Id, tab, batch);
                 KeepRedoable(workspace.WorkspaceId);
+                shown?.Add(action);
             }
 
             return true;
@@ -587,7 +592,7 @@ public sealed partial class WorkspaceEditing(
                 holders = holders?.Where(h => own is null || h.ClientInfo != own).ToList();
             }
 
-            SetProblem(new FlushProblem(workspace.WorkspaceId, tab, ex, duringCommit, holders) { RedoOf = options.RedoOf, Shown = shown });
+            SetProblem(new FlushProblem(workspace.WorkspaceId, tab, ex, duringCommit, holders) { RedoOf = options.RedoOf, Shown = shown?.ToList() });
             return false;
         }
         finally

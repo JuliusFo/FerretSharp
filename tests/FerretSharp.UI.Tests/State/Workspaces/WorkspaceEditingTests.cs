@@ -236,6 +236,45 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Code review R11 #2: the commit's own flush wrote the first tab before the second ran into a conflict. That write is
+    /// part of what was confirmed (it was pending in the list); continuing must not count it as written since – only a
+    /// write of someone else during the dialog.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_commit_continued_after_a_problem_at_the_second_tab_takes_the_first_tab_it_wrote_itself(bool statementMeanwhile)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        var (workspace, first) = AddTab(scope);
+        var (_, second) = AddTab(scope);
+        var id = scope.Workspaces.Active!.Id;
+        await scope.Workspaces.UnlockAsync(id, TestContext.Current.CancellationToken);
+        first.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        second.Changes!.SetValue(Row(2, "Schulz"), 1, "Schmidt");
+        var secondChanges = second.Changes.PendingOperations().Select(o => o.Change.Id).ToList();
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => !operations.Any(o => secondChanges.Contains(o.Change.Id))
+                                         || editor.LastFlush!.Overwrite?.Contains(operations[0].Change.Id) == true
+            ? null
+            : new ConcurrencyConflictException(operations[0], []);
+        var committed = false;
+        _app.OnCommit = () => { committed = true; return Task.CompletedTask; };
+
+        Assert.False(await _app.Editing.CommitAsync(workspace, _app.Editing.SummaryOf(workspace).Actions));
+        Assert.Same(second, _app.Editing.Problem?.Tab);
+        if (statementMeanwhile)
+        {
+            await scope.Workspaces.ExecuteAsync(id, new QuerySpec("UPDATE kunden SET name = 'b'", []), TestContext.Current.CancellationToken);
+        }
+
+        await _app.Editing.ResolveAsync(ProblemChoice.Overwrite);
+
+        Assert.Equal(!statementMeanwhile, committed);
+        Assert.Equal(statementMeanwhile, _app.Shell.Notice?.Text?.StartsWith("Nicht committet:", StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>
     /// Review 3.40.0, A1: an UPDATE of the SQL editor waiting for a lock holds the editor but is not in its log yet. A commit
     /// confirmed meanwhile waited for it and committed it unseen; a rollback took it back unseen.
     /// </summary>
