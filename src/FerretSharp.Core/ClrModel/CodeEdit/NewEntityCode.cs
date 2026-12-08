@@ -96,14 +96,13 @@ public static class NewEntityCode
             }
         }
 
-        var nullableReferences = CodeProject.Nullable(scan.Root, entityPlace.Folder) ?? EntityCodeChanges.NullableReferences(scan);
-        var globalUsings = scan.Files.SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)).Select(u => u.NamespaceOrType.ToString())).ToHashSet(StringComparer.Ordinal);
+        var style = ProjectStyle.Of(scan, model, entityPlace.Folder);
 
         // The entity.
         var principals = outgoing.Select(f => mapping.EntityOf(f.To)?.Entity).OfType<EntityExport>().Distinct().ToList();
         var entityUsings = principals.Select(p => NamespaceOf(p.ClrType)).Where(n => n.Length > 0 && n != entityPlace.Namespace);
-        var entityText = nullableReferences ? suggestion.Entity : WithoutReferenceNullability(suggestion.Entity, principals);
-        edits.Create(Created(scan.Root, entityFile, entityPlace, entityUsings, globalUsings, entityText));
+        var entityText = style.NullableReferences ? suggestion.Entity : WithoutReferenceNullability(suggestion.Entity, principals);
+        edits.Create(Created(scan.Root, entityFile, entityPlace, entityUsings, style.GlobalUsings, entityText));
 
         // The configuration: EF Core, the entity's namespace, the converters it names.
         var converters = model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>()
@@ -125,7 +124,7 @@ public static class NewEntityCode
         }
 
         string[] configUsings = ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Metadata.Builders", entityPlace.Namespace, .. converterUsings];
-        edits.Create(Created(scan.Root, configFile, configPlace, configUsings.Where(n => n.Length > 0 && n != configPlace.Namespace), globalUsings, suggestion.Configuration));
+        edits.Create(Created(scan.Root, configFile, configPlace, configUsings.Where(n => n.Length > 0 && n != configPlace.Namespace), style.GlobalUsings, suggestion.Configuration));
 
         // The context: DbSet and registration.
         if (contextParts.Count == 0)
@@ -345,7 +344,7 @@ public static class NewEntityCode
     /// <summary>The entity text for a project without nullable reference types: no <c>?</c> on strings, arrays and navigations.</summary>
     private static string WithoutReferenceNullability(string text, IReadOnlyList<EntityExport> principals)
     {
-        text = EntityCodeChanges.ReferenceNullable().Replace(text, "$1 ");
+        text = ProjectStyle.WithoutReferenceAnnotations(text);
         foreach (var principal in principals)
         {
             text = text.Replace($"public {ClrModelMapping.ShortName(principal.ClrType)}? ", $"public {ClrModelMapping.ShortName(principal.ClrType)} ", StringComparison.Ordinal);

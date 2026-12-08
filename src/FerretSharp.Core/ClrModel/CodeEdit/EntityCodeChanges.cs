@@ -55,8 +55,8 @@ public static partial class EntityCodeChanges
         var sites = scan.ConfigurationsOf(entity.ClrType)
             .OrderBy(s => s.Kind) // a configuration class before a lambda in OnModelCreating before chains there
             .ToList();
-        var nullable = CodeProject.Nullable(scan.Root, Path.GetDirectoryName(types[0].File.Path)!) ?? NullableReferences(scan);
-        var context = new Context(scan, mapping.Model, entityMapping, types, sites, new FileEdits(scan.Root), notes, nullable);
+        var style = ProjectStyle.Of(scan, mapping.Model, Path.GetDirectoryName(types[0].File.Path)!) with { ColumnAttributes = NamesColumnsByAttribute(types, sites) };
+        var context = new Context(scan, entityMapping, types, sites, new FileEdits(scan.Root), notes, style);
         var added = new List<string>();
         foreach (var change in changes)
         {
@@ -65,17 +65,14 @@ public static partial class EntityCodeChanges
                 case ColumnChangeKind.Added:
                     Add(context, mapping, change.After!, added);
                     break;
-                case ColumnChangeKind.Facets:
-                    Adjust(context, PropertyOf(mapping, entity, table, change.Column), change.Before!, change.After!);
+                case ColumnChangeKind.Facets or ColumnChangeKind.TypeChanged:
+                    Follow(context, PropertyOf(mapping, entity, table, change.Column), change.Before!, change.After!, change.Kind == ColumnChangeKind.TypeChanged);
                     break;
                 case ColumnChangeKind.Dropped:
                     Drop(context, PropertyOf(mapping, entity, table, change.Column), change.Column);
                     break;
                 case ColumnChangeKind.Renamed:
                     Rename(context, PropertyOf(mapping, entity, table, change.Column), change.Column, change.After!.Name);
-                    break;
-                case ColumnChangeKind.TypeChanged:
-                    Retype(context, PropertyOf(mapping, entity, table, change.Column), change.Before!, change.After!, tooSmall: false);
                     break;
             }
         }
@@ -101,8 +98,7 @@ public static partial class EntityCodeChanges
 
     /// <summary>What the steps of a plan share.</summary>
     private sealed record Context(
-        CodeScan Scan, ModelExport Model, EntityMapping Entity, IReadOnlyList<TypeSite> Types, IReadOnlyList<ConfigSite> Sites, FileEdits Edits, List<string> Notes,
-        bool NullableReferences)
+        CodeScan Scan, EntityMapping Entity, IReadOnlyList<TypeSite> Types, IReadOnlyList<ConfigSite> Sites, FileEdits Edits, List<string> Notes, ProjectStyle Style)
     {
         public string Name => ClrModelMapping.ShortName(Entity.Entity.ClrType);
 
@@ -144,7 +140,7 @@ public static partial class EntityCodeChanges
         var scalar = context.Entity.Entity.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var properties = target.Declaration.Members.OfType<PropertyDeclarationSyntax>().ToList();
         var after = properties.LastOrDefault(p => scalar.Contains(p.Identifier.ValueText)) ?? properties.LastOrDefault();
-        var declaration = context.NullableReferences ? suggestion.Declaration : ReferenceNullable().Replace(suggestion.Declaration, "$1 ");
+        var declaration = context.Style.References(suggestion.Declaration);
         var format = file.File.Format;
         if (after is not null)
         {
@@ -194,82 +190,226 @@ public static partial class EntityCodeChanges
         }
     }
 
-    private static void Adjust(Context context, PropertyExport? property, ColumnInfo before, ColumnInfo after)
+    /// <summary>What configures a column of a property in the code (review 3.76.0 structure, A13).</summary>
+    private enum FacetKind
+    {
+        /// <summary><c>[MaxLength]</c>, <c>[StringLength]</c>, <c>HasMaxLength</c>.</summary>
+        Length,
+
+        /// <summary><c>[Precision]</c>, <c>HasPrecision</c>.</summary>
+        Precision,
+
+        /// <summary><c>[Column(TypeName = …)]</c>, <c>HasColumnType</c>.</summary>
+        StoreType,
+
+        /// <summary><c>[Required]</c>, <c>IsRequired</c>.</summary>
+        Required,
+
+        /// <summary><c>[Column("…")]</c>, <c>HasColumnName</c>.</summary>
+        ColumnName,
+    }
+
+    /// <summary>
+    /// A place in the code that configures a facet of a property's column: an attribute on its declaration or a call of its
+    /// configuration chain. Read in one pass (<see cref="Facets"/>); each gets at most one edit (<see cref="Follow"/>).
+    /// </summary>
+    /// <param name="Node">The attribute or the call.</param>
+    /// <param name="Value">The number, store type or column name as written; null where the facet's form has none to change.</param>
+    /// <param name="Scale">The scale of a precision, if written.</param>
+    /// <param name="Requires">What a <see cref="FacetKind.Required"/> says (<c>IsRequired(false)</c> → false).</param>
+    /// <param name="Declaration">The declaration an attribute stands on; null for a call.</param>
+    private sealed record Facet(
+        FacetKind Kind, ScannedFile File, SyntaxNode Node, ExpressionSyntax? Value, ExpressionSyntax? Scale = null, bool? Requires = null,
+        PropertyDeclarationSyntax? Declaration = null);
+
+    /// <summary>The facets of <paramref name="property"/>: its attributes in the entity's parts, then the calls of its configuration.</summary>
+    private static List<Facet> Facets(Context context, string property)
+    {
+        var facets = new List<Facet>();
+        foreach (var (type, declaration) in context.Declarations(property))
+        {
+            facets.AddRange(AttributeFacets(type.File, declaration));
+        }
+
+        foreach (var (site, _, chain) in context.Configured(property))
+        {
+            foreach (var call in chain.Skip(1))
+            {
+                var args = call.ArgumentList.Arguments;
+                Facet? facet = MethodName(call) switch
+                {
+                    "HasMaxLength" => new(FacetKind.Length, site.File, call, args is [var length] ? length.Expression : null),
+                    "HasPrecision" => new(FacetKind.Precision, site.File, call, args.Count > 0 ? args[0].Expression : null, args.Count > 1 ? args[1].Expression : null),
+                    "HasColumnType" => new(FacetKind.StoreType, site.File, call, args is [var storeType] ? storeType.Expression : null),
+                    "IsRequired" => new(FacetKind.Required, site.File, call, null, Requires: Requires(args)),
+                    "HasColumnName" when args is [var name] => new(FacetKind.ColumnName, site.File, call, name.Expression),
+                    _ => null,
+                };
+                if (facet is not null)
+                {
+                    facets.Add(facet);
+                }
+            }
+        }
+
+        return facets;
+    }
+
+    /// <summary>The facets the attributes of <paramref name="declaration"/> configure; a <c>[Column]</c> may name the column and its type.</summary>
+    private static IEnumerable<Facet> AttributeFacets(ScannedFile file, PropertyDeclarationSyntax declaration)
+    {
+        foreach (var attribute in declaration.AttributeLists.SelectMany(l => l.Attributes))
+        {
+            var args = attribute.ArgumentList?.Arguments ?? default;
+            switch (AttributeName(attribute))
+            {
+                case "MaxLength" or "StringLength":
+                    yield return new(FacetKind.Length, file, attribute, args is [{ NameEquals: null } length, ..] ? length.Expression : null, Declaration: declaration);
+                    break;
+                case "Precision":
+                    yield return new(FacetKind.Precision, file, attribute, args.Count > 0 ? args[0].Expression : null, args.Count > 1 ? args[1].Expression : null, Declaration: declaration);
+                    break;
+                case "Required":
+                    yield return new(FacetKind.Required, file, attribute, null, Requires: true, Declaration: declaration);
+                    break;
+                case "Column":
+                    if (args is [{ NameEquals: null, NameColon: null } name, ..])
+                    {
+                        yield return new(FacetKind.ColumnName, file, attribute, name.Expression, Declaration: declaration);
+                    }
+
+                    if (args.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "TypeName") is { } typeName)
+                    {
+                        yield return new(FacetKind.StoreType, file, attribute, typeName.Expression, Declaration: declaration);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>The entity names more columns by <c>[Column("…")]</c> than its configuration by <c>HasColumnName</c> (<see cref="ProjectStyle.ColumnAttributes"/>).</summary>
+    private static bool NamesColumnsByAttribute(IReadOnlyList<TypeSite> types, IReadOnlyList<ConfigSite> sites)
+    {
+        var configured = sites.Sum(s => s.Statements.Count(st => st.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(i => MethodName(i) == "HasColumnName")));
+        var attributed = types.Sum(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>()
+            .Count(p => AttributeFacets(t.File, p).Any(f => f.Kind == FacetKind.ColumnName)));
+        return attributed > configured;
+    }
+
+    /// <summary>A converter, an enum mapping or a stored type of its own decides the property's C# type, not the column.</summary>
+    private static bool CanRetype(PropertyExport property) =>
+        property is { Converter: null, ProviderClrType: null, IsShadow: false } && property.Values is not { Count: > 0 };
+
+    /// <summary>
+    /// The property follows a changed column, in one pass over its facets (review 3.76.0 structure, A13: before, a type change
+    /// and a facet change were two passes that agreed through flags which calls the other one left alone).
+    /// <para>
+    /// A changed length, precision, scale or NULL (<paramref name="typeChanged"/> false) adjusts what the project configures
+    /// and adds nothing that is not there. An integer that no longer holds the column (<c>NUMBER(9)</c> →
+    /// <c>NUMBER(12)</c>) gets the C# type EF reads from it, written with its question mark (WP-104).
+    /// </para>
+    /// <para>
+    /// Another column type (WP-104): the property gets the C# type EF reads from the column (as "Entity from table" writes
+    /// it), with a question mark if the column allows NULL; an initializer the new type cannot take goes, a never-null
+    /// reference type gets one. Facets the new type does not take (<c>HasMaxLength</c> on a number, <c>HasPrecision</c> on a
+    /// text) go; a store type gets new numbers or a note. Still the same C# type (<c>VARCHAR2(50)</c> →
+    /// <c>NVARCHAR2(100)</c>), length, precision and NULL follow as for a facet change. With a converter or enum mapping only
+    /// a note: the project's own mapping decides. Usages that no longer fit are the user's build's to report (decision of
+    /// the user).
+    /// </para>
+    /// </summary>
+    private static void Follow(Context context, PropertyExport? property, ColumnInfo before, ColumnInfo after, bool typeChanged)
     {
         if (property is null)
         {
             return; // no property maps the column: nothing in the code describes it
         }
 
-        // NUMBER(9) → NUMBER(12): an int no longer holds every value (the type follows how EF reads the column). The new type is
-        // written with its question mark – a NULL change on top must not add a second one (WP-104).
-        var retype = PropertyCode.DefaultType(before) is var was && PropertyCode.DefaultType(after) is var now && was != now && property.ClrType == was;
-        // What the new type no longer takes (HasMaxLength, HasPrecision and the attributes) is removed by Retype: a second
-        // edit inside it would overlap, and the plan would write nothing for the file (review WP-104). What it keeps (the
-        // precision of an int that becomes a decimal) gets its new numbers here.
-        var rewritten = retype && Retype(context, property, before, after, tooSmall: true);
-        var clrType = rewritten ? PropertyCode.DefaultType(after) : property.ClrType;
-        var reference = clrType == "string" || clrType.EndsWith("[]", StringComparison.Ordinal);
-        var lengthGone = rewritten && !reference;
-        var precisionGone = rewritten && clrType != "decimal";
-
-        var lengthTouched = false;
-        var precisionTouched = false;
-        foreach (var (type, declaration) in context.Declarations(property.Name))
+        var newType = PropertyCode.DefaultType(after);
+        var declarations = context.Declarations(property.Name).ToList();
+        var canRetype = CanRetype(property) && declarations.Count > 0;
+        if (typeChanged && !canRetype)
         {
-            var file = type.File;
-            if (before.Nullable != after.Nullable && !rewritten)
-            {
-                Nullability(context, file, type, declaration, after.Nullable, reference);
-            }
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_TypeChanged, after.Name, after.DisplayType, property.Name, property.ClrType));
+            return;
+        }
 
-            foreach (var attribute in declaration.AttributeLists.SelectMany(l => l.Attributes))
+        // A facet change replaces the type only where the type follows how EF reads the column and that changed.
+        var tooSmall = !typeChanged && PropertyCode.DefaultType(before) is var was && was != newType && property.ClrType == was;
+        if (tooSmall && !canRetype)
+        {
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_ClrTypeTooSmall, property.Name, property.ClrType, after.DisplayType, newType));
+        }
+
+        var replace = canRetype && (typeChanged ? newType != property.ClrType : tooSmall);
+        var adjust = !typeChanged || !replace; // the facets' numbers and NULL follow – not after a replaced type of another kind
+        var clrType = replace ? newType : property.ClrType;
+        var reference = clrType == "string" || clrType.EndsWith("[]", StringComparison.Ordinal);
+        var written = newType + (after.Nullable && (!reference || context.Style.NullableReferences) ? "?" : "");
+        if (replace)
+        {
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_TypeReplaced, property.Name, property.ClrType, newType));
+        }
+
+        var done = new HashSet<PropertyDeclarationSyntax>(); // its type written before the build (a second "Write")
+        foreach (var (site, declaration) in declarations)
+        {
+            if (replace)
             {
-                switch (AttributeName(attribute))
+                if (declaration.Type.ToString() == written)
                 {
-                    case "MaxLength" or "StringLength" when !lengthGone && after.Length is { } length && attribute.ArgumentList?.Arguments is { Count: > 0 } lengthArgs && lengthArgs[0].NameEquals is null:
-                        lengthTouched |= Number(context, file, lengthArgs[0].Expression, length, before.Length != after.Length);
-                        break;
-                    case "Precision" when !precisionGone && after.Precision is { } precision && attribute.ArgumentList?.Arguments is { Count: > 0 } precisionArgs:
-                        precisionTouched |= Number(context, file, precisionArgs[0].Expression, precision, before.Precision != after.Precision);
-                        Scale(context, file, precisionArgs.Count > 1 ? precisionArgs[1].Expression : null, precisionArgs[0].Expression, before, after);
-
-                        break;
-                    case "Column" when attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "TypeName") is { } typeName:
-                        var touched = ColumnType(context, file, property.Name, typeName.Expression, before, after);
-                        (lengthTouched, precisionTouched) = (lengthTouched || touched, precisionTouched || touched);
-                        break;
-                    case "Required" when after.Nullable && !before.Nullable: // only when NULL changes (review WP-41)
-                        RemoveAttribute(context, file, attribute);
-                        break;
+                    done.Add(declaration);
                 }
+                else
+                {
+                    Retype(context, site, declaration, newType, written, keep: reference && !after.Nullable && context.Style.NullableReferences);
+                }
+            }
+            else if (adjust && before.Nullable != after.Nullable)
+            {
+                Nullability(context, site.File, site, declaration, after.Nullable, reference);
             }
         }
 
-        foreach (var (site, _, chain) in context.Configured(property.Name))
+        var lengthTouched = false;
+        var precisionTouched = false;
+        foreach (var facet in Facets(context, property.Name))
         {
-            foreach (var call in chain.Skip(1))
+            var untouched = facet.Declaration is { } d && done.Contains(d);
+            switch (facet.Kind)
             {
-                var args = call.ArgumentList.Arguments;
-                switch (MethodName(call))
-                {
-                    case "HasMaxLength" when !lengthGone && after.Length is { } length && args is [var first]:
-                        lengthTouched |= Number(context, site.File, first.Expression, length, before.Length != after.Length);
-                        break;
-                    case "HasPrecision" when !precisionGone && after.Precision is { } precision && args.Count > 0:
-                        precisionTouched |= Number(context, site.File, args[0].Expression, precision, before.Precision != after.Precision);
-                        Scale(context, site.File, args.Count > 1 ? args[1].Expression : null, args[0].Expression, before, after);
+                case FacetKind.Length when replace && !reference:
+                case FacetKind.Precision when replace && clrType != "decimal":
+                    if (!untouched)
+                    {
+                        RemoveFacet(context, facet); // the new type does not take it
+                    }
 
-                        break;
-                    case "HasColumnType" when args is [var type]:
-                        var touched = ColumnType(context, site.File, property.Name, type.Expression, before, after);
-                        (lengthTouched, precisionTouched) = (lengthTouched || touched, precisionTouched || touched);
-                        break;
-                    case "IsRequired" when before.Nullable != after.Nullable && Requires(args) is { } required && required == after.Nullable:
-                        RemoveCall(context, site.File, call); // IsRequired() on a nullable column, IsRequired(false) on a NOT NULL one
-                        break;
-                }
+                    break;
+                case FacetKind.Length when adjust && after.Length is { } length && facet.Value is { } value:
+                    lengthTouched |= Number(context, facet.File, value, length, before.Length != after.Length);
+                    break;
+                case FacetKind.Precision when adjust && after.Precision is { } precision && facet.Value is { } value:
+                    precisionTouched |= Number(context, facet.File, value, precision, before.Precision != after.Precision);
+                    Scale(context, facet.File, facet.Scale, value, before, after);
+                    break;
+                case FacetKind.StoreType when adjust && facet.Value is { } value:
+                    var touched = ColumnType(context, facet.File, property.Name, value, before, after);
+                    (lengthTouched, precisionTouched) = (lengthTouched || touched, precisionTouched || touched);
+                    break;
+                case FacetKind.StoreType when facet.Value is { } value && !untouched:
+                    RetypeStoreType(context, facet.File, property.Name, value, before, after);
+                    break;
+                case FacetKind.Required when adjust && before.Nullable != after.Nullable && facet.Requires == after.Nullable:
+                    RemoveFacet(context, facet); // [Required]/IsRequired() on a nullable column, IsRequired(false) on a NOT NULL one (review WP-41)
+                    break;
             }
+        }
+
+        if (!adjust)
+        {
+            return;
         }
 
         if (before.Length != after.Length && OracleTypes.HasLength(after.DataType) && !lengthTouched)
@@ -283,114 +423,41 @@ public static partial class EntityCodeChanges
         }
     }
 
-    /// <summary>A converter, an enum mapping or a stored type of its own decides the property's C# type, not the column.</summary>
-    private static bool CanRetype(PropertyExport property) =>
-        property is { Converter: null, ProviderClrType: null, IsShadow: false } && property.Values is not { Count: > 0 };
-
     /// <summary>
-    /// Another column type (WP-104): the property gets the C# type EF reads from the column (as "Entity from table" writes it),
-    /// with a question mark if the column allows NULL; an initializer the new type cannot take goes, a never-null reference
-    /// type gets one. Configuration calls of the old type (<c>HasMaxLength</c> on a number, <c>HasPrecision</c> on a text) go
-    /// too. With a converter or enum mapping only a note: the project's own mapping decides. Usages that no longer fit are
-    /// the user's build's to report (decision of the user).
+    /// The declaration's new type <paramref name="written"/>; an initializer the new type cannot take goes, a never-null
+    /// reference type (<paramref name="keep"/>) gets one – with a single edit (two spans with the same start overlap, WP-104).
     /// </summary>
-    /// <param name="tooSmall">
-    /// An integer no longer holds the column (a facet change, from <see cref="Adjust"/>): its own note where nothing is
-    /// written; the store type's numbers are <see cref="Adjust"/>'s.
-    /// </param>
-    /// <returns>Whether the declaration's type was replaced (and with it what the new type no longer takes).</returns>
-    private static bool Retype(Context context, PropertyExport? property, ColumnInfo before, ColumnInfo after, bool tooSmall)
+    private static void Retype(Context context, TypeSite site, PropertyDeclarationSyntax declaration, string type, string written, bool keep)
     {
-        if (property is null)
+        var file = site.File;
+        context.Edits.Replace(file, declaration.Type.Span, written);
+        if (declaration is not { AccessorList: { } accessors })
         {
-            return false;
+            return;
         }
 
-        var type = PropertyCode.DefaultType(after);
-        var declarations = context.Declarations(property.Name).ToList();
-        if (!CanRetype(property) || declarations.Count == 0)
+        if (declaration.Initializer is not null)
         {
-            context.Notes.Add(tooSmall
-                ? TextFormat.Format(CodeEditText.Note_ClrTypeTooSmall, property.Name, property.ClrType, after.DisplayType, type)
-                : TextFormat.Format(CodeEditText.Note_TypeChanged, after.Name, after.DisplayType, property.Name, property.ClrType));
-            return false;
+            // "= "";" of a string fits no long, "= null!;" of a text no byte[]: it goes, with its semicolon
+            var span = TextSpan.FromBounds(accessors.Span.End, declaration.SemicolonToken.Span.End);
+            context.Edits.Replace(file, span, keep ? $" = {Initializer(site, type) ?? EmptyOf(type)};" : "");
         }
-
-        if (type == property.ClrType)
+        else if (keep)
         {
-            // VARCHAR2(50) → NVARCHAR2(100), DATE → TIMESTAMP: still the same C# type – length, precision and NULL follow
-            // as for a facet change; before, neither they nor a note came (review WP-104).
-            if (!tooSmall)
-            {
-                Adjust(context, property, before, after);
-            }
-
-            return false;
+            context.Edits.Insert(file, accessors.Span.End, $" = {Initializer(site, type) ?? EmptyOf(type)};");
         }
+    }
 
-        var reference = type is "string" or "byte[]";
-        var wasReference = property.ClrType == "string" || property.ClrType.EndsWith("[]", StringComparison.Ordinal);
-        var written = type + (after.Nullable && (!reference || context.NullableReferences) ? "?" : "");
-        foreach (var (site, declaration) in declarations)
+    private static void RemoveFacet(Context context, Facet facet)
+    {
+        if (facet.Node is AttributeSyntax attribute)
         {
-            var file = site.File;
-            if (declaration.Type.ToString() == written)
-            {
-                continue; // written before the build (a second "Write")
-            }
-
-            context.Edits.Replace(file, declaration.Type.Span, written);
-            foreach (var attribute in declaration.AttributeLists.SelectMany(l => l.Attributes))
-            {
-                switch (AttributeName(attribute))
-                {
-                    case "MaxLength" or "StringLength" when !reference:
-                    case "Precision" when type != "decimal":
-                        RemoveAttribute(context, file, attribute);
-                        break;
-                    case "Column" when !tooSmall && attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "TypeName") is { } typeName:
-                        RetypeStoreType(context, file, property.Name, typeName.Expression, before, after);
-                        break;
-                }
-            }
-
-            if (declaration is not { AccessorList: { } accessors })
-            {
-                continue;
-            }
-
-            var keep = reference && !after.Nullable && context.NullableReferences;
-            if (declaration.Initializer is not null)
-            {
-                // "= "";" of a string fits no long, "= null!;" of a text no byte[]: it goes, with its semicolon
-                var span = TextSpan.FromBounds(accessors.Span.End, declaration.SemicolonToken.Span.End);
-                context.Edits.Replace(file, span, keep ? $" = {Initializer(site, type) ?? EmptyOf(type)};" : "");
-            }
-            else if (keep)
-            {
-                context.Edits.Insert(file, accessors.Span.End, $" = {Initializer(site, type) ?? EmptyOf(type)};");
-            }
+            RemoveAttribute(context, facet.File, attribute);
         }
-
-        foreach (var (configSite, _, chain) in context.Configured(property.Name))
+        else
         {
-            foreach (var call in chain.Skip(1))
-            {
-                switch (MethodName(call))
-                {
-                    case "HasMaxLength" when !reference:
-                    case "HasPrecision" when type != "decimal":
-                        RemoveCall(context, configSite.File, call);
-                        break;
-                    case "HasColumnType" when !tooSmall && call.ArgumentList.Arguments is [var storeType]: // tooSmall: Adjust's
-                        RetypeStoreType(context, configSite.File, property.Name, storeType.Expression, before, after);
-                        break;
-                }
-            }
+            RemoveCall(context, facet.File, (InvocationExpressionSyntax)facet.Node);
         }
-
-        context.Notes.Add(TextFormat.Format(CodeEditText.Note_TypeReplaced, property.Name, property.ClrType, type));
-        return true;
     }
 
     /// <summary>
@@ -424,28 +491,13 @@ public static partial class EntityCodeChanges
         }
 
         var named = false;
-        foreach (var (site, _, chain) in context.Configured(property.Name))
+        foreach (var facet in Facets(context, property.Name).Where(f => f.Kind == FacetKind.ColumnName))
         {
-            foreach (var call in chain.Skip(1).Where(c => MethodName(c) == "HasColumnName" && c.ArgumentList.Arguments.Count == 1))
-            {
-                named = true;
-                ColumnName(context, site.File, call.ArgumentList.Arguments[0].Expression, newColumn);
-            }
+            named = true;
+            ColumnName(context, facet.File, facet.Value!, newColumn);
         }
 
-        foreach (var (type, declaration) in context.Declarations(property.Name))
-        {
-            foreach (var attribute in declaration.AttributeLists.SelectMany(l => l.Attributes).Where(a => AttributeName(a) == "Column"))
-            {
-                if (attribute.ArgumentList?.Arguments is [{ NameEquals: null, NameColon: null } first, ..])
-                {
-                    named = true;
-                    ColumnName(context, type.File, first.Expression, newColumn);
-                }
-            }
-        }
-
-        if (!named && !(PropertyCode.UsesConvention(context.Model) && PropertyCode.UpperSnake(property.Name) == newColumn))
+        if (!named && !context.Style.NamesItself(property.Name, newColumn))
         {
             AddColumnName(context, property, newColumn);
         }
@@ -476,14 +528,11 @@ public static partial class EntityCodeChanges
     /// </summary>
     private static void AddColumnName(Context context, PropertyExport property, string column)
     {
-        var configured = context.Sites.Sum(s => s.Statements.Count(st => st.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(i => MethodName(i) == "HasColumnName")));
-        var attributed = context.Types.Sum(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>()
-            .Count(p => p.AttributeLists.SelectMany(l => l.Attributes).Any(a => AttributeName(a) == "Column" && a.ArgumentList?.Arguments is [{ NameEquals: null, NameColon: null }, ..])));
         var name = CSharpCode.String(column);
         var declarations = context.Declarations(property.Name).ToList();
-        // Without a configuration only where the class names columns already: [Column] needs its using, which a file without
-        // one lacks (CS0246) – then a note with the line instead (review WP-104).
-        if (declarations.Count > 0 && attributed > configured)
+        // Without a configuration only where the class names columns already (ProjectStyle.ColumnAttributes) – then a note
+        // with the line instead.
+        if (declarations.Count > 0 && context.Style.ColumnAttributes)
         {
             var (type, declaration) = declarations[0];
             var text = type.File.File.Text;
@@ -562,14 +611,14 @@ public static partial class EntityCodeChanges
     /// <summary>Adds or removes the <c>?</c> of the property's type; a reference type only where the project annotates them.</summary>
     private static void Nullability(Context context, ScannedFile file, TypeSite type, PropertyDeclarationSyntax declaration, bool nullable, bool reference)
     {
-        if (nullable && declaration.Type is not NullableTypeSyntax && (!reference || context.NullableReferences))
+        if (nullable && declaration.Type is not NullableTypeSyntax && (!reference || context.Style.NullableReferences))
         {
             context.Edits.Insert(file, declaration.Type.Span.End, "?");
         }
         else if (!nullable && declaration.Type is NullableTypeSyntax nullableType)
         {
             context.Edits.Remove(file, nullableType.QuestionToken.Span);
-            if (reference && context.NullableReferences && declaration.Initializer is null && declaration.AccessorList is { } accessors)
+            if (reference && context.Style.NullableReferences && declaration.Initializer is null && declaration.AccessorList is { } accessors)
             {
                 // never null now: initialized as the class does it with its other properties of the type
                 var element = nullableType.ElementType.ToString();
@@ -824,18 +873,6 @@ public static partial class EntityCodeChanges
         };
         return name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name;
     }
-
-    /// <summary>
-    /// The project annotates reference types (<c>string?</c>): a property declared so in one of the scanned files. Without, a
-    /// <c>?</c> on a reference type would be a warning (CS8632) in a project without nullable reference types.
-    /// </summary>
-    internal static bool NullableReferences(CodeScan scan) =>
-        scan.Files.Any(f => f.Root.DescendantNodes().OfType<PropertyDeclarationSyntax>()
-            .Any(p => p.Type is NullableTypeSyntax { ElementType: PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.StringKeyword } or ArrayTypeSyntax }));
-
-    /// <summary><c>string?</c> or <c>byte[]?</c> before the name of a declaration.</summary>
-    [GeneratedRegex(@"\b(string|byte\[\])\? ")]
-    internal static partial Regex ReferenceNullable();
 
     /// <summary>
     /// A type without its numbers, Oracle's synonyms as Oracle stores them: <c>"TIMESTAMP(6) WITH TIME ZONE"</c> →
