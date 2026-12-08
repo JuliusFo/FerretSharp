@@ -180,7 +180,7 @@
         }
         else
         {
-            <button class="menu-item danger" @onclick="() => RunAction(menu, () => Shell.RequestUnlock(target.Id))">@ShellText.Workspaces_Unlock</button>
+            <button class="menu-item danger" @onclick="() => RunAction(menu, () => Lifecycle.RequestUnlock(target.Id))">@ShellText.Workspaces_Unlock</button>
         }
     }
     <div class="menu-sep"></div>

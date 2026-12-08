@@ -12,7 +12,7 @@
         <strong>@TextFormat.Format(SchemaViewText.Ddl_LockedBanner, Workspaces.Find(WorkspaceId)?.Name ?? "")</strong>
         <span class="locked-banner-detail">@SchemaViewText.Ddl_LockedDetail</span>
         <span class="spacer"></span>
-        <button class="btn" @onclick="() => Shell.RequestUnlock(WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
+        <button class="btn" @onclick="() => Lifecycle.RequestUnlock(WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
     </div>
 }
 
@@ -20,7 +20,7 @@
     private bool _locked;
 
     [CascadingParameter]
-    public ShellState Shell { get; set; } = null!;
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
     [CascadingParameter]
     public WorkspaceManager Workspaces { get; set; } = null!;

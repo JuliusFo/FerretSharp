@@ -311,7 +311,8 @@ public sealed partial class ShellState
     /// <summary>Workspace the user wants to unlock for writing; the shell asks first (WP-10).</summary>
     public Guid? PendingUnlock { get; private set; }
 
-    public void RequestUnlock(Guid workspaceId) => Set(() => PendingUnlock = workspaceId);
+    /// <summary>Only through <see cref="WorkspaceLifecycle.RequestUnlock"/>, which shows the workspace first.</summary>
+    internal void RequestUnlock(Guid workspaceId) => Set(() => PendingUnlock = workspaceId);
 
     public void CloseUnlock() => Set(() => PendingUnlock = null);
 

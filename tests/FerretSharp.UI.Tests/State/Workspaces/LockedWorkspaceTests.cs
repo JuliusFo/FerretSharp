@@ -109,5 +109,23 @@ public sealed class LockedWorkspaceTests : IAsyncDisposable
         Assert.NotNull(outcome.Written);
     }
 
+    /// <summary>
+    /// Review 3.76.0 structure, A23: the dialog that unlocks serves the shown connection only – asked from another one (the
+    /// rollout's targets), the request waited and opened later unasked unless the caller showed the workspace first.
+    /// </summary>
+    [Fact]
+    public async Task Unlocking_a_workspace_of_a_connection_in_the_background_shows_it_first()
+    {
+        var (prod, workspace) = await OpenProdAsync();
+        await _app.OpenAsync(TestApp.Profile("Test")); // shown
+
+        _app.Lifecycle.RequestUnlock(workspace.WorkspaceId);
+        _app.Pump();
+
+        Assert.Same(prod, _app.Hub.Current);
+        Assert.Equal(workspace.WorkspaceId, _app.Shell.PendingUnlock);
+        Assert.Contains(_app.Shell.Workspaces, w => w.WorkspaceId == workspace.WorkspaceId); // what the dialog asks for
+    }
+
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 }

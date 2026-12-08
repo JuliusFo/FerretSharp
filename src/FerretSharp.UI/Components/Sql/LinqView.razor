@@ -193,7 +193,7 @@
                             else
                             {
                                 <p>@SqlEditorText.Linq_WorkspaceReadOnly</p>
-                                <button class="btn" @onclick="() => Shell.RequestUnlock(Tab.WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
+                                <button class="btn" @onclick="() => Lifecycle.RequestUnlock(Tab.WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
                             }
                         </div>
                         break;

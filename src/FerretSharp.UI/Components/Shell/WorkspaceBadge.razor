@@ -46,7 +46,7 @@
             return Lifecycle.LockAsync(workspaceId);
         }
 
-        Shell.RequestUnlock(workspaceId);
+        Lifecycle.RequestUnlock(workspaceId);
         return Task.CompletedTask;
     }
 }

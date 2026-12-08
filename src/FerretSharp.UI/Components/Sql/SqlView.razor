@@ -102,7 +102,7 @@
                 <span>@_error</span>
                 @if (_needsUnlock)
                 {
-                    <button class="link-btn" @onclick="() => Shell.RequestUnlock(Tab.WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
+                    <button class="link-btn" @onclick="() => Lifecycle.RequestUnlock(Tab.WorkspaceId)">@SqlEditorText.Editor_UnlockWorkspace</button>
                 }
                 @if (_withoutCommit is not null)
                 {
