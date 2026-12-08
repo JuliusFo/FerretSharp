@@ -88,6 +88,33 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Review 3.75.0 write path, C6 (M31): a form beside the grid holds a typed value it cannot take (WP-21). Writing and
+    /// committing stop before anything is written, and the reason shows; every form is asked, a null answer stops nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_form_that_cannot_take_a_typed_value_stops_writing_and_committing(bool commit)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var written = await _app.WriteAsync(scope);
+        var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+        var asked = new List<string>();
+        _app.Shell.BeforeWrite += _ => { asked.Add("fine"); return null; };
+        _app.Shell.BeforeWrite += _ => { asked.Add("invalid"); return "Kein gültiges Datum."; };
+
+        Assert.False(commit ? await _app.Editing.CommitAsync(workspace) : await _app.Editing.FlushAsync(workspace));
+
+        Assert.Equal(["fine", "invalid"], asked);
+        Assert.Equal("Kein gültiges Datum.", _app.Shell.Notice?.Text);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        Assert.Equal([written], scope.Workspaces.ActionsOf(workspace.WorkspaceId));
+        Assert.Equal(0, editor.Commits);
+    }
+
+    /// <summary>
     /// Review 3.75.0 write path, C4 (M28): ↶ names the write it takes back; a statement that finished after the tooltip showed
     /// is not taken back unseen.
     /// </summary>
