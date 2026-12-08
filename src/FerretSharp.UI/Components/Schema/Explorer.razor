@@ -394,7 +394,7 @@
         return @<div class="item-row">
                     <button class="table-item @((ShownTab as TableTab)?.Table.Ref == t.Ref ? "active" : "") @(IsOpen(t) ? "open" : "") @(t.IsInvalid ? "invalid" : "")"
                             id="@(revealed ? RevealId : null)" title="@Tooltip(t, entity)"
-                            @onclick="() => Shell.OpenTable(t)" @oncontextmenu="e => _tableMenu!.OpenAsync(e, t)" @oncontextmenu:preventDefault="true">
+                            @onclick="() => Shell.OpenTable(Scope.Workspaces.Active?.Id, t)" @oncontextmenu="e => _tableMenu!.OpenAsync(e, t)" @oncontextmenu:preventDefault="true">
                         <ObjectItemContent Table="t" Entity="@entity" EntityFirst="front" />
                     </button>
                     @FavoriteToggle(Favorite.Of(t), Favorites.IsFavorite(t))

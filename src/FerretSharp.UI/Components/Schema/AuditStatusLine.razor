@@ -133,6 +133,10 @@
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
+    /// <summary>The workspaces of this connection: a table opens in its active one (review 3.76.0 structure, A8).</summary>
+    [CascadingParameter]
+    public WorkspaceManager Workspaces { get; set; } = null!;
+
     [Parameter, EditorRequired]
     public TableDetails Details { get; set; } = null!;
 
@@ -181,7 +185,7 @@
     {
         if (Active.Schema?.Find(names.AuditTable) is { } summary)
         {
-            Shell.OpenTable(summary);
+            Shell.OpenTable(Workspaces.Active?.Id, summary);
         }
     }
 

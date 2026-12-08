@@ -45,16 +45,21 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
 
     /// <summary>
     /// Review 3.76.0 structure, B5: the designer opens the table it created after the DDL ran – by then the user may show
-    /// another connection; the tab belongs to the designer's workspace, on its columns.
+    /// another connection; the tab belongs to the designer's workspace, on its columns. A8: a click opens in the workspace it
+    /// names as well (<paramref name="click"/>), never in the one shown.
     /// </summary>
-    [Fact]
-    public async Task A_table_opened_in_a_workspace_lands_there_in_the_asked_view_also_in_the_background()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_table_opened_in_a_workspace_lands_there_in_the_asked_view_also_in_the_background(bool click)
     {
         var test = await _app.OpenAsync(TestApp.Profile("Test"));
         var dev = await _app.OpenAsync(TestApp.Profile("Dev")); // shown
         var background = _app.WorkspaceOf(test);
 
-        var tab = _app.Shell.OpenTableIn(background.WorkspaceId, TestApp.Kunden, TabMode.Structure);
+        var tab = click
+            ? _app.Shell.OpenTable(background.WorkspaceId, TestApp.Kunden, TabMode.Structure)
+            : _app.Shell.OpenTableIn(background.WorkspaceId, TestApp.Kunden, TabMode.Structure);
 
         Assert.NotNull(tab);
         Assert.Contains(tab, background.Tabs);

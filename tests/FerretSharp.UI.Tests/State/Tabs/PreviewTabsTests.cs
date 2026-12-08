@@ -59,6 +59,7 @@ public sealed class PreviewTabsTests : IAsyncDisposable
     [InlineData("edit")]
     [InlineData("pin")]
     [InlineData("double click")]
+    [InlineData("typed value")] // in the form, not confirmed: the jump out of the form took its place (review 3.76.0 structure, B14)
     public async Task A_touched_preview_stays_and_the_next_jump_opens_beside_it(string touch)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
@@ -89,10 +90,13 @@ public sealed class PreviewTabsTests : IAsyncDisposable
             case "double click":
                 _app.Shell.KeepTab(preview);
                 break;
+            case "typed value":
+                _app.Shell.TypedValuesOf += tab => tab == preview;
+                break;
         }
 
         _app.Shell.MarkDirty(); // what the grid says after sorting, the tab view after applying
-        Assert.False(preview.IsPreview);
+        Assert.Equal(touch == "typed value", preview.IsPreview);
 
         var next = _app.Shell.Jump(Positionen, Id(12))!;
         Assert.Equal([preview, next], Tabs(scope));

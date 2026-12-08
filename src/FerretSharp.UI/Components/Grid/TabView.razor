@@ -533,7 +533,7 @@ else if (_dockShown == DockPanel.Inspector)
             Tab.RequestForeignKey(relation);
             OpenDesigner(DesignerSection.Constraints);
         }
-        else if (Active.Schema?.Find(relation.From) is { } table && Shell.OpenTable(table) is { } other)
+        else if (Active.Schema?.Find(relation.From) is { } table && Shell.OpenTable(Tab.WorkspaceId, table) is { } other)
         {
             other.RequestForeignKey(relation);
             Shell.ShowTab(other, TabMode.Structure, DesignerSection.Constraints);

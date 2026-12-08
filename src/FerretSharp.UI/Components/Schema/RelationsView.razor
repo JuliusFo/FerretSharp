@@ -93,7 +93,7 @@
                                 @if (summary is not null)
                                 {
                                     <button class="relations-name" title="@TextFormat.Format(SchemaViewText.Relations_OpenTitle, $"{t.Owner}.{t.Name}")"
-                                            @onclick="() => Shell.OpenTable(summary)">@Label(t)</button>
+                                            @onclick="() => Shell.OpenTable(Tab.WorkspaceId, summary)">@Label(t)</button>
                                 }
                                 else
                                 {
@@ -148,7 +148,7 @@
                         else if (summary is not null)
                         {
                             <button class="relations-name" title="@TextFormat.Format(SchemaViewText.Relations_OpenTitle, $"{t.Owner}.{t.Name}")"
-                                    @onclick="() => Shell.OpenTable(summary)">@Label(t)</button>
+                                    @onclick="() => Shell.OpenTable(Tab.WorkspaceId, summary)">@Label(t)</button>
                         }
                         else
                         {
@@ -205,7 +205,7 @@
         var summary = Active.Schema?.Find(table);
         var diagram = _state.Diagram;
     }
-    <button class="menu-item" disabled="@(summary is null)" @onclick="() => FromMenu(() => Shell.OpenTable(summary!))">@TextFormat.Format(SchemaViewText.Relations_OpenTitle, Label(table))</button>
+    <button class="menu-item" disabled="@(summary is null)" @onclick="() => FromMenu(() => Shell.OpenTable(Tab.WorkspaceId, summary!))">@TextFormat.Format(SchemaViewText.Relations_OpenTitle, Label(table))</button>
     @if (PathMode)
     {
         <button class="menu-item" disabled="@(table == _paths.Start || table == _paths.Target)" title="@TextFormat.Format(SchemaViewText.Paths_AvoidTitle, Label(table))"

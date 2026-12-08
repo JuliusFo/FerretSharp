@@ -24,7 +24,7 @@
         @if (Tab is null)
         {
             <QuickAction Icon="Icons.For(Table.Kind)" Label="@SchemaViewText.ObjectMenu_Open" Caption="@SchemaViewText.ObjectMenu_Open" Primary="true"
-                         OnClick="() => RunAsync(() => Shell.OpenTable(Table))" />
+                         OnClick="() => RunAsync(() => Shell.OpenTable(Workspaces.Active?.Id, Table))" />
         }
         <QuickAction Icon="Icons.LinkView" Label="@ShellText.TabMenu_CopyLink" Caption="@SchemaViewText.ObjectMenu_LinkCaption"
                      Title="@ShellText.TabMenu_CopyLinkTitle" Unavailable="@(Active.Profile is null ? WorkspaceText.NoActiveConnection : Tab is { ConditionApplied: true } ? GridText.Condition_NotWithCondition : null)" OnClick="CopyLinkAsync" />
@@ -101,6 +101,10 @@
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
+    /// <summary>The workspaces of this connection: a table opens in its active one (review 3.76.0 structure, A8).</summary>
+    [CascadingParameter]
+    public WorkspaceManager Workspaces { get; set; } = null!;
+
     [CascadingParameter]
     public PresentationService Presentation { get; set; } = null!;
 
@@ -168,7 +172,7 @@
     /// <summary>The tab of the menu in a view – or the table's tab, opened if need be.</summary>
     private Task ShowAsync(TabMode mode, DesignerSection? designer = null) => RunAsync(() =>
     {
-        if ((Tab ?? Shell.OpenTable(Table)) is { } tab)
+        if ((Tab ?? Shell.OpenTable(Workspaces.Active?.Id, Table)) is { } tab)
         {
             Shell.ShowTab(tab, mode, designer);
         }
@@ -177,7 +181,7 @@
     /// <summary>The relationship view of the table's tab, its query in the mode "Abfrage bauen" (WP-69).</summary>
     private Task BuildQueryAsync() => RunAsync(() =>
     {
-        if ((Tab ?? Shell.OpenTable(Table)) is { } tab)
+        if ((Tab ?? Shell.OpenTable(Workspaces.Active?.Id, Table)) is { } tab)
         {
             tab.Design = (tab.Design ?? Core.Relations.QueryDesignState.Empty) with { Active = true };
             Shell.ShowTab(tab, TabMode.Relations);

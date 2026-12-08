@@ -121,13 +121,14 @@ public sealed partial class ShellState
     public Func<Core.Settings.AppSettings> CurrentSettings { get; set; } = () => Core.Settings.AppSettings.Default;
 
     /// <summary>
-    /// Activates the tab of <paramref name="table"/> in the active workspace or opens a new one – without
-    /// <paramref name="mode"/> on the view of the setting, its rows loaded now or on request (<see cref="TableOpening"/>).
-    /// An open tab keeps its view and rows.
+    /// Activates the tab of <paramref name="table"/> in the workspace <paramref name="workspaceId"/> or opens a new one at the
+    /// end – without <paramref name="mode"/> on the view of the setting, its rows loaded now or on request
+    /// (<see cref="TableOpening"/>). An open tab keeps its view and rows. A click of the user: the workspace is the one of the
+    /// tab or the connection it was made in, never "the shown one" (review 3.76.0 structure, A8). Null if the workspace is gone.
     /// </summary>
-    public TableTab? OpenTable(TableSummary table, TabMode? mode = null)
+    public TableTab? OpenTable(Guid? workspaceId, TableSummary table, TabMode? mode = null)
     {
-        if (ActiveWorkspace is not { } workspace)
+        if (workspaceId is not { } id || FindWorkspace(id) is not { } workspace)
         {
             return null;
         }
@@ -201,7 +202,7 @@ public sealed partial class ShellState
         }
 
         tab.StartPreview();
-        if (tab.Origin is { IsPreview: true } origin && !origin.LeavePreviewIfTouched() && workspace.Tabs.Contains(origin))
+        if (tab.Origin is { IsPreview: true } origin && !origin.LeavePreviewIfTouched() && workspace.Tabs.Contains(origin) && CanReplace(origin))
         {
             tab.ReplacedOrigin = true;
             Set(() =>
@@ -511,10 +512,9 @@ public sealed partial class ShellState
 
     /// <summary>
     /// The tab of <paramref name="table"/> as it is now in the workspace <paramref name="workspaceId"/> – whichever connection is
-    /// shown –, opened after its active tab if there is none, on the data view (setting rows back, WP-78). <see cref="OpenTable"/>
-    /// opens in the shown connection's workspace: a connection switched to while the rows were read would get the changes
-    /// (review of WP-78). Null if the workspace is gone. <paramref name="mode"/>: the designer opens a table it created on its
-    /// columns (review 3.76.0 structure, B5).
+    /// shown –, opened after its active tab if there is none, on the data view (setting rows back, WP-78; unlike
+    /// <see cref="OpenTable"/>, which follows the settings and opens at the end). Null if the workspace is gone.
+    /// <paramref name="mode"/>: the designer opens a table it created on its columns (review 3.76.0 structure, B5).
     /// </summary>
     public TableTab? OpenTableIn(Guid workspaceId, TableSummary table, TabMode mode = TabMode.Data)
     {
@@ -559,7 +559,7 @@ public sealed partial class ShellState
     /// </summary>
     public void RequestSynonymDrop(TableSummary table, SynonymInfo synonym)
     {
-        if (OpenTable(table, TabMode.Synonyms) is { } tab)
+        if (OpenTable(ActiveWorkspace?.WorkspaceId, table, TabMode.Synonyms) is { } tab)
         {
             Set(() => tab.DropRequested = synonym);
         }
@@ -708,16 +708,24 @@ public sealed partial class ShellState
             }
         }
 
-        Bring(place, link, after: from > trail.IndexOf(place), typing: (cellEditing && place == ActiveTab) || HasTypedValues(place));
+        Bring(place, link, after: from > trail.IndexOf(place), cellEditing);
     }
 
     /// <summary>
-    /// Activates <paramref name="target"/>, an open tab – or one out of the bar because a preview jump replaced it (WP-90):
-    /// it takes the place of <paramref name="current"/> if that is still an untouched preview without values
-    /// <paramref name="typing"/>, else it opens beside it (before it going back, after it going forward), so a tab the user
-    /// touched stays.
+    /// Whether a preview tab (WP-90) may give its place to another – every replacement asks here (review 3.76.0 structure, A8;
+    /// B14: the jump out of the form did not, and a value typed there was gone): untouched, not pinned, and no value typed but
+    /// not confirmed – in the form (<see cref="HasTypedValues"/>) or, with <paramref name="cellEditing"/>, in a grid cell of
+    /// the active tab (review of WP-90). Removing a tab otherwise asks like <see cref="CloseTabQuestion"/>.
     /// </summary>
-    private void Bring(TableTab current, TableTab target, bool after, bool typing)
+    private bool CanReplace(TableTab preview, bool cellEditing = false) =>
+        preview is { IsPreview: true, Pinned: false } && !(cellEditing && preview == ActiveTab) && !HasTypedValues(preview);
+
+    /// <summary>
+    /// Activates <paramref name="target"/>, an open tab – or one out of the bar because a preview jump replaced it (WP-90):
+    /// it takes the place of <paramref name="current"/> if that may be replaced (<see cref="CanReplace"/>), else it opens
+    /// beside it (before it going back, after it going forward), so a tab the user touched stays.
+    /// </summary>
+    private void Bring(TableTab current, TableTab target, bool after, bool cellEditing)
     {
         if (ActiveWorkspace is not { } workspace)
         {
@@ -737,7 +745,7 @@ public sealed partial class ShellState
         }
 
         current.LeavePreviewIfTouched();
-        if (current.IsPreview && !current.Pinned && !typing)
+        if (CanReplace(current, cellEditing))
         {
             Set(() => workspace.Replace(current, target));
             return;

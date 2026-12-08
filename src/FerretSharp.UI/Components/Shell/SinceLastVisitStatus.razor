@@ -137,6 +137,10 @@
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
+    /// <summary>The workspaces of this connection: a table opens in its active one (review 3.76.0 structure, A8).</summary>
+    [CascadingParameter]
+    public WorkspaceManager Workspaces { get; set; } = null!;
+
     /// <summary>The report shown in the dialog: kept while it is open, also once it counts as seen.</summary>
     private SinceLastVisitReport? _open;
 
@@ -168,7 +172,7 @@
     private void OpenTable(TableSummary table)
     {
         _open = null;
-        Shell.OpenTable(table);
+        Shell.OpenTable(Workspaces.Active?.Id, table);
     }
 
     private void OpenUnit(PlSqlObjectSummary unit)
