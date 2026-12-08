@@ -13,6 +13,29 @@ public sealed class ConnectionLostTests : IAsyncDisposable
 {
     private readonly TestApp _app = new();
 
+    /// <summary>
+    /// Review 3.76.0 structure, B7 (A4): "Try again" after a failed connection passes the profile the session tried with – the
+    /// address or user corrected in the dialog meanwhile (offer to reconnect declined) was not taken. Connecting looks up the
+    /// saved profile itself now.
+    /// </summary>
+    [Fact]
+    public async Task Trying_again_after_a_failed_connection_takes_the_profile_as_saved_since()
+    {
+        var profile = TestApp.Profile("Test");
+        await _app.Connections.SaveAsync(profile, "pw", TestContext.Current.CancellationToken);
+        _app.FailOpen = () => new DatabaseException("ORA-01017: invalid username/password; logon denied", "ORA-01017");
+        await _app.Lifecycle.ConnectAsync(profile);
+        var scope = _app.Hub.Find(profile.Id)!;
+        await Wait.UntilAsync(() => scope.Active.Status == ConnectionStatus.Failed, "the failed connection");
+
+        await _app.Connections.SaveAsync(profile with { User = "app_owner" }, null, TestContext.Current.CancellationToken);
+        _app.FailOpen = null;
+        await _app.Lifecycle.ConnectAsync(scope.Active.Profile!); // what "Try again" passes
+
+        await Wait.UntilAsync(() => scope.Active.IsConnected, "the connection tried again");
+        Assert.Equal("app_owner", scope.Active.Profile!.User);
+    }
+
     [Fact]
     public async Task Lost_session_of_a_background_connection_marks_only_that_connection()
     {
