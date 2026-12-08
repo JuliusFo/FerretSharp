@@ -16,7 +16,7 @@ Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = vo
 3. Undo und Redo nehmen genau das zurück bzw. wieder auf, was die Anzeige nennt; UI, Tracker und DB stimmen auch nach Fehler, Abbruch und Teilerfolg überein.
 4. Nichts wird außerhalb der Workspace-Transaktion geschrieben oder committet; eine gesperrte Session schreibt nie.
 
-**Stand:** Befunde vorgelegt, Entscheidungen des Nutzers offen.
+**Stand:** Entscheidungen des Nutzers am Ende; Umsetzung als R11 (Branch `wp/r11-review-write-path`) läuft.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
@@ -174,6 +174,18 @@ Je Bruch liefen Core.Tests und UI.Tests ganz. Die Spalte „Integration“ ist n
 4. **A8** – LINQ-Skripte, die selbst einen Context bauen: (a) ablehnen (Roslyn-Prüfung vor dem Lauf, plus Sperre auf EF-Diagnose), oder (b) als bewusste Handlung des Nutzers hinnehmen und nur in Hilfe und ADR 0011 nennen?
 5. **A17** – Auf Prod unter Oracle 23 tragen schon DML-Fehler Werte im Text. Im Log nur den Fehlercode (Vorschlag aus dem Backlog), und im SQL-Verlauf ebenso? Der Fehlerdialog bleibt vollständig.
 6. **Umfang und Reihenfolge** – Alles (Teil A bis D) in **einem** Paket R11, Branch `wp/r11-review-write-path` (Review-Commit vorne). Release zusammen mit R10 (noch nicht veröffentlicht) als 3.76.0, oder R10 vorher allein veröffentlichen?
+
+## Entscheidungen des Nutzers (2026-12-08)
+
+„Vorschläge übernehmen“:
+1. **A1** – Nach dem Schreiben übernimmt der Tracker die gespeicherte Zeile als Basis: bei INSERT/PK-Änderung aus dem Lesen, das ohnehin läuft, sonst aus dem Reload des Tabs (kein zusätzlicher Roundtrip).
+2. **A2** – Bei ROWID-Schlüsseln vergleicht das Sperr-SELECT den ganzen Inhalt, und auch ein **DELETE auf PK-Tabellen** prüft, ob die Zeile seit dem Laden von anderen geändert wurde – mit demselben Konflikt-Dialog.
+3. **A5** – In einer neuen Grid-Zeile bleibt es dabei: ein geleertes Feld bekommt den Default (mit A1 nach dem Schreiben sichtbar). Nur das Zurücksetzen schreibt NULL ausdrücklich.
+4. **A8** – LINQ-Skripte, die selbst einen Context bauen, werden abgelehnt (Prüfung vor dem Lauf und Sperre auf jede andere Verbindung).
+5. **A17** – Auf Prod stehen im Log und im SQL-Verlauf von Oracle-Fehlern nur die Fehlercodes; der Fehlerdialog bleibt vollständig.
+6. **Umfang** – Alles (Teil A bis D) in **einem** Paket R11; Release zusammen mit R10 als 3.76.0.
+
+Für alle übrigen Punkte gelten die Vorschläge oben. Verdachtsfälle werden vor einer Änderung nachgestellt bzw. gemessen; was sich nicht bestätigt, kommt mit Begründung ins Protokoll.
 
 ## Anhang – Landkarte des Schreibwegs (Snapshot c5bb40e1)
 
