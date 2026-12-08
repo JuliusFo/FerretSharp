@@ -19,6 +19,8 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     {
         var test = await _app.OpenAsync(TestApp.Profile("Test"));
         var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        await _app.WriteAsync(test);
+        await _app.WriteAsync(dev);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
         _app.OnCommit = () => { reached.SetResult(); return held.Task; };
@@ -82,6 +84,26 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.False(committed);
         Assert.StartsWith("Nicht committet: Die Transaktion endete ohne Commit", _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Review 3.75.0 write path, C1 (M27): with nothing written yet, the commit's own flush opens the transaction – the
+    /// commit must ask the session after it, not before, or it says "committed" for writes it left open.
+    /// </summary>
+    [Fact]
+    public async Task A_commit_of_pending_changes_only_commits_the_transaction_its_flush_opened()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+        Assert.Equal(TransactionMode.None, editor.Transaction.Mode);
+
+        Assert.True(await _app.Editing.CommitAsync(workspace));
+
+        Assert.Equal(1, editor.Commits);
+        Assert.Equal(TransactionMode.None, editor.Transaction.Mode);
+        Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
     }
 
     /// <summary>Review 3.31.0, A31: a new write ends redo, but the history kept the writes taken back until the transaction ended.</summary>
@@ -210,6 +232,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
         workspace.Tabs.Add(sql);
+        var written = await _app.WriteAsync(scope);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
         _app.OnCommit = () => { reached.SetResult(); return held.Task; };
@@ -220,7 +243,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.True(outcome.Refused);
         Assert.StartsWith("Änderungen dieses Workspaces werden gerade geschrieben", outcome.Error?.Message);
-        Assert.Empty(scope.Workspaces.ActionsOf(workspace.WorkspaceId));
+        Assert.Equal([written], scope.Workspaces.ActionsOf(workspace.WorkspaceId));
         held.SetResult();
         Assert.True(await commit);
     }
@@ -235,6 +258,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
+        await _app.WriteAsync(scope);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
         _app.OnCommit = () => { reached.SetResult(); return held.Task; };
@@ -330,6 +354,8 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var prod = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
         await prod.Workspaces.UnlockAsync(prod.Workspaces.Active!.Id, TestContext.Current.CancellationToken);
         var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        await _app.WriteAsync(prod);
+        await _app.WriteAsync(dev);
         _app.Hub.Show(dev);
         _app.OnCommit = () => Task.FromException(new DatabaseException("ORA-02291: integrity constraint violated", "ORA-02291"));
 
@@ -822,6 +848,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(await _app.Editing.FlushAsync(workspace));
         Assert.True(await _app.Editing.UndoLastAsync(workspace));
         tab.Changes.DiscardPending(); // nothing left to lose, but the write taken back is still known
+        ((FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, CancellationToken.None)).End(); // nor a transaction
         Assert.True(_app.Editing.History.Knows(workspace.WorkspaceId));
         await scope.Workspaces.CreateAsync();
         _app.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, scope.Active.Schema!);

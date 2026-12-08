@@ -184,6 +184,16 @@ internal sealed class TestApp : IAsyncDisposable
     public WorkspaceTabs WorkspaceOf(ConnectionScope scope) =>
         Shell.AllWorkspaces.Single(w => w.WorkspaceId == scope.Workspaces.Active!.Id);
 
+    /// <summary>
+    /// A statement written in the session of the connection's active workspace: its transaction is open, so a commit reaches
+    /// the session (R11 C1 – without a write there is no transaction, as with Oracle).
+    /// </summary>
+    public async Task<WriteAction> WriteAsync(ConnectionScope scope)
+    {
+        var editor = await scope.Workspaces.GetEditorAsync(scope.Workspaces.Active!.Id, CancellationToken.None);
+        return await editor.ExecuteAsync(new QuerySpec("UPDATE kunden SET name = 'x'", []), CancellationToken.None);
+    }
+
     /// <summary>A KUNDEN tab with one pending new row in the connection's active workspace: uncommitted work.</summary>
     public TableTab AddPendingWork(ConnectionScope scope)
     {
@@ -274,12 +284,12 @@ internal sealed class TestApp : IAsyncDisposable
     public Func<TableDetails, IReadOnlyList<FilterCondition>, long, CancellationToken, Task<DiffRead>> ReadDiff { get; set; } = (_, _, _, _) =>
         Task.FromResult(new DiffRead([], false, new HashSet<int>(), RowKeyKind.PrimaryKey, false));
 
-    /// <summary>Every session's transaction ends behind FerretSharp's back (<see cref="FakeDataEditor.Ended"/>).</summary>
+    /// <summary>Every session's transaction ends behind FerretSharp's back (<see cref="FakeDataEditor.End"/>).</summary>
     public void EndTransactions()
     {
         foreach (var editor in Editors)
         {
-            editor.Ended = true;
+            editor.End();
         }
     }
 
@@ -382,8 +392,7 @@ internal sealed class TestApp : IAsyncDisposable
             return Task.CompletedTask;
         });
         connection.UsesReadOnlySnapshots.Returns(_ => editor.ReadOnly);
-        // Open while something is written (the fake editor's own transaction is always open, for the editing tests).
-        connection.Transaction.Returns(_ => editor.Actions.Count > 0 ? editor.Transaction : TransactionInfo.None);
+        connection.Transaction.Returns(_ => editor.Transaction);
         return connection;
     }
 
