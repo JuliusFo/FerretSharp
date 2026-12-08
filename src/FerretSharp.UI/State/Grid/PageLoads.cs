@@ -61,6 +61,9 @@ public sealed class PageLoads(TimeProvider? time = null)
         }
     }
 
+    /// <summary>A grid's sort order as <see cref="PageLoad.Query"/>: "c3 desc, c0 asc".</summary>
+    public static string SortKey(IEnumerable<GridSort> sortModel) => string.Join(", ", sortModel.Select(s => $"{s.ColId} {s.Sort}"));
+
     /// <summary>A new query or the grid goes away: the running load stops, and its result no longer counts.</summary>
     /// <param name="keep">
     /// The new query: a load already of it stays. The grid reports a sort click after it may have asked for the new order's

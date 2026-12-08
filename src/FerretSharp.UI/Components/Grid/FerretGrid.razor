@@ -23,10 +23,10 @@
 @inject Core.Settings.AppSettingsService Settings
 
 <div id="@Tab.Id" class="ag-host"></div>
-@if (_loads.Shown is { } load)
+@if (_grid.Loads.Shown is { } load)
 {
     <div class="grid-loading">
-        <RunProgress @key="load" WorkspaceId="Tab.WorkspaceId" Title="@GridText.Load_Running" Started="load.Started" OnCancel="_loads.Cancel"
+        <RunProgress @key="load" WorkspaceId="Tab.WorkspaceId" Title="@GridText.Load_Running" Started="load.Started" OnCancel="_grid.Loads.Cancel"
                      OnResetReads="@(Tab.TimeTravel is null ? null : () => Lifecycle.ResetReads(Tab.WorkspaceId))" />
     </div>
 }
@@ -42,7 +42,6 @@
     public PresentationService Presentations { get; set; } = null!;
 
     private readonly RowBlocks _blocks = new();
-    private readonly PageLoads _loads = new();
 
     /// <summary>grid.js; does nothing once disposed, so queued change handlers cannot touch the released module.</summary>
     private GridBridge _grid = null!;
@@ -74,7 +73,7 @@
     public EventCallback OnLoadingShown { get; set; }
 
     /// <summary>The rows of a new query are loading and it takes a while: the footer has no count yet.</summary>
-    public bool LoadingFirstPage => _loads.Shown is { FirstPage: true };
+    public bool LoadingFirstPage => _grid.Loads.Shown is { FirstPage: true };
 
     [Parameter]
     public EventCallback<GridContextMenuRequest> OnContextMenu { get; set; }
@@ -141,7 +140,7 @@
         var sorts = GridSorts(Tab.Sorts);
 
         // Closed while grid.js loaded or the grid was created (closing the tab, switching connections): nothing to show.
-        await _grid.CreateAsync(columns, new GridOptions(sorts, Tab.FirstVisibleRow ?? 0, _editable, HeaderHeight, Table: true));
+        await _grid.CreateAsync(columns, GridOptions.ForTable(sorts, Tab.FirstVisibleRow ?? 0, _editable, HeaderHeight));
         if (Tab.Changes?.NewRows.Count > 0)
         {
             await SetNewRowsAsync(); // the tab was mounted again (workspace switch) with new rows still unsaved
@@ -471,8 +470,7 @@
         // GetRows never starts at row 0.
         DisplayNamesOf.Clear();
         _auditChanges?.Clear();
-        _loads.Supersede();
-        if (await _grid.CallAsync("reload"))
+        if (await _grid.ReloadAsync())
         {
             await SetNewRowsAsync();
         }
@@ -482,8 +480,7 @@
     public async Task RefreshAsync()
     {
         Tab.TotalCount = null;
-        _loads.Supersede(); // grid.js asks for one block at a time: the new query would wait for the old one
-        await _grid.CallAsync("refresh");
+        await _grid.RefreshAsync();
     }
 
     /// <summary>
@@ -493,8 +490,7 @@
     public async Task RefreshAsync(IReadOnlyList<SortSpec> sorts)
     {
         Tab.TotalCount = null;
-        _loads.Supersede();
-        await _grid.CallAsync("setSorts", GridSorts(sorts));
+        await _grid.SetSortsAsync(GridSorts(sorts));
     }
 
     private List<GridSort> GridSorts(IReadOnlyList<SortSpec> sorts) => sorts
@@ -1083,7 +1079,7 @@
         var details = Details;
         var filters = Tab.ReadFilter;
         var sorts = Tab.Sorts;
-        var load = _loads.Start(firstPage: startRow == 0, SortKey(sortModel));
+        var load = _grid.Loads.Start(firstPage: startRow == 0, PageLoads.SortKey(sortModel));
         Fire(() => ShowLoadAsync(load));
         var token = load.Token;
         var started = Stopwatch.GetTimestamp();
@@ -1097,7 +1093,7 @@
             startRow, details.Table.Ref, filters.Conditions.Count, filters.IsSql ? ", SQL condition" : "", (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             (long?)result.Value?.Elapsed.TotalMilliseconds, result.Cancelled ? ", cancelled" : "");
         var cancelledByUser = load.CancelledByUser;
-        if (!_loads.End(load))
+        if (!_grid.Loads.End(load))
         {
             return GridPage.Failure; // a new query superseded it: grid.js has dropped the block, its rows are stale
         }
@@ -1137,17 +1133,14 @@
     [JSInvokable]
     public void OnSortChanged(GridSort[] sortModel) => Guard(() =>
     {
-        _loads.Supersede(keep: SortKey(sortModel));
+        _grid.Loads.Supersede(keep: PageLoads.SortKey(sortModel));
         StateHasChanged();
     });
-
-    /// <summary>A sort order as <see cref="PageLoad.Query"/>: "c3 desc, c0 asc".</summary>
-    private static string SortKey(GridSort[] sortModel) => string.Join(", ", sortModel.Select(s => $"{s.ColId} {s.Sort}"));
 
     /// <summary>A block still loading after <see cref="PageLoads.ShowAfter"/> gets the panel with clock and "Cancel".</summary>
     private async Task ShowLoadAsync(PageLoad load)
     {
-        if (await _loads.WaitToShowAsync(load))
+        if (await _grid.Loads.WaitToShowAsync(load))
         {
             StateHasChanged();
             await OnLoadingShown.InvokeAsync();
@@ -1331,7 +1324,6 @@
         Presentations.Changed -= OnPresentationChanged;
         DisplayColumns.Changed -= OnDisplayColumnsChanged;
         Presentations.HeaderChanged -= OnHeaderChanged;
-        _loads.Supersede(); // the tab closed: its query need not hold the workspace's session any longer
         CancelOffThread.Run(_closing);
         if (_displayNames is not null)
         {

@@ -24,6 +24,10 @@
                     <Arg0><strong>@(grid.AllLoaded ? "" : "≥ ")@grid.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture)</strong></Arg0>
                 </Fmt>
             </span>
+            @if (grid.Cancelled)
+            {
+                <span class="warn">@GridText.Load_Cancelled</span>
+            }
             <SelectionCount Grid="Grid" AllLoaded="grid.AllLoaded" />
             @if (LoadingAll)
             {

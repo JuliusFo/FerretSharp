@@ -24,6 +24,13 @@
 <div class="grid-split result-split">
     <div class="grid-host">
         <div id="@_id" class="ag-host"></div>
+        @if (_grid.Loads.Shown is { } load)
+        {
+            @* A later block read again by the database (review 3.76.0 structure, B2): as slow as the query, so it can be cancelled. *@
+            <div class="grid-loading">
+                <RunProgress @key="load" WorkspaceId="WorkspaceId" Title="@GridText.Load_Running" Started="load.Started" OnCancel="_grid.Loads.Cancel" />
+            </div>
+        }
     </div>
     @if (FormShown && FormTab is { } formTab)
     {
@@ -245,8 +252,9 @@
             else
             {
                 var query = Query;
+                var token = _cts.Token; // closing the result stops the query (review 3.76.0 structure, B2)
                 var result = await Shell.RunDbAsync(Logger, Active, async () =>
-                    await Workspaces.ReadSqlAsync(WorkspaceId, query, 0, PageSize, CancellationToken.None));
+                    await Workspaces.ReadSqlAsync(WorkspaceId, query, 0, PageSize, token), token);
                 if (result.Value is not { } first)
                 {
                     await Status(new SqlGridStatus(false, 0, false, null, null, result.Error));
@@ -273,7 +281,7 @@
         var pinned = Pins;
         var columns = GridColumns(_presentation);
         await _grid.CreateAsync(ResultPinning.DisplayOrder(pinned, ColumnNames()).Select(i => columns[i] with { Pinned = ResultPinning.IsPinned(pinned, ColumnNames(), i) }).ToList(),
-            new GridOptions([], 0, Editable: false, _presentation.HeaderHeight(_header), Table: false) { Form = true, HeaderMenu = ExportsAllRows, Pinning = PinTab is not null });
+            GridOptions.ForResult(_presentation.HeaderHeight(_header), headerMenu: ExportsAllRows, pinning: PinTab is not null));
         OnHeaderChanged(); // header lines that came while the grid was created (R4a)
         if (!traced.IsCompletedSuccessfully)
         {
@@ -456,10 +464,11 @@
     /// <summary>Review 3.40.0, A29: a failure of the presentation went back to grid.js – an empty grid, nothing in the log.</summary>
     [JSInvokable]
     public Task<GridPage> GetRows(int startRow, int endRow, GridSort[] sortModel) =>
-        GuardAsync(() => GetRowsCoreAsync(startRow, endRow, ResultOrder.Of(sortModel)), GridPage.Failure);
+        GuardAsync(() => GetRowsCoreAsync(startRow, endRow, sortModel), GridPage.Failure);
 
-    private async Task<GridPage> GetRowsCoreAsync(int startRow, int endRow, IReadOnlyList<ResultSort> sorts)
+    private async Task<GridPage> GetRowsCoreAsync(int startRow, int endRow, GridSort[] sortModel)
     {
+        var sorts = ResultOrder.Of(sortModel);
         if (startRow < 0)
         {
             Logger.LogWarning("Result grid asked for rows from {StartRow}: answered without a query", startRow);
@@ -488,12 +497,24 @@
         }
         else
         {
+            // Read like a table's block (review 3.76.0 structure, B2): shown with "Cancel" when slow, superseded by another
+            // order and by closing – it holds the workspace's session, a table's F5 there waited behind it.
             var query = _order.Query;
+            var load = _grid.Loads.Start(firstPage: startRow == 0, PageLoads.SortKey(sortModel));
+            Fire(() => ShowLoadAsync(load));
+            var token = load.Token;
             var result = await Shell.RunDbAsync(Logger, Active, async () =>
-                await Workspaces.ReadSqlAsync(WorkspaceId, query, startRow, endRow - startRow, CancellationToken.None));
+                await Workspaces.ReadSqlAsync(WorkspaceId, query, startRow, endRow - startRow, token), token);
+            var cancelledByUser = load.CancelledByUser;
+            if (!_grid.Loads.End(load))
+            {
+                return GridPage.Failure; // superseded: grid.js has dropped the block, its rows are stale
+            }
+
+            StateHasChanged(); // the loading panel goes
             if (result.Value is not { } read)
             {
-                await Status(new SqlGridStatus(false, _rowsLoaded, false, null, null, result.Error));
+                await Status(new SqlGridStatus(false, _rowsLoaded, false, null, null, result.Error) { Cancelled = cancelledByUser });
                 return GridPage.Failure;
             }
 
@@ -515,6 +536,19 @@
         }
 
         return new GridPage(rows, page.IsLastPage ? startRow + page.Rows.Count : -1);
+    }
+
+    /// <summary>A click on a header sorted the grid: the rows of the old order still loading are no longer wanted.</summary>
+    [JSInvokable]
+    public void OnSortChanged(GridSort[] sortModel) => Guard(() => _grid.Loads.Supersede(keep: PageLoads.SortKey(sortModel)));
+
+    /// <summary>A block still loading after <see cref="PageLoads.ShowAfter"/> gets the panel with clock and "Cancel".</summary>
+    private async Task ShowLoadAsync(PageLoad load)
+    {
+        if (await _grid.Loads.WaitToShowAsync(load))
+        {
+            StateHasChanged();
+        }
     }
 
     /// <summary>A block of the rows sorted in memory: no read, the result's size is known (and the snapshot stays).</summary>
