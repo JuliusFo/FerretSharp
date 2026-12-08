@@ -292,3 +292,6 @@ Nicht planen, bevor die genannte Rückmeldung da ist.
 - C6-Rest: Razor-Anbindungen ohne Komponententest laut Protokollen – R9 A1c/A7, WP-89, WP-90, WP-92, WP-94, WP-97, WP-105, WP-39. Nur dort einen bUnit-Test, wo die Komponente selbst entscheidet (`ui-component-tests.md`).
 - C11: Mit `processes=1000` (WP-102, außerhalb der CI) laufen Data-Dictionary- und DDL-lastige Integrationstests 3–9× langsamer (drei Klassen zusammen 59–60 s gegen 19–20 s mit 200, 31 s mit 400). Ob 400 gegen ORA-12516 reicht, ist ungemessen; `RowExportTests` nicht gemessen. Frage an den Nutzer.
 - C1: Das Flackern von `AppTraceSourceTests` (Cursor verdrängt) ließ sich einzeln nicht nachstellen; der Test liest den Cursor jetzt, solange die App ihre Session hält – im vollen Lauf beobachten.
+
+## Aus dem Schreibweg-Review 3.75.0 offen (R11)
+- A18: `RECYCLEBIN` lesen und die Bestätigung eines einfachen `DROP TABLE` danach formulieren (bei `OFF` oder im SYSTEM-Tablespace ist es endgültig); heute nur in `ddl.md` genannt.
