@@ -4,6 +4,8 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Components;
+using Microsoft.AspNetCore.Components;
 
 namespace FerretSharp.UI.State;
 
@@ -67,6 +69,24 @@ public sealed class FilterRowGroup
 public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTab(workspaceId, "grid-"), IFormTab, ISynonymTab
 {
     public TableSummary Table { get; } = table;
+
+    public override string Caption => Table.DisplayName;
+
+    internal override MarkupString Icon => TimeTravel is null ? Icons.For(Table.Kind) : Icons.TimeTravel;
+
+    public override bool Handles(TabCommand command) => command is TabCommand.ApplyFilters or TabCommand.Refresh or TabCommand.FindColumn;
+
+    /// <summary>
+    /// The table is gone from the browsed schema (review 3.40.0, A5). A table of another schema that no synonym reaches was
+    /// opened by name (an FK jump, <see cref="FkTargets.SummaryOf"/>) and is never in the cache – its tab stays, as does a tab
+    /// with pending or written changes: closing it lost them without a word. Its next load names the problem.
+    /// </summary>
+    public override bool IsVanished(SchemaCache schema) =>
+        schema.Find(Table.Ref) is null
+        && string.Equals(Table.Owner, schema.Owner, StringComparison.Ordinal)
+        && Changes is not { PendingCount: > 0 } and not { FlushedCount: > 0 };
+
+    public override (TableSummary? Table, PlSqlObjectSummary? Unit) ListedIn(SchemaCache schema) => (schema.Tables.FirstOrDefault(s => s.Ref == Table.Ref), null);
 
     /// <summary>
     /// The point the tab shows its table at (time travel, WP-78): read only, on the connection's read session, each statement

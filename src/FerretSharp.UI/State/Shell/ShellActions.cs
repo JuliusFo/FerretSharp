@@ -51,12 +51,12 @@ public static class ShellActions
         ShortcutAction.Back => InExplorer(context) ?? (context.CanGoBack ? null : ShellText.Palette_NothingToGoBackTo),
         ShortcutAction.Forward => InExplorer(context) ?? (context.CanGoForward ? null : ShellText.Palette_NothingToGoForwardTo),
         ShortcutAction.CloseTab or ShortcutAction.CloseOtherTabs or ShortcutAction.CloseAllTabs or ShortcutAction.PinTab => WithTab(context),
-        ShortcutAction.ApplyFilters => WithTab(context) ?? (context.ActiveTab is TableTab or SqlTab or LinqTab ? null : ShellText.Palette_NotInThisTab),
+        ShortcutAction.ApplyFilters => WithTab(context) ?? (context.ActiveTab?.Handles(TabCommand.ApplyFilters) == true ? null : ShellText.Palette_NotInThisTab),
         ShortcutAction.Refresh =>
-            WithTab(context) ?? (context.ActiveTab is TableTab or SqlTab or LinqTab or PlSqlTab or RecordTab or SynonymListTab or GrantListTab ? null : ShellText.Palette_NotInThisTab),
+            WithTab(context) ?? (context.ActiveTab?.Handles(TabCommand.Refresh) == true ? null : ShellText.Palette_NotInThisTab),
         ShortcutAction.FindColumn =>
-            WithTab(context) ?? (context.ActiveTab is TableTab or SqlTab or LinqTab or PlSqlTab ? null : ShellText.Palette_NotInThisTab),
-        ShortcutAction.RunScript or ShortcutAction.SaveScript or ShortcutAction.KeepResult => WithTab(context) ?? (context.ActiveTab is SqlTab ? null : ShellText.Palette_OnlyInSqlTab),
+            WithTab(context) ?? (context.ActiveTab?.Handles(TabCommand.FindColumn) == true ? null : ShellText.Palette_NotInThisTab),
+        ShortcutAction.RunScript or ShortcutAction.SaveScript or ShortcutAction.KeepResult => WithTab(context) ?? (context.ActiveTab?.Handles(TabCommand.RunScript) == true ? null : ShellText.Palette_OnlyInSqlTab),
         ShortcutAction.DuplicateTab => WithTab(context) ?? (context.ActiveTab is TableTab ? null : ShellText.Palette_NotInThisTab),
         ShortcutAction.ReopenClosedTab => InExplorer(context) ?? (context.CanReopenClosedTab ? null : ShellText.Palette_NoClosedTab),
         ShortcutAction.TimeTravel => WithTab(context)

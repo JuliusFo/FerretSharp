@@ -2,6 +2,9 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Components;
+using FerretSharp.UI.Resources;
+using Microsoft.AspNetCore.Components;
 
 namespace FerretSharp.UI.State;
 
@@ -20,6 +23,12 @@ public sealed record DataDiffResult(DataDiffEntry Entry, TableDiff? Diff, string
 /// </summary>
 public sealed class DataDiffTab(Guid workspaceId) : WorkspaceTab(workspaceId, "diff-")
 {
+    public override string Caption => ShellText.DataDiff_Title;
+
+    internal override MarkupString Icon => Icons.DataDiff;
+
+    public override void StopWork() => Cancel();
+
     private readonly Dictionary<TableRef, DataDiffResult> _results = [];
     private CancellationTokenSource? _running;
     private CancellationTokenSource? _restoring;

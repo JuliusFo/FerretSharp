@@ -839,14 +839,7 @@ public sealed partial class ShellState
 
     /// <summary>The explorer's entry of the tab's table or unit (none of either if it lists neither); null without a schema.</summary>
     private (TableSummary? Table, PlSqlObjectSummary? Unit)? ListedIn(WorkspaceTab tab) =>
-        FindWorkspace(tab.WorkspaceId) is { } workspace && _schemas.TryGetValue(workspace.ConnectionId, out var schema)
-            ? tab switch
-            {
-                TableTab t => (schema.Tables.FirstOrDefault(s => s.Ref == t.Table.Ref), null),
-                PlSqlTab p => (null, schema.FindPlSql(p.Unit.Ref)),
-                _ => (null, null),
-            }
-            : null;
+        FindWorkspace(tab.WorkspaceId) is { } workspace && _schemas.TryGetValue(workspace.ConnectionId, out var schema) ? tab.ListedIn(schema) : null;
 
     /// <summary>
     /// The tab becomes the active one of its own workspace, active or not (WP-39: the workspace overview opens a tab of another
@@ -989,13 +982,7 @@ public sealed partial class ShellState
     /// that connection only, another connection's schema may well have the object. A unit of another schema stays like a
     /// table there: dropping its last synonym (WP-68) closed the very tab that had just dropped it (review of WP-68).
     /// </summary>
-    public void RemoveVanishedTabs(Guid connectionId, SchemaCache schema) => RemoveWhere(connectionId, tab => tab switch
-    {
-        TableTab table => Vanished(table, schema),
-        PlSqlTab plSql => schema.FindPlSql(plSql.Unit.Ref) is null && string.Equals(plSql.Unit.Owner, schema.Owner, StringComparison.Ordinal),
-        RecordTab records => schema.Find(records.Table.Ref) is null && string.Equals(records.Table.Owner, schema.Owner, StringComparison.Ordinal),
-        _ => false,
-    });
+    public void RemoveVanishedTabs(Guid connectionId, SchemaCache schema) => RemoveWhere(connectionId, tab => tab.IsVanished(schema));
 
     /// <summary>A table of another schema that the cache does not know, as opened by name (an FK jump); null in the browsed schema.</summary>
     /// <remarks>
@@ -1004,16 +991,6 @@ public sealed partial class ShellState
     /// </remarks>
     internal static TableSummary? OpenedByName(TableRef table, SchemaCache schema) =>
         string.Equals(table.Owner, schema.Owner, StringComparison.Ordinal) ? null : new TableSummary(table.Owner, table.Name, TableKind.Table);
-
-    /// <summary>
-    /// A table tab whose table is gone from the browsed schema (review 3.40.0, A5). A table of another schema that no synonym
-    /// reaches was opened by name (an FK jump, <see cref="FkTargets.SummaryOf"/>) and is never in the cache – its tab stays, as
-    /// does a tab with pending or written changes: closing it lost them without a word. Its next load names the problem.
-    /// </summary>
-    private static bool Vanished(TableTab tab, SchemaCache schema) =>
-        schema.Find(tab.Table.Ref) is null
-        && string.Equals(tab.Table.Owner, schema.Owner, StringComparison.Ordinal)
-        && tab.Changes is not { PendingCount: > 0 } and not { FlushedCount: > 0 };
 
     private void RemoveWhere(Guid connectionId, Predicate<WorkspaceTab> predicate) => Set(() =>
     {
@@ -1092,7 +1069,7 @@ public sealed partial class ShellState
     /// One saved tab as a tab again (on start, and "Reopen closed tab", WP-90) – without its pin and origin, which the caller
     /// sets. Null if its object is gone or no longer reachable through a synonym.
     /// </summary>
-    private static WorkspaceTab? RestoreTab(Guid workspaceId, TabState state, SchemaCache schema)
+    internal static WorkspaceTab? RestoreTab(Guid workspaceId, TabState state, SchemaCache schema)
     {
         if (state.Linq is { } linq)
         {

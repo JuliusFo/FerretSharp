@@ -68,7 +68,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         }
 
         _tabs[index] = now;
-        StopWork(old);
+        old.StopWork();
         Activate(now);
         return true;
     }
@@ -86,7 +86,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         }
 
         _tabs.Remove(tab);
-        StopWork(tab);
+        tab.StopWork();
         if (ActiveTab == tab)
         {
             Activate(_tabs.Count == 0 ? null : _tabs[Math.Min(index, _tabs.Count - 1)]);
@@ -110,7 +110,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         _tabs.RemoveAll(match);
         foreach (var tab in removed)
         {
-            StopWork(tab);
+            tab.StopWork();
         }
 
         var wasActive = ActiveTab is not null && removed.Contains(ActiveTab);
@@ -156,8 +156,6 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         return true;
     }
 
-    /// <summary>A tab's running work ends with it: a data diff (WP-44) could otherwise no longer be cancelled (review of WP-44).</summary>
-    private static void StopWork(WorkspaceTab tab) => (tab as DataDiffTab)?.Cancel();
 
     /// <summary>The pinned tabs stand first (WP-34); this many.</summary>
     public int PinnedCount => Tabs.TakeWhile(t => t.Pinned).Count();
