@@ -1218,8 +1218,8 @@ export function create(elementId, dotnet, columns, options) {
   // Shift+click selects a range of rows; without this the browser would also mark text across the cells.
   element.addEventListener('mousedown', e => { if (e.shiftKey) e.preventDefault(); }, true);
 
-  // Double click starts editing. The WPF host passes the second mouse-down of a real double click twice, so the
-  // browser never raises dblclick (.claude/rules/ui.md) – AG Grid's own double-click editing would not react.
+  // Double click starts editing, read from the click's detail (.claude/rules/ui.md): the earlier composition host never
+  // raised dblclick; the HWND control does (ADR 0054), and the detail way works with both.
   element.addEventListener('click', e => {
     if (e.detail < 2 || api.getEditingCells().length > 0) return;
     const cell = e.target.closest?.('.ag-cell');

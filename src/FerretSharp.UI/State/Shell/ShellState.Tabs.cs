@@ -1095,14 +1095,14 @@ public sealed partial class ShellState
         _ => false,
     });
 
-    /// <summary>
-    /// A saved tab on a table of another schema that no synonym reaches: it was opened by name and is restored the same way
-    /// (review 3.40.0, A5) – before, it was dropped on every start. A table of the browsed schema that is gone stays dropped.
-    /// </summary>
     /// <summary>A closed tab's running work ends: a data diff (WP-44) could otherwise no longer be cancelled (review of WP-44).</summary>
     private static void StopWork(WorkspaceTab tab) => (tab as DataDiffTab)?.Cancel();
 
     /// <summary>A table of another schema that the cache does not know, as opened by name (an FK jump); null in the browsed schema.</summary>
+    /// <remarks>
+    /// A saved tab on a table of another schema that no synonym reaches was opened by name and is restored the same way
+    /// (review 3.40.0, A5) – before, it was dropped on every start. A table of the browsed schema that is gone stays dropped.
+    /// </remarks>
     internal static TableSummary? OpenedByName(TableRef table, SchemaCache schema) =>
         string.Equals(table.Owner, schema.Owner, StringComparison.Ordinal) ? null : new TableSummary(table.Owner, table.Name, TableKind.Table);
 

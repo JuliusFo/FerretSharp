@@ -265,15 +265,11 @@
     [Parameter, EditorRequired]
     public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
+    /// <summary>The kinds whose icon has its own colour (ferretsharp.css); the others had classes no rule used (review 3.76.0 structure, B20).</summary>
     private static string KindClass(WorkspaceTab tab) => tab switch
     {
         LinqTab => "linq",
         SqlTab => "sql",
-        PlSqlTab => "plsql",
-        RecordTab => "records",
-        SynonymListTab => "synonyms",
-        GrantListTab => "grants",
-        DataDiffTab => "diff",
         _ => "",
     };
 
