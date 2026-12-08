@@ -176,6 +176,31 @@ public sealed class SqlScriptPlanTests
     }
 
     /// <summary>
+    /// R12 review, 2: a script started from a cell of an NVARCHAR2 column compares its bind with no column the analysis sees
+    /// (<c>LIKE '%' || :p || '%'</c>) – the column its value came from makes it national, also without the schema or after
+    /// the limit. A column it is compared with wins.
+    /// </summary>
+    [Fact]
+    public async Task A_bind_compared_with_no_column_follows_the_column_its_value_came_from()
+    {
+        var (schema, _) = await KundenAsync();
+        var ort = new ColumnInfo("ORT", "NVARCHAR2", 50, true, null, null, true, false, null, 4);
+        IReadOnlyList<SqlVariable> variables = [new("p", SqlVariableType.Text, "Ł"), new("k", SqlVariableType.Text, "AB")];
+        var plan = SqlScriptPlan.Prepare(
+            Script("SELECT * FROM kunden WHERE ort LIKE '%' || :p || '%' AND kuerzel = :k"), variables, writable: true, single: true);
+        var from = new Dictionary<string, ColumnInfo>(StringComparer.OrdinalIgnoreCase) { ["P"] = ort, ["K"] = ort };
+
+        var (followed, _) = await plan.FollowColumnsAsync(schema, from, TimeSpan.FromMinutes(1), Ct);
+        var (offline, _) = await plan.FollowColumnsAsync(null, from, TimeSpan.FromMinutes(1), Ct);
+        var (without, _) = await plan.FollowColumnsAsync(schema, null, TimeSpan.FromMinutes(1), Ct);
+
+        // :k is compared with KUERZEL (CHAR): that column counts, not the one named.
+        Assert.Equal([OracleTypeHint.NVarchar2, OracleTypeHint.Varchar2], Assert.Single(followed.Statements).Query.Parameters.Select(p => p.Type));
+        Assert.Equal([OracleTypeHint.NVarchar2, OracleTypeHint.NVarchar2], Assert.Single(offline.Statements).Query.Parameters.Select(p => p.Type));
+        Assert.Equal([OracleTypeHint.Varchar2, OracleTypeHint.Varchar2], Assert.Single(without.Statements).Query.Parameters.Select(p => p.Type));
+    }
+
+    /// <summary>
     /// R12 review, 1: the columns of a table read slowly (VPN). A query runs as typed after the limit and says so; a write
     /// waits – a text bound as VARCHAR2 would store "?" in an NVARCHAR2 column for what the database character set lacks.
     /// </summary>
@@ -198,13 +223,13 @@ public sealed class SqlScriptPlanTests
         var write = SqlScriptPlan.Prepare(Script("UPDATE kunden SET ort = :ort"), variables, writable: true, single: true);
         var limit = TimeSpan.FromMilliseconds(20);
 
-        var (asTyped, timedOut) = await query.FollowColumnsAsync(slow, limit, Ct);
-        var writing = write.FollowColumnsAsync(slow, limit, Ct);
+        var (asTyped, timedOut) = await query.FollowColumnsAsync(slow, null, limit, Ct);
+        var writing = write.FollowColumnsAsync(slow, null, limit, Ct);
         await Task.Delay(limit * 5, Ct); // well past the limit: the write still waits
         var waited = !writing.IsCompleted;
         answered.SetResult();
         var (written, writeTimedOut) = await writing;
-        var (known, knownTimedOut) = await query.FollowColumnsAsync(schema, limit, Ct);
+        var (known, knownTimedOut) = await query.FollowColumnsAsync(schema, null, limit, Ct);
 
         Assert.True(timedOut);
         Assert.Same(query, asTyped);

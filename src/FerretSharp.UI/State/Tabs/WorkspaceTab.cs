@@ -199,6 +199,12 @@ public sealed class SqlTab(Guid workspaceId, string title) : WorkspaceTab(worksp
     /// </summary>
     public bool RunOnOpen { get; set; }
 
+    /// <summary>
+    /// Started from a cell (<see cref="Core.Scripts.ScriptTargetRun.ValuesFrom"/>): the column the target's binds got their
+    /// value from – a text bind compared with no column follows it (R12 review, 2). Replaced by the next start; not saved.
+    /// </summary>
+    public IReadOnlyDictionary<string, Core.Schema.ColumnInfo>? ValuesFrom { get; set; }
+
     /// <summary>Height of the editor as dragged, in CSS pixels; null for the default (decision of the user: per tab).</summary>
     public int? EditorHeight { get; set; }
 

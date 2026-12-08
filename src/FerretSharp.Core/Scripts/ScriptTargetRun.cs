@@ -60,8 +60,19 @@ public sealed record ScriptTargetRun(
         }
 
         refusal = null;
-        return new ScriptTargetRun(run.Text, run.Variables, run.Missing, run.Spread, texts.Count, IsReadOnly(body));
+        var others = header.Parameters.Where(p => p != parameter).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new ScriptTargetRun(run.Text, run.Variables, run.Missing, run.Spread, texts.Count, IsReadOnly(body))
+        {
+            ValuesFrom = run.Variables.Where(v => !others.Contains(v.Name)).ToDictionary(v => v.Name, _ => column, StringComparer.OrdinalIgnoreCase),
+        };
     }
+
+    /// <summary>
+    /// The binds of the target's parameter (one per value of a spread list), each with the column its value comes from: a
+    /// text bind the script compares with no column follows it (R12 review, 2) – before A3 the target's column made it
+    /// national, whatever the script did with it.
+    /// </summary>
+    public IReadOnlyDictionary<string, ColumnInfo> ValuesFrom { get; init; } = new Dictionary<string, ColumnInfo>();
 
     /// <summary>Why the cell's value cannot be handed to a script; null if it can.</summary>
     public static string? Refusal(ColumnInfo column, object? value)

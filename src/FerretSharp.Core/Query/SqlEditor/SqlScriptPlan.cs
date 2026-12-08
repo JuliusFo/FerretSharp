@@ -88,11 +88,17 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
 
     /// <summary>
     /// The plan with the text binds of each statement national where they are compared with a national column
-    /// (<see cref="SqlBinds.FollowColumnsAsync"/>, review 3.76.0 structure, A3); a plan with a problem as it is.
+    /// (<see cref="SqlBinds.FollowColumnsAsync(QuerySpec, SqlStatementInfo, SchemaCache?, CancellationToken)"/>, review 3.76.0
+    /// structure, A3); a plan with a problem as it is.
     /// </summary>
-    public async Task<SqlScriptPlan> FollowColumnsAsync(SchemaCache? schema, CancellationToken cancellationToken)
+    public Task<SqlScriptPlan> FollowColumnsAsync(SchemaCache? schema, CancellationToken cancellationToken) =>
+        FollowColumnsAsync(schema, null, cancellationToken);
+
+    /// <param name="valuesFrom">The column a bind's value was taken from, for a bind compared with none (R12 review, 2).</param>
+    private async Task<SqlScriptPlan> FollowColumnsAsync(
+        SchemaCache? schema, IReadOnlyDictionary<string, ColumnInfo>? valuesFrom, CancellationToken cancellationToken)
     {
-        if (Problem is not null || schema is null)
+        if (Problem is not null || (schema is null && valuesFrom is null))
         {
             return this;
         }
@@ -100,7 +106,10 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
         var statements = new List<PlannedStatement>(Statements.Count);
         foreach (var statement in Statements)
         {
-            statements.Add(statement with { Query = await SqlBinds.FollowColumnsAsync(statement.Query, statement.Info, schema, cancellationToken) });
+            statements.Add(statement with
+            {
+                Query = await SqlBinds.FollowColumnsAsync(statement.Query, statement.Info, schema, valuesFrom, cancellationToken),
+            });
         }
 
         return this with { Statements = statements };
@@ -109,25 +118,27 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
     /// <summary>
     /// <see cref="FollowColumnsAsync(SchemaCache?, CancellationToken)"/> for a run: a plan that writes waits for the columns
     /// however long it takes – a text bound in the database character set stores "?" for what it lacks (R12 review, 1); one
-    /// that only reads waits up to <paramref name="limit"/> and then runs as typed, <c>TimedOut</c> says so. The schema
-    /// goes on reading the table, so the next run has its columns.
+    /// that only reads waits up to <paramref name="limit"/> and then runs as typed, <c>TimedOut</c> says so – only
+    /// <paramref name="valuesFrom"/> counts then. The schema goes on reading the table, so the next run has its columns.
     /// </summary>
-    public async Task<(SqlScriptPlan Plan, bool TimedOut)> FollowColumnsAsync(SchemaCache? schema, TimeSpan limit, CancellationToken cancellationToken)
+    /// <param name="valuesFrom">The column a bind's value was taken from, for a bind compared with none (R12 review, 2).</param>
+    public async Task<(SqlScriptPlan Plan, bool TimedOut)> FollowColumnsAsync(
+        SchemaCache? schema, IReadOnlyDictionary<string, ColumnInfo>? valuesFrom, TimeSpan limit, CancellationToken cancellationToken)
     {
         if (Statements.Any(s => s.Info.Writes))
         {
-            return (await FollowColumnsAsync(schema, cancellationToken), false);
+            return (await FollowColumnsAsync(schema, valuesFrom, cancellationToken), false);
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(limit);
         try
         {
-            return (await FollowColumnsAsync(schema, timeout.Token), false);
+            return (await FollowColumnsAsync(schema, valuesFrom, timeout.Token), false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return (this, true);
+            return (await FollowColumnsAsync(null, valuesFrom, cancellationToken), true);
         }
     }
 

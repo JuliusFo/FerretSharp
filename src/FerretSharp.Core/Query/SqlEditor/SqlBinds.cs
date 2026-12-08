@@ -131,12 +131,23 @@ public static class SqlBinds
     /// characters it lacks become "?" (review 3.31.0, A18). Review 3.76.0 structure, A3: this was a flag of the variable,
     /// set at four places and missing at two (B3). A bind compared with no known column stays as typed.
     /// </summary>
+    public static Task<QuerySpec> FollowColumnsAsync(
+        QuerySpec query, SqlStatementInfo info, SchemaCache? schema, CancellationToken cancellationToken) =>
+        FollowColumnsAsync(query, info, schema, null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="FollowColumnsAsync(QuerySpec, SqlStatementInfo, SchemaCache?, CancellationToken)"/>; a bind compared with no
+    /// known column follows the column its value was taken from, if <paramref name="valuesFrom"/> names one – a script started
+    /// from a cell of an NVARCHAR2 column, whose bind sits in <c>LIKE '%' || :p || '%'</c> (R12 review, 2).
+    /// </summary>
+    /// <param name="valuesFrom">The column each of these binds got its value from (any case); null for none.</param>
     public static async Task<QuerySpec> FollowColumnsAsync(
-        QuerySpec query, SqlStatementInfo info, SchemaCache? schema, CancellationToken cancellationToken)
+        QuerySpec query, SqlStatementInfo info, SchemaCache? schema, IReadOnlyDictionary<string, ColumnInfo>? valuesFrom,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(info);
-        if (schema is null || !query.Parameters.Any(IsText))
+        if ((schema is null && valuesFrom is null) || !query.Parameters.Any(IsText))
         {
             return query;
         }
@@ -146,7 +157,8 @@ public static class SqlBinds
         foreach (var parameter in query.Parameters)
         {
             parameters.Add(IsText(parameter)
-                           && await ColumnOfAsync(info, parameter.Name, schema, columns, cancellationToken) is { } column
+                           && ((schema is null ? null : await ColumnOfAsync(info, parameter.Name, schema, columns, cancellationToken))
+                               ?? ValueFrom(valuesFrom, parameter.Name)) is { } column
                            && OracleTypes.IsNational(column.DataType)
                 ? parameter with { Type = parameter.Type == OracleTypeHint.Char ? OracleTypeHint.NChar : OracleTypeHint.NVarchar2 }
                 : parameter);
@@ -154,6 +166,9 @@ public static class SqlBinds
 
         return query with { Parameters = parameters };
     }
+
+    private static ColumnInfo? ValueFrom(IReadOnlyDictionary<string, ColumnInfo>? valuesFrom, string bind) =>
+        valuesFrom?.FirstOrDefault(v => string.Equals(v.Key, bind, StringComparison.OrdinalIgnoreCase)).Value;
 
     private static bool IsText(QueryParameter parameter) => parameter is { Value: string, Type: OracleTypeHint.Varchar2 or OracleTypeHint.Char };
 

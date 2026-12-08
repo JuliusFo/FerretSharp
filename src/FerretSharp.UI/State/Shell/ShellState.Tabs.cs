@@ -318,7 +318,8 @@ public sealed partial class ShellState
     /// </summary>
     public SqlTab? OpenScriptRun(
         Guid workspaceId, Core.Scripts.ScriptRoot root, string path, Core.Scripts.ScriptDocument document,
-        IReadOnlyList<Core.Query.SqlVariable> variables, string? spread, bool run)
+        IReadOnlyList<Core.Query.SqlVariable> variables, string? spread, bool run,
+        IReadOnlyDictionary<string, Core.Schema.ColumnInfo>? valuesFrom = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(document);
@@ -347,6 +348,7 @@ public sealed partial class ShellState
                     .. variables.Where(n => !open.Variables.Any(v => string.Equals(v.Name, n.Name, StringComparison.OrdinalIgnoreCase))),
                 ];
                 open.RunOnOpen = run;
+                open.ValuesFrom = valuesFrom;
                 workspace.Activate(open);
                 Page = ShellPage.Explorer;
             });
@@ -362,6 +364,7 @@ public sealed partial class ShellState
                
                 FocusOnOpen = !run,
                 RunOnOpen = run,
+                ValuesFrom = valuesFrom,
             });
         }
 

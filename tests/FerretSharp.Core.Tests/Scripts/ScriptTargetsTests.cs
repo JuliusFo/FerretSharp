@@ -150,6 +150,8 @@ public sealed class ScriptTargetsTests
         Assert.Equal([header.Parameters[1]], run.Missing); // NULL needs no value
         Assert.False(run.Spread);
         Assert.True(run.ReadOnly);
+        Assert.Equal(["id"], run.ValuesFrom.Keys); // the cell's column, only for the target's bind (R12 review, 2)
+        Assert.Same(Number, run.ValuesFrom["ID"]);
     }
 
     [Fact]
@@ -164,6 +166,7 @@ public sealed class ScriptTargetsTests
         Assert.Equal([new SqlVariable("ids_1", SqlVariableType.Number, "2"), new SqlVariable("ids_2", SqlVariableType.Number, "1")], run.Variables);
         Assert.True(run.Spread);
         Assert.Equal(2, run.Values);
+        Assert.Equal(["ids_1", "ids_2"], run.ValuesFrom.Keys); // each spread bind
         // One value left: a plain bind, the text as the file has it (the tab stays linked).
         Assert.Equal("SELECT * FROM orders WHERE customer_id IN (:ids)", single.Text);
         Assert.Equal([new SqlVariable("ids", SqlVariableType.Number, "7")], single.Variables);

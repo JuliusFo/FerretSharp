@@ -794,7 +794,7 @@
     /// </summary>
     private async Task<SqlScriptPlan> NationalBindsAsync(SqlScriptPlan plan)
     {
-        var (followed, timedOut) = await plan.FollowColumnsAsync(Active.Schema, ColumnLookupLimit, CancellationToken.None);
+        var (followed, timedOut) = await plan.FollowColumnsAsync(Active.Schema, Tab.ValuesFrom, ColumnLookupLimit, CancellationToken.None);
         if (timedOut)
         {
             _notice = _notice is null ? SqlEditorText.SqlView_BindsAsTyped : $"{_notice} {SqlEditorText.SqlView_BindsAsTyped}";
