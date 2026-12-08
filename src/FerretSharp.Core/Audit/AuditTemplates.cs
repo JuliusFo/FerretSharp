@@ -264,8 +264,23 @@ public static class AuditTemplates
         }
 
         var written = template[spans[start].Start..(spans[end - 1].Start + spans[end - 1].Length)];
-        var text = string.Join("\n", written.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').Select(l => l.TrimEnd()));
+        var text = string.Join("\n", written.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').Select(TrimSpaceEnd));
         return [.. AuditPattern.Parse(text, start + 1, null, AllNames, errors)];
+    }
+
+    /// <summary>
+    /// <paramref name="line"/> without the white space at its end that is no line break: <see cref="string.TrimEnd()"/> took an
+    /// LS or FF that ends a line of a literal too (R12 review, 12).
+    /// </summary>
+    private static string TrimSpaceEnd(string line)
+    {
+        var end = line.Length;
+        while (end > 0 && char.IsWhiteSpace(line[end - 1]) && !DirectiveLines.IsLineBreak(line[end - 1]))
+        {
+            end--;
+        }
+
+        return line[..end];
     }
 
     /// <summary>A column name as SQL reads it at the start of <paramref name="text"/>: unquoted upper-cased, in <c>"…"</c> exactly; and what follows.</summary>

@@ -480,17 +480,18 @@ public sealed class AuditTemplateTests
 
     /// <summary>
     /// R12 review, 4: since A21 the trigger's lines were joined with LF again – an LS or FF in a literal of the trigger became a
-    /// line feed. They stay as written; an error after one still names the line the editor shows.
+    /// line feed. They stay as written, also at the end of a line (review, 12); an error after one still names the line the
+    /// editor shows.
     /// </summary>
     [Fact]
     public void Odd_line_breaks_in_the_trigger_stay_as_written()
     {
         const string head = "-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\n";
 
-        var sql = AuditTemplates.Parse(head + "BEGIN\n  x := 'a\u2028b\fc';\nEND;").TriggerFor(Kunde, KundeColumns).Sql;
+        var sql = AuditTemplates.Parse(head + "BEGIN\n  x := 'a\u2028b\fc\u2028\nd\f  \ne';\nEND;").TriggerFor(Kunde, KundeColumns).Sql;
         var error = Assert.Throws<AuditTemplateException>(() => AuditTemplates.Parse(head + "BEGIN\n  x := 'a\u2028b';\n  {end}\nEND;"));
 
-        Assert.Contains("'a\u2028b\fc'", sql, StringComparison.Ordinal);
+        Assert.Contains("'a\u2028b\fc\u2028\nd\f\ne'", sql, StringComparison.Ordinal);
         Assert.Equal(8, Assert.Single(error.Errors).Line);
     }
 
