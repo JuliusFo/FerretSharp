@@ -89,43 +89,27 @@ public sealed partial class AgentToolbox
             throw new AgentException($"At most {MaxBinds} parameters.");
         }
 
-        if (given.Keys.FirstOrDefault(k => parsed.Header.Parameters.All(p => !string.Equals(p.Name, k.TrimStart(':'), StringComparison.OrdinalIgnoreCase))) is { } unknown)
-        {
-            throw new AgentException($"The script has no parameter \"{unknown}\" (list_scripts names them).");
-        }
-
         var text = statements[0].Text.Trim().TrimEnd(';').TrimEnd();
-        var variables = new List<SqlVariable>();
-        foreach (var parameter in parsed.Header.Parameters)
+        if (ScriptRun.Prepare(text, parsed.Header.Parameters, given, null, out var problem) is not { } run)
         {
-            var values = given.FirstOrDefault(kv => string.Equals(kv.Key.TrimStart(':'), parameter.Name, StringComparison.OrdinalIgnoreCase)).Value;
-            if (values is null or { Count: 0 })
+            throw new AgentException(problem!.Refusal switch
             {
-                values = parameter.Type == SqlVariableType.Null ? [null] : throw new AgentException($"Give a value for the parameter \"{parameter.Name}\" (null for NULL).");
-            }
-            if (values.Count > 1 && !parameter.List)
-            {
-                throw new AgentException($"The parameter \"{parameter.Name}\" takes one value.");
-            }
-
-            if (values.Count > 1)
-            {
-                var others = parsed.Header.Parameters.Where(p => p != parameter).Select(p => p.Name);
-                var list = SqlBindLists.Expand(text, parameter.Name, values.Count, out var refusal, others)
-                           ?? throw new AgentException($"The parameter \"{parameter.Name}\" cannot take {values.Count} values: {refusal}");
-                text = list.Text;
-                variables.AddRange(list.Names.Select((name, i) => new SqlVariable(name, values[i] is null ? SqlVariableType.Null : parameter.Type, values[i] ?? "")));
-            }
-            else
-            {
-                variables.Add(new SqlVariable(parameter.Name, values[0] is null ? SqlVariableType.Null : parameter.Type, values[0] ?? ""));
-            }
+                ScriptRunRefusal.UnknownParameter => $"The script has no parameter \"{problem.Parameter}\" (list_scripts names them).",
+                ScriptRunRefusal.OneValueOnly => $"The parameter \"{problem.Parameter}\" takes one value.",
+                _ => $"The parameter \"{problem.Parameter}\" cannot take {given.First(kv => Same(kv.Key.TrimStart(':'), problem.Parameter)).Value.Count} values: {problem.Detail}",
+            });
         }
 
+        if (run.Missing.Count > 0)
+        {
+            throw new AgentException($"Give a value for the parameter \"{run.Missing[0].Name}\" (null for NULL).");
+        }
+
+        var info = SqlScript.Analyze(run.Text);
         QuerySpec query;
         try
         {
-            query = SqlBinds.Bind(text, SqlScript.Analyze(text).Binds, variables);
+            query = SqlBinds.Bind(run.Text, info.Binds, run.Variables);
         }
         catch (SqlBindException ex)
         {
@@ -133,7 +117,7 @@ public sealed partial class AgentToolbox
         }
 
         // Text compared with an NVARCHAR2/NCHAR column binds nationally, as in the editor (review 3.76.0 structure, A3, B3).
-        query = await SqlBinds.FollowColumnsAsync(query, SqlScript.Analyze(text), schema, cancellationToken);
+        query = await SqlBinds.FollowColumnsAsync(query, info, schema, cancellationToken);
 
         limit = Math.Clamp(limit, 1, MaxRows);
         await RefuseWhereLinksAsync(schema, rows, c.Profile, "run_script", cancellationToken);
