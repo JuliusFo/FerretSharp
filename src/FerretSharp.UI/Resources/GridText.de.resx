@@ -1593,6 +1593,9 @@
   <data name="Trail_Closed" xml:space="preserve">
     <value>{0} – nicht mehr offen</value>
   </data>
+  <data name="Marks_NotLoaded" xml:space="preserve">
+    <value>Keine der markierten Zeilen ist mehr geladen, deshalb lässt sich nicht prüfen, ob es noch die markierten Zeilen sind. Nichts wurde gesetzt oder kopiert – zu ihnen zurückscrollen und erneut versuchen.</value>
+  </data>
   <data name="Marks_Shifted" xml:space="preserve">
     <value>Der markierte Bereich passt nicht mehr: In der Datenbank kamen Zeilen hinzu oder fielen weg, seit die sichtbaren Zeilen gelesen wurden. Nichts wurde gesetzt oder kopiert – neu laden und erneut markieren.</value>
   </data>

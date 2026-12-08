@@ -80,11 +80,11 @@ public static class CellCopies
         }
 
         var missing = Missing(grid.RowAt, marks.FromRow, marks.ToRow);
-        void Shifted() => shell.Notify(GridText.Marks_Shifted);
+        void Refused(string why) => shell.Notify(why);
         IReadOnlyList<RowData>? rows;
         if (missing == 0)
         {
-            rows = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Shifted, CancellationToken.None);
+            rows = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, CancellationToken.None);
         }
         else
         {
@@ -98,7 +98,7 @@ public static class CellCopies
                 TextFormat.Format(ShellText.Status_CopyValuesLabel, label), missing, TextFormat.Format(ShellText.Status_CopyValuesTitle, label), grid.WorkspaceId,
                 async (progress, token) =>
                 {
-                    var found = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Shifted, token, progress);
+                    var found = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, token, progress);
                     token.ThrowIfCancellationRequested(); // a cancelled read says null, like a failed one
                     return found;
                 });
@@ -161,16 +161,27 @@ public static class CellCopies
     /// A gap is read in a new query, by position: rows committed or deleted since the loaded ones were read shift it, and a
     /// value would go to rows behind the range while marked ones stay as they were (review 3.75.0 write path, A7). So each
     /// read takes the row before the gap and a loaded row after it along; both must be the rows the range has there, or
-    /// the range is refused (<paramref name="shifted"/>, null).
+    /// the range is refused (<paramref name="refused"/>, null). The reads join each other, so one loaded row in or next to
+    /// the range checks them all; a range with none – marked, then scrolled far away until its blocks were dropped – would
+    /// go unchecked and is refused (code review R11 #4), unless it is every row (<paramref name="all"/>).
     /// </remarks>
     /// <param name="rowAt">A loaded row by grid index; null if its block is not loaded.</param>
     /// <param name="read">Reads rows from a grid index on (start, count); null if the read failed or was cancelled.</param>
-    /// <param name="shifted">Called when a gap no longer lines up with the rows around it (then null).</param>
+    /// <param name="refused">
+    /// Called with the notice when a gap no longer lines up with the rows around it or nothing loaded can check it (then null).
+    /// </param>
+    /// <param name="all">The range is every row of the result (whole columns): there is nothing it could shift onto.</param>
     /// <param name="progress">Rows read so far (not those already loaded).</param>
     internal static async Task<IReadOnlyList<RowData>?> RowsAsync(
         Func<int, RowData?> rowAt, Func<int, int, CancellationToken, Task<IReadOnlyList<RowData>?>> read, int from, int to,
-        Action shifted, CancellationToken cancellationToken, IProgress<long>? progress = null)
+        Action<string> refused, CancellationToken cancellationToken, IProgress<long>? progress = null, bool all = false)
     {
+        if (!all && Missing(rowAt, from, to) == to - from + 1 && (from == 0 || rowAt(from - 1) is null) && rowAt(to + 1) is null)
+        {
+            refused(GridText.Marks_NotLoaded);
+            return null;
+        }
+
         long readSoFar = 0;
         var rows = new List<RowData>(to - from + 1);
         for (var i = from; i <= to;)
@@ -202,7 +213,7 @@ public static class CellCopies
             {
                 if (block.Count == 0 || !SameRow(block[0], before))
                 {
-                    shifted();
+                    refused(GridText.Marks_Shifted);
                     return null;
                 }
 
@@ -213,7 +224,7 @@ public static class CellCopies
             {
                 if (block.Count <= count || !SameRow(block[count], after))
                 {
-                    shifted();
+                    refused(GridText.Marks_Shifted);
                     return null;
                 }
 

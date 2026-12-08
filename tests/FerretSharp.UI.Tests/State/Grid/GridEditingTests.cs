@@ -327,6 +327,21 @@ public sealed class GridEditingTests
         Assert.False(_grid.Changes!.HasChanges);
     }
 
+    /// <summary>Code review R11 #4: nothing loaded in or next to the marked range could check the read – it gets nothing.</summary>
+    [Fact]
+    public async Task Marked_cells_with_nothing_loaded_in_or_next_to_them_get_nothing()
+    {
+        _grid.Rows[0] = Row(1, "Peter");
+        _grid.Database[5] = Row(6, "Neu");
+        _grid.Database[6] = Row(7, "Alt");
+
+        var result = await Editing.FillAsync(new GridMarks(5, 6, ["c2"], false), CellFill.Value("X"));
+
+        Assert.Equal(GridText.Marks_NotLoaded, result.Error);
+        Assert.Empty(_grid.Reads);
+        Assert.False(_grid.Changes!.HasChanges);
+    }
+
     [Fact]
     public async Task Only_changed_rows_still_at_their_index_are_drawn_and_looked_up()
     {

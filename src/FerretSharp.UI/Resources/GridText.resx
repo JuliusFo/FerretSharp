@@ -2020,6 +2020,10 @@
     <value>{0} – no longer open</value>
     <comment>Tooltip of a link of the FK jump trail that leads nowhere: its tab was closed, or replaced on a place outside the trail (WP-90, review); {0} = table with its filters</comment>
   </data>
+  <data name="Marks_NotLoaded" xml:space="preserve">
+    <value>None of the marked rows is loaded any more, so it can’t be checked that they are still the rows you marked. Nothing was set or copied – scroll back to them and try again.</value>
+    <comment>Notice when a marked range and the rows next to it are no longer loaded (code review R11 #4)</comment>
+  </data>
   <data name="Marks_Shifted" xml:space="preserve">
     <value>The marked range no longer lines up: rows were added or removed in the database since the visible rows were read. Nothing was set or copied – reload and mark again.</value>
     <comment>Notice when rows of a marked range read again do not join the loaded rows (review 3.75.0 write path, A7)</comment>

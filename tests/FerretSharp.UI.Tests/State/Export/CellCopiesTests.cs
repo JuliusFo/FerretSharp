@@ -135,9 +135,12 @@ public sealed class CellCopiesTests
     [Fact]
     public async Task A_long_gap_is_read_in_parts()
     {
+        Load(CellCopies.ReadSize + 10, CellCopies.ReadSize + 10); // the row after the range, loaded: it checks the reads (R11 #4)
+
         await CopyAsync(Grid(), new GridMarks(0, CellCopies.ReadSize + 9, ["c0"], false), MarksCopy.Cells);
 
-        Assert.Equal([(0, CellCopies.ReadSize), (CellCopies.ReadSize - 1, 11)], _reads); // the second part checks where the first ended
+        // The second part checks where the first ended, and joins the loaded row after the range.
+        Assert.Equal([(0, CellCopies.ReadSize), (CellCopies.ReadSize - 1, 12)], _reads);
         Assert.Equal(CellCopies.ReadSize + 10, _copied.Single().Split("\r\n").Length);
     }
 
@@ -166,9 +169,27 @@ public sealed class CellCopiesTests
     [Fact]
     public async Task A_read_that_ends_early_ends_the_range_there()
     {
-        await CopyAsync(Grid(rowsInDatabase: 3), new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
+        Load(0, 0);
 
-        Assert.Equal(["0\r\n1\r\n2"], _copied);
+        await CopyAsync(Grid(rowsInDatabase: 3), new GridMarks(1, 9, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Equal(["1\r\n2"], _copied);
+    }
+
+    /// <summary>
+    /// Code review R11 #4: the marked range and the rows next to it are no longer loaded (marked, then scrolled far away).
+    /// Nothing loaded could check the reads – rows committed in front meanwhile would put other rows in its place.
+    /// </summary>
+    [Fact]
+    public async Task A_range_with_nothing_loaded_in_or_next_to_it_copies_nothing()
+    {
+        Load(500, 600);
+
+        await CopyAsync(Grid(added: 5), new GridMarks(10, 20, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Empty(_copied);
+        Assert.Empty(_reads);
+        Assert.Equal(GridText.Marks_NotLoaded, _shell.Notice?.Text);
     }
 
     /// <summary>
@@ -178,6 +199,7 @@ public sealed class CellCopiesTests
     [Fact]
     public async Task Rows_not_loaded_are_read_in_the_background_and_cancelling_copies_nothing()
     {
+        Load(10, 10); // the row after the range: it checks the read (code review R11 #4)
         long? total = null;
         var grid = Grid() with
         {
