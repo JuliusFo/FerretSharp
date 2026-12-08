@@ -617,6 +617,78 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
     }
 
+    /// <summary>
+    /// R11 A13: one problem for all workspaces – a commit of another workspace that ran into a problem meanwhile replaced the
+    /// one waiting, and the first commit never went on. Each workspace keeps its problem; the dialog shows one at a time.
+    /// </summary>
+    [Fact]
+    public async Task A_problem_of_another_workspace_waits_behind_the_one_shown_and_both_commits_go_on()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var (first, firstTab) = AddTab(test);
+        var (second, secondTab) = AddTab(dev);
+        firstTab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        secondTab.Changes!.SetValue(Row(2, "Lang"), 1, "Kurz");
+        var (firstEditor, secondEditor) = (await EditorAsync(test), await EditorAsync(dev));
+        firstEditor.FailFlush = operations => Locked(operations[0]);
+        secondEditor.FailFlush = operations => Locked(operations[0]);
+        var commits = 0;
+        _app.OnCommit = () =>
+        {
+            Interlocked.Increment(ref commits);
+            return Task.CompletedTask;
+        };
+
+        Assert.False(await _app.Editing.CommitAsync(first));
+        Assert.False(await _app.Editing.CommitAsync(second));
+
+        Assert.Same(firstTab, _app.Editing.Problem?.Tab);
+        firstEditor.FailFlush = null;
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+        Assert.Same(secondTab, _app.Editing.Problem?.Tab);
+        secondEditor.FailFlush = null;
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+
+        Assert.Null(_app.Editing.Problem);
+        Assert.Equal(2, commits);
+        Assert.Equal((0, 0, 0, 0), (firstTab.Changes.PendingCount, firstTab.Changes.FlushedCount, secondTab.Changes.PendingCount, secondTab.Changes.FlushedCount));
+    }
+
+    /// <summary>
+    /// R11 A13: a write that hung while its session was given up ended later on the old session. Done, it marked the
+    /// changes as written – a commit on the new session would have said "committed" without them; failed, its problem
+    /// asked about a session that is gone. Neither applies to the new session.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_write_that_ends_after_its_session_was_given_up_leaves_the_changes_pending(bool fails)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldFlush = () =>
+        {
+            reached.SetResult();
+            return held.Task;
+        };
+        editor.FailFlush = fails ? operations => Locked(operations[0]) : null;
+
+        var hanging = _app.Editing.FlushAsync(workspace);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace);
+        editor.HoldFlush = null;
+        held.SetResult();
+
+        Assert.False(await hanging);
+        Assert.Null(_app.Editing.Problem);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
     /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>
     [Fact]
     public async Task A_row_redone_and_edited_again_does_not_block_the_redo_of_another_write()

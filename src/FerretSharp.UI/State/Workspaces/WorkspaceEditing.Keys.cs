@@ -53,8 +53,37 @@ public sealed partial class WorkspaceEditing
     /// <summary>Per workspace: the rows whose changed key the user chose to write anyway, with the values confirmed.</summary>
     private readonly Dictionary<Guid, Dictionary<Guid, IReadOnlyDictionary<int, object?>>> _keysConfirmed = [];
 
-    /// <summary>Asked before a write of changed primary keys; null while nothing waits for an answer.</summary>
-    public KeyChangeQuestion? KeyQuestion { get; private set; }
+    /// <summary>Per workspace the question its write waits for, oldest first (R11 A13, like <see cref="Problem"/>).</summary>
+    private readonly List<KeyChangeQuestion> _keyQuestions = [];
+
+    /// <summary>Asked before a write of changed primary keys: the oldest of all workspaces; null while nothing waits for an answer.</summary>
+    public KeyChangeQuestion? KeyQuestion
+    {
+        get
+        {
+            lock (_keyQuestions)
+            {
+                return _keyQuestions.FirstOrDefault();
+            }
+        }
+    }
+
+    private void SetKeyQuestion(KeyChangeQuestion question)
+    {
+        lock (_keyQuestions)
+        {
+            _keyQuestions.RemoveAll(q => q.WorkspaceId == question.WorkspaceId);
+            _keyQuestions.Add(question);
+        }
+    }
+
+    private void DropKeyQuestion(Predicate<KeyChangeQuestion> which)
+    {
+        lock (_keyQuestions)
+        {
+            _keyQuestions.RemoveAll(which);
+        }
+    }
 
     /// <summary>
     /// The user answered <see cref="KeyQuestion"/>: "write anyway" goes on with the write (and the commit or redo it was part of),
@@ -67,7 +96,7 @@ public sealed partial class WorkspaceEditing
             return;
         }
 
-        KeyQuestion = null;
+        DropKeyQuestion(q => ReferenceEquals(q, question));
         shell.NotifyChanged();
         var workspace = shell.FindWorkspace(question.WorkspaceId);
         if (workspace is null || !write)
