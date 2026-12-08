@@ -173,69 +173,49 @@ public sealed partial class WorkspaceLifecycle
         }
 
         var table = diff.Table;
-        DbResult<RestoreRead> read;
-        shell.NotifyChanged(); // the diff tab offers "Abbrechen" while the rows are read
-        try
-        {
-            read = await shell.RunDbAsync(logger, scope.Active, async () =>
+        var imported = await ImportPendingAsync(
+            workspaceId,
+            limit: null, // the diff tab offers "Abbrechen" while the rows are read
+            read: async _ =>
             {
-                var now = await scope.Workspaces.GetDataAsync(workspaceId, token);
-                return await DataRestore.ReadAsync(scope.Active.Reads.AsOf(state.Scn), now, table, rows, token);
-            }, token);
-        }
-        finally
-        {
-            diffTab.EndRestore();
-            shell.NotifyChanged();
-        }
+                shell.NotifyChanged();
+                try
+                {
+                    return await shell.RunDbAsync(logger, scope.Active, async () =>
+                    {
+                        var now = await scope.Workspaces.GetDataAsync(workspaceId, token);
+                        return await DataRestore.ReadAsync(scope.Active.Reads.AsOf(state.Scn), now, table, rows, token);
+                    }, token);
+                }
+                finally
+                {
+                    diffTab.EndRestore();
+                    shell.NotifyChanged();
+                }
+            },
+            cancelled: _ => { },
+            explained: read =>
+            {
+                if (read.Error is not { } error || read.IsRefusal
+                    || DataDiffErrors.Explain(error, table.Table.Ref, state.StartedAt, timeTravel: true) is not { } explained)
+                {
+                    return false;
+                }
 
-        if (read.Cancelled)
+                shell.Notify(explained);
+                return true;
+            },
+            // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (review of WP-78).
+            refusal: _ => RestoreUnavailable(workspaceId, diff, rows),
+            refuse: why => shell.Notify(why),
+            openTab: _ => (schema.Find(table.Table.Ref) ?? ShellState.OpenedByName(table.Table.Ref, schema)) is { } summary ? OpenRestoreTab(workspaceId, summary) : null,
+            details: _ => table,
+            apply: (tracker, found) => tracker.Restore(found.Rows));
+        if (imported is not var (found, result))
         {
             return;
         }
 
-        if (read.Error is { } error && !read.IsRefusal && DataDiffErrors.Explain(error, table.Table.Ref, state.StartedAt, timeTravel: true) is { } explained)
-        {
-            shell.Notify(explained);
-            return;
-        }
-
-        if (!shell.ShowFailure(read) || read.Value is not { } found)
-        {
-            return;
-        }
-
-        // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (review of WP-78).
-        if (RestoreUnavailable(workspaceId, diff, rows) is { } nowWhy)
-        {
-            shell.Notify(nowWhy);
-            return;
-        }
-
-        if ((schema.Find(table.Table.Ref) ?? ShellState.OpenedByName(table.Table.Ref, schema)) is not { } summary
-            || OpenRestoreTab(workspaceId, summary) is not { } tab)
-        {
-            return;
-        }
-
-        if (tab.TrackerFor(table, Editing.GateOf(workspaceId)) is not { } tracker)
-        {
-            shell.Notify(ShellText.Restore_StructureChanged);
-            return;
-        }
-
-        RestoreResult result;
-        try
-        {
-            result = tracker.Restore(found.Rows);
-        }
-        catch (RefusedException ex)
-        {
-            shell.Notify(ex.Message);
-            return;
-        }
-
-        shell.RequestTabCommand(tab, TabCommand.Reload); // the grid lays the pending changes over its rows, new ones on top
         shell.NotifyChanged();
         var skipped = new List<string>();
         if (result.AlreadyChanged > 0)
