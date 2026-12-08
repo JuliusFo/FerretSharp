@@ -9,7 +9,7 @@ paths:
 UI-Konzept und Tastenkürzel: `docs/architecture.md` 2–3. Zustand, Dienste und Statements: `ui-state.md`; Grid, Monaco und CSS haben eigene Regeln (`ui-grid.md`, `ui-monaco.md`, `ui-css.md`), der WPF-Host `app-host.md`, Tests `tests.md`.
 
 ## Ordner (R6b)
-- Komponenten liegen nach Bereich in `Components/` (Common, Shell, Connections, Schema, PlSql, Grid, Filter, Sql, Ddl, Pages); der Ordner ist der Namespace, ein neuer Ordner kommt in die Wurzel-`_Imports.razor`. Die `.cs`-Helfer dort (`FerretComponent`, `Fmt`, `Icons`, `DetailViewBase`, `DiagramStyle`) behalten `FerretSharp.UI.Components`.
+- Komponenten liegen nach Bereich in `Components/` (Common, Shell, Connections, Schema, PlSql, Grid, Filter, Sql, Ddl, Pages); der Ordner ist der Namespace, ein neuer Ordner kommt in die Wurzel-`_Imports.razor`. Die `.cs`-Helfer dort (`FerretComponent`, `GridBase`, `Fmt`, `Icons`, `DetailViewBase`, `DiagramStyle`) behalten `FerretSharp.UI.Components`.
 
 ## Ausnahmen und Lebensdauer
 - JSInvokable-Methoden werfen keine Ausnahmen an JS zurück (Blazor lässt die Task unbeobachtet → `[ERR]` im Log), sondern melden Fehler im Ergebnis (`GridPage.Failed`) oder laufen über `GuardAsync`.
