@@ -90,8 +90,8 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         LastFlush = options;
         if (ReadOnly && operations.Count > 0)
         {
-            // The session refuses to begin a writing transaction (or to write in the read-only one).
-            return Task.FromException<FlushResult>(new RefusedException(OracleText.ConnectionReadOnly));
+            // As OracleDataEditor refuses it (R11 C8).
+            return Task.FromException<FlushResult>(new RefusedException(OracleText.WorkspaceReadOnly));
         }
 
         if (FailFlush?.Invoke(operations) is { } failure)

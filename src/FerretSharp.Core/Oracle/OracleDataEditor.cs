@@ -54,6 +54,12 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
     private async Task<FlushResult> FlushCoreAsync(
         TableDetails table, IReadOnlyList<PendingOperation> operations, FlushOptions options, CancellationToken cancellationToken)
     {
+        if (session.Transaction.Mode == TransactionMode.ReadOnly)
+        {
+            // As the copy and the statements do (R11 C8): the session would refuse the savepoint, saying less.
+            throw new RefusedException(OracleText.WorkspaceReadOnly);
+        }
+
         var redone = options.RedoOf is { } redoOf ? CheckRedo(redoOf, WriteActionKind.Grid) : null;
         await BeginIfNeededAsync(cancellationToken);
         var savepoint = NextSavepoint("FS_FLUSH_");
