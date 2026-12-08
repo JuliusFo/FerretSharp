@@ -111,19 +111,13 @@ public sealed class StatementRunner(
         var scope = hub.ScopeOfWorkspace(tab.WorkspaceId);
         var at = DateTimeOffset.Now;
 
-        // A write, commit or rollback of the workspace is running (review 3.40.0, A1): the statement would wait for the
-        // editor and land in the commit unseen, or right after the rollback.
-        if (editing.IsBusy(tab.WorkspaceId))
+        var (begun, refusal) = Begin(tab.WorkspaceId, WorkKind.Statement, at);
+        if (begun is not { } run)
         {
-            return new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(GridText.Editing_Busy), Refused = true };
+            return refusal!;
         }
 
-        if (editing.RefusedByExport(tab.WorkspaceId) is { } exporting)
-        {
-            return new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(exporting), Refused = true };
-        }
-
-        using var running = editing.StatementRunning(tab.WorkspaceId);
+        using var running = run;
         var written = await shell.RunDbAsync(logger, scope.Active, async () =>
             await scope.Workspaces.ExecuteAsync(tab.WorkspaceId, statement, cancellationToken), cancellationToken);
         if (written.Value is not { } action)
@@ -151,17 +145,13 @@ public sealed class StatementRunner(
         ArgumentNullException.ThrowIfNull(tab);
         var scope = hub.ScopeOfWorkspace(tab.WorkspaceId);
         var at = DateTimeOffset.Now;
-        if (editing.IsBusy(tab.WorkspaceId))
+        var (begun, refusal) = Begin(tab.WorkspaceId, WorkKind.Statement, at);
+        if (begun is not { } block)
         {
-            return new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(GridText.Editing_Busy), Refused = true };
+            return refusal!;
         }
 
-        if (editing.RefusedByExport(tab.WorkspaceId) is { } exporting)
-        {
-            return new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(exporting), Refused = true };
-        }
-
-        using var running = editing.StatementRunning(tab.WorkspaceId);
+        using var running = block;
         var ran = await shell.RunDbAsync(logger, scope.Active, async () =>
             await scope.Workspaces.ExecutePlSqlAsync(tab.WorkspaceId, statement, cancellationToken), cancellationToken);
         // Ended through dynamic SQL: grid writes are no longer tracked (review WP-94, 1).
@@ -199,6 +189,16 @@ public sealed class StatementRunner(
     {
         var scope = hub.ScopeOfWorkspace(workspaceId);
         var at = DateTimeOffset.Now;
+
+        // DDL holds the session like a write (review 3.76.0 structure, B13): the leave dialog, the auto-reconnect and the stuck
+        // check see it, and a commit is refused instead of waiting behind it.
+        var (begun, refusal) = Begin(workspaceId, WorkKind.Ddl, at);
+        if (begun is not { } ddl)
+        {
+            return refusal!;
+        }
+
+        using var running = ddl;
         var ran = await shell.RunDbAsync(logger, scope.Active, async () =>
         {
             // The schema shown from the cache (WP-47): DDL builds on it and waits for its check against the database
@@ -220,6 +220,16 @@ public sealed class StatementRunner(
 
         var logged = await LogAsync(scope, log, at, DateTimeOffset.Now - at, ddl: true);
         return new StatementOutcome(at, DateTimeOffset.Now - at) { SchemaChanged = true, History = logged };
+    }
+
+    /// <summary>
+    /// Starts the statement's work on the workspace's session, or the refusal to show – what may run beside what decides
+    /// <see cref="WorkspaceEditing.TryBegin"/> (review 3.76.0 structure, A7).
+    /// </summary>
+    private (WriteRun? Run, StatementOutcome? Refusal) Begin(Guid workspaceId, WorkKind kind, DateTimeOffset at)
+    {
+        var (run, refused) = editing.TryBegin(workspaceId, kind);
+        return run is not null ? (run, null) : (null, new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(refused!), Refused = true });
     }
 
     /// <summary>

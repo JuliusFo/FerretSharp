@@ -45,9 +45,6 @@ public sealed record KeyChangeQuestion(
 /// <summary>Changed primary keys: count the rows still pointing to the old keys before writing (ADR 0007 addendum).</summary>
 public sealed partial class WorkspaceEditing
 {
-    /// <summary>Per workspace: the rows whose changed key the user chose to write anyway, with the values confirmed.</summary>
-    private readonly Dictionary<Guid, Dictionary<Guid, IReadOnlyDictionary<int, object?>>> _keysConfirmed = [];
-
     /// <summary>
     /// Asked before a write of changed primary keys (<see cref="Halt"/>); null while nothing waits for an answer or a write
     /// problem comes first.
@@ -85,7 +82,8 @@ public sealed partial class WorkspaceEditing
     /// such changes were confirmed, or every relationship into the changed columns counted no rows. Counts on the workspace's
     /// session, in its transaction – what was written there already counts.
     /// </summary>
-    private async Task<KeyChangeQuestion?> KeyQuestionAsync(WorkspaceTabs workspace, TableTab tab, IReadOnlyList<PendingOperation> operations, WriteAttempt attempt)
+    private async Task<KeyChangeQuestion?> KeyQuestionAsync(
+        WorkspaceTabs workspace, TableTab tab, IReadOnlyList<PendingOperation> operations, WriteAttempt attempt, WriteRun run)
     {
         var id = workspace.WorkspaceId;
         var table = tab.Changes!.Table;
@@ -104,7 +102,7 @@ public sealed partial class WorkspaceEditing
         var references = new List<KeyReference>();
         if (jumps.Count > 0)
         {
-            await CountReferencesAsync(id, schema!, active, jumps, references);
+            await CountReferencesAsync(id, schema!, active, jumps, references, run);
         }
 
         return references.Count == 0 && gap is null
@@ -118,11 +116,13 @@ public sealed partial class WorkspaceEditing
 
     /// <summary>Counts the rows behind each jump into <paramref name="references"/>, leaving out those counted 0.</summary>
     private async Task CountReferencesAsync(
-        Guid id, SchemaCache schema, ActiveConnection active, IReadOnlyList<FkJump> jumps, List<KeyReference> references)
+        Guid id, SchemaCache schema, ActiveConnection active, IReadOnlyList<FkJump> jumps, List<KeyReference> references, WriteRun run)
     {
         var data = await WorkspacesOf(id).GetDataAsync(id, CancellationToken.None);
-        var writes = RunningOn(id).Where(w => !w.Statement).ToList();
-        SetCounting(writes, true);
+
+        // Counting may take the budget without counting as stuck, but no longer (review of `small-pk-edit`, 4 and 12: "give up
+        // the session" came after 5 s, then never); afterwards the stuck clock starts anew.
+        run.Budget(KeyCountBudget);
         try
         {
             // One budget for all relationships (review of `small-pk-edit`, 4): unindexed columns over the VPN, one after the
@@ -142,7 +142,7 @@ public sealed partial class WorkspaceEditing
         }
         finally
         {
-            SetCounting(writes, false);
+            run.Budget(TimeSpan.Zero);
         }
     }
 
@@ -179,24 +179,7 @@ public sealed partial class WorkspaceEditing
     /// <summary>How long counting the rows behind changed keys may take in all, before writing (the user's decision).</summary>
     public static readonly TimeSpan KeyCountBudget = TimeSpan.FromSeconds(10);
 
-    /// <summary>
-    /// The write counts the rows behind changed keys: it may take <see cref="KeyCountBudget"/> without counting as stuck, but no
-    /// longer (review of `small-pk-edit`, 4 and 12: "give up the session" came after 5 s, then never). Afterwards its stuck clock
-    /// starts anew.
-    /// </summary>
-    private void SetCounting(IReadOnlyList<Work> writes, bool counting)
-    {
-        var started = _time.GetUtcNow() + (counting ? KeyCountBudget : TimeSpan.Zero);
-        foreach (var work in writes)
-        {
-            work.Started = started;
-        }
-
-        shell.NotifyChanged();
-    }
-
-    private Dictionary<Guid, IReadOnlyDictionary<int, object?>> KeysConfirmed(Guid workspaceId) =>
-        _keysConfirmed.TryGetValue(workspaceId, out var set) ? set : _keysConfirmed[workspaceId] = [];
+    private Dictionary<Guid, IReadOnlyDictionary<int, object?>> KeysConfirmed(Guid workspaceId) => WritesOf(workspaceId).KeysConfirmed;
 
     /// <summary>
     /// The user chose to write exactly these values of the row anyway. A confirmation that outlived its write (the commit was

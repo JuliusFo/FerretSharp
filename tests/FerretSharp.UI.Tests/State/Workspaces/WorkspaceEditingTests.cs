@@ -417,7 +417,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
 
-        var statement = _app.Editing.StatementRunning(workspace.WorkspaceId);
+        var statement = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Statement).Run!;
         Assert.True(_app.Editing.HoldsSession(workspace.WorkspaceId));
         Assert.False(_app.Editing.IsBusy(workspace.WorkspaceId)); // the grid may still edit
         Assert.False(_app.Editing.IsStuck(workspace.WorkspaceId));
@@ -429,7 +429,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(_app.Editing.IsStatementRunning(workspace.WorkspaceId));
 
         // The old statement ends late: it does not touch what runs on the new session.
-        var next = _app.Editing.StatementRunning(workspace.WorkspaceId);
+        var next = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Statement).Run!;
         statement.Dispose();
         Assert.True(_app.Editing.IsStatementRunning(workspace.WorkspaceId));
         next.Dispose();
@@ -822,6 +822,69 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(await hanging);
         Assert.Null(_app.Editing.Problem);
         Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
+    /// <summary>
+    /// Review 3.76.0 structure, B10: a redo that hung while its session was given up put its write back into the history – of
+    /// the new session, which never wrote it. ↷ offered it again on a transaction that does not hold it.
+    /// </summary>
+    [Fact]
+    public async Task A_redo_that_ends_after_its_session_was_given_up_leaves_nothing_in_the_new_history()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        var undone = Assert.Single(_app.Editing.SummaryOf(workspace).Undone);
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldFlush = () =>
+        {
+            reached.SetResult();
+            return held.Task;
+        };
+
+        var hanging = _app.Editing.RedoGridAsync(workspace, undone.Id);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace);
+        editor.HoldFlush = null;
+        held.SetResult();
+
+        Assert.False(await hanging);
+        Assert.Null(_app.Editing.History.Undone(workspace.WorkspaceId, undone.Id));
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
+    /// <summary>
+    /// Review 3.76.0 structure, B11: a commit that hung while its session was given up and came back after all cleared every
+    /// tab's changes – also those edited on the new session. It says the commit went through and clears nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_commit_that_comes_back_after_its_session_was_given_up_clears_nothing_edited_since()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _app.OnCommit = () =>
+        {
+            reached.SetResult();
+            return held.Task;
+        };
+
+        var hanging = _app.Editing.CommitAsync(workspace);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace); // the written change is pending again
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz"); // edited on the new session
+        held.SetResult();
+
+        Assert.False(await hanging);
+        Assert.Equal((2, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_CommitAfterReset, _app.Shell.Notice?.Text);
     }
 
     /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>

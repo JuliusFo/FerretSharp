@@ -187,7 +187,7 @@ public sealed class AutoReconnectTests : IAsyncDisposable
     {
         await SwitchOnAsync();
         var test = await _app.OpenAsync(TestApp.Profile("Test"));
-        var running = _app.Editing.StatementRunning(test.Workspaces.Active!.Id);
+        var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
         var before = _app.OpenAttempts;
 
         await LoseAsync(test);
@@ -211,7 +211,7 @@ public sealed class AutoReconnectTests : IAsyncDisposable
     {
         await SwitchOnAsync();
         var test = await _app.OpenAsync(TestApp.Profile("Test"));
-        var running = _app.Editing.StatementRunning(test.Workspaces.Active!.Id);
+        var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
         var before = _app.OpenAttempts;
         await LoseAsync(test);
         Assert.Equal(ReconnectPhase.Holding, _reconnect.RunOf(test)?.Phase);
@@ -230,7 +230,7 @@ public sealed class AutoReconnectTests : IAsyncDisposable
     {
         await SwitchOnAsync();
         var test = await _app.OpenAsync(TestApp.Profile("Test"));
-        using var running = _app.Editing.StatementRunning(test.Workspaces.Active!.Id);
+        using var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
         await LoseAsync(test);
 
         _app.Lifecycle.Reconnect(test.Profile!);
