@@ -231,7 +231,6 @@ public class KeyChangeTests
         // A key that is not enforced does not find the rows (ROWID does): changing it changes no row's identity.
         var notEnforced = Kunden with { PrimaryKeyEnforced = false };
         Assert.False(DmlBuilder.ChangesKey(notEnforced, [0]));
-        Assert.DoesNotContain("RETURNING", DmlBuilder.Update(notEnforced, new RowKey.RowId("AAA"), new Dictionary<int, object?> { [0] = 7m }).Sql);
     }
 
     // ---------- references ----------

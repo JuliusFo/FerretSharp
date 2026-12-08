@@ -71,6 +71,9 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
                 "CREATE TABLE ED_HIDDEN (MANDANT CHAR(3), NR NUMBER(10), TXT VARCHAR2(10), CONSTRAINT PK_ED_HIDDEN PRIMARY KEY (MANDANT, NR)) SEGMENT CREATION IMMEDIATE",
                 "INSERT INTO ED_HIDDEN VALUES ('A', 1, 'sichtbar')",
                 "CREATE TABLE ED_ROUNDED (TS TIMESTAMP(3), D DATE, CONSTRAINT PK_ED_ROUNDED PRIMARY KEY (TS, D)) SEGMENT CREATION IMMEDIATE",
+                // R11 A11: without a key, partitioned, rows may move – an update of the partition key gives the row a new ROWID.
+                "CREATE TABLE ED_MOVING (TXT VARCHAR2(20), PART NUMBER) PARTITION BY LIST (PART) (PARTITION P1 VALUES (1), PARTITION P2 VALUES (2)) ENABLE ROW MOVEMENT",
+                "INSERT INTO ED_MOVING VALUES ('wandert', 1)",
                 "CREATE OR REPLACE FUNCTION ED_HIDDEN_POLICY (schema_name VARCHAR2, object_name VARCHAR2) RETURN VARCHAR2 AS BEGIN RETURN 'NR < 100'; END;",
             })
             {
@@ -406,6 +409,36 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         {
             await a.Editor.RollbackAsync(Ct); // first: a failed check leaves the row locked by A, the delete would wait for it
             await ExecuteAsync("DELETE FROM ED_NOKEY WHERE TXT = 'y'");
+        }
+    }
+
+    /// <summary>
+    /// R11 A11: a row found by its ROWID that moves to another partition (ENABLE ROW MOVEMENT) gets a new ROWID. The tracker
+    /// kept it under the old one: the reload found no change for the row, the written mark and a later edit by the old
+    /// ROWID missed it. The update returns the ROWID, and the change goes on under the new one.
+    /// </summary>
+    [Fact]
+    public async Task A_row_by_rowid_that_moves_to_another_partition_goes_on_under_its_new_rowid()
+    {
+        await using var a = await OpenAsync("Workspace A");
+        var table = await DetailsAsync(a, "ED_MOVING");
+        var row = Assert.Single((await a.Data.ReadPageAsync(table, [], [], new PageSpec(0, 10), Ct)).Rows);
+        Assert.IsType<RowKey.RowId>(row.Key);
+        var tracker = new ChangeTracker(table);
+        tracker.SetValue(row, I(table, "PART"), "2");
+
+        try
+        {
+            await FlushAsync(a, tracker);
+
+            var moved = Assert.Single((await a.Data.ReadPageAsync(table, [], [], new PageSpec(0, 10), Ct)).Rows);
+            Assert.NotEqual(row.Key, moved.Key);
+            Assert.NotNull(tracker.Find(moved.Key));
+            Assert.Null(tracker.Find(row.Key));
+        }
+        finally
+        {
+            await a.Editor.RollbackAsync(Ct);
         }
     }
 

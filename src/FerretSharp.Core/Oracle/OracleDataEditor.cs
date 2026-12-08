@@ -527,9 +527,11 @@ internal sealed class OracleDataEditor(OracleSession session) : IDataEditor
                 var update = DmlBuilder.Update(table, operation.Key, operation.Values);
                 var updated = await session.ExecuteNonQueryAsync(update.Sql, update.Parameters, cancellationToken);
                 OneRow(operation, updated.Rows);
-                if (updated.Outputs.GetValueOrDefault(DmlBuilder.RowIdOutput) is string movedRowId)
+                if (updated.Outputs.GetValueOrDefault(DmlBuilder.RowIdOutput) is string movedRowId
+                    && (operation.Key is not RowKey.RowId before || before.Value != movedRowId))
                 {
-                    // The primary key changed: the row goes on with the key it has now (as stored – a trigger may have had a say).
+                    // The primary key changed, or the row moved to another partition (R11 A11): it goes on with the key it has
+                    // now (as stored – a trigger may have had a say).
                     newKeys[operation.Change.Id] = await ReadBackAsync(table, operation, movedRowId, stored, cancellationToken);
                 }
 
