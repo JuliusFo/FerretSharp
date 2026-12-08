@@ -174,4 +174,44 @@ public sealed class SqlScriptPlanTests
         Assert.Same(refused, await refused.FollowColumnsAsync(schema, Ct));
         Assert.Same(plan, await plan.FollowColumnsAsync(null, Ct)); // no schema yet: as typed
     }
+
+    /// <summary>
+    /// R12 review, 1: the columns of a table read slowly (VPN). A query runs as typed after the limit and says so; a write
+    /// waits – a text bound as VARCHAR2 would store "?" in an NVARCHAR2 column for what the database character set lacks.
+    /// </summary>
+    [Fact]
+    public async Task A_write_waits_for_the_columns_a_query_only_up_to_the_limit()
+    {
+        var (schema, reader) = await KundenAsync();
+        var kunden = Kunden;
+        var details = await reader.GetDetailsAsync(kunden, Ct);
+        var slow = new SchemaCache(reader, "APP");
+        await slow.LoadAsync(Ct);
+        var answered = new TaskCompletionSource();
+        reader.GetDetailsAsync(kunden, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await answered.Task;
+            return details;
+        });
+        IReadOnlyList<SqlVariable> variables = [new("ort", SqlVariableType.Text, "Łódź")];
+        var query = SqlScriptPlan.Prepare(Script("SELECT * FROM kunden WHERE ort = :ort"), variables, writable: true, single: true);
+        var write = SqlScriptPlan.Prepare(Script("UPDATE kunden SET ort = :ort"), variables, writable: true, single: true);
+        var limit = TimeSpan.FromMilliseconds(20);
+
+        var (asTyped, timedOut) = await query.FollowColumnsAsync(slow, limit, Ct);
+        var writing = write.FollowColumnsAsync(slow, limit, Ct);
+        await Task.Delay(limit * 5, Ct); // well past the limit: the write still waits
+        var waited = !writing.IsCompleted;
+        answered.SetResult();
+        var (written, writeTimedOut) = await writing;
+        var (known, knownTimedOut) = await query.FollowColumnsAsync(schema, limit, Ct);
+
+        Assert.True(timedOut);
+        Assert.Same(query, asTyped);
+        Assert.True(waited);
+        Assert.False(writeTimedOut);
+        Assert.Equal(OracleTypeHint.NVarchar2, Assert.Single(Assert.Single(written.Statements).Query.Parameters).Type);
+        Assert.False(knownTimedOut); // read before: in time
+        Assert.Equal(OracleTypeHint.NVarchar2, Assert.Single(Assert.Single(known.Statements).Query.Parameters).Type);
+    }
 }

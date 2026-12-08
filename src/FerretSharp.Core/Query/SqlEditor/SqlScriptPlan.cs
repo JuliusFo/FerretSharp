@@ -106,6 +106,31 @@ public sealed record SqlScriptPlan(IReadOnlyList<PlannedStatement> Statements, P
         return this with { Statements = statements };
     }
 
+    /// <summary>
+    /// <see cref="FollowColumnsAsync(SchemaCache?, CancellationToken)"/> for a run: a plan that writes waits for the columns
+    /// however long it takes – a text bound in the database character set stores "?" for what it lacks (R12 review, 1); one
+    /// that only reads waits up to <paramref name="limit"/> and then runs as typed, <c>TimedOut</c> says so. The schema
+    /// goes on reading the table, so the next run has its columns.
+    /// </summary>
+    public async Task<(SqlScriptPlan Plan, bool TimedOut)> FollowColumnsAsync(SchemaCache? schema, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        if (Statements.Any(s => s.Info.Writes))
+        {
+            return (await FollowColumnsAsync(schema, cancellationToken), false);
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(limit);
+        try
+        {
+            return (await FollowColumnsAsync(schema, timeout.Token), false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return (this, true);
+        }
+    }
+
     /// <summary>DDL among the statements (WP-22): asked before, with the open transaction rolled back first.</summary>
     public bool HasDdl => Statements.Any(s => s.Info.IsDdl);
 

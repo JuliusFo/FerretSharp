@@ -789,19 +789,18 @@
 
     /// <summary>
     /// Text binds compared with an NVARCHAR2/NCHAR column bind nationally (R12 A3). The columns come from the schema, which may
-    /// have to read a table's details first: if that takes longer than <see cref="ColumnLookupLimit"/>, the binds stay as typed.
+    /// have to read a table's details first: a script that writes waits for them, one that only reads runs as typed after
+    /// <see cref="ColumnLookupLimit"/> and says so (R12 review, 1).
     /// </summary>
     private async Task<SqlScriptPlan> NationalBindsAsync(SqlScriptPlan plan)
     {
-        using var limit = new CancellationTokenSource(ColumnLookupLimit);
-        try
+        var (followed, timedOut) = await plan.FollowColumnsAsync(Active.Schema, ColumnLookupLimit, CancellationToken.None);
+        if (timedOut)
         {
-            return await plan.FollowColumnsAsync(Active.Schema, limit.Token);
+            _notice = _notice is null ? SqlEditorText.SqlView_BindsAsTyped : $"{_notice} {SqlEditorText.SqlView_BindsAsTyped}";
         }
-        catch (OperationCanceledException)
-        {
-            return plan; // the schema did not answer in time: the binds as typed
-        }
+
+        return followed;
     }
 
     private static readonly TimeSpan ColumnLookupLimit = TimeSpan.FromSeconds(5);

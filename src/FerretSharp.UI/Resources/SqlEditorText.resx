@@ -205,6 +205,9 @@
   <data name="SqlView_NoStatementAtCursor" xml:space="preserve">
     <value>No statement at the cursor – statements are separated by ; or a line with only /.</value>
   </data>
+  <data name="SqlView_BindsAsTyped" xml:space="preserve">
+    <value>The column types were not read in time: text binds ran in the database character set (VARCHAR2) this time. The next run binds them nationally where they are compared with an NVARCHAR2 or NCHAR column.</value>
+  </data>
   <data name="SqlView_SelectionHasStatements" xml:space="preserve">
     <value>The selection contains {0} statements – the first one runs ({1} runs all of them).</value>
     <comment>{0} = number of statements (more than one), {1} = shortcut or button that runs the whole script</comment>

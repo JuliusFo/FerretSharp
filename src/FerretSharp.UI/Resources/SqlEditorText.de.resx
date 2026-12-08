@@ -171,6 +171,9 @@
   <data name="SqlView_NoStatementAtCursor" xml:space="preserve">
     <value>Kein Statement am Cursor – Statements trennt ; oder eine Zeile nur mit /.</value>
   </data>
+  <data name="SqlView_BindsAsTyped" xml:space="preserve">
+    <value>Die Spaltentypen kamen nicht rechtzeitig: Text-Binds liefen diesmal im Zeichensatz der Datenbank (VARCHAR2). Der nächste Lauf bindet sie national, wo sie mit einer NVARCHAR2- oder NCHAR-Spalte verglichen werden.</value>
+  </data>
   <data name="SqlView_SelectionHasStatements" xml:space="preserve">
     <value>Die Markierung enthält {0} Statements – ausgeführt wird das erste ({1} führt alle aus).</value>
   </data>
