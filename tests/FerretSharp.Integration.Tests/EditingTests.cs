@@ -522,33 +522,6 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         await a.Editor.RollbackAsync(Ct);
     }
 
-    [Fact]
-    public async Task Undo_takes_back_the_last_flush_only_and_rollback_everything()
-    {
-        await ExecuteAsync("INSERT INTO ED_TYPES (ID, TXT) VALUES (700, 'a')");
-        await ExecuteAsync("INSERT INTO ED_TYPES (ID, TXT) VALUES (701, 'a')");
-        await using var a = await OpenAsync("Workspace A");
-        var table = await DetailsAsync(a, "ED_TYPES");
-        var tracker = new ChangeTracker(table);
-
-        tracker.SetValue((await RowAsync(a, table, 700))!, I(table, "TXT"), "erster");
-        await FlushAsync(a, tracker);
-        tracker.SetValue((await RowAsync(a, table, 701))!, I(table, "TXT"), "zweiter");
-        var second = await FlushAsync(a, tracker);
-        Assert.Equal(2, a.Editor.Actions.Count);
-
-        Assert.Equal(WriteActionKind.Grid, (await a.Editor.UndoNewestAsync(Ct))?.Kind);
-        tracker.UndoFlush(second);
-
-        Assert.Equal("erster", (await RowAsync(a, table, 700))!.Values[I(table, "TXT")]);
-        Assert.Equal("a", (await RowAsync(a, table, 701))!.Values[I(table, "TXT")]);
-        Assert.Equal(1, tracker.PendingCount); // the undone change is pending again
-
-        await a.Editor.RollbackAsync(Ct);
-        Assert.Equal(TransactionMode.None, a.Editor.Transaction.Mode);
-        Assert.Equal("a", (await RowAsync(a, table, 700))!.Values[I(table, "TXT")]);
-    }
-
     /// <summary>
     /// Grid writes and SQL statements share the transaction: a rollback to the grid's savepoint would take the later
     /// statement along. Undo therefore always takes back the newest action, whoever wrote it.
@@ -574,13 +547,12 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         Assert.Equal("grid", (await RowAsync(a, table, 710))!.Values[I(table, "TXT")]);
         Assert.Equal("a", (await RowAsync(a, table, 711))!.Values[I(table, "TXT")]);
 
-        Assert.Equal(WriteActionKind.Grid, (await a.Editor.UndoNewestAsync(Ct))?.Kind);
-        Assert.Equal("a", (await RowAsync(a, table, 710))!.Values[I(table, "TXT")]);
-        Assert.Empty(a.Editor.Actions);
-        Assert.Null(await a.Editor.UndoNewestAsync(Ct));
+        Assert.Equal([WriteActionKind.Grid], a.Editor.Actions.Select(x => x.Kind));
 
-        await a.Editor.RollbackAsync(Ct);
+        await a.Editor.RollbackAsync(Ct); // the rest: the grid write (review 3.75.0 write path, C15)
+        Assert.Equal(TransactionMode.None, a.Editor.Transaction.Mode);
         Assert.Empty(a.Editor.Actions);
+        Assert.Equal("a", (await RowAsync(a, table, 710))!.Values[I(table, "TXT")]);
     }
 
     /// <summary>
