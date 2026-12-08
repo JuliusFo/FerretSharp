@@ -53,7 +53,7 @@ public class EditingTests
     [InlineData("NUMBER", 5, -2, "1234500", null)]
     [InlineData("NUMBER", 5, -2, "123450000", "Zu groß: höchstens 7 Stellen vor dem Komma")]
     [InlineData("NUMBER", 3, 5, "0,00123", null)]
-    [InlineData("NUMBER", 3, 5, "0,0123", "Nur Werte kleiner als 0,01 (NUMBER(3,5))")]
+    [InlineData("NUMBER", 3, 5, "0,0123", "Nur Werte kleiner als {0} (NUMBER(3,5))")]
     [InlineData("NUMBER", 3, 5, "0,000123", "Höchstens 5 Nachkommastellen")]
     public void Numbers_that_oracle_would_round_or_refuse_are_explained(string type, int precision, int? scale, string text, string? message)
     {
@@ -65,7 +65,8 @@ public class EditingTests
         }
         else
         {
-            Assert.StartsWith(message, parsed.Error);
+            // The limit is a number in the machine's culture, as the code formats it: "0,01" here, "0.01" under Linux.
+            Assert.StartsWith(string.Format(System.Globalization.CultureInfo.CurrentCulture, message, 0.01m), parsed.Error);
         }
     }
 

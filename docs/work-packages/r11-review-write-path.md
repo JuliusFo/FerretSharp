@@ -44,5 +44,7 @@ Teil A bis D des Tiefen-Reviews (`docs/review-3.75.0-write-path.md`) in **einem*
 ### Gegenproben (je ein Bruch im Code, der Test scheitert)
 M05, M14, M16, M18, M19, M23, M27, M28, M31, M33 aus der Mutations-Stichprobe des Reviews; dazu C2 (Rollback nach Flush, genau eine Zeile, PL/SQL beendet die Transaktion), C7 (Zurücksetzen, Tab), C9 (Gate), C11 (A1, A4), C12 (Vergessen), C13 (Fehler, Problem), C15 (Rollback). Nicht ergänzt: ein Verbindungsverlust mitten im Flush über `BreakProxy` – der Unit-Test aus C2 deckt den Ausgang.
 
+- **Linux-Lauf vor dem Push:** Der A10-Test erwartete „0,01“ fest; die Meldung formatiert die Grenze in der Kultur der Maschine („0.01“ unter Linux). Er erwartet jetzt das Format der Kultur (`tests.md`).
+
 ## Teil D – Doku
 - D1 `architecture.md` 1.6 (Reihenfolge von `ValueOf`, gespeicherte Zeile als Basis), D2 `oracle.md` › Row-Key (ROWID kein Ausweis, A2, A11), D3 ADR 0011 Nachtrag, D4 Roadmap (Prod-Log erledigt) und `ddl.md` (`RECYCLEBIN=OFF`), D5 `ui-state.md` (wer Ausstehendes verwirft, prüft `IsBusy` wie wer es anlegt), D6 `tests.md` (Transaktionsmodell des Fakes, `FakeWriteSession`, fünf Learnings).
