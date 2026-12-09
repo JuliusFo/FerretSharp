@@ -27,15 +27,21 @@
 
     <h3>@SchemaViewText.Query_Conditions</h3>
     <p class="hint small">@(Node.IsChosenChild ? TextFormat.Format(SchemaViewText.Query_ConditionsChild, Node.Table.Name) : TextFormat.Format(SchemaViewText.Query_ConditionsRoot, QueryBuilder.PartOf(Node).Table.Name))</p>
+    @{
+        // As the query sees them: a group is what its first row says, only an active row has an error.
+        var conditions = Node.State.Filters.Select(f => f.Condition).ToList();
+        var groups = FilterGroups.Of(conditions);
+        var errors = QueryBuilder.Validate(Details, conditions);
+    }
     @for (var i = 0; i < Node.State.Filters.Count; i++)
     {
         var at = i;
         var filter = Node.State.Filters[at];
         var row = FilterRow.From(filter.Condition);
         var column = Details.Columns.FirstOrDefault(c => c.Name == row.Column);
-        @* Only an active row has an error; a row repaired from a file edited by hand may come disabled (code review WP-113). *@
-        var error = QueryBuilder.Validate(Details, [filter.Condition]).Values.FirstOrDefault();
-        var off = !filter.Condition.Enabled || filter.Condition.Group is { Enabled: false };
+        @* A row repaired from a file edited by hand may come disabled (code review WP-113). *@
+        var error = errors.GetValueOrDefault(at);
+        var off = !FilterGroups.IsActive(filter.Condition, groups);
         <div class="query-filter@(off ? " off" : "")">
             <select class="field mono small" value="@row.Column" @onchange="e => SetRow(at, r => { r.Column = e.Value as string ?? r.Column; FitOperator(r); })">
                 @if (column is null)
