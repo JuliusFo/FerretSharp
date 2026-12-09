@@ -23,3 +23,13 @@ Aus dem Backlog, Abschnitt „Bekannte Fehler und Lücken“ (Code-Review WP-113
 ## Nicht geprüft
 - Kein E2E: Der Weg geht nur über eine von Hand bearbeitete Datei, der Test lädt genau diese über den `WorkspaceStore`.
 - Werte in Links (`ferretsharp://`) kommen aus Text und können nicht null sein; nicht geändert.
+
+## Nachtrag: Code-Review (2026-12-10)
+Unabhängiger Reviewer, drei Durchgänge, Befunde nachgeprüft. Entscheidungen des Nutzers: alle Punkte beheben; zum stillen Weglassen „Direkt ordentlich fixen“; zu den Befunden der späteren Durchgänge „Ja, wie empfohlen“ und neue „mit deinen Empfehlungen“ beheben.
+- **#5 (K) – behoben:** Der C#-Export warf bei einer Zeile ohne Werte (`Values[0]`) – jetzt `FilterRules.CountProblem` vorweg, die Zeile wird Kommentar „Nicht übernommen“.
+- **#6 (K) – behoben:** Sortierungen ohne Spalte blieben stehen, ein Link aus dem Tab warf – `SortSpec.FromFile` an allen Ladestellen.
+- **#7 (K) – behoben, anders als in der ersten Runde gebaut:** Zeilen fallen nicht mehr still weg, sondern werden repariert (s. „Gebaut“).
+- **#8 (K) – behoben:** Der Preset-Test deckt Operator 99, null in der Werteliste und eine Sortierung ohne Spalte.
+- **#9 (K) – behoben:** Testzahlen gestrichen.
+- **Zweiter Durchgang:** #5–#9 gedeckt; neu: (A) im Abfrage-Entwurf galt eine leere Spalte als „fehlt“ – unsichtbar, nicht reparierbar, Notiz ohne Namen; (B) „Spalte  existiert nicht.“ ohne Namen, ein Link mit so einer Zeile wurde beim Empfänger abgelehnt, `Fit` nannte eine namenlose fehlende Spalte; (C) die Auswahl zeigte bei „=“ auf CLOB einen anderen Operator als die Zeile hielt. Alle behoben: leere Spalte ist im Entwurf nicht „fehlend“, eigener Text `FilterColumnMissing` (en+de), `TableLink.For` lässt solche Zeilen aus, `Fit` nennt sie nicht; `FilterRules.Offered` nimmt den Operator der Zeile immer in die Liste (behebt auch den älteren Fall nach einem Typwechsel).
+- **Dritter Durchgang:** A–C gedeckt; neu im Panel „Abfrage bauen“ (kein Schalter dort): eine deaktiviert reparierte Bedingung sah aktiv aus und ließ sich nicht einschalten; eine Zeile ohne Spalte zeigte die erste Spalte und keinen Fehler; die Operatorliste ohne den eigenen; Test für das Entfernen einer Zeile ohne Spalte und eine Sortierung `""` fehlten. Behoben: Hinweis `Query_ConditionOff` (en+de) an der Zeile, Ändern schaltet sie ein; Platzhalter-Option und Fehler über `QueryBuilder.Validate` (nur aktive Zeilen); `Offered` auch dort; Tests `QueryNodeEditorTests` (bUnit), `QueryDesignEditorTests.A_condition_without_column_goes_when_the_panel_removes_it`, Sortierung `""` im Workspace-Test.
