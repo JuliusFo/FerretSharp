@@ -2128,10 +2128,6 @@
     <value>Close the detail pane (it keeps its relationship)</value>
     <comment>Tooltip of the close button (WP-114)</comment>
   </data>
-  <data name="Detail_Rows" xml:space="preserve">
-    <value>{0} rows</value>
-    <comment>Row count in the detail pane; {0} = number (WP-114)</comment>
-  </data>
   <data name="Detail_RowsMore" xml:space="preserve">
     <value>{0}+ rows</value>
     <comment>Row count in the detail pane while more rows can load; {0} = number (WP-114)</comment>

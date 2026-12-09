@@ -1674,9 +1674,6 @@
   <data name="Detail_Close" xml:space="preserve">
     <value>Detailbereich schließen (er behält seine Beziehung)</value>
   </data>
-  <data name="Detail_Rows" xml:space="preserve">
-    <value>{0} Zeilen</value>
-  </data>
   <data name="Detail_RowsMore" xml:space="preserve">
     <value>{0}+ Zeilen</value>
   </data>

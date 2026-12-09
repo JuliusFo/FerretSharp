@@ -88,7 +88,7 @@
             }
             else
             {
-                <span>@TextFormat.Format(shown.AllRowsLoaded ? GridText.Detail_Rows : GridText.Detail_RowsMore, shown.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture))</span>
+                <span>@TextFormat.Format(!shown.AllRowsLoaded ? GridText.Detail_RowsMore : shown.RowsLoaded == 1 ? CommonText.RowsOne : CommonText.RowsOther, shown.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture))</span>
             }
         </div>
     }
