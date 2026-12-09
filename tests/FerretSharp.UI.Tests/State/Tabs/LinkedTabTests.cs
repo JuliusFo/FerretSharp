@@ -261,6 +261,50 @@ public sealed class LinkedTabTests : IAsyncDisposable
         Assert.Equal([("KUNDE_ID", "1")], restoredLinked.AppliedFilters.Select(f => (f.Column, f.Values[0])));
     }
 
+    /// <summary>
+    /// The C# model's relationships come after connecting, in the background (review WP-113): a link along one waits for the
+    /// model – keeps its rows, is saved with the link – and ends only if the loaded model no longer has the relationship.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_link_along_the_csharp_model_waits_for_the_model_after_a_restart(bool stillInModel)
+    {
+        var modelFk = AuftragKunde with { Name = "Kunde", Source = FkSource.ClrModel };
+        await using var app = new TestApp { Tables = [TestApp.Kunden, AuftragTable] };
+        app.OtherDetails["AUFTRAG"] = Auftrag;
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var schema = scope.Active.Schema!;
+        schema.SetForeignKeys(FkSource.ClrModel, [modelFk]);
+        var source = app.Shell.OpenTable(TestApp.Kunden)!;
+        app.Shell.OpenLinked(source, AuftragTable, FkNavigation.Incoming(app.KundenDetails, Kunde(1), modelFk));
+        var tabs = app.Shell.Tabs;
+        var saved = new Workspace(Guid.NewGuid(), scope.Id, "Gespeichert") { Tabs = [.. tabs.Select(t => t.ToState(tabs))], ActiveTabIndex = 0 };
+
+        schema.SetForeignKeys(FkSource.ClrModel, []); // restarted: the model is not loaded yet
+        app.Shell.SyncWorkspaces(scope.Id, [saved], saved.Id, schema);
+        var restored = app.Shell.AllWorkspaces.Single(w => w.WorkspaceId == saved.Id).Tabs;
+        var waiting = Assert.IsType<TableTab>(restored[1]);
+        Assert.False(waiting.Link!.Confirmed);
+        restored[0].Focus.Move(Focused(app.KundenDetails, Kunde(2)), this, moved: true);
+        Assert.Equal(["1"], waiting.Link.Filters.Single().Values);
+        Assert.NotNull(waiting.ToState(restored).Link);
+
+        schema.SetForeignKeys(FkSource.ClrModel, stillInModel ? [modelFk with { FromColumns = [.. modelFk.FromColumns] }] : []);
+        app.Shell.ConfirmLinks(scope.Id, schema);
+
+        if (stillInModel)
+        {
+            Assert.True(waiting.Link!.Confirmed);
+            Assert.Equal(["2"], waiting.Link.Filters.Single().Values);
+        }
+        else
+        {
+            Assert.Null(waiting.Link);
+            Assert.Equal(["1"], waiting.AppliedFilters.Single().Values);
+        }
+    }
+
     [Fact]
     public async Task A_reopened_or_duplicated_linked_tab_filters_by_itself()
     {

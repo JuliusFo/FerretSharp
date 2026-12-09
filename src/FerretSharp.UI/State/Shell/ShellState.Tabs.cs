@@ -1129,14 +1129,58 @@ public sealed partial class ShellState
             SqlTab or LinqTab => true,
             _ => false,
         };
-        if (saved.IsValid && fits && saved.Link.Target == tab.Table.Ref && saved.Link.In(schema.LinksOf, schema.IncomingOf) is { } relation)
+        if (!saved.IsValid || !fits || saved.Link.Target != tab.Table.Ref)
+        {
+            tab.KeepFilters(saved.Filters);
+        }
+        else if (saved.Link.In(schema.LinksOf, schema.IncomingOf) is { } relation)
         {
             tab.LinkTo(new TabLink(source!, relation, saved.ResultSource, saved.Filters));
+        }
+        else if (saved.Link.ForeignKey.Source == FkSource.ClrModel)
+        {
+            // The C# model's relationships come after connecting, in the background (review WP-113): the link waits for them
+            // (ConfirmLinks) instead of ending – the next save would lose it for good.
+            tab.LinkTo(new TabLink(source!, saved.Link, saved.ResultSource, saved.Filters, confirmed: false));
         }
         else
         {
             tab.KeepFilters(saved.Filters);
         }
+    }
+
+    /// <summary>
+    /// The C# model of a connection is loaded (review WP-113): linked tabs restored before its relationships were known follow
+    /// along the relationship as the schema has it now, or – the relationship is gone from the model – keep their conditions
+    /// as filter rows.
+    /// </summary>
+    public void ConfirmLinks(Guid connectionId, SchemaCache schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        var waiting = _workspaces.Where(w => w.ConnectionId == connectionId)
+            .SelectMany(w => w.TableTabs)
+            .Where(t => t.Link is { Confirmed: false })
+            .ToList();
+        if (waiting.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var tab in waiting)
+        {
+            var link = tab.Link!;
+            if (link.Relation.In(schema.LinksOf, schema.IncomingOf) is { } relation)
+            {
+                link.Confirm(relation);
+                tab.FollowLink();
+            }
+            else
+            {
+                tab.Unlink();
+            }
+        }
+
+        NotifyChanged();
     }
 
     /// <summary>

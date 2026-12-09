@@ -1,3 +1,4 @@
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
@@ -231,6 +232,18 @@ public sealed class ShellController : IDisposable
         _host.Render();
     });
 
+    /// <summary>
+    /// Linked tabs restored with a relationship of the C# model wait until it is loaded (review WP-113). A failed load or no
+    /// project leaves them waiting (saved with the link): the next load decides.
+    /// </summary>
+    private void ConfirmLinks(ConnectionScope scope)
+    {
+        if (scope.Models.State.Phase == ClrModelPhase.Loaded && scope.Active.Schema is { } schema)
+        {
+            _state.ConfirmLinks(scope.Id, schema);
+        }
+    }
+
     private void Unsubscribe(ConnectionScope scope, (Action Scope, Action Model) handlers)
     {
         scope.Active.Changed -= handlers.Scope;
@@ -247,6 +260,7 @@ public sealed class ShellController : IDisposable
     /// </summary>
     private void OnModelChanged(ConnectionScope scope) => Run(() =>
     {
+        ConfirmLinks(scope);
         var linked = scope.Models.State.Link is not null;
         if (_linked.TryGetValue(scope, out var before) && before != linked)
         {
@@ -267,6 +281,7 @@ public sealed class ShellController : IDisposable
         if (scope.Active.IsConnected && scope.Active.Schema is { } schema && scope.Workspaces.Profile?.Id == scope.Id)
         {
             _state.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, schema);
+            ConfirmLinks(scope); // a workspace opened after the model loaded
 
             // Once per connect (WP-47): a schema from the cache is checked, then the changes since the last visit.
             if (_afterConnect?.Next(scope) is { } afterConnect)

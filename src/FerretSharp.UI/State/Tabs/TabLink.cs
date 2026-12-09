@@ -13,11 +13,19 @@ namespace FerretSharp.UI.State;
 /// </summary>
 /// <param name="resultSource">For a source with a query result: the row source the link was opened from (<see cref="SqlResultSource.Name"/>).</param>
 /// <param name="filters">The conditions the tab starts with: the jump's, or those saved with the tab.</param>
-public sealed class TabLink(WorkspaceTab source, FkLink relation, string? resultSource, IReadOnlyList<FilterCondition> filters)
+/// <param name="confirmed">False: restored with a relationship of the C# model that is not loaded yet (<see cref="Confirmed"/>).</param>
+public sealed class TabLink(WorkspaceTab source, FkLink relation, string? resultSource, IReadOnlyList<FilterCondition> filters, bool confirmed = true)
 {
     public WorkspaceTab Source { get; } = source;
 
-    public FkLink Relation { get; } = relation;
+    public FkLink Relation { get; private set; } = relation;
+
+    /// <summary>
+    /// False while the relationship is the one saved in the file and the schema does not know it yet: the C# model's
+    /// relationships come in the background after connecting (review WP-113). Until <see cref="Confirm"/> the tab keeps its
+    /// saved conditions and does not follow; it is saved with the link as before.
+    /// </summary>
+    public bool Confirmed { get; private set; } = confirmed;
 
     public string? ResultSource { get; } = resultSource;
 
@@ -33,7 +41,7 @@ public sealed class TabLink(WorkspaceTab source, FkLink relation, string? result
     /// </summary>
     public bool Follow(FocusedRow? row, bool pendingHere)
     {
-        if (row is null)
+        if (row is null || !Confirmed)
         {
             return false;
         }
@@ -55,6 +63,13 @@ public sealed class TabLink(WorkspaceTab source, FkLink relation, string? result
         }
 
         return changed;
+    }
+
+    /// <summary>The relationship as the schema has it now (the C# model loaded): the link follows from here on.</summary>
+    public void Confirm(FkLink relation)
+    {
+        Relation = relation;
+        Confirmed = true;
     }
 
     /// <summary>The conditions for <paramref name="row"/>, or why there are none.</summary>
