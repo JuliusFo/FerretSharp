@@ -319,7 +319,8 @@ kbd { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; border: 
 .conn-disconnect { display: flex; justify-content: flex-end; min-width: 0; }
 
 .kind-badge { font-size: 10px; font-weight: 700; letter-spacing: .05em; color: var(--muted); }
-.env-prod .kind-badge { color: var(--prod); }
+/* Inside a row of a production connection, or carrying the class itself (menu heads of connection and template, review WP-103). */
+.env-prod .kind-badge, .kind-badge.env-prod { color: var(--prod); }
 .icon-btn.more { width: 26px; height: 26px; font-size: 15px; line-height: 1; opacity: .55; }
 .conn-row:hover .more, .conn-line:hover .more, .icon-btn.more:focus { opacity: 1; }
 .plus { font-weight: 700; color: var(--accent); }
