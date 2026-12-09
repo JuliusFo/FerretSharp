@@ -172,4 +172,7 @@
   <data name="EnvironmentWithoutName" xml:space="preserve">
     <value>Umgebung ohne Namen</value>
   </data>
+  <data name="TemplateIdShared" xml:space="preserve">
+    <value>eine Verbindung und eine Vorlage mit derselben Id</value>
+  </data>
 </root>

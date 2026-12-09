@@ -199,4 +199,8 @@
     <value>Unnamed environment</value>
     <comment>An own environment from a file that has no name (WP-103).</comment>
   </data>
+  <data name="TemplateIdShared" xml:space="preserve">
+    <value>a connection and a template with the same id</value>
+    <comment>Why connections.json cannot be read (WP-116): one id is both a connection and a connection template; also refused on saving</comment>
+  </data>
 </root>

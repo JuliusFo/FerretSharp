@@ -191,9 +191,14 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         {
             RefuseWithoutFile();
             RefuseIdsOfTheOtherList(new HashSet<Guid>(), new HashSet<Guid> { template.Id });
-            var updated = _templates.Where(t => t.Id != template.Id).Append(template with { User = "", TemplateId = null }).ToList();
-            await SaveFileAsync(_profiles, _environments, updated, cancellationToken);
+            var saved = (template with { User = "", TemplateId = null }).In(_environments);
+            var updated = _templates.Where(t => t.Id != template.Id).Append(saved).ToList();
+            // More protection reaches the connections made from it in the same write (review WP-116); open sessions follow at
+            // once (AppliesAtOnce).
+            var profiles = _profiles.Select(p => p.TemplateId == template.Id ? ConnectionTemplates.Protected(p, saved) : p).ToList();
+            await SaveFileAsync(profiles, _environments, updated, cancellationToken);
             _templates = Sort(updated);
+            _profiles = Sort(profiles);
         }, cancellationToken);
         Changed?.Invoke();
     }
@@ -363,7 +368,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     {
         if (_templates.Any(t => profileIds.Contains(t.Id)) || _profiles.Any(p => templateIds.Contains(p.Id)))
         {
-            throw new ArgumentException("A connection and a template share an id.");
+            throw new ArgumentException(ConnectionText.TemplateIdShared);
         }
     }
 

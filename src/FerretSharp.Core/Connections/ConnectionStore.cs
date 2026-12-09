@@ -59,6 +59,9 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
                 JsonFileState.Missing => new ConnectionsFile([]),
                 JsonFileState.Ok when Incomplete(read.Document!.Connections) || Incomplete(read.Document.Templates) =>
                     throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, ConnectionText.IncompleteConnection)),
+                // Edited by hand: one id as connection and template would load and then refuse every save (review WP-116).
+                JsonFileState.Ok when SharedIds(read.Document!.Connections, read.Document.Templates) =>
+                    throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, ConnectionText.TemplateIdShared)),
                 JsonFileState.Ok => new ConnectionsFile(read.Document!.Connections ?? [], read.Document.Environments, read.Document.Templates ?? []),
                 JsonFileState.Empty => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileEmpty, FilePath)),
                 JsonFileState.Newer => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileFromNewerVersion, FilePath, read.Version)),
@@ -101,6 +104,9 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
             : list.IsDefault && profiles.All(p => p.Kind.IsBuiltIn) ? (VersionWithoutEnvironments, null)
             : (VersionWithEnvironments, list.All);
     }
+
+    private static bool SharedIds(IReadOnlyList<ConnectionProfile>? profiles, IReadOnlyList<ConnectionProfile>? templates) =>
+        profiles is not null && templates is not null && profiles.Select(p => p.Id).Intersect(templates.Select(t => t.Id)).Any();
 
     private static bool Incomplete(IReadOnlyList<ConnectionProfile>? profiles) =>
         profiles?.Any(p => p is null || p.Address is null || p.Name is null || p.User is null) == true;

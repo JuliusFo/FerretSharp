@@ -64,7 +64,20 @@ public sealed class ConnectionTemplatesTests : IDisposable
         Assert.Equal("APP_A", ConnectionTemplates.ShortName(derived, template));
         Assert.Equal("Kasse A", ConnectionTemplates.ShortName(derived with { Name = "Kasse A" }, template));
         Assert.Equal("Shop · APP_A", ConnectionTemplates.ShortName(derived, template with { Name = "Laden" }));
+
+        // Review WP-116: a quoted user keeps its quotes – picked from the list again, it is the same user.
+        var quoted = ConnectionTemplates.Derive(template, "\"App_a\"", Guid.NewGuid());
+        Assert.Equal(("Shop · \"App_a\"", "\"App_a\""), (quoted.Name, ConnectionTemplates.ShortName(quoted, template)));
+        Assert.Same(quoted, ConnectionTemplates.ExistingFor([derived, quoted], template, ConnectionTemplates.UserLabel(quoted.User)));
     }
+
+    [Theory]
+    [InlineData("app_a", false)]
+    [InlineData("app_a/secret", true)]
+    [InlineData(" app_a@db01 ", true)]
+    [InlineData("\"a/b\"", false)]
+    public void A_user_with_a_password_or_an_address_in_it_is_told_apart(string user, bool login) =>
+        Assert.Equal(login, ConnectionTemplates.LooksLikeLogin(user));
 
     [Theory]
     [InlineData("app_a", "APP_A", true)]
@@ -87,6 +100,8 @@ public sealed class ConnectionTemplatesTests : IDisposable
         Assert.Same(plain, ConnectionTemplates.ExistingFor(all, template, "app_b"));
         Assert.Null(ConnectionTemplates.ExistingFor(all, template, "app_c"));
         Assert.Null(ConnectionTemplates.ExistingFor(all, template, " "));
+        // Review WP-116: a template moved to another server never connects its users to the old one.
+        Assert.Null(ConnectionTemplates.ExistingFor(all, template with { Address = elsewhere.Address }, "APP_A"));
     }
 
     [Fact]
@@ -204,6 +219,36 @@ public sealed class ConnectionTemplatesTests : IDisposable
         Assert.Equal(derived!.Id, left.Id);
         Assert.Null(left.TemplateId);
         Assert.Empty(store.Last!.Templates!);
+    }
+
+    [Fact]
+    public async Task A_template_made_safer_takes_its_connections_along_but_never_loosens_them()
+    {
+        var (manager, _) = await ManagerAsync();
+        var template = Template() with { ReadOnly = false };
+        await manager.SaveTemplateAsync(template, Ct);
+        var derived = await manager.DeriveAsync(template.Id, "app_a", Ct);
+        await manager.SaveAsync(TestProfiles.HostPort("Andere") with { ReadOnly = false }, "pw", Ct);
+
+        await manager.SaveTemplateAsync(template with { Kind = ConnectionKind.Prod, ReadOnly = true }, Ct);
+        var safer = manager.Profiles.Single(p => p.Id == derived!.Id);
+        Assert.Equal((ConnectionKind.Prod, true, true), (safer.Kind, safer.IsProduction, safer.ReadOnly));
+        Assert.False(manager.Profiles.Single(p => p.Name == "Andere").ReadOnly); // not made from it
+
+        await manager.SaveTemplateAsync(template, Ct);
+        Assert.Equal((ConnectionKind.Prod, true), manager.Profiles.Single(p => p.Id == derived!.Id) is var kept ? (kept.Kind, kept.ReadOnly) : default);
+    }
+
+    [Fact]
+    public async Task A_file_with_one_id_as_connection_and_template_is_not_loaded()
+    {
+        var path = _folder.Combine("connections.json");
+        var template = Template();
+        await new ConnectionStore(path).SaveAsync(new ConnectionsFile([template with { User = "app_a" }], null, [template]), Ct);
+
+        var error = await Assert.ThrowsAsync<ConnectionStoreException>(() => new ConnectionStore(path).LoadAsync(Ct));
+
+        Assert.Contains("Vorlage mit derselben Id", error.Message);
     }
 
     [Fact]
