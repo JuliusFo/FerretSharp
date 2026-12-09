@@ -41,3 +41,17 @@ Scratch-Instanz (`--data-dir`, Deutsch) gegen den eigenen Container `ferret-e2e-
 
 ## Offen
 - Die Punkte unter „Vorschlag (nicht bestätigt)“ in der Planung.
+
+## Nachtrag: Code-Review (2026-12-09)
+Unabhängiger Reviewer-Agent über `c4cb3e8b..5895b0b6`; Entscheidung des Nutzers: „Alle mit deinen Vorschlägen“ (alle neun Punkte, beim Neuladen mit eigenem Knopf im Kopf).
+1. (M) Auswahl im Kopf kannte später kommende Beziehungen (C#-Modell) nicht – behoben: neu berechnet, wenn `SchemaCache.ForeignKeys` eine neue Liste ist, auch auf `PresentationService.Changed` (bUnit-Test).
+2. (M) Neu laden erreichte den Bereich nicht (Schreiben, Commit, Rollback, F5) – behoben: `DetailPane.ReloadsOn` (Host oder Tab derselben Tabelle im selben Workspace, in der Zeitreise nur F5), Knopf „Zeilen des Detailbereichs neu laden“ im Kopf; außer Sicht nur `RowsStale`. Der Neu-laden-Knopf der Tab-Leiste geht jetzt über `TabCommand.Refresh` wie F5.
+3. (M) Alte Struktur nach DDL, gescheitertes Laden blieb stehen – behoben: `RebuildChangedTabsAsync` nimmt den Tab des Bereichs mit, die Komponente merkt sich die Struktur je Tab und `StructureVersion`; ein gescheitertes Laden versucht es beim nächsten Zeigen oder Neuladen erneut, nicht bei jedem Rendern.
+4. (K) „Inhalt öffnen“ für LOBs im Bereich tat nichts – behoben: im Bereich ausgeblendet.
+5. (K) Vorschau-Tab samt Bereich vom nächsten Sprung ersetzt – behoben: `DetailPane.Show` hält den Host offen.
+6. (K) 300 ms wurden bei anderem Rendern umgangen – behoben: sofort gelesen wird nur beim Übergang zu „zu sehen“ (bUnit-Test).
+7. (K) „Details“ markierte den Workspace nicht als geändert – behoben (`TabView.ToggleDetail`).
+8. (K) Falle nur im ADR – behoben: je eine Zeile in `.claude/rules/ui-grid.md` und `ui-state.md`.
+9. (K) Kein Komponententest – behoben: `DetailPaneViewTests` (Auswahl, erneuter Versuch, Verzögerung); Gegenprobe je Fix gemacht.
+
+Nicht per E2E nachgeprüft: Neu-laden-Knopf und Verhalten nach Rollback/DDL (nur Unit- und bUnit-Tests).
