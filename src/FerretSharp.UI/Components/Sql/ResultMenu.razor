@@ -44,7 +44,7 @@
                           AllRows="AllRows" Column="@XlsxColumns.First(c => c.Source == Request.Column)" />
 
             <FkJumpSection Outgoing="_jumps.Outgoing" Incoming="_jumps.Incoming" Related="Related" RowsText="@Request.JumpRowsText" MissingRows="Request.MissingRows"
-                           WorkspaceId="WorkspaceId" OnJumped="CloseAsync" />
+                           WorkspaceId="WorkspaceId" LinkSource="LinkSource" ResultSourceOf="SourceNameOf" OnJumped="CloseAsync" />
         </div>
     </CascadingValue>
 </PopoverMenu>
@@ -153,6 +153,13 @@
         _sources = jumps.ToDictionary<SqlResultJump, FkJump>(j => j.Jump, ReferenceEqualityComparer.Instance);
         _jumps = FkJumpLists.Of(jumps.Select(j => j.Jump), Related);
     }
+
+    /// <summary>The SQL or LINQ tab of the result: a linked tab (WP-113) follows its focused row; null offers none.</summary>
+    [Parameter]
+    public WorkspaceTab? LinkSource { get; set; }
+
+    /// <summary>The row source a jump starts from (the first, if several reach it), for a linked tab (WP-113).</summary>
+    private string? SourceNameOf(FkJump jump) => _sources.TryGetValue(jump, out var source) ? source.Sources[0].Source.Name : null;
 
     private bool Related(FkJump jump) => _sources.TryGetValue(jump, out var source) && source.Involves(Request.Column);
 

@@ -63,9 +63,11 @@
             @Icons.TimeTravel
             <span>@TextFormat.Format(GridText.TimeTravel_Banner, travel.At.LocalDateTime)</span>
             <span class="spacer"></span>
-            <button class="link-btn" title="@GridText.TimeTravel_OpenNowTitle" @onclick="() => Shell.OpenFiltered(Tab.Table, Tab.AppliedFilters, now: true)">@GridText.TimeTravel_OpenNow</button>
+            <button class="link-btn" title="@GridText.TimeTravel_OpenNowTitle" @onclick="() => Shell.OpenFiltered(Tab.Table, Tab.ShownFilters, now: true)">@GridText.TimeTravel_OpenNow</button>
         </div>
     }
+
+    <LinkBar Tab="Tab" Presentation="@(_details is null ? null : Presentations.For(_details))" />
 
     @if (_loadError is not null)
     {
@@ -442,6 +444,8 @@ else if (_dockShown == DockPanel.Inspector)
     protected override async Task OnInitializedAsync()
     {
         Shell.TabCommandRequested += OnTabCommand;
+        Tab.LinkChanged += OnLinkChanged;
+        Tab.RowsStale = false; // a new view reads the tab's rows anyway (WP-113)
         _presentation = new PresentationWatch(Presentations);
         Presentations.Changed += OnPresentationChanged;
         if (Tab is { TimeTravel: not null, PointChecked: false })
@@ -480,6 +484,7 @@ else if (_dockShown == DockPanel.Inspector)
     protected override void OnParametersSet()
     {
         Visit(Tab.Mode);
+        FollowWhenShown();
         var shown = DockShown;
         if (_dockShown == DockPanel.Form && shown != DockPanel.Form)
         {
@@ -590,7 +595,7 @@ else if (_dockShown == DockPanel.Inspector)
     /// </summary>
     private void StartCondition()
     {
-        if (_details is null || Tab.TimeTravel is not null)
+        if (_details is null || Tab.TimeTravel is not null || Tab.Link is not null)
         {
             return;
         }
@@ -917,6 +922,52 @@ else if (_dockShown == DockPanel.Inspector)
     public void Dispose()
     {
         Shell.TabCommandRequested -= OnTabCommand;
+        Tab.LinkChanged -= OnLinkChanged;
         Presentations.Changed -= OnPresentationChanged;
+    }
+
+    // ---------- linked tab (WP-113) ----------
+
+    /// <summary>The tab is the one the user sees (any view: a hidden grid would keep old rows when the data view comes back).</summary>
+    private bool IsActive => ReferenceEquals(Shell.ActiveTab, Tab) && Shell.Page == ShellPage.Explorer;
+
+    /// <summary>
+    /// The link followed its source, holds, or ended: the bar shows it, and a shown tab reads its rows anew. A hidden one reads
+    /// once shown – moving through the source's rows reads nothing in the tabs linked to it. Only the end renders the shell
+    /// (the tab bar's mark goes); a move does not, it comes with every arrow key in the source.
+    /// </summary>
+    private void OnLinkChanged() => Fire(async () =>
+    {
+        StateHasChanged();
+        if (Tab.Link is null)
+        {
+            Shell.NotifyChanged();
+            Shell.MarkDirty();
+        }
+
+        await ReadIfStaleAsync();
+    });
+
+    /// <summary>Shown now: a linked tab that held for its own pending changes may follow again, and rows read while hidden come.</summary>
+    private void FollowWhenShown()
+    {
+        if (IsActive && (Tab.Link is not null || Tab.RowsStale))
+        {
+            Tab.FollowLink();
+            if (Tab.RowsStale)
+            {
+                Fire(ReadIfStaleAsync);
+            }
+        }
+    }
+
+    private async Task ReadIfStaleAsync()
+    {
+        if (Tab.RowsStale && IsActive && _details is not null)
+        {
+            Tab.RowsStale = false;
+            Shell.MarkDirty(); // the link's conditions are saved with the tab
+            await RefreshAsync();
+        }
     }
 }

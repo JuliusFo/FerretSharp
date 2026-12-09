@@ -200,8 +200,16 @@
     private void Jump(FkJumpClick click)
     {
         _incoming.Cancel();
-        Shell.Jump(FkTargets.SummaryOf(Active, click.Jump.Table), click.Jump.Filters, click.KeepOpen);
+        var table = FkTargets.SummaryOf(Active, click.Jump.Table);
+        if (!click.Linked || Tab is not WorkspaceTab source || Shell.OpenLinked(source, table, click.Jump, SourceNameOf(click.Jump)) is null) // WP-113
+        {
+            Shell.Jump(table, click.Jump.Filters, click.KeepOpen);
+        }
     }
+
+    /// <summary>The row source of the shown row a jump starts from (the first, if several reach it), for a linked tab (WP-113).</summary>
+    private string? SourceNameOf(FkJump jump) =>
+        CurrentRow?.Loaded is { } row ? JumpsOf(row).FirstOrDefault(j => ReferenceEquals(j.Jump, jump))?.Sources[0].Source.Name : null;
 
     private Task Copy(FormField field) => Grid.CopyValueAsync(field.Info, field.Raw);
 

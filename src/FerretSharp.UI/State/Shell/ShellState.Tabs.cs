@@ -216,6 +216,36 @@ public sealed partial class ShellState
         return InsertAfterActive(workspace, tab);
     }
 
+    /// <summary>
+    /// "Open linked" at an FK jump (WP-113): a tab of the jump's table right after <paramref name="source"/> that follows the
+    /// focused row of the source along the relationship – it starts with the jump's rows. A tab that stays (never a preview);
+    /// from a table tab it has the source as its origin ("Back") and its time travel point. Not for jumps into a base table
+    /// (the link follows one relationship) or jumps without a target. <paramref name="resultSource"/>: the row source of a
+    /// query result the jump starts from.
+    /// </summary>
+    public TableTab? OpenLinked(WorkspaceTab source, TableSummary table, FkJump jump, string? resultSource = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(jump);
+        if (!CanLink(jump) || FindWorkspace(source.WorkspaceId) is not { } workspace || !workspace.Tabs.Contains(source))
+        {
+            return null;
+        }
+
+        var origin = source as TableTab;
+        var tab = new TableTab(workspace.WorkspaceId, table)
+        {
+            Origin = origin, TimeTravel = origin?.TimeTravel, PointChecked = origin?.PointChecked == true,
+        };
+        origin?.Forward = null;
+        origin?.KeepOpen(); // a preview source would give way to the next jump, and the link with it
+        tab.LinkTo(new TabLink(source, new FkLink(jump.ForeignKey, jump.Direction), resultSource, jump.Filters));
+        return Insert(workspace, tab, workspace.IndexOf(source) + 1);
+    }
+
+    /// <summary>The jump can open a linked tab (WP-113): it has a target, and it follows one relationship (not into a base table).</summary>
+    public static bool CanLink(FkJump jump) => jump.IsAvailable && jump.Inherited is null;
+
     /// <summary>A new tab of a jump from the active tab (its origin), with the filters applied – not placed yet.</summary>
     private static TableTab FilteredTab(WorkspaceTabs workspace, TableSummary table, IReadOnlyList<FilterCondition> filters, bool now)
     {
@@ -800,7 +830,7 @@ public sealed partial class ShellState
         var copy = new TableTab(workspace.WorkspaceId, source.Table)
         {
             TimeTravel = source.TimeTravel,
-            AppliedFilters = source.AppliedFilters,
+            AppliedFilters = source.ShownFilters, // a copy of a linked tab (WP-113) filters by itself
             Sorts = source.Sorts,
             Preset = source.Preset,
             Mode = source.Mode,
@@ -808,7 +838,7 @@ public sealed partial class ShellState
             RowsDeferred = source.RowsDeferred, // a copy of a tab that has not read its rows does not read them either
            
         };
-        copy.SetFilterRows(source.AppliedFilters);
+        copy.SetFilterRows(source.ShownFilters);
         copy.UseCondition(source.SqlCondition is { } condition ? condition with { Text = condition.Applied ?? condition.Origin } : null);
         return Insert(workspace, copy, workspace.IndexOf(source) + 1);
     }
@@ -961,6 +991,7 @@ public sealed partial class ShellState
             if (tab is TableTab table)
             {
                 table.Origin = closed.Origin;
+                table.KeepFilters(closed.State.Link?.Filters ?? []); // a reopened linked tab filters by itself (WP-113)
             }
 
             workspace.Reopened(closed.Tab, tab);
@@ -1042,6 +1073,7 @@ public sealed partial class ShellState
     {
         var result = new WorkspaceTabs(workspace.Id, connectionId);
         var restored = new Dictionary<int, TableTab>(); // saved index → tab
+        var all = new Dictionary<int, WorkspaceTab>(); // saved index → tab of any kind (a link's source, WP-113)
         WorkspaceTab? active = null;
         for (var i = 0; i < workspace.Tabs.Count; i++)
         {
@@ -1056,6 +1088,7 @@ public sealed partial class ShellState
                 restored[i] = tableTab;
             }
 
+            all[i] = tab;
             tab.Pinned = state.Pinned;
             result.Add(tab); // pinned tabs first (WP-34), whatever order the file has
             if (i == workspace.ActiveTabIndex)
@@ -1070,6 +1103,11 @@ public sealed partial class ShellState
             {
                 tab.Origin = restored.GetValueOrDefault(origin);
             }
+
+            if (workspace.Tabs[i].Link is { } link)
+            {
+                RestoreLink(tab, link, link.SourceTab == i ? null : all.GetValueOrDefault(link.SourceTab), schema);
+            }
         }
 
         result.Select(active ?? result.Tabs.FirstOrDefault()); // visited once shown
@@ -1077,8 +1115,33 @@ public sealed partial class ShellState
     }
 
     /// <summary>
-    /// One saved tab as a tab again (on start, and "Reopen closed tab", WP-90) – without its pin and origin, which the caller
-    /// sets. Null if its object is gone or no longer reachable through a synonym.
+    /// A saved link (WP-113) again: the tab follows <paramref name="source"/> along the relationship as the schema has it now.
+    /// Without the source or the relationship (dropped, the C# model no longer linked, the file changed by hand) the tab keeps
+    /// the link's last conditions as its own filter rows.
+    /// </summary>
+    private static void RestoreLink(TableTab tab, TabLinkState saved, WorkspaceTab? source, SchemaCache schema)
+    {
+        // The source shows the relationship's rows: a tab of its table, or a query result (SQL, LINQ) – not, say, a PL/SQL tab
+        // the index points to in a file changed by hand.
+        var fits = source switch
+        {
+            TableTab table => table.Table.Ref == saved.Link.RowTable,
+            SqlTab or LinqTab => true,
+            _ => false,
+        };
+        if (saved.IsValid && fits && saved.Link.Target == tab.Table.Ref && saved.Link.In(schema.LinksOf, schema.IncomingOf) is { } relation)
+        {
+            tab.LinkTo(new TabLink(source!, relation, saved.ResultSource, saved.Filters));
+        }
+        else
+        {
+            tab.KeepFilters(saved.Filters);
+        }
+    }
+
+    /// <summary>
+    /// One saved tab as a tab again (on start, and "Reopen closed tab", WP-90) – without its pin, origin and link, which the
+    /// caller sets. Null if its object is gone or no longer reachable through a synonym.
     /// </summary>
     internal static WorkspaceTab? RestoreTab(Guid workspaceId, TabState state, SchemaCache schema)
     {

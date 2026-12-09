@@ -1,0 +1,44 @@
+@* WP-113: the bar of a linked tab – which tab it follows and the conditions of the row followed last, why it stays (a hold),
+   and the ways to the source tab and out of the link. *@
+@using FerretSharp.Core.ClrModel
+
+@if (Tab.Link is { } link)
+{
+    <div class="link-bar @(link.Hold is null ? "" : "held")" role="status">
+        @Icons.LinkedTab
+        <span class="link-source" title="@TextFormat.Format(GridText.Link_FollowsTitle, Tab.Table.Name, link.Source.Caption, link.Relation.ForeignKey.Name)">
+            @TextFormat.Format(GridText.Link_Follows, link.Source.Caption)
+        </span>
+        @if (link.Filters.Count > 0)
+        {
+            <span class="link-filters">@string.Join(" · ", link.Filters.Select(f => FilterText.Row(f, Presentation)))</span>
+        }
+        @if (link.Hold is { } hold)
+        {
+            <span class="link-hold">@hold.Text</span>
+        }
+        <span class="spacer"></span>
+        <button class="link-btn" @onclick="() => Shell.ShowTab(link.Source)">@GridText.Link_ToSource</button>
+        <button class="link-btn" title="@GridText.Link_UnlinkTitle" @onclick="Unlink">@GridText.Link_Unlink</button>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public TableTab Tab { get; set; } = null!;
+
+    /// <summary>Enum and bool values of the conditions by their C# names.</summary>
+    [Parameter]
+    public TablePresentation? Presentation { get; set; }
+
+    /// <summary>The tab filters by itself now: the bar goes, the filter bar shows the conditions as rows (it is saved so).</summary>
+    private void Unlink()
+    {
+        Tab.Unlink();
+        Shell.NotifyChanged();
+        Shell.MarkDirty();
+    }
+}

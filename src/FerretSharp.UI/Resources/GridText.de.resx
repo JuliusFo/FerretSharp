@@ -1599,4 +1599,43 @@
   <data name="Marks_Shifted" xml:space="preserve">
     <value>Der markierte Bereich passt nicht mehr: In der Datenbank kamen Zeilen hinzu oder fielen weg, seit die sichtbaren Zeilen gelesen wurden. Nichts wurde gesetzt oder kopiert – neu laden und erneut markieren.</value>
   </data>
+  <data name="Link_HoldNewRow" xml:space="preserve">
+    <value>Bleibt stehen: Die Zeile im Quell-Tab ist neu und noch nicht in der Datenbank.</value>
+  </data>
+  <data name="Link_HoldKeyPending" xml:space="preserve">
+    <value>Bleibt stehen: Der Schlüsselwert der Zeile im Quell-Tab ist getippt, aber noch nicht geschrieben.</value>
+  </data>
+  <data name="Link_HoldNoKey" xml:space="preserve">
+    <value>Bleibt stehen: {0}</value>
+  </data>
+  <data name="Link_HoldNotShown" xml:space="preserve">
+    <value>Bleibt stehen: Das Ergebnis im Quell-Tab zeigt die Spalten der Beziehung nicht mehr.</value>
+  </data>
+  <data name="Link_HoldPendingHere" xml:space="preserve">
+    <value>Bleibt stehen: Dieser Tab hat ausstehende Änderungen. Schreibe oder verwirf sie, dann folgt er wieder.</value>
+  </data>
+  <data name="Link_Follows" xml:space="preserve">
+    <value>Folgt {0}</value>
+  </data>
+  <data name="Link_FollowsTitle" xml:space="preserve">
+    <value>Dieser Tab zeigt die Zeilen von {0} zur Zeile mit dem Fokus in {1}, über {2}, und liest neu, wenn sich diese Zeile ändert.</value>
+  </data>
+  <data name="Link_ToSource" xml:space="preserve">
+    <value>Zum Quell-Tab</value>
+  </data>
+  <data name="Link_Unlink" xml:space="preserve">
+    <value>Verknüpfung lösen</value>
+  </data>
+  <data name="Link_UnlinkTitle" xml:space="preserve">
+    <value>Der Tab behält seine Zeilen und filtert ab jetzt selbst: Die Bedingungen der Verknüpfung werden zu Filterzeilen.</value>
+  </data>
+  <data name="Link_NoCondition" xml:space="preserve">
+    <value>Ein verknüpfter Tab filtert nur über Filterzeilen. Löse die Verknüpfung, um eine SQL-Bedingung zu schreiben.</value>
+  </data>
+  <data name="FkJump_OpenLinked" xml:space="preserve">
+    <value>Verknüpft öffnen: ein Tab, der hier der Zeile mit dem Fokus folgt (Shift+Klick auf den Sprung).</value>
+  </data>
+  <data name="FkJump_LinkedHint" xml:space="preserve">
+    <value>Shift+Klick: ein verknüpfter Tab, der der Zeile mit dem Fokus folgt.</value>
+  </data>
 </root>

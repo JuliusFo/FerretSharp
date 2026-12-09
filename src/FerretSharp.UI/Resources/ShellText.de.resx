@@ -1554,4 +1554,7 @@
   <data name="Schema_NewModelDriftLink" xml:space="preserve">
     <value>Spaltenansicht mit den Änderungen fürs C#-Projekt öffnen</value>
   </data>
+  <data name="TabBar_LinkedTitle" xml:space="preserve">
+    <value>Verknüpfter Tab: folgt der Zeile mit dem Fokus in {0}.</value>
+  </data>
 </root>

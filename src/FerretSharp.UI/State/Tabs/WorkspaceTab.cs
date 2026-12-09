@@ -72,6 +72,19 @@ public abstract class WorkspaceTab(Guid workspaceId, string idPrefix)
     {
     }
 
+    /// <summary>
+    /// The row with the focus in the tab's grid (a table tab) or result (SQL, LINQ), for the tabs linked to it (WP-113); the
+    /// other kinds never report one.
+    /// </summary>
+    public RowFocus Focus { get; } = new();
+
+    /// <summary>The tab leaves its workspace (closed, replaced): its work ends, and the tabs linked to it let go.</summary>
+    public void Leave()
+    {
+        Focus.End();
+        StopWork();
+    }
+
     /// <summary>After a schema refresh: whether the tab's object is gone from <paramref name="schema"/>, so the tab closes.</summary>
     public virtual bool IsVanished(SchemaCache schema) => false;
 

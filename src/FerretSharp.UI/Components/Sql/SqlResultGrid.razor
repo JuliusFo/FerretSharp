@@ -43,7 +43,7 @@
 @if (_menu is { } menu)
 {
     <ResultMenu Request="menu" Result="AsTable()" Sources="_presentation.Sources" ExportColumns="_presentation.ExportColumns(Names)"
-                ExportColumnsToSave="() => _presentation.ExportColumns(Names.Copy())" WorkspaceId="WorkspaceId" InsertTarget="InsertTarget"
+                ExportColumnsToSave="() => _presentation.ExportColumns(Names.Copy())" WorkspaceId="WorkspaceId" InsertTarget="InsertTarget" LinkSource="@(FormTab as WorkspaceTab)"
                 ExportName="@ExportName" AllRows="@(ExportsAllRows ? AllRowsOf() : null)" OnClose="() => _menu = null"
                 OffersForm="@(FormTab is not null)" OnOpenForm="() => FormActions.OpenAsync(menu.RowIndex, menu.Column)" OnCompare="FormActions.Compare"
                 OffersPin="@(PinTab is not null)" Pinned="IsPinned(menu.Column)" OnTogglePin="TogglePinAsync" />
@@ -166,6 +166,15 @@
 
     protected override ILogger Log => Logger;
 
+    /// <summary>The result's row sources are known (or known to be none): only then linked tabs (WP-113) learn the focused row.</summary>
+    private bool _traced;
+
+    /// <summary>The SQL or LINQ tab of the result: tabs linked to it (WP-113) follow its focused row.</summary>
+    protected override RowFocus? FocusTarget => (FormTab as WorkspaceTab)?.Focus;
+
+    protected override FocusedRow? FocusedRowNow() =>
+        _traced && Focused is { IsNew: false } cell && Blocks.At(cell.RowIndex) is { } row ? new FocusedResultRow(_presentation.Sources, row) : null;
+
     /// <summary>A result has no new rows: a row index below 0 is no cell.</summary>
     protected override GridCell? FocusedCell(int rowIndex, string? newId, int? column) => rowIndex < 0 ? null : new GridCell(rowIndex, null, column);
 
@@ -270,11 +279,13 @@
         }
 
         _presentation = SqlResultPresentation.Plain(_columns);
+        _traced = false;
         var traced = TraceAsync(Query.Sql, _columns);
         await Task.WhenAny(traced, Task.Delay(SourcesWait));
         if (traced.IsCompletedSuccessfully)
         {
             _presentation = traced.Result;
+            _traced = true;
         }
 
         // The result is shown whatever becomes of the tracing; a failure that is a bug reaches the error boundary afterwards.
@@ -316,8 +327,15 @@
     private async Task RelabelAsync(Task<SqlResultPresentation> traced)
     {
         var presentation = await traced;
-        if (_disposed || presentation.Sources.Sources.Count == 0)
+        if (_disposed)
         {
+            return;
+        }
+
+        _traced = true;
+        if (presentation.Sources.Sources.Count == 0)
+        {
+            ReportFocus(moved: false); // a tab linked to this result learns that it shows no row source
             return;
         }
 

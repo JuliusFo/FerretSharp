@@ -140,12 +140,16 @@
     [Parameter]
     public EventCallback OnSwitchToCondition { get; set; }
 
-    /// <summary>The switch to a SQL condition; not in a time travel tab (decision of the user: it has no SQL mode).</summary>
+    /// <summary>
+    /// The switch to a SQL condition; not in a time travel tab (decision of the user: it has no SQL mode), greyed in a linked
+    /// tab (WP-113: a filter is rows or SQL, the link's conditions are rows).
+    /// </summary>
     private RenderFragment ConditionSwitch => __builder =>
     {
         if (Tab.TimeTravel is null)
         {
-            <button class="btn ghost" title="@GridText.Condition_SwitchTitle" @onclick="OnSwitchToCondition">@GridText.Condition_Switch</button>
+            <button class="btn ghost" disabled="@(Tab.Link is not null)" title="@(Tab.Link is null ? GridText.Condition_SwitchTitle : GridText.Link_NoCondition)"
+                    @onclick="OnSwitchToCondition">@GridText.Condition_Switch</button>
         }
     };
 
@@ -153,7 +157,7 @@
     private IReadOnlyList<FilterCondition> CurrentFilters()
     {
         var edited = Tab.EditedFilters();
-        return QueryBuilder.Validate(Details, edited).Count == 0 ? edited : Tab.AppliedFilters;
+        return Tab.WithLink(QueryBuilder.Validate(Details, edited).Count == 0 ? edited : Tab.AppliedFilters); // a linked tab's rows (WP-113)
     }
 
     /// <summary>One filter row: grip to drag it, switch, column, operator, values, menu, remove, add.</summary>

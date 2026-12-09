@@ -68,7 +68,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         }
 
         _tabs[index] = now;
-        old.StopWork();
+        old.Leave();
         Activate(now);
         return true;
     }
@@ -86,7 +86,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         }
 
         _tabs.Remove(tab);
-        tab.StopWork();
+        tab.Leave();
         if (ActiveTab == tab)
         {
             Activate(_tabs.Count == 0 ? null : _tabs[Math.Min(index, _tabs.Count - 1)]);
@@ -110,7 +110,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         _tabs.RemoveAll(match);
         foreach (var tab in removed)
         {
-            tab.StopWork();
+            tab.Leave();
         }
 
         var wasActive = ActiveTab is not null && removed.Contains(ActiveTab);

@@ -152,6 +152,11 @@
                     {
                         <span class="filter-pill time-travel">@TimeText.TimeOfDay(travel.At)</span>
                     }
+                    @if (table.Link is { } link)
+                    {
+                        @* WP-113: the tab follows the focused row of another tab. *@
+                        <span class="tab-linked">@Icons.LinkedTab</span>
+                    }
                     @if (table.Changes is { HasChanges: true } changes)
                     {
                         <span class="dot @(changes.PendingCount > 0 ? "pending" : "flushed")"
@@ -404,7 +409,8 @@
         var filters = tab.FilterTexts(PresentationOf(tab)).ToList();
         var entity = Presentations.ShownEntityNameOf(tab.Table.Ref) is { } name ? " · " + TextFormat.Format(SchemaViewText.Explorer_EntityTooltip, name) : "";
         var travel = tab.TimeTravel is { } at ? Environment.NewLine + TextFormat.Format(GridText.TimeTravel_Banner, at.At.LocalDateTime) : "";
-        return $"{tab.Table.Owner}.{tab.Table.Name}{entity}{travel}" + (filters.Count > 0 ? Environment.NewLine + string.Join(Environment.NewLine, filters) : "");
+        var link = tab.Link is { } linked ? Environment.NewLine + TextFormat.Format(ShellText.TabBar_LinkedTitle, linked.Source.Caption) : ""; // WP-113
+        return $"{tab.Table.Owner}.{tab.Table.Name}{entity}{travel}{link}" + (filters.Count > 0 ? Environment.NewLine + string.Join(Environment.NewLine, filters) : "");
     }
 
     /// <summary>Enum and bool filter values by their C# names, once the tab knows its table's structure.</summary>
