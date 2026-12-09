@@ -26,7 +26,8 @@ public sealed partial class EnvironmentBadgeStyleTests
         var rule = Assert.Single(rules, r => r.Selectors.Contains(".kind-badge.env-prod"));
         Assert.Contains("color: var(--prod)", rule.Declarations);
 
-        // Nothing later colors the badge again (same specificity, later wins).
+        // Nothing later colors the badge again (same specificity, later wins). Limit: compares by position, not
+        // specificity – an earlier, more specific rule or !important is not found.
         var recolored = rules
             .Where(r => r.Position > rule.Position && r.Properties.Contains("color"))
             .SelectMany(r => r.Selectors)
