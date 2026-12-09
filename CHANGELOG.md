@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - Saving a connection in its dialog no longer clears the solution chosen for its code usage (when several contain the project); a copy and a template made from it keep it too.
 - A rollback reloads every table tab of its workspace: after a statement of the SQL editor (no grid edits), the open tabs kept showing the rolled back values. A time travel tab is left as it is.
+- The short name of a production connection is red in the head of its menu too, as everywhere else – and so is that of a production template.
 
 ## [3.76.0] - 2026-12-08
 
