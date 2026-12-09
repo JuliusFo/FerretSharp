@@ -17,7 +17,8 @@ internal sealed class RedactingLogSink(Logger file) : ILogEventSink, IDisposable
         {
             logEvent = new LogEvent(
                 logEvent.Timestamp, logEvent.Level, logged, logEvent.MessageTemplate,
-                logEvent.Properties.Select(p => new LogEventProperty(p.Key, p.Value)));
+                logEvent.Properties.Select(p => new LogEventProperty(p.Key, p.Value)),
+                logEvent.TraceId ?? default, logEvent.SpanId ?? default);
         }
 
         file.Write(logEvent);
