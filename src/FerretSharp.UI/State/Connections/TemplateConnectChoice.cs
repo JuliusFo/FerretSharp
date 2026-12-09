@@ -1,5 +1,4 @@
 using FerretSharp.Core.Connections;
-using FerretSharp.Core.Oracle;
 
 namespace FerretSharp.UI.State;
 
@@ -19,9 +18,15 @@ public sealed class TemplateConnectChoice(ConnectionManager connections, Connect
     /// <summary>Save the password in the Credential Manager once it worked (as the password prompt, WP-35); else only for this run.</summary>
     public bool Remember { get; set; } = true;
 
-    /// <summary>The users connected with the template so far, for the list under the field – as the dictionary spells them.</summary>
+    /// <summary>
+    /// The users connected with the template so far, for the list under the field – quoted where needed, so a pick is the same
+    /// user again (<see cref="ConnectionTemplates.UserLabel"/>, review WP-116).
+    /// </summary>
     public IReadOnlyList<string> Users =>
-        [.. ConnectionTemplates.DerivedOf(connections.Profiles, Template.Id).Select(p => OracleIdentifier.Normalize(p.User)).Distinct(StringComparer.Ordinal)];
+        [.. ConnectionTemplates.DerivedOf(connections.Profiles, Template.Id).Select(p => ConnectionTemplates.UserLabel(p.User)).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>The user field holds a password or an address too (<c>app_a/secret</c>): not connected, the dialog says why (review WP-116).</summary>
+    public bool UserLooksLikeLogin => ConnectionTemplates.LooksLikeLogin(User);
 
     /// <summary>The connection there is for <see cref="User"/>; null if a new one is made.</summary>
     public ConnectionProfile? Existing => ConnectionTemplates.ExistingFor(connections.Profiles, Template, User);
@@ -32,7 +37,7 @@ public sealed class TemplateConnectChoice(ConnectionManager connections, Connect
     /// <summary>The password is asked for: a new connection, or one without a saved password.</summary>
     public bool NeedsPassword => !string.IsNullOrWhiteSpace(User) && (Existing is not { } existing || !connections.HasPassword(existing.Id));
 
-    public bool CanConnect => !string.IsNullOrWhiteSpace(User) && (!NeedsPassword || Password.Length > 0);
+    public bool CanConnect => !string.IsNullOrWhiteSpace(User) && !UserLooksLikeLogin && (!NeedsPassword || Password.Length > 0);
 
     /// <summary>
     /// The connection to connect: found or made (<see cref="ConnectionManager.DeriveAsync"/>), with the typed password kept for

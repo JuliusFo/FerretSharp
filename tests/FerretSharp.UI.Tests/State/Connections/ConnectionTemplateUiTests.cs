@@ -155,6 +155,33 @@ public sealed class ConnectionTemplateUiTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_quoted_user_is_offered_with_its_quotes_and_picking_it_takes_its_connection()
+    {
+        var template = Template();
+        await _app.Connections.SaveTemplateAsync(template, Ct);
+        var first = await new TemplateConnectChoice(_app.Connections, template) { User = "\"App_b\"", Password = "pw" }.ResolveAsync(Ct);
+
+        var again = new TemplateConnectChoice(_app.Connections, template);
+        again.User = Assert.Single(again.Users);
+
+        Assert.Equal("\"App_b\"", again.User);
+        Assert.Equal(first!.Id, again.Existing?.Id); // review WP-116: without the quotes it made a second connection as APP_B
+    }
+
+    [Fact]
+    public async Task A_password_typed_into_the_user_field_does_not_connect()
+    {
+        var template = Template();
+        await _app.Connections.SaveTemplateAsync(template, Ct);
+        var choice = new TemplateConnectChoice(_app.Connections, template) { User = "app_a/secret", Password = "pw" };
+
+        Assert.True(choice.UserLooksLikeLogin);
+        Assert.False(choice.CanConnect);
+        Assert.Null(await choice.ResolveAsync(Ct));
+        Assert.Empty(_app.Connections.Profiles);
+    }
+
+    [Fact]
     public async Task Without_a_user_nothing_is_connected()
     {
         var template = Template();

@@ -846,7 +846,7 @@
     <comment>{0} = template name (bold), {1} = address</comment>
   </data>
   <data name="TemplateConnect_UsesConnection" xml:space="preserve">
-    <value>Uses the connection „{0}“, which has this database and user already.</value>
+    <value>Uses the connection “{0}”, which has this database and user already.</value>
     <comment>{0} = name of an existing ordinary connection with the same database and user</comment>
   </data>
   <data name="TemplateConnect_Gone" xml:space="preserve">
@@ -896,5 +896,17 @@
   <data name="ConnectionMenu_SaveAsTemplateTitle" xml:space="preserve">
     <value>A template of this database without the user: pick the user when connecting</value>
     <comment>Tooltip of 'Save as template…'</comment>
+  </data>
+  <data name="TemplateConnect_UserOnly" xml:space="preserve">
+    <value>Only the user here – the password goes into its own field.</value>
+    <comment>Under the user field of a connection template when it holds "user/password" or "user@database"</comment>
+  </data>
+  <data name="GroupMenu_TemplatesOne" xml:space="preserve">
+    <value>{0} template</value>
+    <comment>{0} = number of connection templates in the group (1)</comment>
+  </data>
+  <data name="GroupMenu_TemplatesOther" xml:space="preserve">
+    <value>{0} templates</value>
+    <comment>{0} = number of connection templates in the group</comment>
   </data>
 </root>

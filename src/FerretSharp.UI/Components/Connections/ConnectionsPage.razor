@@ -81,7 +81,7 @@
                                 <span class="name">@t.Name <span class="template-tag">@ConnectionViewText.Template_Tag</span></span>
                                 <span class="kind-badge">@ConnectionKindInfo.Short(t)</span>
                                 <span class="addr">@t.Address.Display@(t.Address is TnsAliasAddress ? " (TNS)" : "")</span>
-                                <span class="user">@TextFormat.Plural(ConnectionTemplates.DerivedOf(Connections.Profiles, t.Id).Count, ConnectionViewText.Template_UsersOne, ConnectionViewText.Template_UsersOther)</span>
+                                <span class="user">@TextFormat.Plural(entry.Derived.Count, ConnectionViewText.Template_UsersOne, ConnectionViewText.Template_UsersOther)</span>
                                 <span class="last-used"></span>
                                 <TemplateActionsMenu Template="t" />
                             </div>

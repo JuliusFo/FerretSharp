@@ -25,6 +25,10 @@
                 <option value="@user"></option>
             }
         </datalist>
+        @if (_choice.UserLooksLikeLogin)
+        {
+            <div class="field-error">@ConnectionViewText.TemplateConnect_UserOnly</div>
+        }
         @if (_choice.OtherConnection is { } other)
         {
             <div class="hint small">@TextFormat.Format(ConnectionViewText.TemplateConnect_UsesConnection, other.Name)</div>

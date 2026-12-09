@@ -21,7 +21,7 @@
 @Check(ExceptionSource.Load(_path), SettingKey.ReportExceptionsFile)
 
 <SettingsRow Filter="Filter" Key="SettingKey.ReportExceptionsGroups" />
-@{ var groups = AuditGroupTemplates.Of(Connections.Profiles, Settings.Current.ReportExceptionsGroups, Groups.Order); }
+@{ var groups = AuditGroupTemplates.Of(Connections.Profiles.Concat(Connections.Templates), Settings.Current.ReportExceptionsGroups, Groups.Order); }
 @if (groups.Count == 0)
 {
     <div class="settings-note @Filter.HideClass(SettingKey.ReportExceptionsGroups)">@SettingsViewText.Settings_AuditTemplateNoGroups</div>
