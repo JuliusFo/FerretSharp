@@ -47,6 +47,13 @@ public partial class DatabaseException(string message, string? errorCode = null,
             ? Display
             : string.Join(", ", new[] { ErrorCode }.Concat(OracleCode().Matches(Message).Select(m => m.Value)).Distinct(StringComparer.Ordinal));
 
+    /// <summary>The text names an Oracle error (<c>ORA-00001</c>, <c>PLS-00201</c>): it comes from the database.</summary>
+    internal static bool HasOracleCode(string text) => OracleCode().IsMatch(text);
+
+    /// <summary>Only the Oracle error codes of <paramref name="text"/>, in order, each once.</summary>
+    internal static string CodesIn(string text) =>
+        string.Join(", ", OracleCode().Matches(text).Select(m => m.Value).Distinct(StringComparer.Ordinal));
+
     [GeneratedRegex(@"\b(?:ORA|PLS)-\d{5}\b")]
     private static partial Regex OracleCode();
 }

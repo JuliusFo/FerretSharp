@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The short name of a production connection is red in the head of its menu too, as everywhere else – and so is that of a production template.
 - A filter condition broken by hand in a workspace file (no column, no values, an unknown operator or group kind) no longer breaks its tab, and no row is lost: a missing column or value is empty and the filter bar names the error; an unknown operator or group kind becomes a known one and the row or group comes disabled. Before, opening the tab threw, a linked tab failed on every row change, and the C# export of the filter failed. The same holds for the conditions of a link, a detail pane, the data diff, a query built in the diagram (a disabled condition says so there and turns on when changed) and the filter presets; a sort entry without column is left out, and a link leaves out a row without column. The operator select of the filter bar and of the query diagram keeps showing a row's operator its column does not take (also after a column changed its type), instead of showing another one.
 
+### Security
+- An unexpected error that carries a database error no longer writes the database's text into the log file: Oracle 23 puts column values into the message of plain DML errors. Wherever FerretSharp logs an error without knowing its connection – an action that failed, a component's error boundary, the last-resort handlers of the app – only the Oracle error codes remain, with type and stack trace (R11).
+
 ## [3.76.0] - 2026-12-08
 
 ### Security

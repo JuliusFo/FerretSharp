@@ -18,7 +18,9 @@ using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Serilog;
@@ -49,15 +51,20 @@ public partial class App : Application
         base.OnStartup(e);
 
         var paths = _paths;
+        var file = new LoggerConfiguration()
+            .MinimumLevel.Verbose()
+            .WriteTo.File(
+                Path.Combine(paths.LogsDirectory, "ferretsharp-.log"),
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: 14)
+            .CreateLogger();
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .MinimumLevel.Override("Microsoft", LogEventLevel.Information)
             // The MCP SDK logs every request at Information (E2E WP-99); FerretMcpServer logs each call once itself.
             .MinimumLevel.Override("ModelContextProtocol", LogEventLevel.Warning)
-            .WriteTo.File(
-                Path.Combine(paths.LogsDirectory, "ferretsharp-.log"),
-                rollingInterval: RollingInterval.Day,
-                retainedFileCountLimit: 14)
+            // Database errors in logged exceptions keep only their codes (code review R11).
+            .WriteTo.Sink(new RedactingLogSink(file))
             .CreateLogger();
         RegisterGlobalExceptionHandlers(); // before anything that can fail (R4a: a failing host build left no trace)
         // With the main window's close (MainWindow), the log tells why the app ended.
@@ -120,6 +127,8 @@ public partial class App : Application
         builder.Services.AddSerilog();
         builder.Services.Configure<ConsoleLifetimeOptions>(o => o.SuppressStatusMessages = true);
         builder.Services.AddWpfBlazorWebView();
+        // Blazor's logs the whole exception text as message, database values included (code review R11).
+        builder.Services.Replace(ServiceDescriptor.Scoped<IErrorBoundaryLogger, ErrorBoundaryLog>());
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();
 #endif
