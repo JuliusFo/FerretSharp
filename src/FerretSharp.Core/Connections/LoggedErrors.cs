@@ -23,12 +23,49 @@ public static class LoggedErrors
     private static bool FromDatabase(Exception exception) =>
         exception is DatabaseException { ErrorCode: not null } || DatabaseException.HasOracleCode(exception.Message);
 
-    private static string MessageOf(Exception exception) => exception switch
+    /// <summary>
+    /// The message for the log. A database error keeps its codes; any other message has each copy of a database error's
+    /// message from its chain replaced by that error's codes – <c>OracleErrors.Translate</c> takes the leading code off, so a
+    /// wrapper or an <see cref="AggregateException"/> repeating it shows no code of its own (review of the fix). A message
+    /// that still names an Oracle error after that keeps only its codes.
+    /// </summary>
+    private static string MessageOf(Exception exception, IReadOnlyList<DatabaseException> database)
     {
-        DatabaseException { ErrorCode: not null } database => database.LogText(codesOnly: true),
-        _ when DatabaseException.HasOracleCode(exception.Message) => DatabaseException.CodesIn(exception.Message),
-        _ => exception.Message,
-    };
+        if (exception is DatabaseException { ErrorCode: not null } own)
+        {
+            return own.LogText(codesOnly: true);
+        }
+
+        var text = exception.Message;
+        var codes = new List<string>();
+        foreach (var error in database)
+        {
+            if (text.Contains(error.Message, StringComparison.Ordinal))
+            {
+                text = text.Replace(error.Message, Marker(codes.Count), StringComparison.Ordinal);
+                codes.Add(error.LogText(codesOnly: true));
+            }
+        }
+
+        var namesOracleError = DatabaseException.HasOracleCode(text);
+        for (var i = 0; i < codes.Count; i++)
+        {
+            text = text.Replace(Marker(i), codes[i], StringComparison.Ordinal);
+        }
+
+        return namesOracleError ? DatabaseException.CodesIn(text) : text;
+    }
+
+    /// <summary>Holds the place of a replaced message while the rest is checked for codes of its own (private use characters).</summary>
+    private static string Marker(int index) => $"{index}";
+
+    /// <summary>The database errors of the chain, longest message first, so a shorter one never cuts into a longer copy.</summary>
+    private static List<DatabaseException> DatabaseErrors(Exception exception) =>
+        Chain(exception).OfType<DatabaseException>()
+            .Where(e => e is { ErrorCode: not null, Message.Length: > 0 })
+            .DistinctBy(e => e.Message, StringComparer.Ordinal)
+            .OrderByDescending(e => e.Message.Length)
+            .ToList();
 
     private static IEnumerable<Exception> Chain(Exception exception)
     {
@@ -41,22 +78,22 @@ public static class LoggedErrors
     }
 
     /// <summary>Like <see cref="Exception.ToString"/>: type, message, inner exceptions, stack trace.</summary>
-    private static void Append(StringBuilder text, Exception exception)
+    private static void Append(StringBuilder text, Exception exception, IReadOnlyList<DatabaseException> database)
     {
-        text.Append(exception.GetType().FullName).Append(": ").Append(MessageOf(exception));
+        text.Append(exception.GetType().FullName).Append(": ").Append(MessageOf(exception, database));
         if (exception is AggregateException aggregate)
         {
             for (var i = 0; i < aggregate.InnerExceptions.Count; i++)
             {
                 text.AppendLine().Append(" ---> (Inner Exception #").Append(i).Append(") ");
-                Append(text, aggregate.InnerExceptions[i]);
+                Append(text, aggregate.InnerExceptions[i], database);
                 text.Append("<---");
             }
         }
         else if (exception.InnerException is { } inner)
         {
             text.Append(" ---> ");
-            Append(text, inner);
+            Append(text, inner, database);
             text.AppendLine().Append("   --- End of inner exception stack trace ---");
         }
 
@@ -67,17 +104,23 @@ public static class LoggedErrors
     }
 
     /// <summary>Never thrown: stands in for the logged exception, its text is the redacted chain.</summary>
-    private sealed class RedactedException(Exception original) : Exception(MessageOf(original))
+    private sealed class RedactedException : Exception
     {
-        private readonly string _text = Text(original);
+        private readonly string _text;
 
-        public override string ToString() => _text;
+        public RedactedException(Exception original)
+            : this(original, DatabaseErrors(original))
+        {
+        }
 
-        private static string Text(Exception original)
+        private RedactedException(Exception original, IReadOnlyList<DatabaseException> database)
+            : base(MessageOf(original, database))
         {
             var text = new StringBuilder();
-            Append(text, original);
-            return text.ToString();
+            Append(text, original, database);
+            _text = text.ToString();
         }
+
+        public override string ToString() => _text;
     }
 }
