@@ -49,6 +49,22 @@ public sealed record FilterCondition(string Column, FilterOperator Op, IReadOnly
     public FilterGroup? Group { get; init; }
 
     public static FilterCondition Of(string column, FilterOperator op, params string[] values) => new(column, op, values);
+
+    /// <summary>The same row: column, operator, values, switch and group (the record compares its value list by reference).</summary>
+    public bool SameAs(FilterCondition other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Column == other.Column && Op == other.Op && Enabled == other.Enabled && Group == other.Group
+               && Values.SequenceEqual(other.Values, StringComparer.Ordinal);
+    }
+
+    /// <summary>Two lists of the same rows in the same order (<see cref="SameAs"/>).</summary>
+    public static bool Same(IReadOnlyList<FilterCondition> a, IReadOnlyList<FilterCondition> b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        return a.Count == b.Count && a.Zip(b).All(pair => pair.First.SameAs(pair.Second));
+    }
 }
 
 /// <summary>How the rows of a filter group combine (WP-50); groups combine with each other and the other rows by AND.</summary>

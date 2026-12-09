@@ -50,13 +50,9 @@ public static class FilterPresets
         var applied = Apply(preset, table, [], append: false);
         var wanted = FilterGroups.Normalize(applied.Filters);
         var current = FilterGroups.Normalize(filters);
-        return wanted.Count != current.Count
-               || wanted.Zip(current).Any(pair => !Same(pair.First, pair.Second))
+        return !FilterCondition.Same(wanted, current)
                || applied.Sorts is { } presetSorts && !presetSorts.SequenceEqual(sorts);
     }
-
-    private static bool Same(FilterCondition a, FilterCondition b) =>
-        a.Column == b.Column && a.Op == b.Op && a.Enabled == b.Enabled && a.Group == b.Group && a.Values.SequenceEqual(b.Values, StringComparer.Ordinal);
 
     /// <summary>
     /// The filter rows and sort order of <paramref name="preset"/> for <paramref name="table"/>: replacing the current

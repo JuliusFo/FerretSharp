@@ -54,6 +54,12 @@ public sealed record TabState(
     public int? OriginTab { get; init; }
 
     /// <summary>
+    /// The relationship a linked tab follows (WP-113); null for a tab that filters by itself. An older FerretSharp ignores it
+    /// and opens the tab with its own filter rows only.
+    /// </summary>
+    public TabLinkState? Link { get; init; }
+
+    /// <summary>
     /// Set for a LINQ console tab (WP-13); <see cref="Table"/> is then <see cref="LinqTabState.NoTable"/>. An older
     /// FerretSharp finds no such table and drops the tab, as it does with tables that are gone.
     /// </summary>
@@ -154,6 +160,39 @@ public sealed record SqlConditionState(string Text, string? Applied = null, stri
 
     /// <summary>Text set to null in the file by hand becomes empty.</summary>
     public SqlConditionState Normalized() => this with { Text = Text ?? "", Origin = Origin ?? "" };
+}
+
+/// <summary>The relationship a linked tab follows (WP-113), saved with the tab.</summary>
+/// <param name="SourceTab">Index of the tab (in the same workspace) whose focused row the tab follows.</param>
+/// <param name="Filters">
+/// The link's conditions when it was saved: the tab opens with them, and keeps them as its own filter rows if the link
+/// cannot come back (the source or the relationship is gone).
+/// </param>
+/// <param name="ResultSource">For a source with a query result: the alias the link's rows come through (<see cref="Query.SqlResultSource.Name"/>).</param>
+public sealed record TabLinkState(
+    int SourceTab, ForeignKeyInfo ForeignKey, JumpDirection Direction, IReadOnlyList<FilterCondition> Filters, string? ResultSource = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FkLink Link => new(ForeignKey, Direction);
+
+    /// <summary>
+    /// A link changed by hand into nonsense (no relationship, columns missing or not paired, an unknown direction) is
+    /// dropped; its conditions are kept, the tab opens with them as its own filter rows.
+    /// </summary>
+    public TabLinkState Normalized()
+    {
+        var filters = (Filters ?? []).OfType<FilterCondition>().ToList();
+        var valid = SourceTab >= 0 && Enum.IsDefined(Direction) && ForeignKey is
+        {
+            Name: not null, From: { Owner: not null, Name: not null }, To: { Owner: not null, Name: not null },
+            FromColumns: { Count: > 0 } from, ToColumns: { } to,
+        } && from.Count == to.Count && from.Concat(to).All(c => c is not null) && Enum.IsDefined(ForeignKey.Source);
+        return this with { Filters = filters, SourceTab = valid ? SourceTab : -1 };
+    }
+
+    /// <summary>The link can be restored: <see cref="Normalized"/> found nothing wrong.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid => SourceTab >= 0;
 }
 
 /// <summary>
@@ -294,6 +333,7 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
             } : null,
             Design = tab.Design?.Normalized(),
             PathTarget = tab.PathTarget is { Owner: not null, Name: not null } target ? target : null,
+            Link = tab.Link?.Normalized(),
             TimeTravel = tab.TimeTravel?.Normalized(),
             SqlCondition = tab.TimeTravel is null ? tab.SqlCondition?.Normalized() : null, // a time travel tab has no SQL mode (decision of the user)
         }).ToList(),
