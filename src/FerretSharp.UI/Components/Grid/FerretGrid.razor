@@ -459,6 +459,7 @@
     /// user unlocked (WP-10) – for tables with a row key (v2, WP-09), and not while the workspace writes or commits.
     /// </summary>
     public bool CanEdit => Tab.TimeTravel is null // a time travel tab only shows (WP-78)
+                           && !Tab.IsDetail // and so does a detail pane (WP-114, decision of the user)
                            && Workspaces.IsWritable(Tab.WorkspaceId)
                            && Details.Table.Kind == TableKind.Table
                            && QueryBuilder.RowKeyOf(Details) != RowKeyKind.None

@@ -227,7 +227,30 @@ public sealed partial class ShellState
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(jump);
-        if (!CanLink(jump) || FindWorkspace(source.WorkspaceId) is not { } workspace || !workspace.Tabs.Contains(source))
+        return CanLink(jump) ? OpenLinked(source, table, new FkLink(jump.ForeignKey, jump.Direction), jump.Filters, resultSource) : null;
+    }
+
+    /// <summary>
+    /// "Open as tab" in a detail pane (WP-114): a linked tab beside the pane's tab along the same relationship, with the rows
+    /// the pane shows; the pane closes (it keeps its relationship). Null if the pane has none.
+    /// </summary>
+    public TableTab? OpenDetailAsTab(DetailPane pane)
+    {
+        ArgumentNullException.ThrowIfNull(pane);
+        if (pane.Tab is not { Link: { Confirmed: true } link } detail
+            || OpenLinked(pane.Host, detail.Table, link.Relation, link.Filters, resultSource: null) is not { } tab)
+        {
+            return null;
+        }
+
+        tab.Sorts = detail.Sorts;
+        pane.SetOpen(false);
+        return tab;
+    }
+
+    private TableTab? OpenLinked(WorkspaceTab source, TableSummary table, FkLink relation, IReadOnlyList<FilterCondition> filters, string? resultSource)
+    {
+        if (FindWorkspace(source.WorkspaceId) is not { } workspace || !workspace.Tabs.Contains(source))
         {
             return null;
         }
@@ -239,9 +262,40 @@ public sealed partial class ShellState
         };
         origin?.Forward = null;
         origin?.KeepOpen(); // a preview source would give way to the next jump, and the link with it
-        tab.LinkTo(new TabLink(source, new FkLink(jump.ForeignKey, jump.Direction), resultSource, jump.Filters));
+        tab.LinkTo(new TabLink(source, relation, resultSource, filters));
         return Insert(workspace, tab, workspace.IndexOf(source) + 1);
     }
+
+    /// <summary>
+    /// "Open linked" at an FK jump, where the setting says (WP-114): from a table tab into its read-only detail pane
+    /// (<see cref="LinkTarget.DetailPane"/>, the default), else – or from a query result – as a linked tab
+    /// (<see cref="OpenLinked"/>). False if neither is possible: the caller jumps instead.
+    /// </summary>
+    public bool OpenLinkedWhereSet(WorkspaceTab source, TableSummary table, FkJump jump, string? resultSource = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(jump);
+        if (!LinksToDetail(source))
+        {
+            return OpenLinked(source, table, jump, resultSource) is not null;
+        }
+
+        if (!CanLink(jump) || FindWorkspace(source.WorkspaceId) is not { } workspace || !workspace.Tabs.Contains(source))
+        {
+            return false;
+        }
+
+        var host = (TableTab)source;
+        host.KeepOpen(); // a preview would give way to the next jump, the pane with it
+        host.Detail!.Show(table, new FkLink(jump.ForeignKey, jump.Direction), jump.Filters);
+        MarkDirty();
+        NotifyChanged();
+        return true;
+    }
+
+    /// <summary>"Open linked" from <paramref name="source"/> opens the detail pane (WP-114): a table tab, and the setting says so.</summary>
+    public bool LinksToDetail(WorkspaceTab? source) =>
+        source is TableTab { IsDetail: false } && CurrentSettings().LinkOpens == LinkTarget.DetailPane;
 
     /// <summary>The jump can open a linked tab (WP-113): it has a target, and it follows one relationship (not into a base table).</summary>
     public static bool CanLink(FkJump jump) => jump.IsAvailable && jump.Inherited is null;
@@ -1157,13 +1211,24 @@ public sealed partial class ShellState
     public void ConfirmLinks(Guid connectionId, SchemaCache schema)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        var waiting = _workspaces.Where(w => w.ConnectionId == connectionId)
-            .SelectMany(w => w.TableTabs)
-            .Where(t => t.Link is { Confirmed: false })
-            .ToList();
-        if (waiting.Count == 0)
+        var tabs = _workspaces.Where(w => w.ConnectionId == connectionId).SelectMany(w => w.TableTabs).ToList();
+        var waiting = tabs.Where(t => t.Link is { Confirmed: false }).ToList();
+        var panes = tabs.Select(t => t.Detail).OfType<DetailPane>().Where(d => d.Tab?.Link is { Confirmed: false }).ToList();
+        if (waiting.Count == 0 && panes.Count == 0)
         {
             return;
+        }
+
+        foreach (var pane in panes) // WP-114: a detail pane along a relationship of the C# model waits the same way
+        {
+            if (pane.Relation!.In(schema.LinksOf, schema.IncomingOf) is { } relation)
+            {
+                pane.Confirm(relation);
+            }
+            else
+            {
+                pane.Drop();
+            }
         }
 
         foreach (var tab in waiting)
@@ -1226,6 +1291,46 @@ public sealed partial class ShellState
             return schema.FindPlSql(plSql.Ref) is { } unit ? PlSqlTab.Restore(workspaceId, unit, plSql) : null;
         }
 
-        return (schema.Find(state.Table) ?? OpenedByName(state.Table, schema)) is { } table ? TableTab.Restore(workspaceId, table, state) : null;
+        if ((schema.Find(state.Table) ?? OpenedByName(state.Table, schema)) is not { } table)
+        {
+            return null;
+        }
+
+        var tab = TableTab.Restore(workspaceId, table, state);
+        if (state.Detail is { } detail)
+        {
+            RestoreDetail(tab, detail, schema);
+        }
+
+        return tab;
+    }
+
+    /// <summary>
+    /// A saved detail pane (WP-114) again, along the relationship as the schema has it now. One of the C# model waits for the
+    /// model like a link (<see cref="ConfirmLinks"/>); a relationship that is gone leaves the tab without a pane.
+    /// </summary>
+    private static void RestoreDetail(TableTab tab, DetailPaneState saved, SchemaCache schema)
+    {
+        var link = saved.Link;
+        if (link.RowTable != tab.Table.Ref)
+        {
+            return; // changed by hand: the pane would follow rows the tab does not show
+        }
+
+        var target = schema.Find(link.Target) ?? OpenedByName(link.Target, schema) ?? new TableSummary(link.Target.Owner, link.Target.Name, TableKind.Table);
+        if (link.In(schema.LinksOf, schema.IncomingOf) is { } relation)
+        {
+            tab.Detail!.Show(target, relation, saved.Filters, saved.Sorts, open: saved.Open);
+        }
+        else if (link.ForeignKey.Source == FkSource.ClrModel)
+        {
+            tab.Detail!.Show(target, link, saved.Filters, saved.Sorts, confirmed: false, open: saved.Open);
+        }
+        else
+        {
+            return;
+        }
+
+        tab.Detail.Height = saved.Height;
     }
 }

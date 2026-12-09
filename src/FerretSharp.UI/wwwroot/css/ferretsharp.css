@@ -2528,6 +2528,22 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .ctx-jump-row > .ctx-link, .ff-link { flex: none; color: var(--muted); }
 .ctx-jump-row > .ctx-link:hover, .ff-link:hover { color: var(--accent); }
 .ctx-link svg, .ff-link svg { width: 14px; height: 14px; }
+
+/* WP-114: the read-only detail pane under a table tab's grid; its height is dragged at the top (ResizeHandle) and kept per tab. */
+.detail-pane { position: relative; flex: none; height: 38%; min-height: 120px; max-height: 75%; display: flex; flex-direction: column;
+    border-top: 1px solid var(--border-strong); background: var(--surface); }
+.detail-head { display: flex; align-items: center; gap: 8px; flex: none; padding: 5px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border); color: var(--accent); }
+.detail-head svg { width: 15px; height: 15px; flex: none; }
+.detail-head .detail-relation { max-width: 360px; min-width: 0; height: 26px; font-size: 12.5px; }
+.detail-head .link-filters { color: var(--text); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.detail-head .link-hold { color: var(--warn-text); }
+.detail-head .muted { color: var(--muted); }
+.detail-head .spacer { flex: 1; }
+.detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.detail-body > .grid-host { flex: 1; }
+.detail-hint { padding: 14px 16px; color: var(--muted); font-size: 13px; }
+.detail-foot { flex: none; padding: 3px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); }
+.detail-foot .error { color: var(--danger); }
 .ff-jump-row { display: flex; align-items: center; gap: 2px; }
 .ff-link { padding: 1px 3px; }
 .time-point { display: flex; flex-direction: column; gap: 10px; }

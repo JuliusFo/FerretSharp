@@ -112,14 +112,14 @@
         {
             var linkable = ShellState.CanLink(jump);
             <span class="ff-jump-row">
-            <button class="link-btn ff-jump" title="@($"{jump.Condition}\n{FkTargets.Tooltip(jump)}" + (linkable ? "\n" + GridText.FkJump_LinkedHint : ""))"
+            <button class="link-btn ff-jump" title="@($"{jump.Condition}\n{FkTargets.Tooltip(jump)}" + (linkable ? "\n" + (ToDetail ? GridText.FkJump_DetailHint : GridText.FkJump_LinkedHint) : ""))"
                     @onclick="e => OnJump(new FkJumpClick(jump, e.CtrlKey, e.ShiftKey && linkable))">
                 @Icons.ArrowRight @TableLabel(jump.Table)@(jump.ForeignKey.Source == FkSource.ClrModel ? " (C#)" : "")
             </button>
             @if (linkable)
             {
-                @* WP-113: "Open linked" – a tab that follows the row the form shows. *@
-                <button type="button" class="icon-btn ghost ff-link" title="@GridText.FkJump_OpenLinked"
+                @* WP-113: "Open linked" – a tab that follows the row the form shows, or the tab's detail pane (WP-114). *@
+                <button type="button" class="icon-btn ghost ff-link" title="@(ToDetail ? GridText.FkJump_OpenInDetail : GridText.FkJump_OpenLinked)"
                         @onclick="() => OnJump(new FkJumpClick(jump, KeepOpen: true, Linked: true))">@Icons.LinkedTab</button>
             }
             </span>
@@ -180,6 +180,10 @@
 
     [Parameter, EditorRequired]
     public Action<FkJumpClick> OnJump { get; set; } = null!;
+
+    /// <summary>"Open linked" opens the tab's detail pane (WP-114, <see cref="ShellState.LinksToDetail"/>), not a linked tab.</summary>
+    [Parameter]
+    public bool ToDetail { get; set; }
 
     /// <summary>Opens the LOB editor; null where there is none (a query result, WP-56): the preview is shown like any value.</summary>
     [Parameter]

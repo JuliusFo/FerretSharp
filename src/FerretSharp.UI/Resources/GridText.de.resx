@@ -1641,4 +1641,46 @@
   <data name="Link_NoOwnFilter" xml:space="preserve">
     <value>Kein eigener Filter – die Zeilen der Verknüpfung</value>
   </data>
+  <data name="FkJump_OpenInDetail" xml:space="preserve">
+    <value>Im Detailbereich zeigen: die Zeilen folgen der Zeile mit dem Fokus, nur lesend, unter dem Grid (Shift+Klick auf den Sprung).</value>
+  </data>
+  <data name="FkJump_DetailHint" xml:space="preserve">
+    <value>Shift+Klick: im Detailbereich unter dem Grid, folgt der Zeile mit dem Fokus.</value>
+  </data>
+  <data name="Detail_Relation" xml:space="preserve">
+    <value>Beziehung, der der Detailbereich folgt</value>
+  </data>
+  <data name="Detail_Choose" xml:space="preserve">
+    <value>Beziehung wählen …</value>
+  </data>
+  <data name="Detail_NoRelations" xml:space="preserve">
+    <value>Die Tabelle hat keine Beziehungen, denen der Bereich folgen könnte.</value>
+  </data>
+  <data name="Detail_ChooseHint" xml:space="preserve">
+    <value>Oben eine Beziehung wählen: der Bereich zeigt die zugehörigen Zeilen der Zeile mit dem Fokus.</value>
+  </data>
+  <data name="Detail_NoRow" xml:space="preserve">
+    <value>Eine Zeile im Grid oben anklicken: der Bereich zeigt ihre zugehörigen Zeilen.</value>
+  </data>
+  <data name="Detail_ReadOnly" xml:space="preserve">
+    <value>Nur lesend. Zum Bearbeiten als Tab öffnen.</value>
+  </data>
+  <data name="Detail_OpenAsTab" xml:space="preserve">
+    <value>Als Tab öffnen</value>
+  </data>
+  <data name="Detail_OpenAsTabTitle" xml:space="preserve">
+    <value>Öffnet die Beziehung als verknüpften Tab neben diesem: er folgt derselben Zeile und lässt sich bearbeiten.</value>
+  </data>
+  <data name="Detail_Close" xml:space="preserve">
+    <value>Detailbereich schließen (er behält seine Beziehung)</value>
+  </data>
+  <data name="Detail_Rows" xml:space="preserve">
+    <value>{0} Zeilen</value>
+  </data>
+  <data name="Detail_RowsMore" xml:space="preserve">
+    <value>{0}+ Zeilen</value>
+  </data>
+  <data name="Detail_FromModel" xml:space="preserve">
+    <value>C#</value>
+  </data>
 </root>

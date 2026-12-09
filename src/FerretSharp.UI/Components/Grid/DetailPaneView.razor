@@ -1,0 +1,290 @@
+@* WP-114: the read-only detail pane under a table tab's grid – the rows of a related table for the focused row. Its head
+   chooses the relationship (all FKs of the table, both ways), says why it stays (a hold, like the link bar of WP-113),
+   opens it as a linked tab and closes it; the grid reads 300 ms after the focus rests (FollowDelay), only while the pane is
+   seen, and a pane out of view reads once it is shown again. *@
+@using FerretSharp.Core.ClrModel
+@using FerretSharp.Core.Connections
+@using FerretSharp.Core.Query
+@using FerretSharp.Core.Schema
+@inherits FerretComponent
+@implements IDisposable
+@inject ILogger<DetailPaneView> Logger
+
+<div class="detail-pane" style="@PanelSizes.Height(Pane.Height)">
+    <ResizeHandle Edge="ResizeEdge.Top" Min="MinHeight" MaxFraction="MaxFraction" OnResized="h => SetHeight(h)" OnReset="() => SetHeight(null)" />
+    <div class="detail-head" title="@GridText.Detail_ReadOnly">
+        @Icons.LinkedTab
+        @if (_choices.Count == 0 && Pane.Tab is null)
+        {
+            <span class="muted">@GridText.Detail_NoRelations</span>
+        }
+        else
+        {
+            @* value on the select, a key on the options (ui.md): the choice follows the pane, not the browser's memory. *@
+            <select class="field detail-relation" aria-label="@GridText.Detail_Relation" value="@Selected" @onchange="Choose" @key="_choicesKey">
+                @if (Selected < 0)
+                {
+                    <option value="-1">@(Pane.Relation is { } waiting ? Label(waiting) : GridText.Detail_Choose)</option>
+                }
+                @for (var i = 0; i < _choices.Count; i++)
+                {
+                    <option value="@i">@Label(_choices[i])</option>
+                }
+            </select>
+        }
+        @if (Pane.Tab?.Link is { } link)
+        {
+            @if (link.Filters.Count > 0)
+            {
+                <span class="link-filters">@string.Join(" · ", link.Filters.Select(f => FilterText.Row(f, _presentation)))</span>
+            }
+            @if (link.Hold is { } hold)
+            {
+                <span class="link-hold">@hold.Text</span>
+            }
+        }
+        <span class="spacer"></span>
+        @if (Pane.Tab?.Link is { Confirmed: true })
+        {
+            <button class="link-btn" title="@GridText.Detail_OpenAsTabTitle" @onclick="OpenAsTab">@GridText.Detail_OpenAsTab</button>
+        }
+        <button class="icon-btn ghost" title="@GridText.Detail_Close" @onclick="Close">@Icons.Close</button>
+    </div>
+    <div class="detail-body">
+        @if (Pane.Tab is not { } tab)
+        {
+            @if (_choices.Count > 0)
+            {
+                <div class="detail-hint">@GridText.Detail_ChooseHint</div>
+            }
+        }
+        else if (tab.Link is not { Filters.Count: > 0 })
+        {
+            @* No row followed yet: no filter would read the whole table. *@
+            <div class="detail-hint">@GridText.Detail_NoRow</div>
+        }
+        else if (_loadError is { } error)
+        {
+            <div class="tab-error"><span>@error.Display</span></div>
+        }
+        else if (_details is null || !_seen)
+        {
+            <div class="structure-loading padded"><span class="spinner"></span> @SchemaViewText.Tab_LoadingStructure</div>
+        }
+        else
+        {
+            <div class="grid-host">
+                <FerretGrid @key="tab.Id" @ref="_grid" Tab="tab" Details="_details" OnPageLoaded="StateHasChanged" OnLoadingShown="StateHasChanged"
+                            OnContextMenu="r => _menu = r" />
+            </div>
+        }
+    </div>
+    @if (Pane.Tab is { } shown && _grid is not null && (shown.Error is not null || shown.RowsLoaded > 0 || shown.AllRowsLoaded))
+    {
+        <div class="detail-foot">
+            @if (shown.Error is { } failed)
+            {
+                <span class="error">@failed</span>
+            }
+            else
+            {
+                <span>@TextFormat.Format(shown.AllRowsLoaded ? GridText.Detail_Rows : GridText.Detail_RowsMore, shown.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture))</span>
+            }
+        </div>
+    }
+</div>
+
+@if (_menu is { } menu && Pane.Tab is { } menuTab && _details is not null)
+{
+    <GridContextMenu @key="menu" Request="menu" Tab="menuTab" Details="_details" Names="@(_grid?.Names ?? Core.Display.DisplayNames.None)" OnClose="() => _menu = null"
+                     InDetail="true" Pinned="@(_grid?.IsPinned(menu.Column) == true)" OnTogglePin="c => _grid?.TogglePinAsync(c) ?? Task.CompletedTask" />
+}
+
+@code {
+    private const int MinHeight = 120;
+    private const double MaxFraction = 0.75;
+
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public PresentationService Presentations { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public DetailPane Pane { get; set; } = null!;
+
+    /// <summary>The pane is seen: its tab is the active one, in its data view. Out of view it reads nothing.</summary>
+    [Parameter]
+    public bool Shown { get; set; }
+
+    private readonly FollowDelay _delay = new();
+    private IReadOnlyList<FkLink> _choices = [];
+    private object _choicesKey = new();
+    private DateTimeOffset? _schemaLoadedAt;
+    private TableTab? _watched;
+    private TableRef? _detailsOf;
+    private TableDetails? _details;
+    private DatabaseException? _loadError;
+    private TablePresentation? _presentation;
+    private FerretGrid? _grid;
+    private GridContextMenuRequest? _menu;
+
+    /// <summary>The pane was seen once: its grid mounts then, a pane restored behind another tab reads nothing before.</summary>
+    private bool _seen;
+
+    private int Selected => Pane.Relation is { } relation
+        ? _choices.Select((c, i) => (c, i)).FirstOrDefault(x => x.c.Direction == relation.Direction && relation.Is(x.c.ForeignKey), (null!, -1)).Item2
+        : -1;
+
+    protected override void OnInitialized() => Pane.Changed += OnPaneChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Active.Schema is { } schema && schema.LoadedAt != _schemaLoadedAt)
+        {
+            _schemaLoadedAt = schema.LoadedAt;
+            _choices = DetailPane.Choices(schema, Pane.Host.Table.Ref);
+            _choicesKey = new();
+        }
+
+        Watch();
+        if (Shown)
+        {
+            _seen = true;
+            await LoadDetailsAsync();
+            if (Pane.Tab is { RowsStale: true })
+            {
+                await ReadAsync(); // followed while out of view: read now, without waiting
+            }
+        }
+        else
+        {
+            _delay.Cancel();
+        }
+    }
+
+    /// <summary>Listens to the tab the pane shows now (another relationship is another tab).</summary>
+    private void Watch()
+    {
+        if (ReferenceEquals(_watched, Pane.Tab))
+        {
+            return;
+        }
+
+        _watched?.LinkChanged -= OnLinkChanged;
+        _watched = Pane.Tab;
+        _watched?.LinkChanged += OnLinkChanged;
+        _grid = null;
+        _menu = null;
+    }
+
+    private async Task LoadDetailsAsync()
+    {
+        if (Pane.Tab is not { } tab || tab.Table.Ref == _detailsOf || Active.Schema is not { } schema)
+        {
+            return;
+        }
+
+        _detailsOf = tab.Table.Ref;
+        _details = null;
+        _loadError = null;
+        var table = tab.Table;
+        var result = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(table, CancellationToken.None));
+        if (!ReferenceEquals(Pane.Tab, tab))
+        {
+            return; // another relationship meanwhile: its own load follows
+        }
+
+        _loadError = result.Error;
+        if (result.Succeeded)
+        {
+            _details = tab.UseStructure(result.Value!);
+            _presentation = Presentations.For(_details);
+        }
+    }
+
+    private void OnPaneChanged() => Fire(async () =>
+    {
+        Watch();
+        Shell.MarkDirty(); // relationship, open or closed: saved with the tab
+        if (Shown)
+        {
+            await LoadDetailsAsync();
+        }
+
+        StateHasChanged();
+    });
+
+    /// <summary>The pane's tab followed the focused row (or holds): the head shows it now, the rows come once the focus rests.</summary>
+    private void OnLinkChanged() => Fire(async () =>
+    {
+        StateHasChanged();
+        if (Shown && Pane.Tab is { RowsStale: true } && await _delay.SettledAsync() && Shown)
+        {
+            await ReadAsync();
+        }
+    });
+
+    private async Task ReadAsync()
+    {
+        if (Pane.Tab is not { RowsStale: true } tab)
+        {
+            return;
+        }
+
+        tab.RowsStale = false;
+        Shell.MarkDirty(); // the link's conditions are saved with the pane
+        if (_grid is null)
+        {
+            StateHasChanged(); // the first row followed: the grid mounts and reads
+        }
+        else
+        {
+            tab.Error = null;
+            tab.Failure = null;
+            await _grid.RefreshAsync();
+        }
+    }
+
+    private void Choose(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value as string, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) || index < 0 || index >= _choices.Count)
+        {
+            return;
+        }
+
+        var link = _choices[index];
+        Pane.Show(FkTargets.SummaryOf(Active, link.Target), link, []);
+    }
+
+    private void OpenAsTab()
+    {
+        if (Shell.OpenDetailAsTab(Pane) is not null)
+        {
+            Shell.MarkDirty();
+        }
+    }
+
+    private void Close() => Pane.SetOpen(false);
+
+    private void SetHeight(int? height)
+    {
+        Pane.Height = height;
+        Shell.MarkDirty();
+        StateHasChanged();
+    }
+
+    private string Label(FkLink link) =>
+        $"{(link.Direction == JumpDirection.Outgoing ? "→" : "←")} {FkTargets.Label(Active, link.Target)} · {link.ForeignKey.Name}"
+        + (link.ForeignKey.Source == FkSource.ClrModel ? $" ({GridText.Detail_FromModel})" : "");
+
+    public void Dispose()
+    {
+        Pane.Changed -= OnPaneChanged;
+        _watched?.LinkChanged -= OnLinkChanged;
+        _delay.Dispose();
+    }
+}

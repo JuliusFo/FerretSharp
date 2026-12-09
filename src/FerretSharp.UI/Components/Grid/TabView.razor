@@ -48,6 +48,12 @@
                     title="@(Shortcuts.Label(ShortcutAction.ToggleForm) is { } key ? TextFormat.Format(SchemaViewText.Tab_FormTitleWithKey, key) : SchemaViewText.Tab_FormTitle)" @onclick="ToggleForm">
                 @SchemaViewText.Tab_Form <Kbd Action="ShortcutAction.ToggleForm" />
             </button>
+            @if (Tab.Detail is { } pane)
+            {
+                @* WP-114: the read-only detail pane under the grid; it keeps its relationship while closed. *@
+                <button class="btn ghost @(pane.Open ? "active" : "")" aria-pressed="@(pane.Open ? "true" : "false")" title="@SchemaViewText.Tab_DetailTitle"
+                        @onclick="() => pane.SetOpen(!pane.Open)">@SchemaViewText.Tab_Detail</button>
+            }
             <ColumnJump @ref="_jump" Details="_details" OnJump="c => _pendingJump = c" />
         }
         @if (_details is not null && Tab.Mode != TabMode.Structure)
@@ -114,6 +120,10 @@
                     </div>
                 </div>
                 <TabFooter @ref="_footer" Tab="Tab" Details="_details" Grid="_grid" Loading="_grid?.LoadingFirstPage == true" OnLoad="() => RefreshAsync()" />
+                @if (Tab.Detail is { Open: true } detail)
+                {
+                    <DetailPaneView Pane="detail" Shown="@(IsActive && Tab.Mode == TabMode.Data)" />
+                }
             </div>
         }
 

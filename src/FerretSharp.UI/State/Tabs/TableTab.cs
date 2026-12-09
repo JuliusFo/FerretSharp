@@ -464,8 +464,26 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         }
     }
 
-    /// <summary>A closed linked tab stops following its source.</summary>
-    public override void StopWork() => Detach();
+    /// <summary>A closed linked tab stops following its source, and so does its detail pane.</summary>
+    public override void StopWork()
+    {
+        Detach();
+        _detail?.End();
+    }
+
+    /// <summary>
+    /// The tab is the one a detail pane shows (WP-114): not in the tab bar, read only – its grid never edits, and nothing
+    /// links to it or opens a detail pane in it.
+    /// </summary>
+    public bool IsDetail { get; init; }
+
+    private DetailPane? _detail;
+
+    /// <summary>The read-only detail pane under the grid (WP-114); made on first use, never for a detail pane's own tab.</summary>
+    public DetailPane? Detail => IsDetail ? null : _detail ??= new DetailPane(this);
+
+    /// <summary>The tab has a detail pane with a relationship (open or closed) – the only kind worth saving.</summary>
+    public bool HasDetail => _detail?.Tab is not null;
 
     /// <summary>Back to the filter bar: its rows and the filters they applied show again.</summary>
     public void EndCondition()
@@ -906,6 +924,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
             PathTarget = PathTarget,
             TimeTravel = TimeTravel,
             SqlCondition = SqlCondition,
+            Detail = _detail?.ToState(),
         };
     }
 
