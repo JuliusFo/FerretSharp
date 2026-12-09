@@ -48,14 +48,20 @@ public sealed class RowFocus
         Moved?.Invoke();
     }
 
-    /// <summary>The grid is gone (result removed or run again, view rebuilt): not kept alive, the next one's rows count.</summary>
+    /// <summary>
+    /// The grid is gone (result removed, run again or kept, view rebuilt): not kept alive with its rows. Only a focus move
+    /// makes the next reporter – rows changing in an older result of the tab move nothing (second review of WP-113).
+    /// </summary>
     public void Forget(object reporter)
     {
         if (ReferenceEquals(reporter, _reporter))
         {
-            _reporter = null;
+            _reporter = Gone;
         }
     }
+
+    /// <summary>Stands for a reporter that is gone: <see cref="Move"/> with moved false matches no grid.</summary>
+    private static readonly object Gone = new();
 
     public void End()
     {

@@ -1,3 +1,4 @@
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Forms;
 using FerretSharp.Core.Query;
@@ -115,12 +116,15 @@ public sealed class LinkedTabTests : IAsyncDisposable
         Assert.Equal(["3"], linked.Link.Filters.Single().Values);
 
         // A click into a result whose row sources are still being traced reports no row yet – the grid reports last all the
-        // same, its rows coming later move the tab (review WP-113); a grid gone is forgotten.
+        // same, its rows coming later move the tab (review WP-113). A grid gone is forgotten: an older result's rows changing
+        // move nothing, only a focus move takes over (second review).
         source.Focus.Move(null, first, moved: true);
         source.Focus.Move(Focused(_app.KundenDetails, Kunde(4)), first, moved: false);
         Assert.Equal(["4"], linked.Link.Filters.Single().Values);
         source.Focus.Forget(first);
         source.Focus.Move(Focused(_app.KundenDetails, Kunde(5)), second, moved: false);
+        Assert.Equal(["4"], linked.Link.Filters.Single().Values);
+        source.Focus.Move(Focused(_app.KundenDetails, Kunde(5)), second, moved: true);
         Assert.Equal(["5"], linked.Link.Filters.Single().Values);
     }
 
@@ -312,6 +316,37 @@ public sealed class LinkedTabTests : IAsyncDisposable
             Assert.Null(waiting.Link);
             Assert.Equal(["1"], waiting.AppliedFilters.Single().Values);
         }
+    }
+
+    /// <summary>The shell confirms a waiting link when the model manager reports the model loaded (second review of WP-113).</summary>
+    [Fact]
+    public async Task A_waiting_link_follows_again_once_the_model_reports_loaded()
+    {
+        static PropertyExport Property(string name, string column) => new(name, "int", false, false, column, null, null, null, false, null);
+        var model = new ModelExport(1, "8.0.0", "Shop.Data.ShopContext", "options", null,
+        [
+            new EntityExport("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
+                [Property("Id", "ID"), Property("KundeId", "KUNDE_ID")], ["Id"], [new(["KundeId"], "Shop.Kunde", ["Id"], null, null, false)], "Auftraege"),
+            new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [Property("Id", "ID")], ["Id"], [], "Kunden"),
+        ]);
+        await using var app = new TestApp { Tables = [TestApp.Kunden, AuftragTable] };
+        app.OtherDetails["AUFTRAG"] = Auftrag;
+        var scope = await app.OpenWithProjectAsync(model);
+        var schema = scope.Active.Schema!;
+        var modelFk = schema.IncomingOf(TestApp.Kunden.Ref).Single(f => f.Source == FkSource.ClrModel);
+        var source = app.Shell.OpenTable(TestApp.Kunden)!;
+        app.Shell.OpenLinked(source, AuftragTable, FkNavigation.Incoming(app.KundenDetails, Kunde(1), modelFk));
+        var tabs = app.Shell.Tabs;
+        var saved = new Workspace(Guid.NewGuid(), scope.Id, "Gespeichert") { Tabs = [.. tabs.Select(t => t.ToState(tabs))], ActiveTabIndex = 0 };
+        schema.SetForeignKeys(FkSource.ClrModel, []); // as after a restart, before the model is mapped
+        app.Shell.SyncWorkspaces(scope.Id, [saved], saved.Id, schema);
+        var waiting = Assert.IsType<TableTab>(app.Shell.AllWorkspaces.Single(w => w.WorkspaceId == saved.Id).Tabs[1]);
+        Assert.False(waiting.Link!.Confirmed);
+
+        await scope.Models.RemapAsync(CancellationToken.None); // the model laid over the schema again: Loaded, relationships set
+        app.Pump();
+
+        Assert.True(waiting.Link!.Confirmed);
     }
 
     [Fact]

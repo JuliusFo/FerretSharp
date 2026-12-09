@@ -49,6 +49,7 @@ Separater Reviewer-Agent über `7ebd31b8..c99e82a8`; Sicherheitsdurchgang ohne B
 3. **K, behoben (zuerst per Test nachgestellt):** Ein Klick in ein Ergebnis, dessen Zeilenquellen noch ermittelt wurden, machte das Grid nicht zum Melder – seine Zeilen danach wurden verworfen, der Tab blieb auf der alten Zeile. Jetzt meldet ein Fokuswechsel auch ohne Zeile; ein abgebautes Grid wird vergessen (`RowFocus.Forget`, `GridBase.ForgetFocus` im Dispose) und hält seine Zeilen nicht mehr fest.
 4. **K, behoben:** ADR 0062.
 - Vorher schon da, in den Backlog: Filterbedingung mit `null` in einer von Hand bearbeiteten Workspace-Datei.
+- Zweiter Durchgang (derselbe Reviewer über die Fixes): alle vier decken ihren Befund ab. Zwei neue K, behoben: (a) nach `Forget` nahm ein älteres Ergebnis-Grid ohne Fokuswechsel die Meldung „Zeilen geändert“ – ein Ergebnis-Grid entsteht auch bei „Behalten“/„Alle laden“ neu (`GridKey` mit Zeilenzahl); jetzt ein Platzhalter, nur ein Fokuswechsel übernimmt. (b) Die Verdrahtung über den Modell-Manager war ungetestet – `A_waiting_link_follows_again_once_the_model_reports_loaded` (echtes Laden über `RemapAsync`). Gegenprobe beider: ohne Aufruf in `OnModelChanged` bzw. mit `null` statt Platzhalter scheitern sie.
 
 ## Offen
 - Leiste statt Chip, gesperrte SQL-Bedingung, kein Verknüpfen in Basistabellen, Nachladen erst beim Anzeigen: Vorschläge, siehe Planung.
