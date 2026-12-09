@@ -88,6 +88,20 @@ public class ConnectionManagerTests
         Assert.Equal(("Shop.slnx", 2), (last!.Profiles.Single(p => p.Id == first.Id).CodeSolution, last.Profiles.Count));
     }
 
+    /// <summary>The connection dialog saved its copy without the solution and cleared it; one read before a choice set it back.</summary>
+    [Fact]
+    public async Task Saving_a_connection_keeps_its_chosen_solution()
+    {
+        var first = TestProfiles.HostPort("Erste");
+        _store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([first]));
+        await _manager.LoadAsync(Ct);
+        await _manager.SetCodeSolutionAsync(first.Id, "Shop.slnx", Ct);
+
+        await _manager.SaveAsync(first with { Name = "Erste neu" }, null, Ct); // read before the solution was chosen
+
+        Assert.Equal(("Erste neu", "Shop.slnx"), (_manager.Profiles[0].Name, _manager.Profiles[0].CodeSolution));
+    }
+
     [Fact]
     public async Task Save_new_profile_persists_profile_and_password_separately()
     {

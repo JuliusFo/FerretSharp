@@ -124,6 +124,9 @@ public sealed class ConnectionForm
     /// <summary>Not edited in the dialog, only kept (WP-23: set when the designer saves a script).</summary>
     public string? ScriptFolder { get; set; }
 
+    /// <summary>The solution the code index reads (WP-40): not edited here, only carried along – to a copy or a template too.</summary>
+    public string? CodeSolution { get; private set; }
+
     /// <summary>Once the user toggled read-only, changing the kind no longer overrides it.</summary>
     public bool ReadOnlyTouched { get; private set; }
 
@@ -219,6 +222,7 @@ public sealed class ConnectionForm
             ClrConfiguration = profile.ClrProject?.Configuration ?? "Debug",
             ClrContextType = profile.ClrProject?.ContextType ?? "",
             ScriptFolder = profile.ScriptFolder,
+            CodeSolution = profile.CodeSolution,
             AppEnvironment = isTemplate ? "" : profile.AppEnvironment ?? "",
             AuditTemplatePath = profile.AuditTemplatePath ?? "",
             AgentAccess = isTemplate ? AgentAccess.Off : profile.AgentAccess,
@@ -278,9 +282,9 @@ public sealed class ConnectionForm
             : null;
         var profile = IsTemplate
             ? new ConnectionProfile(Id, Name.Trim(), Kind, address, "", null, ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder),
-                null, PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null).In(Environments)
+                null, PathInput.Normalize(AuditTemplatePath), CodeSolution, ClrModelFile: IsModelFile ? clrPath : null).In(Environments)
             : new ConnectionProfile(Id, Name.Trim(), Kind, address, User.Trim(), NullIfBlank(DefaultSchema), ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder), NullIfBlank(AppEnvironment),
-                PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
+                PathInput.Normalize(AuditTemplatePath), CodeSolution, ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
                 AgentHiddenColumns: NullIfBlank(AgentHiddenColumns), AgentUi: AgentUi && AgentAccess != AgentAccess.Off, TemplateId: TemplateId).In(Environments);
         foreach (var (field, message) in ConnectionProfileValidator.Validate(profile, IsTemplate))
         {

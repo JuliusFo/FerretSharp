@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Connection templates (WP-116): many schemas with their own user on one database no longer need a connection each by hand. A template holds the address and settings without a user; connecting with it asks for the user – picked from the ones used before or typed – and the password if none is saved, then makes an ordinary connection “Template · USER” with its own workspaces, password and history, and takes that one again next time. The connections sit folded under their template on the connections page and in the switcher. *Save as template…* in a connection's menu, *New template…* on the connections page; deleting a template keeps its connections. A template made production or read-only takes its connections along (open ones are offered to reconnect); nothing is loosened. `connections.json` becomes version 3 once a template exists – older versions of FerretSharp then refuse to read it.
 
 ### Fixed
+- Saving a connection in its dialog no longer clears the solution chosen for its code usage (when several contain the project); a copy and a template made from it keep it too.
 - A rollback reloads every table tab of its workspace: after a statement of the SQL editor (no grid edits), the open tabs kept showing the rolled back values. A time travel tab is left as it is.
 
 ## [3.76.0] - 2026-12-08
