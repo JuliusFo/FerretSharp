@@ -29,3 +29,11 @@ Ein Weg mit Zeilenwerten dorthin ist heute nicht bekannt; `RunDbAsync`/`QueryErr
 
 ## Nicht geprüft
 - Ein echter Datenbankfehler, der bis zur Shell oder Boundary durchschlägt, im E2E – es gibt keinen bekannten Weg dorthin.
+
+## Nachtrag: Code-Review (2026-12-10)
+Unabhängiger Reviewer, Befunde nachgeprüft. Entscheidung des Nutzers: alle Punkte beheben.
+- **#1 (S) – behoben:** `OracleErrors.Translate` nimmt das Präfix `ORA-nnnnn:` ab; eine Hülle, die die Meldung kopiert (`AggregateException` aus `UnobservedTaskException`, `new X("…: " + db.Message, db)`), trug den Wert (ORA-01722 auf Oracle 23) ohne erkennbaren Code ins Log, auf jeder Verbindung. `LoggedErrors` ersetzt jetzt jede wörtliche Kopie der Meldung einer `DatabaseException` der Kette durch deren Codes (längste zuerst, Platzhalter, danach Code-Prüfung des Rests). Die Tests bauten die Meldung mit Präfix – eine Form, die `Translate` nie erzeugt; jetzt über `CleanMessage`, beide neuen Fälle scheitern ohne den Fix.
+- **#2 (K) – behoben:** `RedactingLogSink` übernimmt `TraceId`/`SpanId` des Events.
+- **#3 (K) – behoben:** Die Falle steht auch in `.claude/rules/connections.md` (lädt für `Core/Connections`).
+- **#4 (K) – behoben:** Verweis in `r11-review-write-path.md` zeigt auf dieses Protokoll.
+- **Zweiter Durchgang** (derselbe Reviewer): #1–#4 decken ihren Befund, nichts kaputt; Überlappung, Verschachtelung und Kopien von `Display` nachgestellt. Neu: Platzhalter als rohe Private-Use-Zeichen im Quelltext – behoben (`\uE000`-Escapes). Bleibt: eine gekürzte oder umformatierte Kopie erkennt die Ersetzung nicht; heute gibt es keine.
