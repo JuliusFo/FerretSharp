@@ -22,6 +22,13 @@ public static class OracleConnectionStringFactory
         int connectTimeoutSeconds = DefaultConnectTimeoutSeconds,
         Func<string, string?>? getEnvironmentVariable = null)
     {
+        // A connection template (WP-116) has no user and is never connected itself; refused before any login, so nothing
+        // reaches the server – a login with an empty user would count for nobody, but a template is no connection.
+        if (string.IsNullOrWhiteSpace(profile.User))
+        {
+            throw new ConnectionConfigurationException(ConnectionText.UserMissing);
+        }
+
         var builder = new OracleConnectionStringBuilder
         {
             UserID = profile.User,

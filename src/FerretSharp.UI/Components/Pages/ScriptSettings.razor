@@ -31,7 +31,7 @@
     @Check(ScriptRootKind.General, null, SettingKey.ScriptsGeneral)
 
     <SettingsRow Filter="Filter" Key="SettingKey.ScriptsGroups" />
-    @{ var groups = AuditGroupTemplates.Of(Connections.Profiles, Settings.Current.SqlScriptsGroups, Groups.Order); }
+    @{ var groups = AuditGroupTemplates.Of(Connections.Profiles.Concat(Connections.Templates), Settings.Current.SqlScriptsGroups, Groups.Order); }
     @if (groups.Count == 0)
     {
         <div class="settings-note @Filter.HideClass(SettingKey.ScriptsGroups)">@SettingsViewText.Settings_AuditTemplateNoGroups</div>

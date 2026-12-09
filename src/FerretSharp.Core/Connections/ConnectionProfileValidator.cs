@@ -18,8 +18,9 @@ public static class ConnectionField
 
 public static class ConnectionProfileValidator
 {
+    /// <param name="template">A connection template (WP-116): it has no user – the user is picked when connecting.</param>
     /// <returns>Field key → message; empty if the profile is valid.</returns>
-    public static IReadOnlyDictionary<string, string> Validate(ConnectionProfile profile)
+    public static IReadOnlyDictionary<string, string> Validate(ConnectionProfile profile, bool template = false)
     {
         var errors = new Dictionary<string, string>();
 
@@ -28,7 +29,7 @@ public static class ConnectionProfileValidator
             errors[ConnectionField.Name] = ConnectionText.NameMissing;
         }
 
-        if (string.IsNullOrWhiteSpace(profile.User))
+        if (!template && string.IsNullOrWhiteSpace(profile.User))
         {
             errors[ConnectionField.User] = ConnectionText.UserMissing;
         }

@@ -1,0 +1,35 @@
+@* Deleting a connection template (WP-116): the connections made from it stay, as ordinary connections. *@
+@using FerretSharp.Core.Connections
+@inject ConnectionManager Connections
+@inject ILogger<TemplateDeleteConfirm> Logger
+
+<ConfirmDialog Title="@ConnectionViewText.Template_Delete" ConfirmLabel="@CommonText.Delete" Danger="true"
+               OnConfirm="DeleteAsync" OnCancel="Shell.CancelDeleteTemplate">
+    <Fmt Text="@ConnectionViewText.TemplateDelete_Text"><Arg0><strong>@Template.Name</strong></Arg0><Arg1>@Template.Address.Display</Arg1></Fmt>
+    @if (ConnectionTemplates.DerivedOf(Connections.Profiles, Template.Id).Count is > 0 and var count)
+    {
+        <p class="hint">@TextFormat.Plural(count, ConnectionViewText.TemplateDelete_KeepsOne, ConnectionViewText.TemplateDelete_KeepsOther)</p>
+    }
+</ConfirmDialog>
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ConnectionProfile Template { get; set; } = null!;
+
+    private async Task DeleteAsync()
+    {
+        Shell.CancelDeleteTemplate();
+        try
+        {
+            await Connections.DeleteTemplateAsync(Template.Id, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.LogWarning(ex, "Deleting template {Name} failed", Template.Name);
+            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message));
+        }
+    }
+}

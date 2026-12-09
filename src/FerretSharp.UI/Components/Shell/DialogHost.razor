@@ -15,6 +15,11 @@
     <PasswordDialog @key="passwordFor" Request="passwordFor" Lifecycle="Lifecycle" />
 }
 
+@if (Shell.PendingTemplate is { } template)
+{
+    <TemplateConnectDialog @key="template" Template="template" />
+}
+
 @if (Shell.IncomingLink is { } incomingLink)
 {
     <LinkOpenDialog @key="incomingLink" Request="incomingLink" Lifecycle="Lifecycle" />
@@ -281,6 +286,11 @@
                    OnConfirm="() => Lifecycle.DeleteAsync(pending)" OnCancel="Shell.CancelDelete">
         <Fmt Text="@ShellText.Dialogs_DeleteConnectionText"><Arg0><strong>@pending.Name</strong></Arg0><Arg1>@pending.Address.Display</Arg1></Fmt>
     </ConfirmDialog>
+}
+
+@if (Shell.PendingTemplateDelete is { } pendingTemplate)
+{
+    <TemplateDeleteConfirm @key="pendingTemplate" Template="pendingTemplate" />
 }
 
 @code {

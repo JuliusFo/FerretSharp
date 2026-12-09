@@ -805,4 +805,108 @@
   <data name="Environments_Button" xml:space="preserve">
     <value>Manage environments…</value>
   </data>
+  <data name="TemplateDialog_Intro" xml:space="preserve">
+    <value>A template holds the database and its settings, but no user: you pick the user when you connect, and FerretSharp makes a connection of its own for each user.</value>
+    <comment>Note at the top of the connection dialog when it edits a connection template (WP-116)</comment>
+  </data>
+  <data name="Template_New" xml:space="preserve">
+    <value>New template</value>
+    <comment>Title of the connection dialog for a new connection template (WP-116)</comment>
+  </data>
+  <data name="Template_NewEllipsis" xml:space="preserve">
+    <value>New template…</value>
+    <comment>Menu item on the connections page: create a connection template (WP-116)</comment>
+  </data>
+  <data name="TemplateDialog_EditTitle" xml:space="preserve">
+    <value>Edit template</value>
+    <comment>Title of the connection dialog for an existing connection template (WP-116)</comment>
+  </data>
+  <data name="Template_Delete" xml:space="preserve">
+    <value>Delete template</value>
+    <comment>Title of the confirmation before a connection template is deleted (WP-116)</comment>
+  </data>
+  <data name="TemplateDelete_Text" xml:space="preserve">
+    <value>Delete template {0} ({1})?</value>
+    <comment>{0} = template name (bold), {1} = address</comment>
+  </data>
+  <data name="TemplateDelete_KeepsOne" xml:space="preserve">
+    <value>The connection made from it stays, as an ordinary connection.</value>
+    <comment>One connection was made from the template (count not shown)</comment>
+  </data>
+  <data name="TemplateDelete_KeepsOther" xml:space="preserve">
+    <value>The {0} connections made from it stay, as ordinary connections.</value>
+    <comment>{0} = number of connections made from the template</comment>
+  </data>
+  <data name="TemplateConnect_Title" xml:space="preserve">
+    <value>Connect with template</value>
+    <comment>Title of the dialog that asks for the user of a connection template (WP-116)</comment>
+  </data>
+  <data name="TemplateConnect_Question" xml:space="preserve">
+    <value>Which user connects to {0} ({1})?</value>
+    <comment>{0} = template name (bold), {1} = address</comment>
+  </data>
+  <data name="TemplateConnect_UsesConnection" xml:space="preserve">
+    <value>Uses the connection “{0}”, which has this database and user already.</value>
+    <comment>{0} = name of an existing ordinary connection with the same database and user</comment>
+  </data>
+  <data name="TemplateConnect_Gone" xml:space="preserve">
+    <value>The template was deleted in the meantime.</value>
+    <comment>Notice when connecting with a template that was deleted while its dialog was open</comment>
+  </data>
+  <data name="Template_Tag" xml:space="preserve">
+    <value>Template</value>
+    <comment>Small tag after the name of a connection template in the lists (WP-116)</comment>
+  </data>
+  <data name="Template_UsersOne" xml:space="preserve">
+    <value>{0} user</value>
+    <comment>{0} = number of connections made from the template (1)</comment>
+  </data>
+  <data name="Template_UsersOther" xml:space="preserve">
+    <value>{0} users</value>
+    <comment>{0} = number of connections made from the template</comment>
+  </data>
+  <data name="Template_DoubleClickToConnect" xml:space="preserve">
+    <value>Double-click to pick a user and connect</value>
+    <comment>Tooltip of a connection template on the connections page</comment>
+  </data>
+  <data name="Template_ClickToConnect" xml:space="preserve">
+    <value>Pick a user and connect</value>
+    <comment>Tooltip of a connection template in the connection switcher</comment>
+  </data>
+  <data name="Template_Expand" xml:space="preserve">
+    <value>Show the connections made from it</value>
+    <comment>Tooltip of the arrow of a collapsed connection template</comment>
+  </data>
+  <data name="Template_Collapse" xml:space="preserve">
+    <value>Hide the connections made from it</value>
+    <comment>Tooltip of the arrow of an expanded connection template</comment>
+  </data>
+  <data name="TemplateMenu_Connect" xml:space="preserve">
+    <value>Connect…</value>
+    <comment>Action in the menu of a connection template: asks for the user, then connects</comment>
+  </data>
+  <data name="TemplateMenu_ConnectTitle" xml:space="preserve">
+    <value>Pick a user and connect</value>
+    <comment>Tooltip of the connect action in the menu of a connection template</comment>
+  </data>
+  <data name="ConnectionMenu_SaveAsTemplate" xml:space="preserve">
+    <value>Save as template…</value>
+    <comment>Menu item of a connection: make a connection template from it (WP-116)</comment>
+  </data>
+  <data name="ConnectionMenu_SaveAsTemplateTitle" xml:space="preserve">
+    <value>A template of this database without the user: pick the user when connecting</value>
+    <comment>Tooltip of 'Save as template…'</comment>
+  </data>
+  <data name="TemplateConnect_UserOnly" xml:space="preserve">
+    <value>Only the user here – the password goes into its own field.</value>
+    <comment>Under the user field of a connection template when it holds "user/password" or "user@database"</comment>
+  </data>
+  <data name="GroupMenu_TemplatesOne" xml:space="preserve">
+    <value>{0} template</value>
+    <comment>{0} = number of connection templates in the group (1)</comment>
+  </data>
+  <data name="GroupMenu_TemplatesOther" xml:space="preserve">
+    <value>{0} templates</value>
+    <comment>{0} = number of connection templates in the group</comment>
+  </data>
 </root>

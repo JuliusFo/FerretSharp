@@ -1,0 +1,119 @@
+@* Connecting with a connection template (WP-116): the user typed or picked from the ones used before, the password if the
+   connection for that user has none saved. Connects the connection made (or found) for the user. *@
+@using FerretSharp.Core.Connections
+@inject ConnectionManager Connections
+@inject AppSettingsService Settings
+@inject ILogger<TemplateConnectDialog> Logger
+
+<ModalFrame Label="@ConnectionViewText.TemplateConnect_Title" Class="confirm password-dialog template-connect" OnCancel="Shell.CloseTemplate">
+    <header><span>@ConnectionViewText.TemplateConnect_Title</span></header>
+    <div class="dialog-body">
+        <p>
+            <Fmt Text="@ConnectionViewText.TemplateConnect_Question">
+                <Arg0><strong>@ConnectionLabel.Of(Template, Settings.Current)</strong></Arg0>
+                <Arg1><code>@Template.Address.Display</code></Arg1>
+            </Fmt>
+        </p>
+        <label class="password-field">
+            <span>@ConnectionViewText.ConnectionDialog_User</span>
+            <input @ref="_userInput" class="field mono" list="template-users" autocomplete="off" spellcheck="false"
+                   @bind="_choice.User" @bind:event="oninput" @onkeydown="OnKeyDownAsync" />
+        </label>
+        <datalist id="template-users">
+            @foreach (var user in _choice.Users)
+            {
+                <option value="@user"></option>
+            }
+        </datalist>
+        @if (_choice.UserLooksLikeLogin)
+        {
+            <div class="field-error">@ConnectionViewText.TemplateConnect_UserOnly</div>
+        }
+        @if (_choice.OtherConnection is { } other)
+        {
+            <div class="hint small">@TextFormat.Format(ConnectionViewText.TemplateConnect_UsesConnection, other.Name)</div>
+        }
+        @if (_choice.NeedsPassword)
+        {
+            <label class="password-field">
+                <span>@ConnectionViewText.ConnectionDialog_Password</span>
+                <input type="password" class="field" autocomplete="off" @bind="_choice.Password" @bind:event="oninput" @onkeydown="OnKeyDownAsync" />
+            </label>
+            <label class="check">
+                <input type="checkbox" @bind="_choice.Remember" />
+                @ConnectionViewText.Password_Remember
+            </label>
+            @if (!_choice.Remember)
+            {
+                <div class="hint small">@ConnectionViewText.Password_ForgetHint</div>
+            }
+        }
+        @if (_error is not null)
+        {
+            <div class="field-error">@_error</div>
+        }
+    </div>
+    <footer>
+        <span class="spacer"></span>
+        <button class="btn ghost" @onclick="Shell.CloseTemplate">@CommonText.Cancel</button>
+        <button class="btn primary" disabled="@(!_choice.CanConnect || _busy)" @onclick="ConnectAsync">@ConnectionViewText.ConnectionMenu_Connect</button>
+    </footer>
+</ModalFrame>
+
+@code {
+    private ElementReference _userInput;
+    private TemplateConnectChoice _choice = null!;
+    private bool _busy;
+    private string? _error;
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ConnectionProfile Template { get; set; } = null!;
+
+    protected override void OnInitialized() => _choice = new TemplateConnectChoice(Connections, Template);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _userInput.FocusAsync();
+        }
+    }
+
+    /// <summary>The connection for the user, found or made, is connected and shown – as a click on it would.</summary>
+    private async Task ConnectAsync()
+    {
+        if (!_choice.CanConnect || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var profile = await _choice.ResolveAsync(CancellationToken.None);
+            Shell.CloseTemplate();
+            if (profile is null)
+            {
+                Shell.Notify(ConnectionViewText.TemplateConnect_Gone); // deleted while the dialog was open
+                return;
+            }
+
+            Shell.Connect(profile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Logger.LogWarning(ex, "Saving the connection of template {Name} failed", Template.Name);
+            _error = TextFormat.Format(CommonText.SaveFailed, ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs e) => e.Key == "Enter" ? ConnectAsync() : Task.CompletedTask;
+}

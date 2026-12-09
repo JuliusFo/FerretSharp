@@ -20,12 +20,21 @@ public sealed class ConnectionForm
 
     public bool IsNew { get; private init; } = true;
 
+    /// <summary>
+    /// A connection template (WP-116): no user, password, default schema, app environment or release for agents – those
+    /// belong to the connection made for a user.
+    /// </summary>
+    public bool IsTemplate { get; private init; }
+
+    /// <summary>The template the connection was made from (WP-116), kept when it is edited; null for none and for a duplicate.</summary>
+    public Guid? TemplateId { get; private set; }
+
     public string Name { get; set; } = "";
 
     public string Group { get; set; } = "";
 
     /// <summary>Profile whose stored password is used when <see cref="Password"/> is empty (edit: itself, duplicate: the original).</summary>
-    public Guid? PasswordSourceId { get; private init; }
+    public Guid? PasswordSourceId { get; private set; }
 
     /// <summary>
     /// The environments to choose from (WP-103); they decide what is production. Saved anew while the dialog is open (the
@@ -139,6 +148,38 @@ public sealed class ConnectionForm
         };
     }
 
+    /// <summary>A new, empty connection template (WP-116).</summary>
+    public static ConnectionForm NewTemplate(string? group, ConnectionEnvironments environments)
+    {
+        ArgumentNullException.ThrowIfNull(environments);
+        return new ConnectionForm
+        {
+            IsTemplate = true,
+            Group = group ?? "",
+            Environments = environments,
+            Kind = environments.Contains(ConnectionKind.Dev) ? ConnectionKind.Dev : environments.All[0].Kind,
+        };
+    }
+
+    /// <summary>
+    /// A new connection template made from <paramref name="connection"/> (WP-116): its database and settings, not its user, nor
+    /// what belongs to the user (default schema, app environment, release for agents).
+    /// </summary>
+    public static ConnectionForm TemplateFrom(ConnectionProfile connection, ConnectionEnvironments? environments = null)
+    {
+        var form = Create(connection, Guid.NewGuid(), isNew: true, connection.Name, environments, isTemplate: true);
+        form.PasswordSourceId = null;
+        return form;
+    }
+
+    /// <summary>Edit a connection template (WP-116).</summary>
+    public static ConnectionForm FromTemplate(ConnectionProfile template, ConnectionEnvironments? environments = null)
+    {
+        var form = Create(template, template.Id, isNew: false, template.Name, environments, isTemplate: true);
+        form.PasswordSourceId = null;
+        return form;
+    }
+
     /// <summary>Edit an existing connection.</summary>
     /// <param name="environments">The user's environments; null = the default list.</param>
     public static ConnectionForm FromProfile(ConnectionProfile profile, ConnectionEnvironments? environments = null) =>
@@ -154,31 +195,35 @@ public sealed class ConnectionForm
         form.AppEnvironment = "";
         form.AgentAccess = AgentAccess.Off;
         form.AgentUi = false;
+        form.TemplateId = null; // a copy usually gets another user: not one of the template's (WP-116)
         return form;
     }
 
-    private static ConnectionForm Create(ConnectionProfile profile, Guid id, bool isNew, string name, ConnectionEnvironments? environments)
+    private static ConnectionForm Create(
+        ConnectionProfile profile, Guid id, bool isNew, string name, ConnectionEnvironments? environments, bool isTemplate = false)
     {
         var form = new ConnectionForm
         {
             Environments = environments ?? ConnectionEnvironments.Default,
             Id = id,
             IsNew = isNew,
+            IsTemplate = isTemplate,
+            TemplateId = isTemplate ? null : profile.TemplateId,
             PasswordSourceId = profile.Id,
             Name = name,
             Group = profile.Group ?? "",
-            User = profile.User,
-            DefaultSchema = profile.DefaultSchema ?? "",
+            User = isTemplate ? "" : profile.User,
+            DefaultSchema = isTemplate ? "" : profile.DefaultSchema ?? "",
             ReadOnlyTouched = true,
             ClrProjectFile = profile.ClrProject?.ProjectFile ?? profile.ClrModelFile ?? "",
             ClrConfiguration = profile.ClrProject?.Configuration ?? "Debug",
             ClrContextType = profile.ClrProject?.ContextType ?? "",
             ScriptFolder = profile.ScriptFolder,
-            AppEnvironment = profile.AppEnvironment ?? "",
+            AppEnvironment = isTemplate ? "" : profile.AppEnvironment ?? "",
             AuditTemplatePath = profile.AuditTemplatePath ?? "",
-            AgentAccess = profile.AgentAccess,
-            AgentHiddenColumns = profile.AgentHiddenColumns ?? "",
-            AgentUi = profile.AgentUi,
+            AgentAccess = isTemplate ? AgentAccess.Off : profile.AgentAccess,
+            AgentHiddenColumns = isTemplate ? "" : profile.AgentHiddenColumns ?? "",
+            AgentUi = !isTemplate && profile.AgentUi,
         };
         form._kind = profile.Kind;
         form.ReadOnly = profile.ReadOnly;
@@ -231,10 +276,13 @@ public sealed class ConnectionForm
         var clrProject = clrPath is not null && !IsModelFile
             ? new ClrProjectLink(clrPath, NullIfBlank(ClrConfiguration) ?? "Debug", NullIfBlank(ClrContextType))
             : null;
-        var profile = new ConnectionProfile(Id, Name.Trim(), Kind, address, User.Trim(), NullIfBlank(DefaultSchema), ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder), NullIfBlank(AppEnvironment),
-            PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
-            AgentHiddenColumns: NullIfBlank(AgentHiddenColumns), AgentUi: AgentUi && AgentAccess != AgentAccess.Off).In(Environments);
-        foreach (var (field, message) in ConnectionProfileValidator.Validate(profile))
+        var profile = IsTemplate
+            ? new ConnectionProfile(Id, Name.Trim(), Kind, address, "", null, ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder),
+                null, PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null).In(Environments)
+            : new ConnectionProfile(Id, Name.Trim(), Kind, address, User.Trim(), NullIfBlank(DefaultSchema), ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder), NullIfBlank(AppEnvironment),
+                PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
+                AgentHiddenColumns: NullIfBlank(AgentHiddenColumns), AgentUi: AgentUi && AgentAccess != AgentAccess.Off, TemplateId: TemplateId).In(Environments);
+        foreach (var (field, message) in ConnectionProfileValidator.Validate(profile, IsTemplate))
         {
             errors[field] = message;
         }

@@ -7,10 +7,19 @@ using FerretSharp.Core.Workspaces;
 
 namespace FerretSharp.UI.State;
 
-public enum ConnectionDialogMode { New, Edit, Duplicate }
+/// <summary>What the connection dialog edits; the template modes (WP-116) edit a connection template.</summary>
+public enum ConnectionDialogMode { New, Edit, Duplicate, NewTemplate, EditTemplate }
 
+/// <param name="Profile">
+/// The connection edited or duplicated; for <see cref="ConnectionDialogMode.NewTemplate"/> the connection the template is made
+/// from (null: an empty one), for <see cref="ConnectionDialogMode.EditTemplate"/> the template.
+/// </param>
 /// <param name="Group">A new connection starts in this group (WP-66, from the group's menu).</param>
-public sealed record ConnectionDialogRequest(ConnectionDialogMode Mode, ConnectionProfile? Profile, string? Group = null);
+public sealed record ConnectionDialogRequest(ConnectionDialogMode Mode, ConnectionProfile? Profile, string? Group = null)
+{
+    /// <summary>The dialog edits a connection template (WP-116).</summary>
+    public bool IsTemplate => Mode is ConnectionDialogMode.NewTemplate or ConnectionDialogMode.EditTemplate;
+}
 
 /// <summary>
 /// A group name to type (WP-66): <paramref name="Group"/> renamed, or – without one – a new group for
@@ -381,6 +390,31 @@ public sealed partial class ShellState
 
     public void CloseConnectionDialog() => Set(() => ConnectionDialog = null);
 
+    /// <summary>A new connection template (WP-116): empty, or made from <paramref name="from"/> (its user left out).</summary>
+    public void NewTemplate(ConnectionProfile? from = null, string? group = null) =>
+        Set(() => ConnectionDialog = new(ConnectionDialogMode.NewTemplate, from, group));
+
+    public void EditTemplate(ConnectionProfile template) => Set(() => ConnectionDialog = new(ConnectionDialogMode.EditTemplate, template));
+
+    /// <summary>The connection template whose user is being picked to connect (WP-116); null if none.</summary>
+    public ConnectionProfile? PendingTemplate { get; private set; }
+
+    /// <summary>Connecting with a template: the user is asked for first (WP-116). Not a connection, so the switcher closes and the page stays.</summary>
+    public void ConnectTemplate(ConnectionProfile template) => Set(() =>
+    {
+        SwitcherOpen = false;
+        PendingTemplate = template;
+    });
+
+    public void CloseTemplate() => Set(() => PendingTemplate = null);
+
+    /// <summary>The connection template to delete once confirmed (WP-116); null if none.</summary>
+    public ConnectionProfile? PendingTemplateDelete { get; private set; }
+
+    public void RequestDeleteTemplate(ConnectionProfile template) => Set(() => PendingTemplateDelete = template);
+
+    public void CancelDeleteTemplate() => Set(() => PendingTemplateDelete = null);
+
     public void RequestDelete(ConnectionProfile profile) => Set(() => PendingDelete = profile);
 
     public void CancelDelete() => Set(() => PendingDelete = null);
@@ -388,9 +422,31 @@ public sealed partial class ShellState
     /// <summary>An open connection was saved with changes that only a new connection applies (review 3.31.0, A8).</summary>
     public ConnectionProfile? ReconnectOffer { get; private set; }
 
-    public void OfferReconnect(ConnectionProfile profile) => Set(() => ReconnectOffer = profile);
+    /// <summary>Further connections to offer, one after the other (a template made safer, review WP-116).</summary>
+    private readonly List<ConnectionProfile> _reconnectsWaiting = [];
 
-    public void CancelReconnectOffer() => Set(() => ReconnectOffer = null);
+    /// <summary>Offers to reconnect; while an offer is shown, another connection waits for its turn (the newest save per connection).</summary>
+    public void OfferReconnect(ConnectionProfile profile) => Set(() =>
+    {
+        if (ReconnectOffer is null || ReconnectOffer.Id == profile.Id)
+        {
+            ReconnectOffer = profile;
+            return;
+        }
+
+        _reconnectsWaiting.RemoveAll(p => p.Id == profile.Id);
+        _reconnectsWaiting.Add(profile);
+    });
+
+    /// <summary>The offer is answered: the next waiting one, if any.</summary>
+    public void CancelReconnectOffer() => Set(() =>
+    {
+        ReconnectOffer = _reconnectsWaiting.Count > 0 ? _reconnectsWaiting[0] : null;
+        if (_reconnectsWaiting.Count > 0)
+        {
+            _reconnectsWaiting.RemoveAt(0);
+        }
+    });
 
     /// <param name="maskValues">The connection the statement ran on masks values (<see cref="ConnectionProfile.MasksValues"/>).</param>
     public void ShowError(DatabaseException error, bool maskValues) => Set(() => (ErrorDetails, ErrorMasked) = (error, maskValues));

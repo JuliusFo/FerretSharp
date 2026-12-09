@@ -39,7 +39,7 @@
 
     @* WP-51: each group of systems its own template; a group without one takes the template above. *@
     <SettingsRow Filter="Filter" Key="SettingKey.AuditTemplateGroups" />
-    @{ var groups = AuditGroupTemplates.Of(Connections.Profiles, Settings.Current.AuditTemplateGroups, Groups.Order); }
+    @{ var groups = AuditGroupTemplates.Of(Connections.Profiles.Concat(Connections.Templates), Settings.Current.AuditTemplateGroups, Groups.Order); }
     @if (groups.Count == 0)
     {
         <div class="settings-note @Filter.HideClass(SettingKey.AuditTemplateGroups)">@SettingsViewText.Settings_AuditTemplateNoGroups</div>

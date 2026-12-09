@@ -3,12 +3,14 @@ using FerretSharp.Core.Resources;
 namespace FerretSharp.Core.Connections;
 
 /// <summary>
-/// In-memory list of saved connections, backed by <see cref="IConnectionStore"/> (profiles)
+/// In-memory list of saved connections and connection templates (WP-116), backed by <see cref="IConnectionStore"/> (profiles)
 /// and <see cref="ISecretStore"/> (passwords).
 /// </summary>
 public sealed class ConnectionManager(IConnectionStore store, ISecretStore secrets)
 {
     private List<ConnectionProfile> _profiles = [];
+
+    private List<ConnectionProfile> _templates = [];
 
     private ConnectionEnvironments _environments = ConnectionEnvironments.Default;
 
@@ -30,6 +32,12 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// <summary>The saved connections, each resolved in <see cref="Environments"/> (<see cref="ConnectionProfile.In"/>).</summary>
     public IReadOnlyList<ConnectionProfile> Profiles => _profiles;
 
+    /// <summary>
+    /// The connection templates (WP-116, <see cref="ConnectionTemplates"/>), resolved like <see cref="Profiles"/>. Never among
+    /// the connections: everything that connects or picks a connection reads <see cref="Profiles"/> only.
+    /// </summary>
+    public IReadOnlyList<ConnectionProfile> Templates => _templates;
+
     /// <summary>The user's list of environments (WP-103), saved with the connections.</summary>
     public ConnectionEnvironments Environments => _environments;
 
@@ -43,12 +51,14 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             var file = await store.LoadAsync(cancellationToken);
             _environments = ConnectionEnvironments.From(file?.Environments);
             _profiles = Sort(file?.Profiles ?? []);
+            _templates = Sort(file?.Templates ?? []);
             LoadError = null;
         }
         catch (ConnectionStoreException ex)
         {
             _environments = ConnectionEnvironments.Default;
             _profiles = [];
+            _templates = [];
             LoadError = ex.Message;
         }
 
@@ -122,16 +132,19 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// Adds or replaces several profiles in one write (WP-35, import): one <see cref="Changed"/>, and nothing is saved if one
     /// is invalid. Passwords are left as they are.
     /// </summary>
+    /// <param name="templates">Templates to add or replace in the same write (WP-116: renaming a group moves its templates too).</param>
     /// <param name="environments">
     /// Environments the profiles bring (an import, WP-103): the ones this list does not hold yet are added at its end, the
     /// known ones keep their definition here.
     /// </param>
     public async Task SaveManyAsync(
-        IReadOnlyList<ConnectionProfile> profiles, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? environments = null)
+        IReadOnlyList<ConnectionProfile> profiles, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? environments = null,
+        IReadOnlyList<ConnectionProfile>? templates = null)
     {
-        foreach (var profile in profiles)
+        templates ??= [];
+        foreach (var (profile, template) in profiles.Select(p => (p, false)).Concat(templates.Select(t => (t, true))))
         {
-            var errors = ConnectionProfileValidator.Validate(profile);
+            var errors = ConnectionProfileValidator.Validate(profile, template);
             if (errors.Count > 0)
             {
                 // No parameter name: the message is shown as it is (the import validates first, this is the last guard).
@@ -140,7 +153,8 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         }
 
         var ids = profiles.Select(p => p.Id).ToHashSet();
-        if (ids.Count != profiles.Count)
+        var templateIds = templates.Select(t => t.Id).ToHashSet();
+        if (ids.Count != profiles.Count || templateIds.Count != templates.Count || ids.Overlaps(templateIds))
         {
             // Two profiles with one id ended up twice in the file; editing one later dropped the other (WP-35 review).
             throw new ArgumentException("The same connection id is saved twice.");
@@ -149,14 +163,113 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         await WriteAsync(async () =>
         {
             RefuseWithoutFile();
+            RefuseIdsOfTheOtherList(ids, templateIds);
             var list = _environments.With(environments ?? []);
             var updated = _profiles.Where(p => !ids.Contains(p.Id)).Concat(profiles).ToList();
-            await store.SaveAsync(new ConnectionsFile(updated, list.All), cancellationToken);
+            var updatedTemplates = _templates.Where(t => !templateIds.Contains(t.Id)).Concat(templates).ToList();
+            await SaveFileAsync(updated, list, updatedTemplates, cancellationToken);
 
             _environments = list;
             _profiles = Sort(updated);
+            _templates = Sort(updatedTemplates);
         }, cancellationToken);
         Changed?.Invoke();
+    }
+
+    /// <summary>Adds or replaces a connection template (WP-116); it has no user and no password.</summary>
+    /// <exception cref="ArgumentException">The template is not valid; the message says why.</exception>
+    public async Task SaveTemplateAsync(ConnectionProfile template, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        var errors = ConnectionProfileValidator.Validate(template, template: true);
+        if (errors.Count > 0)
+        {
+            throw new ArgumentException(string.Join(" ", errors.Values), nameof(template));
+        }
+
+        await WriteAsync(async () =>
+        {
+            RefuseWithoutFile();
+            RefuseIdsOfTheOtherList(new HashSet<Guid>(), new HashSet<Guid> { template.Id });
+            var saved = (template with { User = "", TemplateId = null }).In(_environments);
+            var before = _templates.FirstOrDefault(t => t.Id == template.Id);
+            var updated = _templates.Where(t => t.Id != template.Id).Append(saved).ToList();
+            // Protection the template gains reaches the connections made from it in the same write (review WP-116). Open
+            // sessions keep the old one until they connect again: the caller offers that (ConnectionTemplates.ToReconnect).
+            var profiles = _profiles.Select(p => p.TemplateId == template.Id ? ConnectionTemplates.Protected(p, before, saved) : p).ToList();
+            await SaveFileAsync(profiles, _environments, updated, cancellationToken);
+            _templates = Sort(updated);
+            _profiles = Sort(profiles);
+        }, cancellationToken);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Deletes a connection template (WP-116). The connections made from it stay, as ordinary connections – their link to it is
+    /// dropped in the same write.
+    /// </summary>
+    public async Task DeleteTemplateAsync(Guid templateId, CancellationToken cancellationToken)
+    {
+        await WriteAsync(async () =>
+        {
+            RefuseWithoutFile();
+            var templates = _templates.Where(t => t.Id != templateId).ToList();
+            var profiles = _profiles.Select(p => p.TemplateId == templateId ? p with { TemplateId = null } : p).ToList();
+            await SaveFileAsync(profiles, _environments, templates, cancellationToken);
+            _templates = templates;
+            _profiles = profiles;
+        }, cancellationToken);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// The connection for <paramref name="user"/> with the template (WP-116): the one there is
+    /// (<see cref="ConnectionTemplates.ExistingFor"/>), else a new one made from it (<see cref="ConnectionTemplates.Derive"/>) and
+    /// saved – worked out when its turn comes, so two quick clicks make one. Passwords are left as they are.
+    /// </summary>
+    /// <returns>The connection; null if the template is gone.</returns>
+    /// <exception cref="ArgumentException">No user, or the new connection is not valid.</exception>
+    public async Task<ConnectionProfile?> DeriveAsync(Guid templateId, string user, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(user))
+        {
+            throw new ArgumentException(ConnectionText.UserMissing, nameof(user));
+        }
+
+        ConnectionProfile? result = null;
+        var added = false;
+        await WriteAsync(async () =>
+        {
+            if (_templates.FirstOrDefault(t => t.Id == templateId) is not { } template)
+            {
+                return;
+            }
+
+            if (ConnectionTemplates.ExistingFor(_profiles, template, user) is { } existing)
+            {
+                result = existing;
+                return;
+            }
+
+            var derived = ConnectionTemplates.Derive(template, user, Guid.NewGuid());
+            if (ConnectionProfileValidator.Validate(derived) is { Count: > 0 } errors)
+            {
+                throw new ArgumentException(string.Join(" ", errors.Values), nameof(user));
+            }
+
+            RefuseWithoutFile();
+            var updated = _profiles.Append(derived).ToList();
+            await SaveFileAsync(updated, _environments, _templates, cancellationToken);
+            _profiles = Sort(updated);
+            result = _profiles.First(p => p.Id == derived.Id);
+            added = true;
+        }, cancellationToken);
+        if (added)
+        {
+            Changed?.Invoke();
+        }
+
+        return result;
     }
 
     /// <summary>Adds or replaces the profile. <paramref name="newPassword"/> null keeps the stored password.</summary>
@@ -175,8 +288,9 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     private async Task SaveCoreAsync(ConnectionProfile profile, string? newPassword, CancellationToken cancellationToken)
     {
         RefuseWithoutFile();
+        RefuseIdsOfTheOtherList(new HashSet<Guid> { profile.Id }, new HashSet<Guid>());
         var updated = _profiles.Where(p => p.Id != profile.Id).Append(profile).ToList();
-        await store.SaveAsync(new ConnectionsFile(updated, _environments.All), cancellationToken);
+        await SaveFileAsync(updated, _environments, _templates, cancellationToken);
 
         if (newPassword is not null)
         {
@@ -232,13 +346,31 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         {
             RefuseWithoutFile();
             var updated = _profiles.Where(p => p.Id != profileId).ToList();
-            await store.SaveAsync(new ConnectionsFile(updated, _environments.All), cancellationToken);
+            await SaveFileAsync(updated, _environments, _templates, cancellationToken);
             secrets.DeletePassword(profileId);
             _sessionPasswords.TryRemove(profileId, out _);
 
             _profiles = updated;
         }, cancellationToken);
         Changed?.Invoke();
+    }
+
+    /// <summary>The whole file: connections, environments and templates – a write never drops one of them.</summary>
+    private Task SaveFileAsync(
+        IReadOnlyList<ConnectionProfile> profiles, ConnectionEnvironments environments, IReadOnlyList<ConnectionProfile> templates,
+        CancellationToken cancellationToken) =>
+        store.SaveAsync(new ConnectionsFile(profiles, environments.All, templates), cancellationToken);
+
+    /// <summary>
+    /// A connection is never a template and the other way round (WP-116): a template among the connections would be connected
+    /// with no user – and picked by everything that lists connections.
+    /// </summary>
+    private void RefuseIdsOfTheOtherList(IReadOnlySet<Guid> profileIds, IReadOnlySet<Guid> templateIds)
+    {
+        if (_templates.Any(t => profileIds.Contains(t.Id)) || _profiles.Any(p => templateIds.Contains(p.Id)))
+        {
+            throw new ArgumentException(ConnectionText.TemplateIdShared);
+        }
     }
 
     /// <summary>
@@ -266,7 +398,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         ArgumentNullException.ThrowIfNull(environments);
         await WriteAsync(async () =>
         {
-            var problems = ConnectionEnvironments.Problems(environments, _profiles.Select(p => p.Kind));
+            var problems = ConnectionEnvironments.Problems(environments, _profiles.Concat(_templates).Select(p => p.Kind));
             if (problems.Count > 0)
             {
                 throw new ArgumentException(string.Join(" ", problems));
@@ -274,10 +406,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
             RefuseWithoutFile();
             var list = ConnectionEnvironments.From(environments);
-            await store.SaveAsync(new ConnectionsFile(_profiles, list.All), cancellationToken);
+            await SaveFileAsync(_profiles, list, _templates, cancellationToken);
 
             _environments = list;
             _profiles = Sort(_profiles);
+            _templates = Sort(_templates);
         }, cancellationToken);
         Changed?.Invoke();
     }
