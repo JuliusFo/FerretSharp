@@ -57,6 +57,6 @@ Unabhängiger Reviewer-Agent über `c4cb3e8b..5895b0b6`; Entscheidung des Nutzer
 Zweiter Durchgang über die Fixes: alle neun gedeckt, drei kleine neue Punkte; Entscheidung des Nutzers: „Ja, alle drei“.
 10. (K) Beziehung im Kopf eines Vorschau-Tabs gewählt: Der Tab blieb offen, die Tab-Leiste zeigte ihn weiter kursiv – behoben: `Shell.NotifyChanged()` nach der Wahl, wenn der Host Vorschau war (bUnit-Test).
 11. (K) Neu laden des Hosts und eines Tabs derselben Tabelle zugleich (`ReloadTableTabs`) las den Bereich zweimal – im bUnit-Test nachgestellt (zwei `reload` an grid.js), behoben: Anfragen eines Durchlaufs werden auf dem UI-Thread zu einem Neuladen zusammengefasst (F5 gewinnt).
-12. (K) Zwei Wege ohne Test – behoben: Abo auf `PresentationService.Changed` ohne Neurendern von außen, Neu laden außer Sicht setzt `RowsStale` (Gegenprobe: Abo entfernt, der Test scheitert je).
+12. (K) Zwei Wege ohne Test – behoben: Abo auf `PresentationService.Changed` ohne Neurendern von außen, Neu laden außer Sicht setzt `RowsStale` (Gegenprobe: Abo auf `PresentationService.Changed` bzw. `TabCommandRequested` entfernt, der Test scheitert je). Dritter Durchgang (neuer Prüfer, der erste war nicht mehr erreichbar): Fixes 10–12 gedeckt, nur die Regelzeile zu `KeepOpen` genauer gefasst.
 
 Nicht per E2E nachgeprüft: Neu-laden-Knopf, Verhalten nach Rollback/DDL und die Punkte 10–11 (nur Unit- und bUnit-Tests).
