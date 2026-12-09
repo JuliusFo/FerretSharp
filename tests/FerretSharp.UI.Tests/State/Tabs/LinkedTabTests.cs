@@ -113,6 +113,15 @@ public sealed class LinkedTabTests : IAsyncDisposable
 
         source.Focus.Move(Focused(_app.KundenDetails, Kunde(3)), second, moved: true);
         Assert.Equal(["3"], linked.Link.Filters.Single().Values);
+
+        // A click into a result whose row sources are still being traced reports no row yet – the grid reports last all the
+        // same, its rows coming later move the tab (review WP-113); a grid gone is forgotten.
+        source.Focus.Move(null, first, moved: true);
+        source.Focus.Move(Focused(_app.KundenDetails, Kunde(4)), first, moved: false);
+        Assert.Equal(["4"], linked.Link.Filters.Single().Values);
+        source.Focus.Forget(first);
+        source.Focus.Move(Focused(_app.KundenDetails, Kunde(5)), second, moved: false);
+        Assert.Equal(["5"], linked.Link.Filters.Single().Values);
     }
 
     [Fact]

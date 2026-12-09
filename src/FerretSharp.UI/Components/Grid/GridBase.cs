@@ -73,6 +73,9 @@ public abstract class GridBase : FerretComponent
         }
     }
 
+    /// <summary>In the dispose: the tab's focus no longer holds this grid with its rows (review WP-113).</summary>
+    protected void ForgetFocus() => FocusTarget?.Forget(this);
+
     /// <summary>The cell grid.js reports as focused; <paramref name="rowIndex"/> is −1 for a new row of a table.</summary>
     protected virtual GridCell? FocusedCell(int rowIndex, string? newId, int? column) => new(rowIndex, newId, column);
 

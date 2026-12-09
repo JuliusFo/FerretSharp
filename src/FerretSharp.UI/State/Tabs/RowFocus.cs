@@ -24,20 +24,37 @@ public sealed class RowFocus
     /// <summary>The grid that reported last: rows changing in another grid of the tab (a kept result) move nothing.</summary>
     private object? _reporter;
 
-    /// <param name="row">The row; null while the grid holds none (a reload) – the last one stays what linked tabs show.</param>
+    /// <param name="row">
+    /// The row; null while the grid holds none (a reload, a result whose row sources are still traced) – the last one stays
+    /// what linked tabs show. The focus moving there makes the grid the reporter all the same: its rows coming later count.
+    /// </param>
     /// <param name="reporter">The grid that reports.</param>
     /// <param name="moved">The focus moved there; false: the grid's rows changed, which counts only from the grid that reported last.</param>
     public void Move(FocusedRow? row, object reporter, bool moved)
     {
         ArgumentNullException.ThrowIfNull(reporter);
-        if (row is null || !moved && _reporter is not null && !ReferenceEquals(reporter, _reporter))
+        if (!moved && _reporter is not null && !ReferenceEquals(reporter, _reporter))
         {
             return;
         }
 
         _reporter = reporter;
+        if (row is null)
+        {
+            return;
+        }
+
         Row = row;
         Moved?.Invoke();
+    }
+
+    /// <summary>The grid is gone (result removed or run again, view rebuilt): not kept alive, the next one's rows count.</summary>
+    public void Forget(object reporter)
+    {
+        if (ReferenceEquals(reporter, _reporter))
+        {
+            _reporter = null;
+        }
     }
 
     public void End()

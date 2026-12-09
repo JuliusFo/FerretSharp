@@ -830,6 +830,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        ForgetFocus();
         Presentations.HeaderChanged -= OnHeaderChanged;
         DisplayColumns.Changed -= OnDisplayColumnsChanged;
         if (_displayNames is not null)

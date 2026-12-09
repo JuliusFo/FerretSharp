@@ -1171,6 +1171,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        ForgetFocus();
         Workspaces.Changed -= OnWorkspacesChanged;
         Shell.Changed -= OnShellChanged;
         Presentations.Changed -= OnPresentationChanged;
