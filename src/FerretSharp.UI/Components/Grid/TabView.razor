@@ -944,6 +944,10 @@ else if (_dockShown == DockPanel.Inspector)
             Shell.NotifyChanged();
             Shell.MarkDirty();
         }
+        else
+        {
+            Shell.RelabelTabs();
+        }
 
         await ReadIfStaleAsync();
     });

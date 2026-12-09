@@ -2080,4 +2080,8 @@
     <value>Shift+click: a linked tab that follows the focused row.</value>
     <comment>Tooltip line of an FK jump that can open a linked tab (WP-113)</comment>
   </data>
+  <data name="Link_NoOwnFilter" xml:space="preserve">
+    <value>No filter of its own – the rows of the link</value>
+    <comment>Filter bar of a linked tab without filter rows (WP-113)</comment>
+  </data>
 </root>

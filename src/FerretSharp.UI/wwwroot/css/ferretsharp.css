@@ -2528,6 +2528,8 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .ctx-jump-row > .ctx-link, .ff-link { flex: none; color: var(--muted); }
 .ctx-jump-row > .ctx-link:hover, .ff-link:hover { color: var(--accent); }
 .ctx-link svg, .ff-link svg { width: 14px; height: 14px; }
+.ff-jump-row { display: flex; align-items: center; gap: 2px; }
+.ff-link { padding: 1px 3px; }
 .time-point { display: flex; flex-direction: column; gap: 10px; }
 .time-point .field { width: 240px; }
 .time-point .hint.warn { color: var(--warn-text); }

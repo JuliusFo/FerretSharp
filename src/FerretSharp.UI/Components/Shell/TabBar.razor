@@ -426,7 +426,11 @@
     {
         _layout = Settings.Current.TabBar;
         Settings.Changed += OnSettingsChanged;
+        Shell.TabLabelsChanged += OnTabLabelsChanged;
     }
+
+    /// <summary>A linked tab followed its source (WP-113): its filter summary and tooltip in the bar follow.</summary>
+    private void OnTabLabelsChanged() => InvokeAsync(StateHasChanged);
 
     /// <summary>Renders only for the tab bar's own setting (any setting raises the event).</summary>
     private void OnSettingsChanged()
@@ -489,6 +493,7 @@
     {
         _disposed = true;
         Settings.Changed -= OnSettingsChanged;
+        Shell.TabLabelsChanged -= OnTabLabelsChanged;
         await Dom.DisposeAsync();
         if (_presentations is not null)
         {

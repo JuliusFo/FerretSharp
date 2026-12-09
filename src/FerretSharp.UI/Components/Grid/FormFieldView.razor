@@ -111,6 +111,7 @@
         @foreach (var jump in Field.Jumps.Where(j => j.IsAvailable))
         {
             var linkable = ShellState.CanLink(jump);
+            <span class="ff-jump-row">
             <button class="link-btn ff-jump" title="@($"{jump.Condition}\n{FkTargets.Tooltip(jump)}" + (linkable ? "\n" + GridText.FkJump_LinkedHint : ""))"
                     @onclick="e => OnJump(new FkJumpClick(jump, e.CtrlKey, e.ShiftKey && linkable))">
                 @Icons.ArrowRight @TableLabel(jump.Table)@(jump.ForeignKey.Source == FkSource.ClrModel ? " (C#)" : "")
@@ -121,6 +122,7 @@
                 <button type="button" class="icon-btn ghost ff-link" title="@GridText.FkJump_OpenLinked"
                         @onclick="() => OnJump(new FkJumpClick(jump, KeepOpen: true, Linked: true))">@Icons.LinkedTab</button>
             }
+            </span>
         }
 
         @if (Error is not null && !_typedSinceError)

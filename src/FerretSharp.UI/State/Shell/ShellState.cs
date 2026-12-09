@@ -55,6 +55,14 @@ public sealed partial class ShellState
     /// </summary>
     public event Action? Dirty;
 
+    /// <summary>
+    /// A tab's title or tooltip changed without anything else to re-render – a linked tab followed its source (WP-113): only
+    /// the tab bar draws anew, not the shell with every mounted tab, since it comes with every arrow key in the source.
+    /// </summary>
+    public event Action? TabLabelsChanged;
+
+    public void RelabelTabs() => TabLabelsChanged?.Invoke();
+
     /// <summary>Handled by the shell, which owns the connection lifecycle.</summary>
     public event Action<ConnectionProfile>? ConnectRequested;
 

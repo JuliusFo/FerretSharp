@@ -9,7 +9,7 @@
     {
         <button class="btn" @onclick="() => AddRow(null)"><span class="plus">+</span> @GridText.Filter_Add</button>
         @AddGroupButton
-        <span class="hint">@GridText.Filter_NoFilter</span>
+        <span class="hint">@(Tab.Link is null ? GridText.Filter_NoFilter : GridText.Link_NoOwnFilter)</span>
         <span class="spacer"></span>
         <PresetMenu Tab="Tab" Details="Details" OnApply="ApplyPresetAsync" />
         @if (Presentations.For(Details).Entity is not null)

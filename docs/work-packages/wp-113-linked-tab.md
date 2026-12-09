@@ -27,8 +27,20 @@ Feedback eines Kollegen bei der Vorstellung des Tools (2026-12-09): Beim FK-Spru
   - `WorkspaceTab.Leave` (statt `StopWork` in `WorkspaceTabs`): beendet den Fokus – verknüpfte Tabs lösen sich, die letzten Bedingungen werden Filterzeilen.
   - `ShellState.OpenLinked` (neben der Quelle, nie Vorschau, aus einem Tabellen-Tab mit `Origin` und SCN), `CanLink`; Wiederherstellen über `RestoreLink` (Quelle muss passen: Tabellen-Tab der Zeilentabelle oder SQL/LINQ; Beziehung im aktuellen Schema), sonst Filterzeilen. Wieder geöffnete und duplizierte verknüpfte Tabs filtern selbst.
 - **UI, Komponenten:** `LinkBar` (Leiste), `TabView` (liest neu, wenn angezeigt; `OnParametersSet` → `FollowWhenShown`), `FkJumpItem` (Knopf mit Fußspuren neben dem Sprung, Shift+Klick, Hinweis im Tooltip), `FkJumpSection` (`LinkSource`, `ResultSourceOf`), `GridContextMenu`, `ResultMenu`, `RowFormPanel`, `ResultFormPanel`, `FormPanelFrame`, `FormFieldView`, `FilterBar` (SQL-Bedingung gesperrt, LINQ mit Verknüpfung), `TabBar` (Symbol und Tooltip-Zeile), `Icons.LinkedTab` (Lucide `footprints`), CSS `.link-bar`, `.tab-linked`, `.ctx-jump-row`, `.ctx-link`, `.ff-link`.
-- **Texte:** `GridText.Link_*`, `GridText.FkJump_OpenLinked`/`FkJump_LinkedHint`, `ShellText.TabBar_LinkedTitle` – Englisch und Deutsch.
+- **Texte:** `GridText.Link_*` (auch `Link_NoOwnFilter`), `GridText.FkJump_OpenLinked`/`FkJump_LinkedHint`, `ShellText.TabBar_LinkedTitle` – Englisch und Deutsch.
 - **Tests:** Core `FkLinkTests` (Filter beider Richtungen, Wiederfinden, Zeilenquelle), `WorkspaceStoreTests` (Round-Trip, von Hand kaputte Verknüpfung); UI `LinkedTabTests` (Öffnen, Folgen, nur das zuletzt meldende Grid, Halten mit Grund, NULL-Schlüssel, Ergebnis als Quelle, Lösen und Schließen der Quelle, geschlossener verknüpfter Tab, keine SQL-Bedingung, Speichern und Wiederherstellen, nicht wiederherstellbare Verknüpfung, Wiederöffnen und Duplizieren, `CanLink`).
+
+## E2E
+Testinstanz (`--lang=de`) gegen den eigenen Container `ferret-e2e-wp113` (Beispielschema, Port 1563); echte Windows-Eingabe (`Test-InjectedInput.ps1` ging durch), Tasten und SQL-Text per CDP.
+- Rechtsklick auf KUNDE_ID in AUFTRAG: neben jedem Sprung die Fußspuren, Tooltip nennt Shift+Klick. Echter Klick darauf öffnet KUNDEN verknüpft neben AUFTRAG: Leiste „Folgt AUFTRAG · KUNDE_ID = 8“, Symbol und Tooltip-Zeile am Tab.
+- Andere Zeile in AUFTRAG angeklickt: KUNDEN liest nichts, solange verborgen; beim Wechsel genau eine Abfrage (Log) mit KUNDE_ID = 29.
+- Echter Shift+Klick auf den eingehenden Sprung AUFTRAG im verknüpften KUNDEN-Tab: Kette AUFTRAG → KUNDEN → AUFTRAG; eine Zeilenwahl im ersten Tab kommt über KUNDEN im dritten an.
+- „+ Zeile“ in der Quelle: „Bleibt stehen: Die Zeile im Quell-Tab ist neu …“. „Zum Quell-Tab“ und „Verknüpfung lösen“ per echtem Klick; gelöst steht die Bedingung als Filterzeile. Quell-Tab mit ✕ geschlossen: der verknüpfte Tab ist gelöst und behält seine Zeilen.
+- SQL-Ergebnis als Quelle (Rechtsklick im Ergebnis, Fußspuren): folgt der Ergebniszeile; dieselbe Abfrage ohne KUNDE_ID neu ausgeführt: „… zeigt die Spalten der Beziehung nicht mehr“.
+- Neustart: Verknüpfung zum SQL-Tab wieder da (Datei: Quelle als Index, FK, Richtung, Bedingungen) und folgt wieder.
+- Formular (Alt+Enter): Fußspuren neben dem Sprung öffnen KUNDEN verknüpft.
+- **Gefunden und behoben:** Die Filterleiste sagte im verknüpften Tab „Kein Filter – alle Zeilen“ – jetzt „Kein eigener Filter – die Zeilen der Verknüpfung“. Der Filtertext eines verborgenen verknüpften Tabs in der Tab-Leiste blieb beim Folgen stehen – jetzt zeichnet `ShellState.TabLabelsChanged` nur die Tab-Leiste neu (nicht die ganze Shell, das käme mit jeder Pfeiltaste). Im Formular rutschten die Fußspuren in eine eigene Zeile (`.ff-jump-row`). Eine Vorschau als Quelle wird beim verknüpften Öffnen fest, sonst ersetzte sie der nächste Sprung und die Verknüpfung endete still (beim Durchsehen gefunden, Test).
+- Log der Testinstanz: 0 Warnungen/Fehler.
 
 ## Offen
 - Leiste statt Chip, gesperrte SQL-Bedingung, kein Verknüpfen in Basistabellen, Nachladen erst beim Anzeigen: Vorschläge, siehe Planung.

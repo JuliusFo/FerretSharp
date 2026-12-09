@@ -1638,4 +1638,7 @@
   <data name="FkJump_LinkedHint" xml:space="preserve">
     <value>Shift+Klick: ein verknüpfter Tab, der der Zeile mit dem Fokus folgt.</value>
   </data>
+  <data name="Link_NoOwnFilter" xml:space="preserve">
+    <value>Kein eigener Filter – die Zeilen der Verknüpfung</value>
+  </data>
 </root>
