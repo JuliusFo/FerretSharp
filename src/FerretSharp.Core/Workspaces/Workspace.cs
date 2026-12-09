@@ -224,7 +224,7 @@ public sealed record DetailPaneState(
         ? this with
         {
             Filters = FilterCondition.FromFile(Filters),
-            Sorts = (Sorts ?? []).OfType<SortSpec>().ToList(),
+            Sorts = SortSpec.FromFile(Sorts),
             Height = Height is > 0 ? Height : null,
         }
         : null;
@@ -355,7 +355,7 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
         {
             FilterRows = FilterCondition.FromFile(tab.FilterRows),
             AppliedFilters = FilterCondition.FromFile(tab.AppliedFilters),
-            Sorts = (tab.Sorts ?? []).OfType<SortSpec>().ToList(),
+            Sorts = SortSpec.FromFile(tab.Sorts),
             PinnedColumns = (tab.PinnedColumns ?? []).OfType<string>().ToList(),
             ResultPins = tab.ResultPins is { } pins ? ResultPinning.Normalize(pins.OfType<ResultColumnPin>()) : null,
             Sql = tab.Sql is { } sql ? sql with { Text = sql.Text ?? "", Variables = (sql.Variables ?? []).OfType<SqlVariable>().ToList() } : null,

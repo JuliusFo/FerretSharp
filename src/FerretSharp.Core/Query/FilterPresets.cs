@@ -125,7 +125,7 @@ public sealed class FilterPresetStore(string filePath) : UserListFile<FilterPres
             .Select(p => p! with
             {
                 Filters = FilterCondition.FromFile(p.Filters),
-                Sorts = (p.Sorts ?? []).Where(s => s?.Column is not null).Select(s => s!).ToList(),
+                Sorts = SortSpec.FromFile(p.Sorts),
             })
             .ToList(),
     };

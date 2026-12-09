@@ -268,6 +268,11 @@ public static class LinqFilter
 
         private CSharpValue Build(FilterCondition filter)
         {
+            if (FilterRules.CountProblem(filter) is { } count)
+            {
+                return CSharpValue.Fails(count);
+            }
+
             try
             {
                 if (parameter is not null && filter.Op is not (FilterOperator.IsNull or FilterOperator.IsNotNull))

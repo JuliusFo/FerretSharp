@@ -151,7 +151,7 @@ public class FilterPresetsTests
         Assert.Contains("\"op\": \"between\"", json); // enums as text: readable, and stable if the enum is reordered
     }
 
-    /// <summary>Hand edits: entries set to null, or without name or table, are left out; lists set to null become empty.</summary>
+    /// <summary>Hand edits: entries set to null, or without name or table, are left out; lists and values set to null become empty, an unknown operator comes disabled (<see cref="FilterCondition.FromFile"/>).</summary>
     [Fact]
     public async Task Files_edited_by_hand_are_cleaned_up()
     {
@@ -163,7 +163,8 @@ public class FilterPresetsTests
               { "id": "6f1c1a52-6c55-4a43-9a51-6a1c2b0f9a10", "table": "AUFTRAG", "filters": [] },
               { "id": "0b6f8f53-1a52-4c1a-8d6a-2b9e1f0c7d21", "name": "Ohne Listen", "table": "AUFTRAG", "filters": null, "sorts": null },
               { "id": "2a4b6c8d-1e3f-4a5b-9c7d-8e9f0a1b2c3d", "name": "Werte null", "table": "AUFTRAG",
-                "filters": [ null, { "column": "STATUS", "op": "isNull", "values": null } ], "sorts": [ null ] }
+                "filters": [ null, { "column": "STATUS", "op": "isNull", "values": null }, { "column": "X", "op": 99, "values": [] },
+                  { "column": "STATUS", "op": "between", "values": [ "1", null ] } ], "sorts": [ null, { "column": null, "descending": true } ] }
             ] }
             """, Ct);
 
@@ -172,8 +173,10 @@ public class FilterPresetsTests
         Assert.Equal(["Ohne Listen", "Werte null"], loaded.Select(p => p.Name));
         Assert.Empty(loaded[0].Filters);
         Assert.Empty(loaded[0].Sorts);
-        var filter = Assert.Single(loaded[1].Filters);
-        Assert.Empty(filter.Values);
+        Assert.Equal(["STATUS", "X", "STATUS"], loaded[1].Filters.Select(f => f.Column));
+        Assert.Empty(loaded[1].Filters[0].Values);
+        Assert.Equal((FilterOperator.Equals, false), (loaded[1].Filters[1].Op, loaded[1].Filters[1].Enabled)); // unknown operator
+        Assert.Equal(["1", ""], loaded[1].Filters[2].Values);
         Assert.Empty(loaded[1].Sorts);
     }
 

@@ -57,7 +57,7 @@ public sealed record QueryDesignState(IReadOnlyList<QueryNodeState> Nodes)
             Filters = (n.Filters ?? []).OfType<QueryFilter>()
                 .Select(f => FilterCondition.FromFile([f.Condition]) is [var condition] ? f with { Condition = condition } : null)
                 .OfType<QueryFilter>().ToList(),
-            Sorts = (n.Sorts ?? []).OfType<SortSpec>().ToList(),
+            Sorts = SortSpec.FromFile(n.Sorts),
         }).ToList();
         if (!nodes.Any(n => n.Path.Count == 0))
         {

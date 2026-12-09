@@ -59,16 +59,31 @@ public sealed record FilterCondition(string Column, FilterOperator Op, IReadOnly
     }
 
     /// <summary>
-    /// Rows read from a file that may have been edited by hand (workspace, filter presets): a row that is null, names no
-    /// column or has an operator or group kind FerretSharp does not know is left out; a value list set to null becomes empty
-    /// and a value set to null an empty one – the filter bar then shows the row with its error, where the query and the
-    /// comparison of rows threw before (code review WP-113).
+    /// Rows read from a file that may have been edited by hand (workspace, filter presets), repaired so nothing throws and no
+    /// row is lost (code review WP-113): an entry that is null is left out; a missing column becomes empty and a value list or
+    /// value set to null an empty one – the filter bar names the row's error and the user picks the column or value. An
+    /// operator or group kind FerretSharp does not know has no meaning to keep: it becomes a known one (equals, any) and the
+    /// row or group comes disabled, the way a preset brings a row for a missing column (<see cref="FilterPresets.Fit"/>).
     /// </summary>
     public static IReadOnlyList<FilterCondition> FromFile(IEnumerable<FilterCondition?>? rows) =>
-        (rows ?? []).OfType<FilterCondition>()
-            .Where(f => f.Column is not null && Enum.IsDefined(f.Op) && (f.Group is null || Enum.IsDefined(f.Group.Kind)))
-            .Select(f => f.Values is { } values && values.All(v => v is not null) ? f : f with { Values = (f.Values ?? []).Select(v => v ?? "").ToList() })
-            .ToList();
+        (rows ?? []).OfType<FilterCondition>().Select(Repaired).ToList();
+
+    private static FilterCondition Repaired(FilterCondition row)
+    {
+        var knownOp = Enum.IsDefined(row.Op);
+        var group = row.Group is { } g && !Enum.IsDefined(g.Kind) ? g with { Kind = FilterGroupKind.Any, Enabled = false } : row.Group;
+        var valuesFit = row.Values is { } values && values.All(v => v is not null);
+        return row.Column is not null && knownOp && valuesFit && ReferenceEquals(group, row.Group)
+            ? row
+            : row with
+            {
+                Column = row.Column ?? "",
+                Op = knownOp ? row.Op : FilterOperator.Equals,
+                Values = valuesFit ? row.Values : (row.Values ?? []).Select(v => v ?? "").ToList(),
+                Enabled = row.Enabled && knownOp,
+                Group = group,
+            };
+    }
 
     /// <summary>Two lists of the same rows in the same order (<see cref="SameAs"/>).</summary>
     public static bool Same(IReadOnlyList<FilterCondition> a, IReadOnlyList<FilterCondition> b)
@@ -222,7 +237,15 @@ public static class FilterGroups
     }
 }
 
-public sealed record SortSpec(string Column, bool Descending);
+public sealed record SortSpec(string Column, bool Descending)
+{
+    /// <summary>
+    /// Sort entries read from a file that may have been edited by hand: one that is null or names no column is left out – a
+    /// link from the tab escaped the missing name and threw (code review WP-113).
+    /// </summary>
+    public static IReadOnlyList<SortSpec> FromFile(IEnumerable<SortSpec?>? sorts) =>
+        (sorts ?? []).Where(s => s?.Column is not null).Select(s => s!).ToList();
+}
 
 public sealed record PageSpec(int Offset, int Limit);
 
@@ -269,6 +292,19 @@ public static class FilterRules
         _ => 1,
     };
 
+    /// <summary>
+    /// The error when the row has fewer or more values than its operator takes, before anything reads <c>Values[0]</c> – a
+    /// workspace edited by hand can bring a row with none (code review WP-113).
+    /// </summary>
+    public static string? CountProblem(FilterCondition filter)
+    {
+        var expected = ValueCount(filter.Op);
+        var count = filter.Values.Count;
+        return expected > 0 && count != expected || expected < 0 && count == 0
+            ? expected == 2 ? QueryText.FilterTwoValuesNeeded : QueryText.FilterValueMissing
+            : null;
+    }
+
     /// <returns>A user-facing error, or null if the condition can be turned into SQL.</returns>
     public static string? Validate(ColumnInfo column, FilterCondition filter)
     {
@@ -278,19 +314,17 @@ public static class FilterRules
             return TextFormat.Format(QueryText.FilterOperatorNotAvailable, column.DisplayType);
         }
 
-        var expected = ValueCount(filter.Op);
-        var values = filter.Values;
-        if (expected == 0)
+        if (ValueCount(filter.Op) == 0)
         {
             return null;
         }
 
-        if (expected > 0 && values.Count != expected || expected < 0 && values.Count == 0)
+        if (CountProblem(filter) is { } count)
         {
-            return expected == 2 ? QueryText.FilterTwoValuesNeeded : QueryText.FilterValueMissing;
+            return count;
         }
 
-        foreach (var value in values)
+        foreach (var value in filter.Values)
         {
             if (value.Length == 0)
             {
