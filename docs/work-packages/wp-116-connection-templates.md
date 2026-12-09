@@ -37,3 +37,20 @@ Scratch-Instanz (`--data-dir`, Deutsch) gegen den eigenen Container `ferret-e2e-
 - Log: 0 ERR/WRN.
 - Gefunden und behoben: Die eingerückten Zeilen unter einer Vorlage verschoben die Spalten (Umgebung, Adresse) – jetzt rücken nur Punkt und Name ein; „Die 1 daraus angelegte Verbindung“ – die Einzahl jetzt ohne Zahl.
 - Nicht erneut im Bild geprüft: die Einrückung nach dem Fix (nur CSS).
+
+## Nachtrag: Code-Review (2026-12-09)
+Separater Reviewer-Agent, zwei Durchgänge. Entscheidung des Nutzers: „Ja, alle beheben, 1 und 2 wie vorgeschlagen“, im zweiten Durchgang „Ja, alle beheben, 10 wie vorgeschlagen“.
+1. M – Eine Verbindung der Vorlage wurde ohne Prüfung der Adresse genommen (Vorlage umgezogen → Verbindung zur alten Datenbank): behoben, nur bei gleicher Adresse; sonst eine neue, die alte bleibt.
+2. M – Strengerer Schutz an der Vorlage erreichte die Verbindungen nie: behoben, Produktion und Schreibschutz gehen im selben Schreibvorgang weiter, gelockert wird nie.
+3. K – Gequotete User verloren in der Vorschlagsliste die Anführungszeichen (zweite, falsche Verbindung): behoben (`UserLabel`).
+4. K – Zahlen widersprachen sich (Zeile der Vorlage nach Ziehen einer Verbindung, Gruppenmenü einer Gruppe nur mit Vorlagen): behoben, die Zeile zählt, was darunter steht; das Gruppenmenü nennt die Vorlagen. „Exportieren“ einer Gruppe nur mit Vorlagen bleibt (leerer Export).
+5. K – Eine Gruppe nur mit Vorlagen galt in den Einstellungen für Audit-Vorlage, Skripte und Berichtsausnahmen als verwaist: behoben.
+6. K – Dieselbe Id als Verbindung und Vorlage lud und ließ dann jedes Speichern scheitern (englischer Text): behoben, die Datei gilt beim Laden als kaputt, Text lokalisiert.
+7. K – Deutsche Anführungszeichen im englischen Text: behoben.
+8. K – `user/passwort` im User-Feld landete im Namen: behoben, „Verbinden“ gesperrt mit Hinweis.
+9. M – Nach 2 blieb eine offene Session ungeschützt (Umgebung/Schreibschutz greifen erst nach Neuverbinden): behoben, offene Verbindungen bekommen das Angebot zum Neuverbinden, mehrere nacheinander.
+10. K – Der Schutz wurde bei jedem Speichern der Vorlage erneut gesetzt: behoben, nur was die Vorlage mit diesem Speichern neu bekommt.
+11. K – Nach einem Umzug standen zwei gleiche Kurznamen unter der Vorlage: behoben, die alte Verbindung mit vollem Namen.
+12. K – Doku (ADR, Architektur, Protokoll) nachgezogen.
+- Vorher schon da (nicht angefasst): `ConnectionForm.ToProfile` gibt `CodeSolution` nicht weiter; der Import fremder Dateien liest nicht über `ImportJson`.
+- E2E nach den Fixes (echte Maus): Spalten unter der Vorlage in einer Linie, Gruppenmenü „1 Vorlage“, Gruppe nur mit Vorlage in den Skript-Einstellungen als Gruppe, Hinweis bei `app_b/geheim`. Nicht im E2E: das Angebot zum Neuverbinden nach 9 (State-Test).

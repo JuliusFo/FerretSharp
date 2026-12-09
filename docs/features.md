@@ -28,7 +28,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   connection of its own for that user – named "Template · USER", with its own workspaces, password and history – and
   takes it again next time. The connections of a template sit folded under it; a search unfolds them. *Save as
   template…* in a connection's menu makes one from an existing connection, *New template…* in the menu of the
-  connections page an empty one. Deleting a template keeps its connections.
+  connections page an empty one. A template made production or read-only takes its connections along; deleting
+  a template keeps them.
 - **Connection groups** to rename, merge, order and fold – drag a connection into another group – and a shortcut of your
   own per connection. A connection the VPN dropped can come back by itself (a setting, off by default): only when no
   uncommitted work would be lost, with pauses between the attempts and never after a refused login.
