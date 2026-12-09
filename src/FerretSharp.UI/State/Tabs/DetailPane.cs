@@ -42,6 +42,7 @@ public sealed class DetailPane(TableTab host)
         ArgumentNullException.ThrowIfNull(relation);
         ArgumentNullException.ThrowIfNull(filters);
         Tab?.StopWork();
+        Host.KeepOpen(); // a preview would give way to the next jump, the pane with it (review WP-114)
         var tab = new TableTab(Host.WorkspaceId, table)
         {
             TimeTravel = Host.TimeTravel, PointChecked = Host.PointChecked, Sorts = sorts ?? [], IsDetail = true,
@@ -63,6 +64,20 @@ public sealed class DetailPane(TableTab host)
             Changed?.Invoke();
         }
     }
+
+    /// <summary>
+    /// The pane's rows have to be read again after <paramref name="command"/> for <paramref name="tab"/> (review WP-114): its
+    /// tab is not in the tab bar, so no reload of the workspace's table tabs reaches it on its own. F5 or "Reload" of the host;
+    /// a reload after writing, commit or rollback of the host or of a tab of the same table in the same workspace – not in a
+    /// time travel, which shows a fixed point.
+    /// </summary>
+    public bool ReloadsOn(WorkspaceTab tab, TabCommand command) => Tab is { } shown && command switch
+    {
+        TabCommand.Refresh => ReferenceEquals(tab, Host),
+        TabCommand.Reload => shown.TimeTravel is null
+                             && (ReferenceEquals(tab, Host) || tab is TableTab { IsDetail: false } other && other.WorkspaceId == Host.WorkspaceId && other.Table.Ref == shown.Table.Ref),
+        _ => false,
+    };
 
     /// <summary>The relationship of the C# model is loaded now (<see cref="ShellState.ConfirmLinks"/>): the pane follows from here on.</summary>
     internal void Confirm(FkLink relation)

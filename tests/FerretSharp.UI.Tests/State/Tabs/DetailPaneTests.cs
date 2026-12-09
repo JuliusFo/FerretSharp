@@ -288,5 +288,75 @@ public sealed class DetailPaneTests : IAsyncDisposable
         Assert.False(await cancelled);
     }
 
+    /// <summary>Review WP-114: a pane chosen in a preview tab would give way with it to the next jump.</summary>
+    [Fact]
+    public async Task A_pane_shown_in_a_preview_tab_keeps_the_tab()
+    {
+        await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.Shell.OpenTable(AuftragTable);
+        var host = _app.Shell.Jump(TestApp.Kunden, [FilterCondition.Of("ID", FilterOperator.Equals, "1")], keepOpen: false)!;
+        Assert.True(host.IsPreview);
+
+        host.Detail!.Show(AuftragTable, new FkLink(AuftragKunde, JumpDirection.Incoming), []);
+
+        Assert.False(host.IsPreview);
+    }
+
+    /// <summary>
+    /// Review WP-114: the pane's tab is not in the tab bar, so reloads of the workspace's table tabs (after writing, commit,
+    /// rollback) and F5 of the host have to reach it through the host or a tab of the same table.
+    /// </summary>
+    [Fact]
+    public async Task A_reload_of_the_host_or_of_the_same_table_reaches_the_pane()
+    {
+        var (scope, host, pane) = await OpenAsync();
+        var sameTable = _app.Shell.OpenTable(AuftragTable)!;
+        var otherWorkspace = new TableTab(Guid.NewGuid(), AuftragTable);
+
+        Assert.True(pane.ReloadsOn(host, TabCommand.Refresh));
+        Assert.True(pane.ReloadsOn(host, TabCommand.Reload));
+        Assert.True(pane.ReloadsOn(sameTable, TabCommand.Reload));
+        Assert.False(pane.ReloadsOn(sameTable, TabCommand.Refresh)); // F5 there is for that tab
+        Assert.False(pane.ReloadsOn(otherWorkspace, TabCommand.Reload)); // another session
+        Assert.False(pane.ReloadsOn(new TableTab(host.WorkspaceId, TestApp.Kunden), TabCommand.Reload)); // the host's table, not the pane's
+        Assert.False(pane.ReloadsOn(host, TabCommand.ApplyFilters));
+        Assert.Equal(_app.WorkspaceOf(scope).WorkspaceId, pane.Tab!.WorkspaceId);
+    }
+
+    [Fact]
+    public async Task In_a_time_travel_only_f5_reloads_the_pane()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var host = new TableTab(_app.WorkspaceOf(scope).WorkspaceId, TestApp.Kunden) { TimeTravel = new TimeTravelState(42, DateTimeOffset.Now, "DB") };
+        var pane = host.Detail!;
+        Assert.False(pane.ReloadsOn(host, TabCommand.Refresh)); // no relationship yet
+
+        pane.Show(AuftragTable, new FkLink(AuftragKunde, JumpDirection.Incoming), []);
+
+        Assert.True(pane.ReloadsOn(host, TabCommand.Refresh));
+        Assert.False(pane.ReloadsOn(host, TabCommand.Reload)); // a fixed point: nothing written changes it
+    }
+
+    /// <summary>Review WP-114: after DDL or a schema reload the pane's tab takes the new structure like the table tabs.</summary>
+    [Fact]
+    public async Task A_changed_table_rebuilds_the_tab_of_a_pane()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var host = _app.Shell.OpenTable(AuftragTable)!;
+        host.Detail!.Show(TestApp.Kunden, new FkLink(AuftragKunde, JumpDirection.Outgoing), []);
+        var tab = host.Detail.Tab!;
+        tab.Details = await scope.Active.Schema!.GetDetailsAsync(TestApp.Kunden, TestContext.Current.CancellationToken);
+
+        // ALTER TABLE kunden ADD fax VARCHAR2(30)
+        _app.KundenDetails = _app.KundenDetails with
+        {
+            Columns = [.. _app.KundenDetails.Columns, new ColumnInfo("FAX", "VARCHAR2", 30, false, null, null, true, false, null, 2)],
+        };
+        await _app.Lifecycle.RefreshSchemaAsync(scope);
+
+        Assert.Equal(1, tab.StructureVersion);
+        Assert.Contains("FAX", tab.Details!.Columns.Select(c => c.Name));
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

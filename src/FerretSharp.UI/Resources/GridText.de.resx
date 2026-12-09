@@ -1671,6 +1671,9 @@
   <data name="Detail_OpenAsTabTitle" xml:space="preserve">
     <value>Öffnet die Beziehung als verknüpften Tab neben diesem: er folgt derselben Zeile und lässt sich bearbeiten.</value>
   </data>
+  <data name="Detail_Reload" xml:space="preserve">
+    <value>Zeilen des Detailbereichs neu laden</value>
+  </data>
   <data name="Detail_Close" xml:space="preserve">
     <value>Detailbereich schließen (er behält seine Beziehung)</value>
   </data>

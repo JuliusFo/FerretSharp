@@ -2124,6 +2124,10 @@
     <value>Opens the relationship as a linked tab beside this one: it follows the same row and can be edited.</value>
     <comment>Tooltip of the button (WP-114)</comment>
   </data>
+  <data name="Detail_Reload" xml:space="preserve">
+    <value>Reload the rows of the detail pane</value>
+    <comment>Tooltip of the reload button in the detail pane head (review WP-114)</comment>
+  </data>
   <data name="Detail_Close" xml:space="preserve">
     <value>Close the detail pane (it keeps its relationship)</value>
     <comment>Tooltip of the close button (WP-114)</comment>

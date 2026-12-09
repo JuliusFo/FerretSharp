@@ -186,7 +186,9 @@ public sealed partial class WorkspaceLifecycle
     private async Task<IReadOnlyList<string>> RebuildChangedTabsAsync(ConnectionScope scope, SchemaCache schema)
     {
         var stale = new List<string>();
-        var tabs = shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id).SelectMany(w => w.TableTabs).Where(t => t.Details is not null).ToList();
+        // A detail pane's tab is not in the tab bar (WP-114): it takes the new structure the same way, its view starts over.
+        var tabs = shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id).SelectMany(w => w.TableTabs)
+            .SelectMany(t => t.Detail?.Tab is { } pane ? [t, pane] : new[] { t }).Where(t => t.Details is not null).ToList();
         foreach (var tab in tabs)
         {
             var current = await shell.RunDbAsync(logger, scope.Active, () => schema.GetDetailsAsync(tab.Table, CancellationToken.None));

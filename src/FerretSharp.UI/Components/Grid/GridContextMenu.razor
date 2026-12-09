@@ -38,7 +38,7 @@
                 <QuickAction Icon="Icons.Braces" Label="@GridText.GridMenu_CopyAsCSharpValue" Title="@cell.Code" Unavailable="@cell.Problem"
                              OnClick="() => Export.CopyTextAsync(cell.Code!)" />
             }
-            @if (OracleTypeMapper.IsLob(Column))
+            @if (OracleTypeMapper.IsLob(Column) && !InDetail)
             {
                 <QuickAction Icon="Icons.Document" Label="@GridText.Grid_OpenContent" Title="@(CanEdit ? GridText.GridMenu_OpenLobTitleEdit : GridText.GridMenu_OpenLobTitle)"
                              OnClick="OpenLobAsync" />

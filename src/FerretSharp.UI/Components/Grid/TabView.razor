@@ -52,13 +52,13 @@
             {
                 @* WP-114: the read-only detail pane under the grid; it keeps its relationship while closed. *@
                 <button class="btn ghost @(pane.Open ? "active" : "")" aria-pressed="@(pane.Open ? "true" : "false")" title="@SchemaViewText.Tab_DetailTitle"
-                        @onclick="() => pane.SetOpen(!pane.Open)">@SchemaViewText.Tab_Detail</button>
+                        @onclick="() => ToggleDetail(pane)">@SchemaViewText.Tab_Detail</button>
             }
             <ColumnJump @ref="_jump" Details="_details" OnJump="c => _pendingJump = c" />
         }
         @if (_details is not null && Tab.Mode != TabMode.Structure)
         {
-            <button class="icon-btn ghost" title="@(CommonText.Reload + Shortcuts.Hint(ShortcutAction.Refresh))" @onclick="RefreshViewAsync">@Icons.Refresh</button>
+            <button class="icon-btn ghost" title="@(CommonText.Reload + Shortcuts.Hint(ShortcutAction.Refresh))" @onclick="() => Shell.RequestTabCommand(Tab, TabCommand.Refresh)">@Icons.Refresh</button>
         }
     </div>
 
@@ -695,6 +695,13 @@ else if (_dockShown == DockPanel.Inspector)
         {
             Logger.LogWarning(ex, "Recent condition not saved");
         }
+    }
+
+    /// <summary>"Details": opens or closes the pane – saved with the tab (a closed pane's view is not there to say so).</summary>
+    private void ToggleDetail(DetailPane pane)
+    {
+        pane.SetOpen(!pane.Open);
+        Shell.MarkDirty();
     }
 
     /// <summary>F5 / reload button: the grid in the data view, the detail views otherwise (columns come with the schema).</summary>
