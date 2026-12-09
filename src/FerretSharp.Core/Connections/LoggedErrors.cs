@@ -57,7 +57,7 @@ public static class LoggedErrors
     }
 
     /// <summary>Holds the place of a replaced message while the rest is checked for codes of its own (private use characters).</summary>
-    private static string Marker(int index) => $"{index}";
+    private static string Marker(int index) => $"\uE000{index}\uE001";
 
     /// <summary>The database errors of the chain, longest message first, so a shorter one never cuts into a longer copy.</summary>
     private static List<DatabaseException> DatabaseErrors(Exception exception) =>
