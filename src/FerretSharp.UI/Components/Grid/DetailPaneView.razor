@@ -143,6 +143,9 @@
     /// <summary>The pane was seen once: its grid mounts then, a pane restored behind another tab reads nothing before.</summary>
     private bool _seen;
 
+    /// <summary>A reload is queued (<see cref="OnTabCommand"/>): true from the first row, false the loaded rows where they are.</summary>
+    private bool? _reload;
+
     /// <summary><see cref="Shown"/> at the last parameters: only coming into view reads at once, otherwise the delay decides.</summary>
     private bool _wasShown;
 
@@ -206,14 +209,32 @@
         }
     });
 
-    /// <summary>F5 of the host, or a reload after writing, commit or rollback that its own tab would miss (<see cref="DetailPane.ReloadsOn"/>).</summary>
+    /// <summary>
+    /// F5 of the host, or a reload after writing, commit or rollback that its own tab would miss (<see cref="DetailPane.ReloadsOn"/>).
+    /// Several at once (the host and a tab of the pane's table, one after the other) read once (review WP-114).
+    /// </summary>
     private void OnTabCommand(WorkspaceTab tab, TabCommand command)
     {
-        if (Pane.ReloadsOn(tab, command))
+        if (!Pane.ReloadsOn(tab, command))
         {
-            _menu = null; // an open cell menu holds row indexes of the rows before
-            Fire(() => ReloadAsync(full: command == TabCommand.Refresh));
+            return;
         }
+
+        _menu = null; // an open cell menu holds row indexes of the rows before
+        Fire(async () =>
+        {
+            var queued = _reload is not null;
+            _reload = _reload == true || command == TabCommand.Refresh;
+            if (queued)
+            {
+                return;
+            }
+
+            await Task.Yield(); // after the other tabs of the same reload
+            var full = _reload == true;
+            _reload = null;
+            await ReloadAsync(full);
+        });
     }
 
     /// <summary>
@@ -364,7 +385,12 @@
         }
 
         var link = _choices[index];
+        var preview = Pane.Host.IsPreview;
         Pane.Show(FkTargets.SummaryOf(Active, link.Target), link, []);
+        if (preview)
+        {
+            Shell.NotifyChanged(); // the pane keeps the tab: the tab bar draws its title without italics (review WP-114)
+        }
     }
 
     private void OpenAsTab()

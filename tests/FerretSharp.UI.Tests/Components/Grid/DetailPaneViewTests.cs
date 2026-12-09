@@ -4,9 +4,15 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Forms;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Display;
+using FerretSharp.Core.Settings;
+using FerretSharp.Testing;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.State;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace FerretSharp.UI.Tests.Components.Grid;
 
@@ -22,9 +28,16 @@ public sealed class DetailPaneViewTests : ComponentTest
 
     private static readonly TableSummary AuftragTable = new("APP_USER", "AUFTRAG", TableKind.Table);
 
+    private readonly TestFolder _folder = new();
     private int _auftragLoads;
 
-    public DetailPaneViewTests() => App.Tables = [TestApp.Kunden, AuftragTable];
+    public DetailPaneViewTests()
+    {
+        App.Tables = [TestApp.Kunden, AuftragTable];
+        // What the pane's grid injects, for the one test that mounts it.
+        Services.AddSingleton(Substitute.For<IClipboardService>());
+        Services.AddSingleton(new DisplayColumnSource(App.Settings, _folder.Combine("display-columns.json"), watch: false));
+    }
 
     /// <summary>Every load of AUFTRAG's structure fails (ORA-00942) while <paramref name="fail"/> says so.</summary>
     private void FailAuftrag(Func<bool> fail) => App.FailDetails = name =>
@@ -69,11 +82,76 @@ public sealed class DetailPaneViewTests : ComponentTest
         Assert.Empty(view.FindAll("select.detail-relation"));
 
         scope.Active.Schema!.SetForeignKeys(FkSource.ClrModel, [AuftragKunde with { Source = FkSource.ClrModel }]);
-        view.Render();
+        await App.Settings.UpdateAsync(s => s with { ClrNames = ClrNameDisplay.Off }, Ct); // the model's presentation changed: nothing renders the tab
 
+        view.WaitForAssertion(() => Assert.Single(view.FindAll("select.detail-relation")));
         var option = Assert.Single(view.FindAll("select.detail-relation option"), o => o.TextContent.Contains("AUFTRAG", StringComparison.Ordinal));
         Assert.Contains("FK_AUFTRAG_KUNDE", option.TextContent, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Choosing a relationship keeps a preview tab (its next jump would take the pane with it): the tab bar draws its title
+    /// without italics then.
+    /// </summary>
+    [Fact]
+    public async Task Choosing_a_relationship_in_a_preview_tab_draws_the_tab_bar_again()
+    {
+        App.ForeignKeys = [AuftragKunde];
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var host = App.Shell.OpenTable(TestApp.Kunden)!;
+        host.StartPreview();
+        var view = RenderPane(scope, host.Detail!, shown: false);
+        var changed = 0;
+        App.Shell.Changed += () => changed++;
+
+        await view.Find("select.detail-relation").ChangeAsync(new ChangeEventArgs { Value = "0" });
+
+        Assert.False(host.IsPreview);
+        Assert.Equal(1, changed);
+    }
+
+    /// <summary>A reload after writing reaches a pane out of view: its rows are read once it is shown.</summary>
+    [Fact]
+    public async Task A_reload_out_of_view_marks_the_rows_to_read_when_shown()
+    {
+        var (scope, host, pane) = await OpenAsync();
+        var view = RenderPane(scope, pane, shown: false);
+        var tab = pane.Tab!;
+        Assert.False(tab.RowsStale);
+
+        App.Shell.RequestTabCommand(host, TabCommand.Reload);
+
+        view.WaitForAssertion(() => Assert.True(tab.RowsStale));
+    }
+
+    /// <summary>
+    /// The host and a tab of the pane's table are reloaded at once (after writing in the workspace): the pane's grid reads
+    /// its rows once, not once for each of them.
+    /// </summary>
+    [Fact]
+    public async Task One_reload_of_several_tabs_reads_the_pane_once()
+    {
+        var (scope, host, pane) = await OpenAsync();
+        App.Shell.OpenTable(AuftragTable);
+        var view = Render<DetailPaneView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Presentations)
+            .Add(v => v.Pane, pane)
+            .Add(v => v.Shown, true));
+        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        var before = Reloads();
+
+        await view.InvokeAsync(() => App.Shell.ReloadTableTabs(host.WorkspaceId));
+
+        view.WaitForAssertion(() => Assert.Equal(before + 1, Reloads()));
+        await Task.Delay(100, Ct);
+        Assert.Equal(before + 1, Reloads());
+    }
+
+    private int Reloads() => JSInterop.Invocations.Count(i => i.Identifier == "reload");
 
     [Fact]
     public async Task A_failed_structure_is_tried_again_when_shown_again_or_reloaded_not_on_every_render()
@@ -122,5 +200,17 @@ public sealed class DetailPaneViewTests : ComponentTest
 
         view.Render(p => p.Add(v => v.Shown, true));
         view.WaitForAssertion(() => Assert.False(tab.RowsStale));
+    }
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        try
+        {
+            await base.DisposeAsyncCore();
+        }
+        finally
+        {
+            _folder.Dispose();
+        }
     }
 }
