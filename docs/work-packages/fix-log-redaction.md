@@ -16,7 +16,7 @@ Ein Weg mit Zeilenwerten dorthin ist heute nicht bekannt; `RunDbAsync`/`QueryErr
 - UI: `ErrorBoundaryLog` ersetzt Blazors `IErrorBoundaryLogger` (`Services.Replace` nach `AddWpfBlazorWebView`) und loggt die Ausnahme als Ausnahme, nicht als Text.
 - `DatabaseException.HasOracleCode`/`CodesIn` (intern) für dieselbe Erkennung wie `LogText`.
 
-**Vorschlag (nicht bestätigt):** Die Sammelstellen schwärzen auf **jeder** Verbindung, nicht nur auf Prod – sie kennen die Verbindung nicht. Auf Test geht dort also der Text eines Datenbankfehlers verloren (Code, Typ und Stack bleiben). Fehlgeschlagene Statements mit Verbindung (`QueryErrorLog`, SQL-Verlauf) loggen auf Test weiter den ganzen Text.
+**Entscheidung des Nutzers (2026-12-09, „Überall lassen“):** Die Sammelstellen schwärzen auf **jeder** Verbindung, nicht nur auf Prod – sie kennen die Verbindung nicht. Auf Test geht dort also der Text eines Datenbankfehlers verloren (Code, Typ und Stack bleiben). Fehlgeschlagene Statements mit Verbindung (`QueryErrorLog`, SQL-Verlauf) loggen auf Test weiter den ganzen Text. Verworfen: die Fehler an der Session als „Prod“ markieren und nur markierte schwärzen – das ginge durch jeden Weg, der eine Session öffnet, und eine vergessene Markierung ließe auf Prod still wieder Werte ins Log.
 
 ## Nicht geändert
 - Log-Zeilen, die eine Fehlermeldung als **Parameter** schreiben (`AutoReconnect`, `SchemaCompareService`, `SinceLastVisitService`, `WorkspaceLifecycle.Schema`): Verbindungs- und Dictionary-Fehler, keine Zeilenwerte. Die Senke sieht nur die Ausnahme, nicht den Text der Meldung.
