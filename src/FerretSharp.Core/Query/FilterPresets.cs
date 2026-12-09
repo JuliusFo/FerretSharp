@@ -82,7 +82,7 @@ public static class FilterPresets
                 continue;
             }
 
-            if (!missing.Contains(filter.Column))
+            if (filter.Column.Length > 0 && !missing.Contains(filter.Column))
             {
                 missing.Add(filter.Column);
             }

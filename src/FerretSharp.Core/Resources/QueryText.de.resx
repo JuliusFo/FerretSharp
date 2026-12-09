@@ -54,6 +54,9 @@
   <data name="NotAHexValue" xml:space="preserve">
     <value>„{0}“ ist kein Hex-Wert (z. B. CAFE01).</value>
   </data>
+  <data name="FilterColumnMissing" xml:space="preserve">
+    <value>Keine Spalte gewählt.</value>
+  </data>
   <data name="ColumnDoesNotExist" xml:space="preserve">
     <value>Spalte {0} existiert nicht.</value>
   </data>

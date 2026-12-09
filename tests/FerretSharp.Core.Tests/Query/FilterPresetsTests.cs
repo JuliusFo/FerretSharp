@@ -57,11 +57,12 @@ public class FilterPresetsTests
             FilterCondition.Of("STATUS", FilterOperator.Equals, "OFFEN"),
             FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "1"),
             FilterCondition.Of("KUNDE_ID", FilterOperator.IsNotNull),
+            FilterCondition.Of("", FilterOperator.Equals, "1"), // no column (file edited by hand): disabled, but no nameless "missing" column
         ], [new SortSpec("PRIO", false)]);
 
         var applied = FilterPresets.Apply(preset, Auftrag, [], append: false);
 
-        Assert.Equal([true, false, false], applied.Filters.Select(f => f.Enabled));
+        Assert.Equal([true, false, false, false], applied.Filters.Select(f => f.Enabled));
         Assert.Equal(["KUNDE_ID", "PRIO"], applied.MissingColumns);
         Assert.Null(applied.Sorts);
         Assert.Empty(QueryBuilder.Validate(Auftrag, applied.Filters)); // disabled rows do not block applying the rest

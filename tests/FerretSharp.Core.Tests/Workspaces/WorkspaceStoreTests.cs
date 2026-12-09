@@ -1,5 +1,6 @@
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Relations;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
 
@@ -332,7 +333,9 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.Equal([new SortSpec("C", true)], tab.Detail.Sorts);
         var columns = new[] { "C", "D" }.Select(n => new ColumnInfo(n, "NUMBER", null, false, 10, 0, true, false, null, 1)).ToList();
         var table = new TableDetails(new TableSummary("APP", "B", TableKind.Table), columns, [], [], IsIndexOrganized: false);
-        Assert.Equal([0, 3], QueryBuilder.Validate(table, tab.AppliedFilters).Keys); // errors for the enabled rows, no exception
+        var errors = QueryBuilder.Validate(table, tab.AppliedFilters);
+        Assert.Equal([0, 3], errors.Keys); // errors for the enabled rows, no exception
+        Assert.Equal(QueryText.FilterColumnMissing, errors[0]);
         var node = Assert.Single(tab.Design!.Nodes);
         Assert.Equal([new SortSpec("C", true)], node.Sorts);
         Assert.Equal(["", "C"], node.Filters.Select(f => f.Condition.Column));

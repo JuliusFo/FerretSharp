@@ -91,7 +91,9 @@ public static partial class QueryBuilder
             }
 
             var column = table.Columns.FirstOrDefault(c => c.Name == filters[i].Column);
-            var error = column is null ? TextFormat.Format(QueryText.ColumnDoesNotExist, filters[i].Column) : FilterRules.Validate(column, filters[i]);
+            var error = column is not null ? FilterRules.Validate(column, filters[i])
+                : filters[i].Column.Length == 0 ? QueryText.FilterColumnMissing
+                : TextFormat.Format(QueryText.ColumnDoesNotExist, filters[i].Column);
             if (error is not null)
             {
                 errors[i] = error;
