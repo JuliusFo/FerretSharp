@@ -446,10 +446,12 @@ public sealed partial class WorkspaceEditing(
     public Task<bool> RollbackAsync(WorkspaceTabs workspace) => RunAsync(workspace, async run =>
     {
         RefuseWhileStatementRuns(workspace);
+        var rolledBack = false;
         if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite })
         {
             var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
             await editor.RollbackAsync(CancellationToken.None);
+            rolledBack = true;
         }
 
         if (run.Stale)
@@ -459,7 +461,9 @@ public sealed partial class WorkspaceEditing(
             return false;
         }
 
-        Finish(workspace);
+        // A statement may have changed rows of any table tab, also one without edits – whose empty tracker the grid dropped
+        // while the rollback ran (E2E of WP-114: the tab kept the rolled back values). Undo of a statement does the same.
+        Finish(workspace, reloadAll: rolledBack);
         shell.Notify(GridText.Editing_RolledBack);
         return true;
     });
@@ -792,15 +796,26 @@ public sealed partial class WorkspaceEditing(
         }
     }
 
-    private void Finish(WorkspaceTabs workspace)
+    /// <summary>
+    /// After commit or rollback: clears the trackers and reloads their tabs; <paramref name="reloadAll"/> (a rollback in the
+    /// database) every other table tab of the workspace as well, each once.
+    /// </summary>
+    private void Finish(WorkspaceTabs workspace, bool reloadAll = false)
     {
+        var reloaded = new HashSet<TableTab>();
         foreach (var tab in workspace.TableTabs.Where(t => t.Changes is not null))
         {
             tab.Changes!.Clear();
-            if (!tab.DropStaleStructure()) // DDL changed the table while the changes held the old structure
+            reloaded.Add(tab);
+            if (!tab.DropStaleStructure()) // DDL changed the table while the changes held the old structure: the grid rebuilds
             {
                 shell.RequestTabCommand(tab, TabCommand.Reload);
             }
+        }
+
+        if (reloadAll)
+        {
+            shell.ReloadTableTabs(workspace.WorkspaceId, except: reloaded);
         }
 
         Forget(workspace.WorkspaceId);

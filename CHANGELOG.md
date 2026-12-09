@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Linked tabs (WP-113): “Open linked” beside a foreign-key jump (or <kbd>Shift</kbd>+click on it) opens a tab that follows the focused row of its source – a table tab or a result of the SQL editor or the LINQ console – along the relationship, in both directions. A bar in the tab names the source and the row's condition and offers *Unlink*; it holds (and says why) on a new row, a typed key, a NULL key or its own pending changes. Closing the source or unlinking keeps the rows as filter rows; the link is saved with the workspace.
 - Detail pane in table tabs (WP-114): “Open linked” in a table tab now shows the relationship in a read-only pane under the grid – click through the rows above, see the related rows below. It reads once the focus rests and only while it is seen, switches to any relationship of the table in its head, keeps its relationship and height per tab and offers *Open as tab* to edit. *Settings › Data view › Open linked in* chooses the detail pane (default) or a new tab; from a SQL or LINQ result it always opens a tab.
 
+### Fixed
+- A rollback reloads every table tab of its workspace: after a statement of the SQL editor (no grid edits), the open tabs kept showing the rolled back values. A time travel tab is left as it is.
+
 ## [3.76.0] - 2026-12-08
 
 ### Security

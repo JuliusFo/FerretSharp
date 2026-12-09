@@ -3,6 +3,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -599,6 +600,65 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(await _app.Editing.RollbackAsync(workspace));
         Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
         Assert.False(_app.Editing.History.Knows(workspace.WorkspaceId));
+    }
+
+    /// <summary>
+    /// E2E of WP-114 (2026-12-09): an UPDATE of the SQL editor, then Rollback – the open table tab still showed the rolled
+    /// back value. Only tabs with a tracker reloaded, and the grid drops an empty one while the rollback runs. Every table tab
+    /// reloads once (a time travel tab not: nothing written changes it), as undo of a statement does.
+    /// </summary>
+    [Fact]
+    public async Task A_rollback_of_a_statement_reloads_every_table_tab_once()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, edited) = AddTab(scope);
+        edited.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var untracked = new TableTab(workspace.WorkspaceId, TestApp.Kunden); // the grid dropped its empty tracker
+        workspace.Add(untracked);
+        var travel = new TableTab(workspace.WorkspaceId, TestApp.Kunden)
+        {
+            TimeTravel = new TimeTravelState(4000, _app.Time.GetLocalNow(), "FREE/FREEPDB1"),
+        };
+        workspace.Add(travel);
+        await _app.WriteAsync(scope);
+        var reloaded = new List<WorkspaceTab>();
+        _app.Shell.TabCommandRequested += (tab, command) =>
+        {
+            if (command == TabCommand.Reload)
+            {
+                reloaded.Add(tab);
+            }
+        };
+
+        Assert.True(await _app.Editing.RollbackAsync(workspace));
+
+        Assert.Equal(1, reloaded.Count(t => t == untracked));
+        Assert.Equal(1, reloaded.Count(t => t == edited)); // not a second time for its tracker
+        Assert.DoesNotContain(travel, reloaded);
+    }
+
+    /// <summary>Discarding pending edits without a transaction reloads only their tabs: nothing in the database changed.</summary>
+    [Fact]
+    public async Task A_rollback_without_a_transaction_reloads_only_the_tabs_with_edits()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, edited) = AddTab(scope);
+        edited.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var untracked = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        workspace.Add(untracked);
+        var reloaded = new List<WorkspaceTab>();
+        _app.Shell.TabCommandRequested += (tab, command) =>
+        {
+            if (command == TabCommand.Reload)
+            {
+                reloaded.Add(tab);
+            }
+        };
+
+        Assert.True(await _app.Editing.RollbackAsync(workspace));
+
+        Assert.Equal([edited], reloaded);
     }
 
     /// <summary>

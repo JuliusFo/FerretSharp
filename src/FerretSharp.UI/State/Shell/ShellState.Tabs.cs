@@ -1112,12 +1112,13 @@ public sealed partial class ShellState
 
     /// <summary>
     /// After a write in the workspace's transaction (a statement, undo, a lost session): its table tabs fetch the loaded rows
-    /// again, they may show changed ones. Whichever connection it belongs to.
+    /// again, they may show changed ones. Whichever connection it belongs to. <paramref name="except"/>: tabs the caller
+    /// reloads itself (rollback, its tabs with edits).
     /// </summary>
-    public void ReloadTableTabs(Guid workspaceId)
+    public void ReloadTableTabs(Guid workspaceId, IReadOnlySet<TableTab>? except = null)
     {
         // A time travel tab shows a fixed point: nothing written changes it, a reload is a needless round trip (review of WP-78).
-        foreach (var tab in FindWorkspace(workspaceId)?.TableTabs.Where(t => t.TimeTravel is null) ?? [])
+        foreach (var tab in FindWorkspace(workspaceId)?.TableTabs.Where(t => t.TimeTravel is null && except?.Contains(t) != true) ?? [])
         {
             RequestTabCommand(tab, TabCommand.Reload);
         }
