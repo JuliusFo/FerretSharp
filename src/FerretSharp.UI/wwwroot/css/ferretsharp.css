@@ -484,6 +484,17 @@ span.env-swatch { cursor: default; }
 .conn-group.drop-line.drop-after { box-shadow: 0 3px 0 -1px var(--accent); }
 /* The key of a connection (WP-66) after its name. */
 .conn-key { margin-left: 8px; vertical-align: 1px; font-weight: 500; }
+/* WP-116: a connection template – its arrow stands where a connection has its dot, the connections made from it indented under it. */
+.template-chev {
+  display: grid; place-items: center; width: 18px; height: 18px; margin-left: -5px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.template-chev:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.template-chev:disabled { cursor: default; opacity: .6; }
+.template-chev svg { width: 14px; height: 14px; }
+.template-tag { margin-left: 8px; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: var(--surface-2); color: var(--muted); vertical-align: 1px; }
+.conn-line.under-template, .conn-row.under-template { padding-left: 34px; }
+.conn-line.under-template { grid-template-columns: 8px minmax(140px, 1.2fr) 48px minmax(180px, 1.6fr) minmax(120px, 1fr) 110px 28px; }
 .ctx-conn-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ctx-head .kind-badge, .ctx-key { flex: none; }
 /* A group's menu has up to five actions: one row. */
@@ -1317,6 +1328,8 @@ button.badge-btn:hover { filter: brightness(1.08); }
 .field-with-button { display: flex; gap: 6px; }
 .field-with-button .field { flex: 1; min-width: 0; }
 .form-grid .field.narrow { width: 140px; }
+/* WP-116: what a template is, above its fields, across both columns. */
+.form-grid .form-note.template-intro { grid-column: 1 / -1; margin: 0; }
 
 /* C# model (WP-11): status bar entry and model page */
 .statusbar .status-link { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; }

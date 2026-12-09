@@ -696,4 +696,73 @@
   <data name="Environments_Button" xml:space="preserve">
     <value>Umgebungen verwalten…</value>
   </data>
+  <data name="TemplateDialog_Intro" xml:space="preserve">
+    <value>Eine Vorlage hält die Datenbank und ihre Einstellungen, aber keinen User: Den wählst du beim Verbinden, und FerretSharp legt für jeden User eine eigene Verbindung an.</value>
+  </data>
+  <data name="Template_New" xml:space="preserve">
+    <value>Neue Vorlage</value>
+  </data>
+  <data name="Template_NewEllipsis" xml:space="preserve">
+    <value>Neue Vorlage …</value>
+  </data>
+  <data name="TemplateDialog_EditTitle" xml:space="preserve">
+    <value>Vorlage bearbeiten</value>
+  </data>
+  <data name="Template_Delete" xml:space="preserve">
+    <value>Vorlage löschen</value>
+  </data>
+  <data name="TemplateDelete_Text" xml:space="preserve">
+    <value>Vorlage {0} ({1}) wirklich löschen?</value>
+  </data>
+  <data name="TemplateDelete_KeepsOne" xml:space="preserve">
+    <value>Die {0} daraus angelegte Verbindung bleibt als normale Verbindung erhalten.</value>
+  </data>
+  <data name="TemplateDelete_KeepsOther" xml:space="preserve">
+    <value>Die {0} daraus angelegten Verbindungen bleiben als normale Verbindungen erhalten.</value>
+  </data>
+  <data name="TemplateConnect_Title" xml:space="preserve">
+    <value>Mit Vorlage verbinden</value>
+  </data>
+  <data name="TemplateConnect_Question" xml:space="preserve">
+    <value>Mit welchem User zu {0} ({1}) verbinden?</value>
+  </data>
+  <data name="TemplateConnect_UsesConnection" xml:space="preserve">
+    <value>Nimmt die Verbindung „{0}“, die diese Datenbank und diesen User schon hat.</value>
+  </data>
+  <data name="TemplateConnect_Gone" xml:space="preserve">
+    <value>Die Vorlage wurde inzwischen gelöscht.</value>
+  </data>
+  <data name="Template_Tag" xml:space="preserve">
+    <value>Vorlage</value>
+  </data>
+  <data name="Template_UsersOne" xml:space="preserve">
+    <value>{0} User</value>
+  </data>
+  <data name="Template_UsersOther" xml:space="preserve">
+    <value>{0} User</value>
+  </data>
+  <data name="Template_DoubleClickToConnect" xml:space="preserve">
+    <value>Doppelklick: User wählen und verbinden</value>
+  </data>
+  <data name="Template_ClickToConnect" xml:space="preserve">
+    <value>User wählen und verbinden</value>
+  </data>
+  <data name="Template_Expand" xml:space="preserve">
+    <value>Daraus angelegte Verbindungen zeigen</value>
+  </data>
+  <data name="Template_Collapse" xml:space="preserve">
+    <value>Daraus angelegte Verbindungen ausblenden</value>
+  </data>
+  <data name="TemplateMenu_Connect" xml:space="preserve">
+    <value>Verbinden …</value>
+  </data>
+  <data name="TemplateMenu_ConnectTitle" xml:space="preserve">
+    <value>User wählen und verbinden</value>
+  </data>
+  <data name="ConnectionMenu_SaveAsTemplate" xml:space="preserve">
+    <value>Als Vorlage speichern …</value>
+  </data>
+  <data name="ConnectionMenu_SaveAsTemplateTitle" xml:space="preserve">
+    <value>Vorlage dieser Datenbank ohne User: den User beim Verbinden wählen</value>
+  </data>
 </root>

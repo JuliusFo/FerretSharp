@@ -1,0 +1,67 @@
+@* The menu of a connection template (WP-116), built like a connection's (ConnectionMenuBody): what it is in the head,
+   its actions as icons, "Delete…" in red. Behind "⋯" and on a right-click, on the connections page and in the switcher. *@
+@using FerretSharp.Core.Connections
+@implements IAsyncDisposable
+@inject ConnectionManager Connections
+@inject IJSRuntime JS
+
+<div class="ctx-head-block">
+    <div class="ctx-head">
+        <span class="kind-badge @ConnectionKindInfo.CssClass(Template)">@ConnectionKindInfo.Short(Template)</span>
+        <span class="ctx-conn-name">@Template.Name</span>
+        <span class="template-tag">@ConnectionViewText.Template_Tag</span>
+    </div>
+    <div class="ctx-facts">
+        <span class="ctx-fact" title="@ConnectionViewText.ConnectionMenu_AddressTitle">@Template.Address.Display@(Template.Address is TnsAliasAddress ? " (TNS)" : "")</span>
+        <span class="ctx-fact">@TextFormat.Plural(ConnectionTemplates.DerivedOf(Connections.Profiles, Template.Id).Count, ConnectionViewText.Template_UsersOne, ConnectionViewText.Template_UsersOther)</span>
+        @if (ConnectionSearch.NormalizeGroup(Template.Group) is { } ownGroup)
+        {
+            <span class="ctx-fact" title="@ConnectionViewText.ConnectionDialog_Group">@ownGroup</span>
+        }
+        @if (Template.ReadOnly)
+        {
+            <span class="ctx-fact">@ConnectionViewText.ConnectionMenu_ReadOnly</span>
+        }
+    </div>
+</div>
+
+<QuickBar>
+    <QuickAction Icon="Icons.Connect" Label="@ConnectionViewText.TemplateMenu_Connect" Title="@ConnectionViewText.TemplateMenu_ConnectTitle"
+                 Primary="true" OnClick="() => RunAsync(() => Shell.ConnectTemplate(Template))" />
+    <QuickAction Icon="Icons.Edit" Label="@ConnectionViewText.Connection_Edit" OnClick="() => RunAsync(() => Shell.EditTemplate(Template))" />
+    <QuickAction Icon="Icons.Copy" Label="@ConnectionViewText.ConnectionMenu_CopyAddress" Title="@Template.Address.Display" OnClick="CopyAddressAsync" />
+</QuickBar>
+
+<div class="menu-sep"></div>
+<MenuEntry Label="@ConnectionViewText.Connection_DeleteEllipsis" Danger="true" OnClick="() => RunAsync(() => Shell.RequestDeleteTemplate(Template))" />
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ConnectionProfile Template { get; set; } = null!;
+
+    /// <summary>Closes the menu (and what it sits in, e.g. the switcher) before an entry acts.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private DomModule? _dom;
+
+    private DomModule Dom => _dom ??= new(JS);
+
+    private async Task RunAsync(Action action)
+    {
+        await OnClose.InvokeAsync();
+        action();
+    }
+
+    private async Task CopyAddressAsync()
+    {
+        // Copied before closing: dom.js goes with the menu.
+        await Dom.CopyTextAsync(Shell, Template.Address.Display);
+        await OnClose.InvokeAsync();
+    }
+
+    public ValueTask DisposeAsync() => _dom?.DisposeAsync() ?? ValueTask.CompletedTask;
+}

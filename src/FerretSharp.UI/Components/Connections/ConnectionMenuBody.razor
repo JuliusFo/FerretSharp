@@ -74,6 +74,8 @@
 </div>
 
 <div class="menu-sep"></div>
+<MenuEntry Label="@ConnectionViewText.ConnectionMenu_SaveAsTemplate" Title="@ConnectionViewText.ConnectionMenu_SaveAsTemplateTitle"
+           OnClick="() => RunAsync(() => Shell.NewTemplate(Profile))" />
 <MenuEntry Label="@ConnectionViewText.Connection_DeleteEllipsis" Danger="true" OnClick="() => RunAsync(() => Shell.RequestDelete(Profile))" />
 
 @code {

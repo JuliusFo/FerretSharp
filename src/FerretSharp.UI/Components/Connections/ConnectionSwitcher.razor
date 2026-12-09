@@ -47,7 +47,7 @@
 
             <div class="popover-list">
                 @{ Recompute(); var index = 0; }
-                @if (Connections.Profiles.Count == 0)
+                @if (Connections.Profiles.Count == 0 && Connections.Templates.Count == 0)
                 {
                     <div class="popover-empty">@ConnectionViewText.Switcher_NoConnections</div>
                 }
@@ -81,12 +81,26 @@
                             @oncontextmenu="e => _groupMenu!.OpenAsync(e, group)" @oncontextmenu:preventDefault="true">
                         <span class="chev @(collapsed ? "closed" : "")">@Icons.ChevronDown</span>
                         <span>@(group.Name ?? ConnectionViewText.Connection_NoGroup)</span>
-                        <span class="count">@group.Profiles.Count</span>
+                        <span class="count">@(group.Profiles.Count + group.Templates.Count)</span>
                     </button>
 
                     @if (!collapsed)
                     {
-                        foreach (var profile in group.Profiles)
+                        @* WP-116: the templates first, each with the connections made from it under it (collapsed by default). *@
+                        foreach (var entry in group.Templates)
+                        {
+                            var expanded = TemplateOpen(entry.Template);
+                            @TemplateRow(entry.Template, index++, expanded)
+                            @if (expanded)
+                            {
+                                foreach (var derived in entry.Derived)
+                                {
+                                    @Row(derived, index++, under: entry.Template)
+                                }
+                            }
+                        }
+
+                        foreach (var profile in group.Plain)
                         {
                             @Row(profile, index++)
                         }
@@ -99,6 +113,9 @@
             </ContextMenuHost>
             <ContextMenuHost @ref="_groupMenu" TItem="ConnectionGroup" Width="360" EstimatedHeight="200">
                 <ConnectionGroupMenuBody Group="context" OnClose="CloseMenusAndSwitcher" />
+            </ContextMenuHost>
+            <ContextMenuHost @ref="_templateMenu" TItem="ConnectionProfile" Width="ConnectionActionsMenu.MenuWidth" EstimatedHeight="200">
+                <TemplateMenuBody Template="context" OnClose="CloseMenusAndSwitcher" />
             </ContextMenuHost>
 
             <div class="popover-footer">
@@ -118,6 +135,7 @@
     private SearchBox? _search;
     private ContextMenuHost<ConnectionProfile>? _rowMenu;
     private ContextMenuHost<ConnectionGroup>? _groupMenu;
+    private ContextMenuHost<ConnectionProfile>? _templateMenu;
     private DomModule? _dom;
 
     /// <summary>dom.js, imported on first use; does nothing once disposed (<see cref="DomModule"/>).</summary>
@@ -129,7 +147,8 @@
     private IReadOnlyList<ConnectionGroup> _groups = [];
     private IReadOnlyList<ConnectionProfile> _recent = [];
     private IReadOnlyList<ConnectionProfile> _open = [];
-    private List<ConnectionProfile> _visible = [];
+    /// <summary>The rows in the order shown, for the keyboard: a connection, or a template (WP-116) whose user is asked for.</summary>
+    private List<(ConnectionProfile Profile, bool IsTemplate)> _visible = [];
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
@@ -150,9 +169,31 @@
     private bool HasPending(ConnectionScope scope) =>
         Shell.AllWorkspaces.Any(w => w.ConnectionId == scope.Id && Lifecycle.Editing.SummaryOf(w).Pending > 0);
 
+    /// <summary>Whether the template's connections are listed (WP-116): expanded, or found by a search.</summary>
+    private bool TemplateOpen(ConnectionProfile template) => Searching || Groups.IsTemplateExpanded(template.Id);
+
+    /// <summary>A connection template (WP-116): a click asks for the user, the arrow shows or hides its connections.</summary>
+    private RenderFragment TemplateRow(ConnectionProfile t, int rowIndex, bool expanded) =>
+        @<div id="conn-row-@rowIndex" class="conn-row conn-template @ConnectionKindInfo.CssClass(t) @(rowIndex == _highlight ? "highlight" : "")"
+              title="@ConnectionViewText.Template_ClickToConnect"
+              @onclick="() => Shell.ConnectTemplate(t)" @onmouseenter="() => _highlight = rowIndex"
+              @oncontextmenu="e => _templateMenu!.OpenAsync(e, t)" @oncontextmenu:preventDefault="true">
+            <button type="button" class="template-chev" disabled="@Searching"
+                    title="@(expanded ? ConnectionViewText.Template_Collapse : ConnectionViewText.Template_Expand)"
+                    @onclick="() => ToggleTemplateAsync(t.Id)" @onclick:stopPropagation="true">
+                <span class="chev @(expanded ? "" : "closed")">@Icons.ChevronDown</span>
+            </button>
+            <span class="name">@t.Name <span class="template-tag">@ConnectionViewText.Template_Tag</span></span>
+            <span class="kind-badge">@ConnectionKindInfo.Short(t)</span>
+            <span class="addr">@t.Address.Display</span>
+            <span class="conn-disconnect"></span>
+            <TemplateActionsMenu Template="t" OnAction="Shell.CloseSwitcher" />
+        </div>;
+
     /// <param name="withGroup">The row is not under its group's heading (open, recent): the group goes in front of the name.</param>
-    private RenderFragment Row(ConnectionProfile p, int rowIndex, bool withGroup = false) =>
-        @<div id="conn-row-@rowIndex" class="conn-row @ConnectionKindInfo.CssClass(p) @(rowIndex == _highlight ? "highlight" : "")"
+    /// <param name="under">The template the row is listed under (WP-116): indented, named by its user while the name is the one it got.</param>
+    private RenderFragment Row(ConnectionProfile p, int rowIndex, bool withGroup = false, ConnectionProfile? under = null) =>
+        @<div id="conn-row-@rowIndex" class="conn-row @ConnectionKindInfo.CssClass(p) @(rowIndex == _highlight ? "highlight" : "") @(under is null ? "" : "under-template")"
               @onclick="() => Activate(p)" @onmouseenter="() => _highlight = rowIndex"
               @oncontextmenu="e => _rowMenu!.OpenAsync(e, p)" @oncontextmenu:preventDefault="true">
             <span class="dot"></span>
@@ -161,7 +202,7 @@
                 {
                     <span class="row-group" title="@group">@group</span><span class="row-group-sep">›</span>
                 }
-                @p.Name
+                @(under is null ? p.Name : ConnectionTemplates.ShortName(p, under))
                 @if (Hub.Find(p.Id) is { } scope)
                 {
                     @if (Reconnect.RunOf(scope) is not null)
@@ -223,11 +264,22 @@
     {
         _open = Searching ? [] : Hub.Open.Select(s => s.Profile).OfType<ConnectionProfile>().ToList();
         _recent = Searching ? [] : Recent.MostRecent(Connections.Profiles.Where(p => !Hub.IsOpen(p.Id)), RecentCount);
-        _groups = Groups.All(_query);
-        _visible = _open
-            .Concat(_recent)
-            .Concat(_groups.Where(g => Searching || !Groups.IsCollapsed(g.Name)).SelectMany(g => g.Profiles))
-            .ToList();
+        _groups = Groups.WithTemplates(_query);
+        _visible = [.. _open.Concat(_recent).Select(p => (p, false))];
+        foreach (var group in _groups.Where(g => Searching || !Groups.IsCollapsed(g.Name)))
+        {
+            foreach (var entry in group.Templates)
+            {
+                _visible.Add((entry.Template, true));
+                if (TemplateOpen(entry.Template))
+                {
+                    _visible.AddRange(entry.Derived.Select(p => (p, false)));
+                }
+            }
+
+            _visible.AddRange(group.Plain.Select(p => (p, false)));
+        }
+
         _highlight = Math.Clamp(_highlight, 0, Math.Max(0, _visible.Count - 1));
     }
 
@@ -283,11 +335,21 @@
         }
     }
 
+    /// <summary>Shown or hidden in the switcher and on the connections page alike (WP-116), kept over a restart.</summary>
+    private async Task ToggleTemplateAsync(Guid templateId)
+    {
+        if (!await Groups.ToggleTemplateAsync(templateId))
+        {
+            Shell.Notify(ConnectionViewText.Group_StateNotSaved);
+        }
+    }
+
     /// <summary>A right-click menu acted: it closes, and the switcher with it, as after "⋯".</summary>
     private void CloseMenusAndSwitcher()
     {
         _rowMenu?.Close();
         _groupMenu?.Close();
+        _templateMenu?.Close();
         Shell.CloseSwitcher();
     }
 
@@ -318,7 +380,15 @@
                 _scrollToHighlight = true;
                 break;
             case "Enter" when _visible.Count > 0:
-                Activate(_visible[_highlight]);
+                if (_visible[_highlight] is (var template, true))
+                {
+                    Shell.ConnectTemplate(template);
+                }
+                else
+                {
+                    Activate(_visible[_highlight].Profile);
+                }
+
                 break;
             case "Escape":
                 Shell.CloseSwitcher();
