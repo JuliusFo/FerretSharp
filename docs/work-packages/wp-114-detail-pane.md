@@ -54,4 +54,9 @@ Unabhängiger Reviewer-Agent über `c4cb3e8b..5895b0b6`; Entscheidung des Nutzer
 8. (K) Falle nur im ADR – behoben: je eine Zeile in `.claude/rules/ui-grid.md` und `ui-state.md`.
 9. (K) Kein Komponententest – behoben: `DetailPaneViewTests` (Auswahl, erneuter Versuch, Verzögerung); Gegenprobe je Fix gemacht.
 
-Nicht per E2E nachgeprüft: Neu-laden-Knopf und Verhalten nach Rollback/DDL (nur Unit- und bUnit-Tests).
+Zweiter Durchgang über die Fixes: alle neun gedeckt, drei kleine neue Punkte; Entscheidung des Nutzers: „Ja, alle drei“.
+10. (K) Beziehung im Kopf eines Vorschau-Tabs gewählt: Der Tab blieb offen, die Tab-Leiste zeigte ihn weiter kursiv – behoben: `Shell.NotifyChanged()` nach der Wahl, wenn der Host Vorschau war (bUnit-Test).
+11. (K) Neu laden des Hosts und eines Tabs derselben Tabelle zugleich (`ReloadTableTabs`) las den Bereich zweimal – im bUnit-Test nachgestellt (zwei `reload` an grid.js), behoben: Anfragen eines Durchlaufs werden auf dem UI-Thread zu einem Neuladen zusammengefasst (F5 gewinnt).
+12. (K) Zwei Wege ohne Test – behoben: Abo auf `PresentationService.Changed` ohne Neurendern von außen, Neu laden außer Sicht setzt `RowsStale` (Gegenprobe: Abo entfernt, der Test scheitert je).
+
+Nicht per E2E nachgeprüft: Neu-laden-Knopf, Verhalten nach Rollback/DDL und die Punkte 10–11 (nur Unit- und bUnit-Tests).
