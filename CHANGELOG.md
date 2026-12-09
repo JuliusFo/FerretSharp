@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - Saving a connection in its dialog no longer clears the solution chosen for its code usage (when several contain the project); a copy and a template made from it keep it too.
 - A rollback reloads every table tab of its workspace: after a statement of the SQL editor (no grid edits), the open tabs kept showing the rolled back values. A time travel tab is left as it is.
+- The short name of a production connection is red in the head of its menu too, as everywhere else – and so is that of a production template.
 
 ### Security
 - An unexpected error that carries a database error no longer writes the database's text into the log file: Oracle 23 puts column values into the message of plain DML errors. Wherever FerretSharp logs an error without knowing its connection – an action that failed, a component's error boundary, the last-resort handlers of the app – only the Oracle error codes remain, with type and stack trace (R11).

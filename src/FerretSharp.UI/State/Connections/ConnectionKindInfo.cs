@@ -40,7 +40,10 @@ public static class ConnectionKindInfo
 
     public static string Short(ConnectionProfile profile) => profile.Environment.ShortLabel;
 
-    /// <summary>The classes that color <c>.dot</c> children (see ferretsharp.css); the short label stays uncolored.</summary>
+    /// <summary>
+    /// The classes that color <c>.dot</c> children (see ferretsharp.css); the short label stays uncolored, except on
+    /// production, where it is red – inside an element with the class or carrying it itself (menu heads).
+    /// </summary>
     public static string CssClass(ConnectionEnvironment environment)
     {
         ArgumentNullException.ThrowIfNull(environment);
