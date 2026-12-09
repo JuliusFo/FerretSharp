@@ -42,5 +42,13 @@ Testinstanz (`--lang=de`) gegen den eigenen Container `ferret-e2e-wp113` (Beispi
 - **Gefunden und behoben:** Die Filterleiste sagte im verknüpften Tab „Kein Filter – alle Zeilen“ – jetzt „Kein eigener Filter – die Zeilen der Verknüpfung“. Der Filtertext eines verborgenen verknüpften Tabs in der Tab-Leiste blieb beim Folgen stehen – jetzt zeichnet `ShellState.TabLabelsChanged` nur die Tab-Leiste neu (nicht die ganze Shell, das käme mit jeder Pfeiltaste). Im Formular rutschten die Fußspuren in eine eigene Zeile (`.ff-jump-row`). Eine Vorschau als Quelle wird beim verknüpften Öffnen fest, sonst ersetzte sie der nächste Sprung und die Verknüpfung endete still (beim Durchsehen gefunden, Test).
 - Log der Testinstanz: 0 Warnungen/Fehler.
 
+## Nachtrag: Code-Review (2026-12-09)
+Separater Reviewer-Agent über `7ebd31b8..c99e82a8`; Sicherheitsdurchgang ohne Befund (gespeicherte Verknüpfung geprüft und nur verglichen, Bedingungen über `QueryBuilder` und Binds auf dem Leseweg, Anzeige kodiert). Entscheidung des Nutzers: „Alle.“
+1. **M, behoben:** Eine Verknüpfung über eine Beziehung aus dem C#-Modell überstand keinen Neustart – wiederhergestellt wird beim Verbinden, die Modell-FKs kommen im Hintergrund danach; der Tab war gelöst, das nächste Speichern verlor die Verknüpfung. Jetzt wartet sie (`TabLink.Confirmed`, folgt nicht, wird mit Verknüpfung gespeichert) bis `ClrModelPhase.Loaded` (`ShellController.ConfirmLinks` → `ShellState.ConfirmLinks`): Beziehung da → folgt; fehlt sie → Filterzeilen. Ein gescheitertes Laden oder kein Projekt lässt sie warten. Vorschlag (nicht bestätigt): kein Hinweis in der Leiste, solange sie wartet. Test `A_link_along_the_csharp_model_waits_for_the_model_after_a_restart` (Gegenprobe: ohne den Zweig scheitern beide Fälle).
+2. **K, behoben:** „Verknüpft öffnen“ aus einer Mehrfachauswahl zeigte die Zeilen der Auswahl nur bis zum ersten Folgen (und las zweimal). Jetzt nur bei Sprüngen von einer Zeile (`GridContextMenuRequest.OneJumpRow`, Zell- und Ergebnismenü); Test erweitert.
+3. **K, behoben (zuerst per Test nachgestellt):** Ein Klick in ein Ergebnis, dessen Zeilenquellen noch ermittelt wurden, machte das Grid nicht zum Melder – seine Zeilen danach wurden verworfen, der Tab blieb auf der alten Zeile. Jetzt meldet ein Fokuswechsel auch ohne Zeile; ein abgebautes Grid wird vergessen (`RowFocus.Forget`, `GridBase.ForgetFocus` im Dispose) und hält seine Zeilen nicht mehr fest.
+4. **K, behoben:** ADR 0062.
+- Vorher schon da, in den Backlog: Filterbedingung mit `null` in einer von Hand bearbeiteten Workspace-Datei.
+
 ## Offen
 - Leiste statt Chip, gesperrte SQL-Bedingung, kein Verknüpfen in Basistabellen, Nachladen erst beim Anzeigen: Vorschläge, siehe Planung.
