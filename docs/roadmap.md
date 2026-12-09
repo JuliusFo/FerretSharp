@@ -115,7 +115,7 @@ Claude hat am 2026-12-06 die UI/UX-Arbeit durchgesehen und Ideen gesammelt. Der 
 
 Die Pakete hängen nicht voneinander ab. WP-108 und WP-111 bauen aber beide Monaco-Provider in `monaco.js` und `SqlView.razor` und sollten deshalb nacheinander laufen, nicht gleichzeitig.
 
-Nicht eingetragene Ideen derselben Sammlung (Entscheidung offen): Master-Detail im Tabellen-Tab, Merkliste für Testdatensätze, Oracle-Fehler mit Aktion, Grid-Dichte und Zoom, Diagramme als SVG/PNG, FK-Vorschau beim Hovern.
+Nicht eingetragene Ideen derselben Sammlung (Entscheidung offen): Merkliste für Testdatensätze, Oracle-Fehler mit Aktion, Grid-Dichte und Zoom, Diagramme als SVG/PNG, FK-Vorschau beim Hovern.
 
 ### WP-106 Filtern aus dem Zellmenü
 Branch `wp/106-cell-menu-filter`. Größe: klein. Heute geht „nach diesem Wert filtern“ nur im Spalten-Inspektor (`ColumnInspection.FilterOf`, WP-92). In DBeaver und TablePlus ist das der häufigste Griff im Zellmenü.
@@ -244,7 +244,7 @@ Vorschlag (nicht bestätigt):
 - **Links und Agenten:** Links (ADR 0026) und `open_tab` (WP-99) öffnen in dem Fenster, das die Verbindung zeigt.
 - **E2E:** zwei Fenster mit echter Windows-Eingabe prüfen (`docs/e2e-testing.md`), auch Ziehen zwischen Monitoren mit verschiedener DPI.
 - **Entschieden (Nutzer, 2026-12-07), zu den offenen Fragen:**
-  - **Anwendungsfall:** zwei unabhängige Arbeiten nebeneinander, kein Vergleich derselben Tabelle. Deshalb gibt es keinen „gleichen Filter im anderen Fenster“ und keine Kopplung zwischen den Fenstern.
+  - **Anwendungsfall:** zwei unabhängige Arbeiten nebeneinander, kein Vergleich derselben Tabelle. Deshalb gibt es keinen „gleichen Filter im anderen Fenster“ und keine Kopplung zwischen den Fenstern. Einzige Ausnahme: ein Satellit-Fenster mit einem einzelnen Tab (WP-115, Nutzer 2026-12-09).
   - **Dieselbe Verbindung in zwei Fenstern:** nein. Eine Verbindung gehört genau einem Fenster (siehe oben).
   - **Geteilte Ansicht im selben Fenster:** eventuell später, als eigenes Paket nach WP-112, das auf denselben Zuschnitt des Zustands baut. Steht im Backlog.
 - **Wie viele Fenster: beliebig viele** (entschieden, Nutzer 2026-12-07). Zur Frage des Nutzers, wie relevant das ist: Für den Aufwand kaum.
@@ -252,6 +252,69 @@ Vorschlag (nicht bestätigt):
   - Begrenzt ist die Zahl ohnehin durch die Verbindungen, weil jede genau einem Fenster gehört.
   - Spürbar ist nur der Speicher: ein Renderer-Prozess von WebView2 je Fenster.
   - Gebaut als Liste von Fenstern, ohne festes Limit. Menütexte (entschieden, Nutzer 2026-12-07): „In neuem Fenster öffnen“ und „In Fenster ‹Titel› verschieben“.
+- **Satellit-Fenster für einen einzelnen Tab:** eigenes Paket WP-115 nach diesem. Die Regel „eine Verbindung gehört genau einem Fenster“ bleibt, der Satellit gehört zum Fenster seiner Verbindung (entschieden, Nutzer 2026-12-09).
+
+## Folgen statt springen: verknüpfte Tabs (2026-12-09)
+Feedback eines Kollegen bei der Vorstellung des Tools (2026-12-09): Beim FK-Sprung (z. B. AUTO → HERSTELLER) braucht man für jeden Datensatz der Haupttabelle einen neuen Tab, weil der Sprung feste Werte in den Filter schreibt. Gewünscht ist ein Tab, der die **Beziehung** hält und der Auswahl in der Haupttabelle folgt. Claude hat die Idee am 2026-12-09 gegen WP-112, das Dock und den FK-Sprung geprüft. Der Nutzer hat drei Stufen als Pakete eintragen lassen. Damit ist auch die Idee „Master-Detail im Tabellen-Tab“ aus der UX-Ideensammlung vom 2026-12-06 eingeplant.
+
+Abhängigkeiten: WP-114 und WP-115 brauchen WP-113. WP-115 braucht zusätzlich WP-112. WP-114 überschneidet sich mit WP-93 („Referenziert von“ im Formular), deshalb beim Start des späteren Pakets abgleichen.
+
+### WP-113 Verknüpfter Tab: folgt der Haupttabelle
+Branch `wp/113-linked-tab`. Größe: klein bis mittel (Schätzung von Claude). Die Grundlage der beiden folgenden Pakete. Allein löst das Paket schon das gemeldete Problem: Statt eines Tabs je Datensatz gibt es einen Tab, der beim Öffnen den passenden Datensatz zeigt.
+
+**Entschieden (Nutzer, 2026-12-09):**
+- Der verknüpfte Tab folgt der **Zeile mit dem Fokus** in der Haupttabelle, wie das Formular im Dock.
+
+Vorschlag (nicht bestätigt):
+- **Zustand:** `TableTab` hält neben `Origin` eine Verknüpfung aus Quell-Tab, FK und Richtung. Beide Richtungen sind möglich: ausgehend (AUTO → sein HERSTELLER) und eingehend (HERSTELLER → seine AUTOs). Die Filterwerte baut `FkNavigation` wie beim Sprung, mehrspaltige FKs und alle FK-Quellen (`Declared`, `Manual`, `Convention`, `ClrModel`) eingeschlossen.
+- **Einstieg:** „Verknüpft öffnen“ neben dem FK-Sprung in Zellmenü, Formular und `FkJumpLists`. Ein Vorschau-Tab (WP-90) wird nie verknüpft.
+- **Filter:** Die Bedingung der Verknüpfung steht als eigener, gekennzeichneter Chip („folgt AUTO“) und ist nicht von Hand änderbar. Eigene Filterzeilen des Nutzers kommen per UND dazu. Das Filtermodell bleibt unverändert: Die Verknüpfung erzeugt gewöhnliche `FilterCondition`s, LINQ- und SQL-Ansicht zeigen die aktuellen Werte.
+- **Nachladen:** Der Quell-Tab meldet einen Fokuswechsel über `Grid.FocusChanged` (wie `RowFormPanel`/`FormCursor`). Neu geladen wird erst nach kurzer Ruhe (Vorschlag: 300 ms) und nur, wenn der verknüpfte Tab sichtbar ist. Sonst merkt er sich den neuen Stand und lädt beim Anzeigen. Gelesen wird über `GridBridge.ReloadAsync`, das ein überholtes Laden verwirft – schnelles Durchklicken staut sich nicht auf der Session.
+- **Stehen bleiben** (mit Hinweis im Tab) statt neu zu filtern:
+  - wenn der verknüpfte Tab ausstehende Änderungen hat oder eine Zelle bearbeitet wird,
+  - wenn die Fokus-Zeile neu ist oder ihr FK-Wert aussteht (`FkNavigation.FilterValue` liefert dann nichts, Regel aus `ui-grid.md`).
+- **Lösen:** „Verknüpfung lösen“ macht den Tab zu einem gewöhnlichen Tab mit dem letzten Filter. Dasselbe passiert, wenn der Quell-Tab geschlossen wird.
+- **Ketten** (AUTO → HERSTELLER → LAND) entstehen von selbst, wenn ein verknüpfter Tab Quelle eines weiteren ist.
+- **Speichern:** Die Verknüpfung wird mit dem Workspace gespeichert, wie `OriginTab` (Index des Quell-Tabs, FK, Richtung). Fehlt der FK nach dem Neuladen des Schemas, öffnet der Tab gelöst.
+- **Kennzeichnung:** ein Symbol am Tab in der Tab-Leiste, der Tooltip nennt den Quell-Tab.
+- Offen:
+  - Folgt ein verknüpfter Tab auch einem SQL- oder LINQ-Ergebnis mit bekannter Herkunft (`SqlResultOrigins`)? Vorschlag: zunächst nur Tabellen-Tabs.
+  - Zeitreise (`TimeTravel`): Übernimmt der verknüpfte Tab die SCN des Quell-Tabs wie heute der Sprung? Vorschlag: ja, und bei einer Änderung dort folgt er.
+
+### WP-114 Detailbereich im Tabellen-Tab
+Branch `wp/114-detail-pane`. Größe: mittel (Schätzung von Claude). Braucht WP-113. Zeigt die verknüpfte Tabelle im selben Tab neben der Haupttabelle, sodass man links klickt und daneben die Details sieht.
+
+**Entschieden (Nutzer, 2026-12-09):**
+- Per Option, nicht immer da.
+- Der Detailbereich ist **nur lesend**. Wer dort bearbeiten will, öffnet ihn als verknüpften Tab (WP-113).
+
+Vorschlag (nicht bestätigt):
+- **Ort:** ein Split unter dem Grid des Tabs (Höhe ziehbar, je Tab gespeichert), nicht im Dock – das Dock ist für ein zweites Grid zu schmal.
+- **Inhalt:** ein zweites Grid mit derselben Verknüpfung wie WP-113 (FK und Richtung wählbar über eine Auswahl im Kopf des Bereichs, alle FKs der Tabelle in beide Richtungen). Sortieren, Spaltenbreiten und Kopieren gehen, Bearbeiten, Füllen, Einfügen und Löschen nicht.
+- **„Als Tab öffnen“** im Kopf: macht daraus einen verknüpften Tab (WP-113) mit derselben Verknüpfung.
+- **Weil nur lesend,** entfallen die schweren Fragen eines zweiten Grids im Tab: ausstehende Änderungen, Undo, Rückfrage beim Schließen. Offen bleibt, welches Grid Ctrl+C und die Tastenkürzel bekommt (Vorschlag: das mit dem Fokus) und dass Formular und Inspektor im Dock beim Haupt-Grid bleiben.
+- **Lesen** wie in WP-113: verzögert, nur wenn der Bereich offen ist, über den Leseweg des Workspaces.
+- Offen:
+  - Darf ein Tab mehrere Detailbereiche haben (z. B. HERSTELLER und VERKÄUFE eines AUTOs)? Vorschlag: zunächst einen, mit Wechsel über die Auswahl im Kopf.
+  - Abgleich mit WP-93: Braucht die aufklappbare Liste unter „Referenziert von“ es noch, wenn es den Detailbereich gibt?
+
+### WP-115 Satellit-Fenster für einen Tab
+Branch `wp/115-satellite-window`. Größe: mittel (Schätzung von Claude). Braucht WP-112 (`IWindowService`, Zustand je Fenster) und WP-113.
+
+**Entschieden (Nutzer, 2026-12-09):**
+- Ein Tab lässt sich in ein eigenes Fenster abkoppeln, z. B. ein verknüpfter Tab auf den zweiten Monitor.
+- Die Regel aus WP-112 bleibt: **Eine Verbindung gehört genau einem Fenster.** Der Satellit ist kein vollwertiges Fenster mit eigener Verbindung, sondern gehört zum Fenster seiner Verbindung.
+
+Vorschlag (nicht bestätigt):
+- **Inhalt:** genau ein Tab, ohne Explorer, ohne Tab-Leiste und ohne Dock. Kennzeichnung der Umgebung wie im Hauptfenster (Prod-Rahmen), Titel nennt Tabelle und Verbindung.
+- **Einstieg:** Tab aus der Leiste aus dem Fenster ziehen, dazu „In eigenem Fenster öffnen“ im Tab-Menü.
+- **Zurück:** Schließt man den Satelliten, kehrt der Tab in die Tab-Leiste seines Fensters zurück (er wird nicht geschlossen). Zieht die Verbindung in ein anderes Fenster (WP-112), gehört der Satellit danach zu diesem.
+- **Transaktion:** Der Tab bleibt im Workspace seines Fensters, mit dessen Session und Transaktion. Commit, Rollback und Sperren laufen weiter über das Hauptfenster. Der Satellit zeigt nur den Zustand (ausstehende Änderungen, gesperrt).
+- **Host:** Eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112. Beide Renderer laufen auf demselben WPF-Dispatcher, deshalb kann der Satellit dieselben Zustandsobjekte nutzen. Die kaskadierten Werte (`ShellState`, `WorkspaceLifecycle`, `ConnectionScopeView`) braucht er in seiner eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
+- **Merken:** Position und Größe je Satellit, wie die Fenster aus WP-112.
+- Offen:
+  - Darf der Satellit bearbeitbar sein, oder nur lesend wie der Detailbereich? Vorschlag: bearbeitbar wie der Tab selbst, weil Commit und Rollback ohnehin im Hauptfenster liegen.
+  - Was zeigt der Satellit, solange die Verbindung getrennt ist?
 
 ## Offene UX-Fragen
 (keine)
