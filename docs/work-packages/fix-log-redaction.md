@@ -1,0 +1,31 @@
+# Fix: Datenbankfehler im Log der Sammelstellen nur mit Fehlercodes
+
+Aus dem Backlog, Abschnitt „Aus dem Schreibweg-Review 3.75.0 offen (R11)“ (Code-Review R11, vorher schon da): Eine `DatabaseException`, die an `RunDbAsync` vorbei bis zum `LogError` der Shell durchschlägt, loggte auf Prod den vollen Text – Oracle 23 schreibt Spaltenwerte in die Meldung (R11 A17). Auftrag des Nutzers 2026-12-09 („Ja, R11 fixen“). Branch `fix/shell-log-redaction` von `main`.
+
+## Befund
+Nicht nur die Shell: Jede Stelle, die eine Ausnahme ohne ihre Verbindung loggt, schrieb `Exception.ToString()` samt Meldung und innerer Treiber-Ausnahme ins Log.
+- `Shell.Failed` (Aktionen, Tastenkürzel, Befehlspalette).
+- Die ErrorBoundary eines Tabs: Blazors `WebViewErrorBoundaryLogger` schreibt den ganzen Text als **Meldung** (nicht als Ausnahme) – an jeder Schwärzung vorbei, die nur die Ausnahme ansieht.
+- Die letzten Netze im App-Host: `DispatcherUnhandledException`, `TaskScheduler.UnobservedTaskException`, `AppDomain.UnhandledException`, dazu rund 60 weitere `Log…(ex, …)`.
+
+Ein Weg mit Zeilenwerten dorthin ist heute nicht bekannt; `RunDbAsync`/`QueryErrorLog` und der `StatementRunner` schwärzen auf Prod schon.
+
+## Gebaut
+- `Core/Connections/LoggedErrors.ForLog(exception)`: gibt die Ausnahme selbst zurück, wenn keine Meldung der Kette aus der Datenbank stammt; sonst einen Stellvertreter, dessen Text (`ToString`, das schreibt Serilog) Typen und Stacktraces der ganzen Kette hält, bei einer Meldung aus der Datenbank nur deren Codes. „Aus der Datenbank“: eine `DatabaseException` mit Code oder jede Meldung mit `ORA-nnnnn`/`PLS-nnnnn` (Treiber-Ausnahme, `OracleStatementException`, ein Wrapper, der die Meldung kopiert, `AggregateException`, deren Meldung die inneren wiederholt). Ein Stellvertreter kommt unverändert zurück (Boundary loggt, die Senke sieht ihn noch einmal).
+- App: `RedactingLogSink` vor der Log-Datei – jede geloggte Ausnahme läuft durch `ForLog`, egal wer loggt. Die Datei-Senke ist ein eigener innerer Logger (`MinimumLevel.Verbose`, die Stufen filtert der äußere), die Senke entsorgt ihn.
+- UI: `ErrorBoundaryLog` ersetzt Blazors `IErrorBoundaryLogger` (`Services.Replace` nach `AddWpfBlazorWebView`) und loggt die Ausnahme als Ausnahme, nicht als Text.
+- `DatabaseException.HasOracleCode`/`CodesIn` (intern) für dieselbe Erkennung wie `LogText`.
+
+**Vorschlag (nicht bestätigt):** Die Sammelstellen schwärzen auf **jeder** Verbindung, nicht nur auf Prod – sie kennen die Verbindung nicht. Auf Test geht dort also der Text eines Datenbankfehlers verloren (Code, Typ und Stack bleiben). Fehlgeschlagene Statements mit Verbindung (`QueryErrorLog`, SQL-Verlauf) loggen auf Test weiter den ganzen Text.
+
+## Nicht geändert
+- Log-Zeilen, die eine Fehlermeldung als **Parameter** schreiben (`AutoReconnect`, `SchemaCompareService`, `SinceLastVisitService`, `WorkspaceLifecycle.Schema`): Verbindungs- und Dictionary-Fehler, keine Zeilenwerte. Die Senke sieht nur die Ausnahme, nicht den Text der Meldung.
+- Meldung in der Statusleiste (`Shell.Failed` → `Notify(ex.Message)`) und der Fehlerdialog: bleiben vollständig (Entscheidung des Nutzers zu R11 A17: Dialog vollständig).
+
+## Tests
+- `LoggedErrorsTests` (Core): Codes statt Text mit Stacktrace; Kette aus Wrapper mit kopierter Meldung, `DatabaseException` und Treiber-Ausnahme; `AggregateException` mit Datenbank- und anderem Fehler; Fehler ohne Datenbanktext unverändert; Stellvertreter unverändert.
+- `ErrorBoundaryLogTests` (UI): Die Boundary loggt einen Datenbankfehler als Ausnahme und ohne Werte, weder in Meldung noch Ausnahme.
+- `RedactingLogSink` ohne Unit-Test (kein Testprojekt für die App, Backlog); geprüft: App mit `--data-dir` gestartet und beendet, das Log schreibt über die Senke wie vorher.
+
+## Nicht geprüft
+- Ein echter Datenbankfehler, der bis zur Shell oder Boundary durchschlägt, im E2E – es gibt keinen bekannten Weg dorthin.
