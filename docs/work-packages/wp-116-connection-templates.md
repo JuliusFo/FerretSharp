@@ -26,3 +26,14 @@ Viele Schemas gleicher Bauart auf einer Datenbank, je mit eigenem User: eine Ver
 - **UI, Komponenten:** `ConnectionDialog` im Vorlagenmodus, `TemplateConnectDialog`, `TemplateDeleteConfirm`, `TemplateMenuBody`/`TemplateActionsMenu`, Vorlagenzeilen in `ConnectionsPage` und `ConnectionSwitcher` (auch Tastatur), „Als Vorlage speichern …“ in `ConnectionMenuBody`, `EnvironmentsDialog` zählt Vorlagen mit; CSS `.template-*`, `.under-template`.
 - **Texte:** `ConnectionViewText.Template*`, `ConnectionMenu_SaveAsTemplate*` – Englisch und Deutsch.
 - **Tests:** Core `ConnectionTemplatesTests`; UI `ConnectionTemplateUiTests`.
+
+## E2E
+Scratch-Instanz (`--data-dir`, Deutsch) gegen den eigenen Container `ferret-e2e-wp116` mit zweitem User `APP_B`, Maus mit echter Windows-Eingabe:
+- Rechtsklick auf eine Verbindung → „Als Vorlage speichern …“ → Dialog im Vorlagenmodus (Hinweis oben, ohne User, Passwort, Schema, Tastenkürzel, Agenten, „Testen“); gespeichert als `templates` in `connections.json` Version 3.
+- Doppelklick auf die Vorlage → „Mit Vorlage verbinden“, User `app_b`, Passwort nur für die Laufzeit, Enter → verbunden als `APP_B` unter „Lager · APP_B“.
+- Umschalter: Vorlage mit Tag, Pfeil per Klick → darunter `APP_B`; der Zustand steht in `connection-groups.json` (`expandedTemplates`). Enter auf der Vorlage öffnet den Dialog, der Umschalter schließt; User `ferret` nennt die vorhandene Verbindung „Werk FERRET“ und fragt ihr Passwort.
+- Menü der Vorlage (Rechtsklick): Verbinden …, Bearbeiten, Adresse kopieren, Löschen …; Löschen nennt die bleibende Verbindung, danach steht „Lager · APP_B“ als normale Verbindung da, die Datei ist wieder Version 1.
+- „Neue Vorlage …“ im Menü der Seite öffnet den leeren Vorlagendialog.
+- Log: 0 ERR/WRN.
+- Gefunden und behoben: Die eingerückten Zeilen unter einer Vorlage verschoben die Spalten (Umgebung, Adresse) – jetzt rücken nur Punkt und Name ein; „Die 1 daraus angelegte Verbindung“ – die Einzahl jetzt ohne Zahl.
+- Nicht erneut im Bild geprüft: die Einrückung nach dem Fix (nur CSS).

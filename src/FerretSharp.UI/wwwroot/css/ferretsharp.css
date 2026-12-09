@@ -493,8 +493,9 @@ span.env-swatch { cursor: default; }
 .template-chev:disabled { cursor: default; opacity: .6; }
 .template-chev svg { width: 14px; height: 14px; }
 .template-tag { margin-left: 8px; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: var(--surface-2); color: var(--muted); vertical-align: 1px; }
-.conn-line.under-template, .conn-row.under-template { padding-left: 34px; }
-.conn-line.under-template { grid-template-columns: 8px minmax(140px, 1.2fr) 48px minmax(180px, 1.6fr) minmax(120px, 1fr) 110px 28px; }
+/* Indented within the first columns only: the columns after the name stay in line with the other rows. */
+.under-template > .dot { transform: translateX(16px); }
+.under-template > .name { padding-left: 16px; }
 .ctx-conn-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ctx-head .kind-badge, .ctx-key { flex: none; }
 /* A group's menu has up to five actions: one row. */

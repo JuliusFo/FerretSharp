@@ -830,8 +830,8 @@
     <comment>{0} = template name (bold), {1} = address</comment>
   </data>
   <data name="TemplateDelete_KeepsOne" xml:space="preserve">
-    <value>The {0} connection made from it stays, as an ordinary connection.</value>
-    <comment>{0} = number of connections made from the template (1)</comment>
+    <value>The connection made from it stays, as an ordinary connection.</value>
+    <comment>One connection was made from the template (count not shown)</comment>
   </data>
   <data name="TemplateDelete_KeepsOther" xml:space="preserve">
     <value>The {0} connections made from it stay, as ordinary connections.</value>

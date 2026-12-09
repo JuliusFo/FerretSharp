@@ -715,7 +715,7 @@
     <value>Vorlage {0} ({1}) wirklich löschen?</value>
   </data>
   <data name="TemplateDelete_KeepsOne" xml:space="preserve">
-    <value>Die {0} daraus angelegte Verbindung bleibt als normale Verbindung erhalten.</value>
+    <value>Die daraus angelegte Verbindung bleibt als normale Verbindung erhalten.</value>
   </data>
   <data name="TemplateDelete_KeepsOther" xml:space="preserve">
     <value>Die {0} daraus angelegten Verbindungen bleiben als normale Verbindungen erhalten.</value>
