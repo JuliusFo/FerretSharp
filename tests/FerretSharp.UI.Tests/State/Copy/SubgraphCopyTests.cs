@@ -65,7 +65,7 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
         return new SubgraphCopyDraft(
             "DEV", "APP", Relations, Kunde, [new RowKey.PrimaryKey([1m])], _ => Task.FromResult(source),
             (table, _) => Task.FromResult(all.GetValueOrDefault(table)),
-            [new CopyTarget(Guid.NewGuid(), Guid.NewGuid(), "TEST · Workspace 1", ConnectionKind.Test, () => writable, () => schema, _ => Task.FromResult(target))]);
+            [new CopyTarget(Guid.NewGuid(), Guid.NewGuid(), "TEST · Workspace 1", () => writable, () => schema, _ => Task.FromResult(target))]);
     }
 
     [Fact]

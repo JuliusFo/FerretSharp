@@ -13,7 +13,7 @@ namespace FerretSharp.UI.State;
 /// <param name="Data">The workspace's read path (existing rows are looked up there).</param>
 /// <param name="Connection">The target connection: its errors are logged and its lost session reported there.</param>
 public sealed record CopyTarget(
-    Guid ConnectionId, Guid WorkspaceId, string Label, ConnectionKind Kind, Func<bool> CanWrite, Func<SchemaCache> SchemaNow,
+    Guid ConnectionId, Guid WorkspaceId, string Label, Func<bool> CanWrite, Func<SchemaCache> SchemaNow,
     Func<CancellationToken, Task<IDataAccess>> Data, ActiveConnection? Connection = null)
 {
     /// <summary>The workspace may write now; follows unlocking and locking while the dialog is open.</summary>
