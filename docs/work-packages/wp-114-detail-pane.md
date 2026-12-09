@@ -59,4 +59,10 @@ Zweiter Durchgang über die Fixes: alle neun gedeckt, drei kleine neue Punkte; E
 11. (K) Neu laden des Hosts und eines Tabs derselben Tabelle zugleich (`ReloadTableTabs`) las den Bereich zweimal – im bUnit-Test nachgestellt (zwei `reload` an grid.js), behoben: Anfragen eines Durchlaufs werden auf dem UI-Thread zu einem Neuladen zusammengefasst (F5 gewinnt).
 12. (K) Zwei Wege ohne Test – behoben: Abo auf `PresentationService.Changed` ohne Neurendern von außen, Neu laden außer Sicht setzt `RowsStale` (Gegenprobe: Abo auf `PresentationService.Changed` bzw. `TabCommandRequested` entfernt, der Test scheitert je). Dritter Durchgang (neuer Prüfer, der erste war nicht mehr erreichbar): Fixes 10–12 gedeckt, nur die Regelzeile zu `KeepOpen` genauer gefasst.
 
-Nicht per E2E nachgeprüft: Neu-laden-Knopf, Verhalten nach Rollback/DDL und die Punkte 10–11 (nur Unit- und bUnit-Tests).
+E2E nach den Fixes (2026-12-09, Testinstanz, echte Klicks; KUNDEN mit Bereich ← AUFTRAG, Kunde 15):
+- UPDATE im SQL-Editor, Bereich dabei außer Sicht: beim Zurückkehren zeigt er den geschriebenen Wert. Undo (↶) bei sichtbarem Bereich: zurück auf den alten Wert.
+- DDL (`ALTER TABLE AUFTRAG ADD …`): der Bereich zeigt die neue Spalte.
+- Neu-laden-Knopf im Kopf: liest neu.
+- Punkt 10: Beziehung im Bereich eines Vorschau-Tabs (ADRESSE nach FK-Sprung) per Maus und Tastatur gewählt – der Titel ist sofort nicht mehr kursiv.
+- **Gefunden, vorher schon da:** Rollback nach einem SQL-Statement lädt kein Grid neu – auch der normale AUFTRAG-Tab zeigt den zurückgerollten Wert, nicht nur der Bereich (gezählt per CDP: kein `refreshInfiniteCache`). `WorkspaceEditing.Finish` lädt nur Tabs mit Tracker neu, Undo dagegen alle Tabellen-Tabs (`ReloadTableTabs`). Der Bereich folgt dem Host und damit diesem Weg.
+- Punkt 11 (einmal statt zweimal) nur im bUnit-Test; im Log 0 Warnungen/Fehler.
