@@ -60,6 +60,12 @@ public sealed record TabState(
     public TabLinkState? Link { get; init; }
 
     /// <summary>
+    /// The read-only detail pane under the grid of a table tab (WP-114): the relationship it follows, whether it is open, its
+    /// height. Null if it was never opened in the tab. An older FerretSharp ignores it.
+    /// </summary>
+    public DetailPaneState? Detail { get; init; }
+
+    /// <summary>
     /// Set for a LINQ console tab (WP-13); <see cref="Table"/> is then <see cref="LinqTabState.NoTable"/>. An older
     /// FerretSharp finds no such table and drops the tab, as it does with tables that are gone.
     /// </summary>
@@ -182,17 +188,46 @@ public sealed record TabLinkState(
     public TabLinkState Normalized()
     {
         var filters = (Filters ?? []).OfType<FilterCondition>().ToList();
-        var valid = SourceTab >= 0 && Enum.IsDefined(Direction) && ForeignKey is
+        var valid = SourceTab >= 0 && IsWellFormed(ForeignKey, Direction);
+        return this with { Filters = filters, SourceTab = valid ? SourceTab : -1 };
+    }
+
+    /// <summary>A relationship read from a file is whole: names, tables and paired columns set, the direction and source known.</summary>
+    internal static bool IsWellFormed(ForeignKeyInfo? foreignKey, JumpDirection direction) =>
+        Enum.IsDefined(direction) && foreignKey is
         {
             Name: not null, From: { Owner: not null, Name: not null }, To: { Owner: not null, Name: not null },
             FromColumns: { Count: > 0 } from, ToColumns: { } to,
-        } && from.Count == to.Count && from.Concat(to).All(c => c is not null) && Enum.IsDefined(ForeignKey.Source);
-        return this with { Filters = filters, SourceTab = valid ? SourceTab : -1 };
-    }
+        } && from.Count == to.Count && from.Concat(to).All(c => c is not null) && Enum.IsDefined(foreignKey.Source);
 
     /// <summary>The link can be restored: <see cref="Normalized"/> found nothing wrong.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsValid => SourceTab >= 0;
+}
+
+/// <summary>
+/// The read-only detail pane of a table tab (WP-114), saved with the tab: it shows the rows of <see cref="Link"/>'s target for
+/// the tab's focused row. Kept while closed, so opening it again shows the same relationship at the same height.
+/// </summary>
+/// <param name="Filters">The relationship's conditions when saved: the pane shows those rows until the tab's grid reports a row.</param>
+/// <param name="Sorts">The pane's sort order.</param>
+/// <param name="Height">The pane's height in pixels; null for the default.</param>
+public sealed record DetailPaneState(
+    ForeignKeyInfo ForeignKey, JumpDirection Direction, IReadOnlyList<FilterCondition> Filters, IReadOnlyList<SortSpec> Sorts, bool Open = true,
+    int? Height = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FkLink Link => new(ForeignKey, Direction);
+
+    /// <summary>A pane changed by hand into nonsense (no relationship, columns missing or not paired) is dropped: the tab has none.</summary>
+    public DetailPaneState? Normalized() => TabLinkState.IsWellFormed(ForeignKey, Direction)
+        ? this with
+        {
+            Filters = (Filters ?? []).OfType<FilterCondition>().ToList(),
+            Sorts = (Sorts ?? []).OfType<SortSpec>().ToList(),
+            Height = Height is > 0 ? Height : null,
+        }
+        : null;
 }
 
 /// <summary>
@@ -334,6 +369,7 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
             Design = tab.Design?.Normalized(),
             PathTarget = tab.PathTarget is { Owner: not null, Name: not null } target ? target : null,
             Link = tab.Link?.Normalized(),
+            Detail = tab.Detail?.Normalized(),
             TimeTravel = tab.TimeTravel?.Normalized(),
             SqlCondition = tab.TimeTravel is null ? tab.SqlCondition?.Normalized() : null, // a time travel tab has no SQL mode (decision of the user)
         }).ToList(),

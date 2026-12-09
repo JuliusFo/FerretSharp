@@ -77,6 +77,16 @@ public enum FkCountMode
     OnHover,
 }
 
+/// <summary>Where "Open linked" at an FK jump of a table tab opens the relationship (WP-114).</summary>
+public enum LinkTarget
+{
+    /// <summary>The read-only detail pane under the tab's grid (default).</summary>
+    DetailPane,
+
+    /// <summary>A linked tab beside the source (WP-113).</summary>
+    Tab,
+}
+
 /// <summary>When a newly opened table tab reads its first rows.</summary>
 public enum RowLoadMode
 {
@@ -380,6 +390,12 @@ public sealed record AppSettings
     /// sort, view, edit, pin, double click on its title). Ctrl+click opens a tab that stays. On by default (decision of the user).
     /// </summary>
     public bool PreviewTabs { get; init; } = true;
+
+    /// <summary>
+    /// Where "Open linked" at an FK jump of a table tab opens the relationship (WP-114): in the tab's read-only detail pane
+    /// (default, decision of the user 2026-12-09) or as a linked tab (WP-113). A jump from a query result always opens a tab.
+    /// </summary>
+    public LinkTarget LinkOpens { get; init; } = LinkTarget.DetailPane;
 
     /// <summary>When a newly opened table tab without filters reads its first rows; a restored tab reads them as before.</summary>
     public RowLoadMode LoadRows { get; init; } = RowLoadMode.Immediately;

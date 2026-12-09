@@ -20,7 +20,7 @@
     <div class="group-head-btn static">@TextFormat.Format(GridText.GridMenu_PointsTo, RowsText)</div>
     @foreach (var jump in outShown)
     {
-        <FkJumpItem Jump="jump" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" OnJump="JumpAsync" />
+        <FkJumpItem Jump="jump" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" />
     }
     @if (outFolded.Count > 0)
     {
@@ -34,7 +34,7 @@
         {
             @foreach (var jump in outFolded)
             {
-                <FkJumpItem Jump="jump" OneLine="true" Linkable="LinkSource is not null" OnJump="JumpAsync" />
+                <FkJumpItem Jump="jump" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" />
             }
         }
     }
@@ -56,7 +56,7 @@
     </div>
     @foreach (var jump in shown)
     {
-        <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
+        <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
     }
     @if (folded.Count > 0)
     {
@@ -70,7 +70,7 @@
         {
             @foreach (var jump in folded)
             {
-                <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
+                <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
             }
         }
     }
@@ -202,7 +202,7 @@ else if (MissingRows > 0 && !Filtering)
     {
         await _cts.CancelAsync();
         var table = FkTargets.SummaryOf(Active, click.Jump.Table);
-        if (!click.Linked || LinkSource is not { } source || Shell.OpenLinked(source, table, click.Jump, ResultSourceOf?.Invoke(click.Jump)) is null)
+        if (!click.Linked || LinkSource is not { } source || !Shell.OpenLinkedWhereSet(source, table, click.Jump, ResultSourceOf?.Invoke(click.Jump)))
         {
             Shell.Jump(table, click.Jump.Filters, click.KeepOpen);
         }

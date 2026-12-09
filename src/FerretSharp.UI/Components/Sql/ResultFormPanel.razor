@@ -201,7 +201,7 @@
     {
         _incoming.Cancel();
         var table = FkTargets.SummaryOf(Active, click.Jump.Table);
-        if (!click.Linked || Tab is not WorkspaceTab source || Shell.OpenLinked(source, table, click.Jump, SourceNameOf(click.Jump)) is null) // WP-113
+        if (!click.Linked || Tab is not WorkspaceTab source || !Shell.OpenLinkedWhereSet(source, table, click.Jump, SourceNameOf(click.Jump))) // WP-113: a result opens a tab
         {
             Shell.Jump(table, click.Jump.Filters, click.KeepOpen);
         }

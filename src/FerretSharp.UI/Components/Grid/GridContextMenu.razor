@@ -38,7 +38,7 @@
                 <QuickAction Icon="Icons.Braces" Label="@GridText.GridMenu_CopyAsCSharpValue" Title="@cell.Code" Unavailable="@cell.Problem"
                              OnClick="() => Export.CopyTextAsync(cell.Code!)" />
             }
-            @if (OracleTypeMapper.IsLob(Column))
+            @if (OracleTypeMapper.IsLob(Column) && !InDetail)
             {
                 <QuickAction Icon="Icons.Document" Label="@GridText.Grid_OpenContent" Title="@(CanEdit ? GridText.GridMenu_OpenLobTitleEdit : GridText.GridMenu_OpenLobTitle)"
                              OnClick="OpenLobAsync" />
@@ -46,11 +46,17 @@
             @{ var primary = Details.PrimaryKey.Contains(Column.Name); }
             <QuickAction Icon="Icons.Pin" Label="@PinAction.Of(Pinned, primary).Label" Active="@PinAction.Of(Pinned, primary).Active"
                          Unavailable="@PinAction.Of(Pinned, primary).Unavailable" OnClick="TogglePinAsync" />
-            <FormQuickAction Count="Request.Selected.Count" Indexes="Request.SelectedIndexes" Close="CloseAsync" OnOpenForm="OnOpenForm" OnCompare="OnCompare" />
-            <QuickAction Icon="Icons.Records" Label="@($"{GridText.GridMenu_Records} · {RowsText(Request.JumpRows.Count)}")" Title="@GridText.GridMenu_RecordsTitle"
-                         Unavailable="@RecordsUnavailable" OnClick="ShowRecordsAsync" />
-            <QuickAction Icon="Icons.Transfer" Label="@($"{GridText.GridMenu_CopyToConnection} · {RowsText(Request.JumpRows.Count)}")" Title="@GridText.GridMenu_CopyToConnectionTitle"
-                         Unavailable="@CopyUnavailable" OnClick="CopyToConnectionAsync" />
+            @if (!InDetail)
+            {
+                <FormQuickAction Count="Request.Selected.Count" Indexes="Request.SelectedIndexes" Close="CloseAsync" OnOpenForm="OnOpenForm" OnCompare="OnCompare" />
+            }
+            @if (!InDetail)
+            {
+                <QuickAction Icon="Icons.Records" Label="@($"{GridText.GridMenu_Records} · {RowsText(Request.JumpRows.Count)}")" Title="@GridText.GridMenu_RecordsTitle"
+                             Unavailable="@RecordsUnavailable" OnClick="ShowRecordsAsync" />
+                <QuickAction Icon="Icons.Transfer" Label="@($"{GridText.GridMenu_CopyToConnection} · {RowsText(Request.JumpRows.Count)}")" Title="@GridText.GridMenu_CopyToConnectionTitle"
+                             Unavailable="@CopyUnavailable" OnClick="CopyToConnectionAsync" />
+            }
             @if (Active.Profile is { } linkProfile)
             {
                 @* Links (WP-37): to the selected rows by their primary key, or to the view with its filters and sort order. *@
@@ -116,10 +122,13 @@
                           XlsxColumnsToSave="@(() => PresentedExport.Columns(_presentation, Names.Copy()))" AllRows="_allRows" Marked="@(Request.Marks is not null)" More="_csharp"
                           Column="@PresentedExport.Column(_presentation, Request.Column, Column.Name, Request.Column)" />
 
-            <ScriptTargetSection Scripts="_scripts" Values="ScriptValues" Unavailable="ScriptUnavailable" OnRun="RunScriptAsync" />
+            @if (!InDetail)
+            {
+                <ScriptTargetSection Scripts="_scripts" Values="ScriptValues" Unavailable="ScriptUnavailable" OnRun="RunScriptAsync" />
+            }
 
             <FkJumpSection Outgoing="_jumps.Outgoing" Incoming="_jumps.Incoming" Related="InvolvesColumn" RowsText="@Request.JumpRowsText" MissingRows="Request.MissingRows"
-                           WorkspaceId="Tab.WorkspaceId" AsOf="Tab.TimeTravel?.Scn" ShowEmpty="true" LinkSource="@(Request.OneJumpRow ? Tab : null)" OnJumped="CloseAsync" />
+                           WorkspaceId="Tab.WorkspaceId" AsOf="Tab.TimeTravel?.Scn" ShowEmpty="true" LinkSource="@(Request.OneJumpRow && !InDetail ? Tab : null)" OnJumped="CloseAsync" />
         </div>
     </CascadingValue>
 </PopoverMenu>
@@ -200,6 +209,13 @@
     /// <summary>The workspace may write and the table can be edited (rows can be deleted, changes reverted).</summary>
     [Parameter]
     public bool CanEdit { get; set; }
+
+    /// <summary>
+    /// The menu of a detail pane's grid (WP-114): read only, without the form (it belongs to the tab's own grid), the record
+    /// diagram, the copy into another connection, scripts and "Open linked" – its jumps open tabs.
+    /// </summary>
+    [Parameter]
+    public bool InDetail { get; set; }
 
     [Parameter]
     public EventCallback OnOpenLob { get; set; }
@@ -373,7 +389,7 @@
 
         var row = Details.Table.Ref;
         var scripts = Library.For(Active.Profile).SelectMany(scan => scan.Scripts).Where(script => script.Targets.Count > 0);
-        _scripts = Usage.Ordered(FerretSharp.Core.Scripts.ScriptTargets.For(
+        _scripts = InDetail ? [] : Usage.Ordered(FerretSharp.Core.Scripts.ScriptTargets.For(
             new FerretSharp.Core.Scripts.ColumnRef(row, Column.Name), scripts,
             table => FerretSharp.Core.Scripts.ScriptTargets.Resolve(table, schema.Tables, schema.Owner), schema.LinksOf));
         _jumps = FkJumpLists.Of(

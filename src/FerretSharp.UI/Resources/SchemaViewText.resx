@@ -2740,4 +2740,12 @@
   <data name="Rollout_Run" xml:space="preserve">
     <value>Run …</value>
   </data>
+  <data name="Tab_Detail" xml:space="preserve">
+    <value>Details</value>
+    <comment>Button in a table tab's head that opens the detail pane (WP-114)</comment>
+  </data>
+  <data name="Tab_DetailTitle" xml:space="preserve">
+    <value>Show the rows of a related table under the grid, following the focused row (read only)</value>
+    <comment>Tooltip of the button (WP-114)</comment>
+  </data>
 </root>

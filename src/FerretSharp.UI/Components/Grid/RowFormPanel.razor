@@ -61,7 +61,7 @@
                        IsNewRow="row!.IsNew" Highlight="@(field.Field.Column == _highlight)"
                        Draft="@_drafts.GetValueOrDefault(field.Field.Column)" Error="@_errors.GetValueOrDefault(field.Field.Column)"
                        OnTyped="Typed" OnCommit="CommitFromField" OnDiscard="Discard" OnJump="Jump" OnLob="OpenLob" OnCopy="Copy"
-                       TableLabel="t => FkTargets.Label(Active, t)" />
+                       TableLabel="t => FkTargets.Label(Active, t)" ToDetail="Shell.LinksToDetail(Tab)" />
     </Field>
 </FormPanelFrame>
 
@@ -370,7 +370,7 @@
         CommitDrafts();
         _incoming.Cancel();
         var table = FkTargets.SummaryOf(Active, click.Jump.Table);
-        if (!click.Linked || Shell.OpenLinked(Tab, table, click.Jump) is null) // WP-113
+        if (!click.Linked || !Shell.OpenLinkedWhereSet(Tab, table, click.Jump)) // WP-113, WP-114
         {
             Shell.Jump(table, click.Jump.Filters, click.KeepOpen);
         }

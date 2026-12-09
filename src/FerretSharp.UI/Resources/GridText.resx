@@ -2084,4 +2084,60 @@
     <value>No filter of its own – the rows of the link</value>
     <comment>Filter bar of a linked tab without filter rows (WP-113)</comment>
   </data>
+  <data name="FkJump_OpenInDetail" xml:space="preserve">
+    <value>Show in the detail pane: the rows here follow the focused row, read only, under the grid (Shift+click on the jump).</value>
+    <comment>Tooltip of the button beside an FK jump when the setting opens links in the detail pane (WP-114)</comment>
+  </data>
+  <data name="FkJump_DetailHint" xml:space="preserve">
+    <value>Shift+click: in the detail pane under the grid, following the focused row.</value>
+    <comment>Tooltip line of an FK jump that opens the detail pane (WP-114)</comment>
+  </data>
+  <data name="Detail_Relation" xml:space="preserve">
+    <value>Relationship the detail pane follows</value>
+    <comment>aria-label of the relationship list in the detail pane's head (WP-114)</comment>
+  </data>
+  <data name="Detail_Choose" xml:space="preserve">
+    <value>Choose a relationship …</value>
+    <comment>First entry of the relationship list while none is chosen (WP-114)</comment>
+  </data>
+  <data name="Detail_NoRelations" xml:space="preserve">
+    <value>The table has no relationships to follow.</value>
+    <comment>Detail pane of a table without foreign keys (WP-114)</comment>
+  </data>
+  <data name="Detail_ChooseHint" xml:space="preserve">
+    <value>Choose a relationship above: the pane shows the related rows of the focused row.</value>
+    <comment>Detail pane without a relationship (WP-114)</comment>
+  </data>
+  <data name="Detail_NoRow" xml:space="preserve">
+    <value>Click a row in the grid above: the pane shows its related rows.</value>
+    <comment>Detail pane before the grid reported a focused row (WP-114)</comment>
+  </data>
+  <data name="Detail_ReadOnly" xml:space="preserve">
+    <value>Read only. To edit, open it as a tab.</value>
+    <comment>Tooltip of the detail pane's head (WP-114)</comment>
+  </data>
+  <data name="Detail_OpenAsTab" xml:space="preserve">
+    <value>Open as tab</value>
+    <comment>Button in the detail pane's head (WP-114)</comment>
+  </data>
+  <data name="Detail_OpenAsTabTitle" xml:space="preserve">
+    <value>Opens the relationship as a linked tab beside this one: it follows the same row and can be edited.</value>
+    <comment>Tooltip of the button (WP-114)</comment>
+  </data>
+  <data name="Detail_Reload" xml:space="preserve">
+    <value>Reload the rows of the detail pane</value>
+    <comment>Tooltip of the reload button in the detail pane head (review WP-114)</comment>
+  </data>
+  <data name="Detail_Close" xml:space="preserve">
+    <value>Close the detail pane (it keeps its relationship)</value>
+    <comment>Tooltip of the close button (WP-114)</comment>
+  </data>
+  <data name="Detail_RowsMore" xml:space="preserve">
+    <value>{0}+ rows</value>
+    <comment>Row count in the detail pane while more rows can load; {0} = number (WP-114)</comment>
+  </data>
+  <data name="Detail_FromModel" xml:space="preserve">
+    <value>C#</value>
+    <comment>Marks a relationship of the C# model in the relationship list (WP-114)</comment>
+  </data>
 </root>

@@ -36,6 +36,8 @@ public sealed class WorkspaceStoreTests : IDisposable
             {
                 PinnedColumns = ["NAME", "ORT"],
                 Form = new FormTabState(Open: true, Width: 520, HideEmpty: true),
+                Detail = new DetailPaneState(LinkedKey, JumpDirection.Incoming, [FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "4711")],
+                    [new SortSpec("ID", Descending: true)], Open: false, Height: 240),
             },
             new TabState(new TableRef("OTHER", "Quoted.Name"), TabMode.Structure, [], [], [])
             {
@@ -87,6 +89,42 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.True(link.IsValid);
         Assert.True(link.Link.Is(LinkedKey));
         Assert.Equal((0, JumpDirection.Incoming, "k", "4711"), (link.SourceTab, link.Direction, link.ResultSource, Assert.Single(link.Filters).Values[0]));
+        var detail = tab.Detail!; // WP-114
+        Assert.True(detail.Link.Is(LinkedKey));
+        Assert.Equal((JumpDirection.Incoming, false, 240, "4711"), (detail.Direction, detail.Open, detail.Height, Assert.Single(detail.Filters).Values[0]));
+        Assert.Equal(new SortSpec("ID", true), Assert.Single(detail.Sorts));
+        Assert.Null(loaded.Tabs[1].Detail);
+    }
+
+    /// <summary>WP-114: a detail pane changed into nonsense by hand is dropped; nulls in its lists and a bad height are left out.</summary>
+    [Theory]
+    [InlineData("""{ "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID", "X" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" }""", false)]
+    [InlineData("null", false)]
+    [InlineData("""{ "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" }""", true)]
+    public async Task A_detail_pane_changed_by_hand_is_dropped_or_cleaned(string foreignKey, bool kept)
+    {
+        Directory.CreateDirectory(_directory);
+        var id = Guid.NewGuid();
+        await File.WriteAllTextAsync(Path.Combine(_directory, id + ".json"), $$"""
+            { "version": 1, "workspace": { "id": "{{id}}", "connectionId": "{{_connectionId}}", "name": "Hand", "tabs": [
+              { "table": { "owner": "APP", "name": "B" }, "mode": "data", "filterRows": [], "appliedFilters": [], "sorts": [],
+                "detail": { "foreignKey": {{foreignKey}}, "direction": "incoming", "sorts": null, "height": -5,
+                  "filters": [ null, { "column": "B_ID", "op": "equals", "values": [ "7" ] } ] } } ] } }
+            """, Ct);
+
+        var detail = Assert.Single(Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces).Tabs).Detail;
+
+        if (!kept)
+        {
+            Assert.Null(detail);
+            return;
+        }
+
+        Assert.NotNull(detail);
+        Assert.Equal("7", Assert.Single(detail.Filters).Values[0]);
+        Assert.Empty(detail.Sorts);
+        Assert.Null(detail.Height);
+        Assert.True(detail.Open);
     }
 
     /// <summary>WP-113: a link changed into nonsense by hand cannot come back – its conditions stay for the tab's own filter rows.</summary>
