@@ -1,0 +1,79 @@
+using FerretSharp.Core.Oracle;
+
+namespace FerretSharp.Core.Connections;
+
+/// <summary>
+/// Connection templates (WP-116): one database, many users – the address and settings once, the user picked when connecting.
+/// A template is a <see cref="ConnectionProfile"/> without a user that is never connected itself; it lives in
+/// <see cref="ConnectionManager.Templates"/>, not among the connections. Picking a user makes (or finds) an ordinary
+/// connection for it (<see cref="Derive"/>) with its own id – workspaces, password, history and everything else kept per
+/// connection stay apart per user, and two users can be open at the same time.
+/// </summary>
+public static class ConnectionTemplates
+{
+    /// <summary>Between the template's name and the user in the name of a derived connection.</summary>
+    private const string NameSeparator = " · ";
+
+    /// <summary>
+    /// The connection for <paramref name="user"/> made from <paramref name="template"/>: address, environment, read-only, group,
+    /// C# project or model file and its solution, script folder and audit template; no default schema (the user is the schema),
+    /// no app environment and no release for agents (like a duplicate, WP-33, WP-99). Later changes of the template do not
+    /// reach it.
+    /// </summary>
+    public static ConnectionProfile Derive(ConnectionProfile template, string user, Guid id)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        var typed = user.Trim();
+        return template with
+        {
+            Id = id,
+            Name = AutoName(template, typed),
+            User = typed,
+            DefaultSchema = null,
+            AppEnvironment = null,
+            AgentAccess = Agent.AgentAccess.Off,
+            AgentHiddenColumns = null,
+            AgentUi = false,
+            TemplateId = template.Id,
+        };
+    }
+
+    /// <summary>The name a derived connection gets: <c>Template · USER</c>, the user as the dictionary spells it.</summary>
+    public static string AutoName(ConnectionProfile template, string user) =>
+        template.Name + NameSeparator + OracleIdentifier.Normalize(user);
+
+    /// <summary>
+    /// How a derived connection is listed under its template: only the user while its name is still the one it got
+    /// (<see cref="AutoName"/>), else its own name (renamed, or the template was).
+    /// </summary>
+    public static string ShortName(ConnectionProfile profile, ConnectionProfile template) =>
+        profile.TemplateId == template.Id && string.Equals(profile.Name, AutoName(template, profile.User), StringComparison.Ordinal)
+            ? OracleIdentifier.Normalize(profile.User)
+            : profile.Name;
+
+    /// <summary>The same Oracle user: as the dictionary spells it (<c>app_a</c> and <c>APP_A</c> are one, <c>"App_a"</c> is another).</summary>
+    public static bool SameUser(string a, string b) =>
+        string.Equals(OracleIdentifier.Normalize(a), OracleIdentifier.Normalize(b), StringComparison.Ordinal);
+
+    /// <summary>The connections made from the template, by name.</summary>
+    public static IReadOnlyList<ConnectionProfile> DerivedOf(IEnumerable<ConnectionProfile> profiles, Guid templateId) =>
+        profiles.Where(p => p.TemplateId == templateId).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>
+    /// The connection to use for <paramref name="user"/> with the template: one made from it for that user, else an ordinary one
+    /// with the same address and user (not made twice); null if a new one is needed – or for an empty user.
+    /// </summary>
+    public static ConnectionProfile? ExistingFor(IEnumerable<ConnectionProfile> profiles, ConnectionProfile template, string user)
+    {
+        if (string.IsNullOrWhiteSpace(user))
+        {
+            return null;
+        }
+
+        var all = profiles as IReadOnlyCollection<ConnectionProfile> ?? profiles.ToList();
+        return all.FirstOrDefault(p => p.TemplateId == template.Id && SameUser(p.User, user))
+               ?? all.Where(p => p.TemplateId is null && p.Address.SameAs(template.Address) && SameUser(p.User, user))
+                   .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+                   .FirstOrDefault();
+    }
+}

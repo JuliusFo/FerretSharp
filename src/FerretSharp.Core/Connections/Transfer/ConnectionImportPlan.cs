@@ -163,6 +163,7 @@ public sealed class ImportRow
                 ScriptFolder = existing.ScriptFolder ?? imported.ScriptFolder,
                 AppEnvironment = existing.AppEnvironment ?? imported.AppEnvironment,
                 AuditTemplatePath = existing.AuditTemplatePath ?? imported.AuditTemplatePath,
+                TemplateId = existing.TemplateId, // stays under its template (WP-116)
             };
         }
 

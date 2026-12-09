@@ -4,7 +4,7 @@ namespace FerretSharp.Core.Connections;
 
 /// <summary>
 /// The order of the connection groups and which are collapsed (WP-66), shared by the switcher and the connections page,
-/// and per group the connections a designer change went to last (WP-105):
+/// per group the connections a designer change went to last (WP-105), and which connection templates are expanded (WP-116):
 /// state, not configuration – not exported. Groups are named as the lists show them (<see cref="ConnectionSearch.NormalizeGroup"/>,
 /// case ignored); the collapsed entry of connections without a group is the empty name. A broken or missing file just
 /// means "all expanded, alphabetical"; one of a newer FerretSharp is kept as it is, changes of this session stay in
@@ -18,6 +18,7 @@ public sealed class ConnectionGroupState(string filePath)
     private IReadOnlyList<string> _order = [];
     private IReadOnlyList<string> _collapsed = [];
     private IReadOnlyDictionary<string, IReadOnlyList<Guid>> _rollout = Empty;
+    private IReadOnlyList<Guid> _expanded = [];
     private bool _keepFile;
 
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<Guid>> Empty = new Dictionary<string, IReadOnlyList<Guid>>();
@@ -30,6 +31,29 @@ public sealed class ConnectionGroupState(string filePath)
 
     /// <summary>Whether the group is collapsed; null for connections without a group.</summary>
     public bool IsCollapsed(string? group) => _collapsed.Any(c => SameKey(c, Key(group)));
+
+    /// <summary>
+    /// Whether the connection template shows its connections under it (WP-116); collapsed by default (decision of the user,
+    /// 2026-12-09). A search shows them all the same.
+    /// </summary>
+    public bool IsTemplateExpanded(Guid templateId) => _expanded.Contains(templateId);
+
+    /// <summary>Expands a collapsed template or collapses an expanded one, decided on the state when it is its turn.</summary>
+    /// <inheritdoc cref="SetCollapsedAsync" path="/returns"/>
+    public Task<bool> ToggleTemplateAsync(Guid templateId, CancellationToken cancellationToken) =>
+        UpdateAsync(
+            state => state with
+            {
+                Expanded = state.Expanded.Contains(templateId) ? [.. state.Expanded.Where(id => id != templateId)] : [.. state.Expanded, templateId],
+            },
+            cancellationToken);
+
+    /// <summary>Drops the entries of templates that are gone (WP-116); nothing is written if there are none.</summary>
+    /// <inheritdoc cref="SetCollapsedAsync" path="/returns"/>
+    public Task<bool> ForgetTemplatesExceptAsync(IReadOnlySet<Guid> existing, CancellationToken cancellationToken) =>
+        _expanded.All(existing.Contains)
+            ? Task.FromResult(true)
+            : UpdateAsync(state => state with { Expanded = [.. state.Expanded.Where(existing.Contains)] }, cancellationToken);
 
     /// <summary>
     /// The connections a change of the table designer on a connection of <paramref name="group"/> went to last (WP-105) –
@@ -61,6 +85,7 @@ public sealed class ConnectionGroupState(string filePath)
                 .Where(r => r.Value is not null)
                 .DistinctBy(r => Key(r.Key), ConnectionSearch.GroupNameComparer)
                 .ToDictionary(r => Key(r.Key), r => (IReadOnlyList<Guid>)[.. r.Value.Distinct()]);
+            _expanded = [.. (read.Document?.ExpandedTemplates ?? []).Distinct()];
         }
         finally
         {
@@ -139,21 +164,25 @@ public sealed class ConnectionGroupState(string filePath)
         if (merges)
         {
             return UpdateAsync(
-                state => new GroupState(
-                    [.. state.Order.Where(o => !ConnectionSearch.SameGroup(o, from))],
-                    [.. state.Collapsed.Where(c => !ConnectionSearch.SameGroup(c, from) && !ConnectionSearch.SameGroup(c, target))],
-                    Without(state.Rollout, from)), // the target keeps the connections its changes went to
+                state => state with
+                {
+                    Order = [.. state.Order.Where(o => !ConnectionSearch.SameGroup(o, from))],
+                    Collapsed = [.. state.Collapsed.Where(c => !ConnectionSearch.SameGroup(c, from) && !ConnectionSearch.SameGroup(c, target))],
+                    Rollout = Without(state.Rollout, from), // the target keeps the connections its changes went to
+                },
                 cancellationToken);
         }
 
         var renamesOnly = ConnectionSearch.SameGroup(from, target); // a new spelling: its own entries are the target's
         return UpdateAsync(
-            state => new GroupState(
-                [.. state.Order.Where(o => renamesOnly || !ConnectionSearch.SameGroup(o, target)).Select(o => ConnectionSearch.SameGroup(o, from) ? target : o)],
-                [.. state.Collapsed.Where(c => renamesOnly || !ConnectionSearch.SameGroup(c, target)).Select(c => ConnectionSearch.SameGroup(c, from) ? target : c)],
-                state.Rollout.FirstOrDefault(r => SameKey(r.Key, Key(from))) is { Key: not null } moved
+            state => state with
+            {
+                Order = [.. state.Order.Where(o => renamesOnly || !ConnectionSearch.SameGroup(o, target)).Select(o => ConnectionSearch.SameGroup(o, from) ? target : o)],
+                Collapsed = [.. state.Collapsed.Where(c => renamesOnly || !ConnectionSearch.SameGroup(c, target)).Select(c => ConnectionSearch.SameGroup(c, from) ? target : c)],
+                Rollout = state.Rollout.FirstOrDefault(r => SameKey(r.Key, Key(from))) is { Key: not null } moved
                     ? WithKey(Without(state.Rollout, from), Key(target), moved.Value)
-                    : Without(state.Rollout, target)),
+                    : Without(state.Rollout, target),
+            },
             cancellationToken);
     }
 
@@ -166,10 +195,12 @@ public sealed class ConnectionGroupState(string filePath)
         _order.Any(o => ConnectionSearch.SameGroup(o, group)) || _collapsed.Any(c => ConnectionSearch.SameGroup(c, group))
         || _rollout.Keys.Any(r => SameKey(r, Key(group)))
             ? UpdateAsync(
-                state => new GroupState(
-                    [.. state.Order.Where(o => !ConnectionSearch.SameGroup(o, group))],
-                    [.. state.Collapsed.Where(c => !ConnectionSearch.SameGroup(c, group))],
-                    Without(state.Rollout, group)),
+                state => state with
+                {
+                    Order = [.. state.Order.Where(o => !ConnectionSearch.SameGroup(o, group))],
+                    Collapsed = [.. state.Collapsed.Where(c => !ConnectionSearch.SameGroup(c, group))],
+                    Rollout = Without(state.Rollout, group),
+                },
                 cancellationToken)
             : Task.FromResult(true);
 
@@ -188,14 +219,15 @@ public sealed class ConnectionGroupState(string filePath)
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var next = change(new GroupState(_order, _collapsed, _rollout));
-            (_order, _collapsed, _rollout) = (next.Order, next.Collapsed, next.Rollout);
+            var next = change(new GroupState(_order, _collapsed, _rollout, _expanded));
+            (_order, _collapsed, _rollout, _expanded) = (next.Order, next.Collapsed, next.Rollout, next.Expanded);
             saved = true;
             if (!_keepFile)
             {
                 try
                 {
-                    await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, next.Order, next.Collapsed, next.Rollout.Count > 0 ? next.Rollout : null), JsonFiles.Options, cancellationToken);
+                    await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, next.Order, next.Collapsed, next.Rollout.Count > 0 ? next.Rollout : null,
+                        next.Expanded.Count > 0 ? next.Expanded : null), JsonFiles.Options, cancellationToken);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -212,7 +244,8 @@ public sealed class ConnectionGroupState(string filePath)
         return saved;
     }
 
-    private sealed record GroupState(IReadOnlyList<string> Order, IReadOnlyList<string> Collapsed, IReadOnlyDictionary<string, IReadOnlyList<Guid>> Rollout);
+    private sealed record GroupState(
+        IReadOnlyList<string> Order, IReadOnlyList<string> Collapsed, IReadOnlyDictionary<string, IReadOnlyList<Guid>> Rollout, IReadOnlyList<Guid> Expanded);
 
     private static IReadOnlyDictionary<string, IReadOnlyList<Guid>> Without(IReadOnlyDictionary<string, IReadOnlyList<Guid>> rollout, string? group) =>
         rollout.Where(r => !SameKey(r.Key, Key(group))).ToDictionary(r => r.Key, r => r.Value);
@@ -230,6 +263,7 @@ public sealed class ConnectionGroupState(string filePath)
     /// Per group (named like <see cref="Key"/>) the connections a designer change went to last (WP-105). Added within
     /// version 1: an older FerretSharp ignores it and drops it with its next write.
     /// </param>
+    /// <param name="ExpandedTemplates">The connection templates shown expanded (WP-116); added within version 1 like <paramref name="Rollout"/>.</param>
     private sealed record Document(int Version, IReadOnlyList<string?>? Order, IReadOnlyList<string?>? Collapsed,
-        IReadOnlyDictionary<string, IReadOnlyList<Guid>>? Rollout = null);
+        IReadOnlyDictionary<string, IReadOnlyList<Guid>>? Rollout = null, IReadOnlyList<Guid>? ExpandedTemplates = null);
 }

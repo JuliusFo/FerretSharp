@@ -29,7 +29,8 @@ public static class FerretSharpConnections
     {
         var connections = profiles
             .Select(p => includeLocalPaths ? p : p.WithoutLocalPaths())
-            .Select(p => p with { AgentAccess = AgentAccess.Off, AgentUi = false }) // released on this computer only (review WP-99)
+            // Released on this computer only (review WP-99); the template stays here too (WP-116): a plain connection there.
+            .Select(p => p with { AgentAccess = AgentAccess.Off, AgentUi = false, TemplateId = null })
             .ToList();
         var list = environments ?? ConnectionEnvironments.Default;
         var used = connections.Select(p => p.Kind).Where(k => !k.IsBuiltIn).Distinct().Select(list.Of).ToList();
@@ -73,7 +74,7 @@ public static class FerretSharpConnections
 
         var candidates = (document.Connections ?? [])
             .Where(p => p is { Address: not null })
-            .Select(p => p with { Id = Guid.NewGuid() })
+            .Select(p => p with { Id = Guid.NewGuid(), TemplateId = null }) // a template of another installation is none here (WP-116)
             .Select(p => new ImportCandidate(p.Name, p.Address.Display + (p.Address is TnsAliasAddress ? " (TNS)" : ""), p))
             .ToList();
         // The definitions as a list would read them (built-in flags fixed, colors in the palette), only the ones the connections

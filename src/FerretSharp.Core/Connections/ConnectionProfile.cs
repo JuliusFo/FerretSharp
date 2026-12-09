@@ -79,6 +79,10 @@ public sealed record TnsAliasAddress(string Alias, string? TnsAdminPath) : Oracl
 /// 2026-12-04); needs at least <see cref="Agent.AgentAccess.Schema"/>. Off by default; import, export and a duplicate never
 /// carry it over.
 /// </param>
+/// <param name="TemplateId">
+/// The connection template this connection was made from for its user (WP-116, <see cref="ConnectionTemplates"/>): listed under
+/// it, and its user is offered when connecting with the template. Null = none; import and export never carry it.
+/// </param>
 public sealed record ConnectionProfile(
     Guid Id,
     string Name,
@@ -96,7 +100,8 @@ public sealed record ConnectionProfile(
     string? ClrModelFile = null,
     Agent.AgentAccess AgentAccess = Agent.AgentAccess.Off,
     string? AgentHiddenColumns = null,
-    bool AgentUi = false)
+    bool AgentUi = false,
+    Guid? TemplateId = null)
 {
     /// <summary>
     /// The schema whose objects are shown, in data dictionary form: <see cref="DefaultSchema"/> if set, otherwise the user.

@@ -10,24 +10,33 @@ public interface IConnectionStore
     Task SaveAsync(ConnectionsFile file, CancellationToken cancellationToken);
 }
 
-/// <summary>What <c>connections.json</c> holds: the connections and, since WP-103, the user's list of environments.</summary>
+/// <summary>
+/// What <c>connections.json</c> holds: the connections, since WP-103 the user's list of environments, since WP-116 the
+/// connection templates.
+/// </summary>
 /// <param name="Environments">Null: the default list (<see cref="ConnectionEnvironments.Default"/>), as in files before WP-103.</param>
-public sealed record ConnectionsFile(IReadOnlyList<ConnectionProfile> Profiles, IReadOnlyList<ConnectionEnvironment>? Environments = null);
+/// <param name="Templates">The connection templates (<see cref="ConnectionTemplates"/>); null: none, as in files before WP-116.</param>
+public sealed record ConnectionsFile(
+    IReadOnlyList<ConnectionProfile> Profiles, IReadOnlyList<ConnectionEnvironment>? Environments = null, IReadOnlyList<ConnectionProfile>? Templates = null);
 
 public sealed class ConnectionStoreException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>Persists connection profiles as a versioned JSON document. Writes are atomic (temp file + move).</summary>
 /// <remarks>
-/// Version 2 (WP-103) adds the list of environments. A file is written as version 1 as long as it needs nothing of version 2
-/// (the default environments only), so an older FerretSharp keeps reading it; one that does refuses it as newer instead of
-/// failing on an environment it does not know.
+/// Version 2 (WP-103) adds the list of environments, version 3 (WP-116) the connection templates. A file is written in the
+/// lowest version that holds what it needs (version 1: the default environments only, no template), so an older FerretSharp
+/// keeps reading it; one that does not refuses it as newer instead of failing on an environment it does not know – or of
+/// dropping the templates with its next write.
 /// </remarks>
 public sealed class ConnectionStore(string filePath) : IConnectionStore
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
-    /// <summary>The version of files without anything of WP-103.</summary>
+    /// <summary>The version of files without anything of WP-103 or WP-116.</summary>
     public const int VersionWithoutEnvironments = 1;
+
+    /// <summary>The version of files with the list of environments (WP-103), without templates.</summary>
+    public const int VersionWithEnvironments = 2;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -48,9 +57,9 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
             return read.State switch
             {
                 JsonFileState.Missing => new ConnectionsFile([]),
-                JsonFileState.Ok when read.Document!.Connections?.Any(p => p is null || p.Address is null || p.Name is null || p.User is null) == true =>
+                JsonFileState.Ok when Incomplete(read.Document!.Connections) || Incomplete(read.Document.Templates) =>
                     throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, ConnectionText.IncompleteConnection)),
-                JsonFileState.Ok => new ConnectionsFile(read.Document!.Connections ?? [], read.Document.Environments),
+                JsonFileState.Ok => new ConnectionsFile(read.Document!.Connections ?? [], read.Document.Environments, read.Document.Templates ?? []),
                 JsonFileState.Empty => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileEmpty, FilePath)),
                 JsonFileState.Newer => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileFromNewerVersion, FilePath, read.Version)),
                 _ => throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, read.Error!.Message), read.Error),
@@ -68,8 +77,10 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var (version, environments) = VersionOf(file.Profiles, file.Environments);
-            await AtomicJsonFile.WriteAsync(FilePath, new ConnectionsDocument(version, environments, file.Profiles), JsonFiles.Options, cancellationToken);
+            var templates = file.Templates ?? [];
+            var (version, environments) = VersionOf([.. file.Profiles, .. templates], file.Environments, templates.Count > 0);
+            await AtomicJsonFile.WriteAsync(
+                FilePath, new ConnectionsDocument(version, environments, file.Profiles, templates.Count > 0 ? templates : null), JsonFiles.Options, cancellationToken);
         }
         finally
         {
@@ -78,18 +89,25 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
     }
 
     /// <summary>
-    /// The version a file with these connections and environments needs, and the environments to write: none and version 1
-    /// while the list is the default one and every connection is in a built-in environment.
+    /// The version a file with these connections (and templates) and environments needs, and the environments to write: none
+    /// and version 1 while the list is the default one and every connection is in a built-in environment; version 3 with
+    /// templates.
     /// </summary>
     internal static (int Version, IReadOnlyList<ConnectionEnvironment>? Environments) VersionOf(
-        IReadOnlyList<ConnectionProfile> profiles, IReadOnlyList<ConnectionEnvironment>? environments)
+        IReadOnlyList<ConnectionProfile> profiles, IReadOnlyList<ConnectionEnvironment>? environments, bool hasTemplates = false)
     {
         var list = ConnectionEnvironments.From(environments);
-        return list.IsDefault && profiles.All(p => p.Kind.IsBuiltIn)
-            ? (VersionWithoutEnvironments, null)
-            : (CurrentVersion, list.All);
+        return hasTemplates ? (CurrentVersion, list.All)
+            : list.IsDefault && profiles.All(p => p.Kind.IsBuiltIn) ? (VersionWithoutEnvironments, null)
+            : (VersionWithEnvironments, list.All);
     }
 
+    private static bool Incomplete(IReadOnlyList<ConnectionProfile>? profiles) =>
+        profiles?.Any(p => p is null || p.Address is null || p.Name is null || p.User is null) == true;
+
     /// <param name="Environments">Before the connections, so a reader sees them first; null in a version 1 file.</param>
-    private sealed record ConnectionsDocument(int Version, IReadOnlyList<ConnectionEnvironment>? Environments, IReadOnlyList<ConnectionProfile>? Connections);
+    /// <param name="Templates">After the connections (WP-116); null in files of version 1 and 2.</param>
+    private sealed record ConnectionsDocument(
+        int Version, IReadOnlyList<ConnectionEnvironment>? Environments, IReadOnlyList<ConnectionProfile>? Connections,
+        IReadOnlyList<ConnectionProfile>? Templates = null);
 }
