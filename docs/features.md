@@ -110,6 +110,13 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   is – and says why – on a new row, a key typed but not written, a key that is NULL, or while it has pending changes of
   its own. *Unlink* (or closing the source) keeps the rows as ordinary filter rows. Saved with the workspace; a link along
   the C# model waits after a restart until the model is loaded.
+- **Detail pane under the grid**: in a table tab, *Open linked* shows the relationship in a read-only pane under the grid
+  instead of a new tab, so you click through the rows above and see the related rows below – the manufacturer of the car
+  with the focus, or its sales. The pane reads once the focus rests (300 ms) and only while you see it; a list in its head
+  switches to any other relationship of the table, both ways. Sort, resize columns and copy as in any grid; editing stays in
+  the tab – *Open as tab* turns the pane into a linked tab. *Details* in the tab's head opens and closes it, it keeps its
+  relationship and height per tab and is saved with the workspace. *Settings › Data view › Open linked in* chooses between
+  the detail pane (default) and a new tab; from a SQL or LINQ result it always opens a tab.
 
 <table>
   <tr>
