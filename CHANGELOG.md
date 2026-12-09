@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Added
 - Linked tabs (WP-113): “Open linked” beside a foreign-key jump (or <kbd>Shift</kbd>+click on it) opens a tab that follows the focused row of its source – a table tab or a result of the SQL editor or the LINQ console – along the relationship, in both directions. A bar in the tab names the source and the row's condition and offers *Unlink*; it holds (and says why) on a new row, a typed key, a NULL key or its own pending changes. Closing the source or unlinking keeps the rows as filter rows; the link is saved with the workspace.
 
+### Fixed
+- A rollback reloads every table tab of its workspace: after a statement of the SQL editor (no grid edits), the open tabs kept showing the rolled back values. A time travel tab is left as it is.
+
 ## [3.76.0] - 2026-12-08
 
 ### Security
