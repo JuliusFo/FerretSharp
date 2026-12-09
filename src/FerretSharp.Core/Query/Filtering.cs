@@ -240,11 +240,11 @@ public static class FilterGroups
 public sealed record SortSpec(string Column, bool Descending)
 {
     /// <summary>
-    /// Sort entries read from a file that may have been edited by hand: one that is null or names no column is left out – a
+    /// Sort entries read from a file that may have been edited by hand: one that is null or names no column is left out (nothing to repair) – a
     /// link from the tab escaped the missing name and threw (code review WP-113).
     /// </summary>
     public static IReadOnlyList<SortSpec> FromFile(IEnumerable<SortSpec?>? sorts) =>
-        (sorts ?? []).Where(s => s?.Column is not null).Select(s => s!).ToList();
+        (sorts ?? []).Where(s => !string.IsNullOrEmpty(s?.Column)).Select(s => s!).ToList();
 }
 
 public sealed record PageSpec(int Offset, int Limit);
@@ -283,6 +283,27 @@ public static class FilterRules
         ColumnCategory.Raw => RawOperators,
         _ => NullOnly,
     };
+
+    private static readonly FilterOperator[] MemberOperators =
+        [FilterOperator.Equals, FilterOperator.NotEquals, FilterOperator.In, FilterOperator.IsNull, FilterOperator.IsNotNull];
+
+    /// <summary>
+    /// The operators the filter bar offers for a column; for an enum column (<paramref name="members"/>) only those that
+    /// compare members. The row's own operator always stays in the list, so the select shows what the row holds – also one
+    /// the column's type does not take (a preset after a change of type, a repaired row, code review WP-113); applying it
+    /// names the error.
+    /// </summary>
+    public static IReadOnlyList<FilterOperator> Offered(ColumnCategory category, bool members, FilterOperator? current)
+    {
+        var all = OperatorsFor(category);
+        var offered = members ? MemberOperators.Where(all.Contains).ToList() : [.. all];
+        if (current is { } op && !offered.Contains(op))
+        {
+            offered.Add(op);
+        }
+
+        return offered;
+    }
 
     public static int ValueCount(FilterOperator op) => op switch
     {
