@@ -192,10 +192,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             RefuseWithoutFile();
             RefuseIdsOfTheOtherList(new HashSet<Guid>(), new HashSet<Guid> { template.Id });
             var saved = (template with { User = "", TemplateId = null }).In(_environments);
+            var before = _templates.FirstOrDefault(t => t.Id == template.Id);
             var updated = _templates.Where(t => t.Id != template.Id).Append(saved).ToList();
-            // More protection reaches the connections made from it in the same write (review WP-116); open sessions follow at
-            // once (AppliesAtOnce).
-            var profiles = _profiles.Select(p => p.TemplateId == template.Id ? ConnectionTemplates.Protected(p, saved) : p).ToList();
+            // Protection the template gains reaches the connections made from it in the same write (review WP-116). Open
+            // sessions keep the old one until they connect again: the caller offers that (ConnectionTemplates.ToReconnect).
+            var profiles = _profiles.Select(p => p.TemplateId == template.Id ? ConnectionTemplates.Protected(p, before, saved) : p).ToList();
             await SaveFileAsync(profiles, _environments, updated, cancellationToken);
             _templates = Sort(updated);
             _profiles = Sort(profiles);

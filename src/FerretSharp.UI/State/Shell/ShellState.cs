@@ -422,9 +422,31 @@ public sealed partial class ShellState
     /// <summary>An open connection was saved with changes that only a new connection applies (review 3.31.0, A8).</summary>
     public ConnectionProfile? ReconnectOffer { get; private set; }
 
-    public void OfferReconnect(ConnectionProfile profile) => Set(() => ReconnectOffer = profile);
+    /// <summary>Further connections to offer, one after the other (a template made safer, review WP-116).</summary>
+    private readonly List<ConnectionProfile> _reconnectsWaiting = [];
 
-    public void CancelReconnectOffer() => Set(() => ReconnectOffer = null);
+    /// <summary>Offers to reconnect; while an offer is shown, another connection waits for its turn (the newest save per connection).</summary>
+    public void OfferReconnect(ConnectionProfile profile) => Set(() =>
+    {
+        if (ReconnectOffer is null || ReconnectOffer.Id == profile.Id)
+        {
+            ReconnectOffer = profile;
+            return;
+        }
+
+        _reconnectsWaiting.RemoveAll(p => p.Id == profile.Id);
+        _reconnectsWaiting.Add(profile);
+    });
+
+    /// <summary>The offer is answered: the next waiting one, if any.</summary>
+    public void CancelReconnectOffer() => Set(() =>
+    {
+        ReconnectOffer = _reconnectsWaiting.Count > 0 ? _reconnectsWaiting[0] : null;
+        if (_reconnectsWaiting.Count > 0)
+        {
+            _reconnectsWaiting.RemoveAt(0);
+        }
+    });
 
     /// <param name="maskValues">The connection the statement ran on masks values (<see cref="ConnectionProfile.MasksValues"/>).</param>
     public void ShowError(DatabaseException error, bool maskValues) => Set(() => (ErrorDetails, ErrorMasked) = (error, maskValues));

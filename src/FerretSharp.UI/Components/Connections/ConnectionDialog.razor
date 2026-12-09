@@ -524,9 +524,17 @@
             var profile = Form.ToProfile().Profile;
             if (Form.IsTemplate)
             {
-                // WP-116: no password, no key, no session – a template is never connected itself.
+                // WP-116: no password, no key, no session – a template is never connected itself. Protection it gains goes to
+                // the connections made from it; open ones get the offer to reconnect (review WP-116).
+                var openBefore = ConnectionTemplates.DerivedOf(Connections.Profiles, profile.Id)
+                    .Select(p => Hub.Find(p.Id)?.Profile).OfType<ConnectionProfile>().ToList();
                 await Connections.SaveTemplateAsync(profile, CancellationToken.None);
                 await CloseAsync();
+                foreach (var changed in ConnectionTemplates.ToReconnect(openBefore, Connections.Profiles))
+                {
+                    Shell.OfferReconnect(changed);
+                }
+
                 return;
             }
 

@@ -209,5 +209,23 @@ public sealed class ConnectionTemplateUiTests : IAsyncDisposable
         Assert.True(_app.Shell.ConnectionDialog!.IsTemplate);
     }
 
+    /// <summary>Review WP-116: a template made safer offers every open connection made from it, one after the other.</summary>
+    [Fact]
+    public void Several_reconnect_offers_come_one_after_the_other()
+    {
+        var a = TestApp.Profile("A");
+        var b = TestApp.Profile("B");
+
+        _app.Shell.OfferReconnect(a);
+        _app.Shell.OfferReconnect(b);
+        _app.Shell.OfferReconnect(b with { Name = "B neu" });
+
+        Assert.Same(a, _app.Shell.ReconnectOffer);
+        _app.Shell.CancelReconnectOffer();
+        Assert.Equal("B neu", _app.Shell.ReconnectOffer?.Name);
+        _app.Shell.CancelReconnectOffer();
+        Assert.Null(_app.Shell.ReconnectOffer);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

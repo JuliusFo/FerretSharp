@@ -60,16 +60,34 @@ public static class ConnectionTemplates
     }
 
     /// <summary>
-    /// <paramref name="derived"/> at least as protected as <paramref name="template"/> (review WP-116, decided by the user
+    /// <paramref name="derived"/> with the protection the template gained in this save (review WP-116, decided by the user
     /// 2026-12-09): a template that becomes production or read-only takes the connections made from it along; nothing is
-    /// loosened. The only setting a template passes on after the connection was made.
+    /// loosened, and protection the template had before is not forced again – a connection loosened on purpose stays so. The
+    /// only setting a template passes on after the connection was made.
     /// </summary>
-    public static ConnectionProfile Protected(ConnectionProfile derived, ConnectionProfile template)
+    /// <param name="before">The template as it was saved before; null for a new one.</param>
+    /// <param name="after">The template as it is saved now, its environment resolved.</param>
+    public static ConnectionProfile Protected(ConnectionProfile derived, ConnectionProfile? before, ConnectionProfile after)
     {
         ArgumentNullException.ThrowIfNull(derived);
-        ArgumentNullException.ThrowIfNull(template);
-        var result = template.IsProduction && !derived.IsProduction ? derived.InEnvironment(template.Environment) : derived;
-        return template.ReadOnly && !result.ReadOnly ? result with { ReadOnly = true } : result;
+        ArgumentNullException.ThrowIfNull(after);
+        var becameProduction = after.IsProduction && before?.IsProduction != true;
+        var becameReadOnly = after.ReadOnly && before?.ReadOnly != true;
+        var result = becameProduction && !derived.IsProduction ? derived.InEnvironment(after.Environment) : derived;
+        return becameReadOnly && !result.ReadOnly ? result with { ReadOnly = true } : result;
+    }
+
+    /// <summary>
+    /// Open connections whose saved profile only a new connection applies (<see cref="ConnectionProfile.AppliesAtOnce"/>):
+    /// after a template passed on its protection, their sessions still run with the old one – they are offered to reconnect,
+    /// as after editing a connection (review WP-116).
+    /// </summary>
+    /// <param name="open">The profiles the open sessions run with.</param>
+    /// <param name="saved">The connections as saved now.</param>
+    public static IReadOnlyList<ConnectionProfile> ToReconnect(IEnumerable<ConnectionProfile> open, IEnumerable<ConnectionProfile> saved)
+    {
+        var byId = saved.ToDictionary(p => p.Id);
+        return [.. open.Select(o => byId.GetValueOrDefault(o.Id) is { } s && !o.AppliesAtOnce(s) ? s : null).OfType<ConnectionProfile>()];
     }
 
     /// <summary>
@@ -77,7 +95,8 @@ public static class ConnectionTemplates
     /// (<see cref="AutoName"/>), else its own name (renamed, or the template was).
     /// </summary>
     public static string ShortName(ConnectionProfile profile, ConnectionProfile template) =>
-        profile.TemplateId == template.Id && string.Equals(profile.Name, AutoName(template, profile.User), StringComparison.Ordinal)
+        profile.TemplateId == template.Id && profile.Address.SameAs(template.Address)
+        && string.Equals(profile.Name, AutoName(template, profile.User), StringComparison.Ordinal)
             ? UserLabel(profile.User)
             : profile.Name;
 

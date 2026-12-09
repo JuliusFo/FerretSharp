@@ -64,6 +64,8 @@ public sealed class ConnectionTemplatesTests : IDisposable
         Assert.Equal("APP_A", ConnectionTemplates.ShortName(derived, template));
         Assert.Equal("Kasse A", ConnectionTemplates.ShortName(derived with { Name = "Kasse A" }, template));
         Assert.Equal("Shop · APP_A", ConnectionTemplates.ShortName(derived, template with { Name = "Laden" }));
+        // Review WP-116: after the template moved, the old connection is named in full – not a second "APP_A" under it.
+        Assert.Equal("Shop · APP_A", ConnectionTemplates.ShortName(derived, template with { Address = new HostPortAddress("db02", 1521, "ORCLPDB", null) }));
 
         // Review WP-116: a quoted user keeps its quotes – picked from the list again, it is the same user.
         var quoted = ConnectionTemplates.Derive(template, "\"App_a\"", Guid.NewGuid());
@@ -237,6 +239,24 @@ public sealed class ConnectionTemplatesTests : IDisposable
 
         await manager.SaveTemplateAsync(template, Ct);
         Assert.Equal((ConnectionKind.Prod, true), manager.Profiles.Single(p => p.Id == derived!.Id) is var kept ? (kept.Kind, kept.ReadOnly) : default);
+
+        // Review WP-116: protection the template had already is not forced again – a connection loosened on purpose stays so.
+        await manager.SaveTemplateAsync(template with { ReadOnly = true }, Ct);
+        await manager.SaveAsync(manager.Profiles.Single(p => p.Id == derived!.Id) with { ReadOnly = false }, null, Ct);
+        await manager.SaveTemplateAsync(template with { ReadOnly = true, Name = "Laden" }, Ct);
+        Assert.False(manager.Profiles.Single(p => p.Id == derived!.Id).ReadOnly);
+    }
+
+    [Fact]
+    public void Open_connections_whose_protection_changed_are_offered_to_reconnect()
+    {
+        var open = ConnectionTemplates.Derive(Template() with { ReadOnly = false }, "app_a", Guid.NewGuid());
+        var renamed = ConnectionTemplates.Derive(Template() with { ReadOnly = false }, "app_b", Guid.NewGuid());
+        var safer = open with { ReadOnly = true };
+
+        var offered = ConnectionTemplates.ToReconnect([open, renamed], [safer, renamed with { Name = "B" }]);
+
+        Assert.Equal(safer, Assert.Single(offered));
     }
 
     [Fact]
