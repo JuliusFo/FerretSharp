@@ -23,7 +23,7 @@ public static class CopyTargets
     {
         var atStart = scope.Active.Schema!;
         return new CopyTarget(
-            scope.Id, workspaceId, $"{ConnectionLabel.Of(scope.Profile!, settings)} · {workspaceName}", scope.Profile!.Kind,
+            scope.Id, workspaceId, $"{ConnectionLabel.Of(scope.Profile!, settings)} · {workspaceName}",
             () => scope.Workspaces.IsWritable(workspaceId), () => scope.Active.Schema ?? atStart, ct => scope.Workspaces.GetDataAsync(workspaceId, ct),
             scope.Active);
     }

@@ -39,6 +39,8 @@ Testinstanz mit `--data-dir` im Scratchpad und eigenem Test-DB-Container `ferret
 - Alt+Tab.
 - Ein Update mit gepackter Testversion (Velopack).
 
+Nachtrag (Nutzer, 2026-12-10, „das ist behoben“): Render-Fehler am Dock, RDP-Bild eine Größe hinterher und Bilder im Leerlauf treten mit der neuen Version nicht mehr auf; die drei Einträge sind aus dem Backlog gestrichen.
+
 ## Prüfliste beim Heben von Fork oder WebView2
 Release-Notizen des Forks lesen, dann in einer Testinstanz mit echter Eingabe: Start hell und dunkel; Maximieren, Wiederherstellen, Minimieren (Viewport = Client-Größe); Hover und Klick mit `Measure-PictureDelay.ps1` gegen den Stand davor; Doppel- und Dreifachklick (Grid, Monaco); Ziehen über den Fensterrand (Zellen, Tabs); Kontextmenü, Datei-Dialog, Renderer-Absturz und Ende des Browser-Prozesses (`msedgewebview2` ohne `--type` beenden: nur die Frage nach dem Neustart, keine Fehlerdialoge); ein Abbruch in per `Fire` gestarteter Arbeit bleibt still. Das Verhalten des Forks außer dem Zeichnen (ADR 0054, „Folgen und Risiken“) im Dekompilat gegen die vorige Version vergleichen. RepoBoard mit heben (gleiche Versionen).
 
