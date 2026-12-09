@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - Saving a connection in its dialog no longer clears the solution chosen for its code usage (when several contain the project); a copy and a template made from it keep it too.
 - A rollback reloads every table tab of its workspace: after a statement of the SQL editor (no grid edits), the open tabs kept showing the rolled back values. A time travel tab is left as it is.
-- A filter condition broken by hand in a workspace file (no column, no values, an unknown operator) no longer breaks its tab: the row is left out, or its missing values are empty and the filter bar names the error. Before, opening the tab threw, and a linked tab failed on every row change. The same holds for the conditions of a link, a detail pane, the data diff, a query built in the diagram and the filter presets.
+- A filter condition broken by hand in a workspace file (no column, no values, an unknown operator or group kind) no longer breaks its tab, and no row is lost: a missing column or value is empty and the filter bar names the error; an unknown operator or group kind becomes a known one and the row or group comes disabled. Before, opening the tab threw, a linked tab failed on every row change, and the C# export of the filter failed. The same holds for the conditions of a link, a detail pane, the data diff, a query built in the diagram and the filter presets; a sort entry without column is left out.
 
 ## [3.76.0] - 2026-12-08
 
