@@ -119,7 +119,7 @@
             <ScriptTargetSection Scripts="_scripts" Values="ScriptValues" Unavailable="ScriptUnavailable" OnRun="RunScriptAsync" />
 
             <FkJumpSection Outgoing="_jumps.Outgoing" Incoming="_jumps.Incoming" Related="InvolvesColumn" RowsText="@Request.JumpRowsText" MissingRows="Request.MissingRows"
-                           WorkspaceId="Tab.WorkspaceId" AsOf="Tab.TimeTravel?.Scn" ShowEmpty="true" LinkSource="Tab" OnJumped="CloseAsync" />
+                           WorkspaceId="Tab.WorkspaceId" AsOf="Tab.TimeTravel?.Scn" ShowEmpty="true" LinkSource="@(Request.OneJumpRow ? Tab : null)" OnJumped="CloseAsync" />
         </div>
     </CascadingValue>
 </PopoverMenu>

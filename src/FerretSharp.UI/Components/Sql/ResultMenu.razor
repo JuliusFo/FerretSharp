@@ -44,7 +44,7 @@
                           AllRows="AllRows" Column="@XlsxColumns.First(c => c.Source == Request.Column)" />
 
             <FkJumpSection Outgoing="_jumps.Outgoing" Incoming="_jumps.Incoming" Related="Related" RowsText="@Request.JumpRowsText" MissingRows="Request.MissingRows"
-                           WorkspaceId="WorkspaceId" LinkSource="LinkSource" ResultSourceOf="SourceNameOf" OnJumped="CloseAsync" />
+                           WorkspaceId="WorkspaceId" LinkSource="@(Request.OneJumpRow ? LinkSource : null)" ResultSourceOf="SourceNameOf" OnJumped="CloseAsync" />
         </div>
     </CascadingValue>
 </PopoverMenu>

@@ -66,13 +66,14 @@ public class FkJumpListsTests
         Assert.Equal(1m, Assert.Single(Request([]).JumpRows).Values[0]);
     }
 
+    /// <summary>The row count is named – and "Open linked" left out (review WP-113) – only for jumps from more than one row.</summary>
     [Fact]
     public void The_row_count_is_named_only_for_more_than_one_row_counting_those_no_longer_loaded()
     {
-        Assert.Equal("", Request([Row(2m)]).JumpRowsText);
-        Assert.Equal("", Request([]).JumpRowsText);
-        Assert.Equal(" · 2 Zeilen", Request([Row(2m), Row(3m)]).JumpRowsText);
-        Assert.Equal(" · 1 Zeile", Request([Row(2m)], missing: 1).JumpRowsText);
+        Assert.Equal(("", true), (Request([Row(2m)]).JumpRowsText, Request([Row(2m)]).OneJumpRow));
+        Assert.Equal(("", true), (Request([]).JumpRowsText, Request([]).OneJumpRow));
+        Assert.Equal((" · 2 Zeilen", false), (Request([Row(2m), Row(3m)]).JumpRowsText, Request([Row(2m), Row(3m)]).OneJumpRow));
+        Assert.Equal((" · 1 Zeile", false), (Request([Row(2m)], missing: 1).JumpRowsText, Request([Row(2m)], missing: 1).OneJumpRow));
     }
 
     private static FkJump NullJump(string name) => Jump(name, JumpDirection.Outgoing) with { Unavailable = "KUNDE_ID ist NULL.", SkippedRows = 1 };
