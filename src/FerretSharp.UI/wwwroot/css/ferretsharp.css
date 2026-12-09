@@ -2407,6 +2407,8 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .query-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
 .query-filter .field { min-width: 0; max-width: 200px; }
 .query-filter .error { flex-basis: 100%; color: var(--danger); }
+.query-filter .hint { flex-basis: 100%; }
+.query-filter.off .field { opacity: .6; }
 .query-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .query-notes { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; padding: 8px 10px; border-radius: 7px; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--text); font-size: 12.5px; }
 .query-notes p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }

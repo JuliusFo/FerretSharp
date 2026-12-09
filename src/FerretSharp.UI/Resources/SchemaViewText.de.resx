@@ -1662,6 +1662,9 @@
   <data name="Query_ConditionsChild" xml:space="preserve">
     <value>Sie wählen, welche Zeile von {0} genommen wird.</value>
   </data>
+  <data name="Query_ConditionOff" xml:space="preserve">
+    <value>Aus: Operator oder Gruppe waren in der gespeicherten Datei unbekannt. Ändern schaltet die Bedingung ein.</value>
+  </data>
   <data name="Query_AddCondition" xml:space="preserve">
     <value>Bedingung</value>
   </data>

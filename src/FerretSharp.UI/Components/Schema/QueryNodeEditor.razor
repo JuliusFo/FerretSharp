@@ -33,9 +33,16 @@
         var filter = Node.State.Filters[at];
         var row = FilterRow.From(filter.Condition);
         var column = Details.Columns.FirstOrDefault(c => c.Name == row.Column);
-        var error = column is null ? null : FilterRules.Validate(column, filter.Condition);
-        <div class="query-filter">
+        @* Only an active row has an error; a row repaired from a file edited by hand may come disabled (code review WP-113). *@
+        var error = QueryBuilder.Validate(Details, [filter.Condition]).Values.FirstOrDefault();
+        var off = !filter.Condition.Enabled || filter.Condition.Group is { Enabled: false };
+        <div class="query-filter@(off ? " off" : "")">
             <select class="field mono small" value="@row.Column" @onchange="e => SetRow(at, r => { r.Column = e.Value as string ?? r.Column; FitOperator(r); })">
+                @if (column is null)
+                {
+                    @* No column (file edited by hand): without an option of its own the browser shows the first column. *@
+                    <option value="@row.Column" disabled>—</option>
+                }
                 @foreach (var c in Details.Columns)
                 {
                     <option value="@c.Name">@c.Name</option>
@@ -45,7 +52,7 @@
             {
                 @* Keyed on the category: other options with the same value would leave the browser showing another one (ui.md). *@
                 <select @key="ColumnCategories.Of(column)" class="field small" value="@row.Op" @onchange="e => SetRow(at, r => r.Op = Enum.Parse<FilterOperator>(e.Value as string ?? r.Op.ToString()))">
-                    @foreach (var op in FilterRules.OperatorsFor(ColumnCategories.Of(column)))
+                    @foreach (var op in FilterRules.Offered(ColumnCategories.Of(column), members: false, row.Op))
                     {
                         <option value="@op">@OperatorLabels.Label(op)</option>
                     }
@@ -74,6 +81,10 @@
             @if (error is not null)
             {
                 <span class="error small">@error</span>
+            }
+            @if (off)
+            {
+                <span class="hint small">@SchemaViewText.Query_ConditionOff</span>
             }
         </div>
     }
@@ -134,6 +145,7 @@
         var filter = Node.State.Filters[at];
         var row = FilterRow.From(filter.Condition);
         edit(row);
+        row.Enabled = true; // the panel has no switch: changing a row that came disabled turns it on
         return SetFilters([.. Node.State.Filters.Select((f, j) => j == at ? f with { Condition = row.ToCondition() } : f)]);
     }
 

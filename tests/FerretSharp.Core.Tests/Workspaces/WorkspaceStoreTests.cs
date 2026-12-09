@@ -297,7 +297,7 @@ public sealed class WorkspaceStoreTests : IDisposable
               { "column": "B", "op": "equals", "values": [ "1" ], "group": { "id": 1, "kind": 7 } },
               { "column": "C", "op": "equals", "values": null }, { "column": "D", "op": "between", "values": [ "1", null ], "enabled": false } ]
             """;
-        const string sorts = """[ null, { "column": null, "descending": false }, { "column": "C", "descending": true } ]""";
+        const string sorts = """[ null, { "column": null, "descending": false }, { "column": "", "descending": false }, { "column": "C", "descending": true } ]""";
         Directory.CreateDirectory(_directory);
         var id = Guid.NewGuid();
         await File.WriteAllTextAsync(Path.Combine(_directory, id + ".json"), $$"""

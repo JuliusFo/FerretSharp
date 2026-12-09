@@ -2049,6 +2049,10 @@
     <value>They choose which row of {0} is taken.</value>
     <comment>{0}: the chosen child table</comment>
   </data>
+  <data name="Query_ConditionOff" xml:space="preserve">
+    <value>Off: its operator or group was unknown in the saved file. Changing the condition turns it on.</value>
+    <comment>A query condition repaired from a workspace file edited by hand</comment>
+  </data>
   <data name="Query_AddCondition" xml:space="preserve">
     <value>Condition</value>
   </data>
