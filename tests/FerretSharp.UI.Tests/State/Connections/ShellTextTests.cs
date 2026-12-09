@@ -47,6 +47,7 @@ public sealed class ShellTextTests
 
         Assert.Equal(profile, ConnectionForm.FromProfile(profile).ToProfile().Profile);
         Assert.Equal(profile.CodeSolution, ConnectionForm.Duplicate(profile).ToProfile().Profile.CodeSolution);
+        Assert.Equal(profile.CodeSolution, ConnectionForm.TemplateFrom(profile).ToProfile().Profile.CodeSolution);
     }
 
     [Fact]

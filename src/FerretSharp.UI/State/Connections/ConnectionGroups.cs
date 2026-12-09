@@ -35,6 +35,16 @@ public sealed class ConnectionGroups : IDisposable
     public IReadOnlyList<ConnectionGroup> Of(IEnumerable<ConnectionProfile> profiles, string? query = null) =>
         ConnectionSearch.Group(profiles, query, _state.Order, _connections.Environments);
 
+    /// <summary>All saved connections grouped, with the connection templates and the connections under them (WP-116): the lists.</summary>
+    public IReadOnlyList<ConnectionGroup> WithTemplates(string? query = null) =>
+        ConnectionSearch.Group(_connections.Profiles, query, _state.Order, _connections.Environments, _connections.Templates);
+
+    /// <summary>Whether the template shows its connections (WP-116); collapsed by default. A search shows them all the same.</summary>
+    public bool IsTemplateExpanded(Guid templateId) => _state.IsTemplateExpanded(templateId);
+
+    /// <inheritdoc cref="ToggleAsync" path="/returns"/>
+    public Task<bool> ToggleTemplateAsync(Guid templateId) => _state.ToggleTemplateAsync(templateId, CancellationToken.None);
+
     /// <summary>The groups in the order the user gave them (<see cref="ConnectionSearch.Group"/> takes it).</summary>
     public IReadOnlyList<string> Order => _state.Order;
 
@@ -87,7 +97,7 @@ public sealed class ConnectionGroups : IDisposable
             CancellationToken.None);
 
     private IReadOnlyList<string> NamesIn(IReadOnlyList<string> order) =>
-        [.. ConnectionSearch.Group(_connections.Profiles, order: order).Select(g => g.Name).OfType<string>()];
+        [.. ConnectionSearch.Group(_connections.Profiles, order: order, templates: _connections.Templates).Select(g => g.Name).OfType<string>()];
 
     private static string? Previous(IReadOnlyList<string> names, string group) =>
         names.TakeWhile(n => !ConnectionSearch.SameGroup(n, group)).LastOrDefault();
@@ -97,7 +107,7 @@ public sealed class ConnectionGroups : IDisposable
         ConnectionSearch.NormalizeGroup(from) is null || ConnectionSearch.NormalizeGroup(to) is null
             ? null
             : ConnectionGroupRename.Plan(_connections.Profiles, from, to, _settings.Current.AuditTemplateGroups, _settings.Current.ReportExceptionsGroups,
-                _settings.Current.SqlScriptsGroups);
+                _settings.Current.SqlScriptsGroups, _connections.Templates);
 
     /// <summary>
     /// The work clone of the renamed group when the target name has its own – a group merged into, or one left by an earlier
@@ -118,7 +128,7 @@ public sealed class ConnectionGroups : IDisposable
     /// <exception cref="IOException">The connections could not be saved: nothing changed.</exception>
     public async Task<IReadOnlyList<string>> RenameAsync(ConnectionGroupRename rename)
     {
-        await _connections.SaveManyAsync(rename.Profiles, CancellationToken.None);
+        await _connections.SaveManyAsync(rename.Profiles, CancellationToken.None, templates: rename.Templates);
 
         List<string> notSaved = [];
         if (!rename.AuditTemplateGroups.Equals(_settings.Current.AuditTemplateGroups)
@@ -194,25 +204,27 @@ public sealed class ConnectionGroups : IDisposable
         // An unreadable file lists no connections – that does not mean all were deleted. Neither does a missing one (moved
         // away by a sync for a moment, review of WP-66): with no connection left, keys and known groups stay until there is
         // one again.
-        if (_connections.LoadError is not null || _connections.Profiles.Count == 0)
+        if (_connections.LoadError is not null || _connections.Profiles.Count + _connections.Templates.Count == 0)
         {
             return;
         }
 
-        var groups = _connections.Profiles.Select(p => ConnectionSearch.NormalizeGroup(p.Group)).OfType<string>()
+        var groups = _connections.Profiles.Concat(_connections.Templates).Select(p => ConnectionSearch.NormalizeGroup(p.Group)).OfType<string>()
             .ToHashSet(ConnectionSearch.GroupNameComparer);
         // The first list (loading at start) only tells which groups there are: nothing of them is new.
         var started = _known is null ? [] : groups.Where(g => !_known.Contains(g)).ToList();
         _known = groups;
-        Cleanup = CleanUpAsync(_connections.Profiles.Select(p => p.Id).ToHashSet(), started);
+        Cleanup = CleanUpAsync(_connections.Profiles.Select(p => p.Id).ToHashSet(), _connections.Templates.Select(t => t.Id).ToHashSet(), started);
     }
 
-    private async Task CleanUpAsync(IReadOnlySet<Guid> existing, IReadOnlyList<string> started)
+    private async Task CleanUpAsync(IReadOnlySet<Guid> existing, IReadOnlySet<Guid> templates, IReadOnlyList<string> started)
     {
         foreach (var group in started)
         {
             await _state.ForgetAsync(group, CancellationToken.None); // a file it cannot write: in effect for the session
         }
+
+        await _state.ForgetTemplatesExceptAsync(templates, CancellationToken.None); // WP-116: the expanded state of deleted templates
 
         try
         {

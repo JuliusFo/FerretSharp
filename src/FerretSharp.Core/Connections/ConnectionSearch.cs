@@ -3,7 +3,19 @@ using FerretSharp.Core.Query;
 namespace FerretSharp.Core.Connections;
 
 /// <param name="Name">Group name; null for ungrouped connections (always listed last).</param>
-public sealed record ConnectionGroup(string? Name, IReadOnlyList<ConnectionProfile> Profiles);
+/// <param name="Profiles">The connections of the group – also those listed under a template (<see cref="Templates"/>).</param>
+public sealed record ConnectionGroup(string? Name, IReadOnlyList<ConnectionProfile> Profiles)
+{
+    /// <summary>The connection templates of the group (WP-116), each with its connections of this group.</summary>
+    public IReadOnlyList<ConnectionTemplateEntry> Templates { get; init; } = [];
+
+    /// <summary>The connections listed on their own: <see cref="Profiles"/> without those under a template of the group.</summary>
+    public IReadOnlyList<ConnectionProfile> Plain =>
+        Templates.Count == 0 ? Profiles : [.. Profiles.Where(p => !Templates.Any(t => t.Template.Id == p.TemplateId))];
+}
+
+/// <summary>A connection template in a group's list (WP-116) and the connections made from it that are listed under it.</summary>
+public sealed record ConnectionTemplateEntry(ConnectionProfile Template, IReadOnlyList<ConnectionProfile> Derived);
 
 /// <summary>Filtering and grouping for the connection switcher and the connections page.</summary>
 public static class ConnectionSearch
@@ -23,19 +35,42 @@ public static class ConnectionSearch
     /// ungrouped last; within a group in the order of the environments (<paramref name="environments"/>, WP-103; by default
     /// Dev, Test, Prod, Other), then name. Groups that differ only in case are merged.
     /// </summary>
+    /// <param name="templates">
+    /// Connection templates (WP-116) to list in their groups, each with the connections of its group made from it; a template
+    /// is found by the query itself or by one of them. A group may hold templates only.
+    /// </param>
     public static IReadOnlyList<ConnectionGroup> Group(
-        IEnumerable<ConnectionProfile> profiles, string? query = null, IReadOnlyList<string>? order = null, ConnectionEnvironments? environments = null) =>
-        profiles
-            .Where(p => Matches(p, query))
-            .GroupBy(p => NormalizeGroup(p.Group), GroupComparer!)
+        IEnumerable<ConnectionProfile> profiles, string? query = null, IReadOnlyList<string>? order = null, ConnectionEnvironments? environments = null,
+        IEnumerable<ConnectionProfile>? templates = null)
+    {
+        var shown = profiles.Where(p => Matches(p, query)).ToList();
+        var shownTemplates = (templates ?? [])
+            .Where(t => Matches(t, query) || shown.Any(p => p.TemplateId == t.Id && SameGroupKey(p.Group, t.Group)))
+            .ToList();
+        var list = environments ?? ConnectionEnvironments.Default;
+        return shown.Select(p => (Profile: p, IsTemplate: false))
+            .Concat(shownTemplates.Select(t => (Profile: t, IsTemplate: true)))
+            .GroupBy(e => NormalizeGroup(e.Profile.Group), GroupComparer!)
             .OrderBy(g => g.Key is null)
             .ThenBy(g => Position(order, g.Key))
             .ThenBy(g => g.Key, GroupComparer)
-            .Select(g => new ConnectionGroup(
-                g.Key,
-                g.OrderBy(p => (environments ?? ConnectionEnvironments.Default).OrderOf(p.Kind))
-                    .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList()))
+            .Select(g =>
+            {
+                var members = InGroupOrder(g.Where(e => !e.IsTemplate).Select(e => e.Profile), list);
+                return new ConnectionGroup(g.Key, members)
+                {
+                    Templates =
+                    [
+                        .. InGroupOrder(g.Where(e => e.IsTemplate).Select(e => e.Profile), list)
+                            .Select(t => new ConnectionTemplateEntry(t, [.. members.Where(p => p.TemplateId == t.Id)])),
+                    ],
+                };
+            })
             .ToList();
+    }
+
+    private static List<ConnectionProfile> InGroupOrder(IEnumerable<ConnectionProfile> profiles, ConnectionEnvironments environments) =>
+        profiles.OrderBy(p => environments.OrderOf(p.Kind)).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
     /// <summary>All connections in the order of <see cref="Group"/>, for flat lists such as a native select.</summary>
     public static IReadOnlyList<ConnectionProfile> InListOrder(

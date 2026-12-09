@@ -124,7 +124,7 @@
     [Parameter]
     public EventCallback OnClose { get; set; }
 
-    protected override void OnInitialized() => _draft = new EnvironmentsDraft(Connections.Environments, Connections.Profiles);
+    protected override void OnInitialized() => _draft = new EnvironmentsDraft(Connections.Environments, [.. Connections.Profiles, .. Connections.Templates]); // templates use environments too (WP-116)
 
     /// <summary>The line as it would look: its color, red with the flag.</summary>
     private static ConnectionEnvironment Preview(EnvironmentRow row) => new(row.Kind, null, null, row.Color, row.IsProduction);

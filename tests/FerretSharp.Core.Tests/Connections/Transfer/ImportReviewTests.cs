@@ -276,13 +276,13 @@ etworkadmin") };
     public void A_FerretSharp_file_with_a_broken_address_or_a_newer_format_is_refused_with_a_message()
     {
         const string NoType = """{ "format": "ferretsharp-connections", "version": 1, "connections": [ { "name": "X", "kind": "dev", "address": { "alias": "A" }, "user": "u" } ] }""";
-        const string Newer = """{ "format": "ferretsharp-connections", "version": 3, "connections": [ { "name": "X", "kind": "dev", "address": { "type": "ldap", "url": "x" }, "user": "u" } ] }""";
+        const string Newer = """{ "format": "ferretsharp-connections", "version": 4, "connections": [ { "name": "X", "kind": "dev", "address": { "type": "ldap", "url": "x" }, "user": "u" } ] }""";
 
         var broken = Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(Utf8(NoType), Ct));
         var newer = Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(Utf8(Newer), Ct));
 
         Assert.StartsWith("Die Datei ist kein gültiges JSON:", broken.Message);
-        Assert.Equal("Die Datei stammt aus einer neueren Version von FerretSharp (Format 3).", newer.Message);
+        Assert.Equal("Die Datei stammt aus einer neueren Version von FerretSharp (Format 4).", newer.Message);
     }
 
     [Fact]

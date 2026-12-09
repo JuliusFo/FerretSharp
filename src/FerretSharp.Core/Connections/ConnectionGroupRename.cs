@@ -37,21 +37,26 @@ public sealed record ConnectionGroupRename(
     /// <summary>The script folder of <see cref="From"/> the target's replaces; null if none is lost.</summary>
     public string? DroppedSqlScripts { get; init; }
 
+    /// <summary>The connection templates of the group with the new name (WP-116), saved in the same write as the connections.</summary>
+    public IReadOnlyList<ConnectionProfile> Templates { get; init; } = [];
+
     /// <summary>Nothing would change: the same name, also in spelling.</summary>
     public bool IsUnchanged => string.Equals(From, To, StringComparison.Ordinal);
 
+    /// <param name="connectionTemplates">The connection templates (WP-116): they move with their group, and their groups count as groups.</param>
     /// <exception cref="ArgumentException"><paramref name="from"/> or <paramref name="to"/> is no group name.</exception>
     public static ConnectionGroupRename Plan(
         IEnumerable<ConnectionProfile> profiles, string from, string to, SettingsMap auditTemplateGroups, SettingsMap? reportExceptionsGroups = null,
-        SettingsMap? sqlScriptsGroups = null)
+        SettingsMap? sqlScriptsGroups = null, IEnumerable<ConnectionProfile>? connectionTemplates = null)
     {
         var all = profiles.ToList();
+        var allTemplates = (connectionTemplates ?? []).ToList();
         var source = ConnectionSearch.NormalizeGroup(from) ?? throw new ArgumentException("A group needs a name.", nameof(from));
         var typed = ConnectionSearch.NormalizeGroup(to) ?? throw new ArgumentException("A group needs a name.", nameof(to));
 
         var existing = ConnectionSearch.SameGroup(source, typed)
             ? null
-            : all.Select(p => ConnectionSearch.NormalizeGroup(p.Group)).FirstOrDefault(g => ConnectionSearch.SameGroup(g, typed));
+            : all.Concat(allTemplates).Select(p => ConnectionSearch.NormalizeGroup(p.Group)).FirstOrDefault(g => ConnectionSearch.SameGroup(g, typed));
         var target = existing ?? typed;
         var merges = existing is not null;
 
@@ -67,6 +72,7 @@ public sealed record ConnectionGroupRename(
             DroppedReportExceptions = droppedExceptions,
             SqlScriptsGroups = scripts,
             DroppedSqlScripts = droppedScripts,
+            Templates = [.. allTemplates.Where(t => ConnectionSearch.SameGroup(t.Group, source)).Select(t => t with { Group = target })],
         };
     }
 

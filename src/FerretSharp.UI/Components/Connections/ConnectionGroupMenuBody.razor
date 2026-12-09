@@ -17,6 +17,10 @@
     </div>
     <div class="ctx-facts">
         <span class="ctx-fact">@TextFormat.Plural(Group.Profiles.Count, ConnectionViewText.GroupMenu_ConnectionsOne, ConnectionViewText.GroupMenu_ConnectionsOther)</span>
+        @if (Group.Templates.Count > 0)
+        {
+            <span class="ctx-fact">@TextFormat.Plural(Group.Templates.Count, ConnectionViewText.GroupMenu_TemplatesOne, ConnectionViewText.GroupMenu_TemplatesOther)</span>
+        }
         @if (open.Count > 0)
         {
             <span class="ctx-fact fk">@TextFormat.Format(ConnectionViewText.GroupMenu_Connected, open.Count)</span>

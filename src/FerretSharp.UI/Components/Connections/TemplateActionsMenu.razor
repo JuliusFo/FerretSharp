@@ -1,0 +1,25 @@
+@* "⋯" of a connection template (WP-116): its menu (TemplateMenuBody) below the button, like ConnectionActionsMenu. *@
+@using FerretSharp.Core.Connections
+
+<MenuButton Title="@ShellText.Actions" Label="Dots" StopPropagation="true" Width="ConnectionActionsMenu.MenuWidth" EstimatedHeight="200" KeyNavigation="true">
+    <ChildContent Context="menu">
+        <TemplateMenuBody Template="Template" OnClose="() => CloseAsync(menu)" />
+    </ChildContent>
+</MenuButton>
+
+@code {
+    private static readonly RenderFragment Dots = @<text>@Icons.More</text>;
+
+    [Parameter, EditorRequired]
+    public ConnectionProfile Template { get; set; } = null!;
+
+    /// <summary>Raised before an action runs, e.g. to close the surrounding popover.</summary>
+    [Parameter]
+    public EventCallback OnAction { get; set; }
+
+    private async Task CloseAsync(MenuButton menu)
+    {
+        menu.Close();
+        await OnAction.InvokeAsync();
+    }
+}
