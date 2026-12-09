@@ -176,7 +176,7 @@ public sealed class QueryDesign
             var state = node.State with
             {
                 Columns = [.. node.State.Columns.Where(c => Has(c.Column))],
-                Filters = [.. node.State.Filters.Where(f => Has(f.Condition.Column))],
+                Filters = [.. node.State.Filters.Where(f => f.Condition.Column.Length == 0 || Has(f.Condition.Column))], // no column: the panel names the error
                 Sorts = [.. node.State.Sorts.Where(s => Has(s.Column))],
             };
             if (gone.Count > 0)

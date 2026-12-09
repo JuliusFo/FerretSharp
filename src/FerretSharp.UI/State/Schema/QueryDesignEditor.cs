@@ -223,7 +223,8 @@ public sealed class QueryDesignEditor(TableTab tab)
     public void SetSorts(QueryNode node, IReadOnlyList<SortSpec> sorts) =>
         Update(node, n => n with { Sorts = [.. sorts, .. n.Sorts.Where(s => IsMissing(node, s.Column))] });
 
-    private bool IsMissing(QueryNode node, string column) => DetailsOf(node.Table) is { } details && details.IndexOf(column) < 0;
+    /// <summary>A column the table no longer has; an empty one (a file edited by hand) is not missing, the panel shows its row.</summary>
+    private bool IsMissing(QueryNode node, string column) => column.Length > 0 && DetailsOf(node.Table) is { } details && details.IndexOf(column) < 0;
 
     public void SetNames(QueryNames names) => Set(State with { Names = names });
 
