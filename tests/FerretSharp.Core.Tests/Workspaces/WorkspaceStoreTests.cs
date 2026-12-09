@@ -37,9 +37,16 @@ public sealed class WorkspaceStoreTests : IDisposable
                 PinnedColumns = ["NAME", "ORT"],
                 Form = new FormTabState(Open: true, Width: 520, HideEmpty: true),
             },
-            new TabState(new TableRef("OTHER", "Quoted.Name"), TabMode.Structure, [], [], []) { OriginTab = 0, Pinned = true },
+            new TabState(new TableRef("OTHER", "Quoted.Name"), TabMode.Structure, [], [], [])
+            {
+                OriginTab = 0, Pinned = true,
+                Link = new TabLinkState(0, LinkedKey, JumpDirection.Incoming, [FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "4711")], "k"),
+            },
         ],
     };
+
+    private static readonly ForeignKeyInfo LinkedKey =
+        new("FK_X_KUNDE", new TableRef("OTHER", "Quoted.Name"), ["KUNDE_ID"], new TableRef("APP", "KUNDEN"), ["ID"], FkSource.ClrModel);
 
     [Fact]
     public async Task Round_trips_workspace_with_tabs_filters_and_sorts()
@@ -75,6 +82,34 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.Empty(loaded.Tabs[1].PinnedColumns);
         Assert.Equal(new FormTabState(true, 520, true), tab.Form);
         Assert.Null(loaded.Tabs[1].Form);
+        Assert.Null(tab.Link);
+        var link = loaded.Tabs[1].Link!; // WP-113
+        Assert.True(link.IsValid);
+        Assert.True(link.Link.Is(LinkedKey));
+        Assert.Equal((0, JumpDirection.Incoming, "k", "4711"), (link.SourceTab, link.Direction, link.ResultSource, Assert.Single(link.Filters).Values[0]));
+    }
+
+    /// <summary>WP-113: a link changed into nonsense by hand cannot come back – its conditions stay for the tab's own filter rows.</summary>
+    [Theory]
+    [InlineData("""{ "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": null, "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" }""")]
+    [InlineData("""{ "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID", "X" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" }""")]
+    [InlineData("""{ "name": null, "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" }""")]
+    [InlineData("null")]
+    public async Task A_link_changed_by_hand_into_nonsense_keeps_only_its_conditions(string foreignKey)
+    {
+        Directory.CreateDirectory(_directory);
+        var id = Guid.NewGuid();
+        await File.WriteAllTextAsync(Path.Combine(_directory, id + ".json"), $$"""
+            { "version": 1, "workspace": { "id": "{{id}}", "connectionId": "{{_connectionId}}", "name": "Hand", "tabs": [
+              { "table": { "owner": "APP", "name": "B" }, "mode": "data", "filterRows": [], "appliedFilters": [], "sorts": [],
+                "link": { "sourceTab": 1, "foreignKey": {{foreignKey}}, "direction": "outgoing",
+                  "filters": [ null, { "column": "ID", "op": "equals", "values": [ "7" ] } ] } } ] } }
+            """, Ct);
+
+        var link = Assert.Single(Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces).Tabs).Link!;
+
+        Assert.False(link.IsValid);
+        Assert.Equal("7", Assert.Single(link.Filters).Values[0]);
     }
 
     [Fact]

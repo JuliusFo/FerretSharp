@@ -24,8 +24,14 @@ public sealed record GridContextMenuRequest(
     /// </summary>
     public IReadOnlyList<RowData> JumpRows => Selected.Count > 0 ? Selected : [Row];
 
+    /// <summary>
+    /// The jumps start from one row (also counting those no longer loaded). Only then "Open linked" (WP-113): a linked tab
+    /// follows the one focused row, so jumps from a selection would show its rows only until the first follow (review WP-113).
+    /// </summary>
+    public bool OneJumpRow => Selected.Count + MissingRows <= 1;
+
     /// <summary>" · 3 rows" after the jump headings if several rows are selected; nothing for one row.</summary>
-    public string JumpRowsText => Selected.Count + MissingRows > 1 ? $" · {ExportActions.RowsText(JumpRows.Count)}" : "";
+    public string JumpRowsText => OneJumpRow ? "" : $" · {ExportActions.RowsText(JumpRows.Count)}";
 }
 
 /// <summary>The marked cells or columns a right-click landed in (WP-58): what the menu offers for them.</summary>

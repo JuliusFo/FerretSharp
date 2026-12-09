@@ -94,6 +94,11 @@
 
     protected override ILogger Log => Logger;
 
+    /// <summary>The tab of the grid: tabs linked to it (WP-113) follow its focused row.</summary>
+    protected override RowFocus? FocusTarget => Tab.Focus;
+
+    protected override FocusedRow? FocusedRowNow() => Focused is { } cell && RowOf(cell) is { } row ? new FocusedTableRow(Details, row) : null;
+
     private static string ColumnId(int index) => GridColumn.IdOf(index);
 
     private static int ColumnIndex(string colId) => GridColumn.IndexOf(colId);
@@ -1166,6 +1171,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        ForgetFocus();
         Workspaces.Changed -= OnWorkspacesChanged;
         Shell.Changed -= OnShellChanged;
         Presentations.Changed -= OnPresentationChanged;

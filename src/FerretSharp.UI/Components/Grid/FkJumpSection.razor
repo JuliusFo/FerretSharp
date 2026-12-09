@@ -20,7 +20,7 @@
     <div class="group-head-btn static">@TextFormat.Format(GridText.GridMenu_PointsTo, RowsText)</div>
     @foreach (var jump in outShown)
     {
-        <FkJumpItem Jump="jump" Related="Related(jump)" OneLine="true" OnJump="JumpAsync" />
+        <FkJumpItem Jump="jump" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" OnJump="JumpAsync" />
     }
     @if (outFolded.Count > 0)
     {
@@ -34,7 +34,7 @@
         {
             @foreach (var jump in outFolded)
             {
-                <FkJumpItem Jump="jump" OneLine="true" OnJump="JumpAsync" />
+                <FkJumpItem Jump="jump" OneLine="true" Linkable="LinkSource is not null" OnJump="JumpAsync" />
             }
         }
     }
@@ -56,7 +56,7 @@
     </div>
     @foreach (var jump in shown)
     {
-        <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
+        <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
     }
     @if (folded.Count > 0)
     {
@@ -70,7 +70,7 @@
         {
             @foreach (var jump in folded)
             {
-                <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
+                <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
             }
         }
     }
@@ -190,10 +190,23 @@ else if (MissingRows > 0 && !Filtering)
         }
     }
 
+    /// <summary>The tab a linked tab (WP-113) would follow: the grid's or the result's; null offers none.</summary>
+    [Parameter]
+    public WorkspaceTab? LinkSource { get; set; }
+
+    /// <summary>For a query result: the row source a jump starts from (<see cref="SqlResultSource.Name"/>).</summary>
+    [Parameter]
+    public Func<FkJump, string?>? ResultSourceOf { get; set; }
+
     private async Task JumpAsync(FkJumpClick click)
     {
         await _cts.CancelAsync();
-        Shell.Jump(FkTargets.SummaryOf(Active, click.Jump.Table), click.Jump.Filters, click.KeepOpen);
+        var table = FkTargets.SummaryOf(Active, click.Jump.Table);
+        if (!click.Linked || LinkSource is not { } source || Shell.OpenLinked(source, table, click.Jump, ResultSourceOf?.Invoke(click.Jump)) is null)
+        {
+            Shell.Jump(table, click.Jump.Filters, click.KeepOpen);
+        }
+
         await OnJumped.InvokeAsync();
     }
 

@@ -5,8 +5,24 @@
 @using FerretSharp.Core.Query
 @using FerretSharp.Core.Schema
 
-<button class="menu-item ctx-jump @(OneLine ? "one-line" : "") @(Related ? "related" : "") @(Count is FkCount.Done { Count: 0 } ? "no-rows" : "")"
-        disabled="@(!Jump.IsAvailable)" title="@Tooltip" @onclick="e => OnJump.InvokeAsync(new FkJumpClick(Jump, e.CtrlKey))"
+@if (CanLink)
+{
+    @* WP-113: "Open linked" beside the jump – a tab that follows the focused row. *@
+    <div class="ctx-jump-row">
+        @Item
+        <button type="button" class="icon-btn ghost ctx-link" title="@GridText.FkJump_OpenLinked"
+                @onclick="() => OnJump.InvokeAsync(new FkJumpClick(Jump, KeepOpen: true, Linked: true))">@Icons.LinkedTab</button>
+    </div>
+}
+else
+{
+    @Item
+}
+
+@code {
+    private RenderFragment Item =>
+@<button class="menu-item ctx-jump @(OneLine ? "one-line" : "") @(Related ? "related" : "") @(Count is FkCount.Done { Count: 0 } ? "no-rows" : "")"
+        disabled="@(!Jump.IsAvailable)" title="@Tooltip" @onclick="e => OnJump.InvokeAsync(new FkJumpClick(Jump, e.CtrlKey, e.ShiftKey && CanLink))"
         @onmouseenter="() => OnEnter.InvokeAsync(Jump)" @onmouseleave="() => OnLeave.InvokeAsync(Jump)"
         @onfocus="() => OnEnter.InvokeAsync(Jump)" @onblur="() => OnLeave.InvokeAsync(Jump)">
     <span class="ctx-arrow">@(Jump.Direction == JumpDirection.Outgoing ? Icons.ArrowRight : Icons.ArrowLeft)</span>
@@ -46,7 +62,8 @@
             <span class="ctx-count error" title="@failed.Message">!</span>
             break;
     }
-</button>
+</button>;
+}
 
 @code {
     /// <summary>Where the jump comes from, if not the database: the C# model, or an audit row's base row (WP-63).</summary>
@@ -83,5 +100,13 @@
     [Parameter]
     public EventCallback<FkJump> OnLeave { get; set; }
 
-    private string Tooltip => OneLine && Jump.IsAvailable ? Jump.Condition + Environment.NewLine + FkTargets.Tooltip(Jump) : FkTargets.Tooltip(Jump);
+    /// <summary>The place can open a linked tab (WP-113): the source is a table tab or a query result.</summary>
+    [Parameter]
+    public bool Linkable { get; set; }
+
+    private bool CanLink => Linkable && ShellState.CanLink(Jump);
+
+    private string Tooltip =>
+        (OneLine && Jump.IsAvailable ? Jump.Condition + Environment.NewLine + FkTargets.Tooltip(Jump) : FkTargets.Tooltip(Jump))
+        + (CanLink ? Environment.NewLine + GridText.FkJump_LinkedHint : "");
 }

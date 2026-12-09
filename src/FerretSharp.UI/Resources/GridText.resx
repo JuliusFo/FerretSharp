@@ -2028,4 +2028,60 @@
     <value>The marked range no longer lines up: rows were added or removed in the database since the visible rows were read. Nothing was set or copied – reload and mark again.</value>
     <comment>Notice when rows of a marked range read again do not join the loaded rows (review 3.75.0 write path, A7)</comment>
   </data>
+  <data name="Link_HoldNewRow" xml:space="preserve">
+    <value>Stays here: the row in the source tab is new and not in the database yet.</value>
+    <comment>Linked tab (WP-113): why it does not follow the focused row of its source tab</comment>
+  </data>
+  <data name="Link_HoldKeyPending" xml:space="preserve">
+    <value>Stays here: the key value of the row in the source tab is typed but not written yet.</value>
+    <comment>Linked tab (WP-113): the FK value of the focused source row is a pending change</comment>
+  </data>
+  <data name="Link_HoldNoKey" xml:space="preserve">
+    <value>Stays here: {0}</value>
+    <comment>Linked tab (WP-113); {0} = why the FK jump is not possible, e.g. “KUNDE_ID is NULL.”</comment>
+  </data>
+  <data name="Link_HoldNotShown" xml:space="preserve">
+    <value>Stays here: the result in the source tab no longer shows the columns of the relationship.</value>
+    <comment>Linked tab (WP-113) following a SQL or LINQ result that was changed and run again</comment>
+  </data>
+  <data name="Link_HoldPendingHere" xml:space="preserve">
+    <value>Stays here: this tab has pending changes. Write or discard them, and it follows again.</value>
+    <comment>Linked tab (WP-113): reading other rows would hide its own pending changes</comment>
+  </data>
+  <data name="Link_Follows" xml:space="preserve">
+    <value>Follows {0}</value>
+    <comment>Bar of a linked tab (WP-113); {0} = the source tab's name, e.g. AUTO or SQL 1</comment>
+  </data>
+  <data name="Link_FollowsTitle" xml:space="preserve">
+    <value>This tab shows the rows of {0} for the focused row in {1}, along {2}, and reads them again when that row changes.</value>
+    <comment>Tooltip of the bar of a linked tab (WP-113); {0} = its table, {1} = the source tab, {2} = the relationship's name</comment>
+  </data>
+  <data name="Link_ToSource" xml:space="preserve">
+    <value>Source tab</value>
+    <comment>Button in the bar of a linked tab (WP-113): shows the tab it follows</comment>
+  </data>
+  <data name="Link_Unlink" xml:space="preserve">
+    <value>Unlink</value>
+    <comment>Button in the bar of a linked tab (WP-113)</comment>
+  </data>
+  <data name="Link_UnlinkTitle" xml:space="preserve">
+    <value>The tab keeps its rows and filters by itself from now on: the conditions of the link become filter rows.</value>
+    <comment>Tooltip of “Unlink” (WP-113)</comment>
+  </data>
+  <data name="Link_NoCondition" xml:space="preserve">
+    <value>A linked tab filters by filter rows only. Unlink it to write a SQL condition.</value>
+    <comment>Tooltip of the greyed SQL condition switch in a linked tab (WP-113)</comment>
+  </data>
+  <data name="FkJump_OpenLinked" xml:space="preserve">
+    <value>Open linked: a tab that follows the focused row here (Shift+click on the jump).</value>
+    <comment>Tooltip of the button beside an FK jump (WP-113)</comment>
+  </data>
+  <data name="FkJump_LinkedHint" xml:space="preserve">
+    <value>Shift+click: a linked tab that follows the focused row.</value>
+    <comment>Tooltip line of an FK jump that can open a linked tab (WP-113)</comment>
+  </data>
+  <data name="Link_NoOwnFilter" xml:space="preserve">
+    <value>No filter of its own – the rows of the link</value>
+    <comment>Filter bar of a linked tab without filter rows (WP-113)</comment>
+  </data>
 </root>

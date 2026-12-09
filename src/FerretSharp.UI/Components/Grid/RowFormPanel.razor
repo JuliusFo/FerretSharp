@@ -369,7 +369,11 @@
     {
         CommitDrafts();
         _incoming.Cancel();
-        Shell.Jump(FkTargets.SummaryOf(Active, click.Jump.Table), click.Jump.Filters, click.KeepOpen);
+        var table = FkTargets.SummaryOf(Active, click.Jump.Table);
+        if (!click.Linked || Shell.OpenLinked(Tab, table, click.Jump) is null) // WP-113
+        {
+            Shell.Jump(table, click.Jump.Filters, click.KeepOpen);
+        }
     }
 
     private void OpenLob(int column)

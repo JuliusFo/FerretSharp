@@ -12,13 +12,21 @@ public sealed class SqlResultSource
 {
     private readonly int[] _resultColumns;
 
-    internal SqlResultSource(TableDetails details, IReadOnlyList<(int Result, int Table)> columns)
+    /// <param name="name">The alias (or table) the query reads it through; null: the table's name.</param>
+    internal SqlResultSource(TableDetails details, IReadOnlyList<(int Result, int Table)> columns, string? name = null)
     {
+        Name = name ?? details.Table.Name;
         Details = details;
         Columns = columns;
         _resultColumns = [.. columns.Select(c => c.Result)];
         Projection = details with { Columns = [.. columns.Select(c => details.Columns[c.Table])] };
     }
+
+    /// <summary>
+    /// The alias (or table) the query reads the source through, as <see cref="SqlResultOrigin.Source"/> names it: a linked tab
+    /// (WP-113) finds its source again by it after the query ran anew.
+    /// </summary>
+    public string Name { get; }
 
     /// <summary>The table's structure (all its columns).</summary>
     public TableDetails Details { get; }
@@ -104,11 +112,22 @@ public sealed class SqlResultSources
                 .ToList();
             if (pairs.Count > 0)
             {
-                sources.Add(new SqlResultSource(details, pairs));
+                sources.Add(new SqlResultSource(details, pairs, group.Key));
             }
         }
 
         return new SqlResultSources(sources);
+    }
+
+    /// <summary>
+    /// The row source a linked tab (WP-113) follows: the one named <paramref name="name"/> if it still shows the link's
+    /// columns, else the first of the link's table that does (the query was changed and run anew); null if none does.
+    /// </summary>
+    public SqlResultSource? SourceFor(FkLink link, string? name)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        var fitting = Sources.Where(s => s.Table.Ref == link.RowTable && s.Shows(link.RowColumns)).ToList();
+        return fitting.FirstOrDefault(s => s.Name == name) ?? fitting.FirstOrDefault();
     }
 
     /// <summary>

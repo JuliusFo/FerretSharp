@@ -101,6 +101,15 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   (<kbd>Alt</kbd>+<kbd>Enter</kbd>). The same for the results of the SQL editor and the LINQ console.
 - **Audit tables read like their base table**: its relationships, C# names and enums, the cells a version changed
   against the one before tinted, inserted and deleted rows marked.
+- **Linked tabs follow the row you are on**: open a foreign-key jump *linked* (the footprints beside the jump, or
+  <kbd>Shift</kbd>+click; from one row, not from a selection) and the new tab keeps the relationship instead of fixed values – move through the cars and it
+  shows the manufacturer of the car with the focus, move through the manufacturers and it shows their cars. It works
+  from table tabs and from the results of the SQL editor and the LINQ console, in both directions and for every kind of
+  relationship (declared, manual, by convention, from the C# model); a linked tab can be the source of the next one. A bar
+  in the tab says which tab it follows and the row's condition; your own filter rows narrow it further. It stays where it
+  is – and says why – on a new row, a key typed but not written, a key that is NULL, or while it has pending changes of
+  its own. *Unlink* (or closing the source) keeps the rows as ordinary filter rows. Saved with the workspace; a link along
+  the C# model waits after a restart until the model is loaded.
 
 <table>
   <tr>

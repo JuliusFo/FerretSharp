@@ -95,7 +95,7 @@
                     </div>
                     @foreach (var jump in jumps)
                     {
-                        <FkJumpItem Jump="jump" Count="Incoming.Counts.Of(jump)" OnJump="OnJump" OnEnter="j => Fire(() => Incoming.HoverAsync(j))" OnLeave="Incoming.Counts.Leave" />
+                        <FkJumpItem Jump="jump" Count="Incoming.Counts.Of(jump)" Linkable="true" OnJump="OnJump" OnEnter="j => Fire(() => Incoming.HoverAsync(j))" OnLeave="Incoming.Counts.Leave" />
                     }
                 }
             </div>

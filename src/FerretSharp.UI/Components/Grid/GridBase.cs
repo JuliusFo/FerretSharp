@@ -43,9 +43,38 @@ public abstract class GridBase : FerretComponent
 
     public event Action? SelectionChanged;
 
-    protected void RaiseFocusChanged() => FocusChanged?.Invoke();
+    protected void RaiseFocusChanged()
+    {
+        ReportFocus(moved: true);
+        FocusChanged?.Invoke();
+    }
 
-    protected void RaiseRowsChanged() => RowsChanged?.Invoke();
+    protected void RaiseRowsChanged()
+    {
+        ReportFocus(moved: false);
+        RowsChanged?.Invoke();
+    }
+
+    /// <summary>The tab whose linked tabs (WP-113) follow this grid's focused row; null if none does.</summary>
+    protected abstract RowFocus? FocusTarget { get; }
+
+    /// <summary>The focused row as linked tabs follow it; null if there is none or its block is not loaded.</summary>
+    protected abstract FocusedRow? FocusedRowNow();
+
+    /// <summary>
+    /// Tells the linked tabs (WP-113) the focused row: when the focus moved, and when the rows changed (reloaded, written,
+    /// the result's sources arrived) – then only if this grid reported last, a second result of the tab does not take over.
+    /// </summary>
+    protected void ReportFocus(bool moved)
+    {
+        if (FocusTarget is { } target && Focused is not null)
+        {
+            target.Move(FocusedRowNow(), this, moved);
+        }
+    }
+
+    /// <summary>In the dispose: the tab's focus no longer holds this grid with its rows (review WP-113).</summary>
+    protected void ForgetFocus() => FocusTarget?.Forget(this);
 
     /// <summary>The cell grid.js reports as focused; <paramref name="rowIndex"/> is −1 for a new row of a table.</summary>
     protected virtual GridCell? FocusedCell(int rowIndex, string? newId, int? column) => new(rowIndex, newId, column);
@@ -55,7 +84,7 @@ public abstract class GridBase : FerretComponent
     public void OnFocused(int rowIndex, string? newId, string? colId) => Guard(() =>
     {
         Focused = FocusedCell(rowIndex, newId, colId is not null && colId.StartsWith('c') ? GridColumn.IndexOf(colId) : null);
-        FocusChanged?.Invoke();
+        RaiseFocusChanged();
     });
 
     /// <summary>

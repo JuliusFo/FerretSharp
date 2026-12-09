@@ -1889,4 +1889,8 @@
     <value>Open the Columns view with the changes for the C# project</value>
     <comment>Tooltip of a table link in the notice</comment>
   </data>
+  <data name="TabBar_LinkedTitle" xml:space="preserve">
+    <value>Linked tab: follows the focused row in {0}.</value>
+    <comment>Tooltip line of a linked tab in the tab bar (WP-113); {0} = the source tab's name</comment>
+  </data>
 </root>

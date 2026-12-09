@@ -191,6 +191,13 @@ internal static class Icons
     public static readonly MarkupString TimeTravel = Svg(
         """<path d="M12 6a2 2 0 0 0-3.414-1.414l-6 6a2 2 0 0 0 0 2.828l6 6A2 2 0 0 0 12 18z"/><path d="M22 6a2 2 0 0 0-3.414-1.414l-6 6a2 2 0 0 0 0 2.828l6 6A2 2 0 0 0 22 18z"/>""");
 
+    /// <summary>
+    /// Lucide <c>footprints</c>: a linked tab that follows the focused row of another tab (WP-113) – its mark in the tab bar,
+    /// its bar, and "Open linked" beside an FK jump.
+    /// </summary>
+    public static readonly MarkupString LinkedTab = Svg(
+        """<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z"/><path d="M16 17h4"/><path d="M4 13h4"/>""");
+
     /// <summary>Lucide <c>git-compare</c>: compare the selected rows (WP-61).</summary>
     public static readonly MarkupString CompareRows = Svg(
         """<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/>""");

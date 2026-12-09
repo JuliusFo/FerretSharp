@@ -260,26 +260,7 @@ Feedback eines Kollegen bei der Vorstellung des Tools (2026-12-09): Beim FK-Spru
 Abhängigkeiten: WP-114 und WP-115 brauchen WP-113. WP-115 braucht zusätzlich WP-112. WP-114 überschneidet sich mit WP-93 („Referenziert von“ im Formular), deshalb beim Start des späteren Pakets abgleichen.
 
 ### WP-113 Verknüpfter Tab: folgt der Haupttabelle
-Branch `wp/113-linked-tab`. Größe: klein bis mittel (Schätzung von Claude). Die Grundlage der beiden folgenden Pakete. Allein löst das Paket schon das gemeldete Problem: Statt eines Tabs je Datensatz gibt es einen Tab, der beim Öffnen den passenden Datensatz zeigt.
-
-**Entschieden (Nutzer, 2026-12-09):**
-- Der verknüpfte Tab folgt der **Zeile mit dem Fokus** in der Haupttabelle, wie das Formular im Dock.
-
-Vorschlag (nicht bestätigt):
-- **Zustand:** `TableTab` hält neben `Origin` eine Verknüpfung aus Quell-Tab, FK und Richtung. Beide Richtungen sind möglich: ausgehend (AUTO → sein HERSTELLER) und eingehend (HERSTELLER → seine AUTOs). Die Filterwerte baut `FkNavigation` wie beim Sprung, mehrspaltige FKs und alle FK-Quellen (`Declared`, `Manual`, `Convention`, `ClrModel`) eingeschlossen.
-- **Einstieg:** „Verknüpft öffnen“ neben dem FK-Sprung in Zellmenü, Formular und `FkJumpLists`. Ein Vorschau-Tab (WP-90) wird nie verknüpft.
-- **Filter:** Die Bedingung der Verknüpfung steht als eigener, gekennzeichneter Chip („folgt AUTO“) und ist nicht von Hand änderbar. Eigene Filterzeilen des Nutzers kommen per UND dazu. Das Filtermodell bleibt unverändert: Die Verknüpfung erzeugt gewöhnliche `FilterCondition`s, LINQ- und SQL-Ansicht zeigen die aktuellen Werte.
-- **Nachladen:** Der Quell-Tab meldet einen Fokuswechsel über `Grid.FocusChanged` (wie `RowFormPanel`/`FormCursor`). Neu geladen wird erst nach kurzer Ruhe (Vorschlag: 300 ms) und nur, wenn der verknüpfte Tab sichtbar ist. Sonst merkt er sich den neuen Stand und lädt beim Anzeigen. Gelesen wird über `GridBridge.ReloadAsync`, das ein überholtes Laden verwirft – schnelles Durchklicken staut sich nicht auf der Session.
-- **Stehen bleiben** (mit Hinweis im Tab) statt neu zu filtern:
-  - wenn der verknüpfte Tab ausstehende Änderungen hat oder eine Zelle bearbeitet wird,
-  - wenn die Fokus-Zeile neu ist oder ihr FK-Wert aussteht (`FkNavigation.FilterValue` liefert dann nichts, Regel aus `ui-grid.md`).
-- **Lösen:** „Verknüpfung lösen“ macht den Tab zu einem gewöhnlichen Tab mit dem letzten Filter. Dasselbe passiert, wenn der Quell-Tab geschlossen wird.
-- **Ketten** (AUTO → HERSTELLER → LAND) entstehen von selbst, wenn ein verknüpfter Tab Quelle eines weiteren ist.
-- **Speichern:** Die Verknüpfung wird mit dem Workspace gespeichert, wie `OriginTab` (Index des Quell-Tabs, FK, Richtung). Fehlt der FK nach dem Neuladen des Schemas, öffnet der Tab gelöst.
-- **Kennzeichnung:** ein Symbol am Tab in der Tab-Leiste, der Tooltip nennt den Quell-Tab.
-- Offen:
-  - Folgt ein verknüpfter Tab auch einem SQL- oder LINQ-Ergebnis mit bekannter Herkunft (`SqlResultOrigins`)? Vorschlag: zunächst nur Tabellen-Tabs.
-  - Zeitreise (`TimeTravel`): Übernimmt der verknüpfte Tab die SCN des Quell-Tabs wie heute der Sprung? Vorschlag: ja, und bei einer Änderung dort folgt er.
+Gebaut (Branch `wp/113-linked-tab`), Entscheidungen und offene Vorschläge: `docs/work-packages/wp-113-linked-tab.md`. Für WP-114/WP-115 wichtig: Quelle und verknüpfter Tab sind heute nie zugleich zu sehen, deshalb liest ein verknüpfter Tab erst beim Anzeigen – ein Detailbereich oder Satellit braucht das Lesen bei sichtbarem Ziel (mit Verzögerung, wie geplant).
 
 ### WP-114 Detailbereich im Tabellen-Tab
 Branch `wp/114-detail-pane`. Größe: mittel (Schätzung von Claude). Braucht WP-113. Zeigt die verknüpfte Tabelle im selben Tab neben der Haupttabelle, sodass man links klickt und daneben die Details sieht.

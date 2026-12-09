@@ -2513,6 +2513,23 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .tab-footer .time-travel { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; }
 .tab-footer .time-travel svg { width: 13px; height: 13px; }
 .filter-pill.time-travel { font-family: var(--mono); }
+
+/* WP-113: the bar of a linked tab, and its mark in the tab bar. */
+.link-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border);
+    color: var(--accent); background: var(--accent-weak); }
+.link-bar svg { width: 15px; height: 15px; flex: none; }
+.link-bar .link-filters { color: var(--text); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.link-bar .link-hold { color: var(--warn-text); }
+.link-bar .spacer { flex: 1; }
+.tab .tab-linked { display: inline-flex; color: var(--accent); }
+.tab .tab-linked svg { width: 12px; height: 12px; }
+.ctx-jump-row { display: flex; align-items: stretch; }
+.ctx-jump-row > .ctx-jump { flex: 1; min-width: 0; }
+.ctx-jump-row > .ctx-link, .ff-link { flex: none; color: var(--muted); }
+.ctx-jump-row > .ctx-link:hover, .ff-link:hover { color: var(--accent); }
+.ctx-link svg, .ff-link svg { width: 14px; height: 14px; }
+.ff-jump-row { display: flex; align-items: center; gap: 2px; }
+.ff-link { padding: 1px 3px; }
 .time-point { display: flex; flex-direction: column; gap: 10px; }
 .time-point .field { width: 240px; }
 .time-point .hint.warn { color: var(--warn-text); }

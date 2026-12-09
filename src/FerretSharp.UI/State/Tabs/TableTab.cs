@@ -300,10 +300,13 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public bool ConditionApplied => ReadFilter.IsSql;
 
-    /// <summary>What the grid reads: the applied condition (an empty one: every row), or else the applied filter rows.</summary>
+    /// <summary>
+    /// What the grid reads: the applied condition (an empty one: every row), or else the applied filter rows – in a linked
+    /// tab (WP-113) followed by the link's conditions.
+    /// </summary>
     public RowFilter ReadFilter => SqlCondition?.Applied switch
     {
-        null => RowFilter.Of(AppliedFilters),
+        null => RowFilter.Of(ShownFilters),
         { } sql when sql.Trim().Length == 0 => RowFilter.None,
         { } sql => RowFilter.Where(sql),
     };
@@ -315,7 +318,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public void StartCondition(string origin)
     {
         ArgumentNullException.ThrowIfNull(origin);
-        if (TimeTravel is null)
+        if (TimeTravel is null && Link is null) // a linked tab filters by its rows (RowFilter is rows or SQL, WP-113)
         {
             SqlCondition = new SqlConditionState(origin, Origin: origin);
             ConditionError = null;
@@ -366,8 +369,103 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         }
 
         var edited = EditedFilters();
-        return RowFilter.Of(QueryBuilder.Validate(table, edited).Count == 0 ? edited : AppliedFilters);
+        return RowFilter.Of(WithLink(QueryBuilder.Validate(table, edited).Count == 0 ? edited : AppliedFilters));
     }
+
+    /// <summary>The filter rows the grid shows, followed by the conditions of the link (WP-113) in a linked tab.</summary>
+    public IReadOnlyList<FilterCondition> ShownFilters => WithLink(AppliedFilters);
+
+    /// <summary><paramref name="filters"/> followed by the link's conditions – after them, so a row's index stays that of its error.</summary>
+    public IReadOnlyList<FilterCondition> WithLink(IReadOnlyList<FilterCondition> filters) =>
+        Link is { Filters.Count: > 0 } link ? [.. filters, .. link.Filters] : filters;
+
+    /// <summary>
+    /// The relationship the tab follows (WP-113): its rows are those of the focused row in the source tab. Null for a tab that
+    /// filters by itself. Not saved here – <see cref="ToState"/> writes it with the source's index.
+    /// </summary>
+    public TabLink? Link { get; private set; }
+
+    /// <summary>The link's conditions or hold changed, or the link ended: the tab's view shows it and reads anew once shown.</summary>
+    public event Action? LinkChanged;
+
+    /// <summary>
+    /// Makes the tab follow <paramref name="link"/>. A linked tab is never a preview and has no SQL condition (a filter is
+    /// rows or SQL, <see cref="RowFilter"/>).
+    /// </summary>
+    public void LinkTo(TabLink link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        Detach();
+        Link = link;
+        SqlCondition = null;
+        ConditionError = null;
+        _preview = null;
+        link.Source.Focus.Moved += FollowLink;
+        link.Source.Focus.Ended += Unlink;
+    }
+
+    /// <summary>Follows the source's focused row now (it moved, or the tab's own pending changes are gone); reports a change.</summary>
+    public void FollowLink()
+    {
+        if (Link is not { } link)
+        {
+            return;
+        }
+
+        var shown = link.Filters;
+        if (link.Follow(link.Source.Focus.Row, Changes is { PendingCount: > 0 }))
+        {
+            RowsStale |= !ReferenceEquals(shown, link.Filters);
+            LinkChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// The rows the grid shows are no longer those of <see cref="ReadFilter"/> (a linked tab followed its source while hidden):
+    /// the view reads anew once the tab is shown. Not saved – a restored tab reads anyway.
+    /// </summary>
+    public bool RowsStale { get; set; }
+
+    /// <summary>
+    /// "Unlink", and the source leaving its workspace: the tab filters by itself from now on, the link's last conditions are
+    /// its own filter rows – it shows the same rows, nothing is read.
+    /// </summary>
+    public void Unlink()
+    {
+        if (Link is not { } link)
+        {
+            return;
+        }
+
+        Detach();
+        KeepFilters(link.Filters);
+        LinkChanged?.Invoke();
+    }
+
+    /// <summary>Conditions of a link that ends or cannot come back become filter rows of the tab, after its own (edited and applied).</summary>
+    public void KeepFilters(IReadOnlyList<FilterCondition> filters)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+        if (filters.Count > 0)
+        {
+            var edited = EditedFilters();
+            AppliedFilters = [.. AppliedFilters, .. filters];
+            SetFilterRows([.. edited, .. filters]);
+        }
+    }
+
+    private void Detach()
+    {
+        if (Link is { } link)
+        {
+            link.Source.Focus.Moved -= FollowLink;
+            link.Source.Focus.Ended -= Unlink;
+            Link = null;
+        }
+    }
+
+    /// <summary>A closed linked tab stops following its source.</summary>
+    public override void StopWork() => Detach();
 
     /// <summary>Back to the filter bar: its rows and the filters they applied show again.</summary>
     public void EndCondition()
@@ -379,7 +477,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// <summary>The SQL mode of another tab (a duplicate) or of a saved one; ignored in a time travel tab.</summary>
     public void UseCondition(SqlConditionState? condition)
     {
-        SqlCondition = TimeTravel is null ? condition : null;
+        SqlCondition = TimeTravel is null && Link is null ? condition : null;
         ConditionError = null;
     }
 
@@ -482,7 +580,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// <summary>Filters the grid shows: the active filter rows, or one for an applied SQL condition.</summary>
     public int ActiveFilterCount => SqlCondition?.Applied is { } sql
         ? (sql.Trim().Length == 0 ? 0 : 1)
-        : Core.Query.FilterGroups.Active(AppliedFilters).Count();
+        : Core.Query.FilterGroups.Active(ShownFilters).Count();
 
     /// <summary>The tab this one was opened from by an FK jump ("Back"); it may have been closed since.</summary>
     public TableTab? Origin { get; set; }
@@ -773,7 +871,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
             yield break;
         }
 
-        var filters = AppliedFilters;
+        var filters = ShownFilters;
         foreach (var term in Core.Query.FilterGroups.Terms(filters))
         {
             var texts = term.Indexes.Select(i => Text(filters[i])).ToList();
@@ -789,19 +887,27 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         string Text(FilterCondition f) => FilterText.Row(f, presentation);
     }
 
-    /// <param name="workspaceTabs">The tabs of the workspace in order, to save the origin as an index.</param>
-    public override TabState ToState(IReadOnlyList<WorkspaceTab> workspaceTabs) => new(
-        Table.Ref, Mode, EditedFilters(), AppliedFilters, Sorts, FirstVisibleRow)
+    /// <param name="workspaceTabs">The tabs of the workspace in order, to save the origin and a link's source as an index.</param>
+    public override TabState ToState(IReadOnlyList<WorkspaceTab> workspaceTabs)
     {
-        PinnedColumns = PinnedColumns,
-        Preset = Preset,
-        OriginTab = OpenOrigin(workspaceTabs) is { } origin ? IndexOf(workspaceTabs, origin) : null,
-        Form = FormTabs.Save(this),
-        Design = Design,
-        PathTarget = PathTarget,
-        TimeTravel = TimeTravel,
-        SqlCondition = SqlCondition,
-    };
+        // A link whose source is not among the tabs (cannot happen: leaving ends it) is saved as the filter rows it gives.
+        var source = Link is { } link ? IndexOf(workspaceTabs, link.Source) : -1;
+        var (edited, applied) = Link is not null && source < 0 ? (WithLink(EditedFilters()), ShownFilters) : (EditedFilters(), AppliedFilters);
+        return new TabState(Table.Ref, Mode, edited, applied, Sorts, FirstVisibleRow)
+        {
+            Link = Link is { } kept && source >= 0
+                ? new TabLinkState(source, kept.Relation.ForeignKey, kept.Relation.Direction, kept.Filters, kept.ResultSource)
+                : null,
+            PinnedColumns = PinnedColumns,
+            Preset = Preset,
+            OriginTab = OpenOrigin(workspaceTabs) is { } origin ? IndexOf(workspaceTabs, origin) : null,
+            Form = FormTabs.Save(this),
+            Design = Design,
+            PathTarget = PathTarget,
+            TimeTravel = TimeTravel,
+            SqlCondition = SqlCondition,
+        };
+    }
 
     private static int IndexOf(IReadOnlyList<WorkspaceTab> tabs, WorkspaceTab tab)
     {
