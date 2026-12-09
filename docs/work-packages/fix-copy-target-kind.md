@@ -11,3 +11,9 @@ Aus dem Backlog, Abschnitt „Bekannte Fehler und Lücken“ (Review WP-103, vor
 ## Tests
 - Kein neuer Test (nichts ändert sich im Verhalten); `SubgraphCopyTests` baut sein Ziel ohne `Kind`. `dotnet build -warnaserror` und Unit-Tests grün.
 - Kein CHANGELOG-Eintrag: nicht sichtbar.
+
+## Nachtrag: Code-Review (2026-12-10)
+Unabhängiger Reviewer; am Code kein Befund (`Kind` wurde nirgends gelesen, keine Invariante hing daran). Entscheidung des Nutzers: alle Punkte beheben.
+- **K1 – behoben:** Testzahlen im Protokoll gestrichen, Branch in der Überschrift.
+- **K2 – behoben:** Der Schutz beim Kopieren folgt `ReadOnly` (Vorgabe für Produktion), nicht `IsProduction` – Protokoll und Indexzeile sagten „Prod-Schutz über `CanWrite`“.
+- **Zweiter Durchgang** (derselbe Reviewer): beide Fixes decken ihren Befund, nichts Neues.
