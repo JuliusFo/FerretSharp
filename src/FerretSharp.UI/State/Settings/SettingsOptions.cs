@@ -37,6 +37,10 @@ public static class SettingsOptions
     /// <summary>Every view of a table tab, as its view switch shows them ("Usage" falls back to the data without a C# project).</summary>
     public static IReadOnlyList<(TabMode Mode, string Label)> OpenViews => TabModeLabels.All;
 
+    /// <summary>Where "Open linked" opens a relationship (WP-114).</summary>
+    public static IReadOnlyList<(LinkTarget Target, string Label)> LinkTargets =>
+        [(LinkTarget.DetailPane, SettingsViewText.Settings_LinkOpensDetail), (LinkTarget.Tab, SettingsViewText.Settings_LinkOpensTab)];
+
     public static IReadOnlyList<(RowLoadMode Mode, string Label)> LoadRows =>
         [(RowLoadMode.Immediately, SettingsViewText.Settings_LoadRowsImmediately), (RowLoadMode.OnRequest, SettingsViewText.Settings_LoadRowsOnRequest)];
 

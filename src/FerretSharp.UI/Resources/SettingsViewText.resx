@@ -676,4 +676,20 @@
   <data name="Settings_SinceLastVisitHint" xml:space="preserve">
     <value>After connecting, the structure of the schema (tables, views, columns, constraints, indexes, PL/SQL) is read in the background on a session of its own and compared with what you saw last. If something changed, the status bar shows how many changes there are; they count until you look at them. With a C# model, new entries of the model report count too.</value>
   </data>
+  <data name="Settings_LinkOpens" xml:space="preserve">
+    <value>Open linked in</value>
+    <comment>Setting (WP-114)</comment>
+  </data>
+  <data name="Settings_LinkOpensHint" xml:space="preserve">
+    <value>Where the footprints beside an FK jump and Shift+click open the relationship in a table tab: in the read-only detail pane under the grid, or as a linked tab beside it. From a SQL or LINQ result they always open a tab.</value>
+    <comment>Hint of the setting (WP-114)</comment>
+  </data>
+  <data name="Settings_LinkOpensDetail" xml:space="preserve">
+    <value>Detail pane</value>
+    <comment>Option of the setting (WP-114)</comment>
+  </data>
+  <data name="Settings_LinkOpensTab" xml:space="preserve">
+    <value>New tab</value>
+    <comment>Option of the setting (WP-114)</comment>
+  </data>
 </root>

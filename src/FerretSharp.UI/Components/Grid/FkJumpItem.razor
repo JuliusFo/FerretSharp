@@ -7,10 +7,10 @@
 
 @if (CanLink)
 {
-    @* WP-113: "Open linked" beside the jump – a tab that follows the focused row. *@
+    @* WP-113: "Open linked" beside the jump – a tab that follows the focused row, or the tab's detail pane (WP-114). *@
     <div class="ctx-jump-row">
         @Item
-        <button type="button" class="icon-btn ghost ctx-link" title="@GridText.FkJump_OpenLinked"
+        <button type="button" class="icon-btn ghost ctx-link" title="@(ToDetail ? GridText.FkJump_OpenInDetail : GridText.FkJump_OpenLinked)"
                 @onclick="() => OnJump.InvokeAsync(new FkJumpClick(Jump, KeepOpen: true, Linked: true))">@Icons.LinkedTab</button>
     </div>
 }
@@ -106,7 +106,11 @@ else
 
     private bool CanLink => Linkable && ShellState.CanLink(Jump);
 
+    /// <summary>"Open linked" opens the tab's detail pane (WP-114, <see cref="ShellState.LinksToDetail"/>), not a linked tab.</summary>
+    [Parameter]
+    public bool ToDetail { get; set; }
+
     private string Tooltip =>
         (OneLine && Jump.IsAvailable ? Jump.Condition + Environment.NewLine + FkTargets.Tooltip(Jump) : FkTargets.Tooltip(Jump))
-        + (CanLink ? Environment.NewLine + GridText.FkJump_LinkedHint : "");
+        + (CanLink ? Environment.NewLine + (ToDetail ? GridText.FkJump_DetailHint : GridText.FkJump_LinkedHint) : "");
 }

@@ -80,7 +80,8 @@ Branch `wp/93-record-file`. Backlog „Grid, Filter, Formular, Editieren“ (Dat
 - Unter den Feldern des Formulars Abschnitte „Verweist auf“ (Eltern mit Anzeigenamen, optional eine zweite Zeile mit deren Anzeigespalten) und „Referenziert von“ (je Kindtabelle die Anzahl, aufklappbar zu einer kleinen Liste, „Als Tab öffnen“ mit Filter).
 - Entschieden (Nutzer, 2026-11-19): Mockup passt.
 - Vorschlag (nicht bestätigt): zugeklappt als Standard; Zahlen wie heute über `FkCounts`; eine Liste liest erst beim Aufklappen, höchstens 10 Zeilen, Werte über die Präsentationsschicht; Audit-Tabellen (WP-63) gekennzeichnet; Quellen wie bei der FK-Navigation (auch `ClrModel`).
-- Offen: auch im Formular von SQL-Ergebnis und LINQ-Konsole (Herkunft der Spalten, WP-48); welche Spalten die kleine Liste zeigt (Vorschlag: PK, Anzeigespalten, dann die ersten weiteren).
+- Entschieden (Nutzer, 2026-12-09, beim Start von WP-114): Die aufklappbare Liste unter „Referenziert von“ entfällt; stattdessen „Im Detailbereich zeigen“ (WP-114, `ShellState.OpenLinkedWhereSet` bzw. `DetailPane.Show`), Zahlen und „Als Tab öffnen“ bleiben. Damit fallen auch die Vorschläge zur Liste (erst beim Aufklappen lesen, höchstens 10 Zeilen, welche Spalten) weg.
+- Offen: auch im Formular von SQL-Ergebnis und LINQ-Konsole (Herkunft der Spalten, WP-48) – dort ohne Detailbereich, also nur Zahlen und „Als Tab öffnen“.
 
 ## Weitere Pakete
 
@@ -257,27 +258,13 @@ Vorschlag (nicht bestätigt):
 ## Folgen statt springen: verknüpfte Tabs (2026-12-09)
 Feedback eines Kollegen bei der Vorstellung des Tools (2026-12-09): Beim FK-Sprung (z. B. AUTO → HERSTELLER) braucht man für jeden Datensatz der Haupttabelle einen neuen Tab, weil der Sprung feste Werte in den Filter schreibt. Gewünscht ist ein Tab, der die **Beziehung** hält und der Auswahl in der Haupttabelle folgt. Claude hat die Idee am 2026-12-09 gegen WP-112, das Dock und den FK-Sprung geprüft. Der Nutzer hat drei Stufen als Pakete eintragen lassen. Damit ist auch die Idee „Master-Detail im Tabellen-Tab“ aus der UX-Ideensammlung vom 2026-12-06 eingeplant.
 
-Abhängigkeiten: WP-114 und WP-115 brauchen WP-113. WP-115 braucht zusätzlich WP-112. WP-114 überschneidet sich mit WP-93 („Referenziert von“ im Formular), deshalb beim Start des späteren Pakets abgleichen.
+Abhängigkeiten: WP-114 und WP-115 brauchen WP-113. WP-115 braucht zusätzlich WP-112. WP-114 überschneidet sich mit WP-93 („Referenziert von“ im Formular); abgeglichen beim Start von WP-114, Entscheidung unter WP-93.
 
 ### WP-113 Verknüpfter Tab: folgt der Haupttabelle
 Gebaut (Branch `wp/113-linked-tab`), Entscheidungen und offene Vorschläge: `docs/work-packages/wp-113-linked-tab.md`. Für WP-114/WP-115 wichtig: Quelle und verknüpfter Tab sind heute nie zugleich zu sehen, deshalb liest ein verknüpfter Tab erst beim Anzeigen – ein Detailbereich oder Satellit braucht das Lesen bei sichtbarem Ziel (mit Verzögerung, wie geplant).
 
 ### WP-114 Detailbereich im Tabellen-Tab
-Branch `wp/114-detail-pane`. Größe: mittel (Schätzung von Claude). Braucht WP-113. Zeigt die verknüpfte Tabelle im selben Tab neben der Haupttabelle, sodass man links klickt und daneben die Details sieht.
-
-**Entschieden (Nutzer, 2026-12-09):**
-- Per Option, nicht immer da.
-- Der Detailbereich ist **nur lesend**. Wer dort bearbeiten will, öffnet ihn als verknüpften Tab (WP-113).
-
-Vorschlag (nicht bestätigt):
-- **Ort:** ein Split unter dem Grid des Tabs (Höhe ziehbar, je Tab gespeichert), nicht im Dock – das Dock ist für ein zweites Grid zu schmal.
-- **Inhalt:** ein zweites Grid mit derselben Verknüpfung wie WP-113 (FK und Richtung wählbar über eine Auswahl im Kopf des Bereichs, alle FKs der Tabelle in beide Richtungen). Sortieren, Spaltenbreiten und Kopieren gehen, Bearbeiten, Füllen, Einfügen und Löschen nicht.
-- **„Als Tab öffnen“** im Kopf: macht daraus einen verknüpften Tab (WP-113) mit derselben Verknüpfung.
-- **Weil nur lesend,** entfallen die schweren Fragen eines zweiten Grids im Tab: ausstehende Änderungen, Undo, Rückfrage beim Schließen. Offen bleibt, welches Grid Ctrl+C und die Tastenkürzel bekommt (Vorschlag: das mit dem Fokus) und dass Formular und Inspektor im Dock beim Haupt-Grid bleiben.
-- **Lesen** wie in WP-113: verzögert, nur wenn der Bereich offen ist, über den Leseweg des Workspaces.
-- Offen:
-  - Darf ein Tab mehrere Detailbereiche haben (z. B. HERSTELLER und VERKÄUFE eines AUTOs)? Vorschlag: zunächst einen, mit Wechsel über die Auswahl im Kopf.
-  - Abgleich mit WP-93: Braucht die aufklappbare Liste unter „Referenziert von“ es noch, wenn es den Detailbereich gibt?
+Gebaut (Branch `wp/114-detail-pane`), Entscheidungen und offene Vorschläge: `docs/work-packages/wp-114-detail-pane.md`, ADR 0063. Für WP-115 wichtig: Der Detailbereich liest verzögert (`FollowDelay`, 300 ms nach dem letzten Fokuswechsel) und nur, solange er zu sehen ist – dasselbe passt für den Satelliten.
 
 ### WP-115 Satellit-Fenster für einen Tab
 Branch `wp/115-satellite-window`. Größe: mittel (Schätzung von Claude). Braucht WP-112 (`IWindowService`, Zustand je Fenster) und WP-113.

@@ -2285,4 +2285,10 @@
   <data name="Rollout_Run" xml:space="preserve">
     <value>Ausführen …</value>
   </data>
+  <data name="Tab_Detail" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="Tab_DetailTitle" xml:space="preserve">
+    <value>Zeilen einer verbundenen Tabelle unter dem Grid zeigen, sie folgen der Zeile mit dem Fokus (nur lesend)</value>
+  </data>
 </root>

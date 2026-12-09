@@ -570,4 +570,16 @@
   <data name="Settings_SinceLastVisitHint" xml:space="preserve">
     <value>Nach dem Verbinden wird die Struktur des Schemas (Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL) im Hintergrund über eine eigene Session gelesen und mit dem verglichen, was du zuletzt gesehen hast. Hat sich etwas geändert, zeigt die Statusleiste, wie viele Änderungen es sind; sie zählen, bis du sie ansiehst. Mit C#-Modell zählen auch neue Einträge im Modellbericht.</value>
   </data>
+  <data name="Settings_LinkOpens" xml:space="preserve">
+    <value>Verknüpft öffnen in</value>
+  </data>
+  <data name="Settings_LinkOpensHint" xml:space="preserve">
+    <value>Wo die Fußspuren neben einem FK-Sprung und Shift+Klick die Beziehung in einem Tabellen-Tab öffnen: im nur lesenden Detailbereich unter dem Grid oder als verknüpften Tab daneben. Aus einem SQL- oder LINQ-Ergebnis öffnen sie immer einen Tab.</value>
+  </data>
+  <data name="Settings_LinkOpensDetail" xml:space="preserve">
+    <value>Detailbereich</value>
+  </data>
+  <data name="Settings_LinkOpensTab" xml:space="preserve">
+    <value>Neuem Tab</value>
+  </data>
 </root>

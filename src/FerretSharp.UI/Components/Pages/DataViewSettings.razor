@@ -19,6 +19,9 @@
     @* WP-90: FK jumps open preview tabs that the next jump out of them replaces. *@
     <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.PreviewTabs" Options="SettingsOptions.OnOff"
                     Value="Settings.Current.PreviewTabs" OnChange="on => UpdateAsync(s => s with { PreviewTabs = on })" />
+    @* WP-114: "Open linked" in a table tab opens its detail pane or a linked tab (WP-113). *@
+    <SettingsChoice TValue="LinkTarget" Filter="Filter" Key="SettingKey.LinkOpens" Options="SettingsOptions.LinkTargets"
+                    Value="Settings.Current.LinkOpens" OnChange="target => UpdateAsync(s => s with { LinkOpens = target })" />
     <SettingsChoice TValue="FilterStart" Filter="Filter" Key="SettingKey.FilterStart" Options="SettingsOptions.FilterStarts"
                     Value="Settings.Current.FilterStart" OnChange="start => UpdateAsync(s => s with { FilterStart = start })" />
     <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.HeaderTypes" Options="SettingsOptions.OnOff"
