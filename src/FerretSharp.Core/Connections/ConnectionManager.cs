@@ -159,7 +159,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         Changed?.Invoke();
     }
 
-    /// <summary>Adds or replaces the profile. <paramref name="newPassword"/> null keeps the stored password.</summary>
+    /// <summary>
+    /// Adds or replaces the profile. <paramref name="newPassword"/> null keeps the stored password. A saved profile keeps its
+    /// stored <see cref="ConnectionProfile.CodeSolution"/>: only <see cref="SetCodeSolutionAsync"/> changes it, and a copy read
+    /// before that (the connection dialog) would set it back.
+    /// </summary>
     public async Task SaveAsync(ConnectionProfile profile, string? newPassword, CancellationToken cancellationToken)
     {
         var errors = ConnectionProfileValidator.Validate(profile);
@@ -168,7 +172,13 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             throw new ArgumentException(string.Join(" ", errors.Values), nameof(profile));
         }
 
-        await WriteAsync(() => SaveCoreAsync(profile, newPassword, cancellationToken), cancellationToken);
+        // The stored solution as it is when this write's turn comes, not as the caller read it.
+        await WriteAsync(
+            () => SaveCoreAsync(
+                _profiles.FirstOrDefault(p => p.Id == profile.Id) is { } stored ? profile with { CodeSolution = stored.CodeSolution } : profile,
+                newPassword,
+                cancellationToken),
+            cancellationToken);
         Changed?.Invoke();
     }
 

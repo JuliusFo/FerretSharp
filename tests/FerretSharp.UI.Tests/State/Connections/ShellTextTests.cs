@@ -39,6 +39,16 @@ public sealed class ShellTextTests
         Assert.Equal(profile, edited);
     }
 
+    /// <summary>The form dropped the solution chosen for the code usage: every save in the dialog cleared it.</summary>
+    [Fact]
+    public void Editing_or_copying_a_connection_keeps_its_chosen_solution()
+    {
+        var profile = TestApp.Profile("ERP") with { CodeSolution = @"C:\Repos\Erp\Erp.slnx" };
+
+        Assert.Equal(profile, ConnectionForm.FromProfile(profile).ToProfile().Profile);
+        Assert.Equal(profile.CodeSolution, ConnectionForm.Duplicate(profile).ToProfile().Profile.CodeSolution);
+    }
+
     [Fact]
     public void The_app_environment_is_edited_and_trimmed()
     {

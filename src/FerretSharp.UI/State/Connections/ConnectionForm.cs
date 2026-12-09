@@ -115,6 +115,9 @@ public sealed class ConnectionForm
     /// <summary>Not edited in the dialog, only kept (WP-23: set when the designer saves a script).</summary>
     public string? ScriptFolder { get; set; }
 
+    /// <summary>The solution the code index reads (WP-40): not edited here, only carried along – to a copy too.</summary>
+    public string? CodeSolution { get; private set; }
+
     /// <summary>Once the user toggled read-only, changing the kind no longer overrides it.</summary>
     public bool ReadOnlyTouched { get; private set; }
 
@@ -174,6 +177,7 @@ public sealed class ConnectionForm
             ClrConfiguration = profile.ClrProject?.Configuration ?? "Debug",
             ClrContextType = profile.ClrProject?.ContextType ?? "",
             ScriptFolder = profile.ScriptFolder,
+            CodeSolution = profile.CodeSolution,
             AppEnvironment = profile.AppEnvironment ?? "",
             AuditTemplatePath = profile.AuditTemplatePath ?? "",
             AgentAccess = profile.AgentAccess,
@@ -232,7 +236,7 @@ public sealed class ConnectionForm
             ? new ClrProjectLink(clrPath, NullIfBlank(ClrConfiguration) ?? "Debug", NullIfBlank(ClrContextType))
             : null;
         var profile = new ConnectionProfile(Id, Name.Trim(), Kind, address, User.Trim(), NullIfBlank(DefaultSchema), ReadOnly, NullIfBlank(Group), clrProject, PathInput.Normalize(ScriptFolder), NullIfBlank(AppEnvironment),
-            PathInput.Normalize(AuditTemplatePath), ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
+            PathInput.Normalize(AuditTemplatePath), CodeSolution, ClrModelFile: IsModelFile ? clrPath : null, AgentAccess: AgentAccess,
             AgentHiddenColumns: NullIfBlank(AgentHiddenColumns), AgentUi: AgentUi && AgentAccess != AgentAccess.Off).In(Environments);
         foreach (var (field, message) in ConnectionProfileValidator.Validate(profile))
         {
