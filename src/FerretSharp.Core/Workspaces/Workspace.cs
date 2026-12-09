@@ -187,7 +187,7 @@ public sealed record TabLinkState(
     /// </summary>
     public TabLinkState Normalized()
     {
-        var filters = (Filters ?? []).OfType<FilterCondition>().ToList();
+        var filters = FilterCondition.FromFile(Filters);
         var valid = SourceTab >= 0 && IsWellFormed(ForeignKey, Direction);
         return this with { Filters = filters, SourceTab = valid ? SourceTab : -1 };
     }
@@ -223,7 +223,7 @@ public sealed record DetailPaneState(
     public DetailPaneState? Normalized() => TabLinkState.IsWellFormed(ForeignKey, Direction)
         ? this with
         {
-            Filters = (Filters ?? []).OfType<FilterCondition>().ToList(),
+            Filters = FilterCondition.FromFile(Filters),
             Sorts = (Sorts ?? []).OfType<SortSpec>().ToList(),
             Height = Height is > 0 ? Height : null,
         }
@@ -353,8 +353,8 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
         Notes = FitNotes(Notes),
         Tabs = (Tabs ?? []).OfType<TabState>().Select(tab => tab with
         {
-            FilterRows = (tab.FilterRows ?? []).OfType<FilterCondition>().ToList(),
-            AppliedFilters = (tab.AppliedFilters ?? []).OfType<FilterCondition>().ToList(),
+            FilterRows = FilterCondition.FromFile(tab.FilterRows),
+            AppliedFilters = FilterCondition.FromFile(tab.AppliedFilters),
             Sorts = (tab.Sorts ?? []).OfType<SortSpec>().ToList(),
             PinnedColumns = (tab.PinnedColumns ?? []).OfType<string>().ToList(),
             ResultPins = tab.ResultPins is { } pins ? ResultPinning.Normalize(pins.OfType<ResultColumnPin>()) : null,
@@ -468,7 +468,7 @@ public sealed record DataDiffState(long Scn, DateTimeOffset StartedAt, IReadOnly
         {
             Entries = (Entries ?? []).Where(e => e is { Table: { Owner: not null, Name: not null } })
                 .DistinctBy(e => e.Table)
-                .Select(e => e with { Filters = (e.Filters ?? []).OfType<FilterCondition>().ToList() }).ToList(),
+                .Select(e => e with { Filters = FilterCondition.FromFile(e.Filters) }).ToList(),
         };
 
     /// <summary>The entry of <paramref name="table"/> with <paramref name="filters"/>: added, or its filters replaced.</summary>

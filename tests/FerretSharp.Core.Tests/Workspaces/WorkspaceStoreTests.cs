@@ -282,6 +282,51 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.Equal([new ResultColumnPin("ID", 1)], tab.ResultPins); // WP-73: what cannot be a pin is left out
     }
 
+    /// <summary>
+    /// Code review WP-113: a condition edited by hand into nonsense threw – the query indexed <c>Values[0]</c>, a linked tab's
+    /// comparison of rows ran into null. Rows without column or with an unknown operator or group kind are left out, values
+    /// set to null become empty, wherever a workspace keeps conditions; the filter bar then names the row's error.
+    /// </summary>
+    [Fact]
+    public async Task Conditions_broken_by_hand_are_left_out_or_get_empty_values()
+    {
+        const string broken = """
+            [ null, { "column": null, "op": "equals", "values": [ "1" ] }, { "column": "A", "op": 99, "values": [ "1" ] },
+              { "column": "B", "op": "equals", "values": [ "1" ], "group": { "id": 1, "kind": 7 } },
+              { "column": "C", "op": "equals", "values": null }, { "column": "D", "op": "between", "values": [ "1", null ], "enabled": false } ]
+            """;
+        Directory.CreateDirectory(_directory);
+        var id = Guid.NewGuid();
+        await File.WriteAllTextAsync(Path.Combine(_directory, id + ".json"), $$"""
+            { "version": 1, "workspace": { "id": "{{id}}", "connectionId": "{{_connectionId}}", "name": "Hand",
+              "dataDiff": { "scn": 5, "startedAt": "2026-12-09T10:00:00Z", "entries": [ { "table": { "owner": "APP", "name": "B" }, "filters": {{broken}} } ] },
+              "tabs": [
+              { "table": { "owner": "APP", "name": "B" }, "mode": "data", "filterRows": {{broken}}, "appliedFilters": {{broken}}, "sorts": [],
+                "link": { "sourceTab": 1, "foreignKey": null, "direction": "outgoing", "filters": {{broken}} },
+                "detail": { "foreignKey": { "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" },
+                  "direction": "incoming", "sorts": [], "filters": {{broken}} },
+                "design": { "nodes": [ { "path": [], "filters": [ { "condition": { "column": null, "op": "equals", "values": [] } }, { "condition": { "column": "C", "op": "equals", "values": null } } ] } ] } } ] } }
+            """, Ct);
+
+        var workspace = Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces);
+
+        var tab = Assert.Single(workspace.Tabs);
+        IReadOnlyList<FilterCondition>[] lists = [tab.FilterRows, tab.AppliedFilters, tab.Link!.Filters, tab.Detail!.Filters, Assert.Single(workspace.DataDiff!.Entries).Filters];
+        foreach (var conditions in lists)
+        {
+            Assert.Equal(["C", "D"], conditions.Select(c => c.Column));
+            Assert.Empty(conditions[0].Values);
+            Assert.Equal(["1", ""], conditions[1].Values);
+            Assert.True(FilterCondition.Same(conditions, conditions)); // the linked tab's comparison threw
+        }
+
+        var columns = new[] { "C", "D" }.Select(n => new ColumnInfo(n, "NUMBER", null, false, 10, 0, true, false, null, 1)).ToList();
+        var table = new TableDetails(new TableSummary("APP", "B", TableKind.Table), columns, [], [], IsIndexOrganized: false);
+        Assert.Equal([0], QueryBuilder.Validate(table, tab.AppliedFilters).Keys); // an error for the enabled row, no exception
+        Assert.Equal("C", Assert.Single(Assert.Single(tab.Design!.Nodes).Filters).Condition.Column);
+        Assert.Empty(tab.Design.Nodes[0].Filters[0].Condition.Values);
+    }
+
     /// <summary>WP-62: a record diagram saved before the levels goes one level, as it did; a depth set by hand stays in range.</summary>
     [Fact]
     public async Task Record_tabs_saved_before_the_levels_go_one_level()

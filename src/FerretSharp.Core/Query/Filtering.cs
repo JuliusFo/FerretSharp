@@ -58,6 +58,18 @@ public sealed record FilterCondition(string Column, FilterOperator Op, IReadOnly
                && Values.SequenceEqual(other.Values, StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// Rows read from a file that may have been edited by hand (workspace, filter presets): a row that is null, names no
+    /// column or has an operator or group kind FerretSharp does not know is left out; a value list set to null becomes empty
+    /// and a value set to null an empty one – the filter bar then shows the row with its error, where the query and the
+    /// comparison of rows threw before (code review WP-113).
+    /// </summary>
+    public static IReadOnlyList<FilterCondition> FromFile(IEnumerable<FilterCondition?>? rows) =>
+        (rows ?? []).OfType<FilterCondition>()
+            .Where(f => f.Column is not null && Enum.IsDefined(f.Op) && (f.Group is null || Enum.IsDefined(f.Group.Kind)))
+            .Select(f => f.Values is { } values && values.All(v => v is not null) ? f : f with { Values = (f.Values ?? []).Select(v => v ?? "").ToList() })
+            .ToList();
+
     /// <summary>Two lists of the same rows in the same order (<see cref="SameAs"/>).</summary>
     public static bool Same(IReadOnlyList<FilterCondition> a, IReadOnlyList<FilterCondition> b)
     {
