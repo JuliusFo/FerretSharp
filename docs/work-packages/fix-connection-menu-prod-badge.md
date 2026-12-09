@@ -16,3 +16,10 @@ Aus dem Backlog, Abschnitt „Bekannte Fehler und Lücken“ (Review WP-103, mit
 
 ## Nicht geprüft
 - Nicht in der laufenden App mit einer Prod-Verbindung im Rechtsklick-Menü (Verbindungsseite, Umschalter); die Seite prüft dieselben Klassen mit demselben Stylesheet.
+
+## Nachtrag: Code-Review (2026-12-10)
+Unabhängiger Reviewer; der Fix selbst ohne Befund (Selektor trifft nur die beiden Menüköpfe, Prod nur über `IsProduction`). Entscheidung des Nutzers: alle Punkte beheben; den Kontrast des Prod-Rots (vorher schon da, 3,4–4,3 : 1 als 10-px-Text) „muss nicht in den Backlog“.
+- **K1 – behoben:** Grau war das Kürzel nur im Rechtsklick-Menü (`ContextMenuHost` außerhalb der Zeile); über „⋯“ liegt das Menü in der Zeile und war schon rot – Befund, Testkommentar und „Nicht geprüft“ sagen es jetzt.
+- **K2 – behoben:** Doc-Kommentar von `ConnectionKindInfo.CssClass` nennt die Ausnahme für Produktion.
+- **K3 – behoben:** Der Test sucht die Klassen unabhängig von ihrer Reihenfolge (beide Menüköpfe) und scheitert, wenn eine spätere Regel auf `.kind-badge` die Farbe setzt (Gegenprobe mit `.ctx-head .kind-badge { color: var(--muted) }`).
+- **Zweiter Durchgang** (derselbe Reviewer): K1–K3 gedeckt; die Kaskadenprüfung schlägt eher zu oft an als zu selten. Neu (K): die Grenze (Position statt Spezifität, `!important`) im Testkommentar nennen – behoben.
