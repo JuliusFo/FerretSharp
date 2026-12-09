@@ -6,7 +6,6 @@ Ideen und Themen, die während der Arbeit auftauchen, aber nicht zum aktuellen P
 
 Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen.
 
-- `ConnectionManager.SaveAsync` ersetzt das ganze Profil (Code-Review R10, vorher schon so): Speichert der Verbindungsdialog ein Profil, das er vor einem `SetCodeSolutionAsync` im Hintergrund geöffnet hat, setzt er `CodeSolution` auf den alten Wert zurück. A18 sperrt nur die Datei, nicht diesen Fall. Selten.
 - Seite abgestürzt (`crashes.PageDead`) während eines Rollouts (Code-Review R10, vorher schon so): Der native Weg in `MainWindow` fragt nur nach nicht committeter Arbeit, nicht nach dem laufenden Schema-Lauf. Randfall.
 - Abgebrochenes Laden eines Blocks (E2E R12, vorher schon so in der Tabelle, jetzt auch im Ergebnis): Nach *Abbrechen* lädt erneutes Scrollen an dieselbe Stelle den Block nicht neu – AG Grid merkt ihn sich nach `failCallback` als fehlgeschlagen, erst F5 liest wieder. Offen, ob der Block beim nächsten Scrollen still neu laden soll.
 - Von Hand kaputte Filterbedingung (Code-Review WP-113, vorher schon so): `Workspace.Normalized` entfernt nur null-Einträge aus Filterlisten, nicht eine Bedingung mit `"column": null` oder `"values": null` – `QueryBuilder` indiziert `Values[0]`, in einem verknüpften Tab wirft zusätzlich der Vergleich in `TabLink.Follow` (Ereignis-Handler). Nur durch Bearbeiten der Workspace-Datei erreichbar.

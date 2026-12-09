@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Detail pane in table tabs (WP-114): “Open linked” in a table tab now shows the relationship in a read-only pane under the grid – click through the rows above, see the related rows below. It reads once the focus rests and only while it is seen, switches to any relationship of the table in its head, keeps its relationship and height per tab and offers *Open as tab* to edit. *Settings › Data view › Open linked in* chooses the detail pane (default) or a new tab; from a SQL or LINQ result it always opens a tab.
 
 ### Fixed
+- Saving a connection in its dialog no longer clears the solution chosen for its code usage (when several contain the project); a copy made from it keeps it too.
 - A rollback reloads every table tab of its workspace: after a statement of the SQL editor (no grid edits), the open tabs kept showing the rolled back values. A time travel tab is left as it is.
 
 ## [3.76.0] - 2026-12-08
