@@ -52,5 +52,5 @@ Separater Reviewer-Agent, zwei Durchgänge. Entscheidung des Nutzers: „Ja, all
 10. K – Der Schutz wurde bei jedem Speichern der Vorlage erneut gesetzt: behoben, nur was die Vorlage mit diesem Speichern neu bekommt.
 11. K – Nach einem Umzug standen zwei gleiche Kurznamen unter der Vorlage: behoben, die alte Verbindung mit vollem Namen.
 12. K – Doku (ADR, Architektur, Protokoll) nachgezogen.
-- Vorher schon da (nicht angefasst): `ConnectionForm.ToProfile` gibt `CodeSolution` nicht weiter; der Import fremder Dateien liest nicht über `ImportJson`.
+- Vorher schon da (nicht angefasst, auf Wunsch des Nutzers im Backlog): `ConnectionForm.ToProfile` gibt `CodeSolution` nicht weiter; der Import einer FerretSharp-Datei liest typisiert statt über `ImportJson`.
 - E2E nach den Fixes (echte Maus): Spalten unter der Vorlage in einer Linie, Gruppenmenü „1 Vorlage“, Gruppe nur mit Vorlage in den Skript-Einstellungen als Gruppe, Hinweis bei `app_b/geheim`. Nicht im E2E: das Angebot zum Neuverbinden nach 9 (State-Test).
