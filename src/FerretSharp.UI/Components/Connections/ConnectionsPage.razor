@@ -163,7 +163,11 @@
             <span class="dot"></span>
             <span class="name" title="@(template is null ? null : p.Name)">
                 @(template is null ? p.Name : ConnectionTemplates.ShortName(p, template))
-                @if (Hub.Find(p.Id) is { Active.IsConnected: true } scope)
+                @if (Hub.Find(p.Id) is { } elsewhere && !Window.Owns(elsewhere))
+                {
+                    <WindowTag Scope="elsewhere" />
+                }
+                else if (Hub.Find(p.Id) is { Active.IsConnected: true } scope)
                 {
                     <span class="connected-tag">@(scope == Window.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
                 }

@@ -194,6 +194,12 @@ public sealed class ShellController : IDisposable
         }
 
         OnHubChanged();
+
+        // "Open in new window" of a connection that was not open (WP-112): it connects here, with this window's dialogs.
+        if (_window.TakeConnectWhenShown() is { } profile)
+        {
+            _state.Connect(profile);
+        }
     }
 
     /// <summary>

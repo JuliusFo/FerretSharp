@@ -330,6 +330,15 @@ public sealed partial class WorkspaceEditing(
         }
     }
 
+    /// <summary>Something stopped a write of this workspace and waits for an answer (in any window).</summary>
+    public bool HasHalt(Guid workspaceId)
+    {
+        lock (_halts)
+        {
+            return _halts.Any(h => h.WorkspaceId == workspaceId);
+        }
+    }
+
     /// <summary>The write problem the dialog shows; null while there is none or a key question comes first.</summary>
     public FlushProblem? Problem => Halt as FlushProblem;
 

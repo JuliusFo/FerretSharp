@@ -1,0 +1,56 @@
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Resources;
+using FerretSharp.UI.Resources;
+
+namespace FerretSharp.UI.State;
+
+// Several windows (WP-112, decisions of the user 2026-12-07/10): a connection belongs to exactly one window and moves with
+// its workspaces, tabs and transactions – nothing connects anew. Its tabs are built anew in the other window (loaded rows
+// and scroll position come again, as after a restart); values typed into a form become pending changes first.
+public sealed partial class WorkspaceLifecycle
+{
+    /// <summary>"Open in new window": an open connection moves there, one not open connects there.</summary>
+    public void OpenInNewWindow(ConnectionProfile profile)
+    {
+        if (hub.Find(profile.Id) is { } scope)
+        {
+            MoveToWindow(scope, null);
+            return;
+        }
+
+        hub.OpenWindow().ConnectWhenShown(profile);
+    }
+
+    /// <summary>
+    /// Moves the connection to <paramref name="target"/>, or to a new window; says why not if work runs on it (a write, an
+    /// export, a question waiting for an answer) or a value typed into a form is not valid.
+    /// </summary>
+    public void MoveToWindow(ConnectionScope scope, ShellWindow? target)
+    {
+        if (MoveRefusal(scope) is { } refused)
+        {
+            shell.Notify(refused);
+            return;
+        }
+
+        hub.Move(scope, target ?? hub.OpenWindow());
+    }
+
+    /// <summary>
+    /// Why the connection cannot move now; null if it can. Work running on a session belongs to the window that started it
+    /// (its progress, its dialogs), so it finishes first. Values typed but not confirmed in a form become pending changes
+    /// here (the forms of the connection's window take them, as before a write).
+    /// </summary>
+    public string? MoveRefusal(ConnectionScope scope)
+    {
+        var name = scope.Profile?.Name ?? "";
+        var workspaces = scope.Workspaces.Open.Select(w => w.Id).ToList();
+        if (workspaces.Any(id => editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null))
+        {
+            return TextFormat.Format(ShellText.Window_MoveRefusedBusy, name);
+        }
+
+        var owner = shell.OtherWindowOf(scope.Id) ?? shell;
+        return workspaces.Select(owner.PrepareWrite).FirstOrDefault(reason => reason is not null);
+    }
+}

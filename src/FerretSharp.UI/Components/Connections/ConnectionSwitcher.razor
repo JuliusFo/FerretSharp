@@ -209,7 +209,11 @@
                 @(under is null ? p.Name : ConnectionTemplates.ShortName(p, under))
                 @if (Hub.Find(p.Id) is { } scope)
                 {
-                    @if (Reconnect.RunOf(scope) is not null)
+                    @if (!Window.Owns(scope))
+                    {
+                        <WindowTag Scope="scope" Clickable="false" />
+                    }
+                    else if (Reconnect.RunOf(scope) is not null)
                     {
                         <span class="connected-tag lost" title="@ConnectionViewText.Switcher_ReconnectingTitle">@ConnectionViewText.Connection_TagReconnecting</span>
                     }

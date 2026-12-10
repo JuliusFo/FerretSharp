@@ -95,6 +95,19 @@ public sealed class ShellWindow
         return true;
     }
 
+    /// <summary>A connection to connect once this window's shell has started ("Open in new window" of one not open).</summary>
+    private ConnectionProfile? _connectWhenShown;
+
+    internal void ConnectWhenShown(ConnectionProfile profile) => _connectWhenShown = profile;
+
+    /// <summary>The connection to connect now that the shell has started, once; null if none.</summary>
+    internal ConnectionProfile? TakeConnectWhenShown()
+    {
+        var profile = _connectWhenShown;
+        _connectWhenShown = null;
+        return profile;
+    }
+
     internal void ShowOwn(ConnectionScope scope)
     {
         if (Current == scope)

@@ -29,7 +29,11 @@
         {
             <span class="ctx-fact">@ConnectionViewText.ConnectionMenu_ReadOnly</span>
         }
-        @if (Hub.Find(Profile.Id) is { } scope)
+        @if (Hub.Find(Profile.Id) is { } elsewhere && !Window.Owns(elsewhere))
+        {
+            <WindowTag Scope="elsewhere" />
+        }
+        else if (Hub.Find(Profile.Id) is { } scope)
         {
             <span class="ctx-fact fk">@(scope == Window.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
         }
@@ -73,6 +77,19 @@
     </div>
 </div>
 
+<div class="menu-sep"></div>
+@* WP-112: a connection belongs to one window; it moves with its workspaces, tabs and transactions. *@
+<MenuEntry Label="@ConnectionViewText.ConnectionMenu_OpenInNewWindow" Title="@SettingsText.HintOpenInNewWindow"
+           OnClick="() => RunAsync(() => Lifecycle.OpenInNewWindow(Profile))" />
+@if (Hub.Find(Profile.Id) is { } moving)
+{
+    @foreach (var target in Hub.Windows.Where(w => w != Hub.WindowOf(moving)))
+    {
+        var to = target;
+        <MenuEntry Label="@TextFormat.Format(ConnectionViewText.ConnectionMenu_MoveToWindow, WindowTitle.Label(to))"
+                   OnClick="() => RunAsync(() => Lifecycle.MoveToWindow(moving, to))" />
+    }
+}
 <div class="menu-sep"></div>
 <MenuEntry Label="@ConnectionViewText.ConnectionMenu_SaveAsTemplate" Title="@ConnectionViewText.ConnectionMenu_SaveAsTemplateTitle"
            OnClick="() => RunAsync(() => Shell.NewTemplate(Profile))" />

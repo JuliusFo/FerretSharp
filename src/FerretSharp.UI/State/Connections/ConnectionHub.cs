@@ -295,7 +295,8 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
 
     internal void RaiseChanged() => Changed?.Invoke();
 
-    internal void RequestFocus(ShellWindow window) => FocusRequested?.Invoke(window);
+    /// <summary>Brings the window to the front (the host does it): "Switch to window ‹title›", a connection shown there.</summary>
+    public void RequestFocus(ShellWindow window) => FocusRequested?.Invoke(window);
 
     /// <summary>Not connected yet, or the last attempt failed: the caller of <see cref="ShellWindow.Show(ConnectionProfile)"/> connects it.</summary>
     public static bool NeedsConnect(ConnectionScope scope) => scope.Active.Status is ConnectionStatus.Failed or ConnectionStatus.Disconnected;

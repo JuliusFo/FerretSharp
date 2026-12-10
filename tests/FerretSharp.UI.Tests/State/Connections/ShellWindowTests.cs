@@ -146,5 +146,52 @@ public sealed class ShellWindowTests : IAsyncDisposable
         Assert.Empty(other.Window.Open);
     }
 
+    [Fact]
+    public async Task Open_in_new_window_moves_the_open_connection_to_a_new_window()
+    {
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+
+        _app.Lifecycle.OpenInNewWindow(test.Profile!);
+        _app.Pump();
+
+        var created = Assert.Single(_app.Hub.Windows, w => !w.IsMain);
+        Assert.Same(created, _app.Hub.WindowOf(test));
+        Assert.Same(test, created.Current);
+        Assert.DoesNotContain(test, _app.Window.Open);
+    }
+
+    /// <summary>Work running on the connection's session belongs to the window that started it: it finishes first.</summary>
+    [Fact]
+    public async Task A_connection_with_work_running_on_its_session_does_not_move()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        using var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
+
+        _app.Lifecycle.MoveToWindow(test, other.Window);
+
+        Assert.Same(_app.Window, _app.Hub.WindowOf(test));
+        Assert.Contains("Test", _app.Shell.Notice?.Text);
+    }
+
+    [Fact]
+    public async Task The_palette_offers_to_switch_to_every_other_window_and_to_move_only_a_connected_connection()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        var windows = _app.Hub.Windows;
+
+        var empty = QuickPaletteSearch.WindowCommands(null, _app.Window, windows);
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var connected = QuickPaletteSearch.WindowCommands(null, _app.Window, windows);
+
+        Assert.Equal([(other.Window, false)], empty.Select(c => (c.Target, c.Move)));
+        Assert.Equal([(other.Window, false), (other.Window, true)], connected.Select(c => (c.Target, c.Move)));
+        Assert.All(connected, c => Assert.Contains("Test", c.Label));
+        Assert.Single(QuickPaletteSearch.WindowCommands("versch", _app.Window, windows), c => c.Move);
+    }
+
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 }

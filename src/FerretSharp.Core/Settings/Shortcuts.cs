@@ -7,6 +7,9 @@ public enum ShortcutAction
 {
     ConnectionSwitcher,
     PreviousConnection,
+
+    /// <summary>The shown connection moves to a new window (WP-112); no default key. Stored by name: the place is free.</summary>
+    OpenInNewWindow,
     Back,
     Forward,
     CloseTab,
@@ -152,6 +155,7 @@ public sealed class ShortcutMap
     [
         new(ShortcutAction.ConnectionSwitcher, SettingsText.GroupNavigation, SettingsText.ActionConnectionSwitcher, "ctrl+shift+o", ShortcutScope.Global),
         new(ShortcutAction.PreviousConnection, SettingsText.GroupNavigation, SettingsText.ActionPreviousConnection, "alt+o", ShortcutScope.Global, SettingsText.HintPreviousConnection),
+        new(ShortcutAction.OpenInNewWindow, SettingsText.GroupNavigation, SettingsText.ActionOpenInNewWindow, null, ShortcutScope.Global, SettingsText.HintOpenInNewWindow),
         new(ShortcutAction.Back, SettingsText.GroupNavigation, SettingsText.ActionBack, "alt+arrowleft", ShortcutScope.Global),
         new(ShortcutAction.Forward, SettingsText.GroupNavigation, SettingsText.ActionForward, "alt+arrowright", ShortcutScope.Global),
         new(ShortcutAction.CloseTab, SettingsText.GroupNavigation, SettingsText.ActionCloseTab, null, ShortcutScope.Global, SettingsText.HintCloseTab),

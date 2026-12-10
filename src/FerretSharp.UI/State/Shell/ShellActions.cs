@@ -120,6 +120,9 @@ public static class ShellActions
                         shell.State.ShowExplorer();
                     }
                 }),
+            [ShortcutAction.OpenInNewWindow] = new(
+                context => context.Connected ? null : WorkspaceText.NoActiveConnection,
+                (shell, _, _) => shell.Lifecycle.MoveToWindow(shell.Window.Shown, null)),
             [ShortcutAction.SwitchWorkClone] = new(
                 context => !context.Connected ? WorkspaceText.NoActiveConnection : context.LinkedProject ? null : ShellText.Palette_NoLinkedProject,
                 (shell, _, _) => shell.State.OpenWorkClones()),
