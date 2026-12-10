@@ -211,6 +211,8 @@ Vorschlag (nicht bestätigt):
   Vorschlag von Claude: (a) für den Editor. Braucht Core später einen Formatierer, kommt (b) als eigene Stufe dazu.
 
 ### WP-112 Zweites Fenster
+Gebaut (Branch `wp/112-second-window`), Protokoll mit Vorschlägen und E2E: `docs/work-packages/wp-112-second-window.md`, ADR 0065. Für WP-115 wichtig: Ein eigenes `IWindowService` gibt es nicht – die Fenster führt der `ConnectionHub` (`ShellWindow`, `OpenWindow`, `FocusRequested`), der Host folgt ihm (`WindowHost`); ein Satellit-Fenster braucht dort eine zweite Art Fenster.
+
 Branch `wp/112-second-window`. Größe: groß, mit ADR. Ziel: zwei Verbindungen gleichzeitig sehen, z. B. Prod auf dem zweiten Monitor neben Test.
 
 **Entschieden (Nutzer, 2026-12-07):** ein zweites Fenster statt einer geteilten Ansicht im selben Fenster, auch wenn es mehr Arbeit ist.
