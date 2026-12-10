@@ -1,5 +1,8 @@
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Settings;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -186,6 +189,56 @@ public sealed class TabSatelliteTests : IAsyncDisposable
 
         Assert.Same(sql, other.State.ActiveTab);
         Assert.False(satellite.Focused);
+    }
+
+    /// <summary>
+    /// The view is built anew in the other window: work running on the tab's workspace (its progress and result are drawn by
+    /// the view) finishes first, both ways (decision of the user 2026-12-10).
+    /// </summary>
+    [Fact]
+    public async Task A_tab_neither_leaves_nor_comes_back_while_work_runs_on_its_workspace()
+    {
+        var (_, a, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Lifecycle.ShowInOwnWindow(a)!;
+
+        using (_app.Editing.TryBegin(b.WorkspaceId, WorkKind.Statement).Run!)
+        {
+            Assert.Null(_app.Lifecycle.ShowInOwnWindow(b));
+            Assert.Equal(TextFormat.Format(ShellText.Satellite_OpenRefusedBusy, b.Caption), _app.Shell.Notice?.Text);
+            Assert.True(b.InBar);
+
+            Assert.True(_app.Lifecycle.SatelliteCloseRefused(satellite));
+            Assert.Equal(TextFormat.Format(ShellText.Satellite_CloseRefusedBusy, a.Caption), _app.Shell.Notice?.Text);
+            Assert.True(satellite.IsOpen);
+        }
+
+        Assert.False(_app.Lifecycle.SatelliteCloseRefused(satellite));
+    }
+
+    /// <summary>
+    /// In a tab's window of its own only the tab's own shortcuts act, on that tab (decision of the user 2026-12-10); closing the
+    /// tab gives it back to the bar, but not while a cell is edited (the typed value would go).
+    /// </summary>
+    [Theory]
+    [InlineData(ShortcutAction.RunScript, false, true, false)]
+    [InlineData(ShortcutAction.ApplyFilters, false, true, false)]
+    [InlineData(ShortcutAction.ToggleCondition, false, false, false)] // a table tab's command
+    [InlineData(ShortcutAction.Commit, false, false, false)] // in the window of the connection
+    [InlineData(ShortcutAction.CommandPalette, false, false, false)]
+    [InlineData(ShortcutAction.CloseTab, false, true, true)]
+    [InlineData(ShortcutAction.CloseTab, true, false, false)]
+    public async Task Only_the_tab_s_own_shortcuts_act_in_its_window(ShortcutAction action, bool cellEditing, bool acts, bool returned)
+    {
+        var (_, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        var commands = new List<(WorkspaceTab Tab, TabCommand Command)>();
+        _app.Shell.TabCommandRequested += (t, c) => commands.Add((t, c));
+
+        Assert.Equal(acts, SatelliteActions.Run(action, satellite, _app.Controller, cellEditing));
+
+        Assert.Equal(returned, !satellite.IsOpen);
+        Assert.All(commands, c => Assert.Same(b, c.Tab));
+        Assert.Equal(acts && !returned, commands.Count == 1);
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
