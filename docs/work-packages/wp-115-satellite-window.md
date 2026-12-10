@@ -18,6 +18,15 @@ Ziel: ein einzelner Tab auf einem zweiten Monitor, z. B. ein verknüpfter Tab (W
 - **Texte:** `ShellText.Satellite_*` (Ablehnen, Statusleiste, Zustände der Seite), `SettingsText.ActionTabInOwnWindow`/`HintTabInOwnWindow` – Englisch und Deutsch.
 - **Tests:** UI `TabSatelliteTests` (Leiste, Rückgabe, Schließen, Trennen, Vorschau, Umzug der Verbindung, Ablehnen, Kürzel, Ablagepunkt); Core `WindowLayoutTests` (gemerkter Platz).
 
+## E2E (2026-12-10, eigene Testinstanz und Container)
+Mit echter Maus geprüft: Ziehen eines Tabs aus dem Fenster (öffnet am Ablagepunkt), „Zurück in die Tab-Leiste“, „Zum Fenster“. Per CDP: Abkoppeln über das Tab-Menü, Bearbeiten und Ctrl+S im Satelliten, Statusleiste mit ausstehend/geschrieben, Frage des Hauptfensters (Rollback) holt es nach vorn, während ein Satellit den Fokus hat, Umzug der Verbindung in ein neues Fenster mit offenem Satelliten, Trennen schließt ihn, Schließen über das native Fenster gibt den Tab zurück und merkt den Platz, nach dem Neustart stehen die Tabs in der Leiste. Gefunden und behoben:
+- `ConnectionNotReady` (aus `Shell.razor` herausgezogen) hatte nur feste kaskadierte Werte und renderte deshalb nicht mit der Shell: „Verbinde mit …“ blieb nach dem Verbinden über dem Hauptfenster liegen. Die Verbindung ist jetzt ein Parameter.
+- Nach dem Umzug der Verbindung in ein neues Fenster blieb der Satellit bei „Das Fenster der Verbindung startet“: Die Shell des neuen Fensters startet nach der Meldung des Umzugs. `ConnectionHub.ShellChanged` meldet Start und Ende einer Shell.
+- „Tab schließen“ hat keine Standardtaste; Ctrl+W wirkt nur, wenn der Nutzer sie so belegt hat (Doku korrigiert).
+- E2E-Werkzeug: `Invoke-RealClick.ps1 -EndInInstance` lässt das Ende eines Ziehens über einem anderen Fenster der Testinstanz zu (nie über fremden Fenstern).
+
+Nicht im E2E: Ablehnen bei laufender Arbeit (Unit-Tests), ein verknüpfter Tab, der im Satelliten seiner Quelle folgt, und die Freischalt-Frage aus einem Satelliten (die Test-Verbindung war nicht schreibgeschützt; geprüft wurde das Nach-vorn-Holen mit der Rollback-Frage).
+
 ## Vorschläge (nicht bestätigt)
 - Abkoppeln und Zurückgeben werden abgelehnt, solange auf dem Workspace etwas läuft (Session belegt, Halt, Hintergrund-Lesen) oder ein Formularwert ungültig ist – wie das Verschieben einer Verbindung (WP-112), denn die Ansicht entsteht neu. Getippte Formularwerte werden vorher ausstehend.
 - Statusleiste des Satelliten: Verbindung, Workspace, „gesperrt“, ausstehend/geschrieben, „Zum Fenster ‹Titel›“ (zeigt den Workspace dort) und „Zurück in die Tab-Leiste“; Meldungen des Fensters der Verbindung erscheinen auch im Satelliten.
