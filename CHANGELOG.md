@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+- The ✕ in the head of the detail pane closes it at once; before, it stayed until the tab rendered for something else (a right-click).
+
 ## [3.77.0] - 2026-12-10
 
 ### Security

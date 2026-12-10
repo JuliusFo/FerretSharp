@@ -455,6 +455,7 @@ else if (_dockShown == DockPanel.Inspector)
     {
         Shell.TabCommandRequested += OnTabCommand;
         Tab.LinkChanged += OnLinkChanged;
+        Tab.Detail?.Changed += OnDetailChanged;
         Tab.RowsStale = false; // a new view reads the tab's rows anyway (WP-113)
         _presentation = new PresentationWatch(Presentations);
         Presentations.Changed += OnPresentationChanged;
@@ -940,8 +941,16 @@ else if (_dockShown == DockPanel.Inspector)
     {
         Shell.TabCommandRequested -= OnTabCommand;
         Tab.LinkChanged -= OnLinkChanged;
+        Tab.Detail?.Changed -= OnDetailChanged;
         Presentations.Changed -= OnPresentationChanged;
     }
+
+    /// <summary>
+    /// The detail pane opened, closed or follows another relationship: this view decides whether it is there and how the
+    /// "Details" button looks. The pane's own ✕ closes it from inside the pane, which renders only itself – without this the
+    /// pane stayed until the tab rendered for something else (a right-click).
+    /// </summary>
+    private void OnDetailChanged() => InvokeAsync(StateHasChanged);
 
     // ---------- linked tab (WP-113) ----------
 
