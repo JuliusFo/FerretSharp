@@ -8,8 +8,10 @@
 
     This copies the working tree - tracked files and untracked ones that are not ignored, so uncommitted changes
     count - into a container with the .NET 10 SDK and the .NET 8 runtimes, builds Core, UI and AppTrace with
-    -warnaserror and runs the tests there. Nothing is written into the repository: bin and obj stay in the
-    container, which is removed afterwards. NuGet packages are kept in the Docker volume ferretsharp-linux-nuget.
+    -warnaserror and runs the tests there. Nothing is written into the repository but the list of files, in the
+    ignored obj\linux-test-files.bin (removed afterwards): Docker Desktop shares the repository already, a file in
+    %TEMP% made it ask for file sharing on every run. bin and obj of the build stay in the container, which is
+    removed afterwards. NuGet packages are kept in the Docker volume ferretsharp-linux-nuget.
 
     Before the tests it stops on text files with CRLF in the index, like the CI job line-endings (read-only here).
 
@@ -74,7 +76,8 @@ if ($crlf.Count -gt 0) {
 }
 $files = ($names -join '') -split "`0" | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) }
 
-$list = [IO.Path]::GetTempFileName()
+$list = Join-Path $root 'obj\linux-test-files.bin' # ignored by git, so not in the list itself
+[IO.Directory]::CreateDirectory((Split-Path $list)) | Out-Null
 try {
     [IO.File]::WriteAllText($list, ($files -join "`0"), [Text.UTF8Encoding]::new($false))
     docker run --rm `
