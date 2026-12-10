@@ -34,6 +34,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         var to = target ?? hub.OpenWindow();
+        StopReconnecting(scope);
         if (!hub.Move(scope, to))
         {
             return; // that window has closed meanwhile
@@ -51,12 +52,24 @@ public sealed partial class WorkspaceLifecycle
     {
         if (window.Open.Select(MoveRefusal).FirstOrDefault(reason => reason is not null) is not { } refused)
         {
+            foreach (var scope in window.Open)
+            {
+                StopReconnecting(scope);
+            }
+
             return false;
         }
 
         shell.Notify(refused);
         return true;
     }
+
+    /// <summary>
+    /// Connecting again by itself runs in the window the connection is in; the other window does not take the run over. It
+    /// ends, as with "Stop": the connection shows its banner with "Connect again" in its new window (decision of the user
+    /// 2026-12-10, second pass of the review of WP-112 – a lost VPN would otherwise hold the window for up to 10 minutes).
+    /// </summary>
+    private void StopReconnecting(ConnectionScope scope) => hub.WindowOf(scope).Controller?.Reconnect.Stop(scope);
 
     /// <summary>
     /// Why the connection cannot move now; null if it can. Work running on a session belongs to the window that started it
@@ -67,9 +80,7 @@ public sealed partial class WorkspaceLifecycle
     {
         var name = scope.Profile?.Name ?? "";
         var workspaces = scope.Workspaces.Open.Select(w => w.Id).ToList();
-        // Connecting again runs in the auto-reconnect of its window; another window would not take the run over (review WP-112).
-        var reconnecting = hub.WindowOf(scope).Controller?.Reconnect.RunOf(scope) is not null;
-        if (reconnecting || workspaces.Any(id => editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null))
+        if (workspaces.Any(id => editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null))
         {
             return TextFormat.Format(ShellText.Window_MoveRefusedBusy, name);
         }

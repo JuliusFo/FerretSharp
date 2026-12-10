@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Links;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
@@ -218,9 +219,12 @@ public sealed class ShellWindowTests : IAsyncDisposable
         Assert.Null(_app.Shell.PendingPassword);
     }
 
-    /// <summary>Review WP-112: the window it left stopped connecting again, the new one did not start.</summary>
+    /// <summary>
+    /// Decision of the user 2026-12-10 (second pass of the review of WP-112): connecting again by itself ends on a move or a
+    /// close, as with "Stop" – a lost VPN held the window for up to 10 minutes.
+    /// </summary>
     [Fact]
-    public async Task A_connection_being_connected_again_does_not_move()
+    public async Task A_connection_being_connected_again_moves_and_connecting_again_ends()
     {
         var other = _app.OpenWindow();
         await _app.Settings.UpdateAsync(s => s with { AutoReconnect = true }, TestContext.Current.CancellationToken);
@@ -232,8 +236,47 @@ public sealed class ShellWindowTests : IAsyncDisposable
 
         _app.Lifecycle.MoveToWindow(test, other.Window);
 
-        Assert.Same(_app.Window, _app.Hub.WindowOf(test));
-        Assert.Contains("Test", _app.Shell.Notice?.Text);
+        Assert.Same(other.Window, _app.Hub.WindowOf(test));
+        Assert.Null(_app.Controller.Reconnect.RunOf(test));
+        Assert.Null(other.Reconnect.RunOf(test));
+        Assert.Equal(ConnectionStatus.Failed, test.Active.Status); // its banner offers "Connect again" there
+    }
+
+    /// <summary>Second pass of the review of WP-112: a window whose connections are being connected again closes all the same.</summary>
+    [Fact]
+    public async Task A_window_closes_while_its_connection_is_being_connected_again()
+    {
+        var other = _app.OpenWindow();
+        await _app.Settings.UpdateAsync(s => s with { AutoReconnect = true }, TestContext.Current.CancellationToken);
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        _app.FailOpen = () => new FerretSharp.Core.Connections.DatabaseException("TNS:no listener", "ORA-12541");
+        Assert.True(test.Active.ReportLost(TestApp.LostError()));
+        other.Reconnect.Check(test);
+        await Wait.UntilAsync(() => { _app.Pump(); return other.Reconnect.RunOf(test) is { Phase: ReconnectPhase.Waiting }; }, "waiting to try again");
+
+        Assert.False(other.Lifecycle.CloseRefused());
+        Assert.Null(other.Reconnect.RunOf(test));
+    }
+
+    /// <summary>Second pass of the review of WP-112: a write problem shows in the window of its connection, and holds it.</summary>
+    [Fact]
+    public async Task A_write_problem_shows_in_the_window_of_its_connection_and_holds_it_open()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(test);
+        var operation = Assert.Single(tab.Changes!.PendingOperations());
+        var problem = new FlushProblem(WriteAttempt.Write(tab.WorkspaceId), tab, new FerretSharp.Core.Data.ConcurrencyConflictException(operation, []), null);
+        lock (_app.Shell.Work.Halts)
+        {
+            _app.Shell.Work.Halts.Add(problem);
+        }
+
+        Assert.Null(_app.Editing.Halt);
+        Assert.Same(problem, other.Editing.Halt);
+        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.True(_app.Editing.HasHalt(tab.WorkspaceId)); // asked from any window
     }
 
     /// <summary>Review WP-112, decision of the user 2026-12-10: closing a window moves its connections – refused like a move.</summary>
