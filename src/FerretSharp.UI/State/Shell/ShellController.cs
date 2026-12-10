@@ -152,6 +152,14 @@ public sealed class ShellController : IDisposable
         _window.Controller = this;
         _state.OtherWindowOf = id => _hub.WindowOf(id) is { } owner && owner != _window ? owner.Controller?.State : null;
         _state.Focus = () => _hub.RequestFocus(_window);
+        _state.FocusedSatellite = () => _state.Work.Satellites.FocusedIn(_window, _hub); // WP-115: tabs opened from its tab
+        _state.ShowWorkspaceOf = id =>
+        {
+            if (_hub.OwnerOf(id) is { } scope)
+            {
+                _window.ShowWorkspace(scope, id);
+            }
+        };
         _state.ConnectInRememberedWindow = ConnectInRememberedWindow;
         _state.HandOverLink = HandOverLink;
 

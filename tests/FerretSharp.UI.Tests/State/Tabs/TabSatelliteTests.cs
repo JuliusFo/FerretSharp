@@ -2,6 +2,7 @@ using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
@@ -179,16 +180,111 @@ public sealed class TabSatelliteTests : IAsyncDisposable
 
         Assert.True(satellite.IsOpen);
         Assert.DoesNotContain(sql, other.State.ActiveWorkspace!.Bar);
-        Assert.True(Satellites.FocusedIn(_app.Window, _app.Hub) is false);
+        Assert.Null(Satellites.FocusedIn(_app.Window, _app.Hub));
 
         satellite.Focused = true;
-        Assert.True(Satellites.FocusedIn(other.Window, _app.Hub));
-        Assert.False(Satellites.FocusedIn(_app.Window, _app.Hub));
+        Assert.Same(satellite, Satellites.FocusedIn(other.Window, _app.Hub));
+        Assert.Null(Satellites.FocusedIn(_app.Window, _app.Hub));
 
         _app.Shell.Work.Return(satellite, _app.Hub);
 
         Assert.Same(sql, other.State.ActiveTab);
         Assert.False(satellite.Focused);
+    }
+
+    /// <summary>
+    /// Review WP-115 (S1): a jump in a tab's window of its own went into the workspace the window of its connection showed –
+    /// maybe another connection's, reading the same table from another database –, with the origin of the tab active there.
+    /// It goes into the tab's workspace, from the tab, and that window shows it (decision of the user).
+    /// </summary>
+    [Fact]
+    public async Task A_jump_in_a_tab_s_own_window_opens_in_its_workspace_from_its_tab_and_the_window_shows_it()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        _app.Shell.OpenSql();
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var prod = await _app.OpenAsync(TestApp.Profile("Prod"));
+        _app.Shell.OpenSql();
+        Assert.Same(prod, _app.Window.Current);
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
+        satellite.Focused = true;
+
+        var jump = _app.Shell.Jump(Auftraege, [FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "7")])!;
+        _app.Pump(); // the shell follows the window's workspace
+
+        Assert.Equal(_app.WorkspaceOf(test).IndexOf(kunden) + 1, _app.WorkspaceOf(test).IndexOf(jump));
+        Assert.DoesNotContain(jump, _app.WorkspaceOf(prod).Tabs);
+        Assert.Same(kunden, jump.Origin);
+        Assert.Same(test, _app.Window.Current);
+        Assert.Same(jump, _app.Shell.ActiveTab);
+        Assert.Same(_app.Window, forward);
+    }
+
+    /// <summary>Review WP-115 (S1): "Open as SQL" and the like from a tab's window of its own, likewise.</summary>
+    [Fact]
+    public async Task A_SQL_tab_opened_from_a_tab_s_own_window_goes_into_its_workspace()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var prod = await _app.OpenAsync(TestApp.Profile("Prod"));
+        satellite.Focused = true;
+
+        var sql = _app.Shell.OpenSql("select 1 from dual;\n")!;
+        _app.Pump(); // the shell follows the window's workspace
+
+        Assert.Contains(sql, _app.WorkspaceOf(test).Tabs);
+        Assert.Empty(_app.WorkspaceOf(prod).Tabs);
+        Assert.Same(sql, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>
+    /// Review WP-115: the trail above the grid of a tab in its own window looked for its links in the workspace the window
+    /// showed – another connection's: a click did nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_link_of_the_trail_in_a_tab_s_own_window_goes_to_its_tab_in_the_tab_s_workspace()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var jump = _app.Shell.Jump(Auftraege, [FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "7")], keepOpen: true)!;
+        var satellite = _app.Shell.ShowInOwnWindow(jump)!;
+        await _app.OpenAsync(TestApp.Profile("Prod"));
+        satellite.Focused = true;
+
+        _app.Shell.GoToTrailLink(jump, kunden);
+        _app.Pump(); // the shell follows the window's workspace
+
+        Assert.Same(test, _app.Window.Current);
+        Assert.Same(kunden, _app.Shell.ActiveTab);
+        Assert.True(satellite.IsOpen);
+    }
+
+    /// <summary>
+    /// Review WP-115 (M1): the explorer opening a table whose tab is in a window of its own found that tab, could not make it
+    /// active and did nothing. That window comes forward; the bar stays as it is.
+    /// </summary>
+    [Fact]
+    public async Task Opening_a_table_whose_tab_is_in_its_own_window_brings_that_window_forward()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var sql = _app.Shell.OpenSql()!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        TabSatellite? forward = null;
+        Satellites.FocusRequested += s => forward = s;
+
+        Assert.Same(kunden, _app.Shell.OpenTable(_app.WorkspaceOf(test).WorkspaceId, TestApp.Kunden, TabMode.Structure));
+        Assert.Same(satellite, forward);
+        Assert.Equal(TabMode.Structure, kunden.Mode);
+        Assert.Same(sql, _app.Shell.ActiveTab);
+        Assert.Equal(2, _app.WorkspaceOf(test).Tabs.Count);
+
+        forward = null;
+        Assert.Same(kunden, _app.Shell.OpenTableIn(_app.WorkspaceOf(test).WorkspaceId, TestApp.Kunden));
+        Assert.Same(satellite, forward);
     }
 
     /// <summary>

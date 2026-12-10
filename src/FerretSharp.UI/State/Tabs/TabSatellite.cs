@@ -93,11 +93,12 @@ public sealed class TabSatellites
     public TabSatellite? Find(Guid id) => _open.FirstOrDefault(s => s.Id == id);
 
     /// <summary>
-    /// Whether a satellite whose tab belongs to one of <paramref name="window"/>'s connections has the focus: a dialog that
-    /// window opens was asked for there, and the window comes to the front to show it.
+    /// The satellite whose tab belongs to one of <paramref name="window"/>'s connections and that has the focus; null if none.
+    /// A dialog that window opens was asked for there, and the window comes to the front to show it; a tab it opens comes
+    /// from that satellite's tab (<see cref="ShellState.FocusedSatellite"/>).
     /// </summary>
-    public bool FocusedIn(ShellWindow window, ConnectionHub hub) =>
-        _open.Any(s => s.Focused && hub.OwnerOf(s.Tab.WorkspaceId) is { } scope && hub.WindowOf(scope) == window);
+    public TabSatellite? FocusedIn(ShellWindow window, ConnectionHub hub) =>
+        _open.FirstOrDefault(s => s.Focused && hub.OwnerOf(s.Tab.WorkspaceId) is { } scope && hub.WindowOf(scope) == window);
 
     /// <summary>Shows <paramref name="tab"/> in a satellite of its own (one per tab: an open one is returned).</summary>
     internal TabSatellite Add(WorkspaceTab tab, ScreenPoint? at = null)
