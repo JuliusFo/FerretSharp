@@ -324,6 +324,25 @@ public class FkNavigationTests
         Assert.Equal(value is string s && type == "CHAR" ? s.TrimEnd(' ') : value, query.Parameters.Single().Value);
     }
 
+    /// <summary>
+    /// The other column of a relationship reads the text with its own rules: a whole-number column takes "1.234" as 1234, so
+    /// a jump from NUMBER(12,3) to NUMBER(10) showed a wrong row (code review K1). With the comma it reads the value exactly –
+    /// also 1.000 with its scale, which is 1.
+    /// </summary>
+    [Fact]
+    public void Decimals_are_written_with_a_comma_a_whole_number_column_reads_exactly()
+    {
+        var amount = Col("BETRAG", "NUMBER", 12, 3);
+        var id = Col("ID", "NUMBER", 10, 0);
+
+        foreach (var (value, text) in new[] { (1.234m, "1,234"), (1.000m, "1,000"), (-0.5m, "-0,5"), (1234567.89m, "1234567,89") })
+        {
+            Assert.Equal(text, FkNavigation.FilterValue(amount, value));
+            Assert.True(ValueInput.TryParseNumberFor(id, text, out var read));
+            Assert.Equal(value, read);
+        }
+    }
+
     [Fact]
     public void Number_that_the_grid_shows_grouped_is_written_invariant()
     {

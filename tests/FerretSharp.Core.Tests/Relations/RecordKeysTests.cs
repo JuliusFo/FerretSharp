@@ -18,12 +18,24 @@ public class RecordKeysTests
 
         var text = RecordKeys.ToText(Mixed, key);
 
-        Assert.Equal(["4711.00", "2026-10-23 14:05:09", "AB", "CAFE"], text);
+        Assert.Equal(["4711,00", "2026-10-23 14:05:09", "AB", "CAFE"], text);
         var back = Assert.IsType<RowKey.PrimaryKey>(RecordKeys.FromText(Mixed, rowId: false, text!));
         Assert.Equal(4711m, back.Values[0]);
         Assert.Equal(new DateTime(2026, 10, 23, 14, 5, 9), back.Values[1]);
         Assert.Equal("AB", back.Values[2]); // bound as CHAR, compared blank-padded
         Assert.Equal(new byte[] { 0xCA, 0xFE }, back.Values[3]);
+    }
+
+    /// <summary>
+    /// A key an older file wrote with a decimal point comes back as it was meant – not with the thousands rule of typed input,
+    /// which would read "1.000" in the whole-number column NR as 1000 (code review K1).
+    /// </summary>
+    [Fact]
+    public void A_key_an_older_file_wrote_with_a_decimal_point_comes_back_as_it_was()
+    {
+        var back = Assert.IsType<RowKey.PrimaryKey>(RecordKeys.FromText(Mixed, rowId: false, ["1.000", "2026-10-23 14:05:09", "AB", "CAFE"]));
+
+        Assert.Equal(1m, back.Values[0]);
     }
 
     [Fact]
