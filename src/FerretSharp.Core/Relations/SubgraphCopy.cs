@@ -49,7 +49,7 @@ public sealed record ColumnMapping(int Source, int Target, bool Convert = false)
     internal static ParsedValue Converted(ColumnInfo source, ColumnInfo target, object? value) =>
         value is null || Fits(target, value) ? ParsedValue.Ok(value)
         : ColumnCategories.Of(target) == ColumnCategory.Clob ? ParsedValue.Ok(OracleTypeMapper.EditText(source, value))
-        : OracleTypeMapper.Parse(target, OracleTypeMapper.EditText(source, value));
+        : OracleTypeMapper.Parse(target, OracleTypeMapper.EditText(source, value), typed: false);
 
     /// <summary>The value has the type the session binds for the column (<see cref="OracleTypes.BindTypeOf"/>).</summary>
     internal static bool Fits(ColumnInfo target, object value) => (ColumnCategories.Of(target), value) switch

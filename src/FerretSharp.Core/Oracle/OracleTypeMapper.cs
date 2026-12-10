@@ -101,7 +101,12 @@ public static class OracleTypeMapper
     public static string EditText(ColumnInfo column, object? value) => DelimitedExport.CellText(column, value).Text;
 
     /// <summary>Text as typed → value of the column's type. Empty text is NULL (in Oracle '' is NULL anyway).</summary>
-    public static ParsedValue Parse(ColumnInfo column, string text)
+    /// <param name="typed">
+    /// The user typed or pasted it: a whole-number column reads dots between groups of three as thousands separators, as the
+    /// grid shows them (<see cref="ValueInput.TryParseNumberFor"/>). False for text read from a database – a copy converting
+    /// VARCHAR2 into NUMBER must not turn "1.234" into 1234 (code review of the feedback branch, M1).
+    /// </param>
+    public static ParsedValue Parse(ColumnInfo column, string text, bool typed = true)
     {
         if (string.IsNullOrEmpty(text) || (ColumnCategories.Of(column) != ColumnCategory.Text && string.IsNullOrWhiteSpace(text)))
         {
@@ -111,7 +116,7 @@ public static class OracleTypeMapper
         return ColumnCategories.Of(column) switch
         {
             ColumnCategory.Text => ParseText(column, text),
-            ColumnCategory.Number => ParseNumber(column, text),
+            ColumnCategory.Number => ParseNumber(column, text, typed),
             ColumnCategory.Date => ValueInput.TryParseDate(text, out var date, out _)
                 ? ParsedValue.Ok(date)
                 : ParsedValue.Fail(TextFormat.Format(QueryText.NotADate, text)),
@@ -160,9 +165,9 @@ public static class OracleTypeMapper
             : ParsedValue.Fail(TextFormat.Format(byteSemantics ? OracleText.TooLongBytes : OracleText.TooLongCharacters, length, max, column.DisplayType));
     }
 
-    private static ParsedValue ParseNumber(ColumnInfo column, string text)
+    private static ParsedValue ParseNumber(ColumnInfo column, string text, bool typed)
     {
-        if (!ValueInput.TryParseNumberFor(column, text, out var value))
+        if (!(typed ? ValueInput.TryParseNumberFor(column, text, out var value) : ValueInput.TryParseNumber(text, out value)))
         {
             return ParsedValue.Fail(TextFormat.Format(OracleText.NotANumber, text));
         }
