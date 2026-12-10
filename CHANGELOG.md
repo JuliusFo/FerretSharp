@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 - The ✕ in the head of the detail pane closes it at once; before, it stayed until the tab rendered for something else (a right-click).
+- Relationships from the C# model no longer vanish when the linked project is changed quickly while connecting: a model load that a newer one had already replaced could still take away the newer one's relationships, so foreign-key jumps, the detail pane and the diagram missed them until the next load.
+- Linking another C# project or model file that cannot be loaded (no build, a missing file) no longer leaves the relationships of the model linked before: the model page showed no model any more, but its navigations stayed in foreign-key jumps, the detail pane and the diagram.
 
 ## [3.77.0] - 2026-12-10
 
