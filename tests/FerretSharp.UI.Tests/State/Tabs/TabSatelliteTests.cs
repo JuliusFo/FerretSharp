@@ -206,10 +206,20 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Null(_app.Hub.OwnerOf(b.WorkspaceId)); // its workspace is not loaded while the connection failed
 
         satellite.Focused = true;
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
 
         Assert.Same(satellite, Satellites.FocusedIn(_app.Window, _app.Hub));
         Assert.Same(scope, satellite.ScopeIn(_app.Hub));
         Assert.Equal(scope.Profile!.Name, satellite.ConnectionName(_app.Hub, _app.Connections));
+
+        // its tab is in no workspace now: a tab opened meanwhile goes to the shown workspace, nothing comes forward
+        _app.FailOpen = null;
+        var other = await _app.OpenAsync(TestApp.Profile("Other"));
+        var sql = _app.Shell.OpenSql("select 1 from dual");
+        Assert.NotNull(sql);
+        Assert.Contains(sql, _app.WorkspaceOf(other).Tabs);
+        Assert.Null(forward);
     }
 
     /// <summary>
@@ -227,7 +237,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.False(returning.IsCompleted);
         _app.Time.Advance(WorkspaceLifecycle.TypingAnswer);
 
-        Assert.True(await returning);
+        Assert.True(await returning.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)); // red, not hanging, without the limit
         Assert.False(satellite.IsOpen);
     }
 
@@ -387,6 +397,29 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         var sql = Assert.Single(_app.WorkspaceOf(prod).Tabs.OfType<SqlTab>());
         Assert.DoesNotContain(_app.WorkspaceOf(test).Tabs, t => t is SqlTab);
         Assert.Same(sql, _app.Shell.ActiveTab);
+        Assert.Same(_app.Window, forward); // asked for from the satellite: the window comes forward (third review)
+    }
+
+    /// <summary>
+    /// Third review WP-115: whether the window comes forward is noted at the click – a satellite focused only while the
+    /// connection connects does not bring it forward when the statement opens.
+    /// </summary>
+    [Fact]
+    public async Task A_statement_asked_for_in_the_main_window_does_not_bring_it_forward_for_a_satellite_focused_later()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var prod = TestApp.Profile("Prod");
+        _app.Shell.OpenSqlIn(prod.Id, "alter table kunden add x number;\n"); // waits: Prod is not connected
+        satellite.Focused = true;
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
+
+        await _app.OpenAsync(prod);
+
+        Assert.Single(_app.WorkspaceOf(_app.Hub.Find(prod.Id)!).Tabs.OfType<SqlTab>());
+        Assert.DoesNotContain(_app.WorkspaceOf(test).Tabs, t => t is SqlTab);
         Assert.Null(forward);
     }
 
