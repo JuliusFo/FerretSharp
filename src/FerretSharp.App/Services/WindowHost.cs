@@ -184,7 +184,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         try
         {
             var save = Snapshot();
-            if (!Task.Run(() => layout.SaveAsync(save.Main, save.Open, save.InMain, CancellationToken.None)).Wait(SaveOnExit))
+            if (!Task.Run(() => layout.SaveAsync(save.Main, save.Open, save.InMain, save.Known, CancellationToken.None)).Wait(SaveOnExit))
             {
                 logger.LogWarning("Window layout not written within {Seconds} s at exit", SaveOnExit.TotalSeconds);
             }
@@ -199,8 +199,10 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     {
         try
         {
+            // The snapshot here on the UI thread, the writing off it: SaveOnEnd waits on this thread for the layout's gate,
+            // which a continuation posted back here would hold (review WP-112).
             var save = Snapshot();
-            if (!await layout.SaveAsync(save.Main, save.Open, save.InMain, CancellationToken.None))
+            if (!await Task.Run(() => layout.SaveAsync(save.Main, save.Open, save.InMain, save.Known, CancellationToken.None)))
             {
                 logger.LogWarning("Window layout could not be written");
             }
@@ -211,13 +213,14 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         }
     }
 
-    private (WindowPlace? Main, IReadOnlyList<WindowSlot> Open, IReadOnlyCollection<Guid> InMain) Snapshot() =>
+    private (WindowPlace? Main, IReadOnlyList<WindowSlot> Open, IReadOnlyCollection<Guid> InMain, IReadOnlySet<Guid>? Known) Snapshot() =>
     (
         _open.TryGetValue(hub.MainWindow, out var main) ? PlaceOf(main) : null,
         [
             .. hub.Windows.Where(w => !w.IsMain)
                 .Select(w => new WindowSlot(w.Id, _open.TryGetValue(w, out var native) ? PlaceOf(native) : null, [.. w.Open.Select(s => s.Id)])),
         ],
-        [.. hub.MainWindow.Open.Select(s => s.Id)]
+        [.. hub.MainWindow.Open.Select(s => s.Id)],
+        connections.LoadError is null ? connections.Profiles.Select(p => p.Id).ToHashSet() : null
     );
 }

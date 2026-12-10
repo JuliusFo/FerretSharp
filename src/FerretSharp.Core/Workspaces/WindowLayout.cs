@@ -5,9 +5,13 @@ namespace FerretSharp.Core.Workspaces;
 /// <summary>Where a window was: its normal bounds in device-independent pixels, and whether it was maximized.</summary>
 public sealed record WindowPlace(double Left, double Top, double Width, double Height, bool Maximized = false)
 {
+    /// <summary>Larger than any desktop of monitors (hand edit, review WP-112): such a place is not used.</summary>
+    public const double Limit = 100_000;
+
     /// <summary>A size no window can have (hand edit): such a place is not used.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsUsable => Width >= 100 && Height >= 100 && double.IsFinite(Left) && double.IsFinite(Top) && double.IsFinite(Width) && double.IsFinite(Height);
+    public bool IsUsable =>
+        Width is >= 100 and <= Limit && Height is >= 100 and <= Limit && Math.Abs(Left) <= Limit && Math.Abs(Top) <= Limit;
 }
 
 /// <summary>A window other than the main one: its place and the connections it showed last.</summary>
@@ -72,15 +76,20 @@ public sealed class WindowLayout(string filePath)
     /// longer open stays where it was, also in a window that is closed now. A window left without connections is forgotten.
     /// </summary>
     /// <param name="inMain">The connections open in the main window.</param>
+    /// <param name="known">
+    /// The connections that exist: a deleted one is forgotten, and a window left without connections with it (review
+    /// WP-112); null keeps all (the connections could not be read).
+    /// </param>
     /// <returns>False if the file could not be written: the layout counts all the same, until quitting.</returns>
-    public async Task<bool> SaveAsync(WindowPlace? main, IReadOnlyList<WindowSlot> open, IReadOnlyCollection<Guid> inMain, CancellationToken cancellationToken)
+    public async Task<bool> SaveAsync(WindowPlace? main, IReadOnlyList<WindowSlot> open, IReadOnlyCollection<Guid> inMain,
+        IReadOnlySet<Guid>? known, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(inMain);
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            _document = Merged(_document, main, open, inMain);
+            _document = Merged(_document, main, open, inMain, known);
             if (_keepFile)
             {
                 return true;
@@ -102,7 +111,7 @@ public sealed class WindowLayout(string filePath)
         }
     }
 
-    private static Document Merged(Document before, WindowPlace? main, IReadOnlyList<WindowSlot> open, IReadOnlyCollection<Guid> inMain)
+    private static Document Merged(Document before, WindowPlace? main, IReadOnlyList<WindowSlot> open, IReadOnlyCollection<Guid> inMain, IReadOnlySet<Guid>? known)
     {
         var openNow = inMain.Concat(open.SelectMany(w => w.Connections)).ToHashSet();
         var openIds = open.Select(w => w.Id).ToHashSet();
@@ -120,6 +129,11 @@ public sealed class WindowLayout(string filePath)
             .. before.Windows.Where(b => !openIds.Contains(b.Id))
                 .Select(b => b with { Connections = [.. b.Connections.Where(c => !openNow.Contains(c))] }),
         ];
+        if (known is not null)
+        {
+            windows = [.. windows.Select(w => w with { Connections = [.. w.Connections.Where(known.Contains)] })];
+        }
+
         return new Document(CurrentVersion, main ?? before.Main, [.. windows.Where(w => w.Connections.Count > 0)]);
     }
 

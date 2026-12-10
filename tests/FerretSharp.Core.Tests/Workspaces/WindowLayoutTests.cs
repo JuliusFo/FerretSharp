@@ -5,7 +5,7 @@ namespace FerretSharp.Core.Tests.Workspaces;
 /// <summary>WP-112: where the windows were and which connections the other windows showed, for opening them again.</summary>
 public sealed class WindowLayoutTests : IDisposable
 {
-    private static readonly Guid Dev = Guid.NewGuid(), Test = Guid.NewGuid(), Prod = Guid.NewGuid();
+    private static readonly Guid Dev = Guid.NewGuid(), Test = Guid.NewGuid(), Prod = Guid.NewGuid(), Abnahme = Guid.NewGuid();
     private static readonly WindowPlace MainPlace = new(10, 20, 1440, 900);
     private static readonly WindowPlace SecondPlace = new(1940, 40, 1200, 800, Maximized: true);
 
@@ -22,7 +22,7 @@ public sealed class WindowLayoutTests : IDisposable
     {
         var second = Guid.NewGuid();
         var layout = new WindowLayout(File);
-        await layout.SaveAsync(MainPlace, [new WindowSlot(second, SecondPlace, [Prod, Test])], [Dev], Ct);
+        await layout.SaveAsync(MainPlace, [new WindowSlot(second, SecondPlace, [Prod, Test])], [Dev], null, Ct);
 
         var loaded = new WindowLayout(File);
         await loaded.LoadAsync(Ct);
@@ -45,22 +45,24 @@ public sealed class WindowLayoutTests : IDisposable
     {
         Guid second = Guid.NewGuid(), third = Guid.NewGuid();
         var layout = new WindowLayout(File);
-        await layout.SaveAsync(MainPlace, [new WindowSlot(second, SecondPlace, [Prod, Test])], [Dev], Ct);
+        await layout.SaveAsync(MainPlace, [new WindowSlot(second, SecondPlace, [Prod, Test])], [Dev], null, Ct);
 
-        await layout.SaveAsync(MainPlace, [new WindowSlot(second, SecondPlace, [Prod])], [Dev], Ct); // Test disconnected
+        await layout.SaveAsync(MainPlace, [new WindowSlot(second, SecondPlace, [Prod])], [Dev], null, Ct); // Test disconnected
         Assert.Equal(second, layout.WindowOf(Test)?.Id);
 
-        await layout.SaveAsync(MainPlace, [new WindowSlot(third, null, [Test])], [Dev], Ct); // second closed, Prod disconnected
+        await layout.SaveAsync(MainPlace, [new WindowSlot(third, null, [Test])], [Dev], null, Ct); // second closed, Prod disconnected
         Assert.Equal(third, layout.WindowOf(Test)?.Id);
         Assert.Equal(second, layout.WindowOf(Prod)?.Id);
 
-        await layout.SaveAsync(MainPlace, [], [Dev, Prod, Test], Ct); // both back in the main window
+        await layout.SaveAsync(MainPlace, [], [Dev, Prod, Test], null, Ct); // both back in the main window
         Assert.Empty(layout.Windows);
     }
 
     [Theory]
     [InlineData("""{ "version": 1, "windows": [ { "id": "00000000-0000-0000-0000-000000000000", "connections": [] } ] }""")]
     [InlineData("""{ "version": 1, "main": { "left": 0, "top": 0, "width": 0, "height": 0 }, "windows": null }""")]
+    [InlineData("""{ "version": 1, "main": { "left": 0, "top": 0, "width": 1e9, "height": 800 } }""")]
+    [InlineData("""{ "version": 1, "main": { "left": -1e12, "top": 0, "width": 1200, "height": 800 } }""")]
     [InlineData("kaputt")]
     public async Task A_broken_or_hand_edited_file_remembers_nothing_of_what_it_cannot_use(string content)
     {
@@ -73,6 +75,24 @@ public sealed class WindowLayoutTests : IDisposable
         Assert.Empty(layout.Windows);
     }
 
+    /// <summary>Review WP-112: a deleted connection is forgotten, a window with only deleted ones with it.</summary>
+    [Fact]
+    public async Task A_deleted_connection_and_a_window_left_without_connections_are_forgotten()
+    {
+        var layout = new WindowLayout(File);
+        var second = Guid.NewGuid();
+        var third = Guid.NewGuid();
+        await layout.SaveAsync(MainPlace, [new WindowSlot(second, SecondPlace, [Prod, Test]), new WindowSlot(third, null, [Abnahme])], [Dev], null, Ct);
+
+        await layout.SaveAsync(MainPlace, [], [], new HashSet<Guid> { Dev, Prod }, Ct); // Test and Abnahme deleted, all disconnected
+
+        var read = new WindowLayout(File);
+        await read.LoadAsync(Ct);
+        var kept = Assert.Single(read.Windows);
+        Assert.Equal(second, kept.Id);
+        Assert.Equal([Prod], kept.Connections);
+    }
+
     [Fact]
     public async Task A_file_of_a_newer_FerretSharp_stays_as_it_is()
     {
@@ -81,7 +101,7 @@ public sealed class WindowLayoutTests : IDisposable
         var layout = new WindowLayout(File);
         await layout.LoadAsync(Ct);
 
-        await layout.SaveAsync(MainPlace, [new WindowSlot(Guid.NewGuid(), null, [Prod])], [], Ct);
+        await layout.SaveAsync(MainPlace, [new WindowSlot(Guid.NewGuid(), null, [Prod])], [], null, Ct);
 
         Assert.Equal(newer, await System.IO.File.ReadAllTextAsync(File, Ct));
         Assert.NotNull(layout.WindowOf(Prod)); // in memory until quitting
