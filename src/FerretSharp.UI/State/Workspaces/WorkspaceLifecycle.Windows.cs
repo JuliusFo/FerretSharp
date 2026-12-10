@@ -67,7 +67,9 @@ public sealed partial class WorkspaceLifecycle
     {
         var name = scope.Profile?.Name ?? "";
         var workspaces = scope.Workspaces.Open.Select(w => w.Id).ToList();
-        if (workspaces.Any(id => editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null))
+        // Connecting again runs in the auto-reconnect of its window; another window would not take the run over (review WP-112).
+        var reconnecting = hub.WindowOf(scope).Controller?.Reconnect.RunOf(scope) is not null;
+        if (reconnecting || workspaces.Any(id => editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null))
         {
             return TextFormat.Format(ShellText.Window_MoveRefusedBusy, name);
         }

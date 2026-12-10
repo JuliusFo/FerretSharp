@@ -17,6 +17,13 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public Task ConnectAsync(ConnectionProfile profile)
     {
+        if (hub.WindowOf(profile.Id) is { } owner && owner != window && owner.Controller is { } there)
+        {
+            // Open in another window (WP-112): that window connects it again, with its password dialog (review WP-112).
+            hub.RequestFocus(owner);
+            return there.Lifecycle.ConnectAsync(profile);
+        }
+
         profile = Saved(profile);
         var origin = shell.TakeConnectOrigin(profile.Id);
         SaveTabs();

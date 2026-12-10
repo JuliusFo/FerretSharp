@@ -197,6 +197,45 @@ public sealed class ShellWindowTests : IAsyncDisposable
         Assert.Contains("Test", _app.Shell.Notice?.Text);
     }
 
+    /// <summary>Review WP-112: connecting from a page of this window a failed connection of another asks there for its password.</summary>
+    [Fact]
+    public async Task Connecting_a_failed_connection_of_another_window_asks_there_for_its_password()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = TestApp.Profile("Test");
+        _app.Secrets.SetPassword(test.Id, "pw");
+        _app.FailOpen = () => new FerretSharp.Core.Connections.DatabaseException("TNS:no listener", "ORA-12541");
+        var scope = other.Window.Show(test);
+        await scope.Active.ConnectAsync(test, TestContext.Current.CancellationToken);
+        _app.FailOpen = null;
+        _app.Secrets.DeletePassword(test.Id);
+        _app.Pump();
+
+        await _app.Lifecycle.ConnectAsync(test);
+
+        Assert.Equal(test.Id, other.State.PendingPassword?.Profile.Id);
+        Assert.Null(_app.Shell.PendingPassword);
+    }
+
+    /// <summary>Review WP-112: the window it left stopped connecting again, the new one did not start.</summary>
+    [Fact]
+    public async Task A_connection_being_connected_again_does_not_move()
+    {
+        var other = _app.OpenWindow();
+        await _app.Settings.UpdateAsync(s => s with { AutoReconnect = true }, TestContext.Current.CancellationToken);
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.FailOpen = () => new FerretSharp.Core.Connections.DatabaseException("TNS:no listener", "ORA-12541");
+        Assert.True(test.Active.ReportLost(TestApp.LostError()));
+        _app.Controller.Reconnect.Check(test);
+        await Wait.UntilAsync(() => { _app.Pump(); return _app.Controller.Reconnect.RunOf(test) is { Phase: ReconnectPhase.Waiting }; }, "waiting to try again");
+
+        _app.Lifecycle.MoveToWindow(test, other.Window);
+
+        Assert.Same(_app.Window, _app.Hub.WindowOf(test));
+        Assert.Contains("Test", _app.Shell.Notice?.Text);
+    }
+
     /// <summary>Review WP-112, decision of the user 2026-12-10: closing a window moves its connections – refused like a move.</summary>
     [Fact]
     public async Task A_window_with_work_running_on_a_connection_does_not_close()
