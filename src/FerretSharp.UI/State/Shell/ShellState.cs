@@ -251,6 +251,12 @@ public sealed partial class ShellState
     /// </summary>
     internal Func<ConnectionProfile, bool> ConnectInRememberedWindow { get; set; } = _ => false;
 
+    /// <summary>
+    /// Hands a link from outside for a connection not open to the window that takes it (WP-112); false if it opens here.
+    /// Set by the controller.
+    /// </summary>
+    public Func<ConnectionProfile, Core.Links.TableLink, bool> HandOverLink { get; internal set; } = (_, _) => false;
+
     /// <summary>Brings this state's window to the front (the host does it); set by the shell's controller.</summary>
     internal Action? Focus { get; set; }
 

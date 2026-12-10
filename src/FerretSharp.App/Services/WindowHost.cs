@@ -65,6 +65,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         var native = ActivatorUtilities.CreateInstance<ShellHostWindow>(services, window);
         native.Title = WindowTitle.Of(window);
         native.Closed += (_, _) => _open.Remove(window);
+        native.Activated += (_, _) => hub.LastFocused = window; // a link for a connection not open goes there (WP-112)
         _open[window] = native;
         return native;
     }

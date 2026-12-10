@@ -99,25 +99,32 @@ public sealed class ShellWindow
     }
 
     /// <summary>
-    /// Connections to connect once this window's shell has started ("Open in new window" of one not open, a window opened
-    /// again for its connections – a second may come before the shell is there).
+    /// What this window's shell does once it has started (a connection to connect, a link to open): the window was opened
+    /// for it, and its shell is not there yet – a second may come before it is (WP-112).
     /// </summary>
-    private readonly List<ConnectionProfile> _connectWhenShown = [];
+    private readonly List<Action<ShellState>> _whenShown = [];
 
-    internal void ConnectWhenShown(ConnectionProfile profile)
+    /// <summary>Runs <paramref name="action"/> on this window's shell now, or once it has started.</summary>
+    internal void WhenShown(Action<ShellState> action)
     {
-        if (!_connectWhenShown.Any(p => p.Id == profile.Id))
+        if (Controller is { } shell)
         {
-            _connectWhenShown.Add(profile);
+            action(shell.State);
+            return;
         }
+
+        _whenShown.Add(action);
     }
 
-    /// <summary>The connections to connect now that the shell has started, once.</summary>
-    internal IReadOnlyList<ConnectionProfile> TakeConnectWhenShown()
+    /// <summary>A connection to connect in this window, once its shell is there.</summary>
+    internal void ConnectWhenShown(ConnectionProfile profile) => WhenShown(state => state.Connect(profile));
+
+    /// <summary>What waited for the shell, once (<see cref="ShellController.Start"/>).</summary>
+    internal IReadOnlyList<Action<ShellState>> TakeWhenShown()
     {
-        var profiles = _connectWhenShown.ToList();
-        _connectWhenShown.Clear();
-        return profiles;
+        var actions = _whenShown.ToList();
+        _whenShown.Clear();
+        return actions;
     }
 
     internal void ShowOwn(ConnectionScope scope)

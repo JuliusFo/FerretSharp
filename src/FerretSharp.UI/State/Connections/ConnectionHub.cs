@@ -307,6 +307,9 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     /// </summary>
     public Func<Guid, Guid?> RememberedWindowOf { get; set; } = _ => null;
 
+    /// <summary>The window the user worked in last (the host sets it when a window is activated); null before any.</summary>
+    public ShellWindow? LastFocused { get; set; }
+
     /// <summary>Brings the window to the front (the host does it): "Switch to window ‹title›", a connection shown there.</summary>
     public void RequestFocus(ShellWindow window) => FocusRequested?.Invoke(window);
 

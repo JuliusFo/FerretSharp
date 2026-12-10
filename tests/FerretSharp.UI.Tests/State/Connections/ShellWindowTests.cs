@@ -1,3 +1,5 @@
+using FerretSharp.Core.Links;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -218,6 +220,7 @@ public sealed class ShellWindowTests : IAsyncDisposable
     {
         await _app.OpenAsync(TestApp.Profile("Dev"));
         var prod = TestApp.Profile("Prod");
+        _app.Secrets.SetPassword(prod.Id, "pw");
         var remembered = Guid.NewGuid();
         _app.Hub.RememberedWindowOf = id => id == prod.Id ? remembered : null;
 
@@ -227,7 +230,29 @@ public sealed class ShellWindowTests : IAsyncDisposable
         var reopened = Assert.Single(_app.Hub.Windows, w => !w.IsMain);
         Assert.Equal(remembered, reopened.Id);
         Assert.Null(_app.Hub.Find(prod.Id)); // its own shell connects it, with its dialogs, once it has started
-        Assert.Equal([prod], reopened.TakeConnectWhenShown());
+
+        _app.OpenWindow(reopened); // the host's native window: its shell starts
+        await Wait.UntilAsync(() => { _app.Pump(); return _app.Hub.Find(prod.Id) is { Active.IsConnected: true }; }, "Prod connected");
+        Assert.Same(reopened, _app.Hub.WindowOf(_app.Hub.Find(prod.Id)!));
+    }
+
+    /// <summary>Decision of the user 2026-12-10: a link from outside for a connection not open goes to the window used last.</summary>
+    [Fact]
+    public async Task A_link_for_a_connection_not_open_opens_in_the_window_used_last()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = TestApp.Profile("Test");
+        _app.Secrets.SetPassword(test.Id, "pw");
+        _app.Hub.LastFocused = other.Window;
+        var link = new TableLink("Test", null, "APP_USER", "KUNDEN", [], [], TabMode.Data);
+
+        Assert.True(_app.Shell.HandOverLink(test, link));
+        await Wait.UntilAsync(() => { _app.Pump(); return other.State.Tabs.OfType<TableTab>().Any(); }, "the link's tab");
+
+        Assert.Same(other.Window, _app.Hub.WindowOf(_app.Hub.Find(test.Id)!));
+        Assert.Equal("KUNDEN", Assert.Single(other.State.Tabs.OfType<TableTab>()).Table.Name);
+        Assert.Empty(_app.Shell.Tabs.OfType<TableTab>());
     }
 
     [Fact]

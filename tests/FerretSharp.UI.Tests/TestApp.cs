@@ -165,10 +165,11 @@ internal sealed class TestApp : IAsyncDisposable
     /// Another window with its own shell state and controller (WP-112), on the same hub and the same work of the workspaces
     /// as the main window.
     /// </summary>
-    public ShellController OpenWindow()
+    /// <param name="window">A window the hub opened already (one opened again for its connection); a new one if null.</param>
+    public ShellController OpenWindow(ShellWindow? window = null)
     {
         var controller = new ShellController(
-            new ShellState(_services.GetRequiredService<AppWork>()), Hub, Hub.OpenWindow(), Connections, Settings, History,
+            new ShellState(_services.GetRequiredService<AppWork>()), Hub, window ?? Hub.OpenWindow(), Connections, Settings, History,
             new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
             NullLoggerFactory.Instance, Time, schemaRunRunning: () => SchemaRunRunning);
         controller.Start();

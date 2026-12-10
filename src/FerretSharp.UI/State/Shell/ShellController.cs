@@ -153,6 +153,7 @@ public sealed class ShellController : IDisposable
         _state.OtherWindowOf = id => _hub.WindowOf(id) is { } owner && owner != _window ? owner.Controller?.State : null;
         _state.Focus = () => _hub.RequestFocus(_window);
         _state.ConnectInRememberedWindow = ConnectInRememberedWindow;
+        _state.HandOverLink = HandOverLink;
 
         // Exiting is the main window's business (WP-112): its lifecycle asks about the workspaces of every window.
         if (_exitGuard is { } guard && _window.IsMain)
@@ -197,9 +198,9 @@ public sealed class ShellController : IDisposable
         OnHubChanged();
 
         // "Open in new window" of a connection that was not open (WP-112): it connects here, with this window's dialogs.
-        foreach (var profile in _window.TakeConnectWhenShown())
+        foreach (var action in _window.TakeWhenShown())
         {
-            _state.Connect(profile);
+            action(_state);
         }
     }
 
@@ -234,6 +235,32 @@ public sealed class ShellController : IDisposable
         }
 
         _hub.OpenWindow(id).ConnectWhenShown(profile); // the host opens it at its place, its shell connects
+        return true;
+    }
+
+    /// <summary>
+    /// A link from outside (WP-37) for a connection not open: it opens in the window the connection was in last (opened
+    /// again if need be), else in the window used last (decision of the user 2026-12-10); false if that is this one.
+    /// </summary>
+    private bool HandOverLink(ConnectionProfile profile, Core.Links.TableLink link)
+    {
+        if (_hub.Find(profile.Id) is not null)
+        {
+            return false; // open: the link goes to its window (OtherWindowOf)
+        }
+
+        var target = _hub.RememberedWindowOf(profile.Id) is { } id ? _hub.OpenWindow(id) : _hub.LastFocused;
+        if (target is null || target == _window || !_hub.Windows.Contains(target))
+        {
+            return false;
+        }
+
+        target.WhenShown(state =>
+        {
+            state.OpenLinkIn(profile.Id, link);
+            state.Connect(profile);
+        });
+        _hub.RequestFocus(target);
         return true;
     }
 
