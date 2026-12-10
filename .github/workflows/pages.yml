@@ -1,4 +1,5 @@
-# The redirect page for links (ADR 0026, addendum): publishes the folder pages/ to GitHub Pages, nothing else.
+# The landing page (pages/index.html, pages/de/) and the redirect page for links (ADR 0026, addendum): publishes the
+# folder pages/ to GitHub Pages, plus the screenshots and the app icon in img/.
 # https://juliusfo.github.io/FerretSharp/open/#v=1&… turns into ferretsharp://open?v=1&… in the browser; chats and
 # tickets (Teams, Azure DevOps) only make https addresses clickable. Pages must be set to "GitHub Actions" in the
 # repository settings once.
@@ -7,7 +8,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [pages/**, .github/workflows/pages.yml]
+    paths: [pages/**, docs/images/*.png, tools/icon/ferretsharp-256.png, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +33,11 @@ jobs:
       # Pinned to commits (review 3.40.0, A35): the page reads the values of every link clicked (ADR 0026); Dependabot
       # keeps the pins current.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The landing page (index.html, de/) shows the screenshots of the README; they stay in docs/images, one source.
+      - name: Images for the landing page
+        run: |
+          mkdir -p pages/img
+          cp docs/images/*.png tools/icon/ferretsharp-256.png pages/img/
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:

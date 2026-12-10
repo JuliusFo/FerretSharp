@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-L7aK2K4hNGXu1EacXVde5htvwczZO726vkVNVnH9KpU='; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>FerretSharp – Oracle-Explorer für .NET-Entwickler</title>
+<meta name="description" content="Ein kostenloser Oracle-Explorer für .NET-Entwickler: Workspaces, Navigation über Fremdschlüssel, sicheres Bearbeiten in einer Sandbox und eine Brücke zum eigenen EF-Core-Modell.">
+<meta property="og:title" content="FerretSharp – Oracle-Explorer für .NET-Entwickler">
+<meta property="og:description" content="Workspaces, Navigation über Fremdschlüssel, sicheres Bearbeiten in einer Sandbox und eine Brücke zum eigenen EF-Core-Modell.">
+<meta property="og:image" content="https://juliusfo.github.io/FerretSharp/img/social-preview.png">
+<link rel="canonical" href="https://juliusfo.github.io/FerretSharp/de/">
+<link rel="alternate" hreflang="en" href="https://juliusfo.github.io/FerretSharp/">
+<link rel="alternate" hreflang="de" href="https://juliusfo.github.io/FerretSharp/de/">
+<link rel="icon" href="../img/ferretsharp-256.png">
+<style>
+:root { color-scheme: light dark; --bg: #f4f4f6; --surface: #ffffff; --border: #e5e5ea; --text: #1d1d22; --muted: #6b6b76; --accent: #3b6fe0; --accent-text: #ffffff; --accent-weak: rgba(59, 111, 224, 0.1); --warn: #a15c00; --warn-weak: rgba(214, 140, 0, 0.12); --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.06); }
+@media (prefers-color-scheme: dark) { :root { --bg: #141518; --surface: #1c1d22; --border: #2c2d34; --text: #e6e6ea; --muted: #9a9aa6; --accent: #7aa2ff; --accent-text: #0e1220; --accent-weak: rgba(122, 162, 255, 0.15); --warn: #f0b45a; --warn-weak: rgba(240, 180, 90, 0.12); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3); } }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; }
+a { color: var(--accent); }
+img { display: block; max-width: 100%; height: auto; }
+.wrap { width: min(1080px, 100% - 32px); margin-inline: auto; }
+header { position: sticky; top: 0; z-index: 1; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+header .wrap { display: flex; align-items: center; gap: 16px; min-height: 56px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; text-decoration: none; }
+.brand img { width: 28px; height: 28px; }
+nav { display: flex; gap: 20px; margin-left: auto; font-size: 14px; }
+nav a { color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--text); }
+.lang { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; font-size: 13px; }
+.lang a, .lang span { padding: 3px 9px; text-decoration: none; color: var(--muted); }
+.lang span { background: var(--accent-weak); color: var(--text); font-weight: 600; }
+.hero { padding: 64px 0 32px; text-align: center; }
+.hero h1 { margin: 0 auto 16px; max-width: 760px; font-size: clamp(30px, 5vw, 46px); line-height: 1.15; letter-spacing: -0.02em; }
+.hero p.lead { margin: 0 auto 28px; max-width: 640px; color: var(--muted); font-size: 18px; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.button { display: inline-block; padding: 10px 20px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 600; text-decoration: none; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.facts { margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+.shot { margin: 40px auto 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); background: var(--surface); }
+section { padding: 56px 0; }
+section h2 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.01em; }
+section p.intro { margin: 0 0 32px; max-width: 680px; color: var(--muted); }
+.why { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+.why div { padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.why h3, .card h3 { margin: 0 0 6px; font-size: 17px; }
+.why p, .card p { margin: 0; color: var(--muted); font-size: 15px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.card .img { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border-bottom: 1px solid var(--border); }
+.card .img img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.card .img a { position: absolute; inset: 0; }
+.card .img a.dark { display: none; }
+@media (prefers-color-scheme: dark) { .card .img a.light { display: none; } .card .img a.dark { display: block; } }
+.card div { padding: 16px 20px 20px; }
+.more { margin: 24px 0 0; }
+.safe { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.safe li { padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 15px; }
+.safe b { display: block; margin-bottom: 4px; color: var(--text); font-size: 17px; }
+.note { margin: 20px 0 0; padding: 16px 20px; border-radius: 10px; background: var(--warn-weak); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); font-size: 15px; }
+.note b { color: var(--warn); }
+ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 16px; }
+ol.steps li { position: relative; padding: 18px 20px 18px 64px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; counter-increment: step; }
+ol.steps li::before { content: counter(step); position: absolute; left: 20px; top: 18px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-weak); color: var(--accent); font-weight: 700; text-align: center; line-height: 28px; }
+.req { margin: 20px 0 0; color: var(--muted); font-size: 14px; }
+code, kbd { font: 14px "Cascadia Mono", Consolas, monospace; }
+em { font-style: normal; font-weight: 600; }
+footer { padding: 32px 0 48px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+footer nav { margin: 0; }
+@media (max-width: 720px) { header nav { display: none; } .lang { margin-left: auto; } .hero { padding-top: 40px; } section { padding: 40px 0; } .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="../img/ferretsharp-256.png" width="28" height="28" alt="">FerretSharp</a>
+    <nav>
+      <a href="#features">Funktionen</a>
+      <a href="#safe">Sicherheit</a>
+      <a href="#start">Loslegen</a>
+      <a href="https://github.com/JuliusFo/FerretSharp">GitHub</a>
+    </nav>
+    <div class="lang"><a href="../" hreflang="en" lang="en">EN</a><span>DE</span></div>
+  </div>
+</header>
+
+<main>
+  <div class="hero wrap">
+    <h1>Ein Oracle-Explorer, der deine .NET-Anwendung kennt</h1>
+    <p class="lead">Workspaces mit eigener Session, Navigation über Fremdschlüssel, Bearbeiten in einer Sandbox mit ausdrücklichem Commit – und C#-Namen, Enums und eine LINQ-Konsole aus deinem EF-Core-Modell.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/JuliusFo/FerretSharp/releases/latest">Für Windows herunterladen</a>
+      <a class="button" href="https://github.com/JuliusFo/FerretSharp">Auf GitHub ansehen</a>
+    </div>
+    <p class="facts">Kostenlos und Open Source (MIT) · Windows 10/11 · Oracle 19c oder neuer · kein Oracle-Client nötig · Oberfläche auf Deutsch und Englisch</p>
+    <div class="shot">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../img/grid-dark.png">
+        <img src="../img/grid-light.png" width="1424" height="861" alt="FerretSharp: eine gefilterte Tabelle mit C#-Property-Namen und Enum-Namen im Grid">
+      </picture>
+    </div>
+  </div>
+
+  <section class="wrap" id="why">
+    <h2>Warum FerretSharp</h2>
+    <p class="intro">Allgemeine Datenbank-Tools kennen dein Schema, aber nicht deine Anwendung. FerretSharp ist für den Alltag eines .NET-Entwicklers mit einer Oracle-Datenbank gebaut.</p>
+    <div class="why">
+      <div><h3>Workspaces</h3><p>Einer je Aufgabe – „Bug 3711“, „Export Q3“ – jeder mit eigenen Tabs, Filtern und eigener Datenbank-Session.</p></div>
+      <div><h3>Den Daten folgen</h3><p>Von einer Zeile zu den Zeilen springen, auf die sie verweist oder die auf sie verweisen – auch über Beziehungen, die nur dein EF-Core-Modell kennt.</p></div>
+      <div><h3>Ohne Angst bearbeiten</h3><p>Jede Änderung läuft in einer Transaktion, die du committest oder zurückrollst. Produktionsverbindungen sind standardmäßig schreibgeschützt.</p></div>
+      <div><h3>C# sprechen</h3><p>Entity- und Property-Namen neben Tabellen und Spalten, Enum-Werte statt magischer Zahlen, eine LINQ-Konsole, die das echte SQL zeigt.</p></div>
+    </div>
+  </section>
+
+  <section class="wrap" id="features">
+    <h2>Highlights</h2>
+    <p class="intro">Einiges von dem, was FerretSharp ausmacht. Ein Klick aufs Bild zeigt es in voller Größe. Die Bilder zeigen die englische Oberfläche.</p>
+    <div class="cards">
+      <article class="card">
+        <div class="img"><picture><source media="(prefers-color-scheme: dark)" srcset="../img/fk-navigation-dark.png"><img src="../img/fk-navigation-light.png" width="640" height="646" loading="lazy" alt="Kontextmenü mit Navigation über Fremdschlüssel, auch über eine Beziehung aus dem C#-Modell"></picture><a class="light" href="../img/fk-navigation-light.png" aria-label="In voller Größe"></a><a class="dark" href="../img/fk-navigation-dark.png" aria-label="In voller Größe"></a></div>
+        <div><h3>Den Daten folgen</h3><p>Rechtsklick auf eine Zelle und zur verwiesenen Zeile springen oder zu den Zeilen, die auf sie verweisen – mit Anzahl, auch über Beziehungen, die nur dein DbContext kennt.</p></div>
+      </article>
+      <article class="card">
+        <div class="img"><picture><source media="(prefers-color-scheme: dark)" srcset="../img/changes-dark.png"><img src="../img/changes-light.png" width="1424" height="861" loading="lazy" alt="Ausstehende und geschriebene Änderungen im Grid und in der Änderungsübersicht daneben"></picture><a class="light" href="../img/changes-light.png" aria-label="In voller Größe"></a><a class="dark" href="../img/changes-dark.png" aria-label="In voller Größe"></a></div>
+        <div><h3>Bearbeiten in der Sandbox</h3><p>Änderungen sind erst ausstehend, dann in der Transaktion des Workspaces geschrieben, dann committet – jeder Stand im Grid sichtbar, mit Rückgängig über den ganzen Workspace.</p></div>
+      </article>
+      <article class="card">
+        <div class="img"><picture><source media="(prefers-color-scheme: dark)" srcset="../img/linq-console-dark.png"><img src="../img/linq-console-light.png" width="1424" height="861" loading="lazy" alt="LINQ-Konsole mit Vervollständigung, dem SQL, das EF Core erzeugt, und dem Ergebnis"></picture><a class="light" href="../img/linq-console-light.png" aria-label="In voller Größe"></a><a class="dark" href="../img/linq-console-dark.png" aria-label="In voller Größe"></a></div>
+        <div><h3>LINQ-Konsole</h3><p>Eine Abfrage aus deinem Code einfügen und das SQL sehen, das EF Core schicken würde – ausgeführt in der Session des Workspaces, also mit deinen noch nicht committeten Änderungen.</p></div>
+      </article>
+      <article class="card">
+        <div class="img"><picture><source media="(prefers-color-scheme: dark)" srcset="../img/model-report-dark.png"><img src="../img/model-report-light.png" width="1424" height="1140" loading="lazy" alt="Bericht, wie C#-Modell und Datenbank zusammenpassen"></picture><a class="light" href="../img/model-report-light.png" aria-label="In voller Größe"></a><a class="dark" href="../img/model-report-dark.png" aria-label="In voller Größe"></a></div>
+        <div><h3>Modell und Datenbank nebeneinander</h3><p>Ein Bericht zeigt, wo dein EF-Core-Modell und das Schema auseinanderlaufen – und was deshalb zur Laufzeit scheitern wird.</p></div>
+      </article>
+      <article class="card">
+        <div class="img"><picture><source media="(prefers-color-scheme: dark)" srcset="../img/schema-compare-dark.png"><img src="../img/schema-compare-light.png" width="1424" height="750" loading="lazy" alt="Schema-Vergleich von DEV, TEST und PROD in einer Matrix"></picture><a class="light" href="../img/schema-compare-light.png" aria-label="In voller Größe"></a><a class="dark" href="../img/schema-compare-dark.png" aria-label="In voller Größe"></a></div>
+        <div><h3>Schema-Vergleich</h3><p>DEV, TEST und PROD in einer Matrix – Spalten, Schlüssel, Indizes und Views – und ein DDL-Vorschlag, der eine Seite an die andere angleicht.</p></div>
+      </article>
+      <article class="card">
+        <div class="img"><picture><source media="(prefers-color-scheme: dark)" srcset="../img/app-statements-dark.png"><img src="../img/app-statements-light.png" width="1424" height="812" loading="lazy" alt="Statements einer laufenden App nach Herkunft gruppiert, mit markiertem N+1-Muster"></picture><a class="light" href="../img/app-statements-light.png" aria-label="In voller Größe"></a><a class="dark" href="../img/app-statements-dark.png" aria-label="In voller Größe"></a></div>
+        <div><h3>Was deine App wirklich schickt</h3><p>An die laufende App anhängen – ohne Code-Änderung – und jedes EF-Core-Statement nach Herkunft sehen, die teuersten und N+1-Muster.</p></div>
+      </article>
+    </div>
+    <p class="more">Dazu kommt noch viel mehr – SQL-Editor mit typisierten Bind-Variablen, Tabellen-Designer, Abfragen im Diagramm bauen, Excel-Export, Serverlast. <a href="https://github.com/JuliusFo/FerretSharp/blob/main/docs/features.md" hreflang="en">Alle Funktionen</a> (auf Englisch).</p>
+  </section>
+
+  <section class="wrap" id="safe">
+    <h2>Sicher gebaut</h2>
+    <p class="intro">Für alle, die auf Datenbanken arbeiten, bei denen es darauf ankommt.</p>
+    <ul class="safe">
+      <li><b>Produktion ist schreibgeschützt</b>Solche Verbindungen laufen in einer lesenden Transaktion – Oracle lehnt jede Änderung ab. Einen einzelnen Workspace entsperrst du bewusst, indem du den Namen der Verbindung eintippst.</li>
+      <li><b>Kein Commit hinter deinem Rücken</b>Jede Änderung wartet in der eigenen Transaktion des Workspaces, bis du committest oder zurückrollst. Schemaänderungen laufen nur nach einer Rückfrage.</li>
+      <li><b>Passwörter bleiben in Windows</b>Sie liegen in der Windows-Anmeldeinformationsverwaltung, nie in Dateien. Auf Produktionsverbindungen enthält das Log keine Werte.</li>
+    </ul>
+    <p class="note"><b>Tipp:</b> Die einzige echte Garantie gibt es auf Seite der Datenbank. Für Produktion einen Datenbank-User nehmen, der nur SELECT-Rechte hat.</p>
+  </section>
+
+  <section class="wrap" id="start">
+    <h2>Loslegen</h2>
+    <p class="intro">In wenigen Minuten startklar, ohne Admin-Rechte.</p>
+    <ol class="steps">
+      <li><code>FerretSharp-win-Setup.exe</code> aus dem <a href="https://github.com/JuliusFo/FerretSharp/releases/latest">neuesten Release</a> herunterladen und starten. Der Installer ist nicht signiert, deshalb warnt Windows SmartScreen einmal: <em>Weitere Informationen › Trotzdem ausführen</em>. Lieber ohne Installer? <code>FerretSharp-win-Portable.zip</code> nehmen.</li>
+      <li><strong>Auf Deutsch umstellen:</strong> FerretSharp startet auf Englisch. Unter <em>Settings › Appearance › Language</em> „Deutsch“ wählen und FerretSharp neu starten – danach heißt es <em>Einstellungen › Darstellung › Sprache</em>.</li>
+      <li><em>Verbindungen › Importieren…</em> übernimmt deine Verbindungen aus DBeaver oder SQL Developer – ohne Passwörter.</li>
+      <li>Wer mag, verknüpft eine Verbindung mit dem eigenen EF-Core-Projekt: für C#-Namen, Enums und die LINQ-Konsole.</li>
+    </ol>
+    <p class="req">Voraussetzungen: Windows 10 oder 11 (x64) · Oracle Database 19c oder neuer, direkt per TCP oder über einen TNS-Alias · für die .NET-Funktionen ein EF-Core-Projekt ab Version 8 und das .NET SDK. FerretSharp sucht nach Updates und installiert eines nur auf deinen Klick.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>FerretSharp · MIT-Lizenz</span>
+    <nav>
+      <a href="https://github.com/JuliusFo/FerretSharp/blob/main/docs/features.md" hreflang="en">Alle Funktionen (Englisch)</a>
+      <a href="https://github.com/JuliusFo/FerretSharp/blob/main/CHANGELOG.md" hreflang="en">Changelog</a>
+      <a href="https://github.com/JuliusFo/FerretSharp/issues">Problem melden</a>
+      <a href="https://github.com/JuliusFo/FerretSharp">GitHub</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

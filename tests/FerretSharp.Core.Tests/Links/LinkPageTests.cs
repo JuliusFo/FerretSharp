@@ -37,13 +37,11 @@ public sealed class LinkPageTests
         Assert.Contains($"parameters.length <= {TableLink.MaxLength}", page, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("open/index.html")]
-    [InlineData("index.html")]
-    public void The_strict_policy_names_the_pages_own_script_and_style(string path)
+    [Fact]
+    public void The_strict_policy_names_the_pages_own_script_and_style()
     {
-        var page = Page(path);
-        var policy = Regex.Match(page, "Content-Security-Policy\" content=\"(?<policy>[^\"]+)\"").Groups["policy"].Value;
+        var page = Page("open/index.html");
+        var policy = Policy(page);
 
         Assert.StartsWith("default-src 'none';", policy, StringComparison.Ordinal);
         foreach (Match block in Regex.Matches(page, "<(?<tag>script|style)>(?<code>.*?)</\\k<tag>>", RegexOptions.Singleline))
@@ -53,6 +51,44 @@ public sealed class LinkPageTests
 
         Assert.DoesNotMatch("<(script|link|img|iframe)[^>]+(src|href)=", page); // nothing loaded from anywhere
     }
+
+    /// <summary>
+    /// The landing pages share the origin with the redirect page, which reads the values of every link clicked: no script
+    /// at all, nothing from another origin, only the screenshots and the icon that <c>pages.yml</c> copies into <c>img/</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("index.html")]
+    [InlineData("de/index.html")]
+    public void The_landing_pages_run_no_script_and_load_only_their_own_images(string path)
+    {
+        var page = Page(path);
+        var style = Assert.Single(Regex.Matches(page, "<style>(?<code>.*?)</style>", RegexOptions.Singleline)).Groups["code"].Value;
+
+        Assert.Equal($"default-src 'none'; style-src '{Hash(style)}'; img-src 'self'; base-uri 'none'; form-action 'none'", Policy(page));
+        Assert.DoesNotContain("<script", page, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch("<(iframe|object|embed|form|base)[\\s>]", page);
+        Assert.DoesNotMatch("\\son[a-z]+=", page); // no inline event handlers
+        foreach (Match link in Regex.Matches(page, "<link (?<attributes>[^>]+)>"))
+        {
+            Assert.Matches("^rel=\"(canonical|alternate|icon)\" ", link.Groups["attributes"].Value);
+        }
+
+        foreach (Match source in Regex.Matches(page, "\\s(src|srcset)=\"(?<url>[^\"]*)\""))
+        {
+            Assert.Matches("^(\\.\\./)?img/[a-z0-9-]+\\.png$", source.Groups["url"].Value);
+        }
+
+        var images = Regex.Matches(page, "img/(?<file>[a-z0-9-]+\\.png)").Select(m => m.Groups["file"].Value).Distinct().ToList();
+        Assert.NotEmpty(images);
+        foreach (var image in images) // pages.yml copies docs/images/*.png and the app icon into img/
+        {
+            Assert.True(File.Exists(Path.Combine(Repository.Root, "docs", "images", image))
+                || File.Exists(Path.Combine(Repository.Root, "tools", "icon", image)), $"img/{image} is not published");
+        }
+    }
+
+    private static string Policy(string page) =>
+        Regex.Match(page, "Content-Security-Policy\" content=\"(?<policy>[^\"]+)\"").Groups["policy"].Value;
 
     [Fact]
     public void The_page_takes_every_link_FerretSharp_writes_and_nothing_else()
