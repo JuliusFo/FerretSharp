@@ -285,6 +285,10 @@ Branch `wp/115-satellite-window`. Größe: mittel (Schätzung von Claude). Brauc
 - Ein Tab lässt sich in ein eigenes Fenster abkoppeln, z. B. ein verknüpfter Tab auf den zweiten Monitor.
 - Die Regel aus WP-112 bleibt: **Eine Verbindung gehört genau einem Fenster.** Der Satellit ist kein vollwertiges Fenster mit eigener Verbindung, sondern gehört zum Fenster seiner Verbindung.
 
+**Entschieden (Nutzer, 2026-12-10):**
+- **Bearbeitbar:** Der Satellit ist bearbeitbar wie der Tab selbst, nicht nur lesend wie der Detailbereich. Commit und Rollback liegen ohnehin im Fenster seiner Verbindung.
+- **Getrennte Verbindung:** Der Satellit zeigt denselben Zustand wie der Tab im Fenster seiner Verbindung, mit Hinweis und Knopf zum Verbinden.
+
 Vorschlag (nicht bestätigt):
 - **Inhalt:** genau ein Tab, ohne Explorer, ohne Tab-Leiste und ohne Dock. Kennzeichnung der Umgebung wie im Hauptfenster (Prod-Rahmen), Titel nennt Tabelle und Verbindung.
 - **Einstieg:** Tab aus der Leiste aus dem Fenster ziehen, dazu „In eigenem Fenster öffnen“ im Tab-Menü.
@@ -292,9 +296,6 @@ Vorschlag (nicht bestätigt):
 - **Transaktion:** Der Tab bleibt im Workspace seines Fensters, mit dessen Session und Transaktion. Commit, Rollback und Sperren laufen weiter über das Hauptfenster. Der Satellit zeigt nur den Zustand (ausstehende Änderungen, gesperrt).
 - **Host:** Eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112. Beide Renderer laufen auf demselben WPF-Dispatcher, deshalb kann der Satellit dieselben Zustandsobjekte nutzen. Die kaskadierten Werte (`ShellState`, `WorkspaceLifecycle`, `ConnectionScopeView`) braucht er in seiner eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
 - **Merken:** Position und Größe je Satellit, wie die Fenster aus WP-112.
-- Offen:
-  - Darf der Satellit bearbeitbar sein, oder nur lesend wie der Detailbereich? Vorschlag: bearbeitbar wie der Tab selbst, weil Commit und Rollback ohnehin im Hauptfenster liegen.
-  - Was zeigt der Satellit, solange die Verbindung getrennt ist?
 
 ## Verbindungsvorlagen: Änderungen weitergeben (2026-12-10)
 Wunsch des Nutzers nach WP-116 (2026-12-10): Ändert sich die Verbindung einer Vorlage, muss heute jede daraus angelegte Verbindung einzeln nachgezogen werden. Nach einem Umzug der Adresse ist es noch schlechter: „Mit Vorlage verbinden“ nimmt eine Verbindung nur bei gleicher Adresse wieder (Review WP-116) und legt eine neue an. Passwort, Workspaces und Verlauf bleiben dann an der alten Verbindung.
