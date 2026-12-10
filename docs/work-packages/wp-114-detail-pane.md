@@ -1,4 +1,4 @@
-# WP-114 Detailbereich im Tabellen-Tab → Release offen
+# WP-114 Detailbereich im Tabellen-Tab → Release 3.77.0
 
 Branch `wp/114-detail-pane` (von `main` nach WP-113), 2026-12-09.
 

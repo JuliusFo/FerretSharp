@@ -1,4 +1,4 @@
-# WP-116 Verbindungsvorlagen → Release offen
+# WP-116 Verbindungsvorlagen → Release 3.77.0
 
 Branch `wp/116-connection-templates` (von `main` nach WP-114), 2026-12-09. ADR 0064.
 
