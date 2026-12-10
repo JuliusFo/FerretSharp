@@ -909,4 +909,21 @@
     <value>{0} templates</value>
     <comment>{0} = number of connection templates in the group</comment>
   </data>
+  <data name="ConnectionMenu_OpenInNewWindow" xml:space="preserve">
+    <value>Open in new window</value>
+  </data>
+  <data name="ConnectionMenu_MoveToWindow" xml:space="preserve">
+    <value>Move to window “{0}”</value>
+    <comment>{0}: the window, named by its connections</comment>
+  </data>
+  <data name="Connection_TagInWindow" xml:space="preserve">
+    <value>in window “{0}”</value>
+    <comment>Tag on a connection open in another window; {0}: that window</comment>
+  </data>
+  <data name="Connection_TagInWindowTitle" xml:space="preserve">
+    <value>Open in another window – click to go there</value>
+  </data>
+  <data name="ConnectionMenu_OpenInNewWindowTitle" xml:space="preserve">
+    <value>Opens the connection in a window of its own; an open one moves with its workspaces, tabs and transactions, nothing connects anew.</value>
+  </data>
 </root>

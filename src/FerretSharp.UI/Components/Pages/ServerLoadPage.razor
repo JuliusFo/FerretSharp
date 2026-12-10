@@ -19,7 +19,7 @@
 <div class="settings-page server-load-page">
     <div class="page-head">
         <h1>@ServerLoadText.ServerLoad_Title</h1>
-        @{ var connected = Hub.Open.Where(s => s.Active.IsConnected && s.Profile is not null).ToList(); }
+        @{ var connected = Window.Open.Where(s => s.Active.IsConnected && s.Profile is not null).ToList(); } @* this window's own (review WP-112) *@
         @if (connected.Count > 1)
         {
             <select class="field report-conn" aria-label="@ServerLoadText.ServerLoad_Connection" value="@Profile.Id" @onchange="ShowConnection">
@@ -118,6 +118,10 @@
 }
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     private const double ChartWidth = 600;
     private const double ChartHeight = 110; // also the height of .load-chart and .load-y in ferretsharp.css
 
@@ -183,7 +187,7 @@
     {
         if (Guid.TryParse(e.Value as string, out var id) && Hub.Find(id) is { } scope)
         {
-            Hub.Show(scope); // the pages follow the shown connection: this page starts anew for it
+            Window.Show(scope); // the pages follow the shown connection: this page starts anew for it
         }
     }
 

@@ -7,6 +7,7 @@
 @implements IShellHost
 @inject ConnectionManager Connections
 @inject ConnectionHub Hub
+@inject AppWork Work
 @inject RecentConnections Recent
 @inject FerretSharp.Core.ClrModel.WorkClones WorkClones
 @inject FerretSharp.Core.Scripts.ScriptUsage ScriptUsage
@@ -28,6 +29,11 @@
 @inject RolloutService Rollouts
 @inject SchemaCompareService SchemaCompare
 
+@if (_orphan)
+{
+    return; // the page of a window that has closed: it serves nothing (review WP-112)
+}
+<CascadingValue Value="_window" IsFixed="true">
 <CascadingValue Value="_state" IsFixed="true">
 <CascadingValue Value="Lifecycle" IsFixed="true">
 <CascadingValue Value="Reconnect" IsFixed="true">
@@ -68,9 +74,9 @@
         </ConnectionScopeView>
 
         <div class="body">
-            @foreach (var scope in Hub.Open)
+            @foreach (var scope in _window.Open)
             {
-                <div class="scope-explorer @(scope == Hub.Current && ShowExplorer && scope.Active.IsConnected ? "" : "hidden")" @key="scope.Id">
+                <div class="scope-explorer @(scope == _window.Current && ShowExplorer && scope.Active.IsConnected ? "" : "hidden")" @key="scope.Id">
                     @if (scope.Active.IsConnected)
                     {
                         <ConnectionScopeView Scope="scope">
@@ -85,7 +91,7 @@
                     <ChildContent>
                         @* Tabs of all open workspaces of all open connections stay mounted (also behind the overview and while
                            another connection is shown), so grids keep their state. Restored tabs mount when first shown. *@
-                        @if (Hub.Open.Count > 0)
+                        @if (_window.Open.Count > 0)
                         {
                             <div class="workarea @(ShowExplorer && Active.IsConnected ? "" : "hidden")">
                                 <ConnectionScopeView @key='(Shown, "tabbar")' Scope="Shown">
@@ -93,7 +99,7 @@
                                 </ConnectionScopeView>
                                 <div class="work-split">
                                 <div class="pages">
-                                    @foreach (var scope in Hub.Open)
+                                    @foreach (var scope in _window.Open)
                                     {
                                     <ConnectionScopeView @key="scope.Id" Scope="scope">
                                     @foreach (var workspace in _state.AllWorkspaces.Where(w => w.ConnectionId == scope.Id))
@@ -306,9 +312,20 @@
 </CascadingValue>
 </CascadingValue>
 </CascadingValue>
+</CascadingValue>
 
 @code {
-    private readonly ShellState _state = new();
+    /// <summary>This window's state; the workspaces' tabs in it are the whole app's (<see cref="AppWork"/>, WP-112).</summary>
+    private ShellState _state = null!;
+
+    /// <summary>
+    /// The window this shell is in (WP-112): the host hands in its id; the main window without one. Its connections are
+    /// the ones the explorer and the tabs here show.
+    /// </summary>
+    [Parameter]
+    public Guid? WindowId { get; set; }
+
+    private ShellWindow _window = null!;
 
     /// <summary>The wiring of editing, lifecycle and the open connections (review 3.76.0 structure, A14).</summary>
     private ShellController _controller = null!;
@@ -368,7 +385,7 @@
     private DomModule Dom => _dom ??= new(JS);
 
     /// <summary>The connection the bars and pages show (an idle one if none is open).</summary>
-    private ConnectionScope Shown => Hub.Shown;
+    private ConnectionScope Shown => _window.Shown;
 
     private ActiveConnection Active => Shown.Active;
 
@@ -390,14 +407,26 @@
     private bool ShowExplorer => _state.Page == ShellPage.Explorer && Active.Status != ConnectionStatus.Disconnected;
 
     /// <summary>The tabs with the dock beside them are on screen (the work area of a connected connection).</summary>
-    private bool WorkareaShown => Hub.Open.Count > 0 && ShowExplorer && Active.IsConnected;
+    private bool WorkareaShown => _window.Open.Count > 0 && ShowExplorer && Active.IsConnected;
 
     protected override async Task OnInitializedAsync()
     {
+        if ((WindowId is { } id ? Hub.Windows.FirstOrDefault(w => w.Id == id) : Hub.MainWindow) is not { } window)
+        {
+            // The page of a window that has closed, loaded again (a crash of its renderer): as the main window's shell it
+            // would take the exit question and the links, in a page nobody sees (review WP-112).
+            LoggerFactory.CreateLogger("FerretSharp.UI.Shell").LogWarning("A page started for a window that is closed; it serves nothing");
+            _orphan = true;
+            return;
+        }
+
+        _window = window;
+        _state = new ShellState(Work);
         _controller = new ShellController(
-            _state, Hub, Connections, Settings, SqlHistory, ConditionHistory, RecentObjectFiles, this, LoggerFactory, TimeProvider.System, SchemaStates,
+            _state, Hub, _window, Connections, Settings, SqlHistory, ConditionHistory, RecentObjectFiles, this, LoggerFactory, TimeProvider.System, SchemaStates,
             schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning, SinceLastVisit, ExitGuard);
         _state.Changed += OnChanged;
+        Work.Changed += OnWorkChanged;
         _state.RestoreDock(Settings.Current.ShownDock);
         _state.DockChanged += OnDockChanged;
         Connections.Changed += OnChanged;
@@ -408,6 +437,16 @@
 
         // Before the first await: the connections still open after the page was loaded anew are taken over here.
         _controller.Start();
+        if (!_window.IsMain)
+        {
+            // The app's files were read by the main window's shell (review WP-112): read again, what is only in memory (a
+            // file newer than this version, one not writable) would be replaced, and a file locked for a moment would empty
+            // the lists of every window. Nothing waits for links here – they come to the main window.
+            AgentUi.Received += OnAgentRequest;
+            TakeAgentRequests();
+            return;
+        }
+
         if (Settings.StartupNotice is { } notice)
         {
             _state.Notify(SettingsViewText.Settings_NotRead, [notice]); // the settings file could not be read (R4a); a warning stays longer
@@ -448,16 +487,31 @@
     {
         while (AgentUi.TryTake(out var request))
         {
-            Lifecycle.HandleAgentRequest(request);
+            _controller.HandleAgentRequest(request);
         }
     }
 
     private void OnLinkReceived() => Run(TakeLinks);
 
-    private void TakeLinks() => _state.TakeLinks(Links, Connections.Profiles);
+    /// <summary>
+    /// Links from outside are confirmed in the main window (WP-112): a second start brings it to the front. A connection
+    /// open in another window then opens the link there (<see cref="ShellState.OpenLinkIn"/>).
+    /// </summary>
+    private void TakeLinks()
+    {
+        if (_window.IsMain)
+        {
+            _state.TakeLinks(Links, Connections.Profiles);
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_orphan)
+        {
+            return;
+        }
+
         if (firstRender)
         {
             _selfRef = DotNetObjectReference.Create(this);
@@ -625,14 +679,32 @@
         });
     }
 
+    /// <summary>Work started or ended in another window: this one shows it too (its own changes render through its state).</summary>
+    private void OnWorkChanged(ShellState from)
+    {
+        if (from != _state)
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
     /// <summary>Set first in <see cref="DisposeAsync"/>: the start, still awaiting, subscribes nothing after it.</summary>
     private bool _disposed;
+
+    /// <summary>The page belongs to a window that has closed: nothing started, nothing subscribed.</summary>
+    private bool _orphan;
 
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        if (_orphan)
+        {
+            return;
+        }
+
         _controller.Dispose();
         _state.Changed -= OnChanged;
+        Work.Changed -= OnWorkChanged;
         _state.DockChanged -= OnDockChanged;
         Connections.Changed -= OnChanged;
         KeepAlive.ConnectionLost -= OnKeepAliveLost;

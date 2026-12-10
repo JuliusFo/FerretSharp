@@ -106,8 +106,8 @@ public sealed class SessionActivityTextTests : IAsyncDisposable
         Assert.Null(SessionActivityText.OwnOf(_app.Hub, "FerretSharp 000000000000", test.Id, settings));
         Assert.Null(SessionActivityText.OwnOf(_app.Hub, null, test.Id, settings));
 
-        _app.Hub.ShowWorkspace(test, holding.Id);
-        Assert.Same(test, _app.Hub.Current);
+        _app.Window.ShowWorkspace(test, holding.Id);
+        Assert.Same(test, _app.Window.Current);
         Assert.Equal(holding.Id, test.Workspaces.Active!.Id);
     }
 

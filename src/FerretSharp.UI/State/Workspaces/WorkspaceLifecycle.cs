@@ -12,11 +12,13 @@ namespace FerretSharp.UI.State;
 /// the confirmations they need), unlocking and locking, connecting, disconnecting, deleting a connection, closing tabs –
 /// and before anything that would drop changes, asking first (<see cref="GuardAsync(string, IReadOnlyList{WorkspaceTabs}, Func{Task})"/>).
 /// Owned by the shell and cascaded; the dialogs it asks for are shown by <c>DialogHost</c>. Runs on the UI thread.
-/// WP-24: several connections can be open; actions on a workspace go to its connection, the rest to the shown one.
+/// WP-24: several connections can be open; actions on a workspace go to its connection, the rest to the one its window
+/// shows (WP-112: one lifecycle per window).
 /// </summary>
 public sealed partial class WorkspaceLifecycle(
     ShellState shell,
     ConnectionHub hub,
+    ShellWindow window,
     ConnectionManager connections,
     SqlHistoryStore history,
     ConditionHistoryStore conditions,
@@ -31,7 +33,7 @@ public sealed partial class WorkspaceLifecycle(
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     /// <summary>The shown connection (an idle one if none is open).</summary>
-    private ActiveConnection active => hub.Shown.Active;
+    private ActiveConnection active => window.Shown.Active;
 
 
     private ConnectionScope ScopeOf(Guid workspaceId) => hub.ScopeOfWorkspace(workspaceId);
@@ -140,7 +142,7 @@ public sealed partial class WorkspaceLifecycle(
     {
         if (hub.OwnerOf(workspaceId) is { } scope)
         {
-            hub.ShowWorkspace(scope, workspaceId);
+            window.ShowWorkspace(scope, workspaceId);
         }
 
         shell.RequestUnlock(workspaceId);

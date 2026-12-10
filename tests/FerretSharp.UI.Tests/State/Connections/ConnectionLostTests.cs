@@ -47,7 +47,7 @@ public sealed class ConnectionLostTests : IAsyncDisposable
         Assert.NotNull(result.Error);
         Assert.NotNull(test.Lost);
         Assert.Null(dev.Lost);
-        Assert.Same(dev, _app.Hub.Shown);
+        Assert.Same(dev, _app.Window.Shown);
     }
 
     [Fact]

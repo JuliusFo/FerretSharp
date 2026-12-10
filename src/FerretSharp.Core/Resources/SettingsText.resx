@@ -530,4 +530,11 @@
   <data name="HintToggleAgents" xml:space="preserve">
     <value>What agents asked FerretSharp over MCP in this run, in the dock on the right.</value>
   </data>
+  <data name="ActionOpenInNewWindow" xml:space="preserve">
+    <value>Open the connection in a new window</value>
+    <comment>Shortcut action (WP-112)</comment>
+  </data>
+  <data name="HintOpenInNewWindow" xml:space="preserve">
+    <value>The shown connection moves with its workspaces, tabs and transactions; nothing connects anew.</value>
+  </data>
 </root>

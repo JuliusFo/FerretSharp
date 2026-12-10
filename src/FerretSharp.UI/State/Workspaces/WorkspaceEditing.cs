@@ -168,8 +168,17 @@ public enum ProblemChoice
 /// share the transaction (<see cref="IDataEditor.Actions"/>) – up to a chosen one, and redo applies them again (WP-30).
 /// Owned by the shell.
 /// </summary>
+/// <param name="window">
+/// The window this editing serves (WP-112): its dialog shows the halts of its own connections only. Null: all (tests of
+/// the editing alone).
+/// </param>
 public sealed partial class WorkspaceEditing(
-    ShellState shell, ConnectionHub hub, AppSettingsService settings, ILogger<WorkspaceEditing> logger, TimeProvider? time = null)
+    ShellState shell,
+    ConnectionHub hub,
+    AppSettingsService settings,
+    ILogger<WorkspaceEditing> logger,
+    TimeProvider? time = null,
+    ShellWindow? window = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -178,15 +187,18 @@ public sealed partial class WorkspaceEditing(
 
     private WorkspaceManager WorkspacesOf(Guid workspaceId) => ScopeOf(workspaceId).Workspaces;
 
-    /// <summary>Per workspace: the grid writes with what to restore, those taken back, and the tabs statements ran in (R4b).</summary>
-    public GridWriteHistory History { get; } = new();
+    /// <summary>
+    /// Per workspace: the grid writes with what to restore, those taken back, and the tabs statements ran in (R4b). For the
+    /// whole app like everything per workspace here (<see cref="AppWork"/>, WP-112): it goes along when a connection moves.
+    /// </summary>
+    public GridWriteHistory History => shell.Work.History;
 
     /// <summary>
     /// Per workspace what runs on its session and what the user decided. Giving up the session (<see cref="SessionReset"/>)
     /// replaces the entry: work that hangs on a silent VPN no longer holds the workspace, and ends without touching the state
     /// of the new session.
     /// </summary>
-    private readonly Dictionary<Guid, WorkspaceWrites> _writes = [];
+    private Dictionary<Guid, WorkspaceWrites> _writes => shell.Work.Writes;
 
     private WorkspaceWrites WritesOf(Guid workspaceId) => _writes.TryGetValue(workspaceId, out var writes) ? writes : _writes[workspaceId] = new();
 
@@ -226,6 +238,7 @@ public sealed partial class WorkspaceEditing(
         var run = new WriteRun(this, workspaceId, kind, writes, _time.GetUtcNow());
         writes.Running.Add(run);
         shell.NotifyChanged();
+        shell.Work.NotifyChanged(shell);
         return (run, null);
     }
 
@@ -233,6 +246,7 @@ public sealed partial class WorkspaceEditing(
     {
         run.Owner.Running.Remove(run);
         shell.NotifyChanged();
+        shell.Work.NotifyChanged(shell);
     }
 
     /// <summary>
@@ -241,7 +255,7 @@ public sealed partial class WorkspaceEditing(
     /// </summary>
     public bool IsBusy(Guid workspaceId) => RunningOn(workspaceId).Any(w => w.Kind != WorkKind.Statement);
 
-    private readonly Dictionary<Guid, WriteGate> _gates = [];
+    private Dictionary<Guid, WriteGate> _gates => shell.Work.Gates;
 
     /// <summary>
     /// The gate of the workspace's trackers (review 3.76.0 structure, A6): held while a write, commit, rollback, undo, redo or
@@ -299,17 +313,29 @@ public sealed partial class WorkspaceEditing(
     /// one waiting, and that commit never went on. One slot for problems and key questions (review 3.76.0 structure, A2): a
     /// workspace waits for one answer at a time, and the dialog shows one at a time.
     /// </summary>
-    private readonly List<WriteHalt> _halts = [];
+    private List<WriteHalt> _halts => shell.Work.Halts;
 
-    /// <summary>What the dialog shows: the oldest halt of all workspaces; the others wait behind it.</summary>
+    /// <summary>
+    /// What the dialog shows: the oldest halt of the workspaces of this window's connections (WP-112); the others wait behind
+    /// it. A halt whose connection is no longer open shows in every window, so it is never left unanswered.
+    /// </summary>
     public WriteHalt? Halt
     {
         get
         {
             lock (_halts)
             {
-                return _halts.FirstOrDefault();
+                return _halts.FirstOrDefault(h => window is null || hub.OwnerOf(h.WorkspaceId) is not { } scope || window.Owns(scope));
             }
+        }
+    }
+
+    /// <summary>Something stopped a write of this workspace and waits for an answer (in any window).</summary>
+    public bool HasHalt(Guid workspaceId)
+    {
+        lock (_halts)
+        {
+            return _halts.Any(h => h.WorkspaceId == workspaceId);
         }
     }
 

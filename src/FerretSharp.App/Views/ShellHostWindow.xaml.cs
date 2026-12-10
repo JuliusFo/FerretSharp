@@ -2,25 +2,37 @@ using System.Windows;
 using FerretSharp.App.Services;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.Logging;
+using Microsoft.Web.WebView2.Core;
 
 namespace FerretSharp.App.Views;
 
-public partial class MainWindow : Window
+/// <summary>
+/// A native window with the shell in its WebView (WP-112): the main window or another one. Each has its own renderer on the
+/// shared WebView2 environment, its own <see cref="ShellWindow"/> (handed to the shell as its root parameter) and its own
+/// theme and crash handling. Closing the main window ends the app and asks about uncommitted work in every window;
+/// closing another window gives its connections back to the main window, without a question.
+/// </summary>
+public partial class ShellHostWindow : Window
 {
+    private readonly ShellWindow _window;
+    private CoreWebView2? _core;
     private bool _exitApproved;
 
-    public MainWindow(IServiceProvider services, WindowTheme theme, ExitGuard exitGuard,
-        WebViewCrashGuard crashes, ILogger<MainWindow> logger)
+    public ShellHostWindow(IServiceProvider services, ShellWindow window, ConnectionHub hub, WindowTheme theme, ExitGuard exitGuard,
+        WebViewCrashGuard crashes, ILogger<ShellHostWindow> logger)
     {
+        _window = window;
         theme.PrepareWebViewBackground();
         InitializeComponent();
 
         WebView.Services = services;
+        WebView.RootComponents[0].Parameters = new Dictionary<string, object?> { [nameof(UI.Shell.WindowId)] = window.Id };
         theme.Attach(this);
         WebView.BlazorWebViewInitialized += (_, e) =>
         {
-            theme.AttachWebView(e.WebView);
-            crashes.Attach(e.WebView.CoreWebView2);
+            theme.AttachWebView(this, e.WebView);
+            _core = e.WebView.CoreWebView2;
+            crashes.Attach(_core);
         };
         // Only web links leave the app (release notes, GitHub): BlazorWebView opens every other URL with the system's default
         // handler – a file dropped on the window would be opened or run (review 3.31.0, A39).
@@ -32,6 +44,36 @@ public partial class MainWindow : Window
                 e.UrlLoadingStrategy = Microsoft.AspNetCore.Components.WebView.UrlLoadingStrategy.CancelLoad;
             }
         };
+        Closed += (_, _) =>
+        {
+            if (_core is { } core)
+            {
+                crashes.Detach(core);
+            }
+        };
+
+        if (!window.IsMain)
+        {
+            // Its connections go back to the main window; nothing ends, so nothing is asked (WP-112, decision of the user) –
+            // unless work runs on them or a value typed into a form is not valid: then it stays open and says so, as a move
+            // would (review WP-112, decision of the user 2026-12-10). When the app ends, the main window has asked already.
+            Closing += (_, e) =>
+            {
+                if (!exitGuard.IsExiting && !crashes.IsPageDead(_core) && window.Controller?.Lifecycle.CloseRefused() == true)
+                {
+                    e.Cancel = true;
+                    logger.LogInformation("Window not closing: work runs on its connections, or a form value is not valid");
+                    return;
+                }
+
+                logger.LogInformation("Window closing, its connections go back to the main window");
+                hub.CloseWindow(window);
+            };
+            // Its page ends with it: the shell unsubscribes from the app's services and stops (BlazorWebView does not on its
+            // own; a page left behind could be loaded again after a crash, review WP-112).
+            Closed += (_, _) => _ = crashes.Logged(async () => await WebView.DisposeAsync());
+            return;
+        }
 
         // Uncommitted changes: the shell asks first (commit / roll back / cancel), then approves the exit.
         // Who closes is logged: after a render thread failure (2026-10-21) the log could not tell the user's close from the app's.
@@ -51,7 +93,7 @@ public partial class MainWindow : Window
             }
 
             e.Cancel = true;
-            if (crashes.PageDead)
+            if (crashes.IsPageDead(_core))
             {
                 // The shell would ask in the dead page (review 3.70.0, A2): the host asks itself, after this event. While
                 // changes are written, committed or rolled back the guard says so and this close waits (code review of R9).
@@ -90,6 +132,20 @@ public partial class MainWindow : Window
         });
     }
 
+    /// <summary>The window of the shell shown here.</summary>
+    public ShellWindow Shell => _window;
+
     /// <summary>Set while <see cref="ExitGuard.RequestClose"/> closes the window, to tell it from the user's close.</summary>
     private bool _closeFromApp;
+
+    /// <summary>Brings the window to the front, out of the taskbar if it was minimized (WP-112: "in window ‹title›").</summary>
+    public void BringForward()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+    }
 }

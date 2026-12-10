@@ -59,13 +59,15 @@ internal sealed class TestApp : IAsyncDisposable
         services.AddSingleton<ConnectionGroups>();
         services.AddScoped<CodeUsageService>();
         services.AddSingleton<ConnectionHub>();
+        services.AddSingleton<AppWork>();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton<RolloutService>();
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         Hub = _services.GetRequiredService<ConnectionHub>();
+        Shell = new ShellState(_services.GetRequiredService<AppWork>());
         Controller = new ShellController(
-            Shell, Hub, Connections, Settings, History = new SqlHistoryStore(_folder.Combine("history")),
+            Shell, Hub, Hub.MainWindow, Connections, Settings, History = new SqlHistoryStore(_folder.Combine("history")),
             new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
             NullLoggerFactory.Instance, Time, schemaRunRunning: () => SchemaRunRunning);
         Controller.Start();
@@ -73,6 +75,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     /// <summary>The UI thread of the shell's wiring: what its events started runs once a test pumps it (<see cref="OpenAsync"/>).</summary>
     private readonly QueuedShellHost _ui = new();
+
+    /// <summary>The window the shell is in (WP-112): the main window.</summary>
+    public ShellWindow Window => Hub.MainWindow;
 
     /// <summary>The shell's wiring as the app has it (review 3.76.0 structure, A14).</summary>
     public ShellController Controller { get; }
@@ -138,7 +143,7 @@ internal sealed class TestApp : IAsyncDisposable
 
     public InMemoryWorkspaceStore WorkspaceStore { get; } = new();
 
-    public ShellState Shell { get; } = new();
+    public ShellState Shell { get; }
 
     public ConnectionHub Hub { get; }
 
@@ -154,11 +159,44 @@ internal sealed class TestApp : IAsyncDisposable
         Guid.NewGuid(), name, kind ?? ConnectionKind.Test, new HostPortAddress("db01.example.com", 1521, "ORCLPDB", null), "app_user", null,
         ConnectionEnvironments.Default.IsProduction(kind ?? ConnectionKind.Test));
 
+    private readonly List<ShellController> _otherWindows = [];
+
+    /// <summary>
+    /// Another window with its own shell state and controller (WP-112), on the same hub and the same work of the workspaces
+    /// as the main window.
+    /// </summary>
+    /// <param name="window">A window the hub opened already (one opened again for its connection); a new one if null.</param>
+    public ShellController OpenWindow(ShellWindow? window = null)
+    {
+        var controller = new ShellController(
+            new ShellState(_services.GetRequiredService<AppWork>()), Hub, window ?? Hub.OpenWindow(), Connections, Settings, History,
+            new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
+            NullLoggerFactory.Instance, Time, schemaRunRunning: () => SchemaRunRunning);
+        controller.Start();
+        _otherWindows.Add(controller);
+        return controller;
+    }
+
+    /// <summary>Opens and shows the connection in <paramref name="window"/>, then lets the shells align their tabs (<see cref="Pump"/>).</summary>
+    public async Task<ConnectionScope> OpenInAsync(ShellWindow window, ConnectionProfile profile)
+    {
+        Secrets.SetPassword(profile.Id, "pw");
+        var scope = window.Show(profile);
+        if (ConnectionHub.NeedsConnect(scope))
+        {
+            await scope.Active.ConnectAsync(profile, CancellationToken.None);
+        }
+
+        Assert.True(scope.Active.IsConnected, scope.Active.Error?.Message);
+        Pump();
+        return scope;
+    }
+
     /// <summary>Opens and shows the connection, then lets the shell align its tabs with the workspaces (<see cref="Pump"/>).</summary>
     public async Task<ConnectionScope> OpenAsync(ConnectionProfile profile)
     {
         Secrets.SetPassword(profile.Id, "pw");
-        var scope = Hub.Show(profile);
+        var scope = Window.Show(profile);
         if (ConnectionHub.NeedsConnect(scope))
         {
             await scope.Active.ConnectAsync(profile, CancellationToken.None);
@@ -445,6 +483,11 @@ internal sealed class TestApp : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        foreach (var window in _otherWindows)
+        {
+            window.Dispose();
+        }
+
         Controller.Dispose();
         await _services.DisposeAsync();
         _folder.Dispose(); // retries: a reconnect may still write recent.json in the background

@@ -1893,4 +1893,28 @@
     <value>Linked tab: follows the focused row in {0}.</value>
     <comment>Tooltip line of a linked tab in the tab bar (WP-113); {0} = the source tab's name</comment>
   </data>
+  <data name="Window_MoveRefusedBusy" xml:space="preserve">
+    <value>“{0}” is busy (writing, exporting or waiting for an answer): move it once that is done.</value>
+    <comment>{0}: the connection</comment>
+  </data>
+  <data name="Palette_GroupWindows" xml:space="preserve">
+    <value>Windows</value>
+    <comment>Group of the command palette (WP-112)</comment>
+  </data>
+  <data name="Palette_SwitchToWindow" xml:space="preserve">
+    <value>Switch to window “{0}”</value>
+    <comment>{0}: the window, named by its connections</comment>
+  </data>
+  <data name="Palette_MoveToWindow" xml:space="preserve">
+    <value>Move the connection to window “{0}”</value>
+    <comment>{0}: the target window, named by its connections</comment>
+  </data>
+  <data name="Window_Main" xml:space="preserve">
+    <value>main window</value>
+    <comment>How the menus name the main window while it shows no connection (WP-112)</comment>
+  </data>
+  <data name="Window_CloseRefusedBusy" xml:space="preserve">
+    <value>The window stays open while “{0}” is busy (writing, exporting or waiting for an answer); close it once that is done.</value>
+    <comment>{0}: the connection. Shown when the user closes a window other than the main one; its connections would go back to the main window.</comment>
+  </data>
 </root>

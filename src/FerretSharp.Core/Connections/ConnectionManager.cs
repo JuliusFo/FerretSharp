@@ -44,6 +44,9 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// <summary>Set when the connections file could not be read; the list is empty in that case.</summary>
     public string? LoadError { get; private set; }
 
+    /// <summary>The connections file was read (or reading it failed): an empty list means none, not "not read yet".</summary>
+    public bool IsLoaded { get; private set; }
+
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
         try
@@ -61,6 +64,8 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             _templates = [];
             LoadError = ex.Message;
         }
+
+        IsLoaded = true;
 
         Changed?.Invoke();
     }

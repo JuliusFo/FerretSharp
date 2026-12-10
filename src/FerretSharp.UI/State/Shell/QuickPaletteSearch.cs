@@ -1,7 +1,9 @@
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Resources;
 
 namespace FerretSharp.UI.State;
 
@@ -23,6 +25,9 @@ public sealed record PaletteObject(TableSummary? Table = null, PlSqlObjectSummar
 {
     public string DisplayName => Table?.DisplayName ?? Unit!.DisplayName;
 }
+
+/// <summary>A command of the palette for another window (WP-112): switch to it, or move the shown connection there.</summary>
+public sealed record PaletteWindowCommand(string Label, ShellWindow Target, bool Move);
 
 /// <summary>An action in the command palette: what it is, its key (null if none) and why it cannot run now (null if it can).</summary>
 public sealed record PaletteCommand(ShortcutDefinition Definition, string? Key, string? Unavailable);
@@ -62,6 +67,24 @@ public static class QuickPaletteSearch
             .. ShellActions.InPalette
                 .Select(d => new PaletteCommand(d, keyOf(d.Action), ShellActions.Unavailable(d.Action, context)))
                 .Where(c => search.Matches(c.Definition.Label, c.Definition.Group, c.Key)),
+        ];
+    }
+
+    /// <summary>
+    /// The commands for the other windows the query finds (WP-112, decision of the user): "Switch to window ‹title›" for
+    /// each, and "Move the connection to window ‹title›" while this window shows a connected connection.
+    /// </summary>
+    public static IReadOnlyList<PaletteWindowCommand> WindowCommands(string? query, ShellWindow window, IReadOnlyList<ShellWindow> windows)
+    {
+        var search = new TextSearch(query);
+        var others = windows.Where(w => w != window).ToList();
+        var canMove = window.Current is { Active.IsConnected: true };
+        return
+        [
+            .. others.Select(w => new PaletteWindowCommand(TextFormat.Format(ShellText.Palette_SwitchToWindow, WindowTitle.Label(w)), w, Move: false))
+                .Where(c => search.Matches(c.Label, ShellText.Palette_GroupWindows)),
+            .. (canMove ? others.Select(w => new PaletteWindowCommand(TextFormat.Format(ShellText.Palette_MoveToWindow, WindowTitle.Label(w)), w, Move: true)) : [])
+                .Where(c => search.Matches(c.Label, ShellText.Palette_GroupWindows)),
         ];
     }
 

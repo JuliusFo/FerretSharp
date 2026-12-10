@@ -16,6 +16,14 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 
 - Several connections open at once, one shown: switch from DEV to PROD and back (<kbd>Alt</kbd>+<kbd>O</kbd>) without
   disconnecting – tabs, grids and open transactions stay as they were.
+- **Several windows**, for example production on the second monitor beside test: *Open in new window* in a connection's
+  menu (or the command palette) moves it into a window of its own with its workspaces, tabs and open transactions –
+  nothing connects anew. A connection belongs to one window; the others show it as "in window ‹title›", a click goes
+  there. *Move to window ‹title›* and the palette's *Switch to window* go between them, and each window's title names its
+  connections, so they can be told apart in the taskbar. Closing a window gives its connections back to the main window,
+  without ending a transaction (while a write, commit or export runs on one of them, the window stays open and says so); closing the main window ends FerretSharp and asks about uncommitted work in all of them.
+  FerretSharp starts with the main window only; connecting a connection that was in another window last opens that window
+  again where it was. Give *Open the connection in a new window* a key under *Settings › Shortcuts* if you like.
 - **Environments of your own**: next to Dev, Test, Prod and Other add Acceptance, Training or whatever your customers
   run, with a name, short label and color, in the order you like (*Manage environments…* in the menu of the connections page or in the connection dialog). Production
   is a check box of the environment: connections there are red, start read-only, keep values out of the log and ask

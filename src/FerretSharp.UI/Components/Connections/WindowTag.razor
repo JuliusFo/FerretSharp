@@ -1,0 +1,27 @@
+@* WP-112: a connection open in another window says which one ("in window ‹title›"); a click there brings that window
+   forward with the connection shown, unless the line itself already does that (the switcher). *@
+@inject ConnectionHub Hub
+
+@if (Clickable)
+{
+    <span class="connected-tag other-window clickable" role="button" title="@ConnectionViewText.Connection_TagInWindowTitle"
+          @onclick="() => Window.Show(Scope)" @onclick:stopPropagation="true" @ondblclick:stopPropagation="true">@Text</span>
+}
+else
+{
+    <span class="connected-tag other-window" title="@ConnectionViewText.Connection_TagInWindowTitle">@Text</span>
+}
+
+@code {
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ConnectionScope Scope { get; set; } = null!;
+
+    /// <summary>The tag itself goes to the window (not where the line's own click does that already).</summary>
+    [Parameter]
+    public bool Clickable { get; set; } = true;
+
+    private string Text => TextFormat.Format(ConnectionViewText.Connection_TagInWindow, WindowTitle.Label(Hub.WindowOf(Scope)));
+}

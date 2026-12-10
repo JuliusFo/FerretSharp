@@ -62,6 +62,9 @@ public sealed class AppPaths
     /// <summary>The scripts last started from a cell (WP-84): folder kind, group, path and time, no values.</summary>
     public string ScriptUsageFile => Path.Combine(Root, "script-usage.json");
 
+    /// <summary>Where the windows were and which connections the other windows showed (WP-112).</summary>
+    public string WindowsFile => Path.Combine(Root, "windows.json");
+
     /// <summary>The order of the connection groups and which are collapsed (WP-66).</summary>
     public string ConnectionGroupsFile => Path.Combine(Root, "connection-groups.json");
 

@@ -67,6 +67,22 @@ public sealed class ShellTests : ComponentTest
         Assert.Equal(ShellPage.Explorer, state.Page);
     }
 
+    /// <summary>
+    /// Review WP-112: the page of a window that has closed, loaded again after a crash of its renderer, would have acted as
+    /// the main window's shell (exit question, links) in a page nobody sees.
+    /// </summary>
+    [Fact]
+    public void A_shell_for_a_window_that_is_not_open_starts_nothing()
+    {
+        var exit = Services.GetRequiredService<ExitGuard>();
+
+        var cut = Render<FerretSharp.UI.Shell>(p => p.Add(s => s.WindowId, Guid.NewGuid()));
+
+        Assert.Empty(cut.Markup.Trim());
+        Assert.Null(exit.CanExit);
+        Assert.Null(_seen.State);
+    }
+
     protected override async ValueTask DisposeAsyncCore()
     {
         try

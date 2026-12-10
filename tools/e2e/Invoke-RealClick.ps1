@@ -27,6 +27,9 @@ param(
     [Parameter(Mandatory)][string]$Root,
     # Process id of the test instance (Start-TestInstance.ps1).
     [Parameter(Mandatory)][int]$ProcessId,
+    # With several windows (WP-112): the handle of the window to click in; it must belong to the process. Default: the
+    # process's main window as Windows reports it.
+    [long]$Window = 0,
     # Position in CSS pixels of the page.
     [Parameter(Mandatory)][double]$X,
     [Parameter(Mandatory)][double]$Y,
@@ -101,8 +104,11 @@ if (-not $process.Path -or -not $process.Path.StartsWith($app, [StringComparison
     throw "Process $ProcessId ($($process.Path)) is not a test instance below $app - no input sent."
 }
 
-$window = $process.MainWindowHandle
+$window = if ($Window -ne 0) { [IntPtr]$Window } else { $process.MainWindowHandle }
 if ($window -eq [IntPtr]::Zero) { throw "Process $ProcessId has no window." }
+[uint32]$owner = 0
+[RealInput]::GetWindowThreadProcessId($window, [ref]$owner) | Out-Null
+if ($owner -ne $ProcessId) { throw "Window $window does not belong to process $ProcessId - no input sent." }
 
 function ScreenPoint([double]$cssX, [double]$cssY) {
     $p = New-Object RealInput+POINT

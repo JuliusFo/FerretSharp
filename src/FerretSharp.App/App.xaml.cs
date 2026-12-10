@@ -67,7 +67,7 @@ public partial class App : Application
             .WriteTo.Sink(new RedactingLogSink(file))
             .CreateLogger();
         RegisterGlobalExceptionHandlers(); // before anything that can fail (R4a: a failing host build left no trace)
-        // With the main window's close (MainWindow), the log tells why the app ended.
+        // With the main window's close (ShellHostWindow), the log tells why the app ended.
         SessionEnding += (_, args) => Log.Information("Windows session ending ({Reason})", args.ReasonSessionEnding);
 
         // Model host, LINQ console and builds end with FerretSharp, also after a crash (review 3.40.0, A18).
@@ -146,6 +146,7 @@ public partial class App : Application
         builder.Services.AddScoped<WorkspaceManager>();
         builder.Services.AddScoped<ActiveConnection>();
         builder.Services.AddSingleton<ConnectionHub>();
+        builder.Services.AddSingleton<AppWork>(); // the workspaces' tabs and work for every window (WP-112)
         builder.Services.AddSingleton<IOpenConnections>(services => services.GetRequiredService<ConnectionHub>());
         builder.Services.AddSingleton<ConnectionKeepAlive>();
         builder.Services.AddSingleton(settings);
@@ -225,7 +226,8 @@ public partial class App : Application
         // Updates (WP-32, ADR 0024): Velopack, only reports; installing waits for a click.
         builder.Services.AddSingleton<IAppUpdater>(services => new VelopackUpdater(args, services.GetRequiredService<IDialogService>()));
         builder.Services.AddSingleton<UpdateState>();
-        builder.Services.AddSingleton<MainWindow>();
+        builder.Services.AddSingleton<WindowHost>(); // the native windows, one per window of the hub (WP-112)
+        builder.Services.AddSingleton(new FerretSharp.Core.Workspaces.WindowLayout(paths.WindowsFile));
         builder.Services.AddSingleton<WebViewCrashGuard>();
         builder.Services.AddSingleton(sp => new UiStallMonitor(
             Dispatcher, sp.GetRequiredService<ILogger<UiStallMonitor>>(), paths.LogsDirectory, sp.GetRequiredService<AppSettingsService>()));
@@ -251,7 +253,8 @@ public partial class App : Application
         _host.Services.GetRequiredService<UiHangWatch>().Start();
 
         _host.Services.GetRequiredService<WebViewCrashGuard>().StartAgain = StartAgain;
-        var window = _host.Services.GetRequiredService<MainWindow>();
+        await _host.Services.GetRequiredService<FerretSharp.Core.Workspaces.WindowLayout>().LoadAsync(CancellationToken.None);
+        var window = _host.Services.GetRequiredService<WindowHost>().OpenMain();
         MainWindow = window;
         window.Show();
         if (CommandLine.LinkOf(args) is { } link)

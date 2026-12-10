@@ -11,7 +11,8 @@ namespace FerretSharp.App.Services;
 /// What happens when the WebView's renderer crashes (review 3.70.0, A2, decision of the user): the page is reloaded once –
 /// workspaces, sessions and transactions live in the connections' scopes of the singleton <c>ConnectionHub</c>, not in the
 /// page's – and if it crashes again shortly after, a native question offers to restart FerretSharp. Without this the page
-/// stayed empty, and with an open transaction the window could not be closed: the shell asked in the dead page.
+/// stayed empty, and with an open transaction the window could not be closed: the shell asked in the dead page. One guard
+/// for all windows (WP-112): each window's renderer crashes and reloads on its own, the browser process is shared.
 /// </summary>
 public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuard, ILogger<WebViewCrashGuard> logger, TimeProvider? time = null)
 {
@@ -19,10 +20,18 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
     internal static readonly TimeSpan AgainWithin = TimeSpan.FromMinutes(2);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private DateTimeOffset? _reloadedAt;
 
-    /// <summary>The page has crashed and not loaded again: closing asks natively (<see cref="MainWindow"/>).</summary>
-    public bool PageDead { get; private set; }
+    /// <summary>Per window's WebView: when its page was reloaded after a crash.</summary>
+    private readonly Dictionary<CoreWebView2, DateTimeOffset> _reloadedAt = [];
+
+    /// <summary>The WebViews whose page has crashed and not loaded again.</summary>
+    private readonly HashSet<CoreWebView2> _dead = [];
+
+    /// <summary>The WebViews of open windows: one whose window closed is neither reloaded nor asked about (review WP-112).</summary>
+    private readonly HashSet<CoreWebView2> _attached = [];
+
+    /// <summary>The page of this WebView has crashed and not loaded again: closing asks natively (<see cref="Views.ShellHostWindow"/>).</summary>
+    public bool IsPageDead(CoreWebView2? core) => core is not null && _dead.Contains(core);
 
     /// <summary>
     /// The browser process has ended: the control throws from now on, and the app swallows those errors instead of opening a
@@ -42,14 +51,23 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
     public void Attach(CoreWebView2 core)
     {
         ArgumentNullException.ThrowIfNull(core);
+        _attached.Add(core);
         core.ProcessFailed += (_, e) => OnProcessFailed(core, e);
         core.NavigationCompleted += (_, e) =>
         {
             if (e.IsSuccess)
             {
-                PageDead = false;
+                _dead.Remove(core);
             }
         };
+    }
+
+    /// <summary>The window of this WebView closed: nothing of it is kept.</summary>
+    public void Detach(CoreWebView2 core)
+    {
+        _attached.Remove(core);
+        _dead.Remove(core);
+        _reloadedAt.Remove(core);
     }
 
     private void OnProcessFailed(CoreWebView2 core, CoreWebView2ProcessFailedEventArgs e)
@@ -57,6 +75,11 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
         logger.LogError("WebView process failed: {Kind}, reason {Reason}, exit code {ExitCode}, {Process}",
             e.ProcessFailedKind, e.Reason, e.ExitCode, e.ProcessDescription);
         var browserGone = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+        if (!_attached.Contains(core))
+        {
+            return; // its window has closed: its page is not loaded again (the other windows report the browser's end)
+        }
+
         // A renderer that does not answer may come back (code review of R9, finding 1); the GPU and helper processes come
         // back by themselves.
         if (!browserGone && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited)
@@ -64,12 +87,12 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
             return;
         }
 
-        PageDead = true;
+        _dead.Add(core);
         BrowserGone |= browserGone;
         var now = _time.GetUtcNow();
-        if (!browserGone && (_reloadedAt is not { } at || now - at > AgainWithin))
+        if (!browserGone && (!_reloadedAt.TryGetValue(core, out var at) || now - at > AgainWithin))
         {
-            _reloadedAt = now; // a second crash while the question below is open asks about the restart
+            _reloadedAt[core] = now; // a second crash while the question below is open asks about the restart
             Dispatcher.CurrentDispatcher.BeginInvoke(() => Logged(() => ReloadAsync(core, "once after a crash")));
             return;
         }
@@ -122,9 +145,9 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
             logger.LogWarning("Pending grid changes before reloading the page: {Pending}, {Choice}", decision.Pending, decision.Choice);
         }
 
-        if (!decision.Reload)
+        if (!decision.Reload || !_attached.Contains(core))
         {
-            return;
+            return; // not wanted, or its window closed while the question was open
         }
 
         Reload(core, _time.GetUtcNow(), why);
@@ -148,7 +171,7 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
 
     private void Reload(CoreWebView2 core, DateTimeOffset now, string why)
     {
-        _reloadedAt = now;
+        _reloadedAt[core] = now;
         logger.LogWarning("Reloading the page {Why}", why);
         try
         {

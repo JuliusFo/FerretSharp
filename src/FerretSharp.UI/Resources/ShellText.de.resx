@@ -1557,4 +1557,22 @@
   <data name="TabBar_LinkedTitle" xml:space="preserve">
     <value>Verknüpfter Tab: folgt der Zeile mit dem Fokus in {0}.</value>
   </data>
+  <data name="Window_MoveRefusedBusy" xml:space="preserve">
+    <value>„{0}“ arbeitet gerade (schreibt, exportiert oder wartet auf eine Antwort): verschieben, sobald das fertig ist.</value>
+  </data>
+  <data name="Palette_GroupWindows" xml:space="preserve">
+    <value>Fenster</value>
+  </data>
+  <data name="Palette_SwitchToWindow" xml:space="preserve">
+    <value>Zu Fenster „{0}“ wechseln</value>
+  </data>
+  <data name="Palette_MoveToWindow" xml:space="preserve">
+    <value>Verbindung in Fenster „{0}“ verschieben</value>
+  </data>
+  <data name="Window_Main" xml:space="preserve">
+    <value>Hauptfenster</value>
+  </data>
+  <data name="Window_CloseRefusedBusy" xml:space="preserve">
+    <value>Das Fenster bleibt offen, solange „{0}“ arbeitet (schreibt, exportiert oder wartet auf eine Antwort) – danach schließen.</value>
+  </data>
 </root>

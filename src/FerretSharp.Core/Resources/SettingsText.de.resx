@@ -438,4 +438,10 @@
   <data name="HintToggleAgents" xml:space="preserve">
     <value>Was Agenten FerretSharp in diesem Lauf über MCP gefragt haben, im Dock rechts.</value>
   </data>
+  <data name="ActionOpenInNewWindow" xml:space="preserve">
+    <value>Verbindung in neuem Fenster öffnen</value>
+  </data>
+  <data name="HintOpenInNewWindow" xml:space="preserve">
+    <value>Die angezeigte Verbindung zieht mit Workspaces, Tabs und Transaktionen um; nichts wird neu verbunden.</value>
+  </data>
 </root>

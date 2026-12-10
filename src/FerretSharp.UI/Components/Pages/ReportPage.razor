@@ -15,10 +15,10 @@
 <div class="settings-page report-page">
     <div class="page-head">
         <h1>@ModelViewText.Report_Title</h1>
-        @{ var connected = Hub.Open.Where(s => s.Active.IsConnected && s.Profile is not null).ToList(); }
+        @{ var connected = Window.Open.Where(s => s.Active.IsConnected && s.Profile is not null).ToList(); } @* this window's own (review WP-112) *@
         @if (connected.Count > 1)
         {
-            <select class="field report-conn" aria-label="@ModelViewText.Report_Connection" title="@ModelViewText.Report_ConnectionTitle" value="@Hub.Shown.Id" @onchange="ShowConnection">
+            <select class="field report-conn" aria-label="@ModelViewText.Report_Connection" title="@ModelViewText.Report_ConnectionTitle" value="@Window.Shown.Id" @onchange="ShowConnection">
                 @foreach (var scope in connected)
                 {
                     <option @key="scope.Id" value="@scope.Id">@ConnectionLabel.Of(scope.Profile!, Settings.Current)</option>
@@ -195,6 +195,10 @@
 }
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     [CascadingParameter]
     public ClrModelManager Models { get; set; } = null!;
 
@@ -455,7 +459,7 @@
     {
         if (Guid.TryParse(e.Value as string, out var id) && Hub.Find(id) is { } scope)
         {
-            Hub.Show(scope); // the pages follow the shown connection: this page starts anew for it
+            Window.Show(scope); // the pages follow the shown connection: this page starts anew for it
         }
     }
 

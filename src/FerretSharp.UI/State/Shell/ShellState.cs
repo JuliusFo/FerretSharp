@@ -56,6 +56,20 @@ public enum ReportPart { Tables, Columns, Relations, Mismatches, ModelWithoutMat
 /// </summary>
 public sealed partial class ShellState
 {
+    /// <param name="work">
+    /// The work of all workspaces, shared by every window (WP-112); a state of its own without one (tests of one window).
+    /// </param>
+    public ShellState(AppWork? work = null)
+    {
+        Work = work ?? new AppWork();
+        _workspaces = Work.Workspaces;
+        _activeByConnection = Work.ActiveByConnection;
+        _schemas = Work.Schemas;
+    }
+
+    /// <summary>The tabs and the work on the sessions of all workspaces: for the whole app, not for this window (WP-112).</summary>
+    public AppWork Work { get; }
+
     public event Action? Changed;
 
     /// <summary>
@@ -222,12 +236,48 @@ public sealed partial class ShellState
     /// <summary>Short-lived message (export done, warnings), shown as a toast.</summary>
     public Notice? Notice { get; private set; }
 
-    /// <summary>Exports written in the background, shown in the status bar (A13, WP-54).</summary>
-    public BackgroundReads BackgroundReads { get; } = new();
+    /// <summary>Exports written in the background, shown in the status bar (A13, WP-54); for the whole app (<see cref="AppWork"/>).</summary>
+    public BackgroundReads BackgroundReads => Work.BackgroundReads;
 
-    /// <summary>Shows the connection, opening it if needed (WP-24). Whether it was lost is the lifecycle's business: switching away keeps it.</summary>
+    /// <summary>
+    /// The state of the window a connection is open in, if that is another window (WP-112); null if it is open here or not
+    /// at all. Set by the shell's controller.
+    /// </summary>
+    internal Func<Guid, ShellState?> OtherWindowOf { get; set; } = _ => null;
+
+    /// <summary>
+    /// Connects the connection in the window it was in last, opened again if need be (WP-112); false if it connects here.
+    /// Set by the controller.
+    /// </summary>
+    internal Func<ConnectionProfile, bool> ConnectInRememberedWindow { get; set; } = _ => false;
+
+    /// <summary>
+    /// Hands a link from outside for a connection not open to the window that takes it (WP-112); false if it opens here.
+    /// Set by the controller.
+    /// </summary>
+    public Func<ConnectionProfile, Core.Links.TableLink, bool> HandOverLink { get; internal set; } = (_, _) => false;
+
+    /// <summary>Brings this state's window to the front (the host does it); set by the shell's controller.</summary>
+    internal Action? Focus { get; set; }
+
+    /// <summary>
+    /// Shows the connection, opening it if needed (WP-24). Whether it was lost is the lifecycle's business: switching away
+    /// keeps it. One open in another window is shown there, and that window comes to the front (WP-112).
+    /// </summary>
     public void Connect(ConnectionProfile profile)
     {
+        if (OtherWindowOf(profile.Id) is { } other)
+        {
+            other.Connect(profile);
+            other.Focus?.Invoke();
+            return;
+        }
+
+        if (ConnectInRememberedWindow(profile))
+        {
+            return;
+        }
+
         Set(() =>
         {
             _connectOrigin = (profile.Id, Page);

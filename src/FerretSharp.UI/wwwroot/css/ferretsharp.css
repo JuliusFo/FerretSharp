@@ -2679,3 +2679,8 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .rollout-line .check.small { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
 .rollout-confirm ul { margin: 6px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .rollout-confirm li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+/* WP-112: a connection open in another window, with a jump there */
+.connected-tag.other-window { background: var(--hover); color: var(--muted); }
+.connected-tag.other-window.clickable { cursor: pointer; }
+.connected-tag.other-window.clickable:hover { color: var(--text); text-decoration: underline; }

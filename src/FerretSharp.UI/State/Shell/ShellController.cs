@@ -35,6 +35,7 @@ public sealed class ShellController : IDisposable
 {
     private readonly ShellState _state;
     private readonly ConnectionHub _hub;
+    private readonly ShellWindow _window;
     private readonly ConnectionManager _connections;
     private readonly IShellHost _host;
     private readonly ExitGuard? _exitGuard;
@@ -53,6 +54,7 @@ public sealed class ShellController : IDisposable
     public ShellController(
         ShellState state,
         ConnectionHub hub,
+        ShellWindow window,
         ConnectionManager connections,
         AppSettingsService settings,
         SqlHistoryStore sqlHistory,
@@ -68,13 +70,14 @@ public sealed class ShellController : IDisposable
     {
         _state = state;
         _hub = hub;
+        _window = window;
         _connections = connections;
         _host = host;
         _exitGuard = exitGuard;
         state.CurrentSettings = () => settings.Current;
-        Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time);
+        Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time, window);
         Lifecycle = new WorkspaceLifecycle(
-            state, hub, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
+            state, hub, window, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
             schemaStates, schemaRunRunning);
         _afterConnect = sinceLastVisit is null ? null : new SchemaAfterConnect(Lifecycle, sinceLastVisit);
         Reconnect = new AutoReconnect(state, hub, Editing, settings, Lifecycle.ReconnectInPlaceAsync, host.Run, loggers.CreateLogger<AutoReconnect>(), time);
@@ -90,13 +93,16 @@ public sealed class ShellController : IDisposable
 
     internal ConnectionHub Hub => _hub;
 
+    /// <summary>The window this shell is the controller of (WP-112).</summary>
+    public ShellWindow Window => _window;
+
     /// <inheritdoc cref="IShellHost.Run"/>
     internal void Run(Func<Task> work) => _host.Run(work);
 
     /// <summary>What decides whether a global action can run now (<see cref="ShellActions"/>).</summary>
     public ShellActionContext ActionContext()
     {
-        var shown = _hub.Shown;
+        var shown = _window.Shown;
         return new(
             InExplorer: _state.Page == ShellPage.Explorer,
             Connected: shown.Active.IsConnected,
@@ -105,7 +111,7 @@ public sealed class ShellController : IDisposable
             LinkedProject: shown.Models.State.Link is not null,
             CanGoBack: _state.BackTarget() is not null,
             CanGoForward: _state.ForwardTarget() is not null,
-            PreviousConnection: _hub.Previous is { } previous && _hub.Open.Contains(previous),
+            PreviousConnection: _window.Previous is { } previous && _window.Owns(previous),
             OpenWorkspaces: shown.Active.IsConnected ? shown.Workspaces.Open.Count : 0,
             CanReopenClosedTab: _state.CanReopenClosedTab);
     }
@@ -142,7 +148,15 @@ public sealed class ShellController : IDisposable
     /// </summary>
     public void Start()
     {
-        if (_exitGuard is { } guard)
+        // WP-112: what belongs to a connection of another window goes there; the window comes forward on request.
+        _window.Controller = this;
+        _state.OtherWindowOf = id => _hub.WindowOf(id) is { } owner && owner != _window ? owner.Controller?.State : null;
+        _state.Focus = () => _hub.RequestFocus(_window);
+        _state.ConnectInRememberedWindow = ConnectInRememberedWindow;
+        _state.HandOverLink = HandOverLink;
+
+        // Exiting is the main window's business (WP-112): its lifecycle asks about the workspaces of every window.
+        if (_exitGuard is { } guard && _window.IsMain)
         {
             guard.CanExit = () => Lifecycle.CanExit;
             guard.RequestExit = () => _host.InvokeAsync(() => Lifecycle.RequestExitAsync(guard.ApproveExit));
@@ -176,15 +190,80 @@ public sealed class ShellController : IDisposable
         _hub.Changed += OnHubChanged;
         _started = true;
 
-        if (_hub.Current is not null)
+        if (_window.Current is not null)
         {
             _state.ShowExplorer();
         }
 
         OnHubChanged();
+
+        // "Open in new window" of a connection that was not open (WP-112): it connects here, with this window's dialogs.
+        foreach (var action in _window.TakeWhenShown())
+        {
+            action(_state);
+        }
+    }
+
+    /// <summary>
+    /// An agent's request to the window (WP-99 M3), taken by whichever shell heard of it first: it goes to the lifecycle of
+    /// the window its connection is in (WP-112), else to this one.
+    /// </summary>
+    public void HandleAgentRequest(AgentUiRequest request)
+    {
+        var target = WorkspaceLifecycle.ConnectionOf(request) is { } id && _hub.WindowOf(id)?.Controller is { } owner ? owner : this;
+        target.Lifecycle.HandleAgentRequest(request);
     }
 
     /// <summary>Raised by <see cref="ShellState.Connect"/> from anywhere; the lifecycle asks about open changes first.</summary>
+    /// <summary>
+    /// WP-112, decision of the user 2026-12-10: only the main window starts; connecting there a connection that was last in
+    /// another window opens that window again at its place, and a second connection of it joins it. Connecting in another
+    /// window connects there.
+    /// </summary>
+    private bool ConnectInRememberedWindow(ConnectionProfile profile)
+    {
+        if (!_window.IsMain || _hub.Find(profile.Id) is not null || _hub.RememberedWindowOf(profile.Id) is not { } id)
+        {
+            return false;
+        }
+
+        if (_hub.Windows.FirstOrDefault(w => w.Id == id) is { Controller: { } shell } open)
+        {
+            shell.State.Connect(profile);
+            _hub.RequestFocus(open);
+            return true;
+        }
+
+        _hub.OpenWindow(id).ConnectWhenShown(profile); // the host opens it at its place, its shell connects
+        return true;
+    }
+
+    /// <summary>
+    /// A link from outside (WP-37) for a connection not open: it opens in the window the connection was in last (opened
+    /// again if need be), else in the window used last (decision of the user 2026-12-10); false if that is this one.
+    /// </summary>
+    private bool HandOverLink(ConnectionProfile profile, Core.Links.TableLink link)
+    {
+        if (_hub.Find(profile.Id) is not null)
+        {
+            return false; // open: the link goes to its window (OtherWindowOf)
+        }
+
+        var target = _hub.RememberedWindowOf(profile.Id) is { } id ? _hub.OpenWindow(id) : _hub.LastFocused;
+        if (target is null || target == _window || !_hub.Windows.Contains(target))
+        {
+            return false;
+        }
+
+        target.WhenShown(state =>
+        {
+            state.OpenLinkIn(profile.Id, link);
+            state.Connect(profile);
+        });
+        _hub.RequestFocus(target);
+        return true;
+    }
+
     private void OnConnectRequested(ConnectionProfile profile) => _host.Run(() => Lifecycle.ConnectAsync(profile));
 
     /// <summary>Open connections take what applies at once from their saved profile (review of WP-66).</summary>
@@ -202,7 +281,8 @@ public sealed class ShellController : IDisposable
     /// </summary>
     private void OnHubChanged() => Run(() =>
     {
-        var open = _hub.Open;
+        var open = _window.Open; // WP-112: a window follows its own connections; one moved away is the other window's
+
         foreach (var scope in open.Where(s => !_subscribed.ContainsKey(s)))
         {
             Action handler = () => OnScopeChanged(scope);
@@ -224,9 +304,9 @@ public sealed class ShellController : IDisposable
             Unsubscribe(scope, handlers);
         }
 
-        if (_state.CurrentConnection != _hub.Current?.Id)
+        if (_state.CurrentConnection != _window.Current?.Id)
         {
-            _state.ShowConnection(_hub.Current?.Id);
+            _state.ShowConnection(_window.Current?.Id);
         }
 
         _host.Render();
@@ -272,9 +352,9 @@ public sealed class ShellController : IDisposable
     /// <summary>A connection (shown or not) connected, failed or its workspaces changed: align its tabs.</summary>
     private void OnScopeChanged(ConnectionScope scope) => Run(() =>
     {
-        if (!_hub.Open.Contains(scope))
+        if (!_window.Owns(scope))
         {
-            return; // closed meanwhile
+            return; // closed or moved to another window meanwhile
         }
 
         _state.ReportConnectionFailure(scope.Id, scope.Lost ?? (object?)(scope.Active.Status == ConnectionStatus.Failed ? scope.Active.Error : null));
@@ -300,7 +380,12 @@ public sealed class ShellController : IDisposable
 
     public void Dispose()
     {
-        if (_exitGuard is { } guard)
+        if (_window.Controller == this)
+        {
+            _window.Controller = null;
+        }
+
+        if (_exitGuard is { } guard && _window.IsMain)
         {
             guard.CanExit = null;
             guard.RequestExit = null;

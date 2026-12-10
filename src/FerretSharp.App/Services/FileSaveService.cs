@@ -53,7 +53,7 @@ public sealed class FileSaveService : IFileSaveService
                 AddExtension = true,
                 OverwritePrompt = true,
             };
-            return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
+            return dialog.ShowDialog(OwnerWindow.Current!) == true ? dialog.FileName : null;
         }).Task;
     }
 }

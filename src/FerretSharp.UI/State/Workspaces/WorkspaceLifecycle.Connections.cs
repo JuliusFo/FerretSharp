@@ -17,12 +17,19 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public Task ConnectAsync(ConnectionProfile profile)
     {
+        if (hub.WindowOf(profile.Id) is { } owner && owner != window && owner.Controller is { } there)
+        {
+            // Open in another window (WP-112): that window connects it again, with its password dialog (review WP-112).
+            hub.RequestFocus(owner);
+            return there.Lifecycle.ConnectAsync(profile);
+        }
+
         profile = Saved(profile);
         var origin = shell.TakeConnectOrigin(profile.Id);
         SaveTabs();
         if (hub.Find(profile.Id) is { Lost: not null } lost)
         {
-            hub.Show(lost);
+            window.Show(lost);
             return Task.CompletedTask;
         }
 
@@ -38,7 +45,7 @@ public sealed partial class WorkspaceLifecycle
 
         // Showing (and opening the scope) here on the UI thread; only connecting runs in the background – ActiveConnection
         // reports progress through its Changed event and never throws.
-        var scope = hub.Show(profile);
+        var scope = window.Show(profile);
         if (ConnectionHub.NeedsConnect(scope))
         {
             _ = Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
@@ -73,7 +80,7 @@ public sealed partial class WorkspaceLifecycle
             return false;
         }
 
-        var scope = hub.OpenInBackground(profile);
+        var scope = window.OpenInBackground(profile);
         await Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
         return true;
     }
@@ -94,7 +101,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         DropLost(scope);
-        hub.Show(scope);
+        window.Show(scope);
         shell.ShowExplorer();
         _ = Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
     }
@@ -161,7 +168,7 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>Disconnects the shown connection (after asking about its uncommitted work); another open one is shown.</summary>
-    public Task DisconnectAsync() => hub.Current is { } current ? DisconnectAsync(current) : Task.CompletedTask;
+    public Task DisconnectAsync() => window.Current is { } current ? DisconnectAsync(current) : Task.CompletedTask;
 
     /// <summary>Disconnects an open connection, shown or not, after asking about its uncommitted work.</summary>
     public Task DisconnectAsync(ConnectionScope scope) =>
@@ -287,7 +294,7 @@ public sealed partial class WorkspaceLifecycle
             shell.ClearWorkspaces(scope.Id);
         }
 
-        if (hub.Current is null)
+        if (window.Current is null)
         {
             shell.ShowConnections();
         }
@@ -296,7 +303,7 @@ public sealed partial class WorkspaceLifecycle
     private async Task DeleteCoreAsync(ConnectionProfile profile)
     {
         await connections.DeleteAsync(profile.Id, CancellationToken.None);
-        await hub.Shown.Workspaces.DeleteForConnectionAsync(profile.Id);
+        await window.Shown.Workspaces.DeleteForConnectionAsync(profile.Id);
         history.Delete(profile.Id);
         conditions.Delete(profile.Id);
         recentObjects.Delete(profile.Id);
