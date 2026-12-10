@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Completion in lower case* (*Settings › Data view*, off by default): the completion of the SQL editor and the SQL condition inserts tables, views and columns as `kunden` instead of `KUNDEN`. Names in quotes keep their case, keywords stay upper case.
 
 ### Fixed
-- Text marked with the mouse in a number cell (a double click in a read-only grid, say) went to the clipboard with the thousands separators the grid shows – `324.322` pasted into a filter then looked for 324.322. Ctrl+C now copies it as `324322`, like Ctrl+C on the cell and *Copy value* already did. A whole-number column now reads `324.322` as 324322 – in the filter as well as typed or pasted into a cell or the form (before, a cell refused it as not a whole number, and the filter looked for 324.322).
+- Text marked with the mouse in a number cell (a double click in a read-only grid, say) went to the clipboard with the thousands separators the grid shows – `324.322` pasted into a filter then looked for 324.322. Ctrl+C now copies it as `324322`, like Ctrl+C on the cell and *Copy value* already did. A whole-number column now reads `324.322` as 324322 – in the filter as well as typed or pasted into a cell or the form (before, a cell refused it as not a whole number, and the filter looked for 324.322). So `1.000` there now means 1000, as the grid shows that value – before it meant 1, also in saved filters.
 
 ## [3.77.1] - 2026-12-10
 
