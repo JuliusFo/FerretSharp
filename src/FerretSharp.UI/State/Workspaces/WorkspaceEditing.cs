@@ -238,7 +238,7 @@ public sealed partial class WorkspaceEditing(
         var run = new WriteRun(this, workspaceId, kind, writes, _time.GetUtcNow());
         writes.Running.Add(run);
         shell.NotifyChanged();
-        shell.Work.NotifyChanged();
+        shell.Work.NotifyChanged(shell);
         return (run, null);
     }
 
@@ -246,7 +246,7 @@ public sealed partial class WorkspaceEditing(
     {
         run.Owner.Running.Remove(run);
         shell.NotifyChanged();
-        shell.Work.NotifyChanged();
+        shell.Work.NotifyChanged(shell);
     }
 
     /// <summary>

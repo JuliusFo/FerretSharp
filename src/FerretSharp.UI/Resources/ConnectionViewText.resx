@@ -923,4 +923,7 @@
   <data name="Connection_TagInWindowTitle" xml:space="preserve">
     <value>Open in another window – click to go there</value>
   </data>
+  <data name="ConnectionMenu_OpenInNewWindowTitle" xml:space="preserve">
+    <value>Opens the connection in a window of its own; an open one moves with its workspaces, tabs and transactions, nothing connects anew.</value>
+  </data>
 </root>

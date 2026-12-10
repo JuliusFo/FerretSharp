@@ -85,9 +85,20 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
 
         foreach (var window in hub.Windows.Where(w => !_open.ContainsKey(w)).ToList())
         {
-            var native = Create(window);
-            Place(native, layout.Windows.FirstOrDefault(w => w.Id == window.Id)?.Place);
-            native.Show();
+            try
+            {
+                var native = Create(window);
+                Place(native, layout.Windows.FirstOrDefault(w => w.Id == window.Id)?.Place);
+                native.Show();
+            }
+            catch (Exception ex)
+            {
+                // Inside the hub's Changed: a throw would end it before the shells hear of the change, and a connection
+                // moved there would be in a window nobody sees (review WP-112). Its connections go back to the main window.
+                logger.LogError(ex, "A window could not be opened; its connections go back to the main window");
+                _open.Remove(window);
+                hub.CloseWindow(window);
+            }
         }
 
         foreach (var (window, native) in _open)

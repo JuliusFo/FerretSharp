@@ -15,7 +15,7 @@
 <div class="settings-page report-page">
     <div class="page-head">
         <h1>@ModelViewText.Report_Title</h1>
-        @{ var connected = Hub.Open.Where(s => s.Active.IsConnected && s.Profile is not null).ToList(); }
+        @{ var connected = Window.Open.Where(s => s.Active.IsConnected && s.Profile is not null).ToList(); } @* this window's own (review WP-112) *@
         @if (connected.Count > 1)
         {
             <select class="field report-conn" aria-label="@ModelViewText.Report_Connection" title="@ModelViewText.Report_ConnectionTitle" value="@Window.Shown.Id" @onchange="ShowConnection">

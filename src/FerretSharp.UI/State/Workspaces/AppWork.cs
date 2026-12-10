@@ -43,7 +43,8 @@ public sealed class AppWork
     /// The work of a workspace changed in one window (a write started or ended, a halt came or was answered): the other
     /// windows render too – the exit question and the status bar of every window count all of it.
     /// </summary>
-    public event Action? Changed;
+    /// <remarks>The shell state of the window it happened in comes along: that window has rendered already (review WP-112).</remarks>
+    public event Action<ShellState>? Changed;
 
-    internal void NotifyChanged() => Changed?.Invoke();
+    internal void NotifyChanged(ShellState from) => Changed?.Invoke(from);
 }

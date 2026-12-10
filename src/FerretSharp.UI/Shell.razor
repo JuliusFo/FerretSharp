@@ -680,7 +680,14 @@
     }
 
     /// <summary>The work of a workspace changed in another window (WP-112): counts and the exit question here follow it.</summary>
-    private void OnWorkChanged() => InvokeAsync(StateHasChanged);
+    /// <summary>Work started or ended in another window: this one shows it too (its own changes render through its state).</summary>
+    private void OnWorkChanged(ShellState from)
+    {
+        if (from != _state)
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
 
     /// <summary>Set first in <see cref="DisposeAsync"/>: the start, still awaiting, subscribes nothing after it.</summary>
     private bool _disposed;

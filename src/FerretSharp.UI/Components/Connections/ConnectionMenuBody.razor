@@ -79,7 +79,7 @@
 
 <div class="menu-sep"></div>
 @* WP-112: a connection belongs to one window; it moves with its workspaces, tabs and transactions. *@
-<MenuEntry Label="@ConnectionViewText.ConnectionMenu_OpenInNewWindow" Title="@SettingsText.HintOpenInNewWindow"
+<MenuEntry Label="@ConnectionViewText.ConnectionMenu_OpenInNewWindow" Title="@ConnectionViewText.ConnectionMenu_OpenInNewWindowTitle"
            OnClick="() => RunAsync(() => Lifecycle.OpenInNewWindow(Profile))" />
 @if (Hub.Find(Profile.Id) is { } moving)
 {
