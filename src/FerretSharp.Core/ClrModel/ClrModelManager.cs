@@ -184,8 +184,7 @@ public sealed class ClrModelManager : IDisposable
         {
             var mapping = (await Task.Run(() => ClrModelMapping.BuildAsync(model, schema, linked.Token), linked.Token)).Since(state.Mapping, schemaChanged: true);
             linked.Token.ThrowIfCancellationRequested();
-            schema.SetForeignKeys(FkSource.ClrModel, mapping.ForeignKeys);
-            Set(state with { Mapping = mapping, LoadedAt = _time.GetLocalNow() }, cts);
+            Set(state with { Mapping = mapping, LoadedAt = _time.GetLocalNow() }, cts, schema, mapping.ForeignKeys);
             return mapping;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -214,16 +213,19 @@ public sealed class ClrModelManager : IDisposable
         return Task.Run(() => LoadAsync(useCache, buildChanged, cts));
     }
 
+    /// <summary>Tests: called on the thread pool once a load has read the link, before it acts on it (to hold a load that a newer one supersedes).</summary>
+    internal Action? LinkRead { get; set; }
+
     private async Task LoadAsync(bool useCache, bool buildChanged, CancellationTokenSource cts)
     {
         var link = CurrentLink;
         var modelFile = CurrentModelFile;
         var schema = _active.Schema;
+        LinkRead?.Invoke();
         if (link is null && modelFile is null || schema is null || !_active.IsConnected)
         {
-            schema?.SetForeignKeys(FkSource.ClrModel, []); // unlinked: the model's relationships go too
             Watch(null, null, cts);
-            Set(ClrModelState.None, cts);
+            Set(ClrModelState.None, cts, schema, []); // unlinked: the model's relationships go too
             return;
         }
 
@@ -243,9 +245,10 @@ public sealed class ClrModelManager : IDisposable
 
         DateTimeOffset? cachedAt = null;
 
+        // Only a loaded model brings its relationships; a failed load keeps those of the previous model it shows.
         void Finish(ClrModelPhase phase, ClrModelMapping? mapping, ModelHostError? error, DateTimeOffset? at) =>
             Set(new ClrModelState(phase, link, output, mapping, error, at, Steps: steps.Finish(), CachedAt: cachedAt, ModelFile: modelFile,
-                Origin: origin), cts);
+                Origin: origin), cts, schema, phase == ClrModelPhase.Loaded ? mapping?.ForeignKeys : null);
 
         try
         {
@@ -339,7 +342,6 @@ public sealed class ClrModelManager : IDisposable
             }
             var mapping = (await ClrModelMapping.BuildAsync(model, schema, cts.Token, new SyncProgress<string>(Report))).Since(previous, schemaChanged: false);
             cts.Token.ThrowIfCancellationRequested();
-            schema.SetForeignKeys(FkSource.ClrModel, mapping.ForeignKeys);
             Finish(ClrModelPhase.Loaded, mapping, null, _time.GetLocalNow());
         }
     }
@@ -651,13 +653,25 @@ public sealed class ClrModelManager : IDisposable
         }
     }
 
-    private void Set(ClrModelState state, CancellationTokenSource owner)
+    /// <param name="relationships">
+    /// The model's relationships to put into <paramref name="schema"/> with the state – only while <paramref name="owner"/>
+    /// is the current load: one superseded meanwhile took away those of the newer load (fix-clr-model-stale-load). Null:
+    /// leaves them as they are.
+    /// </param>
+    private void Set(ClrModelState state, CancellationTokenSource owner, SchemaCache? schema = null, IReadOnlyList<ForeignKeyInfo>? relationships = null)
     {
         lock (_lock)
         {
             if (!ReferenceEquals(_loading, owner))
             {
                 return; // a newer load owns the state
+            }
+
+            // Under the lock, so no newer load can take over between the check and this. SetForeignKeys takes only the
+            // schema's own lock and calls nothing back: no other order of the two locks exists.
+            if (relationships is not null)
+            {
+                schema?.SetForeignKeys(FkSource.ClrModel, relationships);
             }
 
             State = state;

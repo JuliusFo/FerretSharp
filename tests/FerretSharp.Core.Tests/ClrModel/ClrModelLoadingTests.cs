@@ -197,6 +197,59 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
             Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>());
     }
 
+    /// <summary>
+    /// fix-clr-model-stale-load: a load that a newer one had superseded still changed the model's relationships in the
+    /// schema – one that found no project took away those of the load for the project linked meanwhile (relinking quickly
+    /// while connecting). It now sets them only while it is the current load, like its state.
+    /// </summary>
+    [Fact]
+    public async Task A_superseded_load_leaves_the_model_s_relationships_to_the_newer_one()
+    {
+        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => (IReadOnlyList<TableSummary>)
+            [new TableSummary(call.ArgAt<string>(0), "KUNDEN", TableKind.Table), new TableSummary(call.ArgAt<string>(0), "AUFTRAG", TableKind.Table)]);
+        _reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)new Dictionary<string, IReadOnlyList<ColumnInfo>>
+            {
+                ["KUNDEN"] = [new ColumnInfo("KUNDE_ID", "NUMBER", null, false, 10, 0, false, false, null, 1)],
+                ["AUFTRAG"] = [new ColumnInfo("AUFTRAG_ID", "NUMBER", null, false, 10, 0, false, false, null, 1),
+                    new ColumnInfo("KUNDE_ID", "NUMBER", null, false, 10, 0, false, false, null, 2)],
+            });
+        static PropertyExport Prop(string name, string column) => new(name, "int", false, false, column, null, null, null, false, null);
+        var kunde = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [Prop("KundeId", "KUNDE_ID")], ["KundeId"], []);
+        var auftrag = new EntityExport("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
+            [Prop("AuftragId", "AUFTRAG_ID"), Prop("KundeId", "KUNDE_ID")], ["AuftragId"],
+            [new ForeignKeyExport(["KundeId"], "Shop.Kunde", ["KundeId"], "Kunde", null, false)]);
+        _runner.ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
+            .Returns(new ModelHostResult(new ModelExport(ModelExport.CurrentFormatVersion, "8.0.0", "Shop.Ctx", "options", null, [kunde, auftrag]), null));
+        var unlinked = _profile with { ClrProject = null };
+        await _connections.SaveAsync(unlinked, null, Ct);
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _models.Changed += () => connected.TrySetResult(); // without a project the only change of a load is its end
+        await _active.ConnectAsync(unlinked, Ct);
+        await connected.Task.WaitAsync(Wait.Limit, Ct);
+
+        // The load holds once it found no project – until the project has been linked and loaded.
+        using var arrived = new ManualResetEventSlim();
+        using var hold = new ManualResetEventSlim();
+        _models.LinkRead = () =>
+        {
+            _models.LinkRead = null;
+            arrived.Set();
+            hold.Wait(Wait.Limit, TestContext.Current.CancellationToken); // bounded: a regression fails instead of hanging
+        };
+        var superseded = _models.LoadAsync();
+        Assert.True(arrived.Wait(Wait.Limit, Ct));
+        await _connections.SaveAsync(_profile, null, Ct); // linking the project starts a newer load
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the newer load is loaded");
+        Assert.Contains(_active.Schema!.ForeignKeys, f => f is { Source: FkSource.ClrModel, Name: "Auftrag.Kunde" });
+
+        hold.Set();
+        await superseded.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Contains(_active.Schema.ForeignKeys, f => f is { Source: FkSource.ClrModel, Name: "Auftrag.Kunde" });
+        Assert.Equal(ClrModelPhase.Loaded, _models.State.Phase);
+    }
+
     [Fact]
     public async Task Remap_without_a_loaded_model_does_nothing()
     {
