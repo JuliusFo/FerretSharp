@@ -55,35 +55,43 @@ public sealed class LinkPageTests
     /// <summary>
     /// The landing pages share the origin with the redirect page, which reads the values of every link clicked: no script
     /// at all, nothing from another origin, only the screenshots and the icon that <c>pages.yml</c> copies into <c>img/</c>.
+    /// The policy holds only from its meta tag on, so nothing but the plain head stands before it (review of the landing
+    /// page: an image there, or a favicon from elsewhere, would have passed).
     /// </summary>
     [Theory]
     [InlineData("index.html")]
     [InlineData("de/index.html")]
     public void The_landing_pages_run_no_script_and_load_only_their_own_images(string path)
     {
+        const RegexOptions Ignore = RegexOptions.IgnoreCase;
         var page = Page(path);
         var style = Assert.Single(Regex.Matches(page, "<style>(?<code>.*?)</style>", RegexOptions.Singleline)).Groups["code"].Value;
 
+        Assert.Matches("^<!doctype html>\n<html lang=\"(en|de)\">\n<head>\n<meta charset=\"utf-8\">\n"
+            + "<meta name=\"viewport\" content=\"[^\"<>]*\">\n<meta name=\"referrer\" content=\"no-referrer\">\n"
+            + "<meta http-equiv=\"Content-Security-Policy\" content=\"[^\"]*\">\n", page);
         Assert.Equal($"default-src 'none'; style-src '{Hash(style)}'; img-src 'self'; base-uri 'none'; form-action 'none'", Policy(page));
-        Assert.DoesNotContain("<script", page, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotMatch("<(iframe|object|embed|form|base)[\\s>]", page);
-        Assert.DoesNotMatch("\\son[a-z]+=", page); // no inline event handlers
-        foreach (Match link in Regex.Matches(page, "<link (?<attributes>[^>]+)>"))
+        Assert.DoesNotMatch(new Regex("<(script|iframe|object|embed|form|base|frame)[\\s>/]", Ignore), page);
+        Assert.DoesNotMatch(new Regex("\\son[a-z]+\\s*=", Ignore), page); // no inline event handlers
+        foreach (Match link in Regex.Matches(page, "<link\\b(?<attributes>[^>]*)>", Ignore))
         {
-            Assert.Matches("^rel=\"(canonical|alternate|icon)\" ", link.Groups["attributes"].Value);
+            Assert.Matches("^ (rel=\"canonical\"|rel=\"alternate\" hreflang=\"(en|de)\") href=\"https://juliusfo\\.github\\.io/FerretSharp/(de/)?\"$"
+                + "|^ rel=\"icon\" href=\"(\\.\\./)?img/ferretsharp-256\\.png\"$", link.Groups["attributes"].Value);
         }
 
-        foreach (Match source in Regex.Matches(page, "\\s(src|srcset)=\"(?<url>[^\"]*)\""))
+        foreach (Match source in Regex.Matches(page, "\\s(src|srcset|data|poster|background)\\s*=\\s*(?<quote>[\"']?)(?<url>[^\"'\\s>]*)\\k<quote>", Ignore))
         {
             Assert.Matches("^(\\.\\./)?img/[a-z0-9-]+\\.png$", source.Groups["url"].Value);
         }
 
+        Assert.Contains("cp docs/images/*.png tools/icon/ferretsharp-256.png pages/img/",
+            File.ReadAllText(Path.Combine(Repository.Root, ".github", "workflows", "pages.yml")), StringComparison.Ordinal);
         var images = Regex.Matches(page, "img/(?<file>[a-z0-9-]+\\.png)").Select(m => m.Groups["file"].Value).Distinct().ToList();
         Assert.NotEmpty(images);
-        foreach (var image in images) // pages.yml copies docs/images/*.png and the app icon into img/
+        foreach (var image in images) // what that line copies, and nothing else
         {
-            Assert.True(File.Exists(Path.Combine(Repository.Root, "docs", "images", image))
-                || File.Exists(Path.Combine(Repository.Root, "tools", "icon", image)), $"img/{image} is not published");
+            Assert.True(image == "ferretsharp-256.png" || File.Exists(Path.Combine(Repository.Root, "docs", "images", image)),
+                $"img/{image} is not published");
         }
     }
 
