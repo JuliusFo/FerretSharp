@@ -1569,4 +1569,7 @@
   <data name="Palette_MoveToWindow" xml:space="preserve">
     <value>Verbindung in Fenster „{0}“ verschieben</value>
   </data>
+  <data name="Window_Main" xml:space="preserve">
+    <value>Hauptfenster</value>
+  </data>
 </root>

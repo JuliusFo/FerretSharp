@@ -6,6 +6,7 @@ namespace FerretSharp.Core.Workspaces;
 public sealed record WindowPlace(double Left, double Top, double Width, double Height, bool Maximized = false)
 {
     /// <summary>A size no window can have (hand edit): such a place is not used.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public bool IsUsable => Width >= 100 && Height >= 100 && double.IsFinite(Left) && double.IsFinite(Top) && double.IsFinite(Width) && double.IsFinite(Height);
 }
 

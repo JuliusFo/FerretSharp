@@ -33,7 +33,10 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
-        hub.Move(scope, target ?? hub.OpenWindow());
+        var to = target ?? hub.OpenWindow();
+        hub.Move(scope, to);
+        to.Controller?.State.ShowExplorer(); // shown there, also when that window was on another page (a new one starts there)
+        hub.RequestFocus(to);
     }
 
     /// <summary>

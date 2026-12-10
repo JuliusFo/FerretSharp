@@ -1909,4 +1909,8 @@
     <value>Move the connection to window “{0}”</value>
     <comment>{0}: the target window, named by its connections</comment>
   </data>
+  <data name="Window_Main" xml:space="preserve">
+    <value>main window</value>
+    <comment>How the menus name the main window while it shows no connection (WP-112)</comment>
+  </data>
 </root>

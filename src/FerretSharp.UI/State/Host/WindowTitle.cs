@@ -1,3 +1,5 @@
+using FerretSharp.UI.Resources;
+
 namespace FerretSharp.UI.State;
 
 /// <summary>
@@ -16,8 +18,9 @@ public static class WindowTitle
 
     public static string Of(IReadOnlyList<string> names) => names.Count == 0 ? App : App + " – " + Label(names);
 
-    /// <summary>The window as the menus name it: its connections, or the app's name without one.</summary>
-    public static string Label(ShellWindow window) => NamesOf(window) is { Count: > 0 } names ? Label(names) : App;
+    /// <summary>The window as the menus name it: its connections; without one "main window", or the app's name for another.</summary>
+    public static string Label(ShellWindow window) =>
+        NamesOf(window) is { Count: > 0 } names ? Label(names) : window.IsMain ? ShellText.Window_Main : App;
 
     public static string Label(IReadOnlyList<string> names) =>
         string.Join(" · ", names.Take(NamesShown)) + (names.Count > NamesShown ? $" +{names.Count - NamesShown}" : "");

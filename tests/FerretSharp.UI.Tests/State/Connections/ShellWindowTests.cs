@@ -161,6 +161,25 @@ public sealed class ShellWindowTests : IAsyncDisposable
         Assert.DoesNotContain(test, _app.Window.Open);
     }
 
+    /// <summary>E2E of WP-112: the window moved to was on the connections page and stayed there.</summary>
+    [Fact]
+    public async Task A_moved_connection_is_shown_in_its_new_window_which_comes_to_the_front()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        other.State.ShowConnections();
+        ShellWindow? focused = null;
+        _app.Hub.FocusRequested += window => focused = window;
+
+        _app.Lifecycle.MoveToWindow(test, other.Window);
+        _app.Pump();
+
+        Assert.Same(test, other.Window.Current);
+        Assert.Equal(ShellPage.Explorer, other.State.Page);
+        Assert.Same(other.Window, focused);
+    }
+
     /// <summary>Work running on the connection's session belongs to the window that started it: it finishes first.</summary>
     [Fact]
     public async Task A_connection_with_work_running_on_its_session_does_not_move()
