@@ -1186,8 +1186,9 @@ public sealed partial class ShellState
         FindWorkspace(satellite.Tab.WorkspaceId)?.Activate(satellite.Tab);
     });
 
+    /// <summary>Closes the tabs of the active workspace's bar; a tab in a window of its own (WP-115) stays – the bar's error is not its.</summary>
     /// <param name="remember">False after an error of the tab bar (review of WP-90): reopening could bring the error back.</param>
-    public void CloseAllTabs(bool remember = true) => Set(() => ActiveWorkspace?.Clear(remember));
+    public void CloseAllTabs(bool remember = true) => Set(() => ActiveWorkspace?.RemoveAll(t => t.InBar, remember));
 
     /// <summary>Whether "Reopen closed tab" (WP-90) has something to bring back in the active workspace.</summary>
     public bool CanReopenClosedTab => ActiveWorkspace is { Closed.Count: > 0 };

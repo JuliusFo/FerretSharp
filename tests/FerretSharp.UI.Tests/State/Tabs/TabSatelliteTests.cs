@@ -221,6 +221,20 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.DoesNotContain(b, _app.WorkspaceOf(scope).Tabs);
     }
 
+    /// <summary>Review WP-115 (K3): after an error of the tab bar its tabs close – a tab in a window of its own is not in the bar.</summary>
+    [Fact]
+    public async Task Closing_the_bar_after_its_error_leaves_a_tab_in_its_own_window_open()
+    {
+        var (scope, a, b, c) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+
+        _app.Shell.CloseAllTabs(remember: false);
+
+        Assert.Equal([b], _app.WorkspaceOf(scope).Tabs.ToList<WorkspaceTab>());
+        Assert.True(satellite.IsOpen);
+        Assert.Null(_app.Shell.ActiveTab);
+    }
+
     [Fact]
     public async Task A_preview_tab_in_its_own_window_stays_open()
     {
