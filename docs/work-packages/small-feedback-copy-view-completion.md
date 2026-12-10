@@ -24,8 +24,12 @@ Entscheidungen des Nutzers (2026-12-10):
 - **Vervollständigung in Kleinbuchstaben**: `AppSettings.CompletionLowercase` (Standard aus), Zeile in *Einstellungen › Datenansicht*. `SqlCompletion.ItemsAsync(…, lowercaseNames, …)` schreibt den Einfügetext von Tabellen, Views, Synonymen und Spalten außerhalb von Anführungszeichen klein (`LowerUnquoted`: `APP."Kunden".NAME` → `app."Kunden".name`); Schlüsselwörter bleiben groß, die Beschriftung bleibt wie im Dictionary. SQL-Editor und SQL-Bedingung (`ConditionBar`) geben die Einstellung mit; der Kopf der SQL-Skripte (`ScriptHeaderHelp`) nicht.
 - Texte Englisch und Deutsch, `docs/features.md`, `CHANGELOG.md`.
 
-## Offen
-- Nicht in der App geprüft (E2E): Ctrl+C auf markiertem Text in einer Zahlenzelle mit echter Maus, die Auswahl in den Einstellungen, die Kleinschreibung in Monaco.
+## E2E (2026-12-10)
+Testinstanz (`--lang=de`) gegen einen eigenen Container mit Beispielschema und zwei Testtabellen: `E2E_ZIEL` (ID NUMBER(10): 1, 1234, 324322) und `E2E_QUELLE` (ZIEL_WERT NUMBER(12,3) mit FK auf E2E_ZIEL, `DISABLE NOVALIDATE`, Werte 1,234 / 1234 / 324322). Log ohne Warnungen und Fehler.
+- **Markierter Zahltext:** Doppelklick mit echter Maus (`SendInput`) auf „324.322“ im Ergebnis-Grid des SQL-Editors, Ctrl+C (CDP) → Zwischenablage `324322`. In der Tabelle `E2E_QUELLE` mit Anzeigespalte (`324.322,000 · gross`) die Zahl mit echter Maus markiert (Ziehen über den Text) → `324322,000`; der Weg über die Kategorie (M2) greift.
+- **Zuletzt gewählte Ansicht:** Auswahl in *Einstellungen › Datenansicht* setzt `openLastView` (mit `lastView` = bisherige Ansicht). Echter Klick auf „Spalten“ in einem Tab → `lastView: structure`; die nächste Tabelle aus dem Explorer öffnet auf *Spalten*, auch nach einem Neustart. FK-Sprünge öffnen weiter die Daten.
+- **Kleinschreibung:** SQL-Editor `SELECT * FROM E2E_QU` + Vorschlag → `e2e_quelle`, Spalte → `id`; SQL-Bedingung `ZIEL` → `ziel_wert`. Die Liste zeigt die Namen groß.
+- **FK-Sprung (K1):** von 1,234 → Filter `ID = 1,234`, keine Zeile (vorher wäre es 1234 gewesen); von 1.234,000 → `ID = 1234`, die Zeile „tausendzweihundert“.
 
 ## Nachtrag: Code-Review (2026-12-10)
 
