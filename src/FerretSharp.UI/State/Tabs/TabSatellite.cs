@@ -33,6 +33,21 @@ public sealed class TabSatellite
     /// </summary>
     public bool Focused { get; set; }
 
+    /// <summary>The title of its native window (<see cref="WindowTitle.OfTab"/>); the page sets it as the tab's caption changes.</summary>
+    public string Title { get; private set; } = "";
+
+    /// <summary><see cref="Title"/> changed: the host renames the window.</summary>
+    public event Action? TitleChanged;
+
+    public void SetTitle(string title)
+    {
+        if (title != Title)
+        {
+            Title = title;
+            TitleChanged?.Invoke();
+        }
+    }
+
     /// <summary>Brings the satellite's window to the front (the tab was asked for: quick open, a jump to it, the change overview).</summary>
     public void RequestFocus() => _all.RaiseFocusRequested(this);
 

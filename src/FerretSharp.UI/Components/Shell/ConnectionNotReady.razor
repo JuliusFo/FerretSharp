@@ -1,0 +1,56 @@
+@* A connection that is not connected (R2 style, out of Shell.razor for WP-115): connecting, waiting to connect again, or
+   failed with "Try again". The shell's pages and a tab in a window of its own show the same. Nothing while connected or
+   disconnected. *@
+@using FerretSharp.Core.Connections
+@inject AppSettingsService Settings
+
+@if (Active.Status == ConnectionStatus.Connecting && Active.Profile is { } connecting)
+{
+    <EmptyState Title="@TextFormat.Format(ConnectionViewText.Connection_ConnectingTo, connecting.Name)"Text="@connecting.Address.Display">
+        <span class="spinner"></span>
+        <button class="btn" @onclick="Active.CancelPendingConnect">@CommonText.Cancel</button>
+        <ConnectProgress Active="Active" />
+    </EmptyState>
+}
+else if (Active.Status == ConnectionStatus.Failed && Active.Profile is { } waiting && Reconnect.RunOf(Scope) is { Phase: ReconnectPhase.Waiting, NextAt: not null } run)
+{
+    <ReconnectWaiting Run="run" Profile="waiting" />
+}
+else if (Active.Status == ConnectionStatus.Failed && Active.Profile is { } failed)
+{
+    <EmptyState Title="@TextFormat.Format(ShellText.Shell_ConnectionFailedTo, ConnectionLabel.Of(failed, Settings.Current))" IsError="true">
+        <div class="error-detail">
+            @if (Active.Error?.ErrorCode is { } errorCode)
+            {
+                <span class="code">@errorCode</span>
+            }
+            <span>@Active.Error?.Message</span>
+        </div>
+        <div class="button-row">
+            <button class="btn primary" @onclick="() => Shell.Connect(failed)">@CommonText.TryAgain</button>
+            <button class="btn" @onclick="() => Shell.EditConnection(failed)">@ConnectionViewText.Connection_Edit</button>
+            @if (OfferOverview)
+            {
+                <button class="btn ghost" @onclick="Shell.ShowConnections">@ShellText.Shell_ToOverview</button>
+            }
+        </div>
+    </EmptyState>
+}
+
+@code {
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
+
+    [CascadingParameter]
+    public ConnectionScope Scope { get; set; } = null!;
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public AutoReconnect Reconnect { get; set; } = null!;
+
+    /// <summary>"To the overview" (the connections page of the window): not in a tab's window of its own.</summary>
+    [Parameter]
+    public bool OfferOverview { get; set; } = true;
+}

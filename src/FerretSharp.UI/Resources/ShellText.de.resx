@@ -1575,4 +1575,34 @@
   <data name="Window_CloseRefusedBusy" xml:space="preserve">
     <value>Das Fenster bleibt offen, solange „{0}“ arbeitet (schreibt, exportiert oder wartet auf eine Antwort) – danach schließen.</value>
   </data>
+  <data name="Satellite_OpenRefusedBusy" xml:space="preserve">
+    <value>„{0}“ kann nicht in ein eigenes Fenster, solange sein Workspace arbeitet (schreibt, exportiert oder auf eine Antwort wartet).</value>
+  </data>
+  <data name="Satellite_CloseRefusedBusy" xml:space="preserve">
+    <value>„{0}“ bleibt in seinem Fenster, solange sein Workspace arbeitet (schreibt, exportiert oder auf eine Antwort wartet): schließen, sobald das fertig ist.</value>
+  </data>
+  <data name="Satellite_ToWindow" xml:space="preserve">
+    <value>Zum Fenster „{0}“</value>
+  </data>
+  <data name="Satellite_ToWindowTitle" xml:space="preserve">
+    <value>Holt das Fenster der Verbindung nach vorn: Commit, Rollback und Sperren dort.</value>
+  </data>
+  <data name="Satellite_BackToBar" xml:space="preserve">
+    <value>Zurück in die Tab-Leiste</value>
+  </data>
+  <data name="Satellite_BackToBarTitle" xml:space="preserve">
+    <value>Schließt dieses Fenster; der Tab kehrt in die Tab-Leiste des Fensters seiner Verbindung zurück.</value>
+  </data>
+  <data name="Satellite_Workspace" xml:space="preserve">
+    <value>Workspace „{0}“</value>
+  </data>
+  <data name="Satellite_ReadOnly" xml:space="preserve">
+    <value>schreibgeschützt</value>
+  </data>
+  <data name="Satellite_Gone" xml:space="preserve">
+    <value>Dieser Tab ist nicht mehr offen.</value>
+  </data>
+  <data name="Satellite_Starting" xml:space="preserve">
+    <value>Das Fenster der Verbindung startet.</value>
+  </data>
 </root>

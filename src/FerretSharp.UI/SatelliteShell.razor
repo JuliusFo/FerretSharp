@@ -1,0 +1,300 @@
+@* Root component of a tab's window of its own (WP-115, decisions of the user 2026-12-09/10): exactly one tab, without
+   explorer, tab bar and dock, marked like its connection (Prod frame). The tab stays in its workspace; the window of its
+   connection (WP-112) holds the session, the transaction and their dialogs – this page uses that window's shell state,
+   lifecycle and editing, so its tab works as in the bar. Commit, roll back and lock are there; the bar below shows the
+   state and leads there. The tab's own dialogs (plan, LOB editor, menus) open here. *@
+@using FerretSharp.Core.Connections
+@implements IAsyncDisposable
+@inject AppWork Work
+@inject ConnectionHub Hub
+@inject ConnectionManager Connections
+@inject ShortcutService Shortcuts
+@inject AppSettingsService Settings
+@inject IJSRuntime JS
+@inject ILoggerFactory LoggerFactory
+
+@if (_satellite is not { IsOpen: true } satellite || Hub.OwnerOf(satellite.Tab.WorkspaceId) is not { } scope)
+{
+    <div class="app satellite">
+        <EmptyState Title="@ShellText.Satellite_Gone" />
+    </div>
+}
+else if (Hub.WindowOf(scope) is not { Controller: { } shell } owner)
+{
+    <div class="app satellite">
+        <EmptyState Title="@ShellText.Satellite_Starting"><span class="spinner"></span></EmptyState>
+    </div>
+}
+else
+{
+    var tab = satellite.Tab;
+    @* Built anew when the connection moves to another window: the cascaded state is that window's (WP-112). *@
+    <div class="satellite-host" @key="shell">
+    <CascadingValue Value="satellite" IsFixed="true">
+    <CascadingValue Value="owner" IsFixed="true">
+    <CascadingValue Value="shell.State" IsFixed="true">
+    <CascadingValue Value="shell.Lifecycle" IsFixed="true">
+    <CascadingValue Value="shell.Reconnect" IsFixed="true">
+    <ConnectionScopeView Scope="scope">
+        <div class="app satellite @(scope.Profile?.IsProduction == true ? "is-prod" : "")">
+            <ConnectionLostBanner Lifecycle="shell.Lifecycle" />
+            <main class="content">
+                @if (scope.Active.IsConnected)
+                {
+                    <div class="workarea">
+                        <div class="work-split">
+                            <div class="pages">
+                                <div class="page active">
+                                    <TabFrame OnClose="() => shell.Lifecycle.CloseTab(tab)">
+                                        <TabContent Tab="tab" />
+                                    </TabFrame>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <ConnectionNotReady OfferOverview="false" />
+                }
+            </main>
+            <footer class="statusbar satellite-bar">
+                @if (scope.Profile is { } profile)
+                {
+                    <span class="item"><span class="dot @(scope.Active.IsConnected && scope.Active.Lost is null ? "ok" : "err")"></span> @ConnectionLabel.Of(profile, Settings.Current)</span>
+                }
+                <span class="item shrink">@TextFormat.Format(ShellText.Satellite_Workspace, shell.Lifecycle.WorkspaceName(tab.WorkspaceId))</span>
+                @if (scope.Active.IsConnected && !scope.Workspaces.IsWritable(tab.WorkspaceId))
+                {
+                    <span class="item">@ShellText.Satellite_ReadOnly</span>
+                }
+                @if (shell.State.FindWorkspace(tab.WorkspaceId) is { } workspace && shell.Editing.SummaryOf(workspace) is { HasWork: true } edits)
+                {
+                    <span class="item warn">@TextFormat.Format(ShellText.Changes_PendingWritten, edits.Pending, edits.Flushed)</span>
+                }
+                <span class="grow"></span>
+                <button class="status-btn" title="@ShellText.Satellite_ToWindowTitle" @onclick="() => ToWindow(owner, scope, tab)">
+                    @TextFormat.Format(ShellText.Satellite_ToWindow, WindowTitle.Label(owner))
+                </button>
+                <button class="status-btn" title="@ShellText.Satellite_BackToBarTitle" @onmousedown:preventDefault="true" @onclick="() => Back(shell, satellite)">
+                    @ShellText.Satellite_BackToBar
+                </button>
+            </footer>
+        </div>
+        @if (shell.State.Notice is { } notice)
+        {
+            <NoticeToast @key="notice" Notice="notice" />
+        }
+    </ConnectionScopeView>
+    </CascadingValue>
+    </CascadingValue>
+    </CascadingValue>
+    </CascadingValue>
+    </CascadingValue>
+    </div>
+}
+
+@code {
+    /// <summary>The satellite this page shows; the host hands in its id.</summary>
+    [Parameter]
+    public Guid SatelliteId { get; set; }
+
+    private TabSatellite? _satellite;
+
+    /// <summary>The state whose changes this page follows (the window of the tab's connection); it changes when the connection moves.</summary>
+    private ShellState? _followed;
+
+    private ConnectionScope? _followedScope;
+
+    private JsModule? _shortcuts;
+    private JsModule? _tooltips;
+    private DomModule? _dom;
+    private DotNetObjectReference<SatelliteShell>? _selfRef;
+    private bool _disposed;
+
+    private ILogger Logger => LoggerFactory.CreateLogger("FerretSharp.UI.SatelliteShell");
+
+    protected override void OnInitialized()
+    {
+        _satellite = Work.Satellites.Find(SatelliteId);
+        if (_satellite is null)
+        {
+            Logger.LogWarning("A page started for a satellite that is closed; it shows nothing");
+        }
+
+        Hub.Changed += OnChanged;
+        Work.Changed += OnWorkChanged;
+        Work.Satellites.Closed += OnSatelliteClosed;
+        Shortcuts.Changed += OnShortcutsChanged;
+        Connections.Changed += OnChanged;
+        Follow();
+    }
+
+    /// <summary>Follows the shell state and the connection of the tab's window now (after a move, its new window's).</summary>
+    private void Follow()
+    {
+        var scope = _satellite is { IsOpen: true } s ? Hub.OwnerOf(s.Tab.WorkspaceId) : null;
+        var state = scope is null ? null : Hub.WindowOf(scope).Controller?.State;
+        if (!ReferenceEquals(state, _followed))
+        {
+            _followed?.Changed -= OnChanged;
+            _followed = state;
+            _followed?.Changed += OnChanged;
+        }
+
+        if (!ReferenceEquals(scope, _followedScope))
+        {
+            if (_followedScope is { } old)
+            {
+                old.Active.Changed -= OnChanged;
+                old.Workspaces.Changed -= OnChanged;
+            }
+
+            _followedScope = scope;
+            if (scope is not null)
+            {
+                scope.Active.Changed += OnChanged;
+                scope.Workspaces.Changed += OnChanged;
+            }
+        }
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() =>
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Follow();
+        StateHasChanged();
+    });
+
+    private void OnWorkChanged(ShellState from) => OnChanged();
+
+    private void OnSatelliteClosed(TabSatellite satellite)
+    {
+        if (satellite == _satellite)
+        {
+            OnChanged();
+        }
+    }
+
+    private void OnShortcutsChanged() => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await RegisterShortcutsAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "Shortcuts not registered in a satellite");
+        }
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_satellite is { IsOpen: true } satellite)
+        {
+            satellite.SetTitle(WindowTitle.OfTab(satellite.Tab.Caption, Hub.OwnerOf(satellite.Tab.WorkspaceId)?.Profile?.Name)); // a renamed SQL tab
+        }
+
+        if (!firstRender || _disposed)
+        {
+            return;
+        }
+
+        _selfRef = DotNetObjectReference.Create(this);
+        _dom = new DomModule(JS);
+        await _dom.InvokeVoidAsync(
+            "setDocumentLanguage", CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, CommonText.UnexpectedErrorBar, CommonText.Reload);
+        _shortcuts = new JsModule(JS, "./_content/FerretSharp.UI/js/shortcuts.js");
+        await RegisterShortcutsAsync();
+        _tooltips = new JsModule(JS, "./_content/FerretSharp.UI/js/tooltip.js");
+        await _tooltips.InvokeVoidAsync("install");
+    }
+
+    /// <summary>The global shortcuts, as in the shell: the tab's own act here (<see cref="SatelliteActions"/>), the grid's local ones too.</summary>
+    private async Task RegisterShortcutsAsync()
+    {
+        if (_shortcuts is null || _disposed)
+        {
+            return;
+        }
+
+        string?[] takeEditFirst = [Shortcuts.Map.Chord(ShortcutAction.Flush)?.Text];
+        await _shortcuts.InvokeVoidAsync("register", _selfRef, Shortcuts.Map.GlobalCombos, takeEditFirst.OfType<string>().ToList());
+        await _shortcuts.InvokeVoidAsync("setLocal", Shortcuts.LocalCombos);
+    }
+
+    /// <inheritdoc cref="Shell.OnShortcut"/>
+    [JSInvokable]
+    public void OnShortcut(string combo, bool modalOpen, bool cellEditing)
+    {
+        try
+        {
+            if (modalOpen || _satellite is not { IsOpen: true } satellite || Hub.OwnerOf(satellite.Tab.WorkspaceId) is not { } scope
+                || Hub.WindowOf(scope).Controller is not { } shell || Shortcuts.Map.ActionFor(combo, ShortcutScope.Global) is not { } action)
+            {
+                return;
+            }
+
+            SatelliteActions.Run(action, satellite, shell, cellEditing);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // JS neither waits for nor shows an exception from here (review 3.31.0, A23).
+            Logger.LogError(ex, "Shortcut failed in a satellite");
+        }
+    }
+
+    /// <summary>The window of the connection comes forward, showing the tab's workspace: commit, roll back and lock are there.</summary>
+    private void ToWindow(ShellWindow owner, ConnectionScope scope, WorkspaceTab tab)
+    {
+        owner.ShowWorkspace(scope, tab.WorkspaceId);
+        owner.Controller?.State.ShowExplorer();
+        Hub.RequestFocus(owner);
+    }
+
+    /// <summary>Back into the bar: the satellite ends, the host closes this window.</summary>
+    private static void Back(ShellController shell, TabSatellite satellite)
+    {
+        if (!shell.Lifecycle.SatelliteCloseRefused(satellite))
+        {
+            shell.State.ReturnFromSatellite(satellite);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        Hub.Changed -= OnChanged;
+        Work.Changed -= OnWorkChanged;
+        Work.Satellites.Closed -= OnSatelliteClosed;
+        Shortcuts.Changed -= OnShortcutsChanged;
+        Connections.Changed -= OnChanged;
+        _followed?.Changed -= OnChanged;
+        if (_followedScope is { } scope)
+        {
+            scope.Active.Changed -= OnChanged;
+            scope.Workspaces.Changed -= OnChanged;
+        }
+
+        if (_shortcuts is not null)
+        {
+            await _shortcuts.DisposeAsync();
+        }
+
+        if (_tooltips is not null)
+        {
+            await _tooltips.DisposeAsync();
+        }
+
+        if (_dom is not null)
+        {
+            await _dom.DisposeAsync();
+        }
+
+        _selfRef?.Dispose();
+    }
+}

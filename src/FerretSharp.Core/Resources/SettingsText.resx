@@ -537,4 +537,11 @@
   <data name="HintOpenInNewWindow" xml:space="preserve">
     <value>The shown connection moves with its workspaces, tabs and transactions; nothing connects anew.</value>
   </data>
+  <data name="ActionTabInOwnWindow" xml:space="preserve">
+    <value>Open the tab in its own window</value>
+    <comment>Shortcut action (WP-115)</comment>
+  </data>
+  <data name="HintTabInOwnWindow" xml:space="preserve">
+    <value>The active tab leaves the bar for a window of its own, e.g. on a second monitor; closing that window brings it back. Session, transaction and pending changes stay those of its workspace.</value>
+  </data>
 </root>

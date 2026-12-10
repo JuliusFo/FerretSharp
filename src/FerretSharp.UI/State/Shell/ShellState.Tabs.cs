@@ -42,6 +42,15 @@ public sealed partial class ShellState
 
     public WorkspaceTab? ActiveTab => ActiveWorkspace?.ActiveTab;
 
+    /// <summary>The tabs of the active workspace in the tab bar: all but those shown in a window of their own (WP-115).</summary>
+    public IReadOnlyList<WorkspaceTab> BarTabs => ActiveWorkspace?.Bar ?? [];
+
+    /// <summary>
+    /// The user sees the tab: the active one with the explorer, or one in a window of its own (WP-115) – mounted only there,
+    /// and on screen whatever this window shows.
+    /// </summary>
+    public bool Shows(WorkspaceTab tab) => !tab.InBar || (ReferenceEquals(ActiveTab, tab) && Page == ShellPage.Explorer);
+
     /// <summary>
     /// Aligns the tabs of one connection with its open workspaces: restores tabs of newly opened ones from their saved
     /// state (tables that no longer exist are dropped), forgets closed ones and follows its active workspace. Other

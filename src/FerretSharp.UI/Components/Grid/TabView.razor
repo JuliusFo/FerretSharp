@@ -428,7 +428,7 @@ else if (_dockShown == DockPanel.Inspector)
     /// stay mounted once visited; only a shown one reads the code usage index (review of WP-40: hidden ones rebuilt it after
     /// every build of the project).
     /// </summary>
-    private bool IsShown(TabMode mode) => Tab.Mode == mode && ReferenceEquals(Shell.ActiveTab, Tab) && Shell.Page == ShellPage.Explorer;
+    private bool IsShown(TabMode mode) => Tab.Mode == mode && Shell.Shows(Tab);
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
@@ -943,6 +943,7 @@ else if (_dockShown == DockPanel.Inspector)
         Tab.LinkChanged -= OnLinkChanged;
         Tab.Detail?.Changed -= OnDetailChanged;
         Presentations.Changed -= OnPresentationChanged;
+        _follow.Dispose();
     }
 
     /// <summary>
@@ -955,7 +956,7 @@ else if (_dockShown == DockPanel.Inspector)
     // ---------- linked tab (WP-113) ----------
 
     /// <summary>The tab is the one the user sees (any view: a hidden grid would keep old rows when the data view comes back).</summary>
-    private bool IsActive => ReferenceEquals(Shell.ActiveTab, Tab) && Shell.Page == ShellPage.Explorer;
+    private bool IsActive => Shell.Shows(Tab); // also in a window of its own (WP-115)
 
     /// <summary>
     /// The link followed its source, holds, or ended: the bar shows it, and a shown tab reads its rows anew. A hidden one reads
@@ -975,8 +976,18 @@ else if (_dockShown == DockPanel.Inspector)
             Shell.RelabelTabs();
         }
 
+        // Seen at once with its source (a window of its own, WP-115): every row the focus passes would read – over the VPN a
+        // roundtrip each. It reads once the focus rests, as the detail pane (WP-114). A hidden tab reads once shown.
+        if (Tab.RowsStale && IsActive && !await _follow.SettledAsync())
+        {
+            return;
+        }
+
         await ReadIfStaleAsync();
     });
+
+    /// <summary>The wait before a shown linked tab follows its source (<see cref="FollowDelay"/>).</summary>
+    private readonly FollowDelay _follow = new();
 
     /// <summary>Shown now: a linked tab that held for its own pending changes may follow again, and rows read while hidden come.</summary>
     private void FollowWhenShown()

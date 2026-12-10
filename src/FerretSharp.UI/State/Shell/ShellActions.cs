@@ -88,6 +88,7 @@ public static class ShellActions
             [ShortcutAction.CloseOtherTabs] = OnTab(WithTab, (shell, tab, cellEditing) => shell.Lifecycle.CloseTabs(tab, TabCloseScope.Others, cellEditing)),
             [ShortcutAction.CloseAllTabs] = OnTab(WithTab, (shell, tab, cellEditing) => shell.Lifecycle.CloseTabs(tab, TabCloseScope.All, cellEditing)),
             [ShortcutAction.PinTab] = OnTab(WithTab, (shell, tab, _) => shell.State.SetPinned(tab, !tab.Pinned)),
+            [ShortcutAction.TabInOwnWindow] = OnTab(WithTab, (shell, tab, _) => shell.Lifecycle.ShowInOwnWindow(tab)),
             [ShortcutAction.DuplicateTab] = OnTab(
                 context => WithTab(context) ?? (context.ActiveTab is TableTab ? null : ShellText.Palette_NotInThisTab),
                 (shell, tab, _) => shell.State.DuplicateTab((TableTab)tab)),
