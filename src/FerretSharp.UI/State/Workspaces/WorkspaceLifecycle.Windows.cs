@@ -34,11 +34,13 @@ public sealed partial class WorkspaceLifecycle
         }
 
         var to = target ?? hub.OpenWindow();
-        StopReconnecting(scope);
+        var from = hub.WindowOf(scope);
         if (!hub.Move(scope, to))
         {
-            return; // that window has closed meanwhile
+            return; // that window has closed meanwhile: it stays, and keeps connecting again
         }
+
+        from.Controller?.Reconnect.Stop(scope); // see StopReconnecting
 
         to.Controller?.State.ShowExplorer(); // shown there, also when that window was on another page (a new one starts there)
         hub.RequestFocus(to);

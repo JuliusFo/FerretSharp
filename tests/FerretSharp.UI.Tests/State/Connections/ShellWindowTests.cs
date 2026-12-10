@@ -242,6 +242,25 @@ public sealed class ShellWindowTests : IAsyncDisposable
         Assert.Equal(ConnectionStatus.Failed, test.Active.Status); // its banner offers "Connect again" there
     }
 
+    /// <summary>Third pass of the review of WP-112: a move that does not happen leaves connecting again running.</summary>
+    [Fact]
+    public async Task A_move_into_a_closed_window_leaves_connecting_again_running()
+    {
+        var other = _app.OpenWindow();
+        await _app.Settings.UpdateAsync(s => s with { AutoReconnect = true }, TestContext.Current.CancellationToken);
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.Hub.CloseWindow(other.Window);
+        _app.FailOpen = () => new FerretSharp.Core.Connections.DatabaseException("TNS:no listener", "ORA-12541");
+        Assert.True(test.Active.ReportLost(TestApp.LostError()));
+        _app.Controller.Reconnect.Check(test);
+        await Wait.UntilAsync(() => { _app.Pump(); return _app.Controller.Reconnect.RunOf(test) is { Phase: ReconnectPhase.Waiting }; }, "waiting to try again");
+
+        _app.Lifecycle.MoveToWindow(test, other.Window);
+
+        Assert.Same(_app.Window, _app.Hub.WindowOf(test));
+        Assert.NotNull(_app.Controller.Reconnect.RunOf(test));
+    }
+
     /// <summary>Second pass of the review of WP-112: a window whose connections are being connected again closes all the same.</summary>
     [Fact]
     public async Task A_window_closes_while_its_connection_is_being_connected_again()

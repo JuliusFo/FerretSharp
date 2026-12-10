@@ -72,3 +72,4 @@ Eigener Reviewer-Agent, zwei Durchgänge und eine Nachprüfung. Der Nutzer: „D
 15. Ein Fehler beim Öffnen eines Fensters beendete das Hub-Ereignis – behoben (`try`, Verbindungen zurück ans Hauptfenster).
 16. Start und Ende jeder Arbeit renderte das eigene Fenster zweimal – behoben (`AppWork.Changed` mit Herkunft).
 17. Direktes `Lifecycle.ConnectAsync` für eine Verbindung eines anderen Fensters fragte im falschen Fenster nach dem Passwort – behoben (Weiterleitung).
+18. Nachprüfung: Ein Verschieben, das nicht stattfand (Zielfenster inzwischen zu), beendete das Neuverbinden trotzdem – behoben (erst nach erfolgreichem `Move`).
