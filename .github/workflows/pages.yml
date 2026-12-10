@@ -45,6 +45,13 @@ jobs:
           fi
           mkdir -p pages/img
           cp docs/images/*.png tools/icon/ferretsharp-256.png pages/img/
+      # Legal notice and privacy carry placeholders ([[…]]) until the owner fills them in: nothing goes live before.
+      - name: No placeholders left
+        run: |
+          if grep -rn --include='*.html' '\[\[' pages; then
+            echo "::error::Fill in the placeholders above before the site goes live"
+            exit 1
+          fi
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:

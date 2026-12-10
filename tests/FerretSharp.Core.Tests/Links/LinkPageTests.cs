@@ -35,6 +35,7 @@ public sealed class LinkPageTests
         Assert.EndsWith("/open/", TableLink.WebPage, StringComparison.Ordinal); // pages/open/index.html
         Assert.Contains($"const link = \"{TableLink.UriStart}\" + parameters;", page, StringComparison.Ordinal);
         Assert.Contains($"parameters.length <= {TableLink.MaxLength}", page, StringComparison.Ordinal);
+        Assert.Contains("<a href=\"../de/impressum.html\">Impressum</a> · <a href=\"../de/datenschutz.html\">Datenschutz</a>", page, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -61,6 +62,10 @@ public sealed class LinkPageTests
     [Theory]
     [InlineData("index.html")]
     [InlineData("de/index.html")]
+    [InlineData("imprint.html")]
+    [InlineData("privacy.html")]
+    [InlineData("de/impressum.html")]
+    [InlineData("de/datenschutz.html")]
     public void The_landing_pages_run_no_script_and_load_only_their_own_images(string path)
     {
         const RegexOptions Ignore = RegexOptions.IgnoreCase;
@@ -73,6 +78,8 @@ public sealed class LinkPageTests
         Assert.Equal($"default-src 'none'; style-src '{Hash(style)}'; img-src 'self'; base-uri 'none'; form-action 'none'", Policy(page));
         Assert.DoesNotMatch(new Regex("<(script|iframe|object|embed|form|base|frame)[\\s>/]", Ignore), page);
         Assert.DoesNotMatch(new Regex("\\son[a-z]+\\s*=", Ignore), page); // no inline event handlers
+        Assert.Matches("href=\"(\\.\\./)?(de/)?(impressum|imprint)\\.html\"", page); // legal notice and privacy one click away
+        Assert.Matches("href=\"(\\.\\./)?(de/)?(datenschutz|privacy)\\.html\"", page);
         foreach (Match link in Regex.Matches(page, "<link\\b(?<attributes>[^>]*)>", Ignore))
         {
             Assert.Matches("^ (rel=\"canonical\"|rel=\"alternate\" hreflang=\"(en|de)\") href=\"https://juliusfo\\.github\\.io/FerretSharp/(de/)?\"$"
