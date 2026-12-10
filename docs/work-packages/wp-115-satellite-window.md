@@ -38,6 +38,14 @@ Unabhängiger Reviewer (eigener Agent), alle Befunde am Code nachgeprüft. Entsc
 - **K3 behoben:** Nach einem Fehler der Tab-Leiste schloss `CloseAllTabs` auch Tabs in Satelliten; jetzt nur die der Leiste.
 - **K4 behoben:** Zeile zu `windows.json` in `docs/architecture.md` 1.7 ergänzt.
 
+Zweiter Durchgang (derselbe Reviewer, nur die Korrekturen): Die Befunde oben sind abgedeckt; sechs neue, alle nachgeprüft. Entscheidung des Nutzers: „9–12 beheben“.
+- **#9 behoben:** SQL, das auf seine Verbindung wartet („DDL im Ziel öffnen“ des Schema-Vergleichs, Spalten hinzufügen in einer anderen Verbindung, App-Statements), folgte nach S1 dem fokussierten Satelliten – klickte der Nutzer während des Verbindens in den Satelliten einer anderen Verbindung, stand die DDL in deren Workspace. Es öffnet jetzt im angezeigten Workspace, ohne Fenster nach vorn zu holen.
+- **#10 behoben:** Ein wartender Satellit (Verbindung baut auf oder ist gescheitert) zählte für kein Fenster, weil sein Workspace dann nicht geladen ist (im Test nachgestellt): Dialoge aus ihm (Verbindung bearbeiten, Passwort) öffneten unsichtbar im Fenster der Verbindung. Er zählt jetzt für das Fenster der Verbindung, auf die er wartet; Tabs öffnen aus ihm keine.
+- **#11 behoben:** Der Titel eines wartenden Satelliten verlor beim Abgleich des Hosts kurz den Verbindungsnamen; Host und Seite nehmen ihn jetzt gleich (`TabSatellite.ConnectionName`).
+- **#12 behoben (Verdacht, im Test nachgestellt):** Die Frage „wird getippt?“ an die Seite hatte kein Zeitlimit; eine hängende Seite hielt das Fenster für immer offen. Nach 2 s geht der Tab zurück.
+- **#13 abgelehnt, im Backlog:** Ein wartender Satellit findet seinen Tab über den Index in der gespeicherten Liste und die Tabelle; verschiebt der Nutzer Tabs in den Sekunden des Trennens, kann er bei zwei Tabs derselben Tabelle den anderen nehmen (Verdacht, selten; eine sichere Lösung bräuchte einen Schlüssel je Tab im gespeicherten Zustand).
+- **#14 abgelehnt:** Zeitreise und angenommener Agenten-Vorschlag öffnen nach einem Lesen; ist inzwischen ein Satellit desselben Workspaces fokussiert, steht der neue Tab hinter dessen Tab, und der Agenten-Tab holt das Hauptfenster nach vorn. Kein falscher Workspace, nur Platz und Fokus.
+
 ## Vorschläge (nicht bestätigt)
 - Abkoppeln und Zurückgeben werden abgelehnt, solange auf dem Workspace etwas läuft (Session belegt, Halt, Hintergrund-Lesen) oder ein Formularwert ungültig ist – wie das Verschieben einer Verbindung (WP-112), denn die Ansicht entsteht neu. Getippte Formularwerte werden vorher ausstehend.
 - Statusleiste des Satelliten: Verbindung, Workspace, „gesperrt“, ausstehend/geschrieben, „Zum Fenster ‹Titel›“ (zeigt den Workspace dort) und „Zurück in die Tab-Leiste“; Meldungen des Fensters der Verbindung erscheinen auch im Satelliten.

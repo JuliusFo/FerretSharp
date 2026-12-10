@@ -6,6 +6,7 @@ Ideen und Themen, die während der Arbeit auftauchen, aber nicht zum aktuellen P
 
 Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen.
 
+- Tab in eigenem Fenster nach dem Trennen (Code-Review WP-115, #13, Verdacht): Der wartende Satellit findet seinen Tab über den Index in der gespeicherten Liste und `SameTab` (nur die Tabelle). Verschiebt oder schließt der Nutzer Tabs zwischen `SaveTabs` und `ClearWorkspaces` (während `hub.CloseAsync`, über das VPN bis 10 s), kann er bei zwei Tabs derselben Tabelle den anderen mit anderen Filtern nehmen. Vorschlag: ein Schlüssel je Tab im gespeicherten Zustand.
 - Tab in eigenem Fenster bei Monitoren mit verschiedener Skalierung (Code-Review WP-115, K2, nicht nachgestellt – nur ein Monitor): Der Ablagepunkt kommt als `screenX`/`screenY` aus Chromium, `WindowHost.PlaceSatellite` setzt ihn als WPF-Einheiten. Unter PerMonitorV2 kann das Fenster versetzt oder auf dem anderen Monitor öffnen. Vorschlag: den Punkt im Host über `GetCursorPos` nehmen und mit dem DPI des Zielmonitors umrechnen.
 
 - Import einer FerretSharp-Datei liest typisiert (Code-Review WP-116, vorher schon so): `FerretSharpConnections.Read` nimmt `root.Deserialize<ExportDocument>` statt der nachsichtigen `ImportJson`-Helfer wie die anderen Formate. Kein Fehler gefunden – Größengrenze über `ImportJson.Parse`, `JsonException`/`NotSupportedException` werden abgefangen –, offen nur, ob ein von Hand verändertes Feld mit falschem Typ die ganze Datei ablehnen soll statt nur den Eintrag.
