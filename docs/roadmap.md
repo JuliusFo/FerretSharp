@@ -221,7 +221,7 @@ Branch `wp/112-second-window`. Größe: groß, mit ADR. Ziel: zwei Verbindungen 
 - `ShellState` hält aber auch, was für die ganze App gilt: die Tab-Modelle (`WorkspaceTabs`) aller Verbindungen, Meldungen und den Agenten-Eingang.
 - Der Host kennt genau ein `MainWindow` (rund 17 Stellen: Besitzer der Dialoge, Theme, Beenden, Absturzschutz).
 
-Vorschlag (nicht bestätigt):
+Bauplan (Vorschlag von Claude, vom Nutzer am 2026-12-10 als Ganzes bestätigt):
 - **Eine Verbindung gehört genau einem Fenster** (entschieden, Nutzer 2026-12-07).
   - „In neuem Fenster öffnen“ gibt es im Verbindungsbaum und in der Befehlspalette. Die Verbindung zieht mit ihren Workspaces, Tabs und offenen Transaktionen um, nichts wird neu verbunden.
   - Die übrigen Fenster zeigen sie als „in Fenster ‹Titel›“ mit einem Sprung dorthin.
@@ -237,12 +237,22 @@ Vorschlag (nicht bestätigt):
   - Dunkle Titelleiste (`WindowTheme`), Render- und Absturzschutz gibt es je Fenster.
   - Die Prüfliste des Forks (`app-host.md`) für zwei WebViews durchgehen.
 - **Tastenkürzel** gelten im Fenster mit dem Fokus.
-- **Kennzeichnung:** Der Fenstertitel nennt die Verbindungen, damit man die Fenster in der Taskleiste unterscheidet. Die Umgebung in Titelleiste und Taskleiste hat der Nutzer am 2026-11-19 abgelehnt, deshalb gibt es keine Farbe dort; die Kennzeichnung im Fenster selbst bleibt wie heute.
+- **Kennzeichnung:** Der Fenstertitel nennt die Verbindungen, damit man die Fenster in der Taskleiste unterscheidet: `FerretSharp – Prod-ABC · Test-XYZ`, auch im Hauptfenster, bei vielen Verbindungen gekürzt; ohne Verbindung nur `FerretSharp`. Die Umgebung in Titelleiste und Taskleiste hat der Nutzer am 2026-11-19 abgelehnt, deshalb gibt es keine Farbe dort; die Kennzeichnung im Fenster selbst bleibt wie heute.
 - **Schließen:**
   - Schließt man ein zweites Fenster, wandern seine Verbindungen ins Hauptfenster zurück. Keine Transaktion endet.
   - Beenden der App über das Hauptfenster fragt wie heute nach offenen Transaktionen, jetzt über alle Fenster.
-- **Merken:** Position, Größe und Monitor jedes Fensters und welche Verbindungen es zeigte. Beim nächsten Start gehen die Fenster wieder dorthin. Fehlt der Monitor, öffnet das Fenster auf dem Monitor des Hauptfensters.
+- **Merken:** Position, Größe und Monitor jedes Fensters und welche Verbindungen es zeigte. Die App verbindet beim Start nichts von selbst, deshalb startet nur das Hauptfenster. Verbindet man eine Verbindung, die zuletzt in einem Nebenfenster war, öffnet dieses Fenster wieder an seinem Platz (kommt eine zweite Verbindung desselben Fensters dazu, geht sie in dasselbe Fenster). Leere Fenster nach dem Start gibt es nicht. Fehlt der Monitor, öffnet das Fenster auf dem Monitor des Hauptfensters.
 - **Links und Agenten:** Links (ADR 0026) und `open_tab` (WP-99) öffnen in dem Fenster, das die Verbindung zeigt.
+- **Entschieden (Nutzer, 2026-12-10), Verhalten der Fenster** (Vorschläge von Claude, alle übernommen):
+  - **Hauptfenster:** bleibt besonders. Schließen beendet die App (Frage nach offenen Transaktionen über alle Fenster), die Nebenfenster schließen mit. Ein zweiter Start holt weiter das Hauptfenster nach vorn (`RunningInstance`); Updates und Absturzschutz hängen daran.
+  - **Selbstständig:** Nebenfenster sind unabhängige Fenster ohne WPF-`Owner`, mit eigenem Taskleisten-Knopf, einzeln minimierbar und auch hinter dem Hauptfenster.
+  - **Volle Oberfläche:** Jedes Fenster zeigt Explorer, Verbindungsbaum, Befehlspalette und Einstellungen. Der Verbindungsbaum zeigt alle Verbindungen; die eines anderen Fensters mit „in Fenster ‹Titel›“ und Sprung dorthin. Verbinden aus einem Fenster verbindet in diesem Fenster.
+  - **Letzte Verbindung getrennt:** Das Nebenfenster bleibt offen und zeigt die Startseite; geschlossen wird es nur vom Nutzer.
+  - **Kein Ziehen von Tabs** zwischen Fenstern, es wandert nur die ganze Verbindung.
+  - **Einstellungen** gelten für die ganze App, eine Änderung wirkt sofort in allen Fenstern (z. B. Theme). Das **Dock** gilt je Fenster (eigenes offenes Panel); die Breite ist eine für alle, gespeichert wird die zuletzt gesetzte.
+  - **Meldungen:** Ein Toast erscheint im Fenster seiner Verbindung, ohne Verbindung im Fenster mit dem Fokus. Meldungsverlauf und Agenten-Eingang gelten für die ganze App, ihre Zahl steht in jedem Fenster.
+  - **Befehlspalette** je Fenster, dazu „Zu Fenster ‹Titel› wechseln“ und die beiden Befehle zum Verschieben.
+  - **Tastenkürzel** für „In neuem Fenster öffnen“: standardmäßig keins, vergebbar unter Einstellungen › Tastenkürzel.
 - **E2E:** zwei Fenster mit echter Windows-Eingabe prüfen (`docs/e2e-testing.md`), auch Ziehen zwischen Monitoren mit verschiedener DPI.
 - **Entschieden (Nutzer, 2026-12-07), zu den offenen Fragen:**
   - **Anwendungsfall:** zwei unabhängige Arbeiten nebeneinander, kein Vergleich derselben Tabelle. Deshalb gibt es keinen „gleichen Filter im anderen Fenster“ und keine Kopplung zwischen den Fenstern. Einzige Ausnahme: ein Satellit-Fenster mit einem einzelnen Tab (WP-115, Nutzer 2026-12-09).
