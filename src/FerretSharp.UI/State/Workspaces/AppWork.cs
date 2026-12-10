@@ -1,0 +1,49 @@
+using FerretSharp.Core.Data;
+using FerretSharp.Core.Schema;
+using FerretSharp.Core.Workspaces;
+
+namespace FerretSharp.UI.State;
+
+/// <summary>
+/// The work of every open workspace, for the whole app and not for one window (WP-112): the tabs with their unwritten
+/// changes, the active workspace and schema of each connection, what runs on the sessions (writes, their gates, halts and
+/// history) and the exports reading in the background. One instance per app (a DI singleton); every window's
+/// <see cref="ShellState"/> and <see cref="WorkspaceEditing"/> work on it. A connection belongs to exactly one window, so
+/// a window only looks at its own connections' entries – and a connection moved to another window takes its work along
+/// without copying anything. A page loaded anew (<see cref="CrashReload"/>) finds it as it was.
+/// </summary>
+/// <remarks>Used on the UI thread only, like the shell's state; all windows share the WPF dispatcher.</remarks>
+public sealed class AppWork
+{
+    /// <summary>Open workspaces of all open connections; per connection in bar order.</summary>
+    internal List<WorkspaceTabs> Workspaces { get; } = [];
+
+    /// <summary>Per open connection its active workspace, kept while the connection is in the background.</summary>
+    internal Dictionary<Guid, Guid> ActiveByConnection { get; } = [];
+
+    /// <summary>The schema of each connection with workspaces, to find a linked table.</summary>
+    internal Dictionary<Guid, SchemaCache> Schemas { get; } = [];
+
+    /// <summary>Exports written in the background, per workspace (A13, WP-54).</summary>
+    public BackgroundReads BackgroundReads { get; } = new();
+
+    /// <summary>Per workspace: the grid writes with what to restore, those taken back, and the tabs statements ran in (R4b).</summary>
+    public GridWriteHistory History { get; } = new();
+
+    /// <summary>Per workspace what runs on its session (<see cref="WorkspaceEditing.TryBegin"/>).</summary>
+    internal Dictionary<Guid, WorkspaceWrites> Writes { get; } = [];
+
+    /// <summary>Per workspace the gate of its trackers (<see cref="WorkspaceEditing.GateOf"/>).</summary>
+    internal Dictionary<Guid, WriteGate> Gates { get; } = [];
+
+    /// <summary>Per workspace what stopped its write, oldest first (<see cref="WorkspaceEditing.Halt"/>).</summary>
+    internal List<WriteHalt> Halts { get; } = [];
+
+    /// <summary>
+    /// The work of a workspace changed in one window (a write started or ended, a halt came or was answered): the other
+    /// windows render too – the exit question and the status bar of every window count all of it.
+    /// </summary>
+    public event Action? Changed;
+
+    internal void NotifyChanged() => Changed?.Invoke();
+}

@@ -146,6 +146,7 @@ public partial class App : Application
         builder.Services.AddScoped<WorkspaceManager>();
         builder.Services.AddScoped<ActiveConnection>();
         builder.Services.AddSingleton<ConnectionHub>();
+        builder.Services.AddSingleton<AppWork>(); // the workspaces' tabs and work for every window (WP-112)
         builder.Services.AddSingleton<IOpenConnections>(services => services.GetRequiredService<ConnectionHub>());
         builder.Services.AddSingleton<ConnectionKeepAlive>();
         builder.Services.AddSingleton(settings);

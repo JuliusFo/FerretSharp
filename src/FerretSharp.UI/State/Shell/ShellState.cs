@@ -56,6 +56,20 @@ public enum ReportPart { Tables, Columns, Relations, Mismatches, ModelWithoutMat
 /// </summary>
 public sealed partial class ShellState
 {
+    /// <param name="work">
+    /// The work of all workspaces, shared by every window (WP-112); a state of its own without one (tests of one window).
+    /// </param>
+    public ShellState(AppWork? work = null)
+    {
+        Work = work ?? new AppWork();
+        _workspaces = Work.Workspaces;
+        _activeByConnection = Work.ActiveByConnection;
+        _schemas = Work.Schemas;
+    }
+
+    /// <summary>The tabs and the work on the sessions of all workspaces: for the whole app, not for this window (WP-112).</summary>
+    public AppWork Work { get; }
+
     public event Action? Changed;
 
     /// <summary>
@@ -222,8 +236,8 @@ public sealed partial class ShellState
     /// <summary>Short-lived message (export done, warnings), shown as a toast.</summary>
     public Notice? Notice { get; private set; }
 
-    /// <summary>Exports written in the background, shown in the status bar (A13, WP-54).</summary>
-    public BackgroundReads BackgroundReads { get; } = new();
+    /// <summary>Exports written in the background, shown in the status bar (A13, WP-54); for the whole app (<see cref="AppWork"/>).</summary>
+    public BackgroundReads BackgroundReads => Work.BackgroundReads;
 
     /// <summary>Shows the connection, opening it if needed (WP-24). Whether it was lost is the lifecycle's business: switching away keeps it.</summary>
     public void Connect(ConnectionProfile profile)

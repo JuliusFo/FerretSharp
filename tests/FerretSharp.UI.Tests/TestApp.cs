@@ -59,11 +59,13 @@ internal sealed class TestApp : IAsyncDisposable
         services.AddSingleton<ConnectionGroups>();
         services.AddScoped<CodeUsageService>();
         services.AddSingleton<ConnectionHub>();
+        services.AddSingleton<AppWork>();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton<RolloutService>();
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         Hub = _services.GetRequiredService<ConnectionHub>();
+        Shell = new ShellState(_services.GetRequiredService<AppWork>());
         Controller = new ShellController(
             Shell, Hub, Connections, Settings, History = new SqlHistoryStore(_folder.Combine("history")),
             new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
@@ -138,7 +140,7 @@ internal sealed class TestApp : IAsyncDisposable
 
     public InMemoryWorkspaceStore WorkspaceStore { get; } = new();
 
-    public ShellState Shell { get; } = new();
+    public ShellState Shell { get; }
 
     public ConnectionHub Hub { get; }
 

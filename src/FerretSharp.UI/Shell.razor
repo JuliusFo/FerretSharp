@@ -7,6 +7,7 @@
 @implements IShellHost
 @inject ConnectionManager Connections
 @inject ConnectionHub Hub
+@inject AppWork Work
 @inject RecentConnections Recent
 @inject FerretSharp.Core.ClrModel.WorkClones WorkClones
 @inject FerretSharp.Core.Scripts.ScriptUsage ScriptUsage
@@ -308,7 +309,8 @@
 </CascadingValue>
 
 @code {
-    private readonly ShellState _state = new();
+    /// <summary>This window's state; the workspaces' tabs in it are the whole app's (<see cref="AppWork"/>, WP-112).</summary>
+    private ShellState _state = null!;
 
     /// <summary>The wiring of editing, lifecycle and the open connections (review 3.76.0 structure, A14).</summary>
     private ShellController _controller = null!;
@@ -394,10 +396,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _state = new ShellState(Work);
         _controller = new ShellController(
             _state, Hub, Connections, Settings, SqlHistory, ConditionHistory, RecentObjectFiles, this, LoggerFactory, TimeProvider.System, SchemaStates,
             schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning, SinceLastVisit, ExitGuard);
         _state.Changed += OnChanged;
+        Work.Changed += OnWorkChanged;
         _state.RestoreDock(Settings.Current.ShownDock);
         _state.DockChanged += OnDockChanged;
         Connections.Changed += OnChanged;
@@ -625,6 +629,9 @@
         });
     }
 
+    /// <summary>The work of a workspace changed in another window (WP-112): counts and the exit question here follow it.</summary>
+    private void OnWorkChanged() => InvokeAsync(StateHasChanged);
+
     /// <summary>Set first in <see cref="DisposeAsync"/>: the start, still awaiting, subscribes nothing after it.</summary>
     private bool _disposed;
 
@@ -633,6 +640,7 @@
         _disposed = true;
         _controller.Dispose();
         _state.Changed -= OnChanged;
+        Work.Changed -= OnWorkChanged;
         _state.DockChanged -= OnDockChanged;
         Connections.Changed -= OnChanged;
         KeepAlive.ConnectionLost -= OnKeepAliveLost;

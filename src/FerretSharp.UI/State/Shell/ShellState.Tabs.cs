@@ -12,10 +12,10 @@ namespace FerretSharp.UI.State;
 
 public sealed partial class ShellState
 {
-    private readonly List<WorkspaceTabs> _workspaces = [];
+    private readonly List<WorkspaceTabs> _workspaces;
 
     /// <summary>Per open connection its active workspace, kept while the connection is in the background.</summary>
-    private readonly Dictionary<Guid, Guid> _activeByConnection = [];
+    private readonly Dictionary<Guid, Guid> _activeByConnection;
 
     /// <summary>Open workspaces of all open connections (their tabs stay mounted); per connection in bar order.</summary>
     public IReadOnlyList<WorkspaceTabs> AllWorkspaces => _workspaces;
