@@ -52,7 +52,7 @@ public partial class SatelliteHostWindow : Window
                 return;
             }
 
-            // The view is built anew in the bar: work running on its workspace finishes first (decision of the user 2026-12-10).
+            // The view is built anew in the bar: work running on its workspace finishes first (proposal, not confirmed).
             var shell = hub.OwnerOf(satellite.Tab.WorkspaceId) is { } scope ? hub.WindowOf(scope).Controller : null;
             if (!crashes.IsPageDead(_core) && shell?.Lifecycle.SatelliteCloseRefused(satellite) == true)
             {

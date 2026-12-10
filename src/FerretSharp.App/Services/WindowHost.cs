@@ -250,7 +250,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
 
     /// <summary>
     /// A tab's window opens where the last one was; without that place, or when its monitor is gone, a little below and right
-    /// of the window of its connection, smaller than it (decision of the user 2026-12-10).
+    /// of the window of its connection, smaller than it (proposal, not confirmed by the user).
     /// </summary>
     private void PlaceSatellite(SatelliteHostWindow native, TabSatellite satellite)
     {

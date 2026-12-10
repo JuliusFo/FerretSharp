@@ -193,7 +193,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
 
     /// <summary>
     /// The view is built anew in the other window: work running on the tab's workspace (its progress and result are drawn by
-    /// the view) finishes first, both ways (decision of the user 2026-12-10).
+    /// the view) finishes first, both ways (proposal, not confirmed by the user).
     /// </summary>
     [Fact]
     public async Task A_tab_neither_leaves_nor_comes_back_while_work_runs_on_its_workspace()

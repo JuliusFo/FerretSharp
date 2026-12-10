@@ -24,6 +24,13 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   without ending a transaction (while a write, commit or export runs on one of them, the window stays open and says so); closing the main window ends FerretSharp and asks about uncommitted work in all of them.
   FerretSharp starts with the main window only; connecting a connection that was in another window last opens that window
   again where it was. Give *Open the connection in a new window* a key under *Settings › Shortcuts* if you like.
+- **A tab in a window of its own**, for example a linked tab on the second monitor beside its source: *Open the tab in its
+  own window* in the tab's menu (or the command palette), or drag the tab out of the window. The tab leaves the bar but stays in its
+  workspace: edit it as before; commit, roll back and unlock in the window of its connection – its status bar shows the
+  pending changes and goes there. Dialogs it asks for (the write problem, unlocking) open in that window, which comes to
+  the front. Only the tab's own shortcuts work there; <kbd>Ctrl</kbd>+<kbd>W</kbd> or closing the window puts the tab back
+  in the bar, closing the tab closes its window. It goes along when its connection moves to another window, and while work
+  runs on its workspace it stays where it is and says so. The next one opens where the last one was.
 - **Environments of your own**: next to Dev, Test, Prod and Other add Acceptance, Training or whatever your customers
   run, with a name, short label and color, in the order you like (*Manage environments…* in the menu of the connections page or in the connection dialog). Production
   is a check box of the environment: connections there are red, start read-only, keep values out of the log and ask
