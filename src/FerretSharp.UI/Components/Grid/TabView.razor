@@ -24,7 +24,7 @@
             {
                 var m = mode;
                 <button class="seg @(Tab.Mode == m ? "active" : "")" role="tab" aria-selected="@(Tab.Mode == m ? "true" : "false")"
-                        @onclick="() => SetMode(m)">@label</button>
+                        @onclick="() => ChooseModeAsync(m)">@label</button>
             }
         </div>
         <span class="toolbar-title">
@@ -564,6 +564,19 @@ else if (_dockShown == DockPanel.Inspector)
         Tab.Mode = mode;
         Visit(mode);
         Shell.NotifyChanged();
+    }
+
+    /// <summary>
+    /// The user picked a view at the view switch: shown, and remembered for new tabs if "View when opening a table" is
+    /// "Last chosen view" – only here, not where the app switches the view itself (a jump, a command, the designer).
+    /// </summary>
+    private async Task ChooseModeAsync(TabMode mode)
+    {
+        SetMode(mode);
+        if (TableOpening.Chosen(Settings.Current, mode) is not null)
+        {
+            await Shell.UpdateSettingsAsync(Settings, s => TableOpening.Chosen(s, mode) ?? s);
+        }
     }
 
     /// <param name="sorts">A filter preset's sort order (WP-37); null keeps the grid's.</param>

@@ -32,6 +32,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Null(settings.PathsPanelWidth);
         Assert.Null(settings.QueryDockHeight);
         Assert.Equal((TabMode.Data, RowLoadMode.Immediately), (settings.OpenView, settings.LoadRows));
+        Assert.False(settings.OpenLastView); // feedback 2026-12-10, decision of the user: an option, the data stays the default
         Assert.Equal(LinkTarget.DetailPane, settings.LinkOpens); // WP-114, decision of the user
         Assert.Equal(TabBarLayout.SingleRow, settings.TabBar);
         Assert.Equal((AgentServer: false, AgentAppStatements: false), (settings.AgentServer, settings.AgentAppStatements));

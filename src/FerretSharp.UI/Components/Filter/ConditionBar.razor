@@ -9,6 +9,7 @@
 @inherits FerretComponent
 @inject ConditionHistoryStore History
 @inject ILogger<ConditionBar> Logger
+@inject AppSettingsService Settings
 
 <div class="filterbar condition-bar">
     <span class="condition-where" aria-hidden="true">WHERE</span>
@@ -156,7 +157,7 @@
         try
         {
             var items = await SqlCompletion.ItemsAsync(statement, offset, SqlCompletion.AtLineEnd(text, cursor), schema, Presentations.For,
-                Presentations.EntityNameOf, CancellationToken.None);
+                Presentations.EntityNameOf, Settings.Current.CompletionLowercase, CancellationToken.None);
             return items.Select(i => new MonacoEditor.CompletionItem(i.Label, i.InsertText, i.Kind.ToString(), i.Detail, i.Rank)).ToList();
         }
         catch (DatabaseException)
