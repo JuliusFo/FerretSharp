@@ -27,6 +27,9 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
     /// <summary>The WebViews whose page has crashed and not loaded again.</summary>
     private readonly HashSet<CoreWebView2> _dead = [];
 
+    /// <summary>The WebViews of open windows: one whose window closed is neither reloaded nor asked about (review WP-112).</summary>
+    private readonly HashSet<CoreWebView2> _attached = [];
+
     /// <summary>The page of this WebView has crashed and not loaded again: closing asks natively (<see cref="Views.ShellHostWindow"/>).</summary>
     public bool IsPageDead(CoreWebView2? core) => core is not null && _dead.Contains(core);
 
@@ -48,6 +51,7 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
     public void Attach(CoreWebView2 core)
     {
         ArgumentNullException.ThrowIfNull(core);
+        _attached.Add(core);
         core.ProcessFailed += (_, e) => OnProcessFailed(core, e);
         core.NavigationCompleted += (_, e) =>
         {
@@ -61,6 +65,7 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
     /// <summary>The window of this WebView closed: nothing of it is kept.</summary>
     public void Detach(CoreWebView2 core)
     {
+        _attached.Remove(core);
         _dead.Remove(core);
         _reloadedAt.Remove(core);
     }
@@ -70,6 +75,11 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
         logger.LogError("WebView process failed: {Kind}, reason {Reason}, exit code {ExitCode}, {Process}",
             e.ProcessFailedKind, e.Reason, e.ExitCode, e.ProcessDescription);
         var browserGone = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+        if (!_attached.Contains(core))
+        {
+            return; // its window has closed: its page is not loaded again (the other windows report the browser's end)
+        }
+
         // A renderer that does not answer may come back (code review of R9, finding 1); the GPU and helper processes come
         // back by themselves.
         if (!browserGone && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited)
@@ -135,9 +145,9 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
             logger.LogWarning("Pending grid changes before reloading the page: {Pending}, {Choice}", decision.Pending, decision.Choice);
         }
 
-        if (!decision.Reload)
+        if (!decision.Reload || !_attached.Contains(core))
         {
-            return;
+            return; // not wanted, or its window closed while the question was open
         }
 
         Reload(core, _time.GetUtcNow(), why);

@@ -54,12 +54,24 @@ public partial class ShellHostWindow : Window
 
         if (!window.IsMain)
         {
-            // Its connections go back to the main window; nothing ends, so nothing is asked (WP-112, decision of the user).
-            Closing += (_, _) =>
+            // Its connections go back to the main window; nothing ends, so nothing is asked (WP-112, decision of the user) –
+            // unless work runs on them or a value typed into a form is not valid: then it stays open and says so, as a move
+            // would (review WP-112, decision of the user 2026-12-10). When the app ends, the main window has asked already.
+            Closing += (_, e) =>
             {
+                if (!exitGuard.IsExiting && !crashes.IsPageDead(_core) && window.Controller?.Lifecycle.CloseRefused() == true)
+                {
+                    e.Cancel = true;
+                    logger.LogInformation("Window not closing: work runs on its connections, or a form value is not valid");
+                    return;
+                }
+
                 logger.LogInformation("Window closing, its connections go back to the main window");
                 hub.CloseWindow(window);
             };
+            // Its page ends with it: the shell unsubscribes from the app's services and stops (BlazorWebView does not on its
+            // own; a page left behind could be loaded again after a crash, review WP-112).
+            Closed += (_, _) => _ = crashes.Logged(async () => await WebView.DisposeAsync());
             return;
         }
 
