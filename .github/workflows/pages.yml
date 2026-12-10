@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Redirect page
+    name: Website
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -33,9 +33,16 @@ jobs:
       # Pinned to commits (review 3.40.0, A35): the page reads the values of every link clicked (ADR 0026); Dependabot
       # keeps the pins current.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false # the job pushes nothing
       # The landing page (index.html, de/) shows the screenshots of the README; they stay in docs/images, one source.
+      # cp follows symbolic links: a committed link there would publish its target, so none may be among them (review).
       - name: Images for the landing page
         run: |
+          if find docs/images tools/icon/ferretsharp-256.png -maxdepth 1 -type l | grep .; then
+            echo "::error::Symbolic link among the images for the landing page"
+            exit 1
+          fi
           mkdir -p pages/img
           cp docs/images/*.png tools/icon/ferretsharp-256.png pages/img/
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
