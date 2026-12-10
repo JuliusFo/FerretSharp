@@ -41,6 +41,13 @@ public sealed class TabSatellite
     /// <summary>The tab's index in its workspace's saved list (<see cref="WorkspaceLifecycle.SaveTabs"/>): the tab restored there is its tab again.</summary>
     internal int? WaitingAt { get; private set; }
 
+    /// <summary>The connection of its tab: its workspace's; while <see cref="IsWaiting"/> the one it waits for, if open.</summary>
+    public ConnectionScope? ScopeIn(ConnectionHub hub) => IsWaiting ? hub.Find(ConnectionId) : hub.OwnerOf(Tab.WorkspaceId);
+
+    /// <summary>The name of its connection, also while that is not open (waiting, disconnected): the window's title says it.</summary>
+    public string? ConnectionName(ConnectionHub hub, Core.Connections.ConnectionManager connections) =>
+        ScopeIn(hub)?.Profile?.Name ?? (IsWaiting ? connections.Profiles.FirstOrDefault(p => p.Id == ConnectionId)?.Name : null);
+
     /// <summary>The satellite started or stopped waiting: its page renders.</summary>
     public event Action? Changed;
 
@@ -136,8 +143,9 @@ public sealed class TabSatellites
     /// A dialog that window opens was asked for there, and the window comes to the front to show it; a tab it opens comes
     /// from that satellite's tab (<see cref="ShellState.FocusedSatellite"/>).
     /// </summary>
+    /// <remarks>A waiting one (<see cref="TabSatellite.IsWaiting"/>) counts for the window of the connection it waits for (second review WP-115).</remarks>
     public TabSatellite? FocusedIn(ShellWindow window, ConnectionHub hub) =>
-        _open.FirstOrDefault(s => s.Focused && hub.OwnerOf(s.Tab.WorkspaceId) is { } scope && hub.WindowOf(scope) == window);
+        _open.FirstOrDefault(s => s.Focused && s.ScopeIn(hub) is { } scope && hub.WindowOf(scope) == window);
 
     /// <summary>Shows <paramref name="tab"/> in a satellite of its own (one per tab: an open one is returned).</summary>
     internal TabSatellite Add(WorkspaceTab tab, ScreenPoint? at = null)

@@ -188,6 +188,30 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.DoesNotContain(satellite.Tab, _app.WorkspaceOf(scope).Bar);
     }
 
+    /// <summary>
+    /// Second review WP-115 (#10): a waiting window counted for no window – a dialog asked for from it (edit the connection,
+    /// the password when trying again) opened behind it unseen. It counts for the window of the connection it waits for;
+    /// tabs are not opened from it (its tab is in no workspace now).
+    /// </summary>
+    [Fact]
+    public async Task A_waiting_tab_window_with_the_focus_counts_for_the_window_of_its_connection()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        _app.FailOpen = () => new DatabaseException("TNS:no listener", "ORA-12541");
+        scope.Active.ReportLost(TestApp.LostError());
+        _app.Lifecycle.Reconnect(scope.Profile!);
+        await Wait.UntilAsync(() => { _app.Pump(); return scope.Active.Status == ConnectionStatus.Failed; });
+        Assert.True(satellite.IsWaiting);
+        Assert.Null(_app.Hub.OwnerOf(b.WorkspaceId)); // its workspace is not loaded while the connection failed
+
+        satellite.Focused = true;
+
+        Assert.Same(satellite, Satellites.FocusedIn(_app.Window, _app.Hub));
+        Assert.Same(scope, satellite.ScopeIn(_app.Hub));
+        Assert.Equal(scope.Profile!.Name, satellite.ConnectionName(_app.Hub, _app.Connections));
+    }
+
     /// <summary>Review WP-115: closing a waiting window gives nothing back – the tab comes back in the bar with its workspace.</summary>
     [Fact]
     public async Task Closing_a_waiting_tab_window_leaves_its_tab_to_the_bar()

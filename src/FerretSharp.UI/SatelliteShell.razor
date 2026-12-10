@@ -288,12 +288,9 @@ else
     }
 
     /// <summary>The connection of the satellite's tab: its workspace's, or – waiting (WP-115) – the one it waits for, if open.</summary>
-    private ConnectionScope? ScopeOf(TabSatellite satellite) =>
-        satellite.IsWaiting ? Hub.Find(satellite.ConnectionId) : Hub.OwnerOf(satellite.Tab.WorkspaceId);
+    private ConnectionScope? ScopeOf(TabSatellite satellite) => satellite.ScopeIn(Hub);
 
-    /// <summary>The name of the satellite's connection, also while it is not open.</summary>
-    private string? ConnectionName(TabSatellite satellite) =>
-        ScopeOf(satellite)?.Profile?.Name ?? Connections.Profiles.FirstOrDefault(p => p.Id == satellite.ConnectionId)?.Name;
+    private string? ConnectionName(TabSatellite satellite) => satellite.ConnectionName(Hub, Connections);
 
     private string WaitingTitle(TabSatellite satellite) =>
         TextFormat.Format(ShellText.Satellite_Waiting, satellite.Tab.Caption, ConnectionName(satellite) ?? "");
