@@ -194,8 +194,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         _ending = true;
         try
         {
-            var save = Snapshot();
-            if (!Task.Run(() => layout.SaveAsync(save.Main, save.Open, save.InMain, save.Known, CancellationToken.None)).Wait(SaveOnExit))
+            if (!Write(Snapshot()).Wait(SaveOnExit))
             {
                 logger.LogWarning("Window layout not written within {Seconds} s at exit", SaveOnExit.TotalSeconds);
             }
@@ -210,10 +209,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     {
         try
         {
-            // The snapshot here on the UI thread, the writing off it: SaveOnEnd waits on this thread for the layout's gate,
-            // which a continuation posted back here would hold (review WP-112).
-            var save = Snapshot();
-            if (!await Task.Run(() => layout.SaveAsync(save.Main, save.Open, save.InMain, save.Known, CancellationToken.None)))
+            if (!await Write(Snapshot()))
             {
                 logger.LogWarning("Window layout could not be written");
             }
@@ -224,6 +220,19 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         }
     }
 
+    /// <summary>The last write queued: each waits for the one before.</summary>
+    private Task<bool> _saving = Task.FromResult(true);
+
+    /// <summary>
+    /// Writes a snapshot taken here on the UI thread, off it and after the writes before it (second pass of the review of
+    /// WP-112): on the UI thread, SaveOnEnd would wait for a gate held by a continuation posted back to it; on the pool
+    /// without an order, an older snapshot could be written over a newer one.
+    /// </summary>
+    private Task<bool> Write((WindowPlace? Main, IReadOnlyList<WindowSlot> Open, IReadOnlyCollection<Guid> InMain, IReadOnlySet<Guid>? Known) save) =>
+        _saving = _saving.ContinueWith(
+            _ => layout.SaveAsync(save.Main, save.Open, save.InMain, save.Known, CancellationToken.None),
+            CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+
     private (WindowPlace? Main, IReadOnlyList<WindowSlot> Open, IReadOnlyCollection<Guid> InMain, IReadOnlySet<Guid>? Known) Snapshot() =>
     (
         _open.TryGetValue(hub.MainWindow, out var main) ? PlaceOf(main) : null,
@@ -232,6 +241,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
                 .Select(w => new WindowSlot(w.Id, _open.TryGetValue(w, out var native) ? PlaceOf(native) : null, [.. w.Open.Select(s => s.Id)])),
         ],
         [.. hub.MainWindow.Open.Select(s => s.Id)],
-        connections.LoadError is null ? connections.Profiles.Select(p => p.Id).ToHashSet() : null
+        // Not read yet (the main window closed before its page started) or not readable: nothing is forgotten (review WP-112).
+        connections is { IsLoaded: true, LoadError: null } ? connections.Profiles.Select(p => p.Id).ToHashSet() : null
     );
 }

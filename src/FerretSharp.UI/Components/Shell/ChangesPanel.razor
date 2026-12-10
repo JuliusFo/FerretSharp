@@ -249,8 +249,12 @@
     /// <summary>Another workspace with uncommitted work – of this connection or another one (WP-24).</summary>
     private void Show(WorkspaceTabs other)
     {
-        Window.ShowWorkspace(Hub.ScopeOf(other), other.WorkspaceId);
-        Shell.ShowExplorer();
+        var scope = Hub.ScopeOf(other);
+        Window.ShowWorkspace(scope, other.WorkspaceId);
+        if (Window.Owns(scope))
+        {
+            Shell.ShowExplorer(); // one of another window is shown there, in its explorer; this window stays (review WP-112)
+        }
     }
 
     private RenderFragment ActionHead(WorkspaceTabs workspace, WriteAction action) =>
