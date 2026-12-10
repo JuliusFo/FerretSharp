@@ -109,9 +109,9 @@ public sealed partial class ShellState
 
     private void OpenPendingSql()
     {
-        if (ActiveWorkspace is not null && _pendingSql.Take(CurrentConnection) is { } text)
+        if (ActiveWorkspace is { } workspace && _pendingSql.Take(CurrentConnection) is { } text)
         {
-            OpenSql(text);
+            NewSql(workspace, text, variables: null, byUser: false);
         }
     }
 }

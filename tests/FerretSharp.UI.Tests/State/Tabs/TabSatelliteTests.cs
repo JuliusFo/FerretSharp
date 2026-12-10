@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -320,6 +321,30 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Contains(sql, _app.WorkspaceOf(test).Tabs);
         Assert.Empty(_app.WorkspaceOf(prod).Tabs);
         Assert.Same(sql, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>
+    /// Second review WP-115 (#9): a statement that waits for its connection ("Open DDL in the target" of the schema
+    /// comparison) went into the workspace of a focused tab window – of another connection – once that connection was
+    /// shown. It opens in the shown workspace.
+    /// </summary>
+    [Fact]
+    public async Task A_statement_that_waited_for_its_connection_opens_there_not_in_a_focused_tab_window()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var prod = await _app.OpenAsync(TestApp.Profile("Prod"));
+        satellite.Focused = true;
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
+
+        _app.Shell.OpenSqlIn(prod.Id, "alter table kunden add x number;\n");
+
+        var sql = Assert.Single(_app.WorkspaceOf(prod).Tabs.OfType<SqlTab>());
+        Assert.DoesNotContain(_app.WorkspaceOf(test).Tabs, t => t is SqlTab);
+        Assert.Same(sql, _app.Shell.ActiveTab);
+        Assert.Null(forward);
     }
 
     /// <summary>

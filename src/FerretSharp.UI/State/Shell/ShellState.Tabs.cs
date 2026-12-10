@@ -375,15 +375,23 @@ public sealed partial class ShellState
     /// with a statement after the active tab – also the DDL proposal of the schema comparison in its target connection
     /// (<see cref="OpenSqlIn"/>). The editor takes the focus (WP-73).
     /// </summary>
-    public SqlTab? OpenSql(string? text = null, IReadOnlyList<Core.Query.SqlVariable>? variables = null)
-    {
-        if (OpeningWorkspace is not { } workspace)
-        {
-            return null;
-        }
+    public SqlTab? OpenSql(string? text = null, IReadOnlyList<Core.Query.SqlVariable>? variables = null) =>
+        OpeningWorkspace is { } workspace ? NewSql(workspace, text, variables, byUser: true) : null;
 
+    /// <param name="byUser">
+    /// Asked for by a click right now: from the focused satellite's tab, if any (WP-115). False for a statement that waited
+    /// for its connection (<see cref="OpenSqlIn"/>): the user may be in a satellite of another connection by then, and the
+    /// statement went there (second review WP-115) – it opens in the shown workspace, after its active tab.
+    /// </param>
+    private SqlTab NewSql(WorkspaceTabs workspace, string? text, IReadOnlyList<Core.Query.SqlVariable>? variables, bool byUser)
+    {
         var title = Workspace.FirstFreeName("SQL ", workspace.Tabs.OfType<SqlTab>().Select(t => t.Title));
         var tab = new SqlTab(workspace.WorkspaceId, title) { Text = text ?? "", Variables = variables ?? [], FocusOnOpen = true };
+        if (!byUser)
+        {
+            return Insert(workspace, tab, workspace.ActiveTab is { } active ? workspace.IndexOf(active) + 1 : workspace.Tabs.Count, present: false);
+        }
+
         return text is null ? AddAtEnd(workspace, tab) : InsertAfterActive(workspace, tab);
     }
 
@@ -771,7 +779,8 @@ public sealed partial class ShellState
     /// <summary>A new tab at the end of the list, activated, with the explorer shown.</summary>
     private T AddAtEnd<T>(WorkspaceTabs workspace, T tab) where T : WorkspaceTab => Insert(workspace, tab, workspace.Tabs.Count);
 
-    private T Insert<T>(WorkspaceTabs workspace, T tab, int index) where T : WorkspaceTab
+    /// <param name="present">False for a tab not asked for from a satellite right now (<see cref="Present"/>).</param>
+    private T Insert<T>(WorkspaceTabs workspace, T tab, int index, bool present = true) where T : WorkspaceTab
     {
         Set(() =>
         {
@@ -779,7 +788,11 @@ public sealed partial class ShellState
             workspace.Activate(tab);
             Page = ShellPage.Explorer;
         });
-        Present(workspace, tab);
+        if (present)
+        {
+            Present(workspace, tab);
+        }
+
         return tab;
     }
 
