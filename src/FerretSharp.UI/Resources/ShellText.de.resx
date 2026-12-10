@@ -1572,4 +1572,7 @@
   <data name="Window_Main" xml:space="preserve">
     <value>Hauptfenster</value>
   </data>
+  <data name="Window_CloseRefusedBusy" xml:space="preserve">
+    <value>Das Fenster bleibt offen, solange „{0}“ arbeitet (schreibt, exportiert oder wartet auf eine Antwort) – danach schließen.</value>
+  </data>
 </root>

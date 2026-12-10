@@ -1,3 +1,5 @@
+using FerretSharp.Core.Resources;
+using FerretSharp.UI.Resources;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Links;
 using FerretSharp.Core.Workspaces;
@@ -307,7 +309,7 @@ public sealed class ShellWindowTests : IAsyncDisposable
         using var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
 
         Assert.True(other.Lifecycle.CloseRefused());
-        Assert.Contains("Test", other.State.Notice?.Text);
+        Assert.Equal(TextFormat.Format(ShellText.Window_CloseRefusedBusy, "Test"), other.State.Notice?.Text);
     }
 
     /// <summary>Review WP-112: values typed into a form of the closing window become pending changes, or it stays open.</summary>

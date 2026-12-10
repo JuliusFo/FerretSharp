@@ -1913,4 +1913,8 @@
     <value>main window</value>
     <comment>How the menus name the main window while it shows no connection (WP-112)</comment>
   </data>
+  <data name="Window_CloseRefusedBusy" xml:space="preserve">
+    <value>The window stays open while “{0}” is busy (writing, exporting or waiting for an answer); close it once that is done.</value>
+    <comment>{0}: the connection. Shown when the user closes a window other than the main one; its connections would go back to the main window.</comment>
+  </data>
 </root>
