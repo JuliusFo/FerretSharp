@@ -344,7 +344,7 @@ public class FkNavigationTests
     }
 
     [Fact]
-    public void Number_that_the_grid_shows_grouped_is_written_invariant()
+    public void Number_that_the_grid_shows_grouped_is_written_without_grouping()
     {
         var column = Col("ID", "NUMBER", 10, 0);
 
