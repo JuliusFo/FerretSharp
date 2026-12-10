@@ -212,6 +212,25 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Equal(scope.Profile!.Name, satellite.ConnectionName(_app.Hub, _app.Connections));
     }
 
+    /// <summary>
+    /// Second review WP-115 (#12): a page that hangs without crashing never says whether a value is typed – its window
+    /// would never close. Giving the tab back waits two seconds for the answer.
+    /// </summary>
+    [Fact]
+    public async Task A_tab_goes_back_when_its_window_does_not_answer_whether_a_value_is_typed()
+    {
+        var (_, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        satellite.Typing = () => new TaskCompletionSource<bool>().Task; // never answers
+
+        var returning = _app.Lifecycle.ReturnFromSatelliteAsync(satellite);
+        Assert.False(returning.IsCompleted);
+        _app.Time.Advance(WorkspaceLifecycle.TypingAnswer);
+
+        Assert.True(await returning);
+        Assert.False(satellite.IsOpen);
+    }
+
     /// <summary>Review WP-115: closing a waiting window gives nothing back – the tab comes back in the bar with its workspace.</summary>
     [Fact]
     public async Task Closing_a_waiting_tab_window_leaves_its_tab_to_the_bar()

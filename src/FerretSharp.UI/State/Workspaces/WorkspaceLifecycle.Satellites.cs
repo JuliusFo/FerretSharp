@@ -1,5 +1,6 @@
 using FerretSharp.Core.Resources;
 using FerretSharp.UI.Resources;
+using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
 
@@ -50,7 +51,20 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public async Task<bool> ReturnFromSatelliteAsync(TabSatellite satellite)
     {
-        var typing = satellite.Typing is { } typingNow && await typingNow();
+        var typing = false;
+        if (satellite.Typing is { } typingNow)
+        {
+            try
+            {
+                typing = await typingNow().WaitAsync(TypingAnswer, _time);
+            }
+            catch (TimeoutException)
+            {
+                // A page that hangs without crashing does not answer (second review WP-115): its window would never close.
+                logger.LogWarning("A tab's window did not say whether a value is typed; it closes");
+            }
+        }
+
         if (!satellite.IsOpen || SatelliteCloseRefused(satellite, typing))
         {
             return false;
@@ -59,6 +73,9 @@ public sealed partial class WorkspaceLifecycle
         shell.Work.Return(satellite, hub);
         return true;
     }
+
+    /// <summary>How long giving a tab back waits for its page to say whether a value is typed.</summary>
+    internal static readonly TimeSpan TypingAnswer = TimeSpan.FromSeconds(2);
 
     /// <param name="busy">The text when work runs on the workspace, with the tab's name.</param>
     private string? SatelliteRefusal(WorkspaceTab tab, string busy)
