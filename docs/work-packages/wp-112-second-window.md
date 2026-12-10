@@ -1,4 +1,4 @@
-# WP-112 Zweites Fenster
+# WP-112 Zweites Fenster → Release 3.78.0
 
 Branch `wp/112-second-window` (von `main`), 2026-12-10. ADR 0065.
 

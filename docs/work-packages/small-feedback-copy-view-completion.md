@@ -1,4 +1,4 @@
-# Klein: Zahlen ohne Tausenderpunkte kopieren, zuletzt gewählte Ansicht, Vervollständigung in Kleinbuchstaben → Release offen
+# Klein: Zahlen ohne Tausenderpunkte kopieren, zuletzt gewählte Ansicht, Vervollständigung in Kleinbuchstaben → Release 3.78.0
 
 Branch `feat/small-feedback-copy-view-completion` (von `main`), 2026-12-10.
 
