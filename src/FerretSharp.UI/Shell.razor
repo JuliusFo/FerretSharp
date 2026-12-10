@@ -29,6 +29,7 @@
 @inject RolloutService Rollouts
 @inject SchemaCompareService SchemaCompare
 
+<CascadingValue Value="_window" IsFixed="true">
 <CascadingValue Value="_state" IsFixed="true">
 <CascadingValue Value="Lifecycle" IsFixed="true">
 <CascadingValue Value="Reconnect" IsFixed="true">
@@ -69,9 +70,9 @@
         </ConnectionScopeView>
 
         <div class="body">
-            @foreach (var scope in Hub.Open)
+            @foreach (var scope in _window.Open)
             {
-                <div class="scope-explorer @(scope == Hub.Current && ShowExplorer && scope.Active.IsConnected ? "" : "hidden")" @key="scope.Id">
+                <div class="scope-explorer @(scope == _window.Current && ShowExplorer && scope.Active.IsConnected ? "" : "hidden")" @key="scope.Id">
                     @if (scope.Active.IsConnected)
                     {
                         <ConnectionScopeView Scope="scope">
@@ -86,7 +87,7 @@
                     <ChildContent>
                         @* Tabs of all open workspaces of all open connections stay mounted (also behind the overview and while
                            another connection is shown), so grids keep their state. Restored tabs mount when first shown. *@
-                        @if (Hub.Open.Count > 0)
+                        @if (_window.Open.Count > 0)
                         {
                             <div class="workarea @(ShowExplorer && Active.IsConnected ? "" : "hidden")">
                                 <ConnectionScopeView @key='(Shown, "tabbar")' Scope="Shown">
@@ -94,7 +95,7 @@
                                 </ConnectionScopeView>
                                 <div class="work-split">
                                 <div class="pages">
-                                    @foreach (var scope in Hub.Open)
+                                    @foreach (var scope in _window.Open)
                                     {
                                     <ConnectionScopeView @key="scope.Id" Scope="scope">
                                     @foreach (var workspace in _state.AllWorkspaces.Where(w => w.ConnectionId == scope.Id))
@@ -307,10 +308,20 @@
 </CascadingValue>
 </CascadingValue>
 </CascadingValue>
+</CascadingValue>
 
 @code {
     /// <summary>This window's state; the workspaces' tabs in it are the whole app's (<see cref="AppWork"/>, WP-112).</summary>
     private ShellState _state = null!;
+
+    /// <summary>
+    /// The window this shell is in (WP-112): the host hands in its id; the main window without one. Its connections are
+    /// the ones the explorer and the tabs here show.
+    /// </summary>
+    [Parameter]
+    public Guid? WindowId { get; set; }
+
+    private ShellWindow _window = null!;
 
     /// <summary>The wiring of editing, lifecycle and the open connections (review 3.76.0 structure, A14).</summary>
     private ShellController _controller = null!;
@@ -370,7 +381,7 @@
     private DomModule Dom => _dom ??= new(JS);
 
     /// <summary>The connection the bars and pages show (an idle one if none is open).</summary>
-    private ConnectionScope Shown => Hub.Shown;
+    private ConnectionScope Shown => _window.Shown;
 
     private ActiveConnection Active => Shown.Active;
 
@@ -392,13 +403,14 @@
     private bool ShowExplorer => _state.Page == ShellPage.Explorer && Active.Status != ConnectionStatus.Disconnected;
 
     /// <summary>The tabs with the dock beside them are on screen (the work area of a connected connection).</summary>
-    private bool WorkareaShown => Hub.Open.Count > 0 && ShowExplorer && Active.IsConnected;
+    private bool WorkareaShown => _window.Open.Count > 0 && ShowExplorer && Active.IsConnected;
 
     protected override async Task OnInitializedAsync()
     {
+        _window = Hub.Windows.FirstOrDefault(w => w.Id == WindowId) ?? Hub.MainWindow;
         _state = new ShellState(Work);
         _controller = new ShellController(
-            _state, Hub, Connections, Settings, SqlHistory, ConditionHistory, RecentObjectFiles, this, LoggerFactory, TimeProvider.System, SchemaStates,
+            _state, Hub, _window, Connections, Settings, SqlHistory, ConditionHistory, RecentObjectFiles, this, LoggerFactory, TimeProvider.System, SchemaStates,
             schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning, SinceLastVisit, ExitGuard);
         _state.Changed += OnChanged;
         Work.Changed += OnWorkChanged;

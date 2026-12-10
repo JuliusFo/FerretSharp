@@ -104,7 +104,7 @@ public sealed class AgentWindowTests : IAsyncDisposable
         var table = Assert.Single(tabs.OfType<TableTab>());
         Assert.Equal(("ID", FilterOperator.Gt, "10"), table.AppliedFilters.Single() is var f ? (f.Column, f.Op, f.Values.Single()) : default);
         Assert.Equal("UPDATE kunden SET name = 'x'", tabs.OfType<SqlTab>().First().Text); // put there, never run
-        Assert.Equal("ERP Dev", _app.Hub.Shown?.Active.Profile?.Name); // the window stays where the user is
+        Assert.Equal("ERP Dev", _app.Window.Shown?.Active.Profile?.Name); // the window stays where the user is
         Assert.Contains("5 tabs opened by agents", tooMany.Message, StringComparison.Ordinal);
     }
 

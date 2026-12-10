@@ -22,7 +22,7 @@ public sealed class ActivityLogTests : IAsyncDisposable
     {
         var profile = TestApp.Profile("ERP Test");
         _app.Secrets.SetPassword(profile.Id, "pw");
-        var scope = _app.Hub.Show(profile);
+        var scope = _app.Window.Show(profile);
         using (new ConnectActivityLog(scope.Active, _logger, "ERP Test"))
         {
             await scope.Active.ConnectAsync(profile, Ct);
@@ -42,7 +42,7 @@ public sealed class ActivityLogTests : IAsyncDisposable
     {
         var profile = TestApp.Profile("ERP Test");
         _app.Secrets.SetPassword(profile.Id, "pw");
-        var scope = _app.Hub.Show(profile);
+        var scope = _app.Window.Show(profile);
         using (new ConnectActivityLog(scope.Active, _logger, "ERP Test"))
         {
             await scope.Active.ConnectAsync(profile, Ct);
@@ -61,7 +61,7 @@ public sealed class ActivityLogTests : IAsyncDisposable
     {
         var profile = TestApp.Profile("ERP Test");
         _app.Secrets.SetPassword(profile.Id, "pw");
-        var scope = _app.Hub.Show(profile);
+        var scope = _app.Window.Show(profile);
         new ConnectActivityLog(scope.Active, _logger, "ERP Test").Dispose();
 
         await scope.Active.ConnectAsync(profile, Ct);

@@ -87,10 +87,11 @@ public sealed class ConnectionScope : IAsyncDisposable
 }
 
 /// <summary>
-/// The connections open at the same time (WP-24, decision of the user: several open, one shown). Opening a connection
-/// that is already open only shows it; switching never disconnects. <see cref="Previous"/> is the connection shown before
-/// the current one (Alt+O jumps there). A LINQ host of a connection in the background for <see cref="LinqIdleTime"/> is
-/// ended (it holds a .NET process with the model) and starts again when needed.
+/// The connections open at the same time (WP-24, decision of the user: several open, one shown per window) and the
+/// windows showing them (WP-112): every open connection belongs to exactly one window, which shows it or keeps it in the
+/// background (<see cref="ShellWindow"/>). Opening a connection that is already open only shows it; switching never
+/// disconnects. A LINQ host of a connection in the background for <see cref="LinqIdleTime"/> is ended (it holds a .NET
+/// process with the model) and starts again when needed.
 /// </summary>
 public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? timeProvider = null, ILogger<ConnectionHub>? logger = null)
     : IOpenConnections, IAsyncDisposable
@@ -102,9 +103,17 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     private List<ConnectionScope> _open = [];
     private ITimer? _timer;
     private ConnectionScope? _idle;
+    private ShellWindow? _main;
+    private List<ShellWindow> _windows = [];
 
-    /// <summary>Opened, closed or switched; fires on the caller's thread.</summary>
+    /// <summary>The window each open connection belongs to; one not in here belongs to <see cref="MainWindow"/>.</summary>
+    private readonly Dictionary<ConnectionScope, ShellWindow> _owners = [];
+
+    /// <summary>Opened, closed, moved or switched – in any window; fires on the caller's thread.</summary>
     public event Action? Changed;
+
+    /// <summary>A window should come to the front (WP-112): a connection of it was shown from another window.</summary>
+    public event Action<ShellWindow>? FocusRequested;
 
     /// <summary>
     /// The saved profiles (after a save, review of WP-66): open connections take theirs where nothing the session works
@@ -121,7 +130,7 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
         }
     }
 
-    /// <summary>In the order they were opened.</summary>
+    /// <summary>In the order they were opened, in every window.</summary>
     public IReadOnlyList<ConnectionScope> Open
     {
         get
@@ -133,19 +142,85 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
         }
     }
 
-    public ConnectionScope? Current { get; private set; }
+    /// <summary>The window the app starts with; closing it ends the app (WP-112, decision of the user).</summary>
+    public ShellWindow MainWindow => _main ??= new ShellWindow(this, isMain: true);
+
+    /// <summary>The main window and the other windows open now, in the order they were opened.</summary>
+    public IReadOnlyList<ShellWindow> Windows => [MainWindow, .. _windows];
+
+    /// <summary>A new window without a connection (WP-112); the host opens its native window for it.</summary>
+    public ShellWindow OpenWindow()
+    {
+        var window = new ShellWindow(this, isMain: false);
+        _windows = [.. _windows, window];
+        Changed?.Invoke();
+        return window;
+    }
+
+    /// <summary>
+    /// A window other than the main one closes (WP-112, decision of the user): its connections go back to the main window,
+    /// which keeps showing what it shows (or the first of them, if it shows none). Nothing is disconnected, no transaction ends.
+    /// </summary>
+    public void CloseWindow(ShellWindow window)
+    {
+        if (window.IsMain || !_windows.Contains(window))
+        {
+            return;
+        }
+
+        var moved = window.Open;
+        foreach (var scope in moved)
+        {
+            _owners.Remove(scope);
+        }
+
+        window.Forget();
+        _windows = _windows.Where(w => w != window).ToList();
+        if (MainWindow.Current is null && moved.Count > 0)
+        {
+            MainWindow.Show(moved[0]);
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Moves an open connection with its workspaces, tabs and transactions to another window (WP-112): nothing connects
+    /// anew. The window it leaves shows the connection it showed before, or another of its own.
+    /// </summary>
+    public void Move(ConnectionScope scope, ShellWindow target)
+    {
+        var source = WindowOf(scope);
+        if (source == target || !Open.Contains(scope))
+        {
+            return;
+        }
+
+        source.Leave(scope);
+        if (target.IsMain)
+        {
+            _owners.Remove(scope);
+        }
+        else
+        {
+            _owners[scope] = target;
+        }
+
+        target.ShowOwn(scope);
+        Changed?.Invoke();
+    }
+
+    /// <summary>The window an open connection belongs to (the main window for one not open, and for <see cref="Idle"/>).</summary>
+    public ShellWindow WindowOf(ConnectionScope scope) => _owners.GetValueOrDefault(scope) ?? MainWindow;
+
+    /// <summary>The window of an open connection by its id; null if it is not open.</summary>
+    public ShellWindow? WindowOf(Guid profileId) => Find(profileId) is { } scope ? WindowOf(scope) : null;
 
     /// <summary>
     /// What components see when no connection is open: a scope that never connects (status Disconnected, no
     /// workspaces, no model), so they always get cascaded values.
     /// </summary>
     public ConnectionScope Idle => _idle ??= new ConnectionScope(scopes.CreateAsyncScope(), null);
-
-    /// <summary>The scope the page shows: <see cref="Current"/>, or <see cref="Idle"/>.</summary>
-    public ConnectionScope Shown => Current ?? Idle;
-
-    /// <summary>The connection shown before <see cref="Current"/>, if it is still open.</summary>
-    public ConnectionScope? Previous { get; private set; }
 
     IReadOnlyList<ActiveConnection> IOpenConnections.All => Open.Select(s => s.Active).ToList();
 
@@ -156,9 +231,9 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
 
     /// <summary>
     /// The connection of a workspace for an action on it (lifecycle, editing). A workspace closed meanwhile falls back to
-    /// the shown connection, where the action then finds no workspace and ends quietly (<see cref="WorkspaceClosedException"/>).
+    /// <see cref="Idle"/>, where the action then finds no workspace and ends quietly (<see cref="WorkspaceClosedException"/>).
     /// </summary>
-    public ConnectionScope ScopeOfWorkspace(Guid workspaceId) => OwnerOf(workspaceId) ?? Shown;
+    public ConnectionScope ScopeOfWorkspace(Guid workspaceId) => OwnerOf(workspaceId) ?? Idle;
 
     /// <summary>The connection of a workspace's tabs: by its connection id, without searching every workspace list.</summary>
     public ConnectionScope ScopeOf(WorkspaceTabs workspace) => Find(workspace.ConnectionId) ?? ScopeOfWorkspace(workspace.WorkspaceId);
@@ -179,30 +254,12 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
         return null;
     }
 
-    /// <summary>Shows a workspace, switching to its connection first if needed (changes panel, a lock holder of ours).</summary>
-    public void ShowWorkspace(ConnectionScope scope, Guid workspaceId)
-    {
-        Show(scope);
-        scope.Workspaces.Activate(workspaceId);
-    }
-
     /// <summary>
-    /// Shows the connection, opening a scope for it first if needed. Synchronous and meant for the UI thread (R3b): the list
-    /// of open connections and <see cref="Current"/> change only there, while the UI renders them. Connecting is the
-    /// caller's next step, in the background, if <see cref="NeedsConnect"/>.
+    /// Opens a scope for the connection in <paramref name="window"/> without showing it, or returns the open one (which
+    /// stays in its window). Synchronous and meant for the UI thread (R3b): the list of open connections changes only there,
+    /// while the UI renders it.
     /// </summary>
-    public ConnectionScope Show(ConnectionProfile profile)
-    {
-        var scope = OpenInBackground(profile);
-        Show(scope);
-        return scope;
-    }
-
-    /// <summary>
-    /// Opens a scope for the connection without showing it (WP-105: the targets of a designer change connect where they
-    /// are), or returns the open one. Synchronous and meant for the UI thread like <see cref="Show(ConnectionProfile)"/>.
-    /// </summary>
-    public ConnectionScope OpenInBackground(ConnectionProfile profile)
+    internal ConnectionScope OpenIn(ShellWindow window, ConnectionProfile profile)
     {
         ConnectionScope scope;
         bool added;
@@ -222,50 +279,30 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
         _timer ??= _time.CreateTimer(_ => _ = StopIdleLinqHostsQuietlyAsync(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         if (added)
         {
-            scope.HiddenSince = _time.GetUtcNow(); // hidden until shown (idle LINQ hosts stop by it)
+            if (!window.IsMain)
+            {
+                _owners[scope] = window;
+            }
+
+            scope.HiddenSince = Now; // hidden until shown (idle LINQ hosts stop by it)
             Changed?.Invoke();
         }
 
         return scope;
     }
 
-    /// <summary>Not connected yet, or the last attempt failed: the caller of <see cref="Show(ConnectionProfile)"/> connects it.</summary>
+    internal DateTimeOffset Now => _time.GetUtcNow();
+
+    internal void RaiseChanged() => Changed?.Invoke();
+
+    internal void RequestFocus(ShellWindow window) => FocusRequested?.Invoke(window);
+
+    /// <summary>Not connected yet, or the last attempt failed: the caller of <see cref="ShellWindow.Show(ConnectionProfile)"/> connects it.</summary>
     public static bool NeedsConnect(ConnectionScope scope) => scope.Active.Status is ConnectionStatus.Failed or ConnectionStatus.Disconnected;
 
-    /// <summary>Shows an open connection; the one shown before becomes <see cref="Previous"/>.</summary>
-    public void Show(ConnectionScope scope)
-    {
-        if (Current == scope)
-        {
-            return;
-        }
-
-        if (Current is { } before)
-        {
-            before.HiddenSince = _time.GetUtcNow();
-            Previous = before;
-        }
-
-        scope.HiddenSince = null;
-        Current = scope;
-        Changed?.Invoke();
-    }
-
-    /// <summary>Back to the connection shown before (Alt+O); false if there is none.</summary>
-    public bool ShowPrevious()
-    {
-        if (Previous is not { } previous || !Open.Contains(previous))
-        {
-            return false;
-        }
-
-        Show(previous);
-        return true;
-    }
-
     /// <summary>
-    /// Disconnects and forgets a connection; the caller asked about uncommitted changes before. If it was shown, the
-    /// previous one (or the last opened) is shown instead – or none.
+    /// Disconnects and forgets a connection; the caller asked about uncommitted changes before. If it was shown, its window
+    /// shows the previous one (or the last opened of its own) instead – or none.
     /// </summary>
     public Task CloseAsync(ConnectionScope scope) => CloseAsync([scope]);
 
@@ -276,25 +313,20 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     /// </summary>
     public async Task CloseAsync(IReadOnlyCollection<ConnectionScope> scopes)
     {
+        var windows = scopes.Select(WindowOf).Distinct().ToList();
         lock (_lock)
         {
             _open = _open.Where(s => !scopes.Contains(s)).ToList();
         }
 
-        if (Previous is { } previous && scopes.Contains(previous))
+        foreach (var window in windows)
         {
-            Previous = null;
+            window.Leave(scopes);
         }
 
-        if (Current is { } current && scopes.Contains(current))
+        foreach (var scope in scopes)
         {
-            Current = null;
-            var next = Previous ?? Open.LastOrDefault();
-            Previous = null;
-            if (next is not null)
-            {
-                Show(next);
-            }
+            _owners.Remove(scope);
         }
 
         Changed?.Invoke();
@@ -304,7 +336,7 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     /// <summary>Ends the LINQ hosts of connections that have been in the background for <see cref="LinqIdleTime"/>.</summary>
     public async Task StopIdleLinqHostsAsync()
     {
-        var now = _time.GetUtcNow();
+        var now = Now;
         foreach (var scope in Open.Where(s => s.HiddenSince is { } since && now - since >= LinqIdleTime))
         {
             await scope.Linq.StopIdleAsync();
@@ -341,7 +373,12 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
             _open = [];
         }
 
-        Current = Previous = null;
+        _owners.Clear();
+        foreach (var window in Windows)
+        {
+            window.Forget();
+        }
+
         if (_idle is not null)
         {
             await _idle.DisposeAsync();

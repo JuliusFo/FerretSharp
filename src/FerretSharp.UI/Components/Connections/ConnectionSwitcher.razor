@@ -127,6 +127,10 @@
 </div>
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
@@ -215,7 +219,7 @@
                     }
                     else if (scope.Active.IsConnected)
                     {
-                        <span class="connected-tag" title="@(scope == Hub.Current ? ConnectionViewText.Switcher_ShownTitle : ConnectionViewText.Switcher_BackgroundTitle)">@(scope == Hub.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
+                        <span class="connected-tag" title="@(scope == Window.Current ? ConnectionViewText.Switcher_ShownTitle : ConnectionViewText.Switcher_BackgroundTitle)">@(scope == Window.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
                     }
 
                     @if (OldestTransaction(scope) is { } oldest)

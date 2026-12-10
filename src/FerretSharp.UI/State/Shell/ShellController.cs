@@ -35,6 +35,7 @@ public sealed class ShellController : IDisposable
 {
     private readonly ShellState _state;
     private readonly ConnectionHub _hub;
+    private readonly ShellWindow _window;
     private readonly ConnectionManager _connections;
     private readonly IShellHost _host;
     private readonly ExitGuard? _exitGuard;
@@ -53,6 +54,7 @@ public sealed class ShellController : IDisposable
     public ShellController(
         ShellState state,
         ConnectionHub hub,
+        ShellWindow window,
         ConnectionManager connections,
         AppSettingsService settings,
         SqlHistoryStore sqlHistory,
@@ -68,13 +70,14 @@ public sealed class ShellController : IDisposable
     {
         _state = state;
         _hub = hub;
+        _window = window;
         _connections = connections;
         _host = host;
         _exitGuard = exitGuard;
         state.CurrentSettings = () => settings.Current;
         Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time);
         Lifecycle = new WorkspaceLifecycle(
-            state, hub, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
+            state, hub, window, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
             schemaStates, schemaRunRunning);
         _afterConnect = sinceLastVisit is null ? null : new SchemaAfterConnect(Lifecycle, sinceLastVisit);
         Reconnect = new AutoReconnect(state, hub, Editing, settings, Lifecycle.ReconnectInPlaceAsync, host.Run, loggers.CreateLogger<AutoReconnect>(), time);
@@ -90,13 +93,16 @@ public sealed class ShellController : IDisposable
 
     internal ConnectionHub Hub => _hub;
 
+    /// <summary>The window this shell is the controller of (WP-112).</summary>
+    public ShellWindow Window => _window;
+
     /// <inheritdoc cref="IShellHost.Run"/>
     internal void Run(Func<Task> work) => _host.Run(work);
 
     /// <summary>What decides whether a global action can run now (<see cref="ShellActions"/>).</summary>
     public ShellActionContext ActionContext()
     {
-        var shown = _hub.Shown;
+        var shown = _window.Shown;
         return new(
             InExplorer: _state.Page == ShellPage.Explorer,
             Connected: shown.Active.IsConnected,
@@ -105,7 +111,7 @@ public sealed class ShellController : IDisposable
             LinkedProject: shown.Models.State.Link is not null,
             CanGoBack: _state.BackTarget() is not null,
             CanGoForward: _state.ForwardTarget() is not null,
-            PreviousConnection: _hub.Previous is { } previous && _hub.Open.Contains(previous),
+            PreviousConnection: _window.Previous is { } previous && _hub.Open.Contains(previous),
             OpenWorkspaces: shown.Active.IsConnected ? shown.Workspaces.Open.Count : 0,
             CanReopenClosedTab: _state.CanReopenClosedTab);
     }
@@ -176,7 +182,7 @@ public sealed class ShellController : IDisposable
         _hub.Changed += OnHubChanged;
         _started = true;
 
-        if (_hub.Current is not null)
+        if (_window.Current is not null)
         {
             _state.ShowExplorer();
         }
@@ -224,9 +230,9 @@ public sealed class ShellController : IDisposable
             Unsubscribe(scope, handlers);
         }
 
-        if (_state.CurrentConnection != _hub.Current?.Id)
+        if (_state.CurrentConnection != _window.Current?.Id)
         {
-            _state.ShowConnection(_hub.Current?.Id);
+            _state.ShowConnection(_window.Current?.Id);
         }
 
         _host.Render();

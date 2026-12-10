@@ -118,6 +118,10 @@
 }
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     private const double ChartWidth = 600;
     private const double ChartHeight = 110; // also the height of .load-chart and .load-y in ferretsharp.css
 
@@ -183,7 +187,7 @@
     {
         if (Guid.TryParse(e.Value as string, out var id) && Hub.Find(id) is { } scope)
         {
-            Hub.Show(scope); // the pages follow the shown connection: this page starts anew for it
+            Window.Show(scope); // the pages follow the shown connection: this page starts anew for it
         }
     }
 

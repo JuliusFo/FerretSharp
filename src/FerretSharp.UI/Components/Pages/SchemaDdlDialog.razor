@@ -87,6 +87,10 @@
 </ModalFrame>
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     /// <summary>Names of chosen objects without a step shown in the note; the rest only in its tooltip (review: hundreds via the header box).</summary>
     private const int UnchangedShown = 10;
 
@@ -245,12 +249,12 @@
                 </div>
             }
             else if (scope is { Active.IsConnected: true } && Shell.ActiveWorkspaceOf(scope.Id) is { } locked
-                     && !ReferenceEquals(scope, Hub.Shown) && !scope.Workspaces.IsWritable(locked.WorkspaceId) && !Compare.DdlRunning)
+                     && !ReferenceEquals(scope, Window.Shown) && !scope.Workspaces.IsWritable(locked.WorkspaceId) && !Compare.DdlRunning)
             {
                 @* Unlocking asks in the shell's dialog, which serves the shown connection only: switch there first. *@
                 <p class="muted">@TextFormat.Format(CompareViewText.CompareDdl_LockedInBackground, scope.Workspaces.Find(locked.WorkspaceId)?.Name ?? "", label)</p>
                 <div class="ddl-actions">
-                    <button class="btn primary" @onclick="() => Hub.ShowWorkspace(scope, locked.WorkspaceId)">@TextFormat.Format(CompareViewText.CompareDdl_ShowTarget, label)</button>
+                    <button class="btn primary" @onclick="() => Window.ShowWorkspace(scope, locked.WorkspaceId)">@TextFormat.Format(CompareViewText.CompareDdl_ShowTarget, label)</button>
                     <span class="spacer"></span>
                     <button class="btn ghost" @onclick="() => Compare.RequestRun(false)">@CommonText.Cancel</button>
                 </div>

@@ -101,6 +101,10 @@
 </div>
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     /// <summary>How long a cancel may take before giving up the session is offered.</summary>
     private static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(5);
 
@@ -187,7 +191,7 @@
     {
         if (Hub.Find(own.ConnectionId) is { } scope)
         {
-            Hub.ShowWorkspace(scope, own.WorkspaceId);
+            Window.ShowWorkspace(scope, own.WorkspaceId);
             Shell.ShowExplorer();
         }
     }

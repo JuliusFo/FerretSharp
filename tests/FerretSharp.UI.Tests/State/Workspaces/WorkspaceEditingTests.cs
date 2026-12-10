@@ -477,7 +477,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
         await _app.WriteAsync(prod);
         await _app.WriteAsync(dev);
-        _app.Hub.Show(dev);
+        _app.Window.Show(dev);
         _app.OnCommit = () => Task.FromException(new DatabaseException("ORA-02291: integrity constraint violated", "ORA-02291"));
 
         Assert.False(await _app.Editing.CommitAsync(_app.WorkspaceOf(prod)));

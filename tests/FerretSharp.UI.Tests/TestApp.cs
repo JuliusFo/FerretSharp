@@ -67,7 +67,7 @@ internal sealed class TestApp : IAsyncDisposable
         Hub = _services.GetRequiredService<ConnectionHub>();
         Shell = new ShellState(_services.GetRequiredService<AppWork>());
         Controller = new ShellController(
-            Shell, Hub, Connections, Settings, History = new SqlHistoryStore(_folder.Combine("history")),
+            Shell, Hub, Hub.MainWindow, Connections, Settings, History = new SqlHistoryStore(_folder.Combine("history")),
             new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
             NullLoggerFactory.Instance, Time, schemaRunRunning: () => SchemaRunRunning);
         Controller.Start();
@@ -75,6 +75,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     /// <summary>The UI thread of the shell's wiring: what its events started runs once a test pumps it (<see cref="OpenAsync"/>).</summary>
     private readonly QueuedShellHost _ui = new();
+
+    /// <summary>The window the shell is in (WP-112): the main window.</summary>
+    public ShellWindow Window => Hub.MainWindow;
 
     /// <summary>The shell's wiring as the app has it (review 3.76.0 structure, A14).</summary>
     public ShellController Controller { get; }
@@ -160,7 +163,7 @@ internal sealed class TestApp : IAsyncDisposable
     public async Task<ConnectionScope> OpenAsync(ConnectionProfile profile)
     {
         Secrets.SetPassword(profile.Id, "pw");
-        var scope = Hub.Show(profile);
+        var scope = Window.Show(profile);
         if (ConnectionHub.NeedsConnect(scope))
         {
             await scope.Active.ConnectAsync(profile, CancellationToken.None);

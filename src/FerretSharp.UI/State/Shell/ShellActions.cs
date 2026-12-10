@@ -115,7 +115,7 @@ public static class ShellActions
                 context => context.PreviousConnection ? null : ShellText.Palette_NoPreviousConnection,
                 (shell, _, _) =>
                 {
-                    if (shell.Hub.ShowPrevious())
+                    if (shell.Window.ShowPrevious())
                     {
                         shell.State.ShowExplorer();
                     }
@@ -135,7 +135,7 @@ public static class ShellActions
                 (shell, _, _) =>
                 {
                     // WP-39: the workspace at that place in the bar – the pinned ones first, so they keep their keys.
-                    var workspaces = shell.Hub.Shown.Workspaces;
+                    var workspaces = shell.Window.Shown.Workspaces;
                     workspaces.Activate(workspaces.Open[position - 1].Id);
                     shell.State.ShowExplorer();
                 });

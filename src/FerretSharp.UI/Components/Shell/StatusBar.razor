@@ -65,7 +65,7 @@
     }
     <ExportStatus />
     <span class="spacer"></span>
-    @foreach (var other in Hub.Open.Where(s => s != Hub.Current && HasWork(s)))
+    @foreach (var other in Hub.Open.Where(s => s != Window.Current && HasWork(s)))
     {
         @* WP-24: uncommitted work in a connection in the background must not be forgotten. *@
         <button class="status-link warn" title="@TextFormat.Format(ShellText.Status_OtherUncommittedTitle, NameOf(other.Profile))"
@@ -78,6 +78,10 @@
 </footer>
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
@@ -118,7 +122,7 @@
 
     private void Show(ConnectionScope scope)
     {
-        Hub.Show(scope);
+        Window.Show(scope);
         Shell.ShowExplorer();
     }
 

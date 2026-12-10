@@ -373,5 +373,5 @@ public sealed partial class WorkspaceLifecycle
     }
 
     private string Where(ConnectionScope scope) =>
-        hub.Shown == scope ? "" : " (the window shows another connection right now; the tab waits there)";
+        window.Shown == scope ? "" : " (the window shows another connection right now; the tab waits there)";
 }

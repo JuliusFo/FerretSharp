@@ -31,7 +31,7 @@
         }
         @if (Hub.Find(Profile.Id) is { } scope)
         {
-            <span class="ctx-fact fk">@(scope == Hub.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
+            <span class="ctx-fact fk">@(scope == Window.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
         }
         @if (ConnectionLastUsed.Text(Recent.LastUsed, Profile.Id, DateTime.Today) is { Length: > 0 } last)
         {
@@ -79,6 +79,10 @@
 <MenuEntry Label="@ConnectionViewText.Connection_DeleteEllipsis" Danger="true" OnClick="() => RunAsync(() => Shell.RequestDelete(Profile))" />
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 

@@ -188,6 +188,10 @@
 </aside>
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
@@ -245,7 +249,7 @@
     /// <summary>Another workspace with uncommitted work – of this connection or another one (WP-24).</summary>
     private void Show(WorkspaceTabs other)
     {
-        Hub.ShowWorkspace(Hub.ScopeOf(other), other.WorkspaceId);
+        Window.ShowWorkspace(Hub.ScopeOf(other), other.WorkspaceId);
         Shell.ShowExplorer();
     }
 
