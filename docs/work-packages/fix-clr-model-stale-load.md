@@ -7,7 +7,7 @@ Aus dem Review von `fix/detail-pane-close` (PR 231): `DetailPaneViewTests.The_he
 - `RemapAsync` und das Zuordnen nach dem Laden (`MapAsync`) prüften davor nur `ThrowIfCancellationRequested`: Zwischen Prüfung und `SetForeignKeys` konnte ein neueres Laden beginnen und fertig werden – ein kleines Fenster, derselbe Fehler.
 
 ## Gebaut
-- Die Beziehungen des Modells setzt nur noch `Set`, unter `_lock` und hinter derselben Besitzprüfung wie den Zustand (`ReferenceEquals(_loading, owner)`). Ohne Projekt leer, nach dem Zuordnen die des Mappings, ein gescheitertes Laden lässt sie stehen (es zeigt weiter das vorige Modell – wie vorher).
+- Die Beziehungen des Modells setzt nur noch `Set`, unter `_lock` und hinter derselben Besitzprüfung wie den Zustand (`ReferenceEquals(_loading, owner)`). Ohne Projekt leer, sonst die des Mappings, das der Zustand zeigt: nach dem Zuordnen die neuen, nach einem gescheiterten Laden derselben Verknüpfung die des vorigen Modells, nach einem gescheiterten Laden eines anderen Modells keine (Nachtrag, V1).
 - Reihenfolge der Sperren: `_lock` → `SchemaCache._foreignKeyLock`. `SetForeignKeys` ruft nichts zurück und löst kein Ereignis aus; eine umgekehrte Reihenfolge gibt es nicht.
 - Nach dem Ende der Verbindung (`Dispose`, `_loading = null`) setzt ein spätes Laden auch die Beziehungen nicht mehr – vorher tat es das am Schema der geschlossenen Verbindung, ohne Folgen.
 - Testnaht `ClrModelManager.LinkRead` (intern, wie `ScriptLibrary.AfterRead`): hält ein Laden an, nachdem es die Verknüpfung gelesen hat.
