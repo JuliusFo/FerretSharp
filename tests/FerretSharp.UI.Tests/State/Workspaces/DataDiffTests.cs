@@ -157,13 +157,18 @@ public sealed class DataDiffTests : IAsyncDisposable
         ActiveKunden(scope);
         await Lifecycle.StartDataDiffAsync(id);
         var (release, arrived, _) = HoldReads();
+        // The held query itself, not the comparison around it: the session lets the SCN read in once the query ended, while
+        // the comparison's rest may still run on a pool thread (flickered on Windows CI, 2026-12-10).
+        Task? query = null;
+        var held = _app.ReadDiff;
+        _app.ReadDiff = (table, filters, scn, ct) => (Task<DiffRead>)(query = held(table, filters, scn, ct));
 
         var comparing = Lifecycle.CompareDataDiffAsync(id);
         await arrived.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
         var tab = _app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single();
         _app.CurrentScn = 4800;
         var runningAtScn = true;
-        _app.ScnRead = () => runningAtScn = !comparing.IsCompleted;
+        _app.ScnRead = () => runningAtScn = query is not { IsCompleted: true };
         await Lifecycle.StartDataDiffAsync(id);
         await comparing;
 

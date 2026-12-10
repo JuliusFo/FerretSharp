@@ -77,6 +77,10 @@ public sealed class DetailPaneViewTests : ComponentTest
     public async Task The_head_offers_relationships_that_come_after_the_schema()
     {
         var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        // Connecting starts a model load in the background; without a linked project it clears the model's relationships.
+        // Coming late under load, it can take the one set below away before the pane renders (failed once on Linux CI,
+        // 2026-12-10; the window could not be hit on purpose): a load of our own replaces it and has ended before.
+        await scope.Models.LoadAsync();
         var host = App.Shell.OpenTable(TestApp.Kunden)!;
         var view = RenderPane(scope, host.Detail!, shown: false);
         Assert.Empty(view.FindAll("select.detail-relation"));
@@ -84,7 +88,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         scope.Active.Schema!.SetForeignKeys(FkSource.ClrModel, [AuftragKunde with { Source = FkSource.ClrModel }]);
         await App.Settings.UpdateAsync(s => s with { ClrNames = ClrNameDisplay.Off }, Ct); // the model's presentation changed: nothing renders the tab
 
-        view.WaitForAssertion(() => Assert.Single(view.FindAll("select.detail-relation")));
+        view.WaitForAssertion(() => Assert.Single(view.FindAll("select.detail-relation")), TimeSpan.FromSeconds(5)); // CI under load
         var option = Assert.Single(view.FindAll("select.detail-relation option"), o => o.TextContent.Contains("AUFTRAG", StringComparison.Ordinal));
         Assert.Contains("FK_AUFTRAG_KUNDE", option.TextContent, StringComparison.Ordinal);
     }
