@@ -81,9 +81,19 @@ public abstract class WorkspaceTab(Guid workspaceId, string idPrefix)
     /// <summary>The tab leaves its workspace (closed, replaced): its work ends, and the tabs linked to it let go.</summary>
     public void Leave()
     {
+        Satellite?.End(); // its own window closes with it (WP-115)
         Focus.End();
         StopWork();
     }
+
+    /// <summary>
+    /// The window of its own the tab is shown in (WP-115); null while it stands in the tab bar. Not saved: after a restart the
+    /// tab is in its bar (decision of the user 2026-12-10).
+    /// </summary>
+    public TabSatellite? Satellite { get; internal set; }
+
+    /// <summary>The tab stands in the tab bar of its window: not shown in a satellite (WP-115).</summary>
+    public bool InBar => Satellite is null;
 
     /// <summary>After a schema refresh: whether the tab's object is gone from <paramref name="schema"/>, so the tab closes.</summary>
     public virtual bool IsVanished(SchemaCache schema) => false;

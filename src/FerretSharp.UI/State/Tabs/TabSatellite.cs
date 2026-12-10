@@ -1,0 +1,113 @@
+namespace FerretSharp.UI.State;
+
+/// <summary>
+/// A tab shown in a window of its own (WP-115, decisions of the user 2026-12-09/10): one tab without explorer, tab bar and
+/// dock, e.g. a linked tab on the second monitor. The tab stays in its workspace, with its session and transaction; it only
+/// leaves the tab bar of the window of its connection. A connection belongs to exactly one window (WP-112), and the satellite
+/// belongs to the window of its tab's connection – it goes along when the connection moves. Closing the satellite puts the
+/// tab back into the bar; the tab leaving its workspace (closed, disconnected) closes the satellite.
+/// </summary>
+/// <remarks>Used on the UI thread only; all windows share the WPF dispatcher.</remarks>
+public sealed class TabSatellite
+{
+    private readonly TabSatellites _all;
+
+    internal TabSatellite(TabSatellites all, WorkspaceTab tab)
+    {
+        _all = all;
+        Tab = tab;
+    }
+
+    /// <summary>The id the host hands to the satellite's page (its root parameter).</summary>
+    public Guid Id { get; } = Guid.NewGuid();
+
+    /// <summary>The tab shown.</summary>
+    public WorkspaceTab Tab { get; }
+
+    /// <summary>The satellite is shown: the tab is out of its bar. False once it closed.</summary>
+    public bool IsOpen => Tab.Satellite == this;
+
+    /// <summary>
+    /// The satellite's native window has the focus (set by the host): a dialog its tab asks the window of its connection for
+    /// brings that window to the front (<see cref="TabSatellites.FocusedIn"/>).
+    /// </summary>
+    public bool Focused { get; set; }
+
+    /// <summary>Brings the satellite's window to the front (the tab was asked for: quick open, a jump to it, the change overview).</summary>
+    public void RequestFocus() => _all.RaiseFocusRequested(this);
+
+    /// <summary>The tab left its workspace or came back to its bar: the satellite ends.</summary>
+    internal void End()
+    {
+        if (!IsOpen)
+        {
+            return;
+        }
+
+        Tab.Satellite = null;
+        Focused = false;
+        _all.Remove(this);
+    }
+}
+
+/// <summary>
+/// The satellites of the app (WP-115): the open ones, and the events the host opens, closes and brings forward their native
+/// windows by. Part of <see cref="AppWork"/>: a satellite is the whole app's, not one window's.
+/// </summary>
+public sealed class TabSatellites
+{
+    private readonly List<TabSatellite> _open = [];
+
+    /// <summary>The satellites shown, in the order they opened.</summary>
+    public IReadOnlyList<TabSatellite> Open => _open;
+
+    /// <summary>A satellite opened: the host opens its native window.</summary>
+    public event Action<TabSatellite>? Opened;
+
+    /// <summary>A satellite ended (its tab came back to the bar or left its workspace): the host closes its native window.</summary>
+    public event Action<TabSatellite>? Closed;
+
+    /// <summary>A satellite's window is to come to the front.</summary>
+    public event Action<TabSatellite>? FocusRequested;
+
+    /// <summary>The open satellite with this id; null if there is none (a page of a satellite that closed, loaded again).</summary>
+    public TabSatellite? Find(Guid id) => _open.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>
+    /// Whether a satellite whose tab belongs to one of <paramref name="window"/>'s connections has the focus: a dialog that
+    /// window opens was asked for there, and the window comes to the front to show it.
+    /// </summary>
+    public bool FocusedIn(ShellWindow window, ConnectionHub hub) =>
+        _open.Any(s => s.Focused && hub.OwnerOf(s.Tab.WorkspaceId) is { } scope && hub.WindowOf(scope) == window);
+
+    /// <summary>Shows <paramref name="tab"/> in a satellite of its own (one per tab: an open one is returned).</summary>
+    internal TabSatellite Add(WorkspaceTab tab)
+    {
+        if (tab.Satellite is { } open)
+        {
+            return open;
+        }
+
+        var satellite = new TabSatellite(this, tab);
+        tab.Satellite = satellite;
+        _open.Add(satellite);
+        Opened?.Invoke(satellite);
+        return satellite;
+    }
+
+    internal void Remove(TabSatellite satellite)
+    {
+        if (_open.Remove(satellite))
+        {
+            Closed?.Invoke(satellite);
+        }
+    }
+
+    internal void RaiseFocusRequested(TabSatellite satellite)
+    {
+        if (satellite.IsOpen)
+        {
+            FocusRequested?.Invoke(satellite);
+        }
+    }
+}

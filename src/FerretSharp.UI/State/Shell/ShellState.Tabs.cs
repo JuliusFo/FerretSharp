@@ -80,6 +80,11 @@ public sealed partial class ShellState
     /// <summary>Forgets the workspace tabs of a connection (disconnected). Their state is saved by then.</summary>
     public void ClearWorkspaces(Guid connectionId) => Set(() =>
     {
+        foreach (var tab in _workspaces.Where(w => w.ConnectionId == connectionId).SelectMany(w => w.Tabs))
+        {
+            tab.Satellite?.End(); // the windows of its tabs close with it (WP-115)
+        }
+
         _workspaces.RemoveAll(w => w.ConnectionId == connectionId);
         _activeByConnection.Remove(connectionId);
         _schemas.Remove(connectionId);
@@ -861,6 +866,14 @@ public sealed partial class ShellState
     /// </summary>
     public void ShowTab(TableTab tab, TabMode mode, DesignerSection? designer = null) => Set(() =>
     {
+        if (tab.Satellite is { } satellite)
+        {
+            tab.Mode = designer is null ? mode : TabMode.Structure;
+            tab.OpenDesignerAt = designer ?? tab.OpenDesignerAt;
+            satellite.RequestFocus();
+            return;
+        }
+
         if (ActiveWorkspace is { } workspace && workspace.Activate(tab))
         {
             tab.Mode = designer is null ? mode : TabMode.Structure;
@@ -943,6 +956,12 @@ public sealed partial class ShellState
     /// </summary>
     public void ActivateTab(WorkspaceTab tab, bool showExplorer = false) => Set(() =>
     {
+        if (tab.Satellite is { } satellite)
+        {
+            satellite.RequestFocus(); // shown in a window of its own (WP-115): that one comes forward
+            return;
+        }
+
         if (FindWorkspace(tab.WorkspaceId) is { } workspace && workspace.Activate(tab) && showExplorer && workspace == ActiveWorkspace)
         {
             Page = ShellPage.Explorer;
@@ -1012,8 +1031,54 @@ public sealed partial class ShellState
         workspace.RemoveAll(tabs.Contains, remember: true);
         if (workspace.ActiveTab is null)
         {
-            workspace.Activate(workspace.Tabs.Contains(target) ? target : after.FirstOrDefault() ?? workspace.Tabs.LastOrDefault());
+            workspace.Activate(workspace.Bar.Contains(target) ? target : after.FirstOrDefault(t => t.InBar) ?? workspace.Bar.LastOrDefault());
         }
+    });
+
+    /// <summary>
+    /// Shows the tab in a window of its own (WP-115): it leaves the bar, the tab beside it becomes active, and the host opens
+    /// the window. A preview tab (WP-90) stays open from now on. Null if the tab is not open here.
+    /// </summary>
+    public TabSatellite? ShowInOwnWindow(WorkspaceTab tab)
+    {
+        if (FindWorkspace(tab.WorkspaceId) is not { } workspace || !workspace.Tabs.Contains(tab))
+        {
+            return null;
+        }
+
+        if (tab.Satellite is { } open)
+        {
+            open.RequestFocus();
+            return open;
+        }
+
+        TabSatellite? satellite = null;
+        Set(() =>
+        {
+            if (tab is TableTab { IsPreview: true } preview)
+            {
+                preview.KeepOpen(); // a jump would replace it in a window nobody looks at
+            }
+
+            satellite = Work.Satellites.Add(tab);
+            workspace.LeftBar(tab);
+        });
+        return satellite;
+    }
+
+    /// <summary>
+    /// A satellite's window closed (WP-115): its tab comes back into the bar, at its place, and becomes the active tab of its
+    /// workspace (decision of the user 2026-12-10: closing the satellite does not close the tab).
+    /// </summary>
+    public void ReturnFromSatellite(TabSatellite satellite) => Set(() =>
+    {
+        if (!satellite.IsOpen)
+        {
+            return;
+        }
+
+        satellite.End();
+        FindWorkspace(satellite.Tab.WorkspaceId)?.Activate(satellite.Tab);
     });
 
     /// <param name="remember">False after an error of the tab bar (review of WP-90): reopening could bring the error back.</param>
@@ -1094,7 +1159,7 @@ public sealed partial class ShellState
         {
             if (workspace.RemoveAll(predicate, remember: false))
             {
-                workspace.Activate(workspace.Tabs.LastOrDefault());
+                workspace.Activate(workspace.Bar.LastOrDefault());
             }
         }
     });
