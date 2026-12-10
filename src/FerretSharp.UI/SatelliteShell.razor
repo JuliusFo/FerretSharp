@@ -55,7 +55,7 @@ else
                 }
                 else
                 {
-                    <ConnectionNotReady OfferOverview="false" />
+                    <ConnectionNotReady Active="scope.Active" OfferOverview="false" />
                 }
             </main>
             <footer class="statusbar satellite-bar">
@@ -123,6 +123,7 @@ else
         }
 
         Hub.Changed += OnChanged;
+        Hub.ShellChanged += OnShellChanged;
         Work.Changed += OnWorkChanged;
         Work.Satellites.Closed += OnSatelliteClosed;
         Shortcuts.Changed += OnShortcutsChanged;
@@ -171,6 +172,8 @@ else
     });
 
     private void OnWorkChanged(ShellState from) => OnChanged();
+
+    private void OnShellChanged(ShellWindow window) => OnChanged();
 
     private void OnSatelliteClosed(TabSatellite satellite)
     {
@@ -269,6 +272,7 @@ else
     {
         _disposed = true;
         Hub.Changed -= OnChanged;
+        Hub.ShellChanged -= OnShellChanged;
         Work.Changed -= OnWorkChanged;
         Work.Satellites.Closed -= OnSatelliteClosed;
         Shortcuts.Changed -= OnShortcutsChanged;

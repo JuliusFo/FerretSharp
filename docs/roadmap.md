@@ -297,7 +297,7 @@ Branch `wp/115-satellite-window`. Größe: mittel (Schätzung von Claude). Brauc
 - **Zurück:** Schließt man den Satelliten, kehrt der Tab in die Tab-Leiste seines Fensters zurück (er wird nicht geschlossen). Schließt man den Tab, schließt der Satellit. Zieht die Verbindung in ein anderes Fenster (WP-112), gehört der Satellit danach zu diesem.
 - **Transaktion:** Der Tab bleibt im Workspace seines Fensters, mit dessen Session und Transaktion. Commit, Rollback und Sperren laufen weiter über das Fenster der Verbindung. Der Satellit zeigt den Zustand (ausstehende Änderungen, gesperrt).
 - **Dialoge:** Was über den `ShellState` angefordert wird, erscheint im Fenster der Verbindung, das nach vorn kommt; Menüs und Dialoge der Komponenten selbst bleiben im Satelliten.
-- **Tastenkürzel:** im Satelliten nur die des Tabs (Filter anwenden, Neu laden, Zellbearbeitung, Schreiben mit Ctrl+S); Ctrl+W gibt den Tab zurück. Kein Commit, Rollback, keine Palette, kein Verbindungswechsel.
+- **Tastenkürzel:** im Satelliten nur die des Tabs (Filter anwenden, Neu laden, Zellbearbeitung, Schreiben mit Ctrl+S); „Tab schließen“ gibt den Tab zurück. Kein Commit, Rollback, keine Palette, kein Verbindungswechsel. (Beim Bau festgestellt: „Tab schließen“ hat keine Standardtaste, Ctrl+W wirkt nur, wenn der Nutzer sie so belegt hat.)
 - **Host:** eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112, auf demselben WPF-Dispatcher mit denselben Zustandsobjekten; die kaskadierten Werte in einer eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
 - **Merken:** Satelliten kommen nach einem Neustart nicht wieder. Gemerkt wird ein Platz für den nächsten Satelliten, nicht einer je Tab.
 

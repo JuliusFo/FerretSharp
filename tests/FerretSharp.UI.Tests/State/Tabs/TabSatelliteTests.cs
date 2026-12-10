@@ -192,6 +192,23 @@ public sealed class TabSatelliteTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// E2E WP-115: a connection moved into a new window, whose shell starts after the move was reported – the tab's window of
+    /// its own waited for it with "the window is starting" until something else changed. The hub reports the shell's start.
+    /// </summary>
+    [Fact]
+    public void The_hub_reports_when_a_window_s_shell_starts_and_ends()
+    {
+        var window = _app.Hub.OpenWindow();
+        var reported = new List<(ShellWindow Window, bool Started)>();
+        _app.Hub.ShellChanged += w => reported.Add((w, w.Controller is not null));
+
+        var other = _app.OpenWindow(window);
+        other.Dispose();
+
+        Assert.Equal([(window, true), (window, false)], reported);
+    }
+
+    /// <summary>
     /// The view is built anew in the other window: work running on the tab's workspace (its progress and result are drawn by
     /// the view) finishes first, both ways (proposal, not confirmed by the user).
     /// </summary>

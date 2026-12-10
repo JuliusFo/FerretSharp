@@ -50,6 +50,9 @@ param(
     [double]$ViaY = [double]::NaN,
     # With -ToX/-ToY: keeps the button down this long at the end before releasing (auto-scroll near an edge).
     [int]$HoldMs = 0,
+    # With -ToX/-ToY: the end may lie over another window of the test instance (a tab dragged out of its window onto
+    # its tab window, WP-115) - never over a window of another process.
+    [switch]$EndInInstance,
     # Only moves the mouse there (hover).
     [switch]$MoveOnly,
     # Holds Shift during the click (Shift+click: a range).
@@ -110,11 +113,14 @@ if ($window -eq [IntPtr]::Zero) { throw "Process $ProcessId has no window." }
 [RealInput]::GetWindowThreadProcessId($window, [ref]$owner) | Out-Null
 if ($owner -ne $ProcessId) { throw "Window $window does not belong to process $ProcessId - no input sent." }
 
-function ScreenPoint([double]$cssX, [double]$cssY) {
+function ScreenPoint([double]$cssX, [double]$cssY, [switch]$AnyOfInstance) {
     $p = New-Object RealInput+POINT
     $p.X = [int][Math]::Round($cssX * $Dpr); $p.Y = [int][Math]::Round($cssY * $Dpr)
     [RealInput]::ClientToScreen($window, [ref]$p) | Out-Null
-    if ([RealInput]::GetAncestor([RealInput]::WindowFromPoint($p), 2) -ne $window) {
+    $under = [RealInput]::GetAncestor([RealInput]::WindowFromPoint($p), 2)
+    [uint32]$underProcess = 0
+    [RealInput]::GetWindowThreadProcessId($under, [ref]$underProcess) | Out-Null
+    if ($under -ne $window -and -not ($AnyOfInstance -and $underProcess -eq $ProcessId)) {
         throw "Another window lies under ($($p.X), $($p.Y)) - stopped before any input."
     }
     $p
@@ -126,7 +132,7 @@ if ([RealInput]::GetForegroundWindow() -ne $window) { throw 'Windows refused to 
 
 $start = ScreenPoint $X $Y
 $drag = -not [double]::IsNaN($ToX)
-$end = if ($drag) { ScreenPoint $ToX $ToY }
+$end = if ($drag) { ScreenPoint $ToX $ToY -AnyOfInstance:$EndInInstance }
 $via = $null
 if ($drag -and -not [double]::IsNaN($ViaX)) {
     $via = New-Object RealInput+POINT

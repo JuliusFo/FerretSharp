@@ -24,7 +24,18 @@ public sealed class ShellWindow
     public Guid Id { get; }
 
     /// <summary>The controller of the shell shown in this window; null until its shell started, and after it ended.</summary>
-    public ShellController? Controller { get; internal set; }
+    public ShellController? Controller
+    {
+        get;
+        internal set
+        {
+            if (field != value)
+            {
+                field = value;
+                _hub.RaiseShellChanged(this);
+            }
+        }
+    }
 
     /// <summary>The window the app starts with: closing it ends the app, the connections of a closed window go back to it.</summary>
     public bool IsMain { get; }

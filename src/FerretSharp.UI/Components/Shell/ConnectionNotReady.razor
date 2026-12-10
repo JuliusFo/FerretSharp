@@ -1,6 +1,7 @@
 @* A connection that is not connected (R2 style, out of Shell.razor for WP-115): connecting, waiting to connect again, or
    failed with "Try again". The shell's pages and a tab in a window of its own show the same. Nothing while connected or
-   disconnected. *@
+   disconnected. The connection is a parameter, not cascaded: a component with only fixed cascaded values does not render
+   with its parent, and "Connecting to …" stayed over the window once connected (E2E WP-115). *@
 @using FerretSharp.Core.Connections
 @inject AppSettingsService Settings
 
@@ -38,7 +39,8 @@ else if (Active.Status == ConnectionStatus.Failed && Active.Profile is { } faile
 }
 
 @code {
-    [CascadingParameter]
+    /// <summary>The connection whose state is shown; the parent renders this with every change of it.</summary>
+    [Parameter, EditorRequired]
     public ActiveConnection Active { get; set; } = null!;
 
     [CascadingParameter]
