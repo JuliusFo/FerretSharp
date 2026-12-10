@@ -51,3 +51,24 @@ Scratch-Instanz (`--data-dir`, Deutsch) gegen den eigenen Container `ferret-wp11
 - Log: 0 ERR/WRN.
 - Gefunden und behoben: Zielfenster blieb beim Verschieben hinten und auf der Verbindungsseite; `isUsable` in `windows.json`; leeres Hauptfenster hieß in der Palette „FerretSharp“.
 - **Nicht geprüft:** ein Link von außen (zweiter Start mit Link) in ein Nebenfenster – nur als Unit-Test; Ziehen zwischen Monitoren mit verschiedener Skalierung (alle drei Monitore des Rechners haben 100 %); Taskleiste und Alt+Tab nur über die Fensterliste (eigene Titel, kein Owner), nicht im Bild; die Fork-Prüfliste aus `wp-95-hwnd-webview.md` nicht vollständig für zwei WebViews (gezeichnet, geklickt, Doppelklick, Schließen und Neustart geprüft; Maximieren, Ziehen aus dem Fenster und Ende des Browser-Prozesses nicht).
+
+## Nachtrag: Code-Review (2026-12-10)
+Eigener Reviewer-Agent, zwei Durchgänge und eine Nachprüfung. Der Nutzer: „Deine Vorschläge passen“ (alle 16 Befunde beheben; Schließen bei laufender Arbeit abbrechen; Bericht und Serverlast nur mit den Verbindungen des eigenen Fensters), zum zweiten Durchgang „Beenden, 17–22 fixen“.
+
+1. Seite eines geschlossenen Fensters nicht entsorgt, nach einem Absturz neu geladen als Hauptfenster (Exit-Frage, Links) – behoben: `WebView.DisposeAsync` im `Closed`, `WebViewCrashGuard` lädt keine Seite eines geschlossenen Fensters, eine Shell mit unbekannter `WindowId` startet nichts. E2E: Seite nach dem Schließen weg.
+2. Schließen umging die Prüfung des Verschiebens (getippte Werte verloren, laufende Arbeit im toten Fenster) – behoben: `WorkspaceLifecycle.CloseRefused`, das Fenster bleibt offen und meldet es (nicht beim Beenden der App). E2E mit laufendem PL/SQL-Block.
+3. Verschieben in ein inzwischen geschlossenes Fenster – behoben (`Move` lehnt ab, `IsOpen`).
+4. Jedes neue Fenster las Verbindungen und andere App-Dateien neu – behoben: nur das Hauptfenster liest.
+5. Fehlende Tests (Agenten-Weiterleitung, Exit-Frage über Fenster, Verschieben aus drittem Fenster, Schreibproblem je Fenster, Shell eines geschlossenen Fensters) – ergänzt.
+6. Zurückgegebene Verbindung beendete ihren LINQ-Host nie – behoben (`HiddenSince`).
+7. Sprung zeigte im Zielfenster nicht den Explorer, schaltete das eigene um – behoben (`ShellWindow.Show`, Aufrufer nur für eigene Verbindungen).
+8. `Show` nahm geschlossene Verbindungen und `Idle` – behoben.
+9. Speichern beim Beenden konnte am Gate hängen – behoben: Schreiben auf dem Pool, nacheinander (zweiter Durchgang: Reihenfolge).
+10. Verschieben während Auto-Neuverbinden – behoben: Verschieben und Schließen beenden das Neuverbinden wie „Stopp“ (Entscheidung des Nutzers; die erste Fassung lehnte ab und hielt bei VPN-Ausfall das Fenster bis zu 10 min offen).
+11. Keine Obergrenze für Fensterplätze, gelöschte Verbindungen blieben in `windows.json` – behoben (`WindowPlace.Limit`, `known`; erst nach dem Lesen der Verbindungen, `ConnectionManager.IsLoaded`).
+12. Absturz eines Nebenfensters fragt nach den Änderungen aller Fenster – nicht geändert (Entscheidung des Nutzers: `CrashReload` bleibt), Hinweis beim Backlog-Punkt.
+13. Bericht und Serverlast listeten Verbindungen aller Fenster – behoben (nur eigene, Entscheidung des Nutzers).
+14. Tooltip „Die angezeigte Verbindung …“ im Menü jeder Verbindung – behoben (eigener Text).
+15. Ein Fehler beim Öffnen eines Fensters beendete das Hub-Ereignis – behoben (`try`, Verbindungen zurück ans Hauptfenster).
+16. Start und Ende jeder Arbeit renderte das eigene Fenster zweimal – behoben (`AppWork.Changed` mit Herkunft).
+17. Direktes `Lifecycle.ConnectAsync` für eine Verbindung eines anderen Fensters fragte im falschen Fenster nach dem Passwort – behoben (Weiterleitung).

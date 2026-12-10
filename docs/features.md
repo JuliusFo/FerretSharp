@@ -21,7 +21,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   nothing connects anew. A connection belongs to one window; the others show it as "in window ‹title›", a click goes
   there. *Move to window ‹title›* and the palette's *Switch to window* go between them, and each window's title names its
   connections, so they can be told apart in the taskbar. Closing a window gives its connections back to the main window,
-  without ending a transaction; closing the main window ends FerretSharp and asks about uncommitted work in all of them.
+  without ending a transaction (while a write, commit or export runs on one of them, the window stays open and says so); closing the main window ends FerretSharp and asks about uncommitted work in all of them.
   FerretSharp starts with the main window only; connecting a connection that was in another window last opens that window
   again where it was. Give *Open the connection in a new window* a key under *Settings › Shortcuts* if you like.
 - **Environments of your own**: next to Dev, Test, Prod and Other add Acceptance, Training or whatever your customers
