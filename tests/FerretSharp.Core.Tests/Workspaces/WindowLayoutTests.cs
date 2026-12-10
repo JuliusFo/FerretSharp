@@ -37,6 +37,26 @@ public sealed class WindowLayoutTests : IDisposable
     }
 
     /// <summary>
+    /// The last place of a tab's window of its own (WP-115) comes back after a restart and stays when the windows are saved;
+    /// an unusable one (hand edit) is not used.
+    /// </summary>
+    [Fact]
+    public async Task The_place_of_the_last_tab_window_comes_back_and_survives_saving_the_windows()
+    {
+        var layout = new WindowLayout(File);
+        await layout.SaveSatelliteAsync(SecondPlace, Ct);
+        await layout.SaveAsync(MainPlace, [], [Dev], null, Ct);
+
+        var loaded = new WindowLayout(File);
+        await loaded.LoadAsync(Ct);
+        Assert.Equal(SecondPlace, loaded.Satellite);
+        Assert.Equal(MainPlace, loaded.Main);
+
+        await loaded.SaveSatelliteAsync(new WindowPlace(0, 0, 20, 20), Ct);
+        Assert.Null(loaded.Satellite);
+    }
+
+    /// <summary>
     /// A connection disconnected in a window stays in it (connecting it opens that window again); one open in another
     /// window leaves it, and a window without connections is forgotten.
     /// </summary>

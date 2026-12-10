@@ -135,6 +135,9 @@ button:disabled { cursor: default; opacity: .5; }
   content: ""; position: fixed; inset: 0; z-index: 90; pointer-events: none;
   box-shadow: inset 0 0 0 2px var(--prod);
 }
+/* A tab's window of its own (WP-115): the tab and a status bar, nothing else. The host only keys the page on its shell. */
+.satellite-host { display: contents; }
+.satellite-bar .item.warn { color: var(--pending); }
 
 .topbar {
   display: flex; align-items: center; gap: 16px; flex: none;
@@ -787,6 +790,8 @@ button.trail-link:hover { background: var(--hover); }
 /* A dragged tab (dom.js dragTab): faded, a line at the side of the target where it would go. */
 .tabs.dragging, .tabs.dragging * { cursor: grabbing !important; } /* also over ✕ and pin (buttons: pointer), like .conn-table */
 .tab.drag-source { opacity: .5; }
+/* Outside the window: released here, the tab goes into a window of its own (WP-115). */
+.tabs.drag-out, .tabs.drag-out * { cursor: alias !important; }
 .tab.drop-before { box-shadow: inset 3px 0 var(--accent); }
 .tab.drop-after { box-shadow: inset -3px 0 var(--accent); }
 .tab-menu kbd { margin-left: auto; }

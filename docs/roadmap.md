@@ -279,6 +279,8 @@ Gebaut (Branch `wp/113-linked-tab`), Entscheidungen und offene Vorschläge: `doc
 Gebaut (Branch `wp/114-detail-pane`), Entscheidungen und offene Vorschläge: `docs/work-packages/wp-114-detail-pane.md`, ADR 0063. Für WP-115 wichtig: Der Detailbereich liest verzögert (`FollowDelay`, 300 ms nach dem letzten Fokuswechsel) und nur, solange er zu sehen ist – dasselbe passt für den Satelliten.
 
 ### WP-115 Satellit-Fenster für einen Tab
+Gebaut (Branch `wp/115-satellite-window`), Protokoll mit Vorschlägen: `docs/work-packages/wp-115-satellite-window.md`, ADR 0066.
+
 Branch `wp/115-satellite-window`. Größe: mittel (Schätzung von Claude). Braucht WP-112 (`IWindowService`, Zustand je Fenster) und WP-113.
 
 **Entschieden (Nutzer, 2026-12-09):**
@@ -289,13 +291,15 @@ Branch `wp/115-satellite-window`. Größe: mittel (Schätzung von Claude). Brauc
 - **Bearbeitbar:** Der Satellit ist bearbeitbar wie der Tab selbst, nicht nur lesend wie der Detailbereich. Commit und Rollback liegen ohnehin im Fenster seiner Verbindung.
 - **Getrennte Verbindung:** Der Satellit zeigt denselben Zustand wie der Tab im Fenster seiner Verbindung, mit Hinweis und Knopf zum Verbinden.
 
-Vorschlag (nicht bestätigt):
-- **Inhalt:** genau ein Tab, ohne Explorer, ohne Tab-Leiste und ohne Dock. Kennzeichnung der Umgebung wie im Hauptfenster (Prod-Rahmen), Titel nennt Tabelle und Verbindung.
-- **Einstieg:** Tab aus der Leiste aus dem Fenster ziehen, dazu „In eigenem Fenster öffnen“ im Tab-Menü.
-- **Zurück:** Schließt man den Satelliten, kehrt der Tab in die Tab-Leiste seines Fensters zurück (er wird nicht geschlossen). Zieht die Verbindung in ein anderes Fenster (WP-112), gehört der Satellit danach zu diesem.
-- **Transaktion:** Der Tab bleibt im Workspace seines Fensters, mit dessen Session und Transaktion. Commit, Rollback und Sperren laufen weiter über das Hauptfenster. Der Satellit zeigt nur den Zustand (ausstehende Änderungen, gesperrt).
-- **Host:** Eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112. Beide Renderer laufen auf demselben WPF-Dispatcher, deshalb kann der Satellit dieselben Zustandsobjekte nutzen. Die kaskadierten Werte (`ShellState`, `WorkspaceLifecycle`, `ConnectionScopeView`) braucht er in seiner eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
-- **Merken:** Position und Größe je Satellit, wie die Fenster aus WP-112.
+**Entschieden (Nutzer, 2026-12-10, Plan beim Start bestätigt):** die Vorschläge zu Inhalt, Einstieg, Zurück, Transaktion, Host und Merken, mit diesen Einzelheiten:
+- **Inhalt:** genau ein Tab, ohne Explorer, ohne Tab-Leiste und ohne Dock (kein Formular, kein Inspektor; der Detailbereich geht). Kennzeichnung der Umgebung wie im Hauptfenster (Prod-Rahmen), Titel nennt Tab und Verbindung.
+- **Einstieg:** Tab aus der Leiste aus dem Fenster ziehen, dazu „In eigenem Fenster öffnen“ im Tab-Menü. Ein Satellit je Tab, beliebig viele. Ein Vorschau-Tab wird beim Abkoppeln fest.
+- **Zurück:** Schließt man den Satelliten, kehrt der Tab in die Tab-Leiste seines Fensters zurück (er wird nicht geschlossen). Schließt man den Tab, schließt der Satellit. Zieht die Verbindung in ein anderes Fenster (WP-112), gehört der Satellit danach zu diesem.
+- **Transaktion:** Der Tab bleibt im Workspace seines Fensters, mit dessen Session und Transaktion. Commit, Rollback und Sperren laufen weiter über das Fenster der Verbindung. Der Satellit zeigt den Zustand (ausstehende Änderungen, gesperrt).
+- **Dialoge:** Was über den `ShellState` angefordert wird, erscheint im Fenster der Verbindung, das nach vorn kommt; Menüs und Dialoge der Komponenten selbst bleiben im Satelliten.
+- **Tastenkürzel:** im Satelliten nur die des Tabs (Filter anwenden, Neu laden, Zellbearbeitung, Schreiben mit Ctrl+S); „Tab schließen“ gibt den Tab zurück. Kein Commit, Rollback, keine Palette, kein Verbindungswechsel. (Beim Bau festgestellt: „Tab schließen“ hat keine Standardtaste, Ctrl+W wirkt nur, wenn der Nutzer sie so belegt hat.)
+- **Host:** eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112, auf demselben WPF-Dispatcher mit denselben Zustandsobjekten; die kaskadierten Werte in einer eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
+- **Merken:** Satelliten kommen nach einem Neustart nicht wieder. Gemerkt wird ein Platz für den nächsten Satelliten, nicht einer je Tab.
 
 ## Verbindungsvorlagen: Änderungen weitergeben (2026-12-10)
 Wunsch des Nutzers nach WP-116 (2026-12-10): Ändert sich die Verbindung einer Vorlage, muss heute jede daraus angelegte Verbindung einzeln nachgezogen werden. Nach einem Umzug der Adresse ist es noch schlechter: „Mit Vorlage verbinden“ nimmt eine Verbindung nur bei gleicher Adresse wieder (Review WP-116) und legt eine neue an. Passwort, Workspaces und Verlauf bleiben dann an der alten Verbindung.

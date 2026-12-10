@@ -1,0 +1,43 @@
+@* The view of one tab, by its kind: in the shell's pages and in a window of its own (WP-115). *@
+
+@if (Tab is TableTab tableTab)
+{
+    <TabView @key="tableTab.StructureVersion" Tab="tableTab" />
+}
+else if (Tab is LinqTab linqTab)
+{
+    <LinqView Tab="linqTab" />
+}
+else if (Tab is SqlTab sqlTab)
+{
+    <SqlView Tab="sqlTab" />
+}
+else if (Tab is NewTableTab newTable)
+{
+    <NewTableView Tab="newTable" />
+}
+else if (Tab is PlSqlTab plSqlTab)
+{
+    <PlSqlTabView Tab="plSqlTab" />
+}
+else if (Tab is RecordTab recordTab)
+{
+    <RecordDiagramView Tab="recordTab" />
+}
+else if (Tab is SynonymListTab synonymTab)
+{
+    <SynonymListView Tab="synonymTab" />
+}
+else if (Tab is GrantListTab grantTab)
+{
+    <GrantListView Tab="grantTab" />
+}
+else if (Tab is DataDiffTab diffTab)
+{
+    <DataDiffView Tab="diffTab" />
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public WorkspaceTab Tab { get; set; } = null!;
+}

@@ -13,10 +13,11 @@ namespace FerretSharp.App.Services;
 /// window the UI opens (a connection moved to a new window, a window opened again for its connection) gets its native
 /// window here, a window asked to come forward comes forward, and every title follows the window's connections. Where the
 /// windows are and which connections the other windows show is remembered in <see cref="WindowLayout"/>: whenever a
-/// connection changes window, and when the app ends. Runs on the UI thread.
+/// connection changes window, and when the app ends. Tabs shown in a window of their own (WP-115) get theirs here too, and
+/// the place of the last one is remembered when it closes. Runs on the UI thread.
 /// </summary>
 internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, ConnectionManager connections, WindowLayout layout,
-    ILogger<WindowHost> logger)
+    AppWork work, ILogger<WindowHost> logger)
 {
     /// <summary>How far a new window opens below and right of the main window, so both stay visible.</summary>
     private const double NewWindowOffset = 48;
@@ -25,6 +26,9 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     private static readonly TimeSpan SaveOnExit = TimeSpan.FromSeconds(2);
 
     private readonly Dictionary<ShellWindow, ShellHostWindow> _open = [];
+
+    /// <summary>The native windows of the tabs shown in a window of their own (WP-115), until they have closed.</summary>
+    private readonly Dictionary<TabSatellite, SatelliteHostWindow> _satellites = [];
 
     /// <summary>The main window is closing: the app ends, no window opens any more and nothing moves back to it.</summary>
     private bool _ending;
@@ -39,6 +43,9 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         hub.Changed += OnChanged;
         hub.FocusRequested += OnFocusRequested;
         connections.Changed += OnChanged; // a renamed connection renames its window
+        work.Satellites.Opened += OnSatelliteOpened;
+        work.Satellites.Closed += OnSatelliteClosed;
+        work.Satellites.FocusRequested += OnSatelliteFocusRequested;
         var main = Create(hub.MainWindow);
         if (layout.Main is { } place && IsOnScreen(place))
         {
@@ -106,6 +113,11 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
             native.Title = WindowTitle.Of(window);
         }
 
+        foreach (var satellite in _satellites.Keys)
+        {
+            satellite.SetTitle(TitleOf(satellite)); // its connection renamed
+        }
+
         SaveIfMoved();
     }
 
@@ -166,6 +178,116 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         NormalBounds(window) is { IsEmpty: false } bounds
             ? new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized)
             : null;
+
+    private string TitleOf(TabSatellite satellite) =>
+        WindowTitle.OfTab(satellite.Tab.Caption, hub.OwnerOf(satellite.Tab.WorkspaceId)?.Profile?.Name);
+
+    /// <summary>A tab goes into a window of its own (WP-115): its native window opens, at the place of the last one.</summary>
+    private void OnSatelliteOpened(TabSatellite satellite)
+    {
+        if (_ending)
+        {
+            return;
+        }
+
+        try
+        {
+            var native = ActivatorUtilities.CreateInstance<SatelliteHostWindow>(services, satellite);
+            satellite.SetTitle(TitleOf(satellite));
+            native.Title = satellite.Title;
+            satellite.TitleChanged += () => native.Title = satellite.Title;
+            // After the window's own handler, which may cancel while work runs on the tab's workspace.
+            native.Closing += (_, e) =>
+            {
+                if (!e.Cancel && !_ending && PlaceOf(native) is { } place)
+                {
+                    Queue(() => layout.SaveSatelliteAsync(place, CancellationToken.None));
+                }
+            };
+            native.Closed += (_, _) => _satellites.Remove(satellite);
+            _satellites[satellite] = native;
+            PlaceSatellite(native, satellite);
+            native.Show();
+        }
+        catch (Exception ex)
+        {
+            // The tab would be out of its bar and on no screen: it goes back.
+            logger.LogError(ex, "A tab's window could not be opened; the tab stays in its bar");
+            _satellites.Remove(satellite);
+            work.Return(satellite, hub);
+        }
+    }
+
+    /// <summary>
+    /// The satellite ended: its tab came back to the bar (its window is closing already) or left its workspace (closed,
+    /// disconnected) – then its window closes here, after the event, without giving anything back.
+    /// </summary>
+    private void OnSatelliteClosed(TabSatellite satellite)
+    {
+        if (!_satellites.TryGetValue(satellite, out var native))
+        {
+            return;
+        }
+
+        native.ClosedByHost = true;
+        // Not inside the window's own Closing (closing it gave the tab back): WPF refuses a Close while a window closes.
+        native.Dispatcher.BeginInvoke(() =>
+        {
+            if (_satellites.ContainsKey(satellite))
+            {
+                native.Close();
+            }
+        });
+    }
+
+    private void OnSatelliteFocusRequested(TabSatellite satellite)
+    {
+        if (_satellites.TryGetValue(satellite, out var native))
+        {
+            native.BringForward();
+        }
+    }
+
+    /// <summary>
+    /// A tab's window opens where the last one was; without that place, or when its monitor is gone, a little below and right
+    /// of the window of its connection, smaller than it (proposal, not confirmed by the user).
+    /// </summary>
+    private void PlaceSatellite(SatelliteHostWindow native, TabSatellite satellite)
+    {
+        var remembered = layout.Satellite is { } place && IsOnScreen(place) ? place : null;
+        if (satellite.At is { } at)
+        {
+            // Dragged out of its window: the size of the last one, its title bar under the pointer.
+            var dropped = new WindowPlace(at.X - DropGrip, at.Y - DropGrip / 2,
+                remembered?.Width ?? native.Width, remembered?.Height ?? native.Height);
+            if (IsOnScreen(dropped))
+            {
+                Apply(native, dropped);
+                return;
+            }
+        }
+
+        if (remembered is not null)
+        {
+            Apply(native, remembered);
+            return;
+        }
+
+        var owner = hub.OwnerOf(satellite.Tab.WorkspaceId) is { } scope ? hub.WindowOf(scope) : hub.MainWindow;
+        if (!_open.TryGetValue(owner, out var beside) && !_open.TryGetValue(hub.MainWindow, out beside))
+        {
+            return;
+        }
+
+        var bounds = NormalBounds(beside);
+        native.Left = bounds.Left + NewWindowOffset;
+        native.Top = bounds.Top + NewWindowOffset;
+        native.Width = Math.Max(native.MinWidth, bounds.Width * 0.6);
+        native.Height = Math.Max(native.MinHeight, bounds.Height * 0.7);
+    }
+
+    /// <summary>How far left of the pointer a tab's window opens when its tab was dropped outside: the tab's caption under it.</summary>
+    private const double DropGrip = 40;
 
     private void OnFocusRequested(ShellWindow window)
     {
@@ -229,8 +351,23 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     /// without an order, an older snapshot could be written over a newer one.
     /// </summary>
     private Task<bool> Write((WindowPlace? Main, IReadOnlyList<WindowSlot> Open, IReadOnlyCollection<Guid> InMain, IReadOnlySet<Guid>? Known) save) =>
+        Queue(() => layout.SaveAsync(save.Main, save.Open, save.InMain, save.Known, CancellationToken.None));
+
+    /// <summary>A write of the layout after the ones before it, off the UI thread (see <see cref="Write"/>); failures go to the log.</summary>
+    private Task<bool> Queue(Func<Task<bool>> write) =>
         _saving = _saving.ContinueWith(
-            _ => layout.SaveAsync(save.Main, save.Open, save.InMain, save.Known, CancellationToken.None),
+            async _ =>
+            {
+                try
+                {
+                    return await write();
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Window layout not written");
+                    return false;
+                }
+            },
             CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
 
     private (WindowPlace? Main, IReadOnlyList<WindowSlot> Open, IReadOnlyCollection<Guid> InMain, IReadOnlySet<Guid>? Known) Snapshot() =>

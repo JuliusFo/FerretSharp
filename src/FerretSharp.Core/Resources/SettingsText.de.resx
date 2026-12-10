@@ -444,4 +444,10 @@
   <data name="HintOpenInNewWindow" xml:space="preserve">
     <value>Die angezeigte Verbindung zieht mit Workspaces, Tabs und Transaktionen um; nichts wird neu verbunden.</value>
   </data>
+  <data name="ActionTabInOwnWindow" xml:space="preserve">
+    <value>Tab in eigenem Fenster öffnen</value>
+  </data>
+  <data name="HintTabInOwnWindow" xml:space="preserve">
+    <value>Der aktive Tab verlässt die Leiste und öffnet in einem eigenen Fenster, z. B. auf dem zweiten Monitor; schließt man es, kehrt er zurück. Session, Transaktion und ausstehende Änderungen bleiben die seines Workspaces.</value>
+  </data>
 </root>

@@ -3,6 +3,8 @@
    looks for a visible .modal-backdrop) sees each of them. Tab stays inside the dialog (dom.js trapFocus). *@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
 
 @* Keys stop here: a dialog inside another one (the DDL confirmation inside the schema comparison's DDL dialog) would
    otherwise pass its Escape on to the outer one, which closed as well (review WP-83). *@
@@ -49,6 +51,28 @@
     private DomModule? _dom;
 
     private DomModule Dom => _dom ??= new(JS);
+
+    /// <summary>The window this dialog opens in (WP-112); none outside the shell (tests of a single component).</summary>
+    [CascadingParameter]
+    public ShellWindow? Window { get; set; }
+
+    /// <summary>The tab's window of its own the dialog opens in (WP-115); none in a window of the shell.</summary>
+    [CascadingParameter]
+    public TabSatellite? Satellite { get; set; }
+
+    /// <summary>
+    /// A dialog the window opens while a tab's window of its own (WP-115) of one of its connections has the focus was asked for
+    /// there (an error's details, unlocking, a question before writing): the window comes to the front, else the question
+    /// waits behind the other window unseen.
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        if (Satellite is null && Window is { } window && Services.GetService<AppWork>() is { } work && Services.GetService<ConnectionHub>() is { } hub
+            && work.Satellites.FocusedIn(window, hub))
+        {
+            hub.RequestFocus(window);
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

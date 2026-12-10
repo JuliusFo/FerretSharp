@@ -1,0 +1,18 @@
+<Window x:Class="FerretSharp.App.Views.SatelliteHostWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:blazor="clr-namespace:Microsoft.AspNetCore.Components.WebView.Wpf;assembly=Microsoft.AspNetCore.Components.WebView.Wpf"
+        xmlns:ui="clr-namespace:FerretSharp.UI;assembly=FerretSharp.UI"
+        Title="FerretSharp"
+        Icon="/Assets/ferretsharp.ico"
+        Width="960"
+        Height="640"
+        MinWidth="480"
+        MinHeight="320"
+        WindowStartupLocation="Manual">
+    <blazor:BlazorWebView x:Name="WebView" HostPage="wwwroot\index.html">
+        <blazor:BlazorWebView.RootComponents>
+            <blazor:RootComponent Selector="#app" ComponentType="{x:Type ui:SatelliteShell}" />
+        </blazor:BlazorWebView.RootComponents>
+    </blazor:BlazorWebView>
+</Window>

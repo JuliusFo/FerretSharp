@@ -1917,4 +1917,39 @@
     <value>The window stays open while “{0}” is busy (writing, exporting or waiting for an answer); close it once that is done.</value>
     <comment>{0}: the connection. Shown when the user closes a window other than the main one; its connections would go back to the main window.</comment>
   </data>
+  <data name="Satellite_OpenRefusedBusy" xml:space="preserve">
+    <value>“{0}” cannot go into a window of its own while its workspace is busy (writing, exporting or waiting for an answer).</value>
+    <comment>{0}: the tab (WP-115)</comment>
+  </data>
+  <data name="Satellite_CloseRefusedBusy" xml:space="preserve">
+    <value>“{0}” stays in its own window while its workspace is busy (writing, exporting or waiting for an answer): close it once that is done.</value>
+    <comment>{0}: the tab (WP-115)</comment>
+  </data>
+  <data name="Satellite_ToWindow" xml:space="preserve">
+    <value>To window “{0}”</value>
+    <comment>Button in a tab’s own window; {0}: the window of its connection (WP-115)</comment>
+  </data>
+  <data name="Satellite_ToWindowTitle" xml:space="preserve">
+    <value>Brings the window of the connection to the front: commit, roll back and lock there.</value>
+  </data>
+  <data name="Satellite_BackToBar" xml:space="preserve">
+    <value>Back to the tab bar</value>
+  </data>
+  <data name="Satellite_BackToBarTitle" xml:space="preserve">
+    <value>Closes this window; the tab goes back into the tab bar of its connection’s window.</value>
+  </data>
+  <data name="Satellite_Workspace" xml:space="preserve">
+    <value>Workspace “{0}”</value>
+    <comment>{0}: the workspace of the tab</comment>
+  </data>
+  <data name="Satellite_ReadOnly" xml:space="preserve">
+    <value>read-only</value>
+    <comment>A locked workspace, in the bar of a tab’s own window</comment>
+  </data>
+  <data name="Satellite_Gone" xml:space="preserve">
+    <value>This tab is no longer open.</value>
+  </data>
+  <data name="Satellite_Starting" xml:space="preserve">
+    <value>The window of the connection is starting.</value>
+  </data>
 </root>

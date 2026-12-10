@@ -79,6 +79,9 @@ public sealed record CloseTabsQuestion(WorkspaceTab Target, IReadOnlyList<Worksp
             return [];
         }
 
+        // The bar's commands take the tabs of the bar: one in a window of its own stays (WP-115).
+        tabs = [.. tabs.Where(t => t.InBar || t == target)];
+
         return scope switch
         {
             TabCloseScope.This => [target],

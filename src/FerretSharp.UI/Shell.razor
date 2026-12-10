@@ -104,53 +104,18 @@
                                     <ConnectionScopeView @key="scope.Id" Scope="scope">
                                     @foreach (var workspace in _state.AllWorkspaces.Where(w => w.ConnectionId == scope.Id))
                                     {
-                                        foreach (var tab in workspace.Tabs.Where(t => t.Visited))
+                                        foreach (var tab in workspace.Tabs.Where(t => t.Visited && t.InBar)) /* one in a window of its own is mounted there (WP-115) */
                                         {
                                             <div class="page @(workspace == _state.ActiveWorkspace && tab == workspace.ActiveTab ? "active" : "")" @key="tab.Id">
                                                 <TabFrame OnClose="() => Lifecycle.CloseTab(tab)">
-                                                    @if (tab is TableTab tableTab)
-                                                    {
-                                                        <TabView @key="tableTab.StructureVersion" Tab="tableTab" />
-                                                    }
-                                                    else if (tab is LinqTab linqTab)
-                                                    {
-                                                        <LinqView Tab="linqTab" />
-                                                    }
-                                                    else if (tab is SqlTab sqlTab)
-                                                    {
-                                                        <SqlView Tab="sqlTab" />
-                                                    }
-                                                    else if (tab is NewTableTab newTable)
-                                                    {
-                                                        <NewTableView Tab="newTable" />
-                                                    }
-                                                    else if (tab is PlSqlTab plSqlTab)
-                                                    {
-                                                        <PlSqlTabView Tab="plSqlTab" />
-                                                    }
-                                                    else if (tab is RecordTab recordTab)
-                                                    {
-                                                        <RecordDiagramView Tab="recordTab" />
-                                                    }
-                                                    else if (tab is SynonymListTab synonymTab)
-                                                    {
-                                                        <SynonymListView Tab="synonymTab" />
-                                                    }
-                                                    else if (tab is GrantListTab grantTab)
-                                                    {
-                                                        <GrantListView Tab="grantTab" />
-                                                    }
-                                                    else if (tab is DataDiffTab diffTab)
-                                                    {
-                                                        <DataDiffView Tab="diffTab" />
-                                                    }
+                                                    <TabContent Tab="tab" />
                                                 </TabFrame>
                                             </div>
                                         }
                                     }
                                     </ConnectionScopeView>
                                     }
-                                    @if (_state.Tabs.Count == 0)
+                                    @if (_state.BarTabs.Count == 0)
                                     {
                                         <EmptyState Title="@ShellText.Shell_SelectTable" Text="@NoTabText" />
                                     }
@@ -229,34 +194,9 @@
                         {
                             <ConnectionsPage />
                         }
-                        else if (Active.Status == ConnectionStatus.Connecting && Active.Profile is { } connecting)
+                        else
                         {
-                            <EmptyState Title="@TextFormat.Format(ConnectionViewText.Connection_ConnectingTo, connecting.Name)"Text="@connecting.Address.Display">
-                                <span class="spinner"></span>
-                                <button class="btn" @onclick="Active.CancelPendingConnect">@CommonText.Cancel</button>
-                                <ConnectProgress Active="Active" />
-                            </EmptyState>
-                        }
-                        else if (Active.Status == ConnectionStatus.Failed && Active.Profile is { } waiting && Reconnect.RunOf(Shown) is { Phase: ReconnectPhase.Waiting, NextAt: not null } run)
-                        {
-                            <ReconnectWaiting Run="run" Profile="waiting" />
-                        }
-                        else if (Active.Status == ConnectionStatus.Failed && Active.Profile is { } failed)
-                        {
-                            <EmptyState Title="@TextFormat.Format(ShellText.Shell_ConnectionFailedTo, ConnectionLabel.Of(failed, Settings.Current))" IsError="true">
-                                <div class="error-detail">
-                                    @if (Active.Error?.ErrorCode is { } errorCode)
-                                    {
-                                        <span class="code">@errorCode</span>
-                                    }
-                                    <span>@Active.Error?.Message</span>
-                                </div>
-                                <div class="button-row">
-                                    <button class="btn primary" @onclick="() => _state.Connect(failed)">@CommonText.TryAgain</button>
-                                    <button class="btn" @onclick="() => _state.EditConnection(failed)">@ConnectionViewText.Connection_Edit</button>
-                                    <button class="btn ghost" @onclick="_state.ShowConnections">@ShellText.Shell_ToOverview</button>
-                                </div>
-                            </EmptyState>
+                            <ConnectionNotReady Active="Active" />
                         }
                         </ConnectionScopeView>
                     </ChildContent>

@@ -38,6 +38,12 @@ public sealed class WindowLayout(string filePath)
     /// <summary>The other windows remembered, each with at least one connection.</summary>
     public IReadOnlyList<WindowSlot> Windows => _document.Windows;
 
+    /// <summary>
+    /// Where the last tab's window of its own was when it closed (WP-115, decision of the user 2026-12-10): the next one opens
+    /// there. One place for all of them; the tabs themselves come back in their bars after a restart.
+    /// </summary>
+    public WindowPlace? Satellite => _document.Satellite is { IsUsable: true } place ? place : null;
+
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -59,7 +65,7 @@ public sealed class WindowLayout(string filePath)
                     })
                     .Where(w => w.Connections.Count > 0),
             ];
-            _document = new Document(CurrentVersion, read.Document?.Main, windows);
+            _document = new Document(CurrentVersion, read.Document?.Main, windows, read.Document?.Satellite);
         }
         finally
         {
@@ -90,24 +96,40 @@ public sealed class WindowLayout(string filePath)
         try
         {
             _document = Merged(_document, main, open, inMain, known);
-            if (_keepFile)
-            {
-                return true;
-            }
-
-            try
-            {
-                await AtomicJsonFile.WriteAsync(filePath, _document, JsonFiles.Options, cancellationToken);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return false;
-            }
+            return _keepFile || await WriteAsync(cancellationToken);
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>Remembers where a tab's window of its own was when it closed (WP-115); false if the file could not be written.</summary>
+    public async Task<bool> SaveSatelliteAsync(WindowPlace place, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            _document = _document with { Satellite = place };
+            return _keepFile || await WriteAsync(cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<bool> WriteAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await AtomicJsonFile.WriteAsync(filePath, _document, JsonFiles.Options, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
@@ -134,8 +156,9 @@ public sealed class WindowLayout(string filePath)
             windows = [.. windows.Select(w => w with { Connections = [.. w.Connections.Where(known.Contains)] })];
         }
 
-        return new Document(CurrentVersion, main ?? before.Main, [.. windows.Where(w => w.Connections.Count > 0)]);
+        return new Document(CurrentVersion, main ?? before.Main, [.. windows.Where(w => w.Connections.Count > 0)], before.Satellite);
     }
 
-    private sealed record Document(int Version, WindowPlace? Main, IReadOnlyList<WindowSlot> Windows);
+    /// <param name="Satellite">Added in WP-115 without a new version: an older FerretSharp ignores it.</param>
+    private sealed record Document(int Version, WindowPlace? Main, IReadOnlyList<WindowSlot> Windows, WindowPlace? Satellite = null);
 }

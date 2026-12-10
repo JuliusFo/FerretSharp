@@ -116,6 +116,12 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     public event Action<ShellWindow>? FocusRequested;
 
     /// <summary>
+    /// The shell of a window started or ended (<see cref="ShellWindow.Controller"/>): a tab's window of its own (WP-115)
+    /// waits for the shell of the window its connection moved to – that window opens and starts after the move was reported.
+    /// </summary>
+    public event Action<ShellWindow>? ShellChanged;
+
+    /// <summary>
     /// The saved profiles (after a save, review of WP-66): open connections take theirs where nothing the session works
     /// with changed – a renamed group finds its audit template and work clone, the labels show the new name.
     /// </summary>
@@ -310,6 +316,8 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     internal DateTimeOffset Now => _time.GetUtcNow();
 
     internal void RaiseChanged() => Changed?.Invoke();
+
+    internal void RaiseShellChanged(ShellWindow window) => ShellChanged?.Invoke(window);
 
     /// <summary>
     /// The id of the window other than the main one that the connection was in last (WP-112, the host's

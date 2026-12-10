@@ -39,6 +39,30 @@ public sealed class AppWork
     /// <summary>Per workspace what stopped its write, oldest first (<see cref="WorkspaceEditing.Halt"/>).</summary>
     internal List<WriteHalt> Halts { get; } = [];
 
+    /// <summary>The tabs shown in a window of their own (WP-115).</summary>
+    public TabSatellites Satellites { get; } = new();
+
+    /// <summary>
+    /// The user closed a satellite's window (WP-115): its tab goes back into the bar of the window of its connection and
+    /// becomes the active tab there. Without that window's shell (its page loading anew) the tab only leaves the satellite.
+    /// </summary>
+    public void Return(TabSatellite satellite, ConnectionHub hub)
+    {
+        if (!satellite.IsOpen)
+        {
+            return;
+        }
+
+        if (hub.OwnerOf(satellite.Tab.WorkspaceId) is { } scope && hub.WindowOf(scope).Controller is { } shell)
+        {
+            shell.State.ReturnFromSatellite(satellite);
+        }
+        else
+        {
+            satellite.End();
+        }
+    }
+
     /// <summary>
     /// The work of a workspace changed in one window (a write started or ended, a halt came or was answered): the other
     /// windows render too – the exit question and the status bar of every window count all of it.

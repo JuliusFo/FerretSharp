@@ -9,17 +9,17 @@
 @inject IJSRuntime JS
 
 <nav class="tabs @(_layout == TabBarLayout.MultiRow ? "multi" : "")" @ref="_bar">
-    @if (Shell.Tabs.Any(t => t.Pinned))
+    @if (Shell.BarTabs.Any(t => t.Pinned))
     {
         @* WP-34: the pinned tabs stay at the left while the bar scrolls. *@
         <div class="tabs-pinned">
-            @foreach (var tab in Shell.Tabs.Where(t => t.Pinned))
+            @foreach (var tab in Shell.BarTabs.Where(t => t.Pinned))
             {
                 @TabItem(tab)
             }
         </div>
     }
-    @foreach (var tab in Shell.Tabs.Where(t => !t.Pinned))
+    @foreach (var tab in Shell.BarTabs.Where(t => !t.Pinned))
     {
         @TabItem(tab)
     }
@@ -32,9 +32,9 @@
     }
 </nav>
 
-@if (_menu is { } menu && Shell.Tabs.Contains(menu.Tab))
+@if (_menu is { } menu && Shell.BarTabs.Contains(menu.Tab))
 {
-    var index = Shell.Tabs.ToList().IndexOf(menu.Tab);
+    var index = Shell.BarTabs.ToList().IndexOf(menu.Tab);
     var objectTab = menu.Tab is TableTab or PlSqlTab;
     @* WP-70: a table or PL/SQL tab has the object menu of the explorer between its own lines and the ways to close. *@
     <PopoverMenu X="menu.X" Y="menu.Y" ViewportWidth="menu.ViewportWidth" ViewportHeight="menu.ViewportHeight" Width="@(objectTab ? 340 : 250)"
@@ -51,6 +51,10 @@
         <div class="tab-menu">
             <button class="menu-item" @onclick="TogglePinFromMenu">
                 @(menu.Tab.Pinned ? ShellText.TabMenu_Unpin : ShellText.TabMenu_Pin) <Kbd Action="ShortcutAction.PinTab" />
+            </button>
+            @* WP-115: the tab in a window of its own, e.g. on a second monitor. *@
+            <button class="menu-item" title="@SettingsText.HintTabInOwnWindow" @onclick="OwnWindowFromMenu">
+                @SettingsText.ActionTabInOwnWindow <Kbd Action="ShortcutAction.TabInOwnWindow" />
             </button>
             @if (menu.Tab is TableTab tableTab)
             {
@@ -94,14 +98,14 @@
             <div class="menu-sep"></div>
             <button class="menu-item" @onclick="() => CloseFromMenu(TabCloseScope.This)">@CommonText.Close <Kbd Action="ShortcutAction.CloseTab" /></button>
             @* Pinned tabs stay open (WP-34): a scope that would close nothing is disabled. *@
-            <button class="menu-item" disabled="@(!Shell.Tabs.Any(t => t != menu.Tab && !t.Pinned))" @onclick="() => CloseFromMenu(TabCloseScope.Others)">
+            <button class="menu-item" disabled="@(!Shell.BarTabs.Any(t => t != menu.Tab && !t.Pinned))" @onclick="() => CloseFromMenu(TabCloseScope.Others)">
                 @ShellText.TabMenu_CloseOthers <Kbd Action="ShortcutAction.CloseOtherTabs" />
             </button>
-            <button class="menu-item" disabled="@(!Shell.Tabs.Skip(index + 1).Any(t => !t.Pinned))" @onclick="() => CloseFromMenu(TabCloseScope.ToTheRight)">
+            <button class="menu-item" disabled="@(!Shell.BarTabs.Skip(index + 1).Any(t => !t.Pinned))" @onclick="() => CloseFromMenu(TabCloseScope.ToTheRight)">
                 @ShellText.TabMenu_CloseToTheRight
             </button>
             <div class="menu-sep"></div>
-            <button class="menu-item" disabled="@(!Shell.Tabs.Any(t => !t.Pinned))" @onclick="() => CloseFromMenu(TabCloseScope.All)">
+            <button class="menu-item" disabled="@(!Shell.BarTabs.Any(t => !t.Pinned))" @onclick="() => CloseFromMenu(TabCloseScope.All)">
                 @ShellText.TabMenu_CloseAll <Kbd Action="ShortcutAction.CloseAllTabs" />
             </button>
             @* WP-90: the last tab closed in this workspace, with its filters, view or text. *@
@@ -359,6 +363,15 @@
         Shell.ReopenClosedTab();
     }
 
+    private void OwnWindowFromMenu()
+    {
+        if (_menu is { } menu)
+        {
+            _menu = null;
+            Lifecycle.ShowInOwnWindow(menu.Tab);
+        }
+    }
+
     private void TogglePinFromMenu()
     {
         if (_menu is { } menu)
@@ -458,8 +471,14 @@
         }
 
         var drop = await Dom.InvokeAsync<string?>("dragTab", _bar, e.PointerId, e.ClientX, e.ClientY, tab.Id);
+        if (!_disposed && TabDrop.OutOfWindow(drop) is { } at)
+        {
+            Lifecycle.ShowInOwnWindow(tab, at); // dragged out of the window (WP-115)
+            return;
+        }
+
         var cut = drop?.LastIndexOf(':') ?? -1;
-        if (_disposed || drop is null || cut <= 0 || Shell.Tabs.FirstOrDefault(t => t.Id == drop[..cut]) is not { } target)
+        if (_disposed || drop is null || cut <= 0 || Shell.BarTabs.FirstOrDefault(t => t.Id == drop[..cut]) is not { } target)
         {
             return;
         }
