@@ -205,22 +205,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
     [Fact]
     public async Task A_superseded_load_leaves_the_model_s_relationships_to_the_newer_one()
     {
-        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => (IReadOnlyList<TableSummary>)
-            [new TableSummary(call.ArgAt<string>(0), "KUNDEN", TableKind.Table), new TableSummary(call.ArgAt<string>(0), "AUFTRAG", TableKind.Table)]);
-        _reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
-            (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)new Dictionary<string, IReadOnlyList<ColumnInfo>>
-            {
-                ["KUNDEN"] = [new ColumnInfo("KUNDE_ID", "NUMBER", null, false, 10, 0, false, false, null, 1)],
-                ["AUFTRAG"] = [new ColumnInfo("AUFTRAG_ID", "NUMBER", null, false, 10, 0, false, false, null, 1),
-                    new ColumnInfo("KUNDE_ID", "NUMBER", null, false, 10, 0, false, false, null, 2)],
-            });
-        static PropertyExport Prop(string name, string column) => new(name, "int", false, false, column, null, null, null, false, null);
-        var kunde = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [Prop("KundeId", "KUNDE_ID")], ["KundeId"], []);
-        var auftrag = new EntityExport("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
-            [Prop("AuftragId", "AUFTRAG_ID"), Prop("KundeId", "KUNDE_ID")], ["AuftragId"],
-            [new ForeignKeyExport(["KundeId"], "Shop.Kunde", ["KundeId"], "Kunde", null, false)]);
-        _runner.ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
-            .Returns(new ModelHostResult(new ModelExport(ModelExport.CurrentFormatVersion, "8.0.0", "Shop.Ctx", "options", null, [kunde, auftrag]), null));
+        RelationshipInTheModel();
         var unlinked = _profile with { ClrProject = null };
         await _connections.SaveAsync(unlinked, null, Ct);
         var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -248,6 +233,48 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
 
         Assert.Contains(_active.Schema.ForeignKeys, f => f is { Source: FkSource.ClrModel, Name: "Auftrag.Kunde" });
         Assert.Equal(ClrModelPhase.Loaded, _models.State.Phase);
+    }
+
+    /// <summary>
+    /// Review of fix-clr-model-stale-load, V1: linking another model that cannot be loaded (no build, a missing model file)
+    /// showed no model any more, but the relationships of the one linked before stayed – as "from the C# model" in
+    /// foreign-key jumps, the detail pane and the diagram.
+    /// </summary>
+    [Fact]
+    public async Task A_failed_load_of_another_model_takes_the_relationships_of_the_old_one_away()
+    {
+        RelationshipInTheModel();
+        await _connections.SaveAsync(_profile, null, Ct);
+        await _active.ConnectAsync(_profile, Ct);
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the project's model is loaded");
+        Assert.Contains(_active.Schema!.ForeignKeys, f => f.Source == FkSource.ClrModel);
+
+        await _connections.SaveAsync(_profile with { ClrProject = null, ClrModelFile = _folder.Combine("missing.ferretmodel.json") }, null, Ct);
+        await Wait.UntilAsync(() => _models.State is { Phase: ClrModelPhase.Failed, ModelFile: not null }, "the model file fails");
+
+        Assert.Null(_models.Mapping);
+        Assert.DoesNotContain(_active.Schema.ForeignKeys, f => f.Source == FkSource.ClrModel);
+    }
+
+    /// <summary>Tables KUNDEN and AUFTRAG; the project's model relates them by the navigation <c>Auftrag.Kunde</c>.</summary>
+    private void RelationshipInTheModel()
+    {
+        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => (IReadOnlyList<TableSummary>)
+            [new TableSummary(call.ArgAt<string>(0), "KUNDEN", TableKind.Table), new TableSummary(call.ArgAt<string>(0), "AUFTRAG", TableKind.Table)]);
+        _reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)new Dictionary<string, IReadOnlyList<ColumnInfo>>
+            {
+                ["KUNDEN"] = [new ColumnInfo("KUNDE_ID", "NUMBER", null, false, 10, 0, false, false, null, 1)],
+                ["AUFTRAG"] = [new ColumnInfo("AUFTRAG_ID", "NUMBER", null, false, 10, 0, false, false, null, 1),
+                    new ColumnInfo("KUNDE_ID", "NUMBER", null, false, 10, 0, false, false, null, 2)],
+            });
+        static PropertyExport Prop(string name, string column) => new(name, "int", false, false, column, null, null, null, false, null);
+        var kunde = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [Prop("KundeId", "KUNDE_ID")], ["KundeId"], []);
+        var auftrag = new EntityExport("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
+            [Prop("AuftragId", "AUFTRAG_ID"), Prop("KundeId", "KUNDE_ID")], ["AuftragId"],
+            [new ForeignKeyExport(["KundeId"], "Shop.Kunde", ["KundeId"], "Kunde", null, false)]);
+        _runner.ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
+            .Returns(new ModelHostResult(new ModelExport(ModelExport.CurrentFormatVersion, "8.0.0", "Shop.Ctx", "options", null, [kunde, auftrag]), null));
     }
 
     [Fact]

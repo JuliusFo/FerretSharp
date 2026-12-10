@@ -245,10 +245,12 @@ public sealed class ClrModelManager : IDisposable
 
         DateTimeOffset? cachedAt = null;
 
-        // Only a loaded model brings its relationships; a failed load keeps those of the previous model it shows.
+        // The schema holds the relationships of the model the state shows: a failed load keeps the previous model of the
+        // same link (again its relationships), without one none – those of another model linked before went with it
+        // (review of fix-clr-model-stale-load, V1).
         void Finish(ClrModelPhase phase, ClrModelMapping? mapping, ModelHostError? error, DateTimeOffset? at) =>
             Set(new ClrModelState(phase, link, output, mapping, error, at, Steps: steps.Finish(), CachedAt: cachedAt, ModelFile: modelFile,
-                Origin: origin), cts, schema, phase == ClrModelPhase.Loaded ? mapping?.ForeignKeys : null);
+                Origin: origin), cts, schema, mapping?.ForeignKeys ?? []);
 
         try
         {
