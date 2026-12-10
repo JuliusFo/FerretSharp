@@ -9,11 +9,25 @@ namespace FerretSharp.UI.State;
 /// </summary>
 public static class TableOpening
 {
-    /// <summary>The setting's view; one this version does not know (a number written by hand) is the data.</summary>
+    /// <summary>
+    /// The setting's view, or the view chosen last if the setting says so; one this version does not know (a number written
+    /// by hand) is the data.
+    /// </summary>
     public static TabMode View(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return Enum.IsDefined(settings.OpenView) ? settings.OpenView : TabMode.Data;
+        var view = settings.OpenLastView ? settings.LastView : settings.OpenView;
+        return Enum.IsDefined(view) ? view : TabMode.Data;
+    }
+
+    /// <summary>
+    /// The settings with <paramref name="chosen"/> as the view chosen last – the user picked it at a tab's view switch. Null
+    /// if there is nothing to save: the setting does not open the last view, or it is that view already.
+    /// </summary>
+    public static AppSettings? Chosen(AppSettings settings, TabMode chosen)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.OpenLastView && settings.LastView != chosen ? settings with { LastView = chosen } : null;
     }
 
     /// <summary>The rows of a new tab wait until the user asks for them.</summary>

@@ -18,7 +18,7 @@ public sealed partial class GridContractTests
     /// <summary>The calls of grid.js by capability; "" for those every grid answers.</summary>
     private static readonly Dictionary<string, string[]> s_calls = new()
     {
-        [""] = ["GetRows", "OnCopy", "OnCopyCells", "OnCopyColumn", "OnCellContextMenu", "OnSelectionChanged"],
+        [""] = ["GetRows", "OnCopy", "OnCopyCells", "OnCopyColumn", "OnCopyMarkedNumber", "OnCellContextMenu", "OnSelectionChanged"],
         [nameof(GridOptions.Form)] = ["OnFocused", "OnFormKey"],
         [nameof(GridOptions.HeaderMenu)] = ["OnHeaderContextMenu"],
         [nameof(GridOptions.Pinning)] = ["OnPinnedChanged"],
