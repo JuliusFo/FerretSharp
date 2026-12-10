@@ -1,4 +1,4 @@
-# WP-113 Verknüpfter Tab: folgt der Haupttabelle → Release offen
+# WP-113 Verknüpfter Tab: folgt der Haupttabelle → Release 3.77.0
 
 Branch `wp/113-linked-tab` (von `main`), 2026-12-09.
 

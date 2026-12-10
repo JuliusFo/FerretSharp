@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.77.0] - 2026-12-10
+
+### Security
+- An unexpected error that carries a database error no longer writes the database's text into the log file: Oracle 23 puts column values into the message of plain DML errors. Wherever FerretSharp logs an error without knowing its connection – an action that failed, a component's error boundary, the last-resort handlers of the app – only the Oracle error codes remain, with type and stack trace (R11).
+
 ### Added
 - Linked tabs (WP-113): “Open linked” beside a foreign-key jump (or <kbd>Shift</kbd>+click on it) opens a tab that follows the focused row of its source – a table tab or a result of the SQL editor or the LINQ console – along the relationship, in both directions. A bar in the tab names the source and the row's condition and offers *Unlink*; it holds (and says why) on a new row, a typed key, a NULL key or its own pending changes. Closing the source or unlinking keeps the rows as filter rows; the link is saved with the workspace.
 - Detail pane in table tabs (WP-114): “Open linked” in a table tab now shows the relationship in a read-only pane under the grid – click through the rows above, see the related rows below. It reads once the focus rests and only while it is seen, switches to any relationship of the table in its head, keeps its relationship and height per tab and offers *Open as tab* to edit. *Settings › Data view › Open linked in* chooses the detail pane (default) or a new tab; from a SQL or LINQ result it always opens a tab.
@@ -16,8 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The short name of a production connection is red in the head of its menu too, as everywhere else – and so is that of a production template.
 - A filter condition broken by hand in a workspace file (no column, no values, an unknown operator or group kind) no longer breaks its tab, and no row is lost: a missing column or value is empty and the filter bar names the error; an unknown operator or group kind becomes a known one and the row or group comes disabled. Before, opening the tab threw, a linked tab failed on every row change, and the C# export of the filter failed. The same holds for the conditions of a link, a detail pane, the data diff, a query built in the diagram (a disabled condition says so there and turns on when changed) and the filter presets; a sort entry without column is left out, and a link leaves out a row without column. The operator select of the filter bar and of the query diagram keeps showing a row's operator its column does not take (also after a column changed its type), instead of showing another one.
 
-### Security
-- An unexpected error that carries a database error no longer writes the database's text into the log file: Oracle 23 puts column values into the message of plain DML errors. Wherever FerretSharp logs an error without knowing its connection – an action that failed, a component's error boundary, the last-resort handlers of the app – only the Oracle error codes remain, with type and stack trace (R11).
+### Internal
+- `CopyTarget.Kind` is gone: nothing read it, and a later production check on it would have missed the “Production” flag of custom environments; copying is guarded by the target workspace’s write lock.
 
 ## [3.76.0] - 2026-12-08
 
