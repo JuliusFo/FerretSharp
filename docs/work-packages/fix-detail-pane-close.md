@@ -18,3 +18,7 @@ Unabhängiger Reviewer; am Fix kein Befund, drei kleine Punkte. Entscheidung des
 - **K2 – behoben:** Die Vorbedingung des Tests galt im Fall „öffnen“ auch, solange die Ansicht noch die Struktur lud (der Bereich steht im Zweig mit geladener Struktur) – kam die Struktur erst nach `SetOpen(true)`, wäre der Test auch ohne Fix grün gewesen. Jetzt wartet er, bis das Grid da ist.
 - **K3 – behoben:** Falle als Vorschlag in `.claude/rules/ui-state.md` (wer über `DetailPane.Open` entscheidet, hört auf `DetailPane.Changed`).
 - Vorher schon da: Nach dem ✕ liegt der Fokus auf `body`, Pfeiltasten erreichen das Grid erst nach einem Klick.
+- **Zweiter Durchgang** (derselbe Reviewer): alle drei Fixes decken ihren Befund, nichts Neues.
+
+## Nebenbei: wackelnder Test in der CI
+- `DataDiffTests.A_new_start_point_drops_what_a_running_comparison_of_the_old_one_finds` scheiterte im Windows-Job: Er fragte beim Lesen der SCN, ob der ganze Vergleich fertig ist. Die Session lässt das Lesen herein, sobald die gehaltene Abfrage endet – der Rest des Vergleichs läuft dann noch kurz auf einem Pool-Thread. Jetzt prüft er die gehaltene Abfrage selbst; Gegenprobe: ohne das `Cancel()` vor dem Lesen der SCN scheitert er weiter.
