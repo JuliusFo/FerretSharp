@@ -162,12 +162,12 @@ public static class OracleTypeMapper
 
     private static ParsedValue ParseNumber(ColumnInfo column, string text)
     {
-        if (!ValueInput.TryParseNumber(text, out var value))
+        if (!ValueInput.TryParseNumberFor(column, text, out var value))
         {
             return ParsedValue.Fail(TextFormat.Format(OracleText.NotANumber, text));
         }
 
-        var scale = column.DataType == "INTEGER" ? 0 : column.Scale;
+        var scale = OracleTypes.HoldsWholeNumbers(column) ? 0 : column.Scale;
         if (scale is { } s and >= 0 && value.Scale > s && decimal.Round(value, s) != value)
         {
             return ParsedValue.Fail(s == 0

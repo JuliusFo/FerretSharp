@@ -104,6 +104,13 @@ public abstract class GridBase : FerretComponent
     [JSInvokable]
     public Task OnCopyCells(GridMarks marks, bool header) => GuardAsync(() => CopyMarksAsync(marks, header ? MarksCopy.Table : MarksCopy.Cells));
 
+    /// <summary>
+    /// Ctrl+C on text marked with the mouse in a cell of a number column: a number goes without the thousands separators
+    /// the grid shows ("324.322" → "324322", <see cref="CellFormatter.WithoutGrouping"/>), anything else as marked.
+    /// </summary>
+    [JSInvokable]
+    public Task OnCopyMarkedNumber(string text) => GuardAsync(() => Bridge.CopyTextAsync(Shell, CellFormatter.WithoutGrouping(text)));
+
     /// <summary>A click on a header sorted the grid: the rows of the old order still loading are no longer wanted.</summary>
     [JSInvokable]
     public void OnSortChanged(GridSort[] sortModel) => Guard(() =>

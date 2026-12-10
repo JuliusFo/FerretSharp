@@ -41,6 +41,7 @@ public class EditingTests
     [InlineData("BETRAG", "1.234,50", 1234.5)]
     [InlineData("BETRAG", "1234.5", 1234.5)]
     [InlineData("ID", "4711", 4711)]
+    [InlineData("ID", "324.322", 324322)] // a whole-number column: thousands separators as the grid shows them (feedback 2026-12-10)
     public void Numbers_are_parsed_german_or_invariant(string column, string text, double expected) =>
         Assert.Equal((decimal)expected, OracleTypeMapper.Parse(C(column), text).Value);
 
@@ -74,6 +75,8 @@ public class EditingTests
     [InlineData("BETRAG", "1,234", "Höchstens 2 Nachkommastellen")]
     [InlineData("BETRAG", "12345", "höchstens 4 Stellen vor dem Komma")]
     [InlineData("ID", "1,5", "nur ganze Zahlen")]
+    [InlineData("ID", "1.5", "nur ganze Zahlen")] // no group of three: a decimal point, as before
+    [InlineData("BETRAG", "1.234", "Höchstens 2 Nachkommastellen")] // a column with decimals: the dot stays a decimal point
     [InlineData("BETRAG", "zwölf", "keine Zahl")]
     [InlineData("NAME", "", "darf nicht leer sein")]
     [InlineData("NAME", "elf Zeichen", "Zu lang: 11 Zeichen, erlaubt sind 10")]

@@ -606,12 +606,12 @@ function cellOf(node) {
   return el?.closest('.ag-cell') ?? null;
 }
 
-/** True if the user marked text and the marking lies within a single cell. */
-function textMarkedInOneCell() {
+/** The cell whose text the user marked, if the marking lies within a single cell; null otherwise. */
+function cellWithMarkedText() {
   const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || !selection.toString()) return false;
+  if (!selection || selection.isCollapsed || !selection.toString()) return null;
   const cell = cellOf(selection.anchorNode);
-  return cell !== null && cell === cellOf(selection.focusNode);
+  return cell !== null && cell === cellOf(selection.focusNode) ? cell : null;
 }
 
 const ROW_HEIGHT = 30;
@@ -1164,9 +1164,17 @@ export function create(elementId, dotnet, columns, options) {
   // Community has no clipboard). Text marked with the mouse inside one cell is copied by the browser as usual. A cell of a
   // new row (pinned on top, tables only) is copied by its id – before, Ctrl+C did nothing there and Ctrl+V pasted the old text.
   // In a cell editor the key is the browser's, as Ctrl+V: without marked text it copied the stored value over the clipboard.
+  // Text marked in a number cell goes through .NET, which drops the thousands separators the cell shows (324.322 → 324322).
   function onCopyKey(e) {
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'c' || api.getEditingCells().length > 0) return false;
-    if (textMarkedInOneCell()) return true;
+    const markedIn = cellWithMarkedText();
+    if (markedIn) {
+      if (metaById.get(markedIn.getAttribute('col-id'))?.numeric) {
+        e.preventDefault();
+        dotnet.invokeMethodAsync('OnCopyMarkedNumber', window.getSelection().toString()).catch(callFailed);
+      }
+      return true;
+    }
     const marks = marksOf();
     if (marks) {
       e.preventDefault();

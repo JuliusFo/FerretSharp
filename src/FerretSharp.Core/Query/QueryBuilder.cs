@@ -673,7 +673,7 @@ public static partial class QueryBuilder
             var category = ColumnCategories.Of(column);
             if (category == ColumnCategory.Number)
             {
-                ValueInput.TryParseNumber(text, out var number);
+                ValueInput.TryParseNumberFor(column, text, out var number);
                 return Add(new QueryParameter(NextName(), number, OracleTypeHint.Number));
             }
 
