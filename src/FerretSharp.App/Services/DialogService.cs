@@ -8,7 +8,7 @@ public sealed class DialogService : IDialogService
     {
         // Unexpected (non-database) errors only; database errors use the Blazor ErrorDialog with code and statement.
         MessageBox.Show(
-            Application.Current?.MainWindow!,
+            OwnerWindow.Current!,
             exception.Message,
             title,
             MessageBoxButton.OK,
@@ -16,11 +16,11 @@ public sealed class DialogService : IDialogService
     }
 
     public bool Ask(string title, string message) =>
-        MessageBox.Show(Application.Current?.MainWindow!, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+        MessageBox.Show(OwnerWindow.Current!, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
             == MessageBoxResult.Yes;
 
     public bool? AskYesNoCancel(string title, string message) =>
-        MessageBox.Show(Application.Current?.MainWindow!, message, title, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) switch
+        MessageBox.Show(OwnerWindow.Current!, message, title, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) switch
         {
             MessageBoxResult.Yes => true,
             MessageBoxResult.No => false,
