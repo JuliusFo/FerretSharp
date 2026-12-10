@@ -223,15 +223,21 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
             hold.Wait(Wait.Limit, TestContext.Current.CancellationToken); // bounded: a regression fails instead of hanging
         };
         var superseded = _models.LoadAsync();
-        Assert.True(arrived.Wait(Wait.Limit, Ct));
-        await _connections.SaveAsync(_profile, null, Ct); // linking the project starts a newer load
-        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the newer load is loaded");
-        Assert.Contains(_active.Schema!.ForeignKeys, f => f is { Source: FkSource.ClrModel, Name: "Auftrag.Kunde" });
+        try
+        {
+            Assert.True(arrived.Wait(Wait.Limit, Ct));
+            await _connections.SaveAsync(_profile, null, Ct); // linking the project starts a newer load
+            await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the newer load is loaded");
+            Assert.Contains(_active.Schema!.ForeignKeys, f => f is { Source: FkSource.ClrModel, Name: "Auftrag.Kunde" });
+        }
+        finally
+        {
+            hold.Set(); // also when an assert failed: the held load must not wait on an event disposed under it
+        }
 
-        hold.Set();
         await superseded.WaitAsync(Wait.Limit, Ct);
 
-        Assert.Contains(_active.Schema.ForeignKeys, f => f is { Source: FkSource.ClrModel, Name: "Auftrag.Kunde" });
+        Assert.Contains(_active.Schema!.ForeignKeys, f => f is { Source: FkSource.ClrModel, Name: "Auftrag.Kunde" });
         Assert.Equal(ClrModelPhase.Loaded, _models.State.Phase);
     }
 
