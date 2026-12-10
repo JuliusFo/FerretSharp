@@ -1953,6 +1953,10 @@
   <data name="Satellite_Connect" xml:space="preserve">
     <value>Connect</value>
   </data>
+  <data name="Satellite_RefusedTyping" xml:space="preserve">
+    <value>Finish the value you are typing first (Enter) or discard it (Esc).</value>
+    <comment>A tab going into or out of a window of its own (WP-115) while a value is typed in it: its view is built anew.</comment>
+  </data>
   <data name="Satellite_Gone" xml:space="preserve">
     <value>This tab is no longer open.</value>
   </data>

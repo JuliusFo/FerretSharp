@@ -109,7 +109,7 @@ else
                 </button>
                 @if (!satellite.IsWaiting)
                 {
-                    <button class="status-btn" title="@ShellText.Satellite_BackToBarTitle" @onmousedown:preventDefault="true" @onclick="() => Back(shell, satellite)">
+                    <button class="status-btn" title="@ShellText.Satellite_BackToBarTitle" @onmousedown:preventDefault="true" @onclick="() => shell.Lifecycle.ReturnFromSatelliteAsync(satellite)">
                         @ShellText.Satellite_BackToBar
                     </button>
                 }
@@ -248,6 +248,7 @@ else
             "setDocumentLanguage", CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, CommonText.UnexpectedErrorBar, CommonText.Reload);
         _shortcuts = new JsModule(JS, "./_content/FerretSharp.UI/js/shortcuts.js");
         await RegisterShortcutsAsync();
+        _satellite?.Typing = TypingAsync;
         _tooltips = new JsModule(JS, "./_content/FerretSharp.UI/js/tooltip.js");
         await _tooltips.InvokeVoidAsync("install");
     }
@@ -318,12 +319,25 @@ else
         Hub.RequestFocus(owner);
     }
 
-    /// <summary>Back into the bar: the satellite ends, the host closes this window.</summary>
-    private static void Back(ShellController shell, TabSatellite satellite)
+    /// <summary>
+    /// Whether a value is being typed here (<see cref="TabSatellite.Typing"/>): the button keeps the focus in the cell
+    /// (<c>@onmousedown:preventDefault</c>), and AG Grid ends an input only after the click – giving the tab back first would
+    /// drop it (review WP-115). False once the page is gone.
+    /// </summary>
+    private async Task<bool> TypingAsync()
     {
-        if (!shell.Lifecycle.SatelliteCloseRefused(satellite))
+        if (_shortcuts is null || _disposed)
         {
-            shell.State.ReturnFromSatellite(satellite);
+            return false;
+        }
+
+        try
+        {
+            return await _shortcuts.InvokeAsync<bool>("typing");
+        }
+        catch (JSDisconnectedException)
+        {
+            return false;
         }
     }
 
@@ -334,6 +348,11 @@ else
         Hub.ShellChanged -= OnShellChanged;
         Work.Changed -= OnWorkChanged;
         _satellite?.Changed -= OnChanged;
+        if (_satellite is { } shown && shown.Typing == TypingAsync)
+        {
+            shown.Typing = null;
+        }
+
         Work.Satellites.Closed -= OnSatelliteClosed;
         Shortcuts.Changed -= OnShortcutsChanged;
         Connections.Changed -= OnChanged;

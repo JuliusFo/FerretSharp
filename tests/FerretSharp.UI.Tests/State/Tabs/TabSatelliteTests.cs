@@ -356,6 +356,39 @@ public sealed class TabSatelliteTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Review WP-115 (M3): "Back to the tab bar" and the window's ✕ keep the focus in a cell being edited, and AG Grid ends
+    /// the input only after the click – the view was built anew in the bar and the typed value was gone. Refused with a notice.
+    /// </summary>
+    [Fact]
+    public async Task A_tab_does_not_go_back_while_a_value_is_typed_in_its_window()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        var typing = true;
+        satellite.Typing = () => Task.FromResult(typing);
+
+        Assert.False(await _app.Lifecycle.ReturnFromSatelliteAsync(satellite));
+        Assert.True(satellite.IsOpen);
+        Assert.Equal(ShellText.Satellite_RefusedTyping, _app.Shell.Notice?.Text);
+
+        typing = false;
+        Assert.True(await _app.Lifecycle.ReturnFromSatelliteAsync(satellite));
+        Assert.False(satellite.IsOpen);
+        Assert.Same(b, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>Review WP-115 (M3): the shortcut "Open the tab in its own window" while a cell is being edited, likewise.</summary>
+    [Fact]
+    public async Task A_tab_does_not_leave_the_bar_while_a_value_is_typed_in_it()
+    {
+        var (_, _, b, _) = await ThreeTabsAsync();
+
+        Assert.Null(_app.Lifecycle.ShowInOwnWindow(b, cellEditing: true));
+        Assert.Null(b.Satellite);
+        Assert.Equal(ShellText.Satellite_RefusedTyping, _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>
     /// E2E WP-115: a connection moved into a new window, whose shell starts after the move was reported – the tab's window of
     /// its own waited for it with "the window is starting" until something else changed. The hub reports the shell's start.
     /// </summary>

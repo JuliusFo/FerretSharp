@@ -53,6 +53,12 @@ public sealed class TabSatellite
     /// </summary>
     public bool Focused { get; set; }
 
+    /// <summary>
+    /// Whether a value is being typed in its page – a grid cell being edited, keys an editor has not reported (shortcuts.js
+    /// <c>typing</c>); set by the page. Giving the tab back builds its view anew in the bar: the value would be gone (review WP-115).
+    /// </summary>
+    public Func<Task<bool>>? Typing { get; set; }
+
     /// <summary>The title of its native window (<see cref="WindowTitle.OfTab"/>); the page sets it as the tab's caption changes.</summary>
     public string Title { get; private set; } = "";
 

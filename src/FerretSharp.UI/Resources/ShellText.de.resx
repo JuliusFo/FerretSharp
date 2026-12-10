@@ -1606,6 +1606,10 @@
   <data name="Satellite_Connect" xml:space="preserve">
     <value>Verbinden</value>
   </data>
+  <data name="Satellite_RefusedTyping" xml:space="preserve">
+    <value>Erst die Eingabe abschließen (Enter) oder verwerfen (Esc).</value>
+    <comment>A tab going into or out of a window of its own (WP-115) while a value is typed in it: its view is built anew.</comment>
+  </data>
   <data name="Satellite_Gone" xml:space="preserve">
     <value>Dieser Tab ist nicht mehr offen.</value>
   </data>

@@ -52,17 +52,25 @@ public partial class SatelliteHostWindow : Window
                 return;
             }
 
-            // The view is built anew in the bar: work running on its workspace finishes first (proposal, not confirmed).
             var shell = hub.OwnerOf(satellite.Tab.WorkspaceId) is { } scope ? hub.WindowOf(scope).Controller : null;
-            if (!crashes.IsPageDead(_core) && shell?.Lifecycle.SatelliteCloseRefused(satellite) == true)
+            if (crashes.IsPageDead(_core) || shell is null)
             {
-                e.Cancel = true;
-                logger.LogInformation("Tab window not closing: work runs on its workspace, or a form value is not valid");
+                logger.LogInformation("Tab window closing, its tab goes back to the bar");
+                work.Return(satellite, hub);
                 return;
             }
 
-            logger.LogInformation("Tab window closing, its tab goes back to the bar");
-            work.Return(satellite, hub);
+            // The view is built anew in the bar: its page is asked first whether a value is being typed (review WP-115), and
+            // work running on its workspace finishes first (proposal, not confirmed). Asking is asynchronous, so this close
+            // waits: giving the tab back ends the satellite, and the host closes the window then (ClosedByHost).
+            e.Cancel = true;
+            _ = crashes.Logged(async () =>
+            {
+                if (!await shell.Lifecycle.ReturnFromSatelliteAsync(satellite))
+                {
+                    logger.LogInformation("Tab window not closing: a value is typed, work runs on its workspace, or a form value is not valid");
+                }
+            });
         };
         Closed += (_, _) =>
         {
