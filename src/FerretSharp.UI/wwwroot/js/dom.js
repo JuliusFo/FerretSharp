@@ -331,11 +331,15 @@ function movedAway(pointerId, startX, startY, threshold) {
   });
 }
 
+/** The pointer is outside the page: the host's HWND control keeps the capture, the coordinates go beyond the window. */
+const outside = e => e.clientX < 0 || e.clientY < 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
+
 /**
  * Drags a tab in the tab bar (small-tab-bar-rework) once the pointer moved 5 pixels; released before, the click goes to
  * the tab as usual. Tabs carry their id in data-drop; targets are the tabs of the dragged one's group (pinned or not), the
  * half under the pointer says the side, shown as a line (`drop-before`/`drop-after`). Near an end of the bar it scrolls –
- * sideways in one row, up and down in several. Resolves with "id:before" or "id:after" when released over a tab, else null.
+ * sideways in one row, up and down in several. Resolves with "id:before" or "id:after" when released over a tab,
+ * "out:screenX:screenY" when released outside the window (WP-115: the tab goes into a window of its own), else null.
  */
 export function dragTab(bar, pointerId, startX, startY, sourceId) {
   return movedAway(pointerId, startX, startY, 5).then(moved => {
@@ -400,9 +404,11 @@ export function dragTab(bar, pointerId, startX, startY, sourceId) {
         bar.removeEventListener('pointerup', end);
         bar.removeEventListener('pointercancel', end);
         bar.removeEventListener('lostpointercapture', end);
-        bar.classList.remove('dragging');
+        bar.classList.remove('dragging', 'drag-out');
         source.classList.remove('drag-source');
-        const drop = e?.type === 'pointerup' && over?.dataset.drop ? `${over.dataset.drop}:${side}` : null;
+        // Released outside the window (WP-115): the tab goes into a window of its own, opened at the screen point.
+        const out = e?.type === 'pointerup' && outside(e);
+        const drop = out ? `out:${e.screenX}:${e.screenY}` : e?.type === 'pointerup' && over?.dataset.drop ? `${over.dataset.drop}:${side}` : null;
         mark(null, null);
         if (bar.hasPointerCapture(pointerId)) bar.releasePointerCapture(pointerId);
         resolve(drop);
@@ -414,6 +420,7 @@ export function dragTab(bar, pointerId, startX, startY, sourceId) {
         }
         x = e.clientX;
         y = e.clientY;
+        bar.classList.toggle('drag-out', outside(e));
         find();
       };
       try {

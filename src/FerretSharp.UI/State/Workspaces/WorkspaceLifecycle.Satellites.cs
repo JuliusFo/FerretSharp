@@ -13,7 +13,8 @@ public sealed partial class WorkspaceLifecycle
     /// (its progress and its result are drawn by the view, which is built anew) or a value typed into a form is not valid;
     /// values typed but not confirmed become pending changes first. Null and a notice if not.
     /// </summary>
-    public TabSatellite? ShowInOwnWindow(WorkspaceTab tab)
+    /// <param name="at">Where the tab was dropped when it was dragged out of the window; the window opens there.</param>
+    public TabSatellite? ShowInOwnWindow(WorkspaceTab tab, ScreenPoint? at = null)
     {
         if (tab.Satellite is null && SatelliteRefusal(tab, ShellText.Satellite_OpenRefusedBusy) is { } refused)
         {
@@ -21,7 +22,7 @@ public sealed partial class WorkspaceLifecycle
             return null;
         }
 
-        return shell.ShowInOwnWindow(tab);
+        return shell.ShowInOwnWindow(tab, at);
     }
 
     /// <summary>

@@ -12,11 +12,15 @@ public sealed class TabSatellite
 {
     private readonly TabSatellites _all;
 
-    internal TabSatellite(TabSatellites all, WorkspaceTab tab)
+    internal TabSatellite(TabSatellites all, WorkspaceTab tab, ScreenPoint? at)
     {
         _all = all;
         Tab = tab;
+        At = at;
     }
+
+    /// <summary>Where the tab was dropped when it was dragged out of its window: the window opens there. Null from the menu.</summary>
+    public ScreenPoint? At { get; }
 
     /// <summary>The id the host hands to the satellite's page (its root parameter).</summary>
     public Guid Id { get; } = Guid.NewGuid();
@@ -96,14 +100,14 @@ public sealed class TabSatellites
         _open.Any(s => s.Focused && hub.OwnerOf(s.Tab.WorkspaceId) is { } scope && hub.WindowOf(scope) == window);
 
     /// <summary>Shows <paramref name="tab"/> in a satellite of its own (one per tab: an open one is returned).</summary>
-    internal TabSatellite Add(WorkspaceTab tab)
+    internal TabSatellite Add(WorkspaceTab tab, ScreenPoint? at = null)
     {
         if (tab.Satellite is { } open)
         {
             return open;
         }
 
-        var satellite = new TabSatellite(this, tab);
+        var satellite = new TabSatellite(this, tab, at);
         tab.Satellite = satellite;
         _open.Add(satellite);
         Opened?.Invoke(satellite);
@@ -126,3 +130,6 @@ public sealed class TabSatellites
         }
     }
 }
+
+/// <summary>A point on the screen in device-independent pixels (CSS pixels of the page, WPF units of the host).</summary>
+public readonly record struct ScreenPoint(double X, double Y);

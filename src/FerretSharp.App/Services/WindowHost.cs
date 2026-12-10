@@ -254,7 +254,20 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     /// </summary>
     private void PlaceSatellite(SatelliteHostWindow native, TabSatellite satellite)
     {
-        if (layout.Satellite is { } remembered && IsOnScreen(remembered))
+        var remembered = layout.Satellite is { } place && IsOnScreen(place) ? place : null;
+        if (satellite.At is { } at)
+        {
+            // Dragged out of its window: the size of the last one, its title bar under the pointer.
+            var dropped = new WindowPlace(at.X - DropGrip, at.Y - DropGrip / 2,
+                remembered?.Width ?? native.Width, remembered?.Height ?? native.Height);
+            if (IsOnScreen(dropped))
+            {
+                Apply(native, dropped);
+                return;
+            }
+        }
+
+        if (remembered is not null)
         {
             Apply(native, remembered);
             return;
@@ -272,6 +285,9 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         native.Width = Math.Max(native.MinWidth, bounds.Width * 0.6);
         native.Height = Math.Max(native.MinHeight, bounds.Height * 0.7);
     }
+
+    /// <summary>How far left of the pointer a tab's window opens when its tab was dropped outside: the tab's caption under it.</summary>
+    private const double DropGrip = 40;
 
     private void OnFocusRequested(ShellWindow window)
     {

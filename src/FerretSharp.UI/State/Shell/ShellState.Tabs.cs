@@ -1046,9 +1046,10 @@ public sealed partial class ShellState
 
     /// <summary>
     /// Shows the tab in a window of its own (WP-115): it leaves the bar, the tab beside it becomes active, and the host opens
-    /// the window. A preview tab (WP-90) stays open from now on. Null if the tab is not open here.
+    /// the window – at <paramref name="at"/> if the tab was dragged out of the window. A preview tab (WP-90) stays open from
+    /// now on. Null if the tab is not open here.
     /// </summary>
-    public TabSatellite? ShowInOwnWindow(WorkspaceTab tab)
+    public TabSatellite? ShowInOwnWindow(WorkspaceTab tab, ScreenPoint? at = null)
     {
         if (FindWorkspace(tab.WorkspaceId) is not { } workspace || !workspace.Tabs.Contains(tab))
         {
@@ -1069,7 +1070,7 @@ public sealed partial class ShellState
                 preview.KeepOpen(); // a jump would replace it in a window nobody looks at
             }
 
-            satellite = Work.Satellites.Add(tab);
+            satellite = Work.Satellites.Add(tab, at);
             workspace.LeftBar(tab);
         });
         return satellite;

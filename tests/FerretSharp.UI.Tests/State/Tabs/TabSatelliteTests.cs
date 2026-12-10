@@ -241,5 +241,27 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Equal(acts && !returned, commands.Count == 1);
     }
 
+    /// <summary>A tab dragged out of its window (dom.js dragTab) opens its window where it was dropped; a drop in the bar is no such point.</summary>
+    [Theory]
+    [InlineData("out:1940:-12.5", 1940d, -12.5)]
+    [InlineData("out:-300:200", -300d, 200d)]
+    [InlineData("4f1c:after", null, null)]
+    [InlineData("out:1940", null, null)]
+    [InlineData("out:x:2", null, null)]
+    [InlineData(null, null, null)]
+    public void A_drop_outside_the_window_gives_its_screen_point(string? drop, double? x, double? y) =>
+        Assert.Equal(x is null ? null : new ScreenPoint(x.Value, y!.Value), TabDrop.OutOfWindow(drop));
+
+    [Fact]
+    public async Task A_tab_dragged_out_of_its_window_opens_its_window_where_it_was_dropped()
+    {
+        var (_, _, b, _) = await ThreeTabsAsync();
+
+        var satellite = _app.Lifecycle.ShowInOwnWindow(b, new ScreenPoint(1940, 40))!;
+
+        Assert.Equal(new ScreenPoint(1940, 40), satellite.At);
+        Assert.False(b.InBar);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

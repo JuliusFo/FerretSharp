@@ -471,6 +471,12 @@
         }
 
         var drop = await Dom.InvokeAsync<string?>("dragTab", _bar, e.PointerId, e.ClientX, e.ClientY, tab.Id);
+        if (!_disposed && TabDrop.OutOfWindow(drop) is { } at)
+        {
+            Lifecycle.ShowInOwnWindow(tab, at); // dragged out of the window (WP-115)
+            return;
+        }
+
         var cut = drop?.LastIndexOf(':') ?? -1;
         if (_disposed || drop is null || cut <= 0 || Shell.BarTabs.FirstOrDefault(t => t.Id == drop[..cut]) is not { } target)
         {

@@ -790,6 +790,8 @@ button.trail-link:hover { background: var(--hover); }
 /* A dragged tab (dom.js dragTab): faded, a line at the side of the target where it would go. */
 .tabs.dragging, .tabs.dragging * { cursor: grabbing !important; } /* also over ✕ and pin (buttons: pointer), like .conn-table */
 .tab.drag-source { opacity: .5; }
+/* Outside the window: released here, the tab goes into a window of its own (WP-115). */
+.tabs.drag-out, .tabs.drag-out * { cursor: alias !important; }
 .tab.drop-before { box-shadow: inset 3px 0 var(--accent); }
 .tab.drop-after { box-shadow: inset -3px 0 var(--accent); }
 .tab-menu kbd { margin-left: auto; }
