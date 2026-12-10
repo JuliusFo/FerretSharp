@@ -331,8 +331,17 @@ function movedAway(pointerId, startX, startY, threshold) {
   });
 }
 
-/** The pointer is outside the page: the host's HWND control keeps the capture, the coordinates go beyond the window. */
-const outside = e => e.clientX < 0 || e.clientY < 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
+/** How far beyond the page a tab has to be dragged to tear off into a window of its own (WP-115): past the native title bar. */
+export const TEAR_OFF = 40;
+
+/**
+ * Whether a point of the page (client coordinates) lies far enough outside it to tear a tab off (WP-115): the host's HWND
+ * control keeps the capture, the coordinates go beyond the window. A few pixels over the edge – reordering, overshooting
+ * into the title bar right above the tab bar – do not (review WP-115).
+ */
+export const tornOff = (x, y, width, height) => x < -TEAR_OFF || y < -TEAR_OFF || x >= width + TEAR_OFF || y >= height + TEAR_OFF;
+
+const outside = e => tornOff(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
 
 /**
  * Drags a tab in the tab bar (small-tab-bar-rework) once the pointer moved 5 pixels; released before, the click goes to
