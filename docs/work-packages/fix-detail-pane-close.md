@@ -16,7 +16,7 @@ Gemeldet vom Nutzer 2026-12-10: Das ✕ im Kopf des Detailbereichs (WP-114) schl
 Unabhängiger Reviewer; am Fix kein Befund, drei kleine Punkte. Entscheidung des Nutzers: „Alle drei“.
 - **K1 – behoben:** Dieses Protokoll und die Zeile im Index fehlten.
 - **K2 – behoben:** Die Vorbedingung des Tests galt im Fall „öffnen“ auch, solange die Ansicht noch die Struktur lud (der Bereich steht im Zweig mit geladener Struktur) – kam die Struktur erst nach `SetOpen(true)`, wäre der Test auch ohne Fix grün gewesen. Jetzt wartet er, bis das Grid da ist.
-- **K3 – behoben:** Falle als Vorschlag in `.claude/rules/ui-state.md` (wer über `DetailPane.Open` entscheidet, hört auf `DetailPane.Changed`).
+- **K3 – behoben:** Falle in `.claude/rules/ui-state.md` (wer über `DetailPane.Open` entscheidet, hört auf `DetailPane.Changed`); vom Nutzer bestätigt 2026-12-10.
 - Vorher schon da: Nach dem ✕ liegt der Fokus auf `body`, Pfeiltasten erreichen das Grid erst nach einem Klick.
 - **Zweiter Durchgang** (derselbe Reviewer): alle drei Fixes decken ihren Befund, nichts Neues.
 
