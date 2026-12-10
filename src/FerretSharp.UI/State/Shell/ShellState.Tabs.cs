@@ -61,7 +61,7 @@ public sealed partial class ShellState
         var existing = _workspaces.Where(w => w.ConnectionId == connectionId).ToDictionary(w => w.WorkspaceId);
         var at = _workspaces.FindIndex(w => w.ConnectionId == connectionId);
         _workspaces.RemoveAll(w => w.ConnectionId == connectionId);
-        var synced = open.Select(workspace => existing.GetValueOrDefault(workspace.Id) ?? Restore(workspace, connectionId, schema)).ToList();
+        var synced = open.Select(workspace => existing.GetValueOrDefault(workspace.Id) ?? Restored(workspace, connectionId, schema)).ToList();
         foreach (var closed in existing.Values.Except(synced))
         {
             closed.Clear(remember: false); // a workspace closed meanwhile: its tabs stop their work (second review of WP-44)
@@ -69,6 +69,12 @@ public sealed partial class ShellState
 
         _schemas[connectionId] = schema;
         _workspaces.InsertRange(at < 0 ? _workspaces.Count : at, synced);
+
+        // A satellite waiting for a workspace that did not come back (closed meanwhile, WP-115) has nothing to show.
+        foreach (var satellite in Work.Satellites.Open.Where(s => s.IsWaiting && s.ConnectionId == connectionId && FindWorkspace(s.Tab.WorkspaceId) is null).ToList())
+        {
+            satellite.End();
+        }
 
         var active = synced.FirstOrDefault(w => w.WorkspaceId == activeId) ?? synced.FirstOrDefault();
         if (active is null)
@@ -86,12 +92,27 @@ public sealed partial class ShellState
         }
     });
 
-    /// <summary>Forgets the workspace tabs of a connection (disconnected). Their state is saved by then.</summary>
+    /// <summary>
+    /// Forgets the workspace tabs of a connection (disconnected, lost, connecting again). Their state is saved by then. The
+    /// windows of its tabs (WP-115) wait for the workspace to come back (review WP-115, decision of the user); one whose tab
+    /// is not saved (the draft of a new table) closes.
+    /// </summary>
     public void ClearWorkspaces(Guid connectionId) => Set(() =>
     {
-        foreach (var tab in _workspaces.Where(w => w.ConnectionId == connectionId).SelectMany(w => w.Tabs))
+        foreach (var workspace in _workspaces.Where(w => w.ConnectionId == connectionId))
         {
-            tab.Satellite?.End(); // the windows of its tabs close with it (WP-115)
+            var saved = workspace.Tabs.Where(t => t.IsSaved).ToList(); // the list as SaveTabs saves it
+            foreach (var tab in workspace.Tabs.Where(t => t.Satellite is not null).ToList())
+            {
+                if (saved.IndexOf(tab) is >= 0 and var index)
+                {
+                    tab.Satellite!.Wait(connectionId, index);
+                }
+                else
+                {
+                    tab.Satellite!.End();
+                }
+            }
         }
 
         _workspaces.RemoveAll(w => w.ConnectionId == connectionId);
@@ -1273,7 +1294,38 @@ public sealed partial class ShellState
         }
     }
 
-    private static WorkspaceTabs Restore(Workspace workspace, Guid connectionId, SchemaCache schema)
+    /// <summary>
+    /// A workspace restored (connected again): a satellite waiting for it (WP-115) shows the tab restored from its tab's
+    /// saved state again – out of the bar –, or closes if that tab did not come back.
+    /// </summary>
+    private WorkspaceTabs Restored(Workspace workspace, Guid connectionId, SchemaCache schema)
+    {
+        var (result, bySaved) = Restore(workspace, connectionId, schema);
+        foreach (var satellite in Work.Satellites.Open.Where(s => s.IsWaiting && s.Tab.WorkspaceId == workspace.Id).ToList())
+        {
+            if (bySaved.GetValueOrDefault(satellite.WaitingAt!.Value) is { InBar: true } tab && SameTab(satellite.Tab, tab))
+            {
+                satellite.Resume(tab);
+                result.LeftBar(tab);
+            }
+            else
+            {
+                satellite.End();
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Whether <paramref name="restored"/> is <paramref name="shown"/> again: same kind and object (a caption may change with the C# model).</summary>
+    private static bool SameTab(WorkspaceTab shown, WorkspaceTab restored) => (shown, restored) switch
+    {
+        (TableTab a, TableTab b) => a.Table.Ref == b.Table.Ref,
+        (PlSqlTab a, PlSqlTab b) => a.Unit.Ref == b.Unit.Ref,
+        _ => shown.GetType() == restored.GetType() && shown.Caption == restored.Caption,
+    };
+
+    private static (WorkspaceTabs Tabs, IReadOnlyDictionary<int, WorkspaceTab> BySaved) Restore(Workspace workspace, Guid connectionId, SchemaCache schema)
     {
         var result = new WorkspaceTabs(workspace.Id, connectionId);
         var restored = new Dictionary<int, TableTab>(); // saved index → tab
@@ -1315,7 +1367,7 @@ public sealed partial class ShellState
         }
 
         result.Select(active ?? result.Tabs.FirstOrDefault()); // visited once shown
-        return result;
+        return (result, all);
     }
 
     /// <summary>

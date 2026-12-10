@@ -1946,6 +1946,13 @@
     <value>read-only</value>
     <comment>A locked workspace, in the bar of a tab’s own window</comment>
   </data>
+  <data name="Satellite_Waiting" xml:space="preserve">
+    <value>“{0}” waits for the connection “{1}”</value>
+    <comment>A tab's window of its own (WP-115) while its connection is disconnected or connecting again. {0}: the tab, {1}: the connection.</comment>
+  </data>
+  <data name="Satellite_Connect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
   <data name="Satellite_Gone" xml:space="preserve">
     <value>This tab is no longer open.</value>
   </data>

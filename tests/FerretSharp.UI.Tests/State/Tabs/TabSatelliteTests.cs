@@ -126,17 +126,85 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Same(b, _app.Shell.ActiveTab);
     }
 
+    /// <summary>
+    /// Review WP-115 (decision of the user: disconnected, the window shows the connection's state with a button to connect):
+    /// the window closed when the connection was disconnected – and when it was lost and the user connected again from it.
+    /// It waits, and the tab restored with its workspace is its tab again, out of the bar.
+    /// </summary>
     [Fact]
-    public async Task Disconnecting_closes_the_windows_of_its_tabs()
+    public async Task Disconnected_a_tab_s_window_waits_and_shows_its_tab_again_once_connected()
     {
-        var (scope, a, _, _) = await ThreeTabsAsync();
-        var satellite = _app.Shell.ShowInOwnWindow(a)!;
+        var (scope, a, b, c) = await ThreeTabsAsync();
+        var profile = scope.Profile!;
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        var changed = 0;
+        satellite.Changed += () => changed++;
 
         await _app.Lifecycle.DisconnectAsync(scope);
         _app.Pump();
 
+        Assert.True(satellite.IsOpen);
+        Assert.True(satellite.IsWaiting);
+        Assert.Equal(profile.Id, satellite.ConnectionId);
+        Assert.Equal(1, changed);
+
+        var again = await _app.OpenAsync(profile);
+        _app.Pump();
+
+        Assert.False(satellite.IsWaiting);
+        Assert.True(satellite.IsOpen);
+        var tabs = _app.WorkspaceOf(again).Tabs;
+        Assert.Equal(3, tabs.Count);
+        Assert.Same(tabs[1], satellite.Tab);
+        Assert.NotSame(b, satellite.Tab);
+        Assert.Equal(b.Caption, satellite.Tab.Caption);
+        Assert.Equal([tabs[0], tabs[2]], _app.WorkspaceOf(again).Bar.ToList());
+        Assert.NotSame(satellite.Tab, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>
+    /// Review WP-115 (M2): lost, and "Connect again" clicked in the tab's own window – its banner –, the window closed under
+    /// the pointer and the tab came back in the bar. It waits while connecting and shows its tab again.
+    /// </summary>
+    [Fact]
+    public async Task Connected_again_after_a_loss_a_tab_s_window_shows_its_tab_again()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        scope.Active.ReportLost(TestApp.LostError());
+
+        _app.Lifecycle.Reconnect(scope.Profile!);
+
+        Assert.True(satellite.IsOpen);
+        Assert.True(satellite.IsWaiting);
+        await Wait.UntilAsync(() =>
+        {
+            _app.Pump();
+            return !satellite.IsWaiting;
+        }, "the tab is back in its window");
+        Assert.True(satellite.IsOpen);
+        Assert.Contains(satellite.Tab, _app.WorkspaceOf(scope).Tabs);
+        Assert.DoesNotContain(satellite.Tab, _app.WorkspaceOf(scope).Bar);
+    }
+
+    /// <summary>Review WP-115: closing a waiting window gives nothing back – the tab comes back in the bar with its workspace.</summary>
+    [Fact]
+    public async Task Closing_a_waiting_tab_window_leaves_its_tab_to_the_bar()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var profile = scope.Profile!;
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        await _app.Lifecycle.DisconnectAsync(scope);
+        _app.Pump();
+
+        Assert.False(_app.Lifecycle.SatelliteCloseRefused(satellite));
+        _app.Shell.Work.Return(satellite, _app.Hub);
         Assert.False(satellite.IsOpen);
+
+        var again = await _app.OpenAsync(profile);
+        _app.Pump();
         Assert.Empty(Satellites.Open);
+        Assert.Equal(3, _app.WorkspaceOf(again).Bar.Count);
     }
 
     [Fact]

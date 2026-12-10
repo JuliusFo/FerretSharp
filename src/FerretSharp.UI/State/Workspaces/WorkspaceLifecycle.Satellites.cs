@@ -31,7 +31,7 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public bool SatelliteCloseRefused(TabSatellite satellite)
     {
-        if (!satellite.IsOpen || SatelliteRefusal(satellite.Tab, ShellText.Satellite_CloseRefusedBusy) is not { } refused)
+        if (!satellite.IsOpen || satellite.IsWaiting || SatelliteRefusal(satellite.Tab, ShellText.Satellite_CloseRefusedBusy) is not { } refused)
         {
             return false;
         }

@@ -1599,6 +1599,13 @@
   <data name="Satellite_ReadOnly" xml:space="preserve">
     <value>schreibgeschützt</value>
   </data>
+  <data name="Satellite_Waiting" xml:space="preserve">
+    <value>„{0}“ wartet auf die Verbindung „{1}“</value>
+    <comment>A tab's window of its own (WP-115) while its connection is disconnected or connecting again. {0}: the tab, {1}: the connection.</comment>
+  </data>
+  <data name="Satellite_Connect" xml:space="preserve">
+    <value>Verbinden</value>
+  </data>
   <data name="Satellite_Gone" xml:space="preserve">
     <value>Dieser Tab ist nicht mehr offen.</value>
   </data>
