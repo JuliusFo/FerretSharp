@@ -1164,12 +1164,14 @@ export function create(elementId, dotnet, columns, options) {
   // Community has no clipboard). Text marked with the mouse inside one cell is copied by the browser as usual. A cell of a
   // new row (pinned on top, tables only) is copied by its id – before, Ctrl+C did nothing there and Ctrl+V pasted the old text.
   // In a cell editor the key is the browser's, as Ctrl+V: without marked text it copied the stored value over the clipboard.
-  // Text marked in a number cell goes through .NET, which drops the thousands separators the cell shows (324.322 → 324322).
+  // Text marked in a cell of a number column goes through .NET, which drops the thousands separators the cell shows
+  // (324.322 → 324322). By category, not meta.numeric: that is off where names or enum members are shown – an FK column
+  // with display names is where an ID is copied from most (code review M2); .NET leaves names and text beside as marked.
   function onCopyKey(e) {
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'c' || api.getEditingCells().length > 0) return false;
     const markedIn = cellWithMarkedText();
     if (markedIn) {
-      if (metaById.get(markedIn.getAttribute('col-id'))?.numeric) {
+      if (metaById.get(markedIn.getAttribute('col-id'))?.category === 'Number') {
         e.preventDefault();
         dotnet.invokeMethodAsync('OnCopyMarkedNumber', window.getSelection().toString()).catch(callFailed);
       }
