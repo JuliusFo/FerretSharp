@@ -1,0 +1,150 @@
+using FerretSharp.UI.State;
+
+namespace FerretSharp.UI.Tests.State;
+
+/// <summary>
+/// Several windows (WP-112, decisions of the user 2026-12-07/10): a connection belongs to exactly one window; it moves with
+/// its workspaces, tabs and transaction; a closed window gives its connections back to the main window.
+/// </summary>
+public sealed class ShellWindowTests : IAsyncDisposable
+{
+    private readonly TestApp _app = new();
+
+    [Fact]
+    public async Task A_connection_opened_in_another_window_belongs_to_it()
+    {
+        var other = _app.OpenWindow();
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+
+        Assert.Equal([dev], _app.Window.Open);
+        Assert.Equal([test], other.Window.Open);
+        Assert.Same(dev, _app.Window.Current);
+        Assert.Same(test, other.Window.Current);
+        Assert.Same(other.Window, _app.Hub.WindowOf(test));
+        Assert.All(_app.Shell.Workspaces, w => Assert.Equal(dev.Id, w.ConnectionId));
+        Assert.All(other.State.Workspaces, w => Assert.Equal(test.Id, w.ConnectionId));
+        Assert.Same(_app.WorkspaceOf(test), other.State.ActiveWorkspace); // one model of the tabs for the whole app
+    }
+
+    [Fact]
+    public async Task Showing_a_connection_of_another_window_shows_it_there_and_brings_that_window_forward()
+    {
+        var other = _app.OpenWindow();
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Abnahme"));
+        ShellWindow? focused = null;
+        _app.Hub.FocusRequested += window => focused = window;
+
+        _app.Window.Show(test);
+
+        Assert.Same(test, other.Window.Current);
+        Assert.Same(dev, _app.Window.Current);
+        Assert.Same(other.Window, focused);
+    }
+
+    [Fact]
+    public async Task Connecting_a_connection_open_in_another_window_shows_it_there()
+    {
+        var other = _app.OpenWindow();
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Abnahme"));
+        ShellWindow? focused = null;
+        _app.Hub.FocusRequested += window => focused = window;
+        _app.Shell.ShowSettings();
+
+        _app.Shell.Connect(test.Profile!);
+        _app.Pump();
+
+        Assert.Same(test, other.Window.Current);
+        Assert.Same(dev, _app.Window.Current);
+        Assert.Equal(ShellPage.Settings, _app.Shell.Page); // this window stays where it is
+        Assert.Same(other.Window, focused);
+        Assert.Equal(2, _app.Hub.Open.Count(s => s.Id != dev.Id)); // nothing opened twice
+    }
+
+    [Fact]
+    public async Task A_moved_connection_keeps_its_tabs_and_changes_and_its_old_window_shows_the_one_before()
+    {
+        var other = _app.OpenWindow();
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(test);
+        var session = test.Active;
+
+        _app.Hub.Move(test, other.Window);
+        _app.Pump();
+
+        Assert.Same(dev, _app.Window.Current);
+        Assert.Equal([dev], _app.Window.Open);
+        Assert.Same(test, other.Window.Current);
+        Assert.Contains(tab, other.State.Tabs);
+        Assert.Equal(1, tab.Changes!.PendingCount);
+        Assert.Same(session, test.Active);
+        Assert.True(test.Active.IsConnected); // nothing connected anew
+        Assert.All(_app.Shell.Workspaces, w => Assert.Equal(dev.Id, w.ConnectionId));
+    }
+
+    [Fact]
+    public async Task A_closed_window_gives_its_connections_back_to_the_main_window()
+    {
+        var other = _app.OpenWindow();
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(test);
+
+        _app.Hub.CloseWindow(other.Window);
+        _app.Pump();
+
+        Assert.Equal([dev, test], _app.Window.Open);
+        Assert.Same(dev, _app.Window.Current); // the main window keeps showing what it showed
+        Assert.DoesNotContain(other.Window, _app.Hub.Windows);
+        Assert.True(test.Active.IsConnected);
+        Assert.Equal(1, tab.Changes!.PendingCount);
+    }
+
+    [Fact]
+    public async Task A_main_window_without_a_connection_shows_one_of_a_closed_window()
+    {
+        var other = _app.OpenWindow();
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+
+        _app.Hub.CloseWindow(other.Window);
+        _app.Pump();
+
+        Assert.Same(test, _app.Window.Current);
+        Assert.Equal(test.Id, _app.Shell.CurrentConnection);
+    }
+
+    [Fact]
+    public async Task A_script_for_a_connection_of_another_window_opens_there()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+
+        _app.Shell.OpenSqlIn(test.Id, "SELECT 1 FROM dual");
+
+        Assert.Equal("SELECT 1 FROM dual", Assert.Single(other.State.Tabs.OfType<SqlTab>()).Text);
+        Assert.Empty(_app.Shell.Tabs.OfType<SqlTab>());
+    }
+
+    [Fact]
+    public async Task Closing_a_connection_of_another_window_leaves_the_main_window_as_it_is()
+    {
+        var other = _app.OpenWindow();
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+
+        await _app.Hub.CloseAsync(test);
+        _app.Pump();
+
+        Assert.Same(dev, _app.Window.Current);
+        Assert.Null(other.Window.Current);
+        Assert.Empty(other.Window.Open);
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+}

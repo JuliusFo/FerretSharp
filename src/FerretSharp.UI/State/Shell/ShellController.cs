@@ -75,7 +75,7 @@ public sealed class ShellController : IDisposable
         _host = host;
         _exitGuard = exitGuard;
         state.CurrentSettings = () => settings.Current;
-        Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time);
+        Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time, window);
         Lifecycle = new WorkspaceLifecycle(
             state, hub, window, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
             schemaStates, schemaRunRunning);
@@ -111,7 +111,7 @@ public sealed class ShellController : IDisposable
             LinkedProject: shown.Models.State.Link is not null,
             CanGoBack: _state.BackTarget() is not null,
             CanGoForward: _state.ForwardTarget() is not null,
-            PreviousConnection: _window.Previous is { } previous && _hub.Open.Contains(previous),
+            PreviousConnection: _window.Previous is { } previous && _window.Owns(previous),
             OpenWorkspaces: shown.Active.IsConnected ? shown.Workspaces.Open.Count : 0,
             CanReopenClosedTab: _state.CanReopenClosedTab);
     }
@@ -148,7 +148,13 @@ public sealed class ShellController : IDisposable
     /// </summary>
     public void Start()
     {
-        if (_exitGuard is { } guard)
+        // WP-112: what belongs to a connection of another window goes there; the window comes forward on request.
+        _window.Controller = this;
+        _state.OtherWindowOf = id => _hub.WindowOf(id) is { } owner && owner != _window ? owner.Controller?.State : null;
+        _state.Focus = () => _hub.RequestFocus(_window);
+
+        // Exiting is the main window's business (WP-112): its lifecycle asks about the workspaces of every window.
+        if (_exitGuard is { } guard && _window.IsMain)
         {
             guard.CanExit = () => Lifecycle.CanExit;
             guard.RequestExit = () => _host.InvokeAsync(() => Lifecycle.RequestExitAsync(guard.ApproveExit));
@@ -190,6 +196,16 @@ public sealed class ShellController : IDisposable
         OnHubChanged();
     }
 
+    /// <summary>
+    /// An agent's request to the window (WP-99 M3), taken by whichever shell heard of it first: it goes to the lifecycle of
+    /// the window its connection is in (WP-112), else to this one.
+    /// </summary>
+    public void HandleAgentRequest(AgentUiRequest request)
+    {
+        var target = WorkspaceLifecycle.ConnectionOf(request) is { } id && _hub.WindowOf(id)?.Controller is { } owner ? owner : this;
+        target.Lifecycle.HandleAgentRequest(request);
+    }
+
     /// <summary>Raised by <see cref="ShellState.Connect"/> from anywhere; the lifecycle asks about open changes first.</summary>
     private void OnConnectRequested(ConnectionProfile profile) => _host.Run(() => Lifecycle.ConnectAsync(profile));
 
@@ -208,7 +224,8 @@ public sealed class ShellController : IDisposable
     /// </summary>
     private void OnHubChanged() => Run(() =>
     {
-        var open = _hub.Open;
+        var open = _window.Open; // WP-112: a window follows its own connections; one moved away is the other window's
+
         foreach (var scope in open.Where(s => !_subscribed.ContainsKey(s)))
         {
             Action handler = () => OnScopeChanged(scope);
@@ -278,9 +295,9 @@ public sealed class ShellController : IDisposable
     /// <summary>A connection (shown or not) connected, failed or its workspaces changed: align its tabs.</summary>
     private void OnScopeChanged(ConnectionScope scope) => Run(() =>
     {
-        if (!_hub.Open.Contains(scope))
+        if (!_window.Owns(scope))
         {
-            return; // closed meanwhile
+            return; // closed or moved to another window meanwhile
         }
 
         _state.ReportConnectionFailure(scope.Id, scope.Lost ?? (object?)(scope.Active.Status == ConnectionStatus.Failed ? scope.Active.Error : null));
@@ -306,7 +323,12 @@ public sealed class ShellController : IDisposable
 
     public void Dispose()
     {
-        if (_exitGuard is { } guard)
+        if (_window.Controller == this)
+        {
+            _window.Controller = null;
+        }
+
+        if (_exitGuard is { } guard && _window.IsMain)
         {
             guard.CanExit = null;
             guard.RequestExit = null;

@@ -27,6 +27,12 @@ public sealed partial class ShellState
     /// </summary>
     public void OpenLinkIn(Guid connectionId, TableLink link)
     {
+        if (OtherWindowOf(connectionId) is { } other)
+        {
+            other.OpenLinkIn(connectionId, link); // WP-112: it opens in the window the connection is in
+            return;
+        }
+
         _pendingLink.Wait(connectionId, link);
         Set(OpenPendingLink);
     }
@@ -91,6 +97,12 @@ public sealed partial class ShellState
     /// </summary>
     public void OpenSqlIn(Guid connectionId, string text)
     {
+        if (OtherWindowOf(connectionId) is { } other)
+        {
+            other.OpenSqlIn(connectionId, text); // WP-112: it opens in the window the connection is in
+            return;
+        }
+
         _pendingSql.Wait(connectionId, text);
         OpenPendingSql();
     }

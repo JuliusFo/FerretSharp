@@ -464,13 +464,23 @@
     {
         while (AgentUi.TryTake(out var request))
         {
-            Lifecycle.HandleAgentRequest(request);
+            _controller.HandleAgentRequest(request);
         }
     }
 
     private void OnLinkReceived() => Run(TakeLinks);
 
-    private void TakeLinks() => _state.TakeLinks(Links, Connections.Profiles);
+    /// <summary>
+    /// Links from outside are confirmed in the main window (WP-112): a second start brings it to the front. A connection
+    /// open in another window then opens the link there (<see cref="ShellState.OpenLinkIn"/>).
+    /// </summary>
+    private void TakeLinks()
+    {
+        if (_window.IsMain)
+        {
+            _state.TakeLinks(Links, Connections.Profiles);
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

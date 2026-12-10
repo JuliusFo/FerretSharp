@@ -239,9 +239,28 @@ public sealed partial class ShellState
     /// <summary>Exports written in the background, shown in the status bar (A13, WP-54); for the whole app (<see cref="AppWork"/>).</summary>
     public BackgroundReads BackgroundReads => Work.BackgroundReads;
 
-    /// <summary>Shows the connection, opening it if needed (WP-24). Whether it was lost is the lifecycle's business: switching away keeps it.</summary>
+    /// <summary>
+    /// The state of the window a connection is open in, if that is another window (WP-112); null if it is open here or not
+    /// at all. Set by the shell's controller.
+    /// </summary>
+    internal Func<Guid, ShellState?> OtherWindowOf { get; set; } = _ => null;
+
+    /// <summary>Brings this state's window to the front (the host does it); set by the shell's controller.</summary>
+    internal Action? Focus { get; set; }
+
+    /// <summary>
+    /// Shows the connection, opening it if needed (WP-24). Whether it was lost is the lifecycle's business: switching away
+    /// keeps it. One open in another window is shown there, and that window comes to the front (WP-112).
+    /// </summary>
     public void Connect(ConnectionProfile profile)
     {
+        if (OtherWindowOf(profile.Id) is { } other)
+        {
+            other.Connect(profile);
+            other.Focus?.Invoke();
+            return;
+        }
+
         Set(() =>
         {
             _connectOrigin = (profile.Id, Page);

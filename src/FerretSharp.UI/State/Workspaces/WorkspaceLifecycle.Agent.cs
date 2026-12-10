@@ -39,6 +39,15 @@ public sealed partial class WorkspaceLifecycle
     public AgentProposalView? AgentProposal { get; private set; }
 
     /// <summary>Answers a request of an agent (<see cref="AgentUiInbox"/>) unless the tool gave up on it.</summary>
+    /// <summary>The connection an agent's request is about; null if it names none.</summary>
+    public static Guid? ConnectionOf(AgentUiRequest request) => request.Payload switch
+    {
+        AgentTableRequest table => table.ConnectionId,
+        AgentSqlRequest sql => sql.ConnectionId,
+        AgentProposal proposal => proposal.ConnectionId,
+        _ => null,
+    };
+
     public void HandleAgentRequest(AgentUiRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);

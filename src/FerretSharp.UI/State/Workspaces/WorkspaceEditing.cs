@@ -168,8 +168,17 @@ public enum ProblemChoice
 /// share the transaction (<see cref="IDataEditor.Actions"/>) – up to a chosen one, and redo applies them again (WP-30).
 /// Owned by the shell.
 /// </summary>
+/// <param name="window">
+/// The window this editing serves (WP-112): its dialog shows the halts of its own connections only. Null: all (tests of
+/// the editing alone).
+/// </param>
 public sealed partial class WorkspaceEditing(
-    ShellState shell, ConnectionHub hub, AppSettingsService settings, ILogger<WorkspaceEditing> logger, TimeProvider? time = null)
+    ShellState shell,
+    ConnectionHub hub,
+    AppSettingsService settings,
+    ILogger<WorkspaceEditing> logger,
+    TimeProvider? time = null,
+    ShellWindow? window = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -306,14 +315,17 @@ public sealed partial class WorkspaceEditing(
     /// </summary>
     private List<WriteHalt> _halts => shell.Work.Halts;
 
-    /// <summary>What the dialog shows: the oldest halt of all workspaces; the others wait behind it.</summary>
+    /// <summary>
+    /// What the dialog shows: the oldest halt of the workspaces of this window's connections (WP-112); the others wait behind
+    /// it. A halt whose connection is no longer open shows in every window, so it is never left unanswered.
+    /// </summary>
     public WriteHalt? Halt
     {
         get
         {
             lock (_halts)
             {
-                return _halts.FirstOrDefault();
+                return _halts.FirstOrDefault(h => window is null || hub.OwnerOf(h.WorkspaceId) is not { } scope || window.Owns(scope));
             }
         }
     }

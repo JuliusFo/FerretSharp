@@ -159,6 +159,38 @@ internal sealed class TestApp : IAsyncDisposable
         Guid.NewGuid(), name, kind ?? ConnectionKind.Test, new HostPortAddress("db01.example.com", 1521, "ORCLPDB", null), "app_user", null,
         ConnectionEnvironments.Default.IsProduction(kind ?? ConnectionKind.Test));
 
+    private readonly List<ShellController> _otherWindows = [];
+
+    /// <summary>
+    /// Another window with its own shell state and controller (WP-112), on the same hub and the same work of the workspaces
+    /// as the main window.
+    /// </summary>
+    public ShellController OpenWindow()
+    {
+        var controller = new ShellController(
+            new ShellState(_services.GetRequiredService<AppWork>()), Hub, Hub.OpenWindow(), Connections, Settings, History,
+            new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
+            NullLoggerFactory.Instance, Time, schemaRunRunning: () => SchemaRunRunning);
+        controller.Start();
+        _otherWindows.Add(controller);
+        return controller;
+    }
+
+    /// <summary>Opens and shows the connection in <paramref name="window"/>, then lets the shells align their tabs (<see cref="Pump"/>).</summary>
+    public async Task<ConnectionScope> OpenInAsync(ShellWindow window, ConnectionProfile profile)
+    {
+        Secrets.SetPassword(profile.Id, "pw");
+        var scope = window.Show(profile);
+        if (ConnectionHub.NeedsConnect(scope))
+        {
+            await scope.Active.ConnectAsync(profile, CancellationToken.None);
+        }
+
+        Assert.True(scope.Active.IsConnected, scope.Active.Error?.Message);
+        Pump();
+        return scope;
+    }
+
     /// <summary>Opens and shows the connection, then lets the shell align its tabs with the workspaces (<see cref="Pump"/>).</summary>
     public async Task<ConnectionScope> OpenAsync(ConnectionProfile profile)
     {
@@ -450,6 +482,11 @@ internal sealed class TestApp : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        foreach (var window in _otherWindows)
+        {
+            window.Dispose();
+        }
+
         Controller.Dispose();
         await _services.DisposeAsync();
         _folder.Dispose(); // retries: a reconnect may still write recent.json in the background
