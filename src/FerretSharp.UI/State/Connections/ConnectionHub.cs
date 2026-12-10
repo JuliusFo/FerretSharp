@@ -149,9 +149,15 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     public IReadOnlyList<ShellWindow> Windows => [MainWindow, .. _windows];
 
     /// <summary>A new window without a connection (WP-112); the host opens its native window for it.</summary>
-    public ShellWindow OpenWindow()
+    /// <param name="id">The id of a window remembered from before, opened again (<see cref="RememberedWindowOf"/>).</param>
+    public ShellWindow OpenWindow(Guid? id = null)
     {
-        var window = new ShellWindow(this, isMain: false);
+        if (id is { } known && _windows.FirstOrDefault(w => w.Id == known) is { } open)
+        {
+            return open;
+        }
+
+        var window = new ShellWindow(this, isMain: false, id);
         _windows = [.. _windows, window];
         Changed?.Invoke();
         return window;
@@ -294,6 +300,12 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     internal DateTimeOffset Now => _time.GetUtcNow();
 
     internal void RaiseChanged() => Changed?.Invoke();
+
+    /// <summary>
+    /// The id of the window other than the main one that the connection was in last (WP-112, the host's
+    /// <see cref="Core.Workspaces.WindowLayout"/>); null if it was in the main window or none.
+    /// </summary>
+    public Func<Guid, Guid?> RememberedWindowOf { get; set; } = _ => null;
 
     /// <summary>Brings the window to the front (the host does it): "Switch to window ‹title›", a connection shown there.</summary>
     public void RequestFocus(ShellWindow window) => FocusRequested?.Invoke(window);

@@ -12,13 +12,16 @@ public sealed class ShellWindow
 {
     private readonly ConnectionHub _hub;
 
-    internal ShellWindow(ConnectionHub hub, bool isMain)
+    /// <param name="id">The id of a window remembered from before (<see cref="Core.Workspaces.WindowLayout"/>); null for a new one.</param>
+    internal ShellWindow(ConnectionHub hub, bool isMain, Guid? id = null)
     {
         _hub = hub;
         IsMain = isMain;
+        Id = id ?? Guid.NewGuid();
     }
 
-    public Guid Id { get; } = Guid.NewGuid();
+    /// <summary>The window's id, also across restarts: a window opened again for its connections keeps it.</summary>
+    public Guid Id { get; }
 
     /// <summary>The controller of the shell shown in this window; null until its shell started, and after it ended.</summary>
     public ShellController? Controller { get; internal set; }
@@ -95,17 +98,26 @@ public sealed class ShellWindow
         return true;
     }
 
-    /// <summary>A connection to connect once this window's shell has started ("Open in new window" of one not open).</summary>
-    private ConnectionProfile? _connectWhenShown;
+    /// <summary>
+    /// Connections to connect once this window's shell has started ("Open in new window" of one not open, a window opened
+    /// again for its connections – a second may come before the shell is there).
+    /// </summary>
+    private readonly List<ConnectionProfile> _connectWhenShown = [];
 
-    internal void ConnectWhenShown(ConnectionProfile profile) => _connectWhenShown = profile;
-
-    /// <summary>The connection to connect now that the shell has started, once; null if none.</summary>
-    internal ConnectionProfile? TakeConnectWhenShown()
+    internal void ConnectWhenShown(ConnectionProfile profile)
     {
-        var profile = _connectWhenShown;
-        _connectWhenShown = null;
-        return profile;
+        if (!_connectWhenShown.Any(p => p.Id == profile.Id))
+        {
+            _connectWhenShown.Add(profile);
+        }
+    }
+
+    /// <summary>The connections to connect now that the shell has started, once.</summary>
+    internal IReadOnlyList<ConnectionProfile> TakeConnectWhenShown()
+    {
+        var profiles = _connectWhenShown.ToList();
+        _connectWhenShown.Clear();
+        return profiles;
     }
 
     internal void ShowOwn(ConnectionScope scope)

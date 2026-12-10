@@ -227,6 +227,7 @@ public partial class App : Application
         builder.Services.AddSingleton<IAppUpdater>(services => new VelopackUpdater(args, services.GetRequiredService<IDialogService>()));
         builder.Services.AddSingleton<UpdateState>();
         builder.Services.AddSingleton<WindowHost>(); // the native windows, one per window of the hub (WP-112)
+        builder.Services.AddSingleton(new FerretSharp.Core.Workspaces.WindowLayout(paths.WindowsFile));
         builder.Services.AddSingleton<WebViewCrashGuard>();
         builder.Services.AddSingleton(sp => new UiStallMonitor(
             Dispatcher, sp.GetRequiredService<ILogger<UiStallMonitor>>(), paths.LogsDirectory, sp.GetRequiredService<AppSettingsService>()));
@@ -252,6 +253,7 @@ public partial class App : Application
         _host.Services.GetRequiredService<UiHangWatch>().Start();
 
         _host.Services.GetRequiredService<WebViewCrashGuard>().StartAgain = StartAgain;
+        await _host.Services.GetRequiredService<FerretSharp.Core.Workspaces.WindowLayout>().LoadAsync(CancellationToken.None);
         var window = _host.Services.GetRequiredService<WindowHost>().OpenMain();
         MainWindow = window;
         window.Show();

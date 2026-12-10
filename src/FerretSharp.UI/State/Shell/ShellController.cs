@@ -152,6 +152,7 @@ public sealed class ShellController : IDisposable
         _window.Controller = this;
         _state.OtherWindowOf = id => _hub.WindowOf(id) is { } owner && owner != _window ? owner.Controller?.State : null;
         _state.Focus = () => _hub.RequestFocus(_window);
+        _state.ConnectInRememberedWindow = ConnectInRememberedWindow;
 
         // Exiting is the main window's business (WP-112): its lifecycle asks about the workspaces of every window.
         if (_exitGuard is { } guard && _window.IsMain)
@@ -196,7 +197,7 @@ public sealed class ShellController : IDisposable
         OnHubChanged();
 
         // "Open in new window" of a connection that was not open (WP-112): it connects here, with this window's dialogs.
-        if (_window.TakeConnectWhenShown() is { } profile)
+        foreach (var profile in _window.TakeConnectWhenShown())
         {
             _state.Connect(profile);
         }
@@ -213,6 +214,29 @@ public sealed class ShellController : IDisposable
     }
 
     /// <summary>Raised by <see cref="ShellState.Connect"/> from anywhere; the lifecycle asks about open changes first.</summary>
+    /// <summary>
+    /// WP-112, decision of the user 2026-12-10: only the main window starts; connecting there a connection that was last in
+    /// another window opens that window again at its place, and a second connection of it joins it. Connecting in another
+    /// window connects there.
+    /// </summary>
+    private bool ConnectInRememberedWindow(ConnectionProfile profile)
+    {
+        if (!_window.IsMain || _hub.Find(profile.Id) is not null || _hub.RememberedWindowOf(profile.Id) is not { } id)
+        {
+            return false;
+        }
+
+        if (_hub.Windows.FirstOrDefault(w => w.Id == id) is { Controller: { } shell } open)
+        {
+            shell.State.Connect(profile);
+            _hub.RequestFocus(open);
+            return true;
+        }
+
+        _hub.OpenWindow(id).ConnectWhenShown(profile); // the host opens it at its place, its shell connects
+        return true;
+    }
+
     private void OnConnectRequested(ConnectionProfile profile) => _host.Run(() => Lifecycle.ConnectAsync(profile));
 
     /// <summary>Open connections take what applies at once from their saved profile (review of WP-66).</summary>

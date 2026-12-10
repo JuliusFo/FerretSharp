@@ -245,6 +245,12 @@ public sealed partial class ShellState
     /// </summary>
     internal Func<Guid, ShellState?> OtherWindowOf { get; set; } = _ => null;
 
+    /// <summary>
+    /// Connects the connection in the window it was in last, opened again if need be (WP-112); false if it connects here.
+    /// Set by the controller.
+    /// </summary>
+    internal Func<ConnectionProfile, bool> ConnectInRememberedWindow { get; set; } = _ => false;
+
     /// <summary>Brings this state's window to the front (the host does it); set by the shell's controller.</summary>
     internal Action? Focus { get; set; }
 
@@ -258,6 +264,11 @@ public sealed partial class ShellState
         {
             other.Connect(profile);
             other.Focus?.Invoke();
+            return;
+        }
+
+        if (ConnectInRememberedWindow(profile))
+        {
             return;
         }
 

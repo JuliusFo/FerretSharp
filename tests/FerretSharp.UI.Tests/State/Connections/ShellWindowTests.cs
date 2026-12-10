@@ -193,5 +193,44 @@ public sealed class ShellWindowTests : IAsyncDisposable
         Assert.Single(QuickPaletteSearch.WindowCommands("versch", _app.Window, windows), c => c.Move);
     }
 
+    /// <summary>Decision of the user 2026-12-10: only the main window starts; the window comes back with its connection.</summary>
+    [Fact]
+    public async Task Connecting_in_the_main_window_a_connection_last_in_a_closed_window_opens_that_window_again()
+    {
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var prod = TestApp.Profile("Prod");
+        var remembered = Guid.NewGuid();
+        _app.Hub.RememberedWindowOf = id => id == prod.Id ? remembered : null;
+
+        _app.Shell.Connect(prod);
+        _app.Pump();
+
+        var reopened = Assert.Single(_app.Hub.Windows, w => !w.IsMain);
+        Assert.Equal(remembered, reopened.Id);
+        Assert.Null(_app.Hub.Find(prod.Id)); // its own shell connects it, with its dialogs, once it has started
+        Assert.Equal([prod], reopened.TakeConnectWhenShown());
+    }
+
+    [Fact]
+    public async Task A_second_connection_of_a_remembered_window_joins_it_while_a_connection_from_another_window_stays_there()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Prod"));
+        var test = TestApp.Profile("Test");
+        var abnahme = TestApp.Profile("Abnahme");
+        _app.Secrets.SetPassword(test.Id, "pw");
+        _app.Secrets.SetPassword(abnahme.Id, "pw");
+        _app.Hub.RememberedWindowOf = _ => other.Window.Id;
+
+        _app.Shell.Connect(test);
+        await Wait.UntilAsync(() => { _app.Pump(); return _app.Hub.Find(test.Id) is { Active.IsConnected: true }; }, "Test connected");
+        other.State.Connect(abnahme);
+        await Wait.UntilAsync(() => { _app.Pump(); return _app.Hub.Find(abnahme.Id) is { Active.IsConnected: true }; }, "Abnahme connected");
+
+        Assert.Same(other.Window, _app.Hub.WindowOf(_app.Hub.Find(test.Id)!));
+        Assert.Same(other.Window, _app.Hub.WindowOf(_app.Hub.Find(abnahme.Id)!));
+        Assert.Empty(_app.Window.Open);
+    }
+
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 }
