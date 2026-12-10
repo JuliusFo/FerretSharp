@@ -83,7 +83,7 @@ src/FerretSharp.App/        net10.0-windows – schlanker WPF-Host (Generic Host
 tests/                      Core.Tests, UI.Tests (ohne DB), Integration.Tests (Testcontainers), js/ (node:test), Stand-ins
                             FakeModelHost, FakeEfApp, FakeEfModel; Shared/
 samples/                    Beispielmodell (DbContext + Entities) zur Beispiel-DB
-pages/                      Weiterleitungsseite für Links auf GitHub Pages (ADR 0026)
+pages/                      GitHub Pages: Landingpage Englisch/Deutsch und Weiterleitungsseite für Links (ADR 0026)
 tools/                      icon/ (Icon generiert, nicht von Hand), sample-db/, coverage/, e2e/ (Testinstanz, echte Klicks), linux/
 ```
 
