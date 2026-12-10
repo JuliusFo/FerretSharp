@@ -1,4 +1,4 @@
-# WP-115 Satellit-Fenster für einen Tab
+# WP-115 Satellit-Fenster für einen Tab → Release 3.78.0
 
 Branch `wp/115-satellite-window` (von `main` nach WP-112), 2026-12-10. ADR 0066.
 
