@@ -7,17 +7,26 @@
 //   node tools/e2e/cdp.mjs <port> screenshot <out.png> [x y w h]  Page.captureScreenshot from the surface (also when the
 //                                                                 window is covered), optional clip in CSS pixels
 //
+//   node tools/e2e/cdp.mjs <port> list                           the app pages (one per window, WP-112): id and URL
+//
+// With several windows each has its own page at the same URL: set CDP_TARGET to the id (or its start) from `list`.
 // Expressions and calls come from files: PowerShell 5.1 drops quotes in arguments.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const [port, command, file, ...rest] = process.argv.slice(2);
+if (port && command === 'list') {
+  const all = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+  console.log(JSON.stringify(all.filter(t => t.type === 'page' && t.url === 'https://0.0.0.1/').map(t => t.id)));
+  process.exit(0);
+}
 if (!port || !command || !file) {
   console.error('usage: node cdp.mjs <port> eval <file.js> | calls <file.json> [out.png] | screenshot <out.png> [x y w h]');
   process.exit(2);
 }
 
 const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-const page = targets.find(t => t.type === 'page' && t.url === 'https://0.0.0.1/');
+const wanted = process.env.CDP_TARGET;
+const page = targets.find(t => t.type === 'page' && t.url === 'https://0.0.0.1/' && (!wanted || t.id.startsWith(wanted)));
 if (!page) throw new Error(`No FerretSharp page on port ${port}.`);
 
 const ws = new WebSocket(page.webSocketDebuggerUrl);
