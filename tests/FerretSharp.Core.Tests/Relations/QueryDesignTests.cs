@@ -93,7 +93,7 @@ public class QueryDesignTests
             .Update([], n => n with
             {
                 Columns = [new QueryColumn("NR"), new QueryColumn("ALT")],
-                Filters = [new QueryFilter(FilterCondition.Of("WEG", FilterOperator.Equals, "1"))],
+                Filters = [new QueryFilter(FilterCondition.Of("WEG", FilterOperator.Equals, "1")), new QueryFilter(FilterCondition.Of("", FilterOperator.Equals, "1"))],
             })
             .Add([], Down(PositionAuftrag))
             .Update([Down(PositionAuftrag)], n => n with { Sorts = [new SortSpec("ALT", false), new SortSpec("POS_NR", true)] });
@@ -105,7 +105,7 @@ public class QueryDesignTests
         var checkedBoth = design.WithColumnsOf(t => t == Auftrag ? auftrag : position);
 
         Assert.Equal(["NR"], known.Nodes[0].State.Columns.Select(c => c.Column));
-        Assert.Empty(known.Nodes[0].State.Filters);
+        Assert.Equal([""], known.Nodes[0].State.Filters.Select(f => f.Condition.Column)); // no column (file edited by hand): stays, the panel names the error
         Assert.Equal(2, known.Nodes[1].State.Sorts.Count); // details not known yet: untouched
         Assert.Equal([new SortSpec("POS_NR", true)], checkedBoth.Nodes[1].State.Sorts);
         Assert.Same(checkedBoth.Nodes[0], checkedBoth.Nodes[1].From);

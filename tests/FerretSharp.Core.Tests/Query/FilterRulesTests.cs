@@ -5,6 +5,22 @@ namespace FerretSharp.Core.Tests.Query;
 
 public class FilterRulesTests
 {
+    /// <summary>
+    /// The filter bar's select shows what the row holds: its own operator stays in the list even where the column's type
+    /// does not take it – a row repaired from a workspace edited by hand comes as "=" on a CLOB (code review WP-113).
+    /// </summary>
+    [Fact]
+    public void The_offered_operators_keep_the_rows_own()
+    {
+        Assert.Equal(
+            [FilterOperator.Contains, FilterOperator.StartsWith, FilterOperator.EndsWith, FilterOperator.IsNull, FilterOperator.IsNotNull, FilterOperator.Equals],
+            FilterRules.Offered(ColumnCategory.Clob, members: false, FilterOperator.Equals));
+        Assert.Equal(FilterRules.OperatorsFor(ColumnCategory.Clob), FilterRules.Offered(ColumnCategory.Clob, members: false, current: null));
+        Assert.Equal(
+            [FilterOperator.Equals, FilterOperator.NotEquals, FilterOperator.In, FilterOperator.IsNull, FilterOperator.IsNotNull, FilterOperator.Gt],
+            FilterRules.Offered(ColumnCategory.Number, members: true, FilterOperator.Gt)); // an enum column: members only, plus the row's
+    }
+
     [Theory]
     [InlineData("1234.5", 1234.5)]
     [InlineData("1234,5", 1234.5)]

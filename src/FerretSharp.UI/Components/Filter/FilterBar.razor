@@ -398,29 +398,8 @@
     }
 
     /// <summary>Operators of an enum or bool column: equality, "in" and the NULL checks (as far as the type allows them).</summary>
-    private static readonly FilterOperator[] MemberOperators =
-        [FilterOperator.Equals, FilterOperator.NotEquals, FilterOperator.In, FilterOperator.IsNull, FilterOperator.IsNotNull];
-
-    /// <summary>
-    /// Operators offered for a column; for members only those of <see cref="MemberOperators"/>. An operator the row
-    /// already has (from before the model was loaded) stays in the list, so the select shows it.
-    /// </summary>
-    private static IReadOnlyList<FilterOperator> Operators(ColumnCategory category, ValueTable? values, FilterOperator? current)
-    {
-        var all = FilterRules.OperatorsFor(category);
-        if (values is null)
-        {
-            return all;
-        }
-
-        var members = MemberOperators.Where(all.Contains).ToList();
-        if (current is { } op && all.Contains(op) && !members.Contains(op))
-        {
-            members.Add(op);
-        }
-
-        return members;
-    }
+    private static IReadOnlyList<FilterOperator> Operators(ColumnCategory category, ValueTable? values, FilterOperator? current) =>
+        FilterRules.Offered(category, members: values is not null, current);
 
     private ValueTable? ValuesOf(string column)
     {

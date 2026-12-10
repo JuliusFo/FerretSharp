@@ -66,6 +66,10 @@
     <value>“{0}” is not a hex value (e.g. CAFE01).</value>
     <comment>{0} = the value as typed</comment>
   </data>
+  <data name="FilterColumnMissing" xml:space="preserve">
+    <value>No column chosen.</value>
+    <comment>A filter row without column, e.g. from a workspace file edited by hand</comment>
+  </data>
   <data name="ColumnDoesNotExist" xml:space="preserve">
     <value>Column {0} does not exist.</value>
     <comment>{0} = column name</comment>

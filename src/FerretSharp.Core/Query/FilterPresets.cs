@@ -82,7 +82,7 @@ public static class FilterPresets
                 continue;
             }
 
-            if (!missing.Contains(filter.Column))
+            if (filter.Column.Length > 0 && !missing.Contains(filter.Column))
             {
                 missing.Add(filter.Column);
             }
@@ -124,8 +124,8 @@ public sealed class FilterPresetStore(string filePath) : UserListFile<FilterPres
             .Where(p => p is { Name: not null, Table: not null })
             .Select(p => p! with
             {
-                Filters = (p.Filters ?? []).Where(f => f?.Column is not null).Select(f => f! with { Values = f.Values ?? [] }).ToList(),
-                Sorts = (p.Sorts ?? []).Where(s => s?.Column is not null).Select(s => s!).ToList(),
+                Filters = FilterCondition.FromFile(p.Filters),
+                Sorts = SortSpec.FromFile(p.Sorts),
             })
             .ToList(),
     };

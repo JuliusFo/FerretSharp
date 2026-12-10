@@ -58,6 +58,7 @@ public class TableLinkTests
             FilterCondition.Of("ERLEDIGT", FilterOperator.IsNull),
             FilterCondition.Of("ERSTELLT", FilterOperator.Between, "1.10.2026", "31.10.2026"),
             FilterCondition.Of("PRIO", FilterOperator.Equals, "1") with { Enabled = false },
+            FilterCondition.Of("", FilterOperator.Equals, "1"), // no column (file edited by hand): the reader would refuse the whole link
         ], [new SortSpec("ERSTELLT", true), new SortSpec("AUFTRAG_ID", false)], TabMode.Constraints);
 
         var uri = link.ToUri();
@@ -68,7 +69,7 @@ public class TableLinkTests
         Assert.Equal("ERP Test", read.Connection);
         Assert.True(read.Address!.SameAs(ErpTest.Address));
         Assert.Equal(("ERP", "AUFTRAG"), (read.Owner, read.Table));
-        Assert.Equal(4, read.Filters.Count); // the disabled row filters nothing and is left out
+        Assert.Equal(4, read.Filters.Count); // the disabled row filters nothing and is left out, the one without column too
         for (var i = 0; i < 4; i++)
         {
             Assert.Equal(link.Filters[i] with { Values = read.Filters[i].Values }, read.Filters[i]);

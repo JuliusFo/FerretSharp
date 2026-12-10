@@ -121,16 +121,20 @@ public sealed class LinqFilterTests
             FilterCondition.Of("KUNDENART", FilterOperator.Contains, "2"),
             FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "4711"),
             FilterCondition.Of("NAME", FilterOperator.Equals, "aus") with { Enabled = false },
+            new FilterCondition("KUNDE_ID", FilterOperator.Equals, []), // a workspace edited by hand (code review WP-113)
+            new FilterCondition("UMSATZ", FilterOperator.Between, ["1"]),
         ]);
 
         Assert.Equal(
             "// Nicht übernommen: LEGACY_CODE = X1: keine Property\r\n" +
             "// Nicht übernommen: STATUS = WEG: 'WEG' ist kein Wert von KundeStatus\r\n" +
             "// Nicht übernommen: KUNDENART enthält 2: „enthält“ nur für string-Properties (Kundenart)\r\n" +
+            "// Nicht übernommen: KUNDE_ID =: Wert fehlt.\r\n" +
+            "// Nicht übernommen: UMSATZ zwischen 1: Zwei Werte nötig (von … bis).\r\n" +
             ".Where(x => x.KundeId == 4711)",
             result.Text);
         Assert.Equal(1, result.Rows);
-        Assert.Equal(3, result.Warnings.Count);
+        Assert.Equal(5, result.Warnings.Count);
     }
 
     [Fact]

@@ -83,6 +83,23 @@ public class QueryDesignEditorTests
         Assert.Equal("value", editor.DefaultParameter("CLASS")); // a keyword is no name
     }
 
+    /// <summary>
+    /// Code review WP-113: a condition without column (a file edited by hand) is not on a "missing" column – the panel shows
+    /// it, so removing it there removes it, instead of the editor keeping it as one the table might get back.
+    /// </summary>
+    [Fact]
+    public void A_condition_without_column_goes_when_the_panel_removes_it()
+    {
+        var (_, editor) = Open();
+        LoadAll(editor);
+        editor.SetFilters(editor.Design!.Nodes[0], [new QueryFilter(FilterCondition.Of("", FilterOperator.Equals, "1"))]);
+        Assert.Equal("", Assert.Single(editor.Design!.Nodes[0].State.Filters).Condition.Column);
+
+        editor.SetFilters(editor.Design!.Nodes[0], []);
+
+        Assert.Empty(editor.Design!.Nodes[0].State.Filters);
+    }
+
     [Fact]
     public void The_sql_waits_for_the_columns_of_every_table_a_column_and_valid_conditions()
     {

@@ -54,8 +54,10 @@ public sealed record QueryDesignState(IReadOnlyList<QueryNodeState> Nodes)
         {
             Path = (n.Path ?? []).OfType<QueryStep>().Where(s => s.Relation is not null).ToList(),
             Columns = (n.Columns ?? []).OfType<QueryColumn>().Where(c => c.Column is not null).ToList(),
-            Filters = (n.Filters ?? []).OfType<QueryFilter>().Where(f => f.Condition is not null).ToList(),
-            Sorts = (n.Sorts ?? []).OfType<SortSpec>().ToList(),
+            Filters = (n.Filters ?? []).OfType<QueryFilter>()
+                .Select(f => FilterCondition.FromFile([f.Condition]) is [var condition] ? f with { Condition = condition } : null)
+                .OfType<QueryFilter>().ToList(),
+            Sorts = SortSpec.FromFile(n.Sorts),
         }).ToList();
         if (!nodes.Any(n => n.Path.Count == 0))
         {
@@ -174,7 +176,7 @@ public sealed class QueryDesign
             var state = node.State with
             {
                 Columns = [.. node.State.Columns.Where(c => Has(c.Column))],
-                Filters = [.. node.State.Filters.Where(f => Has(f.Condition.Column))],
+                Filters = [.. node.State.Filters.Where(f => f.Condition.Column.Length == 0 || Has(f.Condition.Column))], // no column: the panel names the error
                 Sorts = [.. node.State.Sorts.Where(s => Has(s.Column))],
             };
             if (gone.Count > 0)

@@ -1,5 +1,6 @@
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Relations;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
 
@@ -280,6 +281,66 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.Equal("", workspace.Notes);
         Assert.Equal((0, 0, 0, 0, 0, ""), (tab.FilterRows.Count, tab.AppliedFilters.Count, tab.Sorts.Count, tab.PinnedColumns.Count, tab.Sql!.Variables.Count, tab.Sql.Text));
         Assert.Equal([new ResultColumnPin("ID", 1)], tab.ResultPins); // WP-73: what cannot be a pin is left out
+    }
+
+    /// <summary>
+    /// Code review WP-113: a condition edited by hand into nonsense threw – the query indexed <c>Values[0]</c>, a linked tab's
+    /// comparison of rows ran into null. Wherever a workspace keeps conditions, no row is lost: a missing column or value
+    /// becomes empty (the filter bar names the error), an operator or group kind FerretSharp does not know becomes a known
+    /// one and comes disabled. A sort entry without column is left out (a link from the tab threw on it).
+    /// </summary>
+    [Fact]
+    public async Task Conditions_broken_by_hand_are_repaired_and_unknown_meanings_come_disabled()
+    {
+        const string broken = """
+            [ null, { "column": null, "op": "equals", "values": [ "1" ] }, { "column": "A", "op": 99, "values": [ "1" ] },
+              { "column": "B", "op": "equals", "values": [ "1" ], "group": { "id": 1, "kind": 7 } },
+              { "column": "C", "op": "equals", "values": null }, { "column": "D", "op": "between", "values": [ "1", null ], "enabled": false } ]
+            """;
+        const string sorts = """[ null, { "column": null, "descending": false }, { "column": "", "descending": false }, { "column": "C", "descending": true } ]""";
+        Directory.CreateDirectory(_directory);
+        var id = Guid.NewGuid();
+        await File.WriteAllTextAsync(Path.Combine(_directory, id + ".json"), $$"""
+            { "version": 1, "workspace": { "id": "{{id}}", "connectionId": "{{_connectionId}}", "name": "Hand",
+              "dataDiff": { "scn": 5, "startedAt": "2026-12-09T10:00:00Z", "entries": [ { "table": { "owner": "APP", "name": "B" }, "filters": {{broken}} } ] },
+              "tabs": [
+              { "table": { "owner": "APP", "name": "B" }, "mode": "data", "filterRows": {{broken}}, "appliedFilters": {{broken}}, "sorts": {{sorts}},
+                "link": { "sourceTab": 1, "foreignKey": null, "direction": "outgoing", "filters": {{broken}} },
+                "detail": { "foreignKey": { "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" },
+                  "direction": "incoming", "sorts": {{sorts}}, "filters": {{broken}} },
+                "design": { "nodes": [ { "path": [], "sorts": {{sorts}},
+                  "filters": [ { "condition": { "column": null, "op": "equals", "values": [] } }, { "condition": { "column": "C", "op": 99, "values": null } } ] } ] } } ] } }
+            """, Ct);
+
+        var workspace = Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces);
+
+        var tab = Assert.Single(workspace.Tabs);
+        IReadOnlyList<FilterCondition>[] lists = [tab.FilterRows, tab.AppliedFilters, tab.Link!.Filters, tab.Detail!.Filters, Assert.Single(workspace.DataDiff!.Entries).Filters];
+        foreach (var conditions in lists)
+        {
+            Assert.Equal(["", "A", "B", "C", "D"], conditions.Select(c => c.Column));
+            Assert.True(conditions[0].Enabled); // no column: the bar names the error, the user picks one
+            Assert.Equal(["1"], conditions[0].Values);
+            Assert.Equal(conditions[1] with { Op = FilterOperator.Equals, Enabled = false }, conditions[1]); // operator 99
+            Assert.Equal(new FilterGroup(1, FilterGroupKind.Any, Enabled: false), conditions[2].Group); // group kind 7
+            Assert.True(conditions[2].Enabled);
+            Assert.Empty(conditions[3].Values);
+            Assert.Equal(["1", ""], conditions[4].Values);
+            Assert.True(FilterCondition.Same(conditions, conditions)); // the linked tab's comparison threw
+        }
+
+        Assert.Equal([new SortSpec("C", true)], tab.Sorts);
+        Assert.Equal([new SortSpec("C", true)], tab.Detail.Sorts);
+        var columns = new[] { "C", "D" }.Select(n => new ColumnInfo(n, "NUMBER", null, false, 10, 0, true, false, null, 1)).ToList();
+        var table = new TableDetails(new TableSummary("APP", "B", TableKind.Table), columns, [], [], IsIndexOrganized: false);
+        var errors = QueryBuilder.Validate(table, tab.AppliedFilters);
+        Assert.Equal([0, 3], errors.Keys); // errors for the enabled rows, no exception
+        Assert.Equal(QueryText.FilterColumnMissing, errors[0]);
+        var node = Assert.Single(tab.Design!.Nodes);
+        Assert.Equal([new SortSpec("C", true)], node.Sorts);
+        Assert.Equal(["", "C"], node.Filters.Select(f => f.Condition.Column));
+        Assert.False(node.Filters[1].Condition.Enabled);
+        Assert.Empty(node.Filters[1].Condition.Values);
     }
 
     /// <summary>WP-62: a record diagram saved before the levels goes one level, as it did; a depth set by hand stays in range.</summary>

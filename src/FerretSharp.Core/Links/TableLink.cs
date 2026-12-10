@@ -65,7 +65,7 @@ public sealed record TableLink(
     /// and "Synonyms" (WP-68) and "Grants" (WP-71), unknown to versions before them.
     /// </summary>
     public static TableLink For(ConnectionProfile profile, TableRef table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, TabMode mode) =>
-        new(profile.Name, profile.Address, table.Owner, table.Name, FilterGroups.Normalize(FilterGroups.Active(filters).ToList()), sorts,
+        new(profile.Name, profile.Address, table.Owner, table.Name, FilterGroups.Normalize(FilterGroups.Active(filters).Where(f => f.Column.Length > 0).ToList()), sorts,
             mode is TabMode.Data or TabMode.Usage or TabMode.Relations or TabMode.Synonyms or TabMode.Grants ? null : mode);
 
     /// <summary>
