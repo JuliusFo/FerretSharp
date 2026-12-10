@@ -197,6 +197,125 @@ public sealed class ShellWindowTests : IAsyncDisposable
         Assert.Contains("Test", _app.Shell.Notice?.Text);
     }
 
+    /// <summary>Review WP-112, decision of the user 2026-12-10: closing a window moves its connections – refused like a move.</summary>
+    [Fact]
+    public async Task A_window_with_work_running_on_a_connection_does_not_close()
+    {
+        var other = _app.OpenWindow();
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        using var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
+
+        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.Contains("Test", other.State.Notice?.Text);
+    }
+
+    /// <summary>Review WP-112: values typed into a form of the closing window become pending changes, or it stays open.</summary>
+    [Fact]
+    public async Task Closing_a_window_takes_the_values_typed_into_its_forms_first()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        var asked = 0;
+        other.State.BeforeWrite += _ => { asked++; return null; };
+
+        Assert.False(other.Lifecycle.CloseRefused());
+        Assert.Equal(1, asked);
+
+        other.State.BeforeWrite += _ => "Kein gültiges Datum.";
+        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.Equal("Kein gültiges Datum.", other.State.Notice?.Text);
+    }
+
+    /// <summary>Review WP-112: the menu "Move to window B" was left open while B closed.</summary>
+    [Fact]
+    public async Task A_connection_does_not_move_into_a_window_that_has_closed()
+    {
+        var other = _app.OpenWindow();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.Hub.CloseWindow(other.Window);
+        ShellWindow? focused = null;
+        _app.Hub.FocusRequested += window => focused = window;
+
+        _app.Lifecycle.MoveToWindow(test, other.Window);
+
+        Assert.Same(_app.Window, _app.Hub.WindowOf(test));
+        Assert.Same(test, _app.Window.Current);
+        Assert.Null(focused);
+    }
+
+    /// <summary>Review WP-112: a connection given back in the background ends its LINQ host after a while, like any hidden one.</summary>
+    [Fact]
+    public async Task A_connection_given_back_by_a_closed_window_counts_as_hidden_in_the_main_window()
+    {
+        var other = _app.OpenWindow();
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        Assert.Null(test.HiddenSince);
+
+        _app.Hub.CloseWindow(other.Window);
+
+        Assert.NotNull(test.HiddenSince);
+        Assert.Null(dev.HiddenSince);
+    }
+
+    /// <summary>Review WP-112: a workspace closed just before its jump would make Idle the window's current connection.</summary>
+    [Fact]
+    public async Task Showing_a_connection_that_has_closed_changes_nothing()
+    {
+        var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        await _app.Hub.CloseAsync(test);
+        _app.Pump();
+
+        _app.Window.Show(test);
+        _app.Window.Show(_app.Hub.Idle);
+
+        Assert.Same(dev, _app.Window.Current);
+    }
+
+    /// <summary>Review WP-112: the jump from another window shows the connection in its window's explorer, not on its connections page.</summary>
+    [Fact]
+    public async Task Jumping_to_a_connection_of_another_window_shows_its_explorer_there()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        other.State.ShowConnections();
+
+        _app.Window.Show(test);
+
+        Assert.Equal(ShellPage.Explorer, other.State.Page);
+    }
+
+    /// <summary>Review WP-112: pending changes in another window count for the exit question of the main window.</summary>
+    [Fact]
+    public async Task Pending_changes_in_another_window_hold_the_exit()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        Assert.True(_app.Lifecycle.CanExit);
+
+        _app.AddPendingWork(test);
+
+        Assert.False(_app.Lifecycle.CanExit);
+    }
+
+    /// <summary>Review WP-112: moving from a third window takes the typed values of the connection's own window.</summary>
+    [Fact]
+    public async Task Moving_from_a_third_window_asks_the_forms_of_the_connections_window()
+    {
+        var other = _app.OpenWindow();
+        var third = _app.OpenWindow();
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        other.State.BeforeWrite += _ => "Kein gültiges Datum.";
+
+        third.Lifecycle.MoveToWindow(test, third.Window);
+
+        Assert.Same(other.Window, _app.Hub.WindowOf(test));
+        Assert.Equal("Kein gültiges Datum.", third.State.Notice?.Text);
+    }
+
     [Fact]
     public async Task The_palette_offers_to_switch_to_every_other_window_and_to_move_only_a_connected_connection()
     {

@@ -187,6 +187,11 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
             MainWindow.Show(moved[0]);
         }
 
+        foreach (var scope in moved.Where(s => s != MainWindow.Current))
+        {
+            scope.HiddenSince ??= Now; // in the background now: its LINQ host ends after a while (review WP-112)
+        }
+
         Changed?.Invoke();
     }
 
@@ -194,12 +199,13 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     /// Moves an open connection with its workspaces, tabs and transactions to another window (WP-112): nothing connects
     /// anew. The window it leaves shows the connection it showed before, or another of its own.
     /// </summary>
-    public void Move(ConnectionScope scope, ShellWindow target)
+    /// <returns>False if nothing moved: already there, not open, or the window has closed meanwhile (a menu left open).</returns>
+    public bool Move(ConnectionScope scope, ShellWindow target)
     {
         var source = WindowOf(scope);
-        if (source == target || !Open.Contains(scope))
+        if (source == target || !Open.Contains(scope) || !IsOpen(target))
         {
-            return;
+            return false; // into a closed window the connection would be in none (review WP-112)
         }
 
         source.Leave(scope);
@@ -214,7 +220,11 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
 
         target.ShowOwn(scope);
         Changed?.Invoke();
+        return true;
     }
+
+    /// <summary>Whether the window is open: the main window always, another until it has closed.</summary>
+    public bool IsOpen(ShellWindow window) => window.IsMain || _windows.Contains(window);
 
     /// <summary>The window an open connection belongs to (the main window for one not open, and for <see cref="Idle"/>).</summary>
     public ShellWindow WindowOf(ConnectionScope scope) => _owners.GetValueOrDefault(scope) ?? MainWindow;
@@ -311,7 +321,13 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     public ShellWindow? LastFocused { get; set; }
 
     /// <summary>Brings the window to the front (the host does it): "Switch to window ‹title›", a connection shown there.</summary>
-    public void RequestFocus(ShellWindow window) => FocusRequested?.Invoke(window);
+    public void RequestFocus(ShellWindow window)
+    {
+        if (IsOpen(window))
+        {
+            FocusRequested?.Invoke(window);
+        }
+    }
 
     /// <summary>Not connected yet, or the last attempt failed: the caller of <see cref="ShellWindow.Show(ConnectionProfile)"/> connects it.</summary>
     public static bool NeedsConnect(ConnectionScope scope) => scope.Active.Status is ConnectionStatus.Failed or ConnectionStatus.Disconnected;

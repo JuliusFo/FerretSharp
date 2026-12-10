@@ -68,10 +68,16 @@ public sealed class ShellWindow
     /// </summary>
     public void Show(ConnectionScope scope)
     {
+        if (!_hub.Open.Contains(scope))
+        {
+            return; // closed meanwhile (or Idle): shown it would be this window's current connection (review WP-112)
+        }
+
         var owner = _hub.WindowOf(scope);
         if (owner != this)
         {
             owner.ShowOwn(scope);
+            owner.Controller?.State.ShowExplorer(); // there, not here: that window may be on its connections page
             _hub.RequestFocus(owner);
             return;
         }
@@ -82,6 +88,11 @@ public sealed class ShellWindow
     /// <summary>Shows a workspace, switching to its connection first if needed (changes panel, a lock holder of ours).</summary>
     public void ShowWorkspace(ConnectionScope scope, Guid workspaceId)
     {
+        if (!_hub.Open.Contains(scope))
+        {
+            return;
+        }
+
         Show(scope);
         scope.Workspaces.Activate(workspaceId);
     }

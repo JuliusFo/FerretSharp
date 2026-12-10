@@ -48,6 +48,24 @@ public sealed class AgentWindowTests : IAsyncDisposable
         return await _app.OpenAsync(profile);
     }
 
+    /// <summary>WP-112 (review): a request for a connection of another window is carried out there, by that window's shell.</summary>
+    [Fact]
+    public async Task A_request_for_a_connection_of_another_window_is_carried_out_there()
+    {
+        var other = _app.OpenWindow();
+        await OpenAsync("ERP Dev", ConnectionKind.Dev);
+        var profile = TestApp.Profile("ERP Test", ConnectionKind.Test) with { AgentAccess = AgentAccess.Schema, AgentUi = true };
+        await _app.Connections.SaveAsync(profile, null, Ct);
+        var test = await _app.OpenInAsync(other.Window, profile);
+        var request = new AgentUiRequest(new AgentSqlRequest(test.Id, "SELECT 1 FROM dual"));
+
+        _app.Controller.HandleAgentRequest(request);
+        await request.Answer;
+
+        Assert.Single(other.State.Tabs.OfType<SqlTab>(), t => t.FromAgent);
+        Assert.DoesNotContain(_app.Shell.Tabs, t => t.FromAgent);
+    }
+
     [Fact]
     public async Task A_request_the_window_does_not_take_in_time_is_given_up_and_never_carried_out_later()
     {

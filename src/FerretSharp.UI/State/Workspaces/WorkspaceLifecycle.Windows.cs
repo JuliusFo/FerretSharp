@@ -34,9 +34,28 @@ public sealed partial class WorkspaceLifecycle
         }
 
         var to = target ?? hub.OpenWindow();
-        hub.Move(scope, to);
+        if (!hub.Move(scope, to))
+        {
+            return; // that window has closed meanwhile
+        }
+
         to.Controller?.State.ShowExplorer(); // shown there, also when that window was on another page (a new one starts there)
         hub.RequestFocus(to);
+    }
+
+    /// <summary>
+    /// This window is about to close and give its connections back to the main window – a move (review WP-112): true if it
+    /// stays open, because work runs on one of them or a value typed into a form is not valid; the reason is shown here.
+    /// </summary>
+    public bool CloseRefused()
+    {
+        if (window.Open.Select(MoveRefusal).FirstOrDefault(reason => reason is not null) is not { } refused)
+        {
+            return false;
+        }
+
+        shell.Notify(refused);
+        return true;
     }
 
     /// <summary>
