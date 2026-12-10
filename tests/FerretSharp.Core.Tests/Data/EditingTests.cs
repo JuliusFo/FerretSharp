@@ -42,6 +42,7 @@ public class EditingTests
     [InlineData("BETRAG", "1234.5", 1234.5)]
     [InlineData("ID", "4711", 4711)]
     [InlineData("ID", "324.322", 324322)] // a whole-number column: thousands separators as the grid shows them (feedback 2026-12-10)
+    [InlineData("ID", "1.000", 1000)] // before 1: the grid shows 1000 that way (code review K2)
     public void Numbers_are_parsed_german_or_invariant(string column, string text, double expected) =>
         Assert.Equal((decimal)expected, OracleTypeMapper.Parse(C(column), text).Value);
 

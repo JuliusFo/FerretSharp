@@ -49,6 +49,7 @@ public class FilterRulesTests
     /// </summary>
     [Theory]
     [InlineData("324.322", 324322)]
+    [InlineData("1.000", 1000)] // before 1: the grid shows 1000 that way (code review K2)
     [InlineData(" 1.234.567 ", 1234567)]
     [InlineData("-1.000", -1000)]
     [InlineData("1234", 1234)]
