@@ -30,7 +30,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   pending changes and goes there. Dialogs it asks for (the write problem, unlocking) open in that window, which comes to
   the front. Only the tab's own shortcuts work there; *Close tab* (if you gave it a key) or closing the window puts the tab back
   in the bar, closing the tab closes its window. It goes along when its connection moves to another window, and while work
-  runs on its workspace it stays where it is and says so. The next one opens where the last one was.
+  runs on its workspace it stays where it is and says so. Disconnected or lost, the window stays with a button to connect
+  and shows the tab again once connected; a jump or a new tab from it opens in the window of its connection, which comes to
+  the front. The next one opens where the last one was.
 - **Environments of your own**: next to Dev, Test, Prod and Other add Acceptance, Training or whatever your customers
   run, with a name, short label and color, in the order you like (*Manage environments…* in the menu of the connections page or in the connection dialog). Production
   is a check box of the environment: connections there are red, start read-only, keep values out of the log and ask

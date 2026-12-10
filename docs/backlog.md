@@ -6,6 +6,8 @@ Ideen und Themen, die während der Arbeit auftauchen, aber nicht zum aktuellen P
 
 Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen.
 
+- Tab in eigenem Fenster bei Monitoren mit verschiedener Skalierung (Code-Review WP-115, K2, nicht nachgestellt – nur ein Monitor): Der Ablagepunkt kommt als `screenX`/`screenY` aus Chromium, `WindowHost.PlaceSatellite` setzt ihn als WPF-Einheiten. Unter PerMonitorV2 kann das Fenster versetzt oder auf dem anderen Monitor öffnen. Vorschlag: den Punkt im Host über `GetCursorPos` nehmen und mit dem DPI des Zielmonitors umrechnen.
+
 - Import einer FerretSharp-Datei liest typisiert (Code-Review WP-116, vorher schon so): `FerretSharpConnections.Read` nimmt `root.Deserialize<ExportDocument>` statt der nachsichtigen `ImportJson`-Helfer wie die anderen Formate. Kein Fehler gefunden – Größengrenze über `ImportJson.Parse`, `JsonException`/`NotSupportedException` werden abgefangen –, offen nur, ob ein von Hand verändertes Feld mit falschem Typ die ganze Datei ablehnen soll statt nur den Eintrag.
 - Seite abgestürzt (`crashes.PageDead`) während eines Rollouts (Code-Review R10, vorher schon so): Der native Weg in `MainWindow` fragt nur nach nicht committeter Arbeit, nicht nach dem laufenden Schema-Lauf. Randfall.
 - Abgebrochenes Laden eines Blocks (E2E R12, vorher schon so in der Tabelle, jetzt auch im Ergebnis): Nach *Abbrechen* lädt erneutes Scrollen an dieselbe Stelle den Block nicht neu – AG Grid merkt ihn sich nach `failCallback` als fehlgeschlagen, erst F5 liest wieder. Offen, ob der Block beim nächsten Scrollen still neu laden soll.
