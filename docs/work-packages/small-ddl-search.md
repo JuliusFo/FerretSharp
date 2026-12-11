@@ -22,7 +22,7 @@ Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
 ## Gebaut
 - UI: `SqlViewer` (`Components/Sql`), `CopyButton` (`Components/Common`, aus `SqlCode` herausgelöst); `MonacoEditor.FitHeight`, `ReplaceTextAsync`; `monaco.js` `fitHeight`, `replaceText`, Abstand und Rand für `fitHeight`; `DdlView.FindAsync`, `TabView` leitet `FindColumn` im Modus DDL weiter; `TableTab.Handles`/`PlSqlTab.Handles` je Ansicht; `ShellActions.ToldWhenPressed`, `ShellController.RunAction` meldet ihn; `DdlView` meldet Strg+F ohne lesbare DDL (Text `Ddl_NothingToFind` en/de, Review); `SchemaDdlDialog`, `ViewDefinitionDialog` mit `SqlViewer`; Text `Monaco_ReadOnlySql` en/de; CSS `.sql-viewer*`, Layout der DDL-Ansicht über `.structure:has(> .ddl-section)`.
 - Tests: `ShellActionsTests.Find_only_in_the_views_that_have_something_to_find` (alle Modi einer Tabelle, alle Ansichten einer PL/SQL-Einheit), `ShellControllerTests.Find_where_nothing_is_found_says_so_other_keys_stay_silent`, bUnit `DdlViewTests`, `SqlViewerTests` (Review); Gegenprobe je Fix.
-- Regeln: `ui-monaco.md` (Editor mit Suche scrollt selbst, `ReplaceTextAsync`), `ui.md` (`SqlViewer` neben `SqlCode`).
+- Regeln: `ui-monaco.md` (Monacos Suche zeigt Treffer nur durch Scrollen im Editor, Mausrad, `ReplaceTextAsync`), `ui.md` (`SqlViewer` neben `SqlCode`), `ui-state.md` (Hinweis aus dem Tab-Fenster in beiden Fenstern).
 
 ## Prüfung
 E2E in einer Testinstanz gegen einen eigenen Container (zwei Schemata, eines mit geänderter View und fehlender Spalte), Tasten per CDP (Stufe 2). Eingeschleuste Windows-Eingaben filterte der Rechner (`Test-InjectedInput.ps1`), Klicks liefen als DOM-Events – Maus spielt hier keine eigene Rolle.
