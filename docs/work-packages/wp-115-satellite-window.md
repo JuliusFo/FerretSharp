@@ -1,4 +1,4 @@
-# WP-115 Satellit-Fenster für einen Tab → Release 3.78.0
+# WP-115 Satellit-Fenster für einen Tab → Release 3.78.0, Review-Korrekturen: Release offen
 
 Branch `wp/115-satellite-window` (von `main` nach WP-112), 2026-12-10. ADR 0066.
 
@@ -47,6 +47,7 @@ Zweiter Durchgang (derselbe Reviewer, nur die Korrekturen): Die Befunde oben sin
 - **Dritter Durchgang:** #10–#12 abgedeckt. Neu: #9 holte auch ein SQL nicht nach vorn, das direkt im Klick aus dem Satelliten öffnet (Ziel im selben Fenster) – behoben, der Fokus wird beim Klick gemerkt; dazu Tests, dass ein wartender Satellit keine Öffnungswege umlenkt und der Test zu #12 rot wird statt zu hängen.
 - **#14 abgelehnt:** Zeitreise und angenommener Agenten-Vorschlag öffnen nach einem Lesen; ist inzwischen ein Satellit desselben Workspaces fokussiert, steht der neue Tab hinter dessen Tab, und der Agenten-Tab holt das Hauptfenster nach vorn. Kein falscher Workspace, nur Platz und Fokus.
 
+Nachtrag 2026-12-11: PR 236 wurde mit dem Stand vor dem Review gemergt (`ef8f72be`); die Korrekturen oben lagen nur lokal auf dem Branch und fehlen in 3.78.0. Sie kommen mit eigenem PR (`fix/wp-115-review`) nach; CHANGELOG unter „Fixed“ gegenüber 3.78.0.
 
 ## Vorschläge (nicht bestätigt)
 - Abkoppeln und Zurückgeben werden abgelehnt, solange auf dem Workspace etwas läuft (Session belegt, Halt, Hintergrund-Lesen) oder ein Formularwert ungültig ist – wie das Verschieben einer Verbindung (WP-112), denn die Ansicht entsteht neu. Getippte Formularwerte werden vorher ausstehend.

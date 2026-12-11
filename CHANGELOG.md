@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+- Tabs in a window of their own (WP-115), from the review that did not make it into 3.78.0:
+  - A foreign-key jump, *Open as SQL* and the like in a tab's own window took the workspace the connection's window showed – maybe another connection's, which then read the same table from its database. They now open in the tab's workspace, and the connection's window comes to the front. Opening a table (explorer, palette, object menu) whose tab is in a window of its own brings that window to the front instead of doing nothing.
+  - Disconnecting closed a tab's own window, and so did connecting again after the connection was lost. The window now stays with the connection's state and a button to connect, and shows its tab again once connected; dialogs opened from it meanwhile (edit the connection, the password) come to the front.
+  - *Back to the tab bar*, the window's ✕ and the shortcut to open a tab in its own window lost a value being typed in a cell. They now wait for it or refuse with a notice; a window whose page does not answer gives the tab back after two seconds.
+  - Reordering tabs a few pixels into the title bar opened a window of its own; a tab now tears off only well beyond the window's edge.
+  - An error of the tab bar also closed the tabs shown in windows of their own; it now closes only the tabs of the bar.
+
+### Internal
+- The Linux test run keeps its file list in the ignored `obj` folder: a list in `%TEMP%` made Docker Desktop ask for file sharing on every run.
+
 ## [3.78.0] - 2026-12-10
 
 ### Added
