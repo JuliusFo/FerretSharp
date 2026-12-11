@@ -11,6 +11,7 @@ const pendingTexts = new Map(); // element id → sends the text if a change is 
 const typing = new Set();
 globalThis.ferretSharpEditorTyping = typing;
 const startVersions = new Map(); // element id → the model's version when created (edited or not, reportEdits)
+const replacing = new Set(); // element ids whose text is being replaced from .NET (replaceText): no change to report
 const completions = new Map(); // model uri → { id, dotnet } of editors that ask .NET for completion items
 const providers = new Set(); // languages with a registered completion provider
 const hovers = new Map(); // model uri → { id, dotnet } of editors that ask .NET for hovers (WP-89)
@@ -148,7 +149,7 @@ media.addEventListener('change', () => { if (window.monaco) window.monaco.editor
  * placeholder, readOnly (view only), readOnlyMessage (the hint when typing in it), wordWrap (long lines wrap at the
  * edge), lineFeed (new line breaks are \n unless the text has \r\n), reportEdits (see below), uiLanguage (Monaco's own
  * texts, see load), contextActions ([{ id, label }] at the top of the context menu, run through OnContextAction(id,
- * actionId)) }. Text changes reach .NET through OnTextChanged(id, text), debounced; with reportEdits only
+ * actionId)), fitHeight (the height follows the lines, see fitHeight) }. Text changes reach .NET through OnTextChanged(id, text), debounced; with reportEdits only
  * OnEdited(id, edited, length) – a value editor (LOB) takes the text itself before a decision (getEditedText).
  */
 export async function create(elementId, dotnet, text, options) {
@@ -178,8 +179,12 @@ export async function create(elementId, dotnet, text, options) {
     // A field (the condition of a table tab, WP-79): no rulers, a vertical scrollbar only past its highest size.
     overviewRulerLanes: field ? 0 : undefined,
     hideCursorInOverviewRuler: field,
-    scrollbar: field ? { horizontal: 'hidden', vertical: 'auto', alwaysConsumeMouseWheel: false } : undefined,
-    padding: field ? { top: 5, bottom: 5 } : undefined,
+    // The wheel goes on to the page where the editor has nothing to scroll (a field; read-only SQL in a scrolling page, review).
+    scrollbar: field ? { horizontal: 'hidden', vertical: 'auto', alwaysConsumeMouseWheel: false }
+      : options.fitHeight ? { alwaysConsumeMouseWheel: false } : undefined,
+    // Read-only SQL as high as its lines (fitHeight): some room above and below like the SQL blocks; no ruler border on a short text.
+    padding: field ? { top: 5, bottom: 5 } : options.fitHeight ? { top: 8, bottom: 8 } : undefined,
+    overviewRulerBorder: !options.fitHeight,
     fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
     fontSize: 13,
     tabSize: 4,
@@ -205,6 +210,7 @@ export async function create(elementId, dotnet, text, options) {
     sent.catch(err => console.error('Text not sent', err));
   };
   editor.onDidChangeModelContent(() => {
+    if (replacing.has(elementId)) return;
     clearTimeout(timer);
     typing.add(elementId);
     timer = setTimeout(send, 250);
@@ -231,6 +237,7 @@ export async function create(elementId, dotnet, text, options) {
     typing.delete(elementId);
     dotnet.invokeMethodAsync('OnFieldEnter', elementId, editor.getValue()).catch(err => console.error('Enter not sent', err));
   });
+  if (options.fitHeight && !field) fitHeight(element, editor);
   editors.set(elementId, editor);
   if (options.completion) {
     completions.set(editor.getModel().uri.toString(), { id: elementId, dotnet });
@@ -271,6 +278,26 @@ function makeField(element, editor, enter) {
   editor.addCommand(window.monaco.KeyMod.Shift | keys.Enter, () => editor.trigger('keyboard', 'type', { text: '\n' }), when);
 }
 let fieldCount = 0;
+
+/**
+ * The host as high as the lines (read-only SQL, DDL view): CSS caps it (max-height, or a flex parent that shrinks it), then
+ * the editor scrolls itself – its search reveals hits only inside the editor. The least height is that of the lines up to
+ * fitMinHeight, so a short text gets no empty space below and a long one keeps some lines when the parent shrinks it.
+ */
+const fitMinHeight = 160;
+function fitHeight(element, editor) {
+  const fit = () => {
+    // The host's border (border-box) comes on top of what Monaco needs for the lines and a horizontal scrollbar.
+    const height = editor.getContentHeight() + 2;
+    if (element.style.height !== `${height}px`) {
+      element.style.height = `${height}px`;
+      element.style.minHeight = `${Math.min(height, fitMinHeight)}px`;
+      editor.layout();
+    }
+  };
+  editor.onDidContentSizeChange(fit);
+  fit();
+}
 
 /** One provider per language; it asks the .NET side of the editor whose model is being edited. */
 function registerProvider(monaco, language) {
@@ -424,6 +451,21 @@ export function setText(elementId, text) {
   const model = editor.getModel();
   editor.executeEdits('ferretsharp', [{ range: model.getFullModelRange(), text: text ?? '' }]);
   editor.pushUndoStop();
+}
+
+/**
+ * Replaces the text of a read-only editor (setText's edits do nothing there), keeping the open search: a new text, not an
+ * edit – nothing goes to .NET, and closing the tab right after does not count it as typing.
+ */
+export function replaceText(elementId, text) {
+  const editor = editors.get(elementId);
+  if (!editor) return;
+  replacing.add(elementId);
+  try {
+    editor.getModel().setValue(text ?? '');
+  } finally {
+    replacing.delete(elementId);
+  }
 }
 
 export function getText(elementId) {

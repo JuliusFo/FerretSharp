@@ -444,6 +444,10 @@
   <data name="Plan_NotConnected" xml:space="preserve">
     <value>Nicht verbunden.</value>
   </data>
+  <data name="Monaco_ReadOnlySql" xml:space="preserve">
+    <value>Nur zum Ansehen – zum Ändern das Statement in den SQL-Editor kopieren.</value>
+    <comment>Hint when typing in read-only SQL (DDL view, DDL proposal, view definitions)</comment>
+  </data>
   <data name="Monaco_ReadOnlyPlSql" xml:space="preserve">
     <value>Nur zum Ansehen – FerretSharp ändert keinen PL/SQL-Quelltext.</value>
   </data>

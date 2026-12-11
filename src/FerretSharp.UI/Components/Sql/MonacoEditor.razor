@@ -107,6 +107,13 @@
     [Parameter]
     public EventCallback<string> OnEnter { get; set; }
 
+    /// <summary>
+    /// The host grows with the lines; CSS caps it (<c>max-height</c> or a shrinking flex parent), then the editor scrolls
+    /// itself (read-only SQL, <see cref="SqlViewer"/>). Read only when the editor is created.
+    /// </summary>
+    [Parameter]
+    public bool FitHeight { get; set; }
+
     /// <summary>Own entries at the top of Monaco's context menu; read only when the editor is created.</summary>
     [Parameter]
     public IReadOnlyList<EditorAction> ContextActions { get; set; } = [];
@@ -157,7 +164,7 @@
                 new
                 {
                     language = Language, minimal = Minimal, field = Field, placeholder = Placeholder, completion = Completion is not null, hover = Hover is not null,
-                    commentSuggestions = SuggestInComments, readOnly = ReadOnly,
+                    commentSuggestions = SuggestInComments, readOnly = ReadOnly, fitHeight = FitHeight,
                     readOnlyMessage = ReadOnlyMessage, wordWrap = WordWrap, lineFeed = LineFeed, reportEdits = OnEdit.HasDelegate,
                     uiLanguage = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,
                     contextActions = ContextActions.Select(a => new { id = a.Id, label = a.Label }),
@@ -271,6 +278,12 @@
     public sealed record EditorMarker(int Start, int Length, string Severity, string Message);
 
     public Task SetTextAsync(string text) => CallAsync("setText", _id, text);
+
+    /// <summary>
+    /// A new text for a <see cref="ReadOnly"/> editor, where <see cref="SetTextAsync"/> does nothing: no undo step, nothing
+    /// through <see cref="OnChange"/>, an open search stays open.
+    /// </summary>
+    public Task ReplaceTextAsync(string text) => CallAsync("replaceText", _id, text);
 
     /// <summary>The current text, also what the debounce has not reported yet (run right after typing).</summary>
     public Task<string?> GetTextAsync() => CallAsync<string?>("getText", _id);
