@@ -46,10 +46,15 @@ public sealed partial class ColumnListStyleTests
         Assert.Equal("white-space: nowrap", declarations.Last(d => d.StartsWith("white-space:", StringComparison.Ordinal)));
     }
 
-    /// <summary>The rules with a selector that ends in the class (<c>.col-item-name</c>, <c>.coljump-pop .col-item-name</c>), in order.</summary>
+    /// <summary>
+    /// The rules with a selector whose last element carries the class – <c>.col-item-name</c>, <c>.coljump-pop .col-item-name</c>,
+    /// <c>.col-item&gt;.col-item-name</c>, <c>.col-item-name:hover</c>, <c>.col-item-name.x</c> –, in order. Not
+    /// <c>.col-item-name .x</c> (an element inside it) and not <c>.col-item-name-x</c> (another class).
+    /// </summary>
     private static List<CssRule> RulesOf(string item)
     {
-        var rules = CssRules.Read().Where(r => r.Selectors.Any(s => s == "." + item || s.EndsWith(" ." + item, StringComparison.Ordinal))).ToList();
+        var last = new Regex(@"\." + Regex.Escape(item) + @"(?![\w-])[^\s>+~]*$");
+        var rules = CssRules.Read().Where(r => r.Selectors.Any(last.IsMatch)).ToList();
         Assert.NotEmpty(rules);
         return rules;
     }
