@@ -921,7 +921,10 @@ else if (_dockShown == DockPanel.Inspector)
                     }
                     else
                     {
-                        _jump?.Open();
+                        if (_jump is not null)
+                        {
+                            await _jump.OpenAsync();
+                        }
                     }
 
                     break;

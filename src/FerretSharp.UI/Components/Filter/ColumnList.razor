@@ -17,10 +17,9 @@
         var position = i;
         var column = Details.Columns[_matches[i]];
         var label = _presentation.LabelOf(_matches[i]);
-        var type = label.ClrType is { } clrType ? $"{clrType} · {column.DisplayType}" : column.DisplayType;
-        @* The type gives way to the names in a narrow list (ferretsharp.css), so the tooltip carries it in full. *@
+        @* Type and C# name give way in a narrow list (ferretsharp.css), so the tooltip carries them in full. *@
         <div id="@ItemId(position)" class="col-item @(position == _highlight ? "highlight" : "") @(_matches[i] == Current ? "current" : "")"
-             title="@(column.Comment is { Length: > 0 } comment ? $"{comment}\n{type}" : type)"
+             title="@(column.Comment is { Length: > 0 } comment ? $"{comment}\n{Describe(label, column)}" : Describe(label, column))"
              @onmousedown="() => PickAsync(position)" @onmousedown:preventDefault="true" @onmouseenter="() => _highlight = position">
             <span class="col-item-name">@label.Name</span>
             @if (label.AlternateName is { } alternate)
@@ -35,7 +34,7 @@
             {
                 <span class="fs-badge fk">FK</span>
             }
-            <span class="col-item-type">@type</span>
+            <span class="col-item-type">@(label.ClrType is { } clrType ? $"{clrType} · {column.DisplayType}" : column.DisplayType)</span>
         </div>
     }
 </div>
@@ -71,6 +70,17 @@
 
     [Parameter]
     public EventCallback<int> OnPick { get; set; }
+
+    /// <summary>A column's C# name and types for a tooltip: "PruefbereichCode · string · VARCHAR2(5 CHAR)".</summary>
+    internal static string Describe(ColumnLabel label, ColumnInfo column) =>
+        string.Join(" · ", new[] { label.AlternateName, label.ClrType, column.DisplayType }.OfType<string>());
+
+    /// <summary>
+    /// The room a column list has up to the window's edge (dom.js roomBeside) as the CSS variable its width stops at; null
+    /// before it is measured (or once the component is gone), the stylesheet then falls back to the window's width.
+    /// </summary>
+    internal static string? RoomStyle(int? room) =>
+        room is { } r ? "--room: " + r.ToString(CultureInfo.InvariantCulture) + "px" : null;
 
     private string ItemId(int position) => _id + "-" + position.ToString(CultureInfo.InvariantCulture);
 

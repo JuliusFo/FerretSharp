@@ -87,13 +87,15 @@ export function placeBelow(element) {
 }
 
 /**
- * A popup that grows with its content (the column lists) gets the room from its left edge to the window's right edge as
- * `--room`; its CSS caps the width there. CSS alone does not know where the field it opens below sits.
+ * The room a popup that grows with its content (the column lists) has beside `element`, the box it opens below: from its
+ * left edge to the window's right edge, or with `toLeft` (a popup anchored on the right) from its right edge to the window's
+ * left edge. Measured before the popup opens, so it never shows a frame past the edge; CSS alone does not know where the
+ * box sits. Null without an element.
  */
-export function roomToRight(element, margin = 8) {
-  if (!element) return;
-  const room = Math.max(0, window.innerWidth - element.getBoundingClientRect().left - margin);
-  element.style.setProperty('--room', room + 'px');
+export function roomBeside(element, toLeft = false, margin = 8) {
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  return Math.max(0, Math.floor(toLeft ? rect.right - margin : window.innerWidth - rect.left - margin));
 }
 
 /** Drops the text selection: Shift+click on rows that are picked (the columns view) would extend it over them. */
