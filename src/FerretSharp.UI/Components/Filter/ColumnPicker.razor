@@ -7,10 +7,10 @@
 
 <div class="colpick">
     <input @ref="_input" class="field col" value="@(_open ? _query : Shown)" spellcheck="false" autocomplete="off"
-           title="@Title" @onfocus="OpenAsync" @onclick="OpenIfClosedAsync" @onblur="Close" @oninput="OnInput" @onkeydown="OnKeyDownAsync" />
+           title="@Title" @onfocus="OpenAsync" @onclick="OpenIfClosedAsync" @onblur="Close" @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" />
     @if (_open)
     {
-        <div class="popover colpick-pop">
+        <div class="popover colpick-pop" style="@ColumnList.RoomStyle(_room)">
             <ColumnList @ref="_list" Details="Details" Query="@(_typed ? _query : "")" Current="CurrentIndex" OnPick="PickAsync" />
         </div>
     }
@@ -28,6 +28,12 @@
     /// <summary>dom.js, imported on first use; does nothing once disposed (<see cref="DomModule"/>).</summary>
     private DomModule Dom => _dom ??= new(JS);
     private bool _open;
+
+    /// <summary>Room up to the window's right edge, measured before the list opens (null: not measured, CSS fallback).</summary>
+    private int? _room;
+
+    /// <summary>Counts closings, so an opening that measured meanwhile sees it lost the focus.</summary>
+    private int _closes;
     private bool _typed;
     private bool _selectName;
     private string _query = "";
@@ -65,9 +71,7 @@
     /// <summary>The selected column as labelled (its property name first if C# names come first, WP-12).</summary>
     private string Shown => CurrentIndex is { } i ? Presentations.For(Details).LabelOf(i).Name : Value;
 
-    private string? Title => CurrentIndex is { } i && Presentations.For(Details).LabelOf(i) is var label
-        ? string.Join(" · ", new[] { label.AlternateName, label.ClrType, Details.Columns[i].DisplayType }.OfType<string>())
-        : null;
+    private string? Title => CurrentIndex is { } i ? ColumnList.Describe(Presentations.For(Details).LabelOf(i), Details.Columns[i]) : null;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -87,10 +91,31 @@
     /// <summary>Shows all columns with the current one highlighted; the name is selected so typing replaces it.</summary>
     private async Task OpenAsync()
     {
-        _open = true;
-        _typed = false;
-        _query = Shown;
+        if (!_open)
+        {
+            if (!await MeasureAsync() || _open || _typed)
+            {
+                return; // left meanwhile, or typing opens it (the typed text stays)
+            }
+
+            _open = true;
+            _typed = false;
+            _query = Shown;
+        }
+
         await Dom.InvokeVoidAsync("focusAndSelect", _input);
+    }
+
+    /// <summary>
+    /// The list grows with its longest row (ferretsharp.css), but not past the window's right edge: measured before it
+    /// shows – each time, the field may have moved or the window shrunk since (review fix-column-list-names) –, so no frame
+    /// reaches past it. It starts where the field starts. False if the field was left or Escape pressed meanwhile.
+    /// </summary>
+    private async Task<bool> MeasureAsync()
+    {
+        var closes = _closes;
+        _room = await Dom.InvokeAsync<int?>("roomBeside", _input, false);
+        return closes == _closes;
     }
 
     /// <summary>A click into the still focused field after Escape or picking raises no focus event.</summary>
@@ -99,15 +124,23 @@
     private void Close()
     {
         _open = false;
+        _closes++;
         _typed = false;
         _selectName = true;
     }
 
-    private void OnInput(ChangeEventArgs e)
+    private async Task OnInputAsync(ChangeEventArgs e)
     {
         _query = e.Value as string ?? "";
         _typed = true;
-        _open = true; // typing again after Escape
+        if (!_open)
+        {
+            // Typing again after Escape opens at once – a Tab or Enter right after takes the match, which a list still
+            // waiting for its measuring would miss (review fix-column-list-names) –, then measures: the field may have
+            // moved since. At worst one frame with the old room; the render after this handler gives the new one.
+            _open = true;
+            await MeasureAsync();
+        }
     }
 
     private async Task OnKeyDownAsync(KeyboardEventArgs e)
