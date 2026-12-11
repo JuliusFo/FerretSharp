@@ -20,8 +20,8 @@ Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
 - **Umbruch und Abstand:** Der Viewer bricht lange Zeilen um wie vorher `SqlCode` (`pre-wrap`) und hat oben und unten 8 px Innenabstand; ohne Umbruch fehlte im DDL-Vorschlag das Ende langer Kommentare und CHECKs, ein Einzeiler (View-Definition) war 20 px hoch.
 
 ## Gebaut
-- UI: `SqlViewer` (`Components/Sql`), `CopyButton` (`Components/Common`, aus `SqlCode` herausgelöst); `MonacoEditor.FitHeight`, `ReplaceTextAsync`; `monaco.js` `fitHeight`, `replaceText`, Abstand und Rand für `fitHeight`; `DdlView.FindAsync`, `TabView` leitet `FindColumn` im Modus DDL weiter; `TableTab.Handles`/`PlSqlTab.Handles` je Ansicht; `ShellActions.ToldWhenPressed`, `ShellController.RunAction` meldet ihn; `SchemaDdlDialog`, `ViewDefinitionDialog` mit `SqlViewer`; Text `Monaco_ReadOnlySql` en/de; CSS `.sql-viewer*`, Layout der DDL-Ansicht über `.structure:has(> .ddl-section)`.
-- Tests: `ShellActionsTests.Find_only_in_the_views_that_have_something_to_find` (alle Modi einer Tabelle, alle Ansichten einer PL/SQL-Einheit), `ShellControllerTests.Find_where_nothing_is_found_says_so_other_keys_stay_silent`; Gegenprobe je Fix.
+- UI: `SqlViewer` (`Components/Sql`), `CopyButton` (`Components/Common`, aus `SqlCode` herausgelöst); `MonacoEditor.FitHeight`, `ReplaceTextAsync`; `monaco.js` `fitHeight`, `replaceText`, Abstand und Rand für `fitHeight`; `DdlView.FindAsync`, `TabView` leitet `FindColumn` im Modus DDL weiter; `TableTab.Handles`/`PlSqlTab.Handles` je Ansicht; `ShellActions.ToldWhenPressed`, `ShellController.RunAction` meldet ihn; `DdlView` meldet Strg+F ohne lesbare DDL (Text `Ddl_NothingToFind` en/de, Review); `SchemaDdlDialog`, `ViewDefinitionDialog` mit `SqlViewer`; Text `Monaco_ReadOnlySql` en/de; CSS `.sql-viewer*`, Layout der DDL-Ansicht über `.structure:has(> .ddl-section)`.
+- Tests: `ShellActionsTests.Find_only_in_the_views_that_have_something_to_find` (alle Modi einer Tabelle, alle Ansichten einer PL/SQL-Einheit), `ShellControllerTests.Find_where_nothing_is_found_says_so_other_keys_stay_silent`, bUnit `DdlViewTests`, `SqlViewerTests` (Review); Gegenprobe je Fix.
 - Regeln: `ui-monaco.md` (Editor mit Suche scrollt selbst, `ReplaceTextAsync`), `ui.md` (`SqlViewer` neben `SqlCode`).
 
 ## Prüfung
@@ -37,4 +37,13 @@ E2E in einer Testinstanz gegen einen eigenen Container (zwei Schemata, eines mit
 ## Nachtrag: Strg+F im Dialog (2026-12-11)
 - `shortcuts.js findInDialog`: Strg+F mit offenem Dialog, Fokus nicht in dessen Editor → der vorderste sichtbare `.modal` mit einem `.monaco-host` bekommt die Suche seines ersten Editors (`monaco.js find`, per `import('./monaco.js')` dieselbe Modulinstanz wie die der Komponenten). Ohne Editor im vordersten Dialog läuft die Taste wie bisher. Betroffen: DDL-Vorschlag, View-Definitionen, LOB-Editor; keiner davon belegt Strg+F selbst.
 - E2E (Fokus auf dem Dialog, nicht im Editor; Tasten per CDP): DDL-Vorschlag – Suche offen mit Fokus im Feld, „VERTRAG“ 1 von 14, dreimal Esc schließt; View-Definition mit zwei Editoren – die Suche öffnet im ersten; LOB-Dialog mit Text – „Lager“ 1 von 1, Schließen ohne Rückfrage (Suchen zählt nicht als Bearbeiten); LOB-Dialog mit NULL (kein Editor) – nichts passiert; Strg+F im DDL-Tab ohne Dialog wie vorher. Log ohne neue Warnung.
+
+## Nachtrag: Code-Review (2026-12-11)
+Eigener Reviewer-Agent über den Branch, danach zweiter Durchgang über die Fix-Commits. Entscheidung des Nutzers: „Alle beheben“.
+1. M – Mausrad über einem `SqlViewer` erreichte die Seite bzw. den Dialog darunter nie (Monacos Standard `alwaysConsumeMouseWheel`): behoben, `scrollbar.alwaysConsumeMouseWheel: false` für `fitHeight`. Im E2E per CDP: neuer Editor live `true`, der Viewer `false`; an beiden Enden geht das Rad jetzt durch, dazwischen scrollt der Editor. Regel in `ui-monaco.md`.
+2. K (Verdacht) – ausgeblendet breche der Viewer die DDL je Zeichen um (Monaco misst 5 px): nicht nachgestellt – beim Wechsel in einen anderen Modus (bis 3 s gewartet) und in einen anderen Tab blieb der Host bei 1818 px (`clientWidth` 0), danach unverändert. Nichts geändert.
+3. K – Strg+F in der DDL-Ansicht blieb still, wenn GET_DDL scheiterte (ORA-31603): behoben, Hinweis „Keine DDL zum Durchsuchen – sie ließ sich nicht lesen.“; beim Laden weiter nichts (die Ansicht sagt „lädt“). Test `DdlViewTests`.
+4. K – `docs/architecture.md` (Absatz zu `Unavailable`, Zeile Strg+F) nachgezogen.
+5. K – eigene Bauvorgabe in `ui-monaco.md` stand als gesetzt: als „Vorschlag (nicht bestätigt)“ markiert, die Falle bleibt.
+6. K – kein Test für den Textwechsel des Viewers: `SqlViewerTests` (neuer Text nach und während des Anlegens), Gegenprobe je Weg.
 
