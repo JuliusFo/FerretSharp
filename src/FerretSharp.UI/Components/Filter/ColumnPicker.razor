@@ -133,9 +133,13 @@
     {
         _query = e.Value as string ?? "";
         _typed = true;
-        if (!_open && await MeasureAsync())
+        if (!_open)
         {
-            _open = true; // typing again after Escape
+            // Typing again after Escape opens at once – a Tab or Enter right after takes the match, which a list still
+            // waiting for its measuring would miss (review fix-column-list-names) –, then measures: the field may have
+            // moved since. At worst one frame with the old room; the render after this handler gives the new one.
+            _open = true;
+            await MeasureAsync();
         }
     }
 
