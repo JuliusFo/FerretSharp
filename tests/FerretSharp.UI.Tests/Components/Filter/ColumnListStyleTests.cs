@@ -21,39 +21,76 @@ public sealed partial class ColumnListStyleTests
     [Fact]
     public void A_row_gives_way_with_the_type_first_and_the_column_name_last()
     {
-        var name = ShrinkOf(".col-item-name");
-        var clr = ShrinkOf(".col-item-clr");
-        var type = ShrinkOf(".col-item-type");
+        // Every factor any rule gives the item (a later or more specific rule could win), so each one must keep the order.
+        var name = ShrinksOf("col-item-name");
+        var clr = ShrinksOf("col-item-clr");
+        var type = ShrinksOf("col-item-type");
 
-        Assert.True(name >= 1, $"the column name must shrink at all (an over-long one), has {name}");
-        Assert.True(clr >= name * Apart, $"the C# name ({clr}) must give way long before the column name ({name})");
-        Assert.True(type >= clr * Apart, $"the type ({type}) must give way long before the C# name ({clr})");
+        Assert.True(name.Min() >= 1, $"the column name must shrink at all (an over-long one), has {name.Min()}");
+        Assert.True(clr.Min() >= name.Max() * Apart, $"the C# name ({clr.Min()}) must give way long before the column name ({name.Max()})");
+        Assert.True(type.Min() >= clr.Max() * Apart, $"the type ({type.Min()}) must give way long before the C# name ({clr.Max()})");
     }
 
-    /// <summary>The flex-shrink of the one rule for <paramref name="selector"/>, from <c>flex</c> or <c>flex-shrink</c>.</summary>
-    private static double ShrinkOf(string selector)
+    [Theory]
+    [InlineData("col-item-name")]
+    [InlineData("col-item-clr")]
+    [InlineData("col-item-type")]
+    public void An_item_can_shrink_below_its_text_and_ends_in_an_ellipsis(string item)
     {
-        var rule = Assert.Single(CssRules.Read(), r => r.Selectors.Contains(selector));
-        foreach (var declaration in rule.Declarations)
-        {
-            if (FlexShorthand().Match(declaration) is { Success: true } flex)
-            {
-                return double.Parse(flex.Groups[1].Value, CultureInfo.InvariantCulture);
-            }
+        // A flex item does not shrink below its content while its overflow is visible (min-width: auto); and without the
+        // ellipsis a cut name just stops mid-letter.
+        var declarations = RulesOf(item).SelectMany(r => r.Declarations).ToList();
 
-            if (FlexShrink().Match(declaration) is { Success: true } shrink)
-            {
-                return double.Parse(shrink.Groups[1].Value, CultureInfo.InvariantCulture);
-            }
+        Assert.Equal("overflow: hidden", declarations.Last(d => d.StartsWith("overflow:", StringComparison.Ordinal)));
+        Assert.Equal("text-overflow: ellipsis", declarations.Last(d => d.StartsWith("text-overflow:", StringComparison.Ordinal)));
+        Assert.Equal("white-space: nowrap", declarations.Last(d => d.StartsWith("white-space:", StringComparison.Ordinal)));
+    }
+
+    /// <summary>The rules with a selector that ends in the class (<c>.col-item-name</c>, <c>.coljump-pop .col-item-name</c>), in order.</summary>
+    private static List<CssRule> RulesOf(string item)
+    {
+        var rules = CssRules.Read().Where(r => r.Selectors.Any(s => s == "." + item || s.EndsWith(" ." + item, StringComparison.Ordinal))).ToList();
+        Assert.NotEmpty(rules);
+        return rules;
+    }
+
+    /// <summary>Every flex-shrink the rules of <paramref name="item"/> set, from <c>flex</c> or <c>flex-shrink</c>.</summary>
+    private static List<double> ShrinksOf(string item)
+    {
+        var shrinks = RulesOf(item).SelectMany(r => r.Declarations).Select(ShrinkIn).OfType<double>().ToList();
+        Assert.NotEmpty(shrinks);
+        return shrinks;
+    }
+
+    /// <summary>The flex-shrink a declaration sets, or null: <c>flex: none</c> is 0, <c>flex: 1</c> and <c>flex: auto</c> 1.</summary>
+    private static double? ShrinkIn(string declaration)
+    {
+        if (FlexShrink().Match(declaration) is { Success: true } shrink)
+        {
+            return Number(shrink.Groups[1].Value);
         }
 
-        Assert.Fail($"{selector} sets no flex-shrink");
-        return 0;
+        if (Flex().Match(declaration) is not { Success: true } flex)
+        {
+            return null;
+        }
+
+        var parts = flex.Groups[1].Value.Split(' ');
+        return parts switch
+        {
+            ["none"] => 0,
+            [_] => 1,
+            [_, var second] when double.TryParse(second, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) => value,
+            [_, _] => 1,
+            [_, var second, _] => Number(second),
+            _ => throw new FormatException(declaration),
+        };
     }
 
-    /// <summary><c>flex: grow shrink basis</c>.</summary>
-    [GeneratedRegex(@"^flex: \S+ (\S+) \S+$")]
-    private static partial Regex FlexShorthand();
+    private static double Number(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
+
+    [GeneratedRegex(@"^flex: (.+)$")]
+    private static partial Regex Flex();
 
     [GeneratedRegex(@"^flex-shrink: (\S+)$")]
     private static partial Regex FlexShrink();
