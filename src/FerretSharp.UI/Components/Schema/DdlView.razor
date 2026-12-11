@@ -33,8 +33,24 @@
 
     private bool WithoutOwner => Settings.Current.DdlWithoutOwner;
 
-    /// <summary>Opens the search in the DDL; nothing while it loads.</summary>
-    public Task FindAsync() => _viewer?.FindAsync() ?? Task.CompletedTask;
+    /// <summary>
+    /// Opens the search in the DDL. Without one (GET_DDL failed, ORA-31603 …) it says so instead of doing nothing (review);
+    /// while it loads, the view says "loading".
+    /// </summary>
+    public Task FindAsync()
+    {
+        if (_viewer is not null)
+        {
+            return _viewer.FindAsync();
+        }
+
+        if (Error is not null)
+        {
+            Shell.Notify(SchemaViewText.Ddl_NothingToFind);
+        }
+
+        return Task.CompletedTask;
+    }
 
     // The view renders with every render of its tab (Review): the DDL of a table with many partitions is not tokenized each time.
     private (string? Ddl, bool Without, string Text) _shown;
