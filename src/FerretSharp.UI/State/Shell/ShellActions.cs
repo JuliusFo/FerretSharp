@@ -158,6 +158,14 @@ public static class ShellActions
             ? command.Unavailable(context)
             : throw new ArgumentOutOfRangeException(nameof(action), action, "Not a global action.");
 
+    /// <summary>
+    /// What to tell when the key of an action that cannot run now is pressed; null stays silent, as every other key does.
+    /// Only Ctrl+F in a tab's view without a search (small-ddl-search): it is pressed wherever a search is expected, and
+    /// silence there looked broken. A satellite stays silent – a notice would show in the window of the connection.
+    /// </summary>
+    internal static string? ToldWhenPressed(ShortcutAction action, ShellActionContext context) =>
+        action == ShortcutAction.FindColumn && WithTab(context) is null ? Unavailable(action, context) : null;
+
     /// <summary>Runs the action in <paramref name="context"/>, which its rule allowed (<see cref="ShellController.RunAction"/> asks first).</summary>
     internal static void Run(ShortcutAction action, ShellController shell, ShellActionContext context, bool cellEditing) =>
         Commands[action].Run(shell, context, cellEditing);

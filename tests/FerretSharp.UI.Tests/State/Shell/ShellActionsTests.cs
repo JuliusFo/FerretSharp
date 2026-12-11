@@ -1,5 +1,6 @@
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -152,6 +153,30 @@ public sealed class ShellActionsTests
             a => Assert.Equal("Nicht in diesem Tab.", ShellActions.Unavailable(a, newTable)));
         Assert.Null(ShellActions.Unavailable(ShortcutAction.ApplyFilters, linq));
         Assert.Null(ShellActions.Unavailable(ShortcutAction.CloseTab, newTable));
+    }
+
+    /// <summary>
+    /// small-ddl-search: Ctrl+F did nothing, silently, in the views of a table without a search (constraints, indexes …);
+    /// it finds in the data, the columns and the DDL, and in a PL/SQL tab in its source only.
+    /// </summary>
+    [Fact]
+    public void Find_only_in_the_views_that_have_something_to_find()
+    {
+        foreach (var mode in Enum.GetValues<TabMode>())
+        {
+            var tab = new TableTab(Workspace, new TableSummary("APP", "KUNDEN", TableKind.Table)) { Mode = mode };
+            var expected = mode is TabMode.Data or TabMode.Structure or TabMode.Ddl ? null : "Nicht in diesem Tab.";
+            Assert.Equal(expected, ShellActions.Unavailable(ShortcutAction.FindColumn, Ready with { ActiveTab = tab }));
+            Assert.Null(ShellActions.Unavailable(ShortcutAction.Refresh, Ready with { ActiveTab = tab }));
+        }
+
+        foreach (var view in Enum.GetValues<PlSqlView>())
+        {
+            var tab = new PlSqlTab(Workspace, new PlSqlObjectSummary("APP", "PKG_KUNDE", PlSqlKind.Package, "VALID")) { View = view };
+            var expected = view is PlSqlView.Source or PlSqlView.Body ? null : "Nicht in diesem Tab.";
+            Assert.Equal(expected, ShellActions.Unavailable(ShortcutAction.FindColumn, Ready with { ActiveTab = tab }));
+            Assert.Null(ShellActions.Unavailable(ShortcutAction.Refresh, Ready with { ActiveTab = tab }));
+        }
     }
 
     /// <summary>WP-60, E2E: F5 reads a record diagram again; it has no filters and no columns to find.</summary>
