@@ -1,6 +1,8 @@
 ---
 paths:
   - "src/FerretSharp.UI/Components/Sql/MonacoEditor*"
+  - "src/FerretSharp.UI/Components/Sql/SqlViewer*"
+  - "src/FerretSharp.UI/Components/Schema/DdlView*"
   - "src/FerretSharp.UI/Components/Sql/SqlView*"
   - "src/FerretSharp.UI/Components/Sql/LinqView*"
   - "src/FerretSharp.UI/Components/PlSql/PlSqlSourceView*"
@@ -11,7 +13,9 @@ paths:
 
 # Monaco (ADR 0011)
 
-- Lokal unter `wwwroot/lib/monaco/` (0.57), für LINQ-Konsole, SQL-Editor, PL/SQL-Quelltext und den Text im LOB-Dialog; SQL-Anzeige sonst über den eigenen Highlighter `SqlCode`.
+- Lokal unter `wwwroot/lib/monaco/` (0.57), für LINQ-Konsole, SQL-Editor, PL/SQL-Quelltext, den Text im LOB-Dialog und langes SQL zum Lesen (`SqlViewer`: DDL-Ansicht, DDL-Vorschlag, View-Definitionen); kurze SQL-Anzeige über den eigenen Highlighter `SqlCode`.
+- **Ein Editor mit Suche scrollt selbst** (`SqlViewer`, small-ddl-search): Monacos Suche zeigt einen Treffer nur durch Scrollen im Editor. Ein Editor so hoch wie sein Text in einer scrollenden Seite zeigte die Treffer nie – `fitHeight` macht ihn so hoch wie die Zeilen, CSS deckelt ihn (`max-height` im Dialog, schrumpfendes Flex-Elternteil in der DDL-Ansicht). Kopierknopf und andere Knöpfe nicht oben rechts über den Editor legen: Dort öffnet die Suchleiste.
+- Text eines Nur-Lesen-Editors ersetzen, ohne ihn neu anzulegen (eine offene Suche bleibt): `ReplaceTextAsync` (`model.setValue`, meldet nichts an .NET und gilt nicht als Tippen), nicht `SetTextAsync`.
 - Monacos eigene Sprachdienste (JSON, CSS, HTML, TS) sind aus dem Build getrimmt – `json` würde einen fehlenden Worker starten. Färbung ohne Dienst als eigene Monarch-Sprache in `monaco.js` (`plsql`, `fs-json` mit `tokenPostfix: '.json'` für die Theme-Farben), registriert über `registerLanguage` beim `create` und beim `setLanguage`.
 - Der Text gehört dem Editor und kommt nach 250 ms über `OnChange`: Wer vor einer Entscheidung (Esc, Übernehmen, Speichern) den aktuellen Text braucht, holt ihn selbst; eine Entscheidung ohne Rundreise (Tab schließen) fragt `shortcuts.js typing()`, das auch Editoren mit noch nicht gemeldeten Tasten kennt (Review WP-77: sofort geschlossen, war das Getippte weg). Esc, das Monaco nicht selbst braucht (keine Auswahl, kein Suchfeld), erreicht den `ModalFrame` – kein `stopPropagation` um den Editor.
 - Nach einem `await` (Datei schreiben, lesen) den Editortext nur ersetzen, wenn der Editor noch den Text von vor dem `await` hält (`ScriptSave.TextFor`, `ReloadAsync` mit `quietlyOver`) – sonst ist, was der Nutzer währenddessen tippte, still weg; dasselbe für Variablen: nur ändern, was die Aktion ändert, keinen Schnappschuss zurückschreiben (Review fix-script-header-in-editor).
