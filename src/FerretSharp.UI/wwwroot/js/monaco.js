@@ -179,7 +179,9 @@ export async function create(elementId, dotnet, text, options) {
     // A field (the condition of a table tab, WP-79): no rulers, a vertical scrollbar only past its highest size.
     overviewRulerLanes: field ? 0 : undefined,
     hideCursorInOverviewRuler: field,
-    scrollbar: field ? { horizontal: 'hidden', vertical: 'auto', alwaysConsumeMouseWheel: false } : undefined,
+    // The wheel goes on to the page where the editor has nothing to scroll (a field; read-only SQL in a scrolling page, review).
+    scrollbar: field ? { horizontal: 'hidden', vertical: 'auto', alwaysConsumeMouseWheel: false }
+      : options.fitHeight ? { alwaysConsumeMouseWheel: false } : undefined,
     // Read-only SQL as high as its lines (fitHeight): some room above and below like the SQL blocks; no ruler border on a short text.
     padding: field ? { top: 5, bottom: 5 } : options.fitHeight ? { top: 8, bottom: 8 } : undefined,
     overviewRulerBorder: !options.fitHeight,
