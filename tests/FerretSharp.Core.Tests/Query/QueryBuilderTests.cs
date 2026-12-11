@@ -335,6 +335,15 @@ public partial class QueryBuilderTests
         Assert.All(parameters, p => Assert.Equal(OracleTypeHint.Number, p.Type));
     }
 
+    /// <summary>An ID copied as text from a cell ("324.322", as the grid shows it) finds its row in a column of whole numbers.</summary>
+    [Fact]
+    public void Thousands_separators_count_in_a_column_of_whole_numbers()
+    {
+        var (_, parameters) = Where(FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "324.322"));
+
+        Assert.Equal(324322m, Assert.Single(parameters).Value);
+    }
+
     [Fact]
     public void Date_without_time_means_the_whole_day()
     {

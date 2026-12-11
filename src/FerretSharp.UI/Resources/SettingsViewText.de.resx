@@ -90,6 +90,12 @@
   <data name="Settings_DdlWithoutOwnerHint" xml:space="preserve">
     <value>Die Ansicht DDL lässt {0} vor den Namen des eigenen Schemas weg, auch in den Grants – zum Ausführen unter einem anderen Owner. Namen anderer Schemas bleiben. Der Schalter in der Ansicht DDL stellt das ebenfalls um.</value>
   </data>
+  <data name="Settings_CompletionLowercase" xml:space="preserve">
+    <value>Vervollständigung in Kleinbuchstaben</value>
+  </data>
+  <data name="Settings_CompletionLowercaseHint" xml:space="preserve">
+    <value>Die Vervollständigung im SQL-Editor und in der SQL-Bedingung fügt Namen von Tabellen, Views und Spalten kleingeschrieben ein – „kunden“ statt „KUNDEN“. Namen in Anführungszeichen behalten ihre Schreibweise, Schlüsselwörter bleiben groß. Oracle liest beides gleich.</value>
+  </data>
   <data name="Settings_FilterSqlListed" xml:space="preserve">
     <value>Jede Spalte</value>
   </data>
@@ -469,7 +475,10 @@
     <value>Ansicht beim Öffnen einer Tabelle</value>
   </data>
   <data name="Settings_OpenViewHint" xml:space="preserve">
-    <value>Die Ansicht, auf der eine Tabelle aus dem Explorer, der Befehlspalette, einem Diagramm oder dem Menü eines Spaltenkopfs öffnet – die Daten oder eine der Detailansichten. Sprünge zu verweisenden oder verwiesenen Zeilen öffnen immer die Daten, ein Link seine eigene Ansicht, ein wiederhergestellter Tab seine gespeicherte. Ohne verknüpftes C#-Projekt öffnet „Verwendung“ die Daten.</value>
+    <value>Die Ansicht, auf der eine Tabelle aus dem Explorer, der Befehlspalette, einem Diagramm oder dem Menü eines Spaltenkopfs öffnet – die Daten, eine der Detailansichten oder die zuletzt in einem Tabellen-Tab gewählte Ansicht (auch nach einem Neustart). Sprünge zu verweisenden oder verwiesenen Zeilen öffnen immer die Daten, ein Link seine eigene Ansicht, ein wiederhergestellter Tab seine gespeicherte. Ohne verknüpftes C#-Projekt öffnet „Verwendung“ die Daten.</value>
+  </data>
+  <data name="Settings_OpenLastView" xml:space="preserve">
+    <value>Zuletzt gewählte Ansicht</value>
   </data>
   <data name="Settings_LoadRows" xml:space="preserve">
     <value>Zeilen beim Öffnen laden</value>

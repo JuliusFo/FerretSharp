@@ -100,8 +100,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Fast grid for large tables (blocks of 500 rows, server-side sorting, deterministic paging), `NULL` shown as such,
   exact numbers beyond `decimal`, LOB previews, pinned columns, column search (Ctrl+F). The row selection follows the
   keyboard as in the Windows Explorer: Shift+↑/↓, Ctrl+A, Space.
-- A table opens on the view of your choice – the data or one of the detail views – and, if you like, without rows:
-  set the filters first, then load (*Settings › Data view*).
+- A table opens on the view of your choice – the data, one of the detail views, or the view you chose last in a table
+  tab – and, if you like, without rows: set the filters first, then load (*Settings › Data view*).
 - Composable filters in the style of TablePlus – column, operator, value – translated into bound SQL; see the generated
   statement (the grid's own or a short `SELECT t.*`) and its execution plan at any time. Combine rows with **OR** and **NOT** groups (NOT treats NULL as C# does,
   so the grid and a LINQ `Where` keep the same rows). A date without a time means the whole day; a time with time zone
@@ -175,6 +175,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   rows of the filter.
 - **Mark cells and whole columns** – drag across the grid (it scrolls on at the edge), Shift+click, Ctrl+click a header –
   and copy them as shown, as a table or as an `IN` list; rows not loaded are read in the background, with cancel.
+- Numbers go to the clipboard without the thousands separators the grid shows – Ctrl+C on a cell, *Copy value*, and
+  text marked in a number cell alike (`324322`, not `324.322`). A whole-number column reads `324.322` as 324322 anyway –
+  in the filter, a cell and the form.
 
 ## Diagrams
 
@@ -312,7 +315,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   transaction anyway, the editor says so, reloads the schema and open tables and forgets what the grid had written
   (pending edits stay). A help topic explains what is checked and what isn't.
 - Bind variables (`:kundeId`) become typed input fields – values are bound, never pasted into the SQL.
-- Completion for tables, views, synonyms and columns (with their C# names), history per connection, export of results.
+- Completion for tables, views, synonyms and columns (with their C# names) – in lower case if you prefer
+  (`SELECT * FROM kunden`, *Settings › Data view*) –, history per connection, export of results.
 - **What is it waiting for?** A statement that runs longer says when it waits for a lock – on which table, held by whom
   ("your workspace “Bug 3711”", with a button to go there, or another session with user, machine and program) – and shows
   long operations (full scans, sorts) as a progress bar with Oracle's estimate of the time left. Needs read access to

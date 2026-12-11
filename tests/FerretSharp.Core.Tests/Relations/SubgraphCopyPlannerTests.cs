@@ -412,18 +412,18 @@ public class SubgraphCopyPlannerTests
     public async Task Values_of_another_type_in_the_target_are_converted_and_those_that_do_not_convert_are_an_error()
     {
         var ort = _source.Add(Table("ORT", ["ID"], Col("ID", nullable: false), Col("PLZ"), Col("CODE", "VARCHAR2", length: 10)),
-            [1m, 12345m, "7"], [2m, 4711m, "x"]);
+            [1m, 12345m, "7"], [2m, 4711m, "x"], [3m, 1m, "1.234"]); // "1.234" is no thousands-grouped 1234 here (review M1)
         _target.Add(In(Target, Table("ORT", ["ID"], Col("ID", nullable: false), Col("PLZ", "VARCHAR2", length: 10), Col("CODE"))));
         var schema = await _target.SchemaAsync(Target);
         var traversal = new RowTraversal(_source.Data, new RelationGraph([]), _source.DetailsOf, wholeLobs: true);
         async Task<SubgraphCopyPlan> PlanOf(params decimal[] ids) => await new SubgraphCopyPlanner("APP", schema, _target.Data).PlanAsync(
             await traversal.CollectAsync(ort, [.. ids.Select(id => (RowKey)new RowKey.PrimaryKey([id]))], TraversalPlan.ParentsOnly, null, Ct), Ct);
 
-        var plan = await PlanOf(1m, 2m);
+        var plan = await PlanOf(1m, 2m, 3m);
 
         Assert.Equal([new ColumnMapping(0, 0), new ColumnMapping(1, 1, Convert: true), new ColumnMapping(2, 2, Convert: true)], plan.Tables[0].Columns);
         var error = Assert.Single(plan.Issues, i => i.Severity == CopySeverity.Error);
-        Assert.Equal("ORT: 1 Wert der Spalte CODE lässt sich nicht in NUMBER(10) des Ziels umwandeln.", error.Message);
+        Assert.Equal("ORT: 2 Werte der Spalte CODE lassen sich nicht in NUMBER(10) des Ziels umwandeln.", error.Message);
         Assert.False(plan.CanCopy(Defaults));
 
         var insert = Assert.IsType<CopyInsert>(Assert.Single((await PlanOf(1m)).ToWrite(Defaults, "DEV", 3).Steps));

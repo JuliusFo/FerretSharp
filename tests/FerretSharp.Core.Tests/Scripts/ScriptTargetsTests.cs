@@ -190,6 +190,24 @@ public sealed class ScriptTargetsTests
         Assert.Equal(new DateTime(2026, 11, 11, 8, 30, 0), parsed);
     }
 
+    /// <summary>
+    /// A decimal goes to a text parameter with its decimal point, as before the filter text got a comma (second review pass,
+    /// K-b: the script compared "4711,5" with a text column holding "4711.5"); a number parameter reads the comma.
+    /// </summary>
+    [Theory]
+    [InlineData(SqlVariableType.Text, "4711.5")]
+    [InlineData(SqlVariableType.Char, "4711.5")]
+    [InlineData(SqlVariableType.Number, "4711,5")]
+    public void A_decimal_goes_to_a_text_parameter_with_its_decimal_point(SqlVariableType type, string passed)
+    {
+        var amount = new ColumnInfo("BETRAG", "NUMBER", null, false, 12, 2, true, false, null, 1);
+        var header = Header(new ScriptParameter("p", type));
+
+        var run = ScriptTargetRun.Of(header, "SELECT :p FROM dual", header.Targets[0], amount, [4711.5m], NoneTyped, out _)!;
+
+        Assert.Equal(passed, run.Variables[0].Value);
+    }
+
     [Fact]
     public void Null_values_that_cannot_be_compared_a_target_the_file_lost_and_a_list_out_of_place_are_refused()
     {

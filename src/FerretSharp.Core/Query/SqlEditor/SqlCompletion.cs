@@ -1,3 +1,4 @@
+using System.Text;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
@@ -64,14 +65,55 @@ public static class SqlCompletion
     /// </param>
     /// <param name="present">The presentation of a table (C# names); <see cref="TablePresentation.Plain"/> without a model.</param>
     /// <param name="entityOf">The entity name of a table, for the detail of table items; null without one.</param>
+    /// <param name="lowercaseNames">
+    /// Tables, views, synonyms and columns go into the editor in lower case where Oracle reads them the same (<c>kunden</c>,
+    /// <c>app.kunden</c>); quoted names keep their case (<c>"Kunden"</c>), keywords stay upper case. The label stays as the
+    /// dictionary has it (setting "Names in lower case", feedback 2026-12-10).
+    /// </param>
     public static async Task<IReadOnlyList<SqlCompletionItem>> ItemsAsync(
         string statement, int offset, bool atLineEnd, SchemaCache schema, Func<TableDetails, TablePresentation> present,
-        Func<TableRef, string?> entityOf, CancellationToken cancellationToken)
+        Func<TableRef, string?> entityOf, bool lowercaseNames, CancellationToken cancellationToken)
     {
         var items = await ItemsAsync(statement, offset, schema, present, entityOf, cancellationToken);
+        if (lowercaseNames)
+        {
+            items = [.. items.Select(i => i.Kind == SqlCompletionKind.Keyword ? i : i with { InsertText = LowerUnquoted(i.InsertText) })];
+        }
+
         return atLineEnd
             ? items.Select(i => i.Kind != SqlCompletionKind.Column && !ValueKeywords.Contains(i.InsertText) ? i with { InsertText = i.InsertText + " " } : i).ToList()
             : items;
+    }
+
+    /// <summary>
+    /// SQL names in lower case outside quotes: <c>APP."Kunden".NAME</c> → <c>app."Kunden".name</c>. A part whose lower case
+    /// Oracle would not read back as the same name (no upper case of its own) stays as it is.
+    /// </summary>
+    internal static string LowerUnquoted(string names)
+    {
+        var text = new StringBuilder(names.Length);
+        var quoted = false;
+        var start = 0;
+        for (var i = 0; i <= names.Length; i++)
+        {
+            if (i < names.Length && names[i] != '"')
+            {
+                continue;
+            }
+
+            var part = names[start..i];
+            var lower = part.ToLowerInvariant();
+            text.Append(quoted || lower.ToUpperInvariant() != part ? part : lower);
+            if (i < names.Length)
+            {
+                text.Append('"');
+                quoted = !quoted;
+            }
+
+            start = i + 1;
+        }
+
+        return text.ToString();
     }
 
     /// <summary>The cursor is at the end of the text or of its line – already followed by a space, a comma or a word, a completion needs no space.</summary>
