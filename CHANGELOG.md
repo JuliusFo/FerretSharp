@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [Unreleased]
 
 ### Fixed
+- The column list of the filter bar (and of *Find column*) cut the column names short – down to `D.` – while long types like `DateTimeOffset? · TIMESTAMP(6) WITH TIME ZONE` stayed whole. The list now grows with its longest row, up to the window's edge, and in a narrow list the type gives way first, then the C# name; a row's tooltip shows the full type beside the column's comment.
 - Tabs in a window of their own (WP-115), from the review that did not make it into 3.78.0:
   - A foreign-key jump, *Open as SQL* and the like in a tab's own window took the workspace the connection's window showed – maybe another connection's, which then read the same table from its database. They now open in the tab's workspace, and the connection's window comes to the front. Opening a table (explorer, palette, object menu) whose tab is in a window of its own brings that window to the front instead of doing nothing.
   - Disconnecting closed a tab's own window, and so did connecting again after the connection was lost. The window now stays with the connection's state and a button to connect, and shows its tab again once connected; dialogs opened from it meanwhile (edit the connection, the password) come to the front.
