@@ -161,7 +161,7 @@ public static class ShellActions
     /// <summary>
     /// What to tell when the key of an action that cannot run now is pressed; null stays silent, as every other key does.
     /// Only Ctrl+F in a tab's view without a search (small-ddl-search): it is pressed wherever a search is expected, and
-    /// silence there looked broken. A satellite stays silent – a notice would show in the window of the connection.
+    /// silence there looked broken. A tab's window of its own tells the same (<see cref="SatelliteActions"/>).
     /// </summary>
     internal static string? ToldWhenPressed(ShortcutAction action, ShellActionContext context) =>
         action == ShortcutAction.FindColumn && WithTab(context) is null ? Unavailable(action, context) : null;
