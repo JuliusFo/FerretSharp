@@ -32,6 +32,17 @@ const editorKeys = new Set([
 ]);
 const inDialogEditor = e => e.target instanceof Element && !!e.target.closest('.modal .monaco-editor');
 
+// Ctrl+F in a dialog with a Monaco editor, the focus outside it (small-ddl-search: DDL proposal, view definitions, LOB
+// editor): the search of the first editor of the dialog in front opens – .NET ignores shortcuts behind a dialog, and the
+// key did nothing until a click into the text. Monaco's own key, whatever "Find column" is bound to. False without one.
+function findInDialog() {
+  const modal = [...document.querySelectorAll('.modal')].filter(el => el.getClientRects().length > 0).pop();
+  const host = modal?.querySelector('.monaco-host[id]');
+  if (!host) return false;
+  import('./monaco.js').then(m => m.find(host.id)).catch(err => console.error('Find failed', err));
+  return true;
+}
+
 function keyOf(e) {
   if (e.key === ' ') return 'space';
   if (e.key === '+') return 'plus';
@@ -70,6 +81,11 @@ export function register(dotnet, combos, takeEditFirst = []) {
     // As "apply filters" it reloaded the grid, and the typed value was lost.
     if (combo === 'ctrl+enter' && cellEditing()) return;
     if (editorKeys.has(combo) && inDialogEditor(e)) return;
+    if (combo === 'ctrl+f' && findInDialog()) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (combo && wanted.has(combo)) {
       // Taken also while a dialog is open (.NET then ignores it): F5 would reload the whole WebView otherwise.
       e.preventDefault();
