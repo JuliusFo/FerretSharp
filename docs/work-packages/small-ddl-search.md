@@ -16,7 +16,7 @@ Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
 - **„Ohne Owner“** ersetzt den Text, ohne den Editor neu anzulegen (`replaceText`: `model.setValue`, das `executeEdits` von `SetTextAsync` tut im Nur-Lesen nichts) – eine offene Suche bleibt offen und zählt neu. Nichts geht an .NET, und Tab-Schließen danach gilt nicht als Tippen.
 - **Strg+F in Dialogen:** Steht der Fokus im Editor, gehört die Taste Monaco (`shortcuts.js editorKeys`, wie im LOB-Dialog). Steht er daneben, öffnet sie die Suche des ersten Editors im vordersten Dialog (`findInDialog`, Nachtrag unten) – vorher ignorierte .NET die Taste hinter dem Dialog. Es ist Monacos eigene Taste Strg+F, auch wenn „Spalte suchen“ anders belegt ist.
 - **PL/SQL-Tabs:** Strg+F gilt nur noch in Quelltext und Body; Parameter, Fehler, Abhängigkeiten … melden „Nicht in diesem Tab“ wie die Ansichten einer Tabelle.
-- **Der Hinweis nur für Strg+F:** Ein Kürzel, das gerade nicht geht, tut in der App absichtlich nichts (die Palette graut es aus, `ShellController.RunAction`). Nur Strg+F meldet jetzt den Grund (`ShellActions.ToldWhenPressed`), und nur mit einem Tab im Explorer – ohne Tab, auf anderen Seiten und im Satelliten (der Hinweis erschiene im Fenster der Verbindung) bleibt es still.
+- **Der Hinweis nur für Strg+F:** Ein Kürzel, das gerade nicht geht, tut in der App absichtlich nichts (die Palette graut es aus, `ShellController.RunAction`). Nur Strg+F meldet jetzt den Grund (`ShellActions.ToldWhenPressed`), und nur mit einem Tab – ohne Tab und auf anderen Seiten bleibt es still. Im Tab-Fenster (Satellit, WP-115) meldet es dasselbe (`SatelliteActions`, Entscheidung des Nutzers im Review, s. u.).
 - **Umbruch und Abstand:** Der Viewer bricht lange Zeilen um wie vorher `SqlCode` (`pre-wrap`) und hat oben und unten 8 px Innenabstand; ohne Umbruch fehlte im DDL-Vorschlag das Ende langer Kommentare und CHECKs, ein Einzeiler (View-Definition) war 20 px hoch.
 
 ## Gebaut
@@ -46,4 +46,5 @@ Eigener Reviewer-Agent über den Branch, danach zweiter Durchgang über die Fix-
 4. K – `docs/architecture.md` (Absatz zu `Unavailable`, Zeile Strg+F) nachgezogen.
 5. K – eigene Bauvorgabe in `ui-monaco.md` stand als gesetzt: als „Vorschlag (nicht bestätigt)“ markiert, die Falle bleibt.
 6. K – kein Test für den Textwechsel des Viewers: `SqlViewerTests` (neuer Text nach und während des Anlegens), Gegenprobe je Weg.
+7. K (zweiter Durchgang) – im Tab-Fenster blieb Strg+F ohne Suche still, der DDL-Hinweis kam dagegen (in beiden Fenstern): Entscheidung des Nutzers „Dort auch melden“ – `SatelliteActions` meldet „Nicht in diesem Tab“ wie das Fenster der Verbindung; der Hinweis erscheint dort und im Fenster der Verbindung (Satelliten zeigen die Hinweise ihres Verbindungsfensters). Test `TabSatelliteTests.Find_in_a_tab_s_window_searches_or_says_there_is_nothing_to_find`, Gegenprobe gemacht.
 
