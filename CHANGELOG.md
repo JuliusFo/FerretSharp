@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Search in the DDL: the *DDL* view of a table or view shows the statement in a read-only editor like the SQL editor's, and Ctrl+F (the key of *Find column*) opens its search – with the number of hits, F3 to the next one, case, whole word and regular expressions. *Without owner* keeps an open search. A long DDL takes the view's height and scrolls inside, long lines wrap, the GRANT statements stay below it. The DDL proposal and the view definitions of the schema comparison show their SQL the same way. In these dialogs and in the editor for a LOB's text, Ctrl+F opens the search of the (first) editor also without a click into the text first.
 
 ### Changed
-- Ctrl+F in a view without a search (constraints, indexes, privileges … of a table; parameters, errors … of a PL/SQL unit) says “Not in this tab” instead of doing nothing, and the command palette greys *Find column* out there. Every other key that cannot run now stays silent as before, and so does Ctrl+F in a tab's own window.
+- Ctrl+F in a view without a search (constraints, indexes, privileges … of a table; parameters, errors … of a PL/SQL unit) says “Not in this tab” instead of doing nothing – in the DDL view, when the DDL could not be read, it says so – and the command palette greys *Find column* out there. Every other key that cannot run now stays silent as before, and so does Ctrl+F in a tab's own window.
 
 ### Fixed
 - Tabs in a window of their own (WP-115), from the review that did not make it into 3.78.0:
