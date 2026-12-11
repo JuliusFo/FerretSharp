@@ -1,7 +1,9 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
@@ -125,17 +127,138 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Same(b, _app.Shell.ActiveTab);
     }
 
+    /// <summary>
+    /// Review WP-115 (decision of the user: disconnected, the window shows the connection's state with a button to connect):
+    /// the window closed when the connection was disconnected – and when it was lost and the user connected again from it.
+    /// It waits, and the tab restored with its workspace is its tab again, out of the bar.
+    /// </summary>
     [Fact]
-    public async Task Disconnecting_closes_the_windows_of_its_tabs()
+    public async Task Disconnected_a_tab_s_window_waits_and_shows_its_tab_again_once_connected()
     {
-        var (scope, a, _, _) = await ThreeTabsAsync();
-        var satellite = _app.Shell.ShowInOwnWindow(a)!;
+        var (scope, a, b, c) = await ThreeTabsAsync();
+        var profile = scope.Profile!;
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        var changed = 0;
+        satellite.Changed += () => changed++;
 
         await _app.Lifecycle.DisconnectAsync(scope);
         _app.Pump();
 
+        Assert.True(satellite.IsOpen);
+        Assert.True(satellite.IsWaiting);
+        Assert.Equal(profile.Id, satellite.ConnectionId);
+        Assert.Equal(1, changed);
+
+        var again = await _app.OpenAsync(profile);
+        _app.Pump();
+
+        Assert.False(satellite.IsWaiting);
+        Assert.True(satellite.IsOpen);
+        var tabs = _app.WorkspaceOf(again).Tabs;
+        Assert.Equal(3, tabs.Count);
+        Assert.Same(tabs[1], satellite.Tab);
+        Assert.NotSame(b, satellite.Tab);
+        Assert.Equal(b.Caption, satellite.Tab.Caption);
+        Assert.Equal([tabs[0], tabs[2]], _app.WorkspaceOf(again).Bar.ToList());
+        Assert.NotSame(satellite.Tab, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>
+    /// Review WP-115 (M2): lost, and "Connect again" clicked in the tab's own window – its banner –, the window closed under
+    /// the pointer and the tab came back in the bar. It waits while connecting and shows its tab again.
+    /// </summary>
+    [Fact]
+    public async Task Connected_again_after_a_loss_a_tab_s_window_shows_its_tab_again()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        scope.Active.ReportLost(TestApp.LostError());
+
+        _app.Lifecycle.Reconnect(scope.Profile!);
+
+        Assert.True(satellite.IsOpen);
+        Assert.True(satellite.IsWaiting);
+        await Wait.UntilAsync(() =>
+        {
+            _app.Pump();
+            return !satellite.IsWaiting;
+        }, "the tab is back in its window");
+        Assert.True(satellite.IsOpen);
+        Assert.Contains(satellite.Tab, _app.WorkspaceOf(scope).Tabs);
+        Assert.DoesNotContain(satellite.Tab, _app.WorkspaceOf(scope).Bar);
+    }
+
+    /// <summary>
+    /// Second review WP-115 (#10): a waiting window counted for no window – a dialog asked for from it (edit the connection,
+    /// the password when trying again) opened behind it unseen. It counts for the window of the connection it waits for;
+    /// tabs are not opened from it (its tab is in no workspace now).
+    /// </summary>
+    [Fact]
+    public async Task A_waiting_tab_window_with_the_focus_counts_for_the_window_of_its_connection()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        _app.FailOpen = () => new DatabaseException("TNS:no listener", "ORA-12541");
+        scope.Active.ReportLost(TestApp.LostError());
+        _app.Lifecycle.Reconnect(scope.Profile!);
+        await Wait.UntilAsync(() => { _app.Pump(); return scope.Active.Status == ConnectionStatus.Failed; });
+        Assert.True(satellite.IsWaiting);
+        Assert.Null(_app.Hub.OwnerOf(b.WorkspaceId)); // its workspace is not loaded while the connection failed
+
+        satellite.Focused = true;
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
+
+        Assert.Same(satellite, Satellites.FocusedIn(_app.Window, _app.Hub));
+        Assert.Same(scope, satellite.ScopeIn(_app.Hub));
+        Assert.Equal(scope.Profile!.Name, satellite.ConnectionName(_app.Hub, _app.Connections));
+
+        // its tab is in no workspace now: a tab opened meanwhile goes to the shown workspace, nothing comes forward
+        _app.FailOpen = null;
+        var other = await _app.OpenAsync(TestApp.Profile("Other"));
+        var sql = _app.Shell.OpenSql("select 1 from dual");
+        Assert.NotNull(sql);
+        Assert.Contains(sql, _app.WorkspaceOf(other).Tabs);
+        Assert.Null(forward);
+    }
+
+    /// <summary>
+    /// Second review WP-115 (#12): a page that hangs without crashing never says whether a value is typed – its window
+    /// would never close. Giving the tab back waits two seconds for the answer.
+    /// </summary>
+    [Fact]
+    public async Task A_tab_goes_back_when_its_window_does_not_answer_whether_a_value_is_typed()
+    {
+        var (_, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        satellite.Typing = () => new TaskCompletionSource<bool>().Task; // never answers
+
+        var returning = _app.Lifecycle.ReturnFromSatelliteAsync(satellite);
+        Assert.False(returning.IsCompleted);
+        _app.Time.Advance(WorkspaceLifecycle.TypingAnswer);
+
+        Assert.True(await returning.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)); // red, not hanging, without the limit
         Assert.False(satellite.IsOpen);
+    }
+
+    /// <summary>Review WP-115: closing a waiting window gives nothing back – the tab comes back in the bar with its workspace.</summary>
+    [Fact]
+    public async Task Closing_a_waiting_tab_window_leaves_its_tab_to_the_bar()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var profile = scope.Profile!;
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        await _app.Lifecycle.DisconnectAsync(scope);
+        _app.Pump();
+
+        Assert.False(_app.Lifecycle.SatelliteCloseRefused(satellite));
+        _app.Shell.Work.Return(satellite, _app.Hub);
+        Assert.False(satellite.IsOpen);
+
+        var again = await _app.OpenAsync(profile);
+        _app.Pump();
         Assert.Empty(Satellites.Open);
+        Assert.Equal(3, _app.WorkspaceOf(again).Bar.Count);
     }
 
     [Fact]
@@ -150,6 +273,20 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.True(satellite.IsOpen);
         Assert.Same(a, _app.Shell.ActiveTab);
         Assert.DoesNotContain(b, _app.WorkspaceOf(scope).Tabs);
+    }
+
+    /// <summary>Review WP-115 (K3): after an error of the tab bar its tabs close – a tab in a window of its own is not in the bar.</summary>
+    [Fact]
+    public async Task Closing_the_bar_after_its_error_leaves_a_tab_in_its_own_window_open()
+    {
+        var (scope, a, b, c) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+
+        _app.Shell.CloseAllTabs(remember: false);
+
+        Assert.Equal([b], _app.WorkspaceOf(scope).Tabs.ToList<WorkspaceTab>());
+        Assert.True(satellite.IsOpen);
+        Assert.Null(_app.Shell.ActiveTab);
     }
 
     [Fact]
@@ -179,16 +316,191 @@ public sealed class TabSatelliteTests : IAsyncDisposable
 
         Assert.True(satellite.IsOpen);
         Assert.DoesNotContain(sql, other.State.ActiveWorkspace!.Bar);
-        Assert.True(Satellites.FocusedIn(_app.Window, _app.Hub) is false);
+        Assert.Null(Satellites.FocusedIn(_app.Window, _app.Hub));
 
         satellite.Focused = true;
-        Assert.True(Satellites.FocusedIn(other.Window, _app.Hub));
-        Assert.False(Satellites.FocusedIn(_app.Window, _app.Hub));
+        Assert.Same(satellite, Satellites.FocusedIn(other.Window, _app.Hub));
+        Assert.Null(Satellites.FocusedIn(_app.Window, _app.Hub));
 
         _app.Shell.Work.Return(satellite, _app.Hub);
 
         Assert.Same(sql, other.State.ActiveTab);
         Assert.False(satellite.Focused);
+    }
+
+    /// <summary>
+    /// Review WP-115 (S1): a jump in a tab's window of its own went into the workspace the window of its connection showed –
+    /// maybe another connection's, reading the same table from another database –, with the origin of the tab active there.
+    /// It goes into the tab's workspace, from the tab, and that window shows it (decision of the user).
+    /// </summary>
+    [Fact]
+    public async Task A_jump_in_a_tab_s_own_window_opens_in_its_workspace_from_its_tab_and_the_window_shows_it()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        _app.Shell.OpenSql();
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var prod = await _app.OpenAsync(TestApp.Profile("Prod"));
+        _app.Shell.OpenSql();
+        Assert.Same(prod, _app.Window.Current);
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
+        satellite.Focused = true;
+
+        var jump = _app.Shell.Jump(Auftraege, [FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "7")])!;
+        _app.Pump(); // the shell follows the window's workspace
+
+        Assert.Equal(_app.WorkspaceOf(test).IndexOf(kunden) + 1, _app.WorkspaceOf(test).IndexOf(jump));
+        Assert.DoesNotContain(jump, _app.WorkspaceOf(prod).Tabs);
+        Assert.Same(kunden, jump.Origin);
+        Assert.Same(test, _app.Window.Current);
+        Assert.Same(jump, _app.Shell.ActiveTab);
+        Assert.Same(_app.Window, forward);
+    }
+
+    /// <summary>Review WP-115 (S1): "Open as SQL" and the like from a tab's window of its own, likewise.</summary>
+    [Fact]
+    public async Task A_SQL_tab_opened_from_a_tab_s_own_window_goes_into_its_workspace()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var prod = await _app.OpenAsync(TestApp.Profile("Prod"));
+        satellite.Focused = true;
+
+        var sql = _app.Shell.OpenSql("select 1 from dual;\n")!;
+        _app.Pump(); // the shell follows the window's workspace
+
+        Assert.Contains(sql, _app.WorkspaceOf(test).Tabs);
+        Assert.Empty(_app.WorkspaceOf(prod).Tabs);
+        Assert.Same(sql, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>
+    /// Second review WP-115 (#9): a statement that waits for its connection ("Open DDL in the target" of the schema
+    /// comparison) went into the workspace of a focused tab window – of another connection – once that connection was
+    /// shown. It opens in the shown workspace.
+    /// </summary>
+    [Fact]
+    public async Task A_statement_that_waited_for_its_connection_opens_there_not_in_a_focused_tab_window()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var prod = await _app.OpenAsync(TestApp.Profile("Prod"));
+        satellite.Focused = true;
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
+
+        _app.Shell.OpenSqlIn(prod.Id, "alter table kunden add x number;\n");
+
+        var sql = Assert.Single(_app.WorkspaceOf(prod).Tabs.OfType<SqlTab>());
+        Assert.DoesNotContain(_app.WorkspaceOf(test).Tabs, t => t is SqlTab);
+        Assert.Same(sql, _app.Shell.ActiveTab);
+        Assert.Same(_app.Window, forward); // asked for from the satellite: the window comes forward (third review)
+    }
+
+    /// <summary>
+    /// Third review WP-115: whether the window comes forward is noted at the click – a satellite focused only while the
+    /// connection connects does not bring it forward when the statement opens.
+    /// </summary>
+    [Fact]
+    public async Task A_statement_asked_for_in_the_main_window_does_not_bring_it_forward_for_a_satellite_focused_later()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var prod = TestApp.Profile("Prod");
+        _app.Shell.OpenSqlIn(prod.Id, "alter table kunden add x number;\n"); // waits: Prod is not connected
+        satellite.Focused = true;
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
+
+        await _app.OpenAsync(prod);
+
+        Assert.Single(_app.WorkspaceOf(_app.Hub.Find(prod.Id)!).Tabs.OfType<SqlTab>());
+        Assert.DoesNotContain(_app.WorkspaceOf(test).Tabs, t => t is SqlTab);
+        Assert.Null(forward);
+    }
+
+    /// <summary>
+    /// Review WP-115: the trail above the grid of a tab in its own window looked for its links in the workspace the window
+    /// showed – another connection's: a click did nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_link_of_the_trail_in_a_tab_s_own_window_goes_to_its_tab_in_the_tab_s_workspace()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var jump = _app.Shell.Jump(Auftraege, [FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "7")], keepOpen: true)!;
+        var satellite = _app.Shell.ShowInOwnWindow(jump)!;
+        await _app.OpenAsync(TestApp.Profile("Prod"));
+        satellite.Focused = true;
+
+        _app.Shell.GoToTrailLink(jump, kunden);
+        _app.Pump(); // the shell follows the window's workspace
+
+        Assert.Same(test, _app.Window.Current);
+        Assert.Same(kunden, _app.Shell.ActiveTab);
+        Assert.True(satellite.IsOpen);
+    }
+
+    /// <summary>
+    /// Review WP-115 (M1): the explorer opening a table whose tab is in a window of its own found that tab, could not make it
+    /// active and did nothing. That window comes forward; the bar stays as it is.
+    /// </summary>
+    [Fact]
+    public async Task Opening_a_table_whose_tab_is_in_its_own_window_brings_that_window_forward()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var sql = _app.Shell.OpenSql()!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        TabSatellite? forward = null;
+        Satellites.FocusRequested += s => forward = s;
+
+        Assert.Same(kunden, _app.Shell.OpenTable(_app.WorkspaceOf(test).WorkspaceId, TestApp.Kunden, TabMode.Structure));
+        Assert.Same(satellite, forward);
+        Assert.Equal(TabMode.Structure, kunden.Mode);
+        Assert.Same(sql, _app.Shell.ActiveTab);
+        Assert.Equal(2, _app.WorkspaceOf(test).Tabs.Count);
+
+        forward = null;
+        Assert.Same(kunden, _app.Shell.OpenTableIn(_app.WorkspaceOf(test).WorkspaceId, TestApp.Kunden));
+        Assert.Same(satellite, forward);
+    }
+
+    /// <summary>
+    /// Review WP-115 (M3): "Back to the tab bar" and the window's ✕ keep the focus in a cell being edited, and AG Grid ends
+    /// the input only after the click – the view was built anew in the bar and the typed value was gone. Refused with a notice.
+    /// </summary>
+    [Fact]
+    public async Task A_tab_does_not_go_back_while_a_value_is_typed_in_its_window()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        var typing = true;
+        satellite.Typing = () => Task.FromResult(typing);
+
+        Assert.False(await _app.Lifecycle.ReturnFromSatelliteAsync(satellite));
+        Assert.True(satellite.IsOpen);
+        Assert.Equal(ShellText.Satellite_RefusedTyping, _app.Shell.Notice?.Text);
+
+        typing = false;
+        Assert.True(await _app.Lifecycle.ReturnFromSatelliteAsync(satellite));
+        Assert.False(satellite.IsOpen);
+        Assert.Same(b, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>Review WP-115 (M3): the shortcut "Open the tab in its own window" while a cell is being edited, likewise.</summary>
+    [Fact]
+    public async Task A_tab_does_not_leave_the_bar_while_a_value_is_typed_in_it()
+    {
+        var (_, _, b, _) = await ThreeTabsAsync();
+
+        Assert.Null(_app.Lifecycle.ShowInOwnWindow(b, cellEditing: true));
+        Assert.Null(b.Satellite);
+        Assert.Equal(ShellText.Satellite_RefusedTyping, _app.Shell.Notice?.Text);
     }
 
     /// <summary>

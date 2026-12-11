@@ -13,7 +13,21 @@
 @inject IJSRuntime JS
 @inject ILoggerFactory LoggerFactory
 
-@if (_satellite is not { IsOpen: true } satellite || Hub.OwnerOf(satellite.Tab.WorkspaceId) is not { } scope)
+@if (_satellite is { IsOpen: true, IsWaiting: true } waiting && Hub.Find(waiting.ConnectionId) is null)
+{
+    @* Disconnected (review WP-115, decision of the user): the notice and a button to connect; the tab comes back with its workspace. *@
+    <div class="app satellite">
+        <main class="content">
+            <EmptyState Title="@WaitingTitle(waiting)">
+                @if (Connections.Profiles.FirstOrDefault(p => p.Id == waiting.ConnectionId) is { } profile)
+                {
+                    <button class="btn primary" @onclick="() => Connect(profile)">@ShellText.Satellite_Connect</button>
+                }
+            </EmptyState>
+        </main>
+    </div>
+}
+else if (_satellite is not { IsOpen: true } satellite || ScopeOf(satellite) is not { } scope)
 {
     <div class="app satellite">
         <EmptyState Title="@ShellText.Satellite_Gone" />
@@ -39,7 +53,7 @@ else
         <div class="app satellite @(scope.Profile?.IsProduction == true ? "is-prod" : "")">
             <ConnectionLostBanner Lifecycle="shell.Lifecycle" />
             <main class="content">
-                @if (scope.Active.IsConnected)
+                @if (!satellite.IsWaiting && scope.Active.IsConnected)
                 {
                     <div class="workarea">
                         <div class="work-split">
@@ -53,9 +67,23 @@ else
                         </div>
                     </div>
                 }
-                else
+                else if (scope.Active.Status is ConnectionStatus.Connecting or ConnectionStatus.Failed)
                 {
                     <ConnectionNotReady Active="scope.Active" OfferOverview="false" />
+                }
+                else
+                {
+                    @* Connected again, its workspace on the way back; or disconnecting right now. *@
+                    <EmptyState Title="@WaitingTitle(satellite)">
+                        @if (scope.Active.Status == ConnectionStatus.Disconnected && scope.Profile is { } disconnected)
+                        {
+                            <button class="btn primary" @onclick="() => Connect(disconnected)">@ShellText.Satellite_Connect</button>
+                        }
+                        else
+                        {
+                            <span class="spinner"></span>
+                        }
+                    </EmptyState>
                 }
             </main>
             <footer class="statusbar satellite-bar">
@@ -63,12 +91,15 @@ else
                 {
                     <span class="item"><span class="dot @(scope.Active.IsConnected && scope.Active.Lost is null ? "ok" : "err")"></span> @ConnectionLabel.Of(profile, Settings.Current)</span>
                 }
-                <span class="item shrink">@TextFormat.Format(ShellText.Satellite_Workspace, shell.Lifecycle.WorkspaceName(tab.WorkspaceId))</span>
-                @if (scope.Active.IsConnected && !scope.Workspaces.IsWritable(tab.WorkspaceId))
+                @if (!satellite.IsWaiting)
+                {
+                    <span class="item shrink">@TextFormat.Format(ShellText.Satellite_Workspace, shell.Lifecycle.WorkspaceName(tab.WorkspaceId))</span>
+                }
+                @if (!satellite.IsWaiting && scope.Active.IsConnected && !scope.Workspaces.IsWritable(tab.WorkspaceId))
                 {
                     <span class="item">@ShellText.Satellite_ReadOnly</span>
                 }
-                @if (shell.State.FindWorkspace(tab.WorkspaceId) is { } workspace && shell.Editing.SummaryOf(workspace) is { HasWork: true } edits)
+                @if (!satellite.IsWaiting && shell.State.FindWorkspace(tab.WorkspaceId) is { } workspace && shell.Editing.SummaryOf(workspace) is { HasWork: true } edits)
                 {
                     <span class="item warn">@TextFormat.Format(ShellText.Changes_PendingWritten, edits.Pending, edits.Flushed)</span>
                 }
@@ -76,9 +107,12 @@ else
                 <button class="status-btn" title="@ShellText.Satellite_ToWindowTitle" @onclick="() => ToWindow(owner, scope, tab)">
                     @TextFormat.Format(ShellText.Satellite_ToWindow, WindowTitle.Label(owner))
                 </button>
-                <button class="status-btn" title="@ShellText.Satellite_BackToBarTitle" @onmousedown:preventDefault="true" @onclick="() => Back(shell, satellite)">
-                    @ShellText.Satellite_BackToBar
-                </button>
+                @if (!satellite.IsWaiting)
+                {
+                    <button class="status-btn" title="@ShellText.Satellite_BackToBarTitle" @onmousedown:preventDefault="true" @onclick="() => shell.Lifecycle.ReturnFromSatelliteAsync(satellite)">
+                        @ShellText.Satellite_BackToBar
+                    </button>
+                }
             </footer>
         </div>
         @if (shell.State.Notice is { } notice)
@@ -125,6 +159,7 @@ else
         Hub.Changed += OnChanged;
         Hub.ShellChanged += OnShellChanged;
         Work.Changed += OnWorkChanged;
+        _satellite?.Changed += OnChanged;
         Work.Satellites.Closed += OnSatelliteClosed;
         Shortcuts.Changed += OnShortcutsChanged;
         Connections.Changed += OnChanged;
@@ -134,7 +169,7 @@ else
     /// <summary>Follows the shell state and the connection of the tab's window now (after a move, its new window's).</summary>
     private void Follow()
     {
-        var scope = _satellite is { IsOpen: true } s ? Hub.OwnerOf(s.Tab.WorkspaceId) : null;
+        var scope = _satellite is { IsOpen: true } s ? ScopeOf(s) : null;
         var state = scope is null ? null : Hub.WindowOf(scope).Controller?.State;
         if (!ReferenceEquals(state, _followed))
         {
@@ -199,7 +234,7 @@ else
     {
         if (_satellite is { IsOpen: true } satellite)
         {
-            satellite.SetTitle(WindowTitle.OfTab(satellite.Tab.Caption, Hub.OwnerOf(satellite.Tab.WorkspaceId)?.Profile?.Name)); // a renamed SQL tab
+            satellite.SetTitle(WindowTitle.OfTab(satellite.Tab.Caption, ConnectionName(satellite))); // a renamed SQL tab
         }
 
         if (!firstRender || _disposed)
@@ -213,6 +248,7 @@ else
             "setDocumentLanguage", CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, CommonText.UnexpectedErrorBar, CommonText.Reload);
         _shortcuts = new JsModule(JS, "./_content/FerretSharp.UI/js/shortcuts.js");
         await RegisterShortcutsAsync();
+        _satellite?.Typing = TypingAsync;
         _tooltips = new JsModule(JS, "./_content/FerretSharp.UI/js/tooltip.js");
         await _tooltips.InvokeVoidAsync("install");
     }
@@ -251,6 +287,27 @@ else
         }
     }
 
+    /// <summary>The connection of the satellite's tab: its workspace's, or – waiting (WP-115) – the one it waits for, if open.</summary>
+    private ConnectionScope? ScopeOf(TabSatellite satellite) => satellite.ScopeIn(Hub);
+
+    private string? ConnectionName(TabSatellite satellite) => satellite.ConnectionName(Hub, Connections);
+
+    private string WaitingTitle(TabSatellite satellite) =>
+        TextFormat.Format(ShellText.Satellite_Waiting, satellite.Tab.Caption, ConnectionName(satellite) ?? "");
+
+    /// <summary>
+    /// "Connect" while waiting: as in the window the connection belongs to (or was in last); a password is asked for there,
+    /// so that window comes forward when connecting does not start right away.
+    /// </summary>
+    private void Connect(ConnectionProfile profile)
+    {
+        (Hub.WindowOf(profile.Id) ?? Hub.MainWindow).Controller?.State.Connect(profile);
+        if (Hub.Find(profile.Id) is null && Hub.Windows.FirstOrDefault(w => w.Controller?.State.PendingPassword?.Profile.Id == profile.Id) is { } asking)
+        {
+            Hub.RequestFocus(asking);
+        }
+    }
+
     /// <summary>The window of the connection comes forward, showing the tab's workspace: commit, roll back and lock are there.</summary>
     private void ToWindow(ShellWindow owner, ConnectionScope scope, WorkspaceTab tab)
     {
@@ -259,12 +316,25 @@ else
         Hub.RequestFocus(owner);
     }
 
-    /// <summary>Back into the bar: the satellite ends, the host closes this window.</summary>
-    private static void Back(ShellController shell, TabSatellite satellite)
+    /// <summary>
+    /// Whether a value is being typed here (<see cref="TabSatellite.Typing"/>): the button keeps the focus in the cell
+    /// (<c>@onmousedown:preventDefault</c>), and AG Grid ends an input only after the click – giving the tab back first would
+    /// drop it (review WP-115). False once the page is gone.
+    /// </summary>
+    private async Task<bool> TypingAsync()
     {
-        if (!shell.Lifecycle.SatelliteCloseRefused(satellite))
+        if (_shortcuts is null || _disposed)
         {
-            shell.State.ReturnFromSatellite(satellite);
+            return false;
+        }
+
+        try
+        {
+            return await _shortcuts.InvokeAsync<bool>("typing");
+        }
+        catch (JSDisconnectedException)
+        {
+            return false;
         }
     }
 
@@ -274,6 +344,12 @@ else
         Hub.Changed -= OnChanged;
         Hub.ShellChanged -= OnShellChanged;
         Work.Changed -= OnWorkChanged;
+        _satellite?.Changed -= OnChanged;
+        if (_satellite is { } shown && shown.Typing == TypingAsync)
+        {
+            shown.Typing = null;
+        }
+
         Work.Satellites.Closed -= OnSatelliteClosed;
         Shortcuts.Changed -= OnShortcutsChanged;
         Connections.Changed -= OnChanged;

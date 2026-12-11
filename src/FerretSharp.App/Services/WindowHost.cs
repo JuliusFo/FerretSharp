@@ -180,7 +180,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
             : null;
 
     private string TitleOf(TabSatellite satellite) =>
-        WindowTitle.OfTab(satellite.Tab.Caption, hub.OwnerOf(satellite.Tab.WorkspaceId)?.Profile?.Name);
+        WindowTitle.OfTab(satellite.Tab.Caption, satellite.ConnectionName(hub, connections)); // also while it waits (second review WP-115)
 
     /// <summary>A tab goes into a window of its own (WP-115): its native window opens, at the place of the last one.</summary>
     private void OnSatelliteOpened(TabSatellite satellite)

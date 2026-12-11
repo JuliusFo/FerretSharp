@@ -201,7 +201,7 @@ Geschrieben wird atomar (`AtomicJsonFile`) mit `JsonFiles.Options`, gelesen übe
 | `recent-objects*.json` (WP-91, zuletzt geöffnete Tabellen und PL/SQL je Verbindung, nur Namen) | wie `history*.json` (gemeinsam über `HistoryFileStore`) | wie `history*.json` | wie `history*.json` |
 | `filter-presets.json` (WP-37) | Fehler im Menü „Vorlagen“, nie überschrieben | Fehler im Menü, Speichern verweigert, bis ein erneuter Versuch (Menü öffnen) gelingt | Fehler, nie überschrieben |
 | `work-clones.json` (WP-40) | kein Arbeits-Klon gewählt | wie kaputt | keiner gewählt, Datei bleibt (Wahl nur im Speicher) |
-| `windows.json` (WP-112, Platz des Hauptfensters, je Nebenfenster Platz und Verbindungen) | nichts gemerkt: Hauptfenster mittig, kein Wiederöffnen | wie kaputt | wie kaputt, Datei bleibt (Änderungen nur im Speicher) |
+| `windows.json` (WP-112, Platz des Hauptfensters, je Nebenfenster Platz und Verbindungen; WP-115 der Platz des zuletzt geschlossenen Tab-Fensters) | nichts gemerkt: Hauptfenster mittig, kein Wiederöffnen | wie kaputt | wie kaputt, Datei bleibt (Änderungen nur im Speicher) |
 | `script-usage.json` (WP-84, zuletzt aus einer Zelle gestartete Skripte, keine Werte) | keins benutzt | wie kaputt | keins benutzt, Datei bleibt (Starts nur im Speicher) |
 | Modelldatei (WP-64, ADR 0037; Pfad aus der Verbindung, nur gelesen) | Modell „fehlgeschlagen“: keine Modelldatei | fehlgeschlagen mit Systemmeldung | fehlgeschlagen: FerretSharp aktualisieren |
 

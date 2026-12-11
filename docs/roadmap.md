@@ -301,6 +301,11 @@ Branch `wp/115-satellite-window`. Größe: mittel (Schätzung von Claude). Brauc
 - **Host:** eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112, auf demselben WPF-Dispatcher mit denselben Zustandsobjekten; die kaskadierten Werte in einer eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
 - **Merken:** Satelliten kommen nach einem Neustart nicht wieder. Gemerkt wird ein Platz für den nächsten Satelliten, nicht einer je Tab.
 
+**Entschieden (Nutzer, 2026-12-10, Code-Review „Alle, wie vorgeschlagen“):**
+- **Neue Tabs aus dem Satelliten** (FK-Sprung, „Als SQL öffnen“, „Verknüpft öffnen“, Tabelle aus dem Spaltenmenü) kommen in die Leiste des Fensters der Verbindung; das Fenster zeigt deren Workspace und kommt nach vorn.
+- **Getrennt oder Verbindung verloren:** Der Satellit bleibt offen und zeigt den Zustand mit Hinweis und Knopf zum Verbinden; nach dem Verbinden steht der Tab wieder darin.
+- **Zurückgeben, während eine Zelle bearbeitet wird,** wird abgelehnt (wie das Kürzel „Tab schließen“), mit Hinweis.
+
 ## Verbindungsvorlagen: Änderungen weitergeben (2026-12-10)
 Wunsch des Nutzers nach WP-116 (2026-12-10): Ändert sich die Verbindung einer Vorlage, muss heute jede daraus angelegte Verbindung einzeln nachgezogen werden. Nach einem Umzug der Adresse ist es noch schlechter: „Mit Vorlage verbinden“ nimmt eine Verbindung nur bei gleicher Adresse wieder (Review WP-116) und legt eine neue an. Passwort, Workspaces und Verlauf bleiben dann an der alten Verbindung.
 

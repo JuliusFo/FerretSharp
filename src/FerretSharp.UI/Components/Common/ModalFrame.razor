@@ -68,7 +68,7 @@
     protected override void OnInitialized()
     {
         if (Satellite is null && Window is { } window && Services.GetService<AppWork>() is { } work && Services.GetService<ConnectionHub>() is { } hub
-            && work.Satellites.FocusedIn(window, hub))
+            && work.Satellites.FocusedIn(window, hub) is not null)
         {
             hub.RequestFocus(window);
         }
