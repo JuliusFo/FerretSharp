@@ -207,7 +207,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 
 - Object details per table: columns, constraints, indexes (with a hint for unindexed foreign keys), dependencies,
   synonyms, DDL – with *Without owner* the DDL and its GRANT statements leave the object's own schema out, to run them
-  under another owner.
+  under another owner. The DDL shows in a read-only editor with the SQL editor's search: Ctrl+F (the key of *Find
+  column*) finds in it, F3 goes to the next hit; the DDL proposal and the view definitions of the schema comparison
+  search the same way. In views without a search, Ctrl+F says so instead of doing nothing.
 - **Synonyms**: every table, view and PL/SQL unit lists the private and public synonyms on it – create one (private in
   the schema or public) or drop one, after the confirmation every schema change gets. "Synonyms of the schema" in the
   command palette lists the schema's private synonyms with their targets and marks those leading nowhere, to clean up.

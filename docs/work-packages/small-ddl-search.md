@@ -1,0 +1,35 @@
+# Klein: Suche in der DDL-Ansicht → Release offen
+
+Branch `feat/ddl-search` (von `main`), 2026-12-11.
+
+## Anlass
+In der DDL-Ansicht einer Tabelle ging keine Suche: Strg+F (die globale Aktion `FindColumn`) wirkte nur in den Ansichten Daten und Struktur, im SQL-Editor und im PL/SQL-Quelltext. Im Modus DDL kam der Befehl an (`TableTab.Handles` sagte ja) und tat still nichts.
+
+Entscheidungen des Nutzers (2026-12-11):
+- Kein Arbeitspaket, ein kleines Thema.
+- Die DDL in einem schreibgeschützten Monaco wie der PL/SQL-Quelltext (WP-28) statt einer eigenen Suche im `SqlCode`-Block; dieselbe Umstellung im DDL-Vorschlag und in den View-Definitionen des Schema-Vergleichs.
+- In Ansichten ohne Suche meldet Strg+F „Nicht in diesem Tab“ statt nichts zu tun; keine Suchfelder für die kurzen Listen (Constraints, Indizes …).
+
+Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
+- **Eine Komponente `SqlViewer`** (Monaco, Sprache `sql` wie der SQL-Editor, nur lesen) mit Kopfzeile: Überschrift und Schalter des Blocks links, der Kopierknopf rechts – oben rechts im Editor öffnet Monaco seine Suchleiste, ein Knopf dort läge darüber. Kurze SQL-Blöcke (Vorschauen, Hilfe, Fehler) bleiben `SqlCode`; der Kopierknopf beider ist jetzt `CopyButton`.
+- **Höhe:** `monaco.js fitHeight` setzt den Editor auf die Höhe seiner Zeilen (wie das Feld der Bedingung, WP-79), mindestens die Zeilen bis 160 px. In der DDL-Ansicht schrumpft er per Flex auf die Höhe der Ansicht und scrollt dann selbst; die GRANT-Statements darunter behalten ihre Größe. In Dialogen hört er bei 55vh auf (wie `pre.sql`). Ein Editor so hoch wie der ganze Text in einer scrollenden Seite ginge nicht: Monacos Suche zeigt einen Treffer nur durch Scrollen im Editor, die Seite bliebe stehen.
+- **„Ohne Owner“** ersetzt den Text, ohne den Editor neu anzulegen (`replaceText`: `model.setValue`, das `executeEdits` von `SetTextAsync` tut im Nur-Lesen nichts) – eine offene Suche bleibt offen und zählt neu. Nichts geht an .NET, und Tab-Schließen danach gilt nicht als Tippen.
+- **Strg+F in Dialogen** wirkt nur, wenn der Fokus im Editor steht (`shortcuts.js editorKeys`, wie im LOB-Dialog); sonst ignoriert .NET globale Kürzel hinter einem Dialog. Kein eigener Weg für „Strg+F im Dialog ohne Fokus im Editor“.
+- **PL/SQL-Tabs:** Strg+F gilt nur noch in Quelltext und Body; Parameter, Fehler, Abhängigkeiten … melden „Nicht in diesem Tab“ wie die Ansichten einer Tabelle.
+- **Der Hinweis nur für Strg+F:** Ein Kürzel, das gerade nicht geht, tut in der App absichtlich nichts (die Palette graut es aus, `ShellController.RunAction`). Nur Strg+F meldet jetzt den Grund (`ShellActions.ToldWhenPressed`), und nur mit einem Tab im Explorer – ohne Tab, auf anderen Seiten und im Satelliten (der Hinweis erschiene im Fenster der Verbindung) bleibt es still.
+- **Umbruch und Abstand:** Der Viewer bricht lange Zeilen um wie vorher `SqlCode` (`pre-wrap`) und hat oben und unten 8 px Innenabstand; ohne Umbruch fehlte im DDL-Vorschlag das Ende langer Kommentare und CHECKs, ein Einzeiler (View-Definition) war 20 px hoch.
+
+## Gebaut
+- UI: `SqlViewer` (`Components/Sql`), `CopyButton` (`Components/Common`, aus `SqlCode` herausgelöst); `MonacoEditor.FitHeight`, `ReplaceTextAsync`; `monaco.js` `fitHeight`, `replaceText`, Abstand und Rand für `fitHeight`; `DdlView.FindAsync`, `TabView` leitet `FindColumn` im Modus DDL weiter; `TableTab.Handles`/`PlSqlTab.Handles` je Ansicht; `ShellActions.ToldWhenPressed`, `ShellController.RunAction` meldet ihn; `SchemaDdlDialog`, `ViewDefinitionDialog` mit `SqlViewer`; Text `Monaco_ReadOnlySql` en/de; CSS `.sql-viewer*`, Layout der DDL-Ansicht über `.structure:has(> .ddl-section)`.
+- Tests: `ShellActionsTests.Find_only_in_the_views_that_have_something_to_find` (alle Modi einer Tabelle, alle Ansichten einer PL/SQL-Einheit), `ShellControllerTests.Find_where_nothing_is_found_says_so_other_keys_stay_silent`; Gegenprobe je Fix.
+- Regeln: `ui-monaco.md` (Editor mit Suche scrollt selbst, `ReplaceTextAsync`), `ui.md` (`SqlViewer` neben `SqlCode`).
+
+## Prüfung
+E2E in einer Testinstanz gegen einen eigenen Container (zwei Schemata, eines mit geänderter View und fehlender Spalte), Tasten per CDP (Stufe 2). Eingeschleuste Windows-Eingaben filterte der Rechner (`Test-InjectedInput.ps1`), Klicks liefen als DOM-Events – Maus spielt hier keine eigene Rolle.
+- Gefunden und behoben: Strg+F in „Constraints“ blieb still – nicht `Handles`, sondern `RunAction` schweigt bei jedem Kürzel, das nicht geht (Hinweis jetzt nur für Strg+F, s. o.); im DDL-Vorschlag fehlte ohne Umbruch das Ende langer Zeilen; Einzeiler der View-Definition gedrängt.
+- Esc im Dialog nach einer Suche: das erste schließt die Suchleiste, das zweite hebt die Markierung des Treffers auf, erst das dritte schließt den Dialog – Monacos eigenes Verhalten, wie die Regel zu Esc es beschreibt.
+- Nicht geprüft: helles Theme, der Kopierknopf (CDP-Klicks sind keine Nutzergeste, die Zwischenablage verweigert; Code unverändert aus `SqlCode`), echte Tastatur.
+
+## Fragen an den Nutzer
+- Sollen die GRANT-Statements unter der DDL in denselben Editor (eine Suche über beides) oder eigene Editoren bekommen? Heute sind sie ein `SqlCode`-Block, die Suche findet in ihnen nichts.
+- Strg+F in einem Dialog, solange der Fokus nicht im Editor steht: die Suche des ersten Editors öffnen?
