@@ -10,7 +10,7 @@
            title="@Title" @onfocus="OpenAsync" @onclick="OpenIfClosedAsync" @onblur="Close" @oninput="OnInput" @onkeydown="OnKeyDownAsync" />
     @if (_open)
     {
-        <div class="popover colpick-pop">
+        <div @ref="_pop" class="popover colpick-pop">
             <ColumnList @ref="_list" Details="Details" Query="@(_typed ? _query : "")" Current="CurrentIndex" OnPick="PickAsync" />
         </div>
     }
@@ -22,12 +22,16 @@
     public FerretSharp.UI.State.PresentationService Presentations { get; set; } = null!;
 
     private ElementReference _input;
+    private ElementReference _pop;
     private ColumnList? _list;
     private DomModule? _dom;
 
     /// <summary>dom.js, imported on first use; does nothing once disposed (<see cref="DomModule"/>).</summary>
     private DomModule Dom => _dom ??= new(JS);
     private bool _open;
+
+    /// <summary>The open list knows its room up to the window's right edge (measured once per opening).</summary>
+    private bool _measured;
     private bool _typed;
     private bool _selectName;
     private string _query = "";
@@ -76,6 +80,13 @@
             await _input.FocusAsync(); // opens the list via onfocus
         }
 
+        // The list grows with its longest row (ferretsharp.css), but not past the window's right edge.
+        if (_open && !_measured)
+        {
+            _measured = true;
+            await Dom.InvokeVoidAsync("roomToRight", _pop);
+        }
+
         // After Escape or picking: typing again replaces the name instead of appending to it.
         if (_selectName)
         {
@@ -99,6 +110,7 @@
     private void Close()
     {
         _open = false;
+        _measured = false;
         _typed = false;
         _selectName = true;
     }

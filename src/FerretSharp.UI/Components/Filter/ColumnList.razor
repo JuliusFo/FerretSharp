@@ -17,7 +17,10 @@
         var position = i;
         var column = Details.Columns[_matches[i]];
         var label = _presentation.LabelOf(_matches[i]);
-        <div id="@ItemId(position)" class="col-item @(position == _highlight ? "highlight" : "") @(_matches[i] == Current ? "current" : "")" title="@column.Comment"
+        var type = label.ClrType is { } clrType ? $"{clrType} · {column.DisplayType}" : column.DisplayType;
+        @* The type gives way to the names in a narrow list (ferretsharp.css), so the tooltip carries it in full. *@
+        <div id="@ItemId(position)" class="col-item @(position == _highlight ? "highlight" : "") @(_matches[i] == Current ? "current" : "")"
+             title="@(column.Comment is { Length: > 0 } comment ? $"{comment}\n{type}" : type)"
              @onmousedown="() => PickAsync(position)" @onmousedown:preventDefault="true" @onmouseenter="() => _highlight = position">
             <span class="col-item-name">@label.Name</span>
             @if (label.AlternateName is { } alternate)
@@ -32,7 +35,7 @@
             {
                 <span class="fs-badge fk">FK</span>
             }
-            <span class="col-item-type">@(label.ClrType is { } clrType ? $"{clrType} · {column.DisplayType}" : column.DisplayType)</span>
+            <span class="col-item-type">@type</span>
         </div>
     }
 </div>

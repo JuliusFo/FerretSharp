@@ -86,6 +86,16 @@ export function placeBelow(element) {
   return [window.innerWidth, window.innerHeight, rect?.left ?? 0, rect?.bottom ?? 0, rect?.top ?? 0];
 }
 
+/**
+ * A popup that grows with its content (the column lists) gets the room from its left edge to the window's right edge as
+ * `--room`; its CSS caps the width there. CSS alone does not know where the field it opens below sits.
+ */
+export function roomToRight(element, margin = 8) {
+  if (!element) return;
+  const room = Math.max(0, window.innerWidth - element.getBoundingClientRect().left - margin);
+  element.style.setProperty('--room', room + 'px');
+}
+
 /** Drops the text selection: Shift+click on rows that are picked (the columns view) would extend it over them. */
 export function clearTextSelection() {
   window.getSelection()?.removeAllRanges();
