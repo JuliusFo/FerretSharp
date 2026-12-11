@@ -7,7 +7,7 @@
 
 <div class="colpick">
     <input @ref="_input" class="field col" value="@(_open ? _query : Shown)" spellcheck="false" autocomplete="off"
-           title="@Title" @onfocus="OpenAsync" @onclick="OpenIfClosedAsync" @onblur="Close" @oninput="OnInput" @onkeydown="OnKeyDownAsync" />
+           title="@Title" @onfocus="OpenAsync" @onclick="OpenIfClosedAsync" @onblur="Close" @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" />
     @if (_open)
     {
         <div class="popover colpick-pop" style="@ColumnList.RoomStyle(_room)">
@@ -93,13 +93,9 @@
     {
         if (!_open)
         {
-            // The list grows with its longest row (ferretsharp.css), but not past the window's right edge: measured
-            // before it shows, so no frame reaches past it. It starts where the field starts.
-            var closes = _closes;
-            _room = await Dom.InvokeAsync<int?>("roomBeside", _input, false);
-            if (closes != _closes || _open)
+            if (!await MeasureAsync() || _open || _typed)
             {
-                return; // left meanwhile, or typing opened it already (the typed text stays)
+                return; // left meanwhile, or typing opens it (the typed text stays)
             }
 
             _open = true;
@@ -108,6 +104,18 @@
         }
 
         await Dom.InvokeVoidAsync("focusAndSelect", _input);
+    }
+
+    /// <summary>
+    /// The list grows with its longest row (ferretsharp.css), but not past the window's right edge: measured before it
+    /// shows – each time, the field may have moved or the window shrunk since (review fix-column-list-names) –, so no frame
+    /// reaches past it. It starts where the field starts. False if the field was left or Escape pressed meanwhile.
+    /// </summary>
+    private async Task<bool> MeasureAsync()
+    {
+        var closes = _closes;
+        _room = await Dom.InvokeAsync<int?>("roomBeside", _input, false);
+        return closes == _closes;
     }
 
     /// <summary>A click into the still focused field after Escape or picking raises no focus event.</summary>
@@ -121,11 +129,14 @@
         _selectName = true;
     }
 
-    private void OnInput(ChangeEventArgs e)
+    private async Task OnInputAsync(ChangeEventArgs e)
     {
         _query = e.Value as string ?? "";
         _typed = true;
-        _open = true; // typing again after Escape
+        if (!_open && await MeasureAsync())
+        {
+            _open = true; // typing again after Escape
+        }
     }
 
     private async Task OnKeyDownAsync(KeyboardEventArgs e)
