@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-n9RhELKtqajZqHa/WeHPsN06zu6xwMehqdRkfbiDtF0='; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>Datenschutz – FerretSharp</title>
+<link rel="icon" href="../img/ferretsharp-256.png">
+<style>
+:root { color-scheme: light dark; --bg: #f4f4f6; --surface: #ffffff; --border: #e5e5ea; --text: #1d1d22; --muted: #6b6b76; --accent: #3b6fe0; --accent-text: #ffffff; --accent-weak: rgba(59, 111, 224, 0.1); --warn: #a15c00; --warn-weak: rgba(214, 140, 0, 0.12); --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.06); }
+@media (prefers-color-scheme: dark) { :root { --bg: #141518; --surface: #1c1d22; --border: #2c2d34; --text: #e6e6ea; --muted: #9a9aa6; --accent: #7aa2ff; --accent-text: #0e1220; --accent-weak: rgba(122, 162, 255, 0.15); --warn: #f0b45a; --warn-weak: rgba(240, 180, 90, 0.12); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3); } }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; }
+a { color: var(--accent); }
+img { display: block; max-width: 100%; height: auto; }
+.wrap { width: min(1080px, 100% - 32px); margin-inline: auto; }
+header { position: sticky; top: 0; z-index: 1; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+header .wrap { display: flex; align-items: center; gap: 16px; min-height: 56px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; text-decoration: none; }
+.brand img { width: 28px; height: 28px; }
+nav { display: flex; gap: 20px; margin-left: auto; font-size: 14px; }
+nav a { color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--text); }
+.lang { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; font-size: 13px; }
+.lang a, .lang span { padding: 3px 9px; text-decoration: none; color: var(--muted); }
+.lang span { background: var(--accent-weak); color: var(--text); font-weight: 600; }
+.hero { padding: 64px 0 32px; text-align: center; }
+.hero h1 { margin: 0 auto 16px; max-width: 760px; font-size: clamp(30px, 5vw, 46px); line-height: 1.15; letter-spacing: -0.02em; }
+.hero p.lead { margin: 0 auto 28px; max-width: 640px; color: var(--muted); font-size: 18px; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.button { display: inline-block; padding: 10px 20px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 600; text-decoration: none; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.facts { margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+.shot { margin: 40px auto 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); background: var(--surface); }
+section { padding: 56px 0; }
+section h2 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.01em; }
+section p.intro { margin: 0 0 32px; max-width: 680px; color: var(--muted); }
+.why { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+.why div { padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.why h3, .card h3 { margin: 0 0 6px; font-size: 17px; }
+.why p, .card p { margin: 0; color: var(--muted); font-size: 15px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.card .img { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border-bottom: 1px solid var(--border); }
+.card .img img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.card .img a { position: absolute; inset: 0; }
+.card .img a.dark { display: none; }
+@media (prefers-color-scheme: dark) { .card .img a.light { display: none; } .card .img a.dark { display: block; } }
+.card div { padding: 16px 20px 20px; }
+.more { margin: 24px 0 0; }
+.safe { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.safe li { padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 15px; }
+.safe b { display: block; margin-bottom: 4px; color: var(--text); font-size: 17px; }
+.note { margin: 20px 0 0; padding: 16px 20px; border-radius: 10px; background: var(--warn-weak); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); font-size: 15px; }
+.note b { color: var(--warn); }
+ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 16px; }
+ol.steps li { position: relative; padding: 18px 20px 18px 64px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; counter-increment: step; }
+ol.steps li::before { content: counter(step); position: absolute; left: 20px; top: 18px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-weak); color: var(--accent); font-weight: 700; text-align: center; line-height: 28px; }
+.req { margin: 20px 0 0; color: var(--muted); font-size: 14px; }
+code, kbd { font: 14px "Cascadia Mono", Consolas, monospace; }
+em { font-style: normal; font-weight: 600; }
+footer { padding: 32px 0 48px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+footer nav { margin: 0; }
+.legal { max-width: 760px; padding: 48px 0 64px; }
+.legal h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.01em; }
+.legal h2 { margin: 32px 0 8px; font-size: 20px; }
+.legal p, .legal ul { margin: 0 0 12px; }
+.legal address { margin: 0 0 12px; font-style: normal; }
+.legal .muted { color: var(--muted); }
+.todo { padding: 0 4px; border-radius: 4px; background: var(--warn-weak); color: var(--warn); font-weight: 600; }
+@media (max-width: 720px) { header nav { display: none; } .lang { margin-left: auto; } .hero { padding-top: 40px; } section { padding: 40px 0; } .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="../img/ferretsharp-256.png" width="28" height="28" alt="">FerretSharp</a>
+    <div class="lang"><a href="../privacy.html" hreflang="en" lang="en">EN</a><span>DE</span></div>
+  </div>
+</header>
+
+<main class="wrap legal">
+  <h1>Datenschutzerklärung</h1>
+  <p class="muted">Stand: Dezember 2026</p>
+  <h2>Verantwortlich</h2>
+  <p><span class="todo">[[Vorname Nachname]]</span>, Anschrift wie im <a href="impressum.html">Impressum</a>, E-Mail <span class="todo">[[E-Mail-Adresse]]</span>.</p>
+  <h2>Was diese Website verarbeitet</h2>
+  <p>Diese Website besteht aus statischen Seiten ohne Cookies, ohne Tracking, ohne Analyse und ohne Formulare, und sie lädt keine Inhalte von anderen Servern (Schriften, Skripte, Videos). Die Seiten speichern nichts in deinem Browser.</p>
+  <h2>Hosting bei GitHub Pages</h2>
+  <p>Die Website liegt bei GitHub Pages, einem Dienst der GitHub, Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, USA. Beim Aufruf einer Seite verarbeitet GitHub die Daten, die zum Ausliefern nötig sind – insbesondere deine IP-Adresse, Datum und Uhrzeit und die aufgerufene Adresse – und speichert sie in Server-Logs, um die Website auszuliefern und zu schützen. Rechtsgrundlage ist mein berechtigtes Interesse an einer sicheren und erreichbaren Website (Art. 6 Abs. 1 lit. f DSGVO). Dabei können Daten in die USA übermittelt werden. <span class="todo">[[Grundlage der Übermittlung laut GitHubs Datenschutzerklärung, z. B. EU-US Data Privacy Framework]]</span> Mehr dazu: <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" hreflang="en">GitHub General Privacy Statement</a> (Englisch).</p>
+  <h2>Links aus FerretSharp</h2>
+  <p>FerretSharp kann Links auf eine Tabellenansicht in der Form <code>…/open/#…</code> kopieren. Den Teil nach <code>#</code> schickt dein Browser nie an den Server; er erreicht also weder GitHub noch mich. Die Seite liest ihn nur in deinem Browser, um FerretSharp zu öffnen. Er bleibt aber im Verlauf deines Browsers.</p>
+  <h2>Links zu anderen Seiten</h2>
+  <p>Download, Quelltext und Doku liegen auf github.com. Mit einem Klick dorthin verlässt du diese Website; dort gilt die Datenschutzerklärung von GitHub.</p>
+  <h2>Deine Rechte</h2>
+  <p>Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18) und Widerspruch (Art. 21) sowie das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren (Art. 77), etwa der deines Wohnorts. Ich selbst speichere keine Daten über dich; zu den Server-Logs wende dich an mich oder direkt an GitHub.</p>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>FerretSharp · MIT-Lizenz</span>
+    <nav>
+      <a href="./">Startseite</a>
+      <a href="impressum.html">Impressum</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
