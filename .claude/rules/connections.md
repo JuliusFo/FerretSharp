@@ -4,6 +4,7 @@ paths:
   - "src/FerretSharp.Core/Oracle/OracleSession*"
   - "src/FerretSharp.Core/Workspaces/WorkspaceSessions*"
   - "src/FerretSharp.UI/State/Connections/**"
+  - "src/FerretSharp.UI/State/Workspaces/WorkspaceLifecycle.Connections.cs"
   - "src/FerretSharp.App/App.xaml.cs"
 ---
 
