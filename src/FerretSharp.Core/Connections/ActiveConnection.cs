@@ -142,7 +142,9 @@ public sealed class ActiveConnection(
             return;
         }
 
-        // The status first: a session reporting its loss in between is turned away as not connected (review fix-reconnect-gap).
+        // The status first: a session reporting its loss from here on is turned away as not connected. One that read the
+        // status just before may still set Lost – harmless (no banner while connecting) and cleared again when connecting
+        // starts; closing that gap would take a lock around ReportLost (review fix-reconnect-gap, K5).
         Status = ConnectionStatus.Connecting;
         Lost = null;
         Changed?.Invoke();
