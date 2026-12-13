@@ -1,0 +1,60 @@
+using Bunit;
+using FerretSharp.UI.Components.Grid;
+using FerretSharp.UI.State;
+
+namespace FerretSharp.UI.Tests.Components.Grid;
+
+/// <summary>What the footer of a table tab offers for watching it (WP-109).</summary>
+public sealed class TabFooterTests : ComponentTest
+{
+    public TabFooterTests() => ComponentFactories.AddStub<SelectionCount>();
+
+    private async Task<(IRenderedComponent<TabFooter> Footer, TableTab Tab)> RenderAsync(Action<TableTab>? before = null)
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        before?.Invoke(tab);
+        var footer = Render<TabFooter>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .Add(f => f.Tab, tab)
+            .Add(f => f.Details, App.KundenDetails));
+        return (footer, tab);
+    }
+
+    private static Task ClickAsync(IRenderedComponent<TabFooter> footer, string text) =>
+        footer.FindAll("button").Single(b => b.TextContent.Trim() == text).ClickAsync();
+
+    [Fact]
+    public async Task Watching_starts_shows_its_counts_and_stops_from_the_footer()
+    {
+        var (footer, tab) = await RenderAsync();
+
+        await ClickAsync(footer, "Beobachten");
+
+        Assert.NotNull(tab.Watch);
+        Assert.Contains("Beobachtet", footer.Markup);
+        Assert.Contains("+0 neu · −0 weg · 0 geändert", footer.Markup);
+        await ClickAsync(footer, "Beobachten beenden");
+        Assert.Null(tab.Watch);
+        Assert.Null(tab.WatchEnd);
+    }
+
+    /// <summary>A watch that ended by itself says why and goes on with the interval it had.</summary>
+    [Fact]
+    public async Task An_ended_watch_offers_to_go_on_with_its_interval()
+    {
+        var (footer, tab) = await RenderAsync(t =>
+        {
+            App.Lifecycle.StartWatch(t, TimeSpan.FromSeconds(30));
+            t.StopWatch(new TabWatchEnd(TimeSpan.FromSeconds(30), null)); // what the rounds do when the time runs out
+        });
+
+        Assert.Contains("Beobachten nach 15 Minuten beendet.", footer.Markup);
+        await ClickAsync(footer, "Weiter");
+
+        Assert.Equal(TimeSpan.FromSeconds(30), tab.Watch?.Interval);
+    }
+}

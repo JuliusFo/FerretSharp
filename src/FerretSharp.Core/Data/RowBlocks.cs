@@ -22,6 +22,26 @@ public sealed class RowBlocks
         }
     }
 
+    /// <summary>
+    /// Puts <paramref name="row"/> at this grid index (a watched tab read the row again, WP-109); false if its block is no
+    /// longer kept.
+    /// </summary>
+    public bool Replace(int index, RowData row)
+    {
+        foreach (var (start, rows) in _blocks)
+        {
+            if (index >= start && index < start + rows.Count)
+            {
+                var replaced = rows.ToArray();
+                replaced[index - start] = row;
+                _blocks[start] = replaced;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The row with this grid index; null if its block is no longer (or not yet) kept.</summary>
     public RowData? At(int index)
     {

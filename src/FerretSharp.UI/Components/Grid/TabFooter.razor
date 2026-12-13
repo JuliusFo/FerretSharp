@@ -57,6 +57,31 @@
             <span class="warn" title="@SnapshotTexts.Moved">@(Shortcuts.Label(ShortcutAction.Refresh) is { } key ? TextFormat.Format(GridText.Footer_SnapshotMovedKey, key) : GridText.Footer_SnapshotMoved)</span>
         }
     }
+    @* WP-109: a watched tab reads the visible rows again every few seconds. *@
+    @if (Tab.Watch is { } watch)
+    {
+        <span class="watching" title="@TextFormat.Format(GridText.Watch_FooterTitle, (int)TabWatch.MaxDuration.TotalMinutes)">@Icons.View @GridText.Watch_Footer</span>
+        <select class="watch-interval" title="@GridText.Watch_IntervalTitle" value="@((int)watch.Interval.TotalSeconds)" @onchange="e => SetInterval(watch, e.Value)">
+            @foreach (var interval in TabWatch.Intervals)
+            {
+                <option value="@((int)interval.TotalSeconds)">@TextFormat.Format(GridText.Watch_Interval, (int)interval.TotalSeconds)</option>
+            }
+        </select>
+        <span title="@GridText.Watch_CountsTitle">@TextFormat.Format(GridText.Watch_Counts, watch.Rows.NewRows, watch.Rows.GoneRows, watch.Rows.ChangedCells)</span>
+        <button class="status-btn" @onclick="() => Lifecycle.StopWatch(Tab)">@GridText.Watch_Stop</button>
+    }
+    else if (Tab.WatchEnd is { } end)
+    {
+        <span class="@(end.Error is null ? null : "error")">
+            @(end.Error is { } error ? TextFormat.Format(GridText.Watch_EndedError, error) : TextFormat.Format(GridText.Watch_EndedTime, (int)TabWatch.MaxDuration.TotalMinutes))
+            <button class="status-btn" @onclick="() => Lifecycle.StartWatch(Tab, end.Interval)">@GridText.Watch_GoOn</button>
+            <button class="icon-btn" title="@CommonText.Close" @onclick="Tab.DismissWatchEnd">@Icons.Close</button>
+        </span>
+    }
+    else if (Tab.WatchUnavailable(Details) is null)
+    {
+        <button class="status-btn" title="@GridText.Watch_StartTitle" @onclick="() => Lifecycle.StartWatch(Tab)">@Icons.View @GridText.Watch_Start</button>
+    }
     <span>@SortText</span>
     @if (_countError is { } countError)
     {
@@ -79,6 +104,9 @@
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
+    [CascadingParameter]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
+
     [Parameter, EditorRequired]
     public TableTab Tab { get; set; } = null!;
 
@@ -96,6 +124,14 @@
     /// <summary>"Load" of a tab whose rows wait for the user (setting "Load rows").</summary>
     [Parameter]
     public EventCallback OnLoad { get; set; }
+
+    private static void SetInterval(TabWatch watch, object? value)
+    {
+        if (int.TryParse(value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds))
+        {
+            watch.SetInterval(TimeSpan.FromSeconds(seconds));
+        }
+    }
 
     /// <summary>A new query (filter, sort, F5): a count still running belongs to the old one; its error goes too.</summary>
     public void Reset()

@@ -5,6 +5,7 @@ using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Components;
+using FerretSharp.UI.Resources;
 using Microsoft.AspNetCore.Components;
 
 namespace FerretSharp.UI.State;
@@ -98,6 +99,50 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
 
     /// <summary>The time travel point was checked against the database the connection reaches (<see cref="WorkspaceLifecycle.CheckTimeTravelAsync"/>); not saved.</summary>
     public bool PointChecked { get; set; }
+
+    /// <summary>
+    /// The tab is watched (WP-109): it reads on the connection's watch session (<see cref="TabData"/>), is read only and shows
+    /// what changes every few seconds. Null while not watched; not saved.
+    /// </summary>
+    public TabWatch? Watch { get; private set; }
+
+    /// <summary>Why the last watch ended by itself (time ran out, reading failed); null after the user stopped it or started another.</summary>
+    public TabWatchEnd? WatchEnd { get; private set; }
+
+    /// <summary>
+    /// Why the tab cannot be watched; null if it can. Not a time travel tab or a detail pane (they show a fixed point or follow
+    /// another tab), not without a row key (rows are compared by it), not with changes of its own (it would read only what is
+    /// committed, decision of the user 2026-12-13: watched tabs are read only).
+    /// </summary>
+    public string? WatchUnavailable(TableDetails? details) =>
+        TimeTravel is not null || IsDetail ? GridText.Watch_NotHere
+        : details is not null && QueryBuilder.RowKeyOf(details) == RowKeyKind.None ? GridText.Watch_NoRowKey
+        : Changes?.HasChanges == true ? GridText.Watch_HasChanges
+        : null;
+
+    /// <summary>Starts watching with <paramref name="interval"/>, holding the connection's watch session open meanwhile.</summary>
+    internal void StartWatch(TimeSpan interval, DateTimeOffset now, Core.Connections.ReadSession reads)
+    {
+        Watch?.Dispose();
+        Watch = new TabWatch(interval, now, reads.Hold());
+        WatchEnd = null;
+    }
+
+    /// <summary>Stops watching; <paramref name="end"/> says why if it ended by itself (null: the user stopped it).</summary>
+    public void StopWatch(TabWatchEnd? end = null)
+    {
+        if (Watch is null)
+        {
+            return;
+        }
+
+        Watch.Dispose();
+        Watch = null;
+        WatchEnd = end;
+    }
+
+    /// <summary>The footer's notice of an ended watch goes.</summary>
+    public void DismissWatchEnd() => WatchEnd = null;
 
     /// <summary>
     /// The view shown. Another one than "Synonyms" gives up a drop the object menu asked for (<see cref="DropRequested"/>) –
@@ -471,6 +516,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     {
         Detach();
         _detail?.End();
+        StopWatch();
     }
 
     /// <summary>

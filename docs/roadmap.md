@@ -170,21 +170,7 @@ Vorschlag (nicht bestätigt):
   - Sollen Marker für Spalten nachladen dürfen? Das wäre eine Dictionary-Abfrage je Tabelle über das VPN.
 
 ### WP-109 Tab beobachten
-Branch `wp/109-watch-tab`. Größe: klein bis mittel. Für die Fehlersuche in der eigenen App oder in Jobs: Man lässt einen gefilterten Tab offen und sieht, was sich ändert, ohne F5. Das Paket ergänzt den Daten-Diff (WP-44), der zwei Zeitpunkte vergleicht.
-
-Vorschlag (nicht bestätigt):
-- **Einschalten:** „Beobachten“ im Tab-Menü bzw. in der Fußzeile, mit Intervall. Vorschlag: 5, 10 oder 30 Sekunden, mindestens 5.
-- **Lesen:** Der Tab liest den ersten bzw. sichtbaren Block neu. C# vergleicht die Zeilen über PK bzw. ROWID mit dem vorigen Stand und gibt `grid.js` nur die geänderten Zellen. `grid.js` lässt sie über `flashCells` aufleuchten (Community, schon im Einsatz). Neue Zeilen werden markiert. Verschwundene Zeilen zählt die Fußzeile („−3 seit Beginn“). Keine Logik in JS.
-- **Pausen:**
-  - wenn der Tab nicht sichtbar oder das Fenster minimiert ist,
-  - wenn der Tab ausstehende Änderungen hat oder eine Zelle bearbeitet wird,
-  - wenn der Workspace gerade einen anderen Aufruf ausführt (`SessionGate`): Das Lesen steht dann nicht an.
-- **Ende:** von selbst nach einer Weile, Vorschlag: 15 Minuten, mit Hinweis und „weiter“. Kein Beobachten über einen Neustart hinweg.
-- **Prod:** erlaubt, nur lesend.
-
-**Entschieden (Nutzer, 2026-12-13):**
-- **Eigene Lese-Session, eine je Verbindung:** Beobachtet wird, was andere schreiben (die App des Nutzers, Jobs), also nur Committetes. Die Session geht beim ersten beobachteten Tab einer Verbindung auf, alle beobachteten Tabs der Verbindung teilen sie, mit dem letzten schließt sie. Die Workspace-Session bleibt frei: kein Streit am `SessionGate` mit Bearbeiten, Flush und Commit, und ein langes Statement oder eine gesperrte Session hält das Beobachten nicht an. Geflushte, nicht committete eigene Änderungen sieht der Tab nicht – die Fußzeile sagt „zeigt nur Committetes“.
-- **Zuerst nur Tabellen-Tabs.** SQL-Ergebnisse nicht: Ohne Zeilenschlüssel bliebe nur ein Vergleich nach Position (eine eingefügte Zeile oben ändert scheinbar alle darunter), und jeder Lauf führte das ganze Statement neu aus. Als Folge im Backlog („SQL-Editor, PL/SQL, Explain-Plan“).
+Gebaut (Branch `wp/109-watch-tab`), Planung, Entscheidungen und Vorschläge: `docs/work-packages/wp-109-watch-tab.md`, Nachtrag zu ADR 0047.
 
 ### WP-110 Meldungsverlauf
 Branch `wp/110-notice-history`. Größe: klein. Bisher ein kleines Thema (`small-notice-history`), vom Nutzer gewünscht (UX-Ideensammlung 2026-11-19); Backlog „Verbindungen, Sessions, Workspaces“. Meldungen der Statusleiste (`ShellState.Notice`, z. B. `FillNotice`, Export fertig, Neuverbinden, Verbindung im Hintergrund verloren, Fehler im Hintergrund) sind flüchtig: Die nächste Meldung ersetzt die vorige.

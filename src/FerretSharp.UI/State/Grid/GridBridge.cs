@@ -200,6 +200,9 @@ public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, i
     public static readonly GridPage BeforeFirstRow = new([], -1);
 }
 
+/// <summary>First and last visible row of a grid (<see cref="GridBridge.VisibleRowsAsync"/>).</summary>
+public sealed record GridVisibleRows(int First, int Last);
+
 /// <summary>Result of an edit for grid.js: the redrawn row, or the message to show in the reopened editor.</summary>
 public sealed record GridEdit(Dictionary<string, object?>? Row, string? Error);
 
@@ -245,6 +248,10 @@ public sealed class GridBridge(IJSRuntime js, string elementId, IDisposable self
         Loads.Supersede();
         return InvokeAsync("reload");
     }
+
+    /// <summary>First and last visible row (a watched tab, WP-109); null while none show, the page is hidden or the grid is gone.</summary>
+    public async Task<GridVisibleRows?> VisibleRowsAsync() =>
+        _module.IsLoaded ? await _module.InvokeAsync<GridVisibleRows?>("visibleRows", elementId) : null;
 
     /// <summary>Reloads from the first row (grid.js asks for one block at a time: the new query would wait for the old one).</summary>
     public Task RefreshAsync()
