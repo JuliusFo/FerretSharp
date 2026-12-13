@@ -144,7 +144,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         SaveTabs();
-        scope.Active.ClearLost();
+        scope.Active.BeginReconnect();
         shell.ClearWorkspaces(scope.Id);
     }
 
