@@ -28,6 +28,9 @@ public sealed class ReadSession(
     /// <summary>ACTION of the agents' session (WP-99 M2) in <c>V$SESSION</c>.</summary>
     public const string AgentAction = "Agent";
 
+    /// <summary>ACTION of the session watched tabs read on (WP-109) in <c>V$SESSION</c>.</summary>
+    public const string WatchAction = "Watch";
+
     /// <summary>The session closes after this long without a read: a diff is read now and then, not all day.</summary>
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
 
@@ -39,6 +42,7 @@ public sealed class ReadSession(
     private int _reads;
     private ITimer? _idle;
     private readonly SemaphoreSlim _turn = new(1, 1);
+    private int _holds;
 
     /// <summary>
     /// Why the database refused to log in (review of WP-44): no further attempt until the connection is opened again – a
@@ -85,6 +89,52 @@ public sealed class ReadSession(
             _lifetime = new CancellationTokenSource();
             _refused = null;
             _noExactScn = false;
+        }
+    }
+
+    /// <summary>
+    /// The read path of the committed state as it is now (watched tabs, WP-109): every call a read of its own on this session –
+    /// for a watched tab what a workspace's data access is for the other tabs.
+    /// </summary>
+    public IDataAccess Current => new ReadSessionData(this, null);
+
+    /// <summary>
+    /// Someone keeps using the session (a watched tab, WP-109): the session closes when the last hold ends, not only after
+    /// <see cref="IdleTimeout"/>. Disposing the hold twice ends it once.
+    /// </summary>
+    public IDisposable Hold()
+    {
+        lock (_lock)
+        {
+            _holds++;
+        }
+
+        return new SessionHold(this);
+    }
+
+    private void Release()
+    {
+        lock (_lock)
+        {
+            if (--_holds > 0)
+            {
+                return;
+            }
+        }
+
+        Reset();
+    }
+
+    private sealed class SessionHold(ReadSession reads) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                reads.Release();
+            }
         }
     }
 
@@ -170,21 +220,30 @@ public sealed class ReadSession(
     }
 
     /// <summary>
-    /// Like <see cref="ReadAsync{T}"/>, in a new snapshot first if the session always runs in read-only snapshots (the agents'
-    /// session, WP-99 M2): a count or a later page reads the database as it is now, not as of an earlier call – the snapshot
-    /// stayed until the session closed after five idle minutes (review WP-99 M2). A first page and a free query start one
-    /// themselves.
+    /// Like <see cref="ReadAsync{T}"/>, in a new snapshot first if the session runs in read-only snapshots – always (the agents'
+    /// session, WP-99 M2) or on a read-only profile (a watched tab on Prod, WP-109): a count or a later page reads the database
+    /// as it is now, not as of an earlier call – the snapshot stayed until the session closed after five idle minutes (review
+    /// WP-99 M2), and a watched tab would never see a change. A first page and a free query start one themselves.
     /// </summary>
-    internal Task<T> ReadInNewSnapshotAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
-        ReadOnSessionAsync(async (connection, ct) =>
+    public Task<T> ReadInNewSnapshotAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        bool snapshots;
+        lock (_lock)
         {
-            if (readOnlySnapshots)
+            snapshots = readOnlySnapshots || _profile?.ReadOnly == true; // as the session was opened (OpenAsync)
+        }
+
+        return ReadOnSessionAsync(async (connection, ct) =>
+        {
+            if (snapshots)
             {
                 await connection.UseReadOnlySnapshotsAsync(ct); // restarts the snapshot of a locked session
             }
 
             return await read(connection.Data, ct);
         }, cancellationToken);
+    }
 
     /// <summary>
     /// The server's load on this session (WP-99 M4, <see cref="AgentDiagnostics"/>): the V$ views, not the database's rows, so no
