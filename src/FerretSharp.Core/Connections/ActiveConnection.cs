@@ -133,11 +133,18 @@ public sealed class ActiveConnection(
     /// "Neu verbinden" was chosen, a <see cref="ConnectAsync"/> follows: the banner goes away right away, before the old
     /// sessions are closed, and the connection counts as connecting from here on. Still connected, the shell would restore
     /// the workspaces' tabs on the lost sessions in the gap until the connect task gets that far (CI on main after #241).
+    /// Not connected, nothing changes: there is no banner, and the shell restores nothing anyway.
     /// </summary>
     public void BeginReconnect()
     {
-        Lost = null;
+        if (!IsConnected)
+        {
+            return;
+        }
+
+        // The status first: a session reporting its loss in between is turned away as not connected (review fix-reconnect-gap).
         Status = ConnectionStatus.Connecting;
+        Lost = null;
         Changed?.Invoke();
     }
 

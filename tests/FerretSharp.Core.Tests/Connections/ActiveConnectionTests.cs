@@ -421,6 +421,19 @@ public sealed class ActiveConnectionTests : IDisposable
         Assert.False(_active.ReportLost(new DatabaseException("connection lost", "ORA-03113"))); // the lost sessions report nothing more
     }
 
+    /// <summary>Review fix-reconnect-gap (K1): not connected, no connect may follow – "connecting" would stay with nothing to cancel.</summary>
+    [Fact]
+    public void Beginning_to_reconnect_while_not_connected_changes_nothing()
+    {
+        var changed = 0;
+        _active.Changed += () => changed++;
+
+        _active.BeginReconnect();
+
+        Assert.Equal(ConnectionStatus.Disconnected, _active.Status);
+        Assert.Equal(0, changed);
+    }
+
     public void Dispose()
     {
         _folder.Dispose();

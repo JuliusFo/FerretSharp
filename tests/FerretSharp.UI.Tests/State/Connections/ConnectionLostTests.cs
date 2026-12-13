@@ -145,7 +145,9 @@ public sealed class ConnectionLostTests : IAsyncDisposable
             _app.Pump();
             return test.Active.IsConnected && _app.Shell.AllWorkspaces.Any(w => w.ConnectionId == test.Id);
         }, "the workspaces restored once connected");
-        Assert.Equal(test.Workspaces.Active!.Id, _app.WorkspaceOf(test).WorkspaceId);
+        var restored = _app.Shell.AllWorkspaces.Where(w => w.ConnectionId == test.Id).ToList();
+        Assert.Equal(test.Workspaces.Open.Select(w => w.Id), restored.Select(w => w.WorkspaceId)); // each once, none twice
+        Assert.Contains(restored, w => w.WorkspaceId == test.Workspaces.Active!.Id);
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
