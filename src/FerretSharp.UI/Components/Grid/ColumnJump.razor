@@ -1,15 +1,17 @@
 @* Ctrl+F in the data view: find a column by name and scroll the grid to it. *@
 @using FerretSharp.Core.Schema
+@implements IAsyncDisposable
 @inject ShortcutService Shortcuts
+@inject IJSRuntime JS
 
-<div class="coljump">
-    <button class="btn ghost" title="@TextFormat.Format(GridText.ColumnJump_Title, Shortcuts.Hint(ShortcutAction.FindColumn))" @onclick="Open">
+<div @ref="_box" class="coljump">
+    <button class="btn ghost" title="@TextFormat.Format(GridText.ColumnJump_Title, Shortcuts.Hint(ShortcutAction.FindColumn))" @onclick="OpenAsync">
         @Icons.Search @GridText.ColumnJump_Button <Kbd Action="ShortcutAction.FindColumn" />
     </button>
     @if (_open)
     {
         <div class="popover-backdrop" @onclick="Close"></div>
-        <div class="popover coljump-pop" @onkeydown="OnKeyDownAsync">
+        <div class="popover coljump-pop" style="@ColumnList.RoomStyle(_room)" @onkeydown="OnKeyDownAsync">
             <SearchBox @ref="_search" Class="popover-search" Placeholder="@GridText.ColumnJump_Search" @bind-Value="_query">
                 <span class="coljump-count">@TextFormat.Plural(Details.Columns.Count, GridText.ColumnJump_CountOne, GridText.ColumnJump_CountOther)</span>
             </SearchBox>
@@ -21,6 +23,14 @@
 </div>
 
 @code {
+    private ElementReference _box;
+    private DomModule? _dom;
+
+    /// <summary>dom.js, imported on first use; does nothing once disposed (<see cref="DomModule"/>).</summary>
+    private DomModule Dom => _dom ??= new(JS);
+
+    /// <summary>Room from the button's right edge to the window's left edge, measured before the list opens.</summary>
+    private int? _room;
     private SearchBox? _search;
     private ColumnList? _list;
     private bool _open;
@@ -35,8 +45,15 @@
     public EventCallback<int> OnJump { get; set; }
 
     /// <summary>Opens the search (Ctrl+F); if it is open already, the input gets the focus again.</summary>
-    public void Open()
+    public async Task OpenAsync()
     {
+        if (!_open)
+        {
+            // The list hangs from the button's right edge and grows to the left with its longest row (ferretsharp.css),
+            // but not past the window's left edge – with the dock open the button stands far from the right edge.
+            _room = await Dom.InvokeAsync<int?>("roomBeside", _box, true);
+        }
+
         _open = true;
         _focus = true;
         StateHasChanged();
@@ -86,5 +103,10 @@
     {
         Close();
         await OnJump.InvokeAsync(column);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Dom.DisposeAsync();
     }
 }
