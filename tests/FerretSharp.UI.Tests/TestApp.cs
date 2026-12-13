@@ -105,6 +105,12 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>Reading a table's structure fails with what this returns for its name; reads when null.</summary>
     public Func<string, Exception?>? FailDetails { get; set; }
 
+    /// <summary>The DDL of every table (DDL view); with <see cref="FailDdlRead"/> GET_DDL fails instead.</summary>
+    public string Ddl { get; set; } = "CREATE TABLE \"APP_USER\".\"KUNDEN\" (\"ID\" NUMBER)";
+
+    /// <summary>What GET_DDL fails with (ORA-31603 without the catalog role); null reads <see cref="Ddl"/>.</summary>
+    public Exception? FailDdlRead { get; set; }
+
     /// <summary>What reading a table's structure does first; completes at once unless a test holds it.</summary>
     public Func<Task>? OnDetails { get; set; }
 
@@ -369,6 +375,8 @@ internal sealed class TestApp : IAsyncDisposable
             return OnDetails is { } hold ? hold().ContinueWith(_ => details, TaskScheduler.Default) : Task.FromResult(details);
         });
         reader.GetLockHoldersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => LockHolders);
+        reader.GetDdlAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            FailDdlRead is { } ddlFailure ? Task.FromException<string>(ddlFailure) : Task.FromResult(Ddl));
         // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.
         reader.GetConstraintsAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns([]);
         reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns([]);

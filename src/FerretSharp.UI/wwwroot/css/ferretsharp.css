@@ -1002,15 +1002,32 @@ pre.sql.definition { max-height: 360px; border: 1px solid var(--border); border-
 /* SqlCode's copy button in the block's top right corner; the text keeps clear of it. */
 .sql-block { position: relative; }
 .sql-block > pre.sql { padding-right: 52px; }
-.sql-copy {
-  position: absolute; top: 8px; right: 16px; height: 26px; min-width: 26px; padding: 0 6px;
+.sql-copy { position: absolute; top: 8px; right: 16px; }
+.sql-copy, .sql-viewer-copy {
+  height: 26px; min-width: 26px; padding: 0 6px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--muted); font-size: 12px;
 }
-.sql-copy:hover { color: var(--text); background: var(--hover); }
-.sql-copy.copied { color: var(--text); }
-.sql-copy.copied svg { color: var(--test); }
+.sql-copy:hover, .sql-viewer-copy:hover { color: var(--text); background: var(--hover); }
+.sql-copy.copied, .sql-viewer-copy.copied { color: var(--text); }
+.sql-copy.copied svg, .sql-viewer-copy.copied svg { color: var(--test); }
 pre.sql.ddl { max-height: none; overflow: visible; border: 1px solid var(--border); border-radius: 8px; }
+/* SqlViewer: read-only SQL in Monaco (DDL view, DDL proposal, view definitions). Its copy button sits in the head row –
+   Monaco's find widget opens in the editor's top right corner. monaco.js (fitHeight) sets the editor's height to its
+   lines; in a dialog it stops at 55vh like pre.sql, then the editor scrolls itself. */
+.sql-viewer { display: flex; flex-direction: column; min-height: 0; }
+.sql-viewer-head { display: flex; align-items: center; gap: 16px; min-height: 26px; margin-bottom: 8px; }
+.sql-viewer > .sql-viewer-head h2, .sql-viewer > .sql-viewer-head h4 { margin: 0; }
+.sql-viewer-head .spacer { flex: 1; }
+.monaco-host.sql-viewer-code { flex: 0 1 auto; }
+.modal .monaco-host.sql-viewer-code { max-height: 55vh; }
+.sql-viewer + p.muted { margin-top: 8px; }
+/* The DDL view: a long DDL takes the view's height and scrolls inside the editor – Monaco's search reveals its hits only
+   there, a page that scrolled around a full-height editor never showed them. Everything else in the view keeps its size. */
+.structure:has(> .ddl-section) { display: flex; flex-direction: column; }
+.structure:has(> .ddl-section) > * { flex-shrink: 0; }
+.structure > section.ddl-section { flex-shrink: 1; min-height: 0; display: flex; flex-direction: column; }
+.ddl-section > .sql-viewer { flex: 0 1 auto; }
 .structure table + p.muted, .structure pre + p.muted, .structure p.muted + p.muted { margin-top: 8px; }
 table.binds { width: 100%; border-collapse: collapse; font-size: 12px; user-select: text; }
 table.binds th, table.binds td { text-align: left; padding: 6px 18px; border-top: 1px solid var(--border); }
@@ -1760,6 +1777,7 @@ table.compare-matrix tr.definition td.cell .mono { display: -webkit-box; -webkit
 .compare-ddl-sides select { height: 28px; max-width: min(380px, 100%); }
 .compare-ddl-note { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--border); }
 /* WP-83: running the proposal on the target – the run panel (DdlDraftPanel) or how far connecting is. */
+.compare-ddl-script { padding: 10px 16px; }
 .compare-ddl-run { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px; }
 .compare-ddl-run > p { margin: 0; }
 .compare-ddl-run > p.error { color: var(--danger); }

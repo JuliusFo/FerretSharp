@@ -293,7 +293,9 @@ public sealed class PlSqlTab(Guid workspaceId, Core.Schema.PlSqlObjectSummary un
 
     internal override MarkupString Icon => Icons.For(Unit.Kind);
 
-    public override bool Handles(TabCommand command) => command is TabCommand.Refresh or TabCommand.FindColumn;
+    /// <summary>Ctrl+F only in the source (PlSqlTabView): elsewhere the palette says "not in this tab".</summary>
+    public override bool Handles(TabCommand command) => command == TabCommand.Refresh
+        || (command == TabCommand.FindColumn && View is PlSqlView.Source or PlSqlView.Body);
 
     /// <summary>
     /// A unit of another schema stays like a table there: dropping its last synonym (WP-68) closed the very tab that had just

@@ -570,6 +570,25 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Equal(acts && !returned, commands.Count == 1);
     }
 
+    /// <summary>
+    /// Ctrl+F in a tab's window of its own searches where the tab's view has a search, and says so where it has none – as in
+    /// the window of the connection (review of small-ddl-search, decision of the user 2026-12-11: before, it stayed silent).
+    /// </summary>
+    [Theory]
+    [InlineData(TabMode.Ddl, true)]
+    [InlineData(TabMode.Constraints, false)]
+    public async Task Find_in_a_tab_s_window_searches_or_says_there_is_nothing_to_find(TabMode mode, bool acts)
+    {
+        await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        tab.Mode = mode;
+        var satellite = _app.Shell.ShowInOwnWindow(tab)!;
+
+        Assert.Equal(acts, SatelliteActions.Run(ShortcutAction.FindColumn, satellite, _app.Controller, cellEditing: false));
+
+        Assert.Equal(acts ? null : "Nicht in diesem Tab.", _app.Shell.Notice?.Text);
+    }
+
     /// <summary>A tab dragged out of its window (dom.js dragTab) opens its window where it was dropped; a drop in the bar is no such point.</summary>
     [Theory]
     [InlineData("out:1940:-12.5", 1940d, -12.5)]

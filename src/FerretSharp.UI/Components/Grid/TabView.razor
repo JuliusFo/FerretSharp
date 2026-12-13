@@ -162,7 +162,7 @@
                                     <RelationsView Details="_details" Tab="Tab" Version="_version" Shown="IsShown(TabMode.Relations)" />
                                     break;
                                 case TabMode.Ddl:
-                                    <DdlView Details="_details" Version="_version" />
+                                    <DdlView @ref="_ddl" Details="_details" Version="_version" />
                                     break;
                                 case TabMode.Usage:
                                     <UsageView Details="_details" Version="_version" Shown="IsShown(TabMode.Usage)" />
@@ -409,6 +409,7 @@ else if (_dockShown == DockPanel.Inspector)
     }
 
     private ColumnsView? _columns;
+    private DdlView? _ddl;
     private int? _pendingJump; // scrolled to after the search list has closed, so the grid cell keeps the focus
     private readonly HashSet<TabMode> _visited = [];
     private int _version; // F5 in a detail view: incremented, the detail views reload
@@ -927,6 +928,9 @@ else if (_dockShown == DockPanel.Inspector)
                     break;
                 case TabCommand.FindColumn when Tab.Mode == TabMode.Structure && _columns is not null:
                     await _columns.FocusFilterAsync();
+                    break;
+                case TabCommand.FindColumn when Tab.Mode == TabMode.Ddl && _ddl is not null:
+                    await _ddl.FindAsync();
                     break;
                 case TabCommand.FocusRow:
                     SetMode(TabMode.Data);

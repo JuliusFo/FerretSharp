@@ -1,4 +1,5 @@
 using FerretSharp.Core.Settings;
+using FerretSharp.UI.Resources;
 
 namespace FerretSharp.UI.State;
 
@@ -28,7 +29,15 @@ public static class SatelliteActions
             case ShortcutAction.Refresh:
                 return Command(shell, tab, TabCommand.Refresh, TabCommand.Refresh);
             case ShortcutAction.FindColumn:
-                return Command(shell, tab, TabCommand.FindColumn, TabCommand.FindColumn);
+                if (Command(shell, tab, TabCommand.FindColumn, TabCommand.FindColumn))
+                {
+                    return true;
+                }
+
+                // As in the window of the connection (ShellActions.ToldWhenPressed, decision of the user 2026-12-11): the notice
+                // shows in this window and in the connection's.
+                shell.State.Notify(ShellText.Palette_NotInThisTab);
+                return false;
             case ShortcutAction.RunScript:
                 return Command(shell, tab, TabCommand.RunScript, TabCommand.RunScript);
             case ShortcutAction.SaveScript:

@@ -18,10 +18,13 @@
         @foreach (var variant in variants)
         {
             <section class="view-definition-variant">
-                <h4>@(numbered && variant.Group >= 0 ? TextFormat.Format(CompareViewText.ViewDefinition_Variant, variant.Group + 1, variant.Sides) : variant.Sides)</h4>
+                @{ var heading = numbered && variant.Group >= 0 ? TextFormat.Format(CompareViewText.ViewDefinition_Variant, variant.Group + 1, variant.Sides) : variant.Sides; }
                 @if (variant.View.Definition is { } text)
                 {
-                    <SqlCode Sql="@text" />
+                    @* Monaco for its search (Ctrl+F in the editor): a view's query can run to hundreds of lines. *@
+                    <SqlViewer Sql="@text">
+                        <Head><h4>@heading</h4></Head>
+                    </SqlViewer>
                     @if (variant.View.DefinitionTruncated)
                     {
                         <div class="muted">@CompareViewText.ViewDefinition_Truncated</div>
@@ -29,6 +32,7 @@
                 }
                 else
                 {
+                    <h4>@heading</h4>
                     <div class="muted">@CompareViewText.ViewDefinition_Unknown</div>
                 }
                 @if (variant.View.Options is { } options)

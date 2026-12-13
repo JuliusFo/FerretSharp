@@ -74,7 +74,9 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
 
     internal override MarkupString Icon => TimeTravel is null ? Icons.For(Table.Kind) : Icons.TimeTravel;
 
-    public override bool Handles(TabCommand command) => command is TabCommand.ApplyFilters or TabCommand.Refresh or TabCommand.FindColumn;
+    /// <summary>Ctrl+F only in the views that have something to find (TabView): elsewhere the palette says "not in this tab".</summary>
+    public override bool Handles(TabCommand command) => command is TabCommand.ApplyFilters or TabCommand.Refresh
+        || (command == TabCommand.FindColumn && Mode is TabMode.Data or TabMode.Structure or TabMode.Ddl);
 
     /// <summary>
     /// The table is gone from the browsed schema (review 3.40.0, A5). A table of another schema that no synonym reaches was

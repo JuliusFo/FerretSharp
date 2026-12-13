@@ -118,7 +118,7 @@ public sealed class ShellController : IDisposable
 
     /// <summary>
     /// Runs a global action from its shortcut or the command palette (WP-38); one that cannot run now does nothing – the
-    /// same rule greys it out in the palette.
+    /// same rule greys it out in the palette –, Ctrl+F in a view without a search says so (<see cref="ShellActions.ToldWhenPressed"/>).
     /// </summary>
     /// <param name="cellEditing">A grid cell of the visible tab is being edited: closing the tab would lose the value.</param>
     public void RunAction(ShortcutAction action, bool cellEditing = false)
@@ -126,6 +126,11 @@ public sealed class ShellController : IDisposable
         var context = ActionContext();
         if (ShellActions.Unavailable(action, context) is not null)
         {
+            if (ShellActions.ToldWhenPressed(action, context) is { } reason)
+            {
+                _state.Notify(reason);
+            }
+
             return;
         }
 

@@ -80,7 +80,8 @@
             }
             else
             {
-                <SqlCode Sql="@proposal.Script" />
+                @* Monaco, not SqlCode: a proposal for many objects is long, and its search (Ctrl+F in the editor) finds one. *@
+                <SqlViewer Sql="@proposal.Script" Class="compare-ddl-script" />
             }
         }
     </div>
