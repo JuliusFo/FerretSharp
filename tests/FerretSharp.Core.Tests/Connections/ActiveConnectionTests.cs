@@ -409,15 +409,16 @@ public sealed class ActiveConnectionTests : IDisposable
     }
 
     [Fact]
-    public async Task Clear_lost_removes_the_banner_state_right_away()
+    public async Task Beginning_to_reconnect_removes_the_banner_state_and_counts_as_connecting_right_away()
     {
         await _active.ConnectAsync(_profile, Ct);
         _active.ReportLost(new DatabaseException("connection lost", "ORA-03113"));
 
-        _active.ClearLost();
+        _active.BeginReconnect();
 
         Assert.Null(_active.Lost);
-        Assert.True(_active.IsConnected);
+        Assert.Equal(ConnectionStatus.Connecting, _active.Status);
+        Assert.False(_active.ReportLost(new DatabaseException("connection lost", "ORA-03113"))); // the lost sessions report nothing more
     }
 
     public void Dispose()

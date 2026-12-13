@@ -129,14 +129,16 @@ public sealed class ActiveConnection(
         return true;
     }
 
-    /// <summary>"Neu verbinden" was chosen: the banner goes away right away, before the old sessions are closed.</summary>
-    public void ClearLost()
+    /// <summary>
+    /// "Neu verbinden" was chosen, a <see cref="ConnectAsync"/> follows: the banner goes away right away, before the old
+    /// sessions are closed, and the connection counts as connecting from here on. Still connected, the shell would restore
+    /// the workspaces' tabs on the lost sessions in the gap until the connect task gets that far (CI on main after #241).
+    /// </summary>
+    public void BeginReconnect()
     {
-        if (Lost is not null)
-        {
-            Lost = null;
-            Changed?.Invoke();
-        }
+        Lost = null;
+        Status = ConnectionStatus.Connecting;
+        Changed?.Invoke();
     }
 
     /// <summary>
