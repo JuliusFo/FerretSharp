@@ -181,9 +181,10 @@ Vorschlag (nicht bestätigt):
   - wenn der Workspace gerade einen anderen Aufruf ausführt (`SessionGate`): Das Lesen steht dann nicht an.
 - **Ende:** von selbst nach einer Weile, Vorschlag: 15 Minuten, mit Hinweis und „weiter“. Kein Beobachten über einen Neustart hinweg.
 - **Prod:** erlaubt, nur lesend.
-- Offen:
-  - Liest der Tab in der Session des Workspaces (sieht die eigenen, nicht committeten Änderungen, belegt aber alle N Sekunden die Session) oder in einer eigenen Lese-Session (sieht nur Committetes, wie die App des Nutzers)? Vorschlag: eigene Lese-Session, weil man beobachtet, was andere schreiben.
-  - Auch für SQL-Ergebnisse? Dort fehlt oft ein Zeilenschlüssel.
+
+**Entschieden (Nutzer, 2026-12-13):**
+- **Eigene Lese-Session, eine je Verbindung:** Beobachtet wird, was andere schreiben (die App des Nutzers, Jobs), also nur Committetes. Die Session geht beim ersten beobachteten Tab einer Verbindung auf, alle beobachteten Tabs der Verbindung teilen sie, mit dem letzten schließt sie. Die Workspace-Session bleibt frei: kein Streit am `SessionGate` mit Bearbeiten, Flush und Commit, und ein langes Statement oder eine gesperrte Session hält das Beobachten nicht an. Geflushte, nicht committete eigene Änderungen sieht der Tab nicht – die Fußzeile sagt „zeigt nur Committetes“.
+- **Zuerst nur Tabellen-Tabs.** SQL-Ergebnisse nicht: Ohne Zeilenschlüssel bliebe nur ein Vergleich nach Position (eine eingefügte Zeile oben ändert scheinbar alle darunter), und jeder Lauf führte das ganze Statement neu aus. Als Folge im Backlog („SQL-Editor, PL/SQL, Explain-Plan“).
 
 ### WP-110 Meldungsverlauf
 Branch `wp/110-notice-history`. Größe: klein. Bisher ein kleines Thema (`small-notice-history`), vom Nutzer gewünscht (UX-Ideensammlung 2026-11-19); Backlog „Verbindungen, Sessions, Workspaces“. Meldungen der Statusleiste (`ShellState.Notice`, z. B. `FillNotice`, Export fertig, Neuverbinden, Verbindung im Hintergrund verloren, Fehler im Hintergrund) sind flüchtig: Die nächste Meldung ersetzt die vorige.
