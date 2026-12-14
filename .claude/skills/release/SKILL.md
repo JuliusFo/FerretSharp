@@ -15,6 +15,8 @@ disable-model-invocation: true
    if a release newer than `MinimumBundledRuntime` (`Directory.Build.props`) has `"security": true`, raise it and the
    10.0.x packages in `Directory.Packages.props` (Components.Web, Components.WebView, Extensions.Hosting) to that version in
    this release, with a line under Security in the CHANGELOG.
+   Landing page check: if a released change is listed in the README's "What's inside" or changes a requirement or a safety
+   claim, read both landing pages against it (`.claude/rules/landing-page.md`) and fix them in this release.
 3. Build and run the full test suite.
 4. Create the PR using --body-file. Run `gh pr checks --watch` until green. Do NOT use --auto.
 5. Merge, pull main, tag vX.Y.Z and push the tag.
