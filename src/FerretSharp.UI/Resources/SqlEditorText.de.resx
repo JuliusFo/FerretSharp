@@ -738,4 +738,7 @@ Doppelklick benennt das Ergebnis um.</value>
   <data name="PlSql_Help" xml:space="preserve">
     <value>Zu PL/SQL-Blöcken</value>
   </data>
+  <data name="Run_LossNothing" xml:space="preserve">
+    <value>In der Transaktion des Workspaces ist nichts geschrieben; es geht nichts verloren.</value>
+  </data>
 </root>

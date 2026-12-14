@@ -59,7 +59,7 @@ internal sealed class TestApp : IAsyncDisposable
         services.AddSingleton<ConnectionGroups>();
         services.AddScoped<CodeUsageService>();
         services.AddSingleton<ConnectionHub>();
-        services.AddSingleton<AppWork>();
+        services.AddSingleton(_ => new AppWork(Time));
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton<RolloutService>();
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

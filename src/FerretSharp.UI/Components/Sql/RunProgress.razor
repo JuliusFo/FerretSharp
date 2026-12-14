@@ -105,9 +105,6 @@
     [CascadingParameter]
     public ShellWindow Window { get; set; } = null!;
 
-    /// <summary>How long a cancel may take before giving up the session is offered.</summary>
-    private static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(5);
-
     private readonly CancellationTokenSource _ticks = new();
     private DateTimeOffset? _cancelledAt;
     private bool _confirmReset;
@@ -175,7 +172,7 @@
 
     private static DateTimeOffset Now => DateTimeOffset.Now;
 
-    private bool Stuck => _cancelledAt is { } at && Now - at >= StuckAfter;
+    private bool Stuck => _cancelledAt is { } at && Now - at >= FerretSharp.Core.Connections.SessionWaits.CancelGrace;
 
     protected override void OnInitialized()
     {
@@ -254,30 +251,9 @@
     }
 
     /// <summary>The uncommitted writes of the workspace's transaction (read without the session, which is busy).</summary>
-    private IReadOnlyList<WriteAction> LostActions =>
-        OnResetReads is not null ? [] : Workspaces.TransactionOf(WorkspaceId) is { Mode: TransactionMode.ReadWrite } ? Workspaces.ActionsOf(WorkspaceId) : [];
+    private IReadOnlyList<WriteAction> LostActions => OnResetReads is not null ? [] : SessionLoss.Of(Workspaces, WorkspaceId);
 
-    private string LossText
-    {
-        get
-        {
-            var actions = LostActions;
-            var statements = actions.Count(a => a.Kind != WriteActionKind.Grid);
-            var grid = actions.Count - statements;
-            var parts = new List<string> { TextFormat.Plural(actions.Count, SqlEditorText.Run_LossOne, SqlEditorText.Run_LossOther) };
-            if (statements > 0)
-            {
-                parts.Add(TextFormat.Plural(statements, SqlEditorText.Run_LossStatementsOne, SqlEditorText.Run_LossStatementsOther));
-            }
-
-            if (grid > 0)
-            {
-                parts.Add(SqlEditorText.Run_LossGrid);
-            }
-
-            return string.Join(" ", parts);
-        }
-    }
+    private string LossText => SessionLoss.Describe(LostActions);
 
     private static string Clock(TimeSpan elapsed) => TimeText.Clock(elapsed);
 

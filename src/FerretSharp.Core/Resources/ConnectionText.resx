@@ -203,4 +203,15 @@
     <value>a connection and a template with the same id</value>
     <comment>Why connections.json cannot be read (WP-116): one id is both a connection and a connection template; also refused on saving</comment>
   </data>
+  <data name="ConnectEndedUnasked" xml:space="preserve">
+    <value>Connecting ended without an answer from the database, although nobody cancelled it. Try again; if it happens again, the network (VPN) may be the cause.</value>
+  </data>
+  <data name="ExplorerNoAnswer" xml:space="preserve">
+    <value>The database did not answer within {0} s, the read was cancelled. If it happens again, the network (VPN) may be the cause.</value>
+    <comment>{0}: seconds</comment>
+  </data>
+  <data name="ExplorerRefused" xml:space="preserve">
+    <value>The database refused the login of a new explorer session ({0}). Connect again to try once more.</value>
+    <comment>{0}: the database's error</comment>
+  </data>
 </root>

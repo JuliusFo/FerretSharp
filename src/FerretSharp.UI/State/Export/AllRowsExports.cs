@@ -25,6 +25,9 @@ public sealed record AllRowsExcel(IReadOnlyList<ExportColumn> Columns, DisplayNa
 /// <param name="WorkspaceId">The workspace whose session reads the rows (<see cref="BackgroundRead.WorkspaceId"/>).</param>
 public sealed record AllRowsExport(string Heading, RowReader Read, long? Total, Func<AllRowsExcel> Excel, Guid WorkspaceId)
 {
+    /// <summary>Gives up the session that reads if it is not the workspace's (<see cref="BackgroundRead.ResetSession"/>).</summary>
+    public Action? ResetSession { get; init; }
+
     /// <summary>What the export does, under heading and format in its tooltip: read again, or write the rows held (WP-81).</summary>
     public string Note { get; init; } = GridText.GridMenu_AllRowsTitle;
 }
@@ -41,7 +44,7 @@ public static class AllRowsExports
     /// <param name="dataOf">The data access of a workspace (<c>WorkspaceManager.GetDataAsync</c>).</param>
     public static AllRowsExport ForTable(
         TableTab tab, TableDetails details, TablePresentation presentation, DisplayNames gridNames,
-        Func<TableDetails, TablePresentation> presentationOf, Func<Guid, CancellationToken, Task<IDataAccess>> dataOf)
+        Func<TableDetails, TablePresentation> presentationOf, Func<Guid, CancellationToken, Task<IDataAccess>> dataOf, Action? resetSession = null)
     {
         var (filters, sorts, workspaceId) = (tab.ReadFilter, tab.Sorts, tab.WorkspaceId);
         var total = TotalOf(tab);
@@ -54,7 +57,7 @@ public static class AllRowsExports
                 var names = FreshNames(gridNames, presentationOf);
                 return new AllRowsExcel(PresentedExport.Columns(presentation, names ?? DisplayNames.None), names);
             },
-            workspaceId);
+            workspaceId) { ResetSession = resetSession };
     }
 
     /// <summary>

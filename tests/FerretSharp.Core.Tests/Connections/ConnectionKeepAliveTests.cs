@@ -30,7 +30,7 @@ public sealed class ConnectionKeepAliveTests : IDisposable
         secrets.SetPassword(_profile.Id, "pw");
         var connections = new ConnectionManager(Substitute.For<IConnectionStore>(), secrets);
         _workspaces = new WorkspaceManager(new InMemoryWorkspaceStore(), connections, _connector);
-        _active = new ActiveConnection(connections, _connector, new RecentConnections(_folder.Combine("recent.json")), _workspaces);
+        _active = new ActiveConnection(connections, _connector, new RecentConnections(_folder.Combine("recent.json")), _workspaces, _time);
         _settings = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default);
         var open = Substitute.For<IOpenConnections>();
         open.All.Returns([_active]);
@@ -57,6 +57,30 @@ public sealed class ConnectionKeepAliveTests : IDisposable
         await _explorer.Received(1).PingIfIdleAsync(ConnectionKeepAlive.IdleFor, Arg.Any<CancellationToken>());
         await _workspaceSession.Received(1).PingIfIdleAsync(ConnectionKeepAlive.IdleFor, Arg.Any<CancellationToken>());
         Assert.Empty(_lost);
+    }
+
+    /// <summary>
+    /// Review WP-101, 3: while the explorer session given up was not replaced yet (the next schema read opens one), the round
+    /// pinged nothing – a workspace's session with an open transaction fell to <c>IDLE_TIME</c> unnoticed.
+    /// </summary>
+    [Fact]
+    public async Task With_the_explorer_session_given_up_the_other_sessions_are_still_pinged()
+    {
+        await ConnectAsync();
+        using var cancel = new CancellationTokenSource();
+        var hanging = _active.Explorer!.RunAsync((_, _) => new TaskCompletionSource<int>().Task, null, cancel.Token);
+        await cancel.CancelAsync();
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(SessionWaits.CancelGrace);
+            return _active.Explorer.Current is null;
+        }, "the explorer session given up");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hanging);
+
+        await _keepAlive.TickAsync();
+
+        await _explorer.DidNotReceive().PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        await _workspaceSession.Received(1).PingIfIdleAsync(ConnectionKeepAlive.IdleFor, Arg.Any<CancellationToken>());
     }
 
     [Fact]

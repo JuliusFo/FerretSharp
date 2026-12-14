@@ -85,7 +85,12 @@
 {
     <ConfirmDialog Title="@ShellText.Dialogs_ResetSessionTitle" ConfirmLabel="@SqlEditorText.Run_DisconnectSession" Danger="true"
                    OnConfirm="() => Lifecycle.ConfirmResetAsync(resetId)" OnCancel="Lifecycle.CancelConfirmation">
-        <Fmt Text="@ShellText.Dialogs_ResetSessionText"><Arg0><strong>@Lifecycle.WorkspaceName(resetId)</strong></Arg0></Fmt>
+        <p><Fmt Text="@ShellText.Dialogs_ResetSessionLead"><Arg0><strong>@Lifecycle.WorkspaceName(resetId)</strong></Arg0></Fmt></p>
+        <p>@Lifecycle.ResetLoss(resetId)</p>
+        @if (Lifecycle.ResetMeetsCommit(resetId))
+        {
+            <p>@ShellText.Dialogs_ResetSessionCommitUnknown</p>
+        }
     </ConfirmDialog>
 }
 

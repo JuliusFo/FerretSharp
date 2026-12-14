@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- A silent VPN no longer holds FerretSharp until the network gives up (WP-101). A read of the explorer that takes over a minute and does not answer its cancel gives its session up and runs once more on a new one – the explorer has no transaction to lose. Connecting waits for a slow dictionary as before; disconnecting no longer waits for a new explorer session to open. An export or another read in the background on a workspace's session (an agent's proposal, restoring from a time travel) offers *Disconnect session …* a few seconds after *Cancel* went unanswered – in the status bar, for a restore in the time travel tab, which gives up the read session first and asks about the workspace's only if that did not end it. A read in the background of a time travel or watched tab disconnects the session it reads on, without a question – the workspace's transaction stays.
+
+### Changed
+- *Disconnect session?* says what is lost in the same words as the SQL editor's run: how many changes of the open transaction, statements gone, grid changes pending again – or that nothing is lost. With a commit on its way it adds that nobody knows whether it arrived; a hanging rollback is disconnected without a question and everything it would have discarded is discarded – written and pending changes.
+
+### Fixed
+- Connecting that ended without an answer of the database although nobody cancelled it showed the connection as disconnected, without a word. It now fails with a message that names the network (VPN) as a likely cause.
+
 ### Internal
 - The Linux test run reads its file list through the repository mount instead of mounting the file on its own: on a PC whose Docker Desktop checks each bind mount, it asked for file sharing of that file on every run.
 

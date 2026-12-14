@@ -13,7 +13,8 @@ namespace FerretSharp.UI.State;
 /// without copying anything. A page loaded anew (<see cref="CrashReload"/>) finds it as it was.
 /// </summary>
 /// <remarks>Used on the UI thread only, like the shell's state; all windows share the WPF dispatcher.</remarks>
-public sealed class AppWork
+/// <param name="time">The clock of the reads in the background (when a cancel counts as unanswered); the system's if null.</param>
+public sealed class AppWork(TimeProvider? time = null)
 {
     /// <summary>Open workspaces of all open connections; per connection in bar order.</summary>
     internal List<WorkspaceTabs> Workspaces { get; } = [];
@@ -25,7 +26,7 @@ public sealed class AppWork
     internal Dictionary<Guid, SchemaCache> Schemas { get; } = [];
 
     /// <summary>Exports written in the background, per workspace (A13, WP-54).</summary>
-    public BackgroundReads BackgroundReads { get; } = new();
+    public BackgroundReads BackgroundReads { get; } = new(time);
 
     /// <summary>Per workspace: the grid writes with what to restore, those taken back, and the tabs statements ran in (R4b).</summary>
     public GridWriteHistory History { get; } = new();
