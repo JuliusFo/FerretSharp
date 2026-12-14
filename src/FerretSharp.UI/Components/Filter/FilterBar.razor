@@ -3,8 +3,10 @@
 @using FerretSharp.Core.Schema
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@inject ShortcutService Shortcuts
 
-<div class="filterbar" @ref="_bar">
+@* In the detail pane the shortcut for "apply filters" applies the pane's own rows (shortcuts.js lets it through there). *@
+<div class="filterbar" @ref="_bar" @onkeydown="OnBarKeyDown">
     @if (Tab.FilterRows.Count == 0 && Tab.FilterGroups.Count == 0)
     {
         <button class="btn" @onclick="() => AddRow(null)"><span class="plus">+</span> @GridText.Filter_Add</button>
@@ -63,15 +65,7 @@
             @AddGroupButton
             @TabTools
             <button class="btn ghost" @onclick="ClearAsync">@GridText.Filter_Clear</button>
-            @if (InDetail)
-            {
-                @* The shortcut applies the filters of the tab, not the pane's: Enter in a value applies here. *@
-                <button class="btn primary" @onclick="OnApply">@GridText.Filter_Apply</button>
-            }
-            else
-            {
-                <button class="btn primary" @onclick="OnApply">@GridText.Filter_Apply <Kbd Action="ShortcutAction.ApplyFilters" /></button>
-            }
+            <button class="btn primary" @onclick="OnApply">@GridText.Filter_Apply <Kbd Action="ShortcutAction.ApplyFilters" /></button>
         </div>
     }
 </div>
@@ -439,7 +433,20 @@
 
     private async Task OnKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter")
+        // The shortcut (Ctrl+Enter by default) bubbles to the bar in the detail pane, which applies it once.
+        if (e.Key == "Enter" && !(InDetail && Shortcuts.Is(ShortcutAction.ApplyFilters, e)))
+        {
+            await OnApply.InvokeAsync();
+        }
+    }
+
+    /// <summary>
+    /// The shortcut for "apply filters" inside the detail pane's bar: shortcuts.js lets it through there (code review of
+    /// small-detail-pane-filters) – sent to the tab, it applied the host's edited rows and left the pane's unapplied.
+    /// </summary>
+    private async Task OnBarKeyDown(KeyboardEventArgs e)
+    {
+        if (InDetail && Shortcuts.Is(ShortcutAction.ApplyFilters, e))
         {
             await OnApply.InvokeAsync();
         }

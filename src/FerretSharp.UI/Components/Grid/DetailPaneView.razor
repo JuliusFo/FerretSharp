@@ -47,8 +47,9 @@
         @if (Pane.Tab is not null)
         {
             var own = Pane.OwnFilterCount;
-            <button class="btn ghost detail-filter-toggle @(own > 0 ? "active" : "")" title="@GridText.Detail_FilterTitle" aria-expanded="@(Pane.FiltersShown ? "true" : "false")"
-                    @onclick="ToggleFilters">
+            @* Locked until the structure is there: the bar needs it, a click only turned the chevron (code review). *@
+            <button class="btn ghost detail-filter-toggle @(own > 0 ? "active" : "")" title="@GridText.Detail_FilterTitle" aria-expanded="@(Pane.FiltersShown && HasStructure ? "true" : "false")"
+                    disabled="@(!HasStructure)" @onclick="ToggleFilters">
                 @(own > 0 ? TextFormat.Format(GridText.Detail_FilterCount, own) : GridText.Detail_Filter)
                 <span class="chev @(Pane.FiltersShown ? "" : "closed")">@Icons.ChevronDown</span>
             </button>
@@ -64,9 +65,9 @@
         }
         <button class="icon-btn ghost" title="@GridText.Detail_Close" @onclick="Close">@Icons.Close</button>
     </div>
-    @if (Pane.FiltersShown && Pane.Tab is { } filtered && _details is not null && ReferenceEquals(filtered, _detailsFor))
+    @if (Pane.FiltersShown && HasStructure && Pane.Tab is { } filtered)
     {
-        <FilterBar @key="filtered" Tab="filtered" Details="_details" InDetail="true" OnApply="ApplyFiltersAsync" />
+        <FilterBar @key="filtered" Tab="filtered" Details="_details!" InDetail="true" OnApply="ApplyFiltersAsync" />
     }
     <div class="detail-body">
         @if (Pane.Tab is not { } tab)
@@ -416,6 +417,9 @@
     }
 
     private void Close() => Pane.SetOpen(false);
+
+    /// <summary>The structure of the pane's tab is loaded: the filter bar needs its columns.</summary>
+    private bool HasStructure => Pane.Tab is { } tab && _details is not null && ReferenceEquals(tab, _detailsFor);
 
     private void ToggleFilters() => Pane.FiltersShown = !Pane.FiltersShown; // not saved: a pane comes back folded
 

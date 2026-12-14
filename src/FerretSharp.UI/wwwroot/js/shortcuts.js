@@ -30,6 +30,7 @@ const editorKeys = new Set([
   'ctrl+f', 'ctrl+h', 'f3', 'shift+f3', 'ctrl+z', 'ctrl+y', 'ctrl+shift+z', 'ctrl+a', 'ctrl+c', 'ctrl+x', 'ctrl+v',
   'ctrl+space', 'ctrl+d', 'ctrl+g', 'ctrl+shift+k', 'alt+arrowup', 'alt+arrowdown', 'ctrl+enter',
 ]);
+const inPaneFilter = e => e.target instanceof Element && !!e.target.closest('.detail-pane .filterbar');
 const inDialogEditor = e => e.target instanceof Element && !!e.target.closest('.modal .monaco-editor');
 
 // Ctrl+F in a dialog with a Monaco editor, the focus outside it (small-ddl-search: DDL proposal, view definitions, LOB
@@ -80,6 +81,9 @@ export function register(dotnet, combos, takeEditFirst = []) {
     // In a cell editor Ctrl+Enter belongs to the grid (WP-59): it sets the value for all marked cells, or is an Enter.
     // As "apply filters" it reloaded the grid, and the typed value was lost.
     if (combo === 'ctrl+enter' && cellEditing()) return;
+    // In the detail pane's filter bar "apply filters" applies the pane's rows (FilterBar.OnBarKeyDown); sent to .NET as a
+    // global shortcut it applied the tab's edited rows instead (code review of small-detail-pane-filters).
+    if (combo && combo === local.get('applyFilters') && inPaneFilter(e)) return;
     if (editorKeys.has(combo) && inDialogEditor(e)) return;
     if (combo === 'ctrl+f' && findInDialog()) {
       e.preventDefault();

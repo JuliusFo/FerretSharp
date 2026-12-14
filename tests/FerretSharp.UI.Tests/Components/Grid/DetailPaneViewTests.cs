@@ -199,6 +199,30 @@ public sealed class DetailPaneViewTests : ComponentTest
     }
 
     [Fact]
+    public async Task The_apply_shortcut_in_the_pane_s_bar_applies_the_pane_s_rows()
+    {
+        var (scope, _, pane) = await OpenAsync();
+        var view = Render<DetailPaneView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Presentations)
+            .Add(v => v.Pane, pane)
+            .Add(v => v.Shown, true));
+        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        await view.Find(".detail-filter-toggle").ClickAsync(new MouseEventArgs());
+        var tab = pane.Tab!;
+        tab.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "10")]);
+        view.Render();
+        // shortcuts.js lets the key through here: the bar, not the host tab, applies it – and shows it on its button.
+        Assert.Single(view.Find(".detail-pane > .filterbar .btn.primary").QuerySelectorAll("kbd"));
+
+        await view.Find(".detail-pane > .filterbar").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
+        Assert.Equal([("ID", "10"), ("KUNDE_ID", "1")], tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+    }
+
+    [Fact]
     public async Task A_failed_structure_is_tried_again_when_shown_again_or_reloaded_not_on_every_render()
     {
         var failing = true;
@@ -207,6 +231,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         var view = RenderPane(scope, pane, shown: true);
         view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .tab-error")));
         Assert.Equal(1, _auftragLoads);
+        Assert.True(view.Find(".detail-filter-toggle").HasAttribute("disabled")); // the bar needs the structure
 
         view.Render(); // the tab drew again: the error stays, no new round trip
         Assert.Equal(1, _auftragLoads);
