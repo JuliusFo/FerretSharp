@@ -980,17 +980,22 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// B11, R12 review 3: a rollback that hung while its session was given up keeps what is pending now (it belongs to the new
-    /// session) – and says why, instead of leaving "Rollback" without a word. WP-101: giving up the session of a hanging
-    /// rollback loses nothing the rollback would not have discarded – no question before it.
+    /// WP-101: giving up the session of a hanging rollback loses nothing the rollback would not have discarded – no question
+    /// before it, and it discards what the rollback would have, written and pending (review WP-101, 5: the written change
+    /// stood pending again, and the rollback ended silently as cancelled on the closed session). B11, R12 review 3: a rollback
+    /// that comes back after that keeps what is pending now (it belongs to the new session) and says why; one that ends as
+    /// cancelled (the real silent path) leaves the notice of the discard.
     /// </summary>
-    [Fact]
-    public async Task A_rollback_that_comes_back_after_its_session_was_given_up_keeps_the_pending_changes_and_says_so()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Giving_up_a_hanging_rollback_discards_everything_and_keeps_what_is_edited_on_the_new_session(bool comesBack)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var (workspace, tab) = AddTab(scope);
         tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
         Assert.True(await _app.Editing.FlushAsync(workspace));
+        tab.Changes.SetValue(Row(3, "Kurz"), 1, "Lang");
         var editor = await EditorAsync(scope);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
@@ -1003,13 +1008,24 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var hanging = _app.Editing.RollbackAsync(workspace);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.False(_app.Lifecycle.ResetMeetsCommit(workspace.WorkspaceId));
-        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId); // the written change is pending again
+        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
         Assert.Null(_app.Lifecycle.ConfirmReset);
-        held.SetResult();
+        Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        var discarded = TextFormat.Format(FerretSharp.UI.Resources.ShellText.Lifecycle_SessionResetRolledBack, _app.Lifecycle.WorkspaceName(workspace.WorkspaceId));
+        Assert.Equal(discarded, _app.Shell.Notice?.Text);
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz"); // edited on the new session
+        if (comesBack)
+        {
+            held.SetResult();
+        }
+        else
+        {
+            held.SetException(new OperationCanceledException("The session was closed."));
+        }
 
         Assert.False(await hanging);
         Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_RollbackAfterReset, _app.Shell.Notice?.Text);
+        Assert.Equal(comesBack ? FerretSharp.UI.Resources.GridText.Editing_RollbackAfterReset : discarded, _app.Shell.Notice?.Text);
     }
 
     /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>

@@ -1628,4 +1628,7 @@
   <data name="Status_ReadStuckOwnTitle" xml:space="preserve">
     <value>Das Lesen antwortet nicht auf den Abbruch – die Verbindung hängt vielleicht (VPN, Firewall). Die Session zu trennen, auf der es liest, beendet es; die Session des Workspaces und seine Änderungen bleiben.</value>
   </data>
+  <data name="Lifecycle_SessionResetRolledBack" xml:space="preserve">
+    <value>Rollback von „{0}“: Session getrennt, alle Änderungen verworfen – beim nächsten Zugriff öffnet sich eine neue Session.</value>
+  </data>
 </root>

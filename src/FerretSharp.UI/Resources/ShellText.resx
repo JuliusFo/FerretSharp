@@ -1975,4 +1975,8 @@
   <data name="Status_ReadStuckOwnTitle" xml:space="preserve">
     <value>The read does not answer its cancel – the connection may be hanging (VPN, firewall). Disconnecting the session it reads on ends it; the workspace’s session and its changes stay.</value>
   </data>
+  <data name="Lifecycle_SessionResetRolledBack" xml:space="preserve">
+    <value>Rollback of “{0}”: session disconnected, all changes discarded – a new session opens on the next access.</value>
+    <comment>{0} = name of the workspace</comment>
+  </data>
 </root>

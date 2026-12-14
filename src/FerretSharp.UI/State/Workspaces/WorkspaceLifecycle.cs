@@ -85,18 +85,20 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>
     /// "Disconnect session" – a statement does not react to cancelling (<c>RunProgress</c> asked first if writes would be lost):
     /// closes the workspace's session, the statement ends as cancelled. What was written in its transaction is gone, grid
-    /// writes become pending again; the next database access opens a new session.
+    /// writes become pending again; the next database access opens a new session. During a hanging "Rollback" everything is
+    /// discarded instead, as the rollback would have (review WP-101, 5).
     /// </summary>
     public async Task ResetSessionAsync(Guid workspaceId)
     {
+        var discard = editing.RollingBackAll(workspaceId);
         // The session leaves the workspace at once (and the statement is let go); closing it may take a few seconds more.
         var closing = ScopeOf(workspaceId).Workspaces.ResetSessionAsync(workspaceId);
         if (shell.FindWorkspace(workspaceId) is { } workspace)
         {
-            editing.SessionReset(workspace);
+            editing.SessionReset(workspace, discard);
         }
 
-        shell.Notify(TextFormat.Format(ShellText.Lifecycle_SessionReset, WorkspaceName(workspaceId)));
+        shell.Notify(TextFormat.Format(discard ? ShellText.Lifecycle_SessionResetRolledBack : ShellText.Lifecycle_SessionReset, WorkspaceName(workspaceId)));
         shell.NotifyChanged(); // status bar: the transaction is gone
         await closing;
     }

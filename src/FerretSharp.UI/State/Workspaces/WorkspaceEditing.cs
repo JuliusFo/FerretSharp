@@ -140,7 +140,8 @@ public sealed class WriteRun : IDisposable
 
     /// <summary>
     /// The run is ending the transaction right now (WP-101): giving up the session during a commit leaves open whether it
-    /// arrived, during a rollback it loses nothing the rollback would not have discarded – the question before it says so.
+    /// arrived, during a rollback it loses nothing the rollback would not have discarded – the question before it says so, and
+    /// after it the app discards what the rollback would have (review WP-101, 5).
     /// </summary>
     public TransactionEnding Ending { get; internal set; }
 
@@ -161,7 +162,11 @@ public enum TransactionEnding
 
     Commit,
 
+    /// <summary>"Rollback": discards written and pending changes.</summary>
     Rollback,
+
+    /// <summary>The rollback before DDL: grid writes become pending again, pending edits stay – as after giving up the session.</summary>
+    RollbackBeforeDdl,
 }
 
 public enum ProblemChoice
@@ -302,10 +307,18 @@ public sealed partial class WorkspaceEditing(
 
     /// <summary>
     /// What runs on the workspace's session is a rollback and nothing else (WP-101): giving up the session discards what the
-    /// rollback would have – no question before it.
+    /// rollback would have – no question before it (after it <see cref="SessionReset"/> discards the same, review WP-101, 5).
     /// </summary>
     public bool OnlyRollingBack(Guid workspaceId) =>
-        RunningOn(workspaceId).ToList() is { Count: > 0 } runs && runs.All(r => r.Ending == TransactionEnding.Rollback);
+        RunningOn(workspaceId).ToList() is { Count: > 0 } runs && runs.All(r => r.Ending is TransactionEnding.Rollback or TransactionEnding.RollbackBeforeDdl);
+
+    /// <summary>
+    /// Only a rollback runs, and one of them is "Rollback", which discards pending changes too: giving up the session must
+    /// discard them as well – the rollback itself ends as cancelled on the closed session and does nothing more (review
+    /// WP-101, 5: the changes stood pending again, the next commit would have written them).
+    /// </summary>
+    public bool RollingBackAll(Guid workspaceId) =>
+        OnlyRollingBack(workspaceId) && RunningOn(workspaceId).Any(r => r.Ending == TransactionEnding.Rollback);
 
     /// <summary>How long until the running work counts as stuck (zero or less: it is); null if nothing runs.</summary>
     public TimeSpan? StuckIn(Guid workspaceId) => BusySince(workspaceId) is { } since ? since + SessionWaits.StuckAfter - _time.GetUtcNow() : null;
@@ -629,7 +642,7 @@ public sealed partial class WorkspaceEditing(
         if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite })
         {
             var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
-            run.Ending = TransactionEnding.Rollback;
+            run.Ending = TransactionEnding.RollbackBeforeDdl;
             await editor.RollbackAsync(CancellationToken.None);
         }
 
@@ -643,11 +656,20 @@ public sealed partial class WorkspaceEditing(
     /// The workspace's session was given up (<see cref="WorkspaceLifecycle.ResetSessionAsync"/>) and its transaction with it:
     /// grid writes become pending again (as after a failed commit), every table tab reloads.
     /// </summary>
-    public void SessionReset(WorkspaceTabs workspace)
+    /// <param name="discard">
+    /// A "Rollback" hung (<see cref="RollingBackAll"/>): written and pending changes are discarded, as the rollback would have.
+    /// </param>
+    public void SessionReset(WorkspaceTabs workspace, bool discard = false)
     {
         // What hangs on the old session no longer holds the workspace (review 3.44.0, A1): commit and rollback work again, and
         // its runs see they are stale.
         _writes[workspace.WorkspaceId] = new();
+        if (discard)
+        {
+            Finish(workspace, reloadAll: true);
+            return;
+        }
+
         RestorePending(workspace);
         Forget(workspace.WorkspaceId);
         shell.ReloadTableTabs(workspace.WorkspaceId);
