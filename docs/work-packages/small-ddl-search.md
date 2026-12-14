@@ -1,4 +1,4 @@
-# Klein: Suche in der DDL-Ansicht → Release offen
+# Klein: Suche in der DDL-Ansicht → Release 3.79.0
 
 Branch `feat/ddl-search` (von `main`), 2026-12-11.
 

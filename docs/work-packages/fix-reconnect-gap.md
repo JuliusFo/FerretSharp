@@ -1,4 +1,4 @@
-# Fix: Neu verbinden stellt nichts auf den verlorenen Sessions wieder her (`fix/reconnect-gap`)
+# Fix: Neu verbinden stellt nichts auf den verlorenen Sessions wieder her (`fix/reconnect-gap`) → Release 3.79.0
 
 Anlass 2026-12-13: CI auf `main` nach #241 rot, nur im Windows-Job: `TabSatelliteTests.Connected_again_after_a_loss_a_tab_s_window_shows_its_tab_again` mit `NullReferenceException` in `TestApp.WorkspaceOf` (`scope.Workspaces.Active` null). Lokal 40× grün. Auftrag des Nutzers: „Ja, beheben“. Branch `fix/reconnect-gap` von `main`.
 
