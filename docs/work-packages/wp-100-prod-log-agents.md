@@ -1,0 +1,36 @@
+# WP-100 Nachlese zu WP-94 und WP-99: Prod-Log und Agenten → Release (offen)
+
+Branch `wp/100-prod-log-agents` (von `main`), 2026-12-14. Kein ADR (kein neuer Weg zur Datenbank).
+
+## Planung
+Aus der Roadmap (Backlog-Priorisierung 2026-12-04):
+
+Branch `wp/100-prod-log-agents`. Offene Punkte aus den Reviews der beiden zuletzt gebauten Pakete, die an den Invarianten (Prod-Log ohne Werte) oder an der Verlässlichkeit hängen. Backlog „Bekannte Fehler und Lücken“ und „SQL-Editor, PL/SQL, Explain-Plan“ (aus dem Code-Review von WP-94).
+- ~~Oracle-Fehlertexte im Prod-Log~~ – erledigt in R11 (Review 3.75.0 Schreibweg, A17; Entscheidung des Nutzers 2026-12-08).
+- **Zahlen im Agenten-Protokoll:** Der Gegenstand im Protokoll des Docks „Agenten“ hält das SQL von `run_select` ohne Text-Literale, Zahlen bleiben (`WHERE ID = 4711`); `.claude/rules/mcp.md` sagt „nie ein Zeilenwert“. Offen (Frage an den Nutzer): Zahl-Literale ebenfalls maskieren oder die Regel auf „keine Text-Literale“ fassen.
+- **Agenten teilen eine Session:** Gibt ein Agent einen Aufruf auf, setzen `AgentRows`/`AgentDiagnostics` die Agenten-Session zurück, ein gleichzeitiger Aufruf eines anderen Agenten scheitert mit.
+- **Skriptlauf nach unerwarteter Ausnahme:** In `SqlView.ExecuteAsync` (nur `finally`) fällt `FinishAsync` aus – Tabs und Schema laden nicht neu, auch nach DML.
+- Wahlweise, klein: `RequestRedo` prüft den Sperrgrund selbst (`RefusedException` statt `InvalidOperationException`); JSON der Werkzeug-Antworten mit `UnsafeRelaxedJsonEscaping` (kein HTML, spart Zeichen).
+
+## Bestandsaufnahme beim Start
+- „Agenten teilen eine Session“ war schon behoben: R10 A10 (Commit `7b1a517f`) führte `ReadSession.ReadInTurnAsync` ein – Agenten einer Verbindung lesen nacheinander, zurückgesetzt wird nur, wenn der aufgegebene Aufruf die Session selbst hält; ein wartender Aufruf lässt den laufenden eines anderen Agenten in Ruhe. Nur aus Roadmap und Backlog ausgetragen.
+- Die übrigen drei Punkte waren im Code noch offen.
+
+## Entscheidungen
+**Entschieden (Nutzer, 2026-12-14):**
+- Zahlen im Agenten-Protokoll werden maskiert (nicht die Regel aufgeweicht), zusammen mit Kommentaren: `SqlRedaction.WithoutValues(sql, numbers: true)` wie die Diagnose auf Verbindungen mit ausgeblendeten Spalten. Gilt für alle Werkzeuge, deren Gegenstand SQL ist (`run_select`, `explain_plan`, `put_sql_in_editor`). Dafür steht auch eine Grenze wie `FETCH FIRST 10` als `***` im Dock.
+- Plan mit allen Punkten freigegeben, auch die beiden wahlweisen.
+
+**Vorschlag (nicht bestätigt), so gebaut:**
+- `SqlRunEnd` (UI State, `State/Tabs`) entscheidet, was nach einem Lauf des SQL-Editors folgt (`Wrote`, `SchemaChanged` für den Hinweis, `ReloadSchema` für `FinishAsync`). Nach einer unerwarteten Ausnahme zählt das Statement, das gerade lief, als hätte es getan, was seine Art kann: DML oder PL/SQL hat womöglich geschrieben, DDL oder PL/SQL womöglich das Schema geändert; eine Abfrage nichts. `SqlView` fängt die Ausnahme, setzt den Laufzustand zurück, ruft `FinishAsync` (scheitert das, nur ein Log-Eintrag) und wirft die ursprüngliche Ausnahme weiter (`ExceptionDispatchInfo`) – der Fehlerdialog bleibt wie bisher. Den Hinweis „Skript angehalten“ gibt es in diesem Fall nicht, der Fehlerdialog sagt genug.
+- `WorkspaceLifecycle.RequestRedo` sagt den Sperrgrund (`RedoBlocker`) als Hinweis, statt die Rückfrage zu öffnen; `WorkspaceEditing.RedoStatementAsync` prüft ihn und ob die Aktion noch die nächste ist (Statement oder Kopie) selbst und lehnt mit `RefusedException` ab – auch eine Bestätigung, die offen war, während sich die Historie änderte, erreicht den Editor nicht mehr.
+- `FerretMcpServer` schreibt JSON mit `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`: Umlaute, `'`, `+`, `<`, `&` kommen unverändert, Steuerzeichen und `"` bleiben escaped.
+
+## Gebaut
+- Core/Mcp: `AgentTools.Sql` über `SqlRedaction.WithoutValues(…, numbers: true)`; `FerretMcpServer.Json` mit dem entspannten Encoder (für den Test `internal`).
+- UI: `SqlRunEnd`, `SqlView.ExecuteAsync`, `WorkspaceLifecycle.RequestRedo`, `WorkspaceEditing.RedoStatementAsync`.
+- Hilfe zu Agenten (Englisch/Deutsch), `docs/features.md`, `.claude/rules/mcp.md`, Roadmap, Backlog, `CHANGELOG.md`.
+- Tests: `FerretMcpServerTests` (Gegenstand mit Zahl und Kommentar für `run_select` und `explain_plan`, Antwort ohne HTML-Escapes), `SqlRunEndTests`, `StatementRunnerTests.A_plsql_block_runs_in_the_transaction_with_its_output_and_is_undone_but_not_redone` erweitert (Redo über `RequestRedo` und `RedoStatementAsync` abgelehnt; Gegenprobe: Prüfung in `RedoStatementAsync` entfernt – der Test scheitert).
+
+## Offen
+- Nichts aus dem Paket. `run_script` auf Prod bleibt, wie der Nutzer am 2026-12-04 entschieden hat (Backlog).

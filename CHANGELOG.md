@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+- The agents' dock shows the SQL of a call without its numbers and comments too, not only without its string literals: a number can be a value of a row (`WHERE ID = ***`). (WP-100)
+- Agents get the answers of FerretSharp's tools with umlauts, quotes and angle brackets as they are instead of escaped (`\u00FC`) – shorter and easier for the model to read. (WP-100)
+
+### Fixed
+- A SQL editor run that an unexpected error stopped no longer leaves the open table tabs and the schema behind: they are reloaded as after a normal run – the statement that was running counted as if it had written – and the error is shown as before. (WP-100)
+- Redo of a PL/SQL block – reachable only with a click just as the button was redrawn – is refused with the usual notice instead of an error dialog. (WP-100)
+
 ## [3.80.0] - 2026-12-14
 
 ### Added
