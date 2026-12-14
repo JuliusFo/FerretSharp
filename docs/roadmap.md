@@ -110,6 +110,15 @@ Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbin
 - `ActiveConnection.ConnectAsync`: Eine `OperationCanceledException` des Treibers ohne Abbruch durch den Nutzer zeigt still „getrennt“ statt eines Fehlers.
 - Weg überall derselbe wie bei `RunProgress`: „Session trennen“ (`WorkspaceLifecycle.ResetSessionAsync`) anbieten, sobald ein Aufruf über die Zeitgrenze läuft. Test über `BreakProxy` (Integrationstests, „Abbrechen über VPN“), erweitert um einen Modus, der ab einem Zeitpunkt nichts mehr weiterreicht.
 - Offen: Zeitgrenze je Art (Dictionary, Lesen, nach dem Schreiben) fest oder in den Einstellungen; was „Session trennen“ mitten in einer offenen Schreibtransaktion dem Nutzer sagt (die Transaktion ist dann weg).
+- **Vorschlag zu den offenen Fragen (Claude, 2026-12-14, nicht bestätigt):**
+  - *Zeitgrenzen fest im Code, nicht in den Einstellungen.* Eine Grenze bricht nichts selbst ab, sie bietet nur „Session trennen“ an (wie `RunProgress.StuckAfter`); ist sie zu kurz, wartet der Nutzer weiter. Werte an einer Stelle im Core; wird es doch einstellbar, dann eine globale Einstellung statt einer je Art.
+    - Lesen mit „Abbrechen“ (Agenten-Vorschlag, Zeitreise): 5 s nach dem Abbrechen wie `RunProgress`, „Session trennen“ mit Rückfrage.
+    - Nach dem Schreiben, Rollback, Commit (kein Abbrechen möglich): nach etwa 10 s, „Session trennen“ mit Rückfrage.
+    - Dictionary-Abfragen (Explorer-Session): großzügig, etwa 60 s (`all_tab_cols` braucht über das VPN auch ohne Störung einige Sekunden); dort ohne Rückfrage trennen und neu öffnen, die Explorer-Session hält keine Transaktion.
+    - Annahme, im Paket mit dem Proxy-Test zu prüfen: `CommandTimeout` von ODP.NET schickt wie „Abbrechen“ einen Break über dieselbe Verbindung, den ein stilles VPN ebenso schluckt. Die Grenze läuft deshalb in der App: abbrechen, ohne Antwort die Session aufgeben.
+  - *„Session trennen“ in einer Schreibtransaktion:* den vorhandenen Text aus `RunProgress` (`LossText`: Zahl der verworfenen Änderungen, Zeilen gesperrt, bis der Server die Trennung bemerkt, Statement-Änderungen weg, Grid-Änderungen wieder ausstehend) herausziehen und überall verwenden (Statusleiste, Schließen-Dialog, neue Wartepunkte).
+    - Sonderfall Commit: Hängt der Commit selbst, ist unbekannt, ob er auf dem Server ankam. Text „Ob der Commit durchging, ist unbekannt – bitte die Daten prüfen“ statt „wird verworfen“; Grid-Änderungen dann nicht still wieder ausstehend machen, sonst schreibt der nächste Flush sie womöglich zweimal.
+    - Hängt ein Rollback, verwirft das Trennen dasselbe: keine Rückfrage, nur ein Hinweis.
 
 ## Pakete aus der UX-Ideensammlung (2026-12-06)
 Claude hat am 2026-12-06 die UI/UX-Arbeit durchgesehen und Ideen gesammelt. Der Nutzer hat sechs davon als Pakete eintragen lassen: vier neue Ideen, dazu den Meldungsverlauf (bisher kleines Thema) und das Formatieren aus dem Backlog. Am 2026-12-07 kam das zweite Fenster als WP-112 dazu. **Zuschnitt und Inhalt sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Größen sind Schätzungen von Claude.
