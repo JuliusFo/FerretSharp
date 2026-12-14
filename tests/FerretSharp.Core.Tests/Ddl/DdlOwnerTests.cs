@@ -1,4 +1,6 @@
+using FerretSharp.Core.Audit;
 using FerretSharp.Core.Ddl;
+using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Tests.Ddl;
@@ -100,6 +102,85 @@ public class DdlOwnerTests
             /
             ALTER TRIGGER "ORDERS_BI" ENABLE
             """, DdlOwner.Omit(trigger, "SHOP"));
+    }
+
+    [Fact]
+    public void The_designers_script_of_a_new_table_runs_in_any_schema()
+    {
+        // The table designer's script (small-designer-script-without-owner): every statement OracleDdl writes names the
+        // table, its keys, index and comments quoted with the owner – all of them go, the script needs no edit.
+        var ort = new NewTable("SHOP", "ORT", "Orte");
+        var draft = new TableDraft(
+        [
+            new ColumnDraft(null, new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)),
+            new ColumnDraft(null, new ColumnInfo("PARENT_ID", "NUMBER", null, false, 10, 0, true, false, null, 2, "Übergeordneter Ort")),
+        ])
+        {
+            AddedConstraints =
+            [
+                new ConstraintDraft("PK_ORT", ConstraintType.PrimaryKey, ["ID"]),
+                new ConstraintDraft("FK_ORT_PARENT", ConstraintType.ForeignKey, ["PARENT_ID"], References: ort.Ref, ReferencedColumns: ["ID"]),
+            ],
+        };
+        var plan = TableDesign.PlanNew(ort, draft, new Dictionary<TableRef, TableDetails>(), []);
+        Assert.Empty(plan.Problems);
+
+        var script = DdlOwner.Omit(DdlScript.Render(plan.Steps), "SHOP");
+
+        Assert.Equal("""
+            CREATE TABLE "ORT" (
+                "ID" NUMBER(10) NOT NULL,
+                "PARENT_ID" NUMBER(10));
+
+            ALTER TABLE "ORT" ADD CONSTRAINT "PK_ORT" PRIMARY KEY ("ID");
+
+            ALTER TABLE "ORT" ADD CONSTRAINT "FK_ORT_PARENT" FOREIGN KEY ("PARENT_ID") REFERENCES "ORT" ("ID");
+
+            CREATE INDEX "IX_ORT_PARENT_ID" ON "ORT" ("PARENT_ID");
+
+            COMMENT ON TABLE "ORT" IS 'Orte';
+
+            COMMENT ON COLUMN "ORT"."PARENT_ID" IS 'Übergeordneter Ort';
+            """.ReplaceLineEndings("\n"), script);
+        Assert.False(DdlOwner.RemainsUnquoted(script, "SHOP"));
+    }
+
+    [Fact]
+    public void An_audit_trigger_keeps_its_unquoted_owner_and_says_so()
+    {
+        // The audit template writes {table}, {trigger} and {audit_table} as identifiers with their owner (SHOP.KUNDE):
+        // Omit leaves them – they may as well be an alias in source – and the designer's script warns instead.
+        var trigger = AuditTemplates.Default.TriggerFor(new TableRef("SHOP", "KUNDE"),
+            [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)]);
+
+        var script = DdlOwner.Omit(trigger.Sql, "SHOP");
+
+        Assert.Contains("SHOP.KUNDE", script, StringComparison.Ordinal);
+        Assert.True(DdlOwner.RemainsUnquoted(script, "SHOP"));
+    }
+
+    // Unquoted as the first part of a name, also in lower case and with spaces or a comment before the dot.
+    [Theory]
+    [InlineData("CREATE TRIGGER SHOP.T AFTER INSERT ON X FOR EACH ROW BEGIN NULL; END;")]
+    [InlineData("INSERT INTO shop.AUDIT_KUNDE (ID) VALUES (1)")]
+    [InlineData("SELECT 1 FROM SHOP /* c */ . X")]
+    public void An_unquoted_owner_before_a_name_remains(string ddl)
+    {
+        Assert.True(DdlOwner.RemainsUnquoted(ddl, "SHOP"));
+    }
+
+    // Quoted (Omit's part), in a literal or comment, as the second part of a name, without a dot, an owner Oracle never reads
+    // unquoted, nothing at all.
+    [Theory]
+    [InlineData("""ALTER TABLE "SHOP"."T" ADD ("A" NUMBER)""", "SHOP")]
+    [InlineData("COMMENT ON TABLE T IS 'SHOP.T' -- SHOP.T", "SHOP")]
+    [InlineData("""DEFAULT OTHER.SHOP.NEXTVAL""", "SHOP")]
+    [InlineData("""CREATE TABLE T ("SHOP" NUMBER, SHOP NUMBER)""", "SHOP")]
+    [InlineData("CREATE TRIGGER Shop.T AFTER INSERT ON X FOR EACH ROW BEGIN NULL; END;", "Shop")]
+    [InlineData("", "SHOP")]
+    public void Nothing_else_remains(string ddl, string owner)
+    {
+        Assert.False(DdlOwner.RemainsUnquoted(ddl, owner));
     }
 
     [Fact]

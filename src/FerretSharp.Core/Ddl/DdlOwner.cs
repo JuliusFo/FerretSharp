@@ -4,7 +4,8 @@ using FerretSharp.Core.Query;
 namespace FerretSharp.Core.Ddl;
 
 /// <summary>
-/// DDL without the object's own schema ("Without owner" in the DDL view): for running it under another owner.
+/// DDL without the object's own schema ("Without owner" in the DDL view and in the table designer's script): for running it
+/// under another owner.
 /// <c>DBMS_METADATA</c> can leave the schema out only through <c>SET_TRANSFORM_PARAM</c> – PL/SQL, which the read path
 /// refuses (ADR 0006) – so the text it returned loses it afterwards.
 /// </summary>
@@ -43,5 +44,28 @@ public static class DdlOwner
         }
 
         return copied == 0 ? ddl : text.Append(ddl, copied, ddl.Length - copied).ToString();
+    }
+
+    /// <summary>
+    /// <paramref name="ddl"/> still names <paramref name="owner"/> without quotes before a name (<c>SHOP.KUNDE</c>), as the
+    /// first part of it – what <see cref="Omit"/> leaves in the source of a trigger or view, an audit trigger from its
+    /// template among them. A script without owner warns of it: it does not yet run under another owner as it stands.
+    /// Literals and comments do not count; neither does an owner that Oracle would never read unquoted (<c>Shop</c>).
+    /// </summary>
+    public static bool RemainsUnquoted(string ddl, string owner)
+    {
+        ArgumentNullException.ThrowIfNull(ddl);
+        ArgumentException.ThrowIfNullOrEmpty(owner);
+        var tokens = SqlTokenizer.Tokenize(ddl).Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
+        for (var i = 0; i + 1 < tokens.Count; i++)
+        {
+            if (tokens[i].Kind == SqlTokenKind.Word && string.Equals(tokens[i].Value.ToUpperInvariant(), owner, StringComparison.Ordinal)
+                && tokens[i + 1].IsSymbol(".") && (i == 0 || !tokens[i - 1].IsSymbol(".")))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
