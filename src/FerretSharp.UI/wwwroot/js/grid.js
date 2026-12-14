@@ -158,30 +158,43 @@ class FerretHeader {
     if (meta.sortable || params.markColumn) {
       this.eGui.addEventListener('click', e => {
         if (params.markColumn && (e.ctrlKey || e.metaKey)) params.markColumn(colId, e.shiftKey);
-        else if (meta.sortable && e.altKey) params.setSort('desc', e.shiftKey);
-        else if (meta.sortable) params.progressSort(e.shiftKey);
+        else if (meta.sortable && e.altKey) {
+          // Already so: AG Grid would read the rows again all the same.
+          if (!this.sortsDescending(e.shiftKey)) params.setSort('desc', e.shiftKey);
+        } else if (meta.sortable) params.progressSort(e.shiftKey);
       });
     }
     this.eGui.classList.toggle('marked', !!params.isMarked?.(colId));
     if (meta.sortable) {
+      // The grid's event, not the column's: that one comes while AG Grid still changes the other columns – a column
+      // joining the order showed no number or NaN, the first one lost its 1 (found in the E2E of feat/sort-direction).
       this.onSortChanged = () => this.updateSort();
-      params.column.addEventListener('sortChanged', this.onSortChanged);
+      params.api.addEventListener('sortChanged', this.onSortChanged);
       this.updateSort();
     }
     // Column comment (ALL_COL_COMMENTS) as tooltip; type and NOT NULL when the header line hides them (settings).
     this.eGui.title = [meta.alternate ? `${meta.label} · ${meta.alternate}` : null, meta.typeHint, meta.comment,
       meta.sortable ? null : meta.sortHint ?? texts.notSortable].filter(Boolean).join('\n');
   }
+  /** The sorted columns in sort order, and where this one stands among them (-1: not sorted). */
+  sortedColumns() {
+    const sorted = this.params.api.getColumnState().filter(c => c.sort).sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0));
+    return { sorted, at: sorted.findIndex(c => c.colId === this.params.column.getColId()) };
+  }
+  /** Alt+click would change nothing: descending already – alone, or with Shift among others. */
+  sortsDescending(adding) {
+    const { sorted, at } = this.sortedColumns();
+    return at >= 0 && sorted[at].sort === 'desc' && (adding || sorted.length === 1);
+  }
   updateSort() {
-    const sort = this.params.column.getSort();
-    const index = this.params.column.getSortIndex();
-    const multi = this.params.api.getColumnState().filter(c => c.sort).length > 1;
-    this.sortEl.textContent = (sort === 'asc' ? '↑' : sort === 'desc' ? '↓' : '') + (sort && multi ? String(index + 1) : '');
+    const { sorted, at } = this.sortedColumns();
+    const sort = at < 0 ? null : sorted[at].sort;
+    this.sortEl.textContent = (sort === 'asc' ? '↑' : sort === 'desc' ? '↓' : '') + (sort && sorted.length > 1 ? String(at + 1) : '');
   }
   getGui() { return this.eGui; }
   refresh() { return false; }
   destroy() {
-    if (this.onSortChanged) this.params.column.removeEventListener('sortChanged', this.onSortChanged);
+    if (this.onSortChanged && !this.params.api.isDestroyed()) this.params.api.removeEventListener('sortChanged', this.onSortChanged);
   }
 }
 
