@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Testing;
 using NSubstitute;
@@ -128,14 +129,17 @@ public sealed class ExplorerSessionTests
     /// <summary>
     /// No new session opens: for a network error the network is gone – a lost connection (banner, reconnecting). For an error
     /// the database answered (too many sessions, a refused login) it is not lost (review WP-101, 7: the banner said the
-    /// transaction was lost), and it is remembered: the next call does not log in again (review WP-101, 8 –
-    /// <c>FAILED_LOGIN_ATTEMPTS</c> locked the account).
+    /// transaction was lost). A refused login is remembered: the next call does not log in again (review WP-101, 8 –
+    /// <c>FAILED_LOGIN_ATTEMPTS</c> locked the account), and fails as a <see cref="DatabaseException"/> like the refusal
+    /// (second review, B: the lock conflict lookup catches only those). Too many sessions is tried again (second review, C).
     /// </summary>
     [Theory]
-    [InlineData("ORA-12170", true)]
-    [InlineData("ORA-02391", false)]
-    [InlineData("ORA-01017", false)]
-    public async Task When_no_new_session_opens_a_network_error_loses_the_connection_and_a_refusal_is_not_tried_again(string code, bool lost)
+    [InlineData("ORA-12170", true, false)]
+    [InlineData("ORA-02391", false, false)]
+    [InlineData("ORA-01017", false, true)]
+    [InlineData("ORA-28000", false, true)]
+    public async Task When_no_new_session_opens_a_network_error_loses_the_connection_and_a_refused_login_is_not_tried_again(
+        string code, bool lost, bool remembered)
     {
         var hanging = StandIn.Hanging();
         await using var explorer = new ExplorerSession(hanging.Connection, _ =>
@@ -152,17 +156,13 @@ public sealed class ExplorerSessionTests
         Assert.Equal(lost, error.IsConnectionLost);
         Assert.Equal(code, error.ErrorCode);
 
-        var again = explorer.Schema.GetTablesAsync("APP_USER", Ct);
-        if (lost)
+        var again = await Assert.ThrowsAsync<DatabaseException>(() => explorer.Schema.GetTablesAsync("APP_USER", Ct).WaitAsync(Wait.Limit, Ct));
+        Assert.Equal(code, again.ErrorCode);
+        Assert.Equal(lost, again.IsConnectionLost);
+        Assert.Equal(remembered ? 1 : 2, _opened);
+        if (remembered)
         {
-            await Assert.ThrowsAsync<DatabaseException>(() => again.WaitAsync(Wait.Limit, Ct));
-            Assert.Equal(2, _opened);
-        }
-        else
-        {
-            var refused = await Assert.ThrowsAsync<RefusedException>(() => again.WaitAsync(Wait.Limit, Ct));
-            Assert.Contains("abgewiesen", refused.Message);
-            Assert.Equal(1, _opened);
+            Assert.Equal(TextFormat.Format(ConnectionText.ExplorerRefused, "abgewiesen"), again.Message);
         }
     }
 

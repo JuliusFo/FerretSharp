@@ -54,6 +54,12 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
     private bool Disposed => Volatile.Read(ref _disposed) != 0;
 
     /// <summary>
+    /// The answers that refuse the login itself: wrong password, locked account, expired password, no CREATE SESSION. Proposal
+    /// (not confirmed) – which codes count.
+    /// </summary>
+    private static readonly HashSet<string> LoginRefusals = [ConnectionManager.WrongPasswordCode, "ORA-28000", "ORA-28001", "ORA-01045"];
+
+    /// <summary>
     /// Runs <paramref name="call"/> on the current session (opened first if one was given up).
     /// </summary>
     /// <param name="limit">How long the call may run (if <see cref="Limited"/>); null for one the user started and can cancel.</param>
@@ -195,8 +201,9 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
 
             if (_refused is { } refused)
             {
-                // A refused login is not tried again before the next connect (review WP-101, 8).
-                throw new RefusedException(TextFormat.Format(ConnectionText.ExplorerRefused, refused.Display));
+                // A refused login is not tried again before the next connect (review WP-101, 8). A DatabaseException like the
+                // refusal itself: callers that look up something on the side catch only those (second review WP-101, B).
+                throw new DatabaseException(TextFormat.Format(ConnectionText.ExplorerRefused, refused.Message), refused.ErrorCode);
             }
 
             IDatabaseConnection session;
@@ -214,10 +221,11 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
                 // The network does not answer a new session either: the connection is lost (banner, reconnecting).
                 throw new DatabaseException(ex.Message, ex.ErrorCode, ex) { IsConnectionLost = true };
             }
-            catch (DatabaseException ex) when (ex is not MissingPasswordException)
+            catch (DatabaseException ex) when (ex is not MissingPasswordException && ex.ErrorCode is { } code && LoginRefusals.Contains(code))
             {
-                // The database answered and refused (a login, too many sessions, a locked account – review WP-101, 7): not a lost
-                // connection; remembered, so the next calls do not log in again.
+                // The database refused the login (review WP-101, 7 and 8): not a lost connection; remembered until the next connect,
+                // each attempt counts towards FAILED_LOGIN_ATTEMPTS. Any other answer (too many sessions) is an error the next
+                // call tries again (second review WP-101, C: a passing limit left the explorer unusable until reconnecting).
                 _refused = ex;
                 throw;
             }

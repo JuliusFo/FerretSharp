@@ -71,3 +71,8 @@ Unabhängiger Reviewer-Agent über afbbe6a1..106bd8b4, zwölf Befunde, alle nach
 11. K – Doku widersprach dem Code (zweite hängende Session, `SessionWaits`, Thread von `GivenUp`): korrigiert.
 12. K (Verdacht, nachgestellt) – Ein Timeout beim Öffnen ging mit Treibertext an den Agenten: behoben, `MessageFor` nennt dann nur „nicht erreicht“ (`FerretMcpServerTests`).
 Gegenprobe je Fix: zurückgenommen, scheiterte der zugehörige Test.
+
+Zweiter Durchgang über die Fix-Commits: alle zwölf Fixes decken ihre Befunde. Neu, Entscheidung des Nutzers „Ja, beides wie vorgeschlagen“:
+- A. M – `SilentPathExplorerTests` setzte `Limited` nicht und lief mit Docker immer in seine Zeitgrenze (Folge von Fix 10): behoben, mit Container grün.
+- B. K – Die gemerkte Ablehnung kam als `RefusedException`, das Nachschlagen der Sperrhalter fängt nur `DatabaseException` – statt des Sperrkonflikt-Dialogs kam die Ablehnung: behoben, jetzt `DatabaseException` mit dem Code der Datenbank.
+- C. K – Gemerkt wurde jede Ablehnung, auch eine vorübergehende Grenze (ORA-02391): jetzt nur abgelehnte Anmeldungen (ORA-01017, 28000, 28001, 01045; welche Codes: Vorschlag, nicht bestätigt), alles andere versucht der nächste Aufruf neu.
