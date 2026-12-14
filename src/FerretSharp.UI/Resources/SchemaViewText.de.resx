@@ -490,6 +490,12 @@
   <data name="Ddl_WithoutOwnerTitle" xml:space="preserve">
     <value>{0} vor den Namen dieses Schemas weglassen, auch in den Grants – zum Ausführen unter einem anderen Owner. Andere Schemas bleiben, ebenso Namen ohne Anführungszeichen im Quelltext einer View.</value>
   </data>
+  <data name="Ddl_ScriptWithoutOwnerTitle" xml:space="preserve">
+    <value>{0} vor den Namen dieses Schemas im gezeigten, kopierten und gespeicherten Skript weglassen – zum Ausführen unter einem anderen Owner. Ausführen und „{1}“ behalten ihn: Sie laufen auf dieser Verbindung. Andere Schemas bleiben, ebenso Namen ohne Anführungszeichen im Quelltext eines Triggers.</value>
+  </data>
+  <data name="Ddl_OwnerRemains" xml:space="preserve">
+    <value>Im Skript steht noch {0} vor Namen ohne Anführungszeichen – etwa im Quelltext eines Triggers. Vor dem Ausführen unter einem anderen Owner von Hand anpassen.</value>
+  </data>
   <data name="TableLink_ShowStructure" xml:space="preserve">
     <value>Struktur anzeigen</value>
   </data>

@@ -1,6 +1,9 @@
 @* What a DDL draft comes to: its problems, its warnings and the script (copy icon of SqlCode) – below the index draft
-   (DdlDraftPanel) and in the table designer's script tab alike. *@
+   (DdlDraftPanel) and in the table designer's script tab alike. With an Owner, a switch "Without owner" above the script
+   leaves that schema out of what is shown and copied (DdlOwner, the setting of the DDL view; small-designer-script-without-owner). *@
 @using FerretSharp.Core.Ddl
+@using FerretSharp.Core.Oracle
+@inject AppSettingsService Settings
 
 @if (Problems.Count > 0)
 {
@@ -18,7 +21,22 @@
 @ChildContent
 @if (Steps.Count > 0)
 {
-    <SqlCode Sql="@DdlScript.Render(Steps)" Class="ddl-script" />
+    var omitted = Omitted(Owner, Settings.Current);
+    var script = ScriptOf(Steps, omitted);
+    @if (Owner is { } owner)
+    {
+        var without = omitted is not null;
+        <div class="ddl-script-head">
+            <button type="button" class="btn ghost small @(without ? "active" : "")" aria-pressed="@(without ? "true" : "false")"
+                    title="@TextFormat.Format(SchemaViewText.Ddl_ScriptWithoutOwnerTitle, OracleIdentifier.Quote(owner) + ".", CommonText.OpenInSqlEditor)"
+                    @onclick="ToggleOwnerAsync">@SchemaViewText.Ddl_WithoutOwner</button>
+        </div>
+        @if (without && DdlOwner.RemainsUnquoted(script, owner))
+        {
+            <p class="hint small ddl-owner-remains">@Icons.Warning @TextFormat.Format(SchemaViewText.Ddl_OwnerRemains, owner + ".")</p>
+        }
+    }
+    <SqlCode Sql="@script" Class="ddl-script" />
 }
 else if (Problems.Count == 0 && Empty is not null)
 {
@@ -26,6 +44,9 @@ else if (Problems.Count == 0 && Empty is not null)
 }
 
 @code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
     [Parameter, EditorRequired]
     public IReadOnlyList<DdlStep> Steps { get; set; } = [];
 
@@ -42,4 +63,23 @@ else if (Problems.Count == 0 && Empty is not null)
     /// <summary>Between the warnings and the script (the designer's counting).</summary>
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// The schema the switch "Without owner" can leave out of the script (the table's owner in the designer); null: no switch.
+    /// </summary>
+    [Parameter]
+    public string? Owner { get; set; }
+
+    /// <summary>The owner to leave out of the script: <paramref name="owner"/> while the setting is on, else none.</summary>
+    internal static string? Omitted(string? owner, AppSettings settings) => settings.DdlWithoutOwner ? owner : null;
+
+    /// <summary>The steps as a script (<see cref="DdlScript.Render"/>), without <paramref name="omitted"/> if given (<see cref="DdlOwner.Omit"/>).</summary>
+    internal static string ScriptOf(IReadOnlyList<DdlStep> steps, string? omitted) =>
+        omitted is null ? DdlScript.Render(steps) : DdlOwner.Omit(DdlScript.Render(steps), omitted);
+
+    private Task ToggleOwnerAsync()
+    {
+        var without = !Settings.Current.DdlWithoutOwner;
+        return Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(s => s with { DdlWithoutOwner = without }, CancellationToken.None));
+    }
 }

@@ -2,12 +2,15 @@
    to do with it – run it through the schema path (confirmed like DDL in the SQL editor, statement by statement, stopping
    at the first failure), open it in the SQL editor, or save it as a file (the last folder per connection is remembered).
    With a Head (the table designer's tabs) it is the designer's head instead: its content beside the actions, the run
-   below, then the Body – whose script tab shows the same DdlDraftMessages; the lock banner stands above the head there. *@
+   below, then the Body – whose script tab shows the same DdlDraftMessages; the lock banner stands above the head there.
+   With an Owner, "Without owner" (DdlDraftMessages) also takes it out of the saved file – never out of what runs or opens
+   in the SQL editor: both are this connection, whose user need not be the owner (small-designer-script-without-owner). *@
 @using FerretSharp.Core.Ddl
 @using FerretSharp.Core.Query
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Workspaces
 @inject IFileSaveService Files
+@inject AppSettingsService Settings
 @inject ConnectionManager Connections
 @inject ConnectionHub Hub
 @inject IJSRuntime JS
@@ -28,7 +31,7 @@
 else
 {
     <div class="ddl-draft">
-        <DdlDraftMessages Steps="Steps" Problems="Problems" Warnings="Warnings" />
+        <DdlDraftMessages Steps="Steps" Problems="Problems" Warnings="Warnings" Owner="@Owner" />
         @RunState()
         <WorkspaceLockedBanner WorkspaceId="WorkspaceId" />
 
@@ -149,6 +152,13 @@ else
     [Parameter]
     public Action<bool>? Running { get; set; }
 
+    /// <summary>
+    /// The schema "Without owner" can leave out of the script shown, copied and saved (the table designer passes its table's
+    /// owner); null: no switch. Run and "Open in SQL editor" keep it.
+    /// </summary>
+    [Parameter]
+    public string? Owner { get; set; }
+
     /// <summary>What "Save …" writes; null: the steps as a script. The schema comparison saves its whole proposal (header, hints).</summary>
     [Parameter]
     public string? SaveText { get; set; }
@@ -208,7 +218,10 @@ else
         }
     </text>;
 
-    /// <summary>The steps as a script (<see cref="DdlScript.Render"/>): each ends with a semicolon, a blank line between them.</summary>
+    /// <summary>
+    /// The steps as a script (<see cref="DdlScript.Render"/>): each ends with a semicolon, a blank line between them. Always with
+    /// the owner – the SQL editor runs it on this connection.
+    /// </summary>
     private string Script => DdlScript.Render(Steps);
 
     private bool CanRun => FerretSharp.Core.Design.DesignPlan.Runnable(Steps, Problems) && !_busy && Workspaces.IsWritable(WorkspaceId);
@@ -294,7 +307,7 @@ else
         var folder = Connections.Profiles.FirstOrDefault(p => p.Id == connection)?.ScriptFolder;
         try
         {
-            if (await Files.SaveTextAsync(FileName, SchemaViewText.Ddl_SaveFilter, SaveText ?? Script + "\n", utf8Bom: false, folder) is not { } path)
+            if (await Files.SaveTextAsync(FileName, SchemaViewText.Ddl_SaveFilter, SaveText ?? DdlDraftMessages.ScriptOf(Steps, DdlDraftMessages.Omitted(Owner, Settings.Current)) + "\n", utf8Bom: false, folder) is not { } path)
             {
                 return;
             }

@@ -51,13 +51,15 @@ else
     var codeChange = CodeChangeOf(designer, draft);
     // The C# tab goes with the last change for the project; the view falls back to the columns.
     var shown = designer.Section == DesignerSection.CSharp && codeChange is null ? DesignerSection.Columns : designer.Section;
+    // "Without owner" in the script tab leaves the table's schema out of the script shown, copied and saved (small-designer-script-without-owner).
+    var owner = NewTab?.Table.Owner ?? Details.Table.Owner;
     <section class="designer">
         <WorkspaceLockedBanner WorkspaceId="WorkspaceId" />
         @if (Tab?.Changes is { PendingCount: > 0 } or { FlushedCount: > 0 })
         {
             <p class="designer-note">@Icons.Warning @SchemaViewText.Designer_TabHasChanges</p>
         }
-        <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="steps" Problems="problems" Warnings="warnings" ConfirmNotes="usageNotes"
+        <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="steps" Problems="problems" Warnings="warnings" ConfirmNotes="usageNotes" Owner="@owner"
                        FileName="@($"{DateTime.Now:yyyy-MM-dd}_{(NewTab?.Table.Name ?? Details.Table.Name)}.sql")" OnRan="OnRanAsync" OnFailed="OnFailedAsync" Ended="OnEnded" Earlier="_failure" OnClose="CloseAsync">
             <Head>
                 <strong class="designer-title">@SchemaViewText.Designer_Heading</strong>
@@ -118,7 +120,7 @@ else
                             }
                             break;
                         default:
-                            <DdlDraftMessages Steps="steps" Problems="problems" Warnings="warnings" Empty="@(counting ? null : SchemaViewText.Designer_NoScript)">
+                            <DdlDraftMessages Steps="steps" Problems="problems" Warnings="warnings" Owner="@owner" Empty="@(counting ? null : SchemaViewText.Designer_NoScript)">
                                 @if (counting)
                                 {
                                     <p class="hint small"><span class="spinner"></span> @(reading ? SchemaViewText.Audit_DesignerReading : SchemaViewText.Designer_Counting)</p>

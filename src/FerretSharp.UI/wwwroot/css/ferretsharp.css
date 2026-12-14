@@ -618,8 +618,8 @@ span.env-swatch { cursor: default; }
 .audit-details p + table { margin-top: 2px; }
 .audit-details td.audit-change { max-width: 640px; overflow-wrap: anywhere; }
 .structure-columns-head h2 { margin: 0; }
-/* "Without owner" in the DDL view: a switch, marked like the toolbar switches when on. */
-.ddl-head .btn.active { color: var(--accent); background: var(--accent-weak); }
+/* "Without owner" in the DDL view and above the designer's script: a switch, marked like the toolbar switches when on. */
+.ddl-head .btn.active, .ddl-script-head .btn.active { color: var(--accent); background: var(--accent-weak); }
 .structure-columns-head .picked-hint { font-size: 12px; }
 .structure-filter {
   display: flex; align-items: center; gap: 6px; width: 280px; height: 28px; padding: 0 8px;
@@ -2042,6 +2042,7 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .ddl-draft { display: flex; flex-direction: column; gap: 8px; }
 .ddl-draft .hint.small, .ddl-problems { margin: 0; }
 .ddl-problems { padding-left: 18px; color: var(--danger); font-size: 12.5px; }
+.ddl-script-head { display: flex; justify-content: flex-end; }
 .ddl-draft .tab-error { border: 0; border-radius: 6px; }
 .ddl-actions { display: flex; align-items: center; gap: 8px; }
 .ddl-actions .spacer { flex: 1; }
