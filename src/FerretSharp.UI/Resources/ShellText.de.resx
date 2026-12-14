@@ -1617,7 +1617,7 @@
     <value>Das Lesen antwortet nicht auf den Abbruch – die Verbindung hängt vielleicht (VPN, Firewall). Die Session des Workspaces zu trennen beendet es.</value>
   </data>
   <data name="DataDiff_RestoreStuckTitle" xml:space="preserve">
-    <value>Das Zurücksetzen endet nicht (VPN still?): Es liest auf der Lese-Session und auf der Session des Workspaces. Trennen gibt beide auf – mit Rückfrage, die offene Transaktion des Workspaces ginge verloren.</value>
+    <value>Das Zurücksetzen endet nicht (VPN still?): Es liest auf der Lese-Session und auf der Session des Workspaces. Trennen gibt zuerst die Lese-Session auf; endet es dann noch nicht, fragt es, bevor es die Session des Workspaces aufgibt – deren offene Transaktion ginge verloren.</value>
   </data>
   <data name="Dialogs_ResetSessionLead" xml:space="preserve">
     <value>Die Session von {0} wartet auf die Datenbank und kommt nicht zurück. Trennen beendet das Warten; beim nächsten Zugriff öffnet sich eine neue Session.</value>

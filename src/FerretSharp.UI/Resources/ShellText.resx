@@ -1963,7 +1963,7 @@
     <value>The read does not answer its cancel – the connection may be hanging (VPN, firewall). Disconnecting the workspace’s session ends it.</value>
   </data>
   <data name="DataDiff_RestoreStuckTitle" xml:space="preserve">
-    <value>Setting the rows back does not end (VPN silent?): it reads on the read session and on the workspace’s session. Disconnecting gives up both – asks first, the workspace’s open transaction would be lost.</value>
+    <value>Setting the rows back does not end (VPN silent?): it reads on the read session and on the workspace’s session. Disconnecting gives up the read session first; if it still does not end, it asks before giving up the workspace’s – its open transaction would be lost.</value>
   </data>
   <data name="Dialogs_ResetSessionLead" xml:space="preserve">
     <value>The session of {0} is waiting for the database and does not return. Disconnecting it ends the wait; the next access opens a new session.</value>

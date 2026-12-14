@@ -344,6 +344,56 @@ public sealed class TimeTravelTests : IAsyncDisposable
         await commit;
     }
 
+    /// <summary>
+    /// Review WP-101, 9: "Disconnect session" of a restore that hangs gave up the read session and at the same time asked to
+    /// give up the workspace's – confirmed, the transaction was lost although the hang was on the read session. Now the read
+    /// session goes first, and the question comes only if the restore still runs after the grace.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_hanging_restore_gives_up_the_read_session_first_and_asks_for_the_workspace_s_only_if_it_still_hangs(bool workspaceHangs)
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var id = scope.Workspaces.Active!.Id;
+        await Lifecycle.StartDataDiffAsync(id);
+        var diffTab = _app.Shell.OpenDataDiff(_app.WorkspaceOf(scope));
+        var diff = new TableDiff(Kunden, [], [Diff(DiffStatus.Deleted, 12)], false, new HashSet<int>(), RowKeyKind.PrimaryKey, false);
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _app.ByKeys = (scn, _, _) =>
+        {
+            if ((scn is null) == workspaceHangs)
+            {
+                arrived.TrySetResult();
+                held.Task.Wait(Wait.Limit); // ignores the cancel, as over a silent VPN
+            }
+
+            return scn is null ? [] : [Row(12, "deleted since")];
+        };
+
+        var restoring = Lifecycle.RestoreAsync(id, diff, diff.Rows);
+        await arrived.Task.WaitAsync(Wait.Limit, Ct);
+        var timers = _app.Time.Timers;
+        var resetting = Lifecycle.RequestResetRestore(id);
+        Assert.False(scope.Active.Reads.HasSession);
+        if (workspaceHangs)
+        {
+            await Wait.UntilAsync(() => _app.Time.Timers > timers, "the grace for the restore to end");
+            _app.Time.Advance(SessionWaits.CancelGrace);
+            await resetting.WaitAsync(Wait.Limit, Ct);
+            Assert.Equal(id, Lifecycle.ConfirmReset);
+            Lifecycle.CancelConfirmation();
+        }
+
+        held.SetResult(); // the read session given up lets its read go
+        await restoring.WaitAsync(Wait.Limit, Ct);
+        await resetting.WaitAsync(Wait.Limit, Ct);
+        Assert.Null(Lifecycle.ConfirmReset);
+        Assert.False(diffTab.Restoring);
+    }
+
     [Fact]
     public async Task A_time_travel_tab_shows_its_data_only_and_a_failed_check_leaves_it_unchecked()
     {

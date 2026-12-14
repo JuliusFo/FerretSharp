@@ -116,13 +116,25 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>
     /// "Disconnect session" while rows of a time travel are set back and the cancel hangs (WP-101): the rows are read on the
     /// read session (as they were) and on the workspace's (as they are now) – giving up only the read session left a hang on
-    /// the workspace's. The read session goes at once (it holds nothing); the workspace's after the usual question, which says
-    /// what its transaction would lose.
+    /// the workspace's. The read session goes at once (it holds nothing); only if the restore still runs after
+    /// <see cref="SessionWaits.CancelGrace"/> the workspace's, after the usual question, which says what its transaction would
+    /// lose (review WP-101, 9: the question came at once, and confirming it cost the transaction for a hang on the read session).
     /// </summary>
-    public Task RequestResetRestore(Guid workspaceId)
+    public async Task RequestResetRestore(Guid workspaceId)
     {
-        ScopeOf(workspaceId).Active.Reads.Reset();
-        return RequestResetSession(workspaceId);
+        var ended = DiffTabOf(workspaceId)?.RestoreEnded ?? Task.CompletedTask;
+        ResetReads(workspaceId);
+        try
+        {
+            await ended.WaitAsync(SessionWaits.CancelGrace, _time);
+            return; // the read session held it
+        }
+        catch (TimeoutException)
+        {
+            // The workspace's session holds it too.
+        }
+
+        await RequestResetSession(workspaceId);
     }
 
     /// <summary>
