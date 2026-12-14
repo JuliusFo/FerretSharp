@@ -974,10 +974,6 @@
   <data name="Dialogs_ExitExportsKeep" xml:space="preserve">
     <value>Keep exporting</value>
   </data>
-  <data name="Dialogs_ResetSessionText" xml:space="preserve">
-    <value>The write or commit of {0} has not returned. Disconnecting the session ends it: what was written in its transaction is rolled back, grid changes become pending again. If a commit was already on its way, check afterwards whether it went through.</value>
-    <comment>{0}: workspace name</comment>
-  </data>
   <data name="Status_StuckTitle" xml:space="preserve">
     <value>The write, commit or statement has not returned for a while – the connection may be hanging (VPN, firewall). Disconnecting the workspace’s session ends it.</value>
   </data>
@@ -1962,5 +1958,18 @@
   </data>
   <data name="Satellite_Starting" xml:space="preserve">
     <value>The window of the connection is starting.</value>
+  </data>
+  <data name="Status_ReadStuckTitle" xml:space="preserve">
+    <value>The read does not answer its cancel – the connection may be hanging (VPN, firewall). Disconnecting the workspace’s session ends it.</value>
+  </data>
+  <data name="DataDiff_RestoreStuckTitle" xml:space="preserve">
+    <value>Setting the rows back does not end (VPN silent?): it reads on the read session and on the workspace’s session. Disconnecting gives up both – asks first, the workspace’s open transaction would be lost.</value>
+  </data>
+  <data name="Dialogs_ResetSessionLead" xml:space="preserve">
+    <value>The session of {0} is waiting for the database and does not return. Disconnecting it ends the wait; the next access opens a new session.</value>
+    <comment>{0}: workspace name</comment>
+  </data>
+  <data name="Dialogs_ResetSessionCommitUnknown" xml:space="preserve">
+    <value>A commit is on its way: whether it arrived is not known afterwards – check the data. If it did, writing the same rows again reports a conflict.</value>
   </data>
 </root>

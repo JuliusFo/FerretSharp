@@ -12,14 +12,20 @@ namespace FerretSharp.UI.State;
 public sealed class BackgroundRead
 {
     private readonly CancellationTokenSource _cts = new();
+    private readonly Lock _lock = new();
+    private readonly TimeProvider _time;
+    private readonly Action _cancelled;
     private bool _ended;
+    private DateTimeOffset? _cancelledAt;
 
-    internal BackgroundRead(string label, long? total, string title, Guid? workspaceId)
+    internal BackgroundRead(string label, long? total, string title, Guid? workspaceId, TimeProvider time, Action cancelled)
     {
         Label = label;
         Total = total;
         Title = title;
         WorkspaceId = workspaceId;
+        _time = time;
+        _cancelled = cancelled;
     }
 
     /// <summary>
@@ -41,23 +47,46 @@ public sealed class BackgroundRead
 
     public CancellationToken Token => _cts.Token;
 
+    /// <summary>When the read was cancelled (by the user or a limit); null while it runs uncancelled.</summary>
+    public DateTimeOffset? CancelledAt
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _cancelledAt;
+            }
+        }
+    }
+
     /// <summary>
-    /// Cancels the export. The token's registrations run here (the UI thread): the session hands the cancel to ODP.NET on a
-    /// pool thread itself (review 3.40.0, A3). A click that arrives after the export ended (the status bar had not drawn
-    /// again yet) does nothing.
+    /// Cancels the export – from the status bar (the UI thread) or a limit (a timer's thread). The token's registrations run
+    /// here: the session hands the cancel to ODP.NET on a pool thread itself (review 3.40.0, A3). A cancel that arrives after
+    /// the export ended (the status bar had not drawn again yet) does nothing.
     /// </summary>
     public void Cancel()
     {
-        if (!_ended)
+        lock (_lock)
         {
+            if (_ended || _cancelledAt is not null)
+            {
+                return;
+            }
+
+            _cancelledAt = _time.GetUtcNow();
             _cts.Cancel();
         }
+
+        _cancelled();
     }
 
     internal void End()
     {
-        _ended = true;
-        _cts.Dispose();
+        lock (_lock)
+        {
+            _ended = true;
+            _cts.Dispose();
+        }
     }
 }
 
@@ -65,12 +94,25 @@ public sealed class BackgroundRead
 /// The exports running (A13, WP-54): the status bar shows each with its rows and a cancel button, whichever tab or connection
 /// is shown – an export goes on when the user moves elsewhere. Used from the UI thread only.
 /// </summary>
-public sealed class BackgroundReads
+/// <param name="time">When a cancel counts as unanswered (<see cref="StuckIn"/>); the system's clock if null.</param>
+public sealed class BackgroundReads(TimeProvider? time = null)
 {
     private readonly List<BackgroundRead> _running = [];
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
 
-    /// <summary>An export started, made progress or ended.</summary>
+    /// <summary>The clock of <see cref="StuckIn"/>, for a timer that waits for it (the status bar).</summary>
+    internal TimeProvider Time => _time;
+
+    /// <summary>An export started, made progress, was cancelled (also from a timer's thread) or ended.</summary>
     public event Action? Changed;
+
+    /// <summary>
+    /// How long until a cancelled read of a workspace's session counts as hanging (zero or less: it does); null if it is not
+    /// cancelled or reads no session. Over a silent VPN the cancel never arrives and the session's gate lets the read go only
+    /// when the session closes (WP-101): the status bar then offers to disconnect the workspace's session.
+    /// </summary>
+    public TimeSpan? StuckIn(BackgroundRead read) =>
+        read.WorkspaceId is not null && read.CancelledAt is { } at ? at + SessionWaits.CancelGrace - _time.GetUtcNow() : null;
 
     public IReadOnlyList<BackgroundRead> Running => _running;
 
@@ -82,7 +124,8 @@ public sealed class BackgroundReads
     /// <param name="workspaceId">The workspace whose session reads the rows; null if none is read.</param>
     public BackgroundRead Start(string label, long? total, string? title = null, Guid? workspaceId = null)
     {
-        var export = new BackgroundRead(label, total, title ?? TextFormat.Format(ShellText.Status_ExportTitle, label), workspaceId);
+        var export = new BackgroundRead(label, total, title ?? TextFormat.Format(ShellText.Status_ExportTitle, label), workspaceId, _time,
+            () => Changed?.Invoke());
         _running.Add(export);
         Changed?.Invoke();
         return export;

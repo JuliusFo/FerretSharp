@@ -63,7 +63,7 @@
             <span class="dot err"></span> @TextFormat.Plural(Workspaces.LoadErrors.Count, ShellText.Status_WorkspaceFilesUnreadableOne, ShellText.Status_WorkspaceFilesUnreadableOther)
         </span>
     }
-    <ExportStatus />
+    <ExportStatus Lifecycle="Lifecycle" />
     <span class="spacer"></span>
     @foreach (var other in Hub.Open.Where(s => s != Window.Current && HasWork(s)))
     {

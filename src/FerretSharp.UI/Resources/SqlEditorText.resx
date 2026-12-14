@@ -885,4 +885,7 @@ Double-click to rename the result.</value>
     <value>About PL/SQL blocks</value>
     <comment>Link to the help on PL/SQL blocks, next to their output or refusal</comment>
   </data>
+  <data name="Run_LossNothing" xml:space="preserve">
+    <value>Nothing is written in the workspace’s transaction; nothing is lost.</value>
+  </data>
 </root>

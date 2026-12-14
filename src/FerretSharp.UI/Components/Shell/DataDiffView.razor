@@ -23,7 +23,12 @@
             </span>
             @if (Tab.Running || Tab.Restoring)
             {
-                @if (Tab.Cancelling)
+                @if (Tab.Cancelling && Tab.Restoring)
+                {
+                    <button class="btn danger" title="@ShellText.DataDiff_RestoreStuckTitle" @onclick="() => Lifecycle.RequestResetRestore(Tab.WorkspaceId)">@SqlEditorText.Run_DisconnectSessionAsk</button>
+                    <span class="muted">@SqlEditorText.Run_Canceling</span>
+                }
+                else if (Tab.Cancelling)
                 {
                     <button class="btn danger" title="@ShellText.DataDiff_ResetReadsTitle" @onclick="() => Lifecycle.ResetReads(Tab.WorkspaceId)">@ShellText.DataDiff_ResetReads</button>
                     <span class="muted">@SqlEditorText.Run_Canceling</span>

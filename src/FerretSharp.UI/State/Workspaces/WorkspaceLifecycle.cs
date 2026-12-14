@@ -112,6 +112,18 @@ public sealed partial class WorkspaceLifecycle(
     }
 
     /// <summary>
+    /// "Disconnect session" while rows of a time travel are set back and the cancel hangs (WP-101): the rows are read on the
+    /// read session (as they were) and on the workspace's (as they are now) – giving up only the read session left a hang on
+    /// the workspace's. The read session goes at once (it holds nothing); the workspace's after the usual question, which says
+    /// what its transaction would lose.
+    /// </summary>
+    public Task RequestResetRestore(Guid workspaceId)
+    {
+        ScopeOf(workspaceId).Active.Reads.Reset();
+        return RequestResetSession(workspaceId);
+    }
+
+    /// <summary>
     /// Closing a workspace from the bar or the workspace overview (×, middle click, menu): a pinned one asks first (WP-39, a
     /// question, no lock), then <see cref="CloseWorkspaceAsync"/> asks about its uncommitted changes.
     /// </summary>
@@ -242,11 +254,27 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     public Guid? ConfirmReset { get; private set; }
 
-    public void RequestResetSession(Guid workspaceId)
+    /// <summary>
+    /// "Disconnect session …" of a workspace whose work does not return: asks first (<see cref="ConfirmReset"/>, what is lost
+    /// in <see cref="ResetLoss"/>) – unless only a rollback hangs, which discards the same (WP-101).
+    /// </summary>
+    public Task RequestResetSession(Guid workspaceId)
     {
+        if (editing.OnlyRollingBack(workspaceId))
+        {
+            return ResetSessionAsync(workspaceId);
+        }
+
         ConfirmReset = workspaceId;
         shell.NotifyChanged();
+        return Task.CompletedTask;
     }
+
+    /// <summary>What giving up the workspace's session loses, for the question (WP-101: the same words as in the SQL editor's run).</summary>
+    public string ResetLoss(Guid workspaceId) => SessionLoss.Describe(SessionLoss.Of(ScopeOf(workspaceId).Workspaces, workspaceId));
+
+    /// <summary>A commit is on its way: after giving up the session nobody knows whether it arrived (WP-101).</summary>
+    public bool ResetMeetsCommit(Guid workspaceId) => editing.IsCommitting(workspaceId);
 
     /// <summary>"Disconnect session" confirmed: <see cref="ResetSessionAsync"/>.</summary>
     public Task ConfirmResetAsync(Guid workspaceId)

@@ -372,7 +372,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     /// <summary>
     /// Review 3.40.0, A2: a commit hanging on a silent VPN had no way out – the leave dialog disabled even "Cancel". The
     /// running write knows when it started (the status bar offers to give up the session after a few seconds), and giving
-    /// it up is asked first.
+    /// it up is asked first. WP-101: the question names what is lost and that the commit's outcome is not known afterwards.
     /// </summary>
     [Fact]
     public async Task A_hanging_commit_can_be_given_up_after_a_confirmation()
@@ -391,12 +391,14 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(_app.Editing.IsStuck(workspace.WorkspaceId)); // only after a few seconds
         _app.Time.Advance(SessionWaits.StuckAfter);
         Assert.True(_app.Editing.IsStuck(workspace.WorkspaceId)); // review 3.44.0, C2: the clock is the editing's own
-        _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
+        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
         Assert.Equal(workspace.WorkspaceId, _app.Lifecycle.ConfirmReset);
+        Assert.True(_app.Lifecycle.ResetMeetsCommit(workspace.WorkspaceId));
+        Assert.Contains("(1 Änderung)", _app.Lifecycle.ResetLoss(workspace.WorkspaceId), StringComparison.Ordinal);
         _app.Lifecycle.CancelConfirmation();
         Assert.Null(_app.Lifecycle.ConfirmReset);
 
-        _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
+        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
         await _app.Lifecycle.ConfirmResetAsync(workspace.WorkspaceId);
         Assert.Null(_app.Lifecycle.ConfirmReset);
         Assert.StartsWith("Session von", _app.Shell.Notice?.Text);
@@ -979,7 +981,8 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
     /// <summary>
     /// B11, R12 review 3: a rollback that hung while its session was given up keeps what is pending now (it belongs to the new
-    /// session) – and says why, instead of leaving "Rollback" without a word.
+    /// session) – and says why, instead of leaving "Rollback" without a word. WP-101: giving up the session of a hanging
+    /// rollback loses nothing the rollback would not have discarded – no question before it.
     /// </summary>
     [Fact]
     public async Task A_rollback_that_comes_back_after_its_session_was_given_up_keeps_the_pending_changes_and_says_so()
@@ -999,7 +1002,9 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         var hanging = _app.Editing.RollbackAsync(workspace);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        _app.Editing.SessionReset(workspace); // the written change is pending again
+        Assert.False(_app.Lifecycle.ResetMeetsCommit(workspace.WorkspaceId));
+        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId); // the written change is pending again
+        Assert.Null(_app.Lifecycle.ConfirmReset);
         held.SetResult();
 
         Assert.False(await hanging);

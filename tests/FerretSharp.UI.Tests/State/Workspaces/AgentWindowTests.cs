@@ -228,7 +228,8 @@ public sealed class AgentWindowTests : IAsyncDisposable
 
     /// <summary>
     /// Review M3: reading the rows of an accepted proposal ends after <see cref="WorkspaceLifecycle.AgentProposalReadTime"/>; rows
-    /// that come later are not taken (second review: the read may not hear the cancel).
+    /// that come later are not taken (second review: the read may not hear the cancel). WP-101: the limit cancels the read like
+    /// the status bar's button – a read that does not answer then offers to disconnect the workspace's session there.
     /// </summary>
     [Fact]
     public async Task Rows_that_take_longer_than_the_time_limit_are_not_taken()
@@ -249,6 +250,11 @@ public sealed class AgentWindowTests : IAsyncDisposable
         await Wait.UntilAsync(() => arrived.IsSet, "the rows are being read");
         Assert.Single(_app.Shell.BackgroundReads.Running); // shown in the status bar with "Cancel"
         _app.Time.Advance(WorkspaceLifecycle.AgentProposalReadTime);
+        var read = Assert.Single(_app.Shell.BackgroundReads.Running);
+        Assert.NotNull(read.CancelledAt);
+        Assert.True(_app.Shell.BackgroundReads.StuckIn(read) > TimeSpan.Zero);
+        _app.Time.Advance(SessionWaits.CancelGrace);
+        Assert.True(_app.Shell.BackgroundReads.StuckIn(read) <= TimeSpan.Zero);
         release.Set();
         await accepting;
 
