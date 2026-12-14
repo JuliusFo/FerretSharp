@@ -1,4 +1,4 @@
-# Klein: Skript des Designers ohne Owner → Release offen
+# Klein: Skript des Designers ohne Owner → Release 3.80.0
 
 Branch `feat/designer-script-without-owner` (von `main`), 2026-12-14. Baut auf `small-ddl-without-owner` (3.68.0) und WP-23 (Tabellen-Designer).
 
