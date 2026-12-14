@@ -26,7 +26,10 @@ public sealed class SilentPathExplorerTests(OracleContainerFixture oracle)
         var connector = new OracleDatabaseConnector();
         var time = new CountingTimeProvider();
         var first = await connector.OpenAsync(throughProxy, password, "Silent explorer", Ct);
-        await using var explorer = new ExplorerSession(first, token => connector.OpenAsync(throughProxy, password, "Silent explorer", token), time);
+        await using var explorer = new ExplorerSession(first, token => connector.OpenAsync(throughProxy, password, "Silent explorer", token), time)
+        {
+            Limited = true, // as once connected
+        };
         var givenUp = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         explorer.GivenUp += byLimit => givenUp.TrySetResult(byLimit);
 
