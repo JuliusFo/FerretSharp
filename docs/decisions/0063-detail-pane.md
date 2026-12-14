@@ -35,4 +35,6 @@ Ein verknüpfter Tab (WP-113) folgt der Fokus-Zeile seiner Quelle, aber Quelle u
 
 Entschieden (Nutzer, 2026-12-14): Der Bereich bekommt eigene Filter. „Filter“ im Kopf klappt die vorhandene Filterleiste auf (eingeklappt zählt der Knopf die aktiven eigenen Filter); die Bedingung der Beziehung bleibt immer. Beim Wechsel der Beziehung werden die eigenen Filter verworfen, beim Folgen und bei derselben Beziehung bleiben sie. Gespeichert mit dem Tab (`DetailPaneState.FilterRows`/`AppliedFilters`).
 
+Entschieden (Nutzer, 2026-12-14, nach dem Bau): keine Filter-Vorlagen im Bereich (wer sie braucht, öffnet ihn als Tab; Backlog), und die eigenen Filter werden nicht je Beziehung gemerkt.
+
 Vorschlag (nicht bestätigt) – so gebaut: Die Leiste im Bereich hat keine Werkzeuge des Tabs (Vorlagen, LINQ, SQL, Plan, SQL-Bedingung); „Als Tab öffnen“ nimmt die eigenen Filter als Filterzeilen mit; auf- oder zugeklappt wird nicht gespeichert. Kein neuer Weg zur Datenbank: Der Bereich liest weiter über `ReadFilter` (eigene Zeilen, dann die Verknüpfung, WP-113).

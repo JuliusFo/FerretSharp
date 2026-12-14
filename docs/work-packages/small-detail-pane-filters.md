@@ -41,5 +41,5 @@ Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
   - Nicht im E2E geprüft: Wechsel der Beziehung (MANDANT hat nur eine; Unit-Test), helles Theme.
 
 ## Fragen an den Nutzer
-- Filter-Vorlagen im Bereich anbieten (anwenden, nicht speichern)? Heute nicht: Die Vorlagen hängen an der Tabelle, der Bereich zeigt wechselnde Tabellen.
-- Sollen die eigenen Filter je Beziehung gemerkt werden statt beim Wechsel zu verfallen? Erst, wenn das Hin- und Herschalten im Alltag stört.
+- Filter-Vorlagen im Bereich anbieten? – Nein, vorerst nicht (Entscheidung des Nutzers, 2026-12-14). Technisch ginge es: Vorlagen hängen an der Tabelle, der Bereich zeigt genau eine zur Zeit, und gespeichert würden nur seine eigenen Zeilen ohne die Bedingung der Verknüpfung. Offen wäre die Sortierung einer Vorlage, die der Bereich übernehmen müsste. Der Bereich ist zum schnellen Eingrenzen da; wer Vorlagen braucht, öffnet ihn als Tab. Im Backlog unter „Grid, Filter, Formular, Editieren“.
+- Eigene Filter je Beziehung merken statt beim Wechsel verwerfen? – Nein, beim Verwerfen bleiben (Entscheidung des Nutzers, 2026-12-14): Merken bräuchte eine Liste je Beziehung in `DetailPaneState`, beim Wiederherstellen das Warten auf Beziehungen des C#-Modells (wie `ConfirmLinks`), und still zurückkehrende Filter überraschen. Falls das Hin- und Herschalten im Alltag stört: nur die zuletzt verlassene Beziehung merken, bis der Tab schließt.
