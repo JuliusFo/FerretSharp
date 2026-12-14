@@ -43,7 +43,14 @@ Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbin
 ## Tests
 - Core: `ExplorerSessionTests` (Grenze und Ersatz, auch zweimal hängend; unbeantworteter Abbruch des Aufrufers; wartender zweiter Aufruf; beantworteter Abbruch behält die Session; neue Session öffnet nicht → verloren), `ActiveConnectionTests.A_cancel_nobody_asked_for_fails_the_connect_with_a_message`.
 - UI: `ExportStatusTests` (Abbrechen → „Wird abgebrochen …“ → nach der Gnadenfrist „Session trennen …“ mit Rückfrage; ohne Workspace nur „Wird abgebrochen …“), `AgentWindowTests.Rows_that_take_longer_…` (Grenze bricht ab, danach hängend), `WorkspaceEditingTests` (hängender Commit: Rückfrage mit Verlust und Commit-Hinweis; hängender Rollback: ohne Rückfrage). Gegenprobe: `OnlyRollingBack` abgeschaltet – der Rollback-Test scheitert.
-- Integration: `SilentPathExplorerTests` – Dictionary-Lesen über `BreakProxy.Silent`, Grenze und Frist auf falscher Uhr, Ersatz-Session nach Ende der Stille liefert die Tabellen. Lokal nicht gelaufen (Docker Desktop startete nicht), läuft in der CI.
+- Integration: `SilentPathExplorerTests` – Dictionary-Lesen über `BreakProxy.Silent`, Grenze und Frist auf falscher Uhr, Ersatz-Session nach Ende der Stille liefert die Tabellen. Lokal grün (die ganze Suite: 458 Tests).
+
+## E2E (Testinstanz, eigener Container, echte Windows-Eingabe)
+- Aufbau: View `V_SLOW` über `KUNDEN` (150 000 Zeilen) mit einer Funktion, die je Zeile `DBMS_SESSION.SLEEP` aus einer Steuertabelle schläft – der Schlaf ignoriert den Abbruch wie ein stilles VPN (`docs/e2e-testing.md`, Kniffe).
+- Spaltenmenü von `WERT` › „Alle Zeilen des Filters“ › „Zeilen“ (Werte in die Zwischenablage): die Statusleiste zeigt das Lesen mit „Abbrechen“; nach „Abbrechen“ erst „Wird abgebrochen …“, nach 5 s „Session trennen …“ (rot, Tooltip mit dem VPN-Hinweis).
+- Ohne offene Transaktion fragt der Dialog mit „… es geht nichts verloren“; nach „Session trennen“ endet das Lesen („Kopieren der Werte von WERT abgebrochen.“), der Tab lädt auf einer neuen Session neu (936 ms).
+- Mit einem UPDATE aus dem SQL-Editor in der Transaktion nennt der Dialog „(1 Änderung) wird verworfen … Was ein Statement geändert hat, ist danach weg“; nach dem Trennen ist die Transaktion aus der Statusleiste weg und die Zeile in der DB unverändert. Log ohne Warnungen und Fehler.
+- Nicht im E2E: Ersatz der Explorer-Session (60 s Grenze, braucht eine stille Strecke – `SilentPathExplorerTests`), hängender Commit/Rollback (Unit-Tests), Zeitreise-Zurücksetzen.
 
 ## Offen
 - Ob 60 s für Dictionary-Aufrufe über das VPN passen (Vorschlag; `all_tab_cols` braucht dort ohne Störung einige Sekunden).
