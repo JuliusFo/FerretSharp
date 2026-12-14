@@ -346,6 +346,7 @@ public sealed class ReadSessionTests
             return finish.Task;
         }, Ct);
         await entered.Task.WaitAsync(Ct);
+        Assert.True(_reads.IsBusy); // a watch round waits for it (review WP-109, N1)
 
         hold.Dispose();
         Assert.True(_reads.HasSession);
@@ -353,8 +354,33 @@ public sealed class ReadSessionTests
         finish.SetResult(42);
 
         Assert.Equal(42, await read);
+        Assert.False(_reads.IsBusy);
         Assert.False(_reads.HasSession);
         await Wait.UntilAsync(() => Closed(0), "the session to close");
+    }
+
+    /// <summary>A watch started again while that read runs keeps the session (review WP-109, N5).</summary>
+    [Fact]
+    public async Task A_hold_taken_again_while_a_read_runs_keeps_the_session_after_it()
+    {
+        _reads.Attach(_profile);
+        var first = _reads.Hold();
+        var entered = new TaskCompletionSource();
+        var finish = new TaskCompletionSource<int>();
+        var read = _reads.ReadAsync((_, _) =>
+        {
+            entered.TrySetResult();
+            return finish.Task;
+        }, Ct);
+        await entered.Task.WaitAsync(Ct);
+        first.Dispose();
+
+        using var again = _reads.Hold();
+        finish.SetResult(1);
+        await read;
+
+        Assert.True(_reads.HasSession);
+        Assert.False(Closed(0));
     }
 
     private bool Closed(int index) => _opened[index].ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync));

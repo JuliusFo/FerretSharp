@@ -16,8 +16,9 @@ public interface IWatchedGrid
     bool IsShown { get; }
 
     /// <summary>
-    /// The grid loads blocks (after a round reloaded them, or the user scrolled): a round now would compare with the rows of
-    /// before and count them twice (review WP-109, 6).
+    /// The grid loads blocks (after a round reloaded them, or the user scrolled) or the watch session reads for someone else
+    /// (an export, a count, another watched tab): a round now would compare with the rows of before and count them twice
+    /// (review WP-109, 6), or wait behind that read until its limit gave up the session under it (N1).
     /// </summary>
     bool IsLoading { get; }
 
@@ -33,8 +34,11 @@ public interface IWatchedGrid
     /// <summary>The number of rows the grid holds if it holds all of them; null otherwise.</summary>
     int? HeldEnd { get; }
 
-    /// <summary>Reads the rows at <paramref name="page"/> with the tab's filter and sort order, in a new snapshot.</summary>
-    Task<RowPage> ReadAsync(PageSpec page, CancellationToken cancellationToken);
+    /// <summary>
+    /// Reads the rows at <paramref name="page"/> with the tab's filter and sort order; <paramref name="newSnapshot"/>: in a new
+    /// snapshot first on a read-only profile (a first page starts one itself).
+    /// </summary>
+    Task<RowPage> ReadAsync(PageSpec page, bool newSnapshot, CancellationToken cancellationToken);
 
     /// <summary>Shows the changed rows in place (positions from <paramref name="first"/>) and lights up their changed cells.</summary>
     Task RedrawAsync(int first, IReadOnlyList<WatchedRow> rows);
@@ -57,8 +61,11 @@ public interface IWatchedGrid
 /// </summary>
 public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider time, ILogger? logger = null) : IDisposable
 {
-    /// <summary>A round may take its interval and this much more; then it hangs (connections.md: a limit per pass).</summary>
-    public static readonly TimeSpan RoundGrace = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// A round may take its interval and this much more; then it hangs (connections.md: a limit per pass). More than the 43 s
+    /// opening a session may take over a VPN at worst (review WP-109, N2).
+    /// </summary>
+    public static readonly TimeSpan RoundGrace = TimeSpan.FromSeconds(60);
 
     /// <summary>Rows read above and below the visible ones: a row moved a little is found again, not counted as gone.</summary>
     public const int Margin = 50;
@@ -68,6 +75,7 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
 
     private CancellationTokenSource? _cts;
     private TabWatch? _running;
+    private bool _reloaded;
 
     /// <summary>The round running now (tests).</summary>
     internal Task Loop { get; private set; } = Task.CompletedTask;
@@ -134,15 +142,24 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
                     continue;
                 }
 
+                if (_reloaded)
+                {
+                    // The reload of the last round may be between two blocks (not loading for a moment): one interval for it
+                    // to finish, or a round would compare with half reloaded rows (review WP-109, N4).
+                    _reloaded = false;
+                    continue;
+                }
+
                 if (grid.Refusal is { } refusal)
                 {
                     End(watch, refusal);
                     return;
                 }
 
+                var round = RoundAsync(watch, cancellationToken);
                 try
                 {
-                    await RoundAsync(watch, cancellationToken).WaitAsync(RoundLimit(watch), time, cancellationToken);
+                    _reloaded = await round.WaitAsync(RoundLimit(watch), time, cancellationToken);
                 }
                 catch (Exception) when (cancellationToken.IsCancellationRequested)
                 {
@@ -150,6 +167,10 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
                 }
                 catch (TimeoutException)
                 {
+                    // Nobody awaits the round left behind: its failure once the session is gone is expected, not an
+                    // unobserved task exception in the log (review WP-109, N3).
+                    _ = round.ContinueWith(t => logger?.LogDebug(t.Exception, "Watch round given up ended"), CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
                     logger?.LogWarning("Watch round of {Table} took longer than {Limit}; session given up", tab.Table.Ref, RoundLimit(watch));
                     grid.GiveUpSession();
                     End(watch, GridText.Watch_NotResponding);
@@ -192,22 +213,23 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
         }
     }
 
-    /// <summary>One round: read the rows around the visible ones again, compare, show.</summary>
-    internal async Task RoundAsync(TabWatch watch, CancellationToken cancellationToken)
+    /// <summary>One round: read the rows around the visible ones again, compare, show. True if it reloaded the grid.</summary>
+    internal async Task<bool> RoundAsync(TabWatch watch, CancellationToken cancellationToken)
     {
         watch.DropFlash(); // what a reload superseded meanwhile (scrolling, filter) did not light up: not later either (review WP-109, 14)
         if (await grid.VisibleRowsAsync() is not var (first, last))
         {
-            return;
+            return false;
         }
 
         var from = Math.Max(0, first - Margin);
         var count = Math.Min(last + 1 + Margin - from, MaxRows);
         var version = grid.QueryVersion;
-        var page = await grid.ReadAsync(new PageSpec(from, count), cancellationToken);
+        // From row 0 the read starts a new snapshot itself (review WP-109, 11: not twice per round).
+        var page = await grid.ReadAsync(new PageSpec(from, count), newSnapshot: from > 0, cancellationToken);
         if (grid.QueryVersion != version || !ReferenceEquals(tab.Watch, watch))
         {
-            return; // the grid read anew meanwhile (filter, sort order, F5) or the watch ended: positions no longer match
+            return false; // the grid read anew meanwhile (filter, sort order, F5) or the watch ended: positions no longer match
         }
 
         var before = Enumerable.Range(from, count).Select(grid.RowAt).ToList();
@@ -215,7 +237,7 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
         var round = watch.Rows.Compare(before, page.Rows, visible, grid.HeldEnd - from);
         if (round.IsEmpty)
         {
-            return;
+            return false;
         }
 
         if (round.Moved)
@@ -229,5 +251,6 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
         }
 
         grid.Changed();
+        return round.Moved;
     }
 }

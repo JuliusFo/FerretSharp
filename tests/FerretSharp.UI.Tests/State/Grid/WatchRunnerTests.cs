@@ -62,6 +62,48 @@ public sealed class WatchRunnerTests
         Assert.True(watch.Rows.IsNew(new RowKey.PrimaryKey([9])));
     }
 
+    /// <summary>
+    /// On a read-only profile a round reads in a new snapshot – except from row 0, where the first page starts one itself (review
+    /// WP-109, 11: twice per round over the VPN).
+    /// </summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(100, true)]
+    public async Task A_round_starts_a_new_snapshot_unless_it_reads_from_row_0(int first, bool newSnapshot)
+    {
+        _grid.Visible = (first, first + 10);
+        var watch = Start();
+
+        await new WatchRunner(_tab, _grid, _time).RoundAsync(watch, TestContext.Current.CancellationToken);
+
+        Assert.Equal(newSnapshot, Assert.Single(_grid.NewSnapshots));
+    }
+
+    /// <summary>
+    /// After a round that reloaded the grid the next one waits an interval: between two blocks of the reload the grid is not
+    /// loading for a moment, and a round would compare with half reloaded rows (review WP-109, N4).
+    /// </summary>
+    [Fact]
+    public async Task The_round_after_a_reload_waits_one_interval()
+    {
+        _grid.Held = [Row(1, "Offen")];
+        _grid.Read = [Row(9, "Neu"), Row(1, "Offen")]; // moved every round: the fake grid keeps its rows
+        Start();
+        using var runner = new WatchRunner(_tab, _grid, _time);
+        runner.Follow();
+        await Wait.UntilAsync(() => _time.Timers >= 1, "the first wait");
+        _time.Advance(TabWatch.DefaultInterval);
+        await Wait.UntilAsync(() => _grid.Reloads == 1, "the first round to reload");
+
+        await Wait.UntilAsync(() => _time.Timers >= 2, "the wait after it");
+        _time.Advance(TabWatch.DefaultInterval);
+        await Wait.UntilAsync(() => _time.Timers >= 3, "the interval left out");
+        Assert.Single(_grid.Pages);
+
+        _time.Advance(TabWatch.DefaultInterval);
+        await Wait.UntilAsync(() => _grid.Pages.Count == 2, "the next round");
+    }
+
     /// <summary>The grid read from row 0 while the round read (F5, filter, sort): the positions no longer match, nothing shows.</summary>
     [Fact]
     public async Task A_round_read_before_a_new_query_is_dropped()
@@ -210,6 +252,8 @@ public sealed class WatchRunnerTests
 
         public List<PageSpec> Pages { get; } = [];
 
+        public List<bool> NewSnapshots { get; } = [];
+
         public List<(int First, IReadOnlyList<WatchedRow> Rows)> Redraws { get; } = [];
 
         public int Reloads { get; private set; }
@@ -236,11 +280,12 @@ public sealed class WatchRunnerTests
 
         public RowData? RowAt(int index) => index < Held.Count ? Held[index] : null;
 
-        public Task<RowPage> ReadAsync(PageSpec page, CancellationToken cancellationToken)
+        public Task<RowPage> ReadAsync(PageSpec page, bool newSnapshot, CancellationToken cancellationToken)
         {
             lock (Pages)
             {
                 Pages.Add(page);
+                NewSnapshots.Add(newSnapshot);
             }
 
             if (Fail is { } fail)

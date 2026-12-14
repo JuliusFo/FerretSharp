@@ -70,6 +70,22 @@ public sealed class WatchedTabTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Watching drops the tab's empty change tracker at once, not when the grid follows: a cell value arriving meanwhile is
+    /// refused (no tracker), not kept pending in the watched tab (review WP-109, 4).
+    /// </summary>
+    [Fact]
+    public async Task Watching_drops_the_empty_change_tracker_at_once()
+    {
+        await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        Assert.NotNull(tab.TrackerFor(_app.KundenDetails, _app.Lifecycle.Editing.GateOf(tab.WorkspaceId)));
+
+        _app.Lifecycle.StartWatch(tab);
+
+        Assert.Null(tab.Changes);
+    }
+
+    /// <summary>
     /// A watched preview tab (from an FK jump) stays: the next jump would replace it and the watch would be gone without a word
     /// (review WP-109, 8).
     /// </summary>

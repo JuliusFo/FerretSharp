@@ -100,6 +100,21 @@ public sealed class ReadSession(
     public IDataAccess Current => new ReadSessionData(this, null);
 
     /// <summary>
+    /// A read runs on the session now (an export, a count, another watched tab's round): a watch round waits instead of
+    /// queueing behind it – its time limit would give up the session under that read (review WP-109, N1).
+    /// </summary>
+    public bool IsBusy
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _reads > 0;
+            }
+        }
+    }
+
+    /// <summary>
     /// Someone keeps using the session (a watched tab, WP-109): the session closes when the last hold ends, not only after
     /// <see cref="IdleTimeout"/>. Disposing the hold twice ends it once.
     /// </summary>

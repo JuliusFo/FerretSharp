@@ -49,6 +49,22 @@ public sealed class TabFooterTests : ComponentTest
         Assert.Null(tab.WatchEnd);
     }
 
+    /// <summary>
+    /// A cell still being edited: "Watch" leaves it open and says to finish it first – its value would otherwise arrive pending
+    /// in the watched tab, or be lost (review WP-109, 4).
+    /// </summary>
+    [Fact]
+    public async Task Watching_waits_for_a_cell_being_edited()
+    {
+        JSInterop.SetupModule("./_content/FerretSharp.UI/js/shortcuts.js").Setup<bool>("typing").SetResult(true);
+        var (footer, tab) = await RenderAsync();
+
+        await ClickAsync(footer, "Beobachten");
+
+        Assert.Null(tab.Watch);
+        Assert.Equal("Erst die Zelleingabe abschließen (Enter oder Esc), dann beobachten.", App.Shell.Notice?.Text);
+    }
+
     /// <summary>A watch that ended by itself says why and goes on with the interval it had.</summary>
     [Fact]
     public async Task An_ended_watch_offers_to_go_on_with_its_interval()
