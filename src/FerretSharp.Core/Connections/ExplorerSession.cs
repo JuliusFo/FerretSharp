@@ -9,12 +9,13 @@ namespace FerretSharp.Core.Connections;
 /// <summary>
 /// The connection's explorer session (WP-101, ADR 0067): the data dictionary, sources, plans – everything the schema reads.
 /// Over a VPN that went silent a call there never returned: neither the cancel nor a timeout reaches the server, and the
-/// session's gate lets its caller go only when the session closes. Each call therefore runs under
-/// <see cref="SessionWaits.ExplorerCallLimit"/>; a call cancelled (by its caller or the limit) that does not answer within
-/// <see cref="SessionWaits.CancelGrace"/> gives the session up, without asking – it holds no transaction, nothing is lost.
-/// The next call opens a new one; opening is the check whether the network still answers: if it does not, the call fails as a
-/// lost connection (the banner, reconnecting). A call that ran into the limit is tried once more on the new session, a
-/// cancelled one is not.
+/// session's gate lets its caller go only when the session closes. Each dictionary call therefore runs under
+/// <see cref="SessionWaits.ExplorerCallLimit"/> (once <see cref="Limited"/>); a call cancelled (by its caller or the limit)
+/// that does not answer within <see cref="SessionWaits.CancelGrace"/> gives the session up, without asking – it holds no
+/// transaction, nothing is lost. The next call opens a new one. A call that ran into the limit is tried once more on the new
+/// session, also one that only waited behind the call that hung; a cancelled one is not. A new session that does not open
+/// for a network error makes the connection lost (banner, reconnecting); a refused login is remembered until the next
+/// connect, so no call logs in again (<c>FAILED_LOGIN_ATTEMPTS</c>).
 /// </summary>
 /// <param name="first">The session opened by connecting.</param>
 /// <param name="open">Opens another explorer session (attempts with limits, <see cref="SessionOpening"/>).</param>
@@ -22,17 +23,27 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
     : IAsyncDisposable
 {
     private readonly SemaphoreSlim _opening = new(1, 1);
-    private IDatabaseConnection? _current = first;
+
+    /// <summary>Cancelled by <see cref="DisposeAsync"/>: an open or a wait for one ends at once (review WP-101, 1).</summary>
+    private readonly CancellationTokenSource _lifetime = new();
+    private Held? _current = new(first);
+    private DatabaseException? _refused;
     private int _generation;
-    private bool _disposed;
+    private int _disposed;
 
     /// <summary>The session calls go to now; null while one given up has not been replaced yet (the next call opens one).</summary>
-    public IDatabaseConnection? Current => Volatile.Read(ref _current);
+    public IDatabaseConnection? Current => Volatile.Read(ref _current)?.Session;
 
     /// <summary>How often a session was given up; tests and the log tell a replaced session by it.</summary>
     public int Replaced => Volatile.Read(ref _generation);
 
-    /// <summary>Raised on the thread pool when a session was given up; the argument says whether a limit (not a cancel) did it.</summary>
+    /// <summary>
+    /// Dictionary calls run under <see cref="SessionWaits.ExplorerCallLimit"/>. Off while connecting (review WP-101, 10): a
+    /// large schema may answer slowly but rightly there, and connecting has a cancel of its own.
+    /// </summary>
+    public bool Limited { get; set; }
+
+    /// <summary>Raised on the caller's thread when a session was given up; the argument says whether a limit (not a cancel) did it.</summary>
     public event Action<bool>? GivenUp;
 
     /// <summary>The schema reads, each through <see cref="RunAsync"/>.</summary>
@@ -40,27 +51,53 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
 
     private Reader? _schema;
 
+    private bool Disposed => Volatile.Read(ref _disposed) != 0;
+
     /// <summary>
     /// Runs <paramref name="call"/> on the current session (opened first if one was given up).
     /// </summary>
-    /// <param name="limit">How long the call may run; null for one the user started and can cancel (source search).</param>
+    /// <param name="limit">How long the call may run (if <see cref="Limited"/>); null for one the user started and can cancel.</param>
     /// <exception cref="DatabaseException">
-    /// The call ran past its limit twice, or no new session opens (<see cref="DatabaseException.IsConnectionLost"/>).
+    /// The call ran past its limit twice, or no new session opens (<see cref="DatabaseException.IsConnectionLost"/> for a
+    /// network error).
     /// </exception>
+    /// <exception cref="OperationCanceledException">Cancelled, or the explorer session was closed (disconnect).</exception>
     public async Task<T> RunAsync<T>(Func<ISchemaReader, CancellationToken, Task<T>> call, TimeSpan? limit, CancellationToken cancellationToken)
     {
+        limit = Limited ? limit : null;
         for (var attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var session = await SessionAsync(cancellationToken);
+            var held = await SessionAsync(cancellationToken);
             using var timeLimit = limit is { } span ? new CancellationTokenSource(span, time) : new CancellationTokenSource();
             using var both = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeLimit.Token);
-            var running = call(session.Schema, both.Token);
+            Interlocked.Increment(ref held.Calls);
+            var counted = 1;
+            void Uncount()
+            {
+                if (Interlocked.Exchange(ref counted, 0) == 1)
+                {
+                    Interlocked.Decrement(ref held.Calls);
+                }
+            }
+
+            Task<T> running;
+            try
+            {
+                running = call(held.Session.Schema, both.Token);
+            }
+            catch
+            {
+                Uncount();
+                throw;
+            }
+
+            _ = running.ContinueWith(_ => Uncount(), TaskScheduler.Default);
             try
             {
                 return await running.WaitAsync(both.Token);
             }
-            catch (Exception) when (both.IsCancellationRequested || !ReferenceEquals(Current, session))
+            catch (Exception) when (both.IsCancellationRequested || !ReferenceEquals(Volatile.Read(ref _current), held))
             {
                 // Cancelled (by the caller or the limit), or its session was given up under it – it waited behind a call that
                 // hung there. Either way the call gets its grace below.
@@ -73,15 +110,25 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
             }
             catch (TimeoutException) when (!running.IsCompleted)
             {
-                GiveUp(session, running, byLimit: !cancellationToken.IsCancellationRequested);
+                GiveUp(held, running, byLimit: !cancellationToken.IsCancellationRequested);
             }
             catch (Exception ex)
             {
                 ended = ex; // the database answered the cancel, or the session closed under the call
             }
 
+            Uncount(); // ended or left behind: the check below counts only the others
             cancellationToken.ThrowIfCancellationRequested();
-            if (attempt == 1 && !ReferenceEquals(Current, session))
+            ThrowIfClosed();
+            if (ended is not null && attempt == 1 && ReferenceEquals(Volatile.Read(ref _current), held) && Volatile.Read(ref held.Calls) > 0)
+            {
+                // It ended at its limit while another call still runs on the session – it may have waited behind one that hangs
+                // and is given up within its grace (review WP-101, 6): wait for that before telling it took too long.
+                await WaitGivenUpAsync(held, cancellationToken);
+                ThrowIfClosed();
+            }
+
+            if (attempt == 1 && !ReferenceEquals(Volatile.Read(ref _current), held))
             {
                 continue; // given up, here or by another call: once more on a new session
             }
@@ -93,45 +140,97 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
         }
     }
 
+    private async Task WaitGivenUpAsync(Held held, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await held.GivenUp.Task.WaitAsync(SessionWaits.CancelGrace, time, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            // Nothing was given up: the call itself was slow.
+        }
+    }
+
+    private void ThrowIfClosed()
+    {
+        if (Disposed)
+        {
+            // Disconnected or reconnecting (review WP-101, 2): a cancel like the closed session's, not an error to show.
+            throw new OperationCanceledException("The explorer session was closed.");
+        }
+    }
+
     private static DatabaseException TookTooLong(TimeSpan? limit) =>
         new(TextFormat.Format(ConnectionText.ExplorerNoAnswer, ((int)(limit ?? SessionWaits.ExplorerCallLimit).TotalSeconds).ToString(System.Globalization.CultureInfo.CurrentCulture)));
 
     /// <summary>The current session, or a new one if it was given up (one open at a time; the others wait for it).</summary>
-    private async Task<IDatabaseConnection> SessionAsync(CancellationToken cancellationToken)
+    private async Task<Held> SessionAsync(CancellationToken cancellationToken)
     {
-        if (Current is { } current)
+        if (Volatile.Read(ref _current) is { } current)
         {
             return current;
         }
 
-        await _opening.WaitAsync(cancellationToken);
+        ThrowIfClosed();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (Current is { } opened)
+            await _opening.WaitAsync(linked.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ThrowIfClosed();
+            throw;
+        }
+
+        try
+        {
+            ThrowIfClosed();
+            if (Volatile.Read(ref _current) is { } opened)
             {
                 return opened;
+            }
+
+            if (_refused is { } refused)
+            {
+                // A refused login is not tried again before the next connect (review WP-101, 8).
+                throw new RefusedException(TextFormat.Format(ConnectionText.ExplorerRefused, refused.Display));
             }
 
             IDatabaseConnection session;
             try
             {
-                session = await open(cancellationToken);
+                session = await open(linked.Token);
             }
-            catch (DatabaseException ex) when (ex is not MissingPasswordException && ex.ErrorCode != ConnectionManager.WrongPasswordCode)
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                ThrowIfClosed();
+                throw;
+            }
+            catch (DatabaseException ex) when (ex is SessionOpenTimeoutException || ReconnectPolicy.IsNetworkError(ex.ErrorCode))
             {
                 // The network does not answer a new session either: the connection is lost (banner, reconnecting).
                 throw new DatabaseException(ex.Message, ex.ErrorCode, ex) { IsConnectionLost = true };
             }
-
-            if (_disposed)
+            catch (DatabaseException ex) when (ex is not MissingPasswordException)
             {
-                await session.DisposeAsync();
-                throw new ObjectDisposedException(nameof(ExplorerSession));
+                // The database answered and refused (a login, too many sessions, a locked account – review WP-101, 7): not a lost
+                // connection; remembered, so the next calls do not log in again.
+                _refused = ex;
+                throw;
             }
 
-            Volatile.Write(ref _current, session);
-            return session;
+            var held = new Held(session);
+            Interlocked.Exchange(ref _current, held);
+            if (Disposed && Interlocked.CompareExchange(ref _current, null, held) == held)
+            {
+                await session.DisposeAsync(); // closed while it opened
+                ThrowIfClosed();
+            }
+
+            return held;
         }
         finally
         {
@@ -143,34 +242,47 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
     /// The session no longer answers: calls go to a new one from now on. Closing it lets every caller still waiting on it go
     /// (<c>SessionGate</c>); it runs in the background, ODP.NET's close blocks over a silent VPN.
     /// </summary>
-    private void GiveUp(IDatabaseConnection session, Task running, bool byLimit)
+    private void GiveUp(Held held, Task running, bool byLimit)
     {
         _ = running.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // nobody waits for it any more
-        if (Interlocked.CompareExchange(ref _current, null, session) != session)
+        if (Interlocked.CompareExchange(ref _current, null, held) != held)
         {
-            return; // another call gave it up already
+            return; // another call gave it up already, or the explorer was closed
         }
 
         Interlocked.Increment(ref _generation);
-        _ = Task.Run(async () => await session.DisposeAsync());
+        held.GivenUp.TrySetResult();
+        _ = Task.Run(async () => await held.Session.DisposeAsync());
         GivenUp?.Invoke(byLimit);
     }
 
+    /// <summary>
+    /// Closes the session at once, also while a new one opens (review WP-101, 1: disconnecting waited behind every opening).
+    /// Calls still running end as cancelled.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
-        await _opening.WaitAsync();
-        try
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
-            _disposed = true;
-            if (Interlocked.Exchange(ref _current, null) is { } session)
-            {
-                await session.DisposeAsync();
-            }
+            return;
         }
-        finally
+
+        await _lifetime.CancelAsync();
+        if (Interlocked.Exchange(ref _current, null) is { } held)
         {
-            _opening.Release();
+            held.GivenUp.TrySetResult();
+            await held.Session.DisposeAsync();
         }
+    }
+
+    /// <summary>A session in use, with the calls running on it and whether it was given up.</summary>
+    private sealed class Held(IDatabaseConnection session)
+    {
+        public IDatabaseConnection Session { get; } = session;
+
+        public int Calls;
+
+        public TaskCompletionSource GivenUp { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     /// <summary>

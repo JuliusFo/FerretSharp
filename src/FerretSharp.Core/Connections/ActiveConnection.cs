@@ -49,6 +49,9 @@ public sealed class ActiveConnection(
     private readonly List<LoadStep> _steps = [];
     private CancellationTokenSource? _connectCts;
     private ExplorerSession? _explorer;
+
+    /// <summary>The explorer session (tests give it up through it).</summary>
+    internal ExplorerSession? Explorer => _explorer;
     private long _stepTimestamp;
 
     /// <summary>Raised on every status change; may fire on a background thread.</summary>
@@ -217,6 +220,7 @@ public sealed class ActiveConnection(
 
             Schema = schema;
             ServerVersion = first.ServerVersion;
+            _explorer.Limited = true; // connecting has a cancel of its own; a large schema may answer slowly there (review WP-101, 10)
             FinishSteps();
             Set(ConnectionStatus.Connected, Saved(profile));
         }
@@ -351,6 +355,7 @@ public sealed class ActiveConnection(
     public async Task<DatabaseException?> PingIdleSessionsAsync(TimeSpan idleFor, CancellationToken cancellationToken)
     {
         IDatabaseConnection? explorer;
+        bool connected;
         if (!_gate.Wait(0))
         {
             return null;
@@ -358,21 +363,23 @@ public sealed class ActiveConnection(
 
         try
         {
-            explorer = IsConnected ? _explorer?.Current : null;
+            connected = IsConnected;
+            explorer = connected ? _explorer?.Current : null;
         }
         finally
         {
             _gate.Release();
         }
 
-        if (explorer is null)
+        if (!connected)
         {
             return null;
         }
 
+        // An explorer session given up and not replaced yet is skipped – the others are still pinged (review WP-101, 3).
         IDatabaseConnection[] sessions =
         [
-            explorer, .. workspaces.OpenSessions(),
+            .. explorer is null ? Array.Empty<IDatabaseConnection>() : [explorer], .. workspaces.OpenSessions(),
             .. Reads.Open is { } reads ? [reads] : Array.Empty<IDatabaseConnection>(),
             .. AgentReads.Open is { } agent ? [agent] : Array.Empty<IDatabaseConnection>(),
             .. WatchReads.Open is { } watch ? [watch] : Array.Empty<IDatabaseConnection>(),

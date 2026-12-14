@@ -280,6 +280,31 @@ public sealed class ActiveConnectionTests : IDisposable
         await _connection.Received(1).DisposeAsync();
     }
 
+    /// <summary>
+    /// Review WP-101, 10: the explorer's limit failed a connect whose dictionary answered slowly but rightly (a large schema
+    /// over the VPN) – connecting has a cancel of its own. The limit applies once connected.
+    /// </summary>
+    [Fact]
+    public async Task Connecting_waits_for_a_slow_dictionary_past_the_explorer_limit()
+    {
+        var time = new CountingTimeProvider();
+        var active = new ActiveConnection(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _recent, _workspaces, time);
+        var slow = new TaskCompletionSource<IReadOnlyList<TableSummary>>();
+        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(slow.Task);
+        var connecting = active.ConnectAsync(_profile, Ct);
+        await Wait.UntilAsync(() => _reader.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(ISchemaReader.GetTablesAsync)), "the dictionary read");
+        Assert.False(active.Explorer!.Limited);
+
+        time.Advance(SessionWaits.ExplorerCallLimit);
+        time.Advance(SessionWaits.CancelGrace);
+        slow.SetResult([new TableSummary("APP_USER", "KUNDEN", TableKind.Table)]);
+        await connecting.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(ConnectionStatus.Connected, active.Status);
+        Assert.True(active.Explorer!.Limited);
+        await active.DisconnectAsync();
+    }
+
     /// <summary>WP-35: a wrong password typed for this run only is asked for again; a saved one stays (changed under "Edit").</summary>
     [Fact]
     public async Task Wrong_password_for_this_run_is_forgotten_a_saved_one_is_kept()

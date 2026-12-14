@@ -125,31 +125,122 @@ public sealed class ExplorerSessionTests
         Assert.Equal(0, explorer.Replaced);
     }
 
-    /// <summary>No new session opens either: the network is gone – a lost connection (banner, reconnecting), not a failed read.</summary>
-    [Fact]
-    public async Task When_no_new_session_opens_the_connection_counts_as_lost()
+    /// <summary>
+    /// No new session opens: for a network error the network is gone – a lost connection (banner, reconnecting). For an error
+    /// the database answered (too many sessions, a refused login) it is not lost (review WP-101, 7: the banner said the
+    /// transaction was lost), and it is remembered: the next call does not log in again (review WP-101, 8 –
+    /// <c>FAILED_LOGIN_ATTEMPTS</c> locked the account).
+    /// </summary>
+    [Theory]
+    [InlineData("ORA-12170", true)]
+    [InlineData("ORA-02391", false)]
+    [InlineData("ORA-01017", false)]
+    public async Task When_no_new_session_opens_a_network_error_loses_the_connection_and_a_refusal_is_not_tried_again(string code, bool lost)
     {
         var hanging = StandIn.Hanging();
         await using var explorer = new ExplorerSession(hanging.Connection, _ =>
         {
             Interlocked.Increment(ref _opened);
-            throw new DatabaseException("TNS:Zeitüberschreitung bei Verbindung", "ORA-12170");
-        }, _time);
+            throw new DatabaseException("abgewiesen", code);
+        }, _time) { Limited = true };
 
         var reading = explorer.Schema.GetTablesAsync("APP_USER", Ct);
         await Wait.UntilAsync(() => hanging.Calls == 1, "the call");
         await PastLimitAndGraceAsync(timersBefore: 1);
 
         var error = await Assert.ThrowsAsync<DatabaseException>(() => reading.WaitAsync(Wait.Limit, Ct));
-        Assert.True(error.IsConnectionLost);
-        Assert.Equal("ORA-12170", error.ErrorCode);
+        Assert.Equal(lost, error.IsConnectionLost);
+        Assert.Equal(code, error.ErrorCode);
+
+        var again = explorer.Schema.GetTablesAsync("APP_USER", Ct);
+        if (lost)
+        {
+            await Assert.ThrowsAsync<DatabaseException>(() => again.WaitAsync(Wait.Limit, Ct));
+            Assert.Equal(2, _opened);
+        }
+        else
+        {
+            var refused = await Assert.ThrowsAsync<RefusedException>(() => again.WaitAsync(Wait.Limit, Ct));
+            Assert.Contains("abgewiesen", refused.Message);
+            Assert.Equal(1, _opened);
+        }
+    }
+
+    /// <summary>
+    /// Review WP-101, 6: a call started shortly after the one that hangs waits behind it at the session's gate – that wait
+    /// ends at once with its own limit, before the first call's grace gave the session up. It waits for that and runs on the
+    /// new session instead of failing with "took too long".
+    /// </summary>
+    [Fact]
+    public async Task A_call_started_shortly_after_the_one_that_hangs_runs_on_the_new_session()
+    {
+        var hanging = StandIn.HangingWithGate();
+        var next = StandIn.Answering();
+        await using var explorer = Explorer(hanging, next);
+
+        var first = explorer.Schema.GetTablesAsync("APP_USER", Ct);
+        await Wait.UntilAsync(() => hanging.Calls == 1, "the first call");
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var behind = explorer.Schema.GetTablesAsync("APP_USER", Ct);
+        await Wait.UntilAsync(() => hanging.Calls == 2, "the call behind it");
+        _time.Advance(SessionWaits.ExplorerCallLimit - TimeSpan.FromSeconds(1));
+        await Wait.UntilAsync(() => _time.Timers == 3, "the grace of the first call");
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await Wait.UntilAsync(() => _time.Timers >= 4, "the call behind waits for the session to be given up"); // its grace, maybe its wait for the give-up
+        _time.Advance(SessionWaits.CancelGrace - TimeSpan.FromSeconds(1));
+
+        Assert.Equal([Kunden], await first.WaitAsync(Wait.Limit, Ct));
+        Assert.Equal([Kunden], await behind.WaitAsync(Wait.Limit, Ct));
+        Assert.Equal(1, _opened);
+    }
+
+    /// <summary>
+    /// Review WP-101, 1 and 2: disconnecting waited behind a new session opening over the silent VPN (up to 43 s per call
+    /// waiting), and a call running at the time ended with <see cref="ObjectDisposedException"/>, which the UI does not
+    /// catch. Now closing returns at once, and every call ends as cancelled.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Closing_returns_at_once_and_ends_every_call_as_cancelled(bool whileOpening)
+    {
+        var hanging = StandIn.Hanging();
+        await using var explorer = new ExplorerSession(hanging.Connection, async token =>
+        {
+            Interlocked.Increment(ref _opened);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token); // over the silent VPN: ends only by the token
+            throw new InvalidOperationException("never");
+        }, _time) { Limited = true };
+        List<Task> calls = [];
+        if (whileOpening)
+        {
+            using var cancel = new CancellationTokenSource();
+            var givenUp = explorer.Schema.GetTablesAsync("APP_USER", cancel.Token);
+            await Wait.UntilAsync(() => hanging.Calls == 1, "the call");
+            await cancel.CancelAsync();
+            await Wait.UntilAsync(() => _time.Timers == 2, "the grace after the cancel");
+            _time.Advance(SessionWaits.CancelGrace);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givenUp.WaitAsync(Wait.Limit, Ct));
+            calls.Add(explorer.Schema.GetTablesAsync("APP_USER", Ct));
+            await Wait.UntilAsync(() => _opened == 1, "a new session opening");
+        }
+
+        calls.Add(explorer.Schema.GetTablesAsync("APP_USER", Ct));
+        await Wait.UntilAsync(() => hanging.Calls == 1 || calls.Count == 2, "the call");
+
+        await explorer.DisposeAsync().AsTask().WaitAsync(Wait.Limit, Ct);
+
+        foreach (var call in calls)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(Wait.Limit, Ct));
+        }
     }
 
     private ExplorerSession Explorer(StandIn first, StandIn next) => new(first.Connection, _ =>
     {
         Interlocked.Increment(ref _opened);
         return Task.FromResult(next.Connection);
-    }, _time);
+    }, _time) { Limited = true };
 
     /// <summary>The limit of the running call passes, then the grace it gets after its cancel.</summary>
     private async Task PastLimitAndGraceAsync(int timersBefore)
@@ -192,6 +283,24 @@ public sealed class ExplorerSessionTests
         public static StandIn Hanging() => new(async (self, _) =>
         {
             await self._closed.Task;
+            throw new OperationCanceledException("The session was closed.");
+        });
+
+        /// <summary>
+        /// The first call ignores the cancel; later ones wait behind it at the session's gate, and that wait ends with their
+        /// own cancel (<c>SessionGate</c>) – or when the session closes.
+        /// </summary>
+        public static StandIn HangingWithGate() => new(async (self, ct) =>
+        {
+            if (self.Calls == 1)
+            {
+                await self._closed.Task;
+            }
+            else
+            {
+                await self._closed.Task.WaitAsync(ct);
+            }
+
             throw new OperationCanceledException("The session was closed.");
         });
 
