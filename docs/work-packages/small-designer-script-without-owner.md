@@ -1,0 +1,38 @@
+# Klein: Skript des Designers ohne Owner → Release offen
+
+Branch `feat/designer-script-without-owner` (von `main`), 2026-12-14. Baut auf `small-ddl-without-owner` (3.68.0) und WP-23 (Tabellen-Designer).
+
+## Anlass
+Rückmeldung eines Kollegen: Das Änderungsskript des Designers lässt sich exportieren, aber nur mit Schema-Namen. Er ändert dieselbe Tabelle in vielen BDE-Datenbanken und braucht ein Skript, das auf allen läuft.
+
+Bewertung: „Ohne Owner“ gab es nur in der Ansicht DDL. In `small-ddl-without-owner` war festgelegt, dass Designer, Vergleich und die übrigen DDL-Stellen den Owner behalten. Das Skript des Designers (`DdlDraftPanel`: Skript-Tab, Kopieren, „Speichern …“) stand deshalb immer mit `"OWNER".` da. Der Core hatte mit `DdlOwner.Omit` schon alles Nötige.
+
+Zweiter Wunsch derselben Rückmeldung: das Schema einer Verbindung neu einlesen, ohne sie zu schließen. Das gibt es schon, als ↻ „Schema neu laden“ im Kopf des Explorers (`WorkspaceLifecycle.RefreshSchemaAsync`: Liste und Spalten-Details neu, geänderte Tabs bauen sich neu auf, C#-Modell neu zugeordnet). Es ist nur schwer zu finden. Gebaut wurde dafür nichts; der Vorschlag steht im Backlog.
+
+## Entscheidungen des Nutzers
+- „Ja, bauen“ (2026-12-14), auf Claudes Bewertung hin: Schalter „Ohne Owner“ für das Skript des Designers.
+
+Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
+- **Eine Einstellung für beide Stellen.** Der Schalter steht im Skript-Tab des Designers und stellt dieselbe Einstellung um wie der Schalter der Ansicht DDL (`AppSettings.DdlWithoutOwner`). Der Hinweis auf der Einstellungsseite nennt beide Stellen.
+- **Was den Owner verliert:** das gezeigte Skript, sein Kopier-Symbol und „Speichern …“. **Was ihn behält:** „Ausführen“ und „Im SQL-Editor öffnen“. Beide laufen auf dieser Verbindung, deren User nicht der Owner sein muss: Ein `ALTER TABLE "T"` ohne Owner träfe dort eine gleichnamige Tabelle im Schema des Users oder keine. Der Tooltip des Schalters sagt das.
+- **Nur im Designer.** `DdlDraftPanel` und `DdlDraftMessages` haben einen Parameter `Owner`; ohne ihn gibt es keinen Schalter. Bisher setzt ihn nur der Tabellen-Designer (bestehende und neue Tabelle). Indizes, Grants, Synonyme und der DDL-Vorschlag des Vergleichs bleiben unverändert.
+- **Hinweis, wenn der Owner bleibt:** Die Audit-Vorlage schreibt `{table}`, `{trigger}` und `{audit_table}` ohne Anführungszeichen und mit Owner (`APP.KUNDEN`, `docs/audit-templates.md`). `DdlOwner.Omit` lässt solche Namen bewusst stehen, denn im Quelltext kann `APP.X` auch ein Alias sein. Steht nach dem Weglassen noch `OWNER.` vor einem Namen (`DdlOwner.RemainsUnquoted`), sagt ein Hinweis unter dem Schalter, dass das Skript so noch nicht unter einem anderen Owner läuft.
+
+## Gebaut
+- **Core:** `DdlOwner.RemainsUnquoted(ddl, owner)`: Der Owner steht ohne Anführungszeichen als erster Teil eines Punkt-Namens im Text, Literale und Kommentare zählen nicht. Ein Owner, den Oracle nie ungequotet liest (`Shop`), zählt ebenfalls nicht.
+- **UI:** `DdlDraftMessages` zeigt mit `Owner` den Schalter über dem Skript (`.ddl-script-head`), zeigt und kopiert das Skript danach und zeigt den Hinweis. `DdlDraftPanel.Owner` reicht ihn an die eigenen Meldungen weiter, und „Speichern …“ schreibt dasselbe Skript wie gezeigt. `TableDesigner` setzt den Owner der Tabelle. Neue Texte `Ddl_ScriptWithoutOwnerTitle`, `Ddl_OwnerRemains` (Englisch und Deutsch), Hinweis `Settings_DdlWithoutOwnerHint` erweitert.
+- **Tests:**
+  - `DdlOwnerTests`: Skript einer neuen Tabelle aus `TableDesign.PlanNew` ohne Owner (Tabelle, Schlüssel, FK auf sich selbst, Index, Kommentare), Audit-Trigger der Standardvorlage behält `APP.` und wird erkannt, Fälle für `RemainsUnquoted`.
+  - `DdlDraftPanelTests` (bUnit): Der Schalter stellt die Einstellung um, Anzeige und gespeicherte Datei sind ohne Owner, der SQL-Editor bekommt das Skript mit Owner; der Hinweis erscheint nur mit eingeschaltetem Schalter.
+  - Gegenproben: Speichern wieder mit Owner → der bUnit-Test scheitert; `RemainsUnquoted` ohne die Prüfung „erster Teil“ → der Fall `OTHER.SHOP.NEXTVAL` scheitert.
+
+## Grenzen
+- Der Quelltext eines Audit-Triggers behält seinen Owner. Der Hinweis sagt es, anpassen muss man ihn von Hand.
+- Das Skript ist gegen den Stand der Tabelle in *dieser* Datenbank geplant. Auf einer Datenbank mit abweichender Tabelle passt es nicht. Für Datenbanken, die als Verbindungen angelegt sind, plant „Andere Verbindungen …“ (WP-105) je Ziel neu.
+- Ein Tablespace, den der Designer für eine neue Tabelle oder einen neuen Index wählt, steht im Skript. Auf den anderen Datenbanken muss es ihn auch geben.
+
+## Fragen an den Nutzer
+- Soll der Schalter des Designers eine eigene Einstellung bekommen, statt die der Ansicht DDL zu teilen?
+- Soll „Im SQL-Editor öffnen“ dem Schalter folgen? Vorschlag (nicht bestätigt): nein, wie gebaut.
+- Den Owner auch im Audit-Trigger weglassen, etwa indem die Vorlage für das Skript ohne Owner gerendert wird? Das wäre mehr als ein Textersatz: Der Trigger wird aus der Vorlage neu erzeugt.
+- Den Schalter auch für die anderen Entwürfe (Indizes, Grants, Synonyme, DDL-Vorschlag des Vergleichs) anbieten? Dazu reicht dort der Parameter `Owner`.

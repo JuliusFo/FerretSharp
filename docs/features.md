@@ -224,7 +224,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 
 - Object details per table: columns, constraints, indexes (with a hint for unindexed foreign keys), dependencies,
   synonyms, DDL – with *Without owner* the DDL and its GRANT statements leave the object's own schema out, to run them
-  under another owner. The DDL shows in a read-only editor with the SQL editor's search: Ctrl+F (the key of *Find
+  under another owner (the same switch serves the table designer's script). The DDL shows in a read-only editor with the SQL editor's search: Ctrl+F (the key of *Find
   column*) finds in it, F3 goes to the next hit; the DDL proposal and the view definitions of the schema comparison
   search the same way (in a dialog, Ctrl+F opens the search of its first editor). In views without a search, Ctrl+F says
   so instead of doing nothing.
@@ -303,7 +303,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       or a foreign key another delete rule. A new foreign key finds its table in a searchable list (also by C# name, each
       table with its primary key) and suggests it from the column's name or a relationship of your C# model. You see the DDL before it runs – and the property and configuration lines
       for your entity – and what Oracle would refuse with the data at hand is reported up front. Run, Save and Close stay
-      in view at the top, and a locked workspace shows as a bar across the designer.<br><br>
+      in view at the top, and a locked workspace shows as a bar across the designer. <i>Without owner</i> in the
+      <i>Script</i> tab saves and copies the script without the table's schema, to run it on other databases with another
+      owner (running it here keeps the owner).<br><br>
       <b>On to your other systems:</b> after the designer ran, <i>Other connections…</i> in the table's columns view
       brings the same change to the same table elsewhere – planned against each table there, so what is there already
       drops out and its own data, tablespaces and audit template count. A change that only extends (new column with NULL
