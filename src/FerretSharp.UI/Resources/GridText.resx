@@ -2224,7 +2224,7 @@
     <comment>Column menu action</comment>
   </data>
   <data name="ColumnMenu_SortDescendingTitle" xml:space="preserve">
-    <value>Sorts by this column alone, largest and newest first. Alt+click on a header does the same, Alt+Shift+click adds the column descending to the order.</value>
+    <value>Sorts by this column alone, largest and newest first. Alt+click on a header does the same.</value>
     <comment>Tooltip</comment>
   </data>
   <data name="ColumnMenu_Unsort" xml:space="preserve">

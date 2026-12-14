@@ -1756,7 +1756,7 @@
     <value>Absteigend sortieren</value>
   </data>
   <data name="ColumnMenu_SortDescendingTitle" xml:space="preserve">
-    <value>Sortiert nur nach dieser Spalte, größte und neueste zuerst. Alt+Klick auf einen Spaltenkopf tut dasselbe, Alt+Shift+Klick nimmt die Spalte absteigend zur Sortierung dazu.</value>
+    <value>Sortiert nur nach dieser Spalte, größte und neueste zuerst. Alt+Klick auf einen Spaltenkopf tut dasselbe.</value>
   </data>
   <data name="ColumnMenu_Unsort" xml:space="preserve">
     <value>Nicht mehr danach sortieren</value>

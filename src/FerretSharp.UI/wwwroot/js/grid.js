@@ -8,6 +8,7 @@ import {
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
+import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
 const grids = new Map();
 // Per grid: focus changes from .NET – forget the last navigation key (it must not select), select the row (focusRow with
@@ -152,15 +153,15 @@ class FerretHeader {
     }
     this.sortEl = this.eGui.querySelector('.fs-h-sort');
     // Ctrl+click marks the column instead of sorting it, Ctrl+Shift+click the columns up to it (WP-58) – where the grid
-    // marks columns at all (params.markColumn). Alt+click sorts descending at once, one query instead of two clicks;
-    // Alt+Shift+click adds the column descending to the order (feat/sort-direction).
+    // marks columns at all (params.markColumn). Alt+click sorts by the column descending at once, one query instead of two
+    // clicks (feat/sort-direction). Not with Shift: left Alt+Shift switches the keyboard layout in Windows when two are
+    // installed, also with a click in between (review) – Alt+Shift+click is a Shift+click.
     const colId = params.column.getColId();
     if (meta.sortable || params.markColumn) {
       this.eGui.addEventListener('click', e => {
         if (params.markColumn && (e.ctrlKey || e.metaKey)) params.markColumn(colId, e.shiftKey);
-        else if (meta.sortable && e.altKey) {
-          // Already so: AG Grid would read the rows again all the same.
-          if (!this.sortsDescending(e.shiftKey)) params.setSort('desc', e.shiftKey);
+        else if (meta.sortable && e.altKey && !e.shiftKey) {
+          if (!sortsDescendingAlone(params.api.getColumnState(), colId)) params.setSort('desc', false);
         } else if (meta.sortable) params.progressSort(e.shiftKey);
       });
     }
@@ -176,20 +177,8 @@ class FerretHeader {
     this.eGui.title = [meta.alternate ? `${meta.label} · ${meta.alternate}` : null, meta.typeHint, meta.comment,
       meta.sortable ? null : meta.sortHint ?? texts.notSortable].filter(Boolean).join('\n');
   }
-  /** The sorted columns in sort order, and where this one stands among them (-1: not sorted). */
-  sortedColumns() {
-    const sorted = this.params.api.getColumnState().filter(c => c.sort).sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0));
-    return { sorted, at: sorted.findIndex(c => c.colId === this.params.column.getColId()) };
-  }
-  /** Alt+click would change nothing: descending already – alone, or with Shift among others. */
-  sortsDescending(adding) {
-    const { sorted, at } = this.sortedColumns();
-    return at >= 0 && sorted[at].sort === 'desc' && (adding || sorted.length === 1);
-  }
   updateSort() {
-    const { sorted, at } = this.sortedColumns();
-    const sort = at < 0 ? null : sorted[at].sort;
-    this.sortEl.textContent = (sort === 'asc' ? '↑' : sort === 'desc' ? '↓' : '') + (sort && sorted.length > 1 ? String(at + 1) : '');
+    this.sortEl.textContent = sortBadgeOf(this.params.api.getColumnState(), this.params.column.getColId());
   }
   getGui() { return this.eGui; }
   refresh() { return false; }
