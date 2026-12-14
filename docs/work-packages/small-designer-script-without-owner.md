@@ -26,6 +26,12 @@ Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
   - `DdlDraftPanelTests` (bUnit): Der Schalter stellt die Einstellung um, Anzeige und gespeicherte Datei sind ohne Owner, der SQL-Editor bekommt das Skript mit Owner; der Hinweis erscheint nur mit eingeschaltetem Schalter.
   - Gegenproben: Speichern wieder mit Owner → der bUnit-Test scheitert; `RemainsUnquoted` ohne die Prüfung „erster Teil“ → der Fall `OTHER.SHOP.NEXTVAL` scheitert.
 
+## E2E
+2026-12-14, eigener Container (`New-SampleDb.ps1 -Name ferret-e2e-ownerscript -Port 1593`), Testinstanz deutsch/dunkel auf Debug-Port 9351, Passwort nicht gespeichert. Geprüft im Designer von KUNDEN: neue Spalte, der Schalter im Skript-Tab (Skript ohne `"FERRET".`, Einstellung gespeichert, eingeschaltet in Akzentfarbe), „Im SQL-Editor öffnen“ mit Owner, mit eingeschaltetem Audit der Hinweis auf `FERRET.` im Trigger. Log ohne Warnungen und Fehler.
+- **Nicht mit echter Windows-Eingabe geprüft:** Die Probe `Test-InjectedInput.ps1` scheiterte (`SendInput` Fehler 5), alle Klicks liefen über CDP-Eingabe (Stufe 2).
+- Nicht geprüft: das Kopier-Symbol (CDP-Klicks sind keine Nutzergeste) und der Inhalt der gespeicherten Datei (nativer Dialog; deckt `DdlDraftPanelTests` ab), heller Modus (dieselbe Regel wie der Schalter der Ansicht DDL).
+- Gesehen: Das Skript der Audit-Tabelle nennt den Tablespace (`TABLESPACE "USERS"`), siehe Grenzen.
+
 ## Grenzen
 - Der Quelltext eines Audit-Triggers behält seinen Owner. Der Hinweis sagt es, anpassen muss man ihn von Hand.
 - Das Skript ist gegen den Stand der Tabelle in *dieser* Datenbank geplant. Auf einer Datenbank mit abweichender Tabelle passt es nicht. Für Datenbanken, die als Verbindungen angelegt sind, plant „Andere Verbindungen …“ (WP-105) je Ziel neu.
