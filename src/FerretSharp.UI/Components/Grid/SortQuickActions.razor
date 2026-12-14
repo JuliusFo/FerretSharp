@@ -25,7 +25,7 @@
     [Parameter]
     public string? Unavailable { get; set; }
 
-    /// <summary>Closes the menu first, then sorts in the new order.</summary>
+    /// <summary>The order after the click (<see cref="SortAction.Next"/>); the menu closes itself before it sorts.</summary>
     [Parameter]
     public EventCallback<IReadOnlyList<GridSort>> OnSort { get; set; }
 
