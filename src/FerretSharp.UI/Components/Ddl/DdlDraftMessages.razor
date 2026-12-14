@@ -1,6 +1,9 @@
 @* What a DDL draft comes to: its problems, its warnings and the script (copy icon of SqlCode) – below the index draft
-   (DdlDraftPanel) and in the table designer's script tab alike. *@
+   (DdlDraftPanel) and in the table designer's script tab alike. Within a DdlDraftPanel with an Owner, the script follows its
+   switch "Without owner" (DdlOwner, the setting of the DDL view; small-designer-script-without-owner). That the owner still
+   stands unquoted in it is one of the Warnings, given by whoever owns the head (DdlDraftPanel, TableDesigner). *@
 @using FerretSharp.Core.Ddl
+@inject AppSettingsService Settings
 
 @if (Problems.Count > 0)
 {
@@ -18,7 +21,8 @@
 @ChildContent
 @if (Steps.Count > 0)
 {
-    <SqlCode Sql="@DdlScript.Render(Steps)" Class="ddl-script" />
+    var (script, _) = _shown.Of(DdlScript.Render(Steps), Omitted(Owner, Settings.Current));
+    <SqlCode Sql="@script" Class="ddl-script" />
 }
 else if (Problems.Count == 0 && Empty is not null)
 {
@@ -26,6 +30,9 @@ else if (Problems.Count == 0 && Empty is not null)
 }
 
 @code {
+    /// <summary>The name of the cascade through which a DdlDraftPanel gives its Owner to the messages of its own and of its Body.</summary>
+    internal const string OwnerCascade = "DdlScriptOwner";
+
     [Parameter, EditorRequired]
     public IReadOnlyList<DdlStep> Steps { get; set; } = [];
 
@@ -42,4 +49,33 @@ else if (Problems.Count == 0 && Empty is not null)
     /// <summary>Between the warnings and the script (the designer's counting).</summary>
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The schema "Without owner" of the enclosing DdlDraftPanel can leave out of the script; null: none.</summary>
+    [CascadingParameter(Name = OwnerCascade)]
+    public string? Owner { get; set; }
+
+    /// <summary>The owner to leave out of the script: <paramref name="owner"/> while the setting is on, else none.</summary>
+    internal static string? Omitted(string? owner, AppSettings settings) => settings.DdlWithoutOwner ? owner : null;
+
+    /// <summary>The steps as a script (<see cref="DdlScript.Render"/>), without <paramref name="omitted"/> if given (<see cref="DdlOwner.Omit"/>).</summary>
+    internal static string ScriptOf(IReadOnlyList<DdlStep> steps, string? omitted) =>
+        omitted is null ? DdlScript.Render(steps) : DdlOwner.Omit(DdlScript.Render(steps), omitted);
+
+    /// <summary>
+    /// The warning that the script without <paramref name="owner"/> still names it unquoted, for the Warnings of a draft and the
+    /// count in the designer's head (review R1).
+    /// </summary>
+    internal static string OwnerRemainsWarning(string owner) => TextFormat.Format(SchemaViewText.Ddl_OwnerRemains, owner + ".");
+
+    /// <summary>
+    /// The warnings of a draft with "Without owner": <paramref name="warnings"/>, and the owner left unquoted in the script if it
+    /// is (<see cref="ScriptWithoutOwner"/>, kept per script by the caller's <paramref name="shown"/>).
+    /// </summary>
+    internal static IReadOnlyList<string> WithOwnerWarning(IReadOnlyList<string> warnings, IReadOnlyList<DdlStep> steps, string? owner,
+        AppSettings settings, ScriptWithoutOwner shown) =>
+        steps.Count > 0 && Omitted(owner, settings) is { } omitted && shown.Of(DdlScript.Render(steps), omitted).Remains
+            ? [.. warnings, OwnerRemainsWarning(omitted)]
+            : warnings;
+
+    private readonly ScriptWithoutOwner _shown = new();
 }

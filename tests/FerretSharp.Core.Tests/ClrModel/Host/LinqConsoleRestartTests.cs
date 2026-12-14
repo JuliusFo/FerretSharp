@@ -89,6 +89,13 @@ public sealed class LinqConsoleRestartTests
 
         public Task<(bool Taken, ILinqConsole? Replaced)> SwapAsync(ClrProjectLink link, ILinqConsole started, IReadOnlyDictionary<string, FileStamp> files, CancellationToken cancellationToken)
         {
+            // As the console's gate (SemaphoreSlim.WaitAsync): a superseded restart takes nothing. Its host can be done before
+            // StartHostAsync waits on the token – WaitAsync of a finished task ignores it (flaked in the Linux CI).
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<(bool, ILinqConsole?)>(cancellationToken);
+            }
+
             if (!Takes)
             {
                 return Task.FromResult<(bool, ILinqConsole?)>((false, null));

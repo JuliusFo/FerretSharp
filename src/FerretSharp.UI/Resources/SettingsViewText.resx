@@ -97,7 +97,7 @@
     <value>DDL without owner</value>
   </data>
   <data name="Settings_DdlWithoutOwnerHint" xml:space="preserve">
-    <value>The DDL view leaves {0} out before the names of the object’s own schema, its grants as well – for running the DDL under another owner. Names in other schemas stay. The switch in the DDL view sets this too.</value>
+    <value>The DDL view and the table designer’s script leave {0} out before the names of the object’s own schema, the grants as well – for running the DDL under another owner. Names in other schemas stay; the designer still runs its script with the owner. The switch in the DDL view and beside the designer’s “Save …” sets this too.</value>
     <comment>{0}: "OWNER". (code)</comment>
   </data>
   <data name="Settings_CompletionLowercase" xml:space="preserve">
