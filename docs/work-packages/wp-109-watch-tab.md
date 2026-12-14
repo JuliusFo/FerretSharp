@@ -34,7 +34,14 @@ Vorschlag (nicht bestätigt):
 - **UI, Komponenten:** `FerretGrid` (implementiert `IWatchedGrid`, `CanEdit` nie beim Beobachten, folgt Start und Ende mit Neuladen), `TabFooter` (Start, Intervall, Zähler, Beenden; Ende mit „Weiter“), `TabBar` (Menüeintrag), `grid.js` (`visibleRows`, `flashWatched`, Zeilenklasse `fs-watch-new`), `ferretsharp.css`.
 - **Texte:** `GridText.Watch_*` – Englisch und Deutsch.
 - **Tests:** Core `RowWatchTests`, `ReadSessionTests` (neuer Snapshot auf schreibgeschütztem Profil, Halten), `RowBlocksTests`; UI `WatchRunnerTests`, `WatchedTabTests`, `GridRowsTests`, `TabFooterTests`; Integration `WatchReadsTests` (Prod-Snapshot gegen Oracle).
+- **App:** `MinimizedPage` blendet die WebView aus, solange ihr Fenster minimiert ist (Hauptfenster, Nebenfenster, Satellit).
 - **ADR:** Nachtrag zu 0047 (zweite Lese-Session).
+
+## E2E
+Scratch-Instanz (`--data-dir`, Deutsch) gegen den eigenen Container `ferret-e2e-wp109`, Maus mit echter Windows-Eingabe; Änderungen per sqlplus aus einer zweiten Session.
+- Gefunden und behoben: **Minimiert blieb `document.visibilityState` auf `visible`** – das HWND-basierte WebView2 meldet das Minimieren nicht, die Runden liefen weiter. Jetzt blendet der Host die WebView aus, solange das Fenster minimiert ist (`MinimizedPage`); WebView2 setzt die Seite dann auf `hidden`, die Runde pausiert und holt die Änderung nach dem Wiederherstellen nach. Vorschlag (nicht bestätigt): für alle Fenster, nicht nur beim Beobachten – die Seite zeichnet minimiert ohnehin nicht.
+- Hinter einem anderen Tab ruht die Watch-Session (`V$SESSION.LAST_CALL_ET` wächst), zurück auf dem Tab läuft die nächste Runde im Takt; nicht sofort beim Zeigen (offen, ob das gewünscht ist).
+- Mit dem Ende des letzten beobachteten Tabs einer Verbindung schließt deren Watch-Session (Prod beendet: zwei → eine).
 
 ## Offen
 - Beobachten von SQL-Ergebnissen: Backlog („SQL-Editor, PL/SQL, Explain-Plan“, Entscheidung des Nutzers 2026-12-13).
