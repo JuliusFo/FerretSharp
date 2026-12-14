@@ -219,11 +219,22 @@ public sealed record DetailPaneState(
     [System.Text.Json.Serialization.JsonIgnore]
     public FkLink Link => new(ForeignKey, Direction);
 
+    /// <summary>
+    /// The pane's own filter rows as edited (`feat/detail-pane-filters`): they narrow the relationship's rows, which always stay.
+    /// Unlike <see cref="Filters"/> they are the user's, not the link's. An older FerretSharp ignores them.
+    /// </summary>
+    public IReadOnlyList<FilterCondition> FilterRows { get; init; } = [];
+
+    /// <summary>The pane's own filters the grid reads, before the relationship's conditions (like <see cref="TabState.AppliedFilters"/>).</summary>
+    public IReadOnlyList<FilterCondition> AppliedFilters { get; init; } = [];
+
     /// <summary>A pane changed by hand into nonsense (no relationship, columns missing or not paired) is dropped: the tab has none.</summary>
     public DetailPaneState? Normalized() => TabLinkState.IsWellFormed(ForeignKey, Direction)
         ? this with
         {
             Filters = FilterCondition.FromFile(Filters),
+            FilterRows = FilterCondition.FromFile(FilterRows),
+            AppliedFilters = FilterCondition.FromFile(AppliedFilters),
             Sorts = SortSpec.FromFile(Sorts),
             Height = Height is > 0 ? Height : null,
         }

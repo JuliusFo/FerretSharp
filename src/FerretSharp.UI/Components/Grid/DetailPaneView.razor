@@ -1,7 +1,8 @@
 @* WP-114: the read-only detail pane under a table tab's grid – the rows of a related table for the focused row. Its head
    chooses the relationship (all FKs of the table, both ways), says why it stays (a hold, like the link bar of WP-113),
    opens it as a linked tab and closes it; the grid reads 300 ms after the focus rests (FollowDelay), only while the pane is
-   seen, and a pane out of view reads once it is shown again. *@
+   seen, and a pane out of view reads once it is shown again. "Filter" unfolds a filter bar of the pane's own rows
+   (`feat/detail-pane-filters`): they narrow the relationship's rows, whose condition always stays. *@
 @using FerretSharp.Core.ClrModel
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Query
@@ -43,6 +44,15 @@
                 <span class="link-hold">@hold.Text</span>
             }
         }
+        @if (Pane.Tab is not null)
+        {
+            var own = Pane.OwnFilterCount;
+            <button class="btn ghost detail-filter-toggle @(own > 0 ? "active" : "")" title="@GridText.Detail_FilterTitle" aria-expanded="@(Pane.FiltersShown ? "true" : "false")"
+                    @onclick="ToggleFilters">
+                @(own > 0 ? TextFormat.Format(GridText.Detail_FilterCount, own) : GridText.Detail_Filter)
+                <span class="chev @(Pane.FiltersShown ? "" : "closed")">@Icons.ChevronDown</span>
+            </button>
+        }
         <span class="spacer"></span>
         @if (Pane.Tab is not null)
         {
@@ -54,6 +64,10 @@
         }
         <button class="icon-btn ghost" title="@GridText.Detail_Close" @onclick="Close">@Icons.Close</button>
     </div>
+    @if (Pane.FiltersShown && Pane.Tab is { } filtered && _details is not null && ReferenceEquals(filtered, _detailsFor))
+    {
+        <FilterBar @key="filtered" Tab="filtered" Details="_details" InDetail="true" OnApply="ApplyFiltersAsync" />
+    }
     <div class="detail-body">
         @if (Pane.Tab is not { } tab)
         {
@@ -402,6 +416,29 @@
     }
 
     private void Close() => Pane.SetOpen(false);
+
+    private void ToggleFilters() => Pane.FiltersShown = !Pane.FiltersShown; // not saved: a pane comes back folded
+
+    /// <summary>
+    /// "Apply" of the pane's filter bar: its rows, if valid, are what the grid reads before the relationship's conditions; an
+    /// invalid row shows its error and nothing is read. Without a followed row there is nothing to read yet.
+    /// </summary>
+    private async Task ApplyFiltersAsync()
+    {
+        if (Pane.Tab is not { } tab || _details is null)
+        {
+            return;
+        }
+
+        if (tab.ValidFilters(_details) is not { } conditions)
+        {
+            return; // the bar shows each row's error
+        }
+
+        tab.AppliedFilters = conditions;
+        Shell.MarkDirty(); // saved with the pane
+        await ReloadAsync(full: true);
+    }
 
     private void SetHeight(int? height)
     {

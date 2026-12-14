@@ -157,6 +157,47 @@ public sealed class DetailPaneViewTests : ComponentTest
 
     private int Reloads() => JSInterop.Invocations.Count(i => i.Identifier == "reload");
 
+    /// <summary>
+    /// "Filter" in the head (`feat/detail-pane-filters`) unfolds a filter bar of the pane's own rows, without the tab's tools
+    /// (presets, SQL, plan, SQL condition); "Apply" takes valid rows only – an invalid one keeps what is applied – and the head
+    /// counts them.
+    /// </summary>
+    [Fact]
+    public async Task Filter_unfolds_the_pane_s_own_bar_and_applies_valid_rows_only()
+    {
+        var (scope, _, pane) = await OpenAsync();
+        var view = Render<DetailPaneView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Presentations)
+            .Add(v => v.Pane, pane)
+            .Add(v => v.Shown, true));
+        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        Assert.Empty(view.FindAll(".filterbar"));
+        Assert.Equal("Filter", view.Find(".detail-filter-toggle").TextContent.Trim());
+
+        await view.Find(".detail-filter-toggle").ClickAsync(new MouseEventArgs());
+        Assert.True(pane.FiltersShown);
+        var bar = view.Find(".detail-pane > .filterbar");
+        Assert.DoesNotContain(bar.QuerySelectorAll("button"), b => b.TextContent.Contains("SQL", StringComparison.Ordinal));
+        Assert.Contains("alle verknüpften Zeilen", bar.TextContent, StringComparison.Ordinal);
+
+        var tab = pane.Tab!;
+        tab.SetFilterRows([FilterCondition.Of("FEHLT", FilterOperator.Equals, "1")]);
+        view.Render();
+        await view.Find(".detail-pane > .filterbar .btn.primary").ClickAsync(new MouseEventArgs());
+        Assert.Empty(tab.AppliedFilters);
+        Assert.Single(view.FindAll(".filter-row.invalid"));
+
+        tab.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "10")]);
+        view.Render();
+        await view.Find(".detail-pane > .filterbar .btn.primary").ClickAsync(new MouseEventArgs());
+        Assert.Equal([("ID", "10"), ("KUNDE_ID", "1")], tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+        view.WaitForAssertion(() => Assert.Equal("Filter (1)", view.Find(".detail-filter-toggle").TextContent.Trim()));
+    }
+
     [Fact]
     public async Task A_failed_structure_is_tried_again_when_shown_again_or_reloaded_not_on_every_render()
     {

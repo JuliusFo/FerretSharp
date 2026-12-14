@@ -9,16 +9,9 @@
     {
         <button class="btn" @onclick="() => AddRow(null)"><span class="plus">+</span> @GridText.Filter_Add</button>
         @AddGroupButton
-        <span class="hint">@(Tab.Link is null ? GridText.Filter_NoFilter : GridText.Link_NoOwnFilter)</span>
+        <span class="hint">@(InDetail ? GridText.Detail_NoOwnFilter : Tab.Link is null ? GridText.Filter_NoFilter : GridText.Link_NoOwnFilter)</span>
         <span class="spacer"></span>
-        <PresetMenu Tab="Tab" Details="Details" OnApply="ApplyPresetAsync" />
-        @if (Presentations.For(Details).Entity is not null)
-        {
-            <LinqMenu Details="Details" Filters="CurrentFilters" />
-        }
-        <button class="btn ghost" @onclick="OnShowSql">@Icons.Code SQL</button>
-        <button class="btn ghost" title="@GridText.Filter_PlanTitle" @onclick="OnShowPlan">@GridText.Filter_Plan</button>
-        @ConditionSwitch
+        @TabTools
     }
     else
     {
@@ -68,16 +61,17 @@
         </div>
         <div class="filter-actions">
             @AddGroupButton
-            <PresetMenu Tab="Tab" Details="Details" OnApply="ApplyPresetAsync" />
-            @if (Presentations.For(Details).Entity is not null)
-            {
-                <LinqMenu Details="Details" Filters="CurrentFilters" />
-            }
-            <button class="btn ghost" @onclick="OnShowSql">@Icons.Code SQL</button>
-            <button class="btn ghost" title="@GridText.Filter_PlanTitle" @onclick="OnShowPlan">@GridText.Filter_Plan</button>
-            @ConditionSwitch
+            @TabTools
             <button class="btn ghost" @onclick="ClearAsync">@GridText.Filter_Clear</button>
-            <button class="btn primary" @onclick="OnApply">@GridText.Filter_Apply <Kbd Action="ShortcutAction.ApplyFilters" /></button>
+            @if (InDetail)
+            {
+                @* The shortcut applies the filters of the tab, not the pane's: Enter in a value applies here. *@
+                <button class="btn primary" @onclick="OnApply">@GridText.Filter_Apply</button>
+            }
+            else
+            {
+                <button class="btn primary" @onclick="OnApply">@GridText.Filter_Apply <Kbd Action="ShortcutAction.ApplyFilters" /></button>
+            }
         </div>
     }
 </div>
@@ -124,6 +118,13 @@
     public EventCallback OnApply { get; set; }
 
     /// <summary>
+    /// The bar of a detail pane (`feat/detail-pane-filters`): only the filter rows – no presets, LINQ, SQL, plan or SQL condition,
+    /// which belong to the tab. Its rows narrow the relationship's rows.
+    /// </summary>
+    [Parameter]
+    public bool InDetail { get; set; }
+
+    /// <summary>
     /// The filter rows were set from a preset (WP-37): apply them with its sort order (null keeps the grid's).
     /// </summary>
     [Parameter]
@@ -150,6 +151,22 @@
         {
             <button class="btn ghost" disabled="@(Tab.Link is not null)" title="@(Tab.Link is null ? GridText.Condition_SwitchTitle : GridText.Link_NoCondition)"
                     @onclick="OnSwitchToCondition">@GridText.Condition_Switch</button>
+        }
+    };
+
+    /// <summary>Presets, LINQ, SQL, plan and the SQL condition: the tab's, not in a detail pane.</summary>
+    private RenderFragment TabTools => __builder =>
+    {
+        if (!InDetail)
+        {
+            <PresetMenu Tab="Tab" Details="Details" OnApply="ApplyPresetAsync" />
+            @if (Presentations.For(Details).Entity is not null)
+            {
+                <LinqMenu Details="Details" Filters="CurrentFilters" />
+            }
+            <button class="btn ghost" @onclick="OnShowSql">@Icons.Code SQL</button>
+            <button class="btn ghost" title="@GridText.Filter_PlanTitle" @onclick="OnShowPlan">@GridText.Filter_Plan</button>
+            @ConditionSwitch
         }
     };
 

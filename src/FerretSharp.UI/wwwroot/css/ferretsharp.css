@@ -2601,6 +2601,10 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .detail-head .link-hold { color: var(--warn-text); }
 .detail-head .muted { color: var(--muted); }
 .detail-head .spacer { flex: 1; }
+.detail-head .detail-filter-toggle { flex: none; height: 24px; padding: 0 8px; gap: 4px; font-size: 12.5px; }
+.detail-head .detail-filter-toggle.active { color: var(--accent); font-weight: 600; }
+.detail-head .detail-filter-toggle .chev svg { width: 13px; height: 13px; }
+.detail-pane > .filterbar { padding: 6px 12px; gap: 8px; }
 .detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .detail-body > .grid-host { flex: 1; }
 .detail-hint { padding: 14px 16px; color: var(--muted); font-size: 13px; }

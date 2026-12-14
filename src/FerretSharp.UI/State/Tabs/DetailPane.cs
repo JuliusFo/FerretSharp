@@ -26,12 +26,22 @@ public sealed class DetailPane(TableTab host)
     /// <summary>The pane's height in pixels; null for the stylesheet's default.</summary>
     public int? Height { get; set; }
 
+    /// <summary>
+    /// The pane's filter bar is unfolded (`feat/detail-pane-filters`): folded, the head only counts the pane's own filters. Not
+    /// saved – a pane comes back folded.
+    /// </summary>
+    public bool FiltersShown { get; set; }
+
+    /// <summary>The pane's own active filters, without the relationship's conditions (the count beside "Filter" in its head).</summary>
+    public int OwnFilterCount => Tab is { } tab ? Core.Query.FilterGroups.Active(tab.AppliedFilters).Count() : 0;
+
     /// <summary>The pane opened, closed or follows another relationship: the tab's view draws it anew.</summary>
     public event Action? Changed;
 
     /// <summary>
     /// Shows the rows of <paramref name="table"/> along <paramref name="relation"/>, starting with <paramref name="filters"/>
-    /// (a jump's, or those saved), and opens the pane. A pane that showed another relationship lets go of it.
+    /// (a jump's, or those saved), and opens the pane. A pane that showed another relationship lets go of it, its own filters
+    /// with it (they were made for another table); one that showed the same keeps its own filters (`feat/detail-pane-filters`).
     /// <paramref name="confirmed"/>: false for a relationship of the C# model restored before the model is loaded (it waits,
     /// <see cref="TabLink.Confirmed"/>).
     /// </summary>
@@ -41,12 +51,21 @@ public sealed class DetailPane(TableTab host)
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(relation);
         ArgumentNullException.ThrowIfNull(filters);
+        var same = Tab is { Link: { } before } previous && before.Relation.Direction == relation.Direction && before.Relation.Is(relation.ForeignKey)
+            ? previous
+            : null;
         Tab?.StopWork();
         Host.KeepOpen(); // a preview would give way to the next jump, the pane with it (review WP-114)
         var tab = new TableTab(Host.WorkspaceId, table)
         {
             TimeTravel = Host.TimeTravel, PointChecked = Host.PointChecked, Sorts = sorts ?? [], IsDetail = true,
         };
+        if (same is not null)
+        {
+            tab.AppliedFilters = same.AppliedFilters;
+            tab.SetFilterRows(same.EditedFilters());
+        }
+
         tab.LinkTo(new TabLink(Host, relation, null, filters, confirmed));
         tab.FollowLink(); // the host's focused row, if its grid reported one: the jump was from there anyway
         tab.RowsStale = false; // a new pane's grid reads its rows when it shows
@@ -100,9 +119,22 @@ public sealed class DetailPane(TableTab host)
     /// <summary>The host tab is closed: the pane stops following.</summary>
     internal void End() => Tab?.StopWork();
 
+    /// <summary>The pane's own filters of a saved pane again: the rows as edited, and those the grid reads.</summary>
+    internal void UseOwnFilters(IReadOnlyList<FilterCondition> rows, IReadOnlyList<FilterCondition> applied)
+    {
+        if (Tab is { } tab)
+        {
+            tab.AppliedFilters = applied;
+            tab.SetFilterRows(rows);
+        }
+    }
+
     /// <summary>The pane for the file; null without a relationship (nothing to show again).</summary>
     public DetailPaneState? ToState() => Tab is { Link: { } link } tab
         ? new DetailPaneState(link.Relation.ForeignKey, link.Relation.Direction, link.Filters, tab.Sorts, Open, Height)
+        {
+            FilterRows = tab.EditedFilters(), AppliedFilters = tab.AppliedFilters,
+        }
         : null;
 
     /// <summary>

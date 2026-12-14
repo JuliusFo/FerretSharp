@@ -267,7 +267,8 @@ public sealed partial class ShellState
 
     /// <summary>
     /// "Open as tab" in a detail pane (WP-114): a linked tab beside the pane's tab along the same relationship, with the rows
-    /// the pane shows; the pane closes (it keeps its relationship). Null if the pane has none.
+    /// the pane shows – its own filters become the tab's filter rows (`feat/detail-pane-filters`); the pane closes (it keeps
+    /// its relationship). Null if the pane has none.
     /// </summary>
     public TableTab? OpenDetailAsTab(DetailPane pane)
     {
@@ -279,6 +280,8 @@ public sealed partial class ShellState
         }
 
         tab.Sorts = detail.Sorts;
+        tab.AppliedFilters = detail.AppliedFilters;
+        tab.SetFilterRows(detail.EditedFilters());
         pane.SetOpen(false);
         return tab;
     }
@@ -1549,6 +1552,7 @@ public sealed partial class ShellState
             return;
         }
 
+        tab.Detail.UseOwnFilters(saved.FilterRows, saved.AppliedFilters);
         tab.Detail.Height = saved.Height;
     }
 }
