@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- Sort descending in one step: Alt+click on a column header sorts by it descending at once – the newest rows first with one query instead of two clicks and two waits; Alt+Shift+click adds the column descending to the order. The right-click menu of a header (table and SQL editor result) has *Ascending* and *Descending*; while the column sorts so, the action is outlined and takes it out of the order again. Ctrl+click still selects the column.
+
 ## [3.79.0] - 2026-12-14
 
 ### Added
