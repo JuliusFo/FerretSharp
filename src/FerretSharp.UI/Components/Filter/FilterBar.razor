@@ -6,7 +6,7 @@
 @inject ShortcutService Shortcuts
 
 @* In the detail pane the shortcut for "apply filters" applies the pane's own rows (shortcuts.js lets it through there). *@
-<div class="filterbar" @ref="_bar" @onkeydown="OnBarKeyDown">
+<div class="filterbar" @ref="_bar" @attributes="BarKeys">
     @if (Tab.FilterRows.Count == 0 && Tab.FilterGroups.Count == 0)
     {
         <button class="btn" @onclick="() => AddRow(null)"><span class="plus">+</span> @GridText.Filter_Add</button>
@@ -439,6 +439,16 @@
             await OnApply.InvokeAsync();
         }
     }
+
+    /// <summary>
+    /// The key handler of the bar, only in the detail pane: elsewhere every key in the bar would go to .NET once more and
+    /// render the bar again (second code review pass).
+    /// </summary>
+    private Dictionary<string, object>? BarKeys => InDetail
+        ? _barKeys ??= new() { ["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, OnBarKeyDown) }
+        : null;
+
+    private Dictionary<string, object>? _barKeys;
 
     /// <summary>
     /// The shortcut for "apply filters" inside the detail pane's bar: shortcuts.js lets it through there (code review of

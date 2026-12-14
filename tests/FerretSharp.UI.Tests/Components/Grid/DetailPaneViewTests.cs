@@ -7,6 +7,7 @@ using FerretSharp.Core.Schema;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Settings;
 using FerretSharp.Testing;
+using FerretSharp.UI.Components.Filter;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.State;
 using Microsoft.AspNetCore.Components;
@@ -218,8 +219,37 @@ public sealed class DetailPaneViewTests : ComponentTest
         // shortcuts.js lets the key through here: the bar, not the host tab, applies it – and shows it on its button.
         Assert.Single(view.Find(".detail-pane > .filterbar .btn.primary").QuerySelectorAll("kbd"));
 
-        await view.Find(".detail-pane > .filterbar").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
+        // In a value field the key rises to the bar, which applies once – the field's own Enter leaves it alone.
+        int Refreshes() => JSInterop.Invocations.Count(i => i.Identifier == "refresh");
+        var before = Refreshes();
+        await view.Find(".detail-pane > .filterbar input.value").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
         Assert.Equal([("ID", "10"), ("KUNDE_ID", "1")], tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+        view.WaitForAssertion(() => Assert.Equal(before + 1, Refreshes()));
+        await Task.Delay(100, Ct);
+        Assert.Equal(before + 1, Refreshes());
+    }
+
+    /// <summary>
+    /// The tab's own bar has no key handler of its own (second code review pass): there the shortcut never arrives
+    /// (shortcuts.js takes it first), and a handler would send every key in the bar to .NET once more.
+    /// </summary>
+    [Fact]
+    public async Task The_tab_s_filter_bar_has_no_key_handler_of_its_own()
+    {
+        var (scope, host, _) = await OpenAsync();
+        ComponentFactories.AddStub<PresetMenu>(); // the tab's tools need services of their own
+        ComponentFactories.AddStub<LinqMenu>();
+        var bar = Render<FilterBar>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Presentations)
+            .Add(b => b.Tab, host)
+            .Add(b => b.Details, App.KundenDetails));
+
+        await Assert.ThrowsAsync<MissingEventHandlerException>(() =>
+            bar.Find(".filterbar").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true }));
     }
 
     [Fact]
