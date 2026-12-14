@@ -1970,6 +1970,6 @@
     <comment>{0}: workspace name</comment>
   </data>
   <data name="Dialogs_ResetSessionCommitUnknown" xml:space="preserve">
-    <value>A commit is on its way: whether it arrived is not known afterwards – check the data. If it did, writing the same rows again reports a conflict.</value>
+    <value>A commit is on its way: whether it arrived is not known afterwards. If it did, the changes are in the database and pending in the grid again – check the data before writing them again.</value>
   </data>
 </root>

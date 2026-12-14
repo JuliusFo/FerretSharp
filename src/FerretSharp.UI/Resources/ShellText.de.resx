@@ -1623,6 +1623,6 @@
     <value>Die Session von {0} wartet auf die Datenbank und kommt nicht zurück. Trennen beendet das Warten; beim nächsten Zugriff öffnet sich eine neue Session.</value>
   </data>
   <data name="Dialogs_ResetSessionCommitUnknown" xml:space="preserve">
-    <value>Ein Commit ist unterwegs: Ob er ankam, ist danach nicht bekannt – bitte die Daten prüfen. Kam er an, meldet das erneute Schreiben derselben Zeilen einen Konflikt.</value>
+    <value>Ein Commit ist unterwegs: Ob er ankam, ist danach nicht bekannt. Kam er an, stehen die Änderungen in der Datenbank und zugleich wieder ausstehend im Grid – vor dem erneuten Schreiben die Daten prüfen.</value>
   </data>
 </root>
