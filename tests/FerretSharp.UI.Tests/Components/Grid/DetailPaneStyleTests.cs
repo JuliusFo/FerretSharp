@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FerretSharp.Testing;
 
 namespace FerretSharp.UI.Tests.Components.Grid;
@@ -46,7 +47,11 @@ public sealed class DetailPaneStyleTests
         var body = rules.Where(r => r.Selectors.SequenceEqual(["body"]) && r.Position > both.Position).SelectMany(r => r.Declarations);
 
         Assert.Contains("overflow: clip", body);
-        Assert.DoesNotContain(rules.Where(r => r.Selectors.Any(s => s.StartsWith(".tab-data", StringComparison.Ordinal)))
-            .SelectMany(r => r.Declarations), d => d.StartsWith("overflow", StringComparison.Ordinal));
+        Assert.DoesNotContain(rules.Where(r => r.Selectors.Any(IsTheTab)).SelectMany(r => r.Declarations),
+            d => d.StartsWith("overflow", StringComparison.Ordinal));
     }
+
+    /// <summary>A selector for the tab's area itself (<c>.tab-data</c>, <c>.tab-data:has(…)</c>), not for something in it.</summary>
+    private static bool IsTheTab(string selector) =>
+        Regex.IsMatch(Regex.Replace(selector, @":has\([^)]*\)", ""), @"^\.tab-data(\.[\w-]+|:[\w-]+)*$");
 }
