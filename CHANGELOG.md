@@ -11,6 +11,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - The numbers of a sort by several columns in the headers were wrong: after Shift+click the first column lost its 1 and the column joining it showed another number. They now follow the order the grid sorts by.
 
+### Internal
+- The Linux test run reads its file list through the repository mount instead of mounting the file on its own: on a PC whose Docker Desktop checks each bind mount, it asked for file sharing of that file on every run.
+
 ## [3.79.0] - 2026-12-14
 
 ### Added
