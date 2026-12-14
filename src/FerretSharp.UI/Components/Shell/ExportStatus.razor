@@ -11,6 +11,12 @@
         {
             <button class="status-btn" @onclick="export.Cancel">@CommonText.Cancel</button>
         }
+        else if (Shell.BackgroundReads.StuckIn(export) <= TimeSpan.Zero && export.ResetSession is { } reset)
+        {
+            @* Not the workspace's session (a time travel or watched tab): given up without a question (review WP-101, 4). *@
+            <button class="status-btn danger" title="@ShellText.Status_ReadStuckOwnTitle"
+                    @onclick="() => ResetOwnSession(reset)">@SqlEditorText.Run_DisconnectSession</button>
+        }
         else if (Shell.BackgroundReads.StuckIn(export) <= TimeSpan.Zero && export.WorkspaceId is { } workspaceId)
         {
             <button class="status-btn danger" title="@ShellText.Status_ReadStuckTitle"
@@ -66,6 +72,12 @@
                 StateHasChanged();
             }
         }), null, wait, Timeout.InfiniteTimeSpan);
+    }
+
+    private void ResetOwnSession(Action reset)
+    {
+        reset();
+        Shell.Notify(ShellText.Lifecycle_ReadsReset);
     }
 
     private static string RowsText(BackgroundRead export) => export.Total is { } total

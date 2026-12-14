@@ -1972,4 +1972,7 @@
   <data name="Dialogs_ResetSessionCommitUnknown" xml:space="preserve">
     <value>A commit is on its way: whether it arrived is not known afterwards. If it did, the changes are in the database and pending in the grid again – check the data before writing them again.</value>
   </data>
+  <data name="Status_ReadStuckOwnTitle" xml:space="preserve">
+    <value>The read does not answer its cancel – the connection may be hanging (VPN, firewall). Disconnecting the session it reads on ends it; the workspace’s session and its changes stay.</value>
+  </data>
 </root>

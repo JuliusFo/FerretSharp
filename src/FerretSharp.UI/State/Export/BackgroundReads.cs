@@ -18,8 +18,9 @@ public sealed class BackgroundRead
     private bool _ended;
     private DateTimeOffset? _cancelledAt;
 
-    internal BackgroundRead(string label, long? total, string title, Guid? workspaceId, TimeProvider time, Action cancelled)
+    internal BackgroundRead(string label, long? total, string title, Guid? workspaceId, Action? resetSession, TimeProvider time, Action cancelled)
     {
+        ResetSession = resetSession;
         Label = label;
         Total = total;
         Title = title;
@@ -33,6 +34,13 @@ public sealed class BackgroundRead
     /// holds the session until it ends: commit and writes of the workspace say so instead of waiting (review 3.44.0, A2).
     /// </summary>
     public Guid? WorkspaceId { get; }
+
+    /// <summary>
+    /// Gives up the session the rows are read on if that is not the workspace's (a time travel or watched tab, review WP-101,
+    /// 4): a cancel it does not answer is ended by this, without a question – the session holds nothing. Null: the workspace's
+    /// session reads (<see cref="WorkspaceId"/>).
+    /// </summary>
+    public Action? ResetSession { get; }
 
     /// <summary>What the status bar shows: the file's name (without folder), or the column whose values are copied.</summary>
     public string Label { get; }
@@ -112,7 +120,9 @@ public sealed class BackgroundReads(TimeProvider? time = null)
     /// when the session closes (WP-101): the status bar then offers to disconnect the workspace's session.
     /// </summary>
     public TimeSpan? StuckIn(BackgroundRead read) =>
-        read.WorkspaceId is not null && read.CancelledAt is { } at ? at + SessionWaits.CancelGrace - _time.GetUtcNow() : null;
+        (read.WorkspaceId is not null || read.ResetSession is not null) && read.CancelledAt is { } at
+            ? at + SessionWaits.CancelGrace - _time.GetUtcNow()
+            : null;
 
     public IReadOnlyList<BackgroundRead> Running => _running;
 
@@ -122,9 +132,10 @@ public sealed class BackgroundReads(TimeProvider? time = null)
     /// <param name="label">The file's name (without folder), or what else is read.</param>
     /// <param name="title">The tooltip; null for an export to the file <paramref name="label"/>.</param>
     /// <param name="workspaceId">The workspace whose session reads the rows; null if none is read.</param>
-    public BackgroundRead Start(string label, long? total, string? title = null, Guid? workspaceId = null)
+    /// <param name="resetSession">Gives up the session that reads if it is not the workspace's (<see cref="BackgroundRead.ResetSession"/>).</param>
+    public BackgroundRead Start(string label, long? total, string? title = null, Guid? workspaceId = null, Action? resetSession = null)
     {
-        var export = new BackgroundRead(label, total, title ?? TextFormat.Format(ShellText.Status_ExportTitle, label), workspaceId, _time,
+        var export = new BackgroundRead(label, total, title ?? TextFormat.Format(ShellText.Status_ExportTitle, label), workspaceId, resetSession, _time,
             () => Changed?.Invoke());
         _running.Add(export);
         Changed?.Invoke();

@@ -58,6 +58,10 @@ public sealed class TimeTravelTests : IAsyncDisposable
 
         Assert.Equal([4000L], _app.AsOfReads);
         Assert.True(scope.Active.Reads.HasSession); // never the workspace's session
+
+        TabData.ResetOf(tab, scope.Active)!(); // a read there that hangs gives up this session, not the workspace's (review WP-101, 4)
+        Assert.False(scope.Active.Reads.HasSession);
+        Assert.Null(TabData.ResetOf(source, scope.Active));
     }
 
     [Fact]

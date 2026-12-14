@@ -16,11 +16,19 @@ public sealed class ExportStatusTests : ComponentTest
     private IRenderedComponent<ExportStatus> RenderStatus() =>
         Render<ExportStatus>(p => p.AddCascadingValue(App.Shell).Add(s => s.Lifecycle, App.Lifecycle));
 
-    [Fact]
-    public async Task A_cancel_the_session_does_not_answer_offers_to_disconnect_the_workspace_s_session()
+    /// <summary>
+    /// A read of a time travel or watched tab reads on another session than the workspace's (review WP-101, 4): disconnecting
+    /// the workspace's would have cost its transaction and left the hang. That session goes without a question.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cancel_the_session_does_not_answer_offers_to_disconnect_the_session_it_reads_on(bool ownSession)
     {
         var workspaceId = Guid.NewGuid();
-        var read = await InvokeOnRenderer(() => App.Shell.BackgroundReads.Start("Kunden.xlsx", null, workspaceId: workspaceId));
+        var resets = 0;
+        var read = await InvokeOnRenderer(() => App.Shell.BackgroundReads.Start("Kunden.xlsx", null, workspaceId: workspaceId,
+            resetSession: ownSession ? () => resets++ : null));
         var status = RenderStatus();
 
         await status.Find("button").ClickAsync(new());
@@ -30,10 +38,12 @@ public sealed class ExportStatusTests : ComponentTest
         Assert.Empty(status.FindAll("button"));
 
         App.Time.Advance(SessionWaits.CancelGrace);
-        status.WaitForAssertion(() => Assert.Equal(SqlEditorText.Run_DisconnectSessionAsk, status.Find("button.danger").TextContent));
+        status.WaitForAssertion(() => Assert.Equal(
+            ownSession ? SqlEditorText.Run_DisconnectSession : SqlEditorText.Run_DisconnectSessionAsk, status.Find("button.danger").TextContent));
         await status.Find("button.danger").ClickAsync(new());
 
-        Assert.Equal(workspaceId, App.Lifecycle.ConfirmReset);
+        Assert.Equal(ownSession ? null : workspaceId, App.Lifecycle.ConfirmReset);
+        Assert.Equal(ownSession ? 1 : 0, resets);
     }
 
     [Fact]
