@@ -5,6 +5,7 @@
 @using FerretSharp.Core.ClrModel
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@inject ShortcutService Shortcuts
 
 <div class="valpick">
     <button type="button" class="field value valpick-field @(Selected.Count == 0 ? "valpick-unset" : "")" title="@Summary" @ref="_button"
@@ -189,7 +190,9 @@
                 _highlight = Math.Max(_highlight - 1, 0);
                 _scrollToHighlight = true;
                 break;
-            case "Enter" when _items.Count > 0:
+            // Not the key of "apply filters" (Ctrl+Enter): it reaches the list in the detail pane's bar, which applies it –
+            // taken as a pick it first toggled the highlighted value of "in" off again (second code review pass).
+            case "Enter" when _items.Count > 0 && !Shortcuts.Is(ShortcutAction.ApplyFilters, e):
                 // "in" stays open to pick more; Esc closes.
                 await PickAsync(_items[Math.Min(_highlight, _items.Count - 1)]);
                 break;
