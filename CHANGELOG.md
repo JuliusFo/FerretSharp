@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - Connecting that ended without an answer of the database although nobody cancelled it showed the connection as disconnected, without a word. It now fails with a message that names the network (VPN) as a likely cause.
 - The numbers of a sort by several columns in the headers were wrong: after Shift+click the first column lost its 1 and the column joining it showed another number. They now follow the order the grid sorts by.
+- In the connection dialog *Manage environments…* sits flush under the environment choice with a little space, small and muted, and the shortcut starts where every other field starts instead of at the right edge.
 
 ### Internal
 - The Linux test run reads its file list through the repository mount instead of mounting the file on its own: on a PC whose Docker Desktop checks each bind mount, it asked for file sharing of that file on every run.
