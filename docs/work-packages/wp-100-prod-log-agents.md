@@ -32,5 +32,14 @@ Branch `wp/100-prod-log-agents`. Offene Punkte aus den Reviews der beiden zuletz
 - Hilfe zu Agenten (Englisch/Deutsch), `docs/features.md`, `.claude/rules/mcp.md`, Roadmap, Backlog, `CHANGELOG.md`.
 - Tests: `FerretMcpServerTests` (Gegenstand mit Zahl und Kommentar für `run_select` und `explain_plan`, Antwort ohne HTML-Escapes), `SqlRunEndTests`, `StatementRunnerTests.A_plsql_block_runs_in_the_transaction_with_its_output_and_is_undone_but_not_redone` erweitert (Redo über `RequestRedo` und `RedoStatementAsync` abgelehnt; Gegenprobe: Prüfung in `RedoStatementAsync` entfernt – der Test scheitert).
 
+## E2E (2026-12-14)
+Testinstanz mit eigenem Container (`ferret-wp100`), Klicks per `SendInput` (`Test-InjectedInput.ps1` grün), Agent als kleiner Python-Client über `FerretSharp.exe --mcp --data-dir=…`.
+- `run_select` mit `'Müller <A+B> & O''Brien'`, `4711` und Kommentar: Die Antwort trägt Umlaut, `<`, `+`, `&` und `'` ungeescaped. Das Dock „Agenten“ zeigt `SELECT '***' AS t, *** AS n FROM DUAL WHERE *** = *** /* *** */`, `explain_plan` ebenso ohne Zahlen.
+- SQL-Editor, Skript UPDATE + SELECT: Ergebnis wie bisher, der offene Tab ADRESSE zeigt danach den neuen Wert.
+- ↶ und ↷ eines Statements: Die Rückfrage „Statement erneut ausführen“ kommt wie bisher, danach ist der Wert zurück.
+- PL/SQL-Block ausgeführt und zurückgenommen: ↷ gesperrt mit „Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.“
+- Nicht im E2E: der Weg nach einer unerwarteten Ausnahme im Skriptlauf und der Klick beim Neuzeichnen (beides lässt sich von außen nicht auslösen) – nur in den Unit-Tests (`SqlRunEndTests`, `StatementRunnerTests`).
+- Gesehen am Rand (vorher schon so): Eine `settings.json` ohne die erwartete Struktur meldet im Log „ist leer“, obwohl sie Inhalt hat.
+
 ## Offen
 - Nichts aus dem Paket. `run_script` auf Prod bleibt, wie der Nutzer am 2026-12-04 entschieden hat (Backlog).

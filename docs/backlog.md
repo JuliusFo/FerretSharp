@@ -14,6 +14,8 @@ Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen
 - Abgebrochenes Laden eines Blocks (E2E R12, vorher schon so in der Tabelle, jetzt auch im Ergebnis): Nach *Abbrechen* lädt erneutes Scrollen an dieselbe Stelle den Block nicht neu – AG Grid merkt ihn sich nach `failCallback` als fehlgeschlagen, erst F5 liest wieder. Offen, ob der Block beim nächsten Scrollen still neu laden soll.
 - Fokus nach dem Zeilenvergleich (E2E R12, vorher schon so): Esc oder ✕ schließt `RowCompareDialog`, der Fokus landet aber nicht wieder im Grid (Tabelle und Ergebnis setzen nur den Vergleich zurück); das Formular gibt ihn zurück (`GridFormActions.CloseAsync`).
 
+- Einstellungen › Agenten, „Statements der App für Agenten“ (E2E WP-100, vorher schon so): Die Beschreibung sagt „jeden Text ohne seine Text-Literale“, maskiert werden aber auch Kommentare und – blendet die Verbindung der Aufnahme Spalten aus – Zahlen (Hilfe `Agents_AppStatements` sagt es richtig). Text in Englisch und Deutsch angleichen.
+- `settings.json` ohne die erwartete Struktur (E2E WP-100, von Hand geschrieben, vorher schon so): Das Log meldet „… ist leer“, obwohl die Datei Inhalt hat; die Datei wird richtig als `.bad-…` beiseitegelegt. Meldung ggf. „nicht lesbar“.
 - `run_script` auf Prod (Review WP-99 M3): führt Skripte aus allen Ordnern aus (persönlich, allgemein, Gruppe); eine Funktion mit autonomer Transaktion in einem geteilten Skript könnte schreiben. Mittelweg: auf Prod nur der persönliche Ordner. Nutzer 2026-12-04: „Passt erstmal so, eventuell ändern wir das später.“
 
 
