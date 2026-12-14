@@ -54,8 +54,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   network gives up: the explorer's own session gives up a dictionary read that takes over a minute and reads once more on
   a new session. Where a session holds your work (a statement, writing, commit, an export or another read in the
   background), *Disconnect session …* comes up a few seconds after *Cancel* went unanswered, and the question says what
-  is lost – the same words everywhere; a hanging rollback is disconnected without a question, a hanging commit says that
-  nobody knows whether it arrived.
+  is lost – the same words everywhere; a hanging rollback is disconnected without a question and discards what it would
+  have, a hanging commit says that nobody knows whether it arrived. A read of a time travel or watched tab disconnects only
+  the session it reads on – your workspace's transaction stays.
 - Explorer with letter index and search; tables, views, materialized views and objects reachable through synonyms –
   views on request in a section of their own. **Right-click an object** (or the head of its tab) to open it in a view,
   as `SELECT *` in the SQL editor, as its DbSet in the LINQ console, in the designer or on another connection, and to

@@ -3,8 +3,9 @@ namespace FerretSharp.Core.Connections;
 /// <summary>
 /// How long the app waits on a session before it gives the session up or offers to (WP-101). Over a VPN that went silent no
 /// cancel and no command timeout ends a call: ODP.NET's break goes over the same connection and is swallowed there, and the
-/// session's gate lets its caller go only when the session closes (<c>SessionGate</c>). The waits only decide when giving up
-/// the session is done or offered – they never end a call by themselves. Values: proposal (not confirmed), fixed on purpose
+/// session's gate lets its caller go only when the session closes (<c>SessionGate</c>). The waits decide when giving up the
+/// session is done or offered; only <see cref="ExplorerCallLimit"/> ends a call by itself – the explorer session holds
+/// nothing to lose. Values: proposal (not confirmed), fixed on purpose
 /// (no setting – too short a wait costs only a button the user need not press).
 /// </summary>
 public static class SessionWaits

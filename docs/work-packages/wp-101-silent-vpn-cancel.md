@@ -34,11 +34,11 @@ Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbin
 
 **Vorschlag (nicht bestätigt), so gebaut:**
 - Zeiten fest in `SessionWaits` (Core): `CancelGrace` 5 s, `StuckAfter` 5 s, `ExplorerCallLimit` 60 s. `RunProgress` und `WorkspaceEditing` nehmen sie von dort.
-- `ExplorerSession` (Core) statt der nackten Explorer-Session in `ActiveConnection`: Grenze je Dictionary-Aufruf, Abbruch, nach `CancelGrace` ohne Antwort aufgeben und einmal auf einer neuen Session (`OwnSession.OpenAsync`) wiederholen; Aufrufe, die hinter dem hängenden warteten, laufen ebenfalls auf der neuen. Hängt auch die zweite oder öffnet keine, „Verbindung verloren“ (Banner wie bisher). Quelltextsuche, Snapshot und Explain ohne Grenze, aber mit Ersatz nach unbeantwortetem Abbruch. Im Log steht jedes Aufgeben (`ConnectActivityLog`).
+- `ExplorerSession` (Core) statt der nackten Explorer-Session in `ActiveConnection`: Grenze je Dictionary-Aufruf, Abbruch, nach `CancelGrace` ohne Antwort aufgeben und einmal auf einer neuen Session (`OwnSession.OpenAsync`) wiederholen; Aufrufe, die hinter dem hängenden warteten, laufen ebenfalls auf der neuen. Hängt auch die zweite, „die Datenbank hat nicht geantwortet“; öffnet keine (Netzfehler, Grenzen abgelaufen), „Verbindung verloren“ (Banner wie bisher). Nachträge aus dem Review siehe unten. Quelltextsuche, Snapshot und Explain ohne Grenze, aber mit Ersatz nach unbeantwortetem Abbruch. Im Log steht jedes Aufgeben (`ConnectActivityLog`).
 - `ActiveConnection.ConnectAsync`: eine `OperationCanceledException`, die niemand ausgelöst hat, wird `Failed` mit `ConnectEndedUnasked` statt `Disconnected`.
 - `BackgroundRead.Cancel` merkt sich den Zeitpunkt (thread-sicher, auch vom Timer der Grenze); `BackgroundReads.StuckIn` sagt, wann ein abgebrochenes Lesen einer Workspace-Session als hängend gilt. `ExportStatus` zeigt dann „Session trennen …“ (mit Rückfrage über `WorkspaceLifecycle.RequestResetSession`), sonst „Wird abgebrochen …“. Die Grenze des Agenten-Vorschlags läuft über `RunInBackgroundAsync(…, stopAt:)` und bricht wie der Knopf ab.
-- Zeitreise: Hängt das Zurücksetzen (`Restoring` und `Cancelling`), gibt „Session trennen …“ in der Ansicht die Lese-Session auf und fragt dann für die Workspace-Session (`RequestResetRestore`).
-- `SessionLoss` (UI State): ein Text für den Verlust, aus `RunProgress.LossText` herausgezogen, auch im Dialog „Session trennen?“ (statt des festen Textes über Schreiben und Commit); ohne Änderungen „es geht nichts verloren“. `WriteRun.Ending` merkt sich Commit oder Rollback: Ein Commit ergänzt den Hinweis (`ResetMeetsCommit`), ein Rollback allein wird ohne Rückfrage getrennt (`OnlyRollingBack`).
+- Zeitreise: Hängt das Zurücksetzen (`Restoring` und `Cancelling`), gibt „Session trennen …“ in der Ansicht die Lese-Session auf und fragt erst nach `CancelGrace` ohne Ende für die Workspace-Session (`RequestResetRestore`, Review 9).
+- `SessionLoss` (UI State): ein Text für den Verlust, aus `RunProgress.LossText` herausgezogen, auch im Dialog „Session trennen?“ (statt des festen Textes über Schreiben und Commit); ohne Änderungen „es geht nichts verloren“. `WriteRun.Ending` merkt sich Commit oder Rollback: Ein Commit ergänzt den Hinweis (`ResetMeetsCommit`), ein Rollback allein wird ohne Rückfrage getrennt (`OnlyRollingBack`), und ein „Rollback“ verwirft danach alles (`RollingBackAll`, Review 5).
 
 ## Tests
 - Core: `ExplorerSessionTests` (Grenze und Ersatz, auch zweimal hängend; unbeantworteter Abbruch des Aufrufers; wartender zweiter Aufruf; beantworteter Abbruch behält die Session; neue Session öffnet nicht → verloren), `ActiveConnectionTests.A_cancel_nobody_asked_for_fails_the_connect_with_a_message`.
@@ -55,3 +55,19 @@ Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbin
 ## Offen
 - Ob 60 s für Dictionary-Aufrufe über das VPN passen (Vorschlag; `all_tab_cols` braucht dort ohne Störung einige Sekunden).
 - Ob ein hängender Commit ankam, prüft die App nicht selbst.
+
+## Nachtrag: Code-Review (2026-12-14)
+Unabhängiger Reviewer-Agent über afbbe6a1..106bd8b4, zwölf Befunde, alle nachgeprüft. Entscheidung des Nutzers: „Alle, wie vorgeschlagen“ – also auch die beiden Vorschläge zu den Fragen (hängendes Rollback: ohne Rückfrage trennen, danach alles verwerfen; beim Verbinden keine Grenze).
+1. S – Trennen und Neu verbinden warteten hinter einem Neuöffnen der Explorer-Session über das stille VPN (bis 43 s je wartendem Aufruf): behoben, eigenes Lebensdauer-Token, `DisposeAsync` nimmt die Sperre nicht mehr (`ExplorerSessionTests.Closing_returns_at_once_…`).
+2. M – Ein Aufruf beim Trennen endete mit `ObjectDisposedException` statt Abbruch: behoben (derselbe Test, beide Fälle).
+3. M – Keep-alive pingte nichts, solange die Explorer-Session aufgegeben war: behoben, die übrigen Sessions werden gepingt (`ConnectionKeepAliveTests.With_the_explorer_session_given_up_…`).
+4. M – „Session trennen …“ in der Statusleiste traf bei Zeitreise- und beobachteten Tabs die Workspace-Session: behoben, `BackgroundRead.ResetSession` aus `TabData.ResetOf`, ohne Rückfrage (`ExportStatusTests`, `TimeTravelTests`, `WatchedTabTests`). Deckt den Punkt „vorher schon da“ (abgebrochenes Lesen auf der Lese-Session ohne Ausweg) mit ab.
+5. M – Ein hängendes „Rollback“ machte nach dem Trennen die Grid-Änderungen wieder ausstehend: behoben, die App verwirft danach alles und sagt es (`TransactionEnding.RollbackBeforeDdl` trennt den Rollback vor DDL ab; `WorkspaceEditingTests.Giving_up_a_hanging_rollback_…`).
+6. M – Aufrufe, die kurz nach dem hängenden begannen, meldeten „zu lange“ statt auf der neuen Session zu laufen: behoben, sie warten bis `CancelGrace` auf das Aufgeben (`ExplorerSessionTests.A_call_started_shortly_after_…`).
+7. M – Jeder Fehler beim Neuöffnen galt als Verbindungsverlust: behoben, nur Netzfehler und abgelaufene Versuche (Theory mit ORA-12170/02391/01017).
+8. M – Eine abgelehnte Anmeldung wurde bei jedem Explorer-Aufruf wiederholt: behoben, gemerkt bis zum nächsten Verbinden (`ExplorerRefused`).
+9. M (Verdacht, nachgestellt) – Zurücksetzen aus der Zeitreise fragte sofort nach der Workspace-Session: behoben, erst Lese-Session, Rückfrage nur nach der Frist (`TimeTravelTests.A_hanging_restore_…`).
+10. K – Die 60-s-Grenze galt beim Verbinden: behoben, `ExplorerSession.Limited` erst nach dem Verbinden (`ActiveConnectionTests.Connecting_waits_for_a_slow_dictionary_…`).
+11. K – Doku widersprach dem Code (zweite hängende Session, `SessionWaits`, Thread von `GivenUp`): korrigiert.
+12. K (Verdacht, nachgestellt) – Ein Timeout beim Öffnen ging mit Treibertext an den Agenten: behoben, `MessageFor` nennt dann nur „nicht erreicht“ (`FerretMcpServerTests`).
+Gegenprobe je Fix: zurückgenommen, scheiterte der zugehörige Test.

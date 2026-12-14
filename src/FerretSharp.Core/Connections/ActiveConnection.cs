@@ -71,7 +71,7 @@ public sealed class ActiveConnection(
     public event Action<SessionOpenOutcome>? SessionOpenEnded;
 
     /// <summary>
-    /// Raised on the thread pool when the explorer session was given up (WP-101): a call did not answer its cancel. True if
+    /// Raised on the caller's thread (also the UI thread) when the explorer session was given up (WP-101): a call did not answer its cancel. True if
     /// its limit cancelled it, false if its caller did. The next call opens a new session.
     /// </summary>
     public event Action<bool>? ExplorerGivenUp;
