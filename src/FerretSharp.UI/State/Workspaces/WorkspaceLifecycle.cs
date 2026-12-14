@@ -305,13 +305,20 @@ public sealed partial class WorkspaceLifecycle(
 
     /// <summary>
     /// Redo of the next write taken back (WP-30): a grid write is written again at once (the usual lock and conflict
-    /// check protect it); a statement only after the user confirmed.
+    /// check protect it); a statement only after the user confirmed. What blocks a redo (a PL/SQL block, WP-94) is said at
+    /// once instead of asking (WP-100: the buttons check it only when they are drawn).
     /// </summary>
     public Task RequestRedo(WorkspaceTabs workspace, WriteAction action)
     {
         if (action.Kind == WriteActionKind.Grid)
         {
             return editing.RedoGridAsync(workspace, action.Id);
+        }
+
+        if (editing.RedoBlocker(workspace) is { } blocker)
+        {
+            shell.Notify(blocker);
+            return Task.CompletedTask;
         }
 
         ConfirmRedo = (workspace, action);

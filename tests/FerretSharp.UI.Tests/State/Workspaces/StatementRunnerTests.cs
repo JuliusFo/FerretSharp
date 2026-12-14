@@ -142,6 +142,14 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.True(await _app.Editing.UndoLastAsync(workspace));
         Assert.Equal(WriteFate.Undone, WorkspaceEditing.FateOf(scope.Workspaces, workspace.WorkspaceId, written.Id, outcome.Transaction));
         Assert.Equal("Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.", _app.Editing.RedoBlocker(workspace));
+
+        // WP-100: the buttons check this only when drawn – a click as they redraw is refused with the same notice, not asked
+        // about, and a confirmation that reaches the redo anyway runs nothing.
+        await _app.Lifecycle.RequestRedo(workspace, written);
+        Assert.Null(_app.Lifecycle.ConfirmRedo);
+        Assert.Null(await _app.Editing.RedoStatementAsync(workspace, written.Id));
+        Assert.Equal("Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.", _app.Shell.Notice?.Text);
+        Assert.Equal(WriteFate.Undone, WorkspaceEditing.FateOf(scope.Workspaces, workspace.WorkspaceId, written.Id, outcome.Transaction));
     }
 
     /// <summary>
