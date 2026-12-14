@@ -46,21 +46,23 @@ else
     var problems = inputProblems.Concat(plan.Problems).ToList();
     var warnings = plan.Warnings.Concat(usageNotes).Concat(auditWarning is null ? [] : [auditWarning]).ToList();
     IReadOnlyList<DdlStep> steps = counting ? [] : plan.Steps;
+    // "Without owner" beside "Save …" leaves the table's schema out of the script shown, copied and saved (small-designer-script-without-owner);
+    // the panel cascades it to the script tab's DdlDraftMessages. An owner left unquoted (audit trigger) is a warning of the
+    // head, in view on every tab like the switch (review R1).
+    var owner = NewTab?.Table.Owner ?? Details.Table.Owner;
+    warnings = [.. DdlDraftMessages.WithOwnerWarning(warnings, steps, owner, Settings.Current, _withoutOwner)];
     var suggestions = PropertyLines(designer);
     // WP-41: what the draft comes to in the C# project, for a mapped table.
     var codeChange = CodeChangeOf(designer, draft);
     // The C# tab goes with the last change for the project; the view falls back to the columns.
     var shown = designer.Section == DesignerSection.CSharp && codeChange is null ? DesignerSection.Columns : designer.Section;
-    // "Without owner" beside "Save …" leaves the table's schema out of the script shown, copied and saved (small-designer-script-without-owner);
-    // the panel cascades it to the script tab's DdlDraftMessages.
-    var owner = NewTab?.Table.Owner ?? Details.Table.Owner;
     <section class="designer">
         <WorkspaceLockedBanner WorkspaceId="WorkspaceId" />
         @if (Tab?.Changes is { PendingCount: > 0 } or { FlushedCount: > 0 })
         {
             <p class="designer-note">@Icons.Warning @SchemaViewText.Designer_TabHasChanges</p>
         }
-        <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="steps" Problems="problems" Warnings="warnings" ConfirmNotes="usageNotes" Owner="@owner"
+        <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="steps" Problems="problems" Warnings="warnings" ConfirmNotes="usageNotes" Owner="@owner" OwnerSwitched="StateHasChanged"
                        FileName="@($"{DateTime.Now:yyyy-MM-dd}_{(NewTab?.Table.Name ?? Details.Table.Name)}.sql")" OnRan="OnRanAsync" OnFailed="OnFailedAsync" Ended="OnEnded" Earlier="_failure" OnClose="CloseAsync">
             <Head>
                 <strong class="designer-title">@SchemaViewText.Designer_Heading</strong>
@@ -137,6 +139,9 @@ else
 
 @code {
     private TableDesignerDraft? _designer;
+
+    /// <summary>The script without owner, kept per script: whether its owner stays unquoted is a warning of the head (review R1).</summary>
+    private readonly ScriptWithoutOwner _withoutOwner = new();
 
     private static string IndexLabel(NewIndex index) =>
         index.ForeignKey is { } foreignKey ? TextFormat.Format(SchemaViewText.Tablespace_IndexForForeignKey, index.Name, foreignKey) : index.Name;

@@ -35,7 +35,7 @@
 else
 {
     <div class="ddl-draft">
-        <DdlDraftMessages Steps="Steps" Problems="Problems" Warnings="Warnings" />
+        <DdlDraftMessages Steps="Steps" Problems="Problems" Warnings="@DdlDraftMessages.WithOwnerWarning(Warnings, Steps, Owner, Settings.Current, _withoutOwner)" />
         @RunState()
         <WorkspaceLockedBanner WorkspaceId="WorkspaceId" />
 
@@ -164,6 +164,16 @@ else
     /// </summary>
     [Parameter]
     public string? Owner { get; set; }
+
+    /// <summary>
+    /// "Without owner" was switched: a caller whose head counts warnings renders again, as the owner left unquoted in the script
+    /// is one (review R1; the designer). The panel and its Body render again by themselves.
+    /// </summary>
+    [Parameter]
+    public EventCallback OwnerSwitched { get; set; }
+
+    /// <summary>Whether the owner stays unquoted in the script without it, for the panel's own messages (without Head).</summary>
+    private readonly ScriptWithoutOwner _withoutOwner = new();
 
     /// <summary>What "Save …" writes; null: the steps as a script. The schema comparison saves its whole proposal (header, hints).</summary>
     [Parameter]
@@ -314,10 +324,11 @@ else
     private void OpenInSqlEditor() => Shell.OpenSql(Script);
 
     /// <summary>The setting of the DDL view's switch (<see cref="AppSettings.DdlWithoutOwner"/>); the panel and its Body render again.</summary>
-    private Task ToggleOwnerAsync()
+    private async Task ToggleOwnerAsync()
     {
         var without = !Settings.Current.DdlWithoutOwner;
-        return Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(s => s with { DdlWithoutOwner = without }, CancellationToken.None));
+        await Shell.TrySaveSettingsAsync(() => Settings.UpdateAsync(s => s with { DdlWithoutOwner = without }, CancellationToken.None));
+        await OwnerSwitched.InvokeAsync();
     }
 
     private async Task SaveAsync()

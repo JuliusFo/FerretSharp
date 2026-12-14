@@ -9,8 +9,8 @@ namespace FerretSharp.UI.Tests.Components.Ddl;
 
 /// <summary>
 /// "Without owner" beside the table designer's "Save …" (small-designer-script-without-owner): it takes the table's schema out
-/// of what is shown, copied and saved – never out of what opens in the SQL editor, which runs on this connection – and says
-/// when the script still names it without quotes (an audit trigger from its template).
+/// of what is shown, copied and saved – never out of what opens in the SQL editor, which runs on this connection. That the
+/// script still names it without quotes is the designer's warning (<see cref="TableDesignerTests"/>).
 /// </summary>
 public sealed class DdlDraftPanelTests : ComponentTest
 {
@@ -20,8 +20,6 @@ public sealed class DdlDraftPanelTests : ComponentTest
 
     private static readonly DdlStep AddColumn = new("KUNDEN", DdlStepKind.AddColumn, """ALTER TABLE "APP"."KUNDEN" ADD ("NOTIZ" VARCHAR2(200 BYTE))""");
 
-    private static readonly DdlStep AuditTrigger = new("KUNDEN_AUDIT", DdlStepKind.PlSqlObject,
-        "CREATE OR REPLACE TRIGGER APP.KUNDEN_AUDIT AFTER INSERT ON APP.KUNDEN FOR EACH ROW\nBEGIN\n  NULL;\nEND;");
 
     // As the table designer lays the panel out: the head with the actions, the script in the Body's DdlDraftMessages, which
     // get the owner only through the panel's cascade.
@@ -70,17 +68,5 @@ public sealed class DdlDraftPanelTests : ComponentTest
 
         await ClickAsync(panel, "Im SQL-Editor öffnen");
         Assert.Equal("""ALTER TABLE "APP"."KUNDEN" ADD ("NOTIZ" VARCHAR2(200 BYTE));""", Assert.IsType<SqlTab>(App.Shell.ActiveTab).Text);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_owner_left_unquoted_is_pointed_out_only_without_owner(bool without)
-    {
-        await App.Settings.UpdateAsync(s => s with { DdlWithoutOwner = without }, Ct);
-
-        var panel = await RenderAsync(AddColumn, AuditTrigger);
-
-        Assert.Equal(without ? 1 : 0, panel.FindAll(".ddl-owner-remains").Count);
     }
 }

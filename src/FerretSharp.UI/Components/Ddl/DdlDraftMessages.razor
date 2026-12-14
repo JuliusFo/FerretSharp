@@ -1,7 +1,7 @@
 @* What a DDL draft comes to: its problems, its warnings and the script (copy icon of SqlCode) – below the index draft
    (DdlDraftPanel) and in the table designer's script tab alike. Within a DdlDraftPanel with an Owner, the script follows its
-   switch "Without owner" (DdlOwner, the setting of the DDL view; small-designer-script-without-owner) and says when the owner
-   still stands unquoted in it. *@
+   switch "Without owner" (DdlOwner, the setting of the DDL view; small-designer-script-without-owner). That the owner still
+   stands unquoted in it is one of the Warnings, given by whoever owns the head (DdlDraftPanel, TableDesigner). *@
 @using FerretSharp.Core.Ddl
 @inject AppSettingsService Settings
 
@@ -21,12 +21,7 @@
 @ChildContent
 @if (Steps.Count > 0)
 {
-    var omitted = Omitted(Owner, Settings.Current);
-    var (script, remains) = Shown(DdlScript.Render(Steps), omitted);
-    @if (remains)
-    {
-        <p class="hint small ddl-owner-remains">@Icons.Warning @TextFormat.Format(SchemaViewText.Ddl_OwnerRemains, omitted + ".")</p>
-    }
+    var (script, _) = _shown.Of(DdlScript.Render(Steps), Omitted(Owner, Settings.Current));
     <SqlCode Sql="@script" Class="ddl-script" />
 }
 else if (Problems.Count == 0 && Empty is not null)
@@ -66,18 +61,21 @@ else if (Problems.Count == 0 && Empty is not null)
     internal static string ScriptOf(IReadOnlyList<DdlStep> steps, string? omitted) =>
         omitted is null ? DdlScript.Render(steps) : DdlOwner.Omit(DdlScript.Render(steps), omitted);
 
-    // The designer renders with every render of its tab and plans anew each time, so the steps are new lists: the script is
-    // kept by its text and the owner left out – tokenizing it twice per render is what the DDL view avoids too (review).
-    private (string Rendered, string? Omitted, string Script, bool Remains) _shown = ("", null, "", false);
+    /// <summary>
+    /// The warning that the script without <paramref name="owner"/> still names it unquoted, for the Warnings of a draft and the
+    /// count in the designer's head (review R1).
+    /// </summary>
+    internal static string OwnerRemainsWarning(string owner) => TextFormat.Format(SchemaViewText.Ddl_OwnerRemains, owner + ".");
 
-    private (string Script, bool Remains) Shown(string rendered, string? omitted)
-    {
-        if (!string.Equals(_shown.Rendered, rendered, StringComparison.Ordinal) || !string.Equals(_shown.Omitted, omitted, StringComparison.Ordinal))
-        {
-            var script = omitted is null ? rendered : DdlOwner.Omit(rendered, omitted);
-            _shown = (rendered, omitted, script, omitted is not null && DdlOwner.RemainsUnquoted(script, omitted));
-        }
+    /// <summary>
+    /// The warnings of a draft with "Without owner": <paramref name="warnings"/>, and the owner left unquoted in the script if it
+    /// is (<see cref="ScriptWithoutOwner"/>, kept per script by the caller's <paramref name="shown"/>).
+    /// </summary>
+    internal static IReadOnlyList<string> WithOwnerWarning(IReadOnlyList<string> warnings, IReadOnlyList<DdlStep> steps, string? owner,
+        AppSettings settings, ScriptWithoutOwner shown) =>
+        steps.Count > 0 && Omitted(owner, settings) is { } omitted && shown.Of(DdlScript.Render(steps), omitted).Remains
+            ? [.. warnings, OwnerRemainsWarning(omitted)]
+            : warnings;
 
-        return (_shown.Script, _shown.Remains);
-    }
+    private readonly ScriptWithoutOwner _shown = new();
 }
