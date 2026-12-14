@@ -2605,6 +2605,12 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .detail-head .detail-filter-toggle.active { color: var(--accent); font-weight: 600; }
 .detail-head .detail-filter-toggle .chev svg { width: 13px; height: 13px; }
 .detail-pane > .filterbar { padding: 6px 12px; gap: 8px; }
+/* The open bar never squeezes the pane's grid away (code review of small-detail-pane-filters): the pane grows with its
+   content (min-height: min-content, which also beats max-height; auto would stop at the set height) and its grid keeps a few rows. The bar does not
+   scroll – a scroll container would cut off its popovers –, and they open upwards: below the pane is the window's edge. */
+.detail-pane:has(> .filterbar) { min-height: min-content; }
+.detail-pane:has(> .filterbar) > .detail-body { min-height: 120px; }
+.detail-pane > .filterbar .colpick-pop, .detail-pane > .filterbar .valpick-pop { top: auto; bottom: calc(100% + 6px); }
 .detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .detail-body > .grid-host { flex: 1; }
 .detail-hint { padding: 14px 16px; color: var(--muted); font-size: 13px; }
