@@ -56,7 +56,7 @@ public static class DdlOwner
     {
         ArgumentNullException.ThrowIfNull(ddl);
         ArgumentException.ThrowIfNullOrEmpty(owner);
-        var tokens = SqlTokenizer.Tokenize(ddl).Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
+        var tokens = SqlTokenizer.Significant(ddl);
         for (var i = 0; i + 1 < tokens.Count; i++)
         {
             if (tokens[i].Kind == SqlTokenKind.Word && string.Equals(tokens[i].Value.ToUpperInvariant(), owner, StringComparison.Ordinal)
