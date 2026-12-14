@@ -1,9 +1,10 @@
 // What a column header shows of the grid's order and what Alt+click changes (feat/sort-direction): computed from AG Grid's
 // column state alone ([{ colId, sort, sortIndex }]), so node tests it without a grid (tests/js/gridSort.test.mjs, ADR 0031).
 
-/** The sorted columns of a column state, in sort order. */
+/** The sorted columns of a column state, in sort order; one without a sort index yet (just joining) goes last. */
 export function sortedOf(state) {
-  return state.filter(c => c.sort).sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0));
+  const at = c => c.sortIndex ?? Infinity;
+  return state.filter(c => c.sort).sort((a, b) => at(a) === at(b) ? 0 : at(a) - at(b));
 }
 
 /**

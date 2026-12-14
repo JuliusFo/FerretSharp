@@ -29,8 +29,10 @@ test('the place follows the sort indexes, not the column order, and a missing in
   ];
   assert.deepEqual(['c0', 'c1', 'c2'].map(c => sortBadgeOf(shuffled, c)), ['↑3', '↓1', '↑2']);
   for (const missing of [null, undefined]) {
-    const joining = [{ colId: 'c0', sort: 'asc', sortIndex: 0 }, { colId: 'c1', sort: 'desc', sortIndex: missing }];
-    assert.deepEqual(['c0', 'c1'].map(c => sortBadgeOf(joining, c)), ['↑1', '↓2']);
+    const right = [{ colId: 'c0', sort: 'asc', sortIndex: 0 }, { colId: 'c1', sort: 'desc', sortIndex: missing }];
+    assert.deepEqual(['c0', 'c1'].map(c => sortBadgeOf(right, c)), ['↑1', '↓2']);
+    const left = [{ colId: 'c0', sort: 'desc', sortIndex: missing }, { colId: 'c1', sort: 'asc', sortIndex: 0 }];
+    assert.deepEqual(['c0', 'c1'].map(c => sortBadgeOf(left, c)), ['↓2', '↑1']);
   }
 });
 
