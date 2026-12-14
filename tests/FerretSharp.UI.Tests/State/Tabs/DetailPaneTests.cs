@@ -260,7 +260,10 @@ public sealed class DetailPaneTests : IAsyncDisposable
         Assert.Null(restored.ToState(_app.Shell.Tabs).Detail);
     }
 
-    /// <summary>Like a link (review WP-113): a pane along the C# model waits for the model instead of being dropped.</summary>
+    /// <summary>
+    /// Like a link (review WP-113): a pane along the C# model waits for the model instead of being dropped – with its own
+    /// filters, which confirming keeps (code review of small-detail-pane-filters).
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -274,6 +277,9 @@ public sealed class DetailPaneTests : IAsyncDisposable
         schema.SetForeignKeys(FkSource.ClrModel, [modelFk]);
         var host = app.Shell.OpenTable(TestApp.Kunden)!;
         app.Shell.OpenLinkedWhereSet(host, AuftragTable, FkNavigation.Incoming(app.KundenDetails, Kunde(1), modelFk));
+        var own = FilterCondition.Of("ID", FilterOperator.Gt, "10");
+        host.Detail!.Tab!.AppliedFilters = [own];
+        host.Detail.Tab.SetFilterRows([own]);
         var tabs = app.Shell.Tabs;
         var saved = new Workspace(Guid.NewGuid(), scope.Id, "Gespeichert") { Tabs = [.. tabs.Select(t => t.ToState(tabs))], ActiveTabIndex = 0 };
 
@@ -282,6 +288,7 @@ public sealed class DetailPaneTests : IAsyncDisposable
         var restored = Assert.IsType<TableTab>(Assert.Single(app.Shell.AllWorkspaces.Single(w => w.WorkspaceId == saved.Id).Tabs));
         var pane = restored.Detail!;
         Assert.False(pane.Tab!.Link!.Confirmed);
+        Assert.Equal([own], pane.Tab.AppliedFilters);
         restored.Focus.Move(Focused(app.KundenDetails, Kunde(2)), this, moved: true);
         Assert.Equal(["1"], pane.Tab.Link.Filters.Single().Values);
         Assert.NotNull(restored.ToState(app.Shell.Tabs).Detail);
@@ -293,6 +300,8 @@ public sealed class DetailPaneTests : IAsyncDisposable
         {
             Assert.True(pane.Tab!.Link!.Confirmed);
             Assert.Equal(["2"], pane.Tab.Link.Filters.Single().Values);
+            Assert.Equal([("ID", "10"), ("KUNDE_ID", "2")], pane.Tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+            Assert.Equal([("ID", "10")], pane.Tab.EditedFilters().Select(f => (f.Column, f.Values[0])));
         }
         else
         {
