@@ -114,6 +114,10 @@ html, body {
   overflow: hidden;
   user-select: none;
 }
+/* The body clips instead (html keeps hidden, so nothing propagates to the viewport): hidden keeps a scroll container that
+   code may scroll – the focus of a field in content running out at the bottom (a detail pane with many filter rows)
+   shifted the whole app up, header and all (code review of small-detail-pane-filters). Clip is no scroll container. */
+body { overflow: clip; }
 
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -2612,10 +2616,9 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .detail-pane:has(> .filterbar) > .detail-body { min-height: 120px; }
 /* The tab's own grid keeps its header and a row as well: it holds the row the pane follows (second code review pass).
    Past that – some eight rows on a laptop – the pane runs out at the bottom; a scrolling bar would need its lists drawn
-   outside it (backlog). What runs out is clipped, not scrollable: overflowing up to <body> (overflow: hidden, still
-   scrollable from code) let the focus of a new row shift the whole app up, header and all (E2E). */
+   outside it (backlog). The body clips what runs out (body rule above); a clip here would cut off the lists opening
+   upwards from the bar's top rows (third review pass). */
 .tab-data:has(> .detail-pane > .filterbar) > .grid-split { min-height: 90px; }
-.tab-data:has(> .detail-pane > .filterbar) { overflow: clip; }
 .detail-pane > .filterbar .colpick-pop, .detail-pane > .filterbar .valpick-pop { top: auto; bottom: calc(100% + 6px); }
 .detail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .detail-body > .grid-host { flex: 1; }
