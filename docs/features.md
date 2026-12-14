@@ -50,6 +50,12 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Connection groups** to rename, merge, order and fold – drag a connection into another group – and a shortcut of your
   own per connection. A connection the VPN dropped can come back by itself (a setting, off by default): only when no
   uncommitted work would be lost, with pauses between the attempts and never after a refused login.
+- **When the VPN goes silent** – nothing arrives any more, and a cancel never gets an answer – nothing waits until the
+  network gives up: the explorer's own session gives up a dictionary read that takes over a minute and reads once more on
+  a new session. Where a session holds your work (a statement, writing, commit, an export or another read in the
+  background), *Disconnect session …* comes up a few seconds after *Cancel* went unanswered, and the question says what
+  is lost – the same words everywhere; a hanging rollback is disconnected without a question, a hanging commit says that
+  nobody knows whether it arrived.
 - Explorer with letter index and search; tables, views, materialized views and objects reachable through synonyms –
   views on request in a section of their own. **Right-click an object** (or the head of its tab) to open it in a view,
   as `SELECT *` in the SQL editor, as its DbSet in the LINQ console, in the designer or on another connection, and to

@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- A silent VPN no longer holds FerretSharp until the network gives up (WP-101). A read of the explorer that takes over a minute and does not answer its cancel gives its session up and runs once more on a new one – the explorer has no transaction to lose. An export or another read in the background on a workspace's session (an agent's proposal, restoring from a time travel) offers *Disconnect session …* a few seconds after *Cancel* went unanswered – in the status bar, for a restore in the time travel tab.
+
+### Changed
+- *Disconnect session?* says what is lost in the same words as the SQL editor's run: how many changes of the open transaction, statements gone, grid changes pending again – or that nothing is lost. With a commit on its way it adds that nobody knows whether it arrived; a hanging rollback is disconnected without a question (it discards the same).
+
+### Fixed
+- Connecting that ended without an answer of the database although nobody cancelled it showed the connection as disconnected, without a word. It now fails with a message that names the network (VPN) as a likely cause.
+
 ## [3.79.0] - 2026-12-14
 
 ### Added
