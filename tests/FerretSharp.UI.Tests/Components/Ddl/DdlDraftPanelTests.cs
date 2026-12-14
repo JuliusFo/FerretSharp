@@ -20,7 +20,6 @@ public sealed class DdlDraftPanelTests : ComponentTest
 
     private static readonly DdlStep AddColumn = new("KUNDEN", DdlStepKind.AddColumn, """ALTER TABLE "APP"."KUNDEN" ADD ("NOTIZ" VARCHAR2(200 BYTE))""");
 
-
     // As the table designer lays the panel out: the head with the actions, the script in the Body's DdlDraftMessages, which
     // get the owner only through the panel's cascade.
     private async Task<IRenderedComponent<DdlDraftPanel>> RenderAsync(params DdlStep[] steps)
