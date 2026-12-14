@@ -48,7 +48,7 @@ public sealed class ActiveConnection(
     private readonly Lock _stepLock = new();
     private readonly List<LoadStep> _steps = [];
     private CancellationTokenSource? _connectCts;
-    private IDatabaseConnection? _connection;
+    private ExplorerSession? _explorer;
     private long _stepTimestamp;
 
     /// <summary>Raised on every status change; may fire on a background thread.</summary>
@@ -66,6 +66,12 @@ public sealed class ActiveConnection(
     /// from a hanging open (2026-10-21, after sleep).
     /// </summary>
     public event Action<SessionOpenOutcome>? SessionOpenEnded;
+
+    /// <summary>
+    /// Raised on the thread pool when the explorer session was given up (WP-101): a call did not answer its cancel. True if
+    /// its limit cancelled it, false if its caller did. The next call opens a new session.
+    /// </summary>
+    public event Action<bool>? ExplorerGivenUp;
 
     /// <summary>While connecting: what is being done right now, since <see cref="StepStartedAt"/>; null otherwise.</summary>
     public string? Step { get; private set; }
@@ -175,7 +181,7 @@ public sealed class ActiveConnection(
             BeginSteps(startedAt, Stopwatch.GetElapsedTime(requested));
             // Connecting from here on, also while the old sessions close (up to 10 s each over a silent VPN).
             Set(ConnectionStatus.Connecting, profile);
-            if (_connection is not null)
+            if (_explorer is not null)
             {
                 StartStep(ConnectionText.Step_ClosingPrevious);
             }
@@ -186,13 +192,17 @@ public sealed class ActiveConnection(
                 ?? throw new DatabaseException(ConnectionText.NoPasswordSaved);
 
             StartStep(ConnectionText.Step_OpeningSession);
-            _connection = await SessionOpening.OpenAsync(
+            var first = await SessionOpening.OpenAsync(
                 (attempt, token) => OpenAsync(attempt, profile, password, token),
                 time ?? TimeProvider.System,
                 attempt => StartStep(TextFormat.Format(ConnectionText.Step_OpeningSessionAgain, attempt, SessionOpening.AttemptLimits.Count)),
                 cts.Token);
             connections.PasswordWorked(profile.Id); // a password entered with "save" is saved only now (A11)
-            var schema = new SchemaCache(_connection.Schema, profile.EffectiveSchema);
+            var clock = time ?? TimeProvider.System;
+            _explorer = new ExplorerSession(
+                first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock);
+            _explorer.GivenUp += byLimit => ExplorerGivenUp?.Invoke(byLimit);
+            var schema = new SchemaCache(_explorer.Schema, profile.EffectiveSchema);
             if (auditTemplates is not null)
             {
                 schema.UseAuditTemplate(() => auditTemplates.For(Profile).Template); // the profile as it is now: edited, it applies at once
@@ -206,15 +216,24 @@ public sealed class ActiveConnection(
             WatchReads.Attach(profile);
 
             Schema = schema;
-            ServerVersion = _connection.ServerVersion;
+            ServerVersion = first.ServerVersion;
             FinishSteps();
             Set(ConnectionStatus.Connected, Saved(profile));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
             FinishSteps();
             await CloseAsync();
             Set(ConnectionStatus.Disconnected, null);
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            // Nobody cancelled (WP-101): the driver or a session given up ended the connect – a failure to show, not a quiet
+            // "disconnected" (review of fix-session-open-retry).
+            FinishSteps();
+            await CloseAsync();
+            Set(ConnectionStatus.Failed, Saved(profile), new ConnectionError(ConnectionText.ConnectEndedUnasked, null));
             return;
         }
         catch (DatabaseException ex)
@@ -339,7 +358,7 @@ public sealed class ActiveConnection(
 
         try
         {
-            explorer = IsConnected ? _connection : null;
+            explorer = IsConnected ? _explorer?.Current : null;
         }
         finally
         {
@@ -406,10 +425,10 @@ public sealed class ActiveConnection(
         await workspaces.DetachAsync();
         Schema = null;
         ServerVersion = null;
-        if (_connection is not null)
+        if (_explorer is not null)
         {
-            await _connection.DisposeAsync();
-            _connection = null;
+            await _explorer.DisposeAsync();
+            _explorer = null;
         }
     }
 

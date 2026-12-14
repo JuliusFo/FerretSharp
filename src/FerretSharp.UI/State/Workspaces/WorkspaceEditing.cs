@@ -271,20 +271,17 @@ public sealed partial class WorkspaceEditing(
     /// </summary>
     public bool HoldsSession(Guid workspaceId) => RunningOn(workspaceId).Any();
 
-    /// <summary>How long a write, commit, rollback or statement may run before giving up the session is offered.</summary>
-    public static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(5);
-
     /// <summary>When the oldest work running on the workspace's session started; null if none runs.</summary>
     public DateTimeOffset? BusySince(Guid workspaceId) => RunningOn(workspaceId).Select(w => (DateTimeOffset?)w.Started).Min();
 
     /// <summary>
-    /// Work on the session has run for <see cref="StuckAfter"/> (review 3.40.0, A2; statements since 3.44.0, A1): over a silent
+    /// Work on the session has run for <see cref="SessionWaits.StuckAfter"/> (review 3.40.0, A2; statements since 3.44.0, A1): over a silent
     /// VPN it may never return – no command timeout ends it –, so the status bar and the leave dialog offer to give up the session.
     /// </summary>
     public bool IsStuck(Guid workspaceId) => StuckIn(workspaceId) <= TimeSpan.Zero;
 
     /// <summary>How long until the running work counts as stuck (zero or less: it is); null if nothing runs.</summary>
-    public TimeSpan? StuckIn(Guid workspaceId) => BusySince(workspaceId) is { } since ? since + StuckAfter - _time.GetUtcNow() : null;
+    public TimeSpan? StuckIn(Guid workspaceId) => BusySince(workspaceId) is { } since ? since + SessionWaits.StuckAfter - _time.GetUtcNow() : null;
 
     /// <summary>
     /// A writing statement of this workspace is running (review 3.40.0, A1): it holds the editor and is not in its log yet –

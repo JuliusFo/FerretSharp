@@ -264,6 +264,22 @@ public sealed class ActiveConnectionTests : IDisposable
         Assert.Null(_active.Schema);
     }
 
+    /// <summary>
+    /// WP-101 (review of fix-session-open-retry): a cancel nobody asked for – the driver's, or a session given up under the
+    /// connect – ended in a quiet "disconnected", as if the user had cancelled.
+    /// </summary>
+    [Fact]
+    public async Task A_cancel_nobody_asked_for_fails_the_connect_with_a_message()
+    {
+        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Throws(new OperationCanceledException());
+
+        await _active.ConnectAsync(_profile, Ct);
+
+        Assert.Equal(ConnectionStatus.Failed, _active.Status);
+        Assert.Equal(ConnectionText.ConnectEndedUnasked, _active.Error!.Message);
+        await _connection.Received(1).DisposeAsync();
+    }
+
     /// <summary>WP-35: a wrong password typed for this run only is asked for again; a saved one stays (changed under "Edit").</summary>
     [Fact]
     public async Task Wrong_password_for_this_run_is_forgotten_a_saved_one_is_kept()

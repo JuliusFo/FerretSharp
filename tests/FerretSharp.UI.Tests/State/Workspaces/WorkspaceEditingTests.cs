@@ -389,7 +389,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.NotNull(_app.Editing.BusySince(workspace.WorkspaceId));
         Assert.False(_app.Editing.IsStuck(workspace.WorkspaceId)); // only after a few seconds
-        _app.Time.Advance(WorkspaceEditing.StuckAfter);
+        _app.Time.Advance(SessionWaits.StuckAfter);
         Assert.True(_app.Editing.IsStuck(workspace.WorkspaceId)); // review 3.44.0, C2: the clock is the editing's own
         _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
         Assert.Equal(workspace.WorkspaceId, _app.Lifecycle.ConfirmReset);
@@ -450,7 +450,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(_app.Editing.HoldsSession(workspace.WorkspaceId));
         Assert.False(_app.Editing.IsBusy(workspace.WorkspaceId)); // the grid may still edit
         Assert.False(_app.Editing.IsStuck(workspace.WorkspaceId));
-        _app.Time.Advance(WorkspaceEditing.StuckAfter);
+        _app.Time.Advance(SessionWaits.StuckAfter);
         Assert.True(_app.Editing.IsStuck(workspace.WorkspaceId));
 
         await _app.Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
