@@ -91,14 +91,26 @@ public sealed class FerretMcpServerTests
         Assert.Equal(0, _log.Sessions);
     }
 
+    /// <summary>WP-100: an answer is read as text, not as HTML – umlauts, quotes and angle brackets come as they are.</summary>
+    [Fact]
+    public void An_answer_keeps_umlauts_and_signs_as_they_are_and_escapes_only_what_json_must()
+    {
+        var text = JsonSerializer.Serialize(new { Comment = "Kunde für O'Brien <A+B> & \"C\"\n" }, FerretMcpServer.Json);
+
+        Assert.Equal("{\"comment\":\"Kunde für O'Brien <A+B> & \\\"C\\\"\\n\"}", text);
+    }
+
     [Theory]
-    [InlineData("describe_table", "{\"connection\":\"erp-prod\",\"table\":\"KUNDEN\"}", "No connection \"erp-prod\" is open", "KUNDEN")]
+    [InlineData("describe_table","{\"connection\":\"erp-prod\",\"table\":\"KUNDEN\"}", "No connection \"erp-prod\" is open", "KUNDEN")]
     [InlineData("find_objects", "{\"connection\":\"erp-dev\",\"query\":\"KUN\",\"limit\":\"ten\"}", "\"limit\" must be an integer", "KUN")]
-    // WP-99 M2: the log names the filtered columns, never a value, and a query without its literals.
+    // WP-99 M2: the log names the filtered columns, never a value, and a query without its literals; WP-100: nor its numbers
+    // and comments.
     [InlineData("query_table", "{\"connection\":\"erp-dev\",\"table\":\"KUNDEN\",\"filters\":[{\"column\":\"NAME\",\"op\":\"eq\",\"value\":\"Meier\"}]}", "released for its schema only", "KUNDEN (NAME)")]
     [InlineData("run_select", "{\"connection\":\"erp-dev\",\"sql\":\"SELECT * FROM KUNDEN WHERE NAME = 'Meier'\"}", "released for its schema only", "SELECT * FROM KUNDEN WHERE NAME = '***'")]
+    [InlineData("run_select", "{\"connection\":\"erp-dev\",\"sql\":\"SELECT * FROM KUNDEN WHERE ID = 4711 /* Meier */\"}", "released for its schema only", "SELECT * FROM KUNDEN WHERE ID = *** /* *** */")]
+    [InlineData("explain_plan", "{\"connection\":\"erp-prod\",\"sql\":\"SELECT * FROM KUNDEN WHERE ID = 4711\"}", "No connection \"erp-prod\" is open", "SELECT * FROM KUNDEN WHERE ID = ***")]
     [InlineData("count", "{\"connection\":\"erp-dev\",\"table\":\"KUNDEN\",\"filters\":[{\"column\":\"NAME\",\"op\":\"eq\",\"value\":{\"x\":1}}]}", "must hold strings, numbers or booleans", null)]
-    [InlineData("run_select", "{\"connection\":\"erp-dev\",\"sql\":\"SELECT 1 FROM DUAL\",\"binds\":{\"id\":1,\"id\":2}}", "The bind \"id\" is given twice", "SELECT 1 FROM DUAL")]
+    [InlineData("run_select", "{\"connection\":\"erp-dev\",\"sql\":\"SELECT 1 FROM DUAL\",\"binds\":{\"id\":1,\"id\":2}}", "The bind \"id\" is given twice", "SELECT *** FROM DUAL")]
     public async Task A_call_that_cannot_be_answered_comes_back_as_a_tool_error_and_is_logged_with_its_subject(
         string tool, string arguments, string message, string? subject)
     {

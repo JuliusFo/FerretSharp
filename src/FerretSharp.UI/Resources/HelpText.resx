@@ -269,7 +269,7 @@
     <comment>Heading in the help</comment>
   </data>
   <data name="Agents_Log" xml:space="preserve">
-    <value>The Agents dock shows whether the server is on, which open connections are released and the last calls – tool, connection, object, duration, error; SQL without its string literals. It keeps them only in memory until FerretSharp ends; the log file notes tool, connection, result and duration of each call.</value>
+    <value>The Agents dock shows whether the server is on, which open connections are released and the last calls – tool, connection, object, duration, error; SQL without its values: string literals, numbers and comments masked. It keeps them only in memory until FerretSharp ends; the log file notes tool, connection, result and duration of each call.</value>
     <comment>Help on agents</comment>
   </data>
   <data name="Agents_OpenDock" xml:space="preserve">

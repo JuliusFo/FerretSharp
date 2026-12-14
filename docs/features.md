@@ -492,8 +492,8 @@ changes, and a new build is picked up automatically:
   names the OS account and comes as `(external user)`). Turn on *App statements for agents* in *Settings › Agents*
   and it also reads the statements of the app you attached on the *App statements* page (errors only as their ORA code, numbers masked where that app's connection hides columns).
   It reaches FerretSharp through
-  `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call, the status bar
-  how many agents are connected. A help topic *Agents (MCP)* in the help dock explains setting up, each release level with
+  `FerretSharp.exe --mcp` and a pipe only your Windows user can open; no port. The dock shows every call – SQL with its string
+  literals, numbers and comments masked –, the status bar how many agents are connected. A help topic *Agents (MCP)* in the help dock explains setting up, each release level with
   its tools and limits, and what agents never do – linked from the agents' dock and from *Settings › Agents*. The help
   dock also opens beside a page such as the settings and without a connection – only beside the page it was opened on or
   that one of its links leads to.

@@ -205,7 +205,7 @@
     <value>Was Agenten gefragt haben</value>
   </data>
   <data name="Agents_Log" xml:space="preserve">
-    <value>Das Dock „Agenten“ zeigt, ob der Server an ist, welche offenen Verbindungen freigegeben sind und die letzten Anfragen – Werkzeug, Verbindung, Objekt, Dauer, Fehler; SQL ohne seine Text-Literale. Es hält sie nur im Speicher, bis FerretSharp endet; die Logdatei vermerkt Werkzeug, Verbindung, Ergebnis und Dauer jeder Anfrage.</value>
+    <value>Das Dock „Agenten“ zeigt, ob der Server an ist, welche offenen Verbindungen freigegeben sind und die letzten Anfragen – Werkzeug, Verbindung, Objekt, Dauer, Fehler; SQL ohne seine Werte: Text-Literale, Zahlen und Kommentare maskiert. Es hält sie nur im Speicher, bis FerretSharp endet; die Logdatei vermerkt Werkzeug, Verbindung, Ergebnis und Dauer jeder Anfrage.</value>
   </data>
   <data name="Agents_OpenDock" xml:space="preserve">
     <value>Anfragen der Agenten zeigen</value>
