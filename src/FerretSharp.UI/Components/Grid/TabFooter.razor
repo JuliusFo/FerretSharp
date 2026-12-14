@@ -3,9 +3,10 @@
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Query
 @using FerretSharp.Core.Schema
-@implements IDisposable
+@implements IAsyncDisposable
 @inject ILogger<TabFooter> Logger
 @inject ShortcutService Shortcuts
+@inject IJSRuntime JS
 
 <footer class="tab-footer">
     @* RowsLoaded is the highest loaded position (blocks load where the user scrolls), so it is a lower bound. *@
@@ -47,8 +48,9 @@
     {
         <span class="time-travel" title="@TextFormat.Format(GridText.TimeTravel_FooterTitle, travel.Scn)">@Icons.TimeTravel @TextFormat.Format(GridText.TimeTravel_Footer, travel.At.LocalDateTime)</span>
     }
-    else if (Tab.DataAsOf is { } asOf)
+    else if (Tab.DataAsOf is { } asOf && Tab.Watch is null)
     {
+        @* A watched tab reads anew in every round, on Prod in a new snapshot each (review WP-109, 7): no time, no warning. *@
         <span title="@TextFormat.Format(GridText.Footer_SnapshotTitle, Shortcuts.Label(ShortcutAction.Refresh) ?? CommonText.Reload)">
             @TextFormat.Format(CommonText.AsOf, TimeText.TimeOfDay(asOf))
         </span>
@@ -74,13 +76,13 @@
     {
         <span class="@(end.Error is null ? null : "error")">
             @(end.Error is { } error ? TextFormat.Format(GridText.Watch_EndedError, error) : TextFormat.Format(GridText.Watch_EndedTime, (int)TabWatch.MaxDuration.TotalMinutes))
-            <button class="status-btn" @onclick="() => Lifecycle.StartWatch(Tab, end.Interval)">@GridText.Watch_GoOn</button>
+            <button class="status-btn" @onmousedown:preventDefault="true" @onclick="() => StartWatchAsync(end.Interval)">@GridText.Watch_GoOn</button>
             <button class="icon-btn" title="@CommonText.Close" @onclick="Tab.DismissWatchEnd">@Icons.Close</button>
         </span>
     }
     else if (Tab.WatchUnavailable(Details) is null)
     {
-        <button class="status-btn" title="@GridText.Watch_StartTitle" @onclick="() => Lifecycle.StartWatch(Tab)">@Icons.View @GridText.Watch_Start</button>
+        <button class="status-btn" title="@GridText.Watch_StartTitle" @onmousedown:preventDefault="true" @onclick="() => StartWatchAsync(null)">@Icons.View @GridText.Watch_Start</button>
     }
     <span>@SortText</span>
     @if (_countError is { } countError)
@@ -190,5 +192,40 @@
 
     private void CancelCount() => _countCts?.Cancel();
 
-    public void Dispose() => _countCts?.Cancel();
+    /// <summary>shortcuts.js, imported on the first start of a watch (is a grid cell being edited?).</summary>
+    private JsModule? _shortcuts;
+    private bool _disposed;
+
+    /// <summary>
+    /// "Watch" or "Go on". The button leaves the focus where it is: a cell being edited ends its input only after a click that
+    /// took the focus – its value would arrive pending in the watched tab, or be lost (ui.md, review WP-109, 4). So the editor
+    /// is still open here, and watching waits until the input is done.
+    /// </summary>
+    private async Task StartWatchAsync(TimeSpan? interval)
+    {
+        _shortcuts ??= new JsModule(JS, "./_content/FerretSharp.UI/js/shortcuts.js");
+        var typing = await _shortcuts.InvokeAsync<bool>("typing");
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (typing)
+        {
+            Shell.Notify(GridText.Watch_EditOpen);
+            return;
+        }
+
+        Lifecycle.StartWatch(Tab, interval);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _countCts?.Cancel();
+        if (_shortcuts is not null)
+        {
+            await _shortcuts.DisposeAsync();
+        }
+    }
 }

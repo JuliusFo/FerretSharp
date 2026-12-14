@@ -19,6 +19,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         tab.StartWatch(interval ?? TabWatch.DefaultInterval, _time.GetUtcNow(), ScopeOf(tab.WorkspaceId).Active.WatchReads);
+        tab.KeepOpen(); // a preview tab stays: the next FK jump would replace it and end the watch unseen (review WP-109, 8)
         shell.NotifyChanged();
         return true;
     }

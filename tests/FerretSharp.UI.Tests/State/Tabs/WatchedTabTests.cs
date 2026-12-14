@@ -51,5 +51,39 @@ public sealed class WatchedTabTests : IAsyncDisposable
         Assert.IsNotType<ReadSessionData>(await TabData.GetAsync(tab, scope.Workspaces, scope.Active, ct));
     }
 
+    /// <summary>
+    /// Rows set back from a data diff or proposed by an agent go to the table's tab as pending changes – never to a watched one,
+    /// which is read only: the next commit would write them unseen (review WP-109, 3).
+    /// </summary>
+    [Fact]
+    public async Task Rows_set_back_go_to_a_tab_of_their_own_not_to_the_watched_one()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var watched = _app.Shell.OpenTable(TestApp.Kunden)!;
+        Assert.True(_app.Lifecycle.StartWatch(watched));
+
+        var target = _app.Shell.OpenTableIn(watched.WorkspaceId, TestApp.Kunden);
+
+        Assert.NotNull(target);
+        Assert.NotSame(watched, target);
+        Assert.Same(target, _app.Shell.OpenTableIn(scope.Workspaces.Active!.Id, TestApp.Kunden)); // the next one finds it
+    }
+
+    /// <summary>
+    /// A watched preview tab (from an FK jump) stays: the next jump would replace it and the watch would be gone without a word
+    /// (review WP-109, 8).
+    /// </summary>
+    [Fact]
+    public async Task Watching_keeps_a_preview_tab()
+    {
+        await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        tab.StartPreview();
+
+        _app.Lifecycle.StartWatch(tab);
+
+        Assert.False(tab.IsPreview);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

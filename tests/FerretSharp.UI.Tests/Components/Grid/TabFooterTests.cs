@@ -27,16 +27,23 @@ public sealed class TabFooterTests : ComponentTest
     private static Task ClickAsync(IRenderedComponent<TabFooter> footer, string text) =>
         footer.FindAll("button").Single(b => b.TextContent.Trim() == text).ClickAsync();
 
+    /// <summary>
+    /// Watched, the footer shows no snapshot time and no "several snapshots" warning: on Prod every round reads in a new snapshot,
+    /// on purpose (review WP-109, 7).
+    /// </summary>
     [Fact]
     public async Task Watching_starts_shows_its_counts_and_stops_from_the_footer()
     {
-        var (footer, tab) = await RenderAsync();
+        var (footer, tab) = await RenderAsync(t => (t.DataAsOf, t.SnapshotMoved) = (DateTimeOffset.Now, true));
+        Assert.Contains("Stand ", footer.Markup);
 
         await ClickAsync(footer, "Beobachten");
 
         Assert.NotNull(tab.Watch);
         Assert.Contains("Beobachtet", footer.Markup);
         Assert.Contains("+0 neu · −0 weg · 0 geändert", footer.Markup);
+        Assert.DoesNotContain("Stand ", footer.Markup);
+        Assert.Empty(footer.FindAll(".warn"));
         await ClickAsync(footer, "Beobachten beenden");
         Assert.Null(tab.Watch);
         Assert.Null(tab.WatchEnd);

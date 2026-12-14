@@ -126,6 +126,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         Watch?.Dispose();
         Watch = new TabWatch(interval, now, reads.Hold());
         WatchEnd = null;
+        DropEmptyTracker(); // at once, not when the grid follows: an edit arriving meanwhile is refused, not kept pending (review WP-109, 4)
     }
 
     /// <summary>Stops watching; <paramref name="end"/> says why if it ended by itself (null: the user stopped it).</summary>
