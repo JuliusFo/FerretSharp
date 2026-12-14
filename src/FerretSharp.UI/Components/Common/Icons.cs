@@ -47,6 +47,14 @@ internal static class Icons
     public static readonly MarkupString ArrowDown = Svg(
         """<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>""");
 
+    /// <summary>Lucide <c>arrow-up-narrow-wide</c>: sort a column ascending (column menus).</summary>
+    public static readonly MarkupString SortAscending = Svg(
+        """<path d="m3 8 4-4 4 4"/><path d="M7 4v16"/><path d="M11 12h4"/><path d="M11 16h7"/><path d="M11 20h10"/>""");
+
+    /// <summary>Lucide <c>arrow-down-wide-narrow</c>: sort a column descending (column menus).</summary>
+    public static readonly MarkupString SortDescending = Svg(
+        """<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/>""");
+
     /// <summary>Lucide <c>arrow-left</c>: back, a foreign key pointing here.</summary>
     public static readonly MarkupString ArrowLeft = Svg(
         """<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>""");

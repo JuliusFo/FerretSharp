@@ -152,11 +152,13 @@ class FerretHeader {
     }
     this.sortEl = this.eGui.querySelector('.fs-h-sort');
     // Ctrl+click marks the column instead of sorting it, Ctrl+Shift+click the columns up to it (WP-58) – where the grid
-    // marks columns at all (params.markColumn).
+    // marks columns at all (params.markColumn). Alt+click sorts descending at once, one query instead of two clicks;
+    // Alt+Shift+click adds the column descending to the order (feat/sort-direction).
     const colId = params.column.getColId();
     if (meta.sortable || params.markColumn) {
       this.eGui.addEventListener('click', e => {
         if (params.markColumn && (e.ctrlKey || e.metaKey)) params.markColumn(colId, e.shiftKey);
+        else if (meta.sortable && e.altKey) params.setSort('desc', e.shiftKey);
         else if (meta.sortable) params.progressSort(e.shiftKey);
       });
     }

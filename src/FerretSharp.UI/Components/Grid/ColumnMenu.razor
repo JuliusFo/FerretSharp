@@ -1,5 +1,6 @@
 @* Right-click menu of a column header, built from the cell menu's blocks (WP-61): the column with its facts as head – NULL,
-   primary key, foreign keys, C# property and CLR type, comment –, a quick bar with captions to pin the column or release it,
+   primary key, foreign keys, C# property and CLR type, comment –, a quick bar with captions to sort by the column ascending
+   or descending (feat/sort-direction), pin the column or release it,
    select it as a whole (WP-58), mark it as the table's display column (WP-31) – or add it to the name or take it out of it
    (WP-65) – and copy its name; chips that copy all its
    values under the tab's filter (WP-57); its ALTER TABLE … ADD for the same table elsewhere – with every column marked with
@@ -25,6 +26,8 @@
                           ?? (isDisplay ? null : Details.Table.Kind == TableKind.View ? GridText.ColumnMenu_DisplayView : DisplayColumns.NotDisplayableReason(Column));
     }
     <QuickBar Captions="true">
+        <SortQuickActions Column="Request.Column" Sorts="Sorts" OnSort="SortAsync"
+                          Unavailable="@(ColumnCategories.IsSortable(ColumnCategories.Of(Column)) ? null : GridText.Grid_NotSortable)" />
         <QuickAction Icon="Icons.Pin" Caption="@GridText.Caption_Pin" Label="@PinAction.Of(Pinned, primary).Label"
                      Active="@PinAction.Of(Pinned, primary).Active" Unavailable="@PinAction.Of(Pinned, primary).Unavailable" OnClick="ToggleAsync" />
         <QuickAction Icon="Icons.SelectColumn" Caption="@GridText.Caption_Select" Label="@GridText.ColumnMenu_MarkColumn" Title="@GridText.ColumnMenu_MarkColumnTitle" OnClick="MarkAsync" />
@@ -98,6 +101,14 @@
     [Parameter]
     public EventCallback<int> OnMarkColumn { get; set; }
 
+    /// <summary>The order the grid shows (<c>GridBase.Sorts</c>).</summary>
+    [Parameter]
+    public IReadOnlyList<GridSort> Sorts { get; set; } = [];
+
+    /// <summary>Sorts the grid in this order ("Ascending", "Descending").</summary>
+    [Parameter]
+    public EventCallback<IReadOnlyList<GridSort>> OnSort { get; set; }
+
     /// <summary>The foreign keys over the column (constraints, the C# model and the rest), each target once.</summary>
     private IReadOnlyList<ForeignKeyInfo> _foreignKeys = [];
 
@@ -114,7 +125,7 @@
     /// <summary>The column and those marked with it, in display order (WP-58).</summary>
     private IReadOnlyList<string> AddedColumns => Request.Marked is { Count: > 1 } marked ? [.. marked.Select(i => Details.Columns[i].Name)] : [Column.Name];
 
-    private double EstimatedHeight => 300 + (Details.Table.Kind == TableKind.Table ? 110 : 0) + 30 * _foreignKeys.Count + (Column.Comment is null ? 0 : 30);
+    private double EstimatedHeight => 352 + (Details.Table.Kind == TableKind.Table ? 110 : 0) + 30 * _foreignKeys.Count + (Column.Comment is null ? 0 : 30);
 
     protected override void OnInitialized()
     {
@@ -126,6 +137,12 @@
     {
         await OnClose.InvokeAsync();
         await OnMarkColumn.InvokeAsync(Request.Column);
+    }
+
+    private async Task SortAsync(IReadOnlyList<GridSort> sorts)
+    {
+        await OnClose.InvokeAsync();
+        await OnSort.InvokeAsync(sorts);
     }
 
     private async Task ToggleAsync()

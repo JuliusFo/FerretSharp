@@ -2203,4 +2203,36 @@
   <data name="Watch_EditOpen" xml:space="preserve">
     <value>Finish the cell input first (Enter or Esc), then watch.</value>
   </data>
+  <data name="Caption_SortAscending" xml:space="preserve">
+    <value>Ascending</value>
+    <comment>Caption below the icon that sorts the column ascending; short</comment>
+  </data>
+  <data name="Caption_SortDescending" xml:space="preserve">
+    <value>Descending</value>
+    <comment>Caption below the icon that sorts the column descending; short</comment>
+  </data>
+  <data name="ColumnMenu_SortAscending" xml:space="preserve">
+    <value>Sort ascending</value>
+    <comment>Column menu action</comment>
+  </data>
+  <data name="ColumnMenu_SortAscendingTitle" xml:space="preserve">
+    <value>Sorts by this column alone, smallest first.</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="ColumnMenu_SortDescending" xml:space="preserve">
+    <value>Sort descending</value>
+    <comment>Column menu action</comment>
+  </data>
+  <data name="ColumnMenu_SortDescendingTitle" xml:space="preserve">
+    <value>Sorts by this column alone, largest and newest first. Alt+click on a header does the same, Alt+Shift+click adds the column descending to the order.</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="ColumnMenu_Unsort" xml:space="preserve">
+    <value>Remove from the order</value>
+    <comment>Column menu action, shown instead of "Sort ascending/descending" while the column sorts so</comment>
+  </data>
+  <data name="ColumnMenu_UnsortTitle" xml:space="preserve">
+    <value>The rows are no longer sorted by this column; other sorted columns stay.</value>
+    <comment>Tooltip</comment>
+  </data>
 </root>

@@ -1,5 +1,6 @@
 @* Right-click menu of a column header of a SQL editor result (WP-57), with the blocks of the table's column menu (WP-61): name
-   and type, a quick bar to pin the column (WP-73), select it as a whole (WP-58) or copy its name, and chips that copy all
+   and type, a quick bar to sort by the column ascending or descending (feat/sort-direction), pin the column (WP-73), select
+   it as a whole (WP-58) or copy its name, and chips that copy all
    values of the column – the query run again, unless every row is loaded. *@
 @using FerretSharp.Core.Data
 @using FerretSharp.Core.Schema
@@ -7,9 +8,10 @@
 @inject IJSRuntime JS
 
 <PopoverMenu X="Request.X" Y="Request.Y" ViewportWidth="Request.ViewportWidth" ViewportHeight="Request.ViewportHeight"
-             Width="300" EstimatedHeight="230" KeyNavigation="true" OnClose="OnClose">
+             Width="300" EstimatedHeight="290" KeyNavigation="true" OnClose="OnClose">
     <ColumnMenuHead Column="Column" Facts="false" />
     <QuickBar Captions="true">
+        <SortQuickActions Column="Request.Column" Sorts="Sorts" Unavailable="SortUnavailable" OnSort="SortAsync" />
         @if (OffersPin)
         {
             <QuickAction Icon="Icons.Pin" Caption="@GridText.Caption_Pin" Label="@PinAction.Of(Pinned, false).Label" Active="@Pinned" OnClick="ToggleAsync" />
@@ -46,6 +48,18 @@
     [Parameter]
     public EventCallback OnMarkColumn { get; set; }
 
+    /// <summary>The order the grid shows (<c>GridBase.Sorts</c>).</summary>
+    [Parameter]
+    public IReadOnlyList<GridSort> Sorts { get; set; } = [];
+
+    /// <summary>Why the header does not sort (<c>ResultOrder</c>); null if it does.</summary>
+    [Parameter]
+    public string? SortUnavailable { get; set; }
+
+    /// <summary>Sorts the grid in this order ("Ascending", "Descending").</summary>
+    [Parameter]
+    public EventCallback<IReadOnlyList<GridSort>> OnSort { get; set; }
+
     /// <summary>The tab keeps pinned columns (WP-73): the column can be pinned or released here.</summary>
     [Parameter]
     public bool OffersPin { get; set; }
@@ -66,6 +80,12 @@
     {
         await OnClose.InvokeAsync();
         await OnMarkColumn.InvokeAsync();
+    }
+
+    private async Task SortAsync(IReadOnlyList<GridSort> sorts)
+    {
+        await OnClose.InvokeAsync();
+        await OnSort.InvokeAsync(sorts);
     }
 
     private async Task ToggleAsync()

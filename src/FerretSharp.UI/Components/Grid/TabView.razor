@@ -236,7 +236,8 @@ else if (_dockShown == DockPanel.Inspector)
 {
     <ColumnMenu @key="columnMenu" Request="columnMenu" Details="_details" Tab="Tab" OnClose="() => _columnMenu = null"
                 Pinned="@(_grid?.IsPinned(columnMenu.Column) == true)" OnTogglePin="TogglePinAsync"
-                OnMarkColumn="column => _grid?.MarkColumnAsync(column) ?? Task.CompletedTask" />
+                OnMarkColumn="column => _grid?.MarkColumnAsync(column) ?? Task.CompletedTask"
+                Sorts="@(_grid?.Sorts ?? [])" OnSort="sorts => _grid?.SortAsync(sorts) ?? Task.CompletedTask" />
 }
 
 @if (_confirmDiscardCondition)
