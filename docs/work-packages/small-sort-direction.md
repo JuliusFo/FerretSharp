@@ -9,6 +9,7 @@ Bewertung: Shift+Klick ist die Mehrfachsortierung, Strg+Klick markiert seit WP-5
 
 Entscheidungen des Nutzers (2026-12-14):
 - Beides bauen: Alt+Klick für absteigend und Einträge im Spaltenmenü.
+- Nach dem E2E bestätigt: „Aufsteigend“/„Absteigend“ im Menü ersetzen die Sortierung, ein umrandeter Eintrag nimmt seine Spalte heraus (Begründung unter „Fragen an den Nutzer“).
 
 Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
 - **Alt+Klick** setzt die Spalte absteigend als einzige Sortierung (`params.setSort('desc', false)`), **Alt+Shift+Klick** nimmt sie absteigend zur bestehenden Sortierung dazu. Strg hat Vorrang (Markieren bleibt, wie es war). Gilt in allen Grids mit sortierbarem Kopf, auch in der LINQ-Konsole (ohne Kopfmenü).
@@ -35,5 +36,5 @@ Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
   - Nicht geprüft: helles Theme, Strg+Klick mit echter Maus (Weg unverändert, per CDP geprüft).
 
 ## Fragen an den Nutzer
-- „Absteigend“ im Menü ersetzt die Sortierung (wie ein Klick). Soll es stattdessen ergänzen, wenn schon nach anderen Spalten sortiert ist? Ergänzen geht heute mit Alt+Shift+Klick.
-- Aktiver Eintrag nimmt die Spalte aus der Sortierung – passt das, oder soll ein Klick darauf nichts tun?
+- „Absteigend“ im Menü ersetzt die Sortierung (wie ein Klick). Soll es stattdessen ergänzen, wenn schon nach anderen Spalten sortiert ist? – Ersetzen (Entscheidung des Nutzers, 2026-12-14): „neueste zuerst“ braucht die Spalte als erste Sortierung, und ein Tab stellt seine gespeicherte Sortierung wieder her – ergänzt stünde sie hinter einer vergessenen. Ergänzen bleibt Shift+Klick bzw. Alt+Shift+Klick.
+- Aktiver Eintrag nimmt die Spalte aus der Sortierung – passt das, oder soll ein Klick darauf nichts tun? – Herausnehmen, wie gebaut (Entscheidung des Nutzers, 2026-12-14): wie Anheften und Anzeigespalte, eine Abfrage statt zweier Klicks auf den Kopf, kein eigener Eintrag „Sortierung aufheben“; die übrigen sortierten Spalten bleiben.
