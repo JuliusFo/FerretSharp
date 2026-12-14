@@ -303,8 +303,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       or a foreign key another delete rule. A new foreign key finds its table in a searchable list (also by C# name, each
       table with its primary key) and suggests it from the column's name or a relationship of your C# model. You see the DDL before it runs – and the property and configuration lines
       for your entity – and what Oracle would refuse with the data at hand is reported up front. Run, Save and Close stay
-      in view at the top, and a locked workspace shows as a bar across the designer. <i>Without owner</i> in the
-      <i>Script</i> tab saves and copies the script without the table's schema, to run it on other databases with another
+      in view at the top, and a locked workspace shows as a bar across the designer. <i>Without owner</i> beside
+      <i>Save …</i> saves and copies the script without the table's schema, to run it on other databases with another
       owner (running it here keeps the owner).<br><br>
       <b>On to your other systems:</b> after the designer ran, <i>Other connections…</i> in the table's columns view
       brings the same change to the same table elsewhere – planned against each table there, so what is there already
