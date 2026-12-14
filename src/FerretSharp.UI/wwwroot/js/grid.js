@@ -8,6 +8,7 @@ import {
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
+import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
 const grids = new Map();
 // Per grid: focus changes from .NET – forget the last navigation key (it must not select), select the row (focusRow with
@@ -152,18 +153,24 @@ class FerretHeader {
     }
     this.sortEl = this.eGui.querySelector('.fs-h-sort');
     // Ctrl+click marks the column instead of sorting it, Ctrl+Shift+click the columns up to it (WP-58) – where the grid
-    // marks columns at all (params.markColumn).
+    // marks columns at all (params.markColumn). Alt+click sorts by the column descending at once, one query instead of two
+    // clicks (feat/sort-direction). Not with Shift (the user's decision after the review): left Alt+Shift can switch the
+    // keyboard layout in Windows when two are installed – Alt+Shift+click is a Shift+click.
     const colId = params.column.getColId();
     if (meta.sortable || params.markColumn) {
       this.eGui.addEventListener('click', e => {
         if (params.markColumn && (e.ctrlKey || e.metaKey)) params.markColumn(colId, e.shiftKey);
-        else if (meta.sortable) params.progressSort(e.shiftKey);
+        else if (meta.sortable && e.altKey && !e.shiftKey) {
+          if (!sortsDescendingAlone(params.api.getColumnState(), colId)) params.setSort('desc', false);
+        } else if (meta.sortable) params.progressSort(e.shiftKey);
       });
     }
     this.eGui.classList.toggle('marked', !!params.isMarked?.(colId));
     if (meta.sortable) {
+      // The grid's event, not the column's: that one comes while AG Grid still changes the other columns – a column
+      // joining the order showed no number or NaN, the first one lost its 1 (found in the E2E of feat/sort-direction).
       this.onSortChanged = () => this.updateSort();
-      params.column.addEventListener('sortChanged', this.onSortChanged);
+      params.api.addEventListener('sortChanged', this.onSortChanged);
       this.updateSort();
     }
     // Column comment (ALL_COL_COMMENTS) as tooltip; type and NOT NULL when the header line hides them (settings).
@@ -171,15 +178,12 @@ class FerretHeader {
       meta.sortable ? null : meta.sortHint ?? texts.notSortable].filter(Boolean).join('\n');
   }
   updateSort() {
-    const sort = this.params.column.getSort();
-    const index = this.params.column.getSortIndex();
-    const multi = this.params.api.getColumnState().filter(c => c.sort).length > 1;
-    this.sortEl.textContent = (sort === 'asc' ? '↑' : sort === 'desc' ? '↓' : '') + (sort && multi ? String(index + 1) : '');
+    this.sortEl.textContent = sortBadgeOf(this.params.api.getColumnState(), this.params.column.getColId());
   }
   getGui() { return this.eGui; }
   refresh() { return false; }
   destroy() {
-    if (this.onSortChanged) this.params.column.removeEventListener('sortChanged', this.onSortChanged);
+    if (this.onSortChanged && !this.params.api.isDestroyed()) this.params.api.removeEventListener('sortChanged', this.onSortChanged);
   }
 }
 

@@ -1,0 +1,33 @@
+@* "Ascending" and "Descending" in the quick bar of a column menu (table and query result, feat/sort-direction): sorts by
+   the column alone in one query, or – outlined while it sorts so – takes it out of the order (SortAction). *@
+
+@foreach (var descending in s_directions)
+{
+    var action = SortAction.Of(Sorts, GridColumn.IdOf(Column), descending);
+    <QuickAction Icon="@(descending ? Icons.SortDescending : Icons.SortAscending)"
+                 Caption="@(descending ? GridText.Caption_SortDescending : GridText.Caption_SortAscending)"
+                 Label="@action.Label" Title="@action.Title" Active="action.Active" Unavailable="@Unavailable"
+                 OnClick="() => SortAsync(action)" />
+}
+
+@code {
+    private static readonly bool[] s_directions = [false, true];
+
+    /// <summary>The column's index (schema order of a table, position in a result).</summary>
+    [Parameter, EditorRequired]
+    public int Column { get; set; }
+
+    /// <summary>The order the grid shows (<c>GridBase.Sorts</c>).</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<GridSort> Sorts { get; set; } = [];
+
+    /// <summary>Why the column does not sort (its type, a result not all loaded); null if it does.</summary>
+    [Parameter]
+    public string? Unavailable { get; set; }
+
+    /// <summary>The order after the click (<see cref="SortAction.Next"/>); the menu closes itself before it sorts.</summary>
+    [Parameter]
+    public EventCallback<IReadOnlyList<GridSort>> OnSort { get; set; }
+
+    private Task SortAsync(SortAction action) => OnSort.InvokeAsync(action.Next);
+}

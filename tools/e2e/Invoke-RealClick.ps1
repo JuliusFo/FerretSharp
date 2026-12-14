@@ -7,7 +7,7 @@
     Take the position from getBoundingClientRect via CDP (cdp.mjs); screen = ClientToScreen(window) + CSS * DPR.
     Before any input the script brings the window to the front and stops if Windows refuses (the input would land in
     the window on top) or if another window lies under the point (a new instance on another screen). Run
-    Test-InjectedInput.ps1 first: with an anti-cheat filter active only moves arrive. -Shift/-Ctrl hold Shift/Ctrl during the click,
+    Test-InjectedInput.ps1 first: with an anti-cheat filter active only moves arrive. -Shift/-Ctrl/-Alt hold Shift/Ctrl/Alt during the click,
     -Key presses a key after it (Esc closing a dialog), both as real keyboard input.
 
     Holding the window in front gives the focus back to the last focused field; blur it via CDP first if a menu
@@ -59,6 +59,8 @@ param(
     [switch]$Shift,
     # Holds Ctrl during the click (Ctrl+click: an FK jump into a tab that stays, WP-90).
     [switch]$Ctrl,
+    # Holds Alt during the click (Alt+click on a header: sort descending).
+    [switch]$Alt,
     # A key pressed after the click (or after the move with -MoveOnly): Escape, Enter, Tab, Down.
     [ValidateSet('', 'Escape', 'Enter', 'Tab', 'Down')][string]$Key = ''
 )
@@ -145,6 +147,7 @@ $flags = @{ Left = 0x0002, 0x0004; Right = 0x0008, 0x0010; Middle = 0x0020, 0x00
 Start-Sleep -Milliseconds 80
 if ($Shift) { [RealInput]::Key(0x10, $false); Start-Sleep -Milliseconds 40 }
 if ($Ctrl) { [RealInput]::Key(0x11, $false); Start-Sleep -Milliseconds 40 }
+if ($Alt) { [RealInput]::Key(0x12, $false); Start-Sleep -Milliseconds 40 }
 try {
 if (-not $MoveOnly) {
     if ($drag) {
@@ -172,7 +175,8 @@ if (-not $MoveOnly) {
     }
 }
 } finally {
-    # Never leave Shift or Ctrl down on the user's desktop, whatever failed (RepoBoard, second review pass R1).
+    # Never leave Shift, Ctrl or Alt down on the user's desktop, whatever failed (RepoBoard, second review pass R1).
+    if ($Alt) { Start-Sleep -Milliseconds 40; [RealInput]::Key(0x12, $true) }
     if ($Ctrl) { Start-Sleep -Milliseconds 40; [RealInput]::Key(0x11, $true) }
     if ($Shift) { Start-Sleep -Milliseconds 40; [RealInput]::Key(0x10, $true) }
 }
@@ -185,5 +189,5 @@ if ($Key) {
 }
 Start-Sleep -Milliseconds 150
 $what = if ($MoveOnly) { 'Moved' } elseif ($drag) { "Dragged ($Button, $($Clicks - 1) click(s) before) to ($($end.X), $($end.Y))$(if ($via) { " via ($($via.X), $($via.Y))" }) from" } else { "$Button x$Clicks at" }
-$extra = @(if ($Shift) { "with Shift" }) + @(if ($Ctrl) { "with Ctrl" }) + @(if ($Key) { "then $Key" })
+$extra = @(if ($Shift) { "with Shift" }) + @(if ($Ctrl) { "with Ctrl" }) + @(if ($Alt) { "with Alt" }) + @(if ($Key) { "then $Key" })
 "$what ($($start.X), $($start.Y)) $($extra -join ' '); test instance still in front: $([RealInput]::GetForegroundWindow() -eq $window)"

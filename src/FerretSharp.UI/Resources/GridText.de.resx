@@ -1740,4 +1740,28 @@
   <data name="Watch_EditOpen" xml:space="preserve">
     <value>Erst die Zelleingabe abschließen (Enter oder Esc), dann beobachten.</value>
   </data>
+  <data name="Caption_SortAscending" xml:space="preserve">
+    <value>Aufsteigend</value>
+  </data>
+  <data name="Caption_SortDescending" xml:space="preserve">
+    <value>Absteigend</value>
+  </data>
+  <data name="ColumnMenu_SortAscending" xml:space="preserve">
+    <value>Aufsteigend sortieren</value>
+  </data>
+  <data name="ColumnMenu_SortAscendingTitle" xml:space="preserve">
+    <value>Sortiert nur nach dieser Spalte, kleinste zuerst.</value>
+  </data>
+  <data name="ColumnMenu_SortDescending" xml:space="preserve">
+    <value>Absteigend sortieren</value>
+  </data>
+  <data name="ColumnMenu_SortDescendingTitle" xml:space="preserve">
+    <value>Sortiert nur nach dieser Spalte, größte und neueste zuerst. Alt+Klick auf einen Spaltenkopf tut dasselbe.</value>
+  </data>
+  <data name="ColumnMenu_Unsort" xml:space="preserve">
+    <value>Nicht mehr danach sortieren</value>
+  </data>
+  <data name="ColumnMenu_UnsortTitle" xml:space="preserve">
+    <value>Die Zeilen sind nicht mehr nach dieser Spalte sortiert; andere sortierte Spalten bleiben.</value>
+  </data>
 </root>

@@ -107,6 +107,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Fast grid for large tables (blocks of 500 rows, server-side sorting, deterministic paging), `NULL` shown as such,
   exact numbers beyond `decimal`, LOB previews, pinned columns, column search (Ctrl+F). The row selection follows the
   keyboard as in the Windows Explorer: Shift+↑/↓, Ctrl+A, Space.
+- Sort by a click on a header, by several columns with Shift+click. Alt+click sorts descending at once – newest first in
+  one query instead of two clicks; *Ascending* and *Descending* in the header's right-click menu do the same and take the
+  column out of the order again. Also in the results of the SQL editor (the LINQ console has the Alt+click).
 - A table opens on the view of your choice – the data, one of the detail views, or the view you chose last in a table
   tab – and, if you like, without rows: set the filters first, then load (*Settings › Data view*).
 - Composable filters in the style of TablePlus – column, operator, value – translated into bound SQL; see the generated
