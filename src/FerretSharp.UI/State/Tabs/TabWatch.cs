@@ -63,6 +63,9 @@ public sealed class TabWatch : IDisposable
         }
     }
 
+    /// <summary>Forgets the cells still to light up: the reload they waited for was superseded.</summary>
+    internal void DropFlash() => _flash.Clear();
+
     /// <summary>The columns to light up in this row once (see <see cref="FlashAfterReload"/>); null if none.</summary>
     internal IReadOnlyList<int>? TakeFlash(RowKey key) => _flash.Remove(key, out var columns) ? columns : null;
 

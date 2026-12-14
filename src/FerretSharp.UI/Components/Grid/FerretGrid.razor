@@ -1185,7 +1185,7 @@
     private TabWatch? _followedWatch;
     private int _queryVersion;
 
-    private WatchRunner Watcher => _watcher ??= new WatchRunner(Tab, this, TimeProvider.System);
+    private WatchRunner Watcher => _watcher ??= new WatchRunner(Tab, this, TimeProvider.System, Logger);
 
     /// <summary>
     /// The tab started or stopped being watched (footer, tab menu, time ran out): the rounds start or stop, editing goes off or
@@ -1207,6 +1207,12 @@
 
     bool IWatchedGrid.IsShown => Bridge.IsCreated && Tab.Mode == TabMode.Data && Shell.Shows(Tab);
 
+    bool IWatchedGrid.IsLoading => Bridge.Loads.Running is not null;
+
+    string? IWatchedGrid.Refusal => Details is { } details ? Tab.WatchUnavailable(details) : null;
+
+    void IWatchedGrid.GiveUpSession() => Active.WatchReads.Reset();
+
     int IWatchedGrid.QueryVersion => _queryVersion;
 
     int? IWatchedGrid.HeldEnd => Tab.AllRowsLoaded ? Tab.RowsLoaded : null;
@@ -1221,8 +1227,12 @@
         var details = Details;
         var filters = Tab.ReadFilter;
         var sorts = Tab.Sorts;
-        // A new snapshot on a read-only profile: in the one of the first round nothing would ever change.
-        return Active.WatchReads.ReadInNewSnapshotAsync((data, ct) => data.ReadPageAsync(details, filters, sorts, page, ct), cancellationToken);
+        // A new snapshot on a read-only profile: in the one of the first round nothing would ever change. A first page starts
+        // one itself (review WP-109, 11: not twice per round).
+        Task<RowPage> Read(IDataAccess data, CancellationToken ct) => data.ReadPageAsync(details, filters, sorts, page, ct);
+        return page.Offset == 0
+            ? Active.WatchReads.ReadAsync(Read, cancellationToken)
+            : Active.WatchReads.ReadInNewSnapshotAsync(Read, cancellationToken);
     }
 
     async Task IWatchedGrid.RedrawAsync(int first, IReadOnlyList<WatchedRow> rows)

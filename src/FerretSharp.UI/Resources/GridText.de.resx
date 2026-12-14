@@ -1728,4 +1728,16 @@
   <data name="Watch_GoOn" xml:space="preserve">
     <value>Weiter</value>
   </data>
+  <data name="Watch_SessionGone" xml:space="preserve">
+    <value>Die Session wurde getrennt</value>
+  </data>
+  <data name="Watch_NotResponding" xml:space="preserve">
+    <value>Die Datenbank antwortet nicht – Session getrennt</value>
+  </data>
+  <data name="Watch_Failed" xml:space="preserve">
+    <value>Lesen gescheitert (Details im Log)</value>
+  </data>
+  <data name="Watch_EditOpen" xml:space="preserve">
+    <value>Erst die Zelleingabe abschließen (Enter oder Esc), dann beobachten.</value>
+  </data>
 </root>

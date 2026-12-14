@@ -1,5 +1,8 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.UI.Resources;
+using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
 
@@ -11,6 +14,15 @@ public interface IWatchedGrid
 
     /// <summary>The tab is shown (its tab is the one in front, or in a window of its own) with its data view.</summary>
     bool IsShown { get; }
+
+    /// <summary>
+    /// The grid loads blocks (after a round reloaded them, or the user scrolled): a round now would compare with the rows of
+    /// before and count them twice (review WP-109, 6).
+    /// </summary>
+    bool IsLoading { get; }
+
+    /// <summary>Why the tab cannot be watched after all, once its structure is known (no row key, review WP-109, 10); null if it can.</summary>
+    string? Refusal { get; }
 
     /// <summary>Counts the queries from the first row (filter, sort order, F5): a round read before one is stale.</summary>
     int QueryVersion { get; }
@@ -32,15 +44,22 @@ public interface IWatchedGrid
 
     /// <summary>The footer shows the counts anew.</summary>
     void Changed();
+
+    /// <summary>Gives up the watch session: a round that hangs (silent VPN) ends with it.</summary>
+    void GiveUpSession();
 }
 
 /// <summary>
 /// Runs the rounds of a watched tab (WP-109) while its grid lives: waits the interval, skips a round while the tab is not shown
 /// or its window is minimized, ends the watch after <see cref="TabWatch.MaxDuration"/> or when reading fails (the footer says
-/// why). One round at a time: a slow one delays the next instead of piling up. Started and stopped from the UI thread.
+/// why). One round at a time: a slow one delays the next instead of piling up, and one that takes longer than
+/// <see cref="RoundLimit"/> gives up the session and ends the watch. Started and stopped from the UI thread.
 /// </summary>
-public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider time) : IDisposable
+public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider time, ILogger? logger = null) : IDisposable
 {
+    /// <summary>A round may take its interval and this much more; then it hangs (connections.md: a limit per pass).</summary>
+    public static readonly TimeSpan RoundGrace = TimeSpan.FromSeconds(30);
+
     /// <summary>Rows read above and below the visible ones: a row moved a little is found again, not counted as gone.</summary>
     public const int Margin = 50;
 
@@ -110,22 +129,44 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
                     return;
                 }
 
-                if (!grid.IsShown)
+                if (!grid.IsShown || grid.IsLoading)
                 {
                     continue;
                 }
 
-                try
+                if (grid.Refusal is { } refusal)
                 {
-                    await RoundAsync(watch, cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
+                    End(watch, refusal);
                     return;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+
+                try
                 {
-                    End(watch, ex is Core.Connections.DatabaseException db ? db.Display : ex.Message);
+                    await RoundAsync(watch, cancellationToken).WaitAsync(RoundLimit(watch), time, cancellationToken);
+                }
+                catch (Exception) when (cancellationToken.IsCancellationRequested)
+                {
+                    return; // stopped (tab closed, watch ended, grid gone): nothing to say, whatever the round threw meanwhile
+                }
+                catch (TimeoutException)
+                {
+                    logger?.LogWarning("Watch round of {Table} took longer than {Limit}; session given up", tab.Table.Ref, RoundLimit(watch));
+                    grid.GiveUpSession();
+                    End(watch, GridText.Watch_NotResponding);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    // Also a cancellation not of this runner: the session was given up ("Disconnect session", disconnect)
+                    // under the round (review WP-109, 1) – the footer must not go on saying "watching".
+                    logger?.LogWarning(ex, "Watch round of {Table} failed", tab.Table.Ref);
+                    End(watch, ex switch
+                    {
+                        OperationCanceledException => GridText.Watch_SessionGone,
+                        DatabaseException db => db.Display,
+                        RefusedException refused => refused.Message, // written for the user (not connected, login refused before)
+                        _ => GridText.Watch_Failed,
+                    });
                     return;
                 }
             }
@@ -139,6 +180,9 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
         }
     }
 
+    /// <summary>How long a round of <paramref name="watch"/> may take.</summary>
+    public static TimeSpan RoundLimit(TabWatch watch) => watch.Interval + RoundGrace;
+
     private void End(TabWatch watch, string? error)
     {
         if (ReferenceEquals(tab.Watch, watch))
@@ -151,6 +195,7 @@ public sealed class WatchRunner(TableTab tab, IWatchedGrid grid, TimeProvider ti
     /// <summary>One round: read the rows around the visible ones again, compare, show.</summary>
     internal async Task RoundAsync(TabWatch watch, CancellationToken cancellationToken)
     {
+        watch.DropFlash(); // what a reload superseded meanwhile (scrolling, filter) did not light up: not later either (review WP-109, 14)
         if (await grid.VisibleRowsAsync() is not var (first, last))
         {
             return;

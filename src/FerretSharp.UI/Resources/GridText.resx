@@ -2191,4 +2191,16 @@
   <data name="Watch_GoOn" xml:space="preserve">
     <value>Go on</value>
   </data>
+  <data name="Watch_SessionGone" xml:space="preserve">
+    <value>the session was disconnected</value>
+  </data>
+  <data name="Watch_NotResponding" xml:space="preserve">
+    <value>the database does not answer – session disconnected</value>
+  </data>
+  <data name="Watch_Failed" xml:space="preserve">
+    <value>reading failed (details in the log)</value>
+  </data>
+  <data name="Watch_EditOpen" xml:space="preserve">
+    <value>Finish the cell input first (Enter or Esc), then watch.</value>
+  </data>
 </root>

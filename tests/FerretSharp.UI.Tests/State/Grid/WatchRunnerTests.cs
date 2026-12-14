@@ -3,6 +3,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Testing;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 using NSubstitute;
 
@@ -31,10 +32,12 @@ public sealed class WatchRunnerTests
         _grid.Read = [Row(1, "Offen"), Row(2, "Geliefert"), Row(3, "Offen")];
         _grid.Visible = (1, 2);
         var watch = Start();
+        watch.FlashAfterReload([new WatchedRow(0, Row(7, "Offen"), [1])]); // a reload superseded by scrolling never showed it
         var runner = new WatchRunner(_tab, _grid, _time);
 
         await runner.RoundAsync(watch, TestContext.Current.CancellationToken);
 
+        Assert.Null(watch.TakeFlash(new RowKey.PrimaryKey([7]))); // not minutes later either (review WP-109, 14)
         Assert.Equal(new PageSpec(0, 2 + 1 + WatchRunner.Margin), Assert.Single(_grid.Pages)); // from row 0: the margin above is cut
         var (first, rows) = Assert.Single(_grid.Redraws);
         Assert.Equal(0, first);
@@ -75,8 +78,9 @@ public sealed class WatchRunnerTests
     }
 
     /// <summary>
-    /// No round while the tab is not shown (another tab in front, window minimized: no visible rows); after the time limit the
-    /// watch ends by itself and the footer offers to go on with the same interval.
+    /// No round while the tab is not shown (another tab in front, window minimized: no visible rows) or while the grid still
+    /// loads blocks (a round would compare with the rows of before, review WP-109, 6); after the time limit the watch ends by
+    /// itself and the footer offers to go on with the same interval.
     /// </summary>
     [Fact]
     public async Task Rounds_pause_while_the_tab_is_hidden_and_the_watch_ends_after_its_time()
@@ -91,23 +95,43 @@ public sealed class WatchRunnerTests
         await Wait.UntilAsync(() => _time.Timers >= 1, "the first wait");
         _time.Advance(TabWatch.DefaultInterval);
         await Wait.UntilAsync(() => _time.Timers >= 2, "the next wait");
+        _grid.IsShown = true;
+        _grid.IsLoading = true;
+        _time.Advance(TabWatch.DefaultInterval);
+        await Wait.UntilAsync(() => _time.Timers >= 3, "the wait while loading");
         Assert.Empty(_grid.Pages);
 
-        _grid.IsShown = true;
+        _grid.IsLoading = false;
         _time.Advance(TabWatch.DefaultInterval);
-        await Wait.UntilAsync(() => _grid.Pages.Count == 1, "a round once shown");
+        await Wait.UntilAsync(() => _grid.Pages.Count == 1, "a round once shown and loaded");
 
-        await Wait.UntilAsync(() => _time.Timers >= 3, "the wait after the round");
+        await Wait.UntilAsync(() => _time.Timers >= 4, "the wait after the round");
         _time.Advance(TabWatch.MaxDuration);
         await runner.Loop;
         Assert.Null(_tab.Watch);
         Assert.Equal(new TabWatchEnd(watch.Interval, null), _tab.WatchEnd);
     }
 
-    [Fact]
-    public async Task A_read_that_fails_ends_the_watch_with_the_reason()
+    /// <summary>
+    /// A round that fails ends the watch with the reason: a refusal in its own words, a cancellation not of the runner (the
+    /// session was given up under the round – the footer went on saying "watching", review WP-109, 1), anything else as a
+    /// failure with details in the log (review WP-109, 9), and a structure that turns out to have no row key (review WP-109, 10).
+    /// </summary>
+    [Theory]
+    [InlineData("refused", "Nicht verbunden.")]
+    [InlineData("session given up", "Die Session wurde getrennt")]
+    [InlineData("bug", "Lesen gescheitert (Details im Log)")]
+    [InlineData("no row key", "Kein Schlüssel")]
+    public async Task A_round_that_fails_ends_the_watch_with_the_reason(string failure, string reason)
     {
-        _grid.Fail = new RefusedException("Nicht verbunden.");
+        _grid.Fail = failure switch
+        {
+            "refused" => new RefusedException("Nicht verbunden."),
+            "session given up" => new OperationCanceledException(),
+            "bug" => new NullReferenceException(),
+            _ => null,
+        };
+        _grid.Refusal = failure == "no row key" ? "Kein Schlüssel" : null;
         Start();
         using var runner = new WatchRunner(_tab, _grid, _time);
         runner.Follow();
@@ -117,7 +141,29 @@ public sealed class WatchRunnerTests
         await runner.Loop;
 
         Assert.Null(_tab.Watch);
-        Assert.Equal("Nicht verbunden.", _tab.WatchEnd?.Error);
+        Assert.Equal(reason, _tab.WatchEnd?.Error);
+    }
+
+    /// <summary>
+    /// A round hanging over a silent VPN ends after its interval and <see cref="WatchRunner.RoundGrace"/>: the session is given
+    /// up, which ends the read, and the footer says why – instead of "watching" forever (review WP-109, 2).
+    /// </summary>
+    [Fact]
+    public async Task A_round_that_hangs_gives_up_the_session_and_ends_the_watch()
+    {
+        _grid.Hang = true;
+        var watch = Start();
+        using var runner = new WatchRunner(_tab, _grid, _time);
+        runner.Follow();
+        await Wait.UntilAsync(() => _time.Timers >= 1, "the first wait");
+        _time.Advance(TabWatch.DefaultInterval);
+        await Wait.UntilAsync(() => _time.DueTimes.Contains(WatchRunner.RoundLimit(watch)), "the limit of the round");
+
+        _time.Advance(WatchRunner.RoundLimit(watch));
+        await runner.Loop;
+
+        Assert.Equal(1, _grid.SessionsGivenUp);
+        Assert.Equal(GridText.Watch_NotResponding, _tab.WatchEnd?.Error);
     }
 
     /// <summary>A new interval starts the wait anew: from 30 s down to 5 s the next round does not wait out the 30 s.</summary>
@@ -172,6 +218,16 @@ public sealed class WatchRunnerTests
 
         public bool IsShown { get; set; } = true;
 
+        public bool IsLoading { get; set; }
+
+        public string? Refusal { get; set; }
+
+        public bool Hang { get; set; }
+
+        public int SessionsGivenUp { get; private set; }
+
+        public void GiveUpSession() => SessionsGivenUp++;
+
         public int QueryVersion { get; set; }
 
         public int? HeldEnd => null;
@@ -193,7 +249,7 @@ public sealed class WatchRunnerTests
             }
 
             DuringRead?.Invoke();
-            return Task.FromResult(new RowPage(Read, true, TimeSpan.Zero));
+            return Hang ? new TaskCompletionSource<RowPage>().Task : Task.FromResult(new RowPage(Read, true, TimeSpan.Zero));
         }
 
         public Task RedrawAsync(int first, IReadOnlyList<WatchedRow> rows)
