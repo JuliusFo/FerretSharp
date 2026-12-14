@@ -1,4 +1,4 @@
-# WP-109 Tab beobachten → Release (offen)
+# WP-109 Tab beobachten → Release 3.79.0
 
 Branch `wp/109-watch-tab` (von `main`), 2026-12-13.
 

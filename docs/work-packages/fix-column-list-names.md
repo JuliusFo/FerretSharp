@@ -1,4 +1,4 @@
-# Fix: Spaltenliste kürzt die Namen nicht mehr (`fix/column-list-names`)
+# Fix: Spaltenliste kürzt die Namen nicht mehr (`fix/column-list-names`) → Release 3.79.0
 
 Gemeldet vom Nutzer 2026-12-11 mit Screenshot: In der Spaltenauswahl der Filterleiste waren wichtige Spaltennamen gekürzt (`PRUEFBER…`, bei Zeitstempeln bis `D.`). Von drei Vorschlägen hat der Nutzer 1 und 2 gewählt; Vorschlag 3 (lange Oracle-Typen kompakt schreiben, `TIMESTAMP(6) WITH TIME ZONE` → `TIMESTAMP(6) TZ`) ist nicht umgesetzt.
 
