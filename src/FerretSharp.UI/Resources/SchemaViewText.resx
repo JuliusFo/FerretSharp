@@ -601,11 +601,11 @@
   </data>
   <data name="Ddl_ScriptWithoutOwnerTitle" xml:space="preserve">
     <value>Leave {0} out before the names of this schema in the script shown, copied and saved – for running it under another owner. Run and “{1}” keep it: they use this connection. Other schemas stay, and so do unquoted names in the source of a trigger.</value>
-    <comment>Switch above the table designer's script. {0}: "OWNER". with the table's owner; {1}: the button "Open in SQL editor"</comment>
+    <comment>Switch beside "Save …" in the table designer's head. {0}: "OWNER". with the table's owner; {1}: the button "Open in SQL editor"</comment>
   </data>
   <data name="Ddl_OwnerRemains" xml:space="preserve">
     <value>The script still has {0} before names without quotes – in the source of a trigger, for instance. Change them by hand before you run it under another owner.</value>
-    <comment>Below "Without owner" in the designer's script. {0}: OWNER. (unquoted)</comment>
+    <comment>Above the designer's script while "Without owner" is on. {0}: OWNER. (unquoted)</comment>
   </data>
   <data name="TableLink_ShowStructure" xml:space="preserve">
     <value>Show structure</value>
