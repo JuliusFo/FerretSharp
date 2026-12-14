@@ -215,7 +215,7 @@
     {
         var table = Table;
         return Export.SaveAllRowsAsync(FileName + ".csv", GridText.Export_CsvFilter, all.Total, all.WorkspaceId, (stream, progress, ct) =>
-            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table), null, progress, ct));
+            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table), null, progress, ct), all.ResetSession);
     }
 
     /// <param name="excel">The columns and the names they write, looked up while reading.</param>
@@ -223,6 +223,6 @@
     {
         var name = FileName;
         return Export.SaveAllRowsAsync(name + ".xlsx", GridText.Export_XlsxFilter, all.Total, all.WorkspaceId, async (stream, progress, ct) =>
-            await RowExport.WriteAsync(all.Read, await XlsxExport.CreateWriterAsync(stream, excel.Columns, name, null, ct), excel.Names, progress, ct));
+            await RowExport.WriteAsync(all.Read, await XlsxExport.CreateWriterAsync(stream, excel.Columns, name, null, ct), excel.Names, progress, ct), all.ResetSession);
     }
 }

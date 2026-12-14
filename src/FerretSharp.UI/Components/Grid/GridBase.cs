@@ -104,10 +104,30 @@ public abstract class GridBase : FerretComponent
     [JSInvokable]
     public Task OnCopyCells(GridMarks marks, bool header) => GuardAsync(() => CopyMarksAsync(marks, header ? MarksCopy.Table : MarksCopy.Cells));
 
+    /// <summary>
+    /// Ctrl+C on text marked with the mouse in a cell of a number column: a number goes without the thousands separators
+    /// the grid shows ("324.322" → "324322", <see cref="CellFormatter.WithoutGrouping"/>), anything else as marked.
+    /// </summary>
+    [JSInvokable]
+    public Task OnCopyMarkedNumber(string text) => GuardAsync(() => Bridge.CopyTextAsync(Shell, CellFormatter.WithoutGrouping(text)));
+
+    /// <summary>
+    /// The order the grid shows, as AG Grid last reported it (a header click, a block it asked for): what "Ascending" and
+    /// "Descending" in the column menus start from (<see cref="SortAction"/>).
+    /// </summary>
+    public IReadOnlyList<GridSort> Sorts { get; private set; } = [];
+
+    /// <summary>
+    /// Sorts in this order (a column menu): the grid takes it and reads from the first row – one query, as after a click on
+    /// a header, and reported back like one (<see cref="OnSortChanged"/>).
+    /// </summary>
+    public Task SortAsync(IReadOnlyList<GridSort> sorts) => Bridge.SetSortsAsync([.. sorts]);
+
     /// <summary>A click on a header sorted the grid: the rows of the old order still loading are no longer wanted.</summary>
     [JSInvokable]
     public void OnSortChanged(GridSort[] sortModel) => Guard(() =>
     {
+        Sorts = sortModel;
         Bridge.Loads.Supersede(keep: PageLoads.SortKey(sortModel));
         StateHasChanged();
     });
@@ -122,6 +142,7 @@ public abstract class GridBase : FerretComponent
             return Task.FromResult(GridPage.BeforeFirstRow);
         }
 
+        Sorts = sortModel;
         return GetRowsCoreAsync(startRow, endRow, sortModel);
     }, GridPage.Failure);
 

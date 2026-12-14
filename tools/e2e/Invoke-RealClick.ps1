@@ -7,7 +7,7 @@
     Take the position from getBoundingClientRect via CDP (cdp.mjs); screen = ClientToScreen(window) + CSS * DPR.
     Before any input the script brings the window to the front and stops if Windows refuses (the input would land in
     the window on top) or if another window lies under the point (a new instance on another screen). Run
-    Test-InjectedInput.ps1 first: with an anti-cheat filter active only moves arrive. -Shift/-Ctrl hold Shift/Ctrl during the click,
+    Test-InjectedInput.ps1 first: with an anti-cheat filter active only moves arrive. -Shift/-Ctrl/-Alt hold Shift/Ctrl/Alt during the click,
     -Key presses a key after it (Esc closing a dialog), both as real keyboard input.
 
     Holding the window in front gives the focus back to the last focused field; blur it via CDP first if a menu
@@ -27,6 +27,9 @@ param(
     [Parameter(Mandatory)][string]$Root,
     # Process id of the test instance (Start-TestInstance.ps1).
     [Parameter(Mandatory)][int]$ProcessId,
+    # With several windows (WP-112): the handle of the window to click in; it must belong to the process. Default: the
+    # process's main window as Windows reports it.
+    [long]$Window = 0,
     # Position in CSS pixels of the page.
     [Parameter(Mandatory)][double]$X,
     [Parameter(Mandatory)][double]$Y,
@@ -47,12 +50,17 @@ param(
     [double]$ViaY = [double]::NaN,
     # With -ToX/-ToY: keeps the button down this long at the end before releasing (auto-scroll near an edge).
     [int]$HoldMs = 0,
+    # With -ToX/-ToY: the end may lie over another window of the test instance (a tab dragged out of its window onto
+    # its tab window, WP-115) - never over a window of another process.
+    [switch]$EndInInstance,
     # Only moves the mouse there (hover).
     [switch]$MoveOnly,
     # Holds Shift during the click (Shift+click: a range).
     [switch]$Shift,
     # Holds Ctrl during the click (Ctrl+click: an FK jump into a tab that stays, WP-90).
     [switch]$Ctrl,
+    # Holds Alt during the click (Alt+click on a header: sort descending).
+    [switch]$Alt,
     # A key pressed after the click (or after the move with -MoveOnly): Escape, Enter, Tab, Down.
     [ValidateSet('', 'Escape', 'Enter', 'Tab', 'Down')][string]$Key = ''
 )
@@ -101,14 +109,20 @@ if (-not $process.Path -or -not $process.Path.StartsWith($app, [StringComparison
     throw "Process $ProcessId ($($process.Path)) is not a test instance below $app - no input sent."
 }
 
-$window = $process.MainWindowHandle
+$window = if ($Window -ne 0) { [IntPtr]$Window } else { $process.MainWindowHandle }
 if ($window -eq [IntPtr]::Zero) { throw "Process $ProcessId has no window." }
+[uint32]$owner = 0
+[RealInput]::GetWindowThreadProcessId($window, [ref]$owner) | Out-Null
+if ($owner -ne $ProcessId) { throw "Window $window does not belong to process $ProcessId - no input sent." }
 
-function ScreenPoint([double]$cssX, [double]$cssY) {
+function ScreenPoint([double]$cssX, [double]$cssY, [switch]$AnyOfInstance) {
     $p = New-Object RealInput+POINT
     $p.X = [int][Math]::Round($cssX * $Dpr); $p.Y = [int][Math]::Round($cssY * $Dpr)
     [RealInput]::ClientToScreen($window, [ref]$p) | Out-Null
-    if ([RealInput]::GetAncestor([RealInput]::WindowFromPoint($p), 2) -ne $window) {
+    $under = [RealInput]::GetAncestor([RealInput]::WindowFromPoint($p), 2)
+    [uint32]$underProcess = 0
+    [RealInput]::GetWindowThreadProcessId($under, [ref]$underProcess) | Out-Null
+    if ($under -ne $window -and -not ($AnyOfInstance -and $underProcess -eq $ProcessId)) {
         throw "Another window lies under ($($p.X), $($p.Y)) - stopped before any input."
     }
     $p
@@ -120,7 +134,7 @@ if ([RealInput]::GetForegroundWindow() -ne $window) { throw 'Windows refused to 
 
 $start = ScreenPoint $X $Y
 $drag = -not [double]::IsNaN($ToX)
-$end = if ($drag) { ScreenPoint $ToX $ToY }
+$end = if ($drag) { ScreenPoint $ToX $ToY -AnyOfInstance:$EndInInstance }
 $via = $null
 if ($drag -and -not [double]::IsNaN($ViaX)) {
     $via = New-Object RealInput+POINT
@@ -133,6 +147,7 @@ $flags = @{ Left = 0x0002, 0x0004; Right = 0x0008, 0x0010; Middle = 0x0020, 0x00
 Start-Sleep -Milliseconds 80
 if ($Shift) { [RealInput]::Key(0x10, $false); Start-Sleep -Milliseconds 40 }
 if ($Ctrl) { [RealInput]::Key(0x11, $false); Start-Sleep -Milliseconds 40 }
+if ($Alt) { [RealInput]::Key(0x12, $false); Start-Sleep -Milliseconds 40 }
 try {
 if (-not $MoveOnly) {
     if ($drag) {
@@ -160,7 +175,8 @@ if (-not $MoveOnly) {
     }
 }
 } finally {
-    # Never leave Shift or Ctrl down on the user's desktop, whatever failed (RepoBoard, second review pass R1).
+    # Never leave Shift, Ctrl or Alt down on the user's desktop, whatever failed (RepoBoard, second review pass R1).
+    if ($Alt) { Start-Sleep -Milliseconds 40; [RealInput]::Key(0x12, $true) }
     if ($Ctrl) { Start-Sleep -Milliseconds 40; [RealInput]::Key(0x11, $true) }
     if ($Shift) { Start-Sleep -Milliseconds 40; [RealInput]::Key(0x10, $true) }
 }
@@ -173,5 +189,5 @@ if ($Key) {
 }
 Start-Sleep -Milliseconds 150
 $what = if ($MoveOnly) { 'Moved' } elseif ($drag) { "Dragged ($Button, $($Clicks - 1) click(s) before) to ($($end.X), $($end.Y))$(if ($via) { " via ($($via.X), $($via.Y))" }) from" } else { "$Button x$Clicks at" }
-$extra = @(if ($Shift) { "with Shift" }) + @(if ($Ctrl) { "with Ctrl" }) + @(if ($Key) { "then $Key" })
+$extra = @(if ($Shift) { "with Shift" }) + @(if ($Ctrl) { "with Ctrl" }) + @(if ($Alt) { "with Alt" }) + @(if ($Key) { "then $Key" })
 "$what ($($start.X), $($start.Y)) $($extra -join ' '); test instance still in front: $([RealInput]::GetForegroundWindow() -eq $window)"

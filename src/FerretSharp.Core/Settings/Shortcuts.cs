@@ -7,6 +7,9 @@ public enum ShortcutAction
 {
     ConnectionSwitcher,
     PreviousConnection,
+
+    /// <summary>The shown connection moves to a new window (WP-112); no default key. Stored by name: the place is free.</summary>
+    OpenInNewWindow,
     Back,
     Forward,
     CloseTab,
@@ -16,6 +19,9 @@ public enum ShortcutAction
 
     /// <summary>A second tab of the active table tab's table with its filters (WP-70); no default key. Stored by name: the place is free.</summary>
     DuplicateTab,
+
+    /// <summary>The active tab in a window of its own (WP-115); no default key. Stored by name: the place is free.</summary>
+    TabInOwnWindow,
 
     /// <summary>The last tab closed in the active workspace, with its state (WP-90); no default key. Stored by name: the place is free.</summary>
     ReopenClosedTab,
@@ -152,6 +158,7 @@ public sealed class ShortcutMap
     [
         new(ShortcutAction.ConnectionSwitcher, SettingsText.GroupNavigation, SettingsText.ActionConnectionSwitcher, "ctrl+shift+o", ShortcutScope.Global),
         new(ShortcutAction.PreviousConnection, SettingsText.GroupNavigation, SettingsText.ActionPreviousConnection, "alt+o", ShortcutScope.Global, SettingsText.HintPreviousConnection),
+        new(ShortcutAction.OpenInNewWindow, SettingsText.GroupNavigation, SettingsText.ActionOpenInNewWindow, null, ShortcutScope.Global, SettingsText.HintOpenInNewWindow),
         new(ShortcutAction.Back, SettingsText.GroupNavigation, SettingsText.ActionBack, "alt+arrowleft", ShortcutScope.Global),
         new(ShortcutAction.Forward, SettingsText.GroupNavigation, SettingsText.ActionForward, "alt+arrowright", ShortcutScope.Global),
         new(ShortcutAction.CloseTab, SettingsText.GroupNavigation, SettingsText.ActionCloseTab, null, ShortcutScope.Global, SettingsText.HintCloseTab),
@@ -159,6 +166,7 @@ public sealed class ShortcutMap
         new(ShortcutAction.CloseAllTabs, SettingsText.GroupNavigation, SettingsText.ActionCloseAllTabs, null, ShortcutScope.Global, SettingsText.HintCloseTabs),
         new(ShortcutAction.PinTab, SettingsText.GroupNavigation, SettingsText.ActionPinTab, null, ShortcutScope.Global, SettingsText.HintPinTab),
         new(ShortcutAction.DuplicateTab, SettingsText.GroupNavigation, SettingsText.ActionDuplicateTab, null, ShortcutScope.Global, SettingsText.HintDuplicateTab),
+        new(ShortcutAction.TabInOwnWindow, SettingsText.GroupNavigation, SettingsText.ActionTabInOwnWindow, null, ShortcutScope.Global, SettingsText.HintTabInOwnWindow),
         new(ShortcutAction.ReopenClosedTab, SettingsText.GroupNavigation, SettingsText.ActionReopenClosedTab, null, ShortcutScope.Global, SettingsText.HintReopenClosedTab),
         new(ShortcutAction.RevealInExplorer, SettingsText.GroupNavigation, SettingsText.ActionRevealInExplorer, null, ShortcutScope.Global, SettingsText.HintRevealInExplorer),
         new(ShortcutAction.SchemaSynonyms, SettingsText.GroupNavigation, SettingsText.ActionSchemaSynonyms, null, ShortcutScope.Global, SettingsText.HintSchemaSynonyms),

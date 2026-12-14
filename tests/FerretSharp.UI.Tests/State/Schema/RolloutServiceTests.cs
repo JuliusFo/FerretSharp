@@ -328,7 +328,7 @@ public sealed class RolloutServiceTests : IAsyncDisposable
 
         Assert.True(await _app.Lifecycle.ConnectInBackgroundAsync(target));
 
-        Assert.Same(shown, _app.Hub.Current);
+        Assert.Same(shown, _app.Window.Current);
         Assert.True(_app.Hub.Find(target.Id) is { Active.IsConnected: true });
         Assert.NotNull(_app.Hub.Find(target.Id)!.HiddenSince); // idle LINQ hosts of a hidden connection stop
         Assert.False(await _app.Lifecycle.ConnectInBackgroundAsync(target)); // connected already

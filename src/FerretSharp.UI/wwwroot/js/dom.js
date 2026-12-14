@@ -86,6 +86,18 @@ export function placeBelow(element) {
   return [window.innerWidth, window.innerHeight, rect?.left ?? 0, rect?.bottom ?? 0, rect?.top ?? 0];
 }
 
+/**
+ * The room a popup that grows with its content (the column lists) has beside `element`, the box it opens below: from its
+ * left edge to the window's right edge, or with `toLeft` (a popup anchored on the right) from its right edge to the window's
+ * left edge. Measured before the popup opens, so it never shows a frame past the edge; CSS alone does not know where the
+ * box sits. Null without an element.
+ */
+export function roomBeside(element, toLeft = false, margin = 8) {
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  return Math.max(0, Math.floor(toLeft ? rect.right - margin : window.innerWidth - rect.left - margin));
+}
+
 /** Drops the text selection: Shift+click on rows that are picked (the columns view) would extend it over them. */
 export function clearTextSelection() {
   window.getSelection()?.removeAllRanges();
@@ -331,11 +343,24 @@ function movedAway(pointerId, startX, startY, threshold) {
   });
 }
 
+/** How far beyond the page a tab has to be dragged to tear off into a window of its own (WP-115): past the native title bar. */
+export const TEAR_OFF = 40;
+
+/**
+ * Whether a point of the page (client coordinates) lies far enough outside it to tear a tab off (WP-115): the host's HWND
+ * control keeps the capture, the coordinates go beyond the window. A few pixels over the edge – reordering, overshooting
+ * into the title bar right above the tab bar – do not (review WP-115).
+ */
+export const tornOff = (x, y, width, height) => x < -TEAR_OFF || y < -TEAR_OFF || x >= width + TEAR_OFF || y >= height + TEAR_OFF;
+
+const outside = e => tornOff(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
+
 /**
  * Drags a tab in the tab bar (small-tab-bar-rework) once the pointer moved 5 pixels; released before, the click goes to
  * the tab as usual. Tabs carry their id in data-drop; targets are the tabs of the dragged one's group (pinned or not), the
  * half under the pointer says the side, shown as a line (`drop-before`/`drop-after`). Near an end of the bar it scrolls –
- * sideways in one row, up and down in several. Resolves with "id:before" or "id:after" when released over a tab, else null.
+ * sideways in one row, up and down in several. Resolves with "id:before" or "id:after" when released over a tab,
+ * "out:screenX:screenY" when released outside the window (WP-115: the tab goes into a window of its own), else null.
  */
 export function dragTab(bar, pointerId, startX, startY, sourceId) {
   return movedAway(pointerId, startX, startY, 5).then(moved => {
@@ -400,9 +425,11 @@ export function dragTab(bar, pointerId, startX, startY, sourceId) {
         bar.removeEventListener('pointerup', end);
         bar.removeEventListener('pointercancel', end);
         bar.removeEventListener('lostpointercapture', end);
-        bar.classList.remove('dragging');
+        bar.classList.remove('dragging', 'drag-out');
         source.classList.remove('drag-source');
-        const drop = e?.type === 'pointerup' && over?.dataset.drop ? `${over.dataset.drop}:${side}` : null;
+        // Released outside the window (WP-115): the tab goes into a window of its own, opened at the screen point.
+        const out = e?.type === 'pointerup' && outside(e);
+        const drop = out ? `out:${e.screenX}:${e.screenY}` : e?.type === 'pointerup' && over?.dataset.drop ? `${over.dataset.drop}:${side}` : null;
         mark(null, null);
         if (bar.hasPointerCapture(pointerId)) bar.releasePointerCapture(pointerId);
         resolve(drop);
@@ -414,6 +441,7 @@ export function dragTab(bar, pointerId, startX, startY, sourceId) {
         }
         x = e.clientX;
         y = e.clientY;
+        bar.classList.toggle('drag-out', outside(e));
         find();
       };
       try {

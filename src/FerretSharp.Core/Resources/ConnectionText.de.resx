@@ -175,4 +175,13 @@
   <data name="TemplateIdShared" xml:space="preserve">
     <value>eine Verbindung und eine Vorlage mit derselben Id</value>
   </data>
+  <data name="ConnectEndedUnasked" xml:space="preserve">
+    <value>Das Verbinden endete ohne Antwort der Datenbank, obwohl niemand abgebrochen hat. Versuch es noch einmal; passiert es wieder, liegt es vielleicht am Netz (VPN).</value>
+  </data>
+  <data name="ExplorerNoAnswer" xml:space="preserve">
+    <value>Die Datenbank hat in {0} s nicht geantwortet, das Lesen wurde abgebrochen. Passiert es wieder, liegt es vielleicht am Netz (VPN).</value>
+  </data>
+  <data name="ExplorerRefused" xml:space="preserve">
+    <value>Die Datenbank hat die Anmeldung einer neuen Explorer-Session abgewiesen ({0}). Verbinde neu, um es noch einmal zu versuchen.</value>
+  </data>
 </root>

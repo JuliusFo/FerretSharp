@@ -9,6 +9,7 @@
 @using FerretSharp.Core.Scripts
 @implements IAsyncDisposable
 @inject ShortcutService Shortcuts
+@inject ConnectionHub Hub
 @inject ScriptLibrary Scripts
 @inject FavoriteService Favorites
 @inject RecentObjects Recent
@@ -56,13 +57,21 @@
 @code {
     /// <summary>A row: an object to open, an open tab to show (<paramref name="Tab"/>, with its table or unit) or an action to run.</summary>
     private sealed record PaletteRow(
-        TableSummary? Table = null, PlSqlObjectSummary? Unit = null, PaletteCommand? Command = null, WorkspaceTab? Tab = null, ScriptEntry? Script = null);
+        TableSummary? Table = null, PlSqlObjectSummary? Unit = null, PaletteCommand? Command = null, WorkspaceTab? Tab = null, ScriptEntry? Script = null,
+        PaletteWindowCommand? WindowCommand = null);
 
     /// <param name="FavoritesMore">The favorites of the empty box: the rest is in the explorer, there is no search to narrow.</param>
     private sealed record PaletteGroup(string Title, IReadOnlyList<PaletteRow> Rows, int More = 0, bool FavoritesMore = false);
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
+
+    /// <summary>The window of this box (WP-112): the other windows are offered to switch to or move to.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
+    [CascadingParameter]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
@@ -177,6 +186,9 @@
         .. QuickPaletteSearch.Commands(query, ActionState(), Shortcuts.Label)
             .GroupBy(c => c.Definition.Group)
             .Select(g => new PaletteGroup(g.Key, [.. g.Select(c => new PaletteRow(Command: c))])),
+        .. QuickPaletteSearch.WindowCommands(query, Window, Hub.Windows) is { Count: > 0 } windows
+            ? [new PaletteGroup(ShellText.Palette_GroupWindows, [.. windows.Select(w => new PaletteRow(WindowCommand: w))])]
+            : Array.Empty<PaletteGroup>(),
     ];
 
     /// <summary>Without a query the open tables and PL/SQL units of the active workspace, else the hits.</summary>
@@ -283,6 +295,7 @@
         { Unit: { } u } => UnitRow(row, u, rowIndex),
         { Command: { } c } => CommandRow(row, c, rowIndex),
         { Script: { } s } => ScriptRow(row, s, rowIndex),
+        { WindowCommand: { } w } => WindowRow(row, w, rowIndex),
         _ => _ => { },
     };
 
@@ -322,6 +335,12 @@
             <Kbd Action="c.Definition.Action" />
         </button>;
 
+    private RenderFragment WindowRow(PaletteRow row, PaletteWindowCommand w, int rowIndex) =>
+        @<button id="palette-row-@rowIndex" tabindex="-1" class="palette-row palette-command @(rowIndex == _highlight ? "highlight" : "")"
+                 @onclick="() => Activate(row)" @onmouseenter="() => _highlight = rowIndex">
+            <span class="label"><Highlight Text="@w.Label" Search="_marks" /></span>
+        </button>;
+
     private async Task Activate(PaletteRow row)
     {
         if (row.Command is { Unavailable: not null })
@@ -343,6 +362,12 @@
                 break;
             case { Command: { } command }:
                 await OnAction.InvokeAsync(command.Definition.Action);
+                break;
+            case { WindowCommand: { Move: true } move }:
+                Lifecycle.MoveToWindow(Window.Shown, move.Target);
+                break;
+            case { WindowCommand: { } to }:
+                Hub.RequestFocus(to.Target);
                 break;
             case { Script: { } script }:
                 try

@@ -39,12 +39,12 @@ public sealed class SqlCompletionTests
         return schema;
     }
 
-    private static async Task<IReadOnlyList<SqlCompletionItem>> ItemsAsync(string marked)
+    private static async Task<IReadOnlyList<SqlCompletionItem>> ItemsAsync(string marked, bool lowercase = false)
     {
         var cursor = marked.IndexOf('|', StringComparison.Ordinal);
         var text = marked.Remove(cursor, 1);
         return await SqlCompletion.ItemsAsync(text, cursor, SqlCompletion.AtLineEnd(text, cursor), await SchemaAsync(), TablePresentation.Plain,
-            table => table.Name == "KUNDEN" ? "Kunde" : null, TestContext.Current.CancellationToken);
+            table => table.Name == "KUNDEN" ? "Kunde" : null, lowercase, TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -72,6 +72,29 @@ public sealed class SqlCompletionTests
         Assert.Equal("ORDER BY ", elsewhere.Single(i => i.Label == "ORDER BY").InsertText);
         Assert.Equal("IS NOT NULL ", elsewhere.Single(i => i.Label == "IS NOT NULL").InsertText);
     }
+
+    /// <summary>
+    /// "Completion in lower case" (feedback 2026-12-10: "SELECT * FROM mat"): names go in lower case, a quoted name keeps its
+    /// case and quotes, keywords stay upper case; the label stays as the dictionary has it.
+    /// </summary>
+    [Theory]
+    [InlineData("SELECT * FROM ku|", "KUNDEN", "kunden ")]
+    [InlineData("SELECT k.| FROM kunden k", "KUNDE_ID", "kunde_id")]
+    [InlineData("SELECT k.| FROM kunden k", "DATE", "\"DATE\"")]
+    [InlineData("SELECT k.| FROM kunden k", "Mixed", "\"Mixed\"")]
+    [InlineData("SELECT * FROM kunden WHERE |", "ORDER BY", "ORDER BY ")]
+    [InlineData("SELECT * FROM kunden WHERE |", "SYSDATE", "SYSDATE")]
+    public async Task Names_can_go_in_lower_case(string marked, string label, string inserted)
+    {
+        Assert.Equal(inserted, (await ItemsAsync(marked, lowercase: true)).Single(i => i.Label == label).InsertText);
+    }
+
+    [Theory]
+    [InlineData("APP.KUNDEN", "app.kunden")]
+    [InlineData("APP.\"Kunden\".NAME", "app.\"Kunden\".name")]
+    [InlineData("\"A\"\"B\".C$1", "\"A\"\"B\".c$1")]
+    public void Only_names_outside_quotes_go_in_lower_case(string names, string lower) =>
+        Assert.Equal(lower, SqlCompletion.LowerUnquoted(names));
 
     [Fact]
     public async Task Columns_values_and_functions_get_no_space()

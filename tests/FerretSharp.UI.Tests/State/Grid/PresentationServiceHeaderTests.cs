@@ -15,7 +15,7 @@ public sealed class PresentationServiceHeaderTests
     public async Task Switching_type_or_not_null_reports_the_new_lines_and_nothing_else()
     {
         await using var app = new TestApp();
-        var presentations = app.Hub.Show(TestApp.Profile("DEV")).Presentations;
+        var presentations = app.Window.Show(TestApp.Profile("DEV")).Presentations;
         var header = 0;
         var changed = 0;
         presentations.HeaderChanged += () => header++;

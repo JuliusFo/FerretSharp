@@ -192,6 +192,11 @@
         // Nothing of the link in the log: its filter values may come from Prod (decision of the user, like bind values).
         Logger.LogInformation("Opening a link on {Connection}", profile.Name);
         Shell.CloseIncomingLink();
+        if (Shell.HandOverLink(profile, link))
+        {
+            return; // WP-112: another window opens it
+        }
+
         Shell.OpenLinkIn(profile.Id, link);
         await Lifecycle.ConnectAsync(profile);
     }

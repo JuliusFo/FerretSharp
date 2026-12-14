@@ -471,7 +471,7 @@ public static class LinqFilter
         /// <summary>The filter text as the grid would read it from the column: decimal, DateTime, bytes or text.</summary>
         private object Raw(string text) => _category switch
         {
-            ColumnCategory.Number when ValueInput.TryParseNumber(text, out var number) => number,
+            ColumnCategory.Number when ValueInput.TryParseNumberFor(column, text, out var number) => number,
             ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone => Date(text).Bound,
             ColumnCategory.Raw when ValueInput.TryParseHex(text, out var bytes) => bytes,
             _ => text,

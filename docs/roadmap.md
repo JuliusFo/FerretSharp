@@ -59,7 +59,7 @@ Claude hat den Backlog am 2026-11-12 priorisiert; der Nutzer hat die Vorschläge
 ### WP-86 Reaktionszeit über das VPN: messen, dann weniger Roundtrips
 Branch `wp/86-vpn-roundtrips`. Backlog „Reaktionszeit über das VPN“ (Messen, Punkte 2 und 3, „Hänger beim Verbinden“ a und b); der Schema-Cache (Punkt 1) ist mit WP-47 gebaut.
 - Messen: je Nutzeraktion (Verbinden, Tabelle öffnen, Block laden) Dauer, Roundtrips und Zeilen ins Log, zusammengefasst je Aktion; Integrationstests mit nachgestellter VPN-Latenz (Toxiproxy oder der TCP-Proxy aus „Abbrechen über VPN“, ~40 ms je Richtung).
-- Danach nach den Zahlen: `GetDetailsAsync` mit weniger Roundtrips (Keys/IOT zusammen, Vorladen beim Auswählen im Explorer); Workspace-Session des aktiven Workspaces parallel zum Schema-Laden öffnen; C#-Modell über eine eigene Session lesen bzw. „Lade Struktur …“ mit Grund. (Command-Timeout für Dictionary-Abfragen: Vorschlag 2026-12-04, nicht bestätigt, nach WP-101 verschieben – braucht keine Messung.)
+- Danach nach den Zahlen: `GetDetailsAsync` mit weniger Roundtrips (Keys/IOT zusammen, Vorladen beim Auswählen im Explorer); Workspace-Session des aktiven Workspaces parallel zum Schema-Laden öffnen; C#-Modell über eine eigene Session lesen bzw. „Lade Struktur …“ mit Grund. (Grenze für Dictionary-Abfragen: gebaut in WP-101, `docs/work-packages/wp-101-silent-vpn-cancel.md`.)
 - Schalter für den Ladeumfang (Frage des Nutzers 2026-11-12, bei WP-88): erst mit den Zahlen entscheiden, welche Schritte beim Verbinden sich abschaltbar lohnen (Synonyme, PL/SQL-Objekte, FKs anderer Schemas, C#-Modell). Regel, Vorschlag (nicht bestätigt): Was nur auf Anforderung lädt, braucht keinen Schalter; ein Schalter nur für Kosten, die ohne Zutun anfallen (beim Verbinden, im Hintergrund), und je Verbindung bzw. Gruppe nur, wenn der globale Schalter nicht reicht.
 
 ### WP-87 Manuelle Beziehungen und Konventions-Vorschläge
@@ -92,7 +92,7 @@ Branch `wp/94-plsql-execute`. Stufe 1 (anonyme Blöcke und `CALL` im SQL-Editor)
   - Kompilieren (`CREATE OR REPLACE PROCEDURE/PACKAGE…`) läuft über den Schemaweg ohne Transaktion und bleibt eine eigene Stufe im Backlog.
 
 ## Vorschläge aus der Backlog-Priorisierung (2026-12-04)
-Claude hat den Backlog am 2026-12-04 erneut priorisiert (Maßstab: Invariante oder Sicherheit berührt, trifft den Alltag über das VPN, bremst jedes weitere Paket); der Nutzer hat die Vorschläge hier eintragen lassen. **Zuschnitt, Inhalt und Dringlichkeit sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Einzelheiten stehen weiter im Backlog, die Einträge dort verweisen hierher. Einschätzung der Dringlichkeit (Vorschlag): WP-100, dann WP-101 (WP-102 ist gebaut, `docs/work-packages/wp-102-integration-tests-windows.md`); danach die INVISIBLE-Spalten (Backlog „Bekannte Fehler und Lücken“, vom Nutzer am 2026-11-12 als eigenes Paket entschieden, noch ohne Nummer). Für die schon geplanten Pakete gilt weiter die Einschätzung vom 2026-11-12 (WP-86 zuerst, WP-87 vor WP-80). Keine Abhängigkeiten untereinander.
+Claude hat den Backlog am 2026-12-04 erneut priorisiert (Maßstab: Invariante oder Sicherheit berührt, trifft den Alltag über das VPN, bremst jedes weitere Paket); der Nutzer hat die Vorschläge hier eintragen lassen. **Zuschnitt, Inhalt und Dringlichkeit sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Einzelheiten stehen weiter im Backlog, die Einträge dort verweisen hierher. Einschätzung der Dringlichkeit (Vorschlag): WP-100 (WP-101 und WP-102 sind gebaut, `docs/work-packages/wp-101-silent-vpn-cancel.md`, `docs/work-packages/wp-102-integration-tests-windows.md`); danach die INVISIBLE-Spalten (Backlog „Bekannte Fehler und Lücken“, vom Nutzer am 2026-11-12 als eigenes Paket entschieden, noch ohne Nummer). Für die schon geplanten Pakete gilt weiter die Einschätzung vom 2026-11-12 (WP-86 zuerst, WP-87 vor WP-80). Keine Abhängigkeiten untereinander.
 
 ### WP-100 Nachlese zu WP-94 und WP-99: Prod-Log und Agenten
 Branch `wp/100-prod-log-agents`. Offene Punkte aus den Reviews der beiden zuletzt gebauten Pakete, die an den Invarianten (Prod-Log ohne Werte) oder an der Verlässlichkeit hängen. Backlog „Bekannte Fehler und Lücken“ und „SQL-Editor, PL/SQL, Explain-Plan“ (aus dem Code-Review von WP-94).
@@ -101,15 +101,6 @@ Branch `wp/100-prod-log-agents`. Offene Punkte aus den Reviews der beiden zuletz
 - **Agenten teilen eine Session:** Gibt ein Agent einen Aufruf auf, setzen `AgentRows`/`AgentDiagnostics` die Agenten-Session zurück, ein gleichzeitiger Aufruf eines anderen Agenten scheitert mit. Ausweg: eine Session je Agent oder Zurücksetzen nur, wenn kein anderer Aufruf läuft.
 - **Skriptlauf nach unerwarteter Ausnahme:** In `SqlView.ExecuteAsync` (nur `finally`) fällt `FinishAsync` aus – Tabs und Schema laden nicht neu, auch nach DML.
 - Wahlweise, klein: `RequestRedo` prüft den Sperrgrund selbst (`RefusedException` statt `InvalidOperationException`); JSON der Werkzeug-Antworten mit `UnsafeRelaxedJsonEscaping` (kein HTML, spart Zeichen).
-
-### WP-101 Hänger über ein stilles VPN: jeder Wartepunkt abbrechbar
-Branch `wp/101-silent-vpn-cancel`. Stellen, an denen eine still gewordene Verbindung die App warten lässt, bis TCP aufgibt – weder Zeitgrenze noch „Abbrechen“ helfen. Backlog „Bekannte Fehler und Lücken“, „Verbindungen, Sessions, Workspaces“ und „SQL-Editor, PL/SQL, Explain-Plan“. Braucht keine Messung aus WP-86.
-- Lesen im Workspace ohne Break: Annehmen eines Agenten-Vorschlags und Zurücksetzen aus der Zeitreise lesen über die Session des Workspaces, `SessionGate` gibt einen laufenden Aufruf nur beim Schließen frei.
-- Nach einem PL/SQL-Block (WP-94) und auf dem Schreibweg: Roundtrip danach, `RollBackFlushAsync` und `EndTransactionCoreAsync` ohne Abbruch.
-- Dictionary-Abfragen ohne Command-Timeout („Hänger beim Verbinden“, Punkt b; aus WP-86 herübergenommen).
-- `ActiveConnection.ConnectAsync`: Eine `OperationCanceledException` des Treibers ohne Abbruch durch den Nutzer zeigt still „getrennt“ statt eines Fehlers.
-- Weg überall derselbe wie bei `RunProgress`: „Session trennen“ (`WorkspaceLifecycle.ResetSessionAsync`) anbieten, sobald ein Aufruf über die Zeitgrenze läuft. Test über `BreakProxy` (Integrationstests, „Abbrechen über VPN“), erweitert um einen Modus, der ab einem Zeitpunkt nichts mehr weiterreicht.
-- Offen: Zeitgrenze je Art (Dictionary, Lesen, nach dem Schreiben) fest oder in den Einstellungen; was „Session trennen“ mitten in einer offenen Schreibtransaktion dem Nutzer sagt (die Transaktion ist dann weg).
 
 ## Pakete aus der UX-Ideensammlung (2026-12-06)
 Claude hat am 2026-12-06 die UI/UX-Arbeit durchgesehen und Ideen gesammelt. Der Nutzer hat sechs davon als Pakete eintragen lassen: vier neue Ideen, dazu den Meldungsverlauf (bisher kleines Thema) und das Formatieren aus dem Backlog. Am 2026-12-07 kam das zweite Fenster als WP-112 dazu. **Zuschnitt und Inhalt sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Größen sind Schätzungen von Claude.
@@ -170,20 +161,7 @@ Vorschlag (nicht bestätigt):
   - Sollen Marker für Spalten nachladen dürfen? Das wäre eine Dictionary-Abfrage je Tabelle über das VPN.
 
 ### WP-109 Tab beobachten
-Branch `wp/109-watch-tab`. Größe: klein bis mittel. Für die Fehlersuche in der eigenen App oder in Jobs: Man lässt einen gefilterten Tab offen und sieht, was sich ändert, ohne F5. Das Paket ergänzt den Daten-Diff (WP-44), der zwei Zeitpunkte vergleicht.
-
-Vorschlag (nicht bestätigt):
-- **Einschalten:** „Beobachten“ im Tab-Menü bzw. in der Fußzeile, mit Intervall. Vorschlag: 5, 10 oder 30 Sekunden, mindestens 5.
-- **Lesen:** Der Tab liest den ersten bzw. sichtbaren Block neu. C# vergleicht die Zeilen über PK bzw. ROWID mit dem vorigen Stand und gibt `grid.js` nur die geänderten Zellen. `grid.js` lässt sie über `flashCells` aufleuchten (Community, schon im Einsatz). Neue Zeilen werden markiert. Verschwundene Zeilen zählt die Fußzeile („−3 seit Beginn“). Keine Logik in JS.
-- **Pausen:**
-  - wenn der Tab nicht sichtbar oder das Fenster minimiert ist,
-  - wenn der Tab ausstehende Änderungen hat oder eine Zelle bearbeitet wird,
-  - wenn der Workspace gerade einen anderen Aufruf ausführt (`SessionGate`): Das Lesen steht dann nicht an.
-- **Ende:** von selbst nach einer Weile, Vorschlag: 15 Minuten, mit Hinweis und „weiter“. Kein Beobachten über einen Neustart hinweg.
-- **Prod:** erlaubt, nur lesend.
-- Offen:
-  - Liest der Tab in der Session des Workspaces (sieht die eigenen, nicht committeten Änderungen, belegt aber alle N Sekunden die Session) oder in einer eigenen Lese-Session (sieht nur Committetes, wie die App des Nutzers)? Vorschlag: eigene Lese-Session, weil man beobachtet, was andere schreiben.
-  - Auch für SQL-Ergebnisse? Dort fehlt oft ein Zeilenschlüssel.
+Gebaut (Branch `wp/109-watch-tab`), Planung, Entscheidungen und Vorschläge: `docs/work-packages/wp-109-watch-tab.md`, Nachtrag zu ADR 0047.
 
 ### WP-110 Meldungsverlauf
 Branch `wp/110-notice-history`. Größe: klein. Bisher ein kleines Thema (`small-notice-history`), vom Nutzer gewünscht (UX-Ideensammlung 2026-11-19); Backlog „Verbindungen, Sessions, Workspaces“. Meldungen der Statusleiste (`ShellState.Notice`, z. B. `FillNotice`, Export fertig, Neuverbinden, Verbindung im Hintergrund verloren, Fehler im Hintergrund) sind flüchtig: Die nächste Meldung ersetzt die vorige.
@@ -211,6 +189,8 @@ Vorschlag (nicht bestätigt):
   Vorschlag von Claude: (a) für den Editor. Braucht Core später einen Formatierer, kommt (b) als eigene Stufe dazu.
 
 ### WP-112 Zweites Fenster
+Gebaut (Branch `wp/112-second-window`), Protokoll mit Vorschlägen und E2E: `docs/work-packages/wp-112-second-window.md`, ADR 0065. Für WP-115 wichtig: Ein eigenes `IWindowService` gibt es nicht – die Fenster führt der `ConnectionHub` (`ShellWindow`, `OpenWindow`, `FocusRequested`), der Host folgt ihm (`WindowHost`); ein Satellit-Fenster braucht dort eine zweite Art Fenster.
+
 Branch `wp/112-second-window`. Größe: groß, mit ADR. Ziel: zwei Verbindungen gleichzeitig sehen, z. B. Prod auf dem zweiten Monitor neben Test.
 
 **Entschieden (Nutzer, 2026-12-07):** ein zweites Fenster statt einer geteilten Ansicht im selben Fenster, auch wenn es mehr Arbeit ist.
@@ -277,22 +257,32 @@ Gebaut (Branch `wp/113-linked-tab`), Entscheidungen und offene Vorschläge: `doc
 Gebaut (Branch `wp/114-detail-pane`), Entscheidungen und offene Vorschläge: `docs/work-packages/wp-114-detail-pane.md`, ADR 0063. Für WP-115 wichtig: Der Detailbereich liest verzögert (`FollowDelay`, 300 ms nach dem letzten Fokuswechsel) und nur, solange er zu sehen ist – dasselbe passt für den Satelliten.
 
 ### WP-115 Satellit-Fenster für einen Tab
+Gebaut (Branch `wp/115-satellite-window`), Protokoll mit Vorschlägen: `docs/work-packages/wp-115-satellite-window.md`, ADR 0066.
+
 Branch `wp/115-satellite-window`. Größe: mittel (Schätzung von Claude). Braucht WP-112 (`IWindowService`, Zustand je Fenster) und WP-113.
 
 **Entschieden (Nutzer, 2026-12-09):**
 - Ein Tab lässt sich in ein eigenes Fenster abkoppeln, z. B. ein verknüpfter Tab auf den zweiten Monitor.
 - Die Regel aus WP-112 bleibt: **Eine Verbindung gehört genau einem Fenster.** Der Satellit ist kein vollwertiges Fenster mit eigener Verbindung, sondern gehört zum Fenster seiner Verbindung.
 
-Vorschlag (nicht bestätigt):
-- **Inhalt:** genau ein Tab, ohne Explorer, ohne Tab-Leiste und ohne Dock. Kennzeichnung der Umgebung wie im Hauptfenster (Prod-Rahmen), Titel nennt Tabelle und Verbindung.
-- **Einstieg:** Tab aus der Leiste aus dem Fenster ziehen, dazu „In eigenem Fenster öffnen“ im Tab-Menü.
-- **Zurück:** Schließt man den Satelliten, kehrt der Tab in die Tab-Leiste seines Fensters zurück (er wird nicht geschlossen). Zieht die Verbindung in ein anderes Fenster (WP-112), gehört der Satellit danach zu diesem.
-- **Transaktion:** Der Tab bleibt im Workspace seines Fensters, mit dessen Session und Transaktion. Commit, Rollback und Sperren laufen weiter über das Hauptfenster. Der Satellit zeigt nur den Zustand (ausstehende Änderungen, gesperrt).
-- **Host:** Eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112. Beide Renderer laufen auf demselben WPF-Dispatcher, deshalb kann der Satellit dieselben Zustandsobjekte nutzen. Die kaskadierten Werte (`ShellState`, `WorkspaceLifecycle`, `ConnectionScopeView`) braucht er in seiner eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
-- **Merken:** Position und Größe je Satellit, wie die Fenster aus WP-112.
-- Offen:
-  - Darf der Satellit bearbeitbar sein, oder nur lesend wie der Detailbereich? Vorschlag: bearbeitbar wie der Tab selbst, weil Commit und Rollback ohnehin im Hauptfenster liegen.
-  - Was zeigt der Satellit, solange die Verbindung getrennt ist?
+**Entschieden (Nutzer, 2026-12-10):**
+- **Bearbeitbar:** Der Satellit ist bearbeitbar wie der Tab selbst, nicht nur lesend wie der Detailbereich. Commit und Rollback liegen ohnehin im Fenster seiner Verbindung.
+- **Getrennte Verbindung:** Der Satellit zeigt denselben Zustand wie der Tab im Fenster seiner Verbindung, mit Hinweis und Knopf zum Verbinden.
+
+**Entschieden (Nutzer, 2026-12-10, Plan beim Start bestätigt):** die Vorschläge zu Inhalt, Einstieg, Zurück, Transaktion, Host und Merken, mit diesen Einzelheiten:
+- **Inhalt:** genau ein Tab, ohne Explorer, ohne Tab-Leiste und ohne Dock (kein Formular, kein Inspektor; der Detailbereich geht). Kennzeichnung der Umgebung wie im Hauptfenster (Prod-Rahmen), Titel nennt Tab und Verbindung.
+- **Einstieg:** Tab aus der Leiste aus dem Fenster ziehen, dazu „In eigenem Fenster öffnen“ im Tab-Menü. Ein Satellit je Tab, beliebig viele. Ein Vorschau-Tab wird beim Abkoppeln fest.
+- **Zurück:** Schließt man den Satelliten, kehrt der Tab in die Tab-Leiste seines Fensters zurück (er wird nicht geschlossen). Schließt man den Tab, schließt der Satellit. Zieht die Verbindung in ein anderes Fenster (WP-112), gehört der Satellit danach zu diesem.
+- **Transaktion:** Der Tab bleibt im Workspace seines Fensters, mit dessen Session und Transaktion. Commit, Rollback und Sperren laufen weiter über das Fenster der Verbindung. Der Satellit zeigt den Zustand (ausstehende Änderungen, gesperrt).
+- **Dialoge:** Was über den `ShellState` angefordert wird, erscheint im Fenster der Verbindung, das nach vorn kommt; Menüs und Dialoge der Komponenten selbst bleiben im Satelliten.
+- **Tastenkürzel:** im Satelliten nur die des Tabs (Filter anwenden, Neu laden, Zellbearbeitung, Schreiben mit Ctrl+S); „Tab schließen“ gibt den Tab zurück. Kein Commit, Rollback, keine Palette, kein Verbindungswechsel. (Beim Bau festgestellt: „Tab schließen“ hat keine Standardtaste, Ctrl+W wirkt nur, wenn der Nutzer sie so belegt hat.)
+- **Host:** eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112, auf demselben WPF-Dispatcher mit denselben Zustandsobjekten; die kaskadierten Werte in einer eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
+- **Merken:** Satelliten kommen nach einem Neustart nicht wieder. Gemerkt wird ein Platz für den nächsten Satelliten, nicht einer je Tab.
+
+**Entschieden (Nutzer, 2026-12-10, Code-Review „Alle, wie vorgeschlagen“):**
+- **Neue Tabs aus dem Satelliten** (FK-Sprung, „Als SQL öffnen“, „Verknüpft öffnen“, Tabelle aus dem Spaltenmenü) kommen in die Leiste des Fensters der Verbindung; das Fenster zeigt deren Workspace und kommt nach vorn.
+- **Getrennt oder Verbindung verloren:** Der Satellit bleibt offen und zeigt den Zustand mit Hinweis und Knopf zum Verbinden; nach dem Verbinden steht der Tab wieder darin.
+- **Zurückgeben, während eine Zelle bearbeitet wird,** wird abgelehnt (wie das Kürzel „Tab schließen“), mit Hinweis.
 
 ## Verbindungsvorlagen: Änderungen weitergeben (2026-12-10)
 Wunsch des Nutzers nach WP-116 (2026-12-10): Ändert sich die Verbindung einer Vorlage, muss heute jede daraus angelegte Verbindung einzeln nachgezogen werden. Nach einem Umzug der Adresse ist es noch schlechter: „Mit Vorlage verbinden“ nimmt eine Verbindung nur bei gleicher Adresse wieder (Review WP-116) und legt eine neue an. Passwort, Workspaces und Verlauf bleiben dann an der alten Verbindung.

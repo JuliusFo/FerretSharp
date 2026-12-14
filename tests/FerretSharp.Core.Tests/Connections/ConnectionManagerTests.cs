@@ -33,10 +33,13 @@ public class ConnectionManagerTests
     {
         _store.LoadAsync(Arg.Any<CancellationToken>()).Throws(new ConnectionStoreException("kaputt"));
 
+        Assert.False(_manager.IsLoaded); // review WP-112: empty before reading is not "none" – windows.json forgot every window
+
         await _manager.LoadAsync(Ct);
 
         Assert.Empty(_manager.Profiles);
         Assert.Equal("kaputt", _manager.LoadError);
+        Assert.True(_manager.IsLoaded);
     }
 
     /// <summary>R4a: with the list empty after a load failure, the first new connection replaced the file – all others were lost.</summary>

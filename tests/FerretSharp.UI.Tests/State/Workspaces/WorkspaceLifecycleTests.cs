@@ -221,7 +221,7 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         await Lifecycle.DisconnectAllAsync([test, dev], "Gruppe trennen");
 
         Assert.Equal(0, stillOpen[0]);
-        Assert.Null(_app.Hub.Current);
+        Assert.Null(_app.Window.Current);
     }
 
     /// <summary>Deleting an open connection with written work asks first; cancelled, it stays open (review 3.54.0, C3).</summary>

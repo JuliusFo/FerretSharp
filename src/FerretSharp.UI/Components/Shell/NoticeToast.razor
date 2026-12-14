@@ -1,0 +1,28 @@
+@* A notice of the shell (R2, out of DialogHost for WP-115): in the window, and in a tab's window of its own. The shell's
+   DialogHost dismisses it after a while. *@
+
+<div class="toast @(Notice.Warnings.Count > 0 ? "warn" : "")" role="status">
+    <div class="toast-text">@Notice.Text</div>
+    @foreach (var warning in Notice.Warnings)
+    {
+        <div class="toast-warning">@Icons.Warning @warning</div>
+    }
+    @if (Notice.Links.Count > 0)
+    {
+        <div class="toast-links">
+            @foreach (var link in Notice.Links)
+            {
+                <button type="button" class="link-btn" title="@link.Title" @onclick="() => { Shell.DismissNotice(Notice); link.Open(); }">@link.Label</button>
+            }
+        </div>
+    }
+    <button class="icon-btn ghost toast-close" title="@CommonText.Close" @onclick="() => Shell.DismissNotice(Notice)">@Icons.Close</button>
+</div>
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Notice Notice { get; set; } = null!;
+}

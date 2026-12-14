@@ -1,5 +1,6 @@
-@* "DDL" view: the CREATE statement from DBMS_METADATA (shown and copied, never executed). "Without owner" leaves the
-   object's own schema out of it and of the grants (DdlOwner), kept as a setting. *@
+@* "DDL" view: the CREATE statement from DBMS_METADATA (shown and copied, never executed) in a read-only Monaco with its
+   search – Ctrl+F reaches it through the tab (TabView). "Without owner" leaves the object's own schema out of it and of the
+   grants (DdlOwner), kept as a setting. *@
 @using FerretSharp.Core.Ddl
 @using FerretSharp.Core.Oracle
 @using FerretSharp.Core.Schema
@@ -11,14 +12,15 @@
 
 @if (Data is { } ddl)
 {
-    <section>
-        <div class="structure-columns-head ddl-head">
-            <h2>DDL</h2>
-            <button type="button" class="btn ghost small @(WithoutOwner ? "active" : "")" aria-pressed="@(WithoutOwner ? "true" : "false")"
-                    title="@TextFormat.Format(SchemaViewText.Ddl_WithoutOwnerTitle, OracleIdentifier.Quote(Table.Owner) + ".")"
-                    @onclick="ToggleOwnerAsync">@SchemaViewText.Ddl_WithoutOwner</button>
-        </div>
-        <SqlCode Sql="@Shown(ddl)" Class="ddl" />
+    <section class="ddl-section">
+        <SqlViewer @ref="_viewer" Sql="@Shown(ddl)" Class="ddl-head">
+            <Head>
+                <h2>DDL</h2>
+                <button type="button" class="btn ghost small @(WithoutOwner ? "active" : "")" aria-pressed="@(WithoutOwner ? "true" : "false")"
+                        title="@TextFormat.Format(SchemaViewText.Ddl_WithoutOwnerTitle, OracleIdentifier.Quote(Table.Owner) + ".")"
+                        @onclick="ToggleOwnerAsync">@SchemaViewText.Ddl_WithoutOwner</button>
+            </Head>
+        </SqlViewer>
         <p class="muted"><Fmt Text="@SchemaViewText.Ddl_Source"><Arg0><code>DBMS_METADATA.GET_DDL</code></Arg0></Fmt></p>
     </section>
 }
@@ -27,7 +29,28 @@
 <GrantScript Target="Table.Ref" Version="Version" WithoutOwner="WithoutOwner" />
 
 @code {
+    private SqlViewer? _viewer;
+
     private bool WithoutOwner => Settings.Current.DdlWithoutOwner;
+
+    /// <summary>
+    /// Opens the search in the DDL. Without one (GET_DDL failed, ORA-31603 …) it says so instead of doing nothing (review);
+    /// while it loads, the view says "loading".
+    /// </summary>
+    public Task FindAsync()
+    {
+        if (_viewer is not null)
+        {
+            return _viewer.FindAsync();
+        }
+
+        if (Error is not null)
+        {
+            Shell.Notify(SchemaViewText.Ddl_NothingToFind);
+        }
+
+        return Task.CompletedTask;
+    }
 
     // The view renders with every render of its tab (Review): the DDL of a table with many partitions is not tokenized each time.
     private (string? Ddl, bool Without, string Text) _shown;

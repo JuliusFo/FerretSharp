@@ -11,13 +11,19 @@ namespace FerretSharp.UI.State;
 public sealed partial class ShellState
 {
     /// <summary>The schema of each connection with workspaces (from <see cref="SyncWorkspaces"/>), to find a linked table.</summary>
-    private readonly Dictionary<Guid, SchemaCache> _schemas = [];
+    private readonly Dictionary<Guid, SchemaCache> _schemas;
 
     /// <summary>A link waiting for its connection to be shown with its workspaces (<see cref="OpenLinkIn"/>).</summary>
     private readonly PendingOpen<TableLink> _pendingLink = new();
 
     /// <summary>A script waiting for its connection to be shown with its workspaces (<see cref="OpenSqlIn"/>).</summary>
-    private readonly PendingOpen<string> _pendingSql = new();
+    private readonly PendingOpen<PendingSql> _pendingSql = new();
+
+    /// <param name="FromSatellite">
+    /// Asked for from a tab in a window of its own (WP-115): the window of the connection comes forward when it opens. Noted
+    /// at the click, not asked when it opens – the user may be in another satellite by then (third review WP-115).
+    /// </param>
+    private sealed record PendingSql(string Text, bool FromSatellite);
 
     private readonly ConnectionFailures _failures = new();
 
@@ -27,6 +33,12 @@ public sealed partial class ShellState
     /// </summary>
     public void OpenLinkIn(Guid connectionId, TableLink link)
     {
+        if (OtherWindowOf(connectionId) is { } other)
+        {
+            other.OpenLinkIn(connectionId, link); // WP-112: it opens in the window the connection is in
+            return;
+        }
+
         _pendingLink.Wait(connectionId, link);
         Set(OpenPendingLink);
     }
@@ -91,15 +103,25 @@ public sealed partial class ShellState
     /// </summary>
     public void OpenSqlIn(Guid connectionId, string text)
     {
-        _pendingSql.Wait(connectionId, text);
+        if (OtherWindowOf(connectionId) is { } other)
+        {
+            other.OpenSqlIn(connectionId, text); // WP-112: it opens in the window the connection is in
+            return;
+        }
+
+        _pendingSql.Wait(connectionId, new PendingSql(text, FocusedSatellite() is not null));
         OpenPendingSql();
     }
 
     private void OpenPendingSql()
     {
-        if (ActiveWorkspace is not null && _pendingSql.Take(CurrentConnection) is { } text)
+        if (ActiveWorkspace is { } workspace && _pendingSql.Take(CurrentConnection) is { } pending)
         {
-            OpenSql(text);
+            NewSql(workspace, pending.Text, variables: null, byUser: false);
+            if (pending.FromSatellite)
+            {
+                Focus?.Invoke();
+            }
         }
     }
 }

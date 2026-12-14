@@ -39,6 +39,15 @@ public sealed partial class WorkspaceLifecycle
     public AgentProposalView? AgentProposal { get; private set; }
 
     /// <summary>Answers a request of an agent (<see cref="AgentUiInbox"/>) unless the tool gave up on it.</summary>
+    /// <summary>The connection an agent's request is about; null if it names none.</summary>
+    public static Guid? ConnectionOf(AgentUiRequest request) => request.Payload switch
+    {
+        AgentTableRequest table => table.ConnectionId,
+        AgentSqlRequest sql => sql.ConnectionId,
+        AgentProposal proposal => proposal.ConnectionId,
+        _ => null,
+    };
+
     public void HandleAgentRequest(AgentUiRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -173,11 +182,9 @@ public sealed partial class WorkspaceLifecycle
             AgentProposalReadTime,
             read: limit => shell.RunInBackgroundAsync(
                 logger, scope.Active, TextFormat.Format(ShellText.AgentProposal_ReadingLabel, summary.DisplayName), proposal.Rows.Count(r => r.Key is not null),
-                ShellText.AgentProposal_ReadingTitle, workspaceId, async (_, cancel) =>
-                {
-                    using var both = CancellationTokenSource.CreateLinkedTokenSource(cancel, limit);
-                    return await ReadProposalRowsAsync(scope, workspaceId, schema, summary, proposal, both.Token);
-                }),
+                ShellText.AgentProposal_ReadingTitle, workspaceId,
+                (_, cancel) => ReadProposalRowsAsync(scope, workspaceId, schema, summary, proposal, cancel),
+                stopAt: limit), // the limit cancels it like the status bar's button: past it, "Disconnect session" (WP-101)
             cancelled: timedOut => shell.Notify(ShellText.AgentProposal_NotApplied, [timedOut
                 ? TextFormat.Format(ShellText.AgentProposal_TookTooLong, AgentProposalReadTime.TotalSeconds.ToString("0", System.Globalization.CultureInfo.CurrentCulture))
                 : ShellText.AgentProposal_Cancelled]),
@@ -373,5 +380,5 @@ public sealed partial class WorkspaceLifecycle
     }
 
     private string Where(ConnectionScope scope) =>
-        hub.Shown == scope ? "" : " (the window shows another connection right now; the tab waits there)";
+        window.Shown == scope ? "" : " (the window shows another connection right now; the tab waits there)";
 }

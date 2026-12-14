@@ -122,7 +122,7 @@ public sealed class LockedWorkspaceTests : IAsyncDisposable
         _app.Lifecycle.RequestUnlock(workspace.WorkspaceId);
         _app.Pump();
 
-        Assert.Same(prod, _app.Hub.Current);
+        Assert.Same(prod, _app.Window.Current);
         Assert.Equal(workspace.WorkspaceId, _app.Shell.PendingUnlock);
         Assert.Contains(_app.Shell.Workspaces, w => w.WorkspaceId == workspace.WorkspaceId); // what the dialog asks for
     }

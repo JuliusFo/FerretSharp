@@ -84,7 +84,7 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         Assert.True(test.Active.IsConnected);
         Assert.Null(test.Lost);
         Assert.Null(_reconnect.RunOf(test));
-        Assert.Same(dev, _app.Hub.Current); // no switch …
+        Assert.Same(dev, _app.Window.Current); // no switch …
         Assert.Equal(ShellPage.Settings, _app.Shell.Page); // … and no jump to the explorer
         Assert.Equal(TextFormat.Format(ShellText.AutoReconnect_Done, "Test"), _app.Shell.Notice?.Text);
     }

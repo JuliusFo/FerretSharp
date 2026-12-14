@@ -10,7 +10,7 @@ using ThemeMode = FerretSharp.Core.Settings.ThemeMode;
 namespace FerretSharp.App.Services;
 
 /// <summary>
-/// Light/dark for the whole window: native chrome (title bar, background behind the WebView) and the WebView's
+/// Light/dark for every window (WP-112: the main window and the others): native chrome (title bar, background behind the WebView) and the WebView's
 /// <c>prefers-color-scheme</c>, which the CSS and the grid follow. The mode comes from the settings and can change at
 /// runtime; <c>--theme=dark|light</c> overrides it for the session (tests, screenshots).
 /// </summary>
@@ -20,8 +20,8 @@ public sealed class WindowTheme
     private static readonly Color DarkBackground = Color.FromRgb(0x14, 0x15, 0x18);
     private static readonly Color LightBackground = Color.FromRgb(0xf4, 0xf4, 0xf6);
 
-    private Window? _window;
-    private Microsoft.Web.WebView2.Wpf.WebView2? _webView;
+    /// <summary>The open windows with their WebView control once it is there (UI thread only).</summary>
+    private readonly Dictionary<Window, Microsoft.Web.WebView2.Wpf.WebView2?> _windows = [];
 
     private WindowTheme(bool? sessionOverride, ThemeMode mode)
     {
@@ -61,9 +61,9 @@ public sealed class WindowTheme
 
     public void Attach(Window window)
     {
-        _window = window;
-        ApplyWindow();
-        window.SourceInitialized += (_, _) => ApplyWindow();
+        _windows[window] = null;
+        ApplyWindow(window);
+        window.SourceInitialized += (_, _) => ApplyWindow(window);
 
         // In System mode the title bar follows Windows; the WebView does so by itself (PreferredColorScheme.Auto).
         UserPreferenceChangedEventHandler handler = (_, e) =>
@@ -72,8 +72,8 @@ public sealed class WindowTheme
             {
                 window.Dispatcher.Invoke(() =>
                 {
-                    ApplyWindow();
-                    ApplyWebView(); // the background behind the page follows Windows too (System mode)
+                    ApplyWindow(window);
+                    ApplyWebView(window); // the background behind the page follows Windows too (System mode)
                 });
             }
         };
@@ -81,6 +81,7 @@ public sealed class WindowTheme
         window.Closed += (_, _) =>
         {
             SystemEvents.UserPreferenceChanged -= handler;
+            _windows.Remove(window);
             // If the WebView never came up (runtime missing or broken), AttachWebView did not clear it: other programs
             // started while the app ends would still inherit it (code review of WP-95).
             Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", null);
@@ -88,31 +89,29 @@ public sealed class WindowTheme
     }
 
     /// <summary>The control, not only its <see cref="CoreWebView2"/>: its background follows a mode chosen at runtime.</summary>
-    public void AttachWebView(Microsoft.Web.WebView2.Wpf.WebView2 webView)
+    public void AttachWebView(Window window, Microsoft.Web.WebView2.Wpf.WebView2 webView)
     {
-        _webView = webView;
+        _windows[window] = webView;
         // Read once, when the environment was created: every program started afterwards would inherit it – the code editor,
         // the ModelHost, a terminal opened from the app (as in RepoBoard, review 1.3.0, A20). From here on
         // DefaultBackgroundColor sets it.
         Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", null);
-        ApplyWebView();
+        ApplyWebView(window);
     }
 
-    /// <summary>Switches immediately (UI thread). With a session override the window keeps the forced theme.</summary>
+    /// <summary>Switches every window immediately (UI thread). With a session override the windows keep the forced theme.</summary>
     public void SetMode(ThemeMode mode)
     {
         Mode = mode;
-        ApplyWindow();
-        ApplyWebView();
+        foreach (var window in _windows.Keys.ToList())
+        {
+            ApplyWindow(window);
+            ApplyWebView(window);
+        }
     }
 
-    private void ApplyWindow()
+    private void ApplyWindow(Window window)
     {
-        if (_window is not { } window)
-        {
-            return;
-        }
-
         var dark = IsDark;
         window.Background = new SolidColorBrush(dark ? DarkBackground : LightBackground);
 
@@ -128,11 +127,11 @@ public sealed class WindowTheme
     /// Also from a change of Windows' settings, which may come while the app ends: a WebView already gone (or whose browser
     /// process crashed) is left alone – the exception would go back into the thread of <see cref="SystemEvents"/>.
     /// </summary>
-    private void ApplyWebView()
+    private void ApplyWebView(Window window)
     {
         try
         {
-            if (_webView?.CoreWebView2 is not { } core)
+            if (_windows.GetValueOrDefault(window) is not { CoreWebView2: { } core } webView)
             {
                 return;
             }
@@ -140,7 +139,7 @@ public sealed class WindowTheme
             // The background behind the page (ADR 0054: the HWND control shows it until the first frame after it was hidden)
             // in the mode shown now: WEBVIEW2_DEFAULT_BACKGROUND_COLOR is read once, at the start.
             var c = IsDark ? DarkBackground : LightBackground;
-            _webView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
+            webView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
             core.Profile.PreferredColorScheme = SessionOverride switch
             {
                 true => CoreWebView2PreferredColorScheme.Dark,

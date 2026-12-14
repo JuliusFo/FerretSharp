@@ -23,7 +23,7 @@ public sealed class AgentHelpTests : ComponentTest
     [Fact]
     public void The_help_names_every_tool_of_the_server_once()
     {
-        var help = RenderHelp(App.Hub.Shown.Active);
+        var help = RenderHelp(App.Window.Shown.Active);
         var tools = AgentTools.All(new AgentToolbox(Substitute.For<IAgentConnections>())).Select(t => t.Name).Order().ToList();
 
         Assert.Equal(tools, help.FindAll(".help-tools code").Select(c => c.TextContent).Order().ToList());

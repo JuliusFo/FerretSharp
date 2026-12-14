@@ -88,6 +88,7 @@ public static class ShellActions
             [ShortcutAction.CloseOtherTabs] = OnTab(WithTab, (shell, tab, cellEditing) => shell.Lifecycle.CloseTabs(tab, TabCloseScope.Others, cellEditing)),
             [ShortcutAction.CloseAllTabs] = OnTab(WithTab, (shell, tab, cellEditing) => shell.Lifecycle.CloseTabs(tab, TabCloseScope.All, cellEditing)),
             [ShortcutAction.PinTab] = OnTab(WithTab, (shell, tab, _) => shell.State.SetPinned(tab, !tab.Pinned)),
+            [ShortcutAction.TabInOwnWindow] = OnTab(WithTab, (shell, tab, cellEditing) => shell.Lifecycle.ShowInOwnWindow(tab, cellEditing: cellEditing)),
             [ShortcutAction.DuplicateTab] = OnTab(
                 context => WithTab(context) ?? (context.ActiveTab is TableTab ? null : ShellText.Palette_NotInThisTab),
                 (shell, tab, _) => shell.State.DuplicateTab((TableTab)tab)),
@@ -115,11 +116,14 @@ public static class ShellActions
                 context => context.PreviousConnection ? null : ShellText.Palette_NoPreviousConnection,
                 (shell, _, _) =>
                 {
-                    if (shell.Hub.ShowPrevious())
+                    if (shell.Window.ShowPrevious())
                     {
                         shell.State.ShowExplorer();
                     }
                 }),
+            [ShortcutAction.OpenInNewWindow] = new(
+                context => context.Connected ? null : WorkspaceText.NoActiveConnection,
+                (shell, _, _) => shell.Lifecycle.MoveToWindow(shell.Window.Shown, null)),
             [ShortcutAction.SwitchWorkClone] = new(
                 context => !context.Connected ? WorkspaceText.NoActiveConnection : context.LinkedProject ? null : ShellText.Palette_NoLinkedProject,
                 (shell, _, _) => shell.State.OpenWorkClones()),
@@ -135,7 +139,7 @@ public static class ShellActions
                 (shell, _, _) =>
                 {
                     // WP-39: the workspace at that place in the bar – the pinned ones first, so they keep their keys.
-                    var workspaces = shell.Hub.Shown.Workspaces;
+                    var workspaces = shell.Window.Shown.Workspaces;
                     workspaces.Activate(workspaces.Open[position - 1].Id);
                     shell.State.ShowExplorer();
                 });
@@ -153,6 +157,14 @@ public static class ShellActions
         Commands.TryGetValue(action, out var command)
             ? command.Unavailable(context)
             : throw new ArgumentOutOfRangeException(nameof(action), action, "Not a global action.");
+
+    /// <summary>
+    /// What to tell when the key of an action that cannot run now is pressed; null stays silent, as every other key does.
+    /// Only Ctrl+F in a tab's view without a search (small-ddl-search): it is pressed wherever a search is expected, and
+    /// silence there looked broken. A tab's window of its own tells the same (<see cref="SatelliteActions"/>).
+    /// </summary>
+    internal static string? ToldWhenPressed(ShortcutAction action, ShellActionContext context) =>
+        action == ShortcutAction.FindColumn && WithTab(context) is null ? Unavailable(action, context) : null;
 
     /// <summary>Runs the action in <paramref name="context"/>, which its rule allowed (<see cref="ShellController.RunAction"/> asks first).</summary>
     internal static void Run(ShortcutAction action, ShellController shell, ShellActionContext context, bool cellEditing) =>

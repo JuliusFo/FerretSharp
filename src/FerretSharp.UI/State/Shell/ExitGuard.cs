@@ -64,9 +64,13 @@ public sealed class ExitGuard
         }
     }
 
+    /// <summary>The main window closes for real: the app ends (the other windows close without asking).</summary>
+    public bool IsExiting { get; private set; }
+
     /// <summary>Host: the window closes for real; runs what <see cref="RequestClose"/> asked for.</summary>
     public void Exiting()
     {
+        IsExiting = true;
         Action? onExit;
         lock (_lock)
         {

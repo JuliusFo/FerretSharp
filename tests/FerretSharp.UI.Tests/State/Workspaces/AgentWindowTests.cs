@@ -48,6 +48,24 @@ public sealed class AgentWindowTests : IAsyncDisposable
         return await _app.OpenAsync(profile);
     }
 
+    /// <summary>WP-112 (review): a request for a connection of another window is carried out there, by that window's shell.</summary>
+    [Fact]
+    public async Task A_request_for_a_connection_of_another_window_is_carried_out_there()
+    {
+        var other = _app.OpenWindow();
+        await OpenAsync("ERP Dev", ConnectionKind.Dev);
+        var profile = TestApp.Profile("ERP Test", ConnectionKind.Test) with { AgentAccess = AgentAccess.Schema, AgentUi = true };
+        await _app.Connections.SaveAsync(profile, null, Ct);
+        var test = await _app.OpenInAsync(other.Window, profile);
+        var request = new AgentUiRequest(new AgentSqlRequest(test.Id, "SELECT 1 FROM dual"));
+
+        _app.Controller.HandleAgentRequest(request);
+        await request.Answer;
+
+        Assert.Single(other.State.Tabs.OfType<SqlTab>(), t => t.FromAgent);
+        Assert.DoesNotContain(_app.Shell.Tabs, t => t.FromAgent);
+    }
+
     [Fact]
     public async Task A_request_the_window_does_not_take_in_time_is_given_up_and_never_carried_out_later()
     {
@@ -104,7 +122,7 @@ public sealed class AgentWindowTests : IAsyncDisposable
         var table = Assert.Single(tabs.OfType<TableTab>());
         Assert.Equal(("ID", FilterOperator.Gt, "10"), table.AppliedFilters.Single() is var f ? (f.Column, f.Op, f.Values.Single()) : default);
         Assert.Equal("UPDATE kunden SET name = 'x'", tabs.OfType<SqlTab>().First().Text); // put there, never run
-        Assert.Equal("ERP Dev", _app.Hub.Shown?.Active.Profile?.Name); // the window stays where the user is
+        Assert.Equal("ERP Dev", _app.Window.Shown?.Active.Profile?.Name); // the window stays where the user is
         Assert.Contains("5 tabs opened by agents", tooMany.Message, StringComparison.Ordinal);
     }
 
@@ -210,7 +228,8 @@ public sealed class AgentWindowTests : IAsyncDisposable
 
     /// <summary>
     /// Review M3: reading the rows of an accepted proposal ends after <see cref="WorkspaceLifecycle.AgentProposalReadTime"/>; rows
-    /// that come later are not taken (second review: the read may not hear the cancel).
+    /// that come later are not taken (second review: the read may not hear the cancel). WP-101: the limit cancels the read like
+    /// the status bar's button – a read that does not answer then offers to disconnect the workspace's session there.
     /// </summary>
     [Fact]
     public async Task Rows_that_take_longer_than_the_time_limit_are_not_taken()
@@ -231,6 +250,11 @@ public sealed class AgentWindowTests : IAsyncDisposable
         await Wait.UntilAsync(() => arrived.IsSet, "the rows are being read");
         Assert.Single(_app.Shell.BackgroundReads.Running); // shown in the status bar with "Cancel"
         _app.Time.Advance(WorkspaceLifecycle.AgentProposalReadTime);
+        var read = Assert.Single(_app.Shell.BackgroundReads.Running);
+        Assert.NotNull(read.CancelledAt);
+        Assert.True(_app.Shell.BackgroundReads.StuckIn(read) > TimeSpan.Zero);
+        _app.Time.Advance(SessionWaits.CancelGrace);
+        Assert.True(_app.Shell.BackgroundReads.StuckIn(read) <= TimeSpan.Zero);
         release.Set();
         await accepting;
 

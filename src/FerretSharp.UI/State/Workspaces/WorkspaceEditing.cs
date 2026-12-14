@@ -138,6 +138,13 @@ public sealed class WriteRun : IDisposable
     /// </summary>
     public void Budget(TimeSpan budget) => Started = _editing.Moved(budget);
 
+    /// <summary>
+    /// The run is ending the transaction right now (WP-101): giving up the session during a commit leaves open whether it
+    /// arrived, during a rollback it loses nothing the rollback would not have discarded – the question before it says so, and
+    /// after it the app discards what the rollback would have (review WP-101, 5).
+    /// </summary>
+    public TransactionEnding Ending { get; internal set; }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _ended, 1) == 0)
@@ -145,6 +152,21 @@ public sealed class WriteRun : IDisposable
             _editing.End(this);
         }
     }
+}
+
+/// <summary>What a write run is doing to its transaction (<see cref="WriteRun.Ending"/>).</summary>
+public enum TransactionEnding
+{
+    /// <summary>Writing, or nothing that ends the transaction.</summary>
+    None,
+
+    Commit,
+
+    /// <summary>"Rollback": discards written and pending changes.</summary>
+    Rollback,
+
+    /// <summary>The rollback before DDL: grid writes become pending again, pending edits stay – as after giving up the session.</summary>
+    RollbackBeforeDdl,
 }
 
 public enum ProblemChoice
@@ -168,8 +190,17 @@ public enum ProblemChoice
 /// share the transaction (<see cref="IDataEditor.Actions"/>) – up to a chosen one, and redo applies them again (WP-30).
 /// Owned by the shell.
 /// </summary>
+/// <param name="window">
+/// The window this editing serves (WP-112): its dialog shows the halts of its own connections only. Null: all (tests of
+/// the editing alone).
+/// </param>
 public sealed partial class WorkspaceEditing(
-    ShellState shell, ConnectionHub hub, AppSettingsService settings, ILogger<WorkspaceEditing> logger, TimeProvider? time = null)
+    ShellState shell,
+    ConnectionHub hub,
+    AppSettingsService settings,
+    ILogger<WorkspaceEditing> logger,
+    TimeProvider? time = null,
+    ShellWindow? window = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -178,15 +209,18 @@ public sealed partial class WorkspaceEditing(
 
     private WorkspaceManager WorkspacesOf(Guid workspaceId) => ScopeOf(workspaceId).Workspaces;
 
-    /// <summary>Per workspace: the grid writes with what to restore, those taken back, and the tabs statements ran in (R4b).</summary>
-    public GridWriteHistory History { get; } = new();
+    /// <summary>
+    /// Per workspace: the grid writes with what to restore, those taken back, and the tabs statements ran in (R4b). For the
+    /// whole app like everything per workspace here (<see cref="AppWork"/>, WP-112): it goes along when a connection moves.
+    /// </summary>
+    public GridWriteHistory History => shell.Work.History;
 
     /// <summary>
     /// Per workspace what runs on its session and what the user decided. Giving up the session (<see cref="SessionReset"/>)
     /// replaces the entry: work that hangs on a silent VPN no longer holds the workspace, and ends without touching the state
     /// of the new session.
     /// </summary>
-    private readonly Dictionary<Guid, WorkspaceWrites> _writes = [];
+    private Dictionary<Guid, WorkspaceWrites> _writes => shell.Work.Writes;
 
     private WorkspaceWrites WritesOf(Guid workspaceId) => _writes.TryGetValue(workspaceId, out var writes) ? writes : _writes[workspaceId] = new();
 
@@ -226,6 +260,7 @@ public sealed partial class WorkspaceEditing(
         var run = new WriteRun(this, workspaceId, kind, writes, _time.GetUtcNow());
         writes.Running.Add(run);
         shell.NotifyChanged();
+        shell.Work.NotifyChanged(shell);
         return (run, null);
     }
 
@@ -233,6 +268,7 @@ public sealed partial class WorkspaceEditing(
     {
         run.Owner.Running.Remove(run);
         shell.NotifyChanged();
+        shell.Work.NotifyChanged(shell);
     }
 
     /// <summary>
@@ -241,7 +277,7 @@ public sealed partial class WorkspaceEditing(
     /// </summary>
     public bool IsBusy(Guid workspaceId) => RunningOn(workspaceId).Any(w => w.Kind != WorkKind.Statement);
 
-    private readonly Dictionary<Guid, WriteGate> _gates = [];
+    private Dictionary<Guid, WriteGate> _gates => shell.Work.Gates;
 
     /// <summary>
     /// The gate of the workspace's trackers (review 3.76.0 structure, A6): held while a write, commit, rollback, undo, redo or
@@ -257,20 +293,35 @@ public sealed partial class WorkspaceEditing(
     /// </summary>
     public bool HoldsSession(Guid workspaceId) => RunningOn(workspaceId).Any();
 
-    /// <summary>How long a write, commit, rollback or statement may run before giving up the session is offered.</summary>
-    public static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(5);
-
     /// <summary>When the oldest work running on the workspace's session started; null if none runs.</summary>
     public DateTimeOffset? BusySince(Guid workspaceId) => RunningOn(workspaceId).Select(w => (DateTimeOffset?)w.Started).Min();
 
     /// <summary>
-    /// Work on the session has run for <see cref="StuckAfter"/> (review 3.40.0, A2; statements since 3.44.0, A1): over a silent
+    /// Work on the session has run for <see cref="SessionWaits.StuckAfter"/> (review 3.40.0, A2; statements since 3.44.0, A1): over a silent
     /// VPN it may never return – no command timeout ends it –, so the status bar and the leave dialog offer to give up the session.
     /// </summary>
     public bool IsStuck(Guid workspaceId) => StuckIn(workspaceId) <= TimeSpan.Zero;
 
+    /// <summary>A commit of the workspace is on its way to the database (WP-101: giving up the session leaves open whether it arrived).</summary>
+    public bool IsCommitting(Guid workspaceId) => RunningOn(workspaceId).Any(r => r.Ending == TransactionEnding.Commit);
+
+    /// <summary>
+    /// What runs on the workspace's session is a rollback and nothing else (WP-101): giving up the session discards what the
+    /// rollback would have – no question before it (after it <see cref="SessionReset"/> discards the same, review WP-101, 5).
+    /// </summary>
+    public bool OnlyRollingBack(Guid workspaceId) =>
+        RunningOn(workspaceId).ToList() is { Count: > 0 } runs && runs.All(r => r.Ending is TransactionEnding.Rollback or TransactionEnding.RollbackBeforeDdl);
+
+    /// <summary>
+    /// Only a rollback runs, and one of them is "Rollback", which discards pending changes too: giving up the session must
+    /// discard them as well – the rollback itself ends as cancelled on the closed session and does nothing more (review
+    /// WP-101, 5: the changes stood pending again, the next commit would have written them).
+    /// </summary>
+    public bool RollingBackAll(Guid workspaceId) =>
+        OnlyRollingBack(workspaceId) && RunningOn(workspaceId).Any(r => r.Ending == TransactionEnding.Rollback);
+
     /// <summary>How long until the running work counts as stuck (zero or less: it is); null if nothing runs.</summary>
-    public TimeSpan? StuckIn(Guid workspaceId) => BusySince(workspaceId) is { } since ? since + StuckAfter - _time.GetUtcNow() : null;
+    public TimeSpan? StuckIn(Guid workspaceId) => BusySince(workspaceId) is { } since ? since + SessionWaits.StuckAfter - _time.GetUtcNow() : null;
 
     /// <summary>
     /// A writing statement of this workspace is running (review 3.40.0, A1): it holds the editor and is not in its log yet –
@@ -299,17 +350,29 @@ public sealed partial class WorkspaceEditing(
     /// one waiting, and that commit never went on. One slot for problems and key questions (review 3.76.0 structure, A2): a
     /// workspace waits for one answer at a time, and the dialog shows one at a time.
     /// </summary>
-    private readonly List<WriteHalt> _halts = [];
+    private List<WriteHalt> _halts => shell.Work.Halts;
 
-    /// <summary>What the dialog shows: the oldest halt of all workspaces; the others wait behind it.</summary>
+    /// <summary>
+    /// What the dialog shows: the oldest halt of the workspaces of this window's connections (WP-112); the others wait behind
+    /// it. A halt whose connection is no longer open shows in every window, so it is never left unanswered.
+    /// </summary>
     public WriteHalt? Halt
     {
         get
         {
             lock (_halts)
             {
-                return _halts.FirstOrDefault();
+                return _halts.FirstOrDefault(h => window is null || hub.OwnerOf(h.WorkspaceId) is not { } scope || window.Owns(scope));
             }
+        }
+    }
+
+    /// <summary>Something stopped a write of this workspace and waits for an answer (in any window).</summary>
+    public bool HasHalt(Guid workspaceId)
+    {
+        lock (_halts)
+        {
+            return _halts.Any(h => h.WorkspaceId == workspaceId);
         }
     }
 
@@ -410,6 +473,7 @@ public sealed partial class WorkspaceEditing(
         {
             try
             {
+                run.Ending = TransactionEnding.Commit;
                 await editor.CommitAsync(CancellationToken.None);
             }
             catch (DatabaseException ex) when (editor.Transaction.Mode != TransactionMode.ReadWrite)
@@ -450,6 +514,7 @@ public sealed partial class WorkspaceEditing(
         if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite })
         {
             var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+            run.Ending = TransactionEnding.Rollback;
             await editor.RollbackAsync(CancellationToken.None);
             rolledBack = true;
         }
@@ -571,12 +636,13 @@ public sealed partial class WorkspaceEditing(
     /// grid writes become pending again – as after a failed commit – and pending edits stay: DDL never commits them (R4a:
     /// "discard" used to clear every tab's edits, although no transaction held them).
     /// </summary>
-    public Task<bool> RollbackTransactionAsync(WorkspaceTabs workspace) => RunAsync(workspace, async _ =>
+    public Task<bool> RollbackTransactionAsync(WorkspaceTabs workspace) => RunAsync(workspace, async run =>
     {
         RefuseWhileStatementRuns(workspace);
         if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite })
         {
             var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+            run.Ending = TransactionEnding.RollbackBeforeDdl;
             await editor.RollbackAsync(CancellationToken.None);
         }
 
@@ -590,11 +656,20 @@ public sealed partial class WorkspaceEditing(
     /// The workspace's session was given up (<see cref="WorkspaceLifecycle.ResetSessionAsync"/>) and its transaction with it:
     /// grid writes become pending again (as after a failed commit), every table tab reloads.
     /// </summary>
-    public void SessionReset(WorkspaceTabs workspace)
+    /// <param name="discard">
+    /// A "Rollback" hung (<see cref="RollingBackAll"/>): written and pending changes are discarded, as the rollback would have.
+    /// </param>
+    public void SessionReset(WorkspaceTabs workspace, bool discard = false)
     {
         // What hangs on the old session no longer holds the workspace (review 3.44.0, A1): commit and rollback work again, and
         // its runs see they are stale.
         _writes[workspace.WorkspaceId] = new();
+        if (discard)
+        {
+            Finish(workspace, reloadAll: true);
+            return;
+        }
+
         RestorePending(workspace);
         Forget(workspace.WorkspaceId);
         shell.ReloadTableTabs(workspace.WorkspaceId);

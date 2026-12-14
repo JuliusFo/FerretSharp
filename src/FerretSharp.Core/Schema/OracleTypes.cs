@@ -156,6 +156,16 @@ public static partial class OracleTypes
     /// <summary>NUMBER itself (with precision and scale), not INTEGER or FLOAT.</summary>
     public static bool IsNumber(string dataType) => dataType == "NUMBER";
 
+    /// <summary>
+    /// A column of whole numbers: NUMBER with scale 0 (<c>NUMBER(10)</c>, the dictionary's INTEGER) or INTEGER as a query
+    /// reports it. Its input reads dots between groups of three as thousands separators (<c>ValueInput.TryParseNumberFor</c>).
+    /// </summary>
+    public static bool HoldsWholeNumbers(ColumnInfo column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return column.DataType == "INTEGER" || (IsNumber(column.DataType) && column.Scale is 0);
+    }
+
     /// <summary>Types a number may lose digits in: FLOAT (binary precision) and the IEEE types.</summary>
     public static bool IsFloatingPoint(string dataType) => dataType is "FLOAT" or "BINARY_FLOAT" or "BINARY_DOUBLE";
 

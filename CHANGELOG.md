@@ -5,6 +5,53 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- A silent VPN no longer holds FerretSharp until the network gives up (WP-101). A read of the explorer that takes over a minute and does not answer its cancel gives its session up and runs once more on a new one – the explorer has no transaction to lose. Connecting waits for a slow dictionary as before; disconnecting no longer waits for a new explorer session to open. An export or another read in the background on a workspace's session (an agent's proposal, restoring from a time travel) offers *Disconnect session …* a few seconds after *Cancel* went unanswered – in the status bar, for a restore in the time travel tab, which gives up the read session first and asks about the workspace's only if that did not end it. A read in the background of a time travel or watched tab disconnects the session it reads on, without a question – the workspace's transaction stays.
+- Sort descending in one step: Alt+click on a column header sorts by it descending at once – the newest rows first with one query instead of two clicks and two waits. The right-click menu of a header (table and SQL editor result) has *Ascending* and *Descending*; while the column sorts so, the action is outlined and takes it out of the order again. Ctrl+click still selects the column.
+
+### Changed
+- *Disconnect session?* says what is lost in the same words as the SQL editor's run: how many changes of the open transaction, statements gone, grid changes pending again – or that nothing is lost. With a commit on its way it adds that nobody knows whether it arrived; a hanging rollback is disconnected without a question and everything it would have discarded is discarded – written and pending changes.
+
+### Fixed
+- Connecting that ended without an answer of the database although nobody cancelled it showed the connection as disconnected, without a word. It now fails with a message that names the network (VPN) as a likely cause.
+- The numbers of a sort by several columns in the headers were wrong: after Shift+click the first column lost its 1 and the column joining it showed another number. They now follow the order the grid sorts by.
+
+### Internal
+- The Linux test run reads its file list through the repository mount instead of mounting the file on its own: on a PC whose Docker Desktop checks each bind mount, it asked for file sharing of that file on every run.
+
+## [3.79.0] - 2026-12-14
+
+### Added
+- Watch a tab (WP-109): *Watch* in a table tab's footer or menu reads the visible rows again every 5, 10 or 30 seconds on a session of its own and shows what others committed – changed cells light up, new rows are tinted, the footer counts new, gone and changed rows since the start. The tab is read only meanwhile; watching pauses while the tab is not in front or the window is minimized and ends by itself after 15 minutes.
+- Search in the DDL: the *DDL* view of a table or view shows the statement in a read-only editor like the SQL editor's, and Ctrl+F (the key of *Find column*) opens its search – with the number of hits, F3 to the next one, case, whole word and regular expressions. *Without owner* keeps an open search. A long DDL takes the view's height and scrolls inside, long lines wrap, the GRANT statements stay below it. The DDL proposal and the view definitions of the schema comparison show their SQL the same way. In these dialogs and in the editor for a LOB's text, Ctrl+F opens the search of the (first) editor also without a click into the text first.
+
+### Changed
+- Ctrl+F in a view without a search (constraints, indexes, privileges … of a table; parameters, errors … of a PL/SQL unit) says “Not in this tab” instead of doing nothing – in the DDL view, when the DDL could not be read, it says so – and the command palette greys *Find column* out there. Every other key that cannot run now stays silent as before. In a tab's own window, Ctrl+F tells the same.
+
+### Fixed
+- *Reconnect* after a lost connection could restore the workspaces' tabs once more on the lost sessions, for a moment, before connecting – and a tab's own window then showed its tab without a workspace behind it. The connection now counts as connecting as soon as the banner goes.
+- The column list of the filter bar (and of *Find column*) cut the column names short – down to `D.` – while long types like `DateTimeOffset? · TIMESTAMP(6) WITH TIME ZONE` stayed whole. The list now grows with its longest row, up to the window's edge, and in a narrow list the type gives way first, then the C# name; a row's tooltip shows the full type beside the column's comment.
+- Tabs in a window of their own (WP-115), from the review that did not make it into 3.78.0:
+  - A foreign-key jump, *Open as SQL* and the like in a tab's own window took the workspace the connection's window showed – maybe another connection's, which then read the same table from its database. They now open in the tab's workspace, and the connection's window comes to the front. Opening a table (explorer, palette, object menu) whose tab is in a window of its own brings that window to the front instead of doing nothing.
+  - Disconnecting closed a tab's own window, and so did connecting again after the connection was lost. The window now stays with the connection's state and a button to connect, and shows its tab again once connected; dialogs opened from it meanwhile (edit the connection, the password) come to the front.
+  - *Back to the tab bar*, the window's ✕ and the shortcut to open a tab in its own window lost a value being typed in a cell. They now wait for it or refuse with a notice; a window whose page does not answer gives the tab back after two seconds.
+  - Reordering tabs a few pixels into the title bar opened a window of its own; a tab now tears off only well beyond the window's edge.
+  - An error of the tab bar also closed the tabs shown in windows of their own; it now closes only the tabs of the bar.
+
+### Internal
+- The Linux test run keeps its file list in the ignored `obj` folder: a list in `%TEMP%` made Docker Desktop ask for file sharing on every run.
+
+## [3.78.0] - 2026-12-10
+
+### Added
+- Several windows (WP-112): *Open in new window* in a connection's menu – on the connections page and in the switcher – or in the command palette moves the connection into a window of its own, with its workspaces, tabs and open transactions; nothing connects anew. A connection belongs to one window: the others mark it “in window ‹title›” with a jump there, and *Move to window ‹title›* or the palette's *Switch to window* go between them. Each window's title names its connections (“FerretSharp – Prod · Test”). Closing another window gives its connections back to the main window without ending a transaction (while work runs on one of them, it stays open and says so); closing the main window ends FerretSharp and asks about uncommitted work in every window. FerretSharp still starts with the main window only, now where it was last; connecting a connection that was in another window last opens that window again at its place (beside the main window if its monitor is gone), and a link for it opens there. Where the windows were is kept in `windows.json`. *Open the connection in a new window* has no key by default; give it one under *Settings › Shortcuts*.
+- A tab in a window of its own (WP-115): *Open the tab in its own window* in a tab's menu or the command palette, or dragging the tab out of the window, shows it alone in a window of its own – a linked tab on the second monitor beside its source, say. It stays in its workspace and can be edited as before; commit, rollback and unlocking stay in the window of its connection, whose state the tab's status bar shows (*To window ‹title›* goes there), and dialogs the tab asks for open there and bring that window to the front. Only the tab's own shortcuts work in it; *Close tab* (if it has a key) or closing the window puts the tab back in its bar, closing the tab closes the window, and it goes along when its connection moves to another window. While work runs on its workspace it neither leaves nor comes back, and says so. The next one opens where the last one closed (kept in `windows.json`); after a restart the tabs are back in their bars. The command has no key by default; give it one under *Settings › Shortcuts*.
+- *View when opening a table* (*Settings › Data view*) has a new entry, *Last chosen view*: a table then opens on the view you last picked at a table tab's view switch – *Columns*, say, instead of the data. It applies everywhere and is kept across restarts; *Data* stays the default.
+- *Completion in lower case* (*Settings › Data view*, off by default): the completion of the SQL editor and the SQL condition inserts tables, views and columns as `kunden` instead of `KUNDEN`. Names in quotes keep their case, keywords stay upper case.
+
+### Fixed
+- Text marked with the mouse in a number cell (a double click in a read-only grid, say) went to the clipboard with the thousands separators the grid shows – `324.322` pasted into a filter then looked for 324.322. Ctrl+C now copies it as `324322`, like Ctrl+C on the cell and *Copy value* already did. A whole-number column now reads `324.322` as 324322 – in the filter as well as typed or pasted into a cell or the form (before, a cell refused it as not a whole number, and the filter looked for 324.322). So `1.000` there now means 1000, as the grid shows that value – before it meant 1, also in saved filters.
+
 ## [3.77.1] - 2026-12-10
 
 ### Fixed

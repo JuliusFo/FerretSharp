@@ -271,7 +271,7 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
         var stuck = false;
         _app.CountRows = _ =>
         {
-            _app.Time.Advance(WorkspaceEditing.KeyCountBudget + WorkspaceEditing.StuckAfter + TimeSpan.FromSeconds(1));
+            _app.Time.Advance(WorkspaceEditing.KeyCountBudget + SessionWaits.StuckAfter + TimeSpan.FromSeconds(1));
             stuck = _app.Editing.IsStuck(workspace.WorkspaceId);
             return 1;
         };

@@ -41,6 +41,44 @@ public class FilterRulesTests
         Assert.Equal(1.234m, value);
     }
 
+    private static ColumnInfo Number(int? precision, int? scale) => new("ID", "NUMBER", null, false, precision, scale, true, false, null, 1);
+
+    /// <summary>
+    /// In a column of whole numbers dots between groups of three are thousands separators, as the grid shows them: an ID
+    /// marked as text in a cell and pasted into the filter (feedback 2026-12-10).
+    /// </summary>
+    [Theory]
+    [InlineData("324.322", 324322)]
+    [InlineData("1.000", 1000)] // before 1: the grid shows 1000 that way (code review K2)
+    [InlineData(" 1.234.567 ", 1234567)]
+    [InlineData("-1.000", -1000)]
+    [InlineData("1234", 1234)]
+    [InlineData("1.234,0", 1234)]
+    public void A_column_of_whole_numbers_reads_thousands_separators(string text, long expected)
+    {
+        Assert.True(ValueInput.TryParseNumberFor(Number(10, 0), text, out var value));
+        Assert.Equal(expected, value);
+    }
+
+    /// <summary>Not groups of three, or a column that holds fractions: the dot stays a decimal point, as before.</summary>
+    [Theory]
+    [InlineData(10, 0, "1.5", 1.5)]
+    [InlineData(10, 0, "1.2345", 1.2345)]
+    [InlineData(10, 0, "1234.567", 1234.567)]
+    [InlineData(10, 2, "324.322", 324.322)]
+    [InlineData(null, null, "324.322", 324.322)]
+    public void Elsewhere_a_dot_stays_a_decimal_point(int? precision, int? scale, string text, double expected)
+    {
+        Assert.True(ValueInput.TryParseNumberFor(Number(precision, scale), text, out var value));
+        Assert.Equal((decimal)expected, value);
+    }
+
+    [Fact]
+    public void Validation_takes_thousands_separators_in_a_column_of_whole_numbers()
+    {
+        Assert.Null(FilterRules.Validate(Number(10, 0), FilterCondition.Of("ID", FilterOperator.Equals, "324.322")));
+    }
+
     [Theory]
     [InlineData("1.10.2026", 2026, 10, 1, 0, 0, true)]
     [InlineData("01.10.2026 14:30", 2026, 10, 1, 14, 30, false)]

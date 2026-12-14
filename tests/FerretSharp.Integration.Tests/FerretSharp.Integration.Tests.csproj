@@ -11,6 +11,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
     <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="Oracle.ManagedDataAccess.Core" />
     <PackageReference Include="Testcontainers.Oracle" />
@@ -30,6 +31,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\TestFolder.cs" Link="Shared\TestFolder.cs" />
     <Compile Include="..\Shared\Wait.cs" Link="Shared\Wait.cs" />
+    <Compile Include="..\Shared\CountingTimeProvider.cs" Link="Shared\CountingTimeProvider.cs" />
     <Compile Include="..\Shared\UiCulture.cs" Link="Shared\UiCulture.cs" />
     <Compile Include="..\Shared\ResourceChecks.cs" Link="Shared\ResourceChecks.cs" />
     <Compile Include="..\Shared\FakeDatabase.cs" Link="Shared\FakeDatabase.cs" />

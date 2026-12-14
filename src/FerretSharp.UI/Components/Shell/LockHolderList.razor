@@ -34,6 +34,10 @@ else if (Holders is null)
 }
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     /// <summary>Null: unknown (no rights on the V$ views).</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<LockHolder>? Holders { get; set; }
@@ -44,7 +48,7 @@ else if (Holders is null)
 
     private string? Program(LockHolder holder)
     {
-        if (SessionActivityText.OwnOf(Hub, holder.ClientInfo, Hub.Shown.Id, Settings.Current) is { } own)
+        if (SessionActivityText.OwnOf(Hub, holder.ClientInfo, Window.Shown.Id, Settings.Current) is { } own)
         {
             return own.Connection is { } connection
                 ? TextFormat.Format(GridText.Problem_OwnWorkspaceElsewhere, own.Name, connection)

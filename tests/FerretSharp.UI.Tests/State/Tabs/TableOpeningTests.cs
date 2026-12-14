@@ -15,6 +15,24 @@ public class TableOpeningTests
         Assert.Equal(TabMode.Data, TableOpening.View(new AppSettings { OpenView = (TabMode)99 })); // a number written by hand
     }
 
+    /// <summary>
+    /// "Last chosen view" (feedback 2026-12-10): a new tab opens on the view picked last at a tab's view switch; the view is
+    /// remembered only while the setting asks for it, and only when it changes (each change writes settings.json).
+    /// </summary>
+    [Fact]
+    public void The_last_chosen_view_opens_when_the_setting_says_so()
+    {
+        var last = new AppSettings { OpenView = TabMode.Ddl, OpenLastView = true, LastView = TabMode.Structure };
+
+        Assert.Equal(TabMode.Structure, TableOpening.View(last));
+        Assert.Equal(TabMode.Ddl, TableOpening.View(last with { OpenLastView = false }));
+        Assert.Equal(TabMode.Data, TableOpening.View(last with { LastView = (TabMode)99 }));
+
+        Assert.Equal(TabMode.Constraints, TableOpening.Chosen(last, TabMode.Constraints)?.LastView);
+        Assert.Null(TableOpening.Chosen(last, TabMode.Structure));
+        Assert.Null(TableOpening.Chosen(last with { OpenLastView = false }, TabMode.Constraints));
+    }
+
     [Theory]
     [InlineData(TabMode.Usage, false, TabMode.Data)]
     [InlineData(TabMode.Usage, true, TabMode.Usage)]

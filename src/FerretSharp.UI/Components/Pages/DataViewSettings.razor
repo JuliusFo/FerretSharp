@@ -1,5 +1,5 @@
 @* Settings › Data view: how a new table tab opens (view, rows, filter bar or SQL condition), type and NOT NULL in the column headers (table grid and SQL
-   result), what "SQL" in the filter bar shows, and whether the DDL view leaves the owner out. *@
+   result), what "SQL" in the filter bar shows, whether the DDL view leaves the owner out, and the case of completed names. *@
 @using FerretSharp.Core.Workspaces
 
 <section class="settings-section">
@@ -7,11 +7,14 @@
     @* Ten views: a list instead of segmented buttons, which pressed the hint into a narrow column. value, not selected= (ui.md). *@
 @inherits SettingsSection
     <SettingsRow Filter="Filter" Key="SettingKey.OpenView">
-        <select class="field settings-select" aria-label="@SettingsViewText.Settings_OpenView" value="@Settings.Current.OpenView" @onchange="SetOpenViewAsync">
+        @* "Last chosen view" is an entry of the same list, not a setting of its own: it replaces the fixed view (feedback 2026-12-10). *@
+        <select class="field settings-select" aria-label="@SettingsViewText.Settings_OpenView"
+                value="@(Settings.Current.OpenLastView ? LastViewValue : Settings.Current.OpenView.ToString())" @onchange="SetOpenViewAsync">
             @foreach (var (view, label) in SettingsOptions.OpenViews)
             {
                 <option value="@view">@label</option>
             }
+            <option value="@LastViewValue">@SettingsViewText.Settings_OpenLastView</option>
         </select>
     </SettingsRow>
     <SettingsChoice TValue="RowLoadMode" Filter="Filter" Key="SettingKey.LoadRows" Options="SettingsOptions.LoadRows"
@@ -38,9 +41,16 @@
                     Value="Settings.Current.DdlWithoutOwner" OnChange="on => UpdateAsync(s => s with { DdlWithoutOwner = on })">
         <Hint><Fmt Text="@SettingsViewText.Settings_DdlWithoutOwnerHint"><Arg0><code>@SettingsCatalog.DdlOwnerExample</code></Arg0></Fmt></Hint>
     </SettingsChoice>
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.CompletionLowercase" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.CompletionLowercase" OnChange="on => UpdateAsync(s => s with { CompletionLowercase = on })" />
 </section>
 
 @code {
+    private const string LastViewValue = "Last";
+
+    /// <summary>A fixed view, or the view chosen last – which starts as the fixed view until a tab's view switch picks another.</summary>
     private Task SetOpenViewAsync(ChangeEventArgs e) =>
-        Enum.TryParse<TabMode>(e.Value as string, out var view) ? UpdateAsync(s => s with { OpenView = view }) : Task.CompletedTask;
+        e.Value as string == LastViewValue ? UpdateAsync(s => s.OpenLastView ? s : s with { OpenLastView = true, LastView = s.OpenView })
+        : Enum.TryParse<TabMode>(e.Value as string, out var view) ? UpdateAsync(s => s with { OpenView = view, OpenLastView = false })
+        : Task.CompletedTask;
 }

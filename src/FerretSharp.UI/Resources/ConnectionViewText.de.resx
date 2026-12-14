@@ -774,4 +774,19 @@
   <data name="GroupMenu_TemplatesOther" xml:space="preserve">
     <value>{0} Vorlagen</value>
   </data>
+  <data name="ConnectionMenu_OpenInNewWindow" xml:space="preserve">
+    <value>In neuem Fenster öffnen</value>
+  </data>
+  <data name="ConnectionMenu_MoveToWindow" xml:space="preserve">
+    <value>In Fenster „{0}“ verschieben</value>
+  </data>
+  <data name="Connection_TagInWindow" xml:space="preserve">
+    <value>in Fenster „{0}“</value>
+  </data>
+  <data name="Connection_TagInWindowTitle" xml:space="preserve">
+    <value>In einem anderen Fenster offen – Klick wechselt dorthin</value>
+  </data>
+  <data name="ConnectionMenu_OpenInNewWindowTitle" xml:space="preserve">
+    <value>Öffnet die Verbindung in einem eigenen Fenster; eine offene zieht mit Workspaces, Tabs und Transaktionen um, nichts wird neu verbunden.</value>
+  </data>
 </root>

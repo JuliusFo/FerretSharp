@@ -1,3 +1,4 @@
+using System.Globalization;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -113,7 +114,7 @@ public sealed record ScriptTargetRun(
                 return null;
             }
 
-            var text = FkNavigation.FilterValue(column, value!)!;
+            var text = PassedText(parameter, column, value!);
             if (seen.Add(text))
             {
                 texts.Add(text);
@@ -123,4 +124,14 @@ public sealed record ScriptTargetRun(
         refusal = null;
         return texts;
     }
+
+    /// <summary>
+    /// The value's filter text (<see cref="FkNavigation.FilterValue"/>); a decimal for a text parameter keeps its decimal
+    /// point: the script compares it as text or lets the session convert it, and the filter text has a comma since the code
+    /// review of the feedback branch (K1) – "4711,5" no longer found "4711.5" (second pass, K-b). A number parameter reads both.
+    /// </summary>
+    private static string PassedText(ScriptParameter parameter, ColumnInfo column, object value) =>
+        parameter.Type is SqlVariableType.Text or SqlVariableType.Char && value is decimal number
+            ? number.ToString(CultureInfo.InvariantCulture)
+            : FkNavigation.FilterValue(column, value)!;
 }

@@ -28,6 +28,26 @@ public sealed class ShellControllerTests : IAsyncDisposable
         Assert.Null(_app.Shell.Palette);
     }
 
+    /// <summary>
+    /// small-ddl-search: Ctrl+F in a view without a search says so; every other key that cannot run stays silent, and so
+    /// does Ctrl+F where there is no tab at all.
+    /// </summary>
+    [Fact]
+    public async Task Find_where_nothing_is_found_says_so_other_keys_stay_silent()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.Controller.RunAction(ShortcutAction.FindColumn); // the connections page, no tab
+        Assert.Null(_app.Shell.Notice);
+
+        _app.Shell.ShowExplorer();
+        _app.Shell.OpenNewTable(scope.Active.Schema!.Owner);
+        _app.Controller.RunAction(ShortcutAction.ApplyFilters);
+        Assert.Null(_app.Shell.Notice);
+
+        _app.Controller.RunAction(ShortcutAction.FindColumn);
+        Assert.Equal("Nicht in diesem Tab.", _app.Shell.Notice?.Text);
+    }
+
     [Fact]
     public async Task A_side_page_goes_back_where_it_was_opened_from_and_its_button_toggles_it()
     {

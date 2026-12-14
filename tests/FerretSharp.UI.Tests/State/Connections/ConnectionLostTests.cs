@@ -47,7 +47,7 @@ public sealed class ConnectionLostTests : IAsyncDisposable
         Assert.NotNull(result.Error);
         Assert.NotNull(test.Lost);
         Assert.Null(dev.Lost);
-        Assert.Same(dev, _app.Hub.Shown);
+        Assert.Same(dev, _app.Window.Shown);
     }
 
     [Fact]
@@ -111,6 +111,43 @@ public sealed class ConnectionLostTests : IAsyncDisposable
 
         Assert.False(closed);
         Assert.NotNull(_app.Lifecycle.PendingLeave);
+    }
+
+    /// <summary>
+    /// CI on main after #241: "Reconnect" took the banner away while the connection still counted as connected, with the lost
+    /// sessions attached – until the connect task set "connecting". A UI turn in that gap restored the workspaces' tabs on
+    /// the lost sessions and showed a waiting tab window's tab again; closing those sessions then left no active workspace.
+    /// The connection counts as connecting from the moment the banner goes.
+    /// </summary>
+    [Fact]
+    public async Task Reconnecting_restores_nothing_on_the_lost_sessions()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        test.Active.ReportLost(TestApp.LostError());
+        bool? connectedInGap = null;
+        var restoredInGap = false;
+        test.Active.Changed += () =>
+        {
+            if (connectedInGap is null && test.Lost is null)
+            {
+                _app.Pump(); // the UI thread gets to the change before the connect task does
+                connectedInGap = test.Active.IsConnected;
+                restoredInGap = _app.Shell.AllWorkspaces.Any(w => w.ConnectionId == test.Id);
+            }
+        };
+
+        _app.Lifecycle.Reconnect(test.Profile!);
+
+        Assert.False(connectedInGap);
+        Assert.False(restoredInGap);
+        await Wait.UntilAsync(() =>
+        {
+            _app.Pump();
+            return test.Active.IsConnected && _app.Shell.AllWorkspaces.Any(w => w.ConnectionId == test.Id);
+        }, "the workspaces restored once connected");
+        var restored = _app.Shell.AllWorkspaces.Where(w => w.ConnectionId == test.Id).ToList();
+        Assert.Equal(test.Workspaces.Open.Select(w => w.Id), restored.Select(w => w.WorkspaceId)); // each once, none twice
+        Assert.Contains(restored, w => w.WorkspaceId == test.Workspaces.Active!.Id);
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();

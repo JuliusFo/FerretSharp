@@ -16,6 +16,7 @@
 @implements IAuditChangesGrid
 @implements IEditableGrid
 @implements ISelectionGrid
+@implements IWatchedGrid
 @inject IJSRuntime JS
 @inject ILogger<FerretGrid> Logger
 @inject ShortcutService Shortcuts
@@ -28,7 +29,8 @@
 {
     <div class="grid-loading">
         <RunProgress @key="load" WorkspaceId="Tab.WorkspaceId" Title="@GridText.Load_Running" Started="load.Started" OnCancel="Bridge.Loads.Cancel"
-                     OnResetReads="@(Tab.TimeTravel is null ? null : () => Lifecycle.ResetReads(Tab.WorkspaceId))" />
+                     OnResetReads="@(Tab.TimeTravel is not null ? () => Lifecycle.ResetReads(Tab.WorkspaceId)
+                                     : Tab.Watch is not null ? () => Lifecycle.ResetWatchReads(Tab.WorkspaceId) : null)" />
     </div>
 }
 
@@ -109,6 +111,7 @@
     {
         if (!firstRender)
         {
+            FollowWatch();
             return;
         }
 
@@ -136,6 +139,8 @@
 
         // Closed while grid.js loaded or the grid was created (closing the tab, switching connections): nothing to show.
         await Bridge.CreateAsync(columns, GridOptions.ForTable(sorts, Tab.FirstVisibleRow ?? 0, _editable, HeaderHeight));
+        _followedWatch = Tab.Watch; // the grid was created reading where the tab reads now
+        Watcher.Follow();
         if (Tab.Changes?.NewRows.Count > 0)
         {
             await SetNewRowsAsync(); // the tab was mounted again (workspace switch) with new rows still unsaved
@@ -459,6 +464,7 @@
     /// user unlocked (WP-10) – for tables with a row key (v2, WP-09), and not while the workspace writes or commits.
     /// </summary>
     public bool CanEdit => Tab.TimeTravel is null // a time travel tab only shows (WP-78)
+                           && Tab.Watch is null // and so does a watched tab (WP-109, decision of the user)
                            && !Tab.IsDetail // and so does a detail pane (WP-114, decision of the user)
                            && Workspaces.IsWritable(Tab.WorkspaceId)
                            && Details.Table.Kind == TableKind.Table
@@ -585,7 +591,8 @@
     private Dictionary<string, object?> GridRow(RowData row) => GridRow(Tab.Changes?.Find(row.Key), row.Values, row.Key);
 
     private Dictionary<string, object?> GridRow(RowChange? change, IReadOnlyList<object?>? values, RowKey? key = null) =>
-        GridRows.Build(Presentation, change, values, Names, _auditChanges?.MarksOf(key ?? change?.Key, values));
+        GridRows.MarkWatched(GridRows.Build(Presentation, change, values, Names, _auditChanges?.MarksOf(key ?? change?.Key, values)),
+            Tab.Watch, key ?? change?.Key);
 
     private RowChange? NewRow(string? newId) => GridRows.NewRow(Tab.Changes, newId);
 
@@ -945,6 +952,7 @@
         Tab.Sorts = sorted;
         if (startRow == 0)
         {
+            _queryVersion++; // a watch round read before is stale (WP-109)
             Tab.RowsLoaded = 0;
             Tab.AllRowsLoaded = false;
             Blocks.Clear(); // new query: blocks from an older filter or sort order are stale
@@ -990,6 +998,7 @@
         }
 
         Tab.Changes?.Adopt(page.Rows); // written rows show what the database holds (review 3.75.0 write path, A1)
+        Tab.Watch?.Rows.Saw(page.Rows); // not new when a watch round reads them (WP-109)
         var rows = page.Rows.Select(GridRow).ToList();
         Blocks.Keep(startRow, page.Rows);
         Tab.RowsLoaded = Math.Max(Tab.RowsLoaded, startRow + page.Rows.Count);
@@ -1058,9 +1067,10 @@
         column => PresentedExport.Column(Presentation, column, Details.Columns[column].Name, column),
         rowIndex => Blocks.At(rowIndex) is { } row ? Shown(row) : null,
         ReadShownRowsAsync,
-        columns => ColumnValueCopies.ForTable(Tab, Details, columns, TabData.Of(Tab, Workspaces, Active)),
+        columns => ColumnValueCopies.ForTable(Tab, Details, columns, TabData.Of(Tab, Workspaces, Active), TabData.ResetOf(Tab, Active)),
         columns => Tab.Changes?.PendingIn([.. columns]) ?? 0,
-        Tab.WorkspaceId);
+        Tab.WorkspaceId,
+        TabData.ResetOf(Tab, Active));
 
     /// <summary>
     /// Rows of a marked range that are not loaded: read like a block, as the database has them; null if it failed or was
@@ -1170,8 +1180,88 @@
         return -1;
     }
 
+    // ---------- watching the tab (WP-109) ----------
+
+    private WatchRunner? _watcher;
+    private TabWatch? _followedWatch;
+    private int _queryVersion;
+
+    private WatchRunner Watcher => _watcher ??= new WatchRunner(Tab, this, TimeProvider.System, Logger);
+
+    /// <summary>
+    /// The tab started or stopped being watched (footer, tab menu, time ran out): the rounds start or stop, editing goes off or
+    /// on, and the held rows are read again on the session the tab reads on now.
+    /// </summary>
+    private void FollowWatch()
+    {
+        if (!Bridge.IsCreated || ReferenceEquals(_followedWatch, Tab.Watch))
+        {
+            return;
+        }
+
+        _followedWatch = Tab.Watch;
+        Tab.Watch?.Rows.Saw(Blocks.All().Select(r => r.Row)); // shown before: not new
+        Watcher.Follow();
+        OnWorkspacesChanged();
+        Fire(ReloadAsync);
+    }
+
+    bool IWatchedGrid.IsShown => Bridge.IsCreated && Tab.Mode == TabMode.Data && Shell.Shows(Tab);
+
+    bool IWatchedGrid.IsLoading => Bridge.Loads.Running is not null || Active.WatchReads.IsBusy;
+
+    string? IWatchedGrid.Refusal => Details is { } details ? Tab.WatchUnavailable(details) : null;
+
+    void IWatchedGrid.GiveUpSession() => Active.WatchReads.Reset();
+
+    int IWatchedGrid.QueryVersion => _queryVersion;
+
+    int? IWatchedGrid.HeldEnd => Tab.AllRowsLoaded ? Tab.RowsLoaded : null;
+
+    RowData? IWatchedGrid.RowAt(int index) => Blocks.At(index);
+
+    async Task<(int First, int Last)?> IWatchedGrid.VisibleRowsAsync() =>
+        await Bridge.VisibleRowsAsync() is { } rows ? (rows.First, rows.Last) : null;
+
+    Task<RowPage> IWatchedGrid.ReadAsync(PageSpec page, bool newSnapshot, CancellationToken cancellationToken)
+    {
+        var details = Details;
+        var filters = Tab.ReadFilter;
+        var sorts = Tab.Sorts;
+        // A new snapshot on a read-only profile: in the one of the first round nothing would ever change.
+        Task<RowPage> Read(IDataAccess data, CancellationToken ct) => data.ReadPageAsync(details, filters, sorts, page, ct);
+        return newSnapshot
+            ? Active.WatchReads.ReadInNewSnapshotAsync(Read, cancellationToken)
+            : Active.WatchReads.ReadAsync(Read, cancellationToken);
+    }
+
+    async Task IWatchedGrid.RedrawAsync(int first, IReadOnlyList<WatchedRow> rows)
+    {
+        var updates = new List<GridRowUpdate>();
+        foreach (var row in rows)
+        {
+            var index = first + row.Position;
+            if (Blocks.Replace(index, row.Row))
+            {
+                var cells = GridRow(row.Row);
+                cells["__wf"] = row.Columns.Select(ColumnId).ToList();
+                updates.Add(new GridRowUpdate(index, cells));
+            }
+        }
+
+        if (updates.Count > 0)
+        {
+            await Bridge.CallAsync("updateRows", updates);
+            DisplayNamesOf.Queue(rows.Select(r => ValuesOf(r.Row))); // a changed foreign key value gets its name
+            RaiseRowsChanged(); // the form shows the row anew
+        }
+    }
+
+    void IWatchedGrid.Changed() => Fire(() => OnPageLoaded.InvokeAsync());
+
     public async ValueTask DisposeAsync()
     {
+        _watcher?.Dispose();
         ForgetFocus();
         Workspaces.Changed -= OnWorkspacesChanged;
         Shell.Changed -= OnShellChanged;

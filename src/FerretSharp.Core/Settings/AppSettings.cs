@@ -379,11 +379,28 @@ public sealed record AppSettings
     public bool DdlWithoutOwner { get; init; }
 
     /// <summary>
+    /// The completion of the SQL editor and the SQL condition inserts names of tables, views and columns in lower case
+    /// (<c>kunden</c>), quoted names as they are (<c>"Kunden"</c>), keywords in upper case. Off by default (feedback
+    /// 2026-12-10, decision of the user: an option).
+    /// </summary>
+    public bool CompletionLowercase { get; init; }
+
+    /// <summary>
     /// The view a table tab opens on when nothing asks for another one (explorer, command palette, diagrams, a column
     /// header's menu): the data (default) or one of the detail views. A jump to referencing or referenced rows opens the
     /// data, a link its own view, a restored tab its saved view.
     /// </summary>
     public Workspaces.TabMode OpenView { get; init; } = Workspaces.TabMode.Data;
+
+    /// <summary>
+    /// A new table tab opens on the view chosen last at a table tab's view switch (<see cref="LastView"/>) instead of
+    /// <see cref="OpenView"/> – the entry "Last chosen view" of the same list. Off by default; global and kept across
+    /// restarts (decision of the user, 2026-12-10).
+    /// </summary>
+    public bool OpenLastView { get; init; }
+
+    /// <summary>The view chosen last at a table tab's view switch; written only while <see cref="OpenLastView"/> is on.</summary>
+    public Workspaces.TabMode LastView { get; init; } = Workspaces.TabMode.Data;
 
     /// <summary>
     /// An FK jump opens a preview tab (WP-90): the next jump out of it takes its place as long as it was not touched (filter,

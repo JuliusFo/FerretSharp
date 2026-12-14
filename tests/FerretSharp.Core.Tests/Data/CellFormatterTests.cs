@@ -19,6 +19,28 @@ public class CellFormatterTests
         Assert.Equal(expected, CellFormatter.FormatNumber(invariant, scale));
     }
 
+    /// <summary>
+    /// Text marked in a number cell loses the thousands separators the grid shows ("324.322" pasted into a filter, feedback
+    /// 2026-12-10); part of a group or text beside the number stays as marked.
+    /// </summary>
+    [Theory]
+    [InlineData("324.322", "324322")]
+    [InlineData(" -1.234.567,50 ", "-1234567,50")]
+    [InlineData("123.456.789.012.345.678.901.234.567.890.123.456", "123456789012345678901234567890123456")]
+    [InlineData("999", "999")]
+    [InlineData("1.234,", "1.234,")]
+    [InlineData("4.322", "4322")]
+    [InlineData(".322", ".322")]
+    [InlineData("24.32", "24.32")]
+    [InlineData("1234.567", "1234.567")]
+    [InlineData("1.234.56", "1.234.56")]
+    [InlineData("1.234 · Müller", "1.234 · Müller")]
+    [InlineData("1,5E+40", "1,5E+40")]
+    public void A_marked_number_goes_without_its_thousands_separators(string marked, string copied)
+    {
+        Assert.Equal(copied, CellFormatter.WithoutGrouping(marked));
+    }
+
     [Fact]
     public void Null_stays_null_and_empty_text_stays_empty()
     {

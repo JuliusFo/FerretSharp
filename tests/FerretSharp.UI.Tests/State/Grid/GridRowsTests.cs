@@ -94,4 +94,32 @@ public sealed class GridRowsTests
         Assert.False(missing.ContainsKey("__n"));
         Assert.False(unknown.ContainsKey("__n") || unknown.ContainsKey("__nm")); // not looked up yet
     }
+
+    /// <summary>
+    /// A watched tab (WP-109) marks a row that appeared and names the cells to light up – once: a later reload of the same row
+    /// (scrolling back) must not flash it again.
+    /// </summary>
+    [Fact]
+    public void A_watched_row_is_marked_new_and_its_changed_cells_flash_once()
+    {
+        var tab = new TableTab(Guid.NewGuid(), Kunden.Table);
+        tab.StartWatch(TabWatch.DefaultInterval, DateTimeOffset.UtcNow,
+            new FerretSharp.Core.Connections.ReadSession(new FerretSharp.Core.Connections.ConnectionManager(
+                NSubstitute.Substitute.For<FerretSharp.Core.Connections.IConnectionStore>(), new FerretSharp.Testing.InMemorySecretStore()),
+                NSubstitute.Substitute.For<FerretSharp.Core.Connections.IDatabaseConnector>()));
+        var watch = tab.Watch!;
+        RowData[] held = [Row(1m, "a")];
+        watch.Rows.Saw(held);
+        watch.Rows.Compare(held, [Row(2m, "b"), Row(1m, "x")], Range.All); // 2 appeared, 1 changed and moved
+        watch.FlashAfterReload([new WatchedRow(1, Row(1m, "x"), [1])]);
+
+        var appeared = GridRows.MarkWatched(GridRows.Build(Plain, null, Row(2m, "b").Values), watch, Row(2m, "b").Key);
+        var changed = GridRows.MarkWatched(GridRows.Build(Plain, null, Row(1m, "x").Values), watch, Row(1m, "x").Key);
+        var again = GridRows.MarkWatched(GridRows.Build(Plain, null, Row(1m, "x").Values), watch, Row(1m, "x").Key);
+
+        Assert.Equal("n", appeared["__w"]);
+        Assert.Equal(["c1"], Assert.IsType<List<string>>(changed["__wf"]));
+        Assert.False(changed.ContainsKey("__w"));
+        Assert.False(again.ContainsKey("__wf"));
+    }
 }

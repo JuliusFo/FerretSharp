@@ -8,6 +8,7 @@ import {
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
+import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
 const grids = new Map();
 // Per grid: focus changes from .NET – forget the last navigation key (it must not select), select the row (focusRow with
@@ -152,18 +153,24 @@ class FerretHeader {
     }
     this.sortEl = this.eGui.querySelector('.fs-h-sort');
     // Ctrl+click marks the column instead of sorting it, Ctrl+Shift+click the columns up to it (WP-58) – where the grid
-    // marks columns at all (params.markColumn).
+    // marks columns at all (params.markColumn). Alt+click sorts by the column descending at once, one query instead of two
+    // clicks (feat/sort-direction). Not with Shift (the user's decision after the review): left Alt+Shift can switch the
+    // keyboard layout in Windows when two are installed – Alt+Shift+click is a Shift+click.
     const colId = params.column.getColId();
     if (meta.sortable || params.markColumn) {
       this.eGui.addEventListener('click', e => {
         if (params.markColumn && (e.ctrlKey || e.metaKey)) params.markColumn(colId, e.shiftKey);
-        else if (meta.sortable) params.progressSort(e.shiftKey);
+        else if (meta.sortable && e.altKey && !e.shiftKey) {
+          if (!sortsDescendingAlone(params.api.getColumnState(), colId)) params.setSort('desc', false);
+        } else if (meta.sortable) params.progressSort(e.shiftKey);
       });
     }
     this.eGui.classList.toggle('marked', !!params.isMarked?.(colId));
     if (meta.sortable) {
+      // The grid's event, not the column's: that one comes while AG Grid still changes the other columns – a column
+      // joining the order showed no number or NaN, the first one lost its 1 (found in the E2E of feat/sort-direction).
       this.onSortChanged = () => this.updateSort();
-      params.column.addEventListener('sortChanged', this.onSortChanged);
+      params.api.addEventListener('sortChanged', this.onSortChanged);
       this.updateSort();
     }
     // Column comment (ALL_COL_COMMENTS) as tooltip; type and NOT NULL when the header line hides them (settings).
@@ -171,15 +178,12 @@ class FerretHeader {
       meta.sortable ? null : meta.sortHint ?? texts.notSortable].filter(Boolean).join('\n');
   }
   updateSort() {
-    const sort = this.params.column.getSort();
-    const index = this.params.column.getSortIndex();
-    const multi = this.params.api.getColumnState().filter(c => c.sort).length > 1;
-    this.sortEl.textContent = (sort === 'asc' ? '↑' : sort === 'desc' ? '↓' : '') + (sort && multi ? String(index + 1) : '');
+    this.sortEl.textContent = sortBadgeOf(this.params.api.getColumnState(), this.params.column.getColId());
   }
   getGui() { return this.eGui; }
   refresh() { return false; }
   destroy() {
-    if (this.onSortChanged) this.params.column.removeEventListener('sortChanged', this.onSortChanged);
+    if (this.onSortChanged && !this.params.api.isDestroyed()) this.params.api.removeEventListener('sortChanged', this.onSortChanged);
   }
 }
 
@@ -606,12 +610,12 @@ function cellOf(node) {
   return el?.closest('.ag-cell') ?? null;
 }
 
-/** True if the user marked text and the marking lies within a single cell. */
-function textMarkedInOneCell() {
+/** The cell whose text the user marked, if the marking lies within a single cell; null otherwise. */
+function cellWithMarkedText() {
   const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || !selection.toString()) return false;
+  if (!selection || selection.isCollapsed || !selection.toString()) return null;
   const cell = cellOf(selection.anchorNode);
-  return cell !== null && cell === cellOf(selection.focusNode);
+  return cell !== null && cell === cellOf(selection.focusNode) ? cell : null;
 }
 
 const ROW_HEIGHT = 30;
@@ -1164,9 +1168,19 @@ export function create(elementId, dotnet, columns, options) {
   // Community has no clipboard). Text marked with the mouse inside one cell is copied by the browser as usual. A cell of a
   // new row (pinned on top, tables only) is copied by its id – before, Ctrl+C did nothing there and Ctrl+V pasted the old text.
   // In a cell editor the key is the browser's, as Ctrl+V: without marked text it copied the stored value over the clipboard.
+  // Text marked in a cell of a number column goes through .NET, which drops the thousands separators the cell shows
+  // (324.322 → 324322). By category, not meta.numeric: that is off where names or enum members are shown – an FK column
+  // with display names is where an ID is copied from most (code review M2); .NET leaves names and text beside as marked.
   function onCopyKey(e) {
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'c' || api.getEditingCells().length > 0) return false;
-    if (textMarkedInOneCell()) return true;
+    const markedIn = cellWithMarkedText();
+    if (markedIn) {
+      if (metaById.get(markedIn.getAttribute('col-id'))?.category === 'Number') {
+        e.preventDefault();
+        dotnet.invokeMethodAsync('OnCopyMarkedNumber', window.getSelection().toString()).catch(callFailed);
+      }
+      return true;
+    }
     const marks = marksOf();
     if (marks) {
       e.preventDefault();
@@ -1346,6 +1360,8 @@ export function create(elementId, dotnet, columns, options) {
     rowClassRules: {
       'fs-row-deleted': p => !!p.data?.__d,
       'fs-row-new': p => p.node.rowPinned === 'top',
+      // A row that appeared while the tab is watched (WP-109).
+      'fs-watch-new': p => p.data?.__w === 'n',
       // What an audit row records (WP-63): an insert or a delete of its base row.
       'fs-audit-insert': p => p.data?.__a === 'i',
       'fs-audit-delete': p => p.data?.__a === 'd',
@@ -1437,6 +1453,7 @@ export function create(elementId, dotnet, columns, options) {
           }
           params.successCallback(page.rows, page.lastRow);
           selectArrived(api, params.startRow, params.startRow + page.rows.length);
+          flashWatched(api, page.rows.map((_, i) => api.getDisplayedRowAtIndex(params.startRow + i)));
           if (restoreRow !== null) restoreScroll(params.startRow, params.startRow + page.rows.length, page.lastRow);
         } catch (e) {
           console.error(e);
@@ -1450,9 +1467,32 @@ export function create(elementId, dotnet, columns, options) {
 }
 
 function applyUpdates(api, updates) {
+  const nodes = [];
   for (const update of updates ?? []) {
-    api.getDisplayedRowAtIndex(update.rowIndex)?.setData(update.row);
+    const node = api.getDisplayedRowAtIndex(update.rowIndex);
+    node?.setData(update.row);
+    nodes.push(node);
   }
+  flashWatched(api, nodes);
+}
+
+/** Lights up the cells a watched tab saw change (WP-109): .NET names them in the row's __wf. */
+function flashWatched(api, nodes) {
+  const flashing = nodes.filter(n => n?.data?.__wf?.length);
+  if (flashing.length === 0) return;
+  // The rows render after their data arrived.
+  setTimeout(() => flashing.forEach(n => api.flashCells({ rowNodes: [n], columns: n.data.__wf })), 50);
+}
+
+/** The rows a watched tab reads again (WP-109): first and last visible; null while none show or the page is hidden. */
+export function visibleRows(elementId) {
+  const api = grids.get(elementId);
+  if (!api || document.visibilityState === 'hidden') return null;
+  const count = api.getDisplayedRowCount();
+  const range = api.getVerticalPixelRange();
+  const first = Math.floor(range.top / ROW_HEIGHT);
+  const last = Math.min(count - 1, Math.ceil(range.bottom / ROW_HEIGHT) - 1);
+  return count === 0 || last < first ? null : { first, last };
 }
 
 /** Redraws loaded rows after delete/revert from the context menu: [{ rowIndex, row }]. */

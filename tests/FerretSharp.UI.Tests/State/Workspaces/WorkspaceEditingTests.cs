@@ -372,7 +372,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     /// <summary>
     /// Review 3.40.0, A2: a commit hanging on a silent VPN had no way out – the leave dialog disabled even "Cancel". The
     /// running write knows when it started (the status bar offers to give up the session after a few seconds), and giving
-    /// it up is asked first.
+    /// it up is asked first. WP-101: the question names what is lost and that the commit's outcome is not known afterwards.
     /// </summary>
     [Fact]
     public async Task A_hanging_commit_can_be_given_up_after_a_confirmation()
@@ -389,14 +389,16 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.NotNull(_app.Editing.BusySince(workspace.WorkspaceId));
         Assert.False(_app.Editing.IsStuck(workspace.WorkspaceId)); // only after a few seconds
-        _app.Time.Advance(WorkspaceEditing.StuckAfter);
+        _app.Time.Advance(SessionWaits.StuckAfter);
         Assert.True(_app.Editing.IsStuck(workspace.WorkspaceId)); // review 3.44.0, C2: the clock is the editing's own
-        _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
+        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
         Assert.Equal(workspace.WorkspaceId, _app.Lifecycle.ConfirmReset);
+        Assert.True(_app.Lifecycle.ResetMeetsCommit(workspace.WorkspaceId));
+        Assert.Contains("(1 Änderung)", _app.Lifecycle.ResetLoss(workspace.WorkspaceId), StringComparison.Ordinal);
         _app.Lifecycle.CancelConfirmation();
         Assert.Null(_app.Lifecycle.ConfirmReset);
 
-        _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
+        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
         await _app.Lifecycle.ConfirmResetAsync(workspace.WorkspaceId);
         Assert.Null(_app.Lifecycle.ConfirmReset);
         Assert.StartsWith("Session von", _app.Shell.Notice?.Text);
@@ -450,7 +452,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(_app.Editing.HoldsSession(workspace.WorkspaceId));
         Assert.False(_app.Editing.IsBusy(workspace.WorkspaceId)); // the grid may still edit
         Assert.False(_app.Editing.IsStuck(workspace.WorkspaceId));
-        _app.Time.Advance(WorkspaceEditing.StuckAfter);
+        _app.Time.Advance(SessionWaits.StuckAfter);
         Assert.True(_app.Editing.IsStuck(workspace.WorkspaceId));
 
         await _app.Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
@@ -477,7 +479,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         var dev = await _app.OpenAsync(TestApp.Profile("Dev"));
         await _app.WriteAsync(prod);
         await _app.WriteAsync(dev);
-        _app.Hub.Show(dev);
+        _app.Window.Show(dev);
         _app.OnCommit = () => Task.FromException(new DatabaseException("ORA-02291: integrity constraint violated", "ORA-02291"));
 
         Assert.False(await _app.Editing.CommitAsync(_app.WorkspaceOf(prod)));
@@ -978,16 +980,22 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// B11, R12 review 3: a rollback that hung while its session was given up keeps what is pending now (it belongs to the new
-    /// session) – and says why, instead of leaving "Rollback" without a word.
+    /// WP-101: giving up the session of a hanging rollback loses nothing the rollback would not have discarded – no question
+    /// before it, and it discards what the rollback would have, written and pending (review WP-101, 5: the written change
+    /// stood pending again, and the rollback ended silently as cancelled on the closed session). B11, R12 review 3: a rollback
+    /// that comes back after that keeps what is pending now (it belongs to the new session) and says why; one that ends as
+    /// cancelled (the real silent path) leaves the notice of the discard.
     /// </summary>
-    [Fact]
-    public async Task A_rollback_that_comes_back_after_its_session_was_given_up_keeps_the_pending_changes_and_says_so()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Giving_up_a_hanging_rollback_discards_everything_and_keeps_what_is_edited_on_the_new_session(bool comesBack)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var (workspace, tab) = AddTab(scope);
         tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
         Assert.True(await _app.Editing.FlushAsync(workspace));
+        tab.Changes.SetValue(Row(3, "Kurz"), 1, "Lang");
         var editor = await EditorAsync(scope);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource();
@@ -999,12 +1007,25 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         var hanging = _app.Editing.RollbackAsync(workspace);
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        _app.Editing.SessionReset(workspace); // the written change is pending again
-        held.SetResult();
+        Assert.False(_app.Lifecycle.ResetMeetsCommit(workspace.WorkspaceId));
+        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
+        Assert.Null(_app.Lifecycle.ConfirmReset);
+        Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        var discarded = TextFormat.Format(FerretSharp.UI.Resources.ShellText.Lifecycle_SessionResetRolledBack, _app.Lifecycle.WorkspaceName(workspace.WorkspaceId));
+        Assert.Equal(discarded, _app.Shell.Notice?.Text);
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz"); // edited on the new session
+        if (comesBack)
+        {
+            held.SetResult();
+        }
+        else
+        {
+            held.SetException(new OperationCanceledException("The session was closed."));
+        }
 
         Assert.False(await hanging);
         Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_RollbackAfterReset, _app.Shell.Notice?.Text);
+        Assert.Equal(comesBack ? FerretSharp.UI.Resources.GridText.Editing_RollbackAfterReset : discarded, _app.Shell.Notice?.Text);
     }
 
     /// <summary>R11 A12: a row redone and edited again blocked the redo of another write of the tab ("edited since").</summary>

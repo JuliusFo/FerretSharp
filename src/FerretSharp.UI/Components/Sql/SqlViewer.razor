@@ -1,0 +1,60 @@
+@* Read-only SQL in Monaco for long texts (DDL view, DDL proposal, view definitions): Monaco's search (Ctrl+F, F3) and its
+   colouring, a head row with the copy button – in Monaco's top right corner its find widget opens. The editor is as high
+   as the lines until CSS caps it, then it scrolls itself; long lines wrap like SqlCode's. Short SQL elsewhere stays SqlCode. *@
+
+<div class="sql-viewer @Class">
+    <div class="sql-viewer-head">
+        @Head
+        <span class="spacer"></span>
+        <CopyButton Text="@Sql" Title="@SqlEditorText.SqlCode_Copy" Class="sql-viewer-copy" />
+    </div>
+    <MonacoEditor @ref="_editor" Text="@_created" Language="sql" ReadOnly="true" ReadOnlyMessage="@SqlEditorText.Monaco_ReadOnlySql"
+                  FitHeight="true" WordWrap="true" Class="sql-viewer-code" OnCreated="OnCreatedAsync" />
+</div>
+
+@code {
+    private MonacoEditor? _editor;
+
+    /// <summary>The text the editor gets when it is created; later texts go through <see cref="MonacoEditor.ReplaceTextAsync"/>.</summary>
+    private string _created = "";
+
+    /// <summary>The text the editor shows or will show once created.</summary>
+    private string? _shown;
+
+    [Parameter, EditorRequired]
+    public string Sql { get; set; } = "";
+
+    /// <summary>Left of the copy button: the heading and switches of the block.</summary>
+    [Parameter]
+    public RenderFragment? Head { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_shown is null)
+        {
+            _created = _shown = Sql;
+        }
+        else if (!string.Equals(_shown, Sql, StringComparison.Ordinal) && _editor is { IsCreated: true } editor)
+        {
+            // A read-only editor takes no edit (SetTextAsync): the text is replaced, an open search stays open ("Without owner").
+            _shown = Sql;
+            await editor.ReplaceTextAsync(Sql);
+        }
+    }
+
+    /// <summary>A text that came while the editor was being created: it was created with the first one.</summary>
+    private async Task OnCreatedAsync()
+    {
+        if (_editor is { } editor && !string.Equals(_shown, Sql, StringComparison.Ordinal))
+        {
+            _shown = Sql;
+            await editor.ReplaceTextAsync(Sql);
+        }
+    }
+
+    /// <summary>Opens Monaco's search (Ctrl+F is a global shortcut, the view forwards it).</summary>
+    public Task FindAsync() => _editor?.FindAsync() ?? Task.CompletedTask;
+}

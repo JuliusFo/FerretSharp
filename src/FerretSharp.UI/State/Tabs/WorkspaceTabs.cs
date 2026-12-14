@@ -2,7 +2,9 @@ namespace FerretSharp.UI.State;
 
 /// <summary>
 /// Tabs of one open workspace. The list keeps its rules itself (review 3.76.0 structure, A10): pinned tabs stand first, the
-/// active tab is one of the list and visited once it is made active, and a tab leaving the list stops its work.
+/// active tab is one of the list and visited once it is made active, and a tab leaving the list stops its work. A tab shown in
+/// a window of its own (<see cref="WorkspaceTab.Satellite"/>, WP-115) stays in the list but out of the bar, and is never the
+/// active one.
 /// </summary>
 /// <param name="connectionId">The connection the workspace belongs to (WP-24: several can be open).</param>
 public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
@@ -15,16 +17,22 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
 
     public IReadOnlyList<WorkspaceTab> Tabs => _tabs;
 
+    /// <summary>The tabs in the tab bar, in order: all but those shown in a window of their own (WP-115).</summary>
+    public IReadOnlyList<WorkspaceTab> Bar => [.. _tabs.Where(t => t.InBar)];
+
     public WorkspaceTab? ActiveTab { get; private set; }
 
     public int ActiveIndex => ActiveTab is null ? -1 : _tabs.IndexOf(ActiveTab);
 
     public int IndexOf(WorkspaceTab tab) => _tabs.IndexOf(tab);
 
-    /// <summary>Makes an open tab the active one and marks it visited; null makes none active. False if the tab is not open here.</summary>
+    /// <summary>
+    /// Makes an open tab the active one and marks it visited; null makes none active. False if the tab is not open here, or
+    /// shown in a window of its own (WP-115: it comes forward there, <see cref="ShellState.ActivateTab"/>).
+    /// </summary>
     public bool Activate(WorkspaceTab? tab)
     {
-        if (tab is not null && !_tabs.Contains(tab))
+        if (tab is not null && (!_tabs.Contains(tab) || !tab.InBar))
         {
             return false;
         }
@@ -40,7 +48,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
     /// </summary>
     public void Select(WorkspaceTab? tab)
     {
-        if (tab is null || _tabs.Contains(tab))
+        if (tab is null || (_tabs.Contains(tab) && tab.InBar))
         {
             ActiveTab = tab;
         }
@@ -89,9 +97,26 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
         tab.Leave();
         if (ActiveTab == tab)
         {
-            Activate(_tabs.Count == 0 ? null : _tabs[Math.Min(index, _tabs.Count - 1)]);
+            Activate(BarTabAt(index));
         }
     }
+
+    /// <summary>
+    /// The active tab goes into a window of its own (WP-115): the tab on its right in the bar becomes active, or the one on
+    /// its left, or none. Called once the tab is out of the bar.
+    /// </summary>
+    internal void LeftBar(WorkspaceTab tab)
+    {
+        if (ActiveTab == tab)
+        {
+            ActiveTab = null;
+            Activate(BarTabAt(_tabs.IndexOf(tab))); // out of the bar already: the next one on its right, else the last on its left
+        }
+    }
+
+    /// <summary>The tab of the bar at <paramref name="index"/> of the list or the next one after it, else the last of the bar; null if the bar is empty.</summary>
+    private WorkspaceTab? BarTabAt(int index) =>
+        _tabs.Skip(Math.Max(index, 0)).FirstOrDefault(t => t.InBar) ?? _tabs.LastOrDefault(t => t.InBar);
 
     /// <summary>Takes several tabs out, left to right; the active tab is none afterwards if it was among them.</summary>
     /// <returns>Whether the active tab was among them.</returns>

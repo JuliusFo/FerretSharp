@@ -1,12 +1,31 @@
 @* The exports written in the background (A13, WP-54), in the status bar: file, rows so far, cancel. They go on whichever tab
-   or connection is shown. *@
+   or connection is shown. A cancel a workspace's session does not answer (a silent VPN) offers to disconnect it (WP-101). *@
+@inherits FerretComponent
 @implements IDisposable
 
 @foreach (var export in Shell.BackgroundReads.Running)
 {
     <span class="item shrink" title="@export.Title">
         <span class="spinner small"></span> @export.Label · @RowsText(export)
-        <button class="status-btn" @onclick="export.Cancel">@CommonText.Cancel</button>
+        @if (export.CancelledAt is null)
+        {
+            <button class="status-btn" @onclick="export.Cancel">@CommonText.Cancel</button>
+        }
+        else if (Shell.BackgroundReads.StuckIn(export) <= TimeSpan.Zero && export.ResetSession is { } reset)
+        {
+            @* Not the workspace's session (a time travel or watched tab): given up without a question (review WP-101, 4). *@
+            <button class="status-btn danger" title="@ShellText.Status_ReadStuckOwnTitle"
+                    @onclick="() => ResetOwnSession(reset)">@SqlEditorText.Run_DisconnectSession</button>
+        }
+        else if (Shell.BackgroundReads.StuckIn(export) <= TimeSpan.Zero && export.WorkspaceId is { } workspaceId)
+        {
+            <button class="status-btn danger" title="@ShellText.Status_ReadStuckTitle"
+                    @onclick="() => Lifecycle.RequestResetSession(workspaceId)">@SqlEditorText.Run_DisconnectSessionAsk</button>
+        }
+        else
+        {
+            <span class="muted">@SqlEditorText.Run_Canceling</span>
+        }
     </span>
 }
 
@@ -14,7 +33,13 @@
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
+    /// <summary>A parameter (not only cascaded), so the reads render again whenever the status bar does.</summary>
+    [Parameter, EditorRequired]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
+
     private BackgroundReads? _exports;
+    private ITimer? _stuck;
+    private bool _disposed;
 
     protected override void OnParametersSet()
     {
@@ -24,13 +49,46 @@
             _exports = Shell.BackgroundReads;
             _exports.Changed += OnChanged;
         }
+
+        ArmStuckTimer();
+    }
+
+    /// <summary>Renders once a cancelled read counts as hanging, so "Disconnect session" appears without other changes.</summary>
+    private void ArmStuckTimer()
+    {
+        var due = Shell.BackgroundReads.Running.Select(Shell.BackgroundReads.StuckIn).Where(d => d > TimeSpan.Zero).Min();
+        if (_disposed || due is not { } wait || _stuck is not null)
+        {
+            return;
+        }
+
+        _stuck = Shell.BackgroundReads.Time.CreateTimer(_ => Fire(() =>
+        {
+            _stuck?.Dispose();
+            _stuck = null;
+            if (!_disposed)
+            {
+                ArmStuckTimer(); // another read was cancelled meanwhile
+                StateHasChanged();
+            }
+        }), null, wait, Timeout.InfiniteTimeSpan);
+    }
+
+    private void ResetOwnSession(Action reset)
+    {
+        reset();
+        Shell.Notify(ShellText.Lifecycle_ReadsReset);
     }
 
     private static string RowsText(BackgroundRead export) => export.Total is { } total
         ? TextFormat.Format(ShellText.Status_ExportRowsOf, export.Rows, total)
         : ExportActions.RowsText(export.Rows);
 
-    private void OnChanged() => InvokeAsync(StateHasChanged);
+    private void OnChanged() => Fire(() =>
+    {
+        ArmStuckTimer();
+        StateHasChanged();
+    });
 
     private void Unsubscribe()
     {
@@ -40,5 +98,10 @@
         }
     }
 
-    public void Dispose() => Unsubscribe();
+    public void Dispose()
+    {
+        _disposed = true;
+        _stuck?.Dispose();
+        Unsubscribe();
+    }
 }

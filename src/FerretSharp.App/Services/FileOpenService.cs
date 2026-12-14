@@ -37,7 +37,7 @@ public sealed class FileOpenService : IFileOpenService
                 dialog.FileName = file ?? "";
             }
 
-            return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
+            return dialog.ShowDialog(OwnerWindow.Current!) == true ? dialog.FileName : null;
         }).Task;
     }
 }

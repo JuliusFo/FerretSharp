@@ -15,6 +15,7 @@ public static class CellFormatter
     public const int MaxRawBytes = 32;
 
     private static readonly CultureInfo German = ValueCulture.German;
+    private static readonly System.Buffers.SearchValues<char> Digits = System.Buffers.SearchValues.Create("0123456789");
 
     public static string? Format(ColumnInfo column, object? value) => FormatValue(column,
         ColumnCategories.Of(column) is ColumnCategory.Clob or ColumnCategory.Blob ? LobValue.FromContent(value) : value);
@@ -74,6 +75,61 @@ public static class CellFormatter
         }
 
         return (negative ? "-" : "") + grouped + (fraction.Length > 0 ? "," + fraction : "");
+    }
+
+    /// <summary>
+    /// Text marked in a cell of a number column, as the clipboard gets it: a number as <see cref="FormatNumber"/> shows it
+    /// without its thousands separators ("324.322" → "324322", "-1.234,5" → "-1234,5"), so it can be pasted into a filter
+    /// or another program as a number. Anything else – part of a group, text beside the number – stays as marked.
+    /// </summary>
+    public static string WithoutGrouping(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var trimmed = text.AsSpan().Trim();
+        var comma = trimmed.IndexOf(',');
+        var integer = comma < 0 ? trimmed : trimmed[..comma];
+        if (comma >= 0 && (comma == trimmed.Length - 1 || trimmed[(comma + 1)..].ContainsAnyExcept(Digits)))
+        {
+            return text;
+        }
+
+        return IsGrouped(integer) ? trimmed.ToString().Replace(".", "", StringComparison.Ordinal) : text;
+    }
+
+    /// <summary>
+    /// A whole number grouped as <see cref="FormatNumber"/> writes it: one to three digits, then groups of three, joined by
+    /// dots, a minus sign in front allowed ("-1.234.567"). Without a dot it is no grouping.
+    /// </summary>
+    internal static bool IsGrouped(ReadOnlySpan<char> text)
+    {
+        if (text.StartsWith("-"))
+        {
+            text = text[1..];
+        }
+
+        var first = text.IndexOf('.');
+        if (first is < 1 or > 3 || text[..first].ContainsAnyExcept(Digits))
+        {
+            return false;
+        }
+
+        for (var rest = text[(first + 1)..]; ; rest = rest[4..])
+        {
+            if (rest.Length < 3 || rest[..3].ContainsAnyExcept(Digits))
+            {
+                return false;
+            }
+
+            if (rest.Length == 3)
+            {
+                return true;
+            }
+
+            if (rest[3] != '.')
+            {
+                return false;
+            }
+        }
     }
 
     private static string FormatDateTime(ColumnInfo column, DateTime value)

@@ -7,8 +7,9 @@ namespace FerretSharp.Core.Relations;
 
 /// <summary>
 /// The start rows of a record diagram as text for the workspace file (WP-60): a primary key as the filter texts of its
-/// values (<see cref="FkNavigation.FilterValue"/>: invariant numbers, ISO dates, hex for RAW), which parse back exactly; a
-/// ROWID as it is. A JSON <c>object</c> would come back as <c>JsonElement</c>.
+/// values (<see cref="FkNavigation.FilterValue"/>: numbers with a decimal comma – before the code review of the feedback
+/// branch with a decimal point –, ISO dates, hex for RAW), which parse back exactly; a ROWID as it is. A JSON <c>object</c>
+/// would come back as <c>JsonElement</c>. Read back strictly, not as typed input: "1.000" an older file wrote is 1.
 /// </summary>
 public static class RecordKeys
 {
@@ -59,7 +60,7 @@ public static class RecordKeys
         for (var i = 0; i < texts.Count; i++)
         {
             var index = table.IndexOf(table.PrimaryKey[i]);
-            if (index < 0 || OracleTypeMapper.Parse(table.Columns[index], texts[i]) is not { Error: null, Value: { } parsed })
+            if (index < 0 || OracleTypeMapper.Parse(table.Columns[index], texts[i], typed: false) is not { Error: null, Value: { } parsed })
             {
                 return null;
             }

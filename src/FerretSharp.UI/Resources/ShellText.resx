@@ -974,10 +974,6 @@
   <data name="Dialogs_ExitExportsKeep" xml:space="preserve">
     <value>Keep exporting</value>
   </data>
-  <data name="Dialogs_ResetSessionText" xml:space="preserve">
-    <value>The write or commit of {0} has not returned. Disconnecting the session ends it: what was written in its transaction is rolled back, grid changes become pending again. If a commit was already on its way, check afterwards whether it went through.</value>
-    <comment>{0}: workspace name</comment>
-  </data>
   <data name="Status_StuckTitle" xml:space="preserve">
     <value>The write, commit or statement has not returned for a while – the connection may be hanging (VPN, firewall). Disconnecting the workspace’s session ends it.</value>
   </data>
@@ -1892,5 +1888,95 @@
   <data name="TabBar_LinkedTitle" xml:space="preserve">
     <value>Linked tab: follows the focused row in {0}.</value>
     <comment>Tooltip line of a linked tab in the tab bar (WP-113); {0} = the source tab's name</comment>
+  </data>
+  <data name="Window_MoveRefusedBusy" xml:space="preserve">
+    <value>“{0}” is busy (writing, exporting or waiting for an answer): move it once that is done.</value>
+    <comment>{0}: the connection</comment>
+  </data>
+  <data name="Palette_GroupWindows" xml:space="preserve">
+    <value>Windows</value>
+    <comment>Group of the command palette (WP-112)</comment>
+  </data>
+  <data name="Palette_SwitchToWindow" xml:space="preserve">
+    <value>Switch to window “{0}”</value>
+    <comment>{0}: the window, named by its connections</comment>
+  </data>
+  <data name="Palette_MoveToWindow" xml:space="preserve">
+    <value>Move the connection to window “{0}”</value>
+    <comment>{0}: the target window, named by its connections</comment>
+  </data>
+  <data name="Window_Main" xml:space="preserve">
+    <value>main window</value>
+    <comment>How the menus name the main window while it shows no connection (WP-112)</comment>
+  </data>
+  <data name="Window_CloseRefusedBusy" xml:space="preserve">
+    <value>The window stays open while “{0}” is busy (writing, exporting or waiting for an answer); close it once that is done.</value>
+    <comment>{0}: the connection. Shown when the user closes a window other than the main one; its connections would go back to the main window.</comment>
+  </data>
+  <data name="Satellite_OpenRefusedBusy" xml:space="preserve">
+    <value>“{0}” cannot go into a window of its own while its workspace is busy (writing, exporting or waiting for an answer).</value>
+    <comment>{0}: the tab (WP-115)</comment>
+  </data>
+  <data name="Satellite_CloseRefusedBusy" xml:space="preserve">
+    <value>“{0}” stays in its own window while its workspace is busy (writing, exporting or waiting for an answer): close it once that is done.</value>
+    <comment>{0}: the tab (WP-115)</comment>
+  </data>
+  <data name="Satellite_ToWindow" xml:space="preserve">
+    <value>To window “{0}”</value>
+    <comment>Button in a tab’s own window; {0}: the window of its connection (WP-115)</comment>
+  </data>
+  <data name="Satellite_ToWindowTitle" xml:space="preserve">
+    <value>Brings the window of the connection to the front: commit, roll back and lock there.</value>
+  </data>
+  <data name="Satellite_BackToBar" xml:space="preserve">
+    <value>Back to the tab bar</value>
+  </data>
+  <data name="Satellite_BackToBarTitle" xml:space="preserve">
+    <value>Closes this window; the tab goes back into the tab bar of its connection’s window.</value>
+  </data>
+  <data name="Satellite_Workspace" xml:space="preserve">
+    <value>Workspace “{0}”</value>
+    <comment>{0}: the workspace of the tab</comment>
+  </data>
+  <data name="Satellite_ReadOnly" xml:space="preserve">
+    <value>read-only</value>
+    <comment>A locked workspace, in the bar of a tab’s own window</comment>
+  </data>
+  <data name="Satellite_Waiting" xml:space="preserve">
+    <value>“{0}” waits for the connection “{1}”</value>
+    <comment>A tab's window of its own (WP-115) while its connection is disconnected or connecting again. {0}: the tab, {1}: the connection.</comment>
+  </data>
+  <data name="Satellite_Connect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="Satellite_RefusedTyping" xml:space="preserve">
+    <value>Finish the value you are typing first (Enter) or discard it (Esc).</value>
+    <comment>A tab going into or out of a window of its own (WP-115) while a value is typed in it: its view is built anew.</comment>
+  </data>
+  <data name="Satellite_Gone" xml:space="preserve">
+    <value>This tab is no longer open.</value>
+  </data>
+  <data name="Satellite_Starting" xml:space="preserve">
+    <value>The window of the connection is starting.</value>
+  </data>
+  <data name="Status_ReadStuckTitle" xml:space="preserve">
+    <value>The read does not answer its cancel – the connection may be hanging (VPN, firewall). Disconnecting the workspace’s session ends it.</value>
+  </data>
+  <data name="DataDiff_RestoreStuckTitle" xml:space="preserve">
+    <value>Setting the rows back does not end (VPN silent?): it reads on the read session and on the workspace’s session. Disconnecting gives up the read session first; if it still does not end, it asks before giving up the workspace’s – its open transaction would be lost.</value>
+  </data>
+  <data name="Dialogs_ResetSessionLead" xml:space="preserve">
+    <value>The session of {0} is waiting for the database and does not return. Disconnecting it ends the wait; the next access opens a new session.</value>
+    <comment>{0}: workspace name</comment>
+  </data>
+  <data name="Dialogs_ResetSessionCommitUnknown" xml:space="preserve">
+    <value>A commit is on its way: whether it arrived is not known afterwards. If it did, the changes are in the database and pending in the grid again – check the data before writing them again.</value>
+  </data>
+  <data name="Status_ReadStuckOwnTitle" xml:space="preserve">
+    <value>The read does not answer its cancel – the connection may be hanging (VPN, firewall). Disconnecting the session it reads on ends it; the workspace’s session and its changes stay.</value>
+  </data>
+  <data name="Lifecycle_SessionResetRolledBack" xml:space="preserve">
+    <value>Rollback of “{0}”: session disconnected, all changes discarded – a new session opens on the next access.</value>
+    <comment>{0} = name of the workspace</comment>
   </data>
 </root>

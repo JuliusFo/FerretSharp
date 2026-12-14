@@ -160,9 +160,11 @@ public sealed class ExportActions(
 
     /// <summary>All rows of a grid's query as a file (WP-54): <see cref="SaveFileAsync"/>.</summary>
     /// <param name="workspaceId">The workspace whose session reads the rows.</param>
+    /// <param name="resetSession">Gives up the session that reads if it is not the workspace's (<see cref="BackgroundRead.ResetSession"/>).</param>
     public Task SaveAllRowsAsync(
-        string fileName, string filter, long? total, Guid workspaceId, Func<Stream, IProgress<long>, CancellationToken, Task<ExportSummary>> write) =>
-        SaveFileAsync(fileName, filter, total, write, warnings => warnings, workspaceId);
+        string fileName, string filter, long? total, Guid workspaceId, Func<Stream, IProgress<long>, CancellationToken, Task<ExportSummary>> write,
+        Action? resetSession = null) =>
+        SaveFileAsync(fileName, filter, total, write, warnings => warnings, workspaceId, resetSession);
 
     /// <summary>
     /// An export to a file (review 3.40.0 A13, WP-54): the native dialog first, then the file is written in the background,
@@ -174,7 +176,7 @@ public sealed class ExportActions(
     /// <param name="write">Writes the file into the stream, reporting the rows written.</param>
     private async Task SaveFileAsync(
         string fileName, string filter, long? total, Func<Stream, IProgress<long>, CancellationToken, Task<ExportSummary>> write,
-        Func<IReadOnlyList<string>, IReadOnlyList<string>> warnings, Guid? workspaceId)
+        Func<IReadOnlyList<string>, IReadOnlyList<string>> warnings, Guid? workspaceId, Action? resetSession = null)
     {
         await close();
         if (await files.AskPathAsync(fileName, filter) is not { Length: > 0 } path)
@@ -186,7 +188,7 @@ public sealed class ExportActions(
         try
         {
             var result = await shell.RunInBackgroundAsync(logger, connection, label, total, null, workspaceId,
-                (progress, token) => AtomicFile.WriteExportAsync(path, (stream, ct) => write(stream, progress, ct), token));
+                (progress, token) => AtomicFile.WriteExportAsync(path, (stream, ct) => write(stream, progress, ct), token), resetSession: resetSession);
             if (result.Value is { } summary)
             {
                 foreach (var failure in summary.Failures)

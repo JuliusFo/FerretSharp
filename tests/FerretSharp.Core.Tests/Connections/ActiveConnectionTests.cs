@@ -264,6 +264,47 @@ public sealed class ActiveConnectionTests : IDisposable
         Assert.Null(_active.Schema);
     }
 
+    /// <summary>
+    /// WP-101 (review of fix-session-open-retry): a cancel nobody asked for – the driver's, or a session given up under the
+    /// connect – ended in a quiet "disconnected", as if the user had cancelled.
+    /// </summary>
+    [Fact]
+    public async Task A_cancel_nobody_asked_for_fails_the_connect_with_a_message()
+    {
+        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Throws(new OperationCanceledException());
+
+        await _active.ConnectAsync(_profile, Ct);
+
+        Assert.Equal(ConnectionStatus.Failed, _active.Status);
+        Assert.Equal(ConnectionText.ConnectEndedUnasked, _active.Error!.Message);
+        await _connection.Received(1).DisposeAsync();
+    }
+
+    /// <summary>
+    /// Review WP-101, 10: the explorer's limit failed a connect whose dictionary answered slowly but rightly (a large schema
+    /// over the VPN) – connecting has a cancel of its own. The limit applies once connected.
+    /// </summary>
+    [Fact]
+    public async Task Connecting_waits_for_a_slow_dictionary_past_the_explorer_limit()
+    {
+        var time = new CountingTimeProvider();
+        var active = new ActiveConnection(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _recent, _workspaces, time);
+        var slow = new TaskCompletionSource<IReadOnlyList<TableSummary>>();
+        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(slow.Task);
+        var connecting = active.ConnectAsync(_profile, Ct);
+        await Wait.UntilAsync(() => _reader.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(ISchemaReader.GetTablesAsync)), "the dictionary read");
+        Assert.False(active.Explorer!.Limited);
+
+        time.Advance(SessionWaits.ExplorerCallLimit);
+        time.Advance(SessionWaits.CancelGrace);
+        slow.SetResult([new TableSummary("APP_USER", "KUNDEN", TableKind.Table)]);
+        await connecting.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(ConnectionStatus.Connected, active.Status);
+        Assert.True(active.Explorer!.Limited);
+        await active.DisconnectAsync();
+    }
+
     /// <summary>WP-35: a wrong password typed for this run only is asked for again; a saved one stays (changed under "Edit").</summary>
     [Fact]
     public async Task Wrong_password_for_this_run_is_forgotten_a_saved_one_is_kept()
@@ -409,15 +450,29 @@ public sealed class ActiveConnectionTests : IDisposable
     }
 
     [Fact]
-    public async Task Clear_lost_removes_the_banner_state_right_away()
+    public async Task Beginning_to_reconnect_removes_the_banner_state_and_counts_as_connecting_right_away()
     {
         await _active.ConnectAsync(_profile, Ct);
         _active.ReportLost(new DatabaseException("connection lost", "ORA-03113"));
 
-        _active.ClearLost();
+        _active.BeginReconnect();
 
         Assert.Null(_active.Lost);
-        Assert.True(_active.IsConnected);
+        Assert.Equal(ConnectionStatus.Connecting, _active.Status);
+        Assert.False(_active.ReportLost(new DatabaseException("connection lost", "ORA-03113"))); // the lost sessions report nothing more
+    }
+
+    /// <summary>Review fix-reconnect-gap (K1): not connected, no connect may follow – "connecting" would stay with nothing to cancel.</summary>
+    [Fact]
+    public void Beginning_to_reconnect_while_not_connected_changes_nothing()
+    {
+        var changed = 0;
+        _active.Changed += () => changed++;
+
+        _active.BeginReconnect();
+
+        Assert.Equal(ConnectionStatus.Disconnected, _active.Status);
+        Assert.Equal(0, changed);
     }
 
     public void Dispose()

@@ -130,12 +130,18 @@ public static class FkNavigation
             with { Inherited = reference };
 
     /// <summary>
-    /// Filter text that parses back to exactly <paramref name="value"/>: invariant numbers, ISO dates, hex for RAW.
-    /// Null if the type cannot be compared for equality (LOBs, intervals, floats, NUMBER beyond 28 digits …).
+    /// Filter text that parses back to exactly <paramref name="value"/>: numbers with a decimal comma and without grouping,
+    /// ISO dates, hex for RAW. Null if the type cannot be compared for equality (LOBs, intervals, floats, NUMBER beyond 28
+    /// digits …).
     /// </summary>
+    /// <remarks>
+    /// The comma, not a dot: the text is read by the other column of the relationship, and a whole-number column reads
+    /// "1.234" as 1234 (thousands separators as the grid shows them) – a jump from NUMBER(12,3) to NUMBER(10) found a wrong
+    /// row; so did 1.000 read with its scale (code review of the feedback branch, K1). Whole numbers look the same either way.
+    /// </remarks>
     public static string? FilterValue(ColumnInfo column, object value) => (ColumnCategories.Of(column), value) switch
     {
-        (ColumnCategory.Number, decimal d) => d.ToString(CultureInfo.InvariantCulture),
+        (ColumnCategory.Number, decimal d) => d.ToString(German),
         (ColumnCategory.Number, int or long or short) => Convert.ToString(value, CultureInfo.InvariantCulture),
         (ColumnCategory.Date, DateTime dt) => dt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
         (ColumnCategory.Timestamp, DateTime dt) => dt.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture),

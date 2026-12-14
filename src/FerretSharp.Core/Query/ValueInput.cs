@@ -28,6 +28,20 @@ public static class ValueInput
             ? decimal.TryParse(text.Trim(), NumberStyles.Number, German, out value)
             : decimal.TryParse(text.Trim(), NumberStyles.Number & ~NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value);
 
+    /// <summary>
+    /// A number typed for <paramref name="column"/> – into a filter, a cell, the form, pasted: in a column of whole numbers
+    /// (<see cref="OracleTypes.HoldsWholeNumbers"/>) dots between groups of three digits are thousands separators, as the
+    /// grid shows them – "324.322" is 324322, not 324.322, which the column cannot hold. Everything else as
+    /// <see cref="TryParseNumber"/>.
+    /// </summary>
+    public static bool TryParseNumberFor(ColumnInfo column, string text, out decimal value)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return OracleTypes.HoldsWholeNumbers(column) && CellFormatter.IsGrouped(text.AsSpan().Trim())
+            ? decimal.TryParse(text.Trim().Replace(".", "", StringComparison.Ordinal), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value)
+            : TryParseNumber(text, out value);
+    }
+
     /// <summary>RAW values as hex digits (as the grid shows them), optionally with a 0x prefix.</summary>
     public static bool TryParseHex(string text, out byte[] value)
     {

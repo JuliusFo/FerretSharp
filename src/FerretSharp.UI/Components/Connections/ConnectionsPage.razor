@@ -116,6 +116,10 @@
 </div>
 
 @code {
+    /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
@@ -159,9 +163,13 @@
             <span class="dot"></span>
             <span class="name" title="@(template is null ? null : p.Name)">
                 @(template is null ? p.Name : ConnectionTemplates.ShortName(p, template))
-                @if (Hub.Find(p.Id) is { Active.IsConnected: true } scope)
+                @if (Hub.Find(p.Id) is { } elsewhere && !Window.Owns(elsewhere))
                 {
-                    <span class="connected-tag">@(scope == Hub.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
+                    <WindowTag Scope="elsewhere" />
+                }
+                else if (Hub.Find(p.Id) is { Active.IsConnected: true } scope)
+                {
+                    <span class="connected-tag">@(scope == Window.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
                 }
                 @if (Shortcuts.ConnectionKey(p.Id) is { } key)
                 {

@@ -16,6 +16,23 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 
 - Several connections open at once, one shown: switch from DEV to PROD and back (<kbd>Alt</kbd>+<kbd>O</kbd>) without
   disconnecting – tabs, grids and open transactions stay as they were.
+- **Several windows**, for example production on the second monitor beside test: *Open in new window* in a connection's
+  menu (or the command palette) moves it into a window of its own with its workspaces, tabs and open transactions –
+  nothing connects anew. A connection belongs to one window; the others show it as "in window ‹title›", a click goes
+  there. *Move to window ‹title›* and the palette's *Switch to window* go between them, and each window's title names its
+  connections, so they can be told apart in the taskbar. Closing a window gives its connections back to the main window,
+  without ending a transaction (while a write, commit or export runs on one of them, the window stays open and says so); closing the main window ends FerretSharp and asks about uncommitted work in all of them.
+  FerretSharp starts with the main window only; connecting a connection that was in another window last opens that window
+  again where it was. Give *Open the connection in a new window* a key under *Settings › Shortcuts* if you like.
+- **A tab in a window of its own**, for example a linked tab on the second monitor beside its source: *Open the tab in its
+  own window* in the tab's menu (or the command palette), or drag the tab out of the window. The tab leaves the bar but stays in its
+  workspace: edit it as before; commit, roll back and unlock in the window of its connection – its status bar shows the
+  pending changes and goes there. Dialogs it asks for (the write problem, unlocking) open in that window, which comes to
+  the front. Only the tab's own shortcuts work there; *Close tab* (if you gave it a key) or closing the window puts the tab back
+  in the bar, closing the tab closes its window. It goes along when its connection moves to another window, and while work
+  runs on its workspace it stays where it is and says so. Disconnected or lost, the window stays with a button to connect
+  and shows the tab again once connected; a jump or a new tab from it opens in the window of its connection, which comes to
+  the front. The next one opens where the last one was.
 - **Environments of your own**: next to Dev, Test, Prod and Other add Acceptance, Training or whatever your customers
   run, with a name, short label and color, in the order you like (*Manage environments…* in the menu of the connections page or in the connection dialog). Production
   is a check box of the environment: connections there are red, start read-only, keep values out of the log and ask
@@ -33,6 +50,13 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Connection groups** to rename, merge, order and fold – drag a connection into another group – and a shortcut of your
   own per connection. A connection the VPN dropped can come back by itself (a setting, off by default): only when no
   uncommitted work would be lost, with pauses between the attempts and never after a refused login.
+- **When the VPN goes silent** – nothing arrives any more, and a cancel never gets an answer – nothing waits until the
+  network gives up: the explorer's own session gives up a dictionary read that takes over a minute and reads once more on
+  a new session. Where a session holds your work (a statement, writing, commit, an export or another read in the
+  background), *Disconnect session …* comes up a few seconds after *Cancel* went unanswered, and the question says what
+  is lost – the same words everywhere; a hanging rollback is disconnected without a question and discards what it would
+  have, a hanging commit says that nobody knows whether it arrived. A read of a time travel or watched tab disconnects only
+  the session it reads on – your workspace's transaction stays.
 - Explorer with letter index and search; tables, views, materialized views and objects reachable through synonyms –
   views on request in a section of their own. **Right-click an object** (or the head of its tab) to open it in a view,
   as `SELECT *` in the SQL editor, as its DbSet in the LINQ console, in the designer or on another connection, and to
@@ -83,8 +107,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Fast grid for large tables (blocks of 500 rows, server-side sorting, deterministic paging), `NULL` shown as such,
   exact numbers beyond `decimal`, LOB previews, pinned columns, column search (Ctrl+F). The row selection follows the
   keyboard as in the Windows Explorer: Shift+↑/↓, Ctrl+A, Space.
-- A table opens on the view of your choice – the data or one of the detail views – and, if you like, without rows:
-  set the filters first, then load (*Settings › Data view*).
+- Sort by a click on a header, by several columns with Shift+click. Alt+click sorts descending at once – newest first in
+  one query instead of two clicks; *Ascending* and *Descending* in the header's right-click menu do the same and take the
+  column out of the order again. Also in the results of the SQL editor (the LINQ console has the Alt+click).
+- A table opens on the view of your choice – the data, one of the detail views, or the view you chose last in a table
+  tab – and, if you like, without rows: set the filters first, then load (*Settings › Data view*).
 - Composable filters in the style of TablePlus – column, operator, value – translated into bound SQL; see the generated
   statement (the grid's own or a short `SELECT t.*`) and its execution plan at any time. Combine rows with **OR** and **NOT** groups (NOT treats NULL as C# does,
   so the grid and a LINQ `Where` keep the same rows). A date without a time means the whole day; a time with time zone
@@ -124,6 +151,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   the tab – *Open as tab* turns the pane into a linked tab. *Details* in the tab's head opens and closes it, it keeps its
   relationship and height per tab and is saved with the workspace. *Settings › Data view › Open linked in* chooses between
   the detail pane (default) and a new tab; from a SQL or LINQ result it always opens a tab.
+- **Watch a tab**: *Watch* in a table tab's footer or menu reads the visible rows again every 5, 10 or 30 seconds and shows
+  what changed without <kbd>F5</kbd> – changed cells light up, new rows are tinted, and the footer counts new, gone and
+  changed since the start. Meant for watching your app or a job at work: the tab reads on a session of its own and shows
+  only what is committed, so it is read only while watched. It pauses while the tab is not in front or the window is
+  minimized and stops by itself after 15 minutes (*Go on* continues). Allowed on Prod.
 
 <table>
   <tr>
@@ -158,6 +190,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   rows of the filter.
 - **Mark cells and whole columns** – drag across the grid (it scrolls on at the edge), Shift+click, Ctrl+click a header –
   and copy them as shown, as a table or as an `IN` list; rows not loaded are read in the background, with cancel.
+- Numbers go to the clipboard without the thousands separators the grid shows – Ctrl+C on a cell, *Copy value*, and
+  text marked in a number cell alike (`324322`, not `324.322`). A whole-number column reads `324.322` as 324322 anyway –
+  in the filter, a cell and the form.
 
 ## Diagrams
 
@@ -187,7 +222,10 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 
 - Object details per table: columns, constraints, indexes (with a hint for unindexed foreign keys), dependencies,
   synonyms, DDL – with *Without owner* the DDL and its GRANT statements leave the object's own schema out, to run them
-  under another owner.
+  under another owner. The DDL shows in a read-only editor with the SQL editor's search: Ctrl+F (the key of *Find
+  column*) finds in it, F3 goes to the next hit; the DDL proposal and the view definitions of the schema comparison
+  search the same way (in a dialog, Ctrl+F opens the search of its first editor). In views without a search, Ctrl+F says
+  so instead of doing nothing.
 - **Synonyms**: every table, view and PL/SQL unit lists the private and public synonyms on it – create one (private in
   the schema or public) or drop one, after the confirmation every schema change gets. "Synonyms of the schema" in the
   command palette lists the schema's private synonyms with their targets and marks those leading nowhere, to clean up.
@@ -295,7 +333,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   transaction anyway, the editor says so, reloads the schema and open tables and forgets what the grid had written
   (pending edits stay). A help topic explains what is checked and what isn't.
 - Bind variables (`:kundeId`) become typed input fields – values are bound, never pasted into the SQL.
-- Completion for tables, views, synonyms and columns (with their C# names), history per connection, export of results.
+- Completion for tables, views, synonyms and columns (with their C# names) – in lower case if you prefer
+  (`SELECT * FROM kunden`, *Settings › Data view*) –, history per connection, export of results.
 - **What is it waiting for?** A statement that runs longer says when it waits for a lock – on which table, held by whom
   ("your workspace “Bug 3711”", with a button to go there, or another session with user, machine and program) – and shows
   long operations (full scans, sorts) as a progress bar with Oracle's estimate of the time left. Needs read access to

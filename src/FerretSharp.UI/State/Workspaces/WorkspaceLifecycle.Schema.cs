@@ -124,7 +124,7 @@ public sealed partial class WorkspaceLifecycle
             return; // disconnected or closed meanwhile
         }
 
-        hub.ShowWorkspace(scope, target);
+        window.ShowWorkspace(scope, target);
         shell.OpenModelDrift(target, table, scope.Models.Mapping?.ColumnsOf(table.Ref) ?? []);
     }
 

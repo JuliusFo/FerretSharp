@@ -12,11 +12,13 @@ namespace FerretSharp.UI.State;
 /// the confirmations they need), unlocking and locking, connecting, disconnecting, deleting a connection, closing tabs –
 /// and before anything that would drop changes, asking first (<see cref="GuardAsync(string, IReadOnlyList{WorkspaceTabs}, Func{Task})"/>).
 /// Owned by the shell and cascaded; the dialogs it asks for are shown by <c>DialogHost</c>. Runs on the UI thread.
-/// WP-24: several connections can be open; actions on a workspace go to its connection, the rest to the shown one.
+/// WP-24: several connections can be open; actions on a workspace go to its connection, the rest to the one its window
+/// shows (WP-112: one lifecycle per window).
 /// </summary>
 public sealed partial class WorkspaceLifecycle(
     ShellState shell,
     ConnectionHub hub,
+    ShellWindow window,
     ConnectionManager connections,
     SqlHistoryStore history,
     ConditionHistoryStore conditions,
@@ -31,7 +33,7 @@ public sealed partial class WorkspaceLifecycle(
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     /// <summary>The shown connection (an idle one if none is open).</summary>
-    private ActiveConnection active => hub.Shown.Active;
+    private ActiveConnection active => window.Shown.Active;
 
 
     private ConnectionScope ScopeOf(Guid workspaceId) => hub.ScopeOfWorkspace(workspaceId);
@@ -83,18 +85,20 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>
     /// "Disconnect session" – a statement does not react to cancelling (<c>RunProgress</c> asked first if writes would be lost):
     /// closes the workspace's session, the statement ends as cancelled. What was written in its transaction is gone, grid
-    /// writes become pending again; the next database access opens a new session.
+    /// writes become pending again; the next database access opens a new session. During a hanging "Rollback" everything is
+    /// discarded instead, as the rollback would have (review WP-101, 5).
     /// </summary>
     public async Task ResetSessionAsync(Guid workspaceId)
     {
+        var discard = editing.RollingBackAll(workspaceId);
         // The session leaves the workspace at once (and the statement is let go); closing it may take a few seconds more.
         var closing = ScopeOf(workspaceId).Workspaces.ResetSessionAsync(workspaceId);
         if (shell.FindWorkspace(workspaceId) is { } workspace)
         {
-            editing.SessionReset(workspace);
+            editing.SessionReset(workspace, discard);
         }
 
-        shell.Notify(TextFormat.Format(ShellText.Lifecycle_SessionReset, WorkspaceName(workspaceId)));
+        shell.Notify(TextFormat.Format(discard ? ShellText.Lifecycle_SessionResetRolledBack : ShellText.Lifecycle_SessionReset, WorkspaceName(workspaceId)));
         shell.NotifyChanged(); // status bar: the transaction is gone
         await closing;
     }
@@ -107,6 +111,30 @@ public sealed partial class WorkspaceLifecycle(
     {
         ScopeOf(workspaceId).Active.Reads.Reset();
         shell.Notify(ShellText.Lifecycle_ReadsReset);
+    }
+
+    /// <summary>
+    /// "Disconnect session" while rows of a time travel are set back and the cancel hangs (WP-101): the rows are read on the
+    /// read session (as they were) and on the workspace's (as they are now) – giving up only the read session left a hang on
+    /// the workspace's. The read session goes at once (it holds nothing); only if the restore still runs after
+    /// <see cref="SessionWaits.CancelGrace"/> the workspace's, after the usual question, which says what its transaction would
+    /// lose (review WP-101, 9: the question came at once, and confirming it cost the transaction for a hang on the read session).
+    /// </summary>
+    public async Task RequestResetRestore(Guid workspaceId)
+    {
+        var ended = DiffTabOf(workspaceId)?.RestoreEnded ?? Task.CompletedTask;
+        ResetReads(workspaceId);
+        try
+        {
+            await ended.WaitAsync(SessionWaits.CancelGrace, _time);
+            return; // the read session held it
+        }
+        catch (TimeoutException)
+        {
+            // The workspace's session holds it too.
+        }
+
+        await RequestResetSession(workspaceId);
     }
 
     /// <summary>
@@ -140,7 +168,7 @@ public sealed partial class WorkspaceLifecycle(
     {
         if (hub.OwnerOf(workspaceId) is { } scope)
         {
-            hub.ShowWorkspace(scope, workspaceId);
+            window.ShowWorkspace(scope, workspaceId);
         }
 
         shell.RequestUnlock(workspaceId);
@@ -240,11 +268,27 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     public Guid? ConfirmReset { get; private set; }
 
-    public void RequestResetSession(Guid workspaceId)
+    /// <summary>
+    /// "Disconnect session …" of a workspace whose work does not return: asks first (<see cref="ConfirmReset"/>, what is lost
+    /// in <see cref="ResetLoss"/>) – unless only a rollback hangs, which discards the same (WP-101).
+    /// </summary>
+    public Task RequestResetSession(Guid workspaceId)
     {
+        if (editing.OnlyRollingBack(workspaceId))
+        {
+            return ResetSessionAsync(workspaceId);
+        }
+
         ConfirmReset = workspaceId;
         shell.NotifyChanged();
+        return Task.CompletedTask;
     }
+
+    /// <summary>What giving up the workspace's session loses, for the question (WP-101: the same words as in the SQL editor's run).</summary>
+    public string ResetLoss(Guid workspaceId) => SessionLoss.Describe(SessionLoss.Of(ScopeOf(workspaceId).Workspaces, workspaceId));
+
+    /// <summary>A commit is on its way: after giving up the session nobody knows whether it arrived (WP-101).</summary>
+    public bool ResetMeetsCommit(Guid workspaceId) => editing.IsCommitting(workspaceId);
 
     /// <summary>"Disconnect session" confirmed: <see cref="ResetSessionAsync"/>.</summary>
     public Task ConfirmResetAsync(Guid workspaceId)

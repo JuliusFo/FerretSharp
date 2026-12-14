@@ -66,7 +66,7 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
         await _app.Connections.SaveAsync(profile, null, Ct);
         _app.Secrets.SetPassword(profile.Id, "pw");
         _app.FailOpen = () => new DatabaseException("ORA-01017: invalid username/password; logon denied", "ORA-01017");
-        await _app.Hub.Show(profile).Active.ConnectAsync(profile, Ct);
+        await _app.Window.Show(profile).Active.ConnectAsync(profile, Ct);
 
         var open = Assert.Single(Agents().Open);
 

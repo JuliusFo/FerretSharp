@@ -22,6 +22,19 @@ public sealed class RowBlocksTests
     }
 
     [Fact]
+    public void A_row_read_again_replaces_the_held_one_only_where_its_block_is_kept()
+    {
+        var blocks = new RowBlocks();
+        blocks.Keep(500, Block(500, 10));
+
+        Assert.True(blocks.Replace(503, new RowData(RowKey.None.Instance, [-1])));
+        Assert.False(blocks.Replace(3, new RowData(RowKey.None.Instance, [-1])));
+
+        Assert.Equal(-1, blocks.At(503)!.Values[0]);
+        Assert.Equal(504, blocks.At(504)!.Values[0]);
+    }
+
+    [Fact]
     public void The_block_farthest_from_the_newest_goes_first()
     {
         var blocks = new RowBlocks();

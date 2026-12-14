@@ -16,17 +16,17 @@ public sealed class ConnectionHubTests : IAsyncDisposable
         var test = TestApp.Profile("Test");
         var dev = TestApp.Profile("Dev");
 
-        var first = _app.Hub.Show(test);
-        var again = _app.Hub.Show(test);
-        var other = _app.Hub.Show(dev);
+        var first = _app.Window.Show(test);
+        var again = _app.Window.Show(test);
+        var other = _app.Window.Show(dev);
 
         Assert.Same(first, again);
         Assert.Equal([first, other], _app.Hub.Open);
         Assert.True(ConnectionHub.NeedsConnect(first));
-        Assert.Same(other, _app.Hub.Current);
-        Assert.Same(first, _app.Hub.Previous);
-        Assert.True(_app.Hub.ShowPrevious());
-        Assert.Same(first, _app.Hub.Current);
+        Assert.Same(other, _app.Window.Current);
+        Assert.Same(first, _app.Window.Previous);
+        Assert.True(_app.Window.ShowPrevious());
+        Assert.Same(first, _app.Window.Current);
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class ConnectionHubTests : IAsyncDisposable
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
 
         Assert.False(ConnectionHub.NeedsConnect(scope));
-        Assert.Same(scope, _app.Hub.Show(scope.Profile!));
+        Assert.Same(scope, _app.Window.Show(scope.Profile!));
     }
 
     /// <summary>

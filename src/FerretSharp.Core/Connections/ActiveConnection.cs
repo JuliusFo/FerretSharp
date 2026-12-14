@@ -48,7 +48,10 @@ public sealed class ActiveConnection(
     private readonly Lock _stepLock = new();
     private readonly List<LoadStep> _steps = [];
     private CancellationTokenSource? _connectCts;
-    private IDatabaseConnection? _connection;
+    private ExplorerSession? _explorer;
+
+    /// <summary>The explorer session (tests give it up through it).</summary>
+    internal ExplorerSession? Explorer => _explorer;
     private long _stepTimestamp;
 
     /// <summary>Raised on every status change; may fire on a background thread.</summary>
@@ -66,6 +69,12 @@ public sealed class ActiveConnection(
     /// from a hanging open (2026-10-21, after sleep).
     /// </summary>
     public event Action<SessionOpenOutcome>? SessionOpenEnded;
+
+    /// <summary>
+    /// Raised on the caller's thread (also the UI thread) when the explorer session was given up (WP-101): a call did not answer its cancel. True if
+    /// its limit cancelled it, false if its caller did. The next call opens a new session.
+    /// </summary>
+    public event Action<bool>? ExplorerGivenUp;
 
     /// <summary>While connecting: what is being done right now, since <see cref="StepStartedAt"/>; null otherwise.</summary>
     public string? Step { get; private set; }
@@ -99,6 +108,13 @@ public sealed class ActiveConnection(
     /// </summary>
     public ReadSession AgentReads { get; } = new(connections, connector, time, ReadSession.AgentAction, readOnlySnapshots: true);
 
+    /// <summary>
+    /// The session watched tabs read on (WP-109): beside the workspaces and <see cref="Reads"/>, so a round neither waits behind
+    /// a data diff nor sees a workspace's uncommitted work – one for all watched tabs of the connection, ACTION
+    /// <see cref="ReadSession.WatchAction"/>; open while a tab is watched (<see cref="ReadSession.Hold"/>).
+    /// </summary>
+    public ReadSession WatchReads { get; } = new(connections, connector, time, ReadSession.WatchAction);
+
     /// <summary>The rows an agent may read, over <see cref="AgentReads"/>: the narrow read path of the agent tools.</summary>
     public Agent.IAgentRows AgentRows => _agentRows ??= new AgentRows(AgentReads);
 
@@ -129,14 +145,25 @@ public sealed class ActiveConnection(
         return true;
     }
 
-    /// <summary>"Neu verbinden" was chosen: the banner goes away right away, before the old sessions are closed.</summary>
-    public void ClearLost()
+    /// <summary>
+    /// "Neu verbinden" was chosen, a <see cref="ConnectAsync"/> follows: the banner goes away right away, before the old
+    /// sessions are closed, and the connection counts as connecting from here on. Still connected, the shell would restore
+    /// the workspaces' tabs on the lost sessions in the gap until the connect task gets that far (CI on main after #241).
+    /// Not connected, nothing changes: there is no banner, and the shell restores nothing anyway.
+    /// </summary>
+    public void BeginReconnect()
     {
-        if (Lost is not null)
+        if (!IsConnected)
         {
-            Lost = null;
-            Changed?.Invoke();
+            return;
         }
+
+        // The status first: a session reporting its loss from here on is turned away as not connected. One that read the
+        // status just before may still set Lost – harmless (no banner while connecting) and cleared again when connecting
+        // starts; closing that gap would take a lock around ReportLost (review fix-reconnect-gap, K5).
+        Status = ConnectionStatus.Connecting;
+        Lost = null;
+        Changed?.Invoke();
     }
 
     /// <summary>
@@ -157,7 +184,7 @@ public sealed class ActiveConnection(
             BeginSteps(startedAt, Stopwatch.GetElapsedTime(requested));
             // Connecting from here on, also while the old sessions close (up to 10 s each over a silent VPN).
             Set(ConnectionStatus.Connecting, profile);
-            if (_connection is not null)
+            if (_explorer is not null)
             {
                 StartStep(ConnectionText.Step_ClosingPrevious);
             }
@@ -168,13 +195,17 @@ public sealed class ActiveConnection(
                 ?? throw new DatabaseException(ConnectionText.NoPasswordSaved);
 
             StartStep(ConnectionText.Step_OpeningSession);
-            _connection = await SessionOpening.OpenAsync(
+            var first = await SessionOpening.OpenAsync(
                 (attempt, token) => OpenAsync(attempt, profile, password, token),
                 time ?? TimeProvider.System,
                 attempt => StartStep(TextFormat.Format(ConnectionText.Step_OpeningSessionAgain, attempt, SessionOpening.AttemptLimits.Count)),
                 cts.Token);
             connections.PasswordWorked(profile.Id); // a password entered with "save" is saved only now (A11)
-            var schema = new SchemaCache(_connection.Schema, profile.EffectiveSchema);
+            var clock = time ?? TimeProvider.System;
+            _explorer = new ExplorerSession(
+                first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock);
+            _explorer.GivenUp += byLimit => ExplorerGivenUp?.Invoke(byLimit);
+            var schema = new SchemaCache(_explorer.Schema, profile.EffectiveSchema);
             if (auditTemplates is not null)
             {
                 schema.UseAuditTemplate(() => auditTemplates.For(Profile).Template); // the profile as it is now: edited, it applies at once
@@ -185,17 +216,28 @@ public sealed class ActiveConnection(
             await workspaces.AttachAsync(profile, cts.Token);
             Reads.Attach(profile);
             AgentReads.Attach(profile);
+            WatchReads.Attach(profile);
 
             Schema = schema;
-            ServerVersion = _connection.ServerVersion;
+            ServerVersion = first.ServerVersion;
+            _explorer.Limited = true; // connecting has a cancel of its own; a large schema may answer slowly there (review WP-101, 10)
             FinishSteps();
             Set(ConnectionStatus.Connected, Saved(profile));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
             FinishSteps();
             await CloseAsync();
             Set(ConnectionStatus.Disconnected, null);
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            // Nobody cancelled (WP-101): the driver or a session given up ended the connect – a failure to show, not a quiet
+            // "disconnected" (review of fix-session-open-retry).
+            FinishSteps();
+            await CloseAsync();
+            Set(ConnectionStatus.Failed, Saved(profile), new ConnectionError(ConnectionText.ConnectEndedUnasked, null));
             return;
         }
         catch (DatabaseException ex)
@@ -313,6 +355,7 @@ public sealed class ActiveConnection(
     public async Task<DatabaseException?> PingIdleSessionsAsync(TimeSpan idleFor, CancellationToken cancellationToken)
     {
         IDatabaseConnection? explorer;
+        bool connected;
         if (!_gate.Wait(0))
         {
             return null;
@@ -320,23 +363,26 @@ public sealed class ActiveConnection(
 
         try
         {
-            explorer = IsConnected ? _connection : null;
+            connected = IsConnected;
+            explorer = connected ? _explorer?.Current : null;
         }
         finally
         {
             _gate.Release();
         }
 
-        if (explorer is null)
+        if (!connected)
         {
             return null;
         }
 
+        // An explorer session given up and not replaced yet is skipped – the others are still pinged (review WP-101, 3).
         IDatabaseConnection[] sessions =
         [
-            explorer, .. workspaces.OpenSessions(),
+            .. explorer is null ? Array.Empty<IDatabaseConnection>() : [explorer], .. workspaces.OpenSessions(),
             .. Reads.Open is { } reads ? [reads] : Array.Empty<IDatabaseConnection>(),
             .. AgentReads.Open is { } agent ? [agent] : Array.Empty<IDatabaseConnection>(),
+            .. WatchReads.Open is { } watch ? [watch] : Array.Empty<IDatabaseConnection>(),
         ];
         foreach (var session in sessions)
         {
@@ -382,13 +428,14 @@ public sealed class ActiveConnection(
     {
         await Reads.DetachAsync();
         await AgentReads.DetachAsync();
+        await WatchReads.DetachAsync();
         await workspaces.DetachAsync();
         Schema = null;
         ServerVersion = null;
-        if (_connection is not null)
+        if (_explorer is not null)
         {
-            await _connection.DisposeAsync();
-            _connection = null;
+            await _explorer.DisposeAsync();
+            _explorer = null;
         }
     }
 

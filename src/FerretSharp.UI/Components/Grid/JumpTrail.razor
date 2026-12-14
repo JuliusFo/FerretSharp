@@ -13,7 +13,7 @@
 {
     var open = Shell.Tabs;
     var current = trail.ToList().IndexOf(Tab);
-    var shown = ReferenceEquals(Shell.ActiveTab, Tab);
+    var shown = ReferenceEquals(Shell.ActiveTab, Tab) || !Tab.InBar;
     var first = Math.Max(0, current - TrailBefore);
     <nav class="jump-trail" aria-label="@GridText.Trail_Label">
         @if (first > 0)
