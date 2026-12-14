@@ -792,9 +792,6 @@
   <data name="Dialogs_ExitExportsKeep" xml:space="preserve">
     <value>Weiter exportieren</value>
   </data>
-  <data name="Dialogs_ResetSessionText" xml:space="preserve">
-    <value>Das Schreiben bzw. der Commit von {0} kommt nicht zurück. Session trennen beendet es: Was in der Transaktion geschrieben wurde, wird zurückgerollt, Grid-Änderungen werden wieder ausstehend. War ein Commit schon unterwegs, danach prüfen, ob er angekommen ist.</value>
-  </data>
   <data name="Status_StuckTitle" xml:space="preserve">
     <value>Das Schreiben, der Commit bzw. das Statement kommt seit einer Weile nicht zurück – die Verbindung hängt vielleicht (VPN, Firewall). Die Session des Workspaces zu trennen beendet es.</value>
   </data>
@@ -1615,5 +1612,23 @@
   </data>
   <data name="Satellite_Starting" xml:space="preserve">
     <value>Das Fenster der Verbindung startet.</value>
+  </data>
+  <data name="Status_ReadStuckTitle" xml:space="preserve">
+    <value>Das Lesen antwortet nicht auf den Abbruch – die Verbindung hängt vielleicht (VPN, Firewall). Die Session des Workspaces zu trennen beendet es.</value>
+  </data>
+  <data name="DataDiff_RestoreStuckTitle" xml:space="preserve">
+    <value>Das Zurücksetzen endet nicht (VPN still?): Es liest auf der Lese-Session und auf der Session des Workspaces. Trennen gibt zuerst die Lese-Session auf; endet es dann noch nicht, fragt es, bevor es die Session des Workspaces aufgibt – deren offene Transaktion ginge verloren.</value>
+  </data>
+  <data name="Dialogs_ResetSessionLead" xml:space="preserve">
+    <value>Die Session von {0} wartet auf die Datenbank und kommt nicht zurück. Trennen beendet das Warten; beim nächsten Zugriff öffnet sich eine neue Session.</value>
+  </data>
+  <data name="Dialogs_ResetSessionCommitUnknown" xml:space="preserve">
+    <value>Ein Commit ist unterwegs: Ob er ankam, ist danach nicht bekannt. Kam er an, stehen die Änderungen in der Datenbank und zugleich wieder ausstehend im Grid – vor dem erneuten Schreiben die Daten prüfen.</value>
+  </data>
+  <data name="Status_ReadStuckOwnTitle" xml:space="preserve">
+    <value>Das Lesen antwortet nicht auf den Abbruch – die Verbindung hängt vielleicht (VPN, Firewall). Die Session zu trennen, auf der es liest, beendet es; die Session des Workspaces und seine Änderungen bleiben.</value>
+  </data>
+  <data name="Lifecycle_SessionResetRolledBack" xml:space="preserve">
+    <value>Rollback von „{0}“: Session getrennt, alle Änderungen verworfen – beim nächsten Zugriff öffnet sich eine neue Session.</value>
   </data>
 </root>

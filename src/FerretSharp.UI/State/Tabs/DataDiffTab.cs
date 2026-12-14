@@ -32,6 +32,7 @@ public sealed class DataDiffTab(Guid workspaceId) : WorkspaceTab(workspaceId, "d
     private readonly Dictionary<TableRef, DataDiffResult> _results = [];
     private CancellationTokenSource? _running;
     private CancellationTokenSource? _restoring;
+    private TaskCompletionSource? _restoreEnded;
 
     /// <summary>
     /// Ticked rows are being read to set them back (WP-78): whole LOBs over the VPN can take a while, <see cref="Cancel"/> ends it
@@ -48,6 +49,7 @@ public sealed class DataDiffTab(Guid workspaceId) : WorkspaceTab(workspaceId, "d
         }
 
         _restoring = new CancellationTokenSource();
+        _restoreEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         return _restoring.Token;
     }
 
@@ -55,7 +57,11 @@ public sealed class DataDiffTab(Guid workspaceId) : WorkspaceTab(workspaceId, "d
     {
         _restoring?.Dispose();
         _restoring = null;
+        _restoreEnded?.TrySetResult();
     }
+
+    /// <summary>Ends when the running restore ended; done if none runs.</summary>
+    internal Task RestoreEnded => _restoring is null ? Task.CompletedTask : _restoreEnded!.Task;
 
     /// <summary>The start point the results belong to; a new start point drops them.</summary>
     public long? ResultsScn { get; private set; }

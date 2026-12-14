@@ -138,6 +138,13 @@ public sealed class WriteRun : IDisposable
     /// </summary>
     public void Budget(TimeSpan budget) => Started = _editing.Moved(budget);
 
+    /// <summary>
+    /// The run is ending the transaction right now (WP-101): giving up the session during a commit leaves open whether it
+    /// arrived, during a rollback it loses nothing the rollback would not have discarded – the question before it says so, and
+    /// after it the app discards what the rollback would have (review WP-101, 5).
+    /// </summary>
+    public TransactionEnding Ending { get; internal set; }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _ended, 1) == 0)
@@ -145,6 +152,21 @@ public sealed class WriteRun : IDisposable
             _editing.End(this);
         }
     }
+}
+
+/// <summary>What a write run is doing to its transaction (<see cref="WriteRun.Ending"/>).</summary>
+public enum TransactionEnding
+{
+    /// <summary>Writing, or nothing that ends the transaction.</summary>
+    None,
+
+    Commit,
+
+    /// <summary>"Rollback": discards written and pending changes.</summary>
+    Rollback,
+
+    /// <summary>The rollback before DDL: grid writes become pending again, pending edits stay – as after giving up the session.</summary>
+    RollbackBeforeDdl,
 }
 
 public enum ProblemChoice
@@ -271,20 +293,35 @@ public sealed partial class WorkspaceEditing(
     /// </summary>
     public bool HoldsSession(Guid workspaceId) => RunningOn(workspaceId).Any();
 
-    /// <summary>How long a write, commit, rollback or statement may run before giving up the session is offered.</summary>
-    public static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(5);
-
     /// <summary>When the oldest work running on the workspace's session started; null if none runs.</summary>
     public DateTimeOffset? BusySince(Guid workspaceId) => RunningOn(workspaceId).Select(w => (DateTimeOffset?)w.Started).Min();
 
     /// <summary>
-    /// Work on the session has run for <see cref="StuckAfter"/> (review 3.40.0, A2; statements since 3.44.0, A1): over a silent
+    /// Work on the session has run for <see cref="SessionWaits.StuckAfter"/> (review 3.40.0, A2; statements since 3.44.0, A1): over a silent
     /// VPN it may never return – no command timeout ends it –, so the status bar and the leave dialog offer to give up the session.
     /// </summary>
     public bool IsStuck(Guid workspaceId) => StuckIn(workspaceId) <= TimeSpan.Zero;
 
+    /// <summary>A commit of the workspace is on its way to the database (WP-101: giving up the session leaves open whether it arrived).</summary>
+    public bool IsCommitting(Guid workspaceId) => RunningOn(workspaceId).Any(r => r.Ending == TransactionEnding.Commit);
+
+    /// <summary>
+    /// What runs on the workspace's session is a rollback and nothing else (WP-101): giving up the session discards what the
+    /// rollback would have – no question before it (after it <see cref="SessionReset"/> discards the same, review WP-101, 5).
+    /// </summary>
+    public bool OnlyRollingBack(Guid workspaceId) =>
+        RunningOn(workspaceId).ToList() is { Count: > 0 } runs && runs.All(r => r.Ending is TransactionEnding.Rollback or TransactionEnding.RollbackBeforeDdl);
+
+    /// <summary>
+    /// Only a rollback runs, and one of them is "Rollback", which discards pending changes too: giving up the session must
+    /// discard them as well – the rollback itself ends as cancelled on the closed session and does nothing more (review
+    /// WP-101, 5: the changes stood pending again, the next commit would have written them).
+    /// </summary>
+    public bool RollingBackAll(Guid workspaceId) =>
+        OnlyRollingBack(workspaceId) && RunningOn(workspaceId).Any(r => r.Ending == TransactionEnding.Rollback);
+
     /// <summary>How long until the running work counts as stuck (zero or less: it is); null if nothing runs.</summary>
-    public TimeSpan? StuckIn(Guid workspaceId) => BusySince(workspaceId) is { } since ? since + StuckAfter - _time.GetUtcNow() : null;
+    public TimeSpan? StuckIn(Guid workspaceId) => BusySince(workspaceId) is { } since ? since + SessionWaits.StuckAfter - _time.GetUtcNow() : null;
 
     /// <summary>
     /// A writing statement of this workspace is running (review 3.40.0, A1): it holds the editor and is not in its log yet –
@@ -436,6 +473,7 @@ public sealed partial class WorkspaceEditing(
         {
             try
             {
+                run.Ending = TransactionEnding.Commit;
                 await editor.CommitAsync(CancellationToken.None);
             }
             catch (DatabaseException ex) when (editor.Transaction.Mode != TransactionMode.ReadWrite)
@@ -476,6 +514,7 @@ public sealed partial class WorkspaceEditing(
         if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite })
         {
             var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+            run.Ending = TransactionEnding.Rollback;
             await editor.RollbackAsync(CancellationToken.None);
             rolledBack = true;
         }
@@ -597,12 +636,13 @@ public sealed partial class WorkspaceEditing(
     /// grid writes become pending again – as after a failed commit – and pending edits stay: DDL never commits them (R4a:
     /// "discard" used to clear every tab's edits, although no transaction held them).
     /// </summary>
-    public Task<bool> RollbackTransactionAsync(WorkspaceTabs workspace) => RunAsync(workspace, async _ =>
+    public Task<bool> RollbackTransactionAsync(WorkspaceTabs workspace) => RunAsync(workspace, async run =>
     {
         RefuseWhileStatementRuns(workspace);
         if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite })
         {
             var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+            run.Ending = TransactionEnding.RollbackBeforeDdl;
             await editor.RollbackAsync(CancellationToken.None);
         }
 
@@ -616,11 +656,20 @@ public sealed partial class WorkspaceEditing(
     /// The workspace's session was given up (<see cref="WorkspaceLifecycle.ResetSessionAsync"/>) and its transaction with it:
     /// grid writes become pending again (as after a failed commit), every table tab reloads.
     /// </summary>
-    public void SessionReset(WorkspaceTabs workspace)
+    /// <param name="discard">
+    /// A "Rollback" hung (<see cref="RollingBackAll"/>): written and pending changes are discarded, as the rollback would have.
+    /// </param>
+    public void SessionReset(WorkspaceTabs workspace, bool discard = false)
     {
         // What hangs on the old session no longer holds the workspace (review 3.44.0, A1): commit and rollback work again, and
         // its runs see they are stale.
         _writes[workspace.WorkspaceId] = new();
+        if (discard)
+        {
+            Finish(workspace, reloadAll: true);
+            return;
+        }
+
         RestorePending(workspace);
         Forget(workspace.WorkspaceId);
         shell.ReloadTableTabs(workspace.WorkspaceId);

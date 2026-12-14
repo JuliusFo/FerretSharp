@@ -164,16 +164,21 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
 
     /// <summary>
     /// What the agent learns of an error it did not cause (review 3.75.0, A11): Oracle's text where the statement failed, only the
-    /// code where the network or the session failed – the driver's text may name server and port.
+    /// code where the network or the session failed – the driver's text may name server and port. A session that did not open
+    /// within its limits, or a lost one, has no code but carries the driver's last error (review WP-101, 12): nothing of it.
     /// </summary>
     private static string MessageFor(Exception ex) => ex switch
     {
         DatabaseException { ErrorCode: { } code } when ReconnectPolicy.IsNetworkError(code) =>
-            $"{code}: the database could not be reached or the session was lost. Try again.",
+            $"{code}: {Unreachable}",
+        SessionOpenTimeoutException or DatabaseException { IsConnectionLost: true } or DatabaseException { InnerException: SessionOpenTimeoutException } =>
+            Unreachable,
         DatabaseException database => database.Display,
         RefusedException => ex.Message, // FerretSharp's own message
         _ => $"an unexpected error ({ex.GetType().Name}).",
     };
+
+    private const string Unreachable = "the database could not be reached or the session was lost. Try again.";
 
     /// <summary>The most of an agent's text the call log and the log file keep (a name or search text; review of the E2E).</summary>
     internal const int MaxLogText = 200;

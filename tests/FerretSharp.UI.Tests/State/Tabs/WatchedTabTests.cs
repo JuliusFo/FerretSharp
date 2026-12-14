@@ -46,9 +46,11 @@ public sealed class WatchedTabTests : IAsyncDisposable
 
         Assert.True(_app.Lifecycle.StartWatch(tab));
         Assert.IsType<ReadSessionData>(await TabData.GetAsync(tab, scope.Workspaces, scope.Active, ct));
+        Assert.Equal(scope.Active.WatchReads.Reset, TabData.ResetOf(tab, scope.Active)); // a hanging read gives up this one (review WP-101, 4)
 
         _app.Lifecycle.StopWatch(tab);
         Assert.IsNotType<ReadSessionData>(await TabData.GetAsync(tab, scope.Workspaces, scope.Active, ct));
+        Assert.Null(TabData.ResetOf(tab, scope.Active));
     }
 
     /// <summary>

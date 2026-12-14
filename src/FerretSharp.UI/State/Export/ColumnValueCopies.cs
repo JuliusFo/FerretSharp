@@ -22,7 +22,11 @@ namespace FerretSharp.UI.State;
 /// </param>
 /// <param name="WorkspaceId">The workspace whose session reads the values (<see cref="BackgroundRead.WorkspaceId"/>).</param>
 public sealed record AllColumnValues(
-    string Heading, long? Total, Func<bool, RowReader> Read, IReadOnlyList<int> ValueIndexes, string Tooltip, Guid WorkspaceId, bool DistinctInQuery = false);
+    string Heading, long? Total, Func<bool, RowReader> Read, IReadOnlyList<int> ValueIndexes, string Tooltip, Guid WorkspaceId, bool DistinctInQuery = false)
+{
+    /// <summary>Gives up the session that reads if it is not the workspace's (<see cref="BackgroundRead.ResetSession"/>).</summary>
+    public Action? ResetSession { get; init; }
+}
 
 /// <summary>
 /// Copies the values of one column (WP-57): from the selected rows as they are shown (pending values included, A21), or all
@@ -33,8 +37,10 @@ public static class ColumnValueCopies
     /// <summary>All values of a table tab's columns under its applied filters and in its sort order (not the filter rows being typed).</summary>
     /// <param name="columns">Indexes of the table's columns; each value once (an IN list) only for one.</param>
     /// <param name="dataOf">The data access of a workspace (<c>WorkspaceManager.GetDataAsync</c>).</param>
+    /// <param name="resetSession">Gives up the session that reads if it is not the workspace's (<c>TabData.ResetOf</c>).</param>
     public static AllColumnValues ForTable(
-        TableTab tab, TableDetails details, IReadOnlyList<int> columns, Func<Guid, CancellationToken, Task<IDataAccess>> dataOf)
+        TableTab tab, TableDetails details, IReadOnlyList<int> columns, Func<Guid, CancellationToken, Task<IDataAccess>> dataOf,
+        Action? resetSession = null)
     {
         var (filters, sorts, workspaceId) = (tab.ReadFilter, tab.Sorts, tab.WorkspaceId);
         var total = AllRowsExports.TotalOf(tab);
@@ -45,7 +51,7 @@ public static class ColumnValueCopies
             [.. Enumerable.Range(0, columns.Count)],
             TextFormat.Format(GridText.ColumnMenu_AllValuesTitle, ColumnValues.MaxValues),
             workspaceId,
-            DistinctInQuery: true);
+            DistinctInQuery: true) { ResetSession = resetSession };
     }
 
     /// <summary>
@@ -123,7 +129,7 @@ public static class ColumnValueCopies
         var read = all.Read(distinct);
         var result = await shell.ReadAllRowsAsync(logger, connection,
             TextFormat.Format(ShellText.Status_CopyValuesLabel, columnName), total, TextFormat.Format(ShellText.Status_CopyValuesTitle, columnName), all.WorkspaceId,
-            read, row => values.Add(row.Values[index]));
+            read, row => values.Add(row.Values[index]), all.ResetSession);
         if (result.Succeeded)
         {
             await FinishAsync(shell, clipboard.SetTextAsync, values, columnName, extra ?? []);

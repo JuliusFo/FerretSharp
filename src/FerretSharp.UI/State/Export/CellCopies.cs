@@ -40,7 +40,8 @@ public sealed record MarkedCells(
     Func<int, int, CancellationToken, Task<IReadOnlyList<RowData>?>> ReadRows,
     Func<IReadOnlyList<int>, AllColumnValues>? AllOf,
     Func<IReadOnlyList<int>, int> PendingIn,
-    Guid? WorkspaceId);
+    Guid? WorkspaceId,
+    Action? ResetSession = null);
 
 /// <summary>
 /// Copies the marked cells of a grid (WP-58): a rectangle as shown – pending values included (A21), rows not loaded read
@@ -101,7 +102,7 @@ public static class CellCopies
                     var found = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, token, progress);
                     token.ThrowIfCancellationRequested(); // a cancelled read says null, like a failed one
                     return found;
-                });
+                }, grid.ResetSession);
             if (read.Cancelled)
             {
                 shell.Notify(TextFormat.Format(GridText.Marks_Cancelled, label));
@@ -288,7 +289,7 @@ public static class CellCopies
         var label = marks.Text;
         var result = await shell.ReadAllRowsAsync(logger, connection,
             TextFormat.Format(ShellText.Status_CopyValuesLabel, label), all.Total, TextFormat.Format(ShellText.Status_CopyValuesTitle, label), all.WorkspaceId,
-            read, row => cells.AddRow(row.Values));
+            read, row => cells.AddRow(row.Values), all.ResetSession);
         if (result.Succeeded)
         {
             await FinishAsync(shell, clipboard.SetTextAsync, cells, marks, kind, extra);
