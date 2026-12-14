@@ -43,6 +43,7 @@ public sealed class ReadSession(
     private ITimer? _idle;
     private readonly SemaphoreSlim _turn = new(1, 1);
     private int _holds;
+    private bool _closeAfterReads;
 
     /// <summary>
     /// Why the database refused to log in (review of WP-44): no further attempt until the connection is opened again – a
@@ -107,6 +108,7 @@ public sealed class ReadSession(
         lock (_lock)
         {
             _holds++;
+            _closeAfterReads = false;
         }
 
         return new SessionHold(this);
@@ -118,6 +120,14 @@ public sealed class ReadSession(
         {
             if (--_holds > 0)
             {
+                return;
+            }
+
+            if (_reads > 0)
+            {
+                // A read still runs (an export of all rows, a count of the watched tab): the session closes after it, not
+                // under it (review WP-109, 5).
+                _closeAfterReads = true;
                 return;
             }
         }
@@ -320,13 +330,28 @@ public sealed class ReadSession(
         }
         finally
         {
+            var close = false;
             lock (_lock)
             {
                 _reads--;
                 if (_reads == 0 && ReferenceEquals(_session, session))
                 {
-                    _idle = _time.CreateTimer(_ => CloseIfIdle(session), null, IdleTimeout, Timeout.InfiniteTimeSpan);
+                    if (_closeAfterReads)
+                    {
+                        _closeAfterReads = false;
+                        TakeSession();
+                        close = true;
+                    }
+                    else
+                    {
+                        _idle = _time.CreateTimer(_ => CloseIfIdle(session), null, IdleTimeout, Timeout.InfiniteTimeSpan);
+                    }
                 }
+            }
+
+            if (close)
+            {
+                _ = CloseAsync(session);
             }
         }
     }

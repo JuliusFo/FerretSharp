@@ -329,6 +329,33 @@ public sealed class ReadSessionTests
         second.Dispose();
 
         Assert.False(_reads.HasSession);
-        await Wait.UntilAsync(() => _opened[0].ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync)), "the session to close");
+        await Wait.UntilAsync(() => Closed(0), "the session to close");
     }
+
+    /// <summary>The watch ends while an export of the watched tab still reads: the export finishes, then the session closes (review WP-109, 5).</summary>
+    [Fact]
+    public async Task A_read_running_when_the_last_hold_ends_finishes_and_the_session_closes_after_it()
+    {
+        _reads.Attach(_profile);
+        var hold = _reads.Hold();
+        var entered = new TaskCompletionSource();
+        var finish = new TaskCompletionSource<int>();
+        var read = _reads.ReadAsync((_, _) =>
+        {
+            entered.TrySetResult();
+            return finish.Task;
+        }, Ct);
+        await entered.Task.WaitAsync(Ct);
+
+        hold.Dispose();
+        Assert.True(_reads.HasSession);
+        Assert.False(Closed(0));
+        finish.SetResult(42);
+
+        Assert.Equal(42, await read);
+        Assert.False(_reads.HasSession);
+        await Wait.UntilAsync(() => Closed(0), "the session to close");
+    }
+
+    private bool Closed(int index) => _opened[index].ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync));
 }
