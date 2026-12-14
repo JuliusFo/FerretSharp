@@ -1356,6 +1356,8 @@ export function create(elementId, dotnet, columns, options) {
     rowClassRules: {
       'fs-row-deleted': p => !!p.data?.__d,
       'fs-row-new': p => p.node.rowPinned === 'top',
+      // A row that appeared while the tab is watched (WP-109).
+      'fs-watch-new': p => p.data?.__w === 'n',
       // What an audit row records (WP-63): an insert or a delete of its base row.
       'fs-audit-insert': p => p.data?.__a === 'i',
       'fs-audit-delete': p => p.data?.__a === 'd',
@@ -1447,6 +1449,7 @@ export function create(elementId, dotnet, columns, options) {
           }
           params.successCallback(page.rows, page.lastRow);
           selectArrived(api, params.startRow, params.startRow + page.rows.length);
+          flashWatched(api, page.rows.map((_, i) => api.getDisplayedRowAtIndex(params.startRow + i)));
           if (restoreRow !== null) restoreScroll(params.startRow, params.startRow + page.rows.length, page.lastRow);
         } catch (e) {
           console.error(e);
@@ -1460,9 +1463,32 @@ export function create(elementId, dotnet, columns, options) {
 }
 
 function applyUpdates(api, updates) {
+  const nodes = [];
   for (const update of updates ?? []) {
-    api.getDisplayedRowAtIndex(update.rowIndex)?.setData(update.row);
+    const node = api.getDisplayedRowAtIndex(update.rowIndex);
+    node?.setData(update.row);
+    nodes.push(node);
   }
+  flashWatched(api, nodes);
+}
+
+/** Lights up the cells a watched tab saw change (WP-109): .NET names them in the row's __wf. */
+function flashWatched(api, nodes) {
+  const flashing = nodes.filter(n => n?.data?.__wf?.length);
+  if (flashing.length === 0) return;
+  // The rows render after their data arrived.
+  setTimeout(() => flashing.forEach(n => api.flashCells({ rowNodes: [n], columns: n.data.__wf })), 50);
+}
+
+/** The rows a watched tab reads again (WP-109): first and last visible; null while none show or the page is hidden. */
+export function visibleRows(elementId) {
+  const api = grids.get(elementId);
+  if (!api || document.visibilityState === 'hidden') return null;
+  const count = api.getDisplayedRowCount();
+  const range = api.getVerticalPixelRange();
+  const first = Math.floor(range.top / ROW_HEIGHT);
+  const last = Math.min(count - 1, Math.ceil(range.bottom / ROW_HEIGHT) - 1);
+  return count === 0 || last < first ? null : { first, last };
 }
 
 /** Redraws loaded rows after delete/revert from the context menu: [{ rowIndex, row }]. */

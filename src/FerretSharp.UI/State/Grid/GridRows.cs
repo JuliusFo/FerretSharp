@@ -13,7 +13,8 @@ namespace FerretSharp.UI.State;
 /// be edited, <c>__u</c> values the C# model does not know (an enum without member), <c>__t</c> tooltips, <c>__new</c> the
 /// id of a new row not yet inserted, <c>__n</c> the display value beside a foreign key value and <c>__nm</c> foreign key
 /// values without a row in their target (WP-31), <c>__c</c> cells of an audit row changed against the version before and
-/// <c>__a</c> its action ("i" insert, "d" delete; WP-63).
+/// <c>__a</c> its action ("i" insert, "d" delete; WP-63); in a watched tab (WP-109) <c>__w</c> "n" for a row that appeared and
+/// <c>__wf</c> the cells to light up once.
 /// </summary>
 public static class GridRows
 {
@@ -82,6 +83,31 @@ public static class GridRows
             {
                 cells["__a"] = audit.Action == AuditActionKind.Insert ? "i" : "d";
             }
+        }
+
+        return cells;
+    }
+
+    /// <summary>
+    /// Marks a row of a watched tab (WP-109): <c>__w</c> if it appeared since the watch began, <c>__wf</c> the cells a round saw
+    /// change that light up when the row arrives (taken once).
+    /// </summary>
+    public static Dictionary<string, object?> MarkWatched(Dictionary<string, object?> cells, TabWatch? watch, RowKey? key)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        if (watch is null || key is null or RowKey.None)
+        {
+            return cells;
+        }
+
+        if (watch.Rows.IsNew(key))
+        {
+            cells["__w"] = "n";
+        }
+
+        if (watch.TakeFlash(key) is { } columns)
+        {
+            cells["__wf"] = columns.Select(GridColumn.IdOf).ToList();
         }
 
         return cells;

@@ -2140,4 +2140,67 @@
     <value>C#</value>
     <comment>Marks a relationship of the C# model in the relationship list (WP-114)</comment>
   </data>
+  <data name="Watch_NotHere" xml:space="preserve">
+    <value>A time travel tab or a detail pane cannot be watched.</value>
+  </data>
+  <data name="Watch_NoRowKey" xml:space="preserve">
+    <value>Watching needs a row key to compare the rows by.</value>
+  </data>
+  <data name="Watch_HasChanges" xml:space="preserve">
+    <value>The tab has changes of its own: save or discard them first – a watched tab is read only.</value>
+  </data>
+  <data name="Watch_Start" xml:space="preserve">
+    <value>Watch</value>
+  </data>
+  <data name="Watch_StartTitle" xml:space="preserve">
+    <value>Reads the visible rows again every few seconds and shows what changed – only what is committed; the tab is read only meanwhile</value>
+  </data>
+  <data name="Watch_Stop" xml:space="preserve">
+    <value>Stop watching</value>
+  </data>
+  <data name="Watch_Footer" xml:space="preserve">
+    <value>Watching</value>
+    <comment>the footer of a watched tab</comment>
+  </data>
+  <data name="Watch_FooterTitle" xml:space="preserve">
+    <value>Reads the visible rows again on a session of its own and shows only what is committed. Read only while watched; ends by itself after {0} minutes.</value>
+    <comment>{0}: minutes</comment>
+  </data>
+  <data name="Watch_Interval" xml:space="preserve">
+    <value>every {0} s</value>
+    <comment>{0}: seconds between two reads</comment>
+  </data>
+  <data name="Watch_IntervalTitle" xml:space="preserve">
+    <value>How often the rows are read again</value>
+  </data>
+  <data name="Watch_Counts" xml:space="preserve">
+    <value>+{0} new · −{1} gone · {2} changed</value>
+    <comment>{0}: rows, {1}: rows, {2}: cells</comment>
+  </data>
+  <data name="Watch_CountsTitle" xml:space="preserve">
+    <value>Since watching began: rows that appeared, visible rows that disappeared (deleted or no longer in the filter), cells with a new value</value>
+  </data>
+  <data name="Watch_EndedTime" xml:space="preserve">
+    <value>Watching ended after {0} minutes.</value>
+    <comment>{0}: minutes</comment>
+  </data>
+  <data name="Watch_EndedError" xml:space="preserve">
+    <value>Watching ended: {0}</value>
+    <comment>{0}: why reading failed</comment>
+  </data>
+  <data name="Watch_GoOn" xml:space="preserve">
+    <value>Go on</value>
+  </data>
+  <data name="Watch_SessionGone" xml:space="preserve">
+    <value>the session was disconnected</value>
+  </data>
+  <data name="Watch_NotResponding" xml:space="preserve">
+    <value>the database does not answer – session disconnected</value>
+  </data>
+  <data name="Watch_Failed" xml:space="preserve">
+    <value>reading failed (details in the log)</value>
+  </data>
+  <data name="Watch_EditOpen" xml:space="preserve">
+    <value>Finish the cell input first (Enter or Esc), then watch.</value>
+  </data>
 </root>

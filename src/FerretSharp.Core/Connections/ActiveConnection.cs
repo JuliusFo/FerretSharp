@@ -99,6 +99,13 @@ public sealed class ActiveConnection(
     /// </summary>
     public ReadSession AgentReads { get; } = new(connections, connector, time, ReadSession.AgentAction, readOnlySnapshots: true);
 
+    /// <summary>
+    /// The session watched tabs read on (WP-109): beside the workspaces and <see cref="Reads"/>, so a round neither waits behind
+    /// a data diff nor sees a workspace's uncommitted work – one for all watched tabs of the connection, ACTION
+    /// <see cref="ReadSession.WatchAction"/>; open while a tab is watched (<see cref="ReadSession.Hold"/>).
+    /// </summary>
+    public ReadSession WatchReads { get; } = new(connections, connector, time, ReadSession.WatchAction);
+
     /// <summary>The rows an agent may read, over <see cref="AgentReads"/>: the narrow read path of the agent tools.</summary>
     public Agent.IAgentRows AgentRows => _agentRows ??= new AgentRows(AgentReads);
 
@@ -196,6 +203,7 @@ public sealed class ActiveConnection(
             await workspaces.AttachAsync(profile, cts.Token);
             Reads.Attach(profile);
             AgentReads.Attach(profile);
+            WatchReads.Attach(profile);
 
             Schema = schema;
             ServerVersion = _connection.ServerVersion;
@@ -348,6 +356,7 @@ public sealed class ActiveConnection(
             explorer, .. workspaces.OpenSessions(),
             .. Reads.Open is { } reads ? [reads] : Array.Empty<IDatabaseConnection>(),
             .. AgentReads.Open is { } agent ? [agent] : Array.Empty<IDatabaseConnection>(),
+            .. WatchReads.Open is { } watch ? [watch] : Array.Empty<IDatabaseConnection>(),
         ];
         foreach (var session in sessions)
         {
@@ -393,6 +402,7 @@ public sealed class ActiveConnection(
     {
         await Reads.DetachAsync();
         await AgentReads.DetachAsync();
+        await WatchReads.DetachAsync();
         await workspaces.DetachAsync();
         Schema = null;
         ServerVersion = null;

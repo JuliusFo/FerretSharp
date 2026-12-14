@@ -74,6 +74,19 @@
                         @onclick="() => TimeTravelFromMenu(tableTab)">
                     @ShellText.TimeTravel_Menu <Kbd Action="ShortcutAction.TimeTravel" />
                 </button>
+                @* WP-109: the visible rows read again every few seconds, what changed lights up. *@
+                @if (tableTab.Watch is null)
+                {
+                    var watchUnavailable = tableTab.WatchUnavailable(tableTab.Details);
+                    <button class="menu-item" disabled="@(watchUnavailable is not null)" title="@(watchUnavailable ?? GridText.Watch_StartTitle)"
+                            @onclick="() => WatchFromMenu(tableTab, true)">
+                        @GridText.Watch_Start
+                    </button>
+                }
+                else
+                {
+                    <button class="menu-item" @onclick="() => WatchFromMenu(tableTab, false)">@GridText.Watch_Stop</button>
+                }
             }
             @if (objectTab)
             {
@@ -331,6 +344,19 @@
     {
         _menu = null;
         await Lifecycle.CompareTabAsync(tab);
+    }
+
+    private void WatchFromMenu(TableTab tab, bool start)
+    {
+        _menu = null;
+        if (start)
+        {
+            Lifecycle.StartWatch(tab);
+        }
+        else
+        {
+            Lifecycle.StopWatch(tab);
+        }
     }
 
     private void TimeTravelFromMenu(TableTab tab)

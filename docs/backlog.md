@@ -302,3 +302,7 @@ Nicht planen, bevor die genannte Rückmeldung da ist.
 
 ## Aus dem Schreibweg-Review 3.75.0 offen (R11)
 - A18: `RECYCLEBIN` lesen und die Bestätigung eines einfachen `DROP TABLE` danach formulieren (bei `OFF` oder im SYSTEM-Tablespace ist es endgültig); heute nur in `ddl.md` genannt.
+
+## Aus dem Review WP-109 offen (vorher schon da)
+- `visibleRows`/`firstVisibleRow` (grid.js) rechnen Pixel ÷ Zeilenhöhe: Bei sehr vielen Zeilen streckt AG Grid die Höhe nicht mehr linear, der Index der sichtbaren Zeile stimmt dann nicht (betrifft Sprungziele und die Runden beobachteter Tabs).
+- Ein Verbindungsverlust einer Neben-Session (`Reads`, `WatchReads`) beim Blockladen oder im Keep-alive meldet die ganze Verbindung als verloren, obwohl Explorer und Workspaces weiterarbeiten könnten.

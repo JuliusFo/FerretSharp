@@ -141,6 +141,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   the tab – *Open as tab* turns the pane into a linked tab. *Details* in the tab's head opens and closes it, it keeps its
   relationship and height per tab and is saved with the workspace. *Settings › Data view › Open linked in* chooses between
   the detail pane (default) and a new tab; from a SQL or LINQ result it always opens a tab.
+- **Watch a tab**: *Watch* in a table tab's footer or menu reads the visible rows again every 5, 10 or 30 seconds and shows
+  what changed without <kbd>F5</kbd> – changed cells light up, new rows are tinted, and the footer counts new, gone and
+  changed since the start. Meant for watching your app or a job at work: the tab reads on a session of its own and shows
+  only what is committed, so it is read only while watched. It pauses while the tab is not in front or the window is
+  minimized and stops by itself after 15 minutes (*Go on* continues). Allowed on Prod.
 
 <table>
   <tr>

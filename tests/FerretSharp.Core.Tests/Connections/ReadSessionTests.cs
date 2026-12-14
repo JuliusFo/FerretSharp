@@ -297,4 +297,91 @@ public sealed class ReadSessionTests
 
         await _opened[0].Received(1 + newSnapshots).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>()); // 1: locked when opened
     }
+
+    /// <summary>
+    /// WP-109: a watched tab on a read-only profile (Prod) reads in a new snapshot each round – in the snapshot of the first
+    /// round it would never see a change. On a writable profile there is no snapshot to restart.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 0)]
+    public async Task A_read_in_a_new_snapshot_restarts_it_on_a_read_only_profile(bool readOnly, int snapshots)
+    {
+        _reads.Attach(_profile with { ReadOnly = readOnly });
+
+        await _reads.ReadInNewSnapshotAsync((data, ct) => data.CurrentPointAsync(exact: false, ct), Ct);
+
+        await _opened[0].Received(snapshots).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>()); // read-only: once when opened
+    }
+
+    /// <summary>WP-109: the session of the watched tabs closes when the last of them stops, not only after the idle time.</summary>
+    [Fact]
+    public async Task The_session_closes_when_the_last_hold_ends()
+    {
+        _reads.Attach(_profile);
+        var first = _reads.Hold();
+        var second = _reads.Hold();
+        await ScnAsync();
+
+        first.Dispose();
+        first.Dispose(); // twice ends it once
+        Assert.True(_reads.HasSession);
+        second.Dispose();
+
+        Assert.False(_reads.HasSession);
+        await Wait.UntilAsync(() => Closed(0), "the session to close");
+    }
+
+    /// <summary>The watch ends while an export of the watched tab still reads: the export finishes, then the session closes (review WP-109, 5).</summary>
+    [Fact]
+    public async Task A_read_running_when_the_last_hold_ends_finishes_and_the_session_closes_after_it()
+    {
+        _reads.Attach(_profile);
+        var hold = _reads.Hold();
+        var entered = new TaskCompletionSource();
+        var finish = new TaskCompletionSource<int>();
+        var read = _reads.ReadAsync((_, _) =>
+        {
+            entered.TrySetResult();
+            return finish.Task;
+        }, Ct);
+        await entered.Task.WaitAsync(Ct);
+        Assert.True(_reads.IsBusy); // a watch round waits for it (review WP-109, N1)
+
+        hold.Dispose();
+        Assert.True(_reads.HasSession);
+        Assert.False(Closed(0));
+        finish.SetResult(42);
+
+        Assert.Equal(42, await read);
+        Assert.False(_reads.IsBusy);
+        Assert.False(_reads.HasSession);
+        await Wait.UntilAsync(() => Closed(0), "the session to close");
+    }
+
+    /// <summary>A watch started again while that read runs keeps the session (review WP-109, N5).</summary>
+    [Fact]
+    public async Task A_hold_taken_again_while_a_read_runs_keeps_the_session_after_it()
+    {
+        _reads.Attach(_profile);
+        var first = _reads.Hold();
+        var entered = new TaskCompletionSource();
+        var finish = new TaskCompletionSource<int>();
+        var read = _reads.ReadAsync((_, _) =>
+        {
+            entered.TrySetResult();
+            return finish.Task;
+        }, Ct);
+        await entered.Task.WaitAsync(Ct);
+        first.Dispose();
+
+        using var again = _reads.Hold();
+        finish.SetResult(1);
+        await read;
+
+        Assert.True(_reads.HasSession);
+        Assert.False(Closed(0));
+    }
+
+    private bool Closed(int index) => _opened[index].ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync));
 }

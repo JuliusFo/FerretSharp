@@ -872,6 +872,10 @@ code.condition { font: 12px var(--mono); white-space: pre-wrap; }
 .tab-footer .error { color: var(--danger); }
 .tab-footer .warn { color: var(--warn); }
 .tab-footer > span { display: inline-flex; align-items: center; gap: 6px; }
+/* A watched tab (WP-109). */
+.tab-footer .watching { color: var(--accent); font-weight: 600; }
+.tab-footer .watching svg, .tab-footer .status-btn svg { width: 13px; height: 13px; vertical-align: -2px; }
+.tab-footer .watch-interval { font: inherit; font-size: 12px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0 2px; }
 
 /* ---------- filter bar ---------- */
 .filterbar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; flex: none; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
@@ -969,6 +973,8 @@ code.condition { font: 12px var(--mono); white-space: pre-wrap; }
 .ag-row.fs-row-deleted .ag-cell { text-decoration: line-through; color: var(--danger); background: var(--danger-weak); }
 .ag-row.fs-row-new .ag-cell { background: color-mix(in srgb, var(--green) 12%, transparent); }
 .ag-row.fs-row-new .ag-cell.fs-pending { background: color-mix(in srgb, var(--yellow) 22%, transparent); }
+/* A row that appeared while the tab is watched (WP-109); changed cells flash (AG Grid's cell flash). */
+.ag-row.fs-watch-new .ag-cell { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 /* Marked cells and columns (WP-58), over every row and cell state above – hence the row class twice: the outline as an
    overlay, the edit marker (box-shadow) stays. */
 .ag-row.ag-row .ag-cell.fs-range { background: var(--grid-range); }

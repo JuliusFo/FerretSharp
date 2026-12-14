@@ -31,6 +31,7 @@ public partial class ShellHostWindow : Window
         WebView.BlazorWebViewInitialized += (_, e) =>
         {
             theme.AttachWebView(this, e.WebView);
+            MinimizedPage.Follow(this, e.WebView);
             _core = e.WebView.CoreWebView2;
             crashes.Attach(_core);
         };

@@ -644,7 +644,9 @@ public sealed partial class ShellState
     /// The tab of <paramref name="table"/> as it is now in the workspace <paramref name="workspaceId"/> – whichever connection is
     /// shown –, opened after its active tab if there is none, on the data view (setting rows back, WP-78; unlike
     /// <see cref="OpenTable"/>, which follows the settings and opens at the end). Null if the workspace is gone.
-    /// <paramref name="mode"/>: the designer opens a table it created on its columns (review 3.76.0 structure, B5).
+    /// <paramref name="mode"/>: the designer opens a table it created on its columns (review 3.76.0 structure, B5). A watched
+    /// tab (WP-109) is passed over like a time travel tab: it is read only, and rows set back or proposed by an agent would be
+    /// pending changes in it – written by the next commit, unseen (review WP-109, 3).
     /// </summary>
     public TableTab? OpenTableIn(Guid workspaceId, TableSummary table, TabMode mode = TabMode.Data)
     {
@@ -653,7 +655,7 @@ public sealed partial class ShellState
             return null;
         }
 
-        if (workspace.Tabs.OfType<TableTab>().FirstOrDefault(t => t.Table.Ref == table.Ref && t.TimeTravel is null) is { } open)
+        if (workspace.Tabs.OfType<TableTab>().FirstOrDefault(t => t.Table.Ref == table.Ref && t.TimeTravel is null && t.Watch is null) is { } open)
         {
             Set(() =>
             {

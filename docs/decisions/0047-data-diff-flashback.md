@@ -22,3 +22,9 @@ Der Nutzer will sehen, was sich in der Datenbank seit einem Zeitpunkt geändert 
 - `MINUS` vergleicht keine LOB, LONG, XMLTYPE und Objekttypen: CLOBs werden wie im Grid über die ersten 200 Zeichen und die Länge verglichen, BLOBs über die Länge; LONG, XMLTYPE und Objekttypen werden mit Hinweis ausgelassen. Eine CLOB-Änderung hinter den ersten 200 Zeichen bei gleicher Länge bleibt unsichtbar.
 - Grenzen der Datenbank: Recht `FLASHBACK` für Tabellen anderer Owner (ORA-01031), Reichweite des Undo (ORA-01555/08180/08181), DDL, die die Tabelle neu schreibt (`TRUNCATE`, ORA-01466) – `DataDiffErrors` erklärt sie. Eine seit dem Startpunkt hinzugefügte Spalte bricht den Vergleich in Oracle 23 nicht (sie liest sich damals als NULL).
 - Jede offene Verbindung kann eine Session mehr halten (nur solange verglichen wird, plus 5 Minuten).
+
+## Nachtrag WP-109 (2026-12-13): eine zweite Lese-Session für beobachtete Tabs
+
+- Entschieden (Nutzer, 2026-12-13): Ein beobachteter Tab liest auf einer **eigenen Lese-Session, einer je Verbindung** (`ActiveConnection.WatchReads`, ACTION `Watch`) – nicht auf der Session des Workspaces (sie bliebe alle paar Sekunden belegt, und man beobachtet, was andere schreiben) und nicht auf `Reads` (eine Runde stünde hinter einem Vergleich an). Sie öffnet beim ersten Lesen und schließt mit dem letzten beobachteten Tab der Verbindung (`ReadSession.Hold`), die Leerlaufgrenze bleibt als Netz.
+- Auf einem schreibgeschützten Profil läuft auch diese Session in Read-only-Snapshots; jede Runde beginnt deshalb einen neuen (`ReadInNewSnapshotAsync`, jetzt auch für das Profil, nicht nur für die Session der Agenten) – im Snapshot der ersten Runde sähe der Tab nie eine Änderung (`WatchReadsTests`).
+- Folge: Eine offene Verbindung hält bis zu vier Sessions mehr als ihre Workspaces (Explorer, Vergleich, Agenten, Beobachten), jede nur, solange sie gebraucht wird.
