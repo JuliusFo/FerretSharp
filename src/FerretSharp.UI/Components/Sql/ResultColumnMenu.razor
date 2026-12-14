@@ -11,7 +11,7 @@
              Width="300" EstimatedHeight="290" KeyNavigation="true" OnClose="OnClose">
     <ColumnMenuHead Column="Column" Facts="false" />
     <QuickBar Captions="true">
-        <SortQuickActions Column="Request.Column" Sorts="Sorts" Unavailable="SortUnavailable" OnSort="SortAsync" />
+        <SortQuickActions Column="Request.Column" Sorts="Sorts" Unavailable="@SortUnavailable" OnSort="SortAsync" />
         @if (OffersPin)
         {
             <QuickAction Icon="Icons.Pin" Caption="@GridText.Caption_Pin" Label="@PinAction.Of(Pinned, false).Label" Active="@Pinned" OnClick="ToggleAsync" />

@@ -6,7 +6,7 @@
     var action = SortAction.Of(Sorts, GridColumn.IdOf(Column), descending);
     <QuickAction Icon="@(descending ? Icons.SortDescending : Icons.SortAscending)"
                  Caption="@(descending ? GridText.Caption_SortDescending : GridText.Caption_SortAscending)"
-                 Label="@action.Label" Title="@action.Title" Active="action.Active" Unavailable="Unavailable"
+                 Label="@action.Label" Title="@action.Title" Active="action.Active" Unavailable="@Unavailable"
                  OnClick="() => SortAsync(action)" />
 }
 
