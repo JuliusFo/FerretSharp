@@ -38,7 +38,11 @@ public sealed class WorkspaceStoreTests : IDisposable
                 PinnedColumns = ["NAME", "ORT"],
                 Form = new FormTabState(Open: true, Width: 520, HideEmpty: true),
                 Detail = new DetailPaneState(LinkedKey, JumpDirection.Incoming, [FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "4711")],
-                    [new SortSpec("ID", Descending: true)], Open: false, Height: 240),
+                    [new SortSpec("ID", Descending: true)], Open: false, Height: 240)
+                {
+                    FilterRows = [FilterCondition.Of("STATUS", FilterOperator.Equals, "OFFEN"), FilterCondition.Of("BETRAG", FilterOperator.Gt, "100")],
+                    AppliedFilters = [FilterCondition.Of("STATUS", FilterOperator.Equals, "OFFEN")],
+                },
             },
             new TabState(new TableRef("OTHER", "Quoted.Name"), TabMode.Structure, [], [], [])
             {
@@ -94,6 +98,8 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.True(detail.Link.Is(LinkedKey));
         Assert.Equal((JumpDirection.Incoming, false, 240, "4711"), (detail.Direction, detail.Open, detail.Height, Assert.Single(detail.Filters).Values[0]));
         Assert.Equal(new SortSpec("ID", true), Assert.Single(detail.Sorts));
+        Assert.Equal(["STATUS", "BETRAG"], detail.FilterRows.Select(f => f.Column)); // the pane's own filters (feat/detail-pane-filters)
+        Assert.Equal("OFFEN", Assert.Single(detail.AppliedFilters).Values[0]);
         Assert.Null(loaded.Tabs[1].Detail);
     }
 
@@ -126,6 +132,8 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.Empty(detail.Sorts);
         Assert.Null(detail.Height);
         Assert.True(detail.Open);
+        Assert.Empty(detail.FilterRows); // a file without the pane's own filters (before feat/detail-pane-filters)
+        Assert.Empty(detail.AppliedFilters);
     }
 
     /// <summary>WP-113: a link changed into nonsense by hand cannot come back – its conditions stay for the tab's own filter rows.</summary>
@@ -307,7 +315,7 @@ public sealed class WorkspaceStoreTests : IDisposable
               { "table": { "owner": "APP", "name": "B" }, "mode": "data", "filterRows": {{broken}}, "appliedFilters": {{broken}}, "sorts": {{sorts}},
                 "link": { "sourceTab": 1, "foreignKey": null, "direction": "outgoing", "filters": {{broken}} },
                 "detail": { "foreignKey": { "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" },
-                  "direction": "incoming", "sorts": {{sorts}}, "filters": {{broken}} },
+                  "direction": "incoming", "sorts": {{sorts}}, "filters": {{broken}}, "filterRows": {{broken}}, "appliedFilters": {{broken}} },
                 "design": { "nodes": [ { "path": [], "sorts": {{sorts}},
                   "filters": [ { "condition": { "column": null, "op": "equals", "values": [] } }, { "condition": { "column": "C", "op": 99, "values": null } } ] } ] } } ] } }
             """, Ct);
@@ -315,7 +323,7 @@ public sealed class WorkspaceStoreTests : IDisposable
         var workspace = Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces);
 
         var tab = Assert.Single(workspace.Tabs);
-        IReadOnlyList<FilterCondition>[] lists = [tab.FilterRows, tab.AppliedFilters, tab.Link!.Filters, tab.Detail!.Filters, Assert.Single(workspace.DataDiff!.Entries).Filters];
+        IReadOnlyList<FilterCondition>[] lists = [tab.FilterRows, tab.AppliedFilters, tab.Link!.Filters, tab.Detail!.Filters, tab.Detail.FilterRows, tab.Detail.AppliedFilters, Assert.Single(workspace.DataDiff!.Entries).Filters];
         foreach (var conditions in lists)
         {
             Assert.Equal(["", "A", "B", "C", "D"], conditions.Select(c => c.Column));

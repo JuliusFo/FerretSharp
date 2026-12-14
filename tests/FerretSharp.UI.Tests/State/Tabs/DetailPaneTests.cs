@@ -136,6 +136,31 @@ public sealed class DetailPaneTests : IAsyncDisposable
         Assert.Equal(["3"], host.Detail.Tab!.Link!.Filters.Single().Values);
     }
 
+    /// <summary>
+    /// The pane's own filters (`feat/detail-pane-filters`) narrow the relationship's rows: read before its conditions, which stay
+    /// and follow the focused row. A jump along the same relationship keeps them, another relationship drops them (another table).
+    /// </summary>
+    [Fact]
+    public async Task Own_filters_narrow_the_relationship_and_stay_while_it_follows_the_same_one()
+    {
+        var (_, host, pane) = await OpenAsync();
+        pane.Tab!.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "10")]);
+        pane.Tab.AppliedFilters = pane.Tab.EditedFilters();
+        Assert.Equal(1, pane.OwnFilterCount);
+
+        host.Focus.Move(Focused(_app.KundenDetails, Kunde(2)), this, moved: true);
+        Assert.Equal([("ID", "10"), ("KUNDE_ID", "2")], pane.Tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+
+        Assert.True(_app.Shell.OpenLinkedWhereSet(host, AuftragTable, JumpFrom(2))); // the jump starts at the focused row
+        Assert.Equal([("ID", "10"), ("KUNDE_ID", "2")], pane.Tab!.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+        Assert.Equal(["ID"], pane.Tab.FilterRows.Select(r => r.Column));
+
+        pane.Show(TestApp.Kunden, new FkLink(AuftragKunde, JumpDirection.Outgoing), []);
+        Assert.Empty(pane.Tab!.AppliedFilters);
+        Assert.Empty(pane.Tab.FilterRows);
+        Assert.Equal(0, pane.OwnFilterCount);
+    }
+
     [Fact]
     public async Task Another_relationship_lets_go_of_the_first()
     {
@@ -171,6 +196,8 @@ public sealed class DetailPaneTests : IAsyncDisposable
         var (scope, host, pane) = await OpenAsync();
         host.Focus.Move(Focused(_app.KundenDetails, Kunde(2)), this, moved: true);
         pane.Tab!.Sorts = [new SortSpec("ID", Descending: true)];
+        pane.Tab.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "10"), FilterCondition.Of("ID", FilterOperator.Lt, "99")]);
+        pane.Tab.AppliedFilters = [FilterCondition.Of("ID", FilterOperator.Gt, "10")];
 
         var linked = _app.Shell.OpenDetailAsTab(pane)!;
 
@@ -179,6 +206,8 @@ public sealed class DetailPaneTests : IAsyncDisposable
         Assert.Same(host, linked.Link!.Source);
         Assert.Equal(["2"], linked.Link.Filters.Single().Values);
         Assert.Equal([new SortSpec("ID", true)], linked.Sorts);
+        Assert.Equal([("ID", "10"), ("KUNDE_ID", "2")], linked.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0]))); // own filters as its filter rows
+        Assert.Equal([FilterOperator.Gt, FilterOperator.Lt], linked.FilterRows.Select(r => r.Op));
         Assert.False(pane.Open);
         Assert.True(host.HasDetail);
     }
@@ -190,6 +219,8 @@ public sealed class DetailPaneTests : IAsyncDisposable
         host.Focus.Move(Focused(_app.KundenDetails, Kunde(2)), this, moved: true);
         pane.Height = 280;
         pane.Tab!.Sorts = [new SortSpec("ID", Descending: true)];
+        pane.Tab.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "10"), FilterCondition.Of("ID", FilterOperator.Lt, "99")]);
+        pane.Tab.AppliedFilters = [FilterCondition.Of("ID", FilterOperator.Gt, "10")];
         var tabs = _app.Shell.Tabs;
         var saved = new Workspace(Guid.NewGuid(), scope.Id, "Gespeichert") { Tabs = [.. tabs.Select(t => t.ToState(tabs))], ActiveTabIndex = 0 };
         Assert.Equal((JumpDirection.Incoming, true, 280), (saved.Tabs[0].Detail!.Direction, saved.Tabs[0].Detail!.Open, saved.Tabs[0].Detail!.Height));
@@ -202,9 +233,12 @@ public sealed class DetailPaneTests : IAsyncDisposable
         Assert.Equal(280, restoredPane.Height);
         Assert.Equal(["2"], restoredPane.Tab!.Link!.Filters.Single().Values);
         Assert.Equal([new SortSpec("ID", true)], restoredPane.Tab.Sorts);
+        Assert.Equal([FilterOperator.Gt, FilterOperator.Lt], restoredPane.Tab.FilterRows.Select(r => r.Op)); // own filters, as edited and applied
+        Assert.False(restoredPane.FiltersShown); // comes back folded
 
         restored.Focus.Move(Focused(_app.KundenDetails, Kunde(4)), this, moved: true);
         Assert.Equal(["4"], restoredPane.Tab.Link.Filters.Single().Values);
+        Assert.Equal([("ID", "10"), ("KUNDE_ID", "4")], restoredPane.Tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
     }
 
     /// <summary>A pane whose relationship is gone, or saved for another table (changed by hand), does not come back.</summary>
@@ -226,7 +260,10 @@ public sealed class DetailPaneTests : IAsyncDisposable
         Assert.Null(restored.ToState(_app.Shell.Tabs).Detail);
     }
 
-    /// <summary>Like a link (review WP-113): a pane along the C# model waits for the model instead of being dropped.</summary>
+    /// <summary>
+    /// Like a link (review WP-113): a pane along the C# model waits for the model instead of being dropped – with its own
+    /// filters, which confirming keeps (code review of small-detail-pane-filters).
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -240,6 +277,9 @@ public sealed class DetailPaneTests : IAsyncDisposable
         schema.SetForeignKeys(FkSource.ClrModel, [modelFk]);
         var host = app.Shell.OpenTable(TestApp.Kunden)!;
         app.Shell.OpenLinkedWhereSet(host, AuftragTable, FkNavigation.Incoming(app.KundenDetails, Kunde(1), modelFk));
+        var own = FilterCondition.Of("ID", FilterOperator.Gt, "10");
+        host.Detail!.Tab!.AppliedFilters = [own];
+        host.Detail.Tab.SetFilterRows([own]);
         var tabs = app.Shell.Tabs;
         var saved = new Workspace(Guid.NewGuid(), scope.Id, "Gespeichert") { Tabs = [.. tabs.Select(t => t.ToState(tabs))], ActiveTabIndex = 0 };
 
@@ -248,6 +288,7 @@ public sealed class DetailPaneTests : IAsyncDisposable
         var restored = Assert.IsType<TableTab>(Assert.Single(app.Shell.AllWorkspaces.Single(w => w.WorkspaceId == saved.Id).Tabs));
         var pane = restored.Detail!;
         Assert.False(pane.Tab!.Link!.Confirmed);
+        Assert.Equal([own], pane.Tab.AppliedFilters);
         restored.Focus.Move(Focused(app.KundenDetails, Kunde(2)), this, moved: true);
         Assert.Equal(["1"], pane.Tab.Link.Filters.Single().Values);
         Assert.NotNull(restored.ToState(app.Shell.Tabs).Detail);
@@ -259,6 +300,8 @@ public sealed class DetailPaneTests : IAsyncDisposable
         {
             Assert.True(pane.Tab!.Link!.Confirmed);
             Assert.Equal(["2"], pane.Tab.Link.Filters.Single().Values);
+            Assert.Equal([("ID", "10"), ("KUNDE_ID", "2")], pane.Tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+            Assert.Equal([("ID", "10")], pane.Tab.EditedFilters().Select(f => (f.Column, f.Values[0])));
         }
         else
         {

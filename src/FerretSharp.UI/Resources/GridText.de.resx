@@ -1683,6 +1683,18 @@
   <data name="Detail_FromModel" xml:space="preserve">
     <value>C#</value>
   </data>
+  <data name="Detail_Filter" xml:space="preserve">
+    <value>Filter</value>
+  </data>
+  <data name="Detail_FilterCount" xml:space="preserve">
+    <value>Filter ({0})</value>
+  </data>
+  <data name="Detail_FilterTitle" xml:space="preserve">
+    <value>Filter des Bereichs: Sie schränken die verknüpften Zeilen ein, die Bedingung der Beziehung bleibt immer.</value>
+  </data>
+  <data name="Detail_NoOwnFilter" xml:space="preserve">
+    <value>Kein eigener Filter – alle verknüpften Zeilen</value>
+  </data>
   <data name="Watch_NotHere" xml:space="preserve">
     <value>Ein Zeitreise-Tab oder Detailbereich lässt sich nicht beobachten.</value>
   </data>

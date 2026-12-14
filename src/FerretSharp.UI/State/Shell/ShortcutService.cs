@@ -36,13 +36,15 @@ public sealed class ShortcutService : IDisposable
     public bool Is(ShortcutAction action, KeyboardEventArgs e) =>
         _map.Chord(action) is { } chord && chord == KeyChord.FromEvent(e.Key, e.CtrlKey, e.ShiftKey, e.AltKey);
 
-    /// <summary>The local combos for <c>shortcuts.js</c> (<c>setLocal</c>): those grid.js handles itself.</summary>
+    /// <summary>The local combos for <c>shortcuts.js</c> (<c>setLocal</c>): those handled where they happen (grid.js, the detail pane's filter bar).</summary>
     public Dictionary<string, string?> LocalCombos => new()
     {
         ["form"] = _map.Chord(ShortcutAction.ToggleForm)?.Text,
         ["undoEdit"] = _map.Chord(ShortcutAction.UndoEdit)?.Text,
         ["redoEdit"] = _map.Chord(ShortcutAction.RedoEdit)?.Text,
         ["copyColumn"] = _map.Chord(ShortcutAction.CopyColumnValues)?.Text,
+        // "Apply filters" stays in the detail pane's own filter bar (FilterBar.InDetail), not sent to the tab.
+        ["applyFilters"] = _map.Chord(ShortcutAction.ApplyFilters)?.Text,
     };
 
     /// <summary>The key of a connection for tooltips and lists (WP-66); null if it has none.</summary>

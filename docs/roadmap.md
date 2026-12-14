@@ -116,6 +116,7 @@ Vorschlag (nicht bestätigt):
 - **Neue Einträge im Zellmenü** (`GridContextMenu`): „= dieser Wert“, „≠ dieser Wert“, „ist NULL“ bzw. „ist nicht NULL“. Die Filterzeile entsteht über `FilterOf` und wird sofort angewendet, wie „Anwenden“ im Inspektor.
 - **Markierte Zellen einer Spalte:** zusätzlich „in markierten Werten“. Die Werte kommen aus demselben Lesen wie `MarksCopy.InList`.
 - **Kombination:** Eine neue Zeile hängt sich per UND an den bestehenden Filter. Mit Shift landet sie in einer ODER-Gruppe (WP-50).
+- **Auch im Detailbereich** (seit `feat/detail-pane-filters` hat er eine eigene Filterleiste): Die Zeile landet in seiner Leiste, nicht in der des Tabs.
 - **Wo es fehlt:** nur in Tabellen-Tabs. Nicht im SQL-Modus, nicht in der Zeitreise (wie beim Inspektor) und nicht bei LOB-Spalten.
 - **Werte:** über die Präsentationsschicht, also das Enum mit Namen.
 - Offen:

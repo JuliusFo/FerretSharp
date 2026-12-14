@@ -147,8 +147,10 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Detail pane under the grid**: in a table tab, *Open linked* shows the relationship in a read-only pane under the grid
   instead of a new tab, so you click through the rows above and see the related rows below – the manufacturer of the car
   with the focus, or its sales. The pane reads once the focus rests (300 ms) and only while you see it; a list in its head
-  switches to any other relationship of the table, both ways. Sort, resize columns and copy as in any grid; editing stays in
-  the tab – *Open as tab* turns the pane into a linked tab. *Details* in the tab's head opens and closes it, it keeps its
+  switches to any other relationship of the table, both ways. *Filter* in its head unfolds a filter bar of the pane's own:
+  its rows narrow the related rows, the relationship's condition always stays, and the head counts them while folded. They
+  stay while the pane follows the next row and go with another relationship. Sort, resize columns and copy as in any grid; editing stays in
+  the tab – *Open as tab* turns the pane into a linked tab, with the pane's filters as its filter rows. *Details* in the tab's head opens and closes it, it keeps its
   relationship and height per tab and is saved with the workspace. *Settings › Data view › Open linked in* chooses between
   the detail pane (default) and a new tab; from a SQL or LINQ result it always opens a tab.
 - **Watch a tab**: *Watch* in a table tab's footer or menu reads the visible rows again every 5, 10 or 30 seconds and shows

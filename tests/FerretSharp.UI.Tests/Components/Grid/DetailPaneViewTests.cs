@@ -7,6 +7,7 @@ using FerretSharp.Core.Schema;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Settings;
 using FerretSharp.Testing;
+using FerretSharp.UI.Components.Filter;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.State;
 using Microsoft.AspNetCore.Components;
@@ -157,6 +158,100 @@ public sealed class DetailPaneViewTests : ComponentTest
 
     private int Reloads() => JSInterop.Invocations.Count(i => i.Identifier == "reload");
 
+    /// <summary>
+    /// "Filter" in the head (`feat/detail-pane-filters`) unfolds a filter bar of the pane's own rows, without the tab's tools
+    /// (presets, SQL, plan, SQL condition); "Apply" takes valid rows only – an invalid one keeps what is applied – and the head
+    /// counts them.
+    /// </summary>
+    [Fact]
+    public async Task Filter_unfolds_the_pane_s_own_bar_and_applies_valid_rows_only()
+    {
+        var (scope, _, pane) = await OpenAsync();
+        var view = Render<DetailPaneView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Presentations)
+            .Add(v => v.Pane, pane)
+            .Add(v => v.Shown, true));
+        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        Assert.Empty(view.FindAll(".filterbar"));
+        Assert.Equal("Filter", view.Find(".detail-filter-toggle").TextContent.Trim());
+
+        await view.Find(".detail-filter-toggle").ClickAsync(new MouseEventArgs());
+        Assert.True(pane.FiltersShown);
+        var bar = view.Find(".detail-pane > .filterbar");
+        Assert.DoesNotContain(bar.QuerySelectorAll("button"), b => b.TextContent.Contains("SQL", StringComparison.Ordinal));
+        Assert.Contains("alle verknüpften Zeilen", bar.TextContent, StringComparison.Ordinal);
+
+        var tab = pane.Tab!;
+        tab.SetFilterRows([FilterCondition.Of("FEHLT", FilterOperator.Equals, "1")]);
+        view.Render();
+        await view.Find(".detail-pane > .filterbar .btn.primary").ClickAsync(new MouseEventArgs());
+        Assert.Empty(tab.AppliedFilters);
+        Assert.Single(view.FindAll(".filter-row.invalid"));
+
+        tab.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "10")]);
+        view.Render();
+        await view.Find(".detail-pane > .filterbar .btn.primary").ClickAsync(new MouseEventArgs());
+        Assert.Equal([("ID", "10"), ("KUNDE_ID", "1")], tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+        view.WaitForAssertion(() => Assert.Equal("Filter (1)", view.Find(".detail-filter-toggle").TextContent.Trim()));
+    }
+
+    [Fact]
+    public async Task The_apply_shortcut_in_the_pane_s_bar_applies_the_pane_s_rows()
+    {
+        var (scope, _, pane) = await OpenAsync();
+        var view = Render<DetailPaneView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Presentations)
+            .Add(v => v.Pane, pane)
+            .Add(v => v.Shown, true));
+        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        await view.Find(".detail-filter-toggle").ClickAsync(new MouseEventArgs());
+        var tab = pane.Tab!;
+        tab.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "10")]);
+        view.Render();
+        // shortcuts.js lets the key through here: the bar, not the host tab, applies it – and shows it on its button.
+        Assert.Single(view.Find(".detail-pane > .filterbar .btn.primary").QuerySelectorAll("kbd"));
+
+        // In a value field the key rises to the bar, which applies once – the field's own Enter leaves it alone.
+        int Refreshes() => JSInterop.Invocations.Count(i => i.Identifier == "refresh");
+        var before = Refreshes();
+        await view.Find(".detail-pane > .filterbar input.value").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
+        Assert.Equal([("ID", "10"), ("KUNDE_ID", "1")], tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
+        view.WaitForAssertion(() => Assert.Equal(before + 1, Refreshes()));
+        await Task.Delay(100, Ct);
+        Assert.Equal(before + 1, Refreshes());
+    }
+
+    /// <summary>
+    /// The tab's own bar has no key handler of its own (second code review pass): there the shortcut never arrives
+    /// (shortcuts.js takes it first), and a handler would send every key in the bar to .NET once more.
+    /// </summary>
+    [Fact]
+    public async Task The_tab_s_filter_bar_has_no_key_handler_of_its_own()
+    {
+        var (scope, host, _) = await OpenAsync();
+        ComponentFactories.AddStub<PresetMenu>(); // the tab's tools need services of their own
+        ComponentFactories.AddStub<LinqMenu>();
+        var bar = Render<FilterBar>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Presentations)
+            .Add(b => b.Tab, host)
+            .Add(b => b.Details, App.KundenDetails));
+
+        await Assert.ThrowsAsync<MissingEventHandlerException>(() =>
+            bar.Find(".filterbar").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true }));
+    }
+
     [Fact]
     public async Task A_failed_structure_is_tried_again_when_shown_again_or_reloaded_not_on_every_render()
     {
@@ -166,6 +261,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         var view = RenderPane(scope, pane, shown: true);
         view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .tab-error")));
         Assert.Equal(1, _auftragLoads);
+        Assert.True(view.Find(".detail-filter-toggle").HasAttribute("disabled")); // the bar needs the structure
 
         view.Render(); // the tab drew again: the error stays, no new round trip
         Assert.Equal(1, _auftragLoads);

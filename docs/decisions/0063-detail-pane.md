@@ -30,3 +30,11 @@ Ein verknüpfter Tab (WP-113) folgt der Fokus-Zeile seiner Quelle, aber Quelle u
 
 - Was ein Tabellen-Tab-Grid für den Tab tut (Formular, Dock, Tastenkürzel, Spaltenmenü), gilt nicht für das Grid des Bereichs: Wer ein neues solches Verhalten an `FerretGrid` hängt, prüft `Tab.IsDetail`.
 - WP-115 (Satellit, beide sichtbar) kann `FollowDelay` übernehmen statt „lesen erst beim Anzeigen“.
+
+## Nachtrag: eigene Filter (`feat/detail-pane-filters`, 2026-12-14)
+
+Entschieden (Nutzer, 2026-12-14): Der Bereich bekommt eigene Filter. „Filter“ im Kopf klappt die vorhandene Filterleiste auf (eingeklappt zählt der Knopf die aktiven eigenen Filter); die Bedingung der Beziehung bleibt immer. Beim Wechsel der Beziehung werden die eigenen Filter verworfen, beim Folgen und bei derselben Beziehung bleiben sie. Gespeichert mit dem Tab (`DetailPaneState.FilterRows`/`AppliedFilters`).
+
+Entschieden (Nutzer, 2026-12-14, nach dem Bau): keine Filter-Vorlagen im Bereich (wer sie braucht, öffnet ihn als Tab; Backlog), und die eigenen Filter werden nicht je Beziehung gemerkt.
+
+Vorschlag (nicht bestätigt) – so gebaut: Die Leiste im Bereich hat keine Werkzeuge des Tabs (Vorlagen, LINQ, SQL, Plan, SQL-Bedingung); „Als Tab öffnen“ nimmt die eigenen Filter als Filterzeilen mit; auf- oder zugeklappt wird nicht gespeichert; mit offener Leiste wächst der Bereich mit ihr (das Grid des Tabs behält eine Zeile; was darüber hinaus unten ausläuft, schneidet der `body` ab), ihre Listen öffnen nach oben (Code-Review). Entschieden (Nutzer, 2026-12-14, Code-Review): Das Kürzel „Filter anwenden“ wirkt in der Leiste des Bereichs auf dessen Filter. Kein neuer Weg zur Datenbank: Der Bereich liest weiter über `ReadFilter` (eigene Zeilen, dann die Verknüpfung, WP-113).

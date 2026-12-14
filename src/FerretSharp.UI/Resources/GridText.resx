@@ -2140,6 +2140,22 @@
     <value>C#</value>
     <comment>Marks a relationship of the C# model in the relationship list (WP-114)</comment>
   </data>
+  <data name="Detail_Filter" xml:space="preserve">
+    <value>Filter</value>
+    <comment>Button in the detail pane's head that unfolds its own filter bar (feat/detail-pane-filters)</comment>
+  </data>
+  <data name="Detail_FilterCount" xml:space="preserve">
+    <value>Filter ({0})</value>
+    <comment>The same button while the pane has own filters; {0} = number of active filters (feat/detail-pane-filters)</comment>
+  </data>
+  <data name="Detail_FilterTitle" xml:space="preserve">
+    <value>Filters of the pane: they narrow the related rows, the relationship’s condition always stays.</value>
+    <comment>Tooltip of the button (feat/detail-pane-filters)</comment>
+  </data>
+  <data name="Detail_NoOwnFilter" xml:space="preserve">
+    <value>No filter of its own – all related rows</value>
+    <comment>Filter bar of the detail pane without filter rows (feat/detail-pane-filters)</comment>
+  </data>
   <data name="Watch_NotHere" xml:space="preserve">
     <value>A time travel tab or a detail pane cannot be watched.</value>
   </data>
