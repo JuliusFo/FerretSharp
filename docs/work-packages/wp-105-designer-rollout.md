@@ -44,7 +44,7 @@ Ausgearbeitet mit dem Nutzer am 2026-12-06, ausgehend von der Frage „SQL-Skrip
 - **Runde 2:** WEBSEITE VARCHAR2(200) neu auf DEV: TEST und PROD aus dem letzten Lauf vorgewählt, „Angehakte verbinden (2)“ fragt TEST, der nächste Klick PROD, WERK2 aus der anderen Gruppe angehakt und verbunden; PROD entsperrt; Lauf auf drei Zielen, alle vier Schemas haben die Spalte. Danach nichts mehr angehakt. Kürzen auf 150 (ändernd, gelbe Leiste): nichts vorgewählt, Warnung ORA-01441 je Ziel; TEST aufgeklappt, angehakt, ausgeführt – kein leerer Block. Dunkel und hell geprüft, Log ohne Warnungen und Fehler.
 
 ## Offen
-- **Frage:** Nach „Entsperren …“ bleibt die entsperrte Verbindung angezeigt (der Freischalten-Dialog bedient nur die angezeigte). Soll der Dialog nach dem Lauf zur Quelle zurückwechseln? Vorschlag (nicht bestätigt): so lassen – der Nutzer sieht, welche Verbindung gerade freigeschaltet ist.
+- **Frage:** Nach „Entsperren …“ bleibt die entsperrte Verbindung angezeigt (der Freischalten-Dialog bedient nur die angezeigte). Soll der Dialog nach dem Lauf zur Quelle zurückwechseln? Vorschlag (nicht bestätigt): so lassen – der Nutzer sieht, welche Verbindung gerade freigeschaltet ist. **Entschieden (Nutzer, 2026-12-14):** nach dem Lauf zurück zur Quelle, und was der Rollout freigeschaltet hat, wird wieder gesperrt – geplant als WP-118 (`docs/roadmap.md`).
 - `tools/linux/Test-Linux.ps1` vor dem Review grün (Core 3985, UI 1279). Im vollen Windows-Lauf scheiterte `AppTraceSourceTests.On_oracle_the_statements_are_found_in_v_sql_…` zweimal (Cursor nicht in V$SQL), danach ohne Änderung grün, auf `main` ebenfalls grün – vermutlich gealterter Cursor bei zwei laufenden Oracle-Containern, nicht von diesem Paket berührt.
 
 ## Nachtrag: Code-Review (2026-12-06)

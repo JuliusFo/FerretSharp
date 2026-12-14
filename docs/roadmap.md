@@ -307,5 +307,24 @@ Vorschlag (nicht bestätigt):
   - Verbindungen, die nach einem früheren Umzug an der alten Adresse stehen geblieben sind, und neuere an der neuen Adresse für denselben User: Nach „Übernehmen“ stünden zwei an derselben Adresse. Vorschlag: die alte bleibt unverändert, die Abfrage nennt sie.
   - Keine Verbindung hat das Feld noch auf dem alten Wert: keine Abfrage, oder eine mit dem Hinweis, dass alle ihren eigenen Wert behalten? Vorschlag: keine Abfrage.
 
+## Designer-Änderung schon vor dem Lauf ausrollen (2026-12-14)
+Frage des Nutzers nach WP-105 (2026-12-14): Heute bietet die Spaltenansicht den Rollout erst an, nachdem der Designer die Änderung auf der Quelle ausgeführt hat (Leiste „Weitere Verbindungen …“). Gewünscht ist, die Ziele schon vor dem ersten Lauf zu wählen und alles zusammen auszuführen. Technisch liegt das nahe: `TableChange` (Tabelle vorher, Constraints, Entwurf) hat der Designer schon vor dem Lauf, `TableRollout.Onto` und `TableDesign.Plan` planen ohnehin je Ziel neu. „Zusammen“ heißt nicht atomar: DDL committet in Oracle implizit, eine verteilte Transaktion für DDL gibt es nicht.
+
+### WP-118 Designer: vor dem ersten Lauf auf weitere Verbindungen
+Branch `wp/118-designer-rollout-upfront`. Größe: mittel (Schätzung von Claude). Baut auf WP-105 auf (released, 3.75.0), Nachtrag zu ADR 0061.
+
+**Entschieden (Nutzer, 2026-12-14):**
+- **Eigenes Paket**, kein kleines Thema.
+- **Einstieg im Designer:** „Ausführen auf …“ neben „Ausführen“ öffnet den bestehenden `RolloutDialog` vor dem ersten Lauf. Die Quelle steht als erste Zeile darin, fest angehakt und nicht abwählbar; Prüfen, Verbinden, Freischalten, Bestätigen und Lauf wie in WP-105. Der heutige Weg über die Leiste in der Spaltenansicht bleibt für den Fall, dass man erst hinterher merkt, dass die Änderung woanders auch hin soll.
+- **Vorauswahl wie heute:** erweiternd die gemerkte Auswahl der Gruppe der Quelle, ohne gemerkte Auswahl alle Verbindungen dieser Gruppe; ändernd nur die Quelle, die übrigen Zeilen gelb – der Knopf bleibt trotzdem da (bewusst TEST mitnehmen). Gemerkt wird wie heute erst nach dem Lauf und nur bei einer erweiternden Änderung.
+- **Reihenfolge und Fehler:** Die Quelle läuft zuerst. Scheitert sie oder wird während ihres Laufs abgebrochen, startet kein Ziel (die Quelle ist die Referenz). Scheitert danach ein Ziel, stoppt nur dieses, wie heute. Ein Konflikt auf einem Ziel blockiert die Quelle nicht: Das Ziel ist nicht lauffähig und steht nicht in der Bestätigung (die Bestätigung hält Ziele und Plan fest, die Quelle eingeschlossen).
+- **Nach dem Lauf:** zurück zum Tab der Quelle (dort Ergebnis und „Ins Projekt schreiben“, WP-41). Was der Rollout freigeschaltet hat, wird danach wieder gesperrt (`WorkspaceSessions.LockAsync`); eine Verbindung, die schon vorher freigeschaltet war, bleibt es. Das Wiedersperren gilt auch für den Weg über die Leiste und beantwortet die offene Frage aus WP-105 (`wp-105-designer-rollout.md`, „Entsperren …“).
+- **Der Designer schließt erst, wenn die Quelle durchgelaufen ist.** Scheitert sie, bleibt er mit dem Rest-Entwurf offen, wie bei einem normalen Lauf.
+
+Vorschlag (nicht bestätigt):
+- **Technik:** Der Designer übergibt seinen `TableChange` vor dem Lauf an `RolloutService`; die Sitzung kennt die Quelle als festes erstes Ziel und führt sie wie die übrigen über `StatementRunner.RunDdlAsync` im aktiven Workspace aus (Schemaweg, ADR 0019). Gemerkt wird, welche Workspaces der Rollout selbst freigeschaltet hat.
+- **Mitnehmen beim Start entscheiden:** den Backlog-Punkt „Designer-Änderung nach einem gescheiterten Lauf auf weitere Verbindungen“ – der Tab behält dafür ohnehin den Stand vor dem ersten Lauf.
+- **Prüfen:** Tests für Reihenfolge, Stopp nach Fehler auf der Quelle, Wiedersperren nur des selbst Freigeschalteten; E2E mit echten Klicks: Prod mitten im Ablauf freischalten, Rückkehr zum Quell-Tab, Prod danach gesperrt, Fehler auf der Quelle.
+
 ## Offene UX-Fragen
 (keine)
