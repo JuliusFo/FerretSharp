@@ -12,7 +12,7 @@ Entscheidungen des Nutzers (2026-12-14):
 - Nach dem E2E bestätigt: „Aufsteigend“/„Absteigend“ im Menü ersetzen die Sortierung, ein umrandeter Eintrag nimmt seine Spalte heraus (Begründung unter „Fragen an den Nutzer“).
 
 Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
-- **Alt+Klick** setzt die Spalte absteigend als einzige Sortierung (`params.setSort('desc', false)`), **Alt+Shift+Klick** nimmt sie absteigend zur bestehenden Sortierung dazu. Strg hat Vorrang (Markieren bleibt, wie es war). Gilt in allen Grids mit sortierbarem Kopf, auch in der LINQ-Konsole (ohne Kopfmenü).
+- **Alt+Klick** setzt die Spalte absteigend als einzige Sortierung (`params.setSort('desc', false)`), **Alt+Shift+Klick** nahm sie absteigend zur bestehenden Sortierung dazu – nach dem Code-Review gestrichen (Nachtrag), ist jetzt ein Shift+Klick. Strg hat Vorrang (Markieren bleibt, wie es war). Gilt in allen Grids mit sortierbarem Kopf, auch in der LINQ-Konsole (ohne Kopfmenü).
 - **Kopfmenü:** „Aufsteigend“ und „Absteigend“ vorn in der Schnellleiste von `ColumnMenu` und `ResultColumnMenu` (eine Komponente `SortQuickActions`, Icons Lucide `arrow-up-narrow-wide`/`arrow-down-wide-narrow`). Nicht aktiv: sortiert **nur** nach dieser Spalte (wie ein Klick). Aktiv (die Spalte sortiert schon in dieser Richtung, auch als eine von mehreren): umrandet, Beschriftung „Nicht mehr danach sortieren“, nimmt die Spalte aus der Sortierung, die anderen bleiben – wie das Umschalten von Anheften und Anzeigespalte. Kein eigener Eintrag „Sortierung aufheben“.
 - **Alt+Klick auf eine Spalte, die schon so sortiert** (allein absteigend, mit Shift: absteigend unter mehreren), tut nichts – AG Grid läse die Zeilen sonst noch einmal (im E2E gefunden).
 - **Ein Weg:** Die Menüeinträge gehen über `GridBase.SortAsync` → `GridBridge.SetSortsAsync` → `setSorts` (wie eine Filter-Vorlage, WP-37): verdrängt das laufende Laden, das Grid liest ab Zeile 0, `OnSortChanged` meldet sich wie nach einem Klick. Ausgangspunkt ist `GridBase.Sorts`, das Sort-Model, das AG Grid zuletzt gemeldet hat (`GetRows`, `OnSortChanged`) – derselbe Stand für Tabelle und Ergebnis, ohne `Tab.Sorts` (Namen) und `ResultOrder.Sorts` (Positionen) umzurechnen.
@@ -22,7 +22,7 @@ Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
 ## Gebaut
 - UI: `grid.js` `FerretHeader` (Alt+Klick); `GridBase.Sorts`, `GridBase.SortAsync`; `SortAction` (`State/Grid`, die Regel), `SortQuickActions` (`Components/Grid`); `ColumnMenu`, `ResultColumnMenu` (Parameter `Sorts`, `OnSort`, im Ergebnis `SortUnavailable`), `TabView`, `SqlResultGrid`; Icons `SortAscending`, `SortDescending`; Texte `Caption_SortAscending/Descending`, `ColumnMenu_SortAscending/Descending(Title)`, `ColumnMenu_Unsort(Title)` en/de.
 - Tests: `SortActionTests` (nicht aktiv → nur diese Spalte, auch umgedreht; aktiv → nur sie fällt weg); bUnit `ResultColumnMenuTests` (angeboten ohne Grund, gesperrt mit Grund – Fund aus dem E2E, Gegenprobe an beiden Stellen).
-- Fix nebenbei: Die Sortiernummern im Kopf stimmten bei mehreren Spalten nicht (schon vorher): `FerretHeader` hörte auf das `sortChanged` der **Spalte**, das kommt, während AG Grid die übrigen Spalten noch umstellt – die erste Spalte behielt ihre „1“ nicht, eine dazukommende zeigte die falsche Nummer, nach `setSort` mit Shift `NaN`. Jetzt das `sortChanged` des Grids, die Nummer aus dem Column-State (`sortedColumns`).
+- Fix nebenbei: Die Sortiernummern im Kopf stimmten bei mehreren Spalten nicht (schon vorher): `FerretHeader` hörte auf das `sortChanged` der **Spalte**, das kommt, während AG Grid die übrigen Spalten noch umstellt – die erste Spalte behielt ihre „1“ nicht, eine dazukommende zeigte die falsche Nummer, nach `setSort` mit Shift `NaN`. Jetzt das `sortChanged` des Grids, die Nummer aus dem Column-State (seit dem Code-Review im reinen Modul `gridSort.js`).
 - Werkzeug: `tools/e2e/Invoke-RealClick.ps1 -Alt`.
 - Doku: `docs/features.md`, `docs/architecture.md` (Header-Klick), CHANGELOG.
 
@@ -36,5 +36,19 @@ Ohne Rückfrage entschieden (einfachste Variante, Fragen unten):
   - Nicht geprüft: helles Theme, Strg+Klick mit echter Maus (Weg unverändert, per CDP geprüft).
 
 ## Fragen an den Nutzer
-- „Absteigend“ im Menü ersetzt die Sortierung (wie ein Klick). Soll es stattdessen ergänzen, wenn schon nach anderen Spalten sortiert ist? – Ersetzen (Entscheidung des Nutzers, 2026-12-14): „neueste zuerst“ braucht die Spalte als erste Sortierung, und ein Tab stellt seine gespeicherte Sortierung wieder her – ergänzt stünde sie hinter einer vergessenen. Ergänzen bleibt Shift+Klick bzw. Alt+Shift+Klick.
+- „Absteigend“ im Menü ersetzt die Sortierung (wie ein Klick). Soll es stattdessen ergänzen, wenn schon nach anderen Spalten sortiert ist? – Ersetzen (Entscheidung des Nutzers, 2026-12-14): „neueste zuerst“ braucht die Spalte als erste Sortierung, und ein Tab stellt seine gespeicherte Sortierung wieder her – ergänzt stünde sie hinter einer vergessenen. Ergänzen bleibt Shift+Klick (Alt+Shift+Klick seit dem Code-Review gestrichen).
 - Aktiver Eintrag nimmt die Spalte aus der Sortierung – passt das, oder soll ein Klick darauf nichts tun? – Herausnehmen, wie gebaut (Entscheidung des Nutzers, 2026-12-14): wie Anheften und Anzeigespalte, eine Abfrage statt zweier Klicks auf den Kopf, kein eigener Eintrag „Sortierung aufheben“; die übrigen sortierten Spalten bleiben.
+
+## Nachtrag: Code-Review (2026-12-14)
+
+Unabhängiger Reviewer (ein Agent), zwei Durchgänge; kein S, keiner zur Sicherheit. Entscheidung des Nutzers: „Streich Alt+Shift+Klick und behebe alle Punkte“, im zweiten Durchgang „Beide beheben“.
+
+- M, Verdacht: Links-Alt+Shift kann in Windows bei zwei Tastaturlayouts die Eingabesprache umschalten – Alt+Shift+Klick sortierte, stellte aber womöglich still auf ein anderes Layout. Hier nicht nachstellbar (nur `de-DE` installiert). → Geste gestrichen (Entscheidung des Nutzers): Alt mit Shift ist ein Shift+Klick; Tooltip en/de, `features.md`, `architecture.md`, CHANGELOG angepasst. Im E2E (CDP) geprüft: Alt+Shift+Klick → ↑2 wie Shift+Klick.
+- K: Doc-Kommentar von `SqlResultGrid.PresentedColumn` war beim Einfügen von `SortUnavailable` verrutscht. → behoben.
+- K: Doc von `SortQuickActions.OnSort` behauptete, die Komponente schließe das Menü. → richtiggestellt.
+- K: Der Fix der Sortiernummern hatte keinen Test. → Rechnung ins reine Modul `gridSort.js` (`sortBadgeOf`, `sortsDescendingAlone`), Tests `tests/js/gridSort.test.mjs`; Gegenprobe mit der alten Formel und mit „mehrere Spalten zählen nicht“ scheitert.
+- K (verworfen): „Aufsteigend“ sei im 300 px breiten Ergebnismenü zu breit – der Screenshot aus dem E2E zeigt keinen Überlauf.
+- K (zweiter Durchgang): Eine Spalte ohne Sortierindex zählte als 0 und konnte links stehend die „1“ bekommen. → geht ans Ende (`?? Infinity`), gespiegelter Fall im Test, Gegenprobe scheitert.
+- K (zweiter Durchgang): Regel und Doku nannten den Verdacht als Tatsache („auch mit einem Klick dazwischen“) und machten „keine Mausgeste mit Alt+Shift“ zur Regel. → abgeschwächt zu „kann umschalten, nicht nachgeprüft“; gestrichen ist nur diese Geste (Entscheidung des Nutzers), die allgemeine Regel steht als Vorschlag (nicht bestätigt).
+- Vorher schon da, ohne Backlog-Eintrag: In der LINQ-Konsole (ohne Markieren) sortiert Strg+Klick wie ein Klick, AltGr+Klick (Strg+Alt) absteigend.
+- Learnings: `ui-grid.md` lädt jetzt auch für `gridSort.js`; die Regelzeile zur Sortieranzeige nennt das Modul und die gestrichene Geste.

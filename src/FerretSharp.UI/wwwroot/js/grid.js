@@ -154,8 +154,8 @@ class FerretHeader {
     this.sortEl = this.eGui.querySelector('.fs-h-sort');
     // Ctrl+click marks the column instead of sorting it, Ctrl+Shift+click the columns up to it (WP-58) – where the grid
     // marks columns at all (params.markColumn). Alt+click sorts by the column descending at once, one query instead of two
-    // clicks (feat/sort-direction). Not with Shift: left Alt+Shift switches the keyboard layout in Windows when two are
-    // installed, also with a click in between (review) – Alt+Shift+click is a Shift+click.
+    // clicks (feat/sort-direction). Not with Shift (the user's decision after the review): left Alt+Shift can switch the
+    // keyboard layout in Windows when two are installed – Alt+Shift+click is a Shift+click.
     const colId = params.column.getColId();
     if (meta.sortable || params.markColumn) {
       this.eGui.addEventListener('click', e => {
