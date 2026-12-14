@@ -1,4 +1,4 @@
-# Klein: Filter im Detailbereich → Release offen
+# Klein: Filter im Detailbereich → Release 3.80.0
 
 Branch `feat/detail-pane-filters` (von `main`), 2026-12-14.
 

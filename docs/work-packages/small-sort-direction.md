@@ -1,4 +1,4 @@
-# Klein: Absteigend sortieren in einem Schritt → Release offen
+# Klein: Absteigend sortieren in einem Schritt → Release 3.80.0
 
 Branch `feat/sort-direction` (von `main`), 2026-12-14.
 

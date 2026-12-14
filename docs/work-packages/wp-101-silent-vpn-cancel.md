@@ -1,4 +1,4 @@
-# WP-101 Hänger über ein stilles VPN: jeder Wartepunkt abbrechbar
+# WP-101 Hänger über ein stilles VPN: jeder Wartepunkt abbrechbar → Release 3.80.0
 
 Branch `wp/101-silent-vpn-cancel` (von `main`), 2026-12-14. ADR 0067.
 
