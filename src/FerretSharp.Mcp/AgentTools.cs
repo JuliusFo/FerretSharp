@@ -41,14 +41,15 @@ internal static class AgentTools
             a => a.Text("query")),
         new("describe_table",
             "Describes a table or view: columns with Oracle type, NULL, default and comment; primary and unique keys; relationships in both directions " +
-            "with their source (declared constraint, manual, convention, or clrModel = an EF Core navigation without constraint); indexes; " +
+            "with their source (declared constraint, clrModel = an EF Core navigation without constraint, or convention = inferred from the column name only: " +
+            "no constraint, no navigation, unverified); indexes; " +
             "the query of a view. With a linked EF Core model also the entity, DbSet, each column's property and CLR type, enum members with the " +
             "values stored, and where property and column do not fit (length, precision, NULL).",
             $$"""{ "type": "object", "properties": { {{Connection}}, {{Table}} }, "required": ["connection", "table"] }""",
             (a, ct) => Boxed(box.DescribeTableAsync(a.Text("connection"), a.Text("table"), ct)),
             a => a.Text("table")),
         new("paths_between",
-            "Lists the ways from one table to another over relationships (declared, manual, convention and EF Core navigations), shortest first – " +
+            "Lists the ways from one table to another over relationships (declared, EF Core navigations and convention = inferred from the column name, unverified), shortest first – " +
             "the joins a query between them needs. oneRowPerStart: only steps to parents, so each row of the start meets at most one row of the target.",
             $$"""{ "type": "object", "properties": { {{Connection}}, "from": { "type": "string", "description": "Start table: NAME, OWNER.NAME or entity name." }, "to": { "type": "string", "description": "Target table." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxPaths}}, "default": 5 } }, "required": ["connection", "from", "to"] }""",
             (a, ct) => Task.Run<object>(() => box.PathsBetween(a.Text("connection"), a.Text("from"), a.Text("to"), a.Number("limit", 5), ct), ct),

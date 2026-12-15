@@ -410,12 +410,13 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public void RefreshAuditTemplate()
     {
-        _template = _auditTemplate?.Invoke();
-        IReadOnlySet<TableRef> audit = _template is { } template
-            ? AuditStatus.Pairs(template, Tables.Where(t => t.Kind == TableKind.Table && t.Synonym is null).Select(t => t.Ref)).Keys.ToHashSet()
-            : new HashSet<TableRef>();
+        _template = _auditTemplate?.Invoke(); // outside the lock: the file may sit on a share over the VPN
         lock (_foreignKeyLock)
         {
+            // From the tables under the lock: a load applying newer tables meanwhile is not undone with the old ones (review WP-87).
+            IReadOnlySet<TableRef> audit = _template is { } template
+                ? AuditStatus.Pairs(template, Tables.Where(t => t.Kind == TableKind.Table && t.Synonym is null).Select(t => t.Ref)).Keys.ToHashSet()
+                : new HashSet<TableRef>();
             if (!audit.SetEquals(_auditSources))
             {
                 _auditSources = audit;

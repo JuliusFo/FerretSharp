@@ -52,7 +52,7 @@ public sealed record AgentColumn(
 /// <param name="Database">The value as stored in the column (a converter's provider value); null if the same as <see cref="Value"/>.</param>
 public sealed record AgentEnumValue(string Name, string Value, string? Database, string? Display);
 
-/// <param name="Source">declared (constraint), manual, convention or clrModel (a navigation without constraint).</param>
+/// <param name="Source">declared (constraint), clrModel (a navigation without constraint) or convention (inferred from the column name, unverified; WP-87).</param>
 /// <param name="Enforced">A declared, enabled and validated constraint: every row has its parent.</param>
 public sealed record AgentRelation(string Name, string From, IReadOnlyList<string> FromColumns, string To, IReadOnlyList<string> ToColumns, FkSource Source, bool Enforced);
 

@@ -7,7 +7,7 @@ namespace FerretSharp.Core.Relations;
 /// <summary>
 /// A relationship diagram as a Mermaid <c>erDiagram</c> for documentation and tickets (WP-46): one line per relationship,
 /// parent first, named after the constraint or navigation. A constraint is a solid line, a relationship only of the C#
-/// model (or manual, conventional) a dashed one. Groups that were not opened are named in a comment.
+/// model (or inferred) a dashed one. Groups that were not opened are named in a comment.
 /// </summary>
 public static class RelationMermaid
 {

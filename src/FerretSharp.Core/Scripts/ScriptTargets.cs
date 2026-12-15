@@ -15,8 +15,8 @@ public sealed record ScriptMatch(ScriptEntry Script, ScriptTarget Target);
 
 /// <summary>
 /// Which scripts the cell menu of a column offers (WP-84, decision of the user 2026-11-11): those with a <c>@target</c> on
-/// that column, or on a column it refers to – along the relationships FerretSharp knows (declared, manual, by convention,
-/// from the C# model), as far as they lead. A script that takes a customer (<c>CUSTOMER.CUSTOMER_ID</c>) so shows on every
+/// that column, or on a column it refers to – along the relationships FerretSharp knows (declared, from the C# model, an audit
+/// table's to its base table – never an inferred one, WP-87), as far as they lead. A script that takes a customer (<c>CUSTOMER.CUSTOMER_ID</c>) so shows on every
 /// column holding a customer's key; the script names nothing but the column its values come from.
 /// </summary>
 public static class ScriptTargets

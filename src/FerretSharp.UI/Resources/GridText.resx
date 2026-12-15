@@ -1784,7 +1784,7 @@
   </data>
   <data name="KeyChange_NoConstraint" xml:space="preserve">
     <value>No constraint ({0})</value>
-    <comment>{0}: where the relationship comes from (C# model, manual, by convention)</comment>
+    <comment>{0}: where the relationship comes from (C# model, inferred)</comment>
   </data>
   <data name="KeyChange_NotCounted" xml:space="preserve">
     <value>not counted</value>
