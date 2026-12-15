@@ -1,4 +1,4 @@
-# WP-87 Vermutete Beziehungen über gleiche Spaltennamen
+# WP-87 Vermutete Beziehungen über gleiche Spaltennamen → Release 3.81.0
 
 Ursprünglich „Manuelle Beziehungen und Konventions-Vorschläge“ (Backlog-Priorisierung 2026-11-12, aus WP-06 herausgenommen). Am 2026-12-15 mit dem Nutzer neu zugeschnitten; Begründung: ADR 0068. Branch `wp/87-inferred-relations`.
 

@@ -1,4 +1,4 @@
-# WP-118 Designer: vor dem ersten Lauf auf weitere Verbindungen
+# WP-118 Designer: vor dem ersten Lauf auf weitere Verbindungen → Release 3.81.0
 
 Frage des Nutzers nach WP-105 (2026-12-14): Die Ziele schon vor dem ersten Lauf wählen und alles zusammen ausführen, statt erst nach dem Lauf über die Leiste „Weitere Verbindungen …“. „Zusammen“ heißt nicht atomar: DDL committet in Oracle implizit. Nachtrag zu ADR 0061. Branch `wp/118-designer-rollout-upfront`.
 

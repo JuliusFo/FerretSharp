@@ -1,4 +1,4 @@
-# Klein: Standard-Audit-Vorlage – Spalten je Zeile, Kommentar von AUDIT_ID → Release offen
+# Klein: Standard-Audit-Vorlage – Spalten je Zeile, Kommentar von AUDIT_ID → Release 3.81.0
 
 Branch `fix/audit-default-template-layout` (von `main`), 2026-12-15.
 

@@ -1,4 +1,4 @@
-# WP-100 Nachlese zu WP-94 und WP-99: Prod-Log und Agenten → Release (offen)
+# WP-100 Nachlese zu WP-94 und WP-99: Prod-Log und Agenten → Release 3.81.0
 
 Branch `wp/100-prod-log-agents` (von `main`), 2026-12-14. Kein ADR (kein neuer Weg zur Datenbank).
 
