@@ -20,5 +20,14 @@ Entscheidung des Nutzers („Ja, umsetzen“ auf den Vorschlag hin): getippte Na
 - `OracleIdentifierTests.AsTyped_quotes_what_typing_plain_would_change` (auch: `Normalize(AsTyped(x)) == x`).
 - `TableDesignerDraftTests.A_new_column_s_name_is_read_as_oracle_reads_it` (klein, mit Leerraum, in Anführungszeichen samt Warnung), `An_existing_lower_case_name_shows_in_quotes_and_stays` (Spalte und Check unverändert, Umbenennung nach Großbuchstaben).
 
+## Nachtrag: Code-Review (2026-12-16)
+Entscheidung des Nutzers vorab: „Die gefundenen Punkte kannst du deinen Empfehlungen nach umsetzen.“ Keine Befunde S oder M.
+1. K – Drei Stellen im `Rebase` (Spalte nach Namen finden, Name des Check-Ersatzes, Spalten eines wieder anzulegenden FK) waren repariert, aber ohne Test mit Kleinbuchstaben. **Behoben:** die drei Rebase-Tests als `[Theory]` mit einem Fall in Kleinbuchstaben (`A_draft_laid_over_…`, `A_check_replaced_halfway_…`, `A_foreign_key_dropped_halfway_…`); Gegenprobe: alte Zeile `row.Name.Trim()` → der Fall `nachname` scheitert.
+2. K – Code-Verwendung (umbenannte/gelöschte Spalten) und Property-Zeilen wählten ihre Spalten inline in `TableDesigner.razor`, ohne Test. **Behoben:** `TableDesignerDraft.RenamedOrDropped()` und `NewColumns()`, Test `Renamed_and_new_columns_go_on_by_their_dictionary_names`.
+3. K – `"   "` (nur Leerzeichen in Anführungszeichen) stand in der Spaltenauswahl der Constraints und als Property `_` im C#-Tab (der Plan meldete richtig „Spaltenname fehlt“). **Behoben:** `HasName` mit `IsNullOrWhiteSpace`; Gegenprobe im selben Test.
+4. K – Der CHANGELOG-Eintrag unter Fixed nannte die Folge nicht: Ein Designer-Lauf auf einer solchen Tabelle benannte den Constraint ungefragt mit um (bei Schlüsseln samt Index). **Behoben.**
+- Vorher schon da, mit behoben (gleiches Thema, eine Zeile): `SuggestName` nahm die Namen neuer Constraints wie getippt – ein klein getipptes `uk_kunde_name` hielt den Vorschlag `UK_KUNDE_NAME` nicht ab. Jetzt `Normalize`; Fall in `A_suggested_name_avoids_…`, Gegenprobe scheitert.
+- Vorher schon da, bleibt: Ein Constraint behält seine Spaltennamen, wenn die Spalte danach im Feld umbenannt wird (wie bisher).
+
 ## Offen (Fragen an den Nutzer)
 - Das Feld zeigt weiter, was getippt wurde (`neue_spalte`), erst Skript und C#-Zeilen zeigen `NEUE_SPALTE` – wie bei Constraint- und Indexnamen. Soll das Feld beim Verlassen auf die Großschreibung springen?
