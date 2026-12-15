@@ -41,6 +41,12 @@ $image = 'ferretsharp-linux-test'
 docker info --format '{{.ServerVersion}}' *> $null
 if ($LASTEXITCODE -ne 0) { throw 'Docker is not running.' }
 
+# Containers of earlier runs that ended without their finally (terminal closed): docker create has no --rm here. Only
+# stopped ones - a running one may be another worktree's run; one left running stops by itself and goes next time.
+$label = 'ferretsharp-linux-test'
+$left = @(docker ps --all --quiet --filter "label=$label" --filter 'status=exited' --filter 'status=created')
+if ($left.Count -gt 0) { docker rm --force @left *> $null }
+
 docker build --quiet --tag $image $PSScriptRoot | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Building the image $image failed." }
 
@@ -83,7 +89,8 @@ $files = ($names -join '') -split "`0" | Where-Object { $_ -and (Test-Path -Lite
 # such names stop here, and tar's exit code is checked - the archive is complete or nothing runs.
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
 if (-not (Test-Path -LiteralPath $tar -PathType Leaf)) { throw "$tar is missing (Windows 10 1803 or later has it)." }
-$outside = @($files | Where-Object { $_ -match '[^\x20-\x7E]' })
+# -cmatch: -match ignores case and lets a case equivalent of an ASCII letter through (KELVIN SIGN, code review WP-100).
+$outside = @($files | Where-Object { $_ -cmatch '[^\x20-\x7E]' })
 if ($outside.Count -gt 0) {
     $outside | ForEach-Object { Write-Host $_ }
     throw "$($outside.Count) file name(s) outside ASCII; tar.exe would leave them out of the archive."
@@ -96,7 +103,7 @@ try {
     & $tar -C $root --null -T $list -cf $archive
     if ($LASTEXITCODE -ne 0) { throw "tar.exe could not pack the working tree (exit code $LASTEXITCODE)." }
     # The container unpacks the archive to /work and runs run-tests.sh from there; "$@" are the projects.
-    $container = docker create --volume 'ferretsharp-linux-nuget:/root/.nuget/packages' $image `
+    $container = docker create --label $label --volume 'ferretsharp-linux-nuget:/root/.nuget/packages' $image `
         bash -c 'mkdir -p /work && tar -C /work -xf /tmp/tree.tar && exec bash /work/tools/linux/run-tests.sh "$@"' bash @Project
     if ($LASTEXITCODE -ne 0) { throw "Creating the container from $image failed." }
     docker cp $archive "${container}:/tmp/tree.tar" *> $null
