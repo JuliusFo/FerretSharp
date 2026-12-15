@@ -193,7 +193,28 @@ public sealed class AuditTemplateTests
 
         // The identity fills AUDIT_ID: the INSERTs leave it out.
         Assert.DoesNotContain("AUDIT_ID", trigger.Sql.Replace("AUDIT_ID_", "", StringComparison.Ordinal), StringComparison.Ordinal);
-        Assert.Contains("INSERT INTO APP.AUDIT_KUNDE (AUDIT_USER, AUDIT_TRANS, AUDIT_TIME, AUDIT_SID, KUNDE_ID, NAME, NOTIZ, \"Bemerkung\", NAME_UPPER)", trigger.Sql, StringComparison.Ordinal);
+        // One base column per line, in the column list and in the values – a wide table stays readable.
+        Assert.Contains("""
+                INSERT INTO APP.AUDIT_KUNDE (
+                  AUDIT_USER, AUDIT_TRANS, AUDIT_TIME, AUDIT_SID,
+                  KUNDE_ID,
+                  NAME,
+                  NOTIZ,
+                  "Bemerkung",
+                  NAME_UPPER)
+                VALUES (
+                  SUBSTRB(NVL(SYS_CONTEXT('USERENV', 'CLIENT_IDENTIFIER'), USER), 1, 64),
+                  'D', SYSDATE, SYS_CONTEXT('USERENV', 'SESSIONID'),
+                  :old.KUNDE_ID,
+                  :old.NAME,
+                  :old.NOTIZ,
+                  :old."Bemerkung",
+                  :old.NAME_UPPER);
+            """.ReplaceLineEndings("\n"), trigger.Sql, StringComparison.Ordinal);
+        Assert.Contains("""
+                  audit_trans, SYSDATE, SYS_CONTEXT('USERENV', 'SESSIONID'),
+                  :new.KUNDE_ID,
+            """.ReplaceLineEndings("\n"), trigger.Sql, StringComparison.Ordinal);
         Assert.Contains(
             "ELSIF FALSE\n       OR (:new.KUNDE_ID <> :old.KUNDE_ID OR (:new.KUNDE_ID IS NULL AND :old.KUNDE_ID IS NOT NULL) OR (:new.KUNDE_ID IS NOT NULL AND :old.KUNDE_ID IS NULL))\n       OR (:new.NAME <> :old.NAME",
             trigger.Sql, StringComparison.Ordinal);
