@@ -123,16 +123,26 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
 
     /// <summary>
     /// The saved profiles (after a save, review of WP-66): open connections take theirs where nothing the session works
-    /// with changed – a renamed group finds its audit template and work clone, the labels show the new name.
+    /// with changed – a renamed group finds its audit template and work clone, the labels show the new name. A change to an
+    /// open connection is reported (<see cref="Changed"/>): the window titles name it, and the host reads them only then –
+    /// on the save itself it read the old name, before this ran (review of the title change, 2026-12-15).
     /// </summary>
     public void UseSaved(IReadOnlyList<ConnectionProfile> saved)
     {
+        var changed = false;
         foreach (var scope in Open)
         {
             if (saved.FirstOrDefault(p => p.Id == scope.Id) is { } profile)
             {
+                var before = scope.Profile;
                 scope.UseSaved(profile);
+                changed |= scope.Profile != before;
             }
+        }
+
+        if (changed)
+        {
+            Changed?.Invoke();
         }
     }
 
