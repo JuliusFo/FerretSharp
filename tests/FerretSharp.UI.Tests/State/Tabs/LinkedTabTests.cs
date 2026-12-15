@@ -320,10 +320,13 @@ public sealed class LinkedTabTests : IAsyncDisposable
 
     /// <summary>
     /// Review WP-87: restored before the model loaded, a link along an inferred relationship takes the model's relationship
-    /// over the same columns once the model relates them – it is no guess any more, also in the file.
+    /// over the same columns once the model relates them – it is no guess any more, also in the file. Relates the model the
+    /// column to another table, the link ends and the tab keeps its rows as filter rows (second pass, N3).
     /// </summary>
-    [Fact]
-    public async Task A_link_along_an_inferred_relationship_takes_the_model_s_once_the_model_relates_the_columns()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_link_along_an_inferred_relationship_takes_the_model_s_once_the_model_relates_the_columns(bool sameTable)
     {
         var inferred = AuftragKunde with { Name = "KUNDE_ID", Source = FkSource.Convention };
         var modelFk = AuftragKunde with { Name = "Kunde", Source = FkSource.ClrModel };
@@ -342,8 +345,15 @@ public sealed class LinkedTabTests : IAsyncDisposable
         Assert.True(linked.Link!.Relation.ForeignKey.IsInferred);
 
         schema.SetForeignKeys(FkSource.Convention, []);
-        schema.SetForeignKeys(FkSource.ClrModel, [modelFk]);
+        schema.SetForeignKeys(FkSource.ClrModel, [sameTable ? modelFk : modelFk with { To = new TableRef("APP_USER", "KUNDE_ALT") }]);
         app.Shell.ConfirmLinks(scope.Id, schema);
+
+        if (!sameTable)
+        {
+            Assert.Null(linked.Link);
+            Assert.Equal(["1"], linked.AppliedFilters.Single().Values);
+            return;
+        }
 
         Assert.Equal(modelFk, linked.Link!.Relation.ForeignKey);
         Assert.Equal(FkSource.ClrModel, linked.ToState(restored).Link!.ForeignKey.Source);

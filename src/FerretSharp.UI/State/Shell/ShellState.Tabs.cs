@@ -1478,23 +1478,56 @@ public sealed partial class ShellState
     /// <summary>
     /// Review WP-87: a link restored before the C# model loaded follows an inferred relationship the model may relate since –
     /// the guess is gone from the schema then, and the link takes the model's relationship over the same columns (its rows
-    /// stay); otherwise it would keep the guess, marked and saved as one.
+    /// stay); otherwise it would keep the guess, marked and saved as one. If the model relates the column to another table,
+    /// nothing replaces the guess: the link ends like a waiting one whose relationship is gone (second pass, N3).
     /// </summary>
     /// <returns>True if a link changed.</returns>
     private static bool ReplaceGuesses(IEnumerable<TableTab> tabs, SchemaCache schema)
     {
-        var replaced = false;
-        foreach (var link in tabs.SelectMany(t => new[] { t.Link, t.Detail?.Tab?.Link }).OfType<TabLink>()
-                     .Where(l => l.Confirmed && l.Relation.ForeignKey.IsInferred).ToList())
+        static bool Guess(TabLink? link) => link is { Confirmed: true } && link.Relation.ForeignKey.IsInferred;
+
+        var changed = false;
+        foreach (var tab in tabs.ToList())
         {
-            if (link.Relation.In(schema.LinksOf, schema.IncomingOf) is { ForeignKey.IsInferred: false } now)
+            if (Guess(tab.Link))
             {
-                link.Confirm(now);
-                replaced = true;
+                var replaced = Replaced(tab.Link!);
+                if (replaced is false)
+                {
+                    tab.Unlink();
+                }
+
+                changed |= replaced is not null;
+            }
+
+            if (tab.Detail is { } pane && Guess(pane.Tab?.Link))
+            {
+                var replaced = Replaced(pane.Tab!.Link!);
+                if (replaced is false)
+                {
+                    pane.Drop();
+                }
+
+                changed |= replaced is not null;
             }
         }
 
-        return replaced;
+        return changed;
+
+        // True: the model's relationship took the guess's place; false: the guess is gone without one; null: still a guess.
+        bool? Replaced(TabLink link)
+        {
+            switch (link.Relation.In(schema.LinksOf, schema.IncomingOf))
+            {
+                case null:
+                    return false;
+                case { ForeignKey.IsInferred: false } now:
+                    link.Confirm(now);
+                    return true;
+                default:
+                    return null;
+            }
+        }
     }
 
     /// <summary>
