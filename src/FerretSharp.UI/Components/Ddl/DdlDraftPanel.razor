@@ -144,6 +144,27 @@ else
     protected override void OnInitialized() => _confirm = ConfirmAtOnce && CanRun;
 
     /// <summary>
+    /// "Run on …" beside "Run" (WP-118): the table designer's change goes to other connections before its first run, this
+    /// one first (<see cref="OnRunOn"/>). Enabled when "Run" is.
+    /// </summary>
+    [Parameter]
+    public bool OfferRunOn { get; set; }
+
+    /// <summary>"Run on …": the caller opens the rollout dialog; it runs the statements and tells the caller as "Run" does.</summary>
+    [Parameter]
+    public EventCallback OnRunOn { get; set; }
+
+    /// <summary>
+    /// The failure shown goes: the run comes through the dialog, whose outcome the caller passes as <see cref="Earlier"/>
+    /// (a failure of this panel's own run would stand above it otherwise).
+    /// </summary>
+    private Task RunOnAsync()
+    {
+        _result = null;
+        return OnRunOn.InvokeAsync();
+    }
+
+    /// <summary>
     /// "Open in SQL editor" among the actions. Off where the caller has its own (the schema comparison's DDL dialog, WP-83):
     /// it opens in the shown connection, and the panel may run on one in the background.
     /// </summary>
@@ -196,6 +217,10 @@ else
             }
             @CommonText.Run
         </button>
+        @if (OfferRunOn)
+        {
+            <button class="btn" disabled="@(!CanRun)" title="@(CanRun ? SchemaViewText.Designer_RunOnTitle : RunBlocked)" @onclick="RunOnAsync">@SchemaViewText.Designer_RunOn</button>
+        }
         @if (OfferSqlEditor)
         {
             <button class="btn ghost" disabled="@(Steps.Count == 0)" @onclick="OpenInSqlEditor">@CommonText.OpenInSqlEditor</button>

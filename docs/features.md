@@ -311,7 +311,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       drops out and its own data, tablespaces and audit template count. A change that only extends (new column with NULL
       or a default, longer column, comment, new table) ticks the connections of its group, or the ones you picked last
       time; one that changes what is there ticks none. Connect in the background, see each one's DDL, run them one after
-      the other with one confirmation – a failure stops only its own connection.<br><br>
+      the other with one confirmation – a failure stops only its own connection. Or choose them before the first run:
+      <i>Run on …</i> beside <i>Run</i> opens the same dialog with this connection as its first row – it runs first, and
+      unless it runs through, no other connection starts. Afterwards FerretSharp goes back to the table, and what the
+      dialog unlocked (Prod) is locked again. After a run that stopped halfway, the other connections still get the whole
+      change once the rest ran – as long as you did not edit the rest.<br><br>
       <b>Audit tables</b> and their trigger come from a template file (your company's pattern, or a built-in one) and
       follow the table's changes; a trigger is switched on only once it compiles. Each connection group – or a single
       connection – can have its own template.

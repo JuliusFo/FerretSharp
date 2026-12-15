@@ -2764,4 +2764,52 @@
     <value>Show the rows of a related table under the grid, following the focused row (read only)</value>
     <comment>Tooltip of the button (WP-114)</comment>
   </data>
+  <data name="Rollout_UpfrontTitle" xml:space="preserve">
+    <value>Run on several connections</value>
+  </data>
+  <data name="Rollout_UpfrontChanged" xml:space="preserve">
+    <value>{0} is changed on {1} first, then on the connections ticked below.</value>
+    <comment>{0}: table, {1}: connection</comment>
+  </data>
+  <data name="Rollout_UpfrontCreated" xml:space="preserve">
+    <value>{0} is created on {1} first, then on the connections ticked below.</value>
+    <comment>{0}: table, {1}: connection</comment>
+  </data>
+  <data name="Rollout_Source" xml:space="preserve">
+    <value>source</value>
+    <comment>chip beside the connection the designer runs on</comment>
+  </data>
+  <data name="Rollout_SourceTitle" xml:space="preserve">
+    <value>The connection of the designer: it runs first, with the script the designer shows. Unless it runs through, no other connection starts.</value>
+  </data>
+  <data name="Rollout_ConfirmSourceFirst" xml:space="preserve">
+    <value>{0} runs first: if it fails or is cancelled, no other connection starts.</value>
+    <comment>{0}: connection</comment>
+  </data>
+  <data name="Designer_RunOn" xml:space="preserve">
+    <value>Run on …</value>
+    <comment>button beside Run</comment>
+  </data>
+  <data name="Designer_RunOnTitle" xml:space="preserve">
+    <value>Choose other connections to run the change on as well – this one first, then the others one after the other</value>
+  </data>
+  <data name="Rollout_SourceFailed" xml:space="preserve">
+    <value>{0} did not run through, so no other connection starts. Go on in the designer.</value>
+    <comment>{0}: connection</comment>
+  </data>
+  <data name="Rollout_SourceTable" xml:space="preserve">
+    <value>same table as the source</value>
+  </data>
+  <data name="Rollout_SourceTableTitle" xml:space="preserve">
+    <value>Same database and schema as the connection of the change: it runs there only once, as the source.</value>
+  </data>
+  <data name="Rollout_SourceStale" xml:space="preserve">
+    <value>The designer changed or was closed since – open “Run on …” there again.</value>
+  </data>
+  <data name="Rollout_StillRunning" xml:space="preserve">
+    <value>A change is running on other connections – wait for it to end.</value>
+  </data>
+  <data name="Rollout_SourceTableRan" xml:space="preserve">
+    <value>same table as the source – ran there already</value>
+  </data>
 </root>

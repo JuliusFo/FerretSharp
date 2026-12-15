@@ -68,6 +68,27 @@ public sealed record TableDraft(IReadOnlyList<ColumnDraft> Columns)
         ArgumentNullException.ThrowIfNull(table);
         return new(table.Columns.Select(c => new ColumnDraft(c.Name, c)).ToList());
     }
+
+    /// <summary>
+    /// The same draft, item by item (the record compares its lists by reference): whether the rest of a draft was edited
+    /// after a run that stopped halfway (WP-118).
+    /// </summary>
+    public bool SameAs(TableDraft other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Columns.SequenceEqual(other.Columns)
+               && DroppedConstraints.SequenceEqual(other.DroppedConstraints, StringComparer.Ordinal)
+               && AddedConstraints.Count == other.AddedConstraints.Count
+               && AddedConstraints.Zip(other.AddedConstraints).All(p => Same(p.First, p.Second))
+               && ChangedConstraints.SequenceEqual(other.ChangedConstraints)
+               && IndexTablespace == other.IndexTablespace;
+    }
+
+    private static bool Same(ConstraintDraft a, ConstraintDraft b) =>
+        a with { Columns = [], ReferencedColumns = null } == b with { Columns = [], ReferencedColumns = null }
+        && a.Columns.SequenceEqual(b.Columns, StringComparer.Ordinal)
+        && (a.ReferencedColumns ?? []).SequenceEqual(b.ReferencedColumns ?? [], StringComparer.Ordinal)
+        && (a.ReferencedColumns is null) == (b.ReferencedColumns is null);
 }
 
 /// <summary>A table the designer creates (WP-23, stage 3).</summary>

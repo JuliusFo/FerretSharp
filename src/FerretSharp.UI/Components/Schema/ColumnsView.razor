@@ -385,7 +385,10 @@
             return;
         }
 
-        Rollout.Open(offer.Change, profile, offer.SourceSchema);
+        if (!Rollout.Open(offer.Change, profile, offer.SourceSchema, Tab))
+        {
+            Shell.Notify(SchemaViewText.Rollout_StillRunning); // from a tab in a window of its own: the dialog is busy (review WP-118)
+        }
     }
 
     private async Task OnDesignRanAsync()

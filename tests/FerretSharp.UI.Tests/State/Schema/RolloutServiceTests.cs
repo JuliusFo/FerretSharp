@@ -3,6 +3,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -29,7 +30,8 @@ public sealed class RolloutServiceTests : IAsyncDisposable
 
     private async Task<ConnectionProfile> SaveAsync(string name, string? group)
     {
-        var profile = TestApp.Profile(name) with { Group = group };
+        // A database of its own: one with the source's address and schema is the source's table (review WP-118).
+        var profile = TestApp.Profile(name) with { Group = group, Address = new HostPortAddress($"{name.Replace(' ', '-')}.example.com", 1521, "ORCLPDB", null) };
         await _app.Connections.SaveAsync(profile, null, Ct);
         return profile;
     }
@@ -49,12 +51,12 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         Assert.Equal([test.Id], targets.Where(t => t.Chosen).Select(t => t.Profile.Id));
 
         // A changing change comes with the release: nothing is ticked by itself.
-        _app.Rollout.Close();
+        await _app.Rollout.CloseAsync(_app.Lifecycle);
         _app.Rollout.Open(AddFax(mandatory: true), source, "APP_USER");
         Assert.DoesNotContain(_app.Rollout.Current!.Targets, t => t.Chosen);
 
         // What went last from the group is ticked instead of the group.
-        _app.Rollout.Close();
+        await _app.Rollout.CloseAsync(_app.Lifecycle);
         await _app.Groups.SetRolloutTargetsAsync("Kunde", [other.Id]);
         _app.Rollout.Open(AddFax(), source, "APP_USER");
         Assert.Equal([other.Id], _app.Rollout.Current!.Targets.Where(t => t.Chosen).Select(t => t.Profile.Id));
@@ -90,7 +92,7 @@ public sealed class RolloutServiceTests : IAsyncDisposable
 
         var change = AddFax();
         _app.Rollout.Open(change, source, "APP_USER");
-        _app.Rollout.Close(); // closed without a run: the offer in the tab stays (review WP-105)
+        await _app.Rollout.CloseAsync(_app.Lifecycle); // closed without a run: the offer in the tab stays (review WP-105)
         Assert.False(_app.Rollout.HasRun(change));
         _app.Rollout.Open(change, source, "APP_USER");
         await _app.Rollout.CheckAllAsync(_app.Shell);
@@ -337,6 +339,270 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         _app.Secrets.SetPassword(gone.Id, "pw");
         Assert.False(await _app.Lifecycle.ConnectInBackgroundAsync(gone));
         Assert.Null(_app.Hub.Find(gone.Id));
+    }
+
+    // --- WP-118: before the first run, and what the dialog unlocked ---------------------------------------------------------
+
+    /// <summary>The designer's own statement – unlike what the planner writes for a target, to tell them apart.</summary>
+    private static readonly DdlStep SourceStep = new("KUNDEN", DdlStepKind.AddColumn, """COMMENT ON TABLE "APP_USER"."KUNDEN" IS 'source'""");
+
+    /// <summary>What the designer is told about the source's run.</summary>
+    private sealed class SourceCalls
+    {
+        public List<DdlRunResult> Ended { get; } = [];
+
+        public List<DdlRunResult> After { get; } = [];
+
+        /// <summary>The designer throws after the run (gone meanwhile).</summary>
+        public bool Throw { get; init; }
+    }
+
+    private static RolloutSource Source(Guid workspaceId, SourceCalls calls, Func<bool>? valid = null) => new(workspaceId, [SourceStep], [], ["code uses FAX"],
+        calls.Ended.Add, result =>
+        {
+            calls.After.Add(result);
+            return calls.Throw ? throw new InvalidOperationException("designer gone") : Task.CompletedTask;
+        }, valid);
+
+    [Fact]
+    public async Task Before_its_first_run_the_source_is_ticked_for_good_and_runs_first_in_its_own_workspace()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var test = await SaveAsync("Test", "Kunde");
+        var werk = await SaveAsync("Werk", "Werk 2");
+        var sourceScope = await _app.OpenAsync(source);
+        await _app.OpenAsync(test);
+        await _app.OpenAsync(werk);
+        var calls = new SourceCalls();
+        var change = AddFax();
+
+        _app.Rollout.Open(change, source, "APP_USER", upfront: Source(sourceScope.Workspaces.Active!.Id, calls));
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        var session = _app.Rollout.Current!;
+        var first = session.Upfront!;
+        first.Choose(false);
+        Assert.True(first.Chosen); // ticked for good
+        Assert.DoesNotContain(first, session.Targets);
+        Assert.Equal([SourceStep], first.Check!.Steps); // the designer's plan, never checked here
+        Assert.Equal([source.Id, test.Id], _app.Rollout.Runnable(_app.Shell, _app.Lifecycle).Select(t => t.Profile.Id));
+
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        Assert.Equal([source.Id, test.Id], session.Confirmed!.Select(c => c.Target.Profile.Id)); // the confirmation lists the source too
+        var ran = await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+
+        Assert.Equal([source.Id, test.Id], ran.Select(t => t.Profile.Id));
+        Assert.Equal(2, _app.RanDdl.Count);
+        Assert.Equal(SourceStep.Sql, _app.RanDdl[0]);
+        Assert.True(Assert.Single(calls.Ended).Succeeded); // before the schema reload, as the designer's own run
+        Assert.Same(calls.Ended[0], Assert.Single(calls.After));
+        Assert.Equal([test.Id], _app.Groups.RolloutTargetsOf("Kunde")); // the source is not remembered
+        Assert.True(_app.Rollout.HasRun(change));
+        // Ran: not again – the dialog offered "Run on 1 connection" with the source's DDL once more (E2E WP-118).
+        Assert.Equal(RolloutBlock.NothingToRun, _app.Rollout.BlockOf(_app.Shell, _app.Lifecycle, first));
+
+        // One more run from the open dialog, on another group's connection: remembered as after the bar (review WP-118).
+        session.Targets.Single(t => t.Profile.Id == test.Id).Choose(false);
+        session.Targets.Single(t => t.Profile.Id == werk.Id).Choose(true);
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        Assert.Equal([werk.Id], (await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle)).Select(t => t.Profile.Id));
+        Assert.Equal([werk.Id], _app.Groups.RolloutTargetsOf("Kunde"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_source_that_fails_or_is_cancelled_starts_no_target(bool cancel)
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var test = await SaveAsync("Test", "Kunde");
+        var sourceScope = await _app.OpenAsync(source);
+        await _app.OpenAsync(test);
+        var calls = new SourceCalls();
+        var change = AddFax();
+        _app.Rollout.Open(change, source, "APP_USER", upfront: Source(sourceScope.Workspaces.Active!.Id, calls));
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        _app.FailDdl = sql =>
+        {
+            if (sql != SourceStep.Sql)
+            {
+                return null;
+            }
+
+            if (cancel)
+            {
+                _app.Rollout.Cancel();
+                return new OperationCanceledException();
+            }
+
+            return new DatabaseException("ORA-01430: column being added already exists in table", "ORA-01430");
+        };
+
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        var ran = await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+
+        Assert.Equal([source.Id], ran.Select(t => t.Profile.Id));
+        Assert.Empty(_app.RanDdl);
+        Assert.False(Assert.Single(calls.After).Succeeded); // the designer stays with its draft
+        Assert.Null(_app.Rollout.Current!.Targets[0].Result);
+        Assert.False(_app.Rollout.HasRun(change));
+        Assert.Empty(_app.Rollout.Runnable(_app.Shell, _app.Lifecycle)); // the target waits for the source, which goes on in the designer
+        Assert.Null(_app.Groups.RolloutTargetsOf("Kunde")); // remembered only after the source ran through (review WP-118)
+    }
+
+    [Fact]
+    public async Task A_conflict_on_a_target_does_not_hold_the_source_and_a_run_on_the_source_alone_leaves_the_offer()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var test = await SaveAsync("Test", "Kunde");
+        var sourceScope = await _app.OpenAsync(source);
+        await _app.OpenAsync(test);
+        var change = AddFax();
+        _app.Rollout.Open(change, source, "APP_USER", upfront: Source(sourceScope.Workspaces.Active!.Id, new SourceCalls()));
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        var target = _app.Rollout.Current!.Targets[0];
+        target.Check = target.Check! with { State = RolloutState.Conflict, Conflicts = ["FAX fehlt dort."] };
+
+        Assert.Equal([source.Id], _app.Rollout.Runnable(_app.Shell, _app.Lifecycle).Select(t => t.Profile.Id));
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        Assert.Single(await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle));
+
+        Assert.Equal([SourceStep.Sql], _app.RanDdl);
+        Assert.False(_app.Rollout.HasRun(change)); // ran on no other connection: the offer in the tab stays
+    }
+
+    /// <param name="stale">
+    /// The designer changed its plan or closed since (a tab in a window of its own, review WP-118) – else the source is a
+    /// locked Prod.
+    /// </param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_source_that_cannot_run_lets_nothing_run(bool stale)
+    {
+        var source = TestApp.Profile("Prod", stale ? ConnectionKind.Dev : ConnectionKind.Prod) with { Group = "Kunde" };
+        await _app.Connections.SaveAsync(source, null, Ct);
+        var test = await SaveAsync("Test", "Kunde");
+        var sourceScope = await _app.OpenAsync(source);
+        await _app.OpenAsync(test);
+        var valid = true;
+        _app.Rollout.Open(AddFax(), source, "APP_USER", upfront: Source(sourceScope.Workspaces.Active!.Id, new SourceCalls(), () => valid));
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        if (stale)
+        {
+            _app.Rollout.Confirm(_app.Shell, _app.Lifecycle); // confirmed – and then the draft changed in the other window
+            valid = false;
+        }
+
+        Assert.Equal(stale ? RolloutBlock.Stale : RolloutBlock.Locked, _app.Rollout.BlockOf(_app.Shell, _app.Lifecycle, _app.Rollout.Current!.Upfront!));
+        Assert.Empty(_app.Rollout.Runnable(_app.Shell, _app.Lifecycle)); // the test would be runnable – the source is the reference
+        await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+        Assert.Empty(_app.RanDdl);
+    }
+
+    [Fact]
+    public async Task Another_connection_to_the_source_s_table_is_never_ticked_checked_or_run()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var twin = source with { Id = Guid.NewGuid(), Name = "Dev (copy)" }; // same database, same schema (review WP-118)
+        await _app.Connections.SaveAsync(twin, null, Ct);
+        var sourceScope = await _app.OpenAsync(source);
+        await _app.OpenAsync(twin);
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER", upfront: Source(sourceScope.Workspaces.Active!.Id, new SourceCalls()));
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        var row = Assert.Single(_app.Rollout.Current!.Targets);
+        Assert.True(row.SourceTable);
+        Assert.False(row.Chosen);
+        Assert.Null(row.Check); // planned before the source ran, it would run the change there a second time
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+        Assert.Equal([SourceStep.Sql], _app.RanDdl);
+
+        // After the run (the bar) too: the details cached there before the run would plan it again (review WP-118).
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        Assert.True(Assert.Single(_app.Rollout.Current!.Targets).SourceTable);
+    }
+
+    [Fact]
+    public async Task A_designer_that_throws_after_the_source_ran_stops_neither_the_targets_nor_the_relocking()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var prod = TestApp.Profile("Prod", ConnectionKind.Prod) with { Group = "Kunde", Address = new HostPortAddress("prod.example.com", 1521, "ORCLPDB", null) };
+        await _app.Connections.SaveAsync(prod, null, Ct);
+        var sourceScope = await _app.OpenAsync(source);
+        var prodScope = await _app.OpenAsync(prod);
+        var prodWorkspace = prodScope.Workspaces.Active!.Id;
+        _app.Rollout.Open(AddFax(), source, "APP_USER", upfront: Source(sourceScope.Workspaces.Active!.Id, new SourceCalls { Throw = true }));
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        _app.Rollout.RequestUnlock(_app.Lifecycle, prodWorkspace);
+        await _app.Lifecycle.UnlockAsync(prodWorkspace);
+        _app.Shell.CloseUnlock();
+        _app.Rollout.Current!.Targets[0].Choose(true);
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+
+        Assert.Equal(2, (await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle)).Count);
+        Assert.False(prodScope.Workspaces.IsWritable(prodWorkspace)); // Prod unlocked here stayed unlocked (review WP-118)
+    }
+
+    [Fact]
+    public async Task What_the_dialog_unlocked_is_locked_again_after_the_run_and_on_closing_what_was_unlocked_before_stays()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var prod = TestApp.Profile("Prod", ConnectionKind.Prod) with { Group = "Kunde" };
+        var other = TestApp.Profile("Prod 2", ConnectionKind.Prod) with { Group = "Kunde" };
+        await _app.Connections.SaveAsync(prod, null, Ct);
+        await _app.Connections.SaveAsync(other, null, Ct);
+        await _app.OpenAsync(source);
+        var prodScope = await _app.OpenAsync(prod);
+        var otherScope = await _app.OpenAsync(other);
+        var prodWorkspace = prodScope.Workspaces.Active!.Id;
+        var otherWorkspace = otherScope.Workspaces.Active!.Id;
+        await _app.Lifecycle.UnlockAsync(otherWorkspace); // unlocked before the dialog
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        _app.Rollout.RequestUnlock(_app.Lifecycle, prodWorkspace);
+        Assert.Equal(prodWorkspace, _app.Shell.PendingUnlock); // the shell's question, for the workspace shown
+        await _app.Lifecycle.UnlockAsync(prodWorkspace); // the user confirms it
+        _app.Rollout.RequestUnlock(_app.Lifecycle, otherWorkspace); // unlocked already: not the dialog's
+        _app.Shell.CloseUnlock();
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        Assert.Equal(2, (await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle)).Count);
+
+        Assert.False(prodScope.Workspaces.IsWritable(prodWorkspace));
+        Assert.True(otherScope.Workspaces.IsWritable(otherWorkspace));
+
+        // Unlocked and closed without a run: locked again too – also when the dialog was opened anew meanwhile (from a tab
+        // in a window of its own, review WP-118).
+        _app.Rollout.RequestUnlock(_app.Lifecycle, prodWorkspace);
+        await _app.Lifecycle.UnlockAsync(prodWorkspace);
+        Assert.True(_app.Rollout.Open(AddFax(), source, "APP_USER"));
+        await _app.Rollout.CloseAsync(_app.Lifecycle);
+        Assert.False(prodScope.Workspaces.IsWritable(prodWorkspace));
+        Assert.True(otherScope.Workspaces.IsWritable(otherWorkspace));
+    }
+
+    [Fact]
+    public async Task After_the_run_the_tab_it_was_opened_from_is_shown_again()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var test = await SaveAsync("Test", "Kunde");
+        var sourceScope = await _app.OpenAsync(source);
+        var workspace = _app.Shell.FindWorkspace(sourceScope.Workspaces.Active!.Id)!;
+        // A time travel of the table before it: not the tab to go back to (review WP-118).
+        workspace.Add(new TableTab(workspace.WorkspaceId, TestApp.Kunden) { TimeTravel = new TimeTravelState(42, DateTimeOffset.Now, "DB") });
+        var tab = _app.Shell.OpenTableIn(sourceScope.Workspaces.Active!.Id, TestApp.Kunden, TabMode.Structure)!;
+        var testScope = await _app.OpenAsync(test);
+        Assert.Same(testScope, _app.Window.Current); // the user went to the target (say, to unlock it)
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER", tab);
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+        _app.Pump(); // the shell follows the window to the workspace shown
+
+        Assert.Same(sourceScope, _app.Window.Current);
+        Assert.Same(tab, _app.Shell.ActiveTab);
     }
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
