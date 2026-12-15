@@ -9,7 +9,33 @@ using FerretSharp.UI.Resources;
 namespace FerretSharp.UI.State;
 
 /// <summary>The edit mode of a table tab: its draft, and how the last run failed (shown again after the tab was rebuilt).</summary>
-public sealed record DesignerSession(TableDesignerDraft Draft, DdlRunResult? Failure = null);
+public sealed record DesignerSession(TableDesignerDraft Draft, DdlRunResult? Failure = null)
+{
+    /// <summary>
+    /// The change as the first run started it, after that run stopped halfway: what other connections get once the rest
+    /// ran through (WP-118) – the draft holds only the rest. Null when nothing ran yet.
+    /// </summary>
+    public FirstRun? First { get; init; }
+}
+
+/// <summary>
+/// The change of a first run that stopped halfway (<see cref="DesignerSession.First"/>), and the rest of the draft as the
+/// designer laid it over the table afterwards: it stands for the first change only while the rest is not edited – an edited
+/// rest is neither (WP-118).
+/// </summary>
+/// <param name="Rest">The rest right after it was laid over the table; null until then.</param>
+public sealed record FirstRun(RolloutOffer Offer, TableDraft? Rest = null)
+{
+    /// <summary>The rest as laid over the table – taken once: a later rebase (the tab rebuilt) may follow an edit.</summary>
+    public FirstRun Laid(TableDraft rest) => Rest is null ? this with { Rest = rest } : this;
+
+    /// <summary>The first run's change while <paramref name="now"/> is the rest as it was laid; null for an edited rest, or before it was laid.</summary>
+    public RolloutOffer? OfferFor(TableDraft now)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        return Rest is { } rest && now.SameAs(rest) ? Offer : null;
+    }
+}
 
 /// <summary>
 /// The edit mode of the "Columns" view (WP-23, stage 2): the table's columns and constraints as editable rows, and the

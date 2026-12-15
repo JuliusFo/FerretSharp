@@ -1,5 +1,6 @@
 using FerretSharp.Core.Audit;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
@@ -15,6 +16,15 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
     public ConnectionProfile Profile { get; } = profile;
 
     /// <summary>
+    /// The connection the designer runs the change on, going along before its first run (WP-118): ticked for good, planned
+    /// by the designer (never checked here), run first – the others start only once it ran through.
+    /// </summary>
+    public bool IsSource { get; init; }
+
+    /// <summary>The workspace it runs in (the source's: the designer's tab); null for the active workspace there.</summary>
+    public Guid? Workspace { get; init; }
+
+    /// <summary>
     /// The change went there last time from this group, or – chosen never yet – it is in the group of the connection the change
     /// ran on (decision of the user: remembered per group, a project may spread over two groups).
     /// </summary>
@@ -25,7 +35,7 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
     /// run (a changing one comes with the release, decision of the user 2026-12-06). Not checked yet, the change itself decides.
     /// Nothing to run there (done, a conflict): never ticked – also not after a run made it so (E2E).
     /// </summary>
-    public bool Chosen => Check is null or { CanRun: true }
+    public bool Chosen => IsSource || Check is null or { CanRun: true }
                           && (_chosen ?? (Suggested && (Check is null ? changeReach == ChangeReach.Extending : Check.Reach == ChangeReach.Extending)));
 
     /// <summary>The user ticked or unticked it; the suggestion no longer decides.</summary>
@@ -70,10 +80,39 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
 /// </summary>
 public sealed record RolloutOffer(TableChange Change, string SourceSchema);
 
+/// <summary>
+/// The designer's own run when the change goes to other connections before its first run (WP-118): the plan it shows, run
+/// in its tab's workspace, and what it does before the schema is reloaded and after the run – as with its own "Run".
+/// </summary>
+/// <param name="Warnings">The designer's warnings, shown in the row.</param>
+/// <param name="Notes">What its confirmation repeats (code using a dropped column, WP-40).</param>
+/// <param name="Ended">How the run ended, told before the schema is reloaded (<c>DdlDraftPanel.Ended</c>).</param>
+/// <param name="After">After the run, succeeded or not (<c>DdlDraftPanel.OnRan</c>/<c>OnFailed</c>).</param>
+public sealed record RolloutSource(Guid WorkspaceId, IReadOnlyList<DdlStep> Steps, IReadOnlyList<string> Warnings, IReadOnlyList<string> Notes,
+    Action<DdlRunResult>? Ended, Func<DdlRunResult, Task>? After);
+
 /// <summary>One designer change on its way to other connections: the dialog's state.</summary>
 /// <param name="SourceSchema">The schema the connection of the change shows (<see cref="RolloutPlanner.TargetOf"/>).</param>
 public sealed class RolloutSession(TableChange change, ConnectionProfile source, string sourceSchema, IReadOnlyList<RolloutTarget> targets)
 {
+    /// <summary>The source going along before its first run (WP-118); null when the change ran there already.</summary>
+    public RolloutTarget? Upfront { get; init; }
+
+    /// <summary>What the source does around its run (<see cref="Upfront"/>).</summary>
+    public RolloutSource? SourceRun { get; init; }
+
+    /// <summary>The tab the dialog was opened from: after a run it is shown again (WP-118, decision of the user).</summary>
+    public WorkspaceTab? Origin { get; init; }
+
+    /// <summary>The source first, if it goes along, then the other connections.</summary>
+    public IEnumerable<RolloutTarget> All => Upfront is { } source ? Targets.Prepend(source) : Targets;
+
+    /// <summary>
+    /// The workspaces "Unlock …" of the dialog asked for: what is unlocked of them after a run, or when the dialog closes, is
+    /// locked again – one unlocked before stays so (WP-118, decision of the user).
+    /// </summary>
+    internal HashSet<Guid> Unlocking { get; } = [];
+
     public TableChange Change { get; } = change;
 
     public ConnectionProfile Source { get; } = source;
@@ -119,7 +158,12 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     /// Opens the dialog for <paramref name="change"/>, which ran on <paramref name="source"/> (showing <paramref name="sourceSchema"/>).
     /// The other connections come in the order of the groups, the change's own group first.
     /// </summary>
-    public void Open(TableChange change, ConnectionProfile source, string sourceSchema)
+    /// <param name="origin">The tab it is opened from, shown again after a run.</param>
+    /// <param name="upfront">
+    /// The designer's own run, when the change goes along before its first run (WP-118): the source then is the first row,
+    /// ticked for good, and runs first.
+    /// </param>
+    public void Open(TableChange change, ConnectionProfile source, string sourceSchema, WorkspaceTab? origin = null, RolloutSource? upfront = null)
     {
         ArgumentNullException.ThrowIfNull(change);
         ArgumentNullException.ThrowIfNull(source);
@@ -139,14 +183,26 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         var targets = own.Concat(rest)
             .Select(p => new RolloutTarget(p, remembered?.Contains(p.Id) ?? ConnectionSearch.SameGroup(p.Group, source.Group), reach))
             .ToList();
-        Current = new RolloutSession(change, source, sourceSchema, targets);
+        var first = upfront is null
+            ? null
+            : new RolloutTarget(source, suggested: true, reach)
+            {
+                IsSource = true,
+                Workspace = upfront.WorkspaceId,
+                Check = new RolloutCheck(RolloutState.ToDo, upfront.Steps, [], upfront.Warnings, [], [], reach),
+            };
+        Current = new RolloutSession(change, source, sourceSchema, targets) { Upfront = first, SourceRun = upfront, Origin = origin };
         Changed?.Invoke();
     }
 
-    /// <summary>Closes the dialog; not while it runs. Checks still going on are dropped.</summary>
-    public void Close()
+    /// <summary>
+    /// Closes the dialog; not while it runs. Checks still going on are dropped; what its "Unlock …" unlocked is locked
+    /// again (WP-118).
+    /// </summary>
+    public async Task CloseAsync(WorkspaceLifecycle lifecycle)
     {
-        if (Current is not { Running: false })
+        ArgumentNullException.ThrowIfNull(lifecycle);
+        if (Current is not { Running: false } session)
         {
             return;
         }
@@ -154,6 +210,57 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         _session.Cancel();
         Current = null;
         Changed?.Invoke();
+        await LockAgainAsync(session, lifecycle);
+    }
+
+    /// <summary>
+    /// "Unlock …" of a row: the shell's question for the workspace there (<see cref="WorkspaceLifecycle.RequestUnlock"/>),
+    /// remembered to be locked again after the run (WP-118).
+    /// </summary>
+    public void RequestUnlock(WorkspaceLifecycle lifecycle, Guid workspaceId)
+    {
+        ArgumentNullException.ThrowIfNull(lifecycle);
+        if (Current is { Running: false } session && hub.OwnerOf(workspaceId) is { } scope && !scope.Workspaces.IsWritable(workspaceId))
+        {
+            session.Unlocking.Add(workspaceId);
+        }
+
+        lifecycle.RequestUnlock(workspaceId);
+    }
+
+    /// <summary>Locks again what the dialog unlocked and is unlocked still (<see cref="RolloutSession.Unlocking"/>).</summary>
+    private async Task LockAgainAsync(RolloutSession session, WorkspaceLifecycle lifecycle)
+    {
+        var unlocked = session.Unlocking.ToList();
+        session.Unlocking.Clear();
+        foreach (var id in unlocked)
+        {
+            if (hub.OwnerOf(id) is { } scope && scope.Workspaces.IsUnlocked(id))
+            {
+                await lifecycle.LockAsync(id);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Back to the tab the dialog was opened from (WP-118, decision of the user): the source table's tab in its workspace –
+    /// a new table's once it exists –, else that tab itself; in the window of the source connection.
+    /// </summary>
+    private void ShowOrigin(RolloutSession session)
+    {
+        if (session.Origin is not { } origin || hub.OwnerOf(origin.WorkspaceId) is not { } scope
+            || hub.WindowOf(scope) is not { Controller.State: { } shell } window || shell.FindWorkspace(origin.WorkspaceId) is not { } workspace)
+        {
+            return;
+        }
+
+        var tab = workspace.Tabs.OfType<TableTab>().FirstOrDefault(t => t.Table.Ref == session.Change.Table)
+                  ?? (workspace.Tabs.Contains(origin) ? origin : null);
+        window.ShowWorkspace(scope, origin.WorkspaceId);
+        if (tab is not null)
+        {
+            shell.ActivateTab(tab, showExplorer: true);
+        }
     }
 
     /// <summary>The scope of a target that can be read and run on: connected, not lost, its schema loaded.</summary>
@@ -196,7 +303,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(target);
-        if (Current is not { } session || Ready(target) is not { Active.Schema: { } schema } scope || target.Checking)
+        if (Current is not { } session || target.IsSource || Ready(target) is not { Active.Schema: { } schema } scope || target.Checking)
         {
             return;
         }
@@ -332,6 +439,11 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             return RolloutBlock.NotConnected;
         }
 
+        if (target is { IsSource: true, Result: not null })
+        {
+            return RolloutBlock.NothingToRun; // it ran: again it would repeat what ran there (E2E WP-118) – the designer goes on
+        }
+
         if (target.Checking)
         {
             return RolloutBlock.Checking; // its plan is about to change: neither confirmed nor run with the old one (review WP-105)
@@ -342,9 +454,9 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             return RolloutBlock.NothingToRun;
         }
 
-        if (shell.ActiveWorkspaceOf(scope.Id) is not { } workspace)
+        if (WorkspaceOf(shell, target, scope) is not { } workspace)
         {
-            return RolloutBlock.NotConnected; // its workspaces are not there yet, a moment after connecting
+            return RolloutBlock.NotConnected; // its workspaces are not there yet, a moment after connecting – or the source's closed
         }
 
         if (!scope.Workspaces.IsWritable(workspace.WorkspaceId))
@@ -355,9 +467,30 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         return lifecycle.OpenTransactionOf(workspace.WorkspaceId) is not null && !target.RollBack ? RolloutBlock.OpenTransaction : null;
     }
 
-    /// <summary>The ticked targets that can run now, in the order of the list.</summary>
-    public IReadOnlyList<RolloutTarget> Runnable(ShellState shell, WorkspaceLifecycle lifecycle) =>
-        Current?.Targets.Where(t => t.Chosen && BlockOf(shell, lifecycle, t) is null).ToList() ?? [];
+    /// <summary>The workspace the target runs in: the source's own (the designer's tab), else the active one there.</summary>
+    public static WorkspaceTabs? WorkspaceOf(ShellState shell, RolloutTarget target, ConnectionScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(shell);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(scope);
+        return target.Workspace is { } id ? shell.FindWorkspace(id) : shell.ActiveWorkspaceOf(scope.Id);
+    }
+
+    /// <summary>
+    /// The ticked targets that can run now, in the order of the list, the source first – none while the source going along
+    /// cannot run or after it failed: it is the reference (WP-118, decision of the user). Once it ran through, the others
+    /// may still go, as after the designer's own run.
+    /// </summary>
+    public IReadOnlyList<RolloutTarget> Runnable(ShellState shell, WorkspaceLifecycle lifecycle)
+    {
+        if (Current is not { } session
+            || (session.Upfront is { } source && source.Result is not { Succeeded: true } && BlockOf(shell, lifecycle, source) is not null))
+        {
+            return [];
+        }
+
+        return [.. session.All.Where(t => t.Chosen && BlockOf(shell, lifecycle, t) is null)];
+    }
 
     /// <summary>Opens the confirmation: what can run now, with its plan, is what the run may do (<see cref="RolloutSession.Confirmed"/>).</summary>
     public void Confirm(ShellState shell, WorkspaceLifecycle lifecycle)
@@ -397,7 +530,9 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     /// schema path, after rolling back its open write transaction where its row said so. A failure stops only that target's
     /// statements; cancelling stops the statement running and starts no further target. Each target is checked again after
     /// its run. Only what the confirmation listed runs, with the plan it showed (<see cref="Confirm"/>). The choice is
-    /// remembered for the group (<see cref="ToRemember"/>).
+    /// remembered for the group (<see cref="ToRemember"/>). A source going along (WP-118) runs first, in its own workspace,
+    /// with the designer's callbacks; unless it ran through, no other target starts. Afterwards what the dialog unlocked is
+    /// locked again, and the tab it was opened from is shown (decisions of the user).
     /// </summary>
     /// <returns>The targets that ran, each with its <see cref="RolloutTarget.Result"/>.</returns>
     public async Task<IReadOnlyList<RolloutTarget>> RunAsync(ShellState shell, WorkspaceLifecycle lifecycle)
@@ -425,9 +560,15 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
 
             foreach (var (target, plan) in runnable)
             {
+                // The source is the reference: failed, cancelled or not run, no other target starts (WP-118).
+                if (session.Upfront is { } source && !target.IsSource && source.Result is not { Succeeded: true })
+                {
+                    break;
+                }
+
                 // The plan the confirmation showed, checked before each target: another one may have been checked meanwhile.
                 if (run.IsCancellationRequested || !ReferenceEquals(target.Check, plan) || Ready(target) is not { } scope
-                    || shell.ActiveWorkspaceOf(scope.Id) is not { } workspace || BlockOf(shell, lifecycle, target) is not null)
+                    || WorkspaceOf(shell, target, scope) is not { } workspace || BlockOf(shell, lifecycle, target) is not null)
                 {
                     continue;
                 }
@@ -441,11 +582,18 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
                 {
                     (target.Running, target.Started, target.RollingBack) = (statement, DateTimeOffset.Now, false);
                     Changed?.Invoke();
-                }, null, run.Token);
+                }, target.IsSource ? session.SourceRun?.Ended : null, run.Token);
                 (target.Running, target.RollBack, target.RollingBack) = (null, false, false);
                 ran.Add(target);
                 Changed?.Invoke();
-                await CheckAsync(shell, target);
+                if (!target.IsSource)
+                {
+                    await CheckAsync(shell, target);
+                }
+                else if (session.SourceRun?.After is { } after)
+                {
+                    await after(target.Result!); // the designer closes, or stays with the rest of its draft
+                }
             }
         }
         finally
@@ -457,7 +605,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
 
             // Taken only once a statement ran somewhere – not after a rollback that failed, a refusal or a cancel before
             // the first one (review WP-105).
-            if (ran.Any(t => t.Result is { Ran.Count: > 0 }))
+            if (ran.Any(t => !t.IsSource && t.Result is { Ran.Count: > 0 }))
             {
                 _ran.AddOrUpdate(session.Change, true);
             }
@@ -467,10 +615,15 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             Changed?.Invoke();
         }
 
+        await LockAgainAsync(session, lifecycle);
+        ShowOrigin(session);
         return ran;
     }
 
-    /// <summary>The change ran on at least one other connection (succeeded or not): its offer in the tab is taken.</summary>
+    /// <summary>
+    /// The change ran on at least one other connection (succeeded or not): its offer in the tab is taken. A source going
+    /// along does not count (WP-118): run there alone, the offer stays.
+    /// </summary>
     public bool HasRun(TableChange change) => _ran.TryGetValue(change, out _);
 
     /// <summary>Cancels the statement running; no further target starts.</summary>
