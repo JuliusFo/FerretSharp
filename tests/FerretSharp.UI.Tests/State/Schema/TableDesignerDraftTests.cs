@@ -119,6 +119,40 @@ public sealed class TableDesignerDraftTests
         ], plan.Statements);
     }
 
+    /// <summary>A name typed without quotes is upper case in Oracle, as in SQL; in quotes it stays as typed (feedback of a colleague).</summary>
+    [Theory]
+    [InlineData("neue_spalte", "NEUE_SPALTE", false)]
+    [InlineData(" Fax ", "FAX", false)]
+    [InlineData("\"neue_spalte\"", "neue_spalte", true)]
+    public void A_new_column_s_name_is_read_as_oracle_reads_it(string typed, string name, bool warned)
+    {
+        var designer = new TableDesignerDraft(Kunde, []);
+        designer.AddColumn().Name = typed;
+
+        var plan = TableDesign.Plan(DesignContext.Of(Kunde), designer.ToDraft().Draft, DataFacts.None);
+
+        Assert.Equal([$"""ALTER TABLE "SHOP"."KUNDE" ADD ("{name}" VARCHAR2(50 CHAR))"""], plan.Statements);
+        Assert.Equal(warned, plan.Warnings.Any(w => w.Contains(name, StringComparison.Ordinal)));
+        Assert.Contains(name, designer.ColumnNames);
+    }
+
+    /// <summary>An existing lower-case column and constraint show in quotes, so that untouched they are no rename.</summary>
+    [Fact]
+    public void An_existing_lower_case_name_shows_in_quotes_and_stays()
+    {
+        var table = Kunde with { Columns = [.. Kunde.Columns, Col("neue_spalte", "NUMBER")] };
+        var check = CkBetrag with { Name = "ck_klein" };
+        var designer = new TableDesignerDraft(table, [check]);
+
+        Assert.Equal(("\"neue_spalte\"", "\"ck_klein\""), (designer.Columns[^1].Name, designer.Existing[0].Name));
+        Assert.False(designer.HasChanges);
+
+        designer.Columns[^1].Name = "neue_spalte"; // typed without quotes: a rename to upper case
+        Assert.Equal(
+            ["""ALTER TABLE "SHOP"."KUNDE" RENAME COLUMN "neue_spalte" TO "NEUE_SPALTE" """.TrimEnd()],
+            TableDesign.Plan(DesignContext.Of(table), designer.ToDraft().Draft, DataFacts.None).Statements);
+    }
+
     [Fact]
     public void Numbers_that_are_none_are_a_problem_and_the_column_stays()
     {

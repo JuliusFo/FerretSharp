@@ -18,7 +18,7 @@ public sealed class ExistingConstraint
     {
         ArgumentNullException.ThrowIfNull(before);
         Before = before;
-        Name = before.Name;
+        Name = OracleIdentifier.AsTyped(before.Name); // reads back unchanged: "fk_alt" is no rename to FK_ALT
         Condition = before.Condition?.Trim() ?? "";
         DeleteRule = before.OnDelete ?? "";
     }

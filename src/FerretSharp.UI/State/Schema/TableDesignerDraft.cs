@@ -103,7 +103,7 @@ public sealed class TableDesignerDraft
         WithAudit == true && AuditDesignRules.CanAudit(hasAuditTable, createAllowed);
 
     /// <summary>The names of the columns as drafted (renamed, new), without dropped ones – for constraint columns.</summary>
-    public IReadOnlyList<string> ColumnNames => Columns.Where(c => !c.Dropped && c.Name.Trim().Length > 0).Select(c => c.Name.Trim()).ToList();
+    public IReadOnlyList<string> ColumnNames => Columns.Where(c => !c.Dropped && c.DictionaryName.Length > 0).Select(c => c.DictionaryName).ToList();
 
     /// <summary>A new column at the end (Oracle adds columns there), with the text semantics most columns of the table use.</summary>
     public DesignColumn AddColumn()
@@ -373,7 +373,7 @@ public sealed class TableDesignerDraft
         var added = new List<DesignColumn>();
         foreach (var row in Columns)
         {
-            var target = next.Columns.FirstOrDefault(c => c.Before!.Name == row.Name.Trim() && !row.Dropped)
+            var target = next.Columns.FirstOrDefault(c => c.Before!.Name == row.DictionaryName && !row.Dropped)
                          ?? (row.Before is { } before ? next.Columns.FirstOrDefault(c => c.Before!.Name == before.Name) : null);
             if (target is not null)
             {
@@ -431,7 +431,7 @@ public sealed class TableDesignerDraft
                 }
 
                 // An Oracle-generated name stays the one Oracle gave the new check, unless the user typed one.
-                replacement.Name = row.Before.GeneratedName && !row.IsRenamed ? replacement.Before.Name : OracleIdentifier.Normalize(row.Name);
+                replacement.Name = row.Before.GeneratedName && !row.IsRenamed ? OracleIdentifier.AsTyped(replacement.Before.Name) : row.Name;
                 if (old is not null)
                 {
                     old.CopyFrom(new ExistingConstraint(old.Before));
@@ -440,7 +440,7 @@ public sealed class TableDesignerDraft
             }
             else if (old is null && next.Existing.All(c => c.Before.Name != OracleIdentifier.Normalize(row.Name)))
             {
-                string Drafted(string column) => Columns.FirstOrDefault(c => c.Before?.Name == column)?.Name.Trim() ?? column;
+                string Drafted(string column) => Columns.FirstOrDefault(c => c.Before?.Name == column)?.DictionaryName ?? column;
                 var foreignKey = new DesignConstraint
                 {
                     Type = ConstraintType.ForeignKey,
@@ -471,7 +471,7 @@ public sealed class TableDesignerDraft
             }
 
             // A column whose numbers are none stays as it is, so the rest can still be checked.
-            columns.Add(new ColumnDraft(row.Before?.Name, column ?? row.Before ?? new ColumnInfo(row.Name, row.Type, null, false, null, null, true, false, null, 0), row.Dropped));
+            columns.Add(new ColumnDraft(row.Before?.Name, column ?? row.Before ?? new ColumnInfo(row.DictionaryName, row.Type, null, false, null, null, true, false, null, 0), row.Dropped));
         }
 
         var draft = new TableDraft(columns)

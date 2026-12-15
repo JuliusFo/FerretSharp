@@ -207,8 +207,8 @@ else
     private IReadOnlyList<string> UsageNotes(TableDesignerDraft designer) =>
         Models.Mapping is { } mapping && Usage.State.Result is { } usage && NewTab is null
             ? CodeUsageRows.DropNotes(mapping, usage.Index, Details.Table.Ref, designer.Columns
-                .Where(c => c.Before is not null && (c.Dropped || c.Name.Trim() != c.Before.Name))
-                .Select(c => (c.Before!.Name, c.Dropped ? null : (string?)c.Name.Trim())))
+                .Where(c => c.Before is not null && (c.Dropped || c.DictionaryName != c.Before.Name))
+                .Select(c => (c.Before!.Name, c.Dropped ? null : (string?)c.DictionaryName)))
             : [];
 
     [Parameter, EditorRequired]
@@ -811,7 +811,7 @@ else
             return [];
         }
 
-        return designer.Columns.Where(c => c.IsNew && !c.Dropped && c.Name.Trim().Length > 0)
+        return designer.Columns.Where(c => c.IsNew && !c.Dropped && c.DictionaryName.Length > 0)
             .Select(c => c.ToColumn().Column).OfType<ColumnInfo>()
             .Select(c => PropertyCode.Suggest(mapping.Model, c))
             .ToList();
