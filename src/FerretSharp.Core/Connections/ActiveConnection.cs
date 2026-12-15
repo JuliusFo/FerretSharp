@@ -76,6 +76,9 @@ public sealed class ActiveConnection(
     /// </summary>
     public event Action<bool>? ExplorerGivenUp;
 
+    /// <summary>The columns named like a key could not be read (review WP-87): the schema has no inferred relationships.</summary>
+    public event Action<DatabaseException>? KeyNamedColumnsFailed;
+
     /// <summary>While connecting: what is being done right now, since <see cref="StepStartedAt"/>; null otherwise.</summary>
     public string? Step { get; private set; }
 
@@ -206,6 +209,7 @@ public sealed class ActiveConnection(
                 first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock);
             _explorer.GivenUp += byLimit => ExplorerGivenUp?.Invoke(byLimit);
             var schema = new SchemaCache(_explorer.Schema, profile.EffectiveSchema);
+            schema.KeyNamedColumnsFailed += ex => KeyNamedColumnsFailed?.Invoke(ex);
             if (auditTemplates is not null)
             {
                 schema.UseAuditTemplate(() => auditTemplates.For(Profile).Template); // the profile as it is now: edited, it applies at once

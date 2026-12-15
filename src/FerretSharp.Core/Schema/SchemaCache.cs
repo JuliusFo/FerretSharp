@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using FerretSharp.Core.Audit;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Schema;
@@ -134,7 +135,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         var foreignKeys = (await reader.GetForeignKeysAsync(schemas, cancellationToken)).ToList();
         var primaryKeys = await reader.GetPrimaryKeysAsync(schemas, cancellationToken);
         progress?.Report(ConnectionText.Step_ReadingKeyNamedColumns);
-        var keyNamed = await reader.GetKeyNamedColumnsAsync(Owner, cancellationToken);
+        var keyNamed = await KeyNamedColumnsAsync(cancellationToken);
 
         var state = new SchemaState(Owner, DateTimeOffset.Now, tables, plSql, foreignKeys, primaryKeys, keyNamed);
         Apply(state);
@@ -383,6 +384,25 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// sit on a share over the VPN, and lookups run while the grid renders.
     /// </summary>
     public void UseAuditTemplate(Func<AuditTemplate?> template) => _auditTemplate = template;
+
+    /// <summary>
+    /// Raised (on the loading thread) when the columns named like a key could not be read (review WP-87): the schema loads
+    /// without inferred relationships instead of failing – they are an extra. A limit or cancel still ends loading.
+    /// </summary>
+    public event Action<DatabaseException>? KeyNamedColumnsFailed;
+
+    private async Task<IReadOnlyList<KeyNamedColumn>> KeyNamedColumnsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await reader.GetKeyNamedColumnsAsync(Owner, cancellationToken);
+        }
+        catch (DatabaseException ex) when (!ex.IsConnectionLost)
+        {
+            KeyNamedColumnsFailed?.Invoke(ex);
+            return [];
+        }
+    }
 
     /// <summary>
     /// Asks for the audit template again (a table tab loads: an edited template counts from then on, as in the audit line).

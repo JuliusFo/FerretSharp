@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -97,6 +98,33 @@ public class SchemaCacheForeignKeySourceTests
         // A state kept by a version before WP-87 has no such columns: nothing inferred until the schema is read again.
         cache.Fill(cache.State! with { KeyNamedColumns = null });
         Assert.DoesNotContain(cache.ForeignKeys, f => f.IsInferred);
+    }
+
+    /// <summary>
+    /// Review WP-87: the columns named like a key are an extra – a failed read loads the schema without inferred relationships
+    /// and says so; a lost connection still ends loading like any other step.
+    /// </summary>
+    [Theory]
+    [InlineData("ORA-01031", false)]
+    [InlineData("ORA-03113", true)]
+    public async Task A_failed_read_of_the_key_named_columns_loads_without_inferred_relationships_unless_the_connection_is_lost(string code, bool lost)
+    {
+        _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("refused", code));
+        var cache = new SchemaCache(_reader, Owner);
+        var failed = new List<string?>();
+        cache.KeyNamedColumnsFailed += ex => failed.Add(ex.ErrorCode);
+
+        if (lost)
+        {
+            await Assert.ThrowsAsync<DatabaseException>(() => cache.LoadAsync(Ct));
+            Assert.Empty(failed);
+            return;
+        }
+
+        await cache.LoadAsync(Ct);
+
+        Assert.Equal([code], failed);
+        Assert.Equal(["FK_AUFTRAG_KUNDE"], cache.ForeignKeys.Select(f => f.Name));
     }
 
     [Fact]
