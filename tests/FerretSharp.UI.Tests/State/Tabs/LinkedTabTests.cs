@@ -318,6 +318,38 @@ public sealed class LinkedTabTests : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Review WP-87: restored before the model loaded, a link along an inferred relationship takes the model's relationship
+    /// over the same columns once the model relates them – it is no guess any more, also in the file.
+    /// </summary>
+    [Fact]
+    public async Task A_link_along_an_inferred_relationship_takes_the_model_s_once_the_model_relates_the_columns()
+    {
+        var inferred = AuftragKunde with { Name = "KUNDE_ID", Source = FkSource.Convention };
+        var modelFk = AuftragKunde with { Name = "Kunde", Source = FkSource.ClrModel };
+        await using var app = new TestApp { Tables = [TestApp.Kunden, AuftragTable] };
+        app.OtherDetails["AUFTRAG"] = Auftrag;
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var schema = scope.Active.Schema!;
+        schema.SetForeignKeys(FkSource.Convention, [inferred]); // stands in for the inference before the model is loaded
+        var source = app.Shell.OpenTable(TestApp.Kunden)!;
+        app.Shell.OpenLinked(source, AuftragTable, FkNavigation.Incoming(app.KundenDetails, Kunde(1), inferred));
+        var tabs = app.Shell.Tabs;
+        var saved = new Workspace(Guid.NewGuid(), scope.Id, "Gespeichert") { Tabs = [.. tabs.Select(t => t.ToState(tabs))], ActiveTabIndex = 0 };
+        app.Shell.SyncWorkspaces(scope.Id, [saved], saved.Id, schema);
+        var restored = app.Shell.AllWorkspaces.Single(w => w.WorkspaceId == saved.Id).Tabs;
+        var linked = Assert.IsType<TableTab>(restored[1]);
+        Assert.True(linked.Link!.Relation.ForeignKey.IsInferred);
+
+        schema.SetForeignKeys(FkSource.Convention, []);
+        schema.SetForeignKeys(FkSource.ClrModel, [modelFk]);
+        app.Shell.ConfirmLinks(scope.Id, schema);
+
+        Assert.Equal(modelFk, linked.Link!.Relation.ForeignKey);
+        Assert.Equal(FkSource.ClrModel, linked.ToState(restored).Link!.ForeignKey.Source);
+        Assert.Equal(["1"], linked.Link.Filters.Single().Values);
+    }
+
     /// <summary>The shell confirms a waiting link when the model manager reports the model loaded (second review of WP-113).</summary>
     [Fact]
     public async Task A_waiting_link_follows_again_once_the_model_reports_loaded()

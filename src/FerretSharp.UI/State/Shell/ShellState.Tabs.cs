@@ -1427,7 +1427,7 @@ public sealed partial class ShellState
     /// <summary>
     /// The C# model of a connection is loaded (review WP-113): linked tabs restored before its relationships were known follow
     /// along the relationship as the schema has it now, or – the relationship is gone from the model – keep their conditions
-    /// as filter rows.
+    /// as filter rows. One restored along an inferred relationship takes the model's for the same columns, if it has one now.
     /// </summary>
     public void ConfirmLinks(Guid connectionId, SchemaCache schema)
     {
@@ -1435,8 +1435,14 @@ public sealed partial class ShellState
         var tabs = _workspaces.Where(w => w.ConnectionId == connectionId).SelectMany(w => w.TableTabs).ToList();
         var waiting = tabs.Where(t => t.Link is { Confirmed: false }).ToList();
         var panes = tabs.Select(t => t.Detail).OfType<DetailPane>().Where(d => d.Tab?.Link is { Confirmed: false }).ToList();
+        var replaced = ReplaceGuesses(tabs, schema);
         if (waiting.Count == 0 && panes.Count == 0)
         {
+            if (replaced)
+            {
+                NotifyChanged();
+            }
+
             return;
         }
 
@@ -1467,6 +1473,28 @@ public sealed partial class ShellState
         }
 
         NotifyChanged();
+    }
+
+    /// <summary>
+    /// Review WP-87: a link restored before the C# model loaded follows an inferred relationship the model may relate since –
+    /// the guess is gone from the schema then, and the link takes the model's relationship over the same columns (its rows
+    /// stay); otherwise it would keep the guess, marked and saved as one.
+    /// </summary>
+    /// <returns>True if a link changed.</returns>
+    private static bool ReplaceGuesses(IEnumerable<TableTab> tabs, SchemaCache schema)
+    {
+        var replaced = false;
+        foreach (var link in tabs.SelectMany(t => new[] { t.Link, t.Detail?.Tab?.Link }).OfType<TabLink>()
+                     .Where(l => l.Confirmed && l.Relation.ForeignKey.IsInferred).ToList())
+        {
+            if (link.Relation.In(schema.LinksOf, schema.IncomingOf) is { ForeignKey.IsInferred: false } now)
+            {
+                link.Confirm(now);
+                replaced = true;
+            }
+        }
+
+        return replaced;
     }
 
     /// <summary>
