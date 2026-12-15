@@ -36,3 +36,23 @@ Frage des Nutzers nach WP-105 (2026-12-14): Die Ziele schon vor dem ersten Lauf 
   - Nach einer gescheiterten Quelle stand „Noch kann nichts Angehaktes laufen.“, obwohl das Ziel bereit war → eigener Hinweis, dass keine andere Verbindung startet und es im Designer weitergeht (bUnit).
 - Nicht im E2E: der Teil-Lauf mit Rest-Entwurf (zwei Statements, das zweite scheitert) – nur in Unit-Tests.
 - `tools/linux/Test-Linux.ps1` grün. Mit dem Oracle-Container des E2E daneben scheiterten 1–4 Tests aus `DetailPaneViewTests` (bUnit: Dispatcher kam nicht dran, die Docker-VM hat 2 GB); ohne ihn grün, auch auf `main` in der CI.
+
+## Nachtrag: Code-Review (2026-12-15)
+Getrennter Reviewer (Agent), zwei Durchgänge. Entscheidung des Nutzers zum ersten: „Alle, wie vorgeschlagen“ (zu 2 der Vorschlag „gleiche Adresse und gleiches Schema wie die Quelle → eigene Zeile, nie angehakt“, zu 1 die Gültigkeitsprüfung); zum zweiten: „Alle drei, A auch Leiste“.
+
+**Erster Durchgang**
+1. M – Der Rollout-Dialog ist über einem Tab in eigenem Fenster nicht modal: Dort ließ sich der Designer weiter bearbeiten, schließen oder selbst ausführen, die Quelle lief danach mit dem alten Plan, und die alte Instanz schrieb ihren Entwurf zurück. Behoben: `RolloutSource.Valid` (Designer noch da, gleiche Instanz, zeigt dieselben Schritte), sonst `RolloutBlock.Stale` mit Hinweis in der Zeile (Test).
+2. M – Ein zweites Profil auf dieselbe Datenbank und dasselbe Schema bekam den vor dem Lauf geplanten Plan und führte ihn ein zweites Mal aus (ein Namenstausch hätte zurückgetauscht). Behoben: `RolloutTarget.SourceTable` (gleiche `Address`, gleiches `EffectiveSchema`), Zeile „dieselbe Tabelle wie die Quelle“, nie angehakt, geprüft oder gelaufen (Test). Ein TNS-Alias gegen Host/Port wird nicht erkannt.
+3. K – Wiedersperren und Rückkehr fielen bei einer Ausnahme im Lauf aus: jetzt im `finally`, Rückmeldungen an den Designer gefangen und geloggt (Test).
+4. K – Ein neu geöffneter Dialog (aus einem Satelliten) verlor, was der alte freigeschaltet hatte: wird übernommen; bei laufendem Dialog ein Hinweis statt nichts (Test).
+5. K – Rückkehr nahm einen Zeitreise- oder beobachteten Tab derselben Tabelle: erst der Ursprungs-Tab, sonst wie `OpenTableIn` (Test).
+6. K – Die Auswahl wurde vor der Quelle gemerkt, auch wenn sie scheiterte: erst nach ihrem Erfolg (Test).
+7. K – Der Audit-Haken zählte nach einem Teil-Lauf nicht als Bearbeitung des Rests: `FirstRun.Audit` (Test).
+8. K – Die Bestätigung nannte keine anderen schreibenden Workspaces wie die des Designers: je Zeile ergänzt (bUnit).
+9. K – ADR 0061, „Folgen“, widersprach dem Nachtrag: angepasst.
+
+**Zweiter Durchgang** (1, 3–9 gedeckt)
+- A. K – Dieselbe Tabelle auch über die Leiste: Die Prüfung dort kann Details aus dem Cache von vor dem Lauf lesen und die Änderung erneut planen (vorher schon da). Behoben, die Zeile sagt dann „dort schon gelaufen“ (Test).
+- B. K – Ein weiterer Lauf aus dem offenen Dialog nach der Quelle merkte die Auswahl nicht: behoben (Test).
+- C. K – Die Zeile der Quell-Tabelle ließ sich anhaken (Haken ohne Wirkung, ein zweiter Klick strich das Profil aus der gemerkten Auswahl): behoben (bUnit).
+- Bekannt, ohne Änderung: Scheitert das erste Lesen der Audit-Objekte und gelingt erst nach einem Teil-Lauf, verschwindet das Angebot der ersten Änderung (nie ein falsches).

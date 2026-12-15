@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Agents get the answers of FerretSharp's tools with umlauts, quotes and angle brackets as they are instead of escaped (`\u00FC`) – shorter and easier for the model to read. Invisible characters (zero width, bidi overrides) from the database stay escaped, so hidden or reversed text stays marked. (WP-100)
 
 ### Fixed
+- *Other connections …* sets a connection to the same database and schema as the changed one apart (*same table as the source*) instead of running the change there a second time. (WP-118)
 - A SQL editor run that an unexpected error stopped no longer leaves the open table tabs and the schema behind: they are reloaded as after a normal run – the statement that was running counted as if it had written – and the error is shown as before. (WP-100)
 - Redo of a PL/SQL block – reachable only with a click just as the button was redrawn – is refused with the usual notice instead of an error dialog. (WP-100)
 - The Linux test run (`tools/linux/Test-Linux.ps1`) mounts nothing of the host any more: the working tree goes into the container as an archive (`docker cp`). The repository mount made Docker Desktop ask for file sharing on every new worktree. File names outside ASCII stop the run with a message instead of being left out silently; a container left behind by a closed terminal is removed by the next run.
