@@ -189,5 +189,7 @@ Welche Tabelle die Audit-Tabelle welcher ist, sagt die Namensregel der Vorlage d
 - `AUDIT_TRANS CHAR(1)` (I/U/D), `AUDIT_TIME DATE` (`SYSDATE`), `AUDIT_SID NUMBER` (`SYS_CONTEXT('USERENV', 'SESSIONID')`).
 - Basisspalten `nullable`: Gelöschte Basisspalten bleiben in der Audit-Tabelle (Entscheidung des Nutzers) und müssen danach NULL aufnehmen können; neue Spalten in einer gefüllten Audit-Tabelle sind ohnehin nullable (ORA-01758).
 - Ein UPDATE, das keinen vergleichbaren Wert ändert, schreibt keine Zeile (NULL-sicherer Vergleich je Spalte).
+- Der Trigger schreibt jede Basisspalte in eine eigene Zeile, in der Spaltenliste und in VALUES (Hinweis eines Kollegen, 2026-12-15): Der Text im `{each}` beginnt mit dem Zeilenumbruch. Die Einrückung ist fest, weil `{audit_table}` je Tabelle anders lang ist. Vorhandene Trigger behalten ihre Form, bis sie neu geschrieben werden; der Abgleich vergleicht den Trigger nicht als Text.
+- Kommentar von `AUDIT_ID`: „Sequence number of the audit row“ (bis 3.80.0 „Running number …“, Hinweis eines Kollegen: „running“ meint im Englischen eher „in Bewegung“). Nicht „consecutive“: Identity und Sequence haben Lücken (Cache, Rollback). Da Kommentare der Vorlage folgen, zeigt die Audit-Zeile vorhandener Audit-Tabellen danach einmal diese Änderung.
 
 Die Kommentare der Standardvorlage sind englisch und werden nicht übersetzt: Sie landen als `COMMENT ON` in der Datenbank und dürfen nicht von der UI-Sprache dessen abhängen, der die Tabelle anlegt (sonst zeigte das Abgleichen Unterschiede je nach Sprache).
