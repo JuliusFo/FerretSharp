@@ -32,7 +32,7 @@ Der Nutzer pflegt dieselbe Tabelle auf vielen Systemen (DEV, TEST, Abnahme, Prod
 ## Folgen
 
 - Ein neues Element des Designer-Entwurfs braucht eine Regel in `TableRollout` (Übertragen) und in `TableRollout.Reach` (Einstufung) – sonst geht es auf Zielen verloren oder zählt still als erweiternd.
-- Nach einem Lauf, der auf halbem Weg scheiterte, enthält der Entwurf nur noch den Rest: Dann wird nichts angeboten (Backlog).
+- Nach einem Lauf, der auf halbem Weg scheiterte, enthält der Entwurf nur noch den Rest: Dann wurde nichts angeboten – seit WP-118 die ganze erste Änderung, solange der Rest unverändert ist (Nachtrag unten).
 - Der Baustein (Zielliste mit Status, DDL und Ergebnis je Ziel) ist der Kandidat für den DDL-Vorschlag des Schema-Vergleichs auf mehreren Zielen (Backlog).
 
 ## Nachtrag WP-118: vor dem ersten Lauf auf weitere Verbindungen (2026-12-15)
