@@ -34,7 +34,7 @@ public sealed class ConnectActivityLog : IDisposable
     /// <summary>Review WP-87: the schema loaded without inferred relationships (code only: the message may name objects).</summary>
     private void OnKeyNamedColumnsFailed(DatabaseException error) =>
         _logger.LogWarning("{Connection}: the columns named like a key could not be read ({Code}); no inferred relationships until the schema is read again",
-            _connection, error.ErrorCode ?? "no code");
+            _connection, error.ErrorCode ?? "took too long"); // only the explorer session's limit has no code
 
     /// <summary>WP-101: a call of the explorer session did not answer its cancel – over a silent VPN, or a server that hangs.</summary>
     private void OnExplorerGivenUp(bool byLimit) =>

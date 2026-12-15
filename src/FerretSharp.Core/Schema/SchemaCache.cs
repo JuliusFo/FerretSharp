@@ -387,7 +387,9 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
     /// <summary>
     /// Raised (on the loading thread) when the columns named like a key could not be read (review WP-87): the schema loads
-    /// without inferred relationships instead of failing – they are an extra. A limit or cancel still ends loading.
+    /// without inferred relationships instead of failing – they are an extra. That includes the explorer session's limit
+    /// (an error without code: on a large schema the check after a start from the cache would hang each time otherwise);
+    /// only a cancel or a lost connection still ends loading.
     /// </summary>
     public event Action<DatabaseException>? KeyNamedColumnsFailed;
 

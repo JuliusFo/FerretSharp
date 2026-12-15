@@ -106,8 +106,9 @@ public class SchemaCacheForeignKeySourceTests
     /// </summary>
     [Theory]
     [InlineData("ORA-01031", false)]
+    [InlineData(null, false)] // the explorer session's limit (second pass, N1): a large schema must not hang the check each time
     [InlineData("ORA-03113", true)]
-    public async Task A_failed_read_of_the_key_named_columns_loads_without_inferred_relationships_unless_the_connection_is_lost(string code, bool lost)
+    public async Task A_failed_read_of_the_key_named_columns_loads_without_inferred_relationships_unless_the_connection_is_lost(string? code, bool lost)
     {
         _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("refused", code));
         var cache = new SchemaCache(_reader, Owner);
