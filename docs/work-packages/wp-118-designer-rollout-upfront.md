@@ -35,3 +35,4 @@ Frage des Nutzers nach WP-105 (2026-12-14): Die Ziele schon vor dem ersten Lauf 
   - Nach dem Lauf bot der Dialog „Auf 1 Verbindung ausführen …“ – die schon gelaufene Quelle noch einmal → die Quelle ist nach ihrem Lauf erledigt (Test).
   - Nach einer gescheiterten Quelle stand „Noch kann nichts Angehaktes laufen.“, obwohl das Ziel bereit war → eigener Hinweis, dass keine andere Verbindung startet und es im Designer weitergeht (bUnit).
 - Nicht im E2E: der Teil-Lauf mit Rest-Entwurf (zwei Statements, das zweite scheitert) – nur in Unit-Tests.
+- `tools/linux/Test-Linux.ps1` grün. Mit dem Oracle-Container des E2E daneben scheiterten 1–4 Tests aus `DetailPaneViewTests` (bUnit: Dispatcher kam nicht dran, die Docker-VM hat 2 GB); ohne ihn grün, auch auf `main` in der CI.
