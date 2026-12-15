@@ -2331,4 +2331,16 @@
   <data name="Rollout_SourceFailed" xml:space="preserve">
     <value>{0} ist nicht durchgelaufen, deshalb startet keine andere Verbindung. Weiter im Designer.</value>
   </data>
+  <data name="Rollout_SourceTable" xml:space="preserve">
+    <value>dieselbe Tabelle wie die Quelle</value>
+  </data>
+  <data name="Rollout_SourceTableTitle" xml:space="preserve">
+    <value>Dieselbe Datenbank und dasselbe Schema wie die Verbindung des Designers: Die Änderung läuft dort einmal, mit der Quelle.</value>
+  </data>
+  <data name="Rollout_SourceStale" xml:space="preserve">
+    <value>Der Designer hat sich seitdem geändert oder ist zu – dort „Ausführen auf …“ neu öffnen.</value>
+  </data>
+  <data name="Rollout_StillRunning" xml:space="preserve">
+    <value>Gerade läuft eine Änderung auf weiteren Verbindungen – warte, bis sie fertig ist.</value>
+  </data>
 </root>

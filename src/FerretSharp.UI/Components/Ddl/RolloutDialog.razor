@@ -52,9 +52,8 @@
                         @* Only what will still run: one blocked or checked anew meanwhile drops out (review WP-105). *@
                         @foreach (var (target, _) in listed)
                         {
-                            var discard = Rollout.Ready(target) is { } scope && RolloutService.WorkspaceOf(Shell, target, scope) is { } ws && target.RollBack
-                                ? Lifecycle.WorkspaceName(ws.WorkspaceId)
-                                : null;
+                            var ws = Rollout.Ready(target) is { } scope ? RolloutService.WorkspaceOf(Shell, target, scope) : null;
+                            var discard = ws is not null && target.RollBack ? Lifecycle.WorkspaceName(ws.WorkspaceId) : null;
                             <li>
                                 @Name(target.Profile)
                                 <span class="hint">@Statements(target.Check!)</span>
@@ -69,6 +68,16 @@
                                 @if (discard is not null)
                                 {
                                     <span class="rollout-warn">@Icons.Warning @TextFormat.Format(SchemaViewText.Rollout_ConfirmRollBack, discard)</span>
+                                }
+                                @if (ws is not null)
+                                {
+                                    @* As the designer's and the SQL editor's confirmations: their locks make the DDL fail (review WP-118). *@
+                                    @foreach (var other in Lifecycle.OtherWriters(ws.WorkspaceId))
+                                    {
+                                        <div class="rollout-detail warn">@Icons.Warning @(other.Tables.Count > 0
+                                            ? TextFormat.Format(SqlEditorText.SqlView_ConfirmDdlOtherWriterTables, other.Workspace, string.Join(", ", other.Tables))
+                                            : TextFormat.Format(SqlEditorText.SqlView_ConfirmDdlOtherWriter, other.Workspace))</div>
+                                    }
                                 }
                                 @if (target.IsSource)
                                 {
@@ -296,6 +305,12 @@
             return; // the run's line says it
         }
 
+        if (target.SourceTable)
+        {
+            <span class="muted" title="@SchemaViewText.Rollout_SourceTableTitle">@SchemaViewText.Rollout_SourceTable</span>
+            return;
+        }
+
         if (scope is null || scope.Active.Status is ConnectionStatus.Disconnected)
         {
             <span class="muted">@SchemaViewText.Rollout_NotConnected</span>
@@ -350,12 +365,16 @@
     /// <summary>What the row offers: connecting, checking again, unlocking, rolling back first.</summary>
     private RenderFragment Actions(RolloutSession session, RolloutTarget target, ConnectionScope? scope, WorkspaceTabs? workspace, RolloutBlock? block) => __builder =>
     {
-        if (session.Running)
+        if (session.Running || target.SourceTable)
         {
             return;
         }
 
-        if (scope is { Lost: not null })
+        if (block == RolloutBlock.Stale)
+        {
+            <span class="hint small warn">@Icons.Warning @SchemaViewText.Rollout_SourceStale</span>
+        }
+        else if (scope is { Lost: not null })
         {
             <button class="btn small" @onclick="() => Lifecycle.ReconnectInPlaceAsync(scope)">@ConnectionViewText.Connection_Reconnect</button>
         }
@@ -429,8 +448,8 @@
     };
 
     /// <summary>Not open, or open and not connected (or the last attempt failed): "Connect" starts it in the background.</summary>
-    private bool NeedsConnect(RolloutTarget target) =>
-        Hub.Find(target.Profile.Id) is not { } scope || (scope.Lost is null && ConnectionHub.NeedsConnect(scope));
+    private bool NeedsConnect(RolloutTarget target) => !target.SourceTable && (
+        Hub.Find(target.Profile.Id) is not { } scope || (scope.Lost is null && ConnectionHub.NeedsConnect(scope)));
 
     private async Task ConnectAsync(RolloutTarget target)
     {

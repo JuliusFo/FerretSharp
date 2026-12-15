@@ -2797,4 +2797,16 @@
     <value>{0} did not run through, so no other connection starts. Go on in the designer.</value>
     <comment>{0}: connection</comment>
   </data>
+  <data name="Rollout_SourceTable" xml:space="preserve">
+    <value>same table as the source</value>
+  </data>
+  <data name="Rollout_SourceTableTitle" xml:space="preserve">
+    <value>Same database and schema as the connection the designer runs on: the change runs there once, with the source.</value>
+  </data>
+  <data name="Rollout_SourceStale" xml:space="preserve">
+    <value>The designer changed or was closed since – open “Run on …” there again.</value>
+  </data>
+  <data name="Rollout_StillRunning" xml:space="preserve">
+    <value>A change is running on other connections – wait for it to end.</value>
+  </data>
 </root>

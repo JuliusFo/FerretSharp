@@ -48,6 +48,7 @@ else
     var problems = inputProblems.Concat(plan.Problems).ToList();
     var warnings = plan.Warnings.Concat(usageNotes).Concat(auditWarning is null ? [] : [auditWarning]).ToList();
     IReadOnlyList<DdlStep> steps = counting ? [] : plan.Steps;
+    _shown = steps; // what "Run on …" took is checked against it (review WP-118)
     // "Without owner" beside "Save …" leaves the table's schema out of the script shown, copied and saved (small-designer-script-without-owner);
     // the panel cascades it to the script tab's DdlDraftMessages. An owner left unquoted (audit trigger) is a warning of the
     // head, in view on every tab like the switch (review R1).
@@ -341,7 +342,7 @@ else
         {
             // The first run's change stays; the rest is taken as it is now, once – an edit later sets it apart (WP-118).
             var first = Tab.Designer?.First;
-            Tab.Designer = new DesignerSession(_designer, _failure) { First = first?.Laid(_designer.ToDraft().Draft) };
+            Tab.Designer = new DesignerSession(_designer, _failure) { First = first?.Laid(_designer.ToDraft().Draft, _designer.WithAudit) };
         }
 
         await LoadAuditAsync(schema, token);
@@ -582,7 +583,7 @@ else
     {
         if (NewTab is null && Tab?.Designer?.First is { } first)
         {
-            return _designer is { } designer ? first.OfferFor(designer.ToDraft().Draft) : null;
+            return _designer is { } designer ? first.OfferFor(designer.ToDraft().Draft, designer.WithAudit) : null;
         }
 
         return _failure is { Ran.Count: > 0 } ? null : Current();
@@ -619,10 +620,23 @@ else
             return;
         }
 
+        var designer = _designer;
+        // The dialog is not modal over a tab in a window of its own: an edit there, the designer's own run or its closing
+        // makes the plan taken here stale – the source then does not run (review WP-118).
         var source = new RolloutSource(WorkspaceId, steps, warnings, notes, result => Ended(result, offer),
-            result => result.Succeeded ? OnRanAsync() : OnFailedAsync(result));
-        Rollout.Open(offer.Change, profile, offer.SourceSchema, (WorkspaceTab?)NewTab ?? Tab, source);
+            result => result.Succeeded ? OnRanAsync() : OnFailedAsync(result),
+            () => !_disposed && ReferenceEquals(_designer, designer) && Same(_shown, steps));
+        if (!Rollout.Open(offer.Change, profile, offer.SourceSchema, (WorkspaceTab?)NewTab ?? Tab, source))
+        {
+            Shell.Notify(SchemaViewText.Rollout_StillRunning);
+        }
     }
+
+    /// <summary>The steps last shown (rendered); what "Run on …" took must still be them.</summary>
+    private IReadOnlyList<DdlStep> _shown = [];
+
+    private static bool Same(IReadOnlyList<DdlStep> shown, IReadOnlyList<DdlStep> taken) =>
+        shown.Count == taken.Count && shown.Zip(taken).All(p => p.First.Sql == p.Second.Sql && p.First.Risk == p.Second.Risk);
 
     /// <summary>The new table as a table tab on its columns – with what is left of the draft, if a statement after CREATE failed.</summary>
     private void OpenCreated(NewTableTab created, DesignerSession? rest)

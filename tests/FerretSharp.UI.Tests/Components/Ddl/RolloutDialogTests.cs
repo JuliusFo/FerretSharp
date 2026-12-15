@@ -2,6 +2,7 @@ using Bunit;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Design;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Components.Ddl;
 using FerretSharp.UI.State;
@@ -17,10 +18,10 @@ public sealed class RolloutDialogTests : ComponentTest
     private static readonly DdlStep SourceStep = new("KUNDEN", DdlStepKind.AddColumn, """ALTER TABLE "APP_USER"."KUNDEN" ADD ("FAX" VARCHAR2(30))""");
 
     /// <summary>Dev (the source) and Test of one group, connected, the dialog opened from the designer and checked.</summary>
-    private async Task OpenFromTheDesignerAsync()
+    private async Task<ConnectionScope> OpenFromTheDesignerAsync()
     {
         var source = TestApp.Profile("Dev") with { Group = "Kunde" };
-        var test = TestApp.Profile("Test") with { Group = "Kunde" };
+        var test = TestApp.Profile("Test") with { Group = "Kunde", Address = new HostPortAddress("test.example.com", 1521, "ORCLPDB", null) };
         await App.Connections.SaveAsync(source, null, Ct);
         await App.Connections.SaveAsync(test, null, Ct);
         var sourceScope = await App.OpenAsync(source);
@@ -31,6 +32,7 @@ public sealed class RolloutDialogTests : ComponentTest
         App.Rollout.Open(change, source, "APP_USER",
             upfront: new RolloutSource(sourceScope.Workspaces.Active!.Id, [SourceStep], [], [], null, null));
         await App.Rollout.CheckAllAsync(App.Shell);
+        return sourceScope;
     }
 
     [Fact]
@@ -66,5 +68,22 @@ public sealed class RolloutDialogTests : ComponentTest
         // Not the general "nothing ticked can run yet": the target is ready, it waits for the source (E2E WP-118).
         Assert.Contains("ist nicht durchgelaufen, deshalb startet keine andere Verbindung", dialog.Find("footer").TextContent, StringComparison.Ordinal);
         Assert.True(dialog.Find("footer .btn.primary").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task The_confirmation_names_other_workspaces_writing_on_the_source_s_connection()
+    {
+        var scope = await OpenFromTheDesignerAsync();
+        var second = (await scope.Workspaces.CreateAsync("Zweiter")).Id;
+        App.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active!.Id, scope.Active.Schema!);
+        await scope.Workspaces.ExecuteAsync(second, new QuerySpec("UPDATE \"APP_USER\".\"KUNDEN\" SET name = 'x' WHERE id = 1", []), Ct);
+        App.Rollout.Confirm(App.Shell, App.Lifecycle);
+
+        var dialog = Render<RolloutDialog>(p => p.AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle));
+
+        // As the designer's own confirmation: their locks make the DDL fail (review WP-118).
+        var source = dialog.FindAll(".rollout-dialog li")[0];
+        Assert.Contains("Zweiter", source.TextContent, StringComparison.Ordinal);
+        Assert.Contains("KUNDEN", source.TextContent, StringComparison.Ordinal);
     }
 }
