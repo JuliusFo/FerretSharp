@@ -8,11 +8,11 @@
 
     This copies the working tree - tracked files and untracked ones that are not ignored, so uncommitted changes
     count - into a container with the .NET 10 SDK and the .NET 8 runtimes, builds Core, UI and AppTrace with
-    -warnaserror and runs the tests there. Nothing of the host is mounted: Windows' own tar.exe packs the files and
-    the archive goes to the container through stdin. Any bind mount - the repository, a file list in %TEMP% or in
-    obj - made Docker Desktop ask for file sharing, and the repository mount on every new worktree. Nothing is
-    written into the repository; the list of files is a temporary file, removed afterwards. bin and obj of the build
-    stay in the container, which is removed afterwards. NuGet packages are kept in the Docker volume
+    -warnaserror and runs the tests there. Nothing of the host is mounted: Windows' own tar.exe packs the files into
+    a temporary archive and docker cp copies it into the container. Any bind mount - the repository, a file list in
+    %TEMP% or in obj - made Docker Desktop ask for file sharing, and the repository mount on every new worktree.
+    Nothing is written into the repository; list and archive are temporary files, removed afterwards. bin and obj of
+    the build stay in the container, which is removed afterwards. NuGet packages are kept in the Docker volume
     ferretsharp-linux-nuget.
 
     Before the tests it stops on text files with CRLF in the index, like the CI job line-endings (read-only here).
@@ -78,20 +78,33 @@ if ($crlf.Count -gt 0) {
 }
 $files = ($names -join '') -split "`0" | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) }
 
-# Windows' own bsdtar, not a GNU tar of Git for Windows on PATH (that one reads D:\ as a remote host). The list is
-# NUL-separated UTF-8, so a path is never split; pwsh 7.4+ pipes the archive bytes to docker unchanged.
+# Windows' own bsdtar, not a GNU tar of Git for Windows on PATH (that one reads D:\ as a remote host). It reads the
+# list (-T) in the ANSI code page, not as UTF-8: a name outside ASCII is skipped with exit 1 (code review WP-100), so
+# such names stop here, and tar's exit code is checked - the archive is complete or nothing runs.
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
 if (-not (Test-Path -LiteralPath $tar -PathType Leaf)) { throw "$tar is missing (Windows 10 1803 or later has it)." }
+$outside = @($files | Where-Object { $_ -match '[^\x20-\x7E]' })
+if ($outside.Count -gt 0) {
+    $outside | ForEach-Object { Write-Host $_ }
+    throw "$($outside.Count) file name(s) outside ASCII; tar.exe would leave them out of the archive."
+}
 $list = [IO.Path]::GetTempFileName()
+$archive = [IO.Path]::GetTempFileName()
+$container = $null
 try {
     [IO.File]::WriteAllText($list, ($files -join "`0"), [Text.UTF8Encoding]::new($false))
-    # The container unpacks stdin to /work and runs run-tests.sh from there; "$@" are the projects.
-    & $tar -C $root --null -T $list -cf - |
-        docker run --rm --interactive `
-            --volume 'ferretsharp-linux-nuget:/root/.nuget/packages' `
-            $image bash -c 'mkdir -p /work && tar -C /work -xf - && exec bash /work/tools/linux/run-tests.sh "$@"' bash @Project
+    & $tar -C $root --null -T $list -cf $archive
+    if ($LASTEXITCODE -ne 0) { throw "tar.exe could not pack the working tree (exit code $LASTEXITCODE)." }
+    # The container unpacks the archive to /work and runs run-tests.sh from there; "$@" are the projects.
+    $container = docker create --volume 'ferretsharp-linux-nuget:/root/.nuget/packages' $image `
+        bash -c 'mkdir -p /work && tar -C /work -xf /tmp/tree.tar && exec bash /work/tools/linux/run-tests.sh "$@"' bash @Project
+    if ($LASTEXITCODE -ne 0) { throw "Creating the container from $image failed." }
+    docker cp $archive "${container}:/tmp/tree.tar" *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'Copying the working tree into the container failed.' }
+    docker start --attach $container
     $code = $LASTEXITCODE
 } finally {
-    Remove-Item -LiteralPath $list -ErrorAction SilentlyContinue
+    if ($container) { docker rm --force $container *> $null }
+    Remove-Item -LiteralPath $list, $archive -ErrorAction SilentlyContinue
 }
 exit $code

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs inside the container of Test-Linux.ps1, which unpacks the working tree to /work through stdin (no bind mount,
-# so Docker Desktop never asks for file sharing) and starts this script there. Builds Core, UI and AppTrace with
+# Runs inside the container of Test-Linux.ps1, which copies the working tree in as an archive (docker cp, no bind
+# mount, so Docker Desktop never asks for file sharing), unpacks it to /work and starts this script there. Builds Core, UI and AppTrace with
 # -warnaserror like the CI's Linux job and runs dotnet test for each project given as an argument. Exit code 1 if
 # anything failed.
 set -uo pipefail
