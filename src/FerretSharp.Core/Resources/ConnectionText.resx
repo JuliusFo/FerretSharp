@@ -140,6 +140,10 @@
     <value>Reading keys and foreign keys of {0}</value>
     <comment>{0} = schema name, {1} = number of this schema, {2} = number of schemas</comment>
   </data>
+  <data name="Step_ReadingKeyNamedColumns" xml:space="preserve">
+    <value>Reading columns named like keys</value>
+    <comment>Step while connecting (WP-87): the columns that relationships are inferred from.</comment>
+  </data>
   <data name="Step_RestoringWorkspaces" xml:space="preserve">
     <value>Restoring the workspaces</value>
   </data>

@@ -43,6 +43,8 @@ public static class ScriptTargets
     /// <summary>
     /// <paramref name="column"/> and every column it refers to: one step per relationship from it, the column at the same
     /// position on the other side (a relationship over two columns maps each of them), on up to <see cref="MaxSteps"/>.
+    /// Inferred relationships (WP-87) are no way: scripts write, and a guess must not decide which rows they hit (decision
+    /// of the user, 2026-12-15).
     /// </summary>
     /// <param name="links">The relationships from a table's rows (<see cref="SchemaCache.LinksOf"/>).</param>
     public static IReadOnlySet<ColumnRef> Reached(ColumnRef column, Func<TableRef, IEnumerable<ForeignKeyInfo>> links)
@@ -56,7 +58,7 @@ public static class ScriptTargets
             var next = new List<ColumnRef>();
             foreach (var from in current)
             {
-                foreach (var fk in links(from.Table))
+                foreach (var fk in links(from.Table).Where(fk => !fk.IsInferred))
                 {
                     var index = IndexOf(fk.FromColumns, from.Column);
                     if (index >= 0 && index < fk.ToColumns.Count && reached.Add(new ColumnRef(fk.To, fk.ToColumns[index])))
@@ -86,7 +88,7 @@ public static class ScriptTargets
         var into = new Dictionary<ColumnRef, List<ColumnRef>>();
         foreach (var table in tables.Distinct())
         {
-            foreach (var fk in links(table))
+            foreach (var fk in links(table).Where(fk => !fk.IsInferred))
             {
                 for (var i = 0; i < fk.FromColumns.Count && i < fk.ToColumns.Count; i++)
                 {

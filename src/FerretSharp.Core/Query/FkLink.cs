@@ -31,8 +31,14 @@ public sealed record FkLink(ForeignKeyInfo ForeignKey, JumpDirection Direction)
     public bool Is(ForeignKeyInfo other)
     {
         ArgumentNullException.ThrowIfNull(other);
+        return ForeignKey.Name == other.Name && ForeignKey.Source == other.Source && SameColumns(other);
+    }
+
+    /// <summary><paramref name="other"/> connects the same tables over the same columns, whatever its name and source.</summary>
+    private bool SameColumns(ForeignKeyInfo other)
+    {
         var fk = ForeignKey;
-        return fk.Name == other.Name && fk.From == other.From && fk.To == other.To && fk.Source == other.Source
+        return fk.From == other.From && fk.To == other.To
                && fk.FromColumns.SequenceEqual(other.FromColumns, StringComparer.Ordinal)
                && fk.ToColumns.SequenceEqual(other.ToColumns, StringComparer.Ordinal);
     }
@@ -40,12 +46,16 @@ public sealed record FkLink(ForeignKeyInfo ForeignKey, JumpDirection Direction)
     /// <summary>
     /// The link with the relationship as the schema has it now (<paramref name="outgoing"/> of its row table, e.g.
     /// <see cref="SchemaCache.LinksOf"/>, or <paramref name="incoming"/>); null if it is gone (dropped, model unlinked).
+    /// An inferred relationship (WP-87) gives way to one over the same columns from another source: a constraint or the C#
+    /// model that relates the column now replaces the guess, and the link follows it.
     /// </summary>
     public FkLink? In(Func<TableRef, IEnumerable<ForeignKeyInfo>> outgoing, Func<TableRef, IEnumerable<ForeignKeyInfo>> incoming)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
         ArgumentNullException.ThrowIfNull(incoming);
         var candidates = Direction == JumpDirection.Outgoing ? outgoing(ForeignKey.From) : incoming(ForeignKey.To);
-        return candidates.FirstOrDefault(Is) is { } now ? this with { ForeignKey = now } : null;
+        var list = candidates.ToList();
+        var now = list.FirstOrDefault(Is) ?? (ForeignKey.IsInferred ? list.FirstOrDefault(SameColumns) : null);
+        return now is null ? null : this with { ForeignKey = now };
     }
 }

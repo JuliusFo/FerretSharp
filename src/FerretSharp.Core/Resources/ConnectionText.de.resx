@@ -120,6 +120,9 @@
   <data name="Step_ReadingKeys" xml:space="preserve">
     <value>Lese Schlüssel und Fremdschlüssel von {0}</value>
   </data>
+  <data name="Step_ReadingKeyNamedColumns" xml:space="preserve">
+    <value>Lese Spalten mit Schlüsselnamen</value>
+  </data>
   <data name="Step_RestoringWorkspaces" xml:space="preserve">
     <value>Stelle die Workspaces wieder her</value>
   </data>

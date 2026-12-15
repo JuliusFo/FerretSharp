@@ -118,6 +118,7 @@ public class ForeignKeyTargetsTests
         Assert.Empty(Suggest(["DATUM"], Relation(new("SHOP", "V_KUNDEN"), ["DATUM"], ["ID"])));
 
         Assert.Empty(Suggest(["DATUM"], Relation(kunden, ["DATUM"], ["ID"], FkSource.Declared)));
+        Assert.Empty(Suggest(["DATUM"], Relation(kunden, ["DATUM"], ["ID"], FkSource.Convention))); // WP-87: inferred, not the model's
         Assert.Empty(Suggest(["DATUM"], Relation(kunden, ["KUNDE_ID"], ["ID"])));
         Assert.Empty(Suggest(["DATUM"], Relation(kunden, ["DATUM", "KUNDE_ID"], ["ID", "X"])));
     }

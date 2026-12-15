@@ -40,7 +40,7 @@ public class RelationGraphTests
         var reloaded = new ForeignKeyInfo("Position.Artikel", Position, ["ARTIKEL_ID"], Artikel, ["ID"], FkSource.ClrModel);
 
         Assert.Same(PositionArtikel, graph.Find(RelationGraph.KeyOf(reloaded)));
-        Assert.Null(graph.Find(RelationGraph.KeyOf(reloaded with { Source = FkSource.Manual })));
+        Assert.Null(graph.Find(RelationGraph.KeyOf(reloaded with { Source = FkSource.Declared })));
     }
 
     [Fact]

@@ -12,10 +12,15 @@ namespace FerretSharp.Core.Schema;
 /// <param name="PlSqlObjects">Own PL/SQL units and synonym targets, as <see cref="SchemaCache.PlSqlObjects"/>.</param>
 /// <param name="ForeignKeys">The declared foreign keys of every schema that contributes objects.</param>
 /// <param name="PrimaryKeys">The primary keys of those schemas.</param>
+/// <param name="KeyNamedColumns">
+/// The columns of the schema named like a single-column key, what relationships are inferred from (WP-87); null in a state
+/// kept by an earlier version (none until the schema is read again).
+/// </param>
 public sealed record SchemaState(
     string Owner,
     DateTimeOffset ReadAt,
     IReadOnlyList<TableSummary> Tables,
     IReadOnlyList<PlSqlObjectSummary> PlSqlObjects,
     IReadOnlyList<ForeignKeyInfo> ForeignKeys,
-    IReadOnlyList<PrimaryKeyInfo> PrimaryKeys);
+    IReadOnlyList<PrimaryKeyInfo> PrimaryKeys,
+    IReadOnlyList<KeyNamedColumn>? KeyNamedColumns = null);

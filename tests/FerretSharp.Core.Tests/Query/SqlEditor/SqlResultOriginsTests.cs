@@ -298,7 +298,7 @@ public sealed class SqlResultOriginsTests
     public async Task Jumps_through_a_base_table_need_the_shared_key_in_the_result()
     {
         var schema = await SchemaAsync();
-        schema.SetForeignKeys(FkSource.Manual, [new ForeignKeyInfo("FK_VIP_KUNDE", KundeVip.Table.Ref, ["VIP_ID"], Kunden.Table.Ref, ["KUNDE_ID"], FkSource.Manual)]);
+        schema.SetForeignKeys(FkSource.ClrModel, [new ForeignKeyInfo("FK_VIP_KUNDE", KundeVip.Table.Ref, ["VIP_ID"], Kunden.Table.Ref, ["KUNDE_ID"], FkSource.ClrModel)]);
         var withKey = await SqlResultSources.LoadAsync("SELECT VIP_ID, STUFE FROM KUNDE_VIP", Columns("KUNDE_VIP.VIP_ID", "KUNDE_VIP.STUFE"), schema, Ct);
         var withoutKey = await SqlResultSources.LoadAsync("SELECT STUFE FROM KUNDE_VIP", Columns("KUNDE_VIP.STUFE"), schema, Ct);
 
@@ -315,7 +315,7 @@ public sealed class SqlResultOriginsTests
     public async Task Base_and_extension_in_one_result_give_the_direct_jump_marked_over_both_keys()
     {
         var schema = await SchemaAsync();
-        schema.SetForeignKeys(FkSource.Manual, [new ForeignKeyInfo("FK_VIP_KUNDE", KundeVip.Table.Ref, ["VIP_ID"], Kunden.Table.Ref, ["KUNDE_ID"], FkSource.Manual)]);
+        schema.SetForeignKeys(FkSource.ClrModel, [new ForeignKeyInfo("FK_VIP_KUNDE", KundeVip.Table.Ref, ["VIP_ID"], Kunden.Table.Ref, ["KUNDE_ID"], FkSource.ClrModel)]);
         const string sql = """SELECT "v"."VIP_ID", "k"."KUNDE_ID" FROM "KUNDE_VIP" "v" JOIN "KUNDEN" "k" ON "k"."KUNDE_ID" = "v"."VIP_ID" """;
         var sources = await SqlResultSources.LoadAsync(sql, Columns("v.VIP_ID", "k.KUNDE_ID"), schema, Ct);
 

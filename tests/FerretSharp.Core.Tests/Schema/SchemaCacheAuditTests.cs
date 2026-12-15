@@ -45,6 +45,23 @@ public sealed class SchemaCacheAuditTests
         return cache;
     }
 
+    /// <summary>WP-87: an audit table repeats its base table's columns, but it is no source of inferred relationships.</summary>
+    [Fact]
+    public async Task A_table_that_turns_out_to_be_an_audit_table_loses_its_inferred_relationships()
+    {
+        _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns([new KeyNamedColumn(AuditAuftrag, "KUNDE_ID"), new KeyNamedColumn(Kunden, "KUNDE_ID")]);
+        AuditTemplate? template = null;
+        var cache = new SchemaCache(_reader, Owner);
+        cache.UseAuditTemplate(() => template);
+        await cache.LoadAsync(Ct);
+        Assert.Contains(cache.IncomingOf(Kunden), f => f.From == AuditAuftrag && f.IsInferred);
+
+        template = AuditTemplates.Default;
+        cache.RefreshAuditTemplate();
+
+        Assert.DoesNotContain(cache.IncomingOf(Kunden), f => f.From == AuditAuftrag);
+    }
+
     private static string Text(ForeignKeyInfo fk) =>
         $"{fk.Name} {fk.From}({string.Join(", ", fk.FromColumns)}) → {fk.To}({string.Join(", ", fk.ToColumns)}) {fk.Source} {fk.Audit}";
 
