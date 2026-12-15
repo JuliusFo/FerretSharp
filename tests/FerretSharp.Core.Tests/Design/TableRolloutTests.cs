@@ -269,4 +269,23 @@ public class TableRolloutTests
         Assert.Empty(same.Differences);
         Assert.Equal(["Die Tabelle gibt es dort schon mit anderen Spalten – angleichen im Schema-Vergleich."], other.Differences);
     }
+
+    // --- SameAs (WP-118) -----------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_draft_built_again_item_by_item_is_the_same_and_an_edit_is_not()
+    {
+        static TableDraft Build(string condition, string column = "ID") => Draft(Dev, new ColumnDraft(null, Budget())) with
+        {
+            AddedConstraints = [new ConstraintDraft("CK_BUDGET", ConstraintType.Check, [column], condition)],
+            DroppedConstraints = ["CK_OLD"],
+            ChangedConstraints = [new ConstraintEdit("CK_ID", "CK_ID2")],
+        };
+
+        Assert.True(Build("BUDGET > 0").SameAs(Build("BUDGET > 0"))); // other lists, same items
+        Assert.False(Build("BUDGET > 0").SameAs(Build("BUDGET >= 0")));
+        Assert.False(Build("BUDGET > 0").SameAs(Build("BUDGET > 0", "NAME")));
+        Assert.False(Build("BUDGET > 0").SameAs(Build("BUDGET > 0") with { IndexTablespace = "IDX" }));
+        Assert.False(Build("BUDGET > 0").SameAs(Draft(Dev, new ColumnDraft(null, Budget(nullable: false)))));
+    }
 }
