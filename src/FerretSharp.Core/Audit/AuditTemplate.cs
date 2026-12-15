@@ -134,6 +134,16 @@ public sealed record AuditTemplate
     public bool IsOwnColumn(string column) =>
         ColumnsBefore.Any(c => c.Name == column) || ColumnsAfter.Any(c => c.Name == column);
 
+    /// <summary>
+    /// Earlier comments of the template's own columns that an existing audit column may keep (only the built-in template
+    /// has any): bringing it up to date leaves such a comment as it is instead of counting it as a change.
+    /// </summary>
+    internal IReadOnlyCollection<(string Column, string Comment)> FormerComments { get; init; } = [];
+
+    /// <summary>Whether <paramref name="comment"/> on the audit column <paramref name="column"/> is one the template accepts besides its own.</summary>
+    internal bool KeepsComment(string column, string? comment) =>
+        comment is not null && IsOwnColumn(column) && FormerComments.Contains((column, comment));
+
     internal IReadOnlyList<PatternPart> AuditTablePattern { get; }
 
     internal IReadOnlyList<PatternPart> TriggerPattern { get; }
