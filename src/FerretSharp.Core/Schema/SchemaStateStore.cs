@@ -78,7 +78,9 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
             && state.PlSqlObjects.Select(o => o.Ref).Distinct().Count() == state.PlSqlObjects.Count
             && state.ForeignKeys.All(f => f is not null && f.Name is not null && f.From is not null && f.To is not null && Named(f.From.Owner, f.From.Name)
                 && Named(f.To.Owner, f.To.Name) && Columns(f.FromColumns) && Columns(f.ToColumns) && f.FromColumns.Count == f.ToColumns.Count)
-            && state.PrimaryKeys.All(k => k is not null && k.Table is not null && Named(k.Table.Owner, k.Table.Name) && Columns(k.Columns));
+            && state.PrimaryKeys.All(k => k is not null && k.Table is not null && Named(k.Table.Owner, k.Table.Name) && Columns(k.Columns))
+            && (state.KeyNamedColumns is null // a file from before WP-87: no inferred relationships until the next read
+                || state.KeyNamedColumns.All(c => c is not null && c.Table is not null && Named(c.Table.Owner, c.Table.Name) && !string.IsNullOrEmpty(c.Column)));
     }
 
     /// <summary>The same for what the comparison needs of a seen state: every object with its name and lists, no null entry.</summary>
