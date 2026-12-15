@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The table designer reads a column name the way Oracle does: typed without quotes it is upper case (`new_column` → `NEW_COLUMN`), in double quotes it stays exactly as typed (`"new_column"`). Before, a name typed in lower case was created in lower case and had to be quoted in every query. An existing column whose name is not upper case shows in quotes and stays as it is; typing it without quotes renames it to upper case.
 
 ### Fixed
-- An existing constraint whose name is not upper case no longer counts as renamed in the table designer as soon as it opens.
+- An existing constraint whose name is not upper case no longer counts as renamed in the table designer as soon as it opens. Before, a designer run on such a table also renamed the constraint to upper case – a key with its index – unless you spotted the step in the script.
 
 ## [3.81.0] - 2026-12-15
 
