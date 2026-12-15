@@ -101,7 +101,7 @@ public sealed class FerretMcpServerTests
     }
 
     [Theory]
-    [InlineData("describe_table","{\"connection\":\"erp-prod\",\"table\":\"KUNDEN\"}", "No connection \"erp-prod\" is open", "KUNDEN")]
+    [InlineData("describe_table", "{\"connection\":\"erp-prod\",\"table\":\"KUNDEN\"}", "No connection \"erp-prod\" is open", "KUNDEN")]
     [InlineData("find_objects", "{\"connection\":\"erp-dev\",\"query\":\"KUN\",\"limit\":\"ten\"}", "\"limit\" must be an integer", "KUN")]
     // WP-99 M2: the log names the filtered columns, never a value, and a query without its literals; WP-100: nor its numbers
     // and comments.

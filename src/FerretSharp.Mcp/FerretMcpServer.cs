@@ -39,7 +39,9 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     /// <remarks>
     /// The relaxed encoder (WP-100): the default escapes quotes, <c>'</c>, <c>+</c>, <c>&lt;</c> and every non-ASCII character
     /// (<c>ü</c>) for HTML pages – an agent reads the answer as text, never as HTML, and pays for each escape in tokens.
-    /// Control characters and the JSON quote stay escaped.
+    /// Control characters (C0, U+2028/2029, U+FEFF) and the JSON quote stay escaped; invisible format and bidi characters
+    /// (U+200B, U+202E, U+00AD) come as they are – the model reads the same characters either way, only a human reading the
+    /// raw JSON no longer sees them (code review WP-100, decision of the user 2026-12-15).
     /// </remarks>
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {

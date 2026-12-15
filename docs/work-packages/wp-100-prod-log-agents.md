@@ -22,15 +22,16 @@ Branch `wp/100-prod-log-agents`. Offene Punkte aus den Reviews der beiden zuletz
 - Plan mit allen Punkten freigegeben, auch die beiden wahlweisen.
 
 **Vorschlag (nicht bestätigt), so gebaut:**
-- `SqlRunEnd` (UI State, `State/Tabs`) entscheidet, was nach einem Lauf des SQL-Editors folgt (`Wrote`, `SchemaChanged` für den Hinweis, `ReloadSchema` für `FinishAsync`). Nach einer unerwarteten Ausnahme zählt das Statement, das gerade lief, als hätte es getan, was seine Art kann: DML oder PL/SQL hat womöglich geschrieben, DDL oder PL/SQL womöglich das Schema geändert; eine Abfrage nichts. `SqlView` fängt die Ausnahme, setzt den Laufzustand zurück, ruft `FinishAsync` (scheitert das, nur ein Log-Eintrag) und wirft die ursprüngliche Ausnahme weiter (`ExceptionDispatchInfo`) – der Fehlerdialog bleibt wie bisher. Den Hinweis „Skript angehalten“ gibt es in diesem Fall nicht, der Fehlerdialog sagt genug.
+- `SqlRunEnd` (UI State, `State/Tabs`) entscheidet, was nach einem Lauf des SQL-Editors folgt (`Wrote`, `SchemaChanged` für den Hinweis, `ReloadSchema` für `FinishAsync`). Nach einer unerwarteten Ausnahme zählt das Statement, das gerade lief, als hätte es getan, was seine Art kann: DML oder PL/SQL hat womöglich geschrieben, DDL oder PL/SQL womöglich das Schema geändert; eine Abfrage nichts. `SqlView` fängt die Ausnahme, setzt den Laufzustand zurück, ruft `StatementRunner.FinishAfterErrorAsync` (zählt das laufende Statement, ruft `FinishAsync`; scheitert das, nur ein Log-Eintrag) und wirft die ursprüngliche Ausnahme weiter (`ExceptionDispatchInfo`) – der Fehlerdialog bleibt wie bisher. Den Hinweis „Skript angehalten“ gibt es in diesem Fall nicht, der Fehlerdialog sagt genug.
 - `WorkspaceLifecycle.RequestRedo` sagt den Sperrgrund (`RedoBlocker`) als Hinweis, statt die Rückfrage zu öffnen; `WorkspaceEditing.RedoStatementAsync` prüft ihn und ob die Aktion noch die nächste ist (Statement oder Kopie) selbst und lehnt mit `RefusedException` ab – auch eine Bestätigung, die offen war, während sich die Historie änderte, erreicht den Editor nicht mehr.
-- `FerretMcpServer` schreibt JSON mit `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`: Umlaute, `'`, `+`, `<`, `&` kommen unverändert, Steuerzeichen und `"` bleiben escaped.
+- `FerretMcpServer` schreibt JSON mit `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`: Umlaute, `'`, `+`, `<`, `&` kommen unverändert, Steuerzeichen und `"` bleiben escaped. Unsichtbare Format- und Bidi-Zeichen (U+200B, U+202E) kommen ebenfalls unverändert – vom Nutzer am 2026-12-15 so bestätigt (Code-Review, Punkt 2).
 
 ## Gebaut
 - Core/Mcp: `AgentTools.Sql` über `SqlRedaction.WithoutValues(…, numbers: true)`; `FerretMcpServer.Json` mit dem entspannten Encoder (für den Test `internal`).
-- UI: `SqlRunEnd`, `SqlView.ExecuteAsync`, `WorkspaceLifecycle.RequestRedo`, `WorkspaceEditing.RedoStatementAsync`.
+- UI: `SqlRunEnd`, `StatementRunner.FinishAfterErrorAsync`, `SqlView.ExecuteAsync`, `WorkspaceLifecycle.RequestRedo`, `WorkspaceEditing.RedoStatementAsync`.
+- Werkzeug, nebenbei (kein Thema des Pakets, aber beim Linux-Lauf aufgefallen): `tools/linux/Test-Linux.ps1` mountet nichts mehr vom Host – Windows' `tar.exe` packt den Arbeitsstand in ein temporäres Archiv, `docker cp` bringt es in den Container. Der Repo-Mount ließ Docker Desktop bei jedem neuen Worktree nach der Dateifreigabe fragen (die drei Fixes davor hatten nur die zusätzlichen Mounts der Dateiliste entfernt). Dateinamen außerhalb von ASCII lehnt das Skript ab: `tar.exe` liest die Liste in der ANSI-Codepage und ließe sie still weg.
 - Hilfe zu Agenten (Englisch/Deutsch), `docs/features.md`, `.claude/rules/mcp.md`, Roadmap, Backlog, `CHANGELOG.md`.
-- Tests: `FerretMcpServerTests` (Gegenstand mit Zahl und Kommentar für `run_select` und `explain_plan`, Antwort ohne HTML-Escapes), `SqlRunEndTests`, `StatementRunnerTests.A_plsql_block_runs_in_the_transaction_with_its_output_and_is_undone_but_not_redone` erweitert (Redo über `RequestRedo` und `RedoStatementAsync` abgelehnt; Gegenprobe: Prüfung in `RedoStatementAsync` entfernt – der Test scheitert).
+- Tests: `FerretMcpServerTests` (Gegenstand mit Zahl und Kommentar für `run_select` und `explain_plan`, Antwort ohne HTML-Escapes), `SqlRunEndTests`, `StatementRunnerTests.After_an_exception_left_a_run_the_statement_in_flight_still_reloads_the_tabs` (Gegenprobe: `catch` in `FinishAfterErrorAsync` entfernt – der Fall mit scheiterndem Nachladen scheitert), `StatementRunnerTests.A_plsql_block_runs_in_the_transaction_with_its_output_and_is_undone_but_not_redone` erweitert (Redo über `RequestRedo` und `RedoStatementAsync` abgelehnt; Gegenprobe: Prüfung in `RedoStatementAsync` entfernt – der Test scheitert).
 
 ## E2E (2026-12-14)
 Testinstanz mit eigenem Container (`ferret-wp100`), Klicks per `SendInput` (`Test-InjectedInput.ps1` grün), Agent als kleiner Python-Client über `FerretSharp.exe --mcp --data-dir=…`.
@@ -40,6 +41,14 @@ Testinstanz mit eigenem Container (`ferret-wp100`), Klicks per `SendInput` (`Tes
 - PL/SQL-Block ausgeführt und zurückgenommen: ↷ gesperrt mit „Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.“
 - Nicht im E2E: der Weg nach einer unerwarteten Ausnahme im Skriptlauf und der Klick beim Neuzeichnen (beides lässt sich von außen nicht auslösen) – nur in den Unit-Tests (`SqlRunEndTests`, `StatementRunnerTests`).
 - Gesehen am Rand (vorher schon so): Eine `settings.json` ohne die erwartete Struktur meldet im Log „ist leer“, obwohl sie Inhalt hat.
+
+## Nachtrag: Code-Review (2026-12-15)
+Eigener Reviewer-Agent über `d27175c1..851f6d9f`: keine S- oder M-Befunde, vier K. Entscheidung des Nutzers: „Alle, #2 als (a)“.
+1. K – Linux-Lauf: `tar.exe` liest die Dateiliste in der ANSI-Codepage, ein Name mit Umlaut fiel still aus dem Archiv, der Exit-Code von tar ging in der Pipeline verloren (nachgestellt) → behoben: Archiv erst in eine Temp-Datei, Exit-Code geprüft, `docker cp` statt stdin; Namen außerhalb von ASCII stoppen den Lauf mit Meldung.
+2. K – Der entspannte Encoder lässt unsichtbare Format- und Bidi-Zeichen aus Datenbankwerten roh durch (gemessen) → so gelassen (Variante a), Kommentar in `FerretMcpServer` und `mcp.md` präzisiert.
+3. K – Fehlerweg in `SqlView.ExecuteAsync` ohne Test → behoben: `StatementRunner.FinishAfterErrorAsync` mit Test.
+4. K – Kleinigkeiten (Leerzeichen im Test, verunglückter Satz in der Roadmap, Leerzeilen im Backlog, Linux-Fix fehlte unter „Gebaut“) → behoben.
+- Vorher schon da, in den Backlog: `FlashAsync` vor dem `try` in `SqlView.ExecuteAsync`; Oracles Fehlertext im Agenten-Protokoll kann Bezeichner des Agenten enthalten.
 
 ## Offen
 - Nichts aus dem Paket. `run_script` auf Prod bleibt, wie der Nutzer am 2026-12-04 entschieden hat (Backlog).
