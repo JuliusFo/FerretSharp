@@ -114,6 +114,36 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.Null(_app.Shell.Notice); // no DDL: the schema stays
     }
 
+    /// <summary>
+    /// WP-100 (code review): an exception left a SQL editor run while an UPDATE ran – the tabs still reload as if it had
+    /// written; when following fails too, that is only logged, the editor throws the first exception on.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task After_an_exception_left_a_run_the_statement_in_flight_still_reloads_the_tabs(bool followingFails)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var table = _app.AddPendingWork(scope);
+        var reloaded = new List<WorkspaceTab>();
+        _app.Shell.TabCommandRequested += (tab, command) =>
+        {
+            if (command == TabCommand.Reload)
+            {
+                reloaded.Add(tab);
+                if (followingFails)
+                {
+                    throw new InvalidOperationException("The tab is gone.");
+                }
+            }
+        };
+
+        await Runner.FinishAfterErrorAsync(workspace.WorkspaceId, [], SqlScript.Analyze("UPDATE kunden SET name = 'x'"));
+
+        Assert.Equal([table], reloaded);
+    }
+
     /// <summary>WP-94: a PL/SQL block runs like a write – its output comes along, ↶ takes it back, it is never redone.</summary>
     [Fact]
     public async Task A_plsql_block_runs_in_the_transaction_with_its_output_and_is_undone_but_not_redone()

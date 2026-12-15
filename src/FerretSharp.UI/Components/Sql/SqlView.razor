@@ -921,18 +921,9 @@
 
         if (escaped is not null)
         {
-            // WP-100: an exception no outcome caught (a bug, the editor gone) – what ran is still followed, the statement in
-            // flight counted as having done what it can do, then the error goes on to the error dialog.
-            var failed = SqlRunEnd.Of(results, running?.Info);
-            try
-            {
-                await Lifecycle.Statements.FinishAsync(Tab.WorkspaceId, failed.Wrote, failed.ReloadSchema);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "Following the SQL run after an unexpected error failed");
-            }
-
+            // WP-100: an exception no outcome caught (a bug, the editor gone) – what ran is still followed, then the error
+            // goes on to the error dialog.
+            await Lifecycle.Statements.FinishAfterErrorAsync(Tab.WorkspaceId, results, running?.Info);
             escaped.Throw();
         }
 

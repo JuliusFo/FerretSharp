@@ -259,6 +259,25 @@ public sealed class StatementRunner(
     }
 
     /// <summary>
+    /// Follows a SQL editor run that an exception no outcome caught has left (a bug, the editor gone; WP-100): what ran is
+    /// followed as after <see cref="FinishAsync"/>, and <paramref name="running"/> – the statement in flight, without a
+    /// result – counts as having done what its kind can do (<see cref="SqlRunEnd.Of"/>). A failure here is only logged:
+    /// the caller throws the first exception on to the error dialog.
+    /// </summary>
+    public async Task FinishAfterErrorAsync(Guid workspaceId, IReadOnlyList<SqlRun> results, SqlStatementInfo? running)
+    {
+        var end = SqlRunEnd.Of(results, running);
+        try
+        {
+            await FinishAsync(workspaceId, end.Wrote, end.ReloadSchema);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Following the SQL run after an unexpected error failed");
+        }
+    }
+
+    /// <summary>
     /// Runs <paramref name="statements"/> one after the other through the schema path of the workspace (the designer,
     /// WP-23); the first failure stops the rest (DDL is not atomic: what ran stays). Afterwards the schema is reloaded and
     /// the result shown as a notice, as after DDL in the SQL editor.
