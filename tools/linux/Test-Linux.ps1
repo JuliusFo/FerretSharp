@@ -8,11 +8,12 @@
 
     This copies the working tree - tracked files and untracked ones that are not ignored, so uncommitted changes
     count - into a container with the .NET 10 SDK and the .NET 8 runtimes, builds Core, UI and AppTrace with
-    -warnaserror and runs the tests there. Nothing is written into the repository but the list of files, in the
-    ignored obj\linux-test-files.bin (removed afterwards). The container reads it through the repository mount at
-    /src/obj/linux-test-files.bin: a file in %TEMP%, or the list mounted as a volume of its own, made Docker Desktop
-    ask for file sharing on every run. bin and obj of the build stay in the container, which is removed afterwards.
-    NuGet packages are kept in the Docker volume ferretsharp-linux-nuget.
+    -warnaserror and runs the tests there. Nothing of the host is mounted: Windows' own tar.exe packs the files and
+    the archive goes to the container through stdin. Any bind mount - the repository, a file list in %TEMP% or in
+    obj - made Docker Desktop ask for file sharing, and the repository mount on every new worktree. Nothing is
+    written into the repository; the list of files is a temporary file, removed afterwards. bin and obj of the build
+    stay in the container, which is removed afterwards. NuGet packages are kept in the Docker volume
+    ferretsharp-linux-nuget.
 
     Before the tests it stops on text files with CRLF in the index, like the CI job line-endings (read-only here).
 
@@ -77,15 +78,18 @@ if ($crlf.Count -gt 0) {
 }
 $files = ($names -join '') -split "`0" | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) }
 
-# Ignored by git, so not in the list itself; the container reads it through the repository mount (run-tests.sh).
-$list = Join-Path $root 'obj\linux-test-files.bin'
-[IO.Directory]::CreateDirectory((Split-Path $list)) | Out-Null
+# Windows' own bsdtar, not a GNU tar of Git for Windows on PATH (that one reads D:\ as a remote host). The list is
+# NUL-separated UTF-8, so a path is never split; pwsh 7.4+ pipes the archive bytes to docker unchanged.
+$tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+if (-not (Test-Path -LiteralPath $tar -PathType Leaf)) { throw "$tar is missing (Windows 10 1803 or later has it)." }
+$list = [IO.Path]::GetTempFileName()
 try {
     [IO.File]::WriteAllText($list, ($files -join "`0"), [Text.UTF8Encoding]::new($false))
-    docker run --rm `
-        --volume "${root}:/src:ro" `
-        --volume 'ferretsharp-linux-nuget:/root/.nuget/packages' `
-        $image bash /src/tools/linux/run-tests.sh @Project
+    # The container unpacks stdin to /work and runs run-tests.sh from there; "$@" are the projects.
+    & $tar -C $root --null -T $list -cf - |
+        docker run --rm --interactive `
+            --volume 'ferretsharp-linux-nuget:/root/.nuget/packages' `
+            $image bash -c 'mkdir -p /work && tar -C /work -xf - && exec bash /work/tools/linux/run-tests.sh "$@"' bash @Project
     $code = $LASTEXITCODE
 } finally {
     Remove-Item -LiteralPath $list -ErrorAction SilentlyContinue

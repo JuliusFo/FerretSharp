@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - A SQL editor run that an unexpected error stopped no longer leaves the open table tabs and the schema behind: they are reloaded as after a normal run – the statement that was running counted as if it had written – and the error is shown as before. (WP-100)
 - Redo of a PL/SQL block – reachable only with a click just as the button was redrawn – is refused with the usual notice instead of an error dialog. (WP-100)
+- The Linux test run (`tools/linux/Test-Linux.ps1`) mounts nothing of the host any more: the working tree goes into the container as a tar stream through stdin. The repository mount made Docker Desktop ask for file sharing on every new worktree.
 
 ## [3.80.0] - 2026-12-14
 
