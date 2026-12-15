@@ -206,9 +206,7 @@ else
     /// <summary>Code using a column that is dropped or renamed (WP-40); empty until the index is read or without a model.</summary>
     private IReadOnlyList<string> UsageNotes(TableDesignerDraft designer) =>
         Models.Mapping is { } mapping && Usage.State.Result is { } usage && NewTab is null
-            ? CodeUsageRows.DropNotes(mapping, usage.Index, Details.Table.Ref, designer.Columns
-                .Where(c => c.Before is not null && (c.Dropped || c.Name.Trim() != c.Before.Name))
-                .Select(c => (c.Before!.Name, c.Dropped ? null : (string?)c.Name.Trim())))
+            ? CodeUsageRows.DropNotes(mapping, usage.Index, Details.Table.Ref, designer.RenamedOrDropped())
             : [];
 
     [Parameter, EditorRequired]
@@ -811,9 +809,7 @@ else
             return [];
         }
 
-        return designer.Columns.Where(c => c.IsNew && !c.Dropped && c.Name.Trim().Length > 0)
-            .Select(c => c.ToColumn().Column).OfType<ColumnInfo>()
-            .Select(c => PropertyCode.Suggest(mapping.Model, c))
+        return designer.NewColumns().Select(c => PropertyCode.Suggest(mapping.Model, c))
             .ToList();
     }
 

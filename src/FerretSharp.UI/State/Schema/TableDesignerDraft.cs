@@ -103,7 +103,18 @@ public sealed class TableDesignerDraft
         WithAudit == true && AuditDesignRules.CanAudit(hasAuditTable, createAllowed);
 
     /// <summary>The names of the columns as drafted (renamed, new), without dropped ones – for constraint columns.</summary>
-    public IReadOnlyList<string> ColumnNames => Columns.Where(c => !c.Dropped && c.Name.Trim().Length > 0).Select(c => c.Name.Trim()).ToList();
+    public IReadOnlyList<string> ColumnNames => Columns.Where(c => !c.Dropped && HasName(c)).Select(c => c.DictionaryName).ToList();
+
+    /// <summary>Existing columns dropped (new name null) or renamed, by their names in the table – for code that uses them (WP-40).</summary>
+    public IReadOnlyList<(string Column, string? NewName)> RenamedOrDropped() =>
+        Columns.Where(c => c.Before is not null && (c.Dropped || c.DictionaryName != c.Before.Name))
+            .Select(c => (c.Before!.Name, c.Dropped ? null : (string?)c.DictionaryName)).ToList();
+
+    /// <summary>The new columns as they should be, without dropped or unnamed ones and those whose numbers are none – for property lines.</summary>
+    public IReadOnlyList<ColumnInfo> NewColumns() =>
+        Columns.Where(c => c.IsNew && !c.Dropped && HasName(c)).Select(c => c.ToColumn().Column).OfType<ColumnInfo>().ToList();
+
+    private static bool HasName(DesignColumn column) => !string.IsNullOrWhiteSpace(column.DictionaryName);
 
     /// <summary>A new column at the end (Oracle adds columns there), with the text semantics most columns of the table use.</summary>
     public DesignColumn AddColumn()
@@ -184,7 +195,7 @@ public sealed class TableDesignerDraft
     {
         ArgumentNullException.ThrowIfNull(constraint);
         var taken = Existing.Select(c => c.Before.Name).Concat(Existing.Select(c => OracleIdentifier.Normalize(c.Name)))
-            .Concat(AddedConstraints.Where(c => c != constraint).Select(c => c.Name));
+            .Concat(AddedConstraints.Where(c => c != constraint).Select(c => OracleIdentifier.Normalize(c.Name)));
         constraint.Suggest(TableDesign.SuggestConstraintName(TableName, constraint.Type, constraint.Columns, constraint.References?.Name, taken));
     }
 
@@ -373,7 +384,7 @@ public sealed class TableDesignerDraft
         var added = new List<DesignColumn>();
         foreach (var row in Columns)
         {
-            var target = next.Columns.FirstOrDefault(c => c.Before!.Name == row.Name.Trim() && !row.Dropped)
+            var target = next.Columns.FirstOrDefault(c => c.Before!.Name == row.DictionaryName && !row.Dropped)
                          ?? (row.Before is { } before ? next.Columns.FirstOrDefault(c => c.Before!.Name == before.Name) : null);
             if (target is not null)
             {
@@ -431,7 +442,7 @@ public sealed class TableDesignerDraft
                 }
 
                 // An Oracle-generated name stays the one Oracle gave the new check, unless the user typed one.
-                replacement.Name = row.Before.GeneratedName && !row.IsRenamed ? replacement.Before.Name : OracleIdentifier.Normalize(row.Name);
+                replacement.Name = row.Before.GeneratedName && !row.IsRenamed ? OracleIdentifier.AsTyped(replacement.Before.Name) : row.Name;
                 if (old is not null)
                 {
                     old.CopyFrom(new ExistingConstraint(old.Before));
@@ -440,7 +451,7 @@ public sealed class TableDesignerDraft
             }
             else if (old is null && next.Existing.All(c => c.Before.Name != OracleIdentifier.Normalize(row.Name)))
             {
-                string Drafted(string column) => Columns.FirstOrDefault(c => c.Before?.Name == column)?.Name.Trim() ?? column;
+                string Drafted(string column) => Columns.FirstOrDefault(c => c.Before?.Name == column)?.DictionaryName ?? column;
                 var foreignKey = new DesignConstraint
                 {
                     Type = ConstraintType.ForeignKey,
@@ -471,7 +482,7 @@ public sealed class TableDesignerDraft
             }
 
             // A column whose numbers are none stays as it is, so the rest can still be checked.
-            columns.Add(new ColumnDraft(row.Before?.Name, column ?? row.Before ?? new ColumnInfo(row.Name, row.Type, null, false, null, null, true, false, null, 0), row.Dropped));
+            columns.Add(new ColumnDraft(row.Before?.Name, column ?? row.Before ?? new ColumnInfo(row.DictionaryName, row.Type, null, false, null, null, true, false, null, 0), row.Dropped));
         }
 
         var draft = new TableDraft(columns)

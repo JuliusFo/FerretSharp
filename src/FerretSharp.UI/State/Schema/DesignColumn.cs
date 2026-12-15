@@ -26,7 +26,14 @@ public sealed class DesignColumn
 
     public bool IsNew => Before is null;
 
+    /// <summary>
+    /// The name as typed, read as Oracle reads it (<see cref="DictionaryName"/>): plain upper-cased, in double quotes exact. An
+    /// existing column's name shows so that it reads back unchanged (<see cref="OracleIdentifier.AsTyped"/>).
+    /// </summary>
     public string Name { get; set; } = "";
+
+    /// <summary>The name the column gets: <c>neue_spalte</c> → <c>NEUE_SPALTE</c>, <c>"neue_spalte"</c> → <c>neue_spalte</c>.</summary>
+    public string DictionaryName => OracleIdentifier.Normalize(Name);
 
     private string _type = "VARCHAR2";
 
@@ -96,7 +103,7 @@ public sealed class DesignColumn
         var row = new DesignColumn
         {
             Before = column,
-            Name = column.Name,
+            Name = OracleIdentifier.AsTyped(column.Name),
             NotNull = !column.Nullable,
             Default = column.Default?.Trim() ?? "",
             DefaultOnNull = column.DefaultOnNull,
@@ -164,7 +171,7 @@ public sealed class DesignColumn
         }
 
         var column = new ColumnInfo(
-            Name.Trim(), type, length, HasSemantics ? CharSemantics : Type is "NVARCHAR2" or "NCHAR", precision, numberScale,
+            DictionaryName, type, length, HasSemantics ? CharSemantics : Type is "NVARCHAR2" or "NCHAR", precision, numberScale,
             Nullable: !NotNull && !Identity, IsIdentity: Identity, Default: Default.Trim().Length > 0 ? Default.Trim() : null,
             Position: Before?.Position ?? 0, Comment: Comment.Length > 0 ? Comment : null, IsVirtual: Before?.IsVirtual ?? false,
             DefaultOnNull: DefaultOnNull);

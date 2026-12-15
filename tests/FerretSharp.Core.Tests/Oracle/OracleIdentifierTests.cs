@@ -103,6 +103,21 @@ public class OracleIdentifierTests
         Assert.Equal(expected, OracleIdentifier.Normalize(typed));
     }
 
+    [Theory]
+    [InlineData("KUNDE", "KUNDE")]
+    [InlineData("DATE", "DATE")] // a reserved word: SQL quotes it, a name field takes it plain
+    [InlineData("NEUE SPALTE", "NEUE SPALTE")]
+    [InlineData("neue_spalte", "\"neue_spalte\"")]
+    [InlineData("Kunden", "\"Kunden\"")]
+    [InlineData(" X", "\" X\"")] // typed plain, the blank would go
+    public void AsTyped_quotes_what_typing_plain_would_change(string name, string expected)
+    {
+        var typed = OracleIdentifier.AsTyped(name);
+
+        Assert.Equal(expected, typed);
+        Assert.Equal(name, OracleIdentifier.Normalize(typed));
+    }
+
     [Fact]
     public void Effective_schema_uses_normalized_default_schema()
     {

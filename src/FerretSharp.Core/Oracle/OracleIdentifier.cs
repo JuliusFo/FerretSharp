@@ -111,6 +111,13 @@ public static partial class OracleIdentifier
             : trimmed.ToUpperInvariant();
     }
 
+    /// <summary>
+    /// A dictionary name for a field a user edits, so that <see cref="Normalize"/> gives it back unchanged: as it is if
+    /// typing it plain keeps it (<c>KUNDE</c>, <c>DATE</c>), otherwise in double quotes (<c>neue_spalte</c> →
+    /// <c>"neue_spalte"</c>, <c>Kunden</c> → <c>"Kunden"</c>). Unlike <see cref="QuoteIfNeeded"/>, which is for SQL.
+    /// </summary>
+    public static string AsTyped(string name) => Normalize(name) == name ? name : Quote(name);
+
     // \z, not $: $ also matches before a final line break – "KUNDEN\n" (a quoted name) would count as plain (review of WP-70).
     [GeneratedRegex(@"^[A-Z][A-Z0-9_$#]*\z", RegexOptions.CultureInvariant)]
     private static partial Regex PlainName();

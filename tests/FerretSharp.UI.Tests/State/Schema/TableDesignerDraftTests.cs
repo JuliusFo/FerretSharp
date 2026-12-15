@@ -119,6 +119,58 @@ public sealed class TableDesignerDraftTests
         ], plan.Statements);
     }
 
+    /// <summary>A name typed without quotes is upper case in Oracle, as in SQL; in quotes it stays as typed (feedback of a colleague).</summary>
+    [Theory]
+    [InlineData("neue_spalte", "NEUE_SPALTE", false)]
+    [InlineData(" Fax ", "FAX", false)]
+    [InlineData("\"neue_spalte\"", "neue_spalte", true)]
+    public void A_new_column_s_name_is_read_as_oracle_reads_it(string typed, string name, bool warned)
+    {
+        var designer = new TableDesignerDraft(Kunde, []);
+        designer.AddColumn().Name = typed;
+
+        var plan = TableDesign.Plan(DesignContext.Of(Kunde), designer.ToDraft().Draft, DataFacts.None);
+
+        Assert.Equal([$"""ALTER TABLE "SHOP"."KUNDE" ADD ("{name}" VARCHAR2(50 CHAR))"""], plan.Statements);
+        Assert.Equal(warned, plan.Warnings.Any(w => w.Contains(name, StringComparison.Ordinal)));
+        Assert.Contains(name, designer.ColumnNames);
+    }
+
+    /// <summary>An existing lower-case column and constraint show in quotes, so that untouched they are no rename.</summary>
+    [Fact]
+    public void An_existing_lower_case_name_shows_in_quotes_and_stays()
+    {
+        var table = Kunde with { Columns = [.. Kunde.Columns, Col("neue_spalte", "NUMBER")] };
+        var check = CkBetrag with { Name = "ck_klein" };
+        var designer = new TableDesignerDraft(table, [check]);
+
+        Assert.Equal(("\"neue_spalte\"", "\"ck_klein\""), (designer.Columns[^1].Name, designer.Existing[0].Name));
+        Assert.False(designer.HasChanges);
+
+        designer.Columns[^1].Name = "neue_spalte"; // typed without quotes: a rename to upper case
+        Assert.Equal(
+            ["""ALTER TABLE "SHOP"."KUNDE" RENAME COLUMN "neue_spalte" TO "NEUE_SPALTE" """.TrimEnd()],
+            TableDesign.Plan(DesignContext.Of(table), designer.ToDraft().Draft, DataFacts.None).Statements);
+    }
+
+    /// <summary>What the view hands to code usage and property lines: dictionary names, nothing for a blank name (review).</summary>
+    [Fact]
+    public void Renamed_and_new_columns_go_on_by_their_dictionary_names()
+    {
+        var table = Kunde with { Columns = [.. Kunde.Columns, Col("alt", "NUMBER")] };
+        var designer = new TableDesignerDraft(table, []);
+        Assert.Empty(designer.RenamedOrDropped()); // "alt" untouched
+
+        designer.Columns[1].Name = "nachname";
+        designer.ToggleDrop(designer.Columns[2]);
+        designer.AddColumn().Name = "fax";
+        designer.AddColumn().Name = "\"   \"";
+
+        Assert.Equal([("NAME", "NACHNAME"), ("KUERZEL", null)], designer.RenamedOrDropped());
+        Assert.Equal(["FAX"], designer.NewColumns().Select(c => c.Name));
+        Assert.Equal(["ID", "NACHNAME", "BETRAG", "alt", "FAX"], designer.ColumnNames);
+    }
+
     [Fact]
     public void Numbers_that_are_none_are_a_problem_and_the_column_stays()
     {
@@ -471,11 +523,21 @@ public sealed class TableDesignerDraftTests
         Assert.Equal(["FK_KUNDE_LAND"], designer.ToDraft().Draft.ChangedConstraints.Select(e => e.Original));
     }
 
-    [Fact]
-    public void A_suggested_name_avoids_the_names_existing_constraints_get()
+    /// <summary>Also a name typed in lower case for a new constraint (review of small-designer-name-case).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_suggested_name_avoids_the_names_existing_constraints_get(bool typedOnANewOne)
     {
         var designer = new TableDesignerDraft(Kunde, [CkBetrag]);
-        designer.Existing[0].Name = "UK_KUNDE_NAME";
+        if (typedOnANewOne)
+        {
+            designer.AddConstraint(ConstraintType.Check).Name = "uk_kunde_name";
+        }
+        else
+        {
+            designer.Existing[0].Name = "UK_KUNDE_NAME";
+        }
 
         var unique = designer.AddConstraint(ConstraintType.Unique);
         designer.AddColumn(unique, "NAME");
@@ -483,32 +545,43 @@ public sealed class TableDesignerDraftTests
         Assert.Equal("UK_KUNDE_NAME_2", unique.Name);
     }
 
-    /// <summary>A check replaced halfway: the new one is in under the name in between, the old one went or not.</summary>
-    [Fact]
-    public void A_check_replaced_halfway_goes_on_with_drop_and_rename()
+    /// <summary>
+    /// A check replaced halfway: the new one is in under the name in between, the old one went or not. A lower-case name
+    /// stays as it is (review of small-designer-name-case).
+    /// </summary>
+    [Theory]
+    [InlineData("CK_BETRAG")]
+    [InlineData("ck_betrag")]
+    public void A_check_replaced_halfway_goes_on_with_drop_and_rename(string name)
     {
-        var designer = new TableDesignerDraft(Kunde, [CkBetrag]);
+        var check = CkBetrag with { Name = name };
+        var designer = new TableDesignerDraft(Kunde, [check]);
         designer.Existing[0].Condition = "BETRAG > 0";
-        var replacement = CkBetrag with { Name = "FS_CHECK_1", Condition = "BETRAG > 0" };
+        var replacement = check with { Name = "FS_CHECK_1", Condition = "BETRAG > 0" };
 
-        var dropFailed = designer.Rebase(Kunde, [CkBetrag, replacement]);
+        var dropFailed = designer.Rebase(Kunde, [check, replacement]);
         Assert.Equal(
         [
-            """ALTER TABLE "SHOP"."KUNDE" DROP CONSTRAINT "CK_BETRAG" """.TrimEnd(),
-            """ALTER TABLE "SHOP"."KUNDE" RENAME CONSTRAINT "FS_CHECK_1" TO "CK_BETRAG" """.TrimEnd(),
-        ], Plan(dropFailed, [CkBetrag, replacement]));
+            $"""ALTER TABLE "SHOP"."KUNDE" DROP CONSTRAINT "{name}" """.TrimEnd(),
+            $"""ALTER TABLE "SHOP"."KUNDE" RENAME CONSTRAINT "FS_CHECK_1" TO "{name}" """.TrimEnd(),
+        ], Plan(dropFailed, [check, replacement]));
 
         var renameFailed = designer.Rebase(Kunde, [replacement]);
-        Assert.Equal(["""ALTER TABLE "SHOP"."KUNDE" RENAME CONSTRAINT "FS_CHECK_1" TO "CK_BETRAG" """.TrimEnd()], Plan(renameFailed, [replacement]));
+        Assert.Equal([$"""ALTER TABLE "SHOP"."KUNDE" RENAME CONSTRAINT "FS_CHECK_1" TO "{name}" """.TrimEnd()], Plan(renameFailed, [replacement]));
     }
 
-    /// <summary>A foreign key with a new delete rule that was dropped, but not added again: it is still to add.</summary>
-    [Fact]
-    public void A_foreign_key_dropped_halfway_is_added_again()
+    /// <summary>
+    /// A foreign key with a new delete rule that was dropped, but not added again: it is still to add – on the column's new
+    /// name, also when typed in lower case (review of small-designer-name-case).
+    /// </summary>
+    [Theory]
+    [InlineData("LAND")]
+    [InlineData("land")]
+    public void A_foreign_key_dropped_halfway_is_added_again(string typed)
     {
         var designer = new TableDesignerDraft(Kunde, [FkLand]);
         designer.Existing[0].DeleteRule = "CASCADE";
-        designer.Columns[2].Name = "LAND"; // renamed too, before the run stopped
+        designer.Columns[2].Name = typed; // renamed too, before the run stopped
 
         var rest = designer.Rebase(Kunde with { Columns = [Kunde.Columns[0], Kunde.Columns[1], Kunde.Columns[2] with { Name = "LAND" }, Kunde.Columns[3]] }, []);
 
@@ -619,13 +692,16 @@ public sealed class TableDesignerDraftTests
 
     /// <summary>
     /// DDL that stopped halfway (WP-23 E2E): rename and drop ran, the new column and the key did not. Laid over the table
-    /// as it is now, the draft writes only what is left.
+    /// as it is now, the draft writes only what is left – also with the new name typed in lower case (review of
+    /// small-designer-name-case: it was found by the name as typed and came back as a new column).
     /// </summary>
-    [Fact]
-    public void A_draft_laid_over_the_table_after_a_partial_run_writes_only_the_rest()
+    [Theory]
+    [InlineData("NACHNAME")]
+    [InlineData("nachname")]
+    public void A_draft_laid_over_the_table_after_a_partial_run_writes_only_the_rest(string typed)
     {
         var designer = new TableDesignerDraft(Kunde, []);
-        designer.Columns[1].Name = "NACHNAME";
+        designer.Columns[1].Name = typed;
         designer.ToggleDrop(designer.Columns[2]);
         designer.AddColumn().Name = "FAX";
         designer.AddConstraint(ConstraintType.Unique).Columns.Add("NACHNAME");
@@ -635,7 +711,7 @@ public sealed class TableDesignerDraftTests
         var now = Kunde with { Columns = [Kunde.Columns[0], Kunde.Columns[1] with { Name = "NACHNAME" }, Kunde.Columns[3]] };
         var rest = designer.Rebase(now, []);
 
-        Assert.Equal(["ID", "NACHNAME", "BETRAG", "FAX"], rest.Columns.Select(c => c.Name));
+        Assert.Equal(["ID", "NACHNAME", "BETRAG", "FAX"], rest.Columns.Select(c => c.DictionaryName));
         Assert.Equal(
         [
             """ALTER TABLE "SHOP"."KUNDE" ADD ("FAX" VARCHAR2(50 CHAR))""",

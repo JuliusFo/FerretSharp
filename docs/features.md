@@ -304,7 +304,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
     <td width="50%">
       <b>Table designer</b><br><br>
       Change the columns, keys, checks and foreign keys of a table in tabs, add indexes (each column ascending or
-      descending) or create a new table. Choose the tablespace of a new table, of a new index and of the indexes new keys
+      descending) or create a new table. Names read as in Oracle: typed without quotes they are upper case, in double
+      quotes exactly as typed. Choose the tablespace of a new table, of a new index and of the indexes new keys
       and foreign keys bring along – suggested from where the table's or schema's others lie. Rename
       existing constraints (a key takes its index along), give a check a new condition – added before the old one goes –
       or a foreign key another delete rule. A new foreign key finds its table in a searchable list (also by C# name, each
