@@ -355,6 +355,34 @@ public sealed class AuditPlannerTests
         Assert.Contains(plan.Steps, s => s.Sql.Contains("COMMENT ON TABLE"));
     }
 
+    /// <summary>
+    /// Review of fix/audit-default-template-layout: the built-in template's AUDIT_ID said "Running number of the audit row" up
+    /// to 3.80.0. An audit table that still has it stays up to date (decision of the user 2026-12-15) – before, every audit
+    /// table of the built-in template turned outdated, on Prod until unlocked. Any other comment follows the template, and
+    /// another template does not accept the built-in template's former comment.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "Running number of the audit row", true)]
+    [InlineData(true, "Running number", false)]
+    [InlineData(false, "Running number of the audit row", false)]
+    public void The_built_in_template_s_former_comment_of_audit_id_stays(bool builtIn, string comment, bool upToDate)
+    {
+        var template = builtIn ? AuditTemplates.Default : Template;
+        var shape = template.TableFor(Kunde, Columns);
+        var columns = shape.Columns.Select(c => c.Name == "AUDIT_ID" ? c with { Comment = comment } : c).ToList();
+        var state = new AuditState(Table("AUDIT_KUNDE", columns), new AuditTriggerState(Kunde, true, true, template.TriggerFor(Kunde, Columns).Columns), shape.Comment);
+
+        var status = AuditStatus.Of(template, Kunde, Columns, state);
+        var plan = AuditPlanner.Plan(template, Kunde, Columns, state, Rows(10));
+
+        var wanted = shape.Columns.Single(c => c.Name == "AUDIT_ID").Comment;
+        AuditChange[] changes = upToDate ? [] : [new AuditChange("AUDIT_ID", AuditChangeKind.Comment, comment, wanted)];
+        DdlStepKind[] steps = upToDate ? [] : [DdlStepKind.Comment];
+        Assert.Equal(upToDate ? AuditHealth.UpToDate : AuditHealth.Outdated, status.Health);
+        Assert.Equal(changes, status.Changes);
+        Assert.Equal(steps, plan.Steps.Select(s => s.Kind));
+    }
+
     [Fact]
     public void Combined_with_the_designer_the_table_changes_before_its_audit_table_and_the_trigger_comes_last()
     {

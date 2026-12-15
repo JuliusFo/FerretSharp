@@ -182,6 +182,11 @@ public static class AuditPlanner
             }
 
             matched.Add(name);
+            if (template.KeepsComment(name, existing.Comment))
+            {
+                target = target with { Comment = existing.Comment };
+            }
+
             var kept = Kept(existing, target, own.Contains(name), audit.Table.Name, warnings, problems, issues);
             Changed(existing, kept, changes);
             drafts.Add(new ColumnDraft(existing.Name, kept with { Name = name }));

@@ -26,7 +26,13 @@ public static class AuditTemplates
         return reader.ReadToEnd();
     });
 
-    private static readonly Lazy<AuditTemplate> DefaultValue = new(() => Parse(DefaultText));
+    // Comments the built-in template's own columns had in earlier versions: an audit table that still has one counts as up to
+    // date, so a new wording does not mark every audit table of the built-in template outdated (decision of the user
+    // 2026-12-15). Up to 3.80.0 AUDIT_ID said "Running number of the audit row".
+    private static readonly Lazy<AuditTemplate> DefaultValue = new(() => Parse(DefaultText) with
+    {
+        FormerComments = [("AUDIT_ID", "Running number of the audit row")],
+    });
 
     /// <summary>The built-in template (<c>Audit/DefaultAuditTemplate.sql</c>).</summary>
     public static string DefaultText => DefaultTextValue.Value;
