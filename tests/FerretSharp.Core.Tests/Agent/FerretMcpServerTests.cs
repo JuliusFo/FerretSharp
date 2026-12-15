@@ -91,13 +91,16 @@ public sealed class FerretMcpServerTests
         Assert.Equal(0, _log.Sessions);
     }
 
-    /// <summary>WP-100: an answer is read as text, not as HTML – umlauts, quotes and angle brackets come as they are.</summary>
+    /// <summary>
+    /// WP-100: an answer is read as text, not as HTML – umlauts, quotes and angle brackets come as they are. Code review:
+    /// invisible format characters (bidi override, zero width) stay escaped, the model reads the escape, not the character.
+    /// </summary>
     [Fact]
-    public void An_answer_keeps_umlauts_and_signs_as_they_are_and_escapes_only_what_json_must()
+    public void An_answer_keeps_umlauts_and_signs_as_they_are_and_escapes_what_json_must_or_hides()
     {
-        var text = JsonSerializer.Serialize(new { Comment = "Kunde für O'Brien <A+B> & \"C\"\n" }, FerretMcpServer.Json);
+        var text = FerretMcpServer.AnswerText(new { Comment = "Kunde für O'Brien <A+B> & \"C\"\n\u202Eabc\u200B" });
 
-        Assert.Equal("{\"comment\":\"Kunde für O'Brien <A+B> & \\\"C\\\"\\n\"}", text);
+        Assert.Equal("{\"comment\":\"Kunde für O'Brien <A+B> & \\\"C\\\"\\n\\u202Eabc\\u200B\"}", text);
     }
 
     [Theory]

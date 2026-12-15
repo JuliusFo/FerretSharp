@@ -39,11 +39,9 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     /// <remarks>
     /// The relaxed encoder (WP-100): the default escapes quotes, <c>'</c>, <c>+</c>, <c>&lt;</c> and every non-ASCII character
     /// (<c>ü</c>) for HTML pages – an agent reads the answer as text, never as HTML, and pays for each escape in tokens.
-    /// Control characters (C0, U+2028/2029, U+FEFF) and the JSON quote stay escaped; invisible format and bidi characters
-    /// (U+200B, U+202E, U+00AD) come as they are – the model reads the same characters either way, only a human reading the
-    /// raw JSON no longer sees them (code review WP-100, decision of the user 2026-12-15).
+    /// Control characters and the JSON quote stay escaped; invisible format characters <see cref="AnswerText"/> escapes itself.
     /// </remarks>
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
@@ -128,7 +126,7 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
                 try
                 {
                     var result = await tool.Run(args, limit.Token);
-                    return new CallToolResult { Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result, result.GetType(), Json) }] };
+                    return new CallToolResult { Content = [new TextContentBlock { Text = AnswerText(result) }] };
                 }
                 finally
                 {
@@ -203,6 +201,39 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
 
         var line = string.Join(' ', text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries));
         return line.Length <= max ? line : string.Concat(line.AsSpan(0, max), "…");
+    }
+
+    /// <summary>
+    /// A tool's answer as the JSON text the agent reads. The relaxed encoder lets invisible format characters through (Unicode
+    /// category Cf: zero width, bidi overrides and isolates, soft hyphen); the client does not decode the text, so the model
+    /// would get the character itself instead of its visible escape, and text hidden or reversed in a value of the database
+    /// would no longer be marked – for the model nor for a human reading the tool's output. They are written as
+    /// <c>\uXXXX</c> (code review WP-100, decision of the user 2026-12-15); outside of JSON strings they never occur.
+    /// </summary>
+    internal static string AnswerText(object result)
+    {
+        var json = JsonSerializer.Serialize(result, result.GetType(), Json);
+        if (!json.Any(IsFormat))
+        {
+            return json;
+        }
+
+        var text = new System.Text.StringBuilder(json.Length + 32);
+        foreach (var c in json)
+        {
+            if (IsFormat(c))
+            {
+                text.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                text.Append(c);
+            }
+        }
+
+        return text.ToString();
+
+        static bool IsFormat(char c) => char.GetUnicodeCategory(c) == UnicodeCategory.Format;
     }
 
     private static CallToolResult Failed(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
