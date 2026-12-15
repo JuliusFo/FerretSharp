@@ -66,10 +66,11 @@ else
 }
 
 @code {
-    /// <summary>Where the jump comes from, if not the database: the C# model, or an audit row's base row (WP-63).</summary>
+    /// <summary>Where the jump comes from, if not the database: the C# model, an audit row's base row (WP-63), a guess from the column name (WP-87).</summary>
     private RenderFragment? Source =>
         Jump.ForeignKey.Audit == AuditRelation.BaseRow ? @<span class="ctx-source">@GridText.FkJump_BaseRow</span>
         : Jump.ForeignKey.Source == FkSource.ClrModel ? @<span class="ctx-source">@GridText.FkJump_FromModel</span>
+        : Jump.ForeignKey.IsInferred ? @<span class="ctx-source inferred" title="@GridText.FkJump_InferredRelationship">@GridText.FkJump_Inferred</span>
         : null;
 
     [CascadingParameter]

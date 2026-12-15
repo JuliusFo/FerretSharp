@@ -16,7 +16,7 @@ public sealed class DiagramStyleTests
     {
         Assert.Equal("declared", DiagramStyle.HandleClass([Fk("CUSTOMER", FkSource.Declared), Fk("CLERK", FkSource.Declared)]));
         Assert.Equal("clr", DiagramStyle.HandleClass([Fk("ARTICLE", FkSource.ClrModel)]));
-        Assert.Equal("other", DiagramStyle.HandleClass([Fk("A", FkSource.Manual), Fk("B", FkSource.Convention)])); // one colour
+        Assert.Equal("inferred", DiagramStyle.HandleClass([Fk("A", FkSource.Convention), Fk("B", FkSource.Convention)]));
         Assert.Equal("", DiagramStyle.HandleClass([Fk("CUSTOMER", FkSource.Declared), Fk("ARTICLE", FkSource.ClrModel)]));
         Assert.Equal("", DiagramStyle.HandleClass([]));
     }

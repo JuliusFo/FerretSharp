@@ -5,7 +5,7 @@ namespace FerretSharp.Core.Design;
 /// <summary>Why a table is suggested as the target of a new foreign key; lower is more certain.</summary>
 public enum ForeignKeyTargetReason
 {
-    /// <summary>A relationship without constraint on exactly these columns (C# model, manual).</summary>
+    /// <summary>A relationship of the C# model on exactly these columns (not an inferred one, WP-87: that is the key name below).</summary>
     Relation,
 
     /// <summary>The column has the name of the table's single-column primary key (<c>KUNDE_NR</c> → <c>KUNDE(KUNDE_NR)</c>).</summary>
@@ -66,7 +66,7 @@ public static class ForeignKeyTargets
         var referable = tables as IReadOnlyCollection<TableRef> ?? tables.ToList();
         var known = referable.ToHashSet();
         var found = new List<ForeignKeyTarget>();
-        foreach (var relation in relations.Where(r => r.Source != FkSource.Declared && r.Audit is null && r.From == table && known.Contains(r.To)))
+        foreach (var relation in relations.Where(r => r.Source == FkSource.ClrModel && r.From == table && known.Contains(r.To)))
         {
             if (KeyFor(columns, relation) is { } key)
             {

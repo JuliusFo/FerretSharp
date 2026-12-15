@@ -90,6 +90,30 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
          ORDER BY c.owner, c.table_name, cc.position
         """;
 
+    /// <summary>
+    /// Visible columns of the schema's objects named like the single-column primary key of one of its tables (WP-87). Only
+    /// the names are compared here; which key name is unique and which column is related already decides
+    /// <see cref="InferredRelations"/>.
+    /// </summary>
+    private const string KeyNamedColumnsSql = """
+        SELECT c.table_name, c.column_name
+          FROM all_tab_cols c
+         WHERE c.owner = :owner
+           AND c.hidden_column = 'NO'
+           AND c.table_name NOT LIKE 'BIN$%'
+           AND c.column_name IN (
+                 SELECT cc.column_name
+                   FROM all_constraints k
+                   JOIN all_cons_columns cc
+                     ON cc.owner = k.owner AND cc.constraint_name = k.constraint_name AND cc.table_name = k.table_name
+                  WHERE k.owner = :owner
+                    AND k.constraint_type = 'P'
+                    AND k.table_name NOT LIKE 'BIN$%'
+                    AND NOT EXISTS (SELECT 1 FROM all_cons_columns c2
+                                     WHERE c2.owner = k.owner AND c2.constraint_name = k.constraint_name AND c2.position > 1))
+         ORDER BY c.table_name, c.column_name
+        """;
+
     /// <summary>The statement with one bind per owner in its <c>IN ({0})</c>.</summary>
     private static (string Sql, QueryParameter[] Parameters) ForOwners(string sql, IReadOnlyList<string> owners)
     {
@@ -274,6 +298,10 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             .Select(g => new PrimaryKeyInfo(g.Key, g.Select(r => r.Column).ToList()))
             .ToList();
     }
+
+    public async Task<IReadOnlyList<KeyNamedColumn>> GetKeyNamedColumnsAsync(string owner, CancellationToken cancellationToken) =>
+        await session.ReadListAsync(KeyNamedColumnsSql, [new QueryParameter("owner", owner)], reader =>
+            new KeyNamedColumn(new TableRef(owner, reader.GetString(0)), reader.GetString(1)), cancellationToken, many: true);
 
     public async Task<TableDetails> GetDetailsAsync(TableSummary table, CancellationToken cancellationToken)
     {

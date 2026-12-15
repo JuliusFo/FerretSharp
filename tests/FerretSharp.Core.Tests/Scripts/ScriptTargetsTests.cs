@@ -17,8 +17,8 @@ public sealed class ScriptTargetsTests
     private static readonly ForeignKeyInfo[] Links =
     [
         new("FK_ORDERS_CUSTOMER", Orders, ["CUSTOMER_ID"], Customer, ["ID"], FkSource.Declared),
-        new("FK_INVOICE_ORDER", Invoice, ["ORDER_ID"], Orders, ["ID"], FkSource.Convention),
-        new("FK_INVOICE_CUSTOMER", Invoice, ["TENANT", "CUSTOMER_NO"], Customer, ["TENANT", "NO"], FkSource.Manual),
+        new("FK_INVOICE_ORDER", Invoice, ["ORDER_ID"], Orders, ["ID"], FkSource.Convention) { Audit = AuditRelation.BaseRow },
+        new("FK_INVOICE_CUSTOMER", Invoice, ["TENANT", "CUSTOMER_NO"], Customer, ["TENANT", "NO"], FkSource.ClrModel),
         new("FK_CUSTOMER_PERSON", Customer, ["ID"], Person, ["ID"], FkSource.ClrModel),
         new("FK_SUPPLIER_PERSON", Supplier, ["ID"], Person, ["ID"], FkSource.Declared),
     ];
@@ -38,6 +38,17 @@ public sealed class ScriptTargetsTests
         "PERSON" => Person,
         _ => null,
     };
+
+    /// <summary>WP-87, decision of the user: scripts write, so a guess is no way to a target – neither forwards nor backwards.</summary>
+    [Fact]
+    public void An_inferred_relationship_leads_nowhere()
+    {
+        var inferred = new ForeignKeyInfo("CUSTOMER_ID", Supplier, ["CUSTOMER_ID"], Customer, ["ID"], FkSource.Convention);
+        IEnumerable<ForeignKeyInfo> With(TableRef table) => table == Supplier ? [inferred] : LinksOf(table);
+
+        Assert.Equal([new ColumnRef(Supplier, "CUSTOMER_ID")], ScriptTargets.Reached(new ColumnRef(Supplier, "CUSTOMER_ID"), With));
+        Assert.DoesNotContain(new ColumnRef(Supplier, "CUSTOMER_ID"), ScriptTargets.ReachedBy(new ColumnRef(Customer, "ID"), [Supplier, Orders], With));
+    }
 
     [Fact]
     public void A_column_reaches_itself_and_what_it_refers_to_along_every_source_and_position()
@@ -74,8 +85,8 @@ public sealed class ScriptTargetsTests
     {
         ForeignKeyInfo[] cycle =
         [
-            new("A_B", Orders, ["X"], Invoice, ["Y"], FkSource.Manual),
-            new("B_A", Invoice, ["Y"], Orders, ["X"], FkSource.Manual),
+            new("A_B", Orders, ["X"], Invoice, ["Y"], FkSource.ClrModel),
+            new("B_A", Invoice, ["Y"], Orders, ["X"], FkSource.ClrModel),
         ];
 
         var reached = ScriptTargets.Reached(new ColumnRef(Orders, "X"), t => cycle.Where(c => c.From == t));

@@ -453,7 +453,9 @@
 
     private string Label(FkLink link) =>
         $"{(link.Direction == JumpDirection.Outgoing ? "→" : "←")} {FkTargets.Label(Active, link.Target)} · {link.ForeignKey.Name}"
-        + (link.ForeignKey.Source == FkSource.ClrModel ? $" ({GridText.Detail_FromModel})" : "");
+        + (link.ForeignKey.Source == FkSource.ClrModel ? $" ({GridText.Detail_FromModel})"
+            : link.ForeignKey.IsInferred ? $" ({GridText.FkJump_Inferred})"
+            : "");
 
     public void Dispose()
     {

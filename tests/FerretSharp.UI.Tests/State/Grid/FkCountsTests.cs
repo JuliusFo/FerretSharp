@@ -93,6 +93,39 @@ public sealed class FkCountsTests
         Assert.Equal(1, _mostAtOnce);
     }
 
+    /// <summary>
+    /// Review WP-87: a central table has an inferred relationship from every table and view with a column of that name, mostly
+    /// without an index – those wait for the mouse, also when everything else is counted at once; one hovered meanwhile
+    /// follows the others.
+    /// </summary>
+    [Fact]
+    public async Task Immediately_leaves_inferred_jumps_to_the_hover_and_counts_one_hovered_after_the_others()
+    {
+        var inferred = new FkJump(
+            new ForeignKeyInfo("KUNDE_ID", new("APP", "V_BERICHT"), ["KUNDE_ID"], Kunde, ["KUNDE_ID"], FkSource.Convention),
+            JumpDirection.Incoming, new("APP", "V_BERICHT"), [], null);
+        var counts = Create();
+
+        var all = counts.CountAllAsync([Auftrag, inferred], Ct);
+        await Wait.UntilAsync(() => Asked.Count == 1);
+        Assert.Null(counts.Of(inferred));
+        var hover = counts.HoverAsync(inferred, Ct);
+        _time.Advance(FkCounts.HoverDelay);
+        await hover; // a count runs: the hovered one waits for it
+        Assert.Equal([Auftrag], Asked);
+
+        Answer(Auftrag, 3);
+        await Wait.UntilAsync(() => Asked.Count == 2);
+        Answer(inferred, 9);
+        await all;
+
+        Assert.Equal([Auftrag, inferred], Asked);
+        Assert.Equal(new FkCount.Done(9), counts.Of(inferred));
+        Assert.Equal(1, _mostAtOnce);
+        Assert.True(FkCounts.OnHover(Core.Settings.FkCountMode.Immediately, inferred));
+        Assert.False(FkCounts.OnHover(Core.Settings.FkCountMode.Immediately, Auftrag));
+    }
+
     [Fact]
     public async Task Cancelling_stops_the_rest_and_leaves_nothing_loading()
     {

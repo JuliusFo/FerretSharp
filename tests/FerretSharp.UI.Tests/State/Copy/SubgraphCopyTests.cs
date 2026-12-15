@@ -88,6 +88,30 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
         Assert.Empty(draft.Traversal.Children);
     }
 
+    /// <summary>Review WP-87: the copy writes – an inferred relationship takes neither children nor parents along until switched on.</summary>
+    [Fact]
+    public void Inferred_relationships_are_off_by_default_for_children_and_parents()
+    {
+        var notiz = new TableRef("APP", "NOTIZ");
+        var land = new TableRef("APP", "LAND");
+        var notizKunde = new ForeignKeyInfo("ID", notiz, ["ID"], Kunde.Table.Ref, ["ID"], FkSource.Convention);
+        var kundeLand = new ForeignKeyInfo("LAND_ID", Kunde.Table.Ref, ["LAND_ID"], land, ["LAND_ID"], FkSource.Convention);
+        var draft = new SubgraphCopyDraft(
+            "DEV", "APP", new RelationGraph([AuftragKunde, notizKunde, kundeLand]), Kunde, [new RowKey.PrimaryKey([1m])],
+            _ => Task.FromResult(Substitute.For<IDataAccess>()), (_, _) => Task.FromResult<TableDetails?>(null), []);
+
+        Assert.True(draft.IsChosen([AuftragKunde]));
+        Assert.False(draft.IsChosen([notizKunde]));
+        Assert.True(draft.IsParentSkipped(kundeLand));
+        Assert.False(draft.IsParentSkipped(AuftragKunde));
+
+        draft.ToggleParent(kundeLand);
+        draft.Toggle([notizKunde]);
+
+        Assert.False(draft.IsParentSkipped(kundeLand));
+        Assert.True(draft.IsChosen([notizKunde]));
+    }
+
     [Fact]
     public async Task Paths_end_at_three_levels()
     {

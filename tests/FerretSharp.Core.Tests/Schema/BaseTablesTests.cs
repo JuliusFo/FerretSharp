@@ -64,7 +64,7 @@ public class BaseTablesTests
         var view = new TableRef("APP", "V_PKW");
 
         Assert.Empty(ReferencesOf(Fahrzeug, Vehicles));
-        Assert.Empty(ReferencesOf(view, [new ForeignKeyInfo("V", view, ["FAHRZEUG_ID"], Fahrzeug, ["FAHRZEUG_ID"], FkSource.Manual), .. Vehicles]));
+        Assert.Empty(ReferencesOf(view, [new ForeignKeyInfo("V", view, ["FAHRZEUG_ID"], Fahrzeug, ["FAHRZEUG_ID"], FkSource.ClrModel), .. Vehicles]));
     }
 
     [Fact]

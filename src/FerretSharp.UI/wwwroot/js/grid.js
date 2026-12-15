@@ -135,11 +135,11 @@ class FerretHeader {
     const badges = this.eGui.querySelector('.fs-h-badges');
     if (meta.pk) badges.insertAdjacentHTML('beforeend', '<span class="fs-badge pk">PK</span>');
     if (meta.fk) badges.insertAdjacentHTML('beforeend', '<span class="fs-badge fk">FK</span>');
-    else if (meta.fkModel) {
-      // The tooltip is a text from .NET: set as a property, not as markup.
+    else if (meta.fkModel || meta.fkInferred) {
+      // The tooltip is a text from .NET: set as a property, not as markup. The model's relationship before an inferred one (WP-87).
       const badge = document.createElement('span');
-      badge.className = 'fs-badge fk model';
-      badge.title = texts.fkModel;
+      badge.className = meta.fkModel ? 'fs-badge fk model' : 'fs-badge fk inferred';
+      badge.title = meta.fkModel ? texts.fkModel : texts.fkInferred;
       badge.textContent = 'FK';
       badges.appendChild(badge);
     }
@@ -632,7 +632,7 @@ function reportPinned(api, dotnet) {
 }
 
 /**
- * columns: [{ id, name, label, alternate, clrType, clrLine, type, typeLine, typeHint, category, nullable, pk, fk, fkModel, numeric,
+ * columns: [{ id, name, label, alternate, clrType, clrLine, type, typeLine, typeHint, category, nullable, pk, fk, fkModel, fkInferred, numeric,
  *   sortable, pinned, options, unknownText, … }] in display order (GridColumn in .NET).
  * options (GridOptions in .NET):
  *   sorts: [{ colId, sort }] initial sort state.

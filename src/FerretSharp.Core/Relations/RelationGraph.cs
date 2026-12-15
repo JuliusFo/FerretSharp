@@ -4,8 +4,8 @@ namespace FerretSharp.Core.Relations;
 
 /// <summary>
 /// The relationships between the tables of one connection (WP-42): every <see cref="ForeignKeyInfo"/> the schema knows,
-/// whatever its <see cref="FkSource"/> – declared constraints, the C# model's navigations, later manual and conventional
-/// ones. A relationship points from the referencing table (child, <see cref="ForeignKeyInfo.From"/>) to the referenced
+/// whatever its <see cref="FkSource"/> – declared constraints, the C# model's navigations and the relationships inferred from
+/// column names (WP-87). A relationship points from the referencing table (child, <see cref="ForeignKeyInfo.From"/>) to the referenced
 /// one (parent, <see cref="ForeignKeyInfo.To"/>). The graph holds no rows; <see cref="RowTraversal"/> follows it through the data.
 /// </summary>
 public sealed class RelationGraph

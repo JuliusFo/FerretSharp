@@ -5,7 +5,7 @@ namespace FerretSharp.Core.Query;
 
 /// <summary>
 /// Changed primary keys of loaded rows (ADR 0007 addendum): which pending updates change the key the rows are found by, and
-/// which rows may still point to the old keys – along every incoming relationship, declared or not (manual, by convention, of
+/// which rows may still point to the old keys – along every incoming relationship, declared or not (inferred from the column name, of
 /// the C# model). Oracle refuses the change for a declared FK with rows behind it (ORA-02292); the others would point nowhere.
 /// </summary>
 public static class KeyChanges

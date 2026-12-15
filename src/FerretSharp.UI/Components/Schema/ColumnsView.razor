@@ -160,6 +160,10 @@
                             {
                                 <span class="fs-badge fk model" title="@TextFormat.Format(SchemaViewText.Columns_FkFromModel, fk.Name, fk.To)">FK</span>
                             }
+                            else if (fk.IsInferred)
+                            {
+                                <span class="fs-badge fk inferred" title="@TextFormat.Format(SchemaViewText.Columns_FkInferred, fk.Name, fk.To)">FK</span>
+                            }
                             else
                             {
                                 <span class="fs-badge fk" title="@fk.Name → @fk.To">FK</span>

@@ -43,9 +43,12 @@ public class FkLinkTests
     [InlineData(JumpDirection.Outgoing, "source", false)] // the same columns from the C# model are another relationship
     [InlineData(JumpDirection.Outgoing, "columns", false)]
     [InlineData(JumpDirection.Outgoing, "gone", false)]
-    public void A_saved_link_finds_its_relationship_as_read_again(JumpDirection direction, string? change, bool found)
+    [InlineData(JumpDirection.Outgoing, "source", true, true)] // WP-87: an inferred one gives way to the model's over its columns
+    [InlineData(JumpDirection.Incoming, "source", true, true)]
+    [InlineData(JumpDirection.Outgoing, "columns", false, true)]
+    public void A_saved_link_finds_its_relationship_as_read_again(JumpDirection direction, string? change, bool found, bool inferred = false)
     {
-        var saved = new FkLink(AutoHersteller(), direction);
+        var saved = new FkLink(AutoHersteller(inferred ? FkSource.Convention : FkSource.Declared) with { Name = inferred ? "HERSTELLER_ID" : "FK_AUTO_HERSTELLER" }, direction);
         var now = change switch
         {
             "source" => AutoHersteller(FkSource.ClrModel),

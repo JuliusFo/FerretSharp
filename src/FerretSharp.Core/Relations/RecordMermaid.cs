@@ -6,7 +6,7 @@ namespace FerretSharp.Core.Relations;
 /// <summary>
 /// A record diagram as a Mermaid <c>flowchart LR</c> (WP-60): one node per shown row, labelled as the diagram shows it (with
 /// its values), one edge per link from parent to child, named after the relationship. A constraint is a solid line, a
-/// relationship only of the C# model (or manual, conventional) a dotted one. A group that was not opened is one node
+/// relationship only of the C# model (or inferred) a dotted one. A group that was not opened is one node
 /// ("POSITION ×200"). An <c>erDiagram</c> (<see cref="RelationMermaid"/>) has no rows, only entities.
 /// </summary>
 public static class RecordMermaid

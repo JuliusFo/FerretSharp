@@ -32,10 +32,15 @@ public sealed record GridColumn(string Id, string Name, string Label, string Typ
 
     public bool Pk { get; init; }
 
-    /// <summary>A declared FK; <see cref="FkModel"/>: a relationship of the C# model without a constraint.</summary>
+    /// <summary>
+    /// A declared FK; <see cref="FkModel"/>: a relationship of the C# model without a constraint; <see cref="FkInferred"/>:
+    /// one inferred from the column name (WP-87). The header shows the most certain one.
+    /// </summary>
     public bool Fk { get; init; }
 
     public bool FkModel { get; init; }
+
+    public bool FkInferred { get; init; }
 
     /// <summary>
     /// Badge of one of the table's display columns (WP-31; <see cref="DisplayBadgeOf"/>): their values stand beside foreign
@@ -160,6 +165,9 @@ public sealed record GridTexts
 {
     /// <summary>Tooltip of the FK badge for a relationship of the C# model.</summary>
     public string FkModel { get; init; } = GridText.Grid_FkModelBadge;
+
+    /// <summary>Tooltip of the FK badge for a relationship inferred from the column name (WP-87).</summary>
+    public string FkInferred { get; init; } = GridText.Grid_FkInferredBadge;
 
     /// <summary>Header tooltip of a column whose type cannot be sorted.</summary>
     public string NotSortable { get; init; } = GridText.Grid_NotSortable;

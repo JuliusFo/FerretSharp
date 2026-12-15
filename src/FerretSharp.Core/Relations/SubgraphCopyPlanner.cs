@@ -26,7 +26,8 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
 
     /// <param name="skippedParents">
     /// Parent relationships the user switched off: the rows they reference are looked up in the target – missing ones are an
-    /// error where the target has the constraint, a warning otherwise.
+    /// error where the target has the constraint, a warning otherwise. An inferred one (WP-87, off by default) only where
+    /// the target has the constraint: a guess the user never switched on asks nothing of the target and warns of nothing.
     /// </param>
     public async Task<SubgraphCopyPlan> PlanAsync(RowGraph graph, IReadOnlyCollection<ForeignKeyInfo> skippedParents, CancellationToken cancellationToken)
     {
@@ -108,6 +109,14 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
             return comesAlong;
         }
 
+        var pairs = relation.FromColumns.Zip(relation.ToColumns).Order().ToList();
+        var declared = target.OutgoingOf(TargetOf(relation.From)).Any(fk => fk.Source == FkSource.Declared && fk.To == parentSummary.Ref
+                                                                           && fk.FromColumns.Zip(fk.ToColumns).Order().SequenceEqual(pairs));
+        if (relation.IsInferred && !declared)
+        {
+            return comesAlong; // review WP-87: no read over the VPN and no warning for a guess
+        }
+
         var parentDetails = await target.GetDetailsAsync(parentSummary, cancellationToken);
         var key = relation.ToColumns.Select(parentDetails.IndexOf).ToArray();
         if (key.Any(i => i < 0))
@@ -125,9 +134,6 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
             return comesAlong;
         }
 
-        var pairs = relation.FromColumns.Zip(relation.ToColumns).Order().ToList();
-        var declared = target.OutgoingOf(TargetOf(relation.From)).Any(fk => fk.Source == FkSource.Declared && fk.To == parentSummary.Ref
-                                                                           && fk.FromColumns.Zip(fk.ToColumns).Order().SequenceEqual(pairs));
         issues.Add(new CopyIssue(declared ? CopySeverity.Error : CopySeverity.Warning, relation.From, TextFormat.Plural(wanted.Count,
             declared ? RelationText.CopyParentMissingOne : RelationText.CopyParentMissingUncheckedOne,
             declared ? RelationText.CopyParentMissingOther : RelationText.CopyParentMissingUncheckedOther,

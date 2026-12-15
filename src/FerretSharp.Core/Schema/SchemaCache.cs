@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using FerretSharp.Core.Audit;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Schema;
@@ -20,6 +21,8 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private ILookup<TableRef, ForeignKeyInfo> _outgoing = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.From);
     private ILookup<TableRef, ForeignKeyInfo> _incoming = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.To);
     private Dictionary<TableRef, IReadOnlyList<string>> _primaryKeys = [];
+    private IReadOnlyList<KeyNamedColumn> _keyNamed = [];
+    private IReadOnlySet<TableRef> _auditSources = new HashSet<TableRef>();
     private Func<AuditTemplate?>? _auditTemplate;
     private AuditTemplate? _template;
     private AuditTables? _auditTables;
@@ -32,7 +35,10 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// <summary>Own packages, procedures, functions and triggers plus synonym targets, one entry per unit, sorted by display name (WP-28).</summary>
     public IReadOnlyList<PlSqlObjectSummary> PlSqlObjects { get; private set; } = [];
 
-    /// <summary>Declared foreign keys, then relationships of other sources that no declared one covers.</summary>
+    /// <summary>
+    /// Declared foreign keys, then relationships of other sources that no declared one covers, then the ones inferred from
+    /// column names (WP-87, <see cref="InferredRelations"/>) for columns none of them starts from.
+    /// </summary>
     public IReadOnlyList<ForeignKeyInfo> ForeignKeys { get; private set; } = [];
 
     /// <summary>
@@ -128,8 +134,10 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         progress?.Report(TextFormat.Format(ConnectionText.Step_ReadingKeys, string.Join(", ", schemas)));
         var foreignKeys = (await reader.GetForeignKeysAsync(schemas, cancellationToken)).ToList();
         var primaryKeys = await reader.GetPrimaryKeysAsync(schemas, cancellationToken);
+        progress?.Report(ConnectionText.Step_ReadingKeyNamedColumns);
+        var keyNamed = await KeyNamedColumnsAsync(cancellationToken);
 
-        var state = new SchemaState(Owner, DateTimeOffset.Now, tables, plSql, foreignKeys, primaryKeys);
+        var state = new SchemaState(Owner, DateTimeOffset.Now, tables, plSql, foreignKeys, primaryKeys, keyNamed);
         Apply(state);
         CachedAt = null;
         _checked.TrySetResult();
@@ -162,6 +170,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         lock (_foreignKeyLock)
         {
             _declared = state.ForeignKeys;
+            _keyNamed = state.KeyNamedColumns ?? []; // a state kept by a version before WP-87: none until the next load
             CombineForeignKeys();
         }
 
@@ -186,6 +195,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
             }
         }
 
+        all.AddRange(InferredRelations.Infer(Owner, Tables, _primaryKeys, _keyNamed, all, _auditSources));
         ForeignKeys = all;
         _outgoing = all.ToLookup(f => f.From);
         _incoming = all.ToLookup(f => f.To);
@@ -351,7 +361,10 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     public Task<Query.CursorInfo?> GetCursorAsync(string sql, CancellationToken cancellationToken) =>
         reader.GetCursorAsync(sql, cancellationToken);
 
-    /// <summary>Relationships where <paramref name="table"/> references other tables, as the database and the C# model have them.</summary>
+    /// <summary>
+    /// Relationships where <paramref name="table"/> references other tables, as the database and the C# model have them, and
+    /// the ones inferred from column names (<see cref="ForeignKeyInfo.IsInferred"/>).
+    /// </summary>
     public IEnumerable<ForeignKeyInfo> OutgoingOf(TableRef table) => _outgoing[table];
 
     /// <summary>
@@ -372,8 +385,47 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public void UseAuditTemplate(Func<AuditTemplate?> template) => _auditTemplate = template;
 
-    /// <summary>Asks for the audit template again (a table tab loads: an edited template counts from then on, as in the audit line).</summary>
-    public void RefreshAuditTemplate() => _template = _auditTemplate?.Invoke();
+    /// <summary>
+    /// Raised (on the loading thread) when the columns named like a key could not be read (review WP-87): the schema loads
+    /// without inferred relationships instead of failing – they are an extra. That includes the explorer session's limit
+    /// (an error without code: on a large schema the check after a start from the cache would hang each time otherwise);
+    /// only a cancel or a lost connection still ends loading.
+    /// </summary>
+    public event Action<DatabaseException>? KeyNamedColumnsFailed;
+
+    private async Task<IReadOnlyList<KeyNamedColumn>> KeyNamedColumnsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await reader.GetKeyNamedColumnsAsync(Owner, cancellationToken);
+        }
+        catch (DatabaseException ex) when (!ex.IsConnectionLost)
+        {
+            KeyNamedColumnsFailed?.Invoke(ex);
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Asks for the audit template again (a table tab loads: an edited template counts from then on, as in the audit line).
+    /// Other audit tables than before change the inferred relationships too: an audit table is never their source.
+    /// </summary>
+    public void RefreshAuditTemplate()
+    {
+        _template = _auditTemplate?.Invoke(); // outside the lock: the file may sit on a share over the VPN
+        lock (_foreignKeyLock)
+        {
+            // From the tables under the lock: a load applying newer tables meanwhile is not undone with the old ones (review WP-87).
+            IReadOnlySet<TableRef> audit = _template is { } template
+                ? AuditStatus.Pairs(template, Tables.Where(t => t.Kind == TableKind.Table && t.Synonym is null).Select(t => t.Ref)).Keys.ToHashSet()
+                : new HashSet<TableRef>();
+            if (!audit.SetEquals(_auditSources))
+            {
+                _auditSources = audit;
+                CombineForeignKeys();
+            }
+        }
+    }
 
     /// <summary>The audit template as last asked (<see cref="RefreshAuditTemplate"/>); null without one or if it cannot be used.</summary>
     public AuditTemplate? AuditTemplate => _template;

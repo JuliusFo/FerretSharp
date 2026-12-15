@@ -63,9 +63,9 @@ public sealed class IncomingCounts(
         });
     }
 
-    /// <summary>Counts the entry the mouse rests on (<see cref="FkCountMode.OnHover"/>).</summary>
+    /// <summary>Counts the entry the mouse rests on (<see cref="FkCounts.OnHover"/>).</summary>
     public Task HoverAsync(FkJump jump) =>
-        mode() == FkCountMode.OnHover && _cts is { IsCancellationRequested: false } cts ? counts.HoverAsync(jump, cts.Token) : Task.CompletedTask;
+        FkCounts.OnHover(mode(), jump) && _cts is { IsCancellationRequested: false } cts ? counts.HoverAsync(jump, cts.Token) : Task.CompletedTask;
 
     /// <summary>
     /// Stops the counts: they run on the workspace's session, and a jump's new tab would wait for all of them for its first page.

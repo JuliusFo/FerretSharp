@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -70,6 +71,61 @@ public class SchemaCacheForeignKeySourceTests
 
         cache.SetForeignKeys(FkSource.ClrModel, []);
         Assert.Equal(2, cache.ForeignKeys.Count);
+    }
+
+    /// <summary>WP-87: a column named like another table's single-column key, related by neither the database nor the model.</summary>
+    [Fact]
+    public async Task Inferred_relationships_join_last_and_give_way_to_the_model_while_it_relates_their_column()
+    {
+        _reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new PrimaryKeyInfo(Kunden, ["KUNDE_ID"]), new PrimaryKeyInfo(Mitarbeiter, ["MITARBEITER_ID"])]);
+        _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns(
+            [new KeyNamedColumn(Auftrag, "KUNDE_ID"), new KeyNamedColumn(Auftrag, "MITARBEITER_ID"), new KeyNamedColumn(Kunden, "KUNDE_ID"),
+             new KeyNamedColumn(Mitarbeiter, "MITARBEITER_ID")]);
+        var cache = new SchemaCache(_reader, Owner);
+        await cache.LoadAsync(Ct);
+
+        Assert.Equal(["FK_AUFTRAG_KUNDE", "MITARBEITER_ID"], cache.OutgoingOf(Auftrag).Select(f => f.Name)); // KUNDE_ID is declared
+        Assert.True(Assert.Single(cache.IncomingOf(Mitarbeiter)).IsInferred);
+        Assert.Equal(4, cache.State?.KeyNamedColumns?.Count);
+
+        cache.SetForeignKeys(FkSource.ClrModel, [Model("Auftrag.Bearbeiter", Auftrag, ["MITARBEITER_ID"], Mitarbeiter, ["MITARBEITER_ID"])]);
+        Assert.DoesNotContain(cache.ForeignKeys, f => f.IsInferred);
+
+        cache.SetForeignKeys(FkSource.ClrModel, []);
+        Assert.Contains(cache.ForeignKeys, f => f.IsInferred);
+
+        // A state kept by a version before WP-87 has no such columns: nothing inferred until the schema is read again.
+        cache.Fill(cache.State! with { KeyNamedColumns = null });
+        Assert.DoesNotContain(cache.ForeignKeys, f => f.IsInferred);
+    }
+
+    /// <summary>
+    /// Review WP-87: the columns named like a key are an extra – a failed read loads the schema without inferred relationships
+    /// and says so; a lost connection still ends loading like any other step.
+    /// </summary>
+    [Theory]
+    [InlineData("ORA-01031", false)]
+    [InlineData(null, false)] // the explorer session's limit (second pass, N1): a large schema must not hang the check each time
+    [InlineData("ORA-03113", true)]
+    public async Task A_failed_read_of_the_key_named_columns_loads_without_inferred_relationships_unless_the_connection_is_lost(string? code, bool lost)
+    {
+        _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("refused", code));
+        var cache = new SchemaCache(_reader, Owner);
+        var failed = new List<string?>();
+        cache.KeyNamedColumnsFailed += ex => failed.Add(ex.ErrorCode);
+
+        if (lost)
+        {
+            await Assert.ThrowsAsync<DatabaseException>(() => cache.LoadAsync(Ct));
+            Assert.Empty(failed);
+            return;
+        }
+
+        await cache.LoadAsync(Ct);
+
+        Assert.Equal([code], failed);
+        Assert.Equal(["FK_AUFTRAG_KUNDE"], cache.ForeignKeys.Select(f => f.Name));
     }
 
     [Fact]

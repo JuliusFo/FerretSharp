@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace FerretSharp.Core.Schema;
 
 public enum TableKind
@@ -121,7 +123,11 @@ public enum FkSource
 {
     /// <summary>A foreign key constraint in the database.</summary>
     Declared,
-    Manual,
+
+    /// <summary>
+    /// Worked out from names, no constraint and nothing the user keeps: an audit table's base row (WP-63,
+    /// <see cref="ForeignKeyInfo.Audit"/>) or an inferred relationship (WP-87, <see cref="ForeignKeyInfo.IsInferred"/>).
+    /// </summary>
     Convention,
 
     /// <summary>A relationship of the linked project's EF Core model without a constraint in the database (WP-12).</summary>
@@ -154,6 +160,15 @@ public sealed record ForeignKeyInfo(
     public AuditRelation? Audit { get; init; }
 
     /// <summary>
+    /// Inferred from a column name (WP-87, ADR 0068): the column is named like the single-column primary key of exactly one
+    /// other table, and neither a constraint nor the C# model relates it. Navigable like any relationship, ranked last, and
+    /// never a way for a script's <c>@target</c> (scripts write; a guess must not decide which rows they hit).
+    /// </summary>
+    /// <remarks>An audit table's copy of an inferred relationship (<see cref="AuditRelation.Copied"/>) is one too; only its base row is not.</remarks>
+    [JsonIgnore]
+    public bool IsInferred => Source == FkSource.Convention && Audit != AuditRelation.BaseRow;
+
+    /// <summary>
     /// A declared constraint that is ENABLED and VALIDATED: every row with values in <see cref="FromColumns"/> has its parent
     /// (WP-69, an INNER JOIN loses no row). False for every other source – they guarantee nothing.
     /// </summary>
@@ -162,6 +177,12 @@ public sealed record ForeignKeyInfo(
 
 /// <summary>The primary key of a table (enabled or not): its columns in key order.</summary>
 public sealed record PrimaryKeyInfo(TableRef Table, IReadOnlyList<string> Columns);
+
+/// <summary>
+/// A column of an object of the schema whose name is also the name of a single-column primary key there (WP-87): what
+/// relationships are inferred from (<see cref="InferredRelations"/>). The key columns themselves are among them.
+/// </summary>
+public sealed record KeyNamedColumn(TableRef Table, string Column);
 
 public interface ISchemaReader
 {
@@ -223,6 +244,12 @@ public interface ISchemaReader
 
     /// <summary>The primary keys of all tables of <paramref name="owners"/> (base tables of FK jumps), in one round trip.</summary>
     Task<IReadOnlyList<PrimaryKeyInfo>> GetPrimaryKeysAsync(IReadOnlyList<string> owners, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The visible columns of the objects of <paramref name="owner"/> named like a single-column primary key of a table of
+    /// <paramref name="owner"/> (WP-87), in one round trip; by table and column.
+    /// </summary>
+    Task<IReadOnlyList<KeyNamedColumn>> GetKeyNamedColumnsAsync(string owner, CancellationToken cancellationToken);
 
     Task<TableDetails> GetDetailsAsync(TableSummary table, CancellationToken cancellationToken);
 

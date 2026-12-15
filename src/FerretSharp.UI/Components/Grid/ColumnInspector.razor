@@ -88,7 +88,7 @@
                         var target = fk;
                         <div class="inspector-line">
                             <button class="link-btn mono" title="@GridText.Inspector_OpenTable" @onclick="() => OpenTable(target.To)">→ @Name(target.To, target.ToColumns)</button>
-                            @if (SourceNote(target.Source) is { } note)
+                            @if (SourceNote(target) is { } note)
                             {
                                 <span class="chip-note">@note</span>
                             }
@@ -99,7 +99,7 @@
                         var source = fk;
                         <div class="inspector-line">
                             <button class="link-btn mono" title="@GridText.Inspector_OpenTable" @onclick="() => OpenTable(source.From)">← @Name(source.From, source.FromColumns)</button>
-                            @if (SourceNote(source.Source) is { } note)
+                            @if (SourceNote(source) is { } note)
                             {
                                 <span class="chip-note">@note</span>
                             }
@@ -447,12 +447,12 @@
         Models.Mapping is { } mapping && Usage.State.Result is { } result ? CodeUsageRows.Column(mapping, result.Index, Details.Table.Ref, column) : null;
 
     /// <summary>Where a relationship comes from, beside it – none for a constraint, the usual case.</summary>
-    private static string? SourceNote(FkSource source) => source switch
-    {
-        FkSource.Declared => null,
-        FkSource.ClrModel => GridText.FkJump_FromModel,
-        _ => DiagramStyle.SourceLabel(source),
-    };
+    /// <remarks>An audit table lists its base row and its base table's relationships too (<see cref="SchemaCache.LinksOf"/>).</remarks>
+    private static string? SourceNote(ForeignKeyInfo fk) =>
+        fk.Audit == AuditRelation.BaseRow ? GridText.FkJump_BaseRow
+        : fk.Source == FkSource.ClrModel ? GridText.FkJump_FromModel
+        : fk.IsInferred ? GridText.FkJump_Inferred
+        : null;
 
     private static string Name(TableRef table, IReadOnlyList<string> columns) => $"{table.Name}.{string.Join(", ", columns)}";
 

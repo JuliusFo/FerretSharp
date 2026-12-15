@@ -177,7 +177,13 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       AUFTRAG_POSITION`), each link clickable; <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> walk it.
       Relationships that exist only as navigations in your DbContext are marked "from C# model". The same works in the
       results of the SQL editor and the LINQ console, for columns read from a table. In the "Constraints" view, "Create
-      constraint" turns such a relationship into a real foreign key: the table designer opens with it filled in.
+      constraint" turns such a relationship into a real foreign key: the table designer opens with it filled in.<br><br>
+      <b>Inferred relationships:</b> a column named like the single-column primary key of exactly one other table
+      (`AUFTRAG.SDKUNDE_ID` → `SDKUNDE.SDKUNDE_ID`) is navigable even without a constraint or a navigation in your model –
+      marked "inferred", with an amber FK badge and a dashed amber line in the diagrams, so the gap stays visible. It goes
+      away by itself once a foreign key or the model relates the column. Paths, linked tabs, the detail pane and display
+      names follow it too; SQL scripts' <code>@target</code> does not. The rows behind an inferred
+      incoming jump are counted only when the mouse rests on it.
     </td>
   </tr>
 </table>
@@ -284,7 +290,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   reaches where the right on `V$UNDOSTAT` is there.
 - **Copy rows to another connection**: the marked rows with their parents and the children you choose into a workspace
   of another connection – checked against its tables first, existing rows skipped, updated or the copy stopped, previewed
-  as a table or a diagram, written as one action of its transaction (undo, commit as usual).
+  as a table or a diagram, written as one action of its transaction (undo, commit as usual). Inferred relationships are
+  off there until you switch them on.
 
 <table>
   <tr>

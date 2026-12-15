@@ -4,6 +4,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Resources;
 using Microsoft.Extensions.Logging;
@@ -27,8 +28,9 @@ public abstract record FkCount
 /// Counts the rows behind incoming FK jumps on the workspace's session (the context menu of the grid and the form, WP-21),
 /// one at a time: the session runs one statement after the other, and a jump waits until the running count has ended
 /// (a cancelled one too, until the server confirmed it). <see cref="FkCountMode"/> decides whether all are counted at once
-/// (<see cref="CountAllAsync"/>) or only the one the mouse rests on (<see cref="HoverAsync"/>). Cancelling – the menu closes,
-/// the form moves to another row or jumps – stops the rest.
+/// (<see cref="CountAllAsync"/>) or only the one the mouse rests on (<see cref="HoverAsync"/>); an inferred relationship
+/// (WP-87) is always counted on hover only (<see cref="OnHover"/>). Cancelling – the menu closes, the form moves to another
+/// row or jumps – stops the rest.
 /// </summary>
 /// <param name="count">One count; <see cref="For"/> builds it for a workspace.</param>
 /// <param name="changed">After each change of a state (on any thread: the caller re-renders through InvokeAsync).</param>
@@ -42,7 +44,14 @@ public sealed class FkCounts(Func<FkJump, CancellationToken, Task<DbResult<long?
     private readonly Dictionary<FkJump, FkCount> _states = [];
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private FkJump? _hovered;
-    private bool _running;
+    private int _running;
+
+    /// <summary>
+    /// Whether <paramref name="jump"/> is counted only when the mouse rests on it: in <see cref="FkCountMode.OnHover"/>, and
+    /// always for an inferred relationship (review WP-87) – a central table has one from every table and view with a column
+    /// of that name, mostly without an index, and counting them all at once would hold the workspace's session.
+    /// </summary>
+    public static bool OnHover(FkCountMode mode, FkJump jump) => mode == FkCountMode.OnHover || jump.ForeignKey.IsInferred;
 
     /// <summary>
     /// Counts on the workspace's session – or, for a time travel tab (<paramref name="asOf"/>, WP-78), at its point on the read
@@ -71,7 +80,10 @@ public sealed class FkCounts(Func<FkJump, CancellationToken, Task<DbResult<long?
         }
     }
 
-    /// <summary>Counts every available jump, one after the other (<see cref="FkCountMode.Immediately"/>).</summary>
+    /// <summary>
+    /// Counts every available jump, one after the other (<see cref="FkCountMode.Immediately"/>) – except inferred ones
+    /// (<see cref="OnHover"/>); one of those hovered meanwhile is counted after them.
+    /// </summary>
     public async Task CountAllAsync(IReadOnlyList<FkJump> jumps, CancellationToken token)
     {
         List<FkJump> pending;
@@ -79,20 +91,34 @@ public sealed class FkCounts(Func<FkJump, CancellationToken, Task<DbResult<long?
         {
             _states.Clear();
             _hovered = null;
-            pending = jumps.Where(j => j.IsAvailable).ToList();
+            pending = jumps.Where(j => j.IsAvailable && !OnHover(FkCountMode.Immediately, j)).ToList();
             foreach (var jump in pending)
             {
                 _states[jump] = new FkCount.Loading();
             }
+
+            _running++;
         }
 
-        foreach (var jump in pending)
+        try
         {
-            if (!await CountOneAsync(jump, token))
+            foreach (var jump in pending)
             {
-                return;
+                if (!await CountOneAsync(jump, token))
+                {
+                    return;
+                }
             }
         }
+        finally
+        {
+            lock (_lock)
+            {
+                _running--;
+            }
+        }
+
+        await CountHoveredAsync(token);
     }
 
     /// <summary>Forgets the counts of other jumps (the form moved to another row); nothing is counted yet.</summary>
@@ -126,18 +152,24 @@ public sealed class FkCounts(Func<FkJump, CancellationToken, Task<DbResult<long?
             return;
         }
 
+        await CountHoveredAsync(token);
+    }
+
+    /// <summary>Counts the jump under the mouse, and the next one under it once that ended – unless a count is running.</summary>
+    private async Task CountHoveredAsync(CancellationToken token)
+    {
         while (true)
         {
             FkJump next;
             lock (_lock)
             {
-                if (_running || _hovered is not { IsAvailable: true } hovered || _states.ContainsKey(hovered))
+                if (_running > 0 || _hovered is not { IsAvailable: true } hovered || _states.ContainsKey(hovered))
                 {
                     return;
                 }
 
                 next = hovered;
-                _running = true;
+                _running++;
                 _states[next] = new FkCount.Loading();
             }
 
@@ -151,7 +183,7 @@ public sealed class FkCounts(Func<FkJump, CancellationToken, Task<DbResult<long?
             {
                 lock (_lock)
                 {
-                    _running = false;
+                    _running--;
                 }
             }
 

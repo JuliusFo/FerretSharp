@@ -78,6 +78,10 @@
     <value>Relationship from the C# model, without a constraint in the database</value>
     <comment>Tooltip of the FK badge in a column header</comment>
   </data>
+  <data name="Grid_FkInferredBadge" xml:space="preserve">
+    <value>Inferred from the column name: no constraint in the database, not in the C# model</value>
+    <comment>Tooltip of the FK badge in a column header for a relationship inferred from the column name (WP-87)</comment>
+  </data>
   <data name="Grid_NotSortable" xml:space="preserve">
     <value>This type cannot be sorted</value>
     <comment>Tooltip of a column header</comment>
@@ -842,12 +846,19 @@
     <value>from C# model</value>
     <comment>The FK jump comes from a relationship of the C# model</comment>
   </data>
+  <data name="FkJump_Inferred" xml:space="preserve">
+    <value>inferred</value>
+    <comment>The FK jump follows a relationship inferred from the column name (WP-87)</comment>
+  </data>
   <data name="FkJump_CountTimedOut" xml:space="preserve">
     <value>Counting stopped after {0} s</value>
     <comment>{0}: timeout in seconds</comment>
   </data>
   <data name="FkJump_ModelRelationship" xml:space="preserve">
     <value>Relationship from the C# model – there is no constraint for it in the database.</value>
+  </data>
+  <data name="FkJump_InferredRelationship" xml:space="preserve">
+    <value>Inferred from the column name – there is no constraint for it in the database and no relationship in the C# model.</value>
   </data>
   <data name="Footer_AtLeastRows" xml:space="preserve">
     <value>≥ {0} rows</value>
@@ -1773,7 +1784,7 @@
   </data>
   <data name="KeyChange_NoConstraint" xml:space="preserve">
     <value>No constraint ({0})</value>
-    <comment>{0}: where the relationship comes from (C# model, manual, by convention)</comment>
+    <comment>{0}: where the relationship comes from (C# model, inferred)</comment>
   </data>
   <data name="KeyChange_NotCounted" xml:space="preserve">
     <value>not counted</value>

@@ -27,7 +27,7 @@ public class KeyChangeTests
 
     /// <summary>A relationship into another column than the key: a change of the key alone does not concern it.</summary>
     private static readonly ForeignKeyInfo ByName =
-        new("BRIEF_NAME", new TableRef("APP", "BRIEF"), ["EMPFAENGER"], KundenRef, ["NAME"], FkSource.Manual);
+        new("BRIEF_NAME", new TableRef("APP", "BRIEF"), ["EMPFAENGER"], KundenRef, ["NAME"], FkSource.ClrModel);
 
     private static RowData Row(decimal id, string name) => new(new RowKey.PrimaryKey([id]), [id, name, "Bonn"]);
 

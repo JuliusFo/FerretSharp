@@ -45,6 +45,40 @@ public sealed class SchemaCacheAuditTests
         return cache;
     }
 
+    /// <summary>WP-87: an audit table repeats its base table's columns, but it is no source of inferred relationships.</summary>
+    [Fact]
+    public async Task A_table_that_turns_out_to_be_an_audit_table_loses_its_inferred_relationships()
+    {
+        _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns([new KeyNamedColumn(AuditAuftrag, "KUNDE_ID"), new KeyNamedColumn(Kunden, "KUNDE_ID")]);
+        AuditTemplate? template = null;
+        var cache = new SchemaCache(_reader, Owner);
+        cache.UseAuditTemplate(() => template);
+        await cache.LoadAsync(Ct);
+        Assert.Contains(cache.IncomingOf(Kunden), f => f.From == AuditAuftrag && f.IsInferred);
+
+        template = AuditTemplates.Default;
+        cache.RefreshAuditTemplate();
+
+        Assert.DoesNotContain(cache.IncomingOf(Kunden), f => f.From == AuditAuftrag);
+    }
+
+    /// <summary>Review WP-87: the audit table's copy of an inferred relationship stays a guess (no <c>@target</c> over it), its base row is none.</summary>
+    [Fact]
+    public async Task An_audit_table_s_copy_of_an_inferred_relationship_is_inferred_its_base_row_is_not()
+    {
+        var land = new TableRef(Owner, "LAND");
+        _tables = [.. _tables, new(Owner, "LAND", TableKind.Table)];
+        _reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new PrimaryKeyInfo(Auftrag, ["AUFTRAG_ID"]), new PrimaryKeyInfo(Kunden, ["KUNDE_ID"]), new PrimaryKeyInfo(land, ["LAND_ID"])]);
+        _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns([new KeyNamedColumn(Auftrag, "LAND_ID"), new KeyNamedColumn(land, "LAND_ID")]);
+        var cache = await LoadAsync(AuditTemplates.Default);
+
+        var links = cache.LinksOf(AuditAuftrag).ToList();
+
+        Assert.True(Assert.Single(links, f => f.To == land).IsInferred);
+        Assert.False(Assert.Single(links, f => f.Audit == AuditRelation.BaseRow).IsInferred);
+    }
+
     private static string Text(ForeignKeyInfo fk) =>
         $"{fk.Name} {fk.From}({string.Join(", ", fk.FromColumns)}) → {fk.To}({string.Join(", ", fk.ToColumns)}) {fk.Source} {fk.Audit}";
 

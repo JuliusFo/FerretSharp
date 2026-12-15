@@ -345,14 +345,41 @@ public class SubgraphCopyPlannerTests
     }
 
     /// <summary>The orders of customer 1 without the clerks: the relationship to MITARBEITER switched off.</summary>
-    private async Task<SubgraphCopyPlan> PlanWithoutClerksAsync(IReadOnlyList<ForeignKeyInfo>? targetForeignKeys = null)
+    /// <param name="clerks">The relationship to MITARBEITER; <c>_auftragBearbeiter</c> if null.</param>
+    private async Task<SubgraphCopyPlan> PlanWithoutClerksAsync(IReadOnlyList<ForeignKeyInfo>? targetForeignKeys = null, ForeignKeyInfo? clerks = null)
     {
-        var relations = new RelationGraph([_auftragKunde, _auftragBearbeiter, _vorgesetzter]);
-        var skipped = new HashSet<string> { RelationGraph.KeyOf(_auftragBearbeiter) };
+        var bearbeiter = clerks ?? _auftragBearbeiter;
+        var relations = new RelationGraph([_auftragKunde, bearbeiter, _vorgesetzter]);
+        var skipped = new HashSet<string> { RelationGraph.KeyOf(bearbeiter) };
         var traversal = new RowTraversal(_source.Data, relations, _source.DetailsOf, wholeLobs: true);
         var graph = await traversal.CollectAsync(_kunde, [new RowKey.PrimaryKey([1m])], TraversalPlan.Default(relations, _kunde.Table.Ref) with { SkippedParents = skipped }, null, Ct);
         var schema = await _target.SchemaAsync(Target, foreignKeys: targetForeignKeys);
-        return await new SubgraphCopyPlanner("APP", schema, _target.Data).PlanAsync(graph, [_auftragBearbeiter], Ct);
+        return await new SubgraphCopyPlanner("APP", schema, _target.Data).PlanAsync(graph, [bearbeiter], Ct);
+    }
+
+    /// <summary>
+    /// Review WP-87: an inferred relationship is off in the copy by default – a parent missing along it is no warning, unless
+    /// the target has the constraint and would refuse the insert.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_switched_off_inferred_parent_counts_only_where_the_target_has_the_constraint(bool targetConstraint)
+    {
+        SameTablesInTarget();
+        var inferred = _auftragBearbeiter with { Name = "BEARBEITER_ID", Source = FkSource.Convention };
+        var declared = new ForeignKeyInfo("FK_AUFTRAG_BEARBEITER", new TableRef(Target, "AUFTRAG"), ["BEARBEITER_ID"], new TableRef(Target, "MITARBEITER"), ["ID"], FkSource.Declared);
+
+        var plan = await PlanWithoutClerksAsync(targetConstraint ? [declared] : null, inferred);
+
+        if (targetConstraint)
+        {
+            Assert.Equal(CopySeverity.Error, Assert.Single(plan.Issues).Severity);
+        }
+        else
+        {
+            Assert.Empty(plan.Issues);
+        }
     }
 
     [Fact]

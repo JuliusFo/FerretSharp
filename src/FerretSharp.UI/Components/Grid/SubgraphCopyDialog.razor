@@ -297,6 +297,10 @@
         {
             <span class="ctx-source" title="@GridText.FkJump_ModelRelationship">@GridText.FkJump_FromModel</span>
         }
+        else if (relation.IsInferred)
+        {
+            <span class="ctx-source inferred" title="@GridText.FkJump_InferredRelationship">@GridText.FkJump_Inferred</span>
+        }
     };
 
     /// <summary>"Diagram" instead of the table of the preview (WP-60); only in memory.</summary>
