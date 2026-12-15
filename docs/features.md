@@ -182,7 +182,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       (`AUFTRAG.SDKUNDE_ID` → `SDKUNDE.SDKUNDE_ID`) is navigable even without a constraint or a navigation in your model –
       marked "inferred", with an amber FK badge and a dashed amber line in the diagrams, so the gap stays visible. It goes
       away by itself once a foreign key or the model relates the column. Paths, linked tabs, the detail pane and display
-      names follow it too; SQL scripts' <code>@target</code> does not.
+      names follow it too; SQL scripts' <code>@target</code> does not. The rows behind an inferred
+      incoming jump are counted only when the mouse rests on it.
     </td>
   </tr>
 </table>

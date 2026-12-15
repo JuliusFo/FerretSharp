@@ -180,10 +180,10 @@ else if (MissingRows > 0 && !Filtering)
         }
     }
 
-    /// <summary>Counts the entry the mouse rests on (<see cref="FkCountMode.OnHover"/>); a jump then waits for one count at most.</summary>
+    /// <summary>Counts the entry the mouse rests on (<see cref="FkCounts.OnHover"/>); a jump then waits for one count at most.</summary>
     private void Hover(FkJump jump)
     {
-        if (Settings.Current.FkCounts == FkCountMode.OnHover && jump.Direction == JumpDirection.Incoming && !_cts.IsCancellationRequested)
+        if (FkCounts.OnHover(Settings.Current.FkCounts, jump) && jump.Direction == JumpDirection.Incoming && !_cts.IsCancellationRequested)
         {
             var token = _cts.Token;
             Fire(() => _counts.HoverAsync(jump, token));
