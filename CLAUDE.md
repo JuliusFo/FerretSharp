@@ -39,7 +39,7 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 **C#-Modell als eigene Schicht:**
 - Schema-Records bleiben reine DB-Sicht. Entity-/Property-Namen, CLR-Typen, Enum-Mappings kommen über die nach (Owner, Tabelle, Spalte) adressierte **Annotation-Schicht** (`ClrModelMapping`) – nicht durch Aufbohren von `TableDetails`/`ColumnInfo`.
 - Anzeige und Eingabe von Zellwerten sowie Spaltenbeschriftungen laufen über die Präsentationsschicht (`TablePresentation`, in der UI `PresentationService`).
-- FK-Quellen sind ein Enum (`Declared`, `Manual`, `Convention`, `ClrModel`), kein `bool IsVirtual`.
+- FK-Quellen sind ein Enum (`Declared`, `Convention`, `ClrModel`), kein `bool IsVirtual`; manuelle Beziehungen gibt es nicht (Entscheidung des Nutzers, WP-87, ADR 0068).
 - Das Filtermodell (Spalte, Operator, Werte) bleibt so einfach, dass es sich 1:1 in einen LINQ-`Where`-Ausdruck übersetzen lässt.
 
 **Versionierung:** SemVer, `CHANGELOG.md` pflegen, Tag `vX.Y.Z` je Release – der Push des Tags veröffentlicht das Release, also erst taggen, wenn der CHANGELOG-Abschnitt steht (`docs/release.md`). Features späterer Pakete nicht vorziehen, sondern in `docs/backlog.md` notieren.

@@ -87,6 +87,17 @@ public class OracleSchemaReaderTests(OracleContainerFixture oracle) : IAsyncLife
         Assert.DoesNotContain(keys.Keys, k => k.Name.StartsWith("BIN$", StringComparison.Ordinal));
     }
 
+    /// <summary>WP-87: the columns relationships are inferred from – named like a single-column key, in tables and views.</summary>
+    [Fact]
+    public async Task Reads_the_columns_named_like_a_single_column_key()
+    {
+        var columns = (await Reader.GetKeyNamedColumnsAsync(_owner, Ct)).Select(c => $"{c.Table.Name}.{c.Column}").ToHashSet();
+
+        Assert.Superset(new HashSet<string> { "AUFTRAG.KUNDE_ID", "KUNDEN.KUNDE_ID", "V_KUNDEN_AUFTRAEGE.KUNDE_ID", "LIEFERUNG.AUFTRAG_ID" }, columns);
+        Assert.DoesNotContain(columns, c => c.EndsWith(".POS_NR", StringComparison.Ordinal)); // only in a key over two columns
+        Assert.DoesNotContain(columns, c => c.StartsWith("BIN$", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Reads_columns_types_defaults_and_keys()
     {
