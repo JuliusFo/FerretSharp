@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace FerretSharp.Core.Schema;
 
 public enum TableKind
@@ -162,7 +164,9 @@ public sealed record ForeignKeyInfo(
     /// other table, and neither a constraint nor the C# model relates it. Navigable like any relationship, ranked last, and
     /// never a way for a script's <c>@target</c> (scripts write; a guess must not decide which rows they hit).
     /// </summary>
-    public bool IsInferred => Source == FkSource.Convention && Audit is null;
+    /// <remarks>An audit table's copy of an inferred relationship (<see cref="AuditRelation.Copied"/>) is one too; only its base row is not.</remarks>
+    [JsonIgnore]
+    public bool IsInferred => Source == FkSource.Convention && Audit != AuditRelation.BaseRow;
 
     /// <summary>
     /// A declared constraint that is ENABLED and VALIDATED: every row with values in <see cref="FromColumns"/> has its parent
