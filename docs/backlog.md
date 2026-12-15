@@ -306,3 +306,4 @@ Nicht planen, bevor die genannte Rückmeldung da ist.
 - `SchemaCache.TryFill` fängt nur `ArgumentException`: Eine andere Ausnahme aus `Fill` mit einer beschädigten, aber als vollständig geprüften Cache-Datei bricht jedes Verbinden ab, solange die Datei da ist.
 - `SchemaCache.ForeignKeys`, `_outgoing` und `_incoming` werden einzeln gesetzt und ohne Sperre gelesen: Ein Leser kann kurz gemischte Stände sehen.
 - `RelationPathsStateTests.A_block_of_a_replaced_search_ends_unseen` flackert lokal (etwa jeder dritte Lauf der UI-Tests, `Assert.False(state.Cancelled)` in Zeile 179); der Test und `RelationPathsState` sind seit WP-87 unverändert.
+- `DetailPaneViewTests.One_reload_of_several_tabs_reads_the_pane_once` scheiterte einmal im Gesamtlauf der UI-Tests (isoliert fünfmal grün): Er wartet nach dem Neuladen fest 100 ms (`Task.Delay`) statt auf ein Ereignis (`.claude/rules/tests.md`: Zeit über `TimeProvider`).
