@@ -29,5 +29,13 @@ Entscheidung des Nutzers vorab: „Die gefundenen Punkte kannst du deinen Empfeh
 - Vorher schon da, mit behoben (gleiches Thema, eine Zeile): `SuggestName` nahm die Namen neuer Constraints wie getippt – ein klein getipptes `uk_kunde_name` hielt den Vorschlag `UK_KUNDE_NAME` nicht ab. Jetzt `Normalize`; Fall in `A_suggested_name_avoids_…`, Gegenprobe scheitert.
 - Vorher schon da, bleibt: Ein Constraint behält seine Spaltennamen, wenn die Spalte danach im Feld umbenannt wird (wie bisher).
 
+## E2E (2026-12-16)
+Testinstanz mit eigenem Container (Beispielschema), Tabelle BANK, Eingabe per CDP (Stufe 2; `SendInput` scheiterte, Windows holte das Fenster nicht nach vorn – die Änderung betrifft keine Mausinteraktion):
+- Neue Spalte `neue_spalte` getippt → Skript `ADD ("NEUE_SPALTE" VARCHAR2(50 CHAR))`, keine Warnung.
+- `"klein"` getippt → `ADD ("klein" …)` mit der Warnung „kein einfacher Oracle-Name“; ausgeführt.
+- Designer erneut geöffnet: die Spalte steht als `"klein"` im Feld, „Noch keine Änderungen“.
+- `klein` ohne Anführungszeichen getippt → `RENAME COLUMN "klein" TO "KLEIN"` mit dem Hinweis auf Views, PL/SQL und `HasColumnName`. Nicht ausgeführt.
+- Log ohne Warnungen und Fehler.
+
 ## Offen (Fragen an den Nutzer)
 - Das Feld zeigt weiter, was getippt wurde (`neue_spalte`), erst Skript und C#-Zeilen zeigen `NEUE_SPALTE` – wie bei Constraint- und Indexnamen. Soll das Feld beim Verlassen auf die Großschreibung springen?
