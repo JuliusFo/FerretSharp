@@ -80,5 +80,13 @@ Branch `feat/window-title-active-first`. Der Nutzer wollte die aktive Verbindung
 - **Gründe:** Bei mehr als drei Verbindungen verschwand die angezeigte im „+n“. In Taskleiste und Alt+Tab werden lange Titel abgeschnitten, und der Präfix `FerretSharp – ` belegte genau den Platz, der die Fenster unterscheidet.
 - **Preis:** Der Titel ändert sich bei jedem Wechsel der Verbindung (auch Alt+O). Ein Fenster bleibt trotzdem an jedem seiner Namen erkennbar, weil jede Verbindung genau einem Fenster gehört.
 - **Gebaut:** `WindowTitle.NamesOf` stellt `ShellWindow.Current` vor die übrigen (Reihenfolge des Öffnens), `Of` hängt ` – FerretSharp` an; ohne Verbindung bleibt `FerretSharp`. Menüs und Palette (`Label`) nennen das Fenster ebenso – sonst hieße dasselbe Fenster im Menü anders als in der Titelleiste. Neu setzen musste der Host nichts: `ShellWindow.ShowOwn` meldet den Wechsel schon über `ConnectionHub.Changed`.
-- **Tests:** `WindowTitleTests` (Format, angezeigte vorn auch bei „+n“).
-- **Nicht geprüft:** im echten Fenster (Taskleiste, Alt+Tab).
+- **Tests:** `WindowTitleTests` (Format, angezeigte vorn auch bei „+n“, Wechsel und Alt+O melden `Hub.Changed`, Umbenennen).
+- **E2E** (Testinstanz, eigener Container, vier Verbindungen, echte Klicks): ohne Verbindung `FerretSharp`; nacheinander verbunden, der Titel folgte jedes Mal bis `E2E-D · E2E-A · E2E-B +1 – FerretSharp`; Alt+O hin und zurück; E2E-B in ein neues Fenster (`E2E-B – FerretSharp`, Hauptfenster ohne „+n“); die angezeigte umbenannt, Titel sofort neu; Nebenfenster geschlossen, E2E-B zurück im Hauptfenster. Log 0 ERR/WRN. Taskleiste und Alt+Tab nur über die Fensterliste, nicht im Bild.
+
+## Nachtrag: Code-Review (2026-12-15)
+Eigener Reviewer-Agent, zwei Durchgänge. Der Nutzer: „1, 2 und V1“.
+
+1. Kein Test hielt fest, dass ein Wechsel (auch Alt+O) `Hub.Changed` meldet – darauf allein setzt der Host den Titel neu. Behoben: Der Test zählt die Meldungen; Gegenprobe ohne `RaiseChanged` in `ShowOwn` scheitert.
+2. Nicht im echten Fenster geprüft – behoben: E2E oben.
+3. (V1, vorher schon da seit 3.78.0) Nach dem Umbenennen einer offenen Verbindung blieb der alte Name im Titel bis zum nächsten Wechsel: Der Host las beim Speichern den Namen, bevor die offene Verbindung das gespeicherte Profil übernahm, und der Hub meldete danach nichts. Erst per Test nachgestellt, dann behoben: `ConnectionHub.UseSaved` meldet `Changed`, wenn sich das Profil einer offenen Verbindung ändert.
+4. Zweiter Durchgang: Protokoll und CHANGELOG fehlten für die Fixes – nachgetragen.

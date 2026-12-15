@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Agents get the answers of FerretSharp's tools with umlauts, quotes and angle brackets as they are instead of escaped (`\u00FC`) – shorter and easier for the model to read. Invisible characters (zero width, bidi overrides) from the database stay escaped, so hidden or reversed text stays marked. (WP-100)
 
 ### Fixed
+- Renaming an open connection renames its window's title at once – before, the old name stayed until you switched connections. (WP-112)
 - *Other connections …* sets a connection to the same database and schema as the changed one apart (*same table as the source*) instead of running the change there a second time. (WP-118)
 - A SQL editor run that an unexpected error stopped no longer leaves the open table tabs and the schema behind: they are reloaded as after a normal run – the statement that was running counted as if it had written – and the error is shown as before. (WP-100)
 - Redo of a PL/SQL block – reachable only with a click just as the button was redrawn – is refused with the usual notice instead of an error dialog. (WP-100)
