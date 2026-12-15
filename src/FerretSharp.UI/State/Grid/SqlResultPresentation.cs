@@ -22,6 +22,7 @@ public sealed class SqlResultPresentation : IColumnPresentation
     private readonly (TablePresentation Presentation, int Table)?[] _byColumn;
     private readonly bool[] _fk;
     private readonly bool[] _fkModel;
+    private readonly bool[] _fkInferred;
 
     /// <param name="present">The presentation of a table (<see cref="PresentationService.For"/>).</param>
     /// <param name="outgoing">The relationships starting at a table (<see cref="SchemaCache.OutgoingOf"/>).</param>
@@ -35,6 +36,7 @@ public sealed class SqlResultPresentation : IColumnPresentation
         _byColumn = new (TablePresentation, int)?[columns.Count];
         _fk = new bool[columns.Count];
         _fkModel = new bool[columns.Count];
+        _fkInferred = new bool[columns.Count];
         foreach (var source in sources.Sources)
         {
             var presentation = present(source.Details);
@@ -44,7 +46,7 @@ public sealed class SqlResultPresentation : IColumnPresentation
             {
                 var name = source.Details.Columns[table].Name;
                 _byColumn[result] = (presentation, table);
-                (_fk[result], _fkModel[result]) = ForeignKeyBadges.Of(foreignKeys, name); // as FerretGrid
+                (_fk[result], _fkModel[result], _fkInferred[result]) = ForeignKeyBadges.Of(foreignKeys, name); // as FerretGrid
             }
         }
 
@@ -138,6 +140,7 @@ public sealed class SqlResultPresentation : IColumnPresentation
             ClrType = label.ClrType,
             Fk = _fk[i],
             FkModel = _fkModel[i],
+            FkInferred = _fkInferred[i],
             Numeric = category == ColumnCategory.Number && values is null && !named,
             Named = named,
             Comment = CommentOf(i),

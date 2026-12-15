@@ -21,7 +21,7 @@
             }
             @if (Field.Jumps.Count > 0)
             {
-                <span class="fs-badge fk @(Field.Jumps.All(j => j.ForeignKey.Source == FkSource.ClrModel) ? "model" : "")">FK</span>
+                <span class="fs-badge fk @(Field.Jumps.All(j => j.ForeignKey.Source == FkSource.ClrModel) ? "model" : Field.Jumps.All(j => j.ForeignKey.IsInferred) ? "inferred" : "")">FK</span>
             }
         </div>
         @if (Field.Label.AlternateName is not null || Field.Label.ClrType is not null)
@@ -114,7 +114,7 @@
             <span class="ff-jump-row">
             <button class="link-btn ff-jump" title="@($"{jump.Condition}\n{FkTargets.Tooltip(jump)}" + (linkable ? "\n" + (ToDetail ? GridText.FkJump_DetailHint : GridText.FkJump_LinkedHint) : ""))"
                     @onclick="e => OnJump(new FkJumpClick(jump, e.CtrlKey, e.ShiftKey && linkable))">
-                @Icons.ArrowRight @TableLabel(jump.Table)@(jump.ForeignKey.Source == FkSource.ClrModel ? " (C#)" : "")
+                @Icons.ArrowRight @TableLabel(jump.Table)@(jump.ForeignKey.Source == FkSource.ClrModel ? " (C#)" : jump.ForeignKey.IsInferred ? $" ({GridText.FkJump_Inferred})" : "")
             </button>
             @if (linkable)
             {

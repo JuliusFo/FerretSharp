@@ -55,7 +55,7 @@ public class QueryDesignEditorTests
         editor.Select(editor.Design!.Nodes[0]);
         Assert.True(editor.ToggleEdge(PositionAuftrag));
         Assert.Equal([Auftrag.Table.Ref, Kunde.Table.Ref], editor.Design!.Nodes.Select(n => n.Table));
-        Assert.False(editor.ToggleEdge(new ForeignKeyInfo("X", new TableRef(Owner, "A"), ["B_ID"], new TableRef(Owner, "B"), ["ID"], FkSource.Manual)));
+        Assert.False(editor.ToggleEdge(new ForeignKeyInfo("X", new TableRef(Owner, "A"), ["B_ID"], new TableRef(Owner, "B"), ["ID"], FkSource.ClrModel)));
     }
 
     [Fact]

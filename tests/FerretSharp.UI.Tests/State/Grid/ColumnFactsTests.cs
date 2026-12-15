@@ -1,5 +1,6 @@
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
+using FerretSharp.UI.Resources;
 
 namespace FerretSharp.UI.Tests.State;
 
@@ -26,9 +27,10 @@ public class ColumnFactsTests
     }
 
     [Fact]
-    public void The_title_names_the_relationship_and_one_of_the_csharp_model()
+    public void The_title_names_the_relationship_and_one_of_the_csharp_model_or_inferred()
     {
         Assert.Equal("FK_AUFTRAG_KUNDE: APP.AUFTRAG(KUNDE_ID) → APP.KUNDE(ID)", ColumnFacts.Title(Fk("FK_AUFTRAG_KUNDE", ["KUNDE_ID"], Kunde)));
-        Assert.Contains(Environment.NewLine, ColumnFacts.Title(Fk("Kunde", ["KUNDE_ID"], Kunde, FkSource.ClrModel)));
+        Assert.EndsWith(GridText.FkJump_ModelRelationship, ColumnFacts.Title(Fk("Kunde", ["KUNDE_ID"], Kunde, FkSource.ClrModel)));
+        Assert.EndsWith(GridText.FkJump_InferredRelationship, ColumnFacts.Title(Fk("KUNDE_ID", ["KUNDE_ID"], Kunde, FkSource.Convention))); // WP-87
     }
 }

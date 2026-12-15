@@ -349,6 +349,10 @@
     <value>{0} → {1} (from the C# model, without constraint)</value>
     <comment>{0} = relationship name, {1} = referenced table</comment>
   </data>
+  <data name="Columns_FkInferred" xml:space="preserve">
+    <value>{0} → {1} (inferred from the column name: no constraint, not in the C# model)</value>
+    <comment>{0} = relationship name, {1} = referenced table (WP-87)</comment>
+  </data>
   <data name="Columns_NoProperty" xml:space="preserve">
     <value>No property in the C# model</value>
   </data>
@@ -1092,13 +1096,9 @@
     <value>C# model</value>
     <comment>Kind of relationship: navigations of the C# model without constraint</comment>
   </data>
-  <data name="Relations_SourceManual" xml:space="preserve">
-    <value>Manual</value>
-    <comment>Kind of relationship: defined by hand</comment>
-  </data>
   <data name="Relations_SourceConvention" xml:space="preserve">
-    <value>By convention</value>
-    <comment>Kind of relationship: guessed from column names</comment>
+    <value>Inferred</value>
+    <comment>Kind of relationship: inferred from column names (WP-87)</comment>
   </data>
   <data name="Relations_SourceTitle" xml:space="preserve">
     <value>Show relationships of this kind</value>

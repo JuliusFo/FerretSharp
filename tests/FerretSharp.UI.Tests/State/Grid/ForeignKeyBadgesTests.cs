@@ -12,13 +12,18 @@ public class ForeignKeyBadgesTests
         new("FK_" + column, Auftrag, [column], new("APP", "KUNDE"), ["ID"], source);
 
     [Fact]
-    public void Declared_and_model_foreign_keys_over_the_column_show_their_badge_others_none()
+    public void Declared_model_and_inferred_foreign_keys_over_the_column_show_their_badge_an_audit_base_row_none()
     {
-        ForeignKeyInfo[] outgoing = [Fk("KUNDE_ID", FkSource.Declared), Fk("BEARBEITER_ID", FkSource.ClrModel), Fk("LAND", FkSource.Manual)];
+        ForeignKeyInfo[] outgoing =
+        [
+            Fk("KUNDE_ID", FkSource.Declared), Fk("BEARBEITER_ID", FkSource.ClrModel), Fk("LAND", FkSource.Convention),
+            Fk("AUFTRAG_ID", FkSource.Convention) with { Audit = AuditRelation.BaseRow },
+        ];
 
-        Assert.Equal((true, false), ForeignKeyBadges.Of(outgoing, "KUNDE_ID"));
-        Assert.Equal((false, true), ForeignKeyBadges.Of(outgoing, "BEARBEITER_ID"));
-        Assert.Equal((false, false), ForeignKeyBadges.Of(outgoing, "LAND"));
-        Assert.Equal((false, false), ForeignKeyBadges.Of(outgoing, "NAME"));
+        Assert.Equal((true, false, false), ForeignKeyBadges.Of(outgoing, "KUNDE_ID"));
+        Assert.Equal((false, true, false), ForeignKeyBadges.Of(outgoing, "BEARBEITER_ID"));
+        Assert.Equal((false, false, true), ForeignKeyBadges.Of(outgoing, "LAND")); // WP-87
+        Assert.Equal((false, false, false), ForeignKeyBadges.Of(outgoing, "AUFTRAG_ID"));
+        Assert.Equal((false, false, false), ForeignKeyBadges.Of(outgoing, "NAME"));
     }
 }

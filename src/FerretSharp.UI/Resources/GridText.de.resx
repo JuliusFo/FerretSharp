@@ -63,6 +63,9 @@
   <data name="Grid_FkModelBadge" xml:space="preserve">
     <value>Beziehung aus dem C#-Modell, ohne Constraint in der Datenbank</value>
   </data>
+  <data name="Grid_FkInferredBadge" xml:space="preserve">
+    <value>Vermutet aus dem Spaltennamen: kein Constraint in der Datenbank, nicht im C#-Modell</value>
+  </data>
   <data name="Grid_NotSortable" xml:space="preserve">
     <value>Nach diesem Typ kann nicht sortiert werden</value>
   </data>
@@ -657,11 +660,17 @@
   <data name="FkJump_FromModel" xml:space="preserve">
     <value>aus C#-Modell</value>
   </data>
+  <data name="FkJump_Inferred" xml:space="preserve">
+    <value>vermutet</value>
+  </data>
   <data name="FkJump_CountTimedOut" xml:space="preserve">
     <value>Zählen nach {0} s abgebrochen</value>
   </data>
   <data name="FkJump_ModelRelationship" xml:space="preserve">
     <value>Beziehung aus dem C#-Modell – in der Datenbank gibt es dafür keinen Constraint.</value>
+  </data>
+  <data name="FkJump_InferredRelationship" xml:space="preserve">
+    <value>Vermutet aus dem Spaltennamen – dafür gibt es weder einen Constraint in der Datenbank noch eine Beziehung im C#-Modell.</value>
   </data>
   <data name="Footer_AtLeastRows" xml:space="preserve">
     <value>≥ {0} Zeilen</value>

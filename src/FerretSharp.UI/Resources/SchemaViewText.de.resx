@@ -282,6 +282,9 @@
   <data name="Columns_FkFromModel" xml:space="preserve">
     <value>{0} → {1} (aus dem C#-Modell, ohne Constraint)</value>
   </data>
+  <data name="Columns_FkInferred" xml:space="preserve">
+    <value>{0} → {1} (vermutet aus dem Spaltennamen: kein Constraint, nicht im C#-Modell)</value>
+  </data>
   <data name="Columns_NoProperty" xml:space="preserve">
     <value>Keine Property im C#-Modell</value>
   </data>
@@ -898,11 +901,8 @@
   <data name="Relations_SourceClrModel" xml:space="preserve">
     <value>C#-Modell</value>
   </data>
-  <data name="Relations_SourceManual" xml:space="preserve">
-    <value>Manuell</value>
-  </data>
   <data name="Relations_SourceConvention" xml:space="preserve">
-    <value>Nach Konvention</value>
+    <value>Vermutet</value>
   </data>
   <data name="Relations_SourceTitle" xml:space="preserve">
     <value>Beziehungen dieser Art zeigen</value>

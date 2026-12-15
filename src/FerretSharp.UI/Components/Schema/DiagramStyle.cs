@@ -22,12 +22,12 @@ internal static class DiagramStyle
     public static string Stage(DiagramPlacement placement, double zoom) =>
         $"{Size(placement.Width, placement.Height)} transform: scale({zoom.ToString(CultureInfo.InvariantCulture)});";
 
-    /// <summary>The class that colours an edge or a swatch of the legend (`--accent`, `--clr`, `--warn`).</summary>
+    /// <summary>The class that colours an edge or a swatch of the legend (`--accent`, `--clr`, `--warn` for inferred ones, WP-87).</summary>
     public static string KindClass(FkSource source) => source switch
     {
         FkSource.Declared => "declared",
         FkSource.ClrModel => "clr",
-        _ => "other",
+        _ => "inferred",
     };
 
     /// <summary>A kind of relationship in the legend.</summary>
@@ -35,7 +35,6 @@ internal static class DiagramStyle
     {
         FkSource.Declared => SchemaViewText.Relations_SourceDeclared,
         FkSource.ClrModel => SchemaViewText.Relations_SourceClrModel,
-        FkSource.Manual => SchemaViewText.Relations_SourceManual,
         _ => SchemaViewText.Relations_SourceConvention,
     };
 

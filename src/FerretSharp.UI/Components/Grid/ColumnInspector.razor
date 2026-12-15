@@ -451,7 +451,7 @@
     {
         FkSource.Declared => null,
         FkSource.ClrModel => GridText.FkJump_FromModel,
-        _ => DiagramStyle.SourceLabel(source),
+        _ => GridText.FkJump_Inferred, // the inspector lists the table's own relationships: no audit base row among them
     };
 
     private static string Name(TableRef table, IReadOnlyList<string> columns) => $"{table.Name}.{string.Join(", ", columns)}";

@@ -146,7 +146,7 @@
     }
 
     private IReadOnlyList<ForeignKeyInfo> Incoming =>
-        Active.Schema?.IncomingOf(Table.Ref).Where(f => f.Source != FkSource.ClrModel).ToList() ?? [];
+        Active.Schema?.IncomingOf(Table.Ref).Where(f => f.Source == FkSource.Declared).ToList() ?? []; // no inferred ones (WP-87)
 
     private IReadOnlyList<ForeignKeyInfo> ModelOutgoing =>
         Active.Schema?.OutgoingOf(Table.Ref).Where(f => f.Source == FkSource.ClrModel).ToList() ?? [];

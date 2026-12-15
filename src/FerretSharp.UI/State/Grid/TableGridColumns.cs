@@ -32,7 +32,7 @@ public sealed record TableGridColumns(
         var category = ColumnCategories.Of(c);
         var label = Presentation.LabelOf(i);
         var values = Presentation.ValuesOf(i);
-        var (fk, fkModel) = ForeignKeyBadges.Of(Links, c.Name);
+        var (fk, fkModel, fkInferred) = ForeignKeyBadges.Of(Links, c.Name);
         var lob = OracleTypeMapper.IsLob(c);
         var named = Names.Shows(i);
         return new GridColumn(GridColumn.IdOf(i), c.Name, label.Name, Header.TextOf(c), category.ToString(), c.Nullable)
@@ -45,6 +45,7 @@ public sealed record TableGridColumns(
             Pk = Details.PrimaryKey.Contains(c.Name),
             Fk = fk,
             FkModel = fkModel,
+            FkInferred = fkInferred,
             DisplayBadge = GridColumn.DisplayBadgeOf(Details, Display, i),
             Numeric = category == ColumnCategory.Number && values is null && !named,
             Named = named,
