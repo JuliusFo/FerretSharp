@@ -21,21 +21,29 @@ public sealed class WindowTitleTests : IAsyncDisposable
     /// <summary>
     /// Decision of the user 2026-12-15: the connection the window shows comes first, so it is never counted away in the
     /// "+n" of a window with many; the others keep the order they were opened in. The menus name the window the same way.
+    /// The host re-sets the native title only on <see cref="ConnectionHub.Changed"/>, so a switch – also Alt+O – must report
+    /// (review of the title change).
     /// </summary>
     [Fact]
     public void The_connection_shown_comes_first_the_others_in_their_order()
     {
         string[] names = ["A", "B", "C", "D", "E"];
         var scopes = names.Select(n => _app.Window.Show(TestApp.Profile(n))).ToList();
-
-        _app.Window.Show(scopes[^1]);
+        var changed = 0;
+        _app.Hub.Changed += () => changed++;
 
         Assert.Equal("E · A · B +2 – FerretSharp", WindowTitle.Of(_app.Window));
         Assert.Equal("E · A · B +2", WindowTitle.Label(_app.Window));
 
         _app.Window.Show(scopes[1]);
 
+        Assert.Equal(1, changed);
         Assert.Equal("B · A · C +2 – FerretSharp", WindowTitle.Of(_app.Window));
+
+        Assert.True(_app.Window.ShowPrevious());
+
+        Assert.Equal(2, changed);
+        Assert.Equal("E · A · B +2 – FerretSharp", WindowTitle.Of(_app.Window));
     }
 
     /// <summary>
