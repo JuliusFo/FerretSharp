@@ -48,4 +48,10 @@ Eigener Reviewer-Agent über `40a8278a..d99396e7`, elf Befunde (vier M, sieben K
 10. K – `IsInferred` landete in JSON-Dateien: behoben, `[JsonIgnore]`.
 11. K (Frage) – Views werden zu Knoten in Beziehungspfaden; ein kurzer Weg über eine Bericht-View steht vor einem längeren deklarierten: so gelassen (Entscheidung des Nutzers: Vorschlag „so lassen“). Die Quelle ordnet nur Wege gleicher Länge.
 
+Zweiter Durchgang (derselbe Reviewer, nur die Fix-Commits): alle elf gedeckt, drei neue K-Punkte. Entscheidung des Nutzers: „Ja, alle drei beheben und danach pushen“.
+- N1 – Doku sagte, die Grenze der Explorer-Session beende das Laden; tatsächlich lädt das Schema dann ohne Vermutungen (Fehler ohne Code): Doku an drei Stellen angeglichen, Log-Zeile „took too long“, Testfall ohne Code.
+- N2 – Die Kopierplanung prüfte jede voreingestellt abgewählte Vermutung gegen das Ziel (Lesung je Beziehung, Warnungen zu nie eingeschalteten Vermutungen): behoben, eine abgewählte Vermutung zählt nur, wo das Ziel den Constraint hat (`SubgraphCopyPlannerTests`).
+- N3 – Verbindet das Modell die Spalte mit einer anderen Tabelle, blieb eine wiederhergestellte Verknüpfung „vermutet“: behoben, sie endet wie eine wartende ohne Beziehung, der Tab behält seine Filterzeilen (Fall in `LinkedTabTests`).
+- Regelzeile zu Audit-Kopien zusätzlich in `ui-grid.md`.
+
 Vorher schon da, in `docs/backlog.md`: `TryFill` fängt nur `ArgumentException`; `ForeignKeys`/`_outgoing`/`_incoming` werden einzeln und ohne Sperre gelesen; der flackernde Test `RelationPathsStateTests.A_block_of_a_replaced_search_ends_unseen`.
