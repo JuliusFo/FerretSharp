@@ -24,16 +24,20 @@ public sealed record DesignerSession(TableDesignerDraft Draft, DdlRunResult? Fai
 /// rest is neither (WP-118).
 /// </summary>
 /// <param name="Rest">The rest right after it was laid over the table; null until then.</param>
-public sealed record FirstRun(RolloutOffer Offer, TableDraft? Rest = null)
+/// <param name="Audit">The audit box of the rest as laid (<see cref="TableDesignerDraft.WithAudit"/>): not part of the draft.</param>
+public sealed record FirstRun(RolloutOffer Offer, TableDraft? Rest = null, bool? Audit = null)
 {
     /// <summary>The rest as laid over the table – taken once: a later rebase (the tab rebuilt) may follow an edit.</summary>
-    public FirstRun Laid(TableDraft rest) => Rest is null ? this with { Rest = rest } : this;
+    public FirstRun Laid(TableDraft rest, bool? audit) => Rest is null ? this with { Rest = rest, Audit = audit } : this;
 
-    /// <summary>The first run's change while <paramref name="now"/> is the rest as it was laid; null for an edited rest, or before it was laid.</summary>
-    public RolloutOffer? OfferFor(TableDraft now)
+    /// <summary>
+    /// The first run's change while <paramref name="now"/> and the audit box are the rest as it was laid; null for an edited
+    /// rest – the box switched too (review WP-118) –, or before it was laid.
+    /// </summary>
+    public RolloutOffer? OfferFor(TableDraft now, bool? audit)
     {
         ArgumentNullException.ThrowIfNull(now);
-        return Rest is { } rest && now.SameAs(rest) ? Offer : null;
+        return Rest is { } rest && now.SameAs(rest) && audit == Audit ? Offer : null;
     }
 }
 

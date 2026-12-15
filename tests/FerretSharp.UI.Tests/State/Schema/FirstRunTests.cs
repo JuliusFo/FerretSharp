@@ -26,19 +26,20 @@ public sealed class FirstRunTests
     {
         var first = new FirstRun(Offer);
 
-        Assert.Null(first.OfferFor(Rest())); // not laid over the table yet
-        var laid = first.Laid(Rest());
-        Assert.Same(Offer, laid.OfferFor(Rest())); // built anew, the same items
-        Assert.Null(laid.OfferFor(Rest(nullable: false))); // edited: neither the first change nor the rest
+        Assert.Null(first.OfferFor(Rest(), null)); // not laid over the table yet
+        var laid = first.Laid(Rest(), null);
+        Assert.Same(Offer, laid.OfferFor(Rest(), null)); // built anew, the same items
+        Assert.Null(laid.OfferFor(Rest(nullable: false), null)); // edited: neither the first change nor the rest
+        Assert.Null(laid.OfferFor(Rest(), true)); // the audit box switched: an edit too, not in the draft (review WP-118)
     }
 
     [Fact]
     public void The_rest_is_taken_once()
     {
-        var laid = new FirstRun(Offer).Laid(Rest());
+        var laid = new FirstRun(Offer).Laid(Rest(), null);
 
         // The tab rebuilt after an edit lays the edited rest over the table again: it must not become the reference.
-        Assert.Same(laid, laid.Laid(Rest(nullable: false)));
-        Assert.Null(laid.OfferFor(Rest(nullable: false)));
+        Assert.Same(laid, laid.Laid(Rest(nullable: false), true));
+        Assert.Null(laid.OfferFor(Rest(nullable: false), true));
     }
 }
