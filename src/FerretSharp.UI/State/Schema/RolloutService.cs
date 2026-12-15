@@ -25,9 +25,9 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
     public Guid? Workspace { get; init; }
 
     /// <summary>
-    /// Another connection to the source's own table – same database, same schema (another user, a copy) – while the source
-    /// goes along (WP-118): planned before the source ran, it would run the change a second time there (review WP-118, a
-    /// swap of two names would swap them back). Never ticked, never checked, never run.
+    /// Another connection to the source's own table – same database, same schema (another user, a copy): planned before
+    /// the source ran (WP-118), or against details cached there before it ran (the bar), it would run the change a second
+    /// time (review WP-118, a swap of two names would swap them back). Never ticked, never checked, never run.
     /// </summary>
     public bool SourceTable { get; init; }
 
@@ -195,7 +195,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         var targets = own.Concat(rest)
             .Select(p => new RolloutTarget(p, remembered?.Contains(p.Id) ?? ConnectionSearch.SameGroup(p.Group, source.Group), reach)
             {
-                SourceTable = upfront is not null && SameTable(p, source),
+                SourceTable = SameTable(p, source),
             })
             .ToList();
         var first = upfront is null
@@ -590,8 +590,9 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         var ran = new List<RolloutTarget>();
         try
         {
-            // Remembered once something may go there: with a source going along only after it ran through (review WP-118).
-            if (remember is not null && session.Upfront is null)
+            // Remembered once something may go there: with a source going along only after it ran through – in this run or
+            // an earlier one of the dialog (review WP-118).
+            if (remember is not null && session.Upfront is null or { Result.Succeeded: true })
             {
                 await groups.SetRolloutTargetsAsync(session.Source.Group, remember);
             }

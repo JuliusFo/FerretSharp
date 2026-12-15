@@ -234,7 +234,7 @@
         var check = target.Check;
         var block = Rollout.BlockOf(Shell, Lifecycle, target);
         var workspace = scope is null ? null : RolloutService.WorkspaceOf(Shell, target, scope);
-        var canTick = !session.Running && !target.IsSource && (check is null || check.CanRun);
+        var canTick = !session.Running && !target.IsSource && !target.SourceTable && (check is null || check.CanRun);
         <div class="rollout-row @(target.Chosen ? "chosen" : "") @(target.IsSource ? "source" : "")">
             <div class="rollout-line">
                 <input type="checkbox" checked="@target.Chosen" disabled="@(!canTick)" aria-label="@target.Profile.Name"
@@ -307,7 +307,7 @@
 
         if (target.SourceTable)
         {
-            <span class="muted" title="@SchemaViewText.Rollout_SourceTableTitle">@SchemaViewText.Rollout_SourceTable</span>
+            <span class="muted" title="@SchemaViewText.Rollout_SourceTableTitle">@(Rollout.Current?.Upfront is null ? SchemaViewText.Rollout_SourceTableRan : SchemaViewText.Rollout_SourceTable)</span>
             return;
         }
 

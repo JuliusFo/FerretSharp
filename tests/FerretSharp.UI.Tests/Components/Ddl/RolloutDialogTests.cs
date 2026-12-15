@@ -86,4 +86,19 @@ public sealed class RolloutDialogTests : ComponentTest
         Assert.Contains("Zweiter", source.TextContent, StringComparison.Ordinal);
         Assert.Contains("KUNDEN", source.TextContent, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_connection_to_the_source_s_table_cannot_be_ticked()
+    {
+        // Same address and user as the source: its table (review WP-118).
+        await App.Connections.SaveAsync(TestApp.Profile("Dev copy") with { Group = "Kunde" }, null, Ct);
+        await OpenFromTheDesignerAsync();
+
+        var dialog = Render<RolloutDialog>(p => p.AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle));
+
+        var twin = dialog.FindAll(".rollout-row").Single(r => r.TextContent.Contains("dieselbe Tabelle wie die Quelle", StringComparison.Ordinal));
+        var tick = twin.QuerySelector("input[type=checkbox]")!;
+        Assert.False(tick.HasAttribute("checked"));
+        Assert.True(tick.HasAttribute("disabled")); // a click ticked it on screen and, the second, dropped it from the remembered ones
+    }
 }

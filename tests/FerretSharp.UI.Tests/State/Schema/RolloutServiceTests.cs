@@ -369,8 +369,10 @@ public sealed class RolloutServiceTests : IAsyncDisposable
     {
         var source = await SaveAsync("Dev", "Kunde");
         var test = await SaveAsync("Test", "Kunde");
+        var werk = await SaveAsync("Werk", "Werk 2");
         var sourceScope = await _app.OpenAsync(source);
         await _app.OpenAsync(test);
+        await _app.OpenAsync(werk);
         var calls = new SourceCalls();
         var change = AddFax();
 
@@ -397,6 +399,13 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         Assert.True(_app.Rollout.HasRun(change));
         // Ran: not again – the dialog offered "Run on 1 connection" with the source's DDL once more (E2E WP-118).
         Assert.Equal(RolloutBlock.NothingToRun, _app.Rollout.BlockOf(_app.Shell, _app.Lifecycle, first));
+
+        // One more run from the open dialog, on another group's connection: remembered as after the bar (review WP-118).
+        session.Targets.Single(t => t.Profile.Id == test.Id).Choose(false);
+        session.Targets.Single(t => t.Profile.Id == werk.Id).Choose(true);
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        Assert.Equal([werk.Id], (await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle)).Select(t => t.Profile.Id));
+        Assert.Equal([werk.Id], _app.Groups.RolloutTargetsOf("Kunde"));
     }
 
     [Theory]
@@ -509,9 +518,9 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
         Assert.Equal([SourceStep.Sql], _app.RanDdl);
 
-        // After the run (the bar) the check finds it there already: nothing set apart.
+        // After the run (the bar) too: the details cached there before the run would plan it again (review WP-118).
         _app.Rollout.Open(AddFax(), source, "APP_USER");
-        Assert.False(Assert.Single(_app.Rollout.Current!.Targets).SourceTable);
+        Assert.True(Assert.Single(_app.Rollout.Current!.Targets).SourceTable);
     }
 
     [Fact]
