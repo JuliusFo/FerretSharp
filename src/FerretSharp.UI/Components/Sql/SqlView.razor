@@ -9,6 +9,7 @@
 @using FerretSharp.Core.Schema
 @using FerretSharp.Core.Scripts
 @using FerretSharp.Core.Workspaces
+@using System.Runtime.ExceptionServices
 @inherits FerretComponent
 @implements IDisposable
 @inject SqlHistoryStore History
@@ -884,13 +885,17 @@
         StateHasChanged();
 
         var results = new List<SqlRun>();
+        SqlRun? running = null;
+        ExceptionDispatchInfo? escaped = null;
         try
         {
             foreach (var run in runs)
             {
                 (_current, _currentStarted) = (run, DateTimeOffset.Now);
                 StateHasChanged();
+                running = run;
                 var result = await RunOneAsync(run, token);
+                running = null;
                 results.Add(result);
                 Tab.Results.Add(result);
                 StateHasChanged();
@@ -899,6 +904,10 @@
                     break;
                 }
             }
+        }
+        catch (Exception ex)
+        {
+            escaped = ExceptionDispatchInfo.Capture(ex);
         }
         finally
         {
@@ -910,25 +919,29 @@
             }
         }
 
-        // WP-94: a block wrote (as far as anyone can tell) when it ran, or ended the transaction before it failed.
-        var wrote = results.Any(r => r.Changed is not null || (r.Info.IsPlSql && (r.Error is null || r.TransactionEnded)));
-        var changedSchema = results.Any(r => r.SchemaChanged);
+        if (escaped is not null)
+        {
+            // WP-100: an exception no outcome caught (a bug, the editor gone) – what ran is still followed, then the error
+            // goes on to the error dialog.
+            await Lifecycle.Statements.FinishAfterErrorAsync(Tab.WorkspaceId, results, running?.Info);
+            escaped.Throw();
+        }
+
+        var end = SqlRunEnd.Of(results);
         if (results.Count < runs.Count)
         {
             var rest = runs.Count - results.Count;
             Notice(TextFormat.Plural(rest, SqlEditorText.SqlView_ScriptStoppedOne, SqlEditorText.SqlView_ScriptStoppedOther, results[^1].Number)
-                   + (changedSchema ? " " + SqlEditorText.SqlView_DdlStays : "")
-                   + (wrote ? " " + SqlEditorText.SqlView_WrittenStaysInTransaction : ""));
+                   + (end.SchemaChanged ? " " + SqlEditorText.SqlView_DdlStays : "")
+                   + (end.Wrote ? " " + SqlEditorText.SqlView_WrittenStaysInTransaction : ""));
         }
 
-        if (changedSchema)
+        if (end.SchemaChanged)
         {
             StateHasChanged(); // the results first; explorer, completion, open tabs and the C# model follow the new schema
         }
 
-        // A block that ended the transaction may have done so with DDL (EXECUTE IMMEDIATE): the schema is reloaded, or open
-        // tabs would read with columns that are gone (review WP-94, 4).
-        await Lifecycle.Statements.FinishAsync(Tab.WorkspaceId, wrote, changedSchema || results.Any(r => r.TransactionEnded));
+        await Lifecycle.Statements.FinishAsync(Tab.WorkspaceId, end.Wrote, end.ReloadSchema);
         StateHasChanged();
     }
 

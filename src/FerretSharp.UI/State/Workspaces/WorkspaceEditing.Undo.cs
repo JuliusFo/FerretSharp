@@ -148,12 +148,27 @@ public sealed partial class WorkspaceEditing
     /// have changed meanwhile: the result's <see cref="WriteAction.Rows"/> may differ from the first run's.
     /// </summary>
     /// <returns>The new write; null if it did not run (the failure was shown).</returns>
+    /// <remarks>
+    /// Checks what the buttons checked when they were drawn (WP-100): a click just as they redraw, or a confirmation open while
+    /// the history changed, could ask to redo a PL/SQL block or a write that is no longer the next – refused with a notice,
+    /// never an error from the editor.
+    /// </remarks>
     public async Task<WriteAction?> RedoStatementAsync(WorkspaceTabs workspace, Guid expected)
     {
         WriteAction? again = null;
         await RunAsync(workspace, async _ =>
         {
             var id = workspace.WorkspaceId;
+            if (RedoBlocker(workspace) is { } blocker)
+            {
+                throw new RefusedException(blocker);
+            }
+
+            if (WorkspacesOf(id).UndoneOf(id) is not [{ Kind: WriteActionKind.Statement or WriteActionKind.Copy } next, ..] || next.Id != expected)
+            {
+                throw new RefusedException(DataText.RedoNotPossible);
+            }
+
             var editor = await WorkspacesOf(id).GetEditorAsync(id, CancellationToken.None);
             again = await editor.RedoAsync(expected, CancellationToken.None);
             shell.ReloadTableTabs(id); // they may show the rows it changed

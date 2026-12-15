@@ -185,8 +185,11 @@ internal static class AgentTools
         return columns.Count == 0 ? args.Text("table") : $"{args.Text("table")} ({string.Join(", ", columns)})";
     }
 
-    /// <summary>For the call log: the query without its text literals (a literal is a value as much as a bind).</summary>
-    private static string? Sql(string? sql) => sql is null ? null : Core.Query.SqlRedaction.WithoutLiterals(sql);
+    /// <summary>
+    /// For the call log: the query without its values – string literals, numbers and comments masked (a literal is a value
+    /// as much as a bind; WP-100, decision of the user 2026-12-14: never a row's value, so numbers too).
+    /// </summary>
+    private static string? Sql(string? sql) => sql is null ? null : Core.Query.SqlRedaction.WithoutValues(sql, numbers: true);
 
     private static async Task<object> Boxed<T>(Task<T> task) where T : notnull => await task;
 }

@@ -8,11 +8,12 @@
 
     This copies the working tree - tracked files and untracked ones that are not ignored, so uncommitted changes
     count - into a container with the .NET 10 SDK and the .NET 8 runtimes, builds Core, UI and AppTrace with
-    -warnaserror and runs the tests there. Nothing is written into the repository but the list of files, in the
-    ignored obj\linux-test-files.bin (removed afterwards). The container reads it through the repository mount at
-    /src/obj/linux-test-files.bin: a file in %TEMP%, or the list mounted as a volume of its own, made Docker Desktop
-    ask for file sharing on every run. bin and obj of the build stay in the container, which is removed afterwards.
-    NuGet packages are kept in the Docker volume ferretsharp-linux-nuget.
+    -warnaserror and runs the tests there. Nothing of the host is mounted: Windows' own tar.exe packs the files into
+    a temporary archive and docker cp copies it into the container. Any bind mount - the repository, a file list in
+    %TEMP% or in obj - made Docker Desktop ask for file sharing, and the repository mount on every new worktree.
+    Nothing is written into the repository; list and archive are temporary files, removed afterwards. bin and obj of
+    the build stay in the container, which is removed afterwards. NuGet packages are kept in the Docker volume
+    ferretsharp-linux-nuget.
 
     Before the tests it stops on text files with CRLF in the index, like the CI job line-endings (read-only here).
 
@@ -39,6 +40,12 @@ $image = 'ferretsharp-linux-test'
 
 docker info --format '{{.ServerVersion}}' *> $null
 if ($LASTEXITCODE -ne 0) { throw 'Docker is not running.' }
+
+# Containers of earlier runs that ended without their finally (terminal closed): docker create has no --rm here. Only
+# stopped ones - a running one may be another worktree's run; one left running stops by itself and goes next time.
+$label = 'ferretsharp-linux-test'
+$left = @(docker ps --all --quiet --filter "label=$label" --filter 'status=exited' --filter 'status=created')
+if ($left.Count -gt 0) { docker rm --force @left *> $null }
 
 docker build --quiet --tag $image $PSScriptRoot | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Building the image $image failed." }
@@ -77,17 +84,34 @@ if ($crlf.Count -gt 0) {
 }
 $files = ($names -join '') -split "`0" | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) }
 
-# Ignored by git, so not in the list itself; the container reads it through the repository mount (run-tests.sh).
-$list = Join-Path $root 'obj\linux-test-files.bin'
-[IO.Directory]::CreateDirectory((Split-Path $list)) | Out-Null
+# Windows' own bsdtar, not a GNU tar of Git for Windows on PATH (that one reads D:\ as a remote host). It reads the
+# list (-T) in the ANSI code page, not as UTF-8: a name outside ASCII is skipped with exit 1 (code review WP-100), so
+# such names stop here, and tar's exit code is checked - the archive is complete or nothing runs.
+$tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+if (-not (Test-Path -LiteralPath $tar -PathType Leaf)) { throw "$tar is missing (Windows 10 1803 or later has it)." }
+# -cmatch: -match ignores case and lets a case equivalent of an ASCII letter through (KELVIN SIGN, code review WP-100).
+$outside = @($files | Where-Object { $_ -cmatch '[^\x20-\x7E]' })
+if ($outside.Count -gt 0) {
+    $outside | ForEach-Object { Write-Host $_ }
+    throw "$($outside.Count) file name(s) outside ASCII; tar.exe would leave them out of the archive."
+}
+$list = [IO.Path]::GetTempFileName()
+$archive = [IO.Path]::GetTempFileName()
+$container = $null
 try {
     [IO.File]::WriteAllText($list, ($files -join "`0"), [Text.UTF8Encoding]::new($false))
-    docker run --rm `
-        --volume "${root}:/src:ro" `
-        --volume 'ferretsharp-linux-nuget:/root/.nuget/packages' `
-        $image bash /src/tools/linux/run-tests.sh @Project
+    & $tar -C $root --null -T $list -cf $archive
+    if ($LASTEXITCODE -ne 0) { throw "tar.exe could not pack the working tree (exit code $LASTEXITCODE)." }
+    # The container unpacks the archive to /work and runs run-tests.sh from there; "$@" are the projects.
+    $container = docker create --label $label --volume 'ferretsharp-linux-nuget:/root/.nuget/packages' $image `
+        bash -c 'mkdir -p /work && tar -C /work -xf /tmp/tree.tar && exec bash /work/tools/linux/run-tests.sh "$@"' bash @Project
+    if ($LASTEXITCODE -ne 0) { throw "Creating the container from $image failed." }
+    docker cp $archive "${container}:/tmp/tree.tar" *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'Copying the working tree into the container failed.' }
+    docker start --attach $container
     $code = $LASTEXITCODE
 } finally {
-    Remove-Item -LiteralPath $list -ErrorAction SilentlyContinue
+    if ($container) { docker rm --force $container *> $null }
+    Remove-Item -LiteralPath $list, $archive -ErrorAction SilentlyContinue
 }
 exit $code
