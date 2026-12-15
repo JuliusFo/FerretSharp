@@ -26,7 +26,7 @@ Ausgearbeitet mit dem Nutzer am 2026-12-06, ausgehend von der Frage „SQL-Skrip
 
 ## Abweichungen vom Plan (Vorschläge, nicht bestätigt)
 - **Einstieg ist die Spaltenansicht, nicht der Designer-Kopf:** Nach einem erfolgreichen Lauf schließt der Designer, die Leiste steht dort, wo auch „Ins Projekt schreiben“ (WP-41) erscheint. Der Dialog öffnet nicht von selbst.
-- **Nach einem Lauf, der auf halbem Weg scheiterte, wird nichts angeboten:** Der Entwurf enthält dann nur noch den Rest, andere Verbindungen bekämen nur ihn (Backlog).
+- **Nach einem Lauf, der auf halbem Weg scheiterte, wird nichts angeboten:** Der Entwurf enthält dann nur noch den Rest, andere Verbindungen bekämen nur ihn (Backlog) – seit WP-118 die ganze erste Änderung, solange der Rest unverändert ist.
 - **Neuer Unique Key zählt als ändernd** wie FK und Check (Vorschlag aus der Planung).
 - **Indizes aus „Index anlegen“** sind kein Teil des Designer-Entwurfs und gehen nicht mit (Backlog).
 - **Abweichende neue Tabelle:** Gibt es die Tabelle auf dem Ziel schon mit anderen Spalten, läuft nichts; die Zeile verweist auf den Schema-Vergleich.
@@ -44,7 +44,7 @@ Ausgearbeitet mit dem Nutzer am 2026-12-06, ausgehend von der Frage „SQL-Skrip
 - **Runde 2:** WEBSEITE VARCHAR2(200) neu auf DEV: TEST und PROD aus dem letzten Lauf vorgewählt, „Angehakte verbinden (2)“ fragt TEST, der nächste Klick PROD, WERK2 aus der anderen Gruppe angehakt und verbunden; PROD entsperrt; Lauf auf drei Zielen, alle vier Schemas haben die Spalte. Danach nichts mehr angehakt. Kürzen auf 150 (ändernd, gelbe Leiste): nichts vorgewählt, Warnung ORA-01441 je Ziel; TEST aufgeklappt, angehakt, ausgeführt – kein leerer Block. Dunkel und hell geprüft, Log ohne Warnungen und Fehler.
 
 ## Offen
-- **Frage:** Nach „Entsperren …“ bleibt die entsperrte Verbindung angezeigt (der Freischalten-Dialog bedient nur die angezeigte). Soll der Dialog nach dem Lauf zur Quelle zurückwechseln? Vorschlag (nicht bestätigt): so lassen – der Nutzer sieht, welche Verbindung gerade freigeschaltet ist. **Entschieden (Nutzer, 2026-12-14):** nach dem Lauf zurück zur Quelle, und was der Rollout freigeschaltet hat, wird wieder gesperrt – geplant als WP-118 (`docs/roadmap.md`).
+- **Frage:** Nach „Entsperren …“ bleibt die entsperrte Verbindung angezeigt (der Freischalten-Dialog bedient nur die angezeigte). Soll der Dialog nach dem Lauf zur Quelle zurückwechseln? Vorschlag (nicht bestätigt): so lassen – der Nutzer sieht, welche Verbindung gerade freigeschaltet ist. **Entschieden (Nutzer, 2026-12-14):** nach dem Lauf zurück zur Quelle, und was der Rollout freigeschaltet hat, wird wieder gesperrt – gebaut in WP-118 (`wp-118-designer-rollout-upfront.md`).
 - `tools/linux/Test-Linux.ps1` vor dem Review grün (Core 3985, UI 1279). Im vollen Windows-Lauf scheiterte `AppTraceSourceTests.On_oracle_the_statements_are_found_in_v_sql_…` zweimal (Cursor nicht in V$SQL), danach ohne Änderung grün, auf `main` ebenfalls grün – vermutlich gealterter Cursor bei zwei laufenden Oracle-Containern, nicht von diesem Paket berührt.
 
 ## Nachtrag: Code-Review (2026-12-06)

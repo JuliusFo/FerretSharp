@@ -5,7 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- The table designer brings a change to other connections before its first run: *Run on …* beside *Run* opens the dialog of *Other connections …* with this connection as its first row, ticked for good. It runs first; when it fails or you cancel it, no other connection starts and the designer stays open with what is left. Afterwards FerretSharp goes back to the table tab, and what the dialog unlocked is locked again – also when the dialog came from the bar in the columns view. (WP-118)
+
 ### Changed
+- After a designer run that stopped halfway, *Other connections …* offers the whole change of the first run, as long as you did not edit what is left – before, it offered nothing. (WP-118)
 - The agents' dock shows the SQL of a call without its numbers and comments too, not only without its string literals: a number can be a value of a row (`WHERE ID = ***`). (WP-100)
 - Agents get the answers of FerretSharp's tools with umlauts, quotes and angle brackets as they are instead of escaped (`\u00FC`) – shorter and easier for the model to read. Invisible characters (zero width, bidi overrides) from the database stay escaped, so hidden or reversed text stays marked. (WP-100)
 

@@ -1,6 +1,6 @@
 # ADR 0061: Designer-Änderung auf weitere Verbindungen
 
-- Status: akzeptiert (Einzelheiten unter „Vorschlag“ nicht bestätigt)
+- Status: akzeptiert (Einzelheiten unter „Vorschlag“ nicht bestätigt); Nachtrag WP-118 (2026-12-15)
 - Datum: 2026-12-06
 - Paket: WP-105 (`docs/work-packages/wp-105-designer-rollout.md`)
 
@@ -34,3 +34,21 @@ Der Nutzer pflegt dieselbe Tabelle auf vielen Systemen (DEV, TEST, Abnahme, Prod
 - Ein neues Element des Designer-Entwurfs braucht eine Regel in `TableRollout` (Übertragen) und in `TableRollout.Reach` (Einstufung) – sonst geht es auf Zielen verloren oder zählt still als erweiternd.
 - Nach einem Lauf, der auf halbem Weg scheiterte, enthält der Entwurf nur noch den Rest: Dann wird nichts angeboten (Backlog).
 - Der Baustein (Zielliste mit Status, DDL und Ergebnis je Ziel) ist der Kandidat für den DDL-Vorschlag des Schema-Vergleichs auf mehreren Zielen (Backlog).
+
+## Nachtrag WP-118: vor dem ersten Lauf auf weitere Verbindungen (2026-12-15)
+
+### Entschieden (Nutzer, 2026-12-14, Vorschläge beim Start am 2026-12-15 bestätigt)
+
+- **Einstieg im Designer:** „Ausführen auf …“ neben „Ausführen“ öffnet denselben Dialog vor dem ersten Lauf. Die Quelle steht als erste Zeile darin, fest angehakt; Prüfen, Verbinden, Freischalten, Bestätigen und Lauf wie oben. Die Leiste in der Spaltenansicht bleibt für „erst hinterher gemerkt“.
+- **Vorauswahl und Merken wie oben**, ohne die Quelle.
+- **Reihenfolge und Fehler:** Die Quelle läuft zuerst; scheitert sie oder wird sie abgebrochen, startet kein Ziel (sie ist die Referenz). Ein Konflikt auf einem Ziel blockiert die Quelle nicht. Die Bestätigung hält auch die Quelle mit ihrem Plan fest.
+- **Nach dem Lauf** zurück zum Tab, aus dem der Dialog kam (auch über die Leiste). Was „Entsperren …“ im Dialog freigeschaltet hat, wird wieder gesperrt; was vorher schon freigeschaltet war, bleibt.
+- **Der Designer schließt erst, wenn die Quelle durchgelaufen ist;** scheitert sie, bleibt er mit dem Rest-Entwurf offen.
+- Bestätigte Vorschläge: Die Quelle läuft im Workspace des Designer-Tabs. „Ausführen auf …“ ist frei wie „Ausführen“ (auch: Workspace schreibbar). Wiedergesperrt wird nach jedem Lauf und beim Schließen des Dialogs ohne Lauf. Nach einem Lauf, der auf halbem Weg scheiterte, bekommen andere Verbindungen die ganze Änderung des ersten Laufs, solange der Rest nicht bearbeitet wurde (Backlog-Punkt aus WP-105). Als „auf eine andere Verbindung gebracht“ zählt nur ein Statement auf einem Ziel, nicht auf der Quelle.
+
+### So gebaut
+
+- **Kein zweiter Weg:** Der Designer übergibt dem `RolloutService` seinen Plan (`RolloutSource`: Workspace, Schritte, Warnungen, Hinweise) und dieselben Rückmeldungen wie `DdlDraftPanel` (`Ended` vor dem Neuladen des Schemas, danach `OnRan`/`OnFailed`). Die Quelle ist ein `RolloutTarget` mit `IsSource` und festem `Workspace`; sie wird nie geprüft (ihr Plan ist der des Designers) und läuft über denselben `StatementRunner.RunDdlAsync` (Schemaweg, ADR 0019).
+- **Nach ihrem Lauf ist die Quelle erledigt** (`RolloutBlock.NothingToRun`): Nach einem Erfolg dürfen die übrigen Ziele noch laufen, wie nach einem Designer-Lauf; nach einem Fehler läuft nichts mehr, der Designer übernimmt (E2E).
+- **Wiedersperren** über `RolloutService.RequestUnlock`, das sich den Workspace merkt; gesperrt wird über `WorkspaceLifecycle.LockAsync`, nur was danach noch freigeschaltet ist.
+- **Erste Änderung nach einem Teil-Lauf:** `DesignerSession.First` (`FirstRun`) hält die Änderung des ersten Laufs und den Rest, wie er nach dem Lauf über die Tabelle gelegt wurde – einmal; `TableDraft.SameAs` vergleicht Stück für Stück. Ein bearbeiteter Rest ist weder die erste Änderung noch der Rest: Dann wird nichts angeboten (Vorschlag, nicht bestätigt).
