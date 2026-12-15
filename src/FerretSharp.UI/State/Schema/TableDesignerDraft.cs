@@ -103,7 +103,18 @@ public sealed class TableDesignerDraft
         WithAudit == true && AuditDesignRules.CanAudit(hasAuditTable, createAllowed);
 
     /// <summary>The names of the columns as drafted (renamed, new), without dropped ones – for constraint columns.</summary>
-    public IReadOnlyList<string> ColumnNames => Columns.Where(c => !c.Dropped && c.DictionaryName.Length > 0).Select(c => c.DictionaryName).ToList();
+    public IReadOnlyList<string> ColumnNames => Columns.Where(c => !c.Dropped && HasName(c)).Select(c => c.DictionaryName).ToList();
+
+    /// <summary>Existing columns dropped (new name null) or renamed, by their names in the table – for code that uses them (WP-40).</summary>
+    public IReadOnlyList<(string Column, string? NewName)> RenamedOrDropped() =>
+        Columns.Where(c => c.Before is not null && (c.Dropped || c.DictionaryName != c.Before.Name))
+            .Select(c => (c.Before!.Name, c.Dropped ? null : (string?)c.DictionaryName)).ToList();
+
+    /// <summary>The new columns as they should be, without dropped or unnamed ones and those whose numbers are none – for property lines.</summary>
+    public IReadOnlyList<ColumnInfo> NewColumns() =>
+        Columns.Where(c => c.IsNew && !c.Dropped && HasName(c)).Select(c => c.ToColumn().Column).OfType<ColumnInfo>().ToList();
+
+    private static bool HasName(DesignColumn column) => !string.IsNullOrWhiteSpace(column.DictionaryName);
 
     /// <summary>A new column at the end (Oracle adds columns there), with the text semantics most columns of the table use.</summary>
     public DesignColumn AddColumn()
@@ -184,7 +195,7 @@ public sealed class TableDesignerDraft
     {
         ArgumentNullException.ThrowIfNull(constraint);
         var taken = Existing.Select(c => c.Before.Name).Concat(Existing.Select(c => OracleIdentifier.Normalize(c.Name)))
-            .Concat(AddedConstraints.Where(c => c != constraint).Select(c => c.Name));
+            .Concat(AddedConstraints.Where(c => c != constraint).Select(c => OracleIdentifier.Normalize(c.Name)));
         constraint.Suggest(TableDesign.SuggestConstraintName(TableName, constraint.Type, constraint.Columns, constraint.References?.Name, taken));
     }
 
