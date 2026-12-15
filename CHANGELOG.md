@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.81.1] - 2026-12-16
+
 ### Changed
 - The table designer reads a column name the way Oracle does: typed without quotes it is upper case (`new_column` → `NEW_COLUMN`), in double quotes it stays exactly as typed (`"new_column"`). Before, a name typed in lower case was created in lower case and had to be quoted in every query. An existing column whose name is not upper case shows in quotes and stays as it is; typing it without quotes renames it to upper case.
 
