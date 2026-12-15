@@ -36,7 +36,8 @@ public enum CopyStage
 /// <summary>
 /// The copy of selected rows into a workspace of another connection, as the dialog builds it (WP-42): the target, the
 /// paths of children (one level along every relationship by default, up to three), parents along relationships the user
-/// did not switch off, then the rows collected on the source workspace's read path and checked against the target
+/// did not switch off – an inferred relationship (WP-87) is off for both until the user switches it on (review WP-87: the
+/// copy writes, and a guess must not decide which rows it takes along) –, then the rows collected on the source workspace's read path and checked against the target
 /// (<see cref="SubgraphCopyPlan"/>) with a conflict mode per table. Not thread-safe: the dialog's thread only.
 /// </summary>
 public sealed class SubgraphCopyDraft
@@ -69,10 +70,12 @@ public sealed class SubgraphCopyDraft
         _sourceDetails = sourceDetails;
         Targets = targets;
         Target = targets.FirstOrDefault(t => t.Writable) ?? targets.FirstOrDefault();
-        foreach (var relation in relations.ChildrenOf(start.Table.Ref))
+        foreach (var relation in relations.ChildrenOf(start.Table.Ref).Where(r => !r.IsInferred))
         {
             _paths.Add(KeyOf([relation]));
         }
+
+        _skippedParents.UnionWith(relations.Relations.Where(r => r.IsInferred).Select(RelationGraph.KeyOf));
     }
 
     public string SourceName { get; }

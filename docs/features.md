@@ -290,7 +290,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   reaches where the right on `V$UNDOSTAT` is there.
 - **Copy rows to another connection**: the marked rows with their parents and the children you choose into a workspace
   of another connection – checked against its tables first, existing rows skipped, updated or the copy stopped, previewed
-  as a table or a diagram, written as one action of its transaction (undo, commit as usual).
+  as a table or a diagram, written as one action of its transaction (undo, commit as usual). Inferred relationships are
+  off there until you switch them on.
 
 <table>
   <tr>
