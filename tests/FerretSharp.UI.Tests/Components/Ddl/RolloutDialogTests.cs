@@ -1,0 +1,70 @@
+using Bunit;
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Ddl;
+using FerretSharp.Core.Design;
+using FerretSharp.Core.Schema;
+using FerretSharp.UI.Components.Ddl;
+using FerretSharp.UI.State;
+
+namespace FerretSharp.UI.Tests.Components.Ddl;
+
+/// <summary>
+/// The rollout dialog opened from the designer before its first run (WP-118): the source is its first row, ticked for good,
+/// without "Check again" – its plan is the designer's. The run itself is <c>RolloutServiceTests</c>.
+/// </summary>
+public sealed class RolloutDialogTests : ComponentTest
+{
+    private static readonly DdlStep SourceStep = new("KUNDEN", DdlStepKind.AddColumn, """ALTER TABLE "APP_USER"."KUNDEN" ADD ("FAX" VARCHAR2(30))""");
+
+    /// <summary>Dev (the source) and Test of one group, connected, the dialog opened from the designer and checked.</summary>
+    private async Task OpenFromTheDesignerAsync()
+    {
+        var source = TestApp.Profile("Dev") with { Group = "Kunde" };
+        var test = TestApp.Profile("Test") with { Group = "Kunde" };
+        await App.Connections.SaveAsync(source, null, Ct);
+        await App.Connections.SaveAsync(test, null, Ct);
+        var sourceScope = await App.OpenAsync(source);
+        await App.OpenAsync(test);
+        var before = App.KundenDetails;
+        var fax = new ColumnInfo("FAX", "VARCHAR2", 30, true, null, null, true, false, null, 0);
+        var change = new TableChange(before, [], new TableDraft([.. before.Columns.Select(c => new ColumnDraft(c.Name, c)), new ColumnDraft(null, fax)]));
+        App.Rollout.Open(change, source, "APP_USER",
+            upfront: new RolloutSource(sourceScope.Workspaces.Active!.Id, [SourceStep], [], [], null, null));
+        await App.Rollout.CheckAllAsync(App.Shell);
+    }
+
+    [Fact]
+    public async Task The_source_stands_first_ticked_for_good_and_without_check_again()
+    {
+        await OpenFromTheDesignerAsync();
+
+        var dialog = Render<RolloutDialog>(p => p.AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle));
+
+        var rows = dialog.FindAll(".rollout-row");
+        Assert.Equal(2, rows.Count);
+        var first = rows[0];
+        Assert.Contains("source", first.ClassName, StringComparison.Ordinal);
+        Assert.Contains("Quelle", first.TextContent, StringComparison.Ordinal);
+        var tick = first.QuerySelector("input[type=checkbox]")!;
+        Assert.True(tick.HasAttribute("checked"));
+        Assert.True(tick.HasAttribute("disabled")); // not to be unticked
+        Assert.Null(first.QuerySelector($"button[aria-label='{FerretSharp.UI.Resources.SchemaViewText.Rollout_CheckAgain}']"));
+        Assert.NotNull(rows[1].QuerySelector($"button[aria-label='{FerretSharp.UI.Resources.SchemaViewText.Rollout_CheckAgain}']"));
+        Assert.Equal("Auf 2 Verbindungen ausführen …", dialog.Find("footer .btn.primary").TextContent.Trim()); // the source counts
+    }
+
+    [Fact]
+    public async Task A_failed_source_says_that_no_other_connection_starts()
+    {
+        await OpenFromTheDesignerAsync();
+        App.Rollout.Confirm(App.Shell, App.Lifecycle);
+        App.FailDdl = _ => new DatabaseException("ORA-00054: resource busy", "ORA-00054");
+        await App.Rollout.RunAsync(App.Shell, App.Lifecycle);
+
+        var dialog = Render<RolloutDialog>(p => p.AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle));
+
+        // Not the general "nothing ticked can run yet": the target is ready, it waits for the source (E2E WP-118).
+        Assert.Contains("ist nicht durchgelaufen, deshalb startet keine andere Verbindung", dialog.Find("footer").TextContent, StringComparison.Ordinal);
+        Assert.True(dialog.Find("footer .btn.primary").HasAttribute("disabled"));
+    }
+}

@@ -15,6 +15,8 @@
 @inject ILogger<TableDesigner> Logger
 @inject AuditTemplateSource AuditTemplates
 @inject FerretSharp.Core.Settings.AppSettingsService Settings
+@inject RolloutService Rollout
+@inject ConnectionManager Connections
 
 @if (_designer is not { } designer)
 {
@@ -63,7 +65,8 @@ else
             <p class="designer-note">@Icons.Warning @SchemaViewText.Designer_TabHasChanges</p>
         }
         <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="steps" Problems="problems" Warnings="warnings" ConfirmNotes="usageNotes" Owner="@owner" OwnerSwitched="StateHasChanged"
-                       FileName="@($"{DateTime.Now:yyyy-MM-dd}_{(NewTab?.Table.Name ?? Details.Table.Name)}.sql")" OnRan="OnRanAsync" OnFailed="OnFailedAsync" Ended="OnEnded" Earlier="_failure" OnClose="CloseAsync">
+                       FileName="@($"{DateTime.Now:yyyy-MM-dd}_{(NewTab?.Table.Name ?? Details.Table.Name)}.sql")" OnRan="OnRanAsync" OnFailed="OnFailedAsync" Ended="OnEnded" Earlier="_failure" OnClose="CloseAsync"
+                       OfferRunOn="@(Connections.Profiles.Count > 1 && Change() is not null)" OnRunOn="() => RunOn(steps, warnings, usageNotes)">
             <Head>
                 <strong class="designer-title">@SchemaViewText.Designer_Heading</strong>
                 <button class="designer-summary" title="@SummaryTitle(problems, warnings)" @onclick="() => designer.Section = DesignerSection.Script">
@@ -336,7 +339,9 @@ else
         _failed.Clear();
         if (Tab is not null)
         {
-            Tab.Designer = new DesignerSession(_designer, _failure);
+            // The first run's change stays; the rest is taken as it is now, once – an edit later sets it apart (WP-118).
+            var first = Tab.Designer?.First;
+            Tab.Designer = new DesignerSession(_designer, _failure) { First = first?.Laid(_designer.ToDraft().Draft) };
         }
 
         await LoadAuditAsync(schema, token);
@@ -506,7 +511,7 @@ else
             // The table exists once CREATE TABLE ran: the rest of the draft goes on as an edit of it, in its own tab.
             if (result.Ran.Count > 0)
             {
-                OpenCreated(created, new DesignerSession(created.Designer, result));
+                OpenCreated(created, new DesignerSession(created.Designer, result) { First = _firstOfNew is { } first ? new FirstRun(first) : null });
             }
 
             return;
@@ -523,11 +528,16 @@ else
     /// reopen with; after a run that succeeded nothing does (R4a: the rebuilt view reopened in edit mode with the failure of
     /// an earlier run). A new table opens its tab after the reload (<see cref="OnRanAsync"/>).
     /// </summary>
-    private void OnEnded(DdlRunResult result)
+    private void OnEnded(DdlRunResult result) => Ended(result, null);
+
+    /// <param name="upfront">The change the rollout dialog took before the run (WP-118): the one its targets get.</param>
+    private void Ended(DdlRunResult result, RolloutOffer? upfront)
     {
+        // The change of this run – or of the first one, which stopped halfway –, before the draft is laid over the table anew.
+        var change = upfront ?? Change();
         if (result.Succeeded)
         {
-            _ran = RanChange();
+            _ran = change;
             if (NewTab is null && Tab is not null)
             {
                 Tab.Rollout = _ran; // the "Columns" view offers it for other connections (WP-105)
@@ -541,6 +551,7 @@ else
         else if (NewTab is not null)
         {
             NewTab.Failure = result;
+            _firstOfNew = result.Ran.Count > 0 ? change : null; // the table exists: the rest goes on in its tab (OpenCreated)
         }
         else if (Tab is not null && _designer is not null)
         {
@@ -549,21 +560,41 @@ else
                 KeepCodeChange(_designer); // what ran goes into the project too, with the next run or alone
             }
 
-            Tab.Designer = new DesignerSession(_designer, result);
+            // Something ran: the change goes on as this run's (or the first's), its rest is taken once laid over the table.
+            // Nothing ran: the draft is what it was, so is the first run's change (WP-118).
+            var first = result.Ran.Count > 0 ? change is null ? null : new FirstRun(change) : Tab.Designer?.First;
+            Tab.Designer = new DesignerSession(_designer, result) { First = first };
         }
     }
 
-    /// <summary>The change that ran in one go, for other connections (<see cref="RanChange"/>); null until then.</summary>
+    /// <summary>The change that ran in one go, for other connections (<see cref="Change"/>); null until then.</summary>
     private RolloutOffer? _ran;
 
+    /// <summary>A new table's change, when CREATE ran and a later statement failed: its tab goes on with the rest.</summary>
+    private RolloutOffer? _firstOfNew;
+
     /// <summary>
-    /// The change as it ran, to bring to other connections (WP-105): the table before it, the draft and whether the audit
-    /// table took part. Null after an earlier run stopped halfway – what ran then is no longer in the draft, so other
-    /// connections would get only the rest.
+    /// The change to bring to other connections (WP-105, WP-118): after a run that stopped halfway the one the first run
+    /// started – the draft holds only the rest –, as long as the rest is not edited; an edited rest is neither, nothing is
+    /// offered then. Otherwise the draft as it is.
     /// </summary>
-    private RolloutOffer? RanChange()
+    private RolloutOffer? Change()
     {
-        if (_designer is not { } designer || _failure is not null || Active.Schema is not { } schema)
+        if (NewTab is null && Tab?.Designer?.First is { } first)
+        {
+            return _designer is { } designer ? first.OfferFor(designer.ToDraft().Draft) : null;
+        }
+
+        return _failure is { Ran.Count: > 0 } ? null : Current();
+    }
+
+    /// <summary>
+    /// The draft as a change for other connections (WP-105): the table before it, the draft and whether the audit table
+    /// takes part.
+    /// </summary>
+    private RolloutOffer? Current()
+    {
+        if (_designer is not { } designer || Active.Schema is not { } schema)
         {
             return null;
         }
@@ -575,6 +606,22 @@ else
             ? new TableChange(designer.Table, [], draft, created.Table, withAudit, withAudit)
             : new TableChange(designer.Table, _constraints, draft, null, withAudit, withAudit && HasAuditTable(audit) == false);
         return new RolloutOffer(change, schema.Owner);
+    }
+
+    /// <summary>
+    /// "Run on …" (WP-118): the rollout dialog with this connection as its first row, running the plan shown here in this
+    /// tab's workspace – and telling this designer as its own "Run" does. Gone back to the tab afterwards.
+    /// </summary>
+    private void RunOn(IReadOnlyList<DdlStep> steps, IReadOnlyList<string> warnings, IReadOnlyList<string> notes)
+    {
+        if (Change() is not { } offer || Active.Profile is not { } profile)
+        {
+            return;
+        }
+
+        var source = new RolloutSource(WorkspaceId, steps, warnings, notes, result => Ended(result, offer),
+            result => result.Succeeded ? OnRanAsync() : OnFailedAsync(result));
+        Rollout.Open(offer.Change, profile, offer.SourceSchema, (WorkspaceTab?)NewTab ?? Tab, source);
     }
 
     /// <summary>The new table as a table tab on its columns – with what is left of the draft, if a statement after CREATE failed.</summary>

@@ -3,8 +3,9 @@
    audit table are its own) –, ticked as remembered for the group or, the first time, the group's when the change only
    extends. One confirmation for all ticked, then one after the other in each one's active workspace through the schema
    path; a failure stops only its own connection. Its state lives in RolloutService, so the dialog survives switching
-   connections (unlocking and the password are asked by the shown connection's dialogs, which stack above it). Mounted by
-   the shell. *@
+   connections (unlocking and the password are asked by the shown connection's dialogs, which stack above it). Opened from
+   the designer before its first run (WP-118), the source is the first row, ticked for good, and runs first. After a run
+   what its "Unlock …" unlocked is locked again and the tab it was opened from is shown. Mounted by the shell. *@
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Ddl
 @using FerretSharp.Core.Design
@@ -28,14 +29,18 @@
     var own = session.Targets.Where(t => ConnectionSearch.SameGroup(t.Profile.Group, session.Source.Group)).ToList();
     var others = session.Targets.Except(own).ToList();
     var toConnect = session.Targets.Where(t => t.Chosen && NeedsConnect(t)).ToList();
-    <ModalFrame Label="@SchemaViewText.Rollout_Title" Class="rollout-dialog" OnCancel="Escape" FocusOnOpen="true">
+    var title = session.Upfront is null ? SchemaViewText.Rollout_Title : SchemaViewText.Rollout_UpfrontTitle;
+    var what = session.Upfront is null
+        ? change.Created is null ? SchemaViewText.Rollout_Changed : SchemaViewText.Rollout_Created
+        : change.Created is null ? SchemaViewText.Rollout_UpfrontChanged : SchemaViewText.Rollout_UpfrontCreated;
+    <ModalFrame Label="@title" Class="rollout-dialog" OnCancel="Escape" FocusOnOpen="true">
         <header>
-            <span>@SchemaViewText.Rollout_Title</span>
-            <button class="icon-btn ghost" title="@CommonText.Close" disabled="@session.Running" @onclick="Close">@Icons.Close</button>
+            <span>@title</span>
+            <button class="icon-btn ghost" title="@CommonText.Close" disabled="@session.Running" @onclick="CloseAsync">@Icons.Close</button>
         </header>
         <div class="dialog-body">
             <p class="rollout-what">
-                <span>@TextFormat.Format(change.Created is null ? SchemaViewText.Rollout_Changed : SchemaViewText.Rollout_Created, tableName, sourceLabel)</span>
+                <span>@TextFormat.Format(what, tableName, sourceLabel)</span>
                 @ReachChip(change.Reach)
             </p>
             <p class="hint small">@SchemaViewText.Rollout_Note</p>
@@ -47,12 +52,16 @@
                         @* Only what will still run: one blocked or checked anew meanwhile drops out (review WP-105). *@
                         @foreach (var (target, _) in listed)
                         {
-                            var discard = Rollout.Ready(target) is { } scope && Shell.ActiveWorkspaceOf(scope.Id) is { } ws && target.RollBack
+                            var discard = Rollout.Ready(target) is { } scope && RolloutService.WorkspaceOf(Shell, target, scope) is { } ws && target.RollBack
                                 ? Lifecycle.WorkspaceName(ws.WorkspaceId)
                                 : null;
                             <li>
                                 @Name(target.Profile)
                                 <span class="hint">@Statements(target.Check!)</span>
+                                @if (target.IsSource)
+                                {
+                                    <span class="summary-chip">@SchemaViewText.Rollout_Source</span>
+                                }
                                 @if (target.Check!.Reach == ChangeReach.Changing)
                                 {
                                     @ReachChip(ChangeReach.Changing)
@@ -61,15 +70,31 @@
                                 {
                                     <span class="rollout-warn">@Icons.Warning @TextFormat.Format(SchemaViewText.Rollout_ConfirmRollBack, discard)</span>
                                 }
+                                @if (target.IsSource)
+                                {
+                                    @* What the designer's own confirmation repeats (code using a dropped column, WP-40). *@
+                                    @foreach (var note in session.SourceRun?.Notes ?? [])
+                                    {
+                                        <div class="rollout-detail warn">@Icons.Warning @note</div>
+                                    }
+                                }
                             </li>
                         }
                     </ul>
                     <p class="hint">@Icons.Warning @SchemaViewText.Rollout_ConfirmNote</p>
+                    @if (session.Upfront is not null)
+                    {
+                        <p class="hint">@Icons.Info @TextFormat.Format(SchemaViewText.Rollout_ConfirmSourceFirst, sourceLabel)</p>
+                    }
                 </div>
             }
             else
             {
                 <div class="rollout-list">
+                    @if (session.Upfront is { } source)
+                    {
+                        @Row(session, source)
+                    }
                     @if (own.Count > 0)
                     {
                         <div class="rollout-group-head">@(session.Source.Group is { Length: > 0 } group ? group : ConnectionViewText.Connection_NoGroup)</div>
@@ -119,11 +144,16 @@
                     </button>
                 }
                 <span class="spacer"></span>
-                @if (runnable.Count == 0)
+                @if (session.Upfront is { Result: { Succeeded: false } })
+                {
+                    @* The source is the reference: the others wait for it, which goes on in the designer (WP-118). *@
+                    <span class="hint small">@TextFormat.Format(SchemaViewText.Rollout_SourceFailed, sourceLabel)</span>
+                }
+                else if (runnable.Count == 0)
                 {
                     <span class="hint small">@SchemaViewText.Rollout_NothingToRun</span>
                 }
-                <button class="btn ghost" @onclick="Close">@CommonText.Close</button>
+                <button class="btn ghost" @onclick="CloseAsync">@CommonText.Close</button>
                 <button class="btn primary" disabled="@(runnable.Count == 0)" @onclick="() => Rollout.Confirm(Shell, Lifecycle)">
                     @(runnable.Count == 0 ? SchemaViewText.Rollout_Run : TextFormat.Plural(runnable.Count, SchemaViewText.Rollout_RunOne, SchemaViewText.Rollout_RunOther))
                 </button>
@@ -194,13 +224,17 @@
         var scope = Hub.Find(target.Profile.Id);
         var check = target.Check;
         var block = Rollout.BlockOf(Shell, Lifecycle, target);
-        var workspace = scope is null ? null : Shell.ActiveWorkspaceOf(scope.Id);
-        var canTick = !session.Running && (check is null || check.CanRun);
-        <div class="rollout-row @(target.Chosen ? "chosen" : "")">
+        var workspace = scope is null ? null : RolloutService.WorkspaceOf(Shell, target, scope);
+        var canTick = !session.Running && !target.IsSource && (check is null || check.CanRun);
+        <div class="rollout-row @(target.Chosen ? "chosen" : "") @(target.IsSource ? "source" : "")">
             <div class="rollout-line">
                 <input type="checkbox" checked="@target.Chosen" disabled="@(!canTick)" aria-label="@target.Profile.Name"
                        @onchange="e => target.Choose(e.Value is true)" />
                 @Name(target.Profile)
+                @if (target.IsSource)
+                {
+                    <span class="summary-chip" title="@SchemaViewText.Rollout_SourceTitle">@SchemaViewText.Rollout_Source</span>
+                }
                 <span class="rollout-state">@State(target, scope, check)</span>
                 @if (check is { Steps.Count: > 0 })
                 {
@@ -336,7 +370,7 @@
         else if (block == RolloutBlock.Locked && scope is not null && workspace is not null)
         {
             <span class="hint small">@Icons.Locked @TextFormat.Format(SchemaViewText.Rollout_Locked, Lifecycle.WorkspaceName(workspace.WorkspaceId))</span>
-            <button class="btn small" title="@SchemaViewText.Rollout_UnlockTitle" @onclick="() => Lifecycle.RequestUnlock(workspace.WorkspaceId)">@SchemaViewText.Rollout_Unlock</button>
+            <button class="btn small" title="@SchemaViewText.Rollout_UnlockTitle" @onclick="() => Rollout.RequestUnlock(Lifecycle, workspace.WorkspaceId)">@SchemaViewText.Rollout_Unlock</button>
         }
         else if (workspace is not null && target.Check is { CanRun: true } && Lifecycle.OpenTransactionOf(workspace.WorkspaceId) is not null)
         {
@@ -347,7 +381,7 @@
             </label>
         }
 
-        if (target.Check is not null && target.CheckError is null && !target.Checking && scope is { Lost: null })
+        if (!target.IsSource && target.Check is not null && target.CheckError is null && !target.Checking && scope is { Lost: null })
         {
             @* The table there may have changed since (another session, DDL by hand): read and plan it again. *@
             <button class="icon-btn ghost small" title="@SchemaViewText.Rollout_CheckAgain" aria-label="@SchemaViewText.Rollout_CheckAgain"
@@ -445,20 +479,19 @@
         }
     }
 
-    /// <summary>Esc, ✕: not while it runs – its progress, cancel and failures are here.</summary>
-    private void Close() => Rollout.Close();
+    /// <summary>Esc, ✕: not while it runs – its progress, cancel and failures are here. What it unlocked is locked again.</summary>
+    private Task CloseAsync() => Rollout.CloseAsync(Lifecycle);
 
     /// <summary>Esc in the confirmation goes back to the list like its "Cancel" (review 3.75.0, A21), elsewhere it closes.</summary>
-    private void Escape()
+    private Task Escape()
     {
         if (Rollout.Current is { Confirmed: not null, Running: false })
         {
             Rollout.Unconfirm();
+            return Task.CompletedTask;
         }
-        else
-        {
-            Close();
-        }
+
+        return CloseAsync();
     }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);

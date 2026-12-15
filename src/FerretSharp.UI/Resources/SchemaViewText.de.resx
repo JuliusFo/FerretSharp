@@ -2304,4 +2304,31 @@
   <data name="Tab_DetailTitle" xml:space="preserve">
     <value>Zeilen einer verbundenen Tabelle unter dem Grid zeigen, sie folgen der Zeile mit dem Fokus (nur lesend)</value>
   </data>
+  <data name="Rollout_UpfrontTitle" xml:space="preserve">
+    <value>Auf mehreren Verbindungen ausführen</value>
+  </data>
+  <data name="Rollout_UpfrontChanged" xml:space="preserve">
+    <value>{0} wird zuerst auf {1} geändert, danach auf den unten angehakten Verbindungen.</value>
+  </data>
+  <data name="Rollout_UpfrontCreated" xml:space="preserve">
+    <value>{0} wird zuerst auf {1} angelegt, danach auf den unten angehakten Verbindungen.</value>
+  </data>
+  <data name="Rollout_Source" xml:space="preserve">
+    <value>Quelle</value>
+  </data>
+  <data name="Rollout_SourceTitle" xml:space="preserve">
+    <value>Die Verbindung des Designers: Sie läuft zuerst, mit dem Skript, das der Designer zeigt. Läuft sie nicht durch, startet keine andere Verbindung.</value>
+  </data>
+  <data name="Rollout_ConfirmSourceFirst" xml:space="preserve">
+    <value>{0} läuft zuerst: Scheitert sie oder wird sie abgebrochen, startet keine andere Verbindung.</value>
+  </data>
+  <data name="Designer_RunOn" xml:space="preserve">
+    <value>Ausführen auf …</value>
+  </data>
+  <data name="Designer_RunOnTitle" xml:space="preserve">
+    <value>Weitere Verbindungen wählen, auf denen die Änderung auch laufen soll – diese zuerst, danach die anderen nacheinander</value>
+  </data>
+  <data name="Rollout_SourceFailed" xml:space="preserve">
+    <value>{0} ist nicht durchgelaufen, deshalb startet keine andere Verbindung. Weiter im Designer.</value>
+  </data>
 </root>
