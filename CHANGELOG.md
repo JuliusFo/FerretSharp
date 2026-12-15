@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.81.0] - 2026-12-15
+
 ### Added
 - Inferred relationships: a column named like the single-column primary key of exactly one other table (`AUFTRAG.SDKUNDE_ID` → `SDKUNDE.SDKUNDE_ID`) can be followed like a foreign key even when neither a constraint nor your C# model relates it. It is marked *inferred* – an amber FK badge in the header, a note in menus, form and detail pane, a dashed amber line in the diagrams – so the missing constraint stays visible, and it goes away by itself once a foreign key or the model covers the column. Paths, linked tabs and display names follow it; a SQL script's `@target` does not, the rows behind an inferred incoming jump are counted only on hover, and a copy to another connection leaves inferred relationships off until you switch them on. Connecting reads one more, small list from the dictionary for it. (WP-87)
 - The table designer brings a change to other connections before its first run: *Run on …* beside *Run* opens the dialog of *Other connections …* with this connection as its first row, ticked for good. It runs first; when it fails or you cancel it, no other connection starts and the designer stays open with what is left. Afterwards FerretSharp goes back to the table tab, and what the dialog unlocked is locked again – also when the dialog came from the bar in the columns view. (WP-118)
