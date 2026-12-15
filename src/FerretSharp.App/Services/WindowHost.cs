@@ -42,7 +42,9 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         hub.RememberedWindowOf = id => layout.WindowOf(id)?.Id;
         hub.Changed += OnChanged;
         hub.FocusRequested += OnFocusRequested;
-        connections.Changed += OnChanged; // a renamed connection renames its window
+        // A renamed connection renames the window of a tab waiting for it (not open: the hub does not know it). One that is
+        // open takes the new name only after this ran (ShellController.OnConnectionsSaved); the hub reports it then.
+        connections.Changed += OnChanged;
         work.Satellites.Opened += OnSatelliteOpened;
         work.Satellites.Closed += OnSatelliteClosed;
         work.Satellites.FocusRequested += OnSatelliteFocusRequested;

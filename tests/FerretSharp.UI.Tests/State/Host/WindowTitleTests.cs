@@ -38,5 +38,28 @@ public sealed class WindowTitleTests : IAsyncDisposable
         Assert.Equal("B · A · C +2 – FerretSharp", WindowTitle.Of(_app.Window));
     }
 
+    /// <summary>
+    /// Review of the title change: the host re-sets the native titles only on <see cref="ConnectionHub.Changed"/>. A rename
+    /// reached the open connection after the host had read the old name, and the hub said nothing – the title kept the old
+    /// name until the next switch. A save that changes nothing of an open connection stays quiet.
+    /// </summary>
+    [Fact]
+    public async Task A_renamed_connection_renames_its_window()
+    {
+        var profile = TestApp.Profile("Test-XYZ");
+        await _app.OpenAsync(profile);
+        var changed = 0;
+        _app.Hub.Changed += () => changed++;
+
+        _app.Hub.UseSaved([profile]);
+
+        Assert.Equal(0, changed);
+
+        _app.Hub.UseSaved([profile with { Name = "Test-NEU" }]);
+
+        Assert.Equal(1, changed);
+        Assert.Equal("Test-NEU – FerretSharp", WindowTitle.Of(_app.Window));
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }
