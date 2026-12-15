@@ -73,3 +73,12 @@ Eigener Reviewer-Agent, zwei Durchgänge und eine Nachprüfung. Der Nutzer: „D
 16. Start und Ende jeder Arbeit renderte das eigene Fenster zweimal – behoben (`AppWork.Changed` mit Herkunft).
 17. Direktes `Lifecycle.ConnectAsync` für eine Verbindung eines anderen Fensters fragte im falschen Fenster nach dem Passwort – behoben (Weiterleitung).
 18. Nachprüfung: Ein Verschieben, das nicht stattfand (Zielfenster inzwischen zu), beendete das Neuverbinden trotzdem – behoben (erst nach erfolgreichem `Move`).
+
+## Nachtrag: Titel mit der angezeigten Verbindung vorn (2026-12-15)
+Branch `feat/window-title-active-first`. Der Nutzer wollte die aktive Verbindung vorn im Titel; Claude hat bewertet und vorgeschlagen, zusätzlich den App-Namen ans Ende zu stellen (wie die Tab-Fenster aus WP-115). Der Nutzer: „Aktive vorn, App hinten“.
+
+- **Gründe:** Bei mehr als drei Verbindungen verschwand die angezeigte im „+n“. In Taskleiste und Alt+Tab werden lange Titel abgeschnitten, und der Präfix `FerretSharp – ` belegte genau den Platz, der die Fenster unterscheidet.
+- **Preis:** Der Titel ändert sich bei jedem Wechsel der Verbindung (auch Alt+O). Ein Fenster bleibt trotzdem an jedem seiner Namen erkennbar, weil jede Verbindung genau einem Fenster gehört.
+- **Gebaut:** `WindowTitle.NamesOf` stellt `ShellWindow.Current` vor die übrigen (Reihenfolge des Öffnens), `Of` hängt ` – FerretSharp` an; ohne Verbindung bleibt `FerretSharp`. Menüs und Palette (`Label`) nennen das Fenster ebenso – sonst hieße dasselbe Fenster im Menü anders als in der Titelleiste. Neu setzen musste der Host nichts: `ShellWindow.ShowOwn` meldet den Wechsel schon über `ConnectionHub.Changed`.
+- **Tests:** `WindowTitleTests` (Format, angezeigte vorn auch bei „+n“).
+- **Nicht geprüft:** im echten Fenster (Taskleiste, Alt+Tab).

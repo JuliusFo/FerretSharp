@@ -18,7 +18,7 @@ Zwei Fenster mit je eigenem `ShellState` hätten zwei Tab-Modelle für denselben
 - **Eine Verbindung gehört genau einem Fenster.** Sie zieht mit Workspaces, Tabs und offenen Transaktionen um, nichts wird neu verbunden. Kein Ziehen einzelner Tabs, keine Kopplung zwischen Fenstern.
 - **Hauptfenster besonders:** Schließen beendet die App (Frage nach Ungespeichertem über alle Fenster), die anderen schließen mit; ein zweiter Start holt das Hauptfenster nach vorn. **Nebenfenster** ohne WPF-`Owner`, mit eigenem Taskleisten-Knopf; Schließen gibt ihre Verbindungen dem Hauptfenster zurück, keine Transaktion endet.
 - **Volle Oberfläche in jedem Fenster;** Verbindungen eines anderen Fensters „in Fenster ‹Titel›“ mit Sprung. Verbinden aus einem Fenster verbindet dort.
-- **Titel** `FerretSharp – Prod-ABC · Test-XYZ`, gekürzt bei vielen; ohne Verbindung `FerretSharp`.
+- **Titel** `FerretSharp – Prod-ABC · Test-XYZ`, gekürzt bei vielen; ohne Verbindung `FerretSharp`. **Geändert (Nutzer, 2026-12-15):** die angezeigte Verbindung vorn, der App-Name hinten – `Prod-ABC · Test-XYZ – FerretSharp`; die übrigen in der Reihenfolge des Öffnens, Menüs nennen das Fenster ebenso.
 - **Merken:** Platz, Größe und Monitor jedes Fensters und seine Verbindungen; beim Start nur das Hauptfenster. Verbindet man eine Verbindung, die zuletzt in einem Nebenfenster war, öffnet es wieder an seinem Platz; fehlt der Monitor, auf dem des Hauptfensters.
 - Einstellungen global, Dock je Fenster (Breite gemeinsam), Befehlspalette je Fenster mit „Zu Fenster ‹Titel› wechseln“ und Verschieben, „In neuem Fenster öffnen“ ohne Standardkürzel.
 - Bauplan als Ganzes bestätigt (2026-12-10): zuerst der Zuschnitt des Zustands ohne sichtbare Änderung, dann der Host.

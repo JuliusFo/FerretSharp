@@ -205,7 +205,7 @@ Bauplan (Vorschlag von Claude, vom Nutzer am 2026-12-10 als Ganzes bestätigt):
   - Dunkle Titelleiste (`WindowTheme`), Render- und Absturzschutz gibt es je Fenster.
   - Die Prüfliste des Forks (`app-host.md`) für zwei WebViews durchgehen.
 - **Tastenkürzel** gelten im Fenster mit dem Fokus.
-- **Kennzeichnung:** Der Fenstertitel nennt die Verbindungen, damit man die Fenster in der Taskleiste unterscheidet: `FerretSharp – Prod-ABC · Test-XYZ`, auch im Hauptfenster, bei vielen Verbindungen gekürzt; ohne Verbindung nur `FerretSharp`. Die Umgebung in Titelleiste und Taskleiste hat der Nutzer am 2026-11-19 abgelehnt, deshalb gibt es keine Farbe dort; die Kennzeichnung im Fenster selbst bleibt wie heute.
+- **Kennzeichnung:** Der Fenstertitel nennt die Verbindungen, damit man die Fenster in der Taskleiste unterscheidet: `FerretSharp – Prod-ABC · Test-XYZ`, auch im Hauptfenster, bei vielen Verbindungen gekürzt; ohne Verbindung nur `FerretSharp`. Geändert (Nutzer, 2026-12-15): die angezeigte Verbindung vorn, der App-Name hinten (`Prod-ABC · Test-XYZ – FerretSharp`). Die Umgebung in Titelleiste und Taskleiste hat der Nutzer am 2026-11-19 abgelehnt, deshalb gibt es keine Farbe dort; die Kennzeichnung im Fenster selbst bleibt wie heute.
 - **Schließen:**
   - Schließt man ein zweites Fenster, wandern seine Verbindungen ins Hauptfenster zurück. Keine Transaktion endet.
   - Beenden der App über das Hauptfenster fragt wie heute nach offenen Transaktionen, jetzt über alle Fenster.
