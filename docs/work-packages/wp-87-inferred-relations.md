@@ -19,7 +19,7 @@ Ursprünglich „Manuelle Beziehungen und Konventions-Vorschläge“ (Backlog-Pr
   - `KeyNamedColumn`, `SchemaState.KeyNamedColumns` (optional: eine Cache-Datei von vorher gilt als ohne, bis neu gelesen wird).
   - `InferredRelations.Infer`: Ziele sind eigene Tabellen mit einspaltigem PK, deren PK-Name genau einmal vorkommt; Quelle jede eigene Spalte mit diesem Namen außer in der Zieltabelle, außer in Audit-Tabellen der Vorlage und außer einer Spalte, von der schon eine andere Beziehung ausgeht (auch mehrspaltig, auch zu einer anderen Tabelle). Name der Beziehung = Spaltenname.
   - `SchemaCache.CombineForeignKeys` hängt sie hinter die übrigen Quellen; neu gerechnet bei jedem Laden, jeder Quelle (`SetForeignKeys`) und wenn `RefreshAuditTemplate` andere Audit-Tabellen findet.
-  - `ForeignKeyInfo.IsInferred` (= `Convention` ohne `Audit`); `FkSource.Manual` entfernt, `Convention` dokumentiert.
+  - `ForeignKeyInfo.IsInferred` (= `Convention`, außer der Basiszeile einer Audit-Tabelle; ihre Kopie einer Vermutung bleibt eine); `FkSource.Manual` entfernt, `Convention` dokumentiert.
   - `ScriptTargets.Reached`/`ReachedBy` übergehen vermutete Beziehungen; `ForeignKeyTargets` (Designer) nimmt als Grund „Beziehung“ nur noch `ClrModel`.
   - `FkLink.In`: Eine gespeicherte Verknüpfung über eine Vermutung findet eine Beziehung über dieselben Tabellen und Spalten aus einer anderen Quelle, wenn die Vermutung ersetzt wurde.
 - UI:
@@ -33,3 +33,19 @@ Ursprünglich „Manuelle Beziehungen und Konventions-Vorschläge“ (Backlog-Pr
 - Vorschlag (nicht bestätigt): Typen vergleichen, sobald die Spalten der Zieltabelle geladen sind, und eine unverträgliche Vermutung verwerfen – heute zählt nur der Name.
 - Bekannte Grenze (ADR 0068): Teilt eine 1:1-Erweiterung den PK-Namen ihrer Basistabelle, gibt es für diesen Namen keine Vermutung.
 - Eine Verknüpfung, die aus einer Cache-Datei von vor WP-87 wiederhergestellt wird, findet ihre Vermutung erst nach dem Lesen des Schemas – eine gespeicherte Verknüpfung über eine Vermutung gibt es aber erst ab dieser Version.
+
+## Nachtrag: Code-Review (2026-12-15)
+Eigener Reviewer-Agent über `40a8278a..d99396e7`, elf Befunde (vier M, sieben K). Entscheidung des Nutzers: „Alle beheben, mit deinen Vorschlägen“.
+1. M – Audit-Kopien einer Vermutung galten nicht als vermutet (`@target` lief über sie, Menüs zeigten sie wie einen Constraint): behoben, `IsInferred` schließt nur die Basiszeile aus; Test in `SchemaCacheAuditTests`, Satz in `sql-scripts.md`.
+2. M – `SchemaStateStore.IsComplete` prüfte `KeyNamedColumns` nicht, ein Null-Eintrag ließ jedes Verbinden scheitern: behoben, zwei Fälle in `SchemaStateStoreTests`.
+3. M – Das Zellmenü zählte vermutete eingehende Sprünge sofort mit (viele `COUNT(*)` ohne Index auf der Workspace-Session): behoben, vermutete werden nur beim Hover gezählt (`FkCounts.OnHover`), auch im Modus „sofort“; ein währenddessen gehoverter folgt den anderen. Test in `FkCountsTests`, Satz in `features.md`.
+4. M – Die Teilgraph-Kopie folgte vermuteten Eltern und Kindern und schrieb deren Zeilen ins Ziel: behoben, vermutete Beziehungen sind dort voreingestellt abgewählt und lassen sich zuschalten (Kinderpfade der ersten Ebene und Eltern). Test in `SubgraphCopyTests`, Satz in `features.md`.
+5. K – Die neue Abfrage über `ALL_TAB_COLS` widersprach `architecture.md` 1.3, und ihr Scheitern brach das Laden ab: behoben, ein Oracle-Fehler (außer Verbindungsverlust) lädt das Schema ohne Vermutungen und warnt im Log (`ConnectActivityLog`, nur der Code); Grenze, Abbruch und Verbindungsverlust beenden das Laden wie bisher. Ausnahme in `architecture.md` 1.3 beschrieben; auf großen Schemas nicht gemessen.
+6. K – Der Spalten-Inspektor nannte die Basiszeile einer Audit-Tabelle „vermutet“: behoben (`SourceNote(ForeignKeyInfo)`).
+7. K – `RefreshAuditTemplate` rechnete die Audit-Tabellen außerhalb der Sperre: behoben, unter `_foreignKeyLock`; ohne Test (enges Fenster, nur zufällig zu treffen).
+8. K – Werkzeugbeschreibungen für Agenten und Kommentare nannten noch „manual“: behoben, `convention` heißt dort „inferred from the column name, unverified“.
+9. K – Eine vor dem Laden des Modells wiederhergestellte Verknüpfung über eine Vermutung blieb „vermutet“, auch nachdem das Modell die Spalte verbindet: behoben, `ConfirmLinks` ersetzt sie durch die Modellbeziehung über dieselben Spalten; Test in `LinkedTabTests`.
+10. K – `IsInferred` landete in JSON-Dateien: behoben, `[JsonIgnore]`.
+11. K (Frage) – Views werden zu Knoten in Beziehungspfaden; ein kurzer Weg über eine Bericht-View steht vor einem längeren deklarierten: so gelassen (Entscheidung des Nutzers: Vorschlag „so lassen“). Die Quelle ordnet nur Wege gleicher Länge.
+
+Vorher schon da, in `docs/backlog.md`: `TryFill` fängt nur `ArgumentException`; `ForeignKeys`/`_outgoing`/`_incoming` werden einzeln und ohne Sperre gelesen; der flackernde Test `RelationPathsStateTests.A_block_of_a_replaced_search_ends_unseen`.

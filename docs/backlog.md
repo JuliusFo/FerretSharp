@@ -301,3 +301,8 @@ Nicht planen, bevor die genannte Rückmeldung da ist.
 ## Aus dem Review WP-109 offen (vorher schon da)
 - `visibleRows`/`firstVisibleRow` (grid.js) rechnen Pixel ÷ Zeilenhöhe: Bei sehr vielen Zeilen streckt AG Grid die Höhe nicht mehr linear, der Index der sichtbaren Zeile stimmt dann nicht (betrifft Sprungziele und die Runden beobachteter Tabs).
 - Ein Verbindungsverlust einer Neben-Session (`Reads`, `WatchReads`) beim Blockladen oder im Keep-alive meldet die ganze Verbindung als verloren, obwohl Explorer und Workspaces weiterarbeiten könnten.
+
+## Aus dem Review WP-87 offen (vorher schon da)
+- `SchemaCache.TryFill` fängt nur `ArgumentException`: Eine andere Ausnahme aus `Fill` mit einer beschädigten, aber als vollständig geprüften Cache-Datei bricht jedes Verbinden ab, solange die Datei da ist.
+- `SchemaCache.ForeignKeys`, `_outgoing` und `_incoming` werden einzeln gesetzt und ohne Sperre gelesen: Ein Leser kann kurz gemischte Stände sehen.
+- `RelationPathsStateTests.A_block_of_a_replaced_search_ends_unseen` flackert lokal (etwa jeder dritte Lauf der UI-Tests, `Assert.False(state.Cancelled)` in Zeile 179); der Test und `RelationPathsState` sind seit WP-87 unverändert.
