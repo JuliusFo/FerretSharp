@@ -1,4 +1,4 @@
-# Klein: Designer – getippte Spaltennamen wie in Oracle großgeschrieben
+# Klein: Designer – getippte Spaltennamen wie in Oracle großgeschrieben → Release 3.81.1
 
 Branch `fix/designer-name-case` (von `main`), 2026-12-16.
 
