@@ -1,5 +1,6 @@
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
@@ -83,9 +84,16 @@ public sealed class ConnectActivityLog : IDisposable
             _logged = steps;
         }
 
-        _logger.LogInformation("{Connection}: connect took {Total} ms – {Steps}", _connection,
-            (long)steps.Sum(s => s.Duration.TotalMilliseconds), string.Join(", ", steps.Select(s => $"{s.Name} {(long)s.Duration.TotalMilliseconds} ms")));
+        _logger.LogInformation("{Connection}: connect took {Total} ms – {Steps}; on the database: {Use}", _connection,
+            (long)steps.Sum(s => s.Duration.TotalMilliseconds), DescribeSteps(steps), steps.Aggregate(DbUse.None, (sum, s) => sum + s.Db).Describe());
     }
+
+    /// <summary>
+    /// "Opening the session 812 ms (1 session opened), Reading tables 344 ms (2 statements, ~3 round trips, 412 rows)" – the
+    /// steps of connecting or of loading the C# model with what each did on the database (WP-86).
+    /// </summary>
+    internal static string DescribeSteps(IEnumerable<LoadStep> steps) =>
+        string.Join(", ", steps.Select(s => $"{s.Name} {(long)s.Duration.TotalMilliseconds} ms{(s.Db.IsEmpty ? "" : $" ({s.Db.Describe()})")}"));
 
     public void Dispose()
     {

@@ -178,7 +178,7 @@ public sealed class WorkspaceManager : IAsyncDisposable
     /// </summary>
     public async Task AttachAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
-        await DetachAsync();
+        await DetachCoreAsync(keepAheadOf: profile);
         var result = await _store.LoadAsync(profile.Id, cancellationToken);
         lock (_lock)
         {
@@ -202,18 +202,58 @@ public sealed class WorkspaceManager : IAsyncDisposable
         RaiseChanged();
     }
 
-    /// <summary>Saves pending changes and closes all workspace sessions.</summary>
-    public async Task DetachAsync()
+    /// <summary>
+    /// Opens the session of the workspace <see cref="AttachAsync"/> will make active, in the background, while the schema is
+    /// read (WP-86): its tabs would otherwise wait for a whole login over the VPN once connecting is done. Only for a workspace
+    /// with tabs – one without needs no session yet. <see cref="AttachAsync"/> with the same profile keeps it; anything else
+    /// (<see cref="DetachAsync"/>, another profile) closes it. Opening it does not count for the measure of connecting.
+    /// </summary>
+    public async Task OpenAheadAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
-        IReadOnlyList<Task<IDatabaseConnection>> sessions;
+        var result = await _store.LoadAsync(profile.Id, cancellationToken);
+        if (WillBeActive(result.Workspaces) is not { Tabs.Count: > 0 } workspace)
+        {
+            return;
+        }
+
         lock (_lock)
         {
-            if (_profile is null)
+            if (_profile is not null)
             {
-                return;
+                return; // attached already: its tabs open their sessions themselves
             }
 
-            sessions = _sessions.Detach();
+            _sessions.Attach(profile);
+            using (ExecutionContext.SuppressFlow())
+            {
+                _ = WorkspaceSessions.ObserveAsync(_sessions.GetOrOpen(workspace.Id, workspace.Name));
+            }
+        }
+    }
+
+    /// <summary>The workspace <see cref="AttachAsync"/> makes active: the last active open one, else the last active one.</summary>
+    private static Workspace? WillBeActive(IReadOnlyList<Workspace> workspaces) =>
+        workspaces.Where(w => w.IsOpen).MaxBy(w => w.LastActive) ?? workspaces.MaxBy(w => w.LastActive);
+
+    /// <summary>Saves pending changes and closes all workspace sessions, also one opened ahead (<see cref="OpenAheadAsync"/>).</summary>
+    public Task DetachAsync() => DetachCoreAsync(keepAheadOf: null);
+
+    /// <param name="keepAheadOf">Attaching this profile: a session opened ahead for it stays.</param>
+    private async Task DetachCoreAsync(ConnectionProfile? keepAheadOf)
+    {
+        IReadOnlyList<Task<IDatabaseConnection>> sessions;
+        bool attached;
+        lock (_lock)
+        {
+            attached = _profile is not null;
+            sessions = !attached && _sessions.IsAttachedTo(keepAheadOf) ? [] : _sessions.Detach();
+        }
+
+        if (!attached)
+        {
+            // Not attached: at most a session opened ahead, nothing to save.
+            await Task.WhenAll(sessions.Select(WorkspaceSessions.CloseAsync));
+            return;
         }
 
         await FlushAsync();

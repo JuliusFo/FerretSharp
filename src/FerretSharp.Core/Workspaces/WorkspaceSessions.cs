@@ -19,12 +19,43 @@ internal sealed class WorkspaceSessions(ConnectionManager connections, IDatabase
     private ConnectionProfile? _profile;
     private CancellationTokenSource _lifetime = new();
 
+    /// <summary>Sessions open for <paramref name="profile"/> from now on; attached to it already (a session opened ahead), nothing changes.</summary>
     public void Attach(ConnectionProfile profile)
     {
         lock (_lock)
         {
+            if (ReferenceEquals(_profile, profile))
+            {
+                return; // WP-86: the session opened ahead keeps its lifetime, so detaching still cancels its opening
+            }
+
             _profile = profile;
             _lifetime = new CancellationTokenSource();
+        }
+    }
+
+    /// <summary>Attached to exactly this profile (the one a session was opened ahead for, WP-86).</summary>
+    public bool IsAttachedTo(ConnectionProfile? profile)
+    {
+        lock (_lock)
+        {
+            return profile is not null && ReferenceEquals(_profile, profile);
+        }
+    }
+
+    /// <summary>
+    /// A session opened ahead (WP-86) that nobody may ever wait for: its failure is seen here, not by the finalizer; the next
+    /// <see cref="GetOrOpen"/> opens a new one.
+    /// </summary>
+    public static async Task ObserveAsync(Task<IDatabaseConnection> session)
+    {
+        try
+        {
+            await session;
+        }
+        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+            // the tab that needs it opens a new one and reports what fails then
         }
     }
 

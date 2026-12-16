@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
@@ -53,6 +54,8 @@ public sealed class ActiveConnection(
     /// <summary>The explorer session (tests give it up through it).</summary>
     internal ExplorerSession? Explorer => _explorer;
     private long _stepTimestamp;
+    private DbMeasure? _measure;
+    private DbUse _stepUsedBefore;
 
     /// <summary>Raised on every status change; may fire on a background thread.</summary>
     public event Action? Changed;
@@ -97,6 +100,12 @@ public sealed class ActiveConnection(
     public string? ServerVersion { get; private set; }
 
     public SchemaCache? Schema { get; private set; }
+
+    /// <summary>
+    /// The measured action that holds the explorer session right now (WP-86): a tab whose structure waits behind the C# model
+    /// reading the columns says so. Null if none, or the call is not measured.
+    /// </summary>
+    public DbAction? ExplorerHeldFor => _explorer?.Current?.HeldFor;
 
     public ConnectionError? Error { get; private set; }
 
@@ -182,9 +191,10 @@ public sealed class ActiveConnection(
         var requested = Stopwatch.GetTimestamp();
         var startedAt = DateTimeOffset.Now;
         await _gate.WaitAsync(CancellationToken.None);
+        using var measure = DbMeasure.Begin(DbAction.Connect); // WP-86: what each step did on the database
         try
         {
-            BeginSteps(startedAt, Stopwatch.GetElapsedTime(requested));
+            BeginSteps(startedAt, Stopwatch.GetElapsedTime(requested), measure);
             // Connecting from here on, also while the old sessions close (up to 10 s each over a silent VPN).
             Set(ConnectionStatus.Connecting, profile);
             if (_explorer is not null)
@@ -208,6 +218,10 @@ public sealed class ActiveConnection(
             _explorer = new ExplorerSession(
                 first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock);
             _explorer.GivenUp += byLimit => ExplorerGivenUp?.Invoke(byLimit);
+
+            // WP-86: the password works, so the active workspace's session opens beside the schema – not after it, in front
+            // of the first tab. Closed again by CloseAsync if connecting fails.
+            await workspaces.OpenAheadAsync(profile, cts.Token);
             var schema = new SchemaCache(_explorer.Schema, profile.EffectiveSchema);
             schema.KeyNamedColumnsFailed += ex => KeyNamedColumnsFailed?.Invoke(ex);
             if (auditTemplates is not null)
@@ -459,10 +473,11 @@ public sealed class ActiveConnection(
     }
 
     /// <summary>A new connect: its steps start now; waiting for the previous attempt counts if it was noticeable.</summary>
-    private void BeginSteps(DateTimeOffset startedAt, TimeSpan waited)
+    private void BeginSteps(DateTimeOffset startedAt, TimeSpan waited, DbMeasure measure)
     {
         lock (_stepLock)
         {
+            _measure = measure;
             _steps.Clear();
             ConnectStartedAt = startedAt;
             if (waited >= NoticeableWait)
@@ -481,6 +496,7 @@ public sealed class ActiveConnection(
             Step = step;
             StepStartedAt = DateTimeOffset.Now;
             _stepTimestamp = Stopwatch.GetTimestamp();
+            _stepUsedBefore = _measure?.Use ?? DbUse.None;
         }
 
         StepChanged?.Invoke();
@@ -503,7 +519,7 @@ public sealed class ActiveConnection(
     {
         if (Step is { } step)
         {
-            _steps.Add(new LoadStep(step, Stopwatch.GetElapsedTime(_stepTimestamp)));
+            _steps.Add(new LoadStep(step, Stopwatch.GetElapsedTime(_stepTimestamp)) { Db = (_measure?.Use ?? DbUse.None) - _stepUsedBefore });
         }
     }
 

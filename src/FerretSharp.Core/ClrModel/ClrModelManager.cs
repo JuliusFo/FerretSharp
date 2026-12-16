@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
@@ -44,8 +45,12 @@ public sealed record ClrModelState(
     public bool IsLinked => Link is not null || ModelFile is not null;
 }
 
-/// <summary>One step of loading the model and how long it took (shown on the model page).</summary>
-public sealed record LoadStep(string Name, TimeSpan Duration);
+/// <summary>One step of loading the model or of connecting and how long it took (shown on the model page, logged).</summary>
+public sealed record LoadStep(string Name, TimeSpan Duration)
+{
+    /// <summary>What the step did on the database (WP-86); empty if it did nothing there or was not measured.</summary>
+    public DbUse Db { get; init; }
+}
 
 /// <summary>
 /// The C# model of the active connection's linked project (WP-11): loaded in the background after connecting, again on
@@ -178,6 +183,7 @@ public sealed class ClrModelManager : IDisposable
         }
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, cancellationToken);
+        using var measure = DbMeasure.Begin(DbAction.ModelLoad); // a tab waiting behind it says why (WP-86)
         var schema = _active.Schema;
         var model = state.Mapping!.Model;
         try
@@ -231,7 +237,8 @@ public sealed class ClrModelManager : IDisposable
 
         var previous = State.Link == link && State.ModelFile == modelFile ? State.Mapping : null;
         var loadedAt = State.LoadedAt;
-        var steps = new StepRecorder(_time.GetLocalNow());
+        using var measure = DbMeasure.Begin(DbAction.ModelLoad); // WP-86: what each step reads, and a tab says it waits for it
+        var steps = new StepRecorder(_time.GetLocalNow(), measure);
         BuildOutput? output = null;
         var origin = modelFile is not null && State.ModelFile == modelFile ? State.Origin : null;
 
@@ -349,11 +356,12 @@ public sealed class ClrModelManager : IDisposable
     }
 
     /// <summary>Durations of the steps of one load: a step lasts until the next one starts.</summary>
-    private sealed class StepRecorder(DateTimeOffset startedAt)
+    private sealed class StepRecorder(DateTimeOffset startedAt, DbMeasure measure)
     {
         private readonly List<LoadStep> _steps = [];
         private readonly Stopwatch _watch = new();
         private string? _current;
+        private DbUse _usedBefore;
 
         public DateTimeOffset StartedAt { get; } = startedAt;
 
@@ -363,6 +371,7 @@ public sealed class ClrModelManager : IDisposable
             {
                 Close();
                 _current = step;
+                _usedBefore = measure.Use;
                 _watch.Restart();
             }
         }
@@ -380,7 +389,7 @@ public sealed class ClrModelManager : IDisposable
         {
             if (_current is { } step)
             {
-                _steps.Add(new LoadStep(step, _watch.Elapsed));
+                _steps.Add(new LoadStep(step, _watch.Elapsed) { Db = measure.Use - _usedBefore });
                 _current = null;
             }
         }

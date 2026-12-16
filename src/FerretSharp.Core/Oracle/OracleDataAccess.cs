@@ -46,7 +46,10 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         var rows = await ReadAsync(new QuerySpec(query.Sql, query.Parameters), async (reader, ct) =>
         {
             var result = new List<RowData>(page.Limit);
-            var oracle = (OracleDataReader)reader;
+            var oracle = OracleReading.Oracle(reader);
+            // WP-86: the block in one fetch after the execute. With the default 256 KB, 500 rows of a table with 73 columns
+            // (18 817 bytes a row at most) took 35 round trips, about 3 s over a VPN; now two.
+            OracleReading.FetchRows(reader, page.Limit + 1);
             while (await reader.ReadAsync(ct))
             {
                 result.Add(ReadRow(oracle, query, table));
@@ -84,8 +87,9 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         // without any prefetch every LOB cost two round trips more.
         var (columns, rows, last) = await session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
         {
-            var oracle = (OracleDataReader)reader;
+            var oracle = OracleReading.Oracle(reader);
             var columns = SqlColumnsOf(oracle);
+            OracleReading.FetchRows(reader, skip + take + 1); // WP-86: the page and the rows skipped to reach it, as in the grid
             for (var skipped = 0; skipped < skip; skipped++)
             {
                 if (!await reader.ReadAsync(ct))
@@ -135,7 +139,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     public Task ReadSqlAllAsync(QuerySpec query, IReadOnlyList<string> columns, RowBlockHandler onBlock, CancellationToken cancellationToken) =>
         session.ExecuteStreamingReaderAsync(query.Sql, query.Parameters, (reader, nested, ct) =>
         {
-            var oracle = (OracleDataReader)reader;
+            var oracle = OracleReading.Oracle(reader);
             var read = SqlColumnsOf(oracle);
             // The same statement, but the schema may have changed since (a column dropped, SELECT * picking up a new one):
             // the export's columns would no longer fit.
@@ -157,7 +161,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         long? asOf, CancellationToken cancellationToken)
     {
         OracleReading.FetchManyRows(reader);
-        var oracle = (OracleDataReader)reader;
+        var oracle = OracleReading.Oracle(reader);
         var lookup = new NestedLookup(nested, asOf);
         var block = new List<RowData>(IDataAccess.BlockSize);
         while (await reader.ReadAsync(cancellationToken))
@@ -347,7 +351,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         var (rows, more) = await session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
         {
             OracleReading.FetchManyRows(reader);
-            var oracle = (OracleDataReader)reader;
+            var oracle = OracleReading.Oracle(reader);
             var read = new List<DiffSideRow>();
             while (await reader.ReadAsync(ct))
             {
@@ -404,7 +408,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
                 var found = new List<RowData>();
                 while (found.Count < (room ?? int.MaxValue) && await reader.ReadAsync(ct))
                 {
-                    found.Add(ReadRow((OracleDataReader)reader, query, table));
+                    found.Add(ReadRow(OracleReading.Oracle(reader), query, table));
                 }
 
                 return found;
@@ -435,7 +439,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
             var query = QueryBuilder.BuildAuditChanges(table, versions, baseKeys, rowKeys);
             changes.AddRange(await session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
             {
-                var oracle = (OracleDataReader)reader;
+                var oracle = OracleReading.Oracle(reader);
                 var found = new List<Audit.AuditRowChange>();
                 while (await reader.ReadAsync(ct))
                 {
@@ -471,7 +475,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         var display = displayColumns.Select(c => target.Columns[c]).ToList();
         return async (reader, ct) =>
         {
-            var oracle = (OracleDataReader)reader;
+            var oracle = OracleReading.Oracle(reader);
             var rows = new List<LookupRow>();
             while (await reader.ReadAsync(ct))
             {
