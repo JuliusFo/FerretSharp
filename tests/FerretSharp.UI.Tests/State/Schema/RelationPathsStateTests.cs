@@ -1,11 +1,12 @@
 using FerretSharp.Core.Relations;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
 
 /// <summary>WP-74: the ways of the relationship view – blocks in the background, a new search for each change.</summary>
-public sealed class RelationPathsStateTests
+public sealed class RelationPathsStateTests : IDisposable
 {
     private const string Owner = "APP";
     private static readonly TableRef Kunde = new(Owner, "KUNDE");
@@ -26,6 +27,12 @@ public sealed class RelationPathsStateTests
         Fk("FK_KUNDE_BENUTZER", Kunde, Benutzer),
     ]);
 
+    // The state is used from the UI thread only: without a context the end of a block ran on the thread pool at the same
+    // time as the test's next call and could mark a replaced search as cancelled (red on main, 2026-12-15).
+    private readonly UiThread _ui = new();
+
+    public void Dispose() => _ui.Dispose();
+
     private static RelationPathsState Loaded(TableRef? target = null)
     {
         var state = new RelationPathsState(Artikel);
@@ -43,7 +50,7 @@ public sealed class RelationPathsStateTests
     private static string Show(RelationPath path) => string.Join(" ", path.Tables.Select(t => t.Name));
 
     [Fact]
-    public async Task A_target_searches_a_block_and_lays_out_the_ways()
+    public Task A_target_searches_a_block_and_lays_out_the_ways() => _ui.RunAsync(async () =>
     {
         var state = Loaded(Kunde);
         Assert.Empty(state.Paths);
@@ -58,10 +65,10 @@ public sealed class RelationPathsStateTests
         Assert.False(state.Running);
         Assert.Equal(5, state.Diagram!.Tables.Count);
         Assert.Equal(5, state.Placement!.Nodes.Count);
-    }
+    });
 
     [Fact]
-    public async Task Avoided_tables_start_a_new_search_without_them()
+    public Task Avoided_tables_start_a_new_search_without_them() => _ui.RunAsync(async () =>
     {
         var state = Loaded(Kunde);
         await RunAsync(state);
@@ -73,10 +80,10 @@ public sealed class RelationPathsStateTests
         Assert.Null(state.Selected);
         await RunAsync(state);
         Assert.Equal(["ARTIKEL POSITION AUFTRAG KUNDE"], state.Paths.Select(Show));
-    }
+    });
 
     [Fact]
-    public async Task The_same_relationships_again_keep_the_ways()
+    public Task The_same_relationships_again_keep_the_ways() => _ui.RunAsync(async () =>
     {
         var state = Loaded(Kunde);
         await RunAsync(state);
@@ -89,10 +96,10 @@ public sealed class RelationPathsStateTests
         Assert.Equal(4, state.Paths.Count);
         state.Load(new RelationGraph(Graph.Relations.Where(r => r.Name != "FK_KUNDE_BENUTZER")));
         Assert.Empty(state.Paths);
-    }
+    });
 
     [Fact]
-    public async Task Without_a_target_or_to_itself_nothing_is_searched()
+    public Task Without_a_target_or_to_itself_nothing_is_searched() => _ui.RunAsync(async () =>
     {
         var state = Loaded(Artikel);
 
@@ -101,10 +108,10 @@ public sealed class RelationPathsStateTests
         await state.MoreAsync();
         Assert.False(state.Running);
         Assert.Empty(state.Paths);
-    }
+    });
 
     [Fact]
-    public async Task A_cancelled_block_keeps_its_ways_and_goes_on_with_more()
+    public Task A_cancelled_block_keeps_its_ways_and_goes_on_with_more() => _ui.RunAsync(async () =>
     {
         // A complete graph of 8 tables has 1 957 ways between two of them: more than a block.
         var tables = Enumerable.Range(0, 8).Select(i => new TableRef(Owner, $"K{i}")).ToList();
@@ -129,14 +136,14 @@ public sealed class RelationPathsStateTests
         Assert.True(state.Paths.Count > before);
         Assert.Equal(state.Paths.Count, state.Paths.Select(p => p.Key).Distinct().Count());
         Assert.Equal(state.Paths.Select(p => p.Length).Order(), state.Paths.Select(p => p.Length));
-    }
+    });
 
     /// <summary>
     /// Review of WP-74: the view collects every 200 ms while a block runs. Collecting replaced the list the block wrote to –
     /// the ways after it were lost, and taking them could meet the block still adding ("Collection was modified").
     /// </summary>
     [Fact]
-    public async Task Collecting_while_a_block_runs_loses_no_way()
+    public Task Collecting_while_a_block_runs_loses_no_way() => _ui.RunAsync(async () =>
     {
         var tables = Enumerable.Range(0, 11).Select(i => new TableRef(Owner, $"K{i:00}")).ToList();
         var dense = new RelationGraph(from a in tables from b in tables where string.CompareOrdinal(a.Name, b.Name) < 0 select Fk($"FK_{a.Name}_{b.Name}", a, b));
@@ -151,6 +158,7 @@ public sealed class RelationPathsStateTests
             while (!run.IsCompleted)
             {
                 state.Collect();
+                await Task.Yield(); // the UI thread is free in between, as with the view's timer: the block ends on it
             }
 
             await run;
@@ -159,10 +167,10 @@ public sealed class RelationPathsStateTests
 
         Assert.Equal(Blocks * RelationPathsState.BlockSize, state.Paths.Count);
         Assert.Equal(state.Paths.Count, state.Paths.Select(p => p.Key).Distinct().Count());
-    }
+    });
 
     [Fact]
-    public async Task A_block_of_a_replaced_search_ends_unseen()
+    public Task A_block_of_a_replaced_search_ends_unseen() => _ui.RunAsync(async () =>
     {
         var tables = Enumerable.Range(0, 8).Select(i => new TableRef(Owner, $"K{i}")).ToList();
         var dense = new RelationGraph(from a in tables from b in tables where string.CompareOrdinal(a.Name, b.Name) < 0 select Fk($"FK_{a.Name}_{b.Name}", a, b));
@@ -178,7 +186,7 @@ public sealed class RelationPathsStateTests
         Assert.DoesNotContain(state.Paths, p => p.Target == tables[7]);
         Assert.False(state.Cancelled);
         Assert.False(state.Running);
-    }
+    });
 
     [Fact]
     public void Targets_are_found_by_table_and_entity_name_without_the_start()
@@ -202,7 +210,7 @@ public sealed class RelationPathsStateTests
     }
 
     [Fact]
-    public async Task A_way_opens_the_neighbours_diagram_along_it_and_becomes_the_query()
+    public Task A_way_opens_the_neighbours_diagram_along_it_and_becomes_the_query() => _ui.RunAsync(async () =>
     {
         var state = Loaded(Kunde);
         await RunAsync(state);
@@ -228,5 +236,5 @@ public sealed class RelationPathsStateTests
         Assert.Equal(6, query.Design!.Nodes.Count);
         query.TakePath(state.Paths[0], replace: true);
         Assert.Equal(3, query.Design!.Nodes.Count);
-    }
+    });
 }

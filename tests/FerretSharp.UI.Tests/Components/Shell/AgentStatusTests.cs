@@ -45,7 +45,7 @@ public sealed class AgentStatusTests : ComponentTest
 
         await scope.Active.DisconnectAsync();
 
-        chip.WaitForAssertion(() => Assert.Empty(chip.FindAll("button.agent-status")));
+        await chip.WaitForAssertionAsync(() => Assert.Empty(chip.FindAll("button.agent-status")));
         Assert.Single(chip.FindAll("span.agent-status"));
     }
 }

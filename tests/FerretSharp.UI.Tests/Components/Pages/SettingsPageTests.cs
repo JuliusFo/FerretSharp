@@ -59,7 +59,7 @@ public sealed class SettingsPageTests : ComponentTest
 
         await App.Connections.SaveAsync(kasse with { Name = "Quokka" }, null, Ct);
 
-        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".settings-no-match")));
+        await page.WaitForAssertionAsync(() => Assert.Empty(page.FindAll(".settings-no-match")));
         Assert.DoesNotContain("dim", page.FindAll(".settings-nav-item").Single(b => b.TextContent.Trim() == Label(SettingsPart.Shortcuts)).ClassList);
     }
 }

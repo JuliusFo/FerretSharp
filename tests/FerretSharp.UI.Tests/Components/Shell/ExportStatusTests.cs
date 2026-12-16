@@ -34,11 +34,11 @@ public sealed class ExportStatusTests : ComponentTest
         await status.Find("button").ClickAsync(new());
 
         Assert.NotNull(read.CancelledAt);
-        status.WaitForAssertion(() => Assert.Contains(SqlEditorText.Run_Canceling, status.Markup, StringComparison.Ordinal));
+        await status.WaitForAssertionAsync(() => Assert.Contains(SqlEditorText.Run_Canceling, status.Markup, StringComparison.Ordinal));
         Assert.Empty(status.FindAll("button"));
 
         App.Time.Advance(SessionWaits.CancelGrace);
-        status.WaitForAssertion(() => Assert.Equal(
+        await status.WaitForAssertionAsync(() => Assert.Equal(
             ownSession ? SqlEditorText.Run_DisconnectSession : SqlEditorText.Run_DisconnectSessionAsk, status.Find("button.danger").TextContent));
         await status.Find("button.danger").ClickAsync(new());
 
@@ -55,7 +55,7 @@ public sealed class ExportStatusTests : ComponentTest
         await status.Find("button").ClickAsync(new());
         App.Time.Advance(SessionWaits.CancelGrace);
 
-        status.WaitForAssertion(() => Assert.Contains(SqlEditorText.Run_Canceling, status.Markup, StringComparison.Ordinal));
+        await status.WaitForAssertionAsync(() => Assert.Contains(SqlEditorText.Run_Canceling, status.Markup, StringComparison.Ordinal));
         Assert.Empty(status.FindAll("button"));
     }
 

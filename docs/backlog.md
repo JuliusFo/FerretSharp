@@ -306,5 +306,8 @@ Nicht planen, bevor die genannte Rückmeldung da ist.
 ## Aus dem Review WP-87 offen (vorher schon da)
 - `SchemaCache.TryFill` fängt nur `ArgumentException`: Eine andere Ausnahme aus `Fill` mit einer beschädigten, aber als vollständig geprüften Cache-Datei bricht jedes Verbinden ab, solange die Datei da ist.
 - `SchemaCache.ForeignKeys`, `_outgoing` und `_incoming` werden einzeln gesetzt und ohne Sperre gelesen: Ein Leser kann kurz gemischte Stände sehen.
-- `RelationPathsStateTests.A_block_of_a_replaced_search_ends_unseen` flackert lokal (etwa jeder dritte Lauf der UI-Tests, `Assert.False(state.Cancelled)` in Zeile 179); der Test und `RelationPathsState` sind seit WP-87 unverändert.
 - `DetailPaneViewTests.One_reload_of_several_tabs_reads_the_pane_once` scheiterte einmal im Gesamtlauf der UI-Tests (isoliert fünfmal grün): Er wartet nach dem Neuladen fest 100 ms (`Task.Delay`) statt auf ein Ereignis (`.claude/rules/tests.md`: Zeit über `TimeProvider`).
+
+## Aus dem Review fix flackernder Tests offen (vorher schon da, 2026-12-16)
+- `LinkedTabTests.A_link_along_an_inferred_relationship_takes_the_model_s_once_the_model_relates_the_columns(sameTable: True)` scheiterte unter Last (sechs UI-Testläufe gleichzeitig) einmal mit `NullReferenceException` (`linked.Link` null, Zeile 358). Verdacht: Ereignisse des `ShellController` auf Pool-Threads laufen gleichzeitig mit `ConfirmLinks`.
+- `TableDesignerTests.An_owner_left_unquoted_in_the_script_is_a_warning_of_the_head_while_without_owner_is_on` scheiterte unter Last einmal mit `UnknownEventHandlerIdException` bei `InputAsync` (Zeile 43): Die Komponente rendert nach `WaitForElement` asynchron neu, zwischen `Find` und Ereignis.

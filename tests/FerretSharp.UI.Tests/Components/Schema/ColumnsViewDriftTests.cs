@@ -68,7 +68,7 @@ public sealed class ColumnsViewDriftTests : ComponentTest
     {
         var (view, tab) = await RenderAsync(project: true);
 
-        view.WaitForAssertion(() => Assert.Equal("Das C#-Modell weicht von der Tabelle ab (1)", view.Find(".model-drift-bar span").TextContent));
+        await view.WaitForAssertionAsync(() => Assert.Equal("Das C#-Modell weicht von der Tabelle ab (1)", view.Find(".model-drift-bar span").TextContent));
         // Find and click on the renderer's thread: a render in between (the model loading) replaced the handler (CI, flaky).
         await view.InvokeAsync(() => view.Find(".model-drift-bar button").ClickAsync(new()));
 

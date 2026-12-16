@@ -59,7 +59,7 @@ public sealed class DdlDraftPanelTests : ComponentTest
         await panel.Find(".designer-head .owner-switch").ClickAsync();
 
         Assert.True(App.Settings.Current.DdlWithoutOwner);
-        panel.WaitForAssertion(() => Assert.Equal("""ALTER TABLE "KUNDEN" ADD ("NOTIZ" VARCHAR2(200 BYTE));""", panel.Find("pre.ddl-script").TextContent));
+        await panel.WaitForAssertionAsync(() => Assert.Equal("""ALTER TABLE "KUNDEN" ADD ("NOTIZ" VARCHAR2(200 BYTE));""", panel.Find("pre.ddl-script").TextContent));
         Assert.Equal("true", panel.Find(".designer-head .owner-switch").GetAttribute("aria-pressed"));
 
         await ClickAsync(panel, "Speichern …");

@@ -34,7 +34,7 @@ public sealed class SqlViewerTests : ComponentTest
         {
             var replaced = Assert.Single(monaco.Invocations, i => i.Identifier == "replaceText");
             Assert.Equal("CREATE TABLE \"KUNDEN\"", replaced.Arguments[1]);
-        }, TimeSpan.FromSeconds(5));
+        });
         Assert.Equal("CREATE TABLE \"APP_USER\".\"KUNDEN\"", Assert.Single(monaco.Invocations, i => i.Identifier == "create").Arguments[2]);
     }
 }
