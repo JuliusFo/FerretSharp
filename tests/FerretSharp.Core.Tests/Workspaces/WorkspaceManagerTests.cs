@@ -399,15 +399,27 @@ public sealed class WorkspaceManagerTests
         Assert.Equal(["A"], _opened.Select(o => o.Action)); // one session, opened ahead or on first use – never for "Older"
     }
 
-    [Fact]
-    public async Task A_session_opened_ahead_closes_when_connecting_ends_without_attaching()
+    /// <summary>Connecting failed (the connection closes) or the manager attaches another profile (Review WP-86, 7).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_session_opened_ahead_closes_when_its_profile_is_not_attached(bool anotherProfile)
     {
         var active = Stored("A");
         _store.Saved[active.Id] = active with { Tabs = [Tab("KUNDEN")] };
         await _manager.OpenAheadAsync(_profile, Ct);
         await Wait.UntilAsync(() => _opened.Count == 1, "the session opened ahead");
 
-        await _manager.DetachAsync(); // what closing the connection does when connecting failed
+        if (anotherProfile)
+        {
+            var other = TestProfiles.HostPort();
+            _secrets.SetPassword(other.Id, "pw");
+            await _manager.AttachAsync(other, Ct);
+        }
+        else
+        {
+            await _manager.DetachAsync(); // what closing the connection does when connecting failed
+        }
 
         await _opened[0].Connection.Received(1).DisposeAsync();
     }

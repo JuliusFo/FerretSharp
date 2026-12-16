@@ -187,15 +187,19 @@ public sealed class WorkspaceManager : IAsyncDisposable
             _workspaces = result.Workspaces.ToList();
             LoadErrors = result.Errors;
 
-            if (!_workspaces.Any(w => w.IsOpen))
+            var chosen = WillBeActive(_workspaces);
+            var active = chosen switch
             {
-                var workspace = _workspaces.MaxBy(w => w.LastActive) is { } recent
-                    ? recent with { IsOpen = true, Order = NextOrder() }
-                    : NewWorkspace(NextName());
-                Put(workspace);
+                null => NewWorkspace(NextName()),
+                { IsOpen: false } closed => closed with { IsOpen = true, Order = NextOrder() },
+                var open => open,
+            };
+            if (!ReferenceEquals(active, chosen))
+            {
+                Put(active); // reopened or new: one is always open
             }
 
-            _activeId = _workspaces.Where(w => w.IsOpen).MaxBy(w => w.LastActive)!.Id;
+            _activeId = active.Id;
         }
 
         await FlushAsync();
@@ -231,7 +235,10 @@ public sealed class WorkspaceManager : IAsyncDisposable
         }
     }
 
-    /// <summary>The workspace <see cref="AttachAsync"/> makes active: the last active open one, else the last active one.</summary>
+    /// <summary>
+    /// The workspace <see cref="AttachAsync"/> makes active: the last active open one, else the last active one (reopened) –
+    /// one rule for attaching and for the session opened ahead (Review WP-86, 5); none: a new one.
+    /// </summary>
     private static Workspace? WillBeActive(IReadOnlyList<Workspace> workspaces) =>
         workspaces.Where(w => w.IsOpen).MaxBy(w => w.LastActive) ?? workspaces.MaxBy(w => w.LastActive);
 
