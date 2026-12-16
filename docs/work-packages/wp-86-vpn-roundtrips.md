@@ -54,3 +54,14 @@ Aus der Backlog-Priorisierung 2026-11-12: Backlog „Reaktionszeit über das VPN
 ## Offen
 - Die Zahlen über das echte VPN fehlen. Die Logzeilen liefern sie beim nächsten Verbinden: „connect took …“, „C# model load took …“, „Structure of …“, „Rows … of …“.
 - Vorschlag (nicht bestätigt): Die Spalten einer Tabelle ohne die LONG-Spalte `DATA_DEFAULT` lesen (z. B. `DATA_DEFAULT_VC` ab 12.2) und so den zweiten Roundtrip sparen. Das braucht einen Blick auf die Länge und die Spalten, die heute `DATA_DEFAULT` weitergeben.
+
+## Nachtrag: Code-Review (2026-12-16)
+Branch-Review mit eigenem Agenten: keine S-Befunde, keine M-Befunde, sieben K-Befunde. Entscheidung des Nutzers: „Alle beheben“.
+
+1. **Behoben.** Eine beendete Messung blieb in Arbeit, die ihre Aktion überlebt, als `DbMeasure.Current` stehen. Die Session nannte so noch das C#-Modell als Grund des Wartens, und neue Messungen hingen sich an die beendete Kette. `Current`, `Begin` und `Dispose` überspringen jetzt beendete Messungen (`DbMeasureTests.An_ended_measure_is_not_current_in_work_that_outlives_it`).
+2. **Nicht reproduziert, nicht geändert.** Befund: `CountingReader.Count` fängt nur `InvalidOperationException`. Im Probe-Test gegen Oracle 23 wurde die Session mitten im Lesen beendet (ORA-12537). `FetchSize` und `GetDataTypeName` lieferten danach weiter Werte, der ursprüngliche Fehler kam unverändert an. Ein geschlossener Reader wirft `ObjectDisposedException`, und die ist eine `InvalidOperationException`.
+3. **Behoben.** War nur eine Wartezeit unter 10 ms gemessen, beschrieb sich die Nutzung als leerer Text. Im Log stand dann „; “ am Zeilenende. Jetzt steht dort „no statements“ (neuer Fall in `The_use_names_what_happened`).
+4. **Behoben.** Warf das Lesen der Struktur, fragte der Tab weiter alle 300 ms, bis er geschlossen wurde. Das Ende steht jetzt im `finally`. Ohne Test: `RunDbAsync` gibt Fehler als Ergebnis zurück, ein Wurf ist nicht nachzustellen.
+5. **Behoben.** Welcher Workspace aktiv wird, legten `AttachAsync` und das Öffnen vorab je selbst fest. Jetzt entscheidet eine Regel (`WillBeActive`). Die Workspace-Dateien werden weiter zweimal gelesen: Das ist lokales JSON, und ein Zwischenspeicher bräuchte eigenen Zustand.
+6. **Nicht reproduziert, nicht geändert.** Befund: Eine View ohne `TEXT_LENGTH` verlöre ihre Definition. Im Container gibt es 8526 Views (Oracle 23), keine mit `TEXT_LENGTH` NULL oder 0 und keine mit leerem `TEXT_VC` bei höchstens 4000 Byte. Ohne Zeile in `ALL_VIEWS` gibt es die View nicht, und auch das alte LONG-Lesen lieferte dann nichts.
+7. **Behoben (Test).** Neu geprüft wird, dass das Anhängen eines anderen Profils eine vorab geöffnete Session schließt. Dazu wurde der Fact zur Theory `A_session_opened_ahead_closes_when_its_profile_is_not_attached` (Gegenprobe mit verfälschter Bedingung: scheitert).
