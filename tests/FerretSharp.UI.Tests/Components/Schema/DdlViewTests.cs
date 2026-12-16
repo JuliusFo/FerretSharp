@@ -29,8 +29,7 @@ public sealed class DdlViewTests : ComponentTest
             .Add(v => v.Details, App.KundenDetails)
             .AddCascadingValue(scope.Active)
             .AddCascadingValue(App.Shell));
-        view.WaitForAssertion(() => Assert.True(failed ? view.FindAll(".detail-error").Count == 1 : view.HasComponent<SqlViewer>()),
-            TimeSpan.FromSeconds(5));
+        await view.WaitForAssertionAsync(() => Assert.True(failed ? view.FindAll(".detail-error").Count == 1 : view.HasComponent<SqlViewer>()));
 
         await view.InvokeAsync(() => view.Instance.FindAsync());
 

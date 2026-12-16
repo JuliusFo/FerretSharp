@@ -66,15 +66,15 @@ public sealed class TabViewTests : ComponentTest
             .Add(v => v.Tab, host));
         // The structure is there (the grid shows): before, the view has no place for the pane at all, and the render the
         // structure brings would show a pane opened meanwhile without the fix (review fix-detail-pane-close).
-        view.WaitForAssertion(() =>
+        await view.WaitForAssertionAsync(() =>
         {
             Assert.True(view.HasComponent<FerretGrid>());
             Assert.Equal(!open, view.HasComponent<Stub<DetailPaneView>>());
-        }, TimeSpan.FromSeconds(5));
+        });
 
         pane.SetOpen(open); // what the pane's ✕ does, from inside the pane
 
-        view.WaitForAssertion(() => Assert.Equal(open, view.HasComponent<Stub<DetailPaneView>>()), TimeSpan.FromSeconds(5));
+        await view.WaitForAssertionAsync(() => Assert.Equal(open, view.HasComponent<Stub<DetailPaneView>>()));
     }
 
     protected override async ValueTask DisposeAsyncCore()

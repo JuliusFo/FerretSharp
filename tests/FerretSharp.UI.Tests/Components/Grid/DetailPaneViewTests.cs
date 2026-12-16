@@ -89,7 +89,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         scope.Active.Schema!.SetForeignKeys(FkSource.ClrModel, [AuftragKunde with { Source = FkSource.ClrModel }]);
         await App.Settings.UpdateAsync(s => s with { ClrNames = ClrNameDisplay.Off }, Ct); // the model's presentation changed: nothing renders the tab
 
-        view.WaitForAssertion(() => Assert.Single(view.FindAll("select.detail-relation")), TimeSpan.FromSeconds(5)); // CI under load
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll("select.detail-relation")));
         var option = Assert.Single(view.FindAll("select.detail-relation option"), o => o.TextContent.Contains("AUFTRAG", StringComparison.Ordinal));
         Assert.Contains("FK_AUFTRAG_KUNDE", option.TextContent, StringComparison.Ordinal);
     }
@@ -126,7 +126,7 @@ public sealed class DetailPaneViewTests : ComponentTest
 
         App.Shell.RequestTabCommand(host, TabCommand.Reload);
 
-        view.WaitForAssertion(() => Assert.True(tab.RowsStale));
+        await view.WaitForAssertionAsync(() => Assert.True(tab.RowsStale));
     }
 
     /// <summary>
@@ -146,12 +146,12 @@ public sealed class DetailPaneViewTests : ComponentTest
             .AddCascadingValue(scope.Presentations)
             .Add(v => v.Pane, pane)
             .Add(v => v.Shown, true));
-        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
         var before = Reloads();
 
         await view.InvokeAsync(() => App.Shell.ReloadTableTabs(host.WorkspaceId));
 
-        view.WaitForAssertion(() => Assert.Equal(before + 1, Reloads()));
+        await view.WaitForAssertionAsync(() => Assert.Equal(before + 1, Reloads()));
         await Task.Delay(100, Ct);
         Assert.Equal(before + 1, Reloads());
     }
@@ -175,7 +175,7 @@ public sealed class DetailPaneViewTests : ComponentTest
             .AddCascadingValue(scope.Presentations)
             .Add(v => v.Pane, pane)
             .Add(v => v.Shown, true));
-        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
         Assert.Empty(view.FindAll(".filterbar"));
         Assert.Equal("Filter", view.Find(".detail-filter-toggle").TextContent.Trim());
 
@@ -196,7 +196,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         view.Render();
         await view.Find(".detail-pane > .filterbar .btn.primary").ClickAsync(new MouseEventArgs());
         Assert.Equal([("ID", "10"), ("KUNDE_ID", "1")], tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
-        view.WaitForAssertion(() => Assert.Equal("Filter (1)", view.Find(".detail-filter-toggle").TextContent.Trim()));
+        await view.WaitForAssertionAsync(() => Assert.Equal("Filter (1)", view.Find(".detail-filter-toggle").TextContent.Trim()));
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class DetailPaneViewTests : ComponentTest
             .AddCascadingValue(scope.Presentations)
             .Add(v => v.Pane, pane)
             .Add(v => v.Shown, true));
-        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
         await view.Find(".detail-filter-toggle").ClickAsync(new MouseEventArgs());
         var tab = pane.Tab!;
         tab.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "10")]);
@@ -224,7 +224,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         var before = Refreshes();
         await view.Find(".detail-pane > .filterbar input.value").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
         Assert.Equal([("ID", "10"), ("KUNDE_ID", "1")], tab.ReadFilter.Conditions.Select(f => (f.Column, f.Values[0])));
-        view.WaitForAssertion(() => Assert.Equal(before + 1, Refreshes()));
+        await view.WaitForAssertionAsync(() => Assert.Equal(before + 1, Refreshes()));
         await Task.Delay(100, Ct);
         Assert.Equal(before + 1, Refreshes());
     }
@@ -259,7 +259,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         FailAuftrag(() => failing);
         var (scope, _, pane) = await OpenAsync();
         var view = RenderPane(scope, pane, shown: true);
-        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .tab-error")));
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".detail-body .tab-error")));
         Assert.Equal(1, _auftragLoads);
         Assert.True(view.Find(".detail-filter-toggle").HasAttribute("disabled")); // the bar needs the structure
 
@@ -268,10 +268,10 @@ public sealed class DetailPaneViewTests : ComponentTest
 
         view.Render(p => p.Add(v => v.Shown, false));
         view.Render(p => p.Add(v => v.Shown, true));
-        view.WaitForAssertion(() => Assert.Equal(2, _auftragLoads));
+        await view.WaitForAssertionAsync(() => Assert.Equal(2, _auftragLoads));
 
         await view.Find("button[title='Zeilen des Detailbereichs neu laden']").ClickAsync(new MouseEventArgs());
-        view.WaitForAssertion(() => Assert.Equal(3, _auftragLoads));
+        await view.WaitForAssertionAsync(() => Assert.Equal(3, _auftragLoads));
         Assert.True(failing);
     }
 
@@ -285,13 +285,13 @@ public sealed class DetailPaneViewTests : ComponentTest
         FailAuftrag(() => true); // no grid: reading only marks the rows as read
         var (scope, host, pane) = await OpenAsync();
         var view = RenderPane(scope, pane, shown: true);
-        view.WaitForAssertion(() => Assert.Single(view.FindAll(".detail-body .tab-error")));
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".detail-body .tab-error")));
         var tab = pane.Tab!;
 
         FocusKunde(host, 2);
         view.Render();
         Assert.True(tab.RowsStale); // not read on the render: the delay decides
-        view.WaitForAssertion(() => Assert.False(tab.RowsStale), TimeSpan.FromSeconds(5));
+        await view.WaitForAssertionAsync(() => Assert.False(tab.RowsStale));
 
         view.Render(p => p.Add(v => v.Shown, false));
         FocusKunde(host, 3);
@@ -299,7 +299,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         Assert.True(tab.RowsStale); // out of view: nothing read
 
         view.Render(p => p.Add(v => v.Shown, true));
-        view.WaitForAssertion(() => Assert.False(tab.RowsStale));
+        await view.WaitForAssertionAsync(() => Assert.False(tab.RowsStale));
     }
 
     protected override async ValueTask DisposeAsyncCore()
