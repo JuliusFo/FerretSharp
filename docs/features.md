@@ -95,7 +95,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   either they keep counting, also across restarts. Off in *Settings › Connection*.
 - **Fewer waits over a slow line**: a block of rows takes two round trips to the database however wide the table, opening
   a table two statements, and connecting opens the session of the active workspace while the schema is read. A tab that
-  waits for its structure behind the C# model says so. The log names for connecting (per step), loading the C# model,
+  waits for its structure behind the C# model says so. 
+
   opening a table and every block of rows how many statements, round trips (estimated) and rows it took and how long it
   waited for a busy session – to tell a slow VPN from a slow query.
 - Drag the explorer wider or narrower (for every connection), the dock on the right too (one width for all its panels),

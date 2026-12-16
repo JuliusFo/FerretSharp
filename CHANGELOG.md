@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [Unreleased]
 
 ### Added
-- The log says what connecting, loading the C# model, opening a table and every block of rows cost on the database: statements, round trips (estimated – the driver counts none), rows, sessions opened and the time spent waiting for a session that was busy. Connecting lists it per step. Over a slow VPN this tells a line that is slow from an action that asks too often. No values, only numbers and table names. (WP-86)
+- The log says what connecting, checking a schema shown from the cache against the database, loading the C# model, opening a table and every block of rows cost on the database: statements, round trips (estimated – the driver counts none), rows, sessions opened and the time spent waiting for a session that was busy. Connecting and the check list it per step. Over a slow VPN this tells a line that is slow from an action that asks too often. No values, only numbers and table names. (WP-86)
 - A table tab that waits for its structure while the C# model reads the columns of the schema says so: *Loading structure … the C# model is reading the columns of the schema first*. (WP-86)
 
 ### Changed

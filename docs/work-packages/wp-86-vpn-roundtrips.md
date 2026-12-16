@@ -52,7 +52,7 @@ Aus der Backlog-Priorisierung 2026-11-12: Backlog „Reaktionszeit über das VPN
 - **Eigene Session für das C#-Modell, Schalter für den Ladeumfang:** wie entschieden, erst mit den Zahlen aus dem Log des Nutzers.
 
 ## Offen
-- Die Zahlen über das echte VPN fehlen. Die Logzeilen liefern sie beim nächsten Verbinden: „connect took …“, „C# model load took …“, „Structure of …“, „Rows … of …“.
+- ~~Die Zahlen über das echte VPN fehlen.~~ Gemessen am 2026-12-16, siehe die Nachträge unten.
 - Vorschlag (nicht bestätigt): Die Spalten einer Tabelle ohne die LONG-Spalte `DATA_DEFAULT` lesen (z. B. `DATA_DEFAULT_VC` ab 12.2) und so den zweiten Roundtrip sparen. Das braucht einen Blick auf die Länge und die Spalten, die heute `DATA_DEFAULT` weitergeben.
 
 ## Nachtrag: Code-Review (2026-12-16)
@@ -65,3 +65,21 @@ Branch-Review mit eigenem Agenten: keine S-Befunde, keine M-Befunde, sieben K-Be
 5. **Behoben.** Welcher Workspace aktiv wird, legten `AttachAsync` und das Öffnen vorab je selbst fest. Jetzt entscheidet eine Regel (`WillBeActive`). Die Workspace-Dateien werden weiter zweimal gelesen: Das ist lokales JSON, und ein Zwischenspeicher bräuchte eigenen Zustand.
 6. **Nicht reproduziert, nicht geändert.** Befund: Eine View ohne `TEXT_LENGTH` verlöre ihre Definition. Im Container gibt es 8526 Views (Oracle 23), keine mit `TEXT_LENGTH` NULL oder 0 und keine mit leerem `TEXT_VC` bei höchstens 4000 Byte. Ohne Zeile in `ALL_VIEWS` gibt es die View nicht, und auch das alte LONG-Lesen lieferte dann nichts.
 7. **Behoben (Test).** Neu geprüft wird, dass das Anhängen eines anderen Profils eine vorab geöffnete Session schließt. Dazu wurde der Fact zur Theory `A_session_opened_ahead_closes_when_its_profile_is_not_attached` (Gegenprobe mit verfälschter Bedingung: scheitert).
+
+## Nachtrag: erste Zahlen über das VPN (2026-12-16)
+Preview gegen die Testdatenbank des Nutzers, Verbinden aus dem Cache:
+- Ein Roundtrip kostet etwa 50 ms: Ein leerer Block einer Tabelle brauchte 48–103 ms für 1 Roundtrip.
+- Ein Block einer breiten Tabelle (188 Spalten, 500 Zeilen) brauchte 8,0 s und 13,2 s, mit nur 2 Roundtrips. Fast die ganze Zeit liegt in der Abfrage auf dem Server. Vermutung (nicht geprüft): kein gültiger Primärschlüssel, dann wird nach `ROWID` sortiert, und Oracle liest und sortiert die ganze Tabelle.
+- Die Struktur einer Tabelle brauchte 1,2–2,4 s für 3 Roundtrips. Das ist Zeit für die Dictionary-Abfragen auf dem Server und Warten auf die Explorer-Session (bis 1,7 s).
+- Verbinden selbst dauerte 1,2 s. Danach prüfte die App das Schema aus dem Cache 20,8 s lang auf der Explorer-Session gegen die Datenbank. Das C#-Modell wartete 9,5 s darauf, die Struktur des offenen Tabs dahinter. Das Log nannte für diese Prüfung nur die Gesamtdauer.
+
+Entscheidung des Nutzers: „Schema-Prüfung mitmessen und neue Preview bauen“. Gebaut:
+- Die Prüfung ist eine eigene Messung (`DbAction.SchemaCheck`). Ihre Logzeile nennt die Schritte mit Statements, Roundtrips und Zeilen, dazu die Summe; das gilt auch, wenn die Prüfung scheitert.
+- Die Schritte der Prüfung sind die des Schema-Lesens, dazu „Comparing the structure of open tabs“ und „Matching the C# model again“.
+- Die Schritt-Aufzeichnung des C#-Modells ist jetzt die gemeinsame Klasse `DbSteps` (Core) mit Test (`DbMeasureTests.Steps_count_what_happened_while_each_ran`).
+- E2E (Testinstanz, zweites Verbinden aus dem Cache): „Schema of WP86 Test shown from the cache …, checked against the database in 4303 ms – Lese Tabellen und Views 1187 ms (…, 850 ms waiting for the session), …, Lese Schlüssel und Fremdschlüssel von FERRET 2201 ms (2 statements, ~4 round trips, 61 rows), …, Comparing the structure of open tabs 104 ms (2 statements, ~3 round trips, 73 rows), Matching the C# model again 1 ms; on the database: 10 statements, ~15 round trips, 252 rows, 850 ms waiting for the session“. Das Lesen der Schlüssel braucht schon lokal 2,2 s für 4 Roundtrips; die Zeit steckt in der Dictionary-Abfrage auf dem Server. 0 Warnungen und Fehler im Log.
+
+## Abschluss (2026-12-16)
+Zweite Messung über das VPN mit der Preview: Die Schema-Prüfung brauchte 12,5 s bei 16 Roundtrips (etwa 0,8 s Leitung). Den Rest rechnete der Server: Synonyme 2,6 s, Schlüssel 3,2 s, Spalten mit Schlüsselnamen 4,0 s. Die Struktur dieser Tabelle wartete 3,5 s auf die Explorer-Session, ein Block der Tabelle brauchte wieder 7,6 s bei 2 Roundtrips.
+
+Entscheidung des Nutzers: „Lass uns das ganze abschließen.“ Ein neues Code-Review für die Messung der Schema-Prüfung brauchte es nicht: Logzeile, Messart, die Schritt-Aufzeichnung als gemeinsame Klasse, mit Test und E2E. Was die Zahlen offenlegen, steht als Punkte 5–7 im Backlog (Hintergrundarbeit auf eigener Session, langsame Dictionary-Abfragen, Grid auf Tabellen ohne gültigen Primärschlüssel).
