@@ -1,0 +1,63 @@
+using FerretSharp.Core.Data;
+
+namespace FerretSharp.Core.Tests.Data;
+
+public sealed class DbMeasureTests
+{
+    [Fact]
+    public async Task An_action_counts_its_statements_also_in_work_it_starts_and_for_the_action_it_was_begun_in()
+    {
+        using var connect = DbMeasure.Begin(DbAction.Connect);
+        DbUse inner;
+        using (var model = DbMeasure.Begin(DbAction.ModelLoad))
+        {
+            await Task.Run(() =>
+            {
+                DbMeasure.CountStatement();
+                DbMeasure.CountFetched(rows: 120, furtherRoundTrips: 2);
+            }, TestContext.Current.CancellationToken);
+            DbMeasure.CountSessionOpened();
+            Assert.Same(model, DbMeasure.Current);
+            inner = model.Use;
+        }
+
+        DbMeasure.CountStatement(); // the inner action has ended: this is the outer one's alone
+
+        Assert.Same(connect, DbMeasure.Current);
+        Assert.Equal(new DbUse(1, 3, 120, 1, TimeSpan.Zero), inner);
+        Assert.Equal(new DbUse(2, 4, 120, 1, TimeSpan.Zero), connect.Use);
+    }
+
+    [Fact]
+    public async Task Work_started_without_the_flow_and_calls_after_the_end_count_nothing()
+    {
+        var measure = DbMeasure.Begin(DbAction.Rows);
+        Task ahead;
+        using (ExecutionContext.SuppressFlow())
+        {
+            ahead = Task.Run(DbMeasure.CountSessionOpened, TestContext.Current.CancellationToken); // a session opened ahead (WP-86)
+        }
+
+        await ahead;
+        var late = Task.Run(async () =>
+        {
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+            DbMeasure.CountStatement();
+        }, TestContext.Current.CancellationToken);
+        measure.Dispose();
+        await late;
+
+        Assert.Equal(DbUse.None, measure.Use);
+        Assert.Null(DbMeasure.Current);
+    }
+
+    /// <summary>The log names only what happened: a step that opened the session sent no statement of its own.</summary>
+    [Theory]
+    [InlineData(0, 0, 0, 0, 0, "no statements")]
+    [InlineData(0, 0, 0, 1, 0, "1 session opened")]
+    [InlineData(0, 1, 0, 0, 0, "~1 round trip")]
+    [InlineData(1, 1, 1, 0, 0, "1 statement, ~1 round trip, 1 row")]
+    [InlineData(3, 4, 120, 1, 340, "3 statements, ~4 round trips, 120 rows, 1 session opened, 340 ms waiting for the session")]
+    public void The_use_names_what_happened(int statements, int roundTrips, long rows, int sessions, int waitedMs, string expected) =>
+        Assert.Equal(expected, new DbUse(statements, roundTrips, rows, sessions, TimeSpan.FromMilliseconds(waitedMs)).Describe());
+}

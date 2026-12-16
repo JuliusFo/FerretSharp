@@ -1,6 +1,7 @@
 using Bunit;
 using Bunit.TestDoubles;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
@@ -10,6 +11,7 @@ using FerretSharp.Testing;
 using FerretSharp.UI.Components.Filter;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.Components.Schema;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -75,6 +77,33 @@ public sealed class TabViewTests : ComponentTest
         pane.SetOpen(open); // what the pane's ✕ does, from inside the pane
 
         await view.WaitForAssertionAsync(() => Assert.Equal(open, view.HasComponent<Stub<DetailPaneView>>()));
+    }
+
+    /// <summary>WP-86: a tab waiting for its structure behind the C# model's read of the columns says so, and only meanwhile.</summary>
+    [Fact]
+    public async Task The_structure_wait_names_the_model_while_it_holds_the_explorer_session()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var release = new TaskCompletionSource();
+        App.OnDetails = () => release.Task;
+        App.ExplorerHeldFor = DbAction.ModelLoad;
+        var view = Render<TabView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .Add(v => v.Tab, App.Shell.OpenTable(TestApp.Kunden)!));
+
+        await view.WaitForAssertionAsync(() =>
+            Assert.Contains(SchemaViewText.Tab_LoadingStructureBehindModel, view.Find(".structure-loading").TextContent, StringComparison.Ordinal));
+        App.ExplorerHeldFor = null; // the model is done: the structure's own read runs
+        await view.WaitForAssertionAsync(() =>
+            Assert.Equal(SchemaViewText.Tab_LoadingStructure, view.Find(".structure-loading").TextContent.Trim()));
+        release.SetResult();
+
+        await view.WaitForAssertionAsync(() => Assert.True(view.HasComponent<FerretGrid>()));
     }
 
     protected override async ValueTask DisposeAsyncCore()

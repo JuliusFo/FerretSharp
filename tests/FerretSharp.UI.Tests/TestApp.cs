@@ -114,6 +114,9 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>What reading a table's structure does first; completes at once unless a test holds it.</summary>
     public Func<Task>? OnDetails { get; set; }
 
+    /// <summary>What the explorer session runs for (WP-86): the C# model holds it while it reads the columns.</summary>
+    public DbAction? ExplorerHeldFor { get; set; }
+
     /// <summary>Rows a count on a workspace session finds (FK counts, references of changed keys); none unless a test says otherwise.</summary>
     public Func<IReadOnlyList<FilterCondition>, long> CountRows { get; set; } = _ => 0;
 
@@ -437,6 +440,7 @@ internal sealed class TestApp : IAsyncDisposable
                 return ReadDiff(call.Arg<TableDetails>(), call.Arg<IReadOnlyList<FilterCondition>>(), call.Arg<long>(), call.Arg<CancellationToken>());
             });
         var connection = FakeDatabase.Connection(reader);
+        connection.HeldFor.Returns(_ => ExplorerHeldFor);
         connection.SessionTag.Returns("FerretSharp " + Guid.NewGuid().ToString("N")[..12]); // like the app: one tag per session (WP-52)
         connection.Data.Returns(data);
         connection.Editor.Returns(editor);

@@ -369,6 +369,49 @@ public sealed class WorkspaceManagerTests
         Assert.Null(_manager.TransactionOf(_manager.Active!.Id));
     }
 
+    /// <summary>WP-86: the active workspace's session opens while the schema is read, not after connecting in front of its first tab.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_session_of_the_workspace_to_be_active_opens_ahead_only_with_tabs_and_attaching_keeps_it(bool withTabs)
+    {
+        var active = Stored("A", minutesAgo: 1);
+        var older = Stored("Older", minutesAgo: 10);
+        _store.Saved[older.Id] = older with { Tabs = [Tab("AUFTRAG")] };
+        if (withTabs)
+        {
+            _store.Saved[active.Id] = active with { Tabs = [Tab("KUNDEN")] };
+        }
+
+        await _manager.OpenAheadAsync(_profile, Ct);
+        if (withTabs)
+        {
+            await Wait.UntilAsync(() => _opened.Count == 1, "the session opened ahead");
+        }
+        else
+        {
+            Assert.Empty(_opened);
+        }
+
+        await _manager.AttachAsync(_profile, Ct);
+        await _manager.GetDataAsync(active.Id, Ct);
+
+        Assert.Equal(["A"], _opened.Select(o => o.Action)); // one session, opened ahead or on first use – never for "Older"
+    }
+
+    [Fact]
+    public async Task A_session_opened_ahead_closes_when_connecting_ends_without_attaching()
+    {
+        var active = Stored("A");
+        _store.Saved[active.Id] = active with { Tabs = [Tab("KUNDEN")] };
+        await _manager.OpenAheadAsync(_profile, Ct);
+        await Wait.UntilAsync(() => _opened.Count == 1, "the session opened ahead");
+
+        await _manager.DetachAsync(); // what closing the connection does when connecting failed
+
+        await _opened[0].Connection.Received(1).DisposeAsync();
+    }
+
     [Fact]
     public async Task A_failed_session_open_is_retried_on_next_use()
     {
