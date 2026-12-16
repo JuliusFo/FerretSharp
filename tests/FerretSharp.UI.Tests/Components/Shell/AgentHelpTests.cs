@@ -56,6 +56,6 @@ public sealed class AgentHelpTests : ComponentTest
 
         await scope.Active.DisconnectAsync();
 
-        help.WaitForAssertion(() => Assert.Single(help.FindAll("button.link-btn")));
+        await help.WaitForAssertionAsync(() => Assert.Single(help.FindAll("button.link-btn")));
     }
 }

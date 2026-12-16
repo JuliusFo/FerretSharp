@@ -35,7 +35,7 @@ public sealed class AgentsPanelTests : ComponentTest
 
         await App.Settings.UpdateAsync(s => s with { AgentServer = true }, Ct);
 
-        rail.WaitForAssertion(() => Assert.Single(rail.FindAll($"button[aria-label='{label}']")));
+        await rail.WaitForAssertionAsync(() => Assert.Single(rail.FindAll($"button[aria-label='{label}']")));
     }
 
     [Fact]
@@ -47,10 +47,10 @@ public sealed class AgentsPanelTests : ComponentTest
         Assert.Contains(ShellText.Agents_NoneReleased, panel.Markup, StringComparison.Ordinal);
 
         await App.OpenAsync(profile);
-        panel.WaitForAssertion(() => Assert.Equal($"erp-test ({ConnectionViewText.ConnectionDialog_AgentsSchema})", panel.Find(".agents-released").TextContent));
+        await panel.WaitForAssertionAsync(() => Assert.Equal($"erp-test ({ConnectionViewText.ConnectionDialog_AgentsSchema})", panel.Find(".agents-released").TextContent));
 
         await App.Connections.SaveAsync(profile with { AgentAccess = AgentAccess.Off }, null, Ct);
-        panel.WaitForAssertion(() => Assert.Empty(panel.FindAll(".agents-released")));
+        await panel.WaitForAssertionAsync(() => Assert.Empty(panel.FindAll(".agents-released")));
     }
 
     protected override async ValueTask DisposeAsyncCore()

@@ -28,7 +28,7 @@ public sealed class TableDesignerTests : ComponentTest
             .AddCascadingValue(App.Lifecycle)
             .Add(c => c.Details, App.KundenDetails)
             .Add(c => c.WorkspaceId, scope.Workspaces.Active!.Id));
-        designer.WaitForElement("input[aria-label='Default']");
+        await designer.WaitForElementAsync("input[aria-label='Default']");
         return designer;
     }
 
@@ -41,17 +41,17 @@ public sealed class TableDesignerTests : ComponentTest
         var designer = await RenderAsync();
         // A default the user writes goes into the DDL as written: the sequence keeps its owner without quotes.
         await designer.Find("input[aria-label='Default']").InputAsync("APP_USER.KUNDEN_SEQ.NEXTVAL");
-        designer.WaitForAssertion(() => Assert.Contains("1 Statement", designer.Find(".designer-summary").TextContent));
+        await designer.WaitForAssertionAsync(() => Assert.Contains("1 Statement", designer.Find(".designer-summary").TextContent));
         Assert.DoesNotContain("Im Skript steht noch", Summary(designer));
         Assert.Empty(designer.FindAll(".summary-chip.warn"));
 
         await designer.Find(".designer-head .owner-switch").ClickAsync();
 
-        designer.WaitForAssertion(() => Assert.Contains("Im Skript steht noch APP_USER. vor Namen ohne Anführungszeichen", Summary(designer)));
+        await designer.WaitForAssertionAsync(() => Assert.Contains("Im Skript steht noch APP_USER. vor Namen ohne Anführungszeichen", Summary(designer)));
         Assert.Contains("1 Warnung", designer.Find(".summary-chip.warn").TextContent);
 
         await designer.Find(".designer-head .owner-switch").ClickAsync();
 
-        designer.WaitForAssertion(() => Assert.Empty(designer.FindAll(".summary-chip.warn")));
+        await designer.WaitForAssertionAsync(() => Assert.Empty(designer.FindAll(".summary-chip.warn")));
     }
 }

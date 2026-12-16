@@ -89,7 +89,7 @@ public sealed class SqlViewColumnsTests : ComponentTest
         await view.Find($"button.btn[title='{SqlEditorText.SqlView_RunScriptTitle}']").ClickAsync(new MouseEventArgs());
 
         await Wait.UntilAsync(() => tab.Results.All.Count == 2, "the script ran up to the failing query");
-        view.WaitForAssertion(() => Assert.Equal(
+        await view.WaitForAssertionAsync(() => Assert.Equal(
             $"{SqlEditorText.SqlView_BindsAsTyped} {TextFormat.Plural(1, SqlEditorText.SqlView_ScriptStoppedOne, SqlEditorText.SqlView_ScriptStoppedOther, 2)}",
             view.Find(".linq-notice").TextContent));
         Assert.Null(tab.Results.All[0].Error); // the query ran as typed
@@ -103,7 +103,7 @@ public sealed class SqlViewColumnsTests : ComponentTest
 
         var running = RunAsync(view);
         await Wait.UntilAsync(() => App.DetailsHung, "the columns are asked for");
-        view.WaitForElement(".linq-notice .link-btn");
+        await view.WaitForElementAsync(".linq-notice .link-btn");
         Assert.Contains(SqlEditorText.SqlView_ReadingColumns, view.Find(".linq-notice").TextContent, StringComparison.Ordinal);
         Assert.True(view.Find("button.btn.primary").HasAttribute("disabled")); // no second start meanwhile
         await view.Find(".linq-notice .link-btn").ClickAsync(new MouseEventArgs());

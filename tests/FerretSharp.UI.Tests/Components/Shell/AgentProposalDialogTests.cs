@@ -30,7 +30,7 @@ public sealed class AgentProposalDialogTests : ComponentTest
 
         App.Time.Advance(AgentProposalDialog.AcceptDelay);
 
-        dialog.WaitForAssertion(() => Assert.False(accept().HasAttribute("disabled")));
+        await dialog.WaitForAssertionAsync(() => Assert.False(accept().HasAttribute("disabled")));
         await accept().ClickAsync(new MouseEventArgs()); // not Click(): under Linux the handler ran after the assert (CI)
         Assert.Equal(1, accepted);
     }

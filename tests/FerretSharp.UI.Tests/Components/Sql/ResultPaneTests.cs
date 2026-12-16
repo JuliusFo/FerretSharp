@@ -47,7 +47,7 @@ public sealed class ResultPaneTests : ComponentTest
                 .Add(c => c.FirstPage, first);
             more?.Invoke(p);
         });
-        pane.WaitForAssertion(() => Assert.NotNull(pane.Instance.Grid?.Status)); // the grid has started: "loading"
+        await pane.WaitForAssertionAsync(() => Assert.NotNull(pane.Instance.Grid?.Status)); // the grid has started: "loading"
         return pane;
     }
 
@@ -59,7 +59,7 @@ public sealed class ResultPaneTests : ComponentTest
         var grid = pane.Instance.Grid!;
 
         await pane.InvokeAsync(() => grid.GetRows(0, SqlResultGrid.PageSize, []));
-        pane.WaitForAssertion(() => Assert.Contains("3", pane.Find(".tab-footer strong").TextContent));
+        await pane.WaitForAssertionAsync(() => Assert.Contains("3", pane.Find(".tab-footer strong").TextContent));
 
         pane.Render(p => p.Add(c => c.LoadingAll, false)); // the view renders again, the grid stays (same key)
         Assert.Same(grid, pane.Instance.Grid);
