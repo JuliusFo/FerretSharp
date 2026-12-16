@@ -238,7 +238,8 @@ public sealed class ClrModelManager : IDisposable
         var previous = State.Link == link && State.ModelFile == modelFile ? State.Mapping : null;
         var loadedAt = State.LoadedAt;
         using var measure = DbMeasure.Begin(DbAction.ModelLoad); // WP-86: what each step reads, and a tab says it waits for it
-        var steps = new StepRecorder(_time.GetLocalNow(), measure);
+        var startedAt = _time.GetLocalNow();
+        var steps = new DbSteps(measure);
         BuildOutput? output = null;
         var origin = modelFile is not null && State.ModelFile == modelFile ? State.Origin : null;
 
@@ -247,7 +248,7 @@ public sealed class ClrModelManager : IDisposable
         {
             steps.Start(step);
             Set(new ClrModelState(ClrModelPhase.Loading, link, link is null ? null : output ?? State.Output, previous, null, loadedAt,
-                step, _time.GetLocalNow(), steps.StartedAt, BuildChanged: buildChanged, ModelFile: modelFile, Origin: origin), cts);
+                step, _time.GetLocalNow(), startedAt, BuildChanged: buildChanged, ModelFile: modelFile, Origin: origin), cts);
         }
 
         DateTimeOffset? cachedAt = null;
@@ -352,46 +353,6 @@ public sealed class ClrModelManager : IDisposable
             var mapping = (await ClrModelMapping.BuildAsync(model, schema, cts.Token, new SyncProgress<string>(Report))).Since(previous, schemaChanged: false);
             cts.Token.ThrowIfCancellationRequested();
             Finish(ClrModelPhase.Loaded, mapping, null, _time.GetLocalNow());
-        }
-    }
-
-    /// <summary>Durations of the steps of one load: a step lasts until the next one starts.</summary>
-    private sealed class StepRecorder(DateTimeOffset startedAt, DbMeasure measure)
-    {
-        private readonly List<LoadStep> _steps = [];
-        private readonly Stopwatch _watch = new();
-        private string? _current;
-        private DbUse _usedBefore;
-
-        public DateTimeOffset StartedAt { get; } = startedAt;
-
-        public void Start(string step)
-        {
-            lock (_steps)
-            {
-                Close();
-                _current = step;
-                _usedBefore = measure.Use;
-                _watch.Restart();
-            }
-        }
-
-        public IReadOnlyList<LoadStep> Finish()
-        {
-            lock (_steps)
-            {
-                Close();
-                return _steps.ToList();
-            }
-        }
-
-        private void Close()
-        {
-            if (_current is { } step)
-            {
-                _steps.Add(new LoadStep(step, _watch.Elapsed) { Db = measure.Use - _usedBefore });
-                _current = null;
-            }
         }
     }
 

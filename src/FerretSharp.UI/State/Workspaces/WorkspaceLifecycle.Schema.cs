@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FerretSharp.Core;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
@@ -74,7 +75,8 @@ public sealed partial class WorkspaceLifecycle
     /// The workspace that ran the DDL: the links of the notice open their tables there (WP-104); null for the connection's active
     /// one at the time of the click ("Schema neu laden", the check of a cached schema).
     /// </param>
-    public async Task<SchemaRefreshResult> RefreshSchemaAsync(ConnectionScope scope, Guid? workspaceId = null)
+    /// <param name="steps">Records each step with what it did on the database (WP-86: the check of a cached schema logs them).</param>
+    public async Task<SchemaRefreshResult> RefreshSchemaAsync(ConnectionScope scope, Guid? workspaceId = null, DbSteps? steps = null)
     {
         if (scope.Active.Schema is not { } schema)
         {
@@ -82,15 +84,18 @@ public sealed partial class WorkspaceLifecycle
         }
 
         var driftBefore = ModelDrift.KeysOf(scope.Models.Mapping);
-        var refreshed = await shell.RunDbAsync(logger, scope.Active, () => schema.RefreshAsync(CancellationToken.None));
+        var progress = steps is null ? null : new SyncProgress<string>(steps.Start);
+        var refreshed = await shell.RunDbAsync(logger, scope.Active, () => schema.RefreshAsync(progress, CancellationToken.None));
         if (!refreshed.Succeeded)
         {
             return refreshed.Error is { } error ? new SchemaRefreshResult(error, [], []) : SchemaRefreshResult.None;
         }
 
         shell.RemoveVanishedTabs(scope.Id, schema);
+        steps?.Start("Comparing the structure of open tabs"); // log only, never shown
         var stale = await RebuildChangedTabsAsync(scope, schema);
 
+        steps?.Start("Matching the C# model again");
         var remapped = await shell.RunDbAsync(logger, scope.Active, () => scope.Models.RemapAsync(CancellationToken.None));
         var drifted = remapped.Value is { } mapping ? NewModelDrift(scope, mapping, driftBefore) : [];
         shell.NotifyChanged();
@@ -142,10 +147,14 @@ public sealed partial class WorkspaceLifecycle
 
         var cachedAt = schema.CachedAt;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        // WP-86: each step with its statements and round trips – the check holds the explorer session, the model and tabs wait.
+        using var measure = DbMeasure.Begin(DbAction.SchemaCheck);
+        var steps = new DbSteps(measure);
         try
         {
-            var result = await RefreshSchemaAsync(scope);
+            var result = await RefreshSchemaAsync(scope, steps: steps);
             var took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            var measured = $"{ConnectActivityLog.DescribeSteps(steps.Finish())}; on the database: {measure.Use.Describe()}";
             if (ReferenceEquals(result, SchemaRefreshResult.None))
             {
                 // Cancelled (disconnected meanwhile) or no schema any more: nothing was read, the cached state stays and the
@@ -158,15 +167,15 @@ public sealed partial class WorkspaceLifecycle
 
             if (result.Error is { } error)
             {
-                logger.LogWarning("Checking the cached schema of {Connection} failed after {Ms} ms: {Error}", scope.Profile?.Name, (long)took.TotalMilliseconds, error.Message);
+                logger.LogWarning("Checking the cached schema of {Connection} failed after {Ms} ms: {Error} – {Measured}", scope.Profile?.Name, (long)took.TotalMilliseconds, error.Message, measured);
                 schema.EndCheck(); // before the notice: the explorer renders with it and says "not read again"
                 shell.NotifyChanged();
                 shell.Notify(TextFormat.Format(ShellText.Schema_CheckFailed, error.Display, cachedAt?.LocalDateTime.ToString("g") ?? ""));
                 return;
             }
 
-            logger.LogInformation("Schema of {Connection} shown from the cache of {CachedAt}, checked against the database in {Ms} ms",
-                scope.Profile?.Name, cachedAt, (long)took.TotalMilliseconds);
+            logger.LogInformation("Schema of {Connection} shown from the cache of {CachedAt}, checked against the database in {Ms} ms – {Measured}",
+                scope.Profile?.Name, cachedAt, (long)took.TotalMilliseconds, measured);
             if (result.Warnings.Count > 0)
             {
                 shell.Notify(ShellText.Schema_Checked, result.Warnings, result.Links);

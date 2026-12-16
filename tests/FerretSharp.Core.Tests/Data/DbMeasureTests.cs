@@ -88,6 +88,27 @@ public sealed class DbMeasureTests
         Assert.Null(afterNew);
     }
 
+    /// <summary>Each step counts what the measure counted while it ran; finishing ends the last one (WP-86: the schema check's steps).</summary>
+    [Fact]
+    public void Steps_count_what_happened_while_each_ran()
+    {
+        using var measure = DbMeasure.Begin(DbAction.SchemaCheck);
+        var steps = new DbSteps(measure);
+
+        steps.Start("Reading tables");
+        DbMeasure.CountStatement();
+        DbMeasure.CountFetched(rows: 412, furtherRoundTrips: 2);
+        steps.Start("Comparing tabs");
+        steps.Start("Reading keys");
+        DbMeasure.CountStatement();
+        var finished = steps.Finish();
+
+        Assert.Equal(
+            [("Reading tables", new DbUse(1, 3, 412, 0, TimeSpan.Zero)), ("Comparing tabs", DbUse.None), ("Reading keys", new DbUse(1, 1, 0, 0, TimeSpan.Zero))],
+            finished.Select(s => (s.Name, s.Db)));
+        Assert.Equal(finished, steps.Finish()); // nothing running any more: no further step
+    }
+
     /// <summary>The log names only what happened: a step that opened the session sent no statement of its own.</summary>
     [Theory]
     [InlineData(0, 0, 0, 0, 0, "no statements")]

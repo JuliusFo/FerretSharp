@@ -12,6 +12,9 @@ public enum DbAction
     /// <summary>Loading the C# model: it reads the columns of every schema of the model over the explorer session.</summary>
     ModelLoad,
 
+    /// <summary>Checking a schema shown from the cache against the database after connecting (WP-47), over the explorer session.</summary>
+    SchemaCheck,
+
     /// <summary>The structure of a table a tab opens (columns, keys, a view's text).</summary>
     TableStructure,
 
