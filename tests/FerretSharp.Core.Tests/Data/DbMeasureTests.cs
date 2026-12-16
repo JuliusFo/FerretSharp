@@ -56,7 +56,7 @@ public sealed class DbMeasureTests
     [InlineData(0, 0, 0, 0, 0, "no statements")]
     [InlineData(0, 0, 0, 1, 0, "1 session opened")]
     [InlineData(0, 1, 0, 0, 0, "~1 round trip")]
-    [InlineData(1, 1, 1, 0, 0, "1 statement, ~1 round trip, 1 row")]
+    [InlineData(1, 1, 1, 0, 9, "1 statement, ~1 round trip, 1 row")]
     [InlineData(3, 4, 120, 1, 340, "3 statements, ~4 round trips, 120 rows, 1 session opened, 340 ms waiting for the session")]
     public void The_use_names_what_happened(int statements, int roundTrips, long rows, int sessions, int waitedMs, string expected) =>
         Assert.Equal(expected, new DbUse(statements, roundTrips, rows, sessions, TimeSpan.FromMilliseconds(waitedMs)).Describe());

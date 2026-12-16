@@ -39,6 +39,13 @@ Aus der Backlog-Priorisierung 2026-11-12: Backlog „Reaktionszeit über das VPN
   - `TabViewTests.The_structure_wait_names_the_model_…`.
   - Integration `RoundTripTests`: Schätzung gegen `V$SESSTAT`, Grid-Block, Struktur einer breiten Tabelle, View-Text kurz und über 4000 Byte.
 
+## E2E (Testinstanz gegen den eigenen Container, echte Klicks)
+- Erstes Verbinden: „connect took 4080 ms – … Lese Schlüssel und Fremdschlüssel von FERRET 2437 ms (2 statements, ~4 round trips, 61 rows) …; on the database: 8 statements, ~12 round trips, 178 rows, 1 session opened“. Die Zeile zeigt, wo eine langsame Abfrage statt vieler Roundtrips liegt.
+- VERTRAG geöffnet: „Structure of FERRET.VERTRAG: … 2 statements, ~3 round trips“. Jeder Block „Rows 0+/500+/1000+ … 1 statement, ~2 round trips, 500 rows“ (vorher 35 je Block). Der erste Block nannte „1 session opened“.
+- Nach einem Neustart mit dem Tab im Workspace: Verbinden aus dem Cache in 320 ms. Der erste Block öffnet keine Session mehr, sie war schon während des Verbindens offen.
+- Danach im Log weder Fehler noch Warnungen. „1 ms waiting for the session“ war Rauschen: Wartezeiten unter 10 ms nennt das Log seitdem nicht mehr.
+- Nicht in der Testinstanz geprüft: „Lade Struktur … das C#-Modell …“. Lokal liest das Modell die Spalten in Millisekunden. Den Text prüft `TabViewTests`.
+
 ## Nicht gebaut, mit Grund
 - **Details beim Auswählen im Explorer vorladen:** Ein einfacher Klick öffnet die Tabelle schon (`Explorer.razor`). Es gibt keinen Moment der Auswahl, in dem man vorladen könnte. Überfahren mit der Maus wäre einer, lädt aber auch Tabellen, die man nicht öffnet. Erst mit Zahlen aus dem Alltag entscheiden.
 - **Latenz-Proxy in den Tests:** Die Tests zählen Roundtrips über `V$SESSTAT`, statt sie über einen langsamen Proxy zu messen. Das ist genauer und braucht keine Uhr.

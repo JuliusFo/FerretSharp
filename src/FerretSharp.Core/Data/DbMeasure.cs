@@ -32,6 +32,9 @@ public readonly record struct DbUse(int Statements, int RoundTrips, long Rows, i
 {
     public static readonly DbUse None = default;
 
+    /// <summary>A shorter wait for the session is a busy moment, not worth a word in the log (seen in E2E: "1 ms waiting").</summary>
+    private static readonly TimeSpan NoticeableWait = TimeSpan.FromMilliseconds(10);
+
     public bool IsEmpty => this == None;
 
     /// <summary>What happened between two readings of the same measure (one step of connecting).</summary>
@@ -73,7 +76,7 @@ public readonly record struct DbUse(int Statements, int RoundTrips, long Rows, i
             parts.Add(Count(SessionsOpened, "session") + " opened");
         }
 
-        if (WaitedForSession >= TimeSpan.FromMilliseconds(1))
+        if (WaitedForSession >= NoticeableWait)
         {
             parts.Add(((long)WaitedForSession.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + " ms waiting for the session");
         }
