@@ -50,11 +50,6 @@ public readonly record struct DbUse(int Statements, int RoundTrips, long Rows, i
     /// <summary>"3 statements, ~4 round trips, 120 rows, 1 session opened, 340 ms waiting for the session" – for the log, never translated.</summary>
     public string Describe()
     {
-        if (IsEmpty)
-        {
-            return "no statements";
-        }
-
         var parts = new List<string>();
         if (Statements > 0)
         {
@@ -81,7 +76,7 @@ public readonly record struct DbUse(int Statements, int RoundTrips, long Rows, i
             parts.Add(((long)WaitedForSession.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + " ms waiting for the session");
         }
 
-        return string.Join(", ", parts);
+        return parts.Count == 0 ? "no statements" : string.Join(", ", parts);
     }
 
     private static string Count(long count, string noun) =>
@@ -114,8 +109,11 @@ public sealed class DbMeasure : IDisposable
         _parent = parent;
     }
 
-    /// <summary>The measure of the flow of execution, if an action is measured.</summary>
-    public static DbMeasure? Current => CurrentMeasure.Value;
+    /// <summary>
+    /// The running measure of the flow of execution, if an action is measured. Work that outlives its action carries the
+    /// ended measure in its flow: that one is skipped (Review WP-86, 1).
+    /// </summary>
+    public static DbMeasure? Current => Running(CurrentMeasure.Value);
 
     public DbAction Action { get; }
 
@@ -132,7 +130,7 @@ public sealed class DbMeasure : IDisposable
     /// <summary>Starts measuring <paramref name="action"/> for the calling flow of execution; dispose to end it.</summary>
     public static DbMeasure Begin(DbAction action)
     {
-        var measure = new DbMeasure(action, CurrentMeasure.Value);
+        var measure = new DbMeasure(action, Running(CurrentMeasure.Value));
         CurrentMeasure.Value = measure;
         return measure;
     }
@@ -168,11 +166,21 @@ public sealed class DbMeasure : IDisposable
 
         if (ReferenceEquals(CurrentMeasure.Value, this))
         {
-            CurrentMeasure.Value = _parent;
+            CurrentMeasure.Value = Running(_parent);
         }
     }
 
     private bool Ended => Interlocked.Read(ref _endedTicks) >= 0;
+
+    private static DbMeasure? Running(DbMeasure? measure)
+    {
+        while (measure is { Ended: true })
+        {
+            measure = measure._parent;
+        }
+
+        return measure;
+    }
 
     private static void ForEach(Action<DbMeasure> count)
     {

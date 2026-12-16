@@ -51,9 +51,47 @@ public sealed class DbMeasureTests
         Assert.Null(DbMeasure.Current);
     }
 
+    /// <summary>
+    /// Work an action started and that outlives it (the model load runs on) carries the ended measure in its flow: it is
+    /// no longer the current one – the session would name a wait for it – and a measure begun there does not hang on it
+    /// (Review WP-86, 1).
+    /// </summary>
+    [Fact]
+    public async Task An_ended_measure_is_not_current_in_work_that_outlives_it()
+    {
+        var started = new TaskCompletionSource();
+        var ended = new TaskCompletionSource();
+        Task<(DbMeasure? Current, DbMeasure? InNew, DbMeasure? AfterNew)> outliving;
+        using (DbMeasure.Begin(DbAction.ModelLoad))
+        {
+            outliving = Task.Run(async () =>
+            {
+                started.SetResult();
+                await ended.Task;
+                var current = DbMeasure.Current;
+                DbMeasure? inNew;
+                using (DbMeasure.Begin(DbAction.Rows))
+                {
+                    inNew = DbMeasure.Current;
+                }
+
+                return (current, inNew, DbMeasure.Current);
+            }, TestContext.Current.CancellationToken);
+            await started.Task;
+        }
+
+        ended.SetResult();
+        var (current, inNew, afterNew) = await outliving;
+
+        Assert.Null(current);
+        Assert.Equal(DbAction.Rows, inNew?.Action);
+        Assert.Null(afterNew);
+    }
+
     /// <summary>The log names only what happened: a step that opened the session sent no statement of its own.</summary>
     [Theory]
     [InlineData(0, 0, 0, 0, 0, "no statements")]
+    [InlineData(0, 0, 0, 0, 9, "no statements")] // a wait too short to name leaves nothing to say (Review WP-86, 3)
     [InlineData(0, 0, 0, 1, 0, "1 session opened")]
     [InlineData(0, 1, 0, 0, 0, "~1 round trip")]
     [InlineData(1, 1, 1, 0, 9, "1 statement, ~1 round trip, 1 row")]
