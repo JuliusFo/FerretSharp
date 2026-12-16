@@ -478,14 +478,22 @@ else if (_dockShown == DockPanel.Inspector)
         var table = Tab.Table;
         var watching = WatchStructureWaitAsync(); // WP-86: says so while the C# model holds the explorer session
         DbMeasure? measure = null;
-        var result = await Shell.RunDbAsync(Logger, Active, async () =>
+        DbResult<TableDetails> result;
+        try
         {
-            using var reading = measure = DbMeasure.Begin(DbAction.TableStructure);
-            return await schema.GetDetailsAsync(table, CancellationToken.None);
-        });
-        _structureRead.Cancel();
-        await watching;
-        _behindModel = false;
+            result = await Shell.RunDbAsync(Logger, Active, async () =>
+            {
+                using var reading = measure = DbMeasure.Begin(DbAction.TableStructure);
+                return await schema.GetDetailsAsync(table, CancellationToken.None);
+            });
+        }
+        finally
+        {
+            _structureRead.Cancel(); // also when the read throws: the watch would look until the tab closes (Review WP-86, 4)
+            await watching;
+            _behindModel = false;
+        }
+
         if (measure is { } measured && (!measured.Use.IsEmpty || measured.Elapsed >= StructureWaitNoticeable))
         {
             Logger.LogDebug("Structure of {Table}: {Elapsed} ms, {Use}", table.Ref, (long)measured.Elapsed.TotalMilliseconds, measured.Use.Describe());
