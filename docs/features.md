@@ -93,6 +93,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   views, columns, keys, indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or
   went, or the C# model report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do
   either they keep counting, also across restarts. Off in *Settings › Connection*.
+- **Fewer waits over a slow line**: a block of rows takes two round trips to the database however wide the table, opening
+  a table two statements, and connecting opens the session of the active workspace while the schema is read. A tab that
+  waits for its structure behind the C# model says so. The log names for connecting (per step), loading the C# model,
+  opening a table and every block of rows how many statements, round trips (estimated) and rows it took and how long it
+  waited for a busy session – to tell a slow VPN from a slow query.
 - Drag the explorer wider or narrower (for every connection), the dock on the right too (one width for all its panels),
   and the SQL and LINQ editors taller or lower (each tab its own height) – kept after a restart; a double click on the
   edge goes back to the default.

@@ -1,0 +1,49 @@
+# WP-86 Reaktionszeit über das VPN: messen, dann weniger Roundtrips
+
+Aus der Backlog-Priorisierung 2026-11-12: Backlog „Reaktionszeit über das VPN“, Messen und die Punkte 2 und 3, „Hänger beim Verbinden“ a. Begründung der Messung: ADR 0069 (Vorschlag). Branch `wp/86-vpn-roundtrips`.
+
+## Entscheidungen des Nutzers
+- 2026-12-16, zum Start (`/ship-wp wp-86`, „Ja, so umsetzen“) gab der Nutzer den Plan frei:
+  - **Messen:** je Aktion (Verbinden, Tabelle öffnen/Struktur, Block laden, C#-Modell lesen) Statements, geschätzte Roundtrips, Zeilen und Wartezeit auf die Session, eine Logzeile je Aktion, keine Werte. Integrationstests zählen echte Roundtrips über `V$SESSTAT`.
+  - **Verbessern:** Keys und IOT in einem Statement; die Session des aktiven Workspaces parallel zum Schema öffnen; „Lade Struktur …“ mit Grund, wenn das C#-Modell die Explorer-Session hält.
+  - **Nicht in diesem Paket:** eine eigene Session für das C#-Modell, Schalter für den Ladeumfang, Keyset-Paging.
+
+## Gemessen (Oracle 23 Free im Container, ODP.NET managed 23.26, `V$MYSTAT`)
+- Standard-`FetchSize` 256 KB. Zeilen je Fetch = `FetchSize / RowSize`, und `RowSize` ist die größtmögliche Zeile. Eine LONG-Spalte (`DATA_DEFAULT` in `ALL_TAB_COLS`) zählt mit 32 767 Byte: Die Spalten einer Tabelle kamen sieben je Roundtrip, die 73 Spalten von VERTRAG brauchten 11 Roundtrips.
+- Mit einer LONG-Spalte in der Zeile bringt das Execute keine Zeilen mit. Die Spalten einer View mit einer einzigen Spalte kosten deshalb zwei Roundtrips, ihre Keys einen.
+- **Grid-Block:** 500 Zeilen einer Tabelle mit 73 Spalten (`RowSize` 18 817) kosteten 35 Roundtrips, über das VPN rund 3 s. Mit der Fetch-Größe nach dem Execute auf den Block gesetzt sind es zwei.
+- Eine große `FetchSize` reserviert nichts vorab (8–75 KB mehr gemessen).
+- `OracleCommand.RowsToFetchPerRoundTrip` holt einen Block in einem einzigen Roundtrip, ändert aber danach still das Abrufen der ganzen Verbindung. Deshalb nicht verwendet (ADR 0069).
+
+## Gebaut
+- Core:
+  - `DbMeasure`/`DbUse`/`DbAction` (`Core/Data`): Messklammer über `AsyncLocal`. Zähler für Statements, geschätzte Roundtrips, Zeilen, geöffnete Sessions und die Wartezeit am Gate. Verschachtelt zählt jede Ebene. Was nach dem Ende ankommt, zählt nicht.
+  - `RoundTripEstimate`, `CountingReader` (`Core/Oracle`): Der Reader jeder Abfrage zählt Zeilen und schätzt beim Schließen die Fetches. `OracleReading.Oracle(reader)` ersetzt die Casts auf `OracleDataReader`.
+  - `OracleSession`:
+    - zählt Statements (`RunAsync`), Commit und Rollback, das Öffnen der Session und die Wartezeit am Gate.
+    - `HeldFor` sagt, für welche Aktion die Session gerade läuft.
+  - `OracleSchemaReader.GetDetailsAsync`:
+    - Keys, IOT-Typ und View-Text in einem Statement (`KeysAndKindSql`, UNION ALL). Eine View bis 4000 Byte nimmt `TEXT_VC` mit, nur eine längere liest den LONG-Text.
+    - Die Spalten einer Tabelle holt nach dem Execute ein Fetch (`FetchRows`, bis 1000 Zeilen). Struktur einer Tabelle mit 80 Spalten: 2 Statements und 3 Roundtrips statt 4 Statements und über zehn Roundtrips allein für die Spalten.
+  - `OracleDataAccess.ReadPageAsync`/`ReadSqlAsync`: Der Block (bzw. die Seite samt übersprungener Zeilen) kommt nach dem Execute in einem Fetch (`OracleReading.FetchRows`, gedeckelt auf 16 MB).
+  - `ActiveConnection`: Messklammer „Connect“; jeder Schritt bekommt `LoadStep.Db`. Nach dem Öffnen der Explorer-Session öffnet `WorkspaceManager.OpenAheadAsync` die Session des Workspaces, der aktiv wird, während das Schema gelesen wird. Das geschieht nur, wenn er Tabs hat. `AttachAsync` übernimmt sie, `DetachAsync` schließt sie, wenn das Verbinden ohne Attach endet.
+  - `ClrModelManager`: Messklammer „ModelLoad“ beim Laden und Neu-Zuordnen, je Schritt `LoadStep.Db`.
+- UI:
+  - `ConnectActivityLog`: „connect took … ms – Schritt 812 ms (1 session opened), … ; on the database: …“.
+  - `ClrActivityLog`: „C# model load took … ms – Schritte“.
+  - `TabView`: „Lade Struktur … das C#-Modell liest zuerst die Spalten des Schemas“, solange die Explorer-Session für das Modell läuft (alle 300 ms gefragt). Dazu eine Debug-Zeile „Structure of …“.
+  - `FerretGrid`: Die Debug-Zeile „Rows … of …“ nennt dahinter die Nutzung.
+- Tests:
+  - `DbMeasureTests`, `RoundTripEstimateTests` (nur gemessene Fälle, in denen die Schätzung genau ist).
+  - `WorkspaceManagerTests` (Session vorab geöffnet, nur mit Tabs, von `AttachAsync` übernommen, von `DetachAsync` geschlossen).
+  - `TabViewTests.The_structure_wait_names_the_model_…`.
+  - Integration `RoundTripTests`: Schätzung gegen `V$SESSTAT`, Grid-Block, Struktur einer breiten Tabelle, View-Text kurz und über 4000 Byte.
+
+## Nicht gebaut, mit Grund
+- **Details beim Auswählen im Explorer vorladen:** Ein einfacher Klick öffnet die Tabelle schon (`Explorer.razor`). Es gibt keinen Moment der Auswahl, in dem man vorladen könnte. Überfahren mit der Maus wäre einer, lädt aber auch Tabellen, die man nicht öffnet. Erst mit Zahlen aus dem Alltag entscheiden.
+- **Latenz-Proxy in den Tests:** Die Tests zählen Roundtrips über `V$SESSTAT`, statt sie über einen langsamen Proxy zu messen. Das ist genauer und braucht keine Uhr.
+- **Eigene Session für das C#-Modell, Schalter für den Ladeumfang:** wie entschieden, erst mit den Zahlen aus dem Log des Nutzers.
+
+## Offen
+- Die Zahlen über das echte VPN fehlen. Die Logzeilen liefern sie beim nächsten Verbinden: „connect took …“, „C# model load took …“, „Structure of …“, „Rows … of …“.
+- Vorschlag (nicht bestätigt): Die Spalten einer Tabelle ohne die LONG-Spalte `DATA_DEFAULT` lesen (z. B. `DATA_DEFAULT_VC` ab 12.2) und so den zweiten Roundtrip sparen. Das braucht einen Blick auf die Länge und die Spalten, die heute `DATA_DEFAULT` weitergeben.
