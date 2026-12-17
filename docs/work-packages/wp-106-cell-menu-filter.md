@@ -22,5 +22,14 @@ Branch `wp/106-cell-menu-filter`. Aus der UX-Ideensammlung vom 2026-12-06. Vorhe
 - Shift+Enter in der Tastaturnavigation des Menüs nur per CDP-Taste geprüft (keine echte Tastatur); Klicks und Shift+Klicks mit echter Maus.
 - Nicht geprüft: Beschriftung eines Enum-Werts mit Namen (die Beispiel-DB lief ohne C#-Modell); die Beschriftung ist der Text, den das Grid zeigt.
 
-## Offen (Frage an den Nutzer)
-- Markierte Werte mit NULL darunter: heute IN-Liste ohne NULL plus Hinweis. Alternative: IN-Liste und „ist NULL“ gemeinsam in einer ODER-Gruppe – nimmt dann genau die markierten Zeilen.
+## Nachtrag: Code-Review (2026-12-17)
+Entscheidung des Nutzers: „Alle, mit deinen Empfehlungen“ – ≠ und „ist nicht NULL“ ignorieren Shift; NULL unter markierten Werten als „ist NULL“ mit in eine ODER-Gruppe (statt Hinweis).
+1. (M) Shift+„≠ A“, dann Shift+„≠ B“ ergab `(≠ A) ODER (≠ B)` – jede Zeile. Behoben: ≠ und „ist nicht NULL“ hängen immer per UND an, Shift zieht sie nie in eine Gruppe (`CellFilters.Narrows`); Tooltip ohne Shift-Hinweis.
+2. (K) „In den markierten Werten“ las bei BINARY_DOUBLE, INTERVAL … erst über das VPN, dann kam „nicht vergleichbar“. Behoben: an der Spalte gesperrt (`CellFilters.ColumnRefusal`); TIMESTAMP(8/9) bleibt offen, ein Schlüssel liest seine Nanosekunden.
+3. (K) Wechsel zur SQL-Bedingung während des Nachlesens: Die Zeile landete in der verborgenen Leiste. Behoben: `CellFilters.Accepts` nach dem Lesen, sonst Hinweis (Tab) bzw. nichts (Detailbereich).
+4. (K) Shift hängte an eine abgeschaltete ODER-Gruppe und zog eine von Hand herausgenommene Zeile zurück. Behoben: nur eingeschaltete Gruppen; „unverändert“ prüft auch die Gruppe.
+5. (K) Hinweis „Filterliste“ auch bei nur einem Wert neben NULL: mit 2. der Entscheidung entfallen – NULL kommt als „ist NULL“ mit, Hinweis und Text `CellFilter_NullLeftOut` gestrichen.
+6. (K) „=“/„≠“ fest im Markup: jetzt `OperatorLabels.Label`, wie die Filterleiste.
+7. (K) Regel `ui-grid.md`, `architecture.md` (Aufbau des Zellmenüs) und `features.md` nachgezogen.
+- Verworfen: Statusleiste nennt den Oracle-Namen der Spalte statt „n × 1 Zellen“ – wie das Kopieren der Werte einer Spalte; der Name sagt, wonach gefiltert wird.
+- Vorher schon da (Backlog): Ein neuer Filter während des Nachlesens markierter Zeilen liest unter dem neuen Filter weiter (Kopieren ebenso); meist greift die Ankerprüfung.

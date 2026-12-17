@@ -129,10 +129,12 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   takes an offset (`2026-03-15 23:30 +05:00`, `Z`) and finds that instant, whatever offset the rows were stored with.
 - **Filter from a cell**: right-click a cell for *= value* or *≠ value* (*is NULL* or *is not NULL* on an empty one) –
   the value as the grid shows it, an enum by its name; *≠* keeps the rows with NULL. Marked cells of one column add
-  *In the marked values*: an `IN` list of their values, each once, rows not loaded read first. The row goes into the
-  filter bar and applies at once; with Shift+click it joins the filter the menu added last in an OR group, so
-  *= Open*, then Shift *= Blocked* shows both. In the detail pane it goes into the pane's own filter bar. Not for a
-  value not saved yet, and not for LOBs.
+  *In the marked values*: an `IN` list of their values, each once, rows not loaded read first – with NULL among them
+  in an OR group with *is NULL*. The row goes into the filter bar and applies at once; with Shift+click it joins the
+  filter the menu added last in an OR group, so *= Open*, then Shift *= Blocked* shows both. *≠* always combines with
+  AND, so each click hides one more value. In the detail pane it goes into the pane's own filter bar. Not for a value
+  not saved yet, for LOBs, for a type without an exact value (floats, INTERVAL, with time zone), or for a value with
+  blanks at either end.
 - **SQL condition**: filter a table tab by a condition you write, as in the WHERE field of SQL Developer –
   `ID IN (SELECT …)` on other tables, nested as deep as you like – with completion of the columns and tables, the
   conditions last applied to the table, and the filter bar's filter as a start. The tab stays a table tab: edit, jump
