@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [Unreleased]
 
 ### Added
+- The quick open box finds columns: type a dot – `.city` finds the columns with "city" in every table and view, `customer.city` only those of the tables "customer" finds, also by C# entity and property name. A hit shows `TABLE.COLUMN`, the C# name and the type; Enter opens the table's data and scrolls to the column, also in a tab that is open already. The columns of a schema are read once, on the first dot – meanwhile the box says *Loading columns …* – and shared with the C# model's comparison; reloading the model or a new build reads them again, so a column added outside FerretSharp reaches both. A table or view whose quoted name has a dot (`"A.B"`) is still found when you type it. (WP-88)
 - The log says what connecting, checking a schema shown from the cache against the database, loading the C# model, opening a table and every block of rows cost on the database: statements, round trips (estimated – the driver counts none), rows, sessions opened and the time spent waiting for a session that was busy. Connecting and the check list it per step. Over a slow VPN this tells a line that is slow from an action that asks too often. No values, only numbers and table names. (WP-86)
 - A table tab that waits for its structure while the C# model reads the columns of the schema says so: *Loading structure … the C# model is reading the columns of the schema first*. (WP-86)
 

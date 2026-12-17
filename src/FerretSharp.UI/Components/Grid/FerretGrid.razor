@@ -112,6 +112,7 @@
         if (!firstRender)
         {
             FollowWatch();
+            await JumpAskedAsync();
             return;
         }
 
@@ -151,7 +152,26 @@
         OnWorkspacesChanged();
         OnPresentationChanged();
         OnHeaderChanged();
+        await JumpAskedAsync();
         await DisplayNamesOf.PlanAsync();
+    }
+
+    /// <summary>
+    /// The quick open box asked for a column (<see cref="TableTab.JumpToColumn"/>, WP-88): once the grid is created, scroll to
+    /// it like the column jump (Ctrl+F) and clear the request – also when the tab was open already.
+    /// </summary>
+    private async Task JumpAskedAsync()
+    {
+        if (Tab.JumpToColumn is not { } name || !Bridge.IsCreated)
+        {
+            return;
+        }
+
+        Tab.JumpToColumn = null;
+        if (Details.Columns.ToList().FindIndex(c => c.Name == name) is >= 0 and var index)
+        {
+            await JumpToColumnAsync(index);
+        }
     }
 
     /// <summary>How columns and values are shown: plain, or with the C# model (WP-12).</summary>

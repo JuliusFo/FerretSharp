@@ -84,7 +84,7 @@
     }
     else if (_details is null)
     {
-        <div class="structure-loading padded"><span class="spinner"></span> @(_behindModel ? SchemaViewText.Tab_LoadingStructureBehindModel : SchemaViewText.Tab_LoadingStructure)</div>
+        <div class="structure-loading padded"><span class="spinner"></span> @(_behind switch { DbAction.ModelLoad => SchemaViewText.Tab_LoadingStructureBehindModel, DbAction.ColumnSearch => SchemaViewText.Tab_LoadingStructureBehindColumnSearch, _ => SchemaViewText.Tab_LoadingStructure })</div>
     }
     else
     {
@@ -491,7 +491,7 @@ else if (_dockShown == DockPanel.Inspector)
         {
             _structureRead.Cancel(); // also when the read throws: the watch would look until the tab closes (Review WP-86, 4)
             await watching;
-            _behindModel = false;
+            _behind = null;
         }
 
         if (measure is { } measured && (!measured.Use.IsEmpty || measured.Elapsed >= StructureWaitNoticeable))
@@ -988,11 +988,14 @@ else if (_dockShown == DockPanel.Inspector)
 
     private readonly CancellationTokenSource _structureRead = new();
 
-    /// <summary>The structure waits because the C# model reads the columns over the explorer session (WP-86).</summary>
-    private bool _behindModel;
+    /// <summary>
+    /// The structure waits because the C# model (WP-86) or the column search of the quick open box (WP-88) reads the columns
+    /// of the schema over the explorer session; null otherwise.
+    /// </summary>
+    private DbAction? _behind;
 
     /// <summary>
-    /// While the structure loads: whether the explorer session is held by the C# model reading the columns of the schema –
+    /// While the structure loads: whether the explorer session is held by a read of the columns of the schema (C# model, column search) –
     /// a call queued behind it says nothing about it, so the tab looks (WP-86; before, it only said "Loading structure …").
     /// </summary>
     private async Task WatchStructureWaitAsync()
@@ -1002,10 +1005,10 @@ else if (_dockShown == DockPanel.Inspector)
         {
             while (await timer.WaitForNextTickAsync(_structureRead.Token))
             {
-                var behind = Active.ExplorerHeldFor == DbAction.ModelLoad;
-                if (behind != _behindModel)
+                var behind = Active.ExplorerHeldFor is DbAction.ModelLoad or DbAction.ColumnSearch ? Active.ExplorerHeldFor : null;
+                if (behind != _behind)
                 {
-                    _behindModel = behind;
+                    _behind = behind;
                     StateHasChanged();
                 }
             }

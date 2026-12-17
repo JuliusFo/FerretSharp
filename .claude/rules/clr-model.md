@@ -21,6 +21,7 @@ Schicht und Begründung: ADR 0009/0010/0011/0016; Invariante „C#-Modell als ei
 
 ## Abgleich und Code
 - Was nach dem Verbinden auf den Listen des Schemas aufbaut (Modell zuordnen), wartet auf `SchemaCache.WhenCheckedAsync`: Ein Schema aus dem Cache (WP-47) hat bis zum Abgleich die alten Listen, und das Neuzuordnen des Abgleichs (`RemapAsync`) tut nichts, solange ein Laden läuft – eine neue Tabelle blieb ohne Entity (Review WP-47).
+- `SchemaCache.GetColumnsAsync` hält die Spalten eines Schemas bis zum nächsten Lesen des Schemas (WP-88, geteilt mit der Schnellsuche): Ein Laden, das frische Spalten braucht („Neu laden“, neuer Build, neue Modelldatei), ruft vorher `ForgetColumns` – sonst bleibt eine außerhalb der App angelegte Spalte „Property ohne Spalte“ (Review WP-88).
 - Die Modell-Beziehungen im `SchemaCache` (`FkSource.ClrModel`) setzt nur `ClrModelManager.Set`, unter `_lock` hinter der Besitzprüfung des Ladens, zusammen mit dem Zustand: Sie sind immer die des Mappings, das der Zustand zeigt (ohne Mapping keine). Direkt aufgerufen nahm ein überholtes Laden die eines neueren weg, und ein gescheitertes Laden eines anderen Modells ließ die alten stehen (fix-clr-model-stale-load, Review).
 - C#-Modell gegen die DB (WP-27) nur mit **konfigurierten** Facetten vergleichen: Die Provider-Vorgaben (`NVARCHAR2(2000)`, `NUMBER(10)` für `int`) beschreiben nicht die Absicht des Projekts und erzeugen Massen an Abweichungen. Für NULL `ColumnNullable` (EFs Spaltensicht) statt `Nullable` der Property (TPH, Owned).
 

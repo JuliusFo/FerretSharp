@@ -18,6 +18,12 @@ public enum DbAction
     /// <summary>The structure of a table a tab opens (columns, keys, a view's text).</summary>
     TableStructure,
 
+    /// <summary>
+    /// The column search of the quick open box (WP-88): it reads the columns of every schema with listed objects over the
+    /// explorer session, once until the schema is read again.
+    /// </summary>
+    ColumnSearch,
+
     /// <summary>A block of a grid's rows.</summary>
     Rows,
 }

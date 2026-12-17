@@ -112,6 +112,13 @@ public sealed class PresentationService : IDisposable
     /// <summary>The entity's name if C# names are shown at all (explorer, tab tooltip).</summary>
     public string? ShownEntityNameOf(TableRef table) => _names == ClrNameDisplay.Off ? null : EntityNameOf(table);
 
+    /// <summary>
+    /// The property name of a column if C# names are shown at all (column search of the quick open box, WP-88); an audit
+    /// table's columns by its base entity, as in its tab (WP-63).
+    /// </summary>
+    public string? ShownPropertyNameOf(TableRef table, string column) =>
+        _names == ClrNameDisplay.Off ? null : _mapping?.PropertyOf(ModelTableOf(table), column)?.Name;
+
     /// <summary>Whether the presentation of <paramref name="table"/> changed after <paramref name="version"/>.</summary>
     /// <remarks>An audit table changes with its base table: its columns are named by the base entity (WP-63).</remarks>
     public bool ChangedSince(int version, TableRef table)

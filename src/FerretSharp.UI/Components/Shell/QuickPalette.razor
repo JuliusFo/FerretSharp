@@ -2,8 +2,11 @@
    the shown connection, also by C# entity name; with ">" in front the command palette – the global actions with their
    keys, greyed out with the reason where they would do nothing now (the shell's own rule, ShellActions). Arrow keys,
    Enter and Escape like the connection switcher. WP-77: the SQL scripts of the connection's folders by name – opened in a
-   new SQL tab, nothing runs. *@
+   new SQL tab, nothing runs. WP-88: with a dot the columns ("kunde.ort", ColumnQuickSearch), read once per schema on the
+   first dot; Enter opens the table and the grid scrolls to the column. *@
+@using System.Diagnostics
 @using FerretSharp.Core.Connections
+@using FerretSharp.Core.Data
 @using FerretSharp.Core.Query
 @using FerretSharp.Core.Schema
 @using FerretSharp.Core.Scripts
@@ -14,6 +17,7 @@
 @inject FavoriteService Favorites
 @inject RecentObjects Recent
 @inject IJSRuntime JS
+@inject ILogger<QuickPalette> Logger
 
 @if (Shell.Palette is not null)
 {
@@ -37,6 +41,16 @@
             @foreach (var group in _groups)
             {
                 <div class="group-head-btn static">@group.Title</div>
+                @if (group.Note is { } note)
+                {
+                    <div class="palette-note">
+                        @if (group.Loading)
+                        {
+                            <span class="spinner"></span>
+                        }
+                        @note
+                    </div>
+                }
                 foreach (var row in group.Rows)
                 {
                     @Row(row, index++)
@@ -55,13 +69,19 @@
 }
 
 @code {
-    /// <summary>A row: an object to open, an open tab to show (<paramref name="Tab"/>, with its table or unit) or an action to run.</summary>
+    /// <summary>
+    /// A row: an object to open, an open tab to show (<paramref name="Tab"/>, with its table or unit), an action to run or a
+    /// column to jump to (<paramref name="Column"/>, WP-88).
+    /// </summary>
     private sealed record PaletteRow(
         TableSummary? Table = null, PlSqlObjectSummary? Unit = null, PaletteCommand? Command = null, WorkspaceTab? Tab = null, ScriptEntry? Script = null,
-        PaletteWindowCommand? WindowCommand = null);
+        PaletteWindowCommand? WindowCommand = null, ColumnHit? Column = null);
 
     /// <param name="FavoritesMore">The favorites of the empty box: the rest is in the explorer, there is no search to narrow.</param>
-    private sealed record PaletteGroup(string Title, IReadOnlyList<PaletteRow> Rows, int More = 0, bool FavoritesMore = false);
+    /// <param name="Note">A line under the title instead of rows or before them (the columns load, could not be read …).</param>
+    /// <param name="Loading">The note says something is being read: a spinner goes in front.</param>
+    private sealed record PaletteGroup(
+        string Title, IReadOnlyList<PaletteRow> Rows, int More = 0, bool FavoritesMore = false, string? Note = null, bool Loading = false);
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
@@ -122,6 +142,31 @@
     private (string Query, object Tables, object Units, int Presentation, ClrNameDisplay Names)? _hitsFor;
     private (IReadOnlyList<TableSummary> Tables, IReadOnlyList<PlSqlObjectSummary> Units) _hits = ([], []);
 
+    /// <summary>
+    /// The columns of the column search (WP-88) and what they were read for (<see cref="ColumnsKey"/>): a new read of the
+    /// schema or a new load of the C# model changes it, and the next dot reads them again (the schema cache dropped them too).
+    /// </summary>
+    private (object Tables, int Version)? _columnsFor;
+    private IReadOnlyList<TableColumns>? _columns;
+    private DatabaseException? _columnsError;
+
+    /// <summary>The read was cancelled (its session went): said in the group, the next opening reads again – no loop of reads.</summary>
+    private bool _columnsCancelled;
+
+    /// <summary>Counts the reads started: only the newest one sets what the box shows (review WP-88).</summary>
+    private int _columnsLoad;
+
+    /// <summary>The hits of the last column search and what they were found for (like <see cref="_hitsFor"/>).</summary>
+    private (string Query, object Columns, int Presentation, ClrNameDisplay Names)? _columnHitsFor;
+    private IReadOnlyList<ColumnHit> _columnHits = [];
+
+    /// <summary>The words of the table and the column part, to mark them in a column's row.</summary>
+    private TextSearch _tableMarks = TextSearch.None;
+    private TextSearch _columnMarks = TextSearch.None;
+
+    /// <summary>Ends the wait for the columns when the box goes for good; the shared read in the schema cache goes on.</summary>
+    private readonly CancellationTokenSource _disposed = new();
+
     private bool Commands => QuickPaletteSearch.IsCommand(_text);
 
     /// <summary>Typed: the highlight goes to the first row that can be chosen, and the request knows the mode shown (its key closes it).</summary>
@@ -138,6 +183,10 @@
             _text = request.InitialText;
             _toFirst = true;
             _focus = true;
+            if (_columnsError is not null || _columnsCancelled)
+            {
+                _columnsFor = null; // the columns could not be read: a new opening tries again
+            }
         }
 
         _request = Shell.Palette;
@@ -157,6 +206,82 @@
             _scrollToHighlight = false;
             await Dom.InvokeVoidAsync("scrollIntoViewById", $"palette-row-{_highlight}");
         }
+
+        // A dot typed (WP-88): read the columns once – the box shows "Loading columns …" meanwhile, typing goes on.
+        if (Shell.Palette is not null && !Commands && ColumnQuickSearch.IsColumnQuery(QuickPaletteSearch.QueryOf(_text))
+            && Active.Schema is { } schema && _columnsFor != ColumnsKey(schema))
+        {
+            await LoadColumnsAsync(schema);
+        }
+    }
+
+    /// <summary>
+    /// What the columns were read for: the schema's table list (a new read of the schema replaces it) and
+    /// <see cref="SchemaCache.ColumnsVersion"/> (the C# model loaded again) – either changed, the next dot reads again.
+    /// </summary>
+    private static (object Tables, int Version) ColumnsKey(SchemaCache schema) => (schema.Tables, schema.ColumnsVersion);
+
+    /// <summary>Reads the columns of the listed tables (<see cref="SchemaCache.GetSearchColumnsAsync"/>) and renders the box again.</summary>
+    private async Task LoadColumnsAsync(SchemaCache schema)
+    {
+        var load = ++_columnsLoad;
+        _columnsFor = ColumnsKey(schema);
+        _columns = null;
+        _columnsError = null;
+        _columnsCancelled = false;
+        var token = _disposed.Token; // here, on the UI thread: the box may go while the read runs
+        DbMeasure? measure = null;
+        var started = Stopwatch.GetTimestamp();
+        var result = await Shell.RunDbAsync(Logger, Active, async () =>
+        {
+            // A schema shown from the cache is being checked (WP-47): its new read drops the columns, and reading them now
+            // would only hold the check up on the explorer session (review WP-88, as the C# model does).
+            await schema.WhenCheckedAsync(token);
+            using var reading = measure = DbMeasure.Begin(DbAction.ColumnSearch); // a tab waiting behind it says why
+            var key = ColumnsKey(schema);
+            return (Key: key, Columns: await schema.GetSearchColumnsAsync(token));
+        }, token);
+        if (token.IsCancellationRequested)
+        {
+            return; // the box went
+        }
+
+        if (measure is { Use.IsEmpty: false } measured)
+        {
+            Logger.LogInformation("Columns for the quick open box of {Owner}: {Ms} ms, {Use}",
+                schema.Owner, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, measured.Use.Describe());
+        }
+
+        if (load != _columnsLoad)
+        {
+            return; // a newer read started meanwhile (the schema read again, the box reopened): it says what holds
+        }
+
+        if (result.Cancelled)
+        {
+            _columnsCancelled = true; // said instead of "Loading columns …" until the next opening (review WP-88)
+            StateHasChanged();
+            return;
+        }
+
+        if (result.Error is null && result.Value.Key != ColumnsKey(schema))
+        {
+            // The schema or the model was read again meanwhile: the next render reads what holds now (from the cache if
+            // someone read it already) – render now, or "Loading columns …" would stay until a key (review WP-88).
+            _columnsFor = null;
+            StateHasChanged();
+            return;
+        }
+
+        if (result.Error is null)
+        {
+            _columnsFor = result.Value.Key; // the key after the wait for the check
+        }
+
+        _columns = result.Value.Columns;
+        _columnsError = result.Error; // shown until the schema is read again (the cache did not keep the failed read)
+        _toFirst = true;
+        StateHasChanged();
     }
 
     /// <summary>Groups and the flat list of rows (for the arrow keys), rebuilt on every render.</summary>
@@ -166,7 +291,7 @@
         _marks = new TextSearch(query);
         _groups = Commands ? CommandGroups(query) : ObjectGroups(query);
         _visible = [.. _groups.SelectMany(g => g.Rows)];
-        _empty = _visible.Count > 0 ? null
+        _empty = _visible.Count > 0 || _groups.Exists(g => g.Note is not null) ? null
             : !Commands && Active.Schema is null ? WorkspaceText.NoActiveConnection
             : query.Length > 0 ? TextFormat.Format(SchemaViewText.Explorer_NothingFound, query)
             : Commands ? null
@@ -205,14 +330,18 @@
         }
 
         var key = (query, (object)schema.Tables, (object)schema.PlSqlObjects, Presentation.Version, Presentation.Names);
+        var columnQuery = ColumnQuickSearch.IsColumnQuery(query);
         if (_hitsFor != key)
         {
-            _hits = (ObjectSearch.FindTables(schema.Tables, query, Presentation.ShownEntityNameOf), ObjectSearch.FindPlSql(schema.PlSqlObjects, query));
+            // With a dot the columns; besides them only objects whose quoted name has the whole text, dot included (review WP-88).
+            _hits = columnQuery
+                ? (ColumnQuickSearch.ObjectsNamed(schema.Tables, t => t.DisplayName, query), ColumnQuickSearch.ObjectsNamed(schema.PlSqlObjects, u => u.DisplayName, query))
+                : (ObjectSearch.FindTables(schema.Tables, query, Presentation.ShownEntityNameOf), ObjectSearch.FindPlSql(schema.PlSqlObjects, query));
             _hitsFor = key;
         }
 
         var (tables, units) = _hits;
-        List<PaletteGroup> groups = [];
+        List<PaletteGroup> groups = columnQuery ? [ColumnGroup(schema, query)] : [];
         if (tables.Count > 0)
         {
             groups.Add(new PaletteGroup(ShellText.Palette_Tables, [.. tables.Take(QuickPaletteSearch.Limit).Select(t => new PaletteRow(Table: t))], Math.Max(0, tables.Count - QuickPaletteSearch.Limit)));
@@ -223,14 +352,70 @@
             groups.Add(new PaletteGroup(ShellText.Palette_PlSql, [.. units.Take(QuickPaletteSearch.Limit).Select(u => new PaletteRow(Unit: u))], Math.Max(0, units.Count - QuickPaletteSearch.Limit)));
         }
 
-        var scripts = Scripts.For(Active.Profile).SelectMany(s => s.Scripts).Where(e => ScriptTree.NameMatches(e, query)).ToList();
-        if (scripts.Count > 0)
+        groups.AddRange(ScriptGroups(query));
+
+        // "Nothing found" of the columns would stand over an object found by its dotted name (review WP-88).
+        if (columnQuery && groups.Count > 1 && groups[0] is { Rows.Count: 0, Loading: false, Note: { } note } && note == NothingFound(query))
         {
-            groups.Add(new PaletteGroup(ScriptViewText.Explorer_Section, [.. scripts.Take(QuickPaletteSearch.Limit).Select(e => new PaletteRow(Script: e))],
-                Math.Max(0, scripts.Count - QuickPaletteSearch.Limit)));
+            groups.RemoveAt(0);
         }
 
         return groups;
+    }
+
+    private static string NothingFound(string query) => TextFormat.Format(SchemaViewText.Explorer_NothingFound, query);
+
+    /// <summary>The SQL scripts of the connection's folders by name (WP-77): none or one group.</summary>
+    private IEnumerable<PaletteGroup> ScriptGroups(string query)
+    {
+        var scripts = Scripts.For(Active.Profile).SelectMany(s => s.Scripts).Where(e => ScriptTree.NameMatches(e, query)).ToList();
+        if (scripts.Count > 0)
+        {
+            yield return new PaletteGroup(ScriptViewText.Explorer_Section, [.. scripts.Take(QuickPaletteSearch.Limit).Select(e => new PaletteRow(Script: e))],
+                Math.Max(0, scripts.Count - QuickPaletteSearch.Limit));
+        }
+    }
+
+    /// <summary>
+    /// The columns a query with a dot finds (WP-88): while they are read a note says so, a failed read says why, and a dot
+    /// with nothing on either side says what to type.
+    /// </summary>
+    private PaletteGroup ColumnGroup(SchemaCache schema, string query)
+    {
+        var (tablePart, columnPart) = ColumnQuickSearch.Split(query)!.Value;
+        _tableMarks = new TextSearch(tablePart);
+        _columnMarks = new TextSearch(columnPart);
+        if (_columnsError is { } error && _columnsFor == ColumnsKey(schema))
+        {
+            return new PaletteGroup(ShellText.Palette_Columns, [], Note: TextFormat.Format(ShellText.Palette_ColumnsFailed, error.Display));
+        }
+
+        if (_columnsCancelled && _columnsFor == ColumnsKey(schema))
+        {
+            return new PaletteGroup(ShellText.Palette_Columns, [], Note: ShellText.Palette_ColumnsCancelled);
+        }
+
+        if (tablePart.Length == 0 && columnPart.Length == 0)
+        {
+            return new PaletteGroup(ShellText.Palette_Columns, [], Note: ShellText.Palette_ColumnsHint);
+        }
+
+        // Also before the read starts (after this render): the columns of an older read of the schema are not shown.
+        if (_columns is not { } columns || _columnsFor != ColumnsKey(schema))
+        {
+            return new PaletteGroup(ShellText.Palette_Columns, [], Note: ShellText.Palette_ColumnsLoading, Loading: true);
+        }
+
+        var key = (query, (object)columns, Presentation.Version, Presentation.Names);
+        if (_columnHitsFor != key)
+        {
+            _columnHits = ColumnQuickSearch.Find(columns, query, Presentation.ShownEntityNameOf, Presentation.ShownPropertyNameOf);
+            _columnHitsFor = key;
+        }
+
+        return new PaletteGroup(ShellText.Palette_Columns, [.. _columnHits.Take(QuickPaletteSearch.Limit).Select(h => new PaletteRow(Column: h))],
+            Math.Max(0, _columnHits.Count - QuickPaletteSearch.Limit),
+            Note: _columnHits.Count == 0 ? NothingFound(query) : null);
     }
 
     /// <summary>
@@ -296,8 +481,31 @@
         { Command: { } c } => CommandRow(row, c, rowIndex),
         { Script: { } s } => ScriptRow(row, s, rowIndex),
         { WindowCommand: { } w } => WindowRow(row, w, rowIndex),
+        { Column: { } c } => ColumnRow(row, c, rowIndex),
         _ => _ => { },
     };
+
+    /// <summary>
+    /// A column (WP-88): <c>TABLE.COLUMN</c> with the words of each part marked, <c>Entity.Property</c> if C# names are shown,
+    /// and the type.
+    /// </summary>
+    private RenderFragment ColumnRow(PaletteRow row, ColumnHit hit, int rowIndex)
+    {
+        var (table, column) = hit;
+        var entity = Presentation.ShownEntityNameOf(table.Ref);
+        var property = Presentation.ShownPropertyNameOf(table.Ref, column.Name);
+        var clr = property is null ? null : entity is null ? property : $"{entity}.{property}";
+        return @<button id="palette-row-@rowIndex" tabindex="-1" class="table-item palette-row palette-column @(rowIndex == _highlight ? "highlight" : "")"
+                        title="@($"{table.Owner}.{table.Name}.{column.Name}")" @onclick="() => Activate(row)" @onmouseenter="() => _highlight = rowIndex">
+                    @Icons.For(table.Kind)
+                    <span class="name"><Highlight Text="@table.DisplayName" Search="_tableMarks" /><span class="palette-sep">.</span><Highlight Text="@column.Name" Search="_columnMarks" /></span>
+                    @if (clr is not null)
+                    {
+                        <span class="clr-name">@clr</span>
+                    }
+                    <span class="column-type">@column.DisplayType</span>
+                </button>;
+    }
 
     private RenderFragment TableRow(PaletteRow row, TableSummary t, int rowIndex)
     {
@@ -357,6 +565,9 @@
             case { Table: { } table }:
                 Shell.OpenTable(Workspaces.Active?.Id, table);
                 break;
+            case { Column: { } hit }:
+                Shell.OpenTable(Workspaces.Active?.Id, hit.Table, TabMode.Data, hit.Column.Name);
+                break;
             case { Unit: { } unit }:
                 Shell.OpenPlSql(unit);
                 break;
@@ -409,6 +620,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        await _disposed.CancelAsync();
+        _disposed.Dispose();
         Favorites.Changed -= OnListsChanged;
         Recent.Changed -= OnListsChanged;
         await Dom.DisposeAsync();

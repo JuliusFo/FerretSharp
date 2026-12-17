@@ -55,6 +55,9 @@ public sealed record TableSummary(string Owner, string Name, TableKind Kind, Syn
     public bool IsInvalid { get; init; }
 }
 
+/// <summary>A listed table or view with its columns in schema order, for the column search of the quick open box (WP-88).</summary>
+public sealed record TableColumns(TableSummary Table, IReadOnlyList<ColumnInfo> Columns);
+
 /// <param name="DataType">Oracle type name as in <c>ALL_TAB_COLUMNS.DATA_TYPE</c>, e.g. <c>VARCHAR2</c> or <c>TIMESTAMP(6)</c>.</param>
 /// <param name="Length">Character length for character types (CHAR semantics) or byte length for RAW.</param>
 /// <param name="CharSemantics">True if the length is in characters (<c>VARCHAR2(50 CHAR)</c>).</param>

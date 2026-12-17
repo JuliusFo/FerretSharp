@@ -882,6 +882,12 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public DesignerSection? OpenDesignerAt { get; set; }
 
     /// <summary>
+    /// The quick open box asked for a column (WP-88): the grid scrolls to it once it is created, like the column jump
+    /// (Ctrl+F), and clears the request. A column the table no longer has is dropped silently.
+    /// </summary>
+    public string? JumpToColumn { get; set; }
+
+    /// <summary>
     /// The "Columns" view opens "Entity from table" once it shows (the report's "Create entity", WP-72) and clears the request.
     /// </summary>
     public bool OpenEntityCode { get; set; }

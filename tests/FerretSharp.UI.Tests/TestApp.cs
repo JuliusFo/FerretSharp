@@ -114,6 +114,12 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>What reading a table's structure does first; completes at once unless a test holds it.</summary>
     public Func<Task>? OnDetails { get; set; }
 
+    /// <summary>What reading the columns of a whole schema does first (WP-88); completes at once unless a test holds it.</summary>
+    public Func<Task>? OnColumns { get; set; }
+
+    /// <summary>What reading the columns of a whole schema fails with (WP-88); reads when null.</summary>
+    public Func<Exception?>? FailColumns { get; set; }
+
     /// <summary>What the explorer session runs for (WP-86): the C# model holds it while it reads the columns.</summary>
     public DbAction? ExplorerHeldFor { get; set; }
 
@@ -388,9 +394,22 @@ internal sealed class TestApp : IAsyncDisposable
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(_ => ForeignKeys);
         // The columns of a schema, as a C# model maps them (WP-98): the structures its tables report – a table named twice
         // (a test that copies KundenDetails) takes the last, not a failure apart from the test.
-        reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)
-            OtherDetails.Values.Append(KundenDetails).Where(d => d.Table.Owner == call.Arg<string>())
-                .GroupBy(d => d.Table.Name).ToDictionary(g => g.Key, g => g.Last().Columns));
+        reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            var owner = call.Arg<string>();
+            if (OnColumns is { } hold)
+            {
+                await hold();
+            }
+
+            if (FailColumns?.Invoke() is { } failure)
+            {
+                throw failure;
+            }
+
+            return (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)OtherDetails.Values.Append(KundenDetails).Where(d => d.Table.Owner == owner)
+                .GroupBy(d => d.Table.Name).ToDictionary(g => g.Key, g => g.Last().Columns);
+        });
         var editor = new FakeDataEditor(() => OnCommit, sql =>
         {
             var failure = FailDdl?.Invoke(sql);

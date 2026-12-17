@@ -998,7 +998,7 @@
     <comment>Accessible name of the quick open box (WP-38)</comment>
   </data>
   <data name="Palette_SearchPlaceholder" xml:space="preserve">
-    <value>Go to table, view or PL/SQL – “&gt;” for commands</value>
+    <value>Go to table, view or PL/SQL – “.” for columns, “&gt;” for commands</value>
     <comment>Placeholder of the quick open box</comment>
   </data>
   <data name="Palette_OpenTabs" xml:space="preserve">
@@ -1008,6 +1008,22 @@
   <data name="Palette_Tables" xml:space="preserve">
     <value>Tables and views</value>
     <comment>Group heading in the quick open box</comment>
+  </data>
+  <data name="Palette_Columns" xml:space="preserve">
+    <value>Columns</value>
+    <comment>WP-88: group heading in the quick open box when the query has a dot</comment>
+  </data>
+  <data name="Palette_ColumnsLoading" xml:space="preserve">
+    <value>Loading columns …</value>
+    <comment>WP-88: the columns of the schema are read on the first dot</comment>
+  </data>
+  <data name="Palette_ColumnsFailed" xml:space="preserve">
+    <value>The columns could not be read: {0}</value>
+    <comment>WP-88: {0} is the database error</comment>
+  </data>
+  <data name="Palette_ColumnsHint" xml:space="preserve">
+    <value>Column after the dot, table before it – e.g. order.date</value>
+    <comment>WP-88: only a dot typed</comment>
   </data>
   <data name="Palette_PlSql" xml:space="preserve">
     <value>PL/SQL</value>
@@ -1022,11 +1038,11 @@
     <comment>{0} = number of hits not shown</comment>
   </data>
   <data name="Palette_TypeToSearch" xml:space="preserve">
-    <value>Type a name to search tables, views and PL/SQL.</value>
+    <value>Type a name to search tables, views and PL/SQL – with a dot columns (table.column).</value>
     <comment>Empty quick open box without open tabs</comment>
   </data>
   <data name="Palette_FooterSearch" xml:space="preserve">
-    <value>↑↓ choose · Enter opens · “&gt;” commands · Esc closes</value>
+    <value>↑↓ choose · Enter opens · “.” columns · “&gt;” commands · Esc closes</value>
     <comment>Key hints at the bottom of the quick open box</comment>
   </data>
   <data name="Palette_FooterCommands" xml:space="preserve">
@@ -1071,6 +1087,9 @@
   </data>
   <data name="WorkClone_Title" xml:space="preserve">
     <value>Work clone</value>
+  </data>
+  <data name="Palette_ColumnsCancelled" xml:space="preserve">
+    <value>Reading the columns was cancelled – open the box again to read them.</value>
   </data>
   <data name="WorkClone_NoGroup" xml:space="preserve">
     <value>Connections without a group</value>

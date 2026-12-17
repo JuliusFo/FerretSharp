@@ -161,7 +161,8 @@ public sealed partial class ShellState
     /// (<see cref="TableOpening"/>). An open tab keeps its view and rows. A click of the user: the workspace is the one of the
     /// tab or the connection it was made in, never "the shown one" (review 3.76.0 structure, A8). Null if the workspace is gone.
     /// </summary>
-    public TableTab? OpenTable(Guid? workspaceId, TableSummary table, TabMode? mode = null)
+    /// <param name="jumpToColumn">The grid scrolls to this column once it shows (<see cref="TableTab.JumpToColumn"/>, WP-88).</param>
+    public TableTab? OpenTable(Guid? workspaceId, TableSummary table, TabMode? mode = null, string? jumpToColumn = null)
     {
         if (workspaceId is not { } id || FindWorkspace(id) is not { } workspace)
         {
@@ -195,6 +196,7 @@ public sealed partial class ShellState
                 tab.Mode = m;
             }
 
+            tab.JumpToColumn = jumpToColumn ?? tab.JumpToColumn;
             ShowOpen(workspace, tab);
         });
         Present(workspace, tab!); // set in the change above

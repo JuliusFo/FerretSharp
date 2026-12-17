@@ -79,14 +79,20 @@ public sealed class TabViewTests : ComponentTest
         await view.WaitForAssertionAsync(() => Assert.Equal(open, view.HasComponent<Stub<DetailPaneView>>()));
     }
 
-    /// <summary>WP-86: a tab waiting for its structure behind the C# model's read of the columns says so, and only meanwhile.</summary>
-    [Fact]
-    public async Task The_structure_wait_names_the_model_while_it_holds_the_explorer_session()
+    /// <summary>
+    /// WP-86: a tab waiting for its structure behind the C# model's read of the columns says so, and only meanwhile; WP-88 the
+    /// same behind the column search of the quick open box.
+    /// </summary>
+    [Theory]
+    [InlineData(DbAction.ModelLoad)]
+    [InlineData(DbAction.ColumnSearch)]
+    public async Task The_structure_wait_names_the_read_of_the_columns_while_it_holds_the_explorer_session(DbAction holder)
     {
         var scope = await App.OpenAsync(TestApp.Profile("Test"));
         var release = new TaskCompletionSource();
         App.OnDetails = () => release.Task;
-        App.ExplorerHeldFor = DbAction.ModelLoad;
+        App.ExplorerHeldFor = holder;
+        var expected = holder == DbAction.ModelLoad ? SchemaViewText.Tab_LoadingStructureBehindModel : SchemaViewText.Tab_LoadingStructureBehindColumnSearch;
         var view = Render<TabView>(p => p
             .AddCascadingValue(scope.Active)
             .AddCascadingValue(scope.Workspaces)
@@ -97,13 +103,51 @@ public sealed class TabViewTests : ComponentTest
             .Add(v => v.Tab, App.Shell.OpenTable(TestApp.Kunden)!));
 
         await view.WaitForAssertionAsync(() =>
-            Assert.Contains(SchemaViewText.Tab_LoadingStructureBehindModel, view.Find(".structure-loading").TextContent, StringComparison.Ordinal));
-        App.ExplorerHeldFor = null; // the model is done: the structure's own read runs
+            Assert.Contains(expected, view.Find(".structure-loading").TextContent, StringComparison.Ordinal));
+        App.ExplorerHeldFor = null; // the read of the columns is done: the structure's own read runs
         await view.WaitForAssertionAsync(() =>
             Assert.Equal(SchemaViewText.Tab_LoadingStructure, view.Find(".structure-loading").TextContent.Trim()));
         release.SetResult();
 
         await view.WaitForAssertionAsync(() => Assert.True(view.HasComponent<FerretGrid>()));
+    }
+
+    /// <summary>
+    /// WP-88: a column asked for by the quick open box is jumped to once the grid is created, in a new tab and in one that is
+    /// open already, and only once.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_grid_jumps_to_the_column_the_quick_open_box_asked_for(bool openAlready)
+    {
+        var grid = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var workspace = scope.Workspaces.Active!.Id;
+        var tab = App.Shell.OpenTable(workspace, TestApp.Kunden, TabMode.Data, jumpToColumn: openAlready ? null : "ID")!;
+        var view = Render<TabView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .Add(v => v.Tab, tab));
+        // Creating the grid renders nothing: wait for the calls themselves, not for a render
+        await Wait.UntilAsync(() => grid.Invocations["create"].Count == 1, "the grid created");
+        if (openAlready)
+        {
+            await view.InvokeAsync(() => { }); // the rest of the first render after creating the grid has run
+            Assert.Empty(grid.Invocations["jumpToColumn"]);
+            Assert.Same(tab, App.Shell.OpenTable(workspace, TestApp.Kunden, TabMode.Data, jumpToColumn: "ID"));
+            view.Render(); // the shell renders its tabs on the change
+        }
+
+        await Wait.UntilAsync(() => grid.Invocations["jumpToColumn"].Count == 1, "the jump");
+        Assert.Equal("c0", grid.Invocations["jumpToColumn"][0].Arguments[1]);
+        Assert.Null(tab.JumpToColumn);
+        view.Render();
+        Assert.Single(grid.Invocations["jumpToColumn"]);
     }
 
     protected override async ValueTask DisposeAsyncCore()
