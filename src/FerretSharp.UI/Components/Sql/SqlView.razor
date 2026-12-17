@@ -881,14 +881,14 @@
         Tab.Results.StartRun();
         (_total, _scriptStarted) = (runs.Count, DateTimeOffset.Now);
         var (first, last) = (runs[0].Statement, runs[^1].Statement);
-        await _editor!.FlashAsync(first.Start, last.End - first.Start);
-        StateHasChanged();
-
         var results = new List<SqlRun>();
         SqlRun? running = null;
         ExceptionDispatchInfo? escaped = null;
         try
         {
+            // Inside the try: a failed flash (JS interop) left the editor running for good (WP-100 code review).
+            await _editor!.FlashAsync(first.Start, last.End - first.Start);
+            StateHasChanged();
             foreach (var run in runs)
             {
                 (_current, _currentStarted) = (run, DateTimeOffset.Now);

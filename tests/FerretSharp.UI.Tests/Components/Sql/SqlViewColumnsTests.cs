@@ -9,6 +9,7 @@ using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using NSubstitute;
 
 namespace FerretSharp.UI.Tests.Components.Sql;
@@ -40,7 +41,7 @@ public sealed class SqlViewColumnsTests : ComponentTest
         }
     }
 
-    private async Task<(SqlTab Tab, IRenderedComponent<SqlView> View)> RenderAsync(string text)
+    private async Task<(SqlTab Tab, IRenderedComponent<SqlView> View)> RenderAsync(string text, bool flashFails = false)
     {
         var scope = await App.OpenAsync(TestApp.Profile("ERP Test"));
         var workspace = App.WorkspaceOf(scope);
@@ -48,6 +49,11 @@ public sealed class SqlViewColumnsTests : ComponentTest
         workspace.Add(tab);
         var monaco = JSInterop.SetupModule("./_content/FerretSharp.UI/js/monaco.js");
         monaco.Setup<MonacoEditor.EditorRunContext?>("getRunContext", _ => true).SetResult(new MonacoEditor.EditorRunContext(text, 0, 0));
+        if (flashFails)
+        {
+            monaco.SetupVoid("flash", _ => true).SetException(new JSException("editor gone"));
+        }
+
         var view = Render<SqlView>(p => p
             .Add(v => v.Tab, tab)
             .AddCascadingValue(scope.Workspaces)
@@ -93,6 +99,22 @@ public sealed class SqlViewColumnsTests : ComponentTest
             $"{SqlEditorText.SqlView_BindsAsTyped} {TextFormat.Plural(1, SqlEditorText.SqlView_ScriptStoppedOne, SqlEditorText.SqlView_ScriptStoppedOther, 2)}",
             view.Find(".linq-notice").TextContent));
         Assert.Null(tab.Results.All[0].Error); // the query ran as typed
+    }
+
+    /// <summary>
+    /// WP-100 code review: the flash before the run threw outside the run's try, and the editor stayed "running". In the app
+    /// the error goes on to the tab's error boundary; the run ends first, like after any other escaped error.
+    /// </summary>
+    [Fact]
+    public async Task A_flash_that_fails_ends_the_run_and_the_editor_runs_again()
+    {
+        var (tab, view) = await RenderAsync("SELECT 1 FROM dual", flashFails: true);
+
+        await Assert.ThrowsAsync<JSException>(() => RunAsync(view));
+
+        view.Render(); // bUnit has no error boundary; WaitFor* would throw the escaped error again
+        Assert.False(view.Find("button.btn.primary").HasAttribute("disabled"));
+        Assert.Empty(tab.Results.All); // nothing ran
     }
 
     [Fact]
