@@ -448,7 +448,7 @@
         return @<button id="palette-row-@rowIndex" tabindex="-1" class="table-item palette-row palette-column @(rowIndex == _highlight ? "highlight" : "")"
                         title="@($"{table.Owner}.{table.Name}.{column.Name}")" @onclick="() => Activate(row)" @onmouseenter="() => _highlight = rowIndex">
                     @Icons.For(table.Kind)
-                    <span class="name"><Highlight Text="@table.DisplayName" Search="_tableMarks" /><span class="dot">.</span><Highlight Text="@column.Name" Search="_columnMarks" /></span>
+                    <span class="name"><Highlight Text="@table.DisplayName" Search="_tableMarks" /><span class="palette-sep">.</span><Highlight Text="@column.Name" Search="_columnMarks" /></span>
                     @if (clr is not null)
                     {
                         <span class="clr-name">@clr</span>

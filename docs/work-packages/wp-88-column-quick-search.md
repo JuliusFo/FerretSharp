@@ -23,6 +23,12 @@ Idee des Nutzers vom 2026-11-12, aus der Backlog-Priorisierung („Schema und Ex
   - `ShellState.OpenTable(…, jumpToColumn)` setzt `TableTab.JumpToColumn`. `FerretGrid` springt, sobald das Grid angelegt ist (erstes Rendern oder später, bei einem schon offenen Tab), und löscht die Anfrage. Eine Spalte, die es nicht mehr gibt, fällt still weg.
   - `TabView`: „Lade Struktur … die Schnellsuche liest zuerst die Spalten des Schemas“, solange die Explorer-Session für `DbAction.ColumnSearch` läuft (wie für das Modell seit WP-86).
 
+## E2E
+- Testinstanz mit eigener Beispiel-DB, einmal mit verknüpftem Beispielmodell, einmal ohne. Klicks auf Lupe, Treffer und Neuladen mit echter Maus, Tippen per CDP.
+- Gefunden: Der Punkt zwischen Tabelle und Spalte hieß `span.dot` und bekam den globalen Statuspunkt (`.dot`, grauer Kreis). Jetzt `palette-sep`.
+- Mit Modell las die Box nichts selbst: Das Modell hatte die Spalten beim Verbinden gelesen, nach „Schema neu laden“ beim Neu-Zuordnen wieder. Ohne Modell las die Box einmal (eine Logzeile, 1 Statement, ~2 Roundtrips, 294 Zeilen).
+- Nicht gesehen: „Lade Spalten …“ (lokal unter 50 ms) und „Lade Struktur … die Schnellsuche …“ – beides nur in den Komponententests.
+
 ## Vorschläge (nicht bestätigt)
 - Mit Punkt erscheinen weiter die Skripte, deren Name den ganzen Text enthält. Objekte nicht, sie haben keinen Punkt im Namen.
 - Nach einem Fehler beim Lesen liest erst eine neue Öffnung der Box neu, nicht jeder Tastendruck.
