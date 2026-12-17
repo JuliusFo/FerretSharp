@@ -191,6 +191,22 @@ public sealed class ExportActionsTests : IDisposable
         Assert.Single(_shell.Notice.Warnings); // the row no longer loaded
     }
 
+    /// <summary>Review WP-107 (second pass): beyond the limit the cells are not built a second time only to be dropped.</summary>
+    [Fact]
+    public async Task Beyond_the_html_limit_only_the_text_goes_and_the_table_is_never_built()
+    {
+        List<string> warnings = [];
+        string? copied = null;
+
+        Assert.True(await ExportActions.PutTableAsync(
+            text => Task.FromResult((copied = text) is not null), _clipboard, "T", CopiedTable.MaxHtmlCells + 1, 1,
+            () => throw new InvalidOperationException("built"), warnings));
+
+        Assert.Equal("T", copied);
+        Assert.Single(warnings); // text only, said
+        Assert.Empty(_clipboard.ReceivedCalls());
+    }
+
     /// <summary>Review WP-107: with every selected row scrolled away and unloaded the shortcut did nothing, without a word.</summary>
     [Fact]
     public async Task The_shortcut_says_so_when_no_selected_row_is_loaded_any_more()

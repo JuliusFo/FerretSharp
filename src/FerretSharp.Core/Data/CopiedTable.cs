@@ -186,7 +186,8 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
     /// </summary>
     private static bool KeepsTextFormat(string text) =>
         text.Length <= ExcelTextFormatLength
-        || text[0] is '=' or '+' or '-' or '@'
+        || text[0] is '=' or '@'
+        || (text[0] is '+' or '-' && (char.IsAsciiDigit(text[1]) || text[1] is '=' or '(')) // a list "- item" is no formula
         || text.All(c => char.IsAsciiDigit(c) || c is '.' or ',' or 'e' or 'E' or ' ' or '+' or '-');
 
     /// <summary>

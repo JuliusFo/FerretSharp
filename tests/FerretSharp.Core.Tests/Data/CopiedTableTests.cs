@@ -40,6 +40,8 @@ public sealed partial class CopiedTableTests
     [InlineData("", 256, 'x', false)]
     [InlineData("", 300, '1', true)]
     [InlineData("=", 300, 'x', true)]
+    [InlineData("-1", 300, 'x', true)]
+    [InlineData("- ", 300, 'x', false)]
     public void Long_text_goes_without_excel_s_text_format_unless_excel_could_read_a_number_or_formula(string start, int length, char c, bool textFormat)
     {
         var value = start + new string(c, length);
