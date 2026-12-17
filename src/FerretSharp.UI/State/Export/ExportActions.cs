@@ -73,12 +73,18 @@ public sealed class ExportActions(
         var rows = selected.OfType<RowData>().ToList();
         if (rows.Count == 0)
         {
+            // Scrolled away and unloaded: said, not silent – the clipboard keeps what it had (Review WP-107).
+            if (selected.Count > 0)
+            {
+                shell.Notify(TextFormat.Plural(selected.Count, GridText.Grid_SelectedRowsNotCopiedOne, GridText.Grid_SelectedRowsNotCopiedOther));
+            }
+
             return;
         }
 
         var export = DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator);
         var warnings = WithMissing(export.Warnings, selected.Count - rows.Count);
-        if (!await PutTableAsync(clipboard.SetTextAsync, clipboard, export.Text, CopiedTable.Of(table, rows), warnings))
+        if (!await PutTableAsync(clipboard.SetTextAsync, clipboard, export.Text, rows.Count, table.Columns.Count, () => CopiedTable.Of(table, rows), warnings))
         {
             shell.Notify(CommonText.ClipboardUnavailable);
             return;
@@ -94,12 +100,13 @@ public sealed class ExportActions(
     /// the user, 2026-12-17: not silently).
     /// </summary>
     /// <param name="copy">Writes the text alone (too many cells for HTML).</param>
+    /// <param name="table">Built only when it fits: not a second copy of every cell just to drop it (Review WP-107).</param>
     internal static Task<bool> PutTableAsync(
-        Func<string, Task<bool>> copy, IClipboardService clipboard, string text, CopiedTable table, List<string> warnings)
+        Func<string, Task<bool>> copy, IClipboardService clipboard, string text, int rows, int columns, Func<CopiedTable> table, List<string> warnings)
     {
-        if (table.FitsHtml)
+        if (CopiedTable.Fits(rows, columns))
         {
-            return clipboard.SetTextAndHtmlAsync(text, CopiedTable.ClipboardHtml(table.Html()));
+            return clipboard.SetTextAndHtmlAsync(text, CopiedTable.ClipboardHtml(table().Html()));
         }
 
         warnings.Add(TextFormat.Format(GridText.Copy_TextOnly, CopiedTable.MaxHtmlCells));
@@ -161,10 +168,11 @@ public sealed class ExportActions(
     }
 
     /// <summary>"Copy as table" of the selected rows (WP-107): HTML beside the text, <see cref="PutTableAsync"/>.</summary>
-    public async Task CopyTableAsync(ExportText export, CopiedTable table)
+    /// <param name="table">Built only when it fits (<see cref="PutTableAsync"/>).</param>
+    public async Task CopyTableAsync(ExportText export, int columns, Func<CopiedTable> table)
     {
         List<string> warnings = [.. export.Warnings];
-        var copied = await PutTableAsync(dom.CopyTextAsync, clipboard, export.Text, table, warnings);
+        var copied = await PutTableAsync(dom.CopyTextAsync, clipboard, export.Text, export.Rows, columns, table, warnings);
         await close();
         if (copied)
         {

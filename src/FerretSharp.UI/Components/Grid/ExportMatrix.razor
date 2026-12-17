@@ -154,7 +154,7 @@
         all.Heading + Environment.NewLine + format + Environment.NewLine + all.Note;
 
     private Task CopyTableAsync() =>
-        Export.CopyTableAsync(DelimitedExport.Build(Table, Rows, DelimitedExport.ClipboardSeparator), CopiedTable.Of(Table, Rows));
+        Export.CopyTableAsync(DelimitedExport.Build(Table, Rows, DelimitedExport.ClipboardSeparator), Table.Columns.Count, () => CopiedTable.Of(Table, Rows));
 
     private Task CopyMarkdownAsync()
     {

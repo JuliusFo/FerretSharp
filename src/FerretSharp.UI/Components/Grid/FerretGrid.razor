@@ -1122,8 +1122,8 @@
     public Task MarkColumnAsync(int column) => Bridge.CallAsync("markColumn", ColumnId(column));
 
     /// <summary>
-    /// Ctrl+C in the grid: several selected rows are copied as a table (like "Copy as table"), otherwise the
-    /// focused cell – always from the raw values, not the display text.
+    /// Ctrl+C in the grid: several selected rows are copied tab-separated with a header line (the text of "Copy as table",
+    /// without its HTML – WP-107), otherwise the focused cell – always from the raw values, not the display text.
     /// </summary>
     [JSInvokable]
     public Task OnCopy(int rowIndex, string colId, int[] selectedRows) => GuardAsync(() => OnCopyCoreAsync(rowIndex, colId, selectedRows));

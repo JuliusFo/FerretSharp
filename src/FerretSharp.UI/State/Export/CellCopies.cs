@@ -375,6 +375,6 @@ public static class CellCopies
             return copy(text.Text);
         }
 
-        return ExportActions.PutTableAsync(copy, clipboard, text.Text, text.Table, warnings);
+        return ExportActions.PutTableAsync(copy, clipboard, text.Text, text.Table.Rows.Count, text.Table.Headers.Count, () => text.Table, warnings);
     }
 }

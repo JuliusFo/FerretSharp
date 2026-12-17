@@ -18,6 +18,9 @@ public sealed class ExportActionsTests : IDisposable
     private readonly IFileSaveService _files = Substitute.For<IFileSaveService>();
     private readonly IClipboardService _clipboard = Substitute.For<IClipboardService>();
 
+    private static readonly TableDetails Kunden = new(new TableSummary("APP", "KUNDEN", TableKind.Table),
+        [new ColumnInfo("ID", "NUMBER", null, false, null, null, true, false, null, 0)], ["ID"], [], false);
+
     private ExportActions Actions(int missingRows = 0) =>
         new(_shell, new DomModule(Substitute.For<IJSRuntime>()), _clipboard, _files, missingRows, () => Task.CompletedTask, new ListLogger(), null);
 
@@ -179,15 +182,23 @@ public sealed class ExportActionsTests : IDisposable
     [Fact]
     public async Task The_shortcut_copies_rows_as_a_table_with_html_through_the_host()
     {
-        var table = new TableDetails(new TableSummary("APP", "KUNDEN", TableKind.Table),
-            [new ColumnInfo("ID", "NUMBER", null, false, null, null, true, false, null, 0)], ["ID"], [], false);
         _clipboard.SetTextAndHtmlAsync(default!, default!).ReturnsForAnyArgs(true);
 
-        await ExportActions.CopyRowsAsTableAsync(_shell, _clipboard, table, [new RowData(RowKey.None.Instance, [1m]), null]);
+        await ExportActions.CopyRowsAsTableAsync(_shell, _clipboard, Kunden, [new RowData(RowKey.None.Instance, [1m]), null]);
 
         await _clipboard.Received(1).SetTextAndHtmlAsync("ID\r\n1\r\n", Arg.Is<string>(h => h.Contains(">1</td>")));
         Assert.Equal("1 Zeile als Tabelle kopiert.", _shell.Notice!.Text);
         Assert.Single(_shell.Notice.Warnings); // the row no longer loaded
+    }
+
+    /// <summary>Review WP-107: with every selected row scrolled away and unloaded the shortcut did nothing, without a word.</summary>
+    [Fact]
+    public async Task The_shortcut_says_so_when_no_selected_row_is_loaded_any_more()
+    {
+        await ExportActions.CopyRowsAsTableAsync(_shell, _clipboard, Kunden, [null, null]);
+
+        Assert.Equal("2 der markierten Zeilen sind nicht mehr geladen – nicht kopiert.", _shell.Notice!.Text);
+        Assert.Empty(_clipboard.ReceivedCalls());
     }
 
     public void Dispose() => _folder.Dispose();
