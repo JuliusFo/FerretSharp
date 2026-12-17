@@ -16,8 +16,23 @@ public static class ColumnQuickSearch
 {
     public const char Separator = '.';
 
-    /// <summary>The query searches columns: it has a dot (object names have none, <see cref="TableSummary.DisplayName"/>).</summary>
+    /// <summary>
+    /// The query searches columns: it has a dot. A quoted object name may have one too (<c>"A.B"</c>): those
+    /// <see cref="ObjectsNamed"/> finds besides the columns (review WP-88).
+    /// </summary>
     public static bool IsColumnQuery(string? query) => (query ?? "").Contains(Separator, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The objects whose name (<paramref name="name"/>: the shown one, a synonym's) contains the whole query, dot included,
+    /// case ignored, in list order – the rare quoted name with a dot, which the column search would hide (review WP-88).
+    /// </summary>
+    public static IReadOnlyList<T> ObjectsNamed<T>(IEnumerable<T> objects, Func<T, string> name, string? query)
+    {
+        var text = (query ?? "").Trim();
+        return text.Contains(Separator, StringComparison.Ordinal)
+            ? [.. objects.Where(o => name(o).Contains(text, StringComparison.OrdinalIgnoreCase))]
+            : [];
+    }
 
     /// <summary>The query split at its first dot into table and column part, each trimmed; null without a dot.</summary>
     public static (string Table, string Column)? Split(string? query)

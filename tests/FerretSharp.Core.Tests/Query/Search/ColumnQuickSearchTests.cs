@@ -96,4 +96,29 @@ public class ColumnQuickSearchTests
     [InlineData(".ort liefer", "AUFTRAG.LIEFER_ORT")] // every term must occur
     public void One_column_is_found_by_its_property_name_or_every_term(string query, string expected) =>
         Assert.Equal([expected], Find(query));
+
+    /// <summary>
+    /// A quoted name may have a dot (<c>"A.B"</c>): the dot that switches to columns would hide it, so the objects whose shown
+    /// name has the whole text come along (review WP-88). Without a dot nothing – the object search finds them.
+    /// </summary>
+    [Theory]
+    [InlineData("a.b", "A.B")]
+    [InlineData(" Kunden.Alt ", "KUNDEN.ALT")]
+    [InlineData(".alt", "KUNDEN.ALT,X.ALT_SYN")]
+    [InlineData("kunden.ort", "")]
+    [InlineData("kunden", "")]
+    public void Objects_whose_name_has_the_whole_text_with_its_dot_come_along(string query, string expected)
+    {
+        TableSummary[] tables =
+        [
+            Kunden,
+            new("APP", "A.B", TableKind.Table),
+            new("APP", "KUNDEN.ALT", TableKind.View),
+            new("ERP", "T", TableKind.Table, new SynonymInfo("APP", "X.ALT_SYN")),
+        ];
+
+        var found = ColumnQuickSearch.ObjectsNamed(tables, t => t.DisplayName, query);
+
+        Assert.Equal(expected, string.Join(",", found.Select(t => t.DisplayName)));
+    }
 }

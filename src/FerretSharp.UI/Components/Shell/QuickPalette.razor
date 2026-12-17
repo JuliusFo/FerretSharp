@@ -320,21 +320,19 @@
             return StartGroups(schema);
         }
 
-        if (ColumnQuickSearch.IsColumnQuery(query))
-        {
-            // Object names have no dot: only columns and scripts (a script's name may have one) can match.
-            return [ColumnGroup(schema, query), .. ScriptGroups(query)];
-        }
-
         var key = (query, (object)schema.Tables, (object)schema.PlSqlObjects, Presentation.Version, Presentation.Names);
+        var columnQuery = ColumnQuickSearch.IsColumnQuery(query);
         if (_hitsFor != key)
         {
-            _hits = (ObjectSearch.FindTables(schema.Tables, query, Presentation.ShownEntityNameOf), ObjectSearch.FindPlSql(schema.PlSqlObjects, query));
+            // With a dot the columns; besides them only objects whose quoted name has the whole text, dot included (review WP-88).
+            _hits = columnQuery
+                ? (ColumnQuickSearch.ObjectsNamed(schema.Tables, t => t.DisplayName, query), ColumnQuickSearch.ObjectsNamed(schema.PlSqlObjects, u => u.DisplayName, query))
+                : (ObjectSearch.FindTables(schema.Tables, query, Presentation.ShownEntityNameOf), ObjectSearch.FindPlSql(schema.PlSqlObjects, query));
             _hitsFor = key;
         }
 
         var (tables, units) = _hits;
-        List<PaletteGroup> groups = [];
+        List<PaletteGroup> groups = columnQuery ? [ColumnGroup(schema, query)] : [];
         if (tables.Count > 0)
         {
             groups.Add(new PaletteGroup(ShellText.Palette_Tables, [.. tables.Take(QuickPaletteSearch.Limit).Select(t => new PaletteRow(Table: t))], Math.Max(0, tables.Count - QuickPaletteSearch.Limit)));
