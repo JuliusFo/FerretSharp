@@ -30,7 +30,7 @@ Idee des Nutzers vom 2026-11-12, aus der Backlog-Priorisierung („Schema und Ex
 - Nicht gesehen: „Lade Spalten …“ (lokal unter 50 ms) und „Lade Struktur … die Schnellsuche …“ – beides nur in den Komponententests.
 
 ## Vorschläge (nicht bestätigt)
-- Nach einem Fehler beim Lesen liest erst eine neue Öffnung der Box neu, nicht jeder Tastendruck.
+- Nach einem Fehler oder einem Abbruch beim Lesen liest erst eine neue Öffnung der Box neu, nicht jeder Tastendruck; ein Abbruch sagt es in der Gruppe (Review, gegen eine Schleife von Lesevorgängen).
 - Enter auf einer Spalte öffnet immer die Datenansicht, auch wenn die Einstellung Tabellen sonst in der Struktur öffnet.
 - Das gemeinsame Lesen bricht nicht ab, wenn ein Aufrufer aufgibt (wie die Struktur einer Tabelle). Bisher brach ein abgebrochenes Laden des Modells auch sein Lesen der Spalten ab.
 - Sind C#-Namen ausgeschaltet, findet die Suche Spalten nicht über Property-Namen (wie die Spaltensuche im Tab).
