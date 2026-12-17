@@ -273,6 +273,7 @@ public sealed class DetailPaneTests : IAsyncDisposable
         await using var app = new TestApp { Tables = [TestApp.Kunden, AuftragTable] };
         app.OtherDetails["AUFTRAG"] = Auftrag;
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        await TestApp.SettleModelAsync(scope); // the model's relationships are set by hand below
         var schema = scope.Active.Schema!;
         schema.SetForeignKeys(FkSource.ClrModel, [modelFk]);
         var host = app.Shell.OpenTable(TestApp.Kunden)!;

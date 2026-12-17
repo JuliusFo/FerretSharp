@@ -78,6 +78,7 @@ public sealed class DetailPaneViewTests : ComponentTest
     public async Task The_head_offers_relationships_that_come_after_the_schema()
     {
         var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        await TestApp.SettleModelAsync(scope); // the model's relationships are set by hand below
         // Connecting starts a model load in the background; without a linked project it clears the model's relationships.
         // Coming late under load, it can take the one set below away before the pane renders (failed once on Linux CI,
         // 2026-12-10; the window could not be hit on purpose): a load of our own replaces it and has ended before.
@@ -152,11 +153,15 @@ public sealed class DetailPaneViewTests : ComponentTest
         await view.InvokeAsync(() => App.Shell.ReloadTableTabs(host.WorkspaceId));
 
         await view.WaitForAssertionAsync(() => Assert.Equal(before + 1, Reloads()));
-        await Task.Delay(100, Ct);
+
+        // A marker instead of a fixed wait (review WP-87): F5 of the host queues behind a second read of the same reload, if
+        // there were one – once it arrived, nothing of the first reload is still to come.
+        await view.InvokeAsync(() => App.Shell.RequestTabCommand(host, TabCommand.Refresh));
+        await view.WaitForAssertionAsync(() => Assert.Equal(1, Reloads("refresh")));
         Assert.Equal(before + 1, Reloads());
     }
 
-    private int Reloads() => JSInterop.Invocations.Count(i => i.Identifier == "reload");
+    private int Reloads(string identifier = "reload") => JSInterop.Invocations.Count(i => i.Identifier == identifier);
 
     /// <summary>
     /// "Filter" in the head (`feat/detail-pane-filters`) unfolds a filter bar of the pane's own rows, without the tab's tools

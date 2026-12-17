@@ -41,6 +41,17 @@ public abstract class ComponentTest : BunitContext
     protected void AssertFocused(string reference) =>
         Assert.Equal(reference, Assert.IsType<ElementReference>(JSInterop.VerifyFocusAsyncInvoke().Arguments[0]).Id);
 
+    /// <summary>
+    /// Finds the element and fires the event at it in one step on the renderer's dispatcher. bUnit refreshes a found element
+    /// on each render, but reads its handler id on the test's thread and dispatches afterwards: a component that renders again
+    /// from background work after it showed (a read that ends later) can replace the handler in between
+    /// (<c>UnknownEventHandlerIdException</c> under load, <c>TableDesignerTests</c> 2026-12-16; a pause after <c>Find</c> does
+    /// not reproduce it). A plain <c>Find</c> is enough for a component that renders only from the test's own events.
+    /// </summary>
+    protected static Task FireAsync<TComponent>(IRenderedComponent<TComponent> component, string selector, Func<IElement, Task> fire)
+        where TComponent : IComponent =>
+        component.InvokeAsync(() => fire(component.Find(selector)));
+
     protected static CancellationToken Ct => Xunit.TestContext.Current.CancellationToken;
 
     protected override async ValueTask DisposeAsyncCore()

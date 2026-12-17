@@ -223,6 +223,13 @@ internal sealed class TestApp : IAsyncDisposable
     }
 
     /// <summary>
+    /// For a test that sets the model's relationships by hand (<c>SetForeignKeys(FkSource.ClrModel, …)</c>): the load that
+    /// connecting started runs in the background and, with no project, clears them – late under load, after the test set
+    /// them (<c>LinkedTabTests</c>, flaky 2026-12-16). A new load supersedes it (its result is dropped) and ends here.
+    /// </summary>
+    public static Task SettleModelAsync(ConnectionScope scope) => scope.Models.LoadAsync();
+
+    /// <summary>
     /// Opens a connection linked to a C# project (not a model file: <c>ClrModelState.Link</c> is set, as for writing into the
     /// project) whose build the model host reads as <paramref name="model"/>; returns once the model is mapped.
     /// </summary>
