@@ -118,6 +118,53 @@ public sealed class QuickPaletteTests : ComponentTest
     }
 
     /// <summary>
+    /// A read that ends after a newer one started sets nothing (review WP-88): cancelled, it said "cancelled" over the
+    /// columns the newer read had found, until the box opened again.
+    /// </summary>
+    [Fact]
+    public async Task An_older_read_ending_after_a_newer_one_leaves_the_newer_one_s_columns()
+    {
+        var reads = 0;
+        var first = new TaskCompletionSource();
+        App.OnColumns = () => Interlocked.Increment(ref reads) == 1 ? first.Task : Task.CompletedTask;
+        var box = await RenderBoxAsync();
+        await TypeAsync(box, "kunden.");
+        await Wait.UntilAsync(() => Volatile.Read(ref reads) == 1, "the first read");
+
+        _scope!.Active.Schema!.ForgetColumns(); // the C# model loads again
+        await TypeAsync(box, "kunden.i");
+        await box.WaitForAssertionAsync(() => Assert.Equal("KUNDEN.ID", box.Find(".palette-column .name").TextContent));
+
+        first.SetException(new OperationCanceledException()); // the old session went
+        await Task.Delay(100, Ct); // time for the old read to say anything
+        box.Render();
+
+        Assert.Equal("KUNDEN.ID", box.Find(".palette-column .name").TextContent);
+        Assert.Empty(box.FindAll(".palette-note"));
+    }
+
+    /// <summary>
+    /// An object found by its quoted name with a dot comes along – without "nothing found" of the columns above it
+    /// (review WP-88).
+    /// </summary>
+    [Fact]
+    public async Task An_object_with_a_dot_in_its_name_shows_without_nothing_found_of_the_columns()
+    {
+        var archiv = new TableSummary(TestApp.Kunden.Owner, "KUNDEN.ARCHIV", TableKind.Table);
+        App.Tables = [TestApp.Kunden, archiv];
+        var box = await RenderBoxAsync();
+
+        await TypeAsync(box, "kunden.archiv");
+
+        await box.WaitForAssertionAsync(() =>
+        {
+            Assert.Empty(box.FindAll(".palette-note")); // read the columns: none found
+            Assert.Equal("KUNDEN.ARCHIV", box.Find(".palette-row .name").TextContent);
+        });
+        Assert.Empty(box.FindAll(".palette-column"));
+    }
+
+    /// <summary>
     /// A schema shown from the cache is being checked (WP-47): the box waits for the check instead of reading the columns the
     /// check drops right after – on the explorer session, ahead of the check (review WP-88).
     /// </summary>

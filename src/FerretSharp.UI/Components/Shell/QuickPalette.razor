@@ -153,6 +153,9 @@
     /// <summary>The read was cancelled (its session went): said in the group, the next opening reads again – no loop of reads.</summary>
     private bool _columnsCancelled;
 
+    /// <summary>Counts the reads started: only the newest one sets what the box shows (review WP-88).</summary>
+    private int _columnsLoad;
+
     /// <summary>The hits of the last column search and what they were found for (like <see cref="_hitsFor"/>).</summary>
     private (string Query, object Columns, int Presentation, ClrNameDisplay Names)? _columnHitsFor;
     private IReadOnlyList<ColumnHit> _columnHits = [];
@@ -221,6 +224,7 @@
     /// <summary>Reads the columns of the listed tables (<see cref="SchemaCache.GetSearchColumnsAsync"/>) and renders the box again.</summary>
     private async Task LoadColumnsAsync(SchemaCache schema)
     {
+        var load = ++_columnsLoad;
         _columnsFor = ColumnsKey(schema);
         _columns = null;
         _columnsError = null;
@@ -246,6 +250,11 @@
         {
             Logger.LogInformation("Columns for the quick open box of {Owner}: {Ms} ms, {Use}",
                 schema.Owner, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, measured.Use.Describe());
+        }
+
+        if (load != _columnsLoad)
+        {
+            return; // a newer read started meanwhile (the schema read again, the box reopened): it says what holds
         }
 
         if (result.Cancelled)
@@ -344,8 +353,17 @@
         }
 
         groups.AddRange(ScriptGroups(query));
+
+        // "Nothing found" of the columns would stand over an object found by its dotted name (review WP-88).
+        if (columnQuery && groups.Count > 1 && groups[0] is { Rows.Count: 0, Loading: false, Note: { } note } && note == NothingFound(query))
+        {
+            groups.RemoveAt(0);
+        }
+
         return groups;
     }
+
+    private static string NothingFound(string query) => TextFormat.Format(SchemaViewText.Explorer_NothingFound, query);
 
     /// <summary>The SQL scripts of the connection's folders by name (WP-77): none or one group.</summary>
     private IEnumerable<PaletteGroup> ScriptGroups(string query)
@@ -397,7 +415,7 @@
 
         return new PaletteGroup(ShellText.Palette_Columns, [.. _columnHits.Take(QuickPaletteSearch.Limit).Select(h => new PaletteRow(Column: h))],
             Math.Max(0, _columnHits.Count - QuickPaletteSearch.Limit),
-            Note: _columnHits.Count == 0 ? TextFormat.Format(SchemaViewText.Explorer_NothingFound, query) : null);
+            Note: _columnHits.Count == 0 ? NothingFound(query) : null);
     }
 
     /// <summary>
