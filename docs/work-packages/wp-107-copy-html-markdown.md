@@ -40,3 +40,14 @@ Eigene Instanz (`--data-dir` im Scratchpad, `--lang=de`, hell), eigener Containe
 - **Gefunden und behoben:** Datum mit Text-Format für Excel (siehe oben); nach dem Neustart kommt `ERSTELLT_AM` ohne `mso-number-format`.
 - Log der Testinstanz ohne `[ERR]`/`[WRN]`.
 - **Nicht geprüft:** echte Windows-Klicks (gefiltert), das Einfügen in Teams, Outlook, Word und Excel (bittet den Nutzer), das dunkle Theme (keine neuen Stile), die LINQ-Konsole (gleiche Komponenten wie das SQL-Ergebnis).
+
+## Nachtrag: Code-Review (2026-12-17)
+Separater Reviewer über `2d6e82af..df0ee56d`: kein S-Befund, ein M (Verdacht), vier K. Entscheidung des Nutzers: „Alles wie vorgeschlagen beheben.“
+1. **M – lange Texte als `#####` in Excel:** Excel zeigt eine Zelle im Text-Format mit mehr als 255 Zeichen als `#####`. Behoben: Text über 255 Zeichen geht ohne Text-Format, außer Excel könnte ihn als Zahl oder Formel lesen (`KeepsTextFormat`: `=` oder `@` vorn, `+`/`-` vor Ziffer, `=` oder `(`, nur Ziffern – eine Aufzählung „- Punkt“ nicht, zweiter Durchgang). **Nicht nachgestellt:** Excel per COM blockierte auf diesem Rechner schon den ersten Aufruf; der Fix ändert nur solche langen Texte – beim Einfügen in Excel prüfen.
+2. **K – Markdown aus Werten:** `[`, `]`, `&`, `~` werden zusätzlich maskiert, `_` nur am Wortrand (`KUNDE_ID` bleibt lesbar, GFM hebt `_` im Wort nicht hervor) – Vorschlag (nicht bestätigt) für den genauen Satz. Behoben.
+3. **K – Taste ohne geladene Zeile:** meldete nichts; jetzt der Hinweis auf die nicht mehr geladenen Zeilen wie bei Ctrl+C, die Zwischenablage bleibt. Behoben.
+4. **K – Zellen gebaut, obwohl kein HTML kommt:** `CopiedTable.Fits(rows, columns)` vor dem Bauen, `PutTableAsync` nimmt eine Fabrik. Behoben, mit Test, dass die Tabelle über der Grenze nie gebaut wird (zweiter Durchgang).
+5. **K – Doku:** Kommentar zu Ctrl+C in `FerretGrid` korrigiert; Backlog-Eintrag „Formeln entschärfen“ nennt jetzt Ctrl+C und erklärt, was das HTML schon tut.
+- **Vorher schon da**, in den Backlog: NUL-Zeichen beendet den Text auf der Zwischenablage; Excel rundet Zahlen über 15 Stellen; Zeilen kopieren ohne Grenze.
+- **Zweiter Durchgang** (`df0ee56d..fa9e8e4c`): alle fünf Fixes decken ihren Befund; zwei Lücken (Aufzählung mit `-` behielt das Text-Format, kein Test für #4) gleich behoben.
+- **README** („What's inside“): offen, ob „Als Tabelle für Teams / Markdown“ ein eigenes Stichwort bekommt – Frage an den Nutzer.
