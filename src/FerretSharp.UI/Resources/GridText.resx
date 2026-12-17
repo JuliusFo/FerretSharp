@@ -2294,20 +2294,12 @@
     <value>Filter</value>
     <comment>Heading of the cell menu's filter group (WP-106)</comment>
   </data>
-  <data name="CellFilter_IsNull" xml:space="preserve">
-    <value>is NULL</value>
-    <comment>Cell menu entry for a NULL cell</comment>
-  </data>
-  <data name="CellFilter_IsNotNull" xml:space="preserve">
-    <value>is not NULL</value>
-    <comment>Cell menu entry for a NULL cell</comment>
-  </data>
   <data name="CellFilter_Title" xml:space="preserve">
     <value>Adds a filter row with this value and applies it. Shift+click: into an OR group with the filter added from here last.</value>
     <comment>Tooltip of = / is NULL / is not NULL</comment>
   </data>
   <data name="CellFilter_NotEqualsTitle" xml:space="preserve">
-    <value>Hides the rows with this value; rows with NULL stay. Shift+click: into an OR group with the filter added from here last.</value>
+    <value>Hides the rows with this value; rows with NULL stay. Always combined with AND: each click hides one more value.</value>
     <comment>Tooltip of ≠</comment>
   </data>
   <data name="CellFilter_InMarked" xml:space="preserve">
@@ -2315,7 +2307,7 @@
     <comment>Cell menu entry for marked cells of one column</comment>
   </data>
   <data name="CellFilter_InMarkedTitle" xml:space="preserve">
-    <value>Adds a filter row with the values of the marked cells, each once, and applies it; rows not loaded are read first. Shift+click: into an OR group with the filter added from here last.</value>
+    <value>Adds a filter row with the values of the marked cells, each once, and applies it – with NULL among them in an OR group with “is NULL”. Rows not loaded are read first. Shift+click: into an OR group with the filter added from here last.</value>
     <comment>Tooltip</comment>
   </data>
   <data name="CellFilter_Pending" xml:space="preserve">
@@ -2342,10 +2334,6 @@
     <value>More than {0:N0} cells – too many for a filter.</value>
     <comment>Notice; {0}: the most cells</comment>
   </data>
-  <data name="CellFilter_NullLeftOut" xml:space="preserve">
-    <value>NULL cannot go into a filter list – rows with NULL are left out.</value>
-    <comment>Notice after filtering by marked values</comment>
-  </data>
   <data name="CellFilter_ReadLabel" xml:space="preserve">
     <value>{0} → filter</value>
     <comment>Status bar entry while marked values are read; {0}: column name</comment>
@@ -2357,5 +2345,13 @@
   <data name="CellFilter_Cancelled" xml:space="preserve">
     <value>Filter by {0} cancelled.</value>
     <comment>Notice; {0}: column name</comment>
+  </data>
+  <data name="CellFilter_IsNotNullTitle" xml:space="preserve">
+    <value>Hides the rows with NULL. Always combined with AND.</value>
+    <comment>Tooltip of "is not NULL" in the cell menu</comment>
+  </data>
+  <data name="CellFilter_NotNow" xml:space="preserve">
+    <value>The tab filters by a SQL condition now – the filter was not added.</value>
+    <comment>Notice: switched to a SQL condition while marked values were read</comment>
   </data>
 </root>

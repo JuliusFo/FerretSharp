@@ -1,23 +1,25 @@
 @* The "Filter" group of a cell's right-click menu (WP-106): "= value" and "≠ value" – "is NULL" and "is not NULL" for a
    NULL cell – and, for marked cells of one column, "In the marked values". A pick adds a filter row and applies it; with
-   Shift it goes into an OR group (TableTab.AddCellFilter). The row holds the value's exact text (CellFilters), the label
-   shows it as the grid does – an enum by its name. A pending value or one that cannot be compared is offered disabled,
-   with the reason. Lines under the quick bar, left out by the menu's filter like the others. *@
+   Shift "=" and the marked values go into an OR group (TableTab.AddCellFilter), "≠" and "is not NULL" always combine with
+   AND. The row holds the value's exact text (CellFilters), the label shows it as the grid does – an enum by its name. A
+   pending value or one that cannot be compared is offered disabled, with the reason. Lines under the quick bar, left out by
+   the menu's filter like the others. *@
 @using FerretSharp.Core.Data
+@using FerretSharp.Core.Query
 @using FerretSharp.Core.Schema
 
 @if (Filter?.Active != true || Labels().Any(l => Filter.Matches(l, GridText.CellFilter_Group)))
 {
     <div class="group-head-btn static">@GridText.CellFilter_Group</div>
 }
-<MenuEntry Label="@(IsNull ? GridText.CellFilter_IsNull : "= " + Shown)" Group="@GridText.CellFilter_Group" Unavailable="@_refusal"
-           Title="@GridText.CellFilter_Title" OnPick="shift => PickAsync(_equal!, shift)" />
-<MenuEntry Label="@(IsNull ? GridText.CellFilter_IsNotNull : "≠ " + Shown)" Group="@GridText.CellFilter_Group" Unavailable="@_refusal"
-           Title="@(IsNull ? GridText.CellFilter_Title : GridText.CellFilter_NotEqualsTitle)" OnPick="shift => PickAsync(CellFilters.Opposite(_equal!), shift)" />
-@if (Marks?.FilterRow is { } read)
+<MenuEntry Label="@Keeps" Group="@GridText.CellFilter_Group" Unavailable="@_refusal" Title="@GridText.CellFilter_Title"
+           OnPick="shift => PickAsync([_equal!], shift)" />
+<MenuEntry Label="@Hides" Group="@GridText.CellFilter_Group" Unavailable="@_refusal"
+           Title="@(IsNull ? GridText.CellFilter_IsNotNullTitle : GridText.CellFilter_NotEqualsTitle)" OnClick="() => PickAsync([CellFilters.Opposite(_equal!)], false)" />
+@if (Marks?.FilterRows is { } read)
 {
-    <MenuEntry Label="@GridText.CellFilter_InMarked" Group="@GridText.CellFilter_Group" Title="@GridText.CellFilter_InMarkedTitle"
-               OnPick="shift => PickMarkedAsync(read, shift)" />
+    <MenuEntry Label="@GridText.CellFilter_InMarked" Group="@GridText.CellFilter_Group" Unavailable="@CellFilters.ColumnRefusal(Column)"
+               Title="@GridText.CellFilter_InMarkedTitle" OnPick="shift => PickMarkedAsync(read, shift)" />
 }
 
 @code {
@@ -55,7 +57,7 @@
     private string? _refusal;
 
     /// <summary>Lines of the group – heading and its entries – for the menu's estimated height.</summary>
-    public static int Lines(MarksMenu? marks) => marks?.FilterRow is null ? 3 : 4;
+    public static int Lines(MarksMenu? marks) => marks?.FilterRows is null ? 3 : 4;
 
     protected override void OnParametersSet()
     {
@@ -67,26 +69,31 @@
 
     private string Shown => CellText is { Length: > ShownLength } text ? text[..ShownLength] + "…" : CellText ?? "";
 
+    /// <summary>"= value", or "is NULL" – the operators as the filter bar names them.</summary>
+    private string Keeps => IsNull ? OperatorLabels.Label(FilterOperator.IsNull) : $"{OperatorLabels.Label(FilterOperator.Equals)} {Shown}";
+
+    private string Hides => IsNull ? OperatorLabels.Label(FilterOperator.IsNotNull) : $"{OperatorLabels.Label(FilterOperator.NotEquals)} {Shown}";
+
     private IEnumerable<string> Labels() =>
     [
-        IsNull ? GridText.CellFilter_IsNull : "= " + Shown,
-        IsNull ? GridText.CellFilter_IsNotNull : "≠ " + Shown,
-        .. Marks?.FilterRow is null ? Array.Empty<string>() : [GridText.CellFilter_InMarked],
+        Keeps,
+        Hides,
+        .. Marks?.FilterRows is null ? Array.Empty<string>() : [GridText.CellFilter_InMarked],
     ];
 
-    private async Task PickAsync(FilterRow row, bool orGroup)
+    private async Task PickAsync(IReadOnlyList<FilterRow> rows, bool orGroup)
     {
         await OnClose.InvokeAsync();
-        await OnFilter.InvokeAsync(new CellFilterPick(row, orGroup));
+        await OnFilter.InvokeAsync(new CellFilterPick(rows, orGroup));
     }
 
     /// <summary>Closes the menu first: rows not loaded are read in the background, shown in the status bar.</summary>
-    private async Task PickMarkedAsync(Func<Task<FilterRow?>> read, bool orGroup)
+    private async Task PickMarkedAsync(Func<Task<IReadOnlyList<FilterRow>?>> read, bool orGroup)
     {
         await OnClose.InvokeAsync();
-        if (await read() is { } row)
+        if (await read() is { } rows)
         {
-            await OnFilter.InvokeAsync(new CellFilterPick(row, orGroup));
+            await OnFilter.InvokeAsync(new CellFilterPick(rows, orGroup));
         }
     }
 }

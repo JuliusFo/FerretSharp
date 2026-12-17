@@ -278,27 +278,42 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public void RemoveFilterRow(FilterRow row) => FilterRows.Remove(row);
 
     /// <summary>
-    /// A row from the cell menu (WP-106), added like a typed one. With <paramref name="orGroup"/> (Shift) it joins the row the
-    /// menu added last, as long as that is in the bar unchanged: into its OR group, or – if it stands alone – both into a new
+    /// Rows from the cell menu (WP-106), added like typed ones; several – marked values and NULL – in an OR group of their
+    /// own. With <paramref name="orGroup"/> (Shift) they join the row the menu added last, as long as that is in the bar
+    /// unchanged – also in the same group: into its OR group if that is switched on, or – if it stands alone – all into a new
     /// one ("= A", then Shift "= B" is A OR B). A typed row is never pulled into a group (decision of the user); without such
-    /// a row the new one starts an OR group of its own, which the next Shift fills.
+    /// a row the new ones start an OR group of their own, which the next Shift fills. "≠" and IS NOT NULL ignore Shift and
+    /// are never joined (<see cref="CellFilters.Narrows"/>): in an OR group they let every row through (review WP-106).
     /// </summary>
-    public void AddCellFilter(FilterRow row, bool orGroup)
+    public void AddCellFilter(IReadOnlyList<FilterRow> rows, bool orGroup)
     {
-        ArgumentNullException.ThrowIfNull(row);
-        FilterRowGroup? group = null;
-        if (orGroup)
+        ArgumentNullException.ThrowIfNull(rows);
+        if (rows.Count == 0)
         {
-            var last = _lastCellFilter is { } added && FilterRows.Contains(added.Row) && added.Unchanged ? added.Row : null;
-            group = last?.Group is { Kind: FilterGroupKind.Any } joined ? joined : AddFilterGroup(FilterGroupKind.Any);
+            return;
+        }
+
+        FilterRowGroup? group = null;
+        if (orGroup && rows.All(CellFilters.Narrows))
+        {
+            var last = _lastCellFilter is { Unchanged: true } added && FilterRows.Contains(added.Row) && CellFilters.Narrows(added.Row) ? added.Row : null;
+            group = last?.Group is { Kind: FilterGroupKind.Any, Enabled: true } joined ? joined : AddFilterGroup(FilterGroupKind.Any);
             if (last is { Group: null })
             {
                 MoveFilterRow(last, group);
             }
         }
+        else if (rows.Count > 1)
+        {
+            group = AddFilterGroup(FilterGroupKind.Any);
+        }
 
-        AddFilterRow(row, group);
-        _lastCellFilter = new AddedCellFilter(row);
+        foreach (var row in rows)
+        {
+            AddFilterRow(row, group);
+        }
+
+        _lastCellFilter = new AddedCellFilter(rows[^1]);
     }
 
     /// <summary>The row the cell menu added last, as added: Shift joins it only while the user has not changed it (not saved).</summary>
@@ -306,11 +321,12 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
 
     private sealed class AddedCellFilter(FilterRow row)
     {
-        private readonly (string, FilterOperator, string, string, bool) _added = (row.Column, row.Op, row.Value, row.Value2, row.Enabled);
+        private readonly (string, FilterOperator, string, string, bool, FilterRowGroup?) _added = (row.Column, row.Op, row.Value, row.Value2, row.Enabled, row.Group);
 
         public FilterRow Row { get; } = row;
 
-        public bool Unchanged => _added == (Row.Column, Row.Op, Row.Value, Row.Value2, Row.Enabled);
+        /// <summary>Also still in the group it was added to: a row the user took out stays out (review WP-106).</summary>
+        public bool Unchanged => _added == (Row.Column, Row.Op, Row.Value, Row.Value2, Row.Enabled, Row.Group);
     }
 
     /// <summary>A new, empty group at the end, with the smallest free id.</summary>

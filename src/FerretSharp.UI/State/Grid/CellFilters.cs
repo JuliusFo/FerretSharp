@@ -9,13 +9,23 @@ using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
 
-/// <summary>A filter row picked in the cell menu (WP-106): added to the filter bar and applied; with Shift into an OR group.</summary>
-public sealed record CellFilterPick(FilterRow Row, bool OrGroup);
+/// <summary>
+/// Filter rows picked in the cell menu (WP-106): added to the filter bar and applied; with Shift into an OR group
+/// (<see cref="TableTab.AddCellFilter"/>). Several rows – the values of marked cells and NULL – form an OR group.
+/// </summary>
+public sealed record CellFilterPick(IReadOnlyList<FilterRow> Rows, bool OrGroup)
+{
+    public CellFilterPick(FilterRow row, bool orGroup) : this([row], orGroup)
+    {
+    }
+}
 
-/// <summary>The filter row for the values of marked cells (WP-106), or why there is none.</summary>
-/// <param name="Row">IN with the values (each once), = for one, IS NULL if all are NULL; null if refused.</param>
-/// <param name="NullLeftOut">Some cells are NULL and others are not: an IN list cannot hold NULL, the notice says so.</param>
-public sealed record CellInList(FilterRow? Row, bool NullLeftOut, string? Refusal);
+/// <summary>The filter rows for the values of marked cells (WP-106), or why there are none.</summary>
+/// <param name="Rows">
+/// IN with the values (each once), = for one, IS NULL if all are NULL; with NULL beside values both, for one OR group
+/// (decision of the user: the filter shows the marked values, NULL too). Empty if refused or there are no cells.
+/// </param>
+public sealed record CellInList(IReadOnlyList<FilterRow> Rows, string? Refusal);
 
 /// <summary>
 /// The filters the cell menu offers for a cell's value (WP-106) and the inspector's "Filter by this value" (WP-92): the
@@ -30,9 +40,46 @@ public static class CellFilters
     /// </summary>
     public static bool Offered(TableTab tab, ColumnInfo column)
     {
-        ArgumentNullException.ThrowIfNull(tab);
         ArgumentNullException.ThrowIfNull(column);
-        return !tab.SqlMode && tab.TimeTravel is null && !OracleTypeMapper.IsLob(column);
+        return Accepts(tab) && !OracleTypeMapper.IsLob(column);
+    }
+
+    /// <summary>
+    /// The tab filters by rows now: asked again once marked values are read – meanwhile the user may have switched to a SQL
+    /// condition, a row would land in the hidden filter bar (review WP-106).
+    /// </summary>
+    public static bool Accepts(TableTab tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        return !tab.SqlMode && tab.TimeTravel is null;
+    }
+
+    /// <summary>
+    /// Why no value of the column can be filtered by: a type <see cref="FkNavigation.FilterValue"/> gives no text for (floats,
+    /// INTERVAL, with time zone, BOOLEAN …). Null if values can be – one may still be refused (<see cref="Refusal"/>; a
+    /// TIMESTAMP(8/9) only outside a key, where it is read as DateTime). "In the marked values" is disabled with it, before
+    /// rows are read over the VPN (review WP-106).
+    /// </summary>
+    public static string? ColumnRefusal(ColumnInfo column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        var comparable = ColumnCategories.Of(column) switch
+        {
+            ColumnCategory.Number => column.DataType is not ("BINARY_FLOAT" or "BINARY_DOUBLE"),
+            ColumnCategory.Text or ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.Raw => true,
+            _ => false,
+        };
+        return comparable ? null : GridText.CellFilter_NotComparable;
+    }
+
+    /// <summary>
+    /// A row that keeps rows with a value (=, IN, IS NULL): Shift joins only such rows in an OR group. "≠" and IS NOT NULL
+    /// in one would let every row through (≠ A OR ≠ B; review WP-106) – they combine with AND.
+    /// </summary>
+    public static bool Narrows(FilterRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.Op is FilterOperator.Equals or FilterOperator.In or FilterOperator.IsNull;
     }
 
     /// <summary>
@@ -89,8 +136,8 @@ public static class CellFilters
     }
 
     /// <summary>
-    /// The row for the values of marked cells of one column, in the order marked: an IN list without repeats, "=" for one
-    /// value, <c>IS NULL</c> if every cell is NULL. Refused if a cell's value is pending or cannot be compared, if there are
+    /// The rows for the values of marked cells of one column, in the order marked: an IN list without repeats, "=" for one
+    /// value, <c>IS NULL</c> if every cell is NULL – and beside values (an IN list cannot hold NULL). Refused if a cell's value is pending or cannot be compared, if there are
     /// more values than a list takes or one holds the list's separator (the filter bar would split it).
     /// </summary>
     public static CellInList InList(ColumnInfo column, IEnumerable<(object? Value, ChangeStage? Stage)> cells)
@@ -124,9 +171,10 @@ public static class CellFilters
             }
         }
 
+        var isNull = new FilterRow { Column = column.Name, Op = FilterOperator.IsNull };
         if (texts.Count == 0)
         {
-            return anyNull ? new(new FilterRow { Column = column.Name, Op = FilterOperator.IsNull }, false, null) : new(null, false, null); // no cells: nothing to filter by
+            return new(anyNull ? [isNull] : [], null); // no cells: nothing to filter by
         }
 
         if (texts.Count > FkNavigation.MaxValues)
@@ -134,29 +182,26 @@ public static class CellFilters
             return Refused(TextFormat.Format(GridText.CellFilter_TooManyValues, texts.Count, FkNavigation.MaxValues));
         }
 
-        if (texts.Count == 1)
-        {
-            return new(new FilterRow { Column = column.Name, Op = FilterOperator.Equals, Value = texts[0] }, anyNull, null);
-        }
-
-        if (texts.Any(t => t.Contains(FilterRow.ListSeparator, StringComparison.Ordinal)))
+        if (texts.Count > 1 && texts.Any(t => t.Contains(FilterRow.ListSeparator, StringComparison.Ordinal)))
         {
             return Refused(TextFormat.Format(QueryText.FkValueContainsSeparator, FilterRow.ListSeparator));
         }
 
-        return new(new FilterRow { Column = column.Name, Op = FilterOperator.In, Value = string.Join(FilterRow.ListSeparator + " ", texts) }, anyNull, null);
+        var values = texts.Count == 1
+            ? new FilterRow { Column = column.Name, Op = FilterOperator.Equals, Value = texts[0] }
+            : new FilterRow { Column = column.Name, Op = FilterOperator.In, Value = string.Join(FilterRow.ListSeparator + " ", texts) };
+        return new(anyNull ? [values, isNull] : [values], null);
 
-        static CellInList Refused(string why) => new(null, false, why);
+        static CellInList Refused(string why) => new([], why);
     }
 
     /// <summary>
-    /// "In the marked values": the filter row for the marked cells of one column (<see cref="InList"/>), the rows not loaded
-    /// read first like a copy of them. Null if refused, failed or cancelled – said in a notice; a notice also says when NULL
-    /// is left out of the list.
+    /// "In the marked values": the filter rows for the marked cells of one column (<see cref="InList"/>), the rows not loaded
+    /// read first like a copy of them. Null if refused, failed or cancelled – said in a notice.
     /// </summary>
     /// <param name="grid">The grid's rows as the database has them – not as shown: a pending value is refused, not filtered by.</param>
     /// <param name="stageOf">The stage of the column's value in a row (pending, flushed or neither).</param>
-    public static async Task<FilterRow?> MarkedAsync(
+    public static async Task<IReadOnlyList<FilterRow>?> MarkedAsync(
         ShellState shell, ILogger logger, ActiveConnection? connection, MarkedCells grid, GridMarks marks, ColumnInfo column, int columnIndex,
         Func<RowData, ChangeStage?> stageOf)
     {
@@ -185,12 +230,8 @@ public static class CellFilters
         {
             shell.Notify(refusal);
         }
-        else if (list.NullLeftOut)
-        {
-            shell.Notify(GridText.CellFilter_NullLeftOut);
-        }
 
-        return list.Row;
+        return list.Rows.Count > 0 ? list.Rows : null;
     }
 
     /// <summary>

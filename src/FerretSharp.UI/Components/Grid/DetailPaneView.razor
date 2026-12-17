@@ -451,12 +451,12 @@
     /// </summary>
     private async Task FilterByCellAsync(CellFilterPick pick)
     {
-        if (Pane.Tab is not { } tab)
+        if (Pane.Tab is not { } tab || !CellFilters.Accepts(tab))
         {
-            return;
+            return; // the pane followed another relationship, or closed, while marked values were read
         }
 
-        tab.AddCellFilter(pick.Row, pick.OrGroup);
+        tab.AddCellFilter(pick.Rows, pick.OrGroup);
         Pane.FiltersShown = true;
         Shell.MarkDirty();
         await ApplyFiltersAsync();

@@ -633,7 +633,13 @@ else if (_dockShown == DockPanel.Inspector)
     /// </summary>
     private async Task FilterByCellAsync(CellFilterPick pick)
     {
-        Tab.AddCellFilter(pick.Row, pick.OrGroup);
+        if (!CellFilters.Accepts(Tab))
+        {
+            Shell.Notify(GridText.CellFilter_NotNow); // switched to a SQL condition while marked values were read
+            return;
+        }
+
+        Tab.AddCellFilter(pick.Rows, pick.OrGroup);
         Shell.MarkDirty();
         await ApplyFiltersAsync();
         StateHasChanged(); // the filter bar shows the new row, also when nothing was read

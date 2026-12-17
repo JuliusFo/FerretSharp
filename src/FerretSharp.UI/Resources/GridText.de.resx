@@ -1809,23 +1809,17 @@
   <data name="CellFilter_Group" xml:space="preserve">
     <value>Filtern</value>
   </data>
-  <data name="CellFilter_IsNull" xml:space="preserve">
-    <value>ist NULL</value>
-  </data>
-  <data name="CellFilter_IsNotNull" xml:space="preserve">
-    <value>ist nicht NULL</value>
-  </data>
   <data name="CellFilter_Title" xml:space="preserve">
     <value>Fügt eine Filterzeile mit diesem Wert hinzu und wendet sie an. Shift+Klick: in eine ODER-Gruppe mit dem zuletzt von hier hinzugefügten Filter.</value>
   </data>
   <data name="CellFilter_NotEqualsTitle" xml:space="preserve">
-    <value>Blendet die Zeilen mit diesem Wert aus; Zeilen mit NULL bleiben. Shift+Klick: in eine ODER-Gruppe mit dem zuletzt von hier hinzugefügten Filter.</value>
+    <value>Blendet die Zeilen mit diesem Wert aus; Zeilen mit NULL bleiben. Immer mit UND verknüpft: Jeder Klick blendet einen Wert mehr aus.</value>
   </data>
   <data name="CellFilter_InMarked" xml:space="preserve">
     <value>In den markierten Werten</value>
   </data>
   <data name="CellFilter_InMarkedTitle" xml:space="preserve">
-    <value>Fügt eine Filterzeile mit den Werten der markierten Zellen hinzu, jeden einmal, und wendet sie an; nicht geladene Zeilen werden vorher gelesen. Shift+Klick: in eine ODER-Gruppe mit dem zuletzt von hier hinzugefügten Filter.</value>
+    <value>Fügt eine Filterzeile mit den Werten der markierten Zellen hinzu, jeden einmal, und wendet sie an – mit NULL darunter in einer ODER-Gruppe mit „ist NULL“. Nicht geladene Zeilen werden vorher gelesen. Shift+Klick: in eine ODER-Gruppe mit dem zuletzt von hier hinzugefügten Filter.</value>
   </data>
   <data name="CellFilter_Pending" xml:space="preserve">
     <value>Der Wert ist noch nicht gespeichert – die Datenbank kennt ihn nicht.</value>
@@ -1845,9 +1839,6 @@
   <data name="CellFilter_TooManyCells" xml:space="preserve">
     <value>Mehr als {0:N0} Zellen – zu viele für einen Filter.</value>
   </data>
-  <data name="CellFilter_NullLeftOut" xml:space="preserve">
-    <value>NULL passt in keine Filterliste – Zeilen mit NULL sind nicht dabei.</value>
-  </data>
   <data name="CellFilter_ReadLabel" xml:space="preserve">
     <value>{0} → Filter</value>
   </data>
@@ -1856,5 +1847,11 @@
   </data>
   <data name="CellFilter_Cancelled" xml:space="preserve">
     <value>Filtern nach {0} abgebrochen.</value>
+  </data>
+  <data name="CellFilter_IsNotNullTitle" xml:space="preserve">
+    <value>Blendet die Zeilen mit NULL aus. Immer mit UND verknüpft.</value>
+  </data>
+  <data name="CellFilter_NotNow" xml:space="preserve">
+    <value>Der Tab filtert gerade mit einer SQL-Bedingung – der Filter wurde nicht hinzugefügt.</value>
   </data>
 </root>

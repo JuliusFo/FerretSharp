@@ -19,6 +19,8 @@ public sealed class CellFiltersTests
 
     private static string? Text(FilterRow? row) => row is null ? null : $"{row.Column} {row.Op} {row.Value}".TrimEnd();
 
+    private static string? Text(IReadOnlyList<FilterRow>? rows) => rows is null ? null : string.Join(" | ", rows.Select(r => Text(r)));
+
     [Fact]
     public void A_value_filters_by_its_exact_text_and_its_opposite_keeps_the_nulls()
     {
@@ -76,18 +78,35 @@ public sealed class CellFiltersTests
     {
         var list = InList("O", "G", null, "O", "X");
 
-        Assert.Equal("STATUS In O; G; X", Text(list.Row));
-        Assert.True(list.NullLeftOut); // IN cannot hold NULL: the notice says so
+        Assert.Equal("STATUS In O; G; X | STATUS IsNull", Text(list.Rows)); // IN cannot hold NULL: "is NULL" beside it, for an OR group
         Assert.Null(list.Refusal);
-        Assert.Equal(["O", "G", "X"], list.Row!.ToCondition().Values); // the filter bar splits it back into the values
+        Assert.Equal(["O", "G", "X"], list.Rows[0].ToCondition().Values); // the filter bar splits it back into the values
     }
 
-    [Fact]
-    public void One_marked_value_is_an_equals_and_only_nulls_are_is_null()
+    [Theory]
+    [InlineData("O,O", "STATUS Equals O")]
+    [InlineData(",", "STATUS IsNull")] // only NULLs (and DBNull)
+    [InlineData("O,", "STATUS Equals O | STATUS IsNull")] // one value beside NULL: no list, still both (review WP-106)
+    [InlineData("A;B", "STATUS Equals A;B")] // one value: no list the filter bar could split
+    public void One_marked_value_is_an_equals_and_null_is_is_null(string marked, string expected)
     {
-        Assert.Equal("STATUS Equals O", Text(InList("O", "O").Row));
-        Assert.Equal("STATUS IsNull", Text(InList(null, DBNull.Value).Row));
-        Assert.False(InList(null, null).NullLeftOut);
+        object?[] values = [.. marked.Split(',').Select((v, i) => v.Length > 0 ? v : i == 0 ? null : (object)DBNull.Value)];
+        Assert.Equal(expected, Text(InList(values).Rows));
+    }
+
+    [Theory]
+    [InlineData("VARCHAR2", true)]
+    [InlineData("NUMBER", true)]
+    [InlineData("DATE", true)]
+    [InlineData("TIMESTAMP", true)] // a TIMESTAMP(9) key reads its nanoseconds: decided per value
+    [InlineData("RAW", true)]
+    [InlineData("BINARY_DOUBLE", false)] // read as double: no exact text
+    [InlineData("INTERVAL DAY TO SECOND", false)]
+    [InlineData("TIMESTAMP WITH TIME ZONE", false)]
+    public void A_column_whose_values_have_no_exact_text_refuses_before_rows_are_read(string type, bool comparable)
+    {
+        var refusal = CellFilters.ColumnRefusal(Col("C", type));
+        Assert.Equal(comparable ? null : GridText.CellFilter_NotComparable, refusal);
     }
 
     [Fact]
@@ -95,16 +114,16 @@ public sealed class CellFiltersTests
     {
         var pending = CellFilters.InList(Status, [("O", null), ("G", ChangeStage.Pending)]);
         Assert.Equal(GridText.CellFilter_PendingInMarks, pending.Refusal);
-        Assert.Null(pending.Row);
+        Assert.Empty(pending.Rows);
 
         Assert.Equal(GridText.CellFilter_Blanks, InList("O", "G ").Refusal);
         Assert.Contains(";", InList("O", "A;B").Refusal); // the filter bar would split the value
-        Assert.Null(InList("O", "A;B").Row);
+        Assert.Empty(InList("O", "A;B").Rows);
 
         var many = InList([.. Enumerable.Range(0, FkNavigation.MaxValues + 1).Select(i => (object?)$"V{i}")]);
-        Assert.Null(many.Row);
+        Assert.Empty(many.Rows);
         Assert.StartsWith((FkNavigation.MaxValues + 1).ToString("N0", System.Globalization.CultureInfo.CurrentCulture), many.Refusal);
-        Assert.NotNull(InList([.. Enumerable.Range(0, FkNavigation.MaxValues).Select(i => (object?)$"V{i}")]).Row);
+        Assert.NotEmpty(InList([.. Enumerable.Range(0, FkNavigation.MaxValues).Select(i => (object?)$"V{i}")]).Rows);
     }
     /// <summary>Rows 0–2 loaded, 3–5 only in the database; STATUS is column 1, row 4's is NULL.</summary>
     private static MarkedCells Grid(List<(int Start, int Count)> reads)
@@ -124,7 +143,7 @@ public sealed class CellFiltersTests
     }
 
     [Theory]
-    [InlineData(-1, "STATUS In S0; S1; S2")] // the rows not loaded are read first; NULL is left out, and said so
+    [InlineData(-1, "STATUS In S0; S1; S2 | STATUS IsNull")] // the rows not loaded are read first; row 4's NULL as "is NULL"
     [InlineData(1, null)] // a pending value in a loaded row
     [InlineData(5, null)] // a pending value in a row read: the tracker has it, not the block
     public async Task Marked_cells_are_read_with_the_rows_not_loaded_and_refused_with_a_pending_value(int pendingRow, string? expected)
@@ -132,11 +151,11 @@ public sealed class CellFiltersTests
         var shell = new ShellState();
         var reads = new List<(int, int)>();
 
-        var row = await CellFilters.MarkedAsync(shell, new ListLogger(), null, Grid(reads), new GridMarks(0, 5, ["c1"], false), Status, 1,
+        var rows = await CellFilters.MarkedAsync(shell, new ListLogger(), null, Grid(reads), new GridMarks(0, 5, ["c1"], false), Status, 1,
             r => r.Key == new RowKey.PrimaryKey([(decimal)pendingRow]) ? ChangeStage.Pending : null);
 
-        Assert.Equal(expected, Text(row));
+        Assert.Equal(expected, Text(rows));
         Assert.Equal([(2, 4)], reads); // the gap with the loaded row before it, which checks the read lines up
-        Assert.Equal(expected is null ? GridText.CellFilter_PendingInMarks : GridText.CellFilter_NullLeftOut, shell.Notice!.Text);
+        Assert.Equal(expected is null ? GridText.CellFilter_PendingInMarks : null, shell.Notice?.Text);
     }
 }
