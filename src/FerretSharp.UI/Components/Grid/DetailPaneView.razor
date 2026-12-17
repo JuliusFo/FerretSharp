@@ -453,7 +453,7 @@
     {
         if (Pane.Tab is not { } tab || !CellFilters.Accepts(tab))
         {
-            return; // the pane followed another relationship, or closed, while marked values were read
+            return; // closed meanwhile; another relationship rebuilds the grid (keyed on the tab), which cancels the read
         }
 
         tab.AddCellFilter(pick.Rows, pick.OrGroup);

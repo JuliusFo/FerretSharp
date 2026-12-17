@@ -98,14 +98,16 @@ public sealed class CellFiltersTests
     [InlineData("VARCHAR2", true)]
     [InlineData("NUMBER", true)]
     [InlineData("DATE", true)]
-    [InlineData("TIMESTAMP", true)] // a TIMESTAMP(9) key reads its nanoseconds: decided per value
+    [InlineData("TIMESTAMP", true)] // TIMESTAMP(6)
     [InlineData("RAW", true)]
     [InlineData("BINARY_DOUBLE", false)] // read as double: no exact text
     [InlineData("INTERVAL DAY TO SECOND", false)]
     [InlineData("TIMESTAMP WITH TIME ZONE", false)]
+    [InlineData("TIMESTAMP(9)", false)] // cells read as DateTime without the last two digits, also in a key column
     public void A_column_whose_values_have_no_exact_text_refuses_before_rows_are_read(string type, bool comparable)
     {
-        var refusal = CellFilters.ColumnRefusal(Col("C", type));
+        var column = type == "TIMESTAMP(9)" ? Col("C", "TIMESTAMP") with { Scale = 9 } : Col("C", type);
+        var refusal = CellFilters.ColumnRefusal(column);
         Assert.Equal(comparable ? null : GridText.CellFilter_NotComparable, refusal);
     }
 

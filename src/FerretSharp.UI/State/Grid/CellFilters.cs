@@ -56,17 +56,18 @@ public static class CellFilters
 
     /// <summary>
     /// Why no value of the column can be filtered by: a type <see cref="FkNavigation.FilterValue"/> gives no text for (floats,
-    /// INTERVAL, with time zone, BOOLEAN …). Null if values can be – one may still be refused (<see cref="Refusal"/>; a
-    /// TIMESTAMP(8/9) only outside a key, where it is read as DateTime). "In the marked values" is disabled with it, before
-    /// rows are read over the VPN (review WP-106).
+    /// INTERVAL, with time zone, BOOLEAN …) or TIMESTAMP(8/9): its cells are read as DateTime without the last digits, also
+    /// in a key column (only the row key keeps them). Null if values can be – one may still be refused
+    /// (<see cref="Refusal"/>). "In the marked values" is disabled with it, before rows are read over the VPN (review WP-106).
     /// </summary>
     public static string? ColumnRefusal(ColumnInfo column)
     {
         ArgumentNullException.ThrowIfNull(column);
         var comparable = ColumnCategories.Of(column) switch
         {
-            ColumnCategory.Number => column.DataType is not ("BINARY_FLOAT" or "BINARY_DOUBLE"),
-            ColumnCategory.Text or ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.Raw => true,
+            ColumnCategory.Number => OracleTypes.IsDecimalNumber(column.DataType), // as ReadValue: BINARY_* read as floats
+            ColumnCategory.Timestamp => !ColumnCategories.LosesFractionsWhenRead(column),
+            ColumnCategory.Text or ColumnCategory.Date or ColumnCategory.Raw => true,
             _ => false,
         };
         return comparable ? null : GridText.CellFilter_NotComparable;
