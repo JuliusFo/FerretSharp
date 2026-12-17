@@ -91,6 +91,13 @@
     [Parameter]
     public EventCallback<FormRequest> OnFormRequested { get; set; }
 
+    /// <summary>
+    /// The grid jumped to a column the quick open box asked for (WP-88): the tab shows it in the form too, like the column
+    /// jump (review WP-88).
+    /// </summary>
+    [Parameter]
+    public EventCallback<int> OnColumnJumped { get; set; }
+
     /// <summary>Alt+Enter: where the focus was and which rows were selected (grid indexes, in grid order).</summary>
     public sealed record FormRequest(GridCell? Focused, IReadOnlyList<int> Selected);
 
@@ -171,6 +178,7 @@
         if (Details.Columns.ToList().FindIndex(c => c.Name == name) is >= 0 and var index)
         {
             await JumpToColumnAsync(index);
+            await OnColumnJumped.InvokeAsync(index);
         }
     }
 

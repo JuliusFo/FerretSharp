@@ -116,7 +116,8 @@
                     <div class="grid-host">
                         <FerretGrid @ref="_grid" Tab="Tab" Details="_details" OnPageLoaded="OnPageLoadedAsync" OnLoadingShown="StateHasChanged"
                                     OnContextMenu="r => _menu = r" OnColumnMenu="r => _columnMenu = r"
-                                    OnLobOpen="r => _lob = r" OnEditableChanged="StateHasChanged" OnFormRequested="OnFormRequested" />
+                                    OnLobOpen="r => _lob = r" OnEditableChanged="StateHasChanged" OnFormRequested="OnFormRequested"
+                                    OnColumnJumped="c => _form?.RevealColumn(c)" />
                     </div>
                 </div>
                 <TabFooter @ref="_footer" Tab="Tab" Details="_details" Grid="_grid" Loading="_grid?.LoadingFirstPage == true" OnLoad="() => RefreshAsync()" />
