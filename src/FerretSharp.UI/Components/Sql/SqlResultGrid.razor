@@ -60,7 +60,7 @@
 @if (FormActions.Compared is { } compare)
 {
     <RowCompareDialog Title="@ExportName" Presentation="_presentation" Order="@DisplayOrder" Rows="compare.Rows" Missing="compare.Missing" Note="@GridText.Compare_FooterNoteResult"
-                      OnClose="FormActions.CloseComparison" OnShow="FormActions.ShowComparedAsync" />
+                      OnClose="FormActions.CloseComparisonAsync" OnShow="FormActions.ShowComparedAsync" />
 }
 
 @code {

@@ -18,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Opening a table reads its keys, the IOT flag and a view's query in one statement, and the columns in one more fetch; a view's query up to 4000 bytes comes along. A table with 80 columns took four statements and more than ten round trips before, now two statements and three round trips. (WP-86)
 - Connecting opens the session of the workspace that becomes active while the schema is read, when that workspace has tabs – its first tab no longer waits for a session to open afterwards. (WP-86)
 
+### Fixed
+- Closing the row comparison with Escape or ✕ puts the keyboard back in the grid, on the cell it was on – in a table tab and in a query result. Before, the focus fell to the page, and arrow keys and shortcuts did nothing until you clicked the grid.
+
 ## [3.81.1] - 2026-12-16
 
 ### Changed

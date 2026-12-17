@@ -287,6 +287,7 @@ public sealed class LinkedTabTests : IAsyncDisposable
         await using var app = new TestApp { Tables = [TestApp.Kunden, AuftragTable] };
         app.OtherDetails["AUFTRAG"] = Auftrag;
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        await TestApp.SettleModelAsync(scope); // the model's relationships are set by hand below
         var schema = scope.Active.Schema!;
         schema.SetForeignKeys(FkSource.ClrModel, [modelFk]);
         var source = app.Shell.OpenTable(TestApp.Kunden)!;
@@ -333,6 +334,7 @@ public sealed class LinkedTabTests : IAsyncDisposable
         await using var app = new TestApp { Tables = [TestApp.Kunden, AuftragTable] };
         app.OtherDetails["AUFTRAG"] = Auftrag;
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        await TestApp.SettleModelAsync(scope); // the model's relationships are set by hand below
         var schema = scope.Active.Schema!;
         schema.SetForeignKeys(FkSource.Convention, [inferred]); // stands in for the inference before the model is loaded
         var source = app.Shell.OpenTable(TestApp.Kunden)!;
