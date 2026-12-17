@@ -16,6 +16,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private readonly Dictionary<FkSource, IReadOnlyList<ForeignKeyInfo>> _otherSources = [];
     private IReadOnlyList<ForeignKeyInfo> _declared = [];
     private ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>> _details = new();
+    private ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>> _columns = new(StringComparer.Ordinal);
     private Dictionary<TableRef, TableSummary> _byRef = [];
     private Dictionary<PlSqlRef, PlSqlObjectSummary> _plSqlByRef = [];
     private ILookup<TableRef, ForeignKeyInfo> _outgoing = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.From);
@@ -175,6 +176,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
 
         _details = new ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>>();
+        _columns = new ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>>(StringComparer.Ordinal);
         RefreshAuditTemplate();
         LoadedAt = state.ReadAt;
         State = state;
@@ -352,9 +354,59 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// <summary>The user may not read <c>V$SESSION</c>/<c>V$SESSION_LONGOPS</c> (seen once on this connection).</summary>
     public bool SessionActivityUnavailable { get; private set; }
 
-    /// <summary>Columns of all objects of a schema in one query (not cached: the C# model comparison reads them once).</summary>
-    public Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>> GetColumnsAsync(string owner, CancellationToken cancellationToken) =>
-        reader.GetColumnsAsync(owner, cancellationToken);
+    /// <summary>
+    /// Columns of all objects of a schema in one query, by table name (without defaults and comments). Read once per owner
+    /// until the next load (WP-88): the C# model comparison and the column search of the quick open box share them. Like
+    /// <see cref="GetDetailsAsync"/> the read does not run with any one caller's token, and a failed read is not kept.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>> GetColumnsAsync(string owner, CancellationToken cancellationToken)
+    {
+        var columns = _columns;
+        var entry = columns.GetOrAdd(owner, o => new Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>(() => ReadColumnsAsync(o)));
+        var load = entry.Value;
+        try
+        {
+            return await load.WaitAsync(cancellationToken);
+        }
+        catch when (load.IsFaulted || load.IsCanceled)
+        {
+            columns.TryRemove(new KeyValuePair<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>>(owner, entry));
+            throw;
+        }
+    }
+
+    /// <summary>Whether the columns of every schema with listed objects are read (<see cref="GetSearchColumnsAsync"/> answers at once).</summary>
+    public bool HasSearchColumns =>
+        _columns is var columns && SearchOwners().All(o => columns.TryGetValue(o, out var entry) && entry.IsValueCreated && entry.Value.IsCompletedSuccessfully);
+
+    /// <summary>
+    /// The columns of the listed tables and views (own objects and synonym targets), for the column search of the quick open
+    /// box (WP-88): read per owner through <see cref="GetColumnsAsync"/>, one owner after the other on the explorer session.
+    /// </summary>
+    public async Task<IReadOnlyList<TableColumns>> GetSearchColumnsAsync(CancellationToken cancellationToken)
+    {
+        var tables = Tables;
+        var byOwner = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>(StringComparer.Ordinal);
+        foreach (var owner in SearchOwners(tables))
+        {
+            byOwner[owner] = await GetColumnsAsync(owner, cancellationToken);
+        }
+
+        return
+        [
+            .. tables
+                .Select(t => new TableColumns(t, byOwner[t.Owner].GetValueOrDefault(t.Name) ?? []))
+                .Where(t => t.Columns.Count > 0),
+        ];
+    }
+
+    private IEnumerable<string> SearchOwners() => SearchOwners(Tables);
+
+    private static IEnumerable<string> SearchOwners(IReadOnlyList<TableSummary> tables) => tables.Select(t => t.Owner).Distinct(StringComparer.Ordinal);
+
+    /// <summary>Async, so even a reader that throws at once ends up in the task (the Lazy must not cache an exception).</summary>
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>> ReadColumnsAsync(string owner) =>
+        await reader.GetColumnsAsync(owner, CancellationToken.None);
 
     /// <summary>The estimated plan of a query (explorer session, ADR 0012).</summary>
     public Task<Query.ExecutionPlan> ExplainAsync(Query.QuerySpec query, CancellationToken cancellationToken) =>
