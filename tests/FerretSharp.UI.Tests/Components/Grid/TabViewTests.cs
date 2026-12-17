@@ -1,4 +1,4 @@
-﻿using Bunit;
+using Bunit;
 using Bunit.TestDoubles;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
