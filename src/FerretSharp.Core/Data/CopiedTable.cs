@@ -5,9 +5,24 @@ using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Data;
 
-/// <summary>One cell of a copied table: its text in the notation of Ctrl+C (NULL is empty) and whether it is a number.</summary>
-/// <param name="Number">The value is a number (an enum member shown by name is text): right-aligned.</param>
-public readonly record struct TableCell(string Text, bool Number);
+/// <summary>What a cell of a copied table holds: how it is aligned, and whether Excel must keep it as text.</summary>
+public enum CellKind
+{
+    /// <summary>Text (an enum member shown by name too): kept as text in Excel – <c>00123</c> stays <c>00123</c>.</summary>
+    Text,
+
+    /// <summary>A number: right-aligned.</summary>
+    Number,
+
+    /// <summary>A date, a timestamp or true/false: Excel reads it as it reads the tab-separated text (a date stays a date).</summary>
+    Other,
+}
+
+/// <summary>One cell of a copied table: its text in the notation of Ctrl+C (NULL is empty) and what it holds.</summary>
+public readonly record struct TableCell(string Text, CellKind Kind)
+{
+    public bool Number => Kind == CellKind.Number;
+}
 
 /// <summary>
 /// Cells copied as a table for people (WP-107): "Copy as table" puts HTML beside the text, so Teams, Outlook, Word and
@@ -29,8 +44,8 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
     private const string CellStyle = "border:1px solid #a0a0a0;padding:2px 6px;vertical-align:top";
 
     /// <summary>
-    /// A text cell stays text in Excel (<c>00123</c>, long numbers, a leading <c>=</c>): Excel takes the HTML from the
-    /// clipboard when it is there, not the text.
+    /// A text cell stays text in Excel (<c>00123</c>, a leading <c>=</c>): Excel takes the HTML from the clipboard when it is
+    /// there, not the text. Not for dates – a date would then stay text, where the text made one (E2E WP-107).
     /// </summary>
     private const string TextStyle = CellStyle + ";mso-number-format:'\\@'";
 
@@ -59,10 +74,17 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
 
     /// <summary>One cell of a value (as presented, if it is): its notation, null for a value not exported (counted in <paramref name="warnings"/>).</summary>
     internal static TableCell Cell(ColumnInfo column, object? value, ExportWarnings warnings) =>
-        new(ExportNotation.Text(column, value, warnings) ?? "", IsNumber(value));
+        new(ExportNotation.Text(column, value, warnings) ?? "", KindOf(value));
 
-    /// <summary>A number as read from the database – not a member or name the presentation shows instead.</summary>
-    public static bool IsNumber(object? value) => value is decimal or BigNumber or int or long or short or double or float;
+    /// <summary>
+    /// By the value as read from the database (or as presented: an enum member by name is text); NULL counts as text.
+    /// </summary>
+    public static CellKind KindOf(object? value) => value switch
+    {
+        decimal or BigNumber or int or long or short or double or float => CellKind.Number,
+        DateTime or DateTimeOffset or bool => CellKind.Other,
+        _ => CellKind.Text,
+    };
 
     /// <summary>The table as an HTML fragment: a <c>&lt;table&gt;</c> with the headers in <c>&lt;thead&gt;</c>.</summary>
     public string Html()
@@ -81,7 +103,12 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
             html.Append("<tr>");
             foreach (var cell in row)
             {
-                html.Append("<td style=\"").Append(cell.Number ? CellStyle + ";text-align:right" : TextStyle).Append("\">");
+                html.Append("<td style=\"").Append(cell.Kind switch
+                {
+                    CellKind.Number => CellStyle + ";text-align:right",
+                    CellKind.Text => TextStyle,
+                    _ => CellStyle,
+                }).Append("\">");
                 AppendHtml(html, cell.Text);
                 html.Append("</td>");
             }

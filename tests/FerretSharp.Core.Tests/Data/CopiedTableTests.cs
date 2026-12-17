@@ -18,9 +18,9 @@ public sealed partial class CopiedTableTests
     private static CopiedTable Table(params TableCell[][] rows) =>
         new(["Name", "Betrag"], [.. rows.Select(r => (IReadOnlyList<TableCell>)r)], []);
 
-    private static TableCell Text(string text) => new(text, false);
+    private static TableCell Text(string text) => new(text, CellKind.Text);
 
-    private static TableCell Number(string text) => new(text, true);
+    private static TableCell Number(string text) => new(text, CellKind.Number);
 
     [Fact]
     public void Html_is_a_table_with_the_headers_in_its_head_and_numbers_to_the_right()
@@ -34,13 +34,15 @@ public sealed partial class CopiedTableTests
         Assert.EndsWith("</tr></tbody></table>", html);
     }
 
+    /// <summary>E2E WP-107: a date marked as text stayed text in Excel, where the tab-separated text made a date.</summary>
     [Fact]
-    public void Text_cells_stay_text_in_excel_numbers_do_not()
+    public void Text_cells_stay_text_in_excel_numbers_and_dates_do_not()
     {
-        var html = Table([Text("00123"), Number("7")]).Html();
+        var html = new CopiedTable(["A", "B", "C"], [[Text("00123"), Number("7"), new("07.02.2015 01:00:00", CellKind.Other)]], []).Html();
 
         Assert.Matches("<td style=\"[^\"]*mso-number-format:'\\\\@'\">00123</td>", html);
         Assert.DoesNotMatch("<td style=\"[^\"]*mso-number-format[^\"]*\">7</td>", html);
+        Assert.DoesNotMatch("<td style=\"[^\"]*(mso-number-format|text-align)[^\"]*\">07.02.2015 01:00:00</td>", html);
     }
 
     [Fact]
@@ -121,6 +123,8 @@ public sealed partial class CopiedTableTests
         Assert.Equal(["NAME", "BETRAG"], table.Headers);
         Assert.Equal([Text("Ferret"), Number("1234,5")], table.Rows[0]);
         Assert.Equal([Text(""), Text("")], table.Rows[1]);
+        Assert.Equal(CellKind.Other, CopiedTable.KindOf(new DateTime(2015, 2, 7)));
+        Assert.Equal(CellKind.Other, CopiedTable.KindOf(true));
     }
 
     [Fact]
