@@ -1,0 +1,92 @@
+@* The "Filter" group of a cell's right-click menu (WP-106): "= value" and "≠ value" – "is NULL" and "is not NULL" for a
+   NULL cell – and, for marked cells of one column, "In the marked values". A pick adds a filter row and applies it; with
+   Shift it goes into an OR group (TableTab.AddCellFilter). The row holds the value's exact text (CellFilters), the label
+   shows it as the grid does – an enum by its name. A pending value or one that cannot be compared is offered disabled,
+   with the reason. Lines under the quick bar, left out by the menu's filter like the others. *@
+@using FerretSharp.Core.Data
+@using FerretSharp.Core.Schema
+
+@if (Filter?.Active != true || Labels().Any(l => Filter.Matches(l, GridText.CellFilter_Group)))
+{
+    <div class="group-head-btn static">@GridText.CellFilter_Group</div>
+}
+<MenuEntry Label="@(IsNull ? GridText.CellFilter_IsNull : "= " + Shown)" Group="@GridText.CellFilter_Group" Unavailable="@_refusal"
+           Title="@GridText.CellFilter_Title" OnPick="shift => PickAsync(_equal!, shift)" />
+<MenuEntry Label="@(IsNull ? GridText.CellFilter_IsNotNull : "≠ " + Shown)" Group="@GridText.CellFilter_Group" Unavailable="@_refusal"
+           Title="@(IsNull ? GridText.CellFilter_Title : GridText.CellFilter_NotEqualsTitle)" OnPick="shift => PickAsync(CellFilters.Opposite(_equal!), shift)" />
+@if (Marks?.FilterRow is { } read)
+{
+    <MenuEntry Label="@GridText.CellFilter_InMarked" Group="@GridText.CellFilter_Group" Title="@GridText.CellFilter_InMarkedTitle"
+               OnPick="shift => PickMarkedAsync(read, shift)" />
+}
+
+@code {
+    [CascadingParameter]
+    public MenuFilter? Filter { get; set; }
+
+    [Parameter, EditorRequired]
+    public ColumnInfo Column { get; set; } = null!;
+
+    /// <summary>The cell as the grid shows it; null for NULL.</summary>
+    [Parameter]
+    public string? CellText { get; set; }
+
+    /// <summary>The cell's value as the database has it in the workspace's transaction, or its pending one (<see cref="Stage"/>).</summary>
+    [Parameter]
+    public object? Raw { get; set; }
+
+    [Parameter]
+    public ChangeStage? Stage { get; set; }
+
+    /// <summary>The marked cells the right-click landed in; "In the marked values" if they offer a filter row.</summary>
+    [Parameter]
+    public MarksMenu? Marks { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback<CellFilterPick> OnFilter { get; set; }
+
+    /// <summary>Longest value in a label; the head of the menu shows it whole.</summary>
+    private const int ShownLength = 40;
+
+    private FilterRow? _equal;
+    private string? _refusal;
+
+    /// <summary>Lines of the group – heading and its entries – for the menu's estimated height.</summary>
+    public static int Lines(MarksMenu? marks) => marks?.FilterRow is null ? 3 : 4;
+
+    protected override void OnParametersSet()
+    {
+        _equal = CellFilters.Of(Column, Raw, Stage);
+        _refusal = _equal is null ? CellFilters.Refusal(Column, Raw, Stage) : null;
+    }
+
+    private bool IsNull => Raw is null or DBNull;
+
+    private string Shown => CellText is { Length: > ShownLength } text ? text[..ShownLength] + "…" : CellText ?? "";
+
+    private IEnumerable<string> Labels() =>
+    [
+        IsNull ? GridText.CellFilter_IsNull : "= " + Shown,
+        IsNull ? GridText.CellFilter_IsNotNull : "≠ " + Shown,
+        .. Marks?.FilterRow is null ? Array.Empty<string>() : [GridText.CellFilter_InMarked],
+    ];
+
+    private async Task PickAsync(FilterRow row, bool orGroup)
+    {
+        await OnClose.InvokeAsync();
+        await OnFilter.InvokeAsync(new CellFilterPick(row, orGroup));
+    }
+
+    /// <summary>Closes the menu first: rows not loaded are read in the background, shown in the status bar.</summary>
+    private async Task PickMarkedAsync(Func<Task<FilterRow?>> read, bool orGroup)
+    {
+        await OnClose.InvokeAsync();
+        if (await read() is { } row)
+        {
+            await OnFilter.InvokeAsync(new CellFilterPick(row, orGroup));
+        }
+    }
+}

@@ -38,4 +38,9 @@ public sealed record GridContextMenuRequest(
 /// <param name="Copy">Copies them; the menu closes first.</param>
 /// <param name="InListUnavailable">Why there is no IN list (several columns, a LOB); null if there is one.</param>
 /// <param name="AllRowsTooltip">Whole columns: what reading all their rows means (second line of the tooltips).</param>
-public sealed record MarksMenu(GridMarks Marks, Func<MarksCopy, Task> Copy, string? InListUnavailable, string? AllRowsTooltip);
+/// <param name="FilterRow">
+/// Cells of one column in a table tab (WP-106): reads their values – rows not loaded first – and gives the filter row for
+/// them, null if refused or cancelled (said in a notice). Null where "In the marked values" is not offered.
+/// </param>
+public sealed record MarksMenu(
+    GridMarks Marks, Func<MarksCopy, Task> Copy, string? InListUnavailable, string? AllRowsTooltip, Func<Task<FilterRow?>>? FilterRow = null);

@@ -191,7 +191,7 @@ else if (_dockShown == DockPanel.Inspector)
 {
     <GridContextMenu @key="menu" Request="menu" Tab="Tab" Details="_details" Names="@(_grid?.Names ?? Core.Display.DisplayNames.None)" OnClose="() => _menu = null"
                      CanEdit="@(_grid?.CanEdit == true && Tab.Changes is not null)"
-                     Pinned="@(_grid?.IsPinned(menu.Column) == true)" OnTogglePin="TogglePinAsync"
+                     Pinned="@(_grid?.IsPinned(menu.Column) == true)" OnTogglePin="TogglePinAsync" OnFilter="FilterByCellAsync"
                      OnDeleteRows="rows => _grid?.ChangeRowsAsync(rows, delete: true) ?? Task.CompletedTask"
                      OnRevertRows="rows => _grid?.ChangeRowsAsync(rows, delete: false) ?? Task.CompletedTask"
                      OnOpenLob="() => _grid?.OpenLobAsync(menu.RowIndex, menu.Column) ?? Task.CompletedTask"
@@ -625,6 +625,18 @@ else if (_dockShown == DockPanel.Inspector)
         Tab.AppliedFilters = conditions;
         Shell.NotifyChanged(); // filter count in the tab header
         await RefreshAsync(sorts is null || sorts.SequenceEqual(Tab.Sorts) ? null : sorts);
+    }
+
+    /// <summary>
+    /// A filter from the cell menu (WP-106): a row of the filter bar like a typed one, applied at once like "Apply" – the
+    /// other rows as edited with it; an invalid one shows its error and nothing is read (decision of the user).
+    /// </summary>
+    private async Task FilterByCellAsync(CellFilterPick pick)
+    {
+        Tab.AddCellFilter(pick.Row, pick.OrGroup);
+        Shell.MarkDirty();
+        await ApplyFiltersAsync();
+        StateHasChanged(); // the filter bar shows the new row, also when nothing was read
     }
 
     private ConditionBar? _condition;

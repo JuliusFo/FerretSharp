@@ -86,37 +86,13 @@ public static class CellCopies
             return;
         }
 
-        var missing = Missing(grid.RowAt, marks.FromRow, marks.ToRow);
-        void Refused(string why) => shell.Notify(why);
-        IReadOnlyList<RowData>? rows;
-        if (missing == 0)
+        var label = marks.Text;
+        var (rows, background) = await RangeRowsAsync(shell, logger, connection, grid, marks,
+            TextFormat.Format(ShellText.Status_CopyValuesLabel, label), TextFormat.Format(ShellText.Status_CopyValuesTitle, label),
+            TextFormat.Format(GridText.Marks_Cancelled, label));
+        if (background)
         {
-            rows = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, CancellationToken.None);
-        }
-        else
-        {
-            // Rows not loaded are read in the background, with their count and "Cancel" in the status bar (review 3.54.0, A5):
-            // up to twenty reads of 5,000 rows, over a silent VPN without end. The window may be behind afterwards – the text
-            // goes through the host like the values of whole columns.
-            var label = marks.Text;
-            // On this thread: the loop reads the grid's loaded rows, each read leaves the thread itself. With the workspace,
-            // so no commit or write slips in between two reads (review of R8).
-            var read = await shell.CallInBackgroundAsync(logger, connection,
-                TextFormat.Format(ShellText.Status_CopyValuesLabel, label), missing, TextFormat.Format(ShellText.Status_CopyValuesTitle, label), grid.WorkspaceId,
-                async (progress, token) =>
-                {
-                    var found = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, token, progress);
-                    token.ThrowIfCancellationRequested(); // a cancelled read says null, like a failed one
-                    return found;
-                }, grid.ResetSession);
-            if (read.Cancelled)
-            {
-                shell.Notify(TextFormat.Format(GridText.Marks_Cancelled, label));
-                return;
-            }
-
-            rows = read.Value;
-            copy = clipboard.SetTextAsync;
+            copy = clipboard.SetTextAsync; // the window may be behind now: the text goes through the host like whole columns
         }
 
         if (rows is null)
@@ -140,6 +116,40 @@ public static class CellCopies
         var cells = new CellValues([.. columns.Select(grid.ColumnOf)], kind == MarksCopy.Table);
         cells.AddRows(rows.Select(r => r.Values));
         await FinishAsync(shell, copy, clipboard, cells, marks, kind, []);
+    }
+
+    /// <summary>
+    /// The rows of a marked range for a command on them (copy, filter by their values): the loaded ones at once, rows not
+    /// loaded read in the background with their count and "Cancel" in the status bar (review 3.54.0, A5: up to twenty reads
+    /// of 5,000 rows, over a silent VPN without end). Null if a read failed, was refused – both said in a notice – or was
+    /// cancelled (<paramref name="cancelled"/>); <c>Background</c> if it read, the window may be behind afterwards.
+    /// </summary>
+    internal static async Task<(IReadOnlyList<RowData>? Rows, bool Background)> RangeRowsAsync(
+        ShellState shell, ILogger logger, ActiveConnection? connection, MarkedCells grid, GridMarks marks, string label, string title, string cancelled)
+    {
+        void Refused(string why) => shell.Notify(why);
+        var missing = Missing(grid.RowAt, marks.FromRow, marks.ToRow);
+        if (missing == 0)
+        {
+            return (await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, CancellationToken.None), false);
+        }
+
+        // On this thread: the loop reads the grid's loaded rows, each read leaves the thread itself. With the workspace,
+        // so no commit or write slips in between two reads (review of R8).
+        var read = await shell.CallInBackgroundAsync(logger, connection, label, missing, title, grid.WorkspaceId,
+            async (progress, token) =>
+            {
+                var found = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, token, progress);
+                token.ThrowIfCancellationRequested(); // a cancelled read says null, like a failed one
+                return found;
+            }, grid.ResetSession);
+        if (read.Cancelled)
+        {
+            shell.Notify(cancelled);
+            return (null, true);
+        }
+
+        return (read.Value, true);
     }
 
     /// <summary>

@@ -1806,4 +1806,55 @@
   <data name="Copy_TextOnly" xml:space="preserve">
     <value>Als Text kopiert, zu groß für eine Tabelle (mehr als {0:N0} Zellen).</value>
   </data>
+  <data name="CellFilter_Group" xml:space="preserve">
+    <value>Filtern</value>
+  </data>
+  <data name="CellFilter_IsNull" xml:space="preserve">
+    <value>ist NULL</value>
+  </data>
+  <data name="CellFilter_IsNotNull" xml:space="preserve">
+    <value>ist nicht NULL</value>
+  </data>
+  <data name="CellFilter_Title" xml:space="preserve">
+    <value>Fügt eine Filterzeile mit diesem Wert hinzu und wendet sie an. Shift+Klick: in eine ODER-Gruppe mit dem zuletzt von hier hinzugefügten Filter.</value>
+  </data>
+  <data name="CellFilter_NotEqualsTitle" xml:space="preserve">
+    <value>Blendet die Zeilen mit diesem Wert aus; Zeilen mit NULL bleiben. Shift+Klick: in eine ODER-Gruppe mit dem zuletzt von hier hinzugefügten Filter.</value>
+  </data>
+  <data name="CellFilter_InMarked" xml:space="preserve">
+    <value>In den markierten Werten</value>
+  </data>
+  <data name="CellFilter_InMarkedTitle" xml:space="preserve">
+    <value>Fügt eine Filterzeile mit den Werten der markierten Zellen hinzu, jeden einmal, und wendet sie an; nicht geladene Zeilen werden vorher gelesen. Shift+Klick: in eine ODER-Gruppe mit dem zuletzt von hier hinzugefügten Filter.</value>
+  </data>
+  <data name="CellFilter_Pending" xml:space="preserve">
+    <value>Der Wert ist noch nicht gespeichert – die Datenbank kennt ihn nicht.</value>
+  </data>
+  <data name="CellFilter_PendingInMarks" xml:space="preserve">
+    <value>Markierte Zellen enthalten noch nicht gespeicherte Werte – nicht gefiltert.</value>
+  </data>
+  <data name="CellFilter_NotComparable" xml:space="preserve">
+    <value>Werte dieses Typs lassen sich nicht genau vergleichen.</value>
+  </data>
+  <data name="CellFilter_Blanks" xml:space="preserve">
+    <value>Der Wert beginnt oder endet mit Leerzeichen – eine Filterzeile ließe sie weg.</value>
+  </data>
+  <data name="CellFilter_TooManyValues" xml:space="preserve">
+    <value>{0:N0} verschiedene Werte – eine Filterliste nimmt höchstens {1:N0}. Nicht gefiltert.</value>
+  </data>
+  <data name="CellFilter_TooManyCells" xml:space="preserve">
+    <value>Mehr als {0:N0} Zellen – zu viele für einen Filter.</value>
+  </data>
+  <data name="CellFilter_NullLeftOut" xml:space="preserve">
+    <value>NULL steht nicht in der Filterliste: für diese Zeilen „ist NULL“ mit Shift+Klick dazunehmen.</value>
+  </data>
+  <data name="CellFilter_ReadLabel" xml:space="preserve">
+    <value>{0} → Filter</value>
+  </data>
+  <data name="CellFilter_ReadTitle" xml:space="preserve">
+    <value>Liest die markierten Werte von {0} im Hintergrund; der Filter gilt, wenn alles gelesen ist.</value>
+  </data>
+  <data name="CellFilter_Cancelled" xml:space="preserve">
+    <value>Filtern nach {0} abgebrochen.</value>
+  </data>
 </root>

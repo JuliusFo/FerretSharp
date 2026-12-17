@@ -2290,4 +2290,72 @@
     <value>Copied as text only: too large for a table (more than {0:N0} cells).</value>
     <comment>Warning under a copy notice (WP-107); {0}: the most cells copied as HTML</comment>
   </data>
+  <data name="CellFilter_Group" xml:space="preserve">
+    <value>Filter</value>
+    <comment>Heading of the cell menu's filter group (WP-106)</comment>
+  </data>
+  <data name="CellFilter_IsNull" xml:space="preserve">
+    <value>is NULL</value>
+    <comment>Cell menu entry for a NULL cell</comment>
+  </data>
+  <data name="CellFilter_IsNotNull" xml:space="preserve">
+    <value>is not NULL</value>
+    <comment>Cell menu entry for a NULL cell</comment>
+  </data>
+  <data name="CellFilter_Title" xml:space="preserve">
+    <value>Adds a filter row with this value and applies it. Shift+click: into an OR group with the filter added from here last.</value>
+    <comment>Tooltip of = / is NULL / is not NULL</comment>
+  </data>
+  <data name="CellFilter_NotEqualsTitle" xml:space="preserve">
+    <value>Hides the rows with this value; rows with NULL stay. Shift+click: into an OR group with the filter added from here last.</value>
+    <comment>Tooltip of ≠</comment>
+  </data>
+  <data name="CellFilter_InMarked" xml:space="preserve">
+    <value>In the marked values</value>
+    <comment>Cell menu entry for marked cells of one column</comment>
+  </data>
+  <data name="CellFilter_InMarkedTitle" xml:space="preserve">
+    <value>Adds a filter row with the values of the marked cells, each once, and applies it; rows not loaded are read first. Shift+click: into an OR group with the filter added from here last.</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="CellFilter_Pending" xml:space="preserve">
+    <value>The value is not saved yet – the database does not have it.</value>
+    <comment>Why a cell offers no filter</comment>
+  </data>
+  <data name="CellFilter_PendingInMarks" xml:space="preserve">
+    <value>Marked cells hold values not saved yet – nothing filtered.</value>
+    <comment>Notice</comment>
+  </data>
+  <data name="CellFilter_NotComparable" xml:space="preserve">
+    <value>Values of this type cannot be compared exactly.</value>
+    <comment>Why a cell offers no filter (LOB, float, INTERVAL …)</comment>
+  </data>
+  <data name="CellFilter_Blanks" xml:space="preserve">
+    <value>The value begins or ends with blanks – a filter row would drop them.</value>
+    <comment>Why a cell offers no filter</comment>
+  </data>
+  <data name="CellFilter_TooManyValues" xml:space="preserve">
+    <value>{0:N0} different values – a filter list takes at most {1:N0}. Nothing filtered.</value>
+    <comment>Notice; {0}: values, {1}: the most an IN list takes</comment>
+  </data>
+  <data name="CellFilter_TooManyCells" xml:space="preserve">
+    <value>More than {0:N0} cells – too many for a filter.</value>
+    <comment>Notice; {0}: the most cells</comment>
+  </data>
+  <data name="CellFilter_NullLeftOut" xml:space="preserve">
+    <value>NULL is not in the filter list: for those rows add “is NULL” with Shift+click.</value>
+    <comment>Notice after filtering by marked values</comment>
+  </data>
+  <data name="CellFilter_ReadLabel" xml:space="preserve">
+    <value>{0} → filter</value>
+    <comment>Status bar entry while marked values are read; {0}: column name</comment>
+  </data>
+  <data name="CellFilter_ReadTitle" xml:space="preserve">
+    <value>Reads the marked values of {0} in the background; the filter applies when the read is done.</value>
+    <comment>Tooltip; {0}: column name</comment>
+  </data>
+  <data name="CellFilter_Cancelled" xml:space="preserve">
+    <value>Filter by {0} cancelled.</value>
+    <comment>Notice; {0}: column name</comment>
+  </data>
 </root>

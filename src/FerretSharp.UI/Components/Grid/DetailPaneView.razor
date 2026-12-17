@@ -116,7 +116,8 @@
 @if (_menu is { } menu && Pane.Tab is { } menuTab && _details is not null)
 {
     <GridContextMenu @key="menu" Request="menu" Tab="menuTab" Details="_details" Names="@(_grid?.Names ?? Core.Display.DisplayNames.None)" OnClose="() => _menu = null"
-                     InDetail="true" Pinned="@(_grid?.IsPinned(menu.Column) == true)" OnTogglePin="c => _grid?.TogglePinAsync(c) ?? Task.CompletedTask" />
+                     InDetail="true" Pinned="@(_grid?.IsPinned(menu.Column) == true)" OnTogglePin="c => _grid?.TogglePinAsync(c) ?? Task.CompletedTask"
+                     OnFilter="FilterByCellAsync" />
 }
 
 @code {
@@ -442,6 +443,24 @@
         tab.AppliedFilters = conditions;
         Shell.MarkDirty(); // saved with the pane
         await ReloadAsync(full: true);
+    }
+
+    /// <summary>
+    /// A filter from the cell menu (WP-106): a row of the pane's own filter bar – not the tab's –, which opens to show it, and
+    /// applied like its "Apply".
+    /// </summary>
+    private async Task FilterByCellAsync(CellFilterPick pick)
+    {
+        if (Pane.Tab is not { } tab)
+        {
+            return;
+        }
+
+        tab.AddCellFilter(pick.Row, pick.OrGroup);
+        Pane.FiltersShown = true;
+        Shell.MarkDirty();
+        await ApplyFiltersAsync();
+        StateHasChanged();
     }
 
     private void SetHeight(int? height)

@@ -277,6 +277,42 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
 
     public void RemoveFilterRow(FilterRow row) => FilterRows.Remove(row);
 
+    /// <summary>
+    /// A row from the cell menu (WP-106), added like a typed one. With <paramref name="orGroup"/> (Shift) it joins the row the
+    /// menu added last, as long as that is in the bar unchanged: into its OR group, or – if it stands alone – both into a new
+    /// one ("= A", then Shift "= B" is A OR B). A typed row is never pulled into a group (decision of the user); without such
+    /// a row the new one starts an OR group of its own, which the next Shift fills.
+    /// </summary>
+    public void AddCellFilter(FilterRow row, bool orGroup)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        FilterRowGroup? group = null;
+        if (orGroup)
+        {
+            var last = _lastCellFilter is { } added && FilterRows.Contains(added.Row) && added.Unchanged ? added.Row : null;
+            group = last?.Group is { Kind: FilterGroupKind.Any } joined ? joined : AddFilterGroup(FilterGroupKind.Any);
+            if (last is { Group: null })
+            {
+                MoveFilterRow(last, group);
+            }
+        }
+
+        AddFilterRow(row, group);
+        _lastCellFilter = new AddedCellFilter(row);
+    }
+
+    /// <summary>The row the cell menu added last, as added: Shift joins it only while the user has not changed it (not saved).</summary>
+    private AddedCellFilter? _lastCellFilter;
+
+    private sealed class AddedCellFilter(FilterRow row)
+    {
+        private readonly (string, FilterOperator, string, string, bool) _added = (row.Column, row.Op, row.Value, row.Value2, row.Enabled);
+
+        public FilterRow Row { get; } = row;
+
+        public bool Unchanged => _added == (Row.Column, Row.Op, Row.Value, Row.Value2, Row.Enabled);
+    }
+
     /// <summary>A new, empty group at the end, with the smallest free id.</summary>
     public FilterRowGroup AddFilterGroup(FilterGroupKind kind)
     {
