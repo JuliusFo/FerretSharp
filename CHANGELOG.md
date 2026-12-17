@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [Unreleased]
 
 ### Added
+- A cell's right-click menu filters by its value: *= value* and *≠ value* (*is NULL* and *is not NULL* on an empty cell), and for marked cells of one column *In the marked values* – an `IN` list of their values, each once. The row goes into the filter bar and applies at once; Shift+click puts it into an OR group with the filter the menu added last, so *= Open*, then Shift *= Blocked* shows both. *≠* keeps the rows with NULL, as in the filter bar. In the detail pane the row goes into the pane's own filter bar. A value not saved yet, a LOB, and a type that cannot be compared exactly (floats, INTERVAL) offer no filter. (WP-106)
 - *Copy as table* puts an HTML table on the clipboard beside the text, so Teams, Outlook, Word and Confluence paste a real table – bold header, thin borders, numbers to the right, no colour. Excel keeps text cells as text (`00123` stays `00123`). Up to 10,000 cells; a larger table goes as text only, and the notice says so. Ctrl+C stays plain text. (WP-107)
 - *Copy as Markdown* in a cell menu's export and for marked cells: a Markdown table for tickets and pull requests, number columns aligned right, pipes and formatting characters escaped. (WP-107)
 - *Copy as table* can get a key of its own in *Settings › Shortcuts* (none by default): in the grid it copies the marked cells, else the selected rows or the focused cell's row. (WP-107)
@@ -19,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Connecting opens the session of the workspace that becomes active while the schema is read, when that workspace has tabs – its first tab no longer waits for a session to open afterwards. (WP-86)
 
 ### Fixed
+- *Filter by this value* in the column inspector no longer offers a value with blanks at either end: the filter bar trimmed them and the row looked for another value. (WP-106)
 - Closing the row comparison with Escape or ✕ puts the keyboard back in the grid, on the cell it was on – in a table tab and in a query result. Before, the focus fell to the page, and arrow keys and shortcuts did nothing until you clicked the grid.
 
 ## [3.81.1] - 2026-12-16

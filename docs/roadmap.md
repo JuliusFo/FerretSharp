@@ -92,19 +92,8 @@ Die Pakete hängen nicht voneinander ab. WP-108 und WP-111 bauen aber beide Mona
 
 Nicht eingetragene Ideen derselben Sammlung (Entscheidung offen): Merkliste für Testdatensätze, Oracle-Fehler mit Aktion, Grid-Dichte und Zoom, Diagramme als SVG/PNG, FK-Vorschau beim Hovern.
 
-### WP-106 Filtern aus dem Zellmenü
-Branch `wp/106-cell-menu-filter`. Größe: klein. Heute geht „nach diesem Wert filtern“ nur im Spalten-Inspektor (`ColumnInspection.FilterOf`, WP-92). In DBeaver und TablePlus ist das der häufigste Griff im Zellmenü.
-
-Vorschlag (nicht bestätigt):
-- **Neue Einträge im Zellmenü** (`GridContextMenu`): „= dieser Wert“, „≠ dieser Wert“, „ist NULL“ bzw. „ist nicht NULL“. Die Filterzeile entsteht über `FilterOf` und wird sofort angewendet, wie „Anwenden“ im Inspektor.
-- **Markierte Zellen einer Spalte:** zusätzlich „in markierten Werten“. Die Werte kommen aus demselben Lesen wie `MarksCopy.InList`.
-- **Kombination:** Eine neue Zeile hängt sich per UND an den bestehenden Filter. Mit Shift landet sie in einer ODER-Gruppe (WP-50).
-- **Auch im Detailbereich** (seit `feat/detail-pane-filters` hat er eine eigene Filterleiste): Die Zeile landet in seiner Leiste, nicht in der des Tabs.
-- **Wo es fehlt:** nur in Tabellen-Tabs. Nicht im SQL-Modus, nicht in der Zeitreise (wie beim Inspektor) und nicht bei LOB-Spalten.
-- **Werte:** über die Präsentationsschicht, also das Enum mit Namen.
-- Offen:
-  - Soll „≠ dieser Wert“ die NULL-Zeilen mit einschließen? Oracle-`<>` schließt sie aus, das überrascht oft.
-  - Im SQL-Ergebnis bei bekannter Herkunft (`SqlResultOrigins`) einen gefilterten Tabellen-Tab öffnen – hier mitnehmen oder später?
+### WP-106 Filtern aus dem Zellmenü – gebaut
+Protokoll mit den Entscheidungen: `docs/work-packages/wp-106-cell-menu-filter.md`.
 
 ### WP-108 Der SQL-Editor kennt das Schema beim Tippen
 Branch `wp/108-sql-schema-hints`. Größe: mittel. Fortsetzung von WP-17 und WP-18. Die Vervollständigung (`SqlCompletion`) kennt Tabellen, Aliase und Spalten samt C#-Namen schon. Hover gibt es bisher nur für den Skriptkopf (`ScriptHeaderHelp.HoverAsync`). Fehler-Marker kommen erst nach ORA-00904 oder ORA-00942, also nach einem Roundtrip.
