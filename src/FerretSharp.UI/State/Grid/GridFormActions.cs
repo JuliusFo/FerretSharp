@@ -73,8 +73,23 @@ public sealed class GridFormActions(ShellState shell, IFormHost host, bool selec
         Compared = request;
     }
 
-    /// <summary>The comparison's ✕.</summary>
-    public void CloseComparison() => Compared = null;
+    /// <summary>
+    /// The comparison's ✕ or Escape: closed, the keyboard back in the grid where it was – the dialog had the focus, and it
+    /// fell to the page (E2E R12). The selection of the compared rows stays.
+    /// </summary>
+    public async Task CloseComparisonAsync()
+    {
+        if (Compared is not { } compared)
+        {
+            return;
+        }
+
+        Compared = null;
+        if (host.Grid is { } grid)
+        {
+            await grid.FocusRowAsync(grid.Focused ?? new GridCell(compared.Rows[0].Index, null, null), keepFocus: false);
+        }
+    }
 
     /// <summary>A compared row's heading: the comparison closes, the form shows that row.</summary>
     public Task ShowComparedAsync(int rowIndex)

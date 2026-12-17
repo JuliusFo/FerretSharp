@@ -75,5 +75,25 @@ public sealed class GridFormActionsTests : IAsyncDisposable
         Assert.False(_host.FormShown);
     }
 
+    /// <summary>
+    /// E2E R12: Escape or ✕ closed the comparison, and the focus fell to the page instead of the grid. It goes back to the
+    /// focused cell, without one to the first compared row; the selection stays.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_the_comparison_puts_the_keyboard_back_in_the_grid_where_it_was(bool focused)
+    {
+        var actions = new GridFormActions(_app.Shell, _host, selectsRow: true);
+        _host.Focused = focused ? new GridCell(5, null, 2) : null;
+        await actions.KeyAsync([4, 5]);
+
+        await actions.CloseComparisonAsync();
+        await actions.CloseComparisonAsync(); // a second Escape focuses nothing
+
+        Assert.Null(actions.Compared);
+        Assert.Equal([(focused ? new GridCell(5, null, 2) : new GridCell(4, null, null), false)], _host.Focusings);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }
