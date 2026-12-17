@@ -67,7 +67,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Columns in the quick open box**: with a dot it finds columns of every table and view – `.city` all columns with
   "city", `customer.city` only those of the tables "customer" finds, both also by C# entity and property name. Each hit
   shows `TABLE.COLUMN`, `Entity.Property` and the type; Enter opens the table's data and scrolls to the column. The
-  columns of a schema are read once, on the first dot, and shared with the C# model's comparison.
+  columns of a schema are read once, on the first dot, and shared with the C# model's comparison (reloading the model
+  reads them again).
 - **Favorites**: mark a table, view or PL/SQL unit with the heart beside it in the explorer (or in its object menu);
   it stays on top of the explorer's list – on every connection that has an object of that name.
 - Drag tabs into the order you like; many tabs in one row that scrolls sideways or in several rows (*Settings ›
