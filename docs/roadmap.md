@@ -107,19 +107,20 @@ Vorschlag (nicht bestätigt):
   - Im SQL-Ergebnis bei bekannter Herkunft (`SqlResultOrigins`) einen gefilterten Tabellen-Tab öffnen – hier mitnehmen oder später?
 
 ### WP-107 Kopieren für Menschen: HTML und Markdown
-Branch `wp/107-copy-html-markdown`. Größe: klein. Fortsetzung von WP-58 („Als Tabelle kopieren“, `CellCopies`, `MarksCopy.Table`).
+Branch `wp/107-copy-html-markdown`. Größe: klein. Fortsetzung von WP-58 („Als Tabelle kopieren“, `CellCopies`, `MarksCopy.Table`). Anlass: Ein Kollege des Nutzers möchte Ergebnisse als Tabelle in Teams verschicken.
 
-Vorschlag (nicht bestätigt):
-- **„Als Tabelle kopieren“ mit HTML:** Neben dem Text liegt zusätzlich HTML auf der Zwischenablage. Teams, Outlook, Confluence und Word fügen dann eine echte Tabelle ein, mit Kopfzeile und rechtsbündigen Zahlen.
+Plan vom Nutzer bestätigt (2026-12-17):
+- **„Als Tabelle kopieren“ mit HTML:** Neben dem Text liegt zusätzlich HTML auf der Zwischenablage. Jedes Programm nimmt beim Einfügen das reichste Format, das es versteht. Teams, Outlook, Confluence und Word fügen dann eine echte Tabelle ein, mit Kopfzeile und rechtsbündigen Zahlen. Notepad, Editoren und Terminals bekommen weiter den Text. Teams entfernt beim Einfügen einen Teil der Formatierung: Beim Start prüfen, was von den Inline-Styles (Ausrichtung, Rahmen) dort ankommt.
 - **Neuer Eintrag „Als Markdown kopieren“** für Tickets in Azure DevOps und GitHub. `|` und Zeilenumbrüche werden maskiert, wie im Markdown-Export des Schema-Vergleichs.
 - **Wo der Code liegt:**
   - Den Text von HTML-Tabelle und CF_HTML-Kopf (Offsets in UTF-8-Bytes) baut Core, rein und testbar.
   - Die App legt beides über WPF `DataObject` auf die Zwischenablage (`DataFormats.Html` und `UnicodeText`). `IClipboardService` bekommt dafür eine Methode für mehrere Formate.
   - Kein Paket nötig.
 - **Sicherheit:** Jeder Zellwert ist fremder Text und wird HTML-kodiert. Es gibt keine Links und kein Markup aus Werten.
-- **Grenze:** dieselbe wie Ctrl+C (WP-58, 100 000 Zellen). Ab einer kleineren Grenze kommt nur noch Text, Vorschlag: 10 000 Zellen.
-- **Excel-Falle:** Liegt HTML auf der Zwischenablage, nimmt Excel das HTML statt des Texts. Werte wie `00123` oder lange Zahlen wandelt Excel dann um, und Text, der mit `=` beginnt, kann als Formel ankommen (Backlog „Formeln entschärfen“). Deshalb kommt HTML nur bei „Als Tabelle kopieren“ dazu, Ctrl+C bleibt reiner Text. Textzellen bekommen `mso-number-format:"\@"`, das Verhalten in Excel ist beim Start zu prüfen.
-- Offen: Soll die HTML-Tabelle die Farbe der Umgebung tragen oder neutral sein? Vorschlag: neutral.
+- **Grenze:** dieselbe wie Ctrl+C (WP-58, 100 000 Zellen). Ab 10 000 Zellen kommt nur noch Text: Große HTML-Tabellen machen Outlook und Word beim Einfügen sehr langsam, und Teams lehnt zu lange Nachrichten ab. Ein Hinweis sagt es („Als Text kopiert, zu groß für eine Tabelle“), statt still auf Text umzuschalten.
+- **Excel-Falle:** Liegt HTML auf der Zwischenablage, nimmt Excel das HTML statt des Texts. Werte wie `00123` oder lange Zahlen wandelt Excel dann um, und Text, der mit `=` beginnt, kann als Formel ankommen (Backlog „Formeln entschärfen“). Deshalb kommt HTML nur bei „Als Tabelle kopieren“ dazu, Ctrl+C bleibt reiner Text, auch wenn es mehrere ausgewählte Zeilen als Tabelle kopiert (`FerretGrid.OnCopy`). Textzellen bekommen `mso-number-format:"\@"`, das Verhalten in Excel ist beim Start zu prüfen.
+- **Aussehen:** neutral, ohne die Farbe der Umgebung. Die Tabelle landet bei Leuten, die FerretSharp nicht kennen, und Teams, Outlook und Word stellen Farben jeweils anders dar oder lassen sie weg. Nur fette Kopfzeile, dünne Rahmen, rechtsbündige Zahlen.
+- Offen: Ein eigenes Tastenkürzel für „Als Tabelle kopieren“, damit man für Teams nicht über das Menü gehen muss? Heute hat es keines. Wenn ja, als `ShortcutAction` ohne Standardtaste, wie jede neue Aktion. Ctrl+Shift+C scheidet aus, das ist in WebView2 die Elementauswahl der DevTools (WP-57).
 
 ### WP-108 Der SQL-Editor kennt das Schema beim Tippen
 Branch `wp/108-sql-schema-hints`. Größe: mittel. Fortsetzung von WP-17 und WP-18. Die Vervollständigung (`SqlCompletion`) kennt Tabellen, Aliase und Spalten samt C#-Namen schon. Hover gibt es bisher nur für den Skriptkopf (`ScriptHeaderHelp.HoverAsync`). Fehler-Marker kommen erst nach ORA-00904 oder ORA-00942, also nach einem Roundtrip.
