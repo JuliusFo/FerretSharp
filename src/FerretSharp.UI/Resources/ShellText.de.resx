@@ -828,6 +828,9 @@
   <data name="Palette_ColumnsFailed" xml:space="preserve">
     <value>Die Spalten ließen sich nicht lesen: {0}</value>
   </data>
+  <data name="Palette_ColumnsCancelled" xml:space="preserve">
+    <value>Das Lesen der Spalten wurde abgebrochen – die Box neu öffnen liest sie erneut.</value>
+  </data>
   <data name="Palette_ColumnsHint" xml:space="preserve">
     <value>Spalte hinter den Punkt, Tabelle davor – z. B. auftrag.datum</value>
   </data>

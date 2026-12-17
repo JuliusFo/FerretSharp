@@ -143,12 +143,15 @@
     private (IReadOnlyList<TableSummary> Tables, IReadOnlyList<PlSqlObjectSummary> Units) _hits = ([], []);
 
     /// <summary>
-    /// The columns of the column search (WP-88) and the schema's table list they were read for: a new read of the schema
-    /// replaces the list, and the next dot reads them again (the schema cache dropped them too).
+    /// The columns of the column search (WP-88) and what they were read for (<see cref="ColumnsKey"/>): a new read of the
+    /// schema or a new load of the C# model changes it, and the next dot reads them again (the schema cache dropped them too).
     /// </summary>
-    private object? _columnsFor;
+    private (object Tables, int Version)? _columnsFor;
     private IReadOnlyList<TableColumns>? _columns;
     private DatabaseException? _columnsError;
+
+    /// <summary>The read was cancelled (its session went): said in the group, the next opening reads again – no loop of reads.</summary>
+    private bool _columnsCancelled;
 
     /// <summary>The hits of the last column search and what they were found for (like <see cref="_hitsFor"/>).</summary>
     private (string Query, object Columns, int Presentation, ClrNameDisplay Names)? _columnHitsFor;
@@ -177,7 +180,7 @@
             _text = request.InitialText;
             _toFirst = true;
             _focus = true;
-            if (_columnsError is not null)
+            if (_columnsError is not null || _columnsCancelled)
             {
                 _columnsFor = null; // the columns could not be read: a new opening tries again
             }
@@ -203,29 +206,40 @@
 
         // A dot typed (WP-88): read the columns once – the box shows "Loading columns …" meanwhile, typing goes on.
         if (Shell.Palette is not null && !Commands && ColumnQuickSearch.IsColumnQuery(QuickPaletteSearch.QueryOf(_text))
-            && Active.Schema is { } schema && !ReferenceEquals(_columnsFor, schema.Tables))
+            && Active.Schema is { } schema && _columnsFor != ColumnsKey(schema))
         {
             await LoadColumnsAsync(schema);
         }
     }
 
+    /// <summary>
+    /// What the columns were read for: the schema's table list (a new read of the schema replaces it) and
+    /// <see cref="SchemaCache.ColumnsVersion"/> (the C# model loaded again) – either changed, the next dot reads again.
+    /// </summary>
+    private static (object Tables, int Version) ColumnsKey(SchemaCache schema) => (schema.Tables, schema.ColumnsVersion);
+
     /// <summary>Reads the columns of the listed tables (<see cref="SchemaCache.GetSearchColumnsAsync"/>) and renders the box again.</summary>
     private async Task LoadColumnsAsync(SchemaCache schema)
     {
-        var tables = schema.Tables;
-        _columnsFor = tables;
+        _columnsFor = ColumnsKey(schema);
         _columns = null;
         _columnsError = null;
+        _columnsCancelled = false;
+        var token = _disposed.Token; // here, on the UI thread: the box may go while the read runs
         DbMeasure? measure = null;
         var started = Stopwatch.GetTimestamp();
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
         {
+            // A schema shown from the cache is being checked (WP-47): its new read drops the columns, and reading them now
+            // would only hold the check up on the explorer session (review WP-88, as the C# model does).
+            await schema.WhenCheckedAsync(token);
             using var reading = measure = DbMeasure.Begin(DbAction.ColumnSearch); // a tab waiting behind it says why
-            return await schema.GetSearchColumnsAsync(_disposed.Token);
-        }, _disposed.Token);
-        if (!ReferenceEquals(_columnsFor, tables))
+            var key = ColumnsKey(schema);
+            return (Key: key, Columns: await schema.GetSearchColumnsAsync(token));
+        }, token);
+        if (token.IsCancellationRequested)
         {
-            return; // the schema was read again meanwhile: the next render reads its columns
+            return; // the box went
         }
 
         if (measure is { Use.IsEmpty: false } measured)
@@ -236,11 +250,26 @@
 
         if (result.Cancelled)
         {
-            _columnsFor = null; // the box went, or the connection: the next render with a dot reads again
+            _columnsCancelled = true; // said instead of "Loading columns …" until the next opening (review WP-88)
+            StateHasChanged();
             return;
         }
 
-        _columns = result.Value;
+        if (result.Error is null && result.Value.Key != ColumnsKey(schema))
+        {
+            // The schema or the model was read again meanwhile: the next render reads what holds now (from the cache if
+            // someone read it already) – render now, or "Loading columns …" would stay until a key (review WP-88).
+            _columnsFor = null;
+            StateHasChanged();
+            return;
+        }
+
+        if (result.Error is null)
+        {
+            _columnsFor = result.Value.Key; // the key after the wait for the check
+        }
+
+        _columns = result.Value.Columns;
         _columnsError = result.Error; // shown until the schema is read again (the cache did not keep the failed read)
         _toFirst = true;
         StateHasChanged();
@@ -340,9 +369,14 @@
         var (tablePart, columnPart) = ColumnQuickSearch.Split(query)!.Value;
         _tableMarks = new TextSearch(tablePart);
         _columnMarks = new TextSearch(columnPart);
-        if (_columnsError is { } error && ReferenceEquals(_columnsFor, schema.Tables))
+        if (_columnsError is { } error && _columnsFor == ColumnsKey(schema))
         {
             return new PaletteGroup(ShellText.Palette_Columns, [], Note: TextFormat.Format(ShellText.Palette_ColumnsFailed, error.Display));
+        }
+
+        if (_columnsCancelled && _columnsFor == ColumnsKey(schema))
+        {
+            return new PaletteGroup(ShellText.Palette_Columns, [], Note: ShellText.Palette_ColumnsCancelled);
         }
 
         if (tablePart.Length == 0 && columnPart.Length == 0)
@@ -351,7 +385,7 @@
         }
 
         // Also before the read starts (after this render): the columns of an older read of the schema are not shown.
-        if (_columns is not { } columns || !ReferenceEquals(_columnsFor, schema.Tables))
+        if (_columns is not { } columns || _columnsFor != ColumnsKey(schema))
         {
             return new PaletteGroup(ShellText.Palette_Columns, [], Note: ShellText.Palette_ColumnsLoading, Loading: true);
         }

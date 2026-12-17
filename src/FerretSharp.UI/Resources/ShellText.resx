@@ -1088,6 +1088,9 @@
   <data name="WorkClone_Title" xml:space="preserve">
     <value>Work clone</value>
   </data>
+  <data name="Palette_ColumnsCancelled" xml:space="preserve">
+    <value>Reading the columns was cancelled – open the box again to read them.</value>
+  </data>
   <data name="WorkClone_NoGroup" xml:space="preserve">
     <value>Connections without a group</value>
   </data>
