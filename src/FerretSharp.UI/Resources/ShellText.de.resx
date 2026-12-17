@@ -811,13 +811,25 @@
     <value>Schnellsuche</value>
   </data>
   <data name="Palette_SearchPlaceholder" xml:space="preserve">
-    <value>Gehe zu Tabelle, View oder PL/SQL – „&gt;“ für Befehle</value>
+    <value>Gehe zu Tabelle, View oder PL/SQL – „.“ für Spalten, „&gt;“ für Befehle</value>
   </data>
   <data name="Palette_OpenTabs" xml:space="preserve">
     <value>Offene Tabs</value>
   </data>
   <data name="Palette_Tables" xml:space="preserve">
     <value>Tabellen und Views</value>
+  </data>
+  <data name="Palette_Columns" xml:space="preserve">
+    <value>Spalten</value>
+  </data>
+  <data name="Palette_ColumnsLoading" xml:space="preserve">
+    <value>Lade Spalten …</value>
+  </data>
+  <data name="Palette_ColumnsFailed" xml:space="preserve">
+    <value>Die Spalten ließen sich nicht lesen: {0}</value>
+  </data>
+  <data name="Palette_ColumnsHint" xml:space="preserve">
+    <value>Spalte hinter den Punkt, Tabelle davor – z. B. auftrag.datum</value>
   </data>
   <data name="Palette_PlSql" xml:space="preserve">
     <value>PL/SQL</value>
@@ -829,10 +841,10 @@
     <value>{0} weitere – Suche eingrenzen</value>
   </data>
   <data name="Palette_TypeToSearch" xml:space="preserve">
-    <value>Tippe einen Namen, um Tabellen, Views und PL/SQL zu suchen.</value>
+    <value>Tippe einen Namen, um Tabellen, Views und PL/SQL zu suchen – mit Punkt Spalten (tabelle.spalte).</value>
   </data>
   <data name="Palette_FooterSearch" xml:space="preserve">
-    <value>↑↓ wählen · Enter öffnet · „&gt;“ Befehle · Esc schließt</value>
+    <value>↑↓ wählen · Enter öffnet · „.“ Spalten · „&gt;“ Befehle · Esc schließt</value>
   </data>
   <data name="Palette_FooterCommands" xml:space="preserve">
     <value>↑↓ wählen · Enter führt aus · Esc schließt</value>
