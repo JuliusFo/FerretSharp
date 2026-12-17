@@ -49,6 +49,9 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
     /// </summary>
     private const string TextStyle = CellStyle + ";mso-number-format:'\\@'";
 
+    /// <summary>Excel shows a cell formatted as text with more characters than this as <c>#####</c>.</summary>
+    internal const int ExcelTextFormatLength = 255;
+
     /// <summary>A line break inside a value stays in its cell when pasted into Excel.</summary>
     private const string LineBreak = "<br style=\"mso-data-placement:same-cell\">";
 
@@ -60,7 +63,10 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
     public IReadOnlyList<string> Warnings => warnings;
 
     /// <summary>Whether the table is small enough for HTML beside the text (<see cref="MaxHtmlCells"/>).</summary>
-    public bool FitsHtml => (long)rows.Count * headers.Count <= MaxHtmlCells;
+    public bool FitsHtml => Fits(rows.Count, headers.Count);
+
+    /// <summary>Whether a table of this size gets HTML – asked before its cells are built (Review WP-107).</summary>
+    public static bool Fits(long rows, int columns) => rows * columns <= MaxHtmlCells;
 
     /// <summary>The rows with the table's columns (database names), raw values in the notation of Ctrl+C – the row export's "Copy as table".</summary>
     public static CopiedTable Of(TableDetails table, IReadOnlyList<RowData> rows)
@@ -106,7 +112,7 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
                 html.Append("<td style=\"").Append(cell.Kind switch
                 {
                     CellKind.Number => CellStyle + ";text-align:right",
-                    CellKind.Text => TextStyle,
+                    CellKind.Text when KeepsTextFormat(cell.Text) => TextStyle,
                     _ => CellStyle,
                 }).Append("\">");
                 AppendHtml(html, cell.Text);
@@ -174,12 +180,28 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
         text.Append('\n');
     }
 
+    /// <summary>
+    /// Longer text goes without Excel's text format, which would show it as <c>#####</c> (Review WP-107): Excel reads it as
+    /// text anyway, unless it could be a number or a formula.
+    /// </summary>
+    private static bool KeepsTextFormat(string text) =>
+        text.Length <= ExcelTextFormatLength
+        || text[0] is '=' or '+' or '-' or '@'
+        || text.All(c => char.IsAsciiDigit(c) || c is '.' or ',' or 'e' or 'E' or ' ' or '+' or '-');
+
+    /// <summary>
+    /// No link, picture, entity or emphasis out of a value (Review WP-107): <c>[</c>, <c>]</c>, <c>&amp;</c> and <c>~</c> are
+    /// escaped too, <c>_</c> only where it could start or end emphasis – inside a word (<c>KUNDE_ID</c>) GFM leaves it.
+    /// </summary>
     private static string MarkdownCell(string text)
     {
+        text = text.ReplaceLineEndings(" ");
         var cell = new StringBuilder(text.Length);
-        foreach (var c in text.ReplaceLineEndings(" "))
+        for (var i = 0; i < text.Length; i++)
         {
-            if (c is '\\' or '|' or '`' or '*' or '<')
+            var c = text[i];
+            if (c is '\\' or '|' or '`' or '*' or '<' or '[' or ']' or '&' or '~'
+                || (c == '_' && !(i > 0 && char.IsLetterOrDigit(text[i - 1]) && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]))))
             {
                 cell.Append('\\');
             }

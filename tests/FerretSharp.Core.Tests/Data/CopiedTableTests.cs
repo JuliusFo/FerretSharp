@@ -34,6 +34,22 @@ public sealed partial class CopiedTableTests
         Assert.EndsWith("</tr></tbody></table>", html);
     }
 
+    /// <summary>Review WP-107: Excel shows text over 255 characters formatted as text as #####.</summary>
+    [Theory]
+    [InlineData("", 255, 'x', true)]
+    [InlineData("", 256, 'x', false)]
+    [InlineData("", 300, '1', true)]
+    [InlineData("=", 300, 'x', true)]
+    public void Long_text_goes_without_excel_s_text_format_unless_excel_could_read_a_number_or_formula(string start, int length, char c, bool textFormat)
+    {
+        var value = start + new string(c, length);
+
+        var html = Table([Text(value), Number("1")]).Html();
+
+        Assert.Equal(textFormat, html.Contains($"mso-number-format:'\\@'\">{value}</td>", StringComparison.Ordinal));
+        Assert.Contains($">{value}</td>", html, StringComparison.Ordinal);
+    }
+
     /// <summary>E2E WP-107: a date marked as text stayed text in Excel, where the tab-separated text made a date.</summary>
     [Fact]
     public void Text_cells_stay_text_in_excel_numbers_and_dates_do_not()
@@ -102,6 +118,17 @@ public sealed partial class CopiedTableTests
 
         Assert.Contains("| a\\|b \\*c\\* \\`d\\` \\<e> f\\\\g | zwei Zeilen |", markdown);
         Assert.Contains("| --- | --- |", markdown); // no number in the second column
+    }
+
+    /// <summary>Review WP-107: a value made a link, a picture loaded on viewing, an entity or emphasis in the ticket.</summary>
+    [Theory]
+    [InlineData("[Rechnung](https://x.example/a)", "\\[Rechnung\\](https://x.example/a)")]
+    [InlineData("![](https://x.example/p.png)", "!\\[\\](https://x.example/p.png)")]
+    [InlineData("&amp; ~~alt~~", "\\&amp; \\~\\~alt\\~\\~")]
+    [InlineData("__init__ KUNDE_ID _x", "\\_\\_init\\_\\_ KUNDE_ID \\_x")]
+    public void Markdown_makes_no_link_picture_entity_or_emphasis_out_of_a_value(string value, string escaped)
+    {
+        Assert.Contains($"| {escaped} | x |", Table([Text(value), Text("x")]).Markdown());
     }
 
     [Fact]
