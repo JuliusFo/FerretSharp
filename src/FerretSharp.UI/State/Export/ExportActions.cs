@@ -16,6 +16,7 @@ public enum ExportCopy
     Insert,
     CSharpObjects,
     HasData,
+    Markdown,
 }
 
 /// <summary>
@@ -24,12 +25,13 @@ public enum ExportCopy
 /// telling the user what happened. Copying happens before the menu closes (the clipboard needs the page's module, which
 /// goes with the menu); saving after (the native dialog is modal).
 /// </summary>
+/// <param name="clipboard">The clipboard through the host: "Copy as table" puts HTML beside the text (WP-107).</param>
 /// <param name="missingRows">Selected rows no longer loaded: mentioned as not exported.</param>
 /// <param name="close">Closes the menu.</param>
 /// <param name="logger">The menu's logger: a database error of an export of all rows is logged with it.</param>
 /// <param name="connection">The connection an export of all rows reads from (its errors, a lost session).</param>
 public sealed class ExportActions(
-    ShellState shell, DomModule dom, IFileSaveService files, int missingRows, Func<Task> close, ILogger logger, ActiveConnection? connection)
+    ShellState shell, DomModule dom, IClipboardService clipboard, IFileSaveService files, int missingRows, Func<Task> close, ILogger logger, ActiveConnection? connection)
 {
     /// <summary>"1 row", "3 rows" – for headings and notices.</summary>
     public static string RowsText(long rows) => TextFormat.Plural(rows, GridText.Export_RowsOne, GridText.Export_RowsOther);
@@ -40,6 +42,7 @@ public sealed class ExportActions(
         ExportCopy.Insert => TextFormat.Plural(rows, GridText.Export_CopiedAsInsertOne, GridText.Export_CopiedAsInsertOther),
         ExportCopy.CSharpObjects => TextFormat.Plural(rows, GridText.Export_CopiedAsCSharpObjectsOne, GridText.Export_CopiedAsCSharpObjectsOther),
         ExportCopy.HasData => TextFormat.Plural(rows, GridText.Export_CopiedAsHasDataOne, GridText.Export_CopiedAsHasDataOther),
+        ExportCopy.Markdown => TextFormat.Plural(rows, GridText.Export_CopiedAsMarkdownOne, GridText.Export_CopiedAsMarkdownOther),
         _ => TextFormat.Plural(rows, GridText.Export_CopiedAsTableOne, GridText.Export_CopiedAsTableOther),
     };
 
@@ -52,16 +55,67 @@ public sealed class ExportActions(
     {
         var rows = selected.OfType<RowData>().ToList();
         var export = DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator);
-        var missing = selected.Count - rows.Count;
-        IReadOnlyList<string> warnings = missing == 0
-            ? export.Warnings
-            : [.. export.Warnings, TextFormat.Plural(missing, GridText.Grid_SelectedRowsNotCopiedOne, GridText.Grid_SelectedRowsNotCopiedOther)];
         if (await grid.CopyTextAsync(shell, export.Text))
         {
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
-            shell.Notify(CopiedText(ExportCopy.Table, rows.Count), warnings);
+            shell.Notify(CopiedText(ExportCopy.Table, rows.Count), WithMissing(export.Warnings, selected.Count - rows.Count));
         }
     }
+
+    /// <summary>
+    /// The shortcut "Copy as table" without marked cells, in either grid (WP-107): the rows as Ctrl+C copies several, and HTML
+    /// beside the text – Ctrl+C itself stays text (Excel takes the HTML when it is there). Rows no longer loaded are named
+    /// as not copied.
+    /// </summary>
+    /// <param name="selected">The rows in order; null for one no longer loaded.</param>
+    public static async Task CopyRowsAsTableAsync(ShellState shell, IClipboardService clipboard, TableDetails table, IReadOnlyList<RowData?> selected)
+    {
+        var rows = selected.OfType<RowData>().ToList();
+        if (rows.Count == 0)
+        {
+            // Scrolled away and unloaded: said, not silent – the clipboard keeps what it had (Review WP-107).
+            if (selected.Count > 0)
+            {
+                shell.Notify(TextFormat.Plural(selected.Count, GridText.Grid_SelectedRowsNotCopiedOne, GridText.Grid_SelectedRowsNotCopiedOther));
+            }
+
+            return;
+        }
+
+        var export = DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator);
+        var warnings = WithMissing(export.Warnings, selected.Count - rows.Count);
+        if (!await PutTableAsync(clipboard.SetTextAsync, clipboard, export.Text, rows.Count, table.Columns.Count, () => CopiedTable.Of(table, rows), warnings))
+        {
+            shell.Notify(CommonText.ClipboardUnavailable);
+            return;
+        }
+
+        shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
+        shell.Notify(CopiedText(ExportCopy.Table, rows.Count), warnings);
+    }
+
+    /// <summary>
+    /// "Copy as table" (WP-107): the text and, up to <see cref="CopiedTable.MaxHtmlCells"/> cells, HTML beside it through the
+    /// host – Teams, Outlook and Word paste a table. Beyond, only the text, said in <paramref name="warnings"/> (decision of
+    /// the user, 2026-12-17: not silently).
+    /// </summary>
+    /// <param name="copy">Writes the text alone (too many cells for HTML).</param>
+    /// <param name="table">Built only when it fits: not a second copy of every cell just to drop it (Review WP-107).</param>
+    internal static Task<bool> PutTableAsync(
+        Func<string, Task<bool>> copy, IClipboardService clipboard, string text, int rows, int columns, Func<CopiedTable> table, List<string> warnings)
+    {
+        if (CopiedTable.Fits(rows, columns))
+        {
+            return clipboard.SetTextAndHtmlAsync(text, CopiedTable.ClipboardHtml(table().Html()));
+        }
+
+        warnings.Add(TextFormat.Format(GridText.Copy_TextOnly, CopiedTable.MaxHtmlCells));
+        return copy(text);
+    }
+
+    private static List<string> WithMissing(IReadOnlyList<string> warnings, int missing) => missing == 0
+        ? [.. warnings]
+        : [.. warnings, TextFormat.Plural(missing, GridText.Grid_SelectedRowsNotCopiedOne, GridText.Grid_SelectedRowsNotCopiedOther)];
 
     /// <summary>Ctrl+C on one cell, in either grid: its full value, and what it lacks (a LOB with only its preview loaded).</summary>
     public static async Task CopyCellAsync(ShellState shell, GridBridge grid, ColumnInfo column, object? value)
@@ -111,6 +165,21 @@ public sealed class ExportActions(
         }
 
         shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
+    }
+
+    /// <summary>"Copy as table" of the selected rows (WP-107): HTML beside the text, <see cref="PutTableAsync"/>.</summary>
+    /// <param name="table">Built only when it fits (<see cref="PutTableAsync"/>).</param>
+    public async Task CopyTableAsync(ExportText export, int columns, Func<CopiedTable> table)
+    {
+        List<string> warnings = [.. export.Warnings];
+        var copied = await PutTableAsync(dom.CopyTextAsync, clipboard, export.Text, export.Rows, columns, table, warnings);
+        await close();
+        if (copied)
+        {
+            shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
+        }
+
+        shell.Notify(copied ? CopiedText(ExportCopy.Table, export.Rows) : CommonText.ClipboardUnavailable, Warnings(warnings));
     }
 
     /// <param name="kind">How the rows were copied: picks the notice.</param>

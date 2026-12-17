@@ -143,7 +143,7 @@
     <comment>Menu item</comment>
   </data>
   <data name="GridMenu_CopyTableTitle" xml:space="preserve">
-    <value>Tab-separated with a header row – paste it straight into Excel</value>
+    <value>Tab-separated with a header row for Excel, and as a table for Teams, Outlook and Word</value>
     <comment>Tooltip</comment>
   </data>
   <data name="GridMenu_CopyTable" xml:space="preserve">
@@ -2261,5 +2261,33 @@
   <data name="ColumnMenu_UnsortTitle" xml:space="preserve">
     <value>The rows are no longer sorted by this column; other sorted columns stay.</value>
     <comment>Tooltip</comment>
+  </data>
+  <data name="GridMenu_CopyMarkdown" xml:space="preserve">
+    <value>Copy as Markdown</value>
+    <comment>Menu item (WP-107)</comment>
+  </data>
+  <data name="GridMenu_CopyMarkdownTitle" xml:space="preserve">
+    <value>A Markdown table for tickets and pull requests (Azure DevOps, GitHub)</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="Export_CopiedAsMarkdownOne" xml:space="preserve">
+    <value>{0} row copied as Markdown.</value>
+    <comment>{0}: number of rows (1)</comment>
+  </data>
+  <data name="Export_CopiedAsMarkdownOther" xml:space="preserve">
+    <value>{0:N0} rows copied as Markdown.</value>
+    <comment>{0}: number of rows</comment>
+  </data>
+  <data name="Marks_CopiedAsMarkdown" xml:space="preserve">
+    <value>{0} copied as Markdown.</value>
+    <comment>Notice; {0}: the marked cells (Marks_Cells)</comment>
+  </data>
+  <data name="Marks_ColumnsCopiedAsMarkdown" xml:space="preserve">
+    <value>{0} copied as Markdown: {1}.</value>
+    <comment>Notice; {0}: the marked columns, {1}: rows</comment>
+  </data>
+  <data name="Copy_TextOnly" xml:space="preserve">
+    <value>Copied as text only: too large for a table (more than {0:N0} cells).</value>
+    <comment>Warning under a copy notice (WP-107); {0}: the most cells copied as HTML</comment>
   </data>
 </root>

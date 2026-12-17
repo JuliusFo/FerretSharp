@@ -11,6 +11,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject IFileSaveService Files
+@inject IClipboardService Clipboard
 @inject ILogger<ResultMenu> Logger
 
 <PopoverMenu X="Request.X" Y="Request.Y" ViewportWidth="Request.ViewportWidth" ViewportHeight="Request.ViewportHeight"
@@ -68,7 +69,7 @@
     /// <summary>dom.js for the clipboard, imported on first use (<see cref="DomModule"/>).</summary>
     private DomModule Dom => _dom ??= new(JS);
 
-    private ExportActions Export => _export ??= new(Shell, Dom, Files, Request.MissingRows, CloseAsync, Logger, Active);
+    private ExportActions Export => _export ??= new(Shell, Dom, Clipboard, Files, Request.MissingRows, CloseAsync, Logger, Active);
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;

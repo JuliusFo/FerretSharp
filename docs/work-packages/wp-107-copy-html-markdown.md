@@ -1,0 +1,53 @@
+# WP-107 Kopieren für Menschen: HTML und Markdown
+
+Branch `wp/107-copy-html-markdown`. Fortsetzung von WP-58 („Als Tabelle kopieren“, `CellCopies`, `MarksCopy.Table`). Anlass: Ein Kollege des Nutzers möchte Ergebnisse als Tabelle in Teams verschicken. Vom Nutzer am 2026-12-17 besprochen, entschieden und gestartet.
+
+## Entscheidungen des Nutzers (2026-12-17)
+1. **„Als Tabelle kopieren“ mit HTML neben dem Text.** Jedes Programm nimmt beim Einfügen das reichste Format, das es versteht: Teams, Outlook, Word und Confluence fügen eine echte Tabelle ein, Editoren und Terminals bekommen weiter den Text.
+2. **Ctrl+C bleibt reiner Text**, auch wenn es mehrere ausgewählte Zeilen als Tabelle kopiert. Grund: Liegt HTML auf der Zwischenablage, nimmt Excel das HTML statt des Texts und wandelt Werte um (`00123`, lange Zahlen, `=` am Anfang).
+3. **Neuer Eintrag „Als Markdown kopieren“** für Tickets (Azure DevOps, GitHub). `|` und Zeilenumbrüche werden maskiert, wie im Markdown-Export des Schema-Vergleichs.
+4. **Aussehen neutral**, ohne die Farbe der Umgebung: fette Kopfzeile, dünne Rahmen, rechtsbündige Zahlen. Die Tabelle landet bei Leuten, die FerretSharp nicht kennen, und die Zielprogramme stellen Farben ohnehin verschieden dar.
+5. **Grenze:** HTML bis 10 000 Zellen. Darüber nur der Text, und ein Hinweis sagt es („Als Text kopiert, zu groß für eine Tabelle“), statt still umzuschalten. Die Grenze von Ctrl+C (100 000 Zellen, WP-58) gilt weiter.
+6. **Wo der Code liegt:** Den Text von HTML-Tabelle und CF_HTML-Kopf baut Core, rein und testbar; die App legt beides über WPF `DataObject` auf die Zwischenablage. Kein Paket.
+7. **Sicherheit:** Jeder Zellwert ist fremder Text und wird HTML-kodiert; keine Links und kein Markup aus Werten.
+8. **Tastenkürzel:** eigene `ShortcutAction.CopyAsTable` ohne Standardtaste.
+
+## Entscheidungen in der Umsetzung
+- **`CopiedTable` (Core/Data)** hält die Zellen einer Kopie mit Kopfzeile (`TableCell`: Text in der Notation von Ctrl+C und `CellKind`) und liefert `Html()`, `Markdown()` und `ClipboardHtml(fragment)`. Die Art kommt vom Wert nach der Präsentation: Zahl, Text (auch ein Enum-Member mit Namen, NULL) oder `Other` (Datum, Zeitstempel, true/false).
+- **`CellValues` sammelt Zellen statt sofort Text.** Der Text entsteht in `Finish` und ist Byte für Byte der alte (die Tests von WP-58 laufen unverändert), dazu `CellValuesText.Table`. Die Zeichengrenze zählt jetzt die Zellen statt der Länge des Texts – gleiches Ergebnis bis auf die Anführungszeichen.
+- **Die Export-Matrix** (ausgewählte Zeilen) baut die Tabelle mit `CopiedTable.Of(TableDetails, rows)`: Datenbanknamen als Kopf wie der Text von `DelimitedExport.Build`. Markdown dort ebenso (Vorschlag, nicht bestätigt).
+- **HTML:** `<table>` mit `<thead>`; Zahlen `text-align:right`, Textzellen `mso-number-format:'\@'`, damit Excel sie als Text liest. Datum und true/false bekommen nichts: Excel liest sie wie aus dem Text, ein Datum bleibt ein Datum (im E2E gefunden – zuerst waren sie Text und wären in Excel Text geblieben). Ein Zeilenumbruch im Wert wird `<br style="mso-data-placement:same-cell">` (bleibt in Excel in der Zelle), andere Steuerzeichen fallen weg (in HTML nicht gültig). Kodiert über `WebUtility.HtmlEncode`.
+- **CF_HTML:** Kopf mit zehnstelligen Offsets für Dokument und Fragment, gezählt in UTF-8-Bytes, Fragment zwischen `<!--StartFragment-->` und `<!--EndFragment-->`. WPF schreibt `DataFormats.Html` als UTF-8.
+- **Markdown:** Zahlenspalten (mindestens eine Zahl, sonst nur leere Zellen) rechtsbündig (`---:`). Maskiert werden neben `|` auch `\`, `` ` ``, `*` und `<` – sonst macht GitHub aus `List<int>` „List“ oder aus `*a*` Kursives (Vorschlag, nicht bestätigt; `_` nicht, weil Namen wie `KUNDE_ID` innerhalb eines Worts nicht formatiert werden). Zeilenumbrüche werden Leerzeichen.
+- **HTML nur über den Host:** `navigator.clipboard` der Seite kann kein `DataObject` mit zwei Formaten schreiben (ein `ClipboardItem` mit `text/html` ginge in Chromium, aber dann baute Chromium den CF_HTML-Kopf, und nach einem Lesen im Hintergrund verweigert die Seite ohnehin). „Als Tabelle kopieren“ geht deshalb an allen Stellen über `IClipboardService.SetTextAndHtmlAsync`; nur der Text-Rückfall über 10 000 Zellen nimmt den bisherigen Weg (`ExportActions.PutTableAsync`).
+- **Taste:** `copyTable` in `ShortcutService.LocalCombos`, `onCopyTableKey` in grid.js für beide Grids. Mit markierten Zellen `OnCopyCells(marks, header: true)` (der Parameter war seit WP-58 da und immer `false`), sonst die ausgewählten Zeilen bzw. die Zeile der fokussierten Zelle über das neue `OnCopyRowsAsTable` (Vorschlag, nicht bestätigt: ohne Auswahl die fokussierte Zeile), Zeilen in Ansicht mit ausstehenden Werten (A21). Neue Zeilen (oben angeheftet) bleiben außen vor wie bei `copyColumn`.
+- Kein ADR: kein neuer Weg zur Datenbank, kein Paket; der Host-Dienst bekommt eine zweite Methode.
+
+## Gebaut
+- **Core:** `Data/CopiedTable` (`TableCell`, `MaxHtmlCells`, `Of`, `Html`, `Markdown`, `ClipboardHtml`, `IsNumber`), `Query/CellValues` (Zellen, `CellValuesText.Table`), `ShortcutAction.CopyAsTable`. Texte `SettingsText.ActionCopyAsTable`/`HintCopyAsTable`.
+- **UI:** `IClipboardService.SetTextAndHtmlAsync`; `ExportActions` (`clipboard` im Konstruktor, `CopyTableAsync`, `CopyRowsAsTableAsync`, `PutTableAsync`, `ExportCopy.Markdown`); `CellCopies` (`MarksCopy.Markdown`, Tabelle über den Host); `ExportMatrix` (Zeile „Markdown“, Taste im Tooltip); `MarkedCellsMenuItems` (Eintrag „Als Markdown kopieren“); `FerretGrid`/`SqlResultGrid.OnCopyRowsAsTable`; `ShortcutService.LocalCombos`; grid.js `onCopyTableKey`. Texte `GridText.GridMenu_CopyMarkdown*`, `Export_CopiedAsMarkdown*`, `Marks_CopiedAsMarkdown`, `Marks_ColumnsCopiedAsMarkdown`, `Copy_TextOnly`, `GridMenu_CopyTableTitle` neu gefasst.
+- **App:** `ClipboardService.SetTextAndHtmlAsync` (ein `DataObject` mit `UnicodeText` und `Html`, derselbe STA-Thread).
+- **Tests:** Core `CopiedTableTests` (Kopf und rechtsbündige Zahlen, Text bleibt Text in Excel, Datum nicht, Kodierung von Werten und Köpfen, Zeilenumbruch und Steuerzeichen, CF_HTML-Offsets mit Umlaut und Emoji, Markdown mit Ausrichtung und Maskierung, Grenze, Zeilen einer Tabelle, markierte Zellen mit Präsentation). UI `CellCopiesTests` (Tabelle mit HTML über den Host, zu groß nur Text mit Hinweis, Markdown), `ExportActionsTests` (Taste ohne Markierung: Zeilen mit HTML über den Host, fehlende Zeile genannt), `GridContractTests` (`OnCopyRowsAsTable`).
+
+## E2E (2026-12-17)
+Eigene Instanz (`--data-dir` im Scratchpad, `--lang=de`, hell), eigener Container `ferret-e2e-wp107` auf Port 1541, Passwort nicht im Credential Manager gespeichert. **Eingeschleuste Windows-Eingabe wird auf dem Rechner gefiltert** (`Test-InjectedInput.ps1`: `SendInput` 0/4, Fehler 5) – Klicks und Tasten deshalb per CDP (Stufe 2). Die Zwischenablage über Windows PowerShell (`Clipboard.GetDataObject`, Formate und Text) und roh über `GetClipboardData("HTML Format")`.
+- **Export-Matrix, drei Zeilen KUNDEN:** „Als Tabelle kopieren“ legt `UnicodeText` und `HTML Format` ab; der Text ist der alte (Kopfzeile, Tabs), das Fragment an den Offsets des Kopfs ist genau die `<table>`. `Schmidt & Söhne` kodiert (`&amp;`, `&#246;`), `001` mit Text-Format, Zahlen rechts. Hinweis „3 Zeilen als Tabelle kopiert.“ „Als Markdown kopieren“ (neue Zeile der Matrix) liefert die Markdown-Tabelle über die Seite, ohne HTML; Zahlenspalten `---:`.
+- **Markierte Zellen (2 × 3):** „Als Tabelle kopieren“ mit HTML, „Als Markdown kopieren“ als Text, Hinweise „2 × 3 Zellen als … kopiert.“
+- **Ctrl+C auf drei Zeilen** bleibt reiner Text (kein `HTML Format`).
+- **Taste:** in den Einstellungen „nicht belegt“, mit Ctrl+Shift+K belegt (`"CopyAsTable": "ctrl+shift+k"` in `settings.json`), danach im Tooltip der Menüeinträge. Im Grid: zwei ausgewählte Zeilen, markierte Zellen (1 × 2) und ohne Auswahl die Zeile der fokussierten Zelle – je mit HTML.
+- **SQL-Ergebnis** mit `€ 🦦 Grüße`, `00123`, `a<b>&"x"`, Zeilenumbruch und `x|y`: Rohbytes 1678 = `EndHTML`, `€` als UTF-8 im Fragment – die Offsets zählen Bytes wie das, was WPF ablegt.
+- **Grenze:** ganze Spalte eines Ergebnisses mit 12 000 Zeilen markiert, Taste: nur Text, Hinweis „… als Tabelle kopiert: 12.000 Zeilen.“ mit „Als Text kopiert, zu groß für eine Tabelle (mehr als 10.000 Zellen).“
+- **Gefunden und behoben:** Datum mit Text-Format für Excel (siehe oben); nach dem Neustart kommt `ERSTELLT_AM` ohne `mso-number-format`.
+- Log der Testinstanz ohne `[ERR]`/`[WRN]`.
+- **Nicht geprüft:** echte Windows-Klicks (gefiltert), das Einfügen in Teams, Outlook, Word und Excel (bittet den Nutzer), das dunkle Theme (keine neuen Stile), die LINQ-Konsole (gleiche Komponenten wie das SQL-Ergebnis).
+
+## Nachtrag: Code-Review (2026-12-17)
+Separater Reviewer über `2d6e82af..df0ee56d`: kein S-Befund, ein M (Verdacht), vier K. Entscheidung des Nutzers: „Alles wie vorgeschlagen beheben.“
+1. **M – lange Texte als `#####` in Excel:** Excel zeigt eine Zelle im Text-Format mit mehr als 255 Zeichen als `#####`. Behoben: Text über 255 Zeichen geht ohne Text-Format, außer Excel könnte ihn als Zahl oder Formel lesen (`KeepsTextFormat`: `=` oder `@` vorn, `+`/`-` vor Ziffer, `=` oder `(`, nur Ziffern – eine Aufzählung „- Punkt“ nicht, zweiter Durchgang). **Nicht nachgestellt:** Excel per COM blockierte auf diesem Rechner schon den ersten Aufruf; der Fix ändert nur solche langen Texte – beim Einfügen in Excel prüfen.
+2. **K – Markdown aus Werten:** `[`, `]`, `&`, `~` werden zusätzlich maskiert, `_` nur am Wortrand (`KUNDE_ID` bleibt lesbar, GFM hebt `_` im Wort nicht hervor) – Vorschlag (nicht bestätigt) für den genauen Satz. Behoben.
+3. **K – Taste ohne geladene Zeile:** meldete nichts; jetzt der Hinweis auf die nicht mehr geladenen Zeilen wie bei Ctrl+C, die Zwischenablage bleibt. Behoben.
+4. **K – Zellen gebaut, obwohl kein HTML kommt:** `CopiedTable.Fits(rows, columns)` vor dem Bauen, `PutTableAsync` nimmt eine Fabrik. Behoben, mit Test, dass die Tabelle über der Grenze nie gebaut wird (zweiter Durchgang).
+5. **K – Doku:** Kommentar zu Ctrl+C in `FerretGrid` korrigiert; Backlog-Eintrag „Formeln entschärfen“ nennt jetzt Ctrl+C und erklärt, was das HTML schon tut.
+- **Vorher schon da**, in den Backlog: NUL-Zeichen beendet den Text auf der Zwischenablage; Excel rundet Zahlen über 15 Stellen; Zeilen kopieren ohne Grenze.
+- **Zweiter Durchgang** (`df0ee56d..fa9e8e4c`): alle fünf Fixes decken ihren Befund; zwei Lücken (Aufzählung mit `-` behielt das Text-Format, kein Test für #4) gleich behoben.
+- **README** („What's inside“): offen, ob „Als Tabelle für Teams / Markdown“ ein eigenes Stichwort bekommt – Frage an den Nutzer.

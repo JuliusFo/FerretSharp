@@ -13,8 +13,14 @@ public enum MarksCopy
     /// <summary>Tab-separated, without a header line (Ctrl+C).</summary>
     Cells,
 
-    /// <summary>With a header line ("Copy as table").</summary>
+    /// <summary>
+    /// With a header line ("Copy as table"), and HTML beside the text for Teams, Outlook and Word up to
+    /// <see cref="CopiedTable.MaxHtmlCells"/> cells (WP-107).
+    /// </summary>
     Table,
+
+    /// <summary>A Markdown table with the headers (WP-107).</summary>
+    Markdown,
 
     /// <summary>The database values of one column as an IN list.</summary>
     InList,
@@ -133,7 +139,7 @@ public static class CellCopies
 
         var cells = new CellValues([.. columns.Select(grid.ColumnOf)], kind == MarksCopy.Table);
         cells.AddRows(rows.Select(r => r.Values));
-        await FinishAsync(shell, copy, cells, marks, kind, []);
+        await FinishAsync(shell, copy, clipboard, cells, marks, kind, []);
     }
 
     /// <summary>
@@ -292,7 +298,7 @@ public static class CellCopies
             read, row => cells.AddRow(row.Values), all.ResetSession);
         if (result.Succeeded)
         {
-            await FinishAsync(shell, clipboard.SetTextAsync, cells, marks, kind, extra);
+            await FinishAsync(shell, clipboard.SetTextAsync, clipboard, cells, marks, kind, extra);
         }
         else if (result.Cancelled)
         {
@@ -304,8 +310,11 @@ public static class CellCopies
         }
     }
 
+    /// <param name="copy">Writes text: from the page, or through the host after a read in the background.</param>
+    /// <param name="clipboard">Writes a table with HTML beside the text – only the host can (WP-107).</param>
     private static async Task FinishAsync(
-        ShellState shell, Func<string, Task<bool>> copy, CellValues cells, GridMarks marks, MarksCopy kind, IReadOnlyList<string> extra)
+        ShellState shell, Func<string, Task<bool>> copy, IClipboardService clipboard, CellValues cells, GridMarks marks, MarksCopy kind,
+        IReadOnlyList<string> extra)
     {
         if (cells.TooMany)
         {
@@ -316,26 +325,56 @@ public static class CellCopies
         }
 
         var text = cells.Finish();
-        IReadOnlyList<string> warnings = [.. text.Warnings, .. extra];
+        List<string> warnings = [.. text.Warnings, .. extra];
         if (text.Rows == 0)
         {
             shell.Notify(TextFormat.Format(GridText.Marks_None, marks.Text), warnings);
         }
-        else if (!await copy(text.Text))
+        else if (!await CopyAsync(copy, clipboard, text, kind, warnings))
         {
             shell.Notify(CommonText.ClipboardUnavailable);
         }
         else if (marks.Whole)
         {
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
-
-            shell.Notify(TextFormat.Format(kind == MarksCopy.Table ? GridText.Marks_ColumnsCopiedAsTable : GridText.Marks_ColumnsCopied,
-                marks.Text, ExportActions.RowsText(text.Rows)), warnings);
+            var copied = kind switch
+            {
+                MarksCopy.Table => GridText.Marks_ColumnsCopiedAsTable,
+                MarksCopy.Markdown => GridText.Marks_ColumnsCopiedAsMarkdown,
+                _ => GridText.Marks_ColumnsCopied,
+            };
+            shell.Notify(TextFormat.Format(copied, marks.Text, ExportActions.RowsText(text.Rows)), warnings);
         }
         else
         {
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
-            shell.Notify(TextFormat.Format(kind == MarksCopy.Table ? GridText.Marks_CopiedAsTable : GridText.Marks_Copied, marks.Text), warnings);
+            var copied = kind switch
+            {
+                MarksCopy.Table => GridText.Marks_CopiedAsTable,
+                MarksCopy.Markdown => GridText.Marks_CopiedAsMarkdown,
+                _ => GridText.Marks_Copied,
+            };
+            shell.Notify(TextFormat.Format(copied, marks.Text), warnings);
         }
+    }
+
+    /// <summary>
+    /// The text of the kind: Markdown as text; a table with HTML beside it through the host up to
+    /// <see cref="CopiedTable.MaxHtmlCells"/> cells, beyond only the text, said in <paramref name="warnings"/> (WP-107).
+    /// </summary>
+    private static Task<bool> CopyAsync(
+        Func<string, Task<bool>> copy, IClipboardService clipboard, CellValuesText text, MarksCopy kind, List<string> warnings)
+    {
+        if (kind == MarksCopy.Markdown)
+        {
+            return copy(text.Table.Markdown());
+        }
+
+        if (kind != MarksCopy.Table)
+        {
+            return copy(text.Text);
+        }
+
+        return ExportActions.PutTableAsync(copy, clipboard, text.Text, text.Table.Rows.Count, text.Table.Headers.Count, () => text.Table, warnings);
     }
 }

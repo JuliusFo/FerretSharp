@@ -1,5 +1,6 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
 using Microsoft.JSInterop;
 using NSubstitute;
@@ -15,9 +16,13 @@ public sealed class ExportActionsTests : IDisposable
     private readonly TestFolder _folder = new();
     private readonly ShellState _shell = new();
     private readonly IFileSaveService _files = Substitute.For<IFileSaveService>();
+    private readonly IClipboardService _clipboard = Substitute.For<IClipboardService>();
+
+    private static readonly TableDetails Kunden = new(new TableSummary("APP", "KUNDEN", TableKind.Table),
+        [new ColumnInfo("ID", "NUMBER", null, false, null, null, true, false, null, 0)], ["ID"], [], false);
 
     private ExportActions Actions(int missingRows = 0) =>
-        new(_shell, new DomModule(Substitute.For<IJSRuntime>()), _files, missingRows, () => Task.CompletedTask, new ListLogger(), null);
+        new(_shell, new DomModule(Substitute.For<IJSRuntime>()), _clipboard, _files, missingRows, () => Task.CompletedTask, new ListLogger(), null);
 
     private string Target(string name)
     {
@@ -168,6 +173,48 @@ public sealed class ExportActionsTests : IDisposable
         Assert.Equal(500, export.Rows);
         Assert.Equal(3, changes);
         Assert.Empty(exports.Running);
+    }
+
+    /// <summary>
+    /// WP-107: the shortcut "Copy as table" without marked cells – the rows through the host with HTML beside the text (the
+    /// shortcut may come while a background read ends), a row no longer loaded named.
+    /// </summary>
+    [Fact]
+    public async Task The_shortcut_copies_rows_as_a_table_with_html_through_the_host()
+    {
+        _clipboard.SetTextAndHtmlAsync(default!, default!).ReturnsForAnyArgs(true);
+
+        await ExportActions.CopyRowsAsTableAsync(_shell, _clipboard, Kunden, [new RowData(RowKey.None.Instance, [1m]), null]);
+
+        await _clipboard.Received(1).SetTextAndHtmlAsync("ID\r\n1\r\n", Arg.Is<string>(h => h.Contains(">1</td>")));
+        Assert.Equal("1 Zeile als Tabelle kopiert.", _shell.Notice!.Text);
+        Assert.Single(_shell.Notice.Warnings); // the row no longer loaded
+    }
+
+    /// <summary>Review WP-107 (second pass): beyond the limit the cells are not built a second time only to be dropped.</summary>
+    [Fact]
+    public async Task Beyond_the_html_limit_only_the_text_goes_and_the_table_is_never_built()
+    {
+        List<string> warnings = [];
+        string? copied = null;
+
+        Assert.True(await ExportActions.PutTableAsync(
+            text => Task.FromResult((copied = text) is not null), _clipboard, "T", CopiedTable.MaxHtmlCells + 1, 1,
+            () => throw new InvalidOperationException("built"), warnings));
+
+        Assert.Equal("T", copied);
+        Assert.Single(warnings); // text only, said
+        Assert.Empty(_clipboard.ReceivedCalls());
+    }
+
+    /// <summary>Review WP-107: with every selected row scrolled away and unloaded the shortcut did nothing, without a word.</summary>
+    [Fact]
+    public async Task The_shortcut_says_so_when_no_selected_row_is_loaded_any_more()
+    {
+        await ExportActions.CopyRowsAsTableAsync(_shell, _clipboard, Kunden, [null, null]);
+
+        Assert.Equal("2 der markierten Zeilen sind nicht mehr geladen – nicht kopiert.", _shell.Notice!.Text);
+        Assert.Empty(_clipboard.ReceivedCalls());
     }
 
     public void Dispose() => _folder.Dispose();

@@ -544,4 +544,11 @@
   <data name="HintTabInOwnWindow" xml:space="preserve">
     <value>The active tab leaves the bar for a window of its own, e.g. on a second monitor; closing that window brings it back. Session, transaction and pending changes stay those of its workspace.</value>
   </data>
+  <data name="ActionCopyAsTable" xml:space="preserve">
+    <value>Copy as table</value>
+    <comment>Shortcut action (WP-107)</comment>
+  </data>
+  <data name="HintCopyAsTable" xml:space="preserve">
+    <value>The marked cells, else the selected rows, with a header row – pasted into Teams, Outlook or Word as a table. Only in the grid.</value>
+  </data>
 </root>

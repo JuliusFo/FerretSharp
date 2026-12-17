@@ -60,6 +60,12 @@ public enum ShortcutAction
     /// <summary>The values of the focused cell's column from the selected rows (WP-57); no default key.</summary>
     CopyColumnValues,
 
+    /// <summary>
+    /// "Copy as table" (WP-107): the marked cells, else the selected rows – or the focused cell's row –, with HTML beside the
+    /// text for Teams and Outlook; no default key (decision of the user, 2026-12-17).
+    /// </summary>
+    CopyAsTable,
+
     /// <summary>The active table tab's table as it was at a chosen time, in a tab of its own (WP-78); no default key.</summary>
     TimeTravel,
 
@@ -190,6 +196,7 @@ public sealed class ShortcutMap
         new(ShortcutAction.SaveScript, SettingsText.GroupSqlAndLinq, SettingsText.ActionSaveScript, null, ShortcutScope.Global, SettingsText.HintSaveScript),
         new(ShortcutAction.SwitchWorkClone, SettingsText.GroupSqlAndLinq, SettingsText.ActionSwitchWorkClone, null, ShortcutScope.Global, SettingsText.HintSwitchWorkClone),
         new(ShortcutAction.CopyColumnValues, SettingsText.GroupData, SettingsText.ActionCopyColumnValues, null, ShortcutScope.Grid, SettingsText.HintCopyColumnValues),
+        new(ShortcutAction.CopyAsTable, SettingsText.GroupData, SettingsText.ActionCopyAsTable, null, ShortcutScope.Grid, SettingsText.HintCopyAsTable),
         new(ShortcutAction.TimeTravel, SettingsText.GroupData, SettingsText.ActionTimeTravel, null, ShortcutScope.Global, SettingsText.HintTimeTravel),
         new(ShortcutAction.ToggleCondition, SettingsText.GroupData, SettingsText.ActionToggleCondition, null, ShortcutScope.Global, SettingsText.HintToggleCondition),
         new(ShortcutAction.KeepResult, SettingsText.GroupSqlAndLinq, SettingsText.ActionKeepResult, null, ShortcutScope.Global, SettingsText.HintKeepResult),

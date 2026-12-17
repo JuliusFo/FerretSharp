@@ -112,7 +112,7 @@
     <value>Ausstehende Änderungen verwerfen</value>
   </data>
   <data name="GridMenu_CopyTableTitle" xml:space="preserve">
-    <value>Tabulator-getrennt mit Kopfzeile – lässt sich direkt in Excel einfügen</value>
+    <value>Tabulator-getrennt mit Kopfzeile für Excel, dazu als Tabelle für Teams, Outlook und Word</value>
   </data>
   <data name="GridMenu_CopyTable" xml:space="preserve">
     <value>Als Tabelle kopieren</value>
@@ -1784,5 +1784,26 @@
   </data>
   <data name="ColumnMenu_UnsortTitle" xml:space="preserve">
     <value>Die Zeilen sind nicht mehr nach dieser Spalte sortiert; andere sortierte Spalten bleiben.</value>
+  </data>
+  <data name="GridMenu_CopyMarkdown" xml:space="preserve">
+    <value>Als Markdown kopieren</value>
+  </data>
+  <data name="GridMenu_CopyMarkdownTitle" xml:space="preserve">
+    <value>Eine Markdown-Tabelle für Tickets und Pull Requests (Azure DevOps, GitHub)</value>
+  </data>
+  <data name="Export_CopiedAsMarkdownOne" xml:space="preserve">
+    <value>{0} Zeile als Markdown kopiert.</value>
+  </data>
+  <data name="Export_CopiedAsMarkdownOther" xml:space="preserve">
+    <value>{0:N0} Zeilen als Markdown kopiert.</value>
+  </data>
+  <data name="Marks_CopiedAsMarkdown" xml:space="preserve">
+    <value>{0} als Markdown kopiert.</value>
+  </data>
+  <data name="Marks_ColumnsCopiedAsMarkdown" xml:space="preserve">
+    <value>{0} als Markdown kopiert: {1}.</value>
+  </data>
+  <data name="Copy_TextOnly" xml:space="preserve">
+    <value>Als Text kopiert, zu groß für eine Tabelle (mehr als {0:N0} Zellen).</value>
   </data>
 </root>

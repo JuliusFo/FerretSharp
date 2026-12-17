@@ -5,7 +5,8 @@ namespace FerretSharp.Core.Query;
 
 /// <param name="Rows">Rows in the text, the header line not counted.</param>
 /// <param name="Warnings">Values not exported (a LOB with only its preview loaded and the like).</param>
-public sealed record CellValuesText(string Text, int Rows, IReadOnlyList<string> Warnings);
+/// <param name="Table">The same cells as a table with the columns' headers (WP-107): HTML and Markdown.</param>
+public sealed record CellValuesText(string Text, int Rows, IReadOnlyList<string> Warnings, CopiedTable Table);
 
 /// <summary>
 /// The cells of a range or of marked columns as text for the clipboard (WP-58), collected row by row: one line per row, the
@@ -13,19 +14,20 @@ public sealed record CellValuesText(string Text, int Rows, IReadOnlyList<string>
 /// optionally a header line with the columns' headers. A cell holding a line break, tab or quote is quoted like Excel reads
 /// it – one column gives the text of <see cref="ColumnValues"/> in <see cref="ColumnValuesFormat.Lines"/>. Up to
 /// <see cref="ColumnValues.MaxValues"/> cells and <see cref="ColumnValues.MaxCharacters"/> characters: beyond that nothing
-/// is copied, a cut range would look complete.
+/// is copied, a cut range would look complete. The cells are kept, so the same range also gives a table (WP-107).
 /// </summary>
 /// <param name="columns">The columns in the order of the text; <see cref="ExportColumn.Source"/> is the index of a row's value.</param>
 public sealed class CellValues(IReadOnlyList<ExportColumn> columns, bool header)
 {
-    private readonly StringBuilder _text = new();
+    private readonly List<IReadOnlyList<TableCell>> _rows = [];
     private readonly ExportWarnings _warnings = new();
+    private long _characters;
 
     /// <summary>Whether a range of that size can be copied at all (checked before reading rows not loaded).</summary>
     public static bool Fits(long rows, int columns) => rows * columns <= ColumnValues.MaxValues;
 
     /// <summary>Rows collected so far.</summary>
-    public int Rows { get; private set; }
+    public int Rows => _rows.Count;
 
     /// <summary>There were more than <see cref="ColumnValues.MaxValues"/> cells or <see cref="ColumnValues.MaxCharacters"/> characters.</summary>
     public bool TooMany { get; private set; }
@@ -42,31 +44,21 @@ public sealed class CellValues(IReadOnlyList<ExportColumn> columns, bool header)
             return false;
         }
 
-        if (!Fits(Rows + 1, columns.Count) || _text.Length > ColumnValues.MaxCharacters)
+        if (!Fits(Rows + 1, columns.Count) || _characters > ColumnValues.MaxCharacters)
         {
             TooMany = true;
             TooLong = Fits(Rows + 1, columns.Count);
-            _text.Clear();
+            _rows.Clear();
             return false;
         }
 
-        if (Rows == 0 && header)
-        {
-            AppendFields(columns.Select(c => c.Header));
-            _text.Append("\r\n");
-        }
-
-        if (Rows > 0)
-        {
-            _text.Append("\r\n");
-        }
-
-        Rows++;
-        AppendFields(columns.Select(c =>
+        TableCell[] row = [.. columns.Select(c =>
         {
             var value = values[c.Source];
-            return ExportNotation.Text(c.Column, c.Present is { } present ? present(value) : value, _warnings) ?? "";
-        }));
+            return CopiedTable.Cell(c.Column, c.Present is { } present ? present(value) : value, _warnings);
+        })];
+        _rows.Add(row);
+        _characters += row.Sum(c => c.Text.Length + 1) + 1;
         return true;
     }
 
@@ -92,21 +84,39 @@ public sealed class CellValues(IReadOnlyList<ExportColumn> columns, bool header)
             throw new InvalidOperationException("Too many cells to copy.");
         }
 
-        return new CellValuesText(_text.ToString(), Rows, _warnings.ToList(fractions: true));
+        var text = new StringBuilder();
+        if (header && _rows.Count > 0)
+        {
+            AppendFields(text, columns.Select(c => c.Header));
+            text.Append("\r\n");
+        }
+
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            if (i > 0)
+            {
+                text.Append("\r\n");
+            }
+
+            AppendFields(text, _rows[i].Select(c => c.Text));
+        }
+
+        var warnings = _warnings.ToList(fractions: true);
+        return new CellValuesText(text.ToString(), Rows, warnings, new CopiedTable([.. columns.Select(c => c.Header)], _rows, warnings));
     }
 
-    private void AppendFields(IEnumerable<string> fields)
+    private static void AppendFields(StringBuilder text, IEnumerable<string> fields)
     {
         var first = true;
         foreach (var field in fields)
         {
             if (!first)
             {
-                _text.Append(DelimitedExport.ClipboardSeparator);
+                text.Append(DelimitedExport.ClipboardSeparator);
             }
 
             first = false;
-            DelimitedExport.AppendField(_text, field, DelimitedExport.ClipboardSeparator);
+            DelimitedExport.AppendField(text, field, DelimitedExport.ClipboardSeparator);
         }
     }
 }

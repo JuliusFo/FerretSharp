@@ -43,6 +43,7 @@ public sealed class ShortcutService : IDisposable
         ["undoEdit"] = _map.Chord(ShortcutAction.UndoEdit)?.Text,
         ["redoEdit"] = _map.Chord(ShortcutAction.RedoEdit)?.Text,
         ["copyColumn"] = _map.Chord(ShortcutAction.CopyColumnValues)?.Text,
+        ["copyTable"] = _map.Chord(ShortcutAction.CopyAsTable)?.Text,
         // "Apply filters" stays in the detail pane's own filter bar (FilterBar.InDetail), not sent to the tab.
         ["applyFilters"] = _map.Chord(ShortcutAction.ApplyFilters)?.Text,
     };
