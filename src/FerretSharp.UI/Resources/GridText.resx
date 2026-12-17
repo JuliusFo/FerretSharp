@@ -2343,7 +2343,7 @@
     <comment>Notice; {0}: the most cells</comment>
   </data>
   <data name="CellFilter_NullLeftOut" xml:space="preserve">
-    <value>NULL is not in the filter list: for those rows add “is NULL” with Shift+click.</value>
+    <value>NULL cannot go into a filter list – rows with NULL are left out.</value>
     <comment>Notice after filtering by marked values</comment>
   </data>
   <data name="CellFilter_ReadLabel" xml:space="preserve">

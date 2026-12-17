@@ -16,3 +16,11 @@ Branch `wp/106-cell-menu-filter`. Aus der UX-Ideensammlung vom 2026-12-06. Vorhe
 - **`CellFilterMenuItems`** (wie `MarkedCellsMenuItems`): die Gruppe im Zellmenü, Wert wie angezeigt (Enum mit Namen, auf 40 Zeichen gekürzt), gesperrte Einträge mit Grund. `MenuEntry.OnPick` reicht mit, ob Shift gedrückt war.
 - **`GridContextMenu.OnFilter`**: die Gruppe nur mit Empfänger und wenn `CellFilters.Offered` (kein SQL-Modus, keine Zeitreise, kein LOB). `TabView` fügt hinzu und wendet an; `DetailPaneView` in die eigene Leiste des Bereichs, die dafür aufklappt.
 - „In den markierten Werten“ nur für einen Bereich in einer Spalte, nicht für ganze Spalten (alle Werte filtern nichts) und nicht im SQL-Ergebnis (`MarksMenu.FilterRow` null).
+
+## E2E (2026-12-17)
+- Gefunden: Der Hinweis zu NULL in markierten Werten riet zu „ist NULL“ mit Shift+Klick – nach dem Filtern ist keine NULL-Zelle mehr zu sehen. Jetzt nur: Zeilen mit NULL sind nicht dabei.
+- Shift+Enter in der Tastaturnavigation des Menüs nur per CDP-Taste geprüft (keine echte Tastatur); Klicks und Shift+Klicks mit echter Maus.
+- Nicht geprüft: Beschriftung eines Enum-Werts mit Namen (die Beispiel-DB lief ohne C#-Modell); die Beschriftung ist der Text, den das Grid zeigt.
+
+## Offen (Frage an den Nutzer)
+- Markierte Werte mit NULL darunter: heute IN-Liste ohne NULL plus Hinweis. Alternative: IN-Liste und „ist NULL“ gemeinsam in einer ODER-Gruppe – nimmt dann genau die markierten Zeilen.

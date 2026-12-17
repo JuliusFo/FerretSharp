@@ -1846,7 +1846,7 @@
     <value>Mehr als {0:N0} Zellen – zu viele für einen Filter.</value>
   </data>
   <data name="CellFilter_NullLeftOut" xml:space="preserve">
-    <value>NULL steht nicht in der Filterliste: für diese Zeilen „ist NULL“ mit Shift+Klick dazunehmen.</value>
+    <value>NULL passt in keine Filterliste – Zeilen mit NULL sind nicht dabei.</value>
   </data>
   <data name="CellFilter_ReadLabel" xml:space="preserve">
     <value>{0} → Filter</value>
