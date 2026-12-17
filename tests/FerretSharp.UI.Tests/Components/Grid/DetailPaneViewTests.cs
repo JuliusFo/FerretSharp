@@ -78,11 +78,9 @@ public sealed class DetailPaneViewTests : ComponentTest
     public async Task The_head_offers_relationships_that_come_after_the_schema()
     {
         var scope = await App.OpenAsync(TestApp.Profile("Test"));
-        await TestApp.SettleModelAsync(scope); // the model's relationships are set by hand below
-        // Connecting starts a model load in the background; without a linked project it clears the model's relationships.
-        // Coming late under load, it can take the one set below away before the pane renders (failed once on Linux CI,
-        // 2026-12-10; the window could not be hit on purpose): a load of our own replaces it and has ended before.
-        await scope.Models.LoadAsync();
+        // The model's relationship is set by hand below; the model load connecting started could take it away late (failed
+        // once on Linux CI, 2026-12-10).
+        await TestApp.SettleModelAsync(scope);
         var host = App.Shell.OpenTable(TestApp.Kunden)!;
         var view = RenderPane(scope, host.Detail!, shown: false);
         Assert.Empty(view.FindAll("select.detail-relation"));
