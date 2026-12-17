@@ -19,7 +19,8 @@ public sealed class GridFormActionsTests : IAsyncDisposable
         public bool FormShown { get; set; }
         public IFocusGrid? Grid => this;
         public GridCell? Focused { get; set; }
-        public List<(GridCell Cell, bool Select)> Focusings { get; } = [];
+        /// <summary>Each focusing with whether it kept the focus where it was: closing must not (code review, it went back to the dialog).</summary>
+        public List<(GridCell Cell, bool KeepFocus, bool Select)> Focusings { get; } = [];
 
         public Task SetFormOpenAsync(bool open)
         {
@@ -31,7 +32,7 @@ public sealed class GridFormActionsTests : IAsyncDisposable
 
         public Task FocusRowAsync(GridCell cell, bool keepFocus, bool select = false)
         {
-            Focusings.Add((cell, select));
+            Focusings.Add((cell, keepFocus, select));
             return Task.CompletedTask;
         }
     }
@@ -46,7 +47,7 @@ public sealed class GridFormActionsTests : IAsyncDisposable
         await actions.OpenAsync(7, 2);
 
         Assert.True(_host.FormShown);
-        Assert.Equal([(new GridCell(7, null, 2), selectsRow)], _host.Focusings);
+        Assert.Equal([(new GridCell(7, null, 2), false, selectsRow)], _host.Focusings);
     }
 
     [Fact]
@@ -61,7 +62,7 @@ public sealed class GridFormActionsTests : IAsyncDisposable
 
         await actions.KeyAsync([3]);
         Assert.False(_host.FormShown);
-        Assert.Equal([(new GridCell(3, null, 1), false)], _host.Focusings);
+        Assert.Equal([(new GridCell(3, null, 1), false, false)], _host.Focusings);
     }
 
     [Fact]
@@ -92,7 +93,7 @@ public sealed class GridFormActionsTests : IAsyncDisposable
         await actions.CloseComparisonAsync(); // a second Escape focuses nothing
 
         Assert.Null(actions.Compared);
-        Assert.Equal([(focused ? new GridCell(5, null, 2) : new GridCell(4, null, null), false)], _host.Focusings);
+        Assert.Equal([(focused ? new GridCell(5, null, 2) : new GridCell(4, null, null), false, false)], _host.Focusings);
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
