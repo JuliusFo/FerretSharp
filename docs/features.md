@@ -208,7 +208,14 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Copy the values of a column, one per line or as an `IN` list of Oracle literals – from the selected rows or from all
   rows of the filter.
 - **Mark cells and whole columns** – drag across the grid (it scrolls on at the edge), Shift+click, Ctrl+click a header –
-  and copy them as shown, as a table or as an `IN` list; rows not loaded are read in the background, with cancel.
+  and copy them as shown, as a table, as Markdown or as an `IN` list; rows not loaded are read in the background, with
+  cancel.
+- **Copy as table for people**: *Copy as table* puts an HTML table beside the tab-separated text, so Teams, Outlook, Word
+  and Confluence paste a real table – bold header, thin borders, numbers to the right, every value as plain text. Excel
+  keeps text cells as text (`00123` stays `00123`). Up to 10,000 cells; a larger table goes as text only and the notice
+  says so. Ctrl+C stays plain text. Give *Copy as table* a key of your own in *Settings › Shortcuts*.
+- **Copy as Markdown** for tickets and pull requests (Azure DevOps, GitHub): a table with the headers, number columns
+  aligned right, pipes and formatting characters escaped.
 - Numbers go to the clipboard without the thousands separators the grid shows – Ctrl+C on a cell, *Copy value*, and
   text marked in a number cell alike (`324322`, not `324.322`). A whole-number column reads `324.322` as 324322 anyway –
   in the filter, a cell and the form.
