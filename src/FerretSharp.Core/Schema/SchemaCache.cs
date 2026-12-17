@@ -17,6 +17,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private IReadOnlyList<ForeignKeyInfo> _declared = [];
     private ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>> _details = new();
     private ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>> _columns = new(StringComparer.Ordinal);
+    private int _columnsVersion;
     private Dictionary<TableRef, TableSummary> _byRef = [];
     private Dictionary<PlSqlRef, PlSqlObjectSummary> _plSqlByRef = [];
     private ILookup<TableRef, ForeignKeyInfo> _outgoing = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.From);
@@ -176,7 +177,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
 
         _details = new ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>>();
-        _columns = new ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>>(StringComparer.Ordinal);
+        ForgetColumns();
         RefreshAuditTemplate();
         LoadedAt = state.ReadAt;
         State = state;
@@ -375,9 +376,22 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
     }
 
-    /// <summary>Whether the columns of every schema with listed objects are read (<see cref="GetSearchColumnsAsync"/> answers at once).</summary>
-    public bool HasSearchColumns =>
-        _columns is var columns && SearchOwners().All(o => columns.TryGetValue(o, out var entry) && entry.IsValueCreated && entry.Value.IsCompletedSuccessfully);
+    /// <summary>
+    /// Counts <see cref="ForgetColumns"/>: what a caller kept from <see cref="GetColumnsAsync"/> or
+    /// <see cref="GetSearchColumnsAsync"/> is out of date once this changes.
+    /// </summary>
+    public int ColumnsVersion => _columnsVersion;
+
+    /// <summary>
+    /// Drops the columns read so far: the next <see cref="GetColumnsAsync"/> reads again. On every load of the schema, and
+    /// when the C# model is loaded again (WP-88, review: a column added outside the app must reach the model after a build).
+    /// A read running meanwhile finishes for its callers and is not kept.
+    /// </summary>
+    public void ForgetColumns()
+    {
+        _columns = new ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>>(StringComparer.Ordinal);
+        Interlocked.Increment(ref _columnsVersion);
+    }
 
     /// <summary>
     /// The columns of the listed tables and views (own objects and synonym targets), for the column search of the quick open
@@ -399,8 +413,6 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
                 .Where(t => t.Columns.Count > 0),
         ];
     }
-
-    private IEnumerable<string> SearchOwners() => SearchOwners(Tables);
 
     private static IEnumerable<string> SearchOwners(IReadOnlyList<TableSummary> tables) => tables.Select(t => t.Owner).Distinct(StringComparer.Ordinal);
 

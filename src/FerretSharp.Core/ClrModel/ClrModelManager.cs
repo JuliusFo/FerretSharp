@@ -158,7 +158,7 @@ public sealed class ClrModelManager : IDisposable
     }
 
     /// <summary>Reads the model again from the project ("Neu laden"), not from the cache; a load still running is cancelled.</summary>
-    public Task LoadAsync() => LoadAsync(useCache: false, buildChanged: false);
+    public Task LoadAsync() => LoadAsync(useCache: false, buildChanged: false, freshColumns: true);
 
     /// <summary>
     /// Lays the loaded model over the schema again (WP-22: after DDL, after "Schema neu laden") – without the model host,
@@ -201,7 +201,11 @@ public sealed class ClrModelManager : IDisposable
 
     /// <param name="useCache">Take the cached model if the build output is unchanged (connecting, link changed, new build).</param>
     /// <param name="buildChanged">Started by the watcher: the status bar says why the model reloads.</param>
-    private Task LoadAsync(bool useCache, bool buildChanged)
+    /// <param name="freshColumns">
+    /// Read the columns of the schema again instead of taking those read before (WP-88, review): a reload, a new build or
+    /// model file may come with a change of the database made outside the app. Not on connecting, which read the schema just now.
+    /// </param>
+    private Task LoadAsync(bool useCache, bool buildChanged, bool freshColumns)
     {
         CancellationTokenSource cts;
         lock (_lock)
@@ -216,13 +220,13 @@ public sealed class ClrModelManager : IDisposable
         }
 
         // Entirely off the caller's thread: mapping a large model (hundreds of entities) must not stall the UI.
-        return Task.Run(() => LoadAsync(useCache, buildChanged, cts));
+        return Task.Run(() => LoadAsync(useCache, buildChanged, freshColumns, cts));
     }
 
     /// <summary>Tests: called on the thread pool once a load has read the link, before it acts on it (to hold a load that a newer one supersedes).</summary>
     internal Action? LinkRead { get; set; }
 
-    private async Task LoadAsync(bool useCache, bool buildChanged, CancellationTokenSource cts)
+    private async Task LoadAsync(bool useCache, bool buildChanged, bool freshColumns, CancellationTokenSource cts)
     {
         var link = CurrentLink;
         var modelFile = CurrentModelFile;
@@ -350,6 +354,12 @@ public sealed class ClrModelManager : IDisposable
                 Report(ClrModelText.StepWaitForSchemaCheck);
                 await schema.WhenCheckedAsync(cts.Token);
             }
+
+            if (freshColumns)
+            {
+                schema.ForgetColumns();
+            }
+
             var mapping = (await ClrModelMapping.BuildAsync(model, schema, cts.Token, new SyncProgress<string>(Report))).Since(previous, schemaChanged: false);
             cts.Token.ThrowIfCancellationRequested();
             Finish(ClrModelPhase.Loaded, mapping, null, _time.GetLocalNow());
@@ -574,7 +584,7 @@ public sealed class ClrModelManager : IDisposable
     {
         if (_active.IsConnected && CurrentLink is null && CurrentModelFile == path)
         {
-            _ = LoadAsync(useCache: false, buildChanged: false);
+            _ = LoadAsync(useCache: false, buildChanged: false, freshColumns: true);
         }
     }
 
@@ -609,7 +619,7 @@ public sealed class ClrModelManager : IDisposable
         }
 
         BuildOutputChanged?.Invoke();
-        _ = LoadAsync(useCache: true, buildChanged: true);
+        _ = LoadAsync(useCache: true, buildChanged: true, freshColumns: true);
     }
 
     /// <summary>Connected (to another profile), disconnected, or the link of the active profile changed.</summary>
@@ -621,7 +631,7 @@ public sealed class ClrModelManager : IDisposable
         if (connected != _profileId || link != State.Link || modelFile != State.ModelFile)
         {
             _profileId = connected;
-            _ = LoadAsync(useCache: true, buildChanged: false);
+            _ = LoadAsync(useCache: true, buildChanged: false, freshColumns: false);
         }
     }
 

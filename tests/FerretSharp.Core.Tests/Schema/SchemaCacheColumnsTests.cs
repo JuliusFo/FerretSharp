@@ -44,9 +44,37 @@ public class SchemaCacheColumnsTests
         Assert.Same(first, await cache.GetColumnsAsync(Owner, Ct));
         await _reader.Received(1).GetColumnsAsync(Owner, Arg.Any<CancellationToken>());
 
+        var version = cache.ColumnsVersion;
         await cache.RefreshAsync(Ct);
+        Assert.NotEqual(version, cache.ColumnsVersion);
         await cache.GetColumnsAsync(Owner, Ct);
         await _reader.Received(2).GetColumnsAsync(Owner, Arg.Any<CancellationToken>());
+
+        version = cache.ColumnsVersion;
+        cache.ForgetColumns(); // the C# model loads again (review WP-88)
+        Assert.NotEqual(version, cache.ColumnsVersion);
+        await cache.GetColumnsAsync(Owner, Ct);
+        await _reader.Received(3).GetColumnsAsync(Owner, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The read is shared: a caller giving up (the model load cancelled) leaves it to the others (review WP-88).</summary>
+    [Fact]
+    public async Task A_caller_giving_up_leaves_the_shared_read_to_the_others()
+    {
+        var read = new TaskCompletionSource<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _reader.GetColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns(read.Task);
+        var cache = await LoadedAsync();
+        using var giveUp = new CancellationTokenSource();
+
+        var cancelled = cache.GetColumnsAsync(Owner, giveUp.Token);
+        var other = cache.GetColumnsAsync(Owner, Ct);
+        await giveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        read.SetResult(Columns(("KUNDEN", "KUNDE_ID")));
+
+        Assert.Equal(["KUNDEN"], (await other).Keys);
+        Assert.Equal(["KUNDEN"], (await cache.GetColumnsAsync(Owner, Ct)).Keys);
+        await _reader.Received(1).GetColumnsAsync(Owner, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -66,15 +94,10 @@ public class SchemaCacheColumnsTests
     public async Task The_search_columns_are_those_of_the_listed_tables_of_every_owner()
     {
         var cache = await LoadedAsync();
-        Assert.False(cache.HasSearchColumns);
 
         var columns = await cache.GetSearchColumnsAsync(Ct);
 
         Assert.Equal(["KUNDEN.KUNDE_ID", "KUNDEN.ORT", "S_PRODUKT.PRODUKT_ID"],
             columns.SelectMany(t => t.Columns.Select(c => $"{t.Table.DisplayName}.{c.Name}")));
-        Assert.True(cache.HasSearchColumns);
-
-        await cache.RefreshAsync(Ct);
-        Assert.False(cache.HasSearchColumns);
     }
 }

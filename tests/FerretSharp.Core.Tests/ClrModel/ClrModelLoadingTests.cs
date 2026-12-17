@@ -198,6 +198,58 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// WP-88: the model comparison and the quick open box share one read of the columns – but a reload or a new build reads
+    /// them again (review WP-88): a column added outside the app reached the model only after "Schema neu laden" before.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_reload_or_a_new_build_reads_the_columns_again_which_the_quick_open_box_shares(bool build)
+    {
+        if (build)
+        {
+            WatchBuildsQuickly();
+        }
+
+        IReadOnlyList<string> columns = ["KUNDE_ID"];
+        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<TableSummary>)[new TableSummary(call.ArgAt<string>(0), "KUNDEN", TableKind.Table)]);
+        _reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)new Dictionary<string, IReadOnlyList<ColumnInfo>>
+            {
+                ["KUNDEN"] = columns.Select((c, i) => new ColumnInfo(c, "NUMBER", null, false, 10, 0, false, false, null, i + 1)).ToList(),
+            });
+        var kunde = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+            [new PropertyExport("KundeId", "int", false, false, "KUNDE_ID", null, null, null, false, null)], [], []);
+        _runner.ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
+            .Returns(_ => new ModelHostResult(new ModelExport(ModelExport.CurrentFormatVersion, "8.0.0", "Shop.Ctx", "options", null, [kunde]), null));
+        await ConnectAsync();
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded);
+        var schema = _active.Schema!;
+        var searched = await schema.GetSearchColumnsAsync(Ct);
+        Assert.Equal(["KUNDE_ID"], searched.Single().Columns.Select(c => c.Name));
+        await _reader.Received(1).GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        var version = schema.ColumnsVersion;
+
+        columns = ["KUNDE_ID", "FAX"]; // ALTER TABLE kunden ADD fax … in another tool: no schema load
+        var first = _models.Mapping;
+        if (build)
+        {
+            await BuildAsync(() => File.WriteAllTextAsync(_dll, "neuer Build", Ct));
+            await Wait.UntilAsync(() => _models.Mapping != first && _models.State.Phase == ClrModelPhase.Loaded);
+        }
+        else
+        {
+            await _models.LoadAsync();
+        }
+
+        Assert.Contains(_models.Mapping!.Issues, i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Column: "FAX" });
+        Assert.NotEqual(version, schema.ColumnsVersion); // the box sees that what it kept is out of date
+        Assert.Equal(["KUNDE_ID", "FAX"], (await schema.GetSearchColumnsAsync(Ct)).Single().Columns.Select(c => c.Name));
+        await _reader.Received(2).GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
     /// fix-clr-model-stale-load: a load that a newer one had superseded still changed the model's relationships in the
     /// schema – one that found no project took away those of the load for the project linked meanwhile (relinking quickly
     /// while connecting). It now sets them only while it is the current load, like its state.
