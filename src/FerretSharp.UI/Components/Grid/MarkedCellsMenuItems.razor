@@ -1,6 +1,7 @@
 @* The group of a right-click menu for marked cells or whole columns (WP-58): copy them tab-separated, as a table with the
-   headers, or – one column – as an IN list. Whole columns mean all their rows, read again. Lines under the quick bar
-   (WP-61), left out by the menu's filter like the other lines. *@
+   headers (HTML beside the text, WP-107), as Markdown, or – one column – as an IN list. Whole columns mean all their rows,
+   read again. Lines under the quick bar (WP-61), left out by the menu's filter like the other lines. *@
+@inject ShortcutService Shortcuts
 
 @if (Filter?.Active != true || Labels().Any(l => Filter.Matches(l, Menu.Marks.Text)))
 {
@@ -8,7 +9,9 @@
 }
 <MenuEntry Label="@(Menu.Marks.Whole ? GridText.ColumnMenu_CopyValues : GridText.GridMenu_CopyCells)" Group="@Menu.Marks.Text"
            Title="@Title(Menu.Marks.Whole ? GridText.GridMenu_CopyColumnsTitle : GridText.GridMenu_CopyCellsTitle)" OnClick="() => CopyAsync(MarksCopy.Cells)" />
-<MenuEntry Label="@GridText.GridMenu_CopyTable" Group="@Menu.Marks.Text" Title="@Title(GridText.GridMenu_CopyTableTitle)" OnClick="() => CopyAsync(MarksCopy.Table)" />
+<MenuEntry Label="@GridText.GridMenu_CopyTable" Group="@Menu.Marks.Text" Title="@Title(GridText.GridMenu_CopyTableTitle + Shortcuts.Hint(ShortcutAction.CopyAsTable))"
+           OnClick="() => CopyAsync(MarksCopy.Table)" />
+<MenuEntry Label="@GridText.GridMenu_CopyMarkdown" Group="@Menu.Marks.Text" Title="@Title(GridText.GridMenu_CopyMarkdownTitle)" OnClick="() => CopyAsync(MarksCopy.Markdown)" />
 <MenuEntry Label="@GridText.ColumnMenu_CopyInList" Group="@Menu.Marks.Text" Unavailable="@Menu.InListUnavailable" Title="@Title(GridText.GridMenu_CopyColumnInListTitle)"
            OnClick="() => CopyAsync(MarksCopy.InList)" />
 
@@ -22,11 +25,11 @@
     [Parameter]
     public EventCallback OnClose { get; set; }
 
-    /// <summary>Lines of the group – heading and three entries – for the menu's estimated height.</summary>
-    public const int Entries = 4;
+    /// <summary>Lines of the group – heading and four entries – for the menu's estimated height.</summary>
+    public const int Entries = 5;
 
     private IEnumerable<string> Labels() =>
-        [Menu.Marks.Whole ? GridText.ColumnMenu_CopyValues : GridText.GridMenu_CopyCells, GridText.GridMenu_CopyTable, GridText.ColumnMenu_CopyInList];
+        [Menu.Marks.Whole ? GridText.ColumnMenu_CopyValues : GridText.GridMenu_CopyCells, GridText.GridMenu_CopyTable, GridText.GridMenu_CopyMarkdown, GridText.ColumnMenu_CopyInList];
 
     private string Title(string first) => Menu.AllRowsTooltip is { } all ? first + Environment.NewLine + all : first;
 

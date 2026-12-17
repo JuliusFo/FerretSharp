@@ -21,6 +21,9 @@ public sealed class CellCopiesTests
     private readonly ShellState _shell = new();
     private readonly IClipboardService _clipboard = Substitute.For<IClipboardService>();
     private readonly List<string> _copied = [];
+
+    /// <summary>The HTML put beside the text through the host (WP-107).</summary>
+    private readonly List<string> _html = [];
     private readonly List<(int Start, int Count)> _reads = [];
 
     /// <summary>The rows the grid has loaded, by grid index; the others are "in the database".</summary>
@@ -31,6 +34,12 @@ public sealed class CellCopiesTests
         _clipboard.SetTextAsync(default!).ReturnsForAnyArgs(call =>
         {
             _copied.Add(call.Arg<string>());
+            return true;
+        });
+        _clipboard.SetTextAndHtmlAsync(default!, default!).ReturnsForAnyArgs(call =>
+        {
+            _copied.Add(call.ArgAt<string>(0));
+            _html.Add(call.ArgAt<string>(1));
             return true;
         });
     }
@@ -115,7 +124,37 @@ public sealed class CellCopiesTests
         await CopyAsync(Grid(), new GridMarks(1, 1, ["c0", "c2"], false), MarksCopy.Table);
 
         Assert.Equal(["ID\tArt\r\n1\t7"], _copied);
+        // WP-107: HTML beside the text, through the host – Teams and Outlook paste a table.
+        var html = Assert.Single(_html);
+        Assert.StartsWith("Version:0.9", html);
+        Assert.Contains(">Art</th>", html);
         Assert.Equal("1 × 2 Zellen als Tabelle kopiert.", _shell.Notice!.Text);
+        Assert.Empty(_shell.Notice.Warnings);
+    }
+
+    /// <summary>WP-107: beyond 10,000 cells only the text goes, and the notice says why – not silently.</summary>
+    [Fact]
+    public async Task A_table_too_large_for_html_is_copied_as_text_and_says_so()
+    {
+        Load(0, CopiedTable.MaxHtmlCells / 2);
+
+        await CopyAsync(Grid(), new GridMarks(0, CopiedTable.MaxHtmlCells / 2, ["c0", "c1"], false), MarksCopy.Table);
+
+        Assert.Empty(_html);
+        Assert.StartsWith("ID\tNAME\r\n0\tN0\r\n", Assert.Single(_copied));
+        Assert.StartsWith("Als Text kopiert, zu groß für eine Tabelle", Assert.Single(_shell.Notice!.Warnings));
+    }
+
+    [Fact]
+    public async Task As_markdown_the_range_is_a_markdown_table_with_its_headers()
+    {
+        Load(0, 9);
+
+        await CopyAsync(Grid(), new GridMarks(1, 2, ["c1", "c2"], false), MarksCopy.Markdown);
+
+        Assert.Equal(["| NAME | Art |\n| --- | --- |\n| N1 | 7 |\n| N2 | Gewerbe (2) |\n"], _copied);
+        Assert.Empty(_html);
+        Assert.Equal("2 × 2 Zellen als Markdown kopiert.", _shell.Notice!.Text);
     }
 
     [Fact]

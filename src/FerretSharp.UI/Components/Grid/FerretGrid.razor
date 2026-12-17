@@ -1142,6 +1142,14 @@
         }
     }
 
+    /// <summary>
+    /// The shortcut "Copy as table" without marked cells (WP-107): the rows (selected, else the focused cell's), pending values
+    /// as shown (A21), with HTML beside the text.
+    /// </summary>
+    [JSInvokable]
+    public Task OnCopyRowsAsTable(int[] rows) => GuardAsync(() =>
+        ExportActions.CopyRowsAsTableAsync(Shell, Clipboard, Details, rows.Order().Select(i => Blocks.At(i) is { } r ? Shown(r) : null).ToList()));
+
     /// <summary>Ctrl+C on a cell of a new row (pinned on top): its value as in the row, copied like a loaded row's cell.</summary>
     [JSInvokable]
     public Task OnCopyNewRow(string newId, string colId) => GuardAsync(async () =>

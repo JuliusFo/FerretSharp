@@ -1,5 +1,6 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
 using Microsoft.JSInterop;
 using NSubstitute;
@@ -15,9 +16,10 @@ public sealed class ExportActionsTests : IDisposable
     private readonly TestFolder _folder = new();
     private readonly ShellState _shell = new();
     private readonly IFileSaveService _files = Substitute.For<IFileSaveService>();
+    private readonly IClipboardService _clipboard = Substitute.For<IClipboardService>();
 
     private ExportActions Actions(int missingRows = 0) =>
-        new(_shell, new DomModule(Substitute.For<IJSRuntime>()), _files, missingRows, () => Task.CompletedTask, new ListLogger(), null);
+        new(_shell, new DomModule(Substitute.For<IJSRuntime>()), _clipboard, _files, missingRows, () => Task.CompletedTask, new ListLogger(), null);
 
     private string Target(string name)
     {
@@ -168,6 +170,24 @@ public sealed class ExportActionsTests : IDisposable
         Assert.Equal(500, export.Rows);
         Assert.Equal(3, changes);
         Assert.Empty(exports.Running);
+    }
+
+    /// <summary>
+    /// WP-107: the shortcut "Copy as table" without marked cells – the rows through the host with HTML beside the text (the
+    /// shortcut may come while a background read ends), a row no longer loaded named.
+    /// </summary>
+    [Fact]
+    public async Task The_shortcut_copies_rows_as_a_table_with_html_through_the_host()
+    {
+        var table = new TableDetails(new TableSummary("APP", "KUNDEN", TableKind.Table),
+            [new ColumnInfo("ID", "NUMBER", null, false, null, null, true, false, null, 0)], ["ID"], [], false);
+        _clipboard.SetTextAndHtmlAsync(default!, default!).ReturnsForAnyArgs(true);
+
+        await ExportActions.CopyRowsAsTableAsync(_shell, _clipboard, table, [new RowData(RowKey.None.Instance, [1m]), null]);
+
+        await _clipboard.Received(1).SetTextAndHtmlAsync("ID\r\n1\r\n", Arg.Is<string>(h => h.Contains(">1</td>")));
+        Assert.Equal("1 Zeile als Tabelle kopiert.", _shell.Notice!.Text);
+        Assert.Single(_shell.Notice.Warnings); // the row no longer loaded
     }
 
     public void Dispose() => _folder.Dispose();

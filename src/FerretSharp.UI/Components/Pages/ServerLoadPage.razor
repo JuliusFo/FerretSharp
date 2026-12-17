@@ -12,6 +12,7 @@
 @inject AppTraceService Trace
 @inject AppSettingsService Settings
 @inject IFileSaveService Files
+@inject IClipboardService Clipboard
 @inject IJSRuntime JS
 @inject ILogger<ServerLoadPage> Logger
 
@@ -146,7 +147,7 @@
 
     private DomModule Dom => _dom ??= new(JS);
 
-    private ExportActions Export => _export ??= new(Shell, Dom, Files, 0, () => Task.CompletedTask, Logger, Active);
+    private ExportActions Export => _export ??= new(Shell, Dom, Clipboard, Files, 0, () => Task.CompletedTask, Logger, Active);
 
     /// <summary>The column headings, also of the Excel file (a property: the language is read when used).</summary>
     internal static string Header(StatementColumn column) => column switch

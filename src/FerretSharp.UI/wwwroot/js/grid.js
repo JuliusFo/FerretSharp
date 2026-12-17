@@ -639,8 +639,8 @@ function reportPinned(api, dotnet) {
  *   firstRow: rough scroll position to restore (0 = top); the block containing it is loaded on demand.
  *   editable: whether the workspace may write (v2); the columns say whether they can be edited at all.
  *   headerHeight: with the line for C# names (WP-12), without the type line; null for the theme default.
- *   What the grid reports to .NET besides GetRows, OnCopy, OnCopyColumn, OnCopyCells, OnSelectionChanged and
- *   OnCellContextMenu, each by its flag (GridOptions.ForTable/ForResult; review 3.76.0 structure, A1):
+ *   What the grid reports to .NET besides GetRows, OnCopy, OnCopyColumn, OnCopyCells, OnCopyRowsAsTable, OnSelectionChanged
+ *   and OnCellContextMenu, each by its flag (GridOptions.ForTable/ForResult; review 3.76.0 structure, A1):
  *   edit: keys that change rows (Del, Ctrl+D, paste, Ctrl+Enter into marks, undo/redo) – a table.
  *   scrollReport: the first visible row after scrolling (OnScrolled).
  *   sortReport: a header click that sorts (OnSortChanged) – .NET supersedes the old order's blocks still loading.
@@ -771,7 +771,7 @@ export function create(elementId, dotnet, columns, options) {
 
   // The grid's keys, in the capture phase (before AG Grid): each handler says whether the key was its.
   // Ctrl+D after the actions the user can give a key (TakenFromGrid in Shortcuts.cs: such an action comes first).
-  element.addEventListener('keydown', e => onDeleteKey(e) || onCopyKey(e) || onCopyColumnKey(e) || onFormKey(e) || onLobKey(e) || onEditHistoryKey(e)
+  element.addEventListener('keydown', e => onDeleteKey(e) || onCopyKey(e) || onCopyColumnKey(e) || onCopyTableKey(e) || onFormKey(e) || onLobKey(e) || onEditHistoryKey(e)
     || onFillDownKey(e) || onMarkKey(e) || onSelectKey(e) || onAltGrKey(e), true);
 
   const selectedRows = () => api.getSelectedNodes().map(n => n.rowIndex).filter(i => i != null);
@@ -1216,6 +1216,26 @@ export function create(elementId, dotnet, columns, options) {
       dotnet.invokeMethodAsync('OnCopyCells', marks.columns.includes(col) ? { ...marks, columns: [col] } : marks, false).catch(callFailed);
     } else if (cell && cell.rowIndex != null && !cell.rowPinned) {
       dotnet.invokeMethodAsync('OnCopyColumn', cell.rowIndex, cell.column.getColId(), selectedRows()).catch(callFailed);
+    }
+    return true;
+  }
+
+  // "Copy as table" (WP-107): the marked cells, else the selected rows – or the focused cell's row –, with a header row and
+  // HTML beside the text (.NET writes the clipboard). No default key, the user gives it one. Not while a cell is edited.
+  function onCopyTableKey(e) {
+    const key = localCombo('copyTable');
+    if (!key || comboOf(e) !== key || api.getEditingCells().length > 0) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const marks = marksOf();
+    if (marks) {
+      dotnet.invokeMethodAsync('OnCopyCells', marks, true).catch(callFailed);
+      return true;
+    }
+    const cell = api.getFocusedCell();
+    const rows = selectedRows();
+    if (rows.length > 0 || (cell && cell.rowIndex != null && !cell.rowPinned)) {
+      dotnet.invokeMethodAsync('OnCopyRowsAsTable', rows.length > 0 ? rows : [cell.rowIndex]).catch(callFailed);
     }
     return true;
   }

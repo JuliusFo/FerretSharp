@@ -609,6 +609,11 @@
         }
     });
 
+    /// <summary>The shortcut "Copy as table" without marked cells (WP-107): the selected rows, else the focused cell's, with HTML beside the text.</summary>
+    [JSInvokable]
+    public Task OnCopyRowsAsTable(int[] rows) => GuardAsync(() =>
+        ExportActions.CopyRowsAsTableAsync(Shell, Clipboard, AsTable(), rows.Order().Select(Blocks.At).ToList()));
+
     /// <summary>The shortcut for the values of a column (WP-57): the focused cell's column from the selected rows, else its row.</summary>
     [JSInvokable]
     public Task OnCopyColumn(int rowIndex, string colId, int[] selectedRows) => GuardAsync(async () =>

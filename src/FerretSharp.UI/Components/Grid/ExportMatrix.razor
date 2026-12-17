@@ -1,6 +1,6 @@
 @* The export of a right-click menu (R6b, review 3.40.0, B5; WP-53, WP-54) as a matrix (WP-61; a list of 14 lines before):
-   the formats as rows – table, CSV, Excel, Excel with database names and raw values when the columns are presented, INSERT
-   and further rows of the menu (C# objects, seed data) –, the targets as columns: copy, save the selected rows, save all rows
+   the formats as rows – table (with HTML for Teams and Outlook, WP-107), Markdown, CSV, Excel, Excel with database names and
+   raw values when the columns are presented, INSERT and further rows of the menu (C# objects, seed data) –, the targets as columns: copy, save the selected rows, save all rows
    of the grid's query, read again block by block (WP-54). A dash where there is no such combination. Files are written after
    the dialog, in the background (A13). Below, the values of the clicked column from the selected rows as chips (WP-57) – not
    inside marked cells, which have their own group (WP-58). Rows the menu's filter does not match are left out. *@
@@ -114,7 +114,7 @@
     public static bool OffersRaw(IReadOnlyList<ExportColumn> columns) => ExportColumn.DiffersFromRaw(columns);
 
     /// <summary>Lines of the matrix (with its head and the chips of the column) – for the menu's estimated height.</summary>
-    public static int Lines(IReadOnlyList<ExportColumn> xlsxColumns, int more) => (OffersRaw(xlsxColumns) ? 7 : 6) + more;
+    public static int Lines(IReadOnlyList<ExportColumn> xlsxColumns, int more) => (OffersRaw(xlsxColumns) ? 8 : 7) + more;
 
     private IReadOnlyList<ExportMatrixRow> MatrixRows()
     {
@@ -122,7 +122,8 @@
         var all = AllRows;
         List<ExportMatrixRow> rows =
         [
-            new(GridText.Matrix_Table, Marked ? null : new(GridText.GridMenu_CopyTable, GridText.GridMenu_CopyTableTitle, CopyTableAsync)),
+            new(GridText.Matrix_Table, Marked ? null : new(GridText.GridMenu_CopyTable, GridText.GridMenu_CopyTableTitle + Shortcuts.Hint(ShortcutAction.CopyAsTable), CopyTableAsync)),
+            new("Markdown", Marked ? null : new(GridText.GridMenu_CopyMarkdown, GridText.GridMenu_CopyMarkdownTitle, CopyMarkdownAsync)),
             new("CSV", null,
                 new(GridText.GridMenu_SaveCsv, GridText.GridMenu_SaveCsvTitle, SaveCsvAsync),
                 all is null ? null : new(GridText.GridMenu_SaveCsv, AllRowsTitle(all, GridText.GridMenu_SaveCsvTitle), () => SaveAllCsvAsync(all))),
@@ -153,7 +154,13 @@
         all.Heading + Environment.NewLine + format + Environment.NewLine + all.Note;
 
     private Task CopyTableAsync() =>
-        Export.CopyAsync(DelimitedExport.Build(Table, Rows, DelimitedExport.ClipboardSeparator), ExportCopy.Table);
+        Export.CopyTableAsync(DelimitedExport.Build(Table, Rows, DelimitedExport.ClipboardSeparator), CopiedTable.Of(Table, Rows));
+
+    private Task CopyMarkdownAsync()
+    {
+        var table = CopiedTable.Of(Table, Rows);
+        return Export.CopyAsync(new ExportText(table.Markdown(), Rows.Count, table.Warnings), ExportCopy.Markdown);
+    }
 
     private async Task CopyInsertAsync()
     {

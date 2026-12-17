@@ -450,4 +450,10 @@
   <data name="HintTabInOwnWindow" xml:space="preserve">
     <value>Der aktive Tab verlässt die Leiste und öffnet in einem eigenen Fenster, z. B. auf dem zweiten Monitor; schließt man es, kehrt er zurück. Session, Transaktion und ausstehende Änderungen bleiben die seines Workspaces.</value>
   </data>
+  <data name="ActionCopyAsTable" xml:space="preserve">
+    <value>Als Tabelle kopieren</value>
+  </data>
+  <data name="HintCopyAsTable" xml:space="preserve">
+    <value>Die markierten Zellen, sonst die ausgewählten Zeilen, mit Kopfzeile – in Teams, Outlook oder Word als Tabelle eingefügt. Nur im Grid.</value>
+  </data>
 </root>
