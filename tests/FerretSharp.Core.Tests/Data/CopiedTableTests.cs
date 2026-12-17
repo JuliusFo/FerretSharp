@@ -1,0 +1,142 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using FerretSharp.Core.Data;
+using FerretSharp.Core.Query;
+using FerretSharp.Core.Schema;
+
+namespace FerretSharp.Core.Tests.Data;
+
+/// <summary>WP-107: copied cells as an HTML table beside the text and as Markdown.</summary>
+public sealed partial class CopiedTableTests
+{
+    private static ColumnInfo Col(string name, string type, int? precision = null, int? scale = null) =>
+        new(name, type, null, false, precision, scale, true, false, null, 0);
+
+    private static readonly ColumnInfo Name = Col("NAME", "VARCHAR2");
+    private static readonly ColumnInfo Amount = Col("BETRAG", "NUMBER", 10, 2);
+
+    private static CopiedTable Table(params TableCell[][] rows) =>
+        new(["Name", "Betrag"], [.. rows.Select(r => (IReadOnlyList<TableCell>)r)], []);
+
+    private static TableCell Text(string text) => new(text, false);
+
+    private static TableCell Number(string text) => new(text, true);
+
+    [Fact]
+    public void Html_is_a_table_with_the_headers_in_its_head_and_numbers_to_the_right()
+    {
+        var html = Table([Text("Ferret"), Number("1234,5")]).Html();
+
+        Assert.StartsWith("<table style=\"border-collapse:collapse\"><thead><tr><th style=\"", html);
+        Assert.Contains(">Name</th>", html);
+        Assert.Contains(">Betrag</th></tr></thead><tbody><tr>", html);
+        Assert.Matches("<td style=\"[^\"]*text-align:right\">1234,5</td>", html);
+        Assert.EndsWith("</tr></tbody></table>", html);
+    }
+
+    [Fact]
+    public void Text_cells_stay_text_in_excel_numbers_do_not()
+    {
+        var html = Table([Text("00123"), Number("7")]).Html();
+
+        Assert.Matches("<td style=\"[^\"]*mso-number-format:'\\\\@'\">00123</td>", html);
+        Assert.DoesNotMatch("<td style=\"[^\"]*mso-number-format[^\"]*\">7</td>", html);
+    }
+
+    [Fact]
+    public void Every_value_is_encoded_nothing_becomes_markup_or_a_link()
+    {
+        var html = Table([Text("<script>alert('x')</script> & \"<a href=x>\""), Number("1")]).Html();
+
+        Assert.DoesNotContain("<script", html);
+        Assert.DoesNotContain("<a ", html);
+        Assert.Contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;&lt;a href=x&gt;&quot;", html);
+    }
+
+    [Fact]
+    public void Headers_are_encoded_too()
+    {
+        var html = new CopiedTable(["<b>Name</b>"], [], []).Html();
+
+        Assert.Contains(">&lt;b&gt;Name&lt;/b&gt;</th>", html);
+    }
+
+    [Fact]
+    public void A_line_break_stays_in_its_cell_and_control_characters_are_left_out()
+    {
+        var html = Table([Text("zwei\r\nZeilen\u0001"), Number("1")]).Html();
+
+        Assert.Contains(">zwei<br style=\"mso-data-placement:same-cell\">Zeilen</td>", html);
+    }
+
+    [Fact]
+    public void Clipboard_html_gives_the_offsets_of_document_and_fragment_in_utf8_bytes()
+    {
+        var fragment = Table([Text("Grüße 🦦"), Number("1")]).Html();
+
+        var clip = CopiedTable.ClipboardHtml(fragment);
+        var bytes = Encoding.UTF8.GetBytes(clip);
+        int Offset(string name) => int.Parse(OffsetPattern().Matches(clip).Single(m => m.Groups[1].Value == name).Groups[2].Value);
+
+        Assert.StartsWith("Version:0.9\r\n", clip);
+        Assert.Equal(fragment, Encoding.UTF8.GetString(bytes, Offset("StartFragment"), Offset("EndFragment") - Offset("StartFragment")));
+        Assert.StartsWith("<html>", Encoding.UTF8.GetString(bytes, Offset("StartHTML"), 6));
+        Assert.Equal(bytes.Length, Offset("EndHTML"));
+        Assert.EndsWith("</html>", clip);
+    }
+
+    [Fact]
+    public void Markdown_has_a_header_line_and_numbers_to_the_right()
+    {
+        var markdown = Table([Text("Ferret"), Number("1234,5")], [Text("Otter"), Text("")]).Markdown();
+
+        Assert.Equal("| Name | Betrag |\n| --- | ---: |\n| Ferret | 1234,5 |\n| Otter |  |\n", markdown);
+    }
+
+    [Fact]
+    public void Markdown_escapes_pipes_and_formatting_and_puts_line_breaks_on_one_line()
+    {
+        var markdown = Table([Text("a|b *c* `d` <e> f\\g"), Text("zwei\r\nZeilen")]).Markdown();
+
+        Assert.Contains("| a\\|b \\*c\\* \\`d\\` \\<e> f\\\\g | zwei Zeilen |", markdown);
+        Assert.Contains("| --- | --- |", markdown); // no number in the second column
+    }
+
+    [Fact]
+    public void Html_goes_beside_the_text_up_to_ten_thousand_cells()
+    {
+        TableCell[] row = [Text("A"), Number("1")];
+
+        Assert.True(Table([.. Enumerable.Repeat(row, CopiedTable.MaxHtmlCells / 2)]).FitsHtml);
+        Assert.False(Table([.. Enumerable.Repeat(row, CopiedTable.MaxHtmlCells / 2 + 1)]).FitsHtml);
+    }
+
+    [Fact]
+    public void Rows_of_a_table_take_its_database_names_and_the_notation_of_ctrl_c()
+    {
+        var details = new TableDetails(new TableSummary("APP", "KUNDEN", TableKind.Table), [Name, Amount], [], [], false);
+
+        var table = CopiedTable.Of(details, [new RowData(RowKey.None.Instance, ["Ferret", 1234.5m]), new RowData(RowKey.None.Instance, [null, null])]);
+
+        Assert.Equal(["NAME", "BETRAG"], table.Headers);
+        Assert.Equal([Text("Ferret"), Number("1234,5")], table.Rows[0]);
+        Assert.Equal([Text(""), Text("")], table.Rows[1]);
+    }
+
+    [Fact]
+    public void Marked_cells_give_the_same_cells_as_a_table_with_their_headers_as_presented()
+    {
+        IReadOnlyList<ExportColumn> columns = [new("Art", 1, Amount) { Present = v => v is 2m ? "Gewerbe (2)" : v }, new("Name", 0, Name)];
+        var copy = new CellValues(columns, header: false);
+        copy.AddRows([["A", 2m], ["B", 7m]]);
+
+        var table = copy.Finish().Table;
+
+        Assert.Equal(["Art", "Name"], table.Headers);
+        Assert.Equal([Text("Gewerbe (2)"), Text("A")], table.Rows[0]); // a member by name is text
+        Assert.Equal([Number("7"), Text("B")], table.Rows[1]);
+    }
+
+    [GeneratedRegex(@"^(StartHTML|EndHTML|StartFragment|EndFragment):(\d{10})\r$", RegexOptions.Multiline)]
+    private static partial Regex OffsetPattern();
+}
