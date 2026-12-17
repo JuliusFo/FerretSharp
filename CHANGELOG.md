@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- The log says what connecting, checking a schema shown from the cache against the database, loading the C# model, opening a table and every block of rows cost on the database: statements, round trips (estimated – the driver counts none), rows, sessions opened and the time spent waiting for a session that was busy. Connecting and the check list it per step. Over a slow VPN this tells a line that is slow from an action that asks too often. No values, only numbers and table names. (WP-86)
+- A table tab that waits for its structure while the C# model reads the columns of the schema says so: *Loading structure … the C# model is reading the columns of the schema first*. (WP-86)
+
+### Changed
+- A block of rows in the grid takes two round trips to the database, however wide the table. Before, a table with many columns took up to 35 for a block of 500 rows – about three seconds over a VPN. Pages of the SQL editor's results are read the same way. (WP-86)
+- Opening a table reads its keys, the IOT flag and a view's query in one statement, and the columns in one more fetch; a view's query up to 4000 bytes comes along. A table with 80 columns took four statements and more than ten round trips before, now two statements and three round trips. (WP-86)
+- Connecting opens the session of the workspace that becomes active while the schema is read, when that workspace has tabs – its first tab no longer waits for a session to open afterwards. (WP-86)
+
 ## [3.81.1] - 2026-12-16
 
 ### Changed

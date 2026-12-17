@@ -33,6 +33,8 @@ public sealed class OracleDatabaseConnector : IDatabaseConnector
 
         public string? SessionTag => tag;
 
+        public DbAction? HeldFor => session.HeldFor;
+
         public ISchemaReader Schema { get; } = new OracleSchemaReader(session);
 
         public IDataAccess Data { get; } = new OracleDataAccess(session);

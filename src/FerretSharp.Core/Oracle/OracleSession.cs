@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Text;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using Oracle.ManagedDataAccess.Client;
 
@@ -93,6 +94,7 @@ public sealed partial class OracleSession : IAsyncDisposable
             connection.ModuleName = context.Module;
             connection.ActionName = ToSessionAttribute(context.Action);
             connection.ClientInfo = ToSessionAttribute(context.ClientInfo ?? string.Empty);
+            DbMeasure.CountSessionOpened(); // WP-86
             return new OracleSession(connection);
         }
         catch (OracleException ex) when (ex.Number == OracleErrorCodes.UserCancelled)
@@ -361,7 +363,38 @@ public sealed partial class OracleSession : IAsyncDisposable
     /// one – also for callers that were already waiting), runs <paramref name="body"/>, translates Oracle errors into
     /// <see cref="DatabaseException"/> – the one place they are translated – and releases the gate. See <see cref="SessionGate"/>.
     /// </summary>
-    private Task<T> ExclusiveAsync<T>(Func<Task<T>> body, CancellationToken cancellationToken) => _gate.RunAsync(body, cancellationToken);
+    /// <remarks>
+    /// WP-86: the time a call waits for the gate counts for the measure of its action, and while it holds the gate the session
+    /// names that action (<see cref="HeldFor"/>).
+    /// </remarks>
+    private Task<T> ExclusiveAsync<T>(Func<Task<T>> body, CancellationToken cancellationToken)
+    {
+        var measure = DbMeasure.Current;
+        if (measure is null && !_gate.IsBusy)
+        {
+            return _gate.RunAsync(body, cancellationToken);
+        }
+
+        var waitStarted = Stopwatch.GetTimestamp();
+        return _gate.RunAsync(async () =>
+        {
+            DbMeasure.CountWait(Stopwatch.GetElapsedTime(waitStarted));
+            _heldFor = measure?.Action;
+            try
+            {
+                return await body();
+            }
+            finally
+            {
+                _heldFor = null;
+            }
+        }, cancellationToken);
+    }
+
+    private DbAction? _heldFor;
+
+    /// <summary>The action whose call holds the session now, if it is measured (WP-86: a tab waits for the C# model).</summary>
+    public DbAction? HeldFor => _heldFor;
 
     private Task ExclusiveAsync(Func<Task> body, CancellationToken cancellationToken) =>
         ExclusiveAsync(async () =>
@@ -379,6 +412,7 @@ public sealed partial class OracleSession : IAsyncDisposable
         int lobPrefetch = WholeLobs)
     {
         await using var command = CreateCommand(sql, parameters, lobPrefetch);
+        DbMeasure.CountStatement(); // WP-86
 
         // ODP.NET sends the break synchronously, and over a silent VPN it blocks: whoever cancels the token (a click on
         // "Cancel", closing a view – the UI thread) froze with it (review 3.40.0, A3). ODP.NET only ever sees a token that
@@ -432,9 +466,17 @@ public sealed partial class OracleSession : IAsyncDisposable
         int lobPrefetch = WholeLobs) =>
         RunAsync(sql, parameters, async (command, ct) =>
         {
-            await using var reader = (OracleDataReader)await command.ExecuteReaderAsync(ct);
-            reader.SuppressGetDecimalInvalidCastException = true; // NUMBER(38) exceeds decimal
-            return await read(reader, ct);
+            var oracle = (OracleDataReader)await command.ExecuteReaderAsync(ct);
+            oracle.SuppressGetDecimalInvalidCastException = true; // NUMBER(38) exceeds decimal
+            await using var reader = new CountingReader(oracle);
+            try
+            {
+                return await read(reader, ct);
+            }
+            finally
+            {
+                reader.Count(); // WP-86: rows and fetches for the measure of the action, while the reader is open
+            }
         }, cancellationToken, lobPrefetch);
 
     /// <summary>Commands join the connection's open transaction by themselves (integration test).</summary>

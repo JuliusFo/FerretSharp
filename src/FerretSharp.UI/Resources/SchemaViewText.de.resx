@@ -237,6 +237,10 @@
   <data name="Tab_LoadingStructure" xml:space="preserve">
     <value>Lade Struktur …</value>
   </data>
+  <data name="Tab_LoadingStructureBehindModel" xml:space="preserve">
+    <value>Lade Struktur … das C#-Modell liest zuerst die Spalten des Schemas</value>
+    <comment>WP-86: the tab's structure waits while the C# model reads all columns over the same session</comment>
+  </data>
   <data name="Tab_TableNotEditable" xml:space="preserve">
     <value>Diese Tabelle lässt sich nicht bearbeiten.</value>
   </data>

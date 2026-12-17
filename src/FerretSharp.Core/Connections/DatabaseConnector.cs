@@ -15,6 +15,9 @@ public interface IDatabaseConnection : IAsyncDisposable
     /// </summary>
     string? SessionTag { get; }
 
+    /// <summary>The measured action whose call holds the session now (WP-86: a tab says it waits for the C# model); null if none.</summary>
+    DbAction? HeldFor => null;
+
     ISchemaReader Schema { get; }
 
     IDataAccess Data { get; }

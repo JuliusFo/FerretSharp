@@ -84,7 +84,7 @@
     }
     else if (_details is null)
     {
-        <div class="structure-loading padded"><span class="spinner"></span> @SchemaViewText.Tab_LoadingStructure</div>
+        <div class="structure-loading padded"><span class="spinner"></span> @(_behindModel ? SchemaViewText.Tab_LoadingStructureBehindModel : SchemaViewText.Tab_LoadingStructure)</div>
     }
     else
     {
@@ -476,7 +476,29 @@ else if (_dockShown == DockPanel.Inspector)
         }
 
         var table = Tab.Table;
-        var result = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(table, CancellationToken.None));
+        var watching = WatchStructureWaitAsync(); // WP-86: says so while the C# model holds the explorer session
+        DbMeasure? measure = null;
+        DbResult<TableDetails> result;
+        try
+        {
+            result = await Shell.RunDbAsync(Logger, Active, async () =>
+            {
+                using var reading = measure = DbMeasure.Begin(DbAction.TableStructure);
+                return await schema.GetDetailsAsync(table, CancellationToken.None);
+            });
+        }
+        finally
+        {
+            _structureRead.Cancel(); // also when the read throws: the watch would look until the tab closes (Review WP-86, 4)
+            await watching;
+            _behindModel = false;
+        }
+
+        if (measure is { } measured && (!measured.Use.IsEmpty || measured.Elapsed >= StructureWaitNoticeable))
+        {
+            Logger.LogDebug("Structure of {Table}: {Elapsed} ms, {Use}", table.Ref, (long)measured.Elapsed.TotalMilliseconds, measured.Use.Describe());
+        }
+
         _loadError = result.Error;
         if (result.Succeeded)
         {
@@ -958,8 +980,45 @@ else if (_dockShown == DockPanel.Inspector)
         });
     }
 
+    /// <summary>A structure read from the cache shows no line in the log; one that took this long (waiting included) does.</summary>
+    private static readonly TimeSpan StructureWaitNoticeable = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>How often the tab looks whether its structure waits behind the C# model.</summary>
+    private static readonly TimeSpan StructureWaitCheck = TimeSpan.FromMilliseconds(300);
+
+    private readonly CancellationTokenSource _structureRead = new();
+
+    /// <summary>The structure waits because the C# model reads the columns over the explorer session (WP-86).</summary>
+    private bool _behindModel;
+
+    /// <summary>
+    /// While the structure loads: whether the explorer session is held by the C# model reading the columns of the schema –
+    /// a call queued behind it says nothing about it, so the tab looks (WP-86; before, it only said "Loading structure …").
+    /// </summary>
+    private async Task WatchStructureWaitAsync()
+    {
+        using var timer = new PeriodicTimer(StructureWaitCheck);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_structureRead.Token))
+            {
+                var behind = Active.ExplorerHeldFor == DbAction.ModelLoad;
+                if (behind != _behindModel)
+                {
+                    _behindModel = behind;
+                    StateHasChanged();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the structure is there, or the tab closed
+        }
+    }
+
     public void Dispose()
     {
+        _structureRead.Cancel(); // never disposed: the structure read may still cancel it after the tab closed
         Shell.TabCommandRequested -= OnTabCommand;
         Tab.LinkChanged -= OnLinkChanged;
         Tab.Detail?.Changed -= OnDetailChanged;

@@ -207,6 +207,9 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
     public Task RefreshAsync(CancellationToken cancellationToken) => LoadAsync(cancellationToken);
 
+    /// <param name="progress">Each query before it runs, as <see cref="LoadAsync(IProgress{string}?, CancellationToken)"/> reports it.</param>
+    public Task RefreshAsync(IProgress<string>? progress, CancellationToken cancellationToken) => LoadAsync(progress, cancellationToken);
+
     public TableSummary? Find(TableRef table) => _byRef.GetValueOrDefault(table);
 
     /// <summary>

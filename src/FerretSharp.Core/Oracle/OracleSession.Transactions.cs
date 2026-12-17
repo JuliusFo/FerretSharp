@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Text.RegularExpressions;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using Oracle.ManagedDataAccess.Client;
@@ -99,6 +100,7 @@ public sealed partial class OracleSession
             try
             {
                 // The caller's token stays away from ODP.NET (review 3.40.0, A3): a commit cannot be called back anyway.
+                DbMeasure.CountRoundTrip(); // WP-86
                 await TransactionControlAsync(() => OffCaller(() => transaction.CommitAsync(CancellationToken.None)));
             }
             catch (OracleStatementException ex) when (
@@ -285,6 +287,7 @@ public sealed partial class OracleSession
     {
         try
         {
+            DbMeasure.CountRoundTrip(); // WP-86
             await OffCaller(() => transaction.RollbackAsync());
         }
         catch (Exception ex) when (ex is OracleException or InvalidOperationException)
@@ -385,6 +388,7 @@ public sealed partial class OracleSession
         {
             if (rollback && _connection.State == ConnectionState.Open)
             {
+                DbMeasure.CountRoundTrip(); // WP-86
                 await OffCaller(() => transaction.RollbackAsync());
             }
         }

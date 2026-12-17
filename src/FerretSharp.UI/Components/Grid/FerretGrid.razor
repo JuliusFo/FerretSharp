@@ -968,15 +968,17 @@
         Fire(() => ShowLoadAsync(load));
         var token = load.Token;
         var started = Stopwatch.GetTimestamp();
+        DbMeasure? measure = null;
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
         {
+            using var reading = measure = DbMeasure.Begin(DbAction.Rows); // WP-86: statements, round trips, rows, a session opened
             var data = await TabData.GetAsync(Tab, Workspaces, Active, token);
             return await data.ReadPageAsync(details, filters, sorts, new PageSpec(startRow, endRow - startRow), token);
         }, token);
         // With opening the session and waiting for it (a running FK count): the footer's time is the query's alone.
-        Logger.LogDebug("Rows {Start}+ of {Table} ({Filters} filters{Condition}): {Elapsed} ms, query {Query} ms{Cancelled}",
+        Logger.LogDebug("Rows {Start}+ of {Table} ({Filters} filters{Condition}): {Elapsed} ms, query {Query} ms{Cancelled}; {Use}",
             startRow, details.Table.Ref, filters.Conditions.Count, filters.IsSql ? ", SQL condition" : "", (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-            (long?)result.Value?.Elapsed.TotalMilliseconds, result.Cancelled ? ", cancelled" : "");
+            (long?)result.Value?.Elapsed.TotalMilliseconds, result.Cancelled ? ", cancelled" : "", measure?.Use.Describe() ?? "not started");
         var cancelledByUser = load.CancelledByUser;
         if (!Bridge.Loads.End(load))
         {

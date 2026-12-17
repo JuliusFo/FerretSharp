@@ -35,6 +35,12 @@ public sealed class ClrActivityLog : IDisposable
         if (Changed(ref _model, text))
         {
             _logger.LogInformation("{Connection}: C# model {State}", _connection, text);
+            if (state.Phase is ClrModelPhase.Loaded or ClrModelPhase.Failed && state.Steps is { Count: > 0 } steps)
+            {
+                // WP-86: the steps of the load with what each read on the database (the columns of every schema of the model).
+                _logger.LogInformation("{Connection}: C# model load took {Total} ms – {Steps}", _connection,
+                    (long)steps.Sum(s => s.Duration.TotalMilliseconds), ConnectActivityLog.DescribeSteps(steps));
+            }
         }
     }
 

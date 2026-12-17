@@ -91,14 +91,14 @@ internal sealed class OracleWriteSession(OracleSession session) : IWriteSession
 
     public Task<RowData?> ReadRowAsync(SelectQuery query, TableDetails table, CancellationToken cancellationToken) =>
         session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
-            await reader.ReadAsync(ct) ? OracleDataAccess.ReadRow((OracleDataReader)reader, query, table) : null, cancellationToken);
+            await reader.ReadAsync(ct) ? OracleDataAccess.ReadRow(OracleReading.Oracle(reader), query, table) : null, cancellationToken);
 
     public Task<LockedRows> LockAsync(QuerySpec spec, TableDetails table, IReadOnlyList<int> columns, CancellationToken cancellationToken) =>
         session.ExecuteLockingReaderAsync(spec.Sql, spec.Parameters, async (reader, ct) =>
         {
             object?[]? first = null;
             var count = 0;
-            var oracle = (OracleDataReader)reader;
+            var oracle = OracleReading.Oracle(reader);
             while (await reader.ReadAsync(ct))
             {
                 count++;

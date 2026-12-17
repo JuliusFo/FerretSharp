@@ -204,16 +204,29 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
          ORDER BY c.column_id
         """;
 
-    private const string KeysSql = """
-        SELECT c.constraint_type, c.constraint_name, cc.column_name, c.status, c.validated
+    /// <summary>
+    /// Keys, IOT flag and a view's text in one round trip (WP-86; before, one statement each). Rows of kind 'K': type, name,
+    /// column, status, validated (in key order); 'I': the table's IOT_TYPE; 'V': the first 4000 bytes of the view's text
+    /// (<c>TEXT_VC</c>) and its length in bytes – only a longer text is read again as LONG (<see cref="ViewDefinitionSql"/>).
+    /// </summary>
+    private const string KeysAndKindSql = """
+        SELECT 'K', c.constraint_type, c.constraint_name, cc.column_name, c.status, c.validated, cc.position
           FROM all_constraints c
           JOIN all_cons_columns cc
             ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name AND cc.table_name = c.table_name
          WHERE c.owner = :owner AND c.table_name = :name AND c.constraint_type IN ('P', 'U')
-         ORDER BY c.constraint_type, c.constraint_name, cc.position
+        UNION ALL
+        SELECT 'I', iot_type, NULL, NULL, NULL, NULL, NULL FROM all_tables WHERE owner = :owner AND table_name = :name
+        UNION ALL
+        SELECT 'V', text_vc, NULL, NULL, NULL, NULL, text_length FROM all_views WHERE owner = :owner AND view_name = :name
+         ORDER BY 1, 2, 3, 7
         """;
 
-    private const string IotSql = "SELECT iot_type FROM all_tables WHERE owner = :owner AND table_name = :name";
+    /// <summary>Bytes of a view's text in <c>TEXT_VC</c>.</summary>
+    private const int ViewTextVcBytes = 4000;
+
+    /// <summary>Columns of one table fetched in one round trip (Oracle allows 1000; 4096 with MAX_COLUMNS = EXTENDED).</summary>
+    private const int TableColumnsFetched = 1000;
 
     // TEXT and QUERY are LONG columns: fetched up to the session's InitialLONGFetchSize (32767 characters).
     private const string ViewDefinitionSql = "SELECT text FROM all_views WHERE owner = :owner AND view_name = :name";
@@ -308,9 +321,14 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
         QueryParameter[] parameters = [new("owner", table.Owner), new("name", table.Name)];
 
         var columns = await ReadColumnsAsync(ColumnsSql, parameters, many: false, cancellationToken);
-        var allKeys = await session.ReadListAsync(KeysSql, parameters, reader =>
-            (Type: reader.GetString(0), Name: reader.GetString(1), Column: reader.GetString(2),
-                Enforced: reader.GetString(3) == "ENABLED" && reader.GetString(4) == "VALIDATED"), cancellationToken);
+        var rows = await session.ReadListAsync(KeysAndKindSql, parameters, reader => reader.GetString(0) switch
+        {
+            "K" => new KindRow(Key: (Type: reader.GetString(1), Name: reader.GetString(2), Column: reader.GetString(3),
+                Enforced: reader.GetString(4) == "ENABLED" && reader.GetString(5) == "VALIDATED")),
+            "I" => new KindRow(IotType: Text(reader, 1)),
+            _ => new KindRow(ViewText: Text(reader, 1), ViewBytes: Long(reader, 6) ?? 0),
+        }, cancellationToken);
+        var allKeys = rows.Where(r => r.Key is not null).Select(r => r.Key!.Value).ToList();
 
         // A key over a column the list leaves out (INVISIBLE, 12c+: HIDDEN_COLUMN = 'YES') cannot address rows – the table
         // could not even be opened. Without it the table uses ROWID (review 3.31.0, A17).
@@ -318,8 +336,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
         var unusable = allKeys.Where(k => !listed.Contains(k.Column)).Select(k => k.Name).ToHashSet(StringComparer.Ordinal);
         var keys = allKeys.Where(k => !unusable.Contains(k.Name)).ToList();
 
-        var isIot = table.Kind == TableKind.Table && await session.ExecuteReaderAsync(IotSql, parameters, async (reader, ct) =>
-            await reader.ReadAsync(ct) && !reader.IsDBNull(0) && reader.GetString(0) == "IOT", cancellationToken);
+        var isIot = table.Kind == TableKind.Table && rows.Any(r => r.IotType == "IOT");
 
         var primaryKey = keys.Where(k => k.Type == "P").Select(k => k.Column).ToList();
         var uniqueKeys = keys
@@ -328,31 +345,39 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             .Select(g => (IReadOnlyList<string>)g.Select(k => k.Column).ToList())
             .ToList();
 
-        var definitionSql = table.Kind switch
+        var (definition, truncated) = table.Kind switch
         {
-            TableKind.View => ViewDefinitionSql,
-            TableKind.MaterializedView => MViewDefinitionSql,
-            _ => null,
+            // TEXT_VC holds the whole text up to 4000 bytes; only a longer one costs a round trip of its own.
+            TableKind.View when rows.FirstOrDefault(r => r.ViewBytes > 0) is { ViewText: { } text, ViewBytes: <= ViewTextVcBytes } =>
+                (text.Trim(), false),
+            TableKind.View when rows.Any(r => r.ViewBytes > 0) => await ReadLongDefinitionAsync(ViewDefinitionSql, parameters, cancellationToken),
+            TableKind.MaterializedView => await ReadLongDefinitionAsync(MViewDefinitionSql, parameters, cancellationToken),
+            _ => (null, false),
         };
-        var (definition, truncated) = definitionSql is null
-            ? (null, false)
-            : await session.ExecuteReaderAsync(definitionSql, parameters, async (reader, ct) =>
-            {
-                if (!await reader.ReadAsync(ct) || reader.IsDBNull(0))
-                {
-                    return ((string?)null, false);
-                }
-
-                // TEXT_LENGTH counts bytes, so compare with the fetch limit instead (multi-byte text would look truncated).
-                var raw = reader.GetString(0);
-                return (raw.Trim(), raw.Length >= OracleSession.LongFetchSize);
-            }, cancellationToken);
 
         return new TableDetails(table, columns, primaryKey, uniqueKeys, isIot, definition, truncated)
         {
             PrimaryKeyEnforced = keys.Where(k => k.Type == "P").All(k => k.Enforced),
         };
     }
+
+    /// <summary>One row of <see cref="KeysAndKindSql"/>.</summary>
+    private sealed record KindRow(
+        (string Type, string Name, string Column, bool Enforced)? Key = null, string? IotType = null, string? ViewText = null, long ViewBytes = 0);
+
+    /// <summary>A view's or materialized view's text from its LONG column; truncated if it fills the fetch size.</summary>
+    private Task<(string? Text, bool Truncated)> ReadLongDefinitionAsync(string sql, IReadOnlyList<QueryParameter> parameters, CancellationToken cancellationToken) =>
+        session.ExecuteReaderAsync(sql, parameters, async (reader, ct) =>
+        {
+            if (!await reader.ReadAsync(ct) || reader.IsDBNull(0))
+            {
+                return ((string?)null, false);
+            }
+
+            // TEXT_LENGTH counts bytes, so compare with the fetch limit instead (multi-byte text would look truncated).
+            var raw = reader.GetString(0);
+            return (raw.Trim(), raw.Length >= OracleSession.LongFetchSize);
+        }, cancellationToken);
 
     // ---- reading the shared select lists ----
 
@@ -369,6 +394,10 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             if (many)
             {
                 FetchManyRows(reader);
+            }
+            else
+            {
+                FetchRows(reader, TableColumnsFetched); // DATA_DEFAULT is LONG: seven rows to a default fetch (WP-86)
             }
 
             var result = new Dictionary<string, List<ColumnInfo>>(StringComparer.Ordinal);

@@ -29,13 +29,35 @@ internal static class OracleReading
     /// because a LONG column counts with its full fetch size (InitialLONGFetchSize) in the row size: about 32 KB a row
     /// for the columns with DATA_DEFAULT, which would make 5000 rows a 160 MB buffer.
     /// </summary>
-    public static void FetchManyRows(DbDataReader reader)
+    public static void FetchManyRows(DbDataReader reader) => FetchRows(reader, 5000);
+
+    /// <summary>
+    /// Fetch about <paramref name="rows"/> rows in one round trip, within the same cap as <see cref="FetchManyRows"/>. With a
+    /// LONG column in the row, the default 256 KB hold seven rows: the 71 columns of a table took eleven round trips (WP-86).
+    /// </summary>
+    /// <remarks>
+    /// Set after the execute, which brought the first rows already: <c>OracleCommand.RowsToFetchPerRoundTrip</c> would save that
+    /// one more round trip, but once set on a command it changed how every later reader of the connection fetched (measured
+    /// with ODP.NET managed 23.26) – the estimate of the measure would no longer hold.
+    /// </remarks>
+    public static void FetchRows(DbDataReader reader, int rows)
     {
-        if (reader is OracleDataReader oracle && oracle.RowSize > 0)
+        if (OracleOf(reader) is { RowSize: > 0 } oracle)
         {
-            oracle.FetchSize = Math.Min(oracle.RowSize * 5000L, MaxFetchBytes);
+            oracle.FetchSize = Math.Max(oracle.FetchSize, Math.Min(oracle.RowSize * rows, MaxFetchBytes));
         }
     }
+
+    /// <summary>ODP.NET's reader under the one a session hands on (<see cref="CountingReader"/>), for Oracle's own getters.</summary>
+    public static OracleDataReader Oracle(DbDataReader reader) =>
+        OracleOf(reader) ?? throw new ArgumentException("Not a reader of an Oracle session.", nameof(reader));
+
+    private static OracleDataReader? OracleOf(DbDataReader reader) => reader switch
+    {
+        CountingReader counting => counting.Oracle,
+        OracleDataReader oracle => oracle,
+        _ => null,
+    };
 
     /// <summary>All rows of a query, each mapped by <paramref name="map"/>.</summary>
     /// <param name="many">Thousands of rows expected (a whole schema): see <see cref="FetchManyRows"/>.</param>
