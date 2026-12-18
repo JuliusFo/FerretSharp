@@ -55,34 +55,12 @@ public sealed record ColumnInspection(
     }
 
     /// <summary>
-    /// The filter row "Filter by this value" adds for the focused cell: <c>IS NULL</c>, or <c>=</c> with a text that parses
-    /// back to exactly the value (<see cref="FkNavigation.FilterValue"/>, as the foreign key jumps). Null – no link – for a type
-    /// that cannot be compared for equality (LOB, INTERVAL, floats, NUMBER beyond 28 digits, TIMESTAMP(9) with nanoseconds …)
-    /// and for a pending value: the database does not have it yet (review WP-92: the shown text found nothing, or the filter
-    /// was refused).
+    /// The filter row "Filter by this value" adds for the focused cell (<see cref="CellFilters.Of"/>, as the cell menu): null
+    /// – no link – for a pending value and a value that cannot be compared for equality.
     /// </summary>
     public static FilterRow? FilterOf(FormField field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        if (field.Stage == ChangeStage.Pending)
-        {
-            return null;
-        }
-
-        if (field.Raw is not { } value)
-        {
-            return new FilterRow { Column = field.Info.Name, Op = FilterOperator.IsNull };
-        }
-
-        // TIMESTAMP(8/9) outside a key reads as DateTime with 7 digits: a text of it misses a value with nanoseconds
-        // (second review WP-92; a key's PreciseTimestamp FilterValue checks itself).
-        if (value is DateTime && ColumnCategories.LosesFractionsWhenRead(field.Info))
-        {
-            return null;
-        }
-
-        return FkNavigation.FilterValue(field.Info, value) is { } text
-            ? new FilterRow { Column = field.Info.Name, Op = FilterOperator.Equals, Value = text }
-            : null;
+        return CellFilters.Of(field.Info, field.Raw, field.Stage);
     }
 }

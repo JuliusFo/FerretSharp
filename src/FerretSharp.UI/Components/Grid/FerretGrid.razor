@@ -1078,8 +1078,17 @@
         var columns = marks.ColumnIndexes;
         var inList = columns.Count != 1 ? GridText.GridMenu_CopyInListOneColumn
             : ColumnValues.CanCopy(Details.Columns[columns[0]]) ? null : GridText.GridMenu_CopyColumnUnavailable;
-        return new MarksMenu(marks, kind => CopyMarksAsync(marks, kind), inList, marks.Whole ? Marked.AllOf!(columns).Tooltip : null);
+        return new MarksMenu(marks, kind => CopyMarksAsync(marks, kind), inList, marks.Whole ? Marked.AllOf!(columns).Tooltip : null,
+            columns.Count == 1 && !marks.Whole ? () => FilterRowsOfAsync(marks, columns[0]) : null);
     }
+
+    /// <summary>
+    /// "In the marked values" (WP-106): the database's values of the marked cells – loaded rows as read, not as shown, the
+    /// rest read like a block – and the stage of each in the tab's changes: a pending one is refused, not filtered by.
+    /// </summary>
+    private Task<IReadOnlyList<FilterRow>?> FilterRowsOfAsync(GridMarks marks, int column) =>
+        CellFilters.MarkedAsync(Shell, Logger, Active, Marked with { RowAt = Blocks.At, ReadRows = ReadRowsAsync }, marks, Details.Columns[column], column,
+            row => Tab.Changes?.Find(row.Key)?.StageOf(column));
 
     /// <summary>
     /// The grid's side of copying marked cells: columns as presented, the loaded rows as shown (A21), rows not loaded read

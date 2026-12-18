@@ -3,7 +3,7 @@
 
 @if (Filter?.Matches(Label, Group, Keywords) != false)
 {
-    <button type="button" class="menu-item @(Danger ? "danger" : "")" disabled="@(Unavailable is not null)" title="@(Unavailable ?? Title)" @onclick="OnClick">
+    <button type="button" class="menu-item @(Danger ? "danger" : "")" disabled="@(Unavailable is not null)" title="@(Unavailable ?? Title)" @onclick="ClickAsync">
         @Label
     </button>
 }
@@ -35,4 +35,10 @@
 
     [Parameter]
     public EventCallback OnClick { get; set; }
+
+    /// <summary>In place of <see cref="OnClick"/>: the click, with whether Shift was held (a filter into an OR group, WP-106).</summary>
+    [Parameter]
+    public EventCallback<bool> OnPick { get; set; }
+
+    private Task ClickAsync(MouseEventArgs e) => OnPick.HasDelegate ? OnPick.InvokeAsync(e.ShiftKey) : OnClick.InvokeAsync();
 }

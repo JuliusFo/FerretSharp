@@ -72,6 +72,12 @@
         <SearchBox Class="popover-search ctx-filter" Value="@_filter.Text" ValueChanged="text => _filter.Set(text)" Placeholder="@GridText.Menu_FilterPlaceholder" />
 
         <div class="ctx-body" data-empty="@GridText.Menu_NoMatch">
+            @if (FiltersOffered)
+            {
+                <CellFilterMenuItems Column="Column" CellText="@Request.CellText" Raw="Request.Row.Values[Request.Column]"
+                                     Stage="@(Tab.Changes?.Find(Request.Row.Key)?.StageOf(Request.Column))" Marks="Request.Marks" OnClose="CloseAsync" OnFilter="OnFilter" />
+            }
+
             @if (CanEdit && Tab.Changes is { } changes)
             {
                 var selected = Request.Selected.Select(r => changes.Find(r.Key)).ToList();
@@ -221,6 +227,12 @@
     [Parameter]
     public EventCallback OnOpenLob { get; set; }
 
+    /// <summary>Adds a filter row for the clicked cell or the marked ones and applies it (WP-106); without it, no "Filter" group.</summary>
+    [Parameter]
+    public EventCallback<CellFilterPick> OnFilter { get; set; }
+
+    private bool FiltersOffered => OnFilter.HasDelegate && CellFilters.Offered(Tab, Column);
+
     /// <summary>Shows the clicked row in the form beside the grid (WP-21).</summary>
     [Parameter]
     public EventCallback OnOpenForm { get; set; }
@@ -362,7 +374,8 @@
     }
 
     /// <summary>For the first placement; dom.js menuKeys corrects it once rendered, and whenever the menu grows.</summary>
-    private double EstimatedHeight => 170 + LineHeight * (ExportMatrix.Lines(_xlsxColumns, _csharp.Count) + JumpLines + ScriptLines + (CanEdit ? 3 : 0))
+    private double EstimatedHeight => 170 + LineHeight * (ExportMatrix.Lines(_xlsxColumns, _csharp.Count) + JumpLines + ScriptLines + (CanEdit ? 3 : 0)
+                                                     + (FiltersOffered ? CellFilterMenuItems.Lines(Request.Marks) : 0))
                                       + (Request.Marks is null ? 0 : LineHeight * MarkedCellsMenuItems.Entries);
 
     /// <summary>Scripts shown before "N more" opens, with heading and that line.</summary>
