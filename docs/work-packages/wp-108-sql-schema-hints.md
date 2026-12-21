@@ -47,3 +47,21 @@ Testinstanz mit eigenem Datenordner, eigener Container mit dem Beispielschema, v
 ## Offene Fragen
 - Sollen unqualifizierte Spalten markiert werden, wenn das Statement genau eine Tabelle ohne Unterabfragen liest? (Backlog)
 - Soll der Cache private Synonyme auf eigene Tabellen mitlesen, damit die Marker sie kennen? (Backlog)
+
+## Nachtrag: Code-Review (2026-12-21)
+Separater Reviewer (`/branch-code-review`), zwei Durchgänge plus Nachprüfung. Entscheidung des Nutzers: „Alle beheben“, nach dem zweiten Durchgang „Alle vier beheben“.
+1. M – `EXTRACT(YEAR FROM SYSDATE)`/`TRIM(… FROM x)` galten als Tabellenverweis (Marker auf `SYSDATE`): behoben, `FROM` direkt in der Klammer von `EXTRACT`/`TRIM` beginnt keinen Verweis (betraf vorher schon Vervollständigung und Binds).
+2. M – Marker kosteten im UI-Thread bis 0,7 s je Lauf (199 000 Zeichen, 17 000 Einträge): behoben – ein Zerlegen statt zwei, Vorschläge je Lauf einmal, Threadpool mit Versionszähler, nach Hinweisen nur bei neu gelesener Struktur (`SchemaCache.DetailsRead`), Hinweise ab 200 000 Zeichen aus.
+3. M – die 3-s-Grenze galt je Tabelle: behoben, eine Frist je Hover bzw. Hinweis-Abruf (`SqlDetailReads`); SQL-reservierte Wörter liest das Hover nicht nach.
+4. M – gescheiterte Strukturen las jeder Hinweis-Abruf neu: behoben, `SchemaCache.DetailsFailed` bis zum Erfolg genau dieser Tabelle oder „Schema neu laden“ (Vorschlag, nicht bestätigt).
+5. K – Quick-Fix konnte nach einer Änderung falsche Zeichen ersetzen: behoben (`EditorMarker.FixFor`), im E2E nachgestellt.
+6. K – unbeobachtete Fehler nach abgelaufener Wartezeit: behoben, das Laden wird beobachtet und entfernt sich bei Fehler selbst.
+7. K – Autolinks aus Kommentaren im Hover, Code-Spans mit Backticks: behoben (jedes ASCII-Satzzeichen maskiert, Zaun länger als jede Backtick-Folge).
+8. K – INVISIBLE-Spalten werden als unbekannt markiert: als bekannte Lücke in ADR 0071.
+9. K – verrutschter Doc-Kommentar: behoben.
+10. K (Regression aus 3) – unqualifizierte Spalte `TYPE` ohne Hover: behoben, nur SQL-reservierte Wörter (`OracleIdentifier.IsSqlReserved`).
+11. K – Restkosten der Synonym-Suche, überholte Läufe rechneten zu Ende: behoben (`SchemaCache.FindSynonym`, Abbruch des alten Laufs).
+12. K – mit ausgeschalteten Markern holte jeder Hinweis-Abruf den Text: behoben.
+13. K – ADR ungenau zum gemerkten Fehlschlag: behoben.
+
+Vorher schon da (nicht geändert): Hover und Vervollständigung hängen weiter an der Sprache und bekommen kein Abbruch-Token.
