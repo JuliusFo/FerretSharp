@@ -352,6 +352,8 @@ public sealed class SqlSchemaHintsTests
     [InlineData("BEGIN DELETE FROM gibtsnicht; END;")]
     [InlineData("CREATE TABLE gibtsnicht (a NUMBER)")]
     [InlineData("SELECT * FROM (SELECT 1 a FROM dual) x")]
+    [InlineData("SELECT EXTRACT(YEAR FROM SYSDATE) FROM kunden")] // review WP-108, 1: the FROM of EXTRACT and TRIM takes a value
+    [InlineData("SELECT * FROM kunden k WHERE EXTRACT(YEAR FROM erstellt) = 2024 AND TRIM(LEADING '0' FROM name) = 'x'")]
     public async Task Names_the_cache_cannot_judge_are_never_marked(string sql)
     {
         var context = await ContextAsync();
@@ -391,8 +393,9 @@ public sealed class SqlSchemaHintsTests
         await LoadAsync(context, Auftrag);
 
         var marker = Assert.Single(SqlNameMarkers.Markers("SELECT a.KundeId FROM auftrag a", context));
+        var inExtract = Assert.Single(SqlNameMarkers.Markers("SELECT EXTRACT(YEAR FROM a.KundeId) FROM auftrag a", context)); // review WP-108, 1
 
-        Assert.Equal("KUNDE_ID", marker.Fix);
+        Assert.Equal(("KUNDE_ID", "KUNDE_ID"), (marker.Fix, inExtract.Fix));
     }
 
     [Theory]

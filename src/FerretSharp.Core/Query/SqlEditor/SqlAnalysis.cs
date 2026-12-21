@@ -322,10 +322,6 @@ public static class SqlAnalysis
     }
 
     /// <summary>
-    /// Tables after FROM (and the commas of its list), JOIN, INTO, USING and a leading UPDATE, with their aliases. Subqueries
-    /// in FROM are skipped as tables; their own FROM counts at a deeper level, their alias is an inline view.
-    /// </summary>
-    /// <summary>
     /// The tables a statement names with the tokens they are written with (WP-108: hover, markers): <paramref name="tokens"/>
     /// are the significant ones (<see cref="SqlTokenizer.Significant"/>).
     /// </summary>
@@ -398,6 +394,11 @@ public static class SqlAnalysis
         return tokens.Count - 1;
     }
 
+    /// <summary>
+    /// Tables after FROM (and the commas of its list), JOIN, INTO, USING and a leading UPDATE, with their aliases. Subqueries
+    /// in FROM are skipped as tables; their own FROM counts at a deeper level, their alias is an inline view. The FROM of
+    /// <c>EXTRACT(YEAR FROM d)</c> and <c>TRIM(LEADING '0' FROM n)</c> names a value, not a table (review WP-108, 1).
+    /// </summary>
     private static (List<SqlTableReference> Tables, List<string> InlineViews, List<SqlTableUse> Uses) TablesOf(List<SqlToken> tokens)
     {
         var tables = new List<SqlTableReference>();
@@ -406,12 +407,14 @@ public static class SqlAnalysis
         var depth = 0;
         var fromListDepth = new HashSet<int>();
         var opened = new Stack<bool>(); // per open parenthesis: a subquery standing as a row source
+        var valueFrom = new Stack<bool>(); // per open parenthesis: EXTRACT or TRIM, whose FROM takes a value
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
             if (token.IsSymbol("("))
             {
                 opened.Push(StartsInlineView(tokens, i, fromListDepth.Contains(depth)));
+                valueFrom.Push(i > 0 && (tokens[i - 1].IsWord("EXTRACT") || tokens[i - 1].IsWord("TRIM")));
                 depth++;
                 continue;
             }
@@ -420,6 +423,7 @@ public static class SqlAnalysis
             {
                 fromListDepth.Remove(depth);
                 depth = Math.Max(0, depth - 1);
+                valueFrom.TryPop(out _);
                 if (opened.TryPop(out var inlineView) && inlineView && AliasAt(tokens, i + 1) is { } alias)
                 {
                     inlineViews.Add(alias);
@@ -431,6 +435,11 @@ public static class SqlAnalysis
             if (token.Kind == SqlTokenKind.Word && FromListEnd.Contains(token.Value))
             {
                 fromListDepth.Remove(depth);
+            }
+
+            if (token.IsWord("FROM") && valueFrom.TryPeek(out var ofValue) && ofValue)
+            {
+                continue;
             }
 
             var startsReference = token.IsWord("FROM") || token.IsWord("JOIN") || token.IsWord("INTO") || token.IsWord("USING")
