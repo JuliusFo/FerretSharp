@@ -77,6 +77,10 @@ public partial class ShellHostWindow : Window
                     {
                         try
                         {
+                            // Out of the running Closing first: a shell still starting answers without waiting, and WPF refuses
+                            // a Close while the window closes (code review 2026-12-21). Before the question, so that nothing
+                            // starts between its answer and the Close.
+                            await System.Windows.Threading.Dispatcher.Yield();
                             if (await shell.Lifecycle.CloseRefusedAsync())
                             {
                                 logger.LogInformation("Window not closing: a value is typed, work runs on its connections, or a form value is not valid");
@@ -89,7 +93,14 @@ public partial class ShellHostWindow : Window
                         }
 
                         _closeApproved = true;
-                        Close();
+                        try
+                        {
+                            Close();
+                        }
+                        finally
+                        {
+                            _closeApproved = false; // for this one Close: a window that stayed open asks again
+                        }
                     });
                     return;
                 }
