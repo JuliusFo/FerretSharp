@@ -30,7 +30,7 @@ public sealed partial class WorkspaceLifecycle
             (back, var error) = TimePoints.Back(chosen, _time.GetLocalNow());
             if (error is not null)
             {
-                shell.Notify(error);
+                shell.Notify(error, on: NoticeSource.Of(active));
                 return null;
             }
         }
@@ -39,13 +39,13 @@ public sealed partial class WorkspaceLifecycle
                 ? active.Reads.CurrentPointAsync(token)
                 : active.Reads.ReadAsync((data, ct) => data.PointBackAsync(back, ct), token)) is not { } read)
         {
-            shell.Notify(TextFormat.Format(ShellText.Lifecycle_PointTimedOut, (int)PointLimit.TotalSeconds));
+            shell.Notify(TextFormat.Format(ShellText.Lifecycle_PointTimedOut, (int)PointLimit.TotalSeconds), level: NoticeLevel.Error, on: NoticeSource.Of(active));
             return null;
         }
 
         if (read.Error is { } failure && !read.IsRefusal && at is { } time && DataDiffErrors.ExplainPoint(failure, time) is { } why)
         {
-            shell.Notify(why);
+            shell.Notify(why, on: NoticeSource.Of(active), error: failure);
             return null;
         }
 
@@ -90,7 +90,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         DiscardDataDiff(workspaceId);
-        shell.Notify(why);
+        shell.Notify(why, level: NoticeLevel.Warning, on: shell.SourceOf(workspaceId));
         return false;
     }
 
@@ -145,7 +145,7 @@ public sealed partial class WorkspaceLifecycle
         if (TimePoints.Mismatch(at.Scn, at.Database, point) is { } why)
         {
             shell.CloseTab(tab, remember: false);
-            shell.Notify(why);
+            shell.Notify(why, level: NoticeLevel.Warning, on: shell.SourceOf(tab.WorkspaceId));
         }
     }
 
@@ -162,7 +162,7 @@ public sealed partial class WorkspaceLifecycle
         var scope = ScopeOf(workspaceId);
         if (RestoreUnavailable(workspaceId, diff, rows) is { } why)
         {
-            shell.Notify(why);
+            shell.Notify(why, on: new(scope.Id));
             return;
         }
 
@@ -202,12 +202,12 @@ public sealed partial class WorkspaceLifecycle
                     return false;
                 }
 
-                shell.Notify(explained);
+                shell.Notify(explained, on: new(scope.Id), error: error);
                 return true;
             },
             // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (review of WP-78).
             refusal: _ => RestoreUnavailable(workspaceId, diff, rows),
-            refuse: why => shell.Notify(why),
+            refuse: why => shell.Notify(why, on: new(scope.Id)),
             openTab: _ => (schema.Find(table.Table.Ref) ?? ShellState.OpenedByName(table.Table.Ref, schema)) is { } summary ? OpenRestoreTab(workspaceId, summary) : null,
             details: _ => table,
             apply: (tracker, found) => tracker.Restore(found.Rows));
@@ -238,7 +238,7 @@ public sealed partial class WorkspaceLifecycle
             skipped.Add(TextFormat.Plural(found.Gone, ShellText.Restore_GoneOne, ShellText.Restore_GoneOther));
         }
 
-        shell.Notify(TextFormat.Plural(result.Restored, ShellText.Restore_DoneOne, ShellText.Restore_DoneOther, table.Table.Name, state.StartedAt.LocalDateTime), skipped);
+        shell.Notify(TextFormat.Plural(result.Restored, ShellText.Restore_DoneOne, ShellText.Restore_DoneOther, table.Table.Name, state.StartedAt.LocalDateTime), skipped, on: new(scope.Id));
     }
 
     /// <summary>Why the rows of <paramref name="diff"/> cannot be set back in the workspace; null if they can (the diff tab greys the button out).</summary>

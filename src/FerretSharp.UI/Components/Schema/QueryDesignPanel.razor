@@ -479,7 +479,7 @@
             _preview = outcome.FirstPage;
             if (outcome.Error is { } error && !outcome.Cancelled)
             {
-                Shell.ShowError(error, Active.Profile?.MasksValues == true);
+                Shell.ShowFailed(error, Active.Profile?.MasksValues == true, Shell.SourceOf(Tab.WorkspaceId));
             }
         }
         finally

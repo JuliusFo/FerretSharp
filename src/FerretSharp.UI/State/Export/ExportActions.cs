@@ -86,7 +86,7 @@ public sealed class ExportActions(
         var warnings = WithMissing(export.Warnings, selected.Count - rows.Count);
         if (!await PutTableAsync(clipboard.SetTextAsync, clipboard, export.Text, rows.Count, table.Columns.Count, () => CopiedTable.Of(table, rows), warnings))
         {
-            shell.Notify(CommonText.ClipboardUnavailable);
+            shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning);
             return;
         }
 
@@ -142,7 +142,7 @@ public sealed class ExportActions(
         await close();
         if (!copied)
         {
-            shell.Notify(CommonText.ClipboardUnavailable);
+            shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning);
             return;
         }
 
@@ -160,7 +160,7 @@ public sealed class ExportActions(
         await close();
         if (!copied)
         {
-            shell.Notify(CommonText.ClipboardUnavailable);
+            shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning);
             return;
         }
 
@@ -179,7 +179,7 @@ public sealed class ExportActions(
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
         }
 
-        shell.Notify(copied ? CopiedText(ExportCopy.Table, export.Rows) : CommonText.ClipboardUnavailable, Warnings(warnings));
+        shell.Notify(copied ? CopiedText(ExportCopy.Table, export.Rows) : CommonText.ClipboardUnavailable, Warnings(warnings), level: copied ? null : NoticeLevel.Warning);
     }
 
     /// <param name="kind">How the rows were copied: picks the notice.</param>
@@ -192,7 +192,7 @@ public sealed class ExportActions(
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
         }
 
-        shell.Notify(copied ? CopiedText(kind, export.Rows) : CommonText.ClipboardUnavailable, Warnings(export.Warnings));
+        shell.Notify(copied ? CopiedText(kind, export.Rows) : CommonText.ClipboardUnavailable, Warnings(export.Warnings), level: copied ? null : NoticeLevel.Warning);
     }
 
     /// <summary>The values of one column of the selected rows (WP-57); rows no longer loaded are named as not copied.</summary>
@@ -217,7 +217,7 @@ public sealed class ExportActions(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message));
+            shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), on: NoticeSource.Of(connection), error: ex);
         }
     }
 
@@ -265,11 +265,13 @@ public sealed class ExportActions(
                     QueryErrorLog.Log(logger, failure, connection?.Profile); // names left out: the toast says so, the log says why
                 }
 
-                shell.Notify(TextFormat.Plural(summary.Rows, GridText.Export_SavedOne, GridText.Export_SavedOther, path), warnings(summary.Warnings));
+                shell.Notify(TextFormat.Plural(summary.Rows, GridText.Export_SavedOne, GridText.Export_SavedOther, path), warnings(summary.Warnings),
+                    level: summary.Failures.Count > 0 ? NoticeLevel.Warning : null, on: NoticeSource.Of(connection),
+                    error: summary.Failures.Count > 0 ? new AggregateException(summary.Failures) : null);
             }
             else if (result.Cancelled)
             {
-                shell.Notify(TextFormat.Format(GridText.Export_Cancelled, label));
+                shell.Notify(TextFormat.Format(GridText.Export_Cancelled, label), on: NoticeSource.Of(connection));
             }
             else
             {
@@ -278,7 +280,7 @@ public sealed class ExportActions(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message));
+            shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), on: NoticeSource.Of(connection), error: ex);
         }
     }
 

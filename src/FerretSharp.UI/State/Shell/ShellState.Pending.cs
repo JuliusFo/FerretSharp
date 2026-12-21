@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Links;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -48,7 +49,33 @@ public sealed partial class ShellState
     /// if none. A new failure drops a link or script waiting for that connection, so it does not open on its own when the
     /// user connects again later (<see cref="ConnectionFailures"/>).
     /// </summary>
-    public void ReportConnectionFailure(Guid connectionId, object? failure) => _failures.Report(connectionId, failure, DropPendingFor);
+    /// <param name="reconnecting">
+    /// It connects again by itself: the history keeps the loss and how that ends (<see cref="AutoReconnect"/>), not each attempt.
+    /// </param>
+    public void ReportConnectionFailure(Guid connectionId, object? failure, bool reconnecting = false)
+    {
+        _failures.Report(connectionId, failure, DropPendingFor);
+        Work.NotedFailures.Report(connectionId, failure, _ =>
+        {
+            if (!reconnecting)
+            {
+                NoteFailure(connectionId, failure!);
+            }
+        });
+    }
+
+    /// <summary>A connection was lost or did not open: into the history (WP-110) – the user may look at another one.</summary>
+    private void NoteFailure(Guid connectionId, object failure)
+    {
+        var (text, reason, error) = failure switch
+        {
+            DatabaseException lost => (ConnectionViewText.Connection_Lost, lost.Display, lost),
+            ConnectionError { ErrorCode: { } code } refused => (ShellText.Status_ConnectionFailed, $"{code}: {refused.Message}", null),
+            ConnectionError refused => (ShellText.Status_ConnectionFailed, refused.Message, null),
+            _ => (ShellText.Status_ConnectionFailed, null, (DatabaseException?)null),
+        };
+        Note(new Notice(text, reason is null ? [] : [reason], DateTimeOffset.UtcNow), NoticeLevel.Error, new(connectionId), error);
+    }
 
     /// <summary>A link or script waiting for <paramref name="connectionId"/> no longer opens on its own: connecting failed or was cancelled.</summary>
     private void DropPendingFor(Guid connectionId)
@@ -74,7 +101,7 @@ public sealed partial class ShellState
 
         if (LinkedTable(schema, link) is not { } table)
         {
-            Notice = new Notice(TextFormat.Format(ShellText.Link_TableMissing, link.Table, schema.Owner), [], DateTimeOffset.UtcNow);
+            ShowNotice(TextFormat.Format(ShellText.Link_TableMissing, link.Table, schema.Owner), level: NoticeLevel.Warning);
             return;
         }
 

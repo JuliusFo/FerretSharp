@@ -54,6 +54,20 @@ public sealed class LoggedErrorsTests
         Assert.Equal("Plan failed: ORA-01722", logged.Message);
     }
 
+    /// <summary>WP-110: the notice history keeps a notice about Prod without what the database wrote into it.</summary>
+    [Fact]
+    public void A_text_with_a_database_message_in_it_keeps_its_own_words_and_the_codes()
+    {
+        var translated = Translated();
+        Assert.Equal("Schema not read: ORA-01722", LoggedErrors.WithoutValues("Schema not read: " + translated.Message, translated));
+        Assert.Equal("Schema not read: ORA-01722", LoggedErrors.WithoutValues("Schema not read: " + translated.Display, translated));
+
+        var wrapped = new IOException(OracleText, new DatabaseException(OracleText, "ORA-00001"));
+        Assert.Equal("Failed: ORA-00001, ORA-03301", LoggedErrors.WithoutValues("Failed: " + OracleText, wrapped));
+
+        Assert.Equal("Failed: disk full", LoggedErrors.WithoutValues("Failed: disk full", new IOException("disk full")));
+    }
+
     [Fact]
     public void An_unobserved_task_error_keeps_only_the_codes_of_each_inner_error()
     {

@@ -1,4 +1,6 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Query;
+using FerretSharp.UI.Resources;
 using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
@@ -19,6 +21,9 @@ public readonly record struct DbResult<T>(T? Value, DatabaseException? Error, bo
 
     /// <summary>The call went to a connection that masks values (Prod): the error dialog hides the binds of <see cref="Error"/>.</summary>
     public bool MaskValues { get; init; }
+
+    /// <summary>The connection the call went to, for a notice about it (WP-110); null if none was given.</summary>
+    public NoticeSource? Source { get; init; }
 }
 
 /// <summary>
@@ -60,11 +65,11 @@ public static class DbCalls
                 shell.NotifyChanged();
             }
 
-            return new DbResult<T>(default, ex, false) { MaskValues = connection?.Profile?.MasksValues == true };
+            return new DbResult<T>(default, ex, false) { MaskValues = connection?.Profile?.MasksValues == true, Source = NoticeSource.Of(connection) };
         }
         catch (RefusedException ex)
         {
-            return new DbResult<T>(default, new DatabaseException(ex.Message, inner: ex), false);
+            return new DbResult<T>(default, new DatabaseException(ex.Message, inner: ex), false) { Source = NoticeSource.Of(connection) };
         }
     }
 
@@ -78,11 +83,13 @@ public static class DbCalls
         {
             if (result.IsRefusal)
             {
-                shell.Notify(error.Message);
+                // A refused filter names its value; the notice history leaves it out on Prod (WP-110).
+                shell.Notify(error.Message, level: NoticeLevel.Info, on: result.Source, error: error,
+                    masked: error.InnerException is QueryValidationException ? ShellText.Notices_ValueRefused : null);
             }
             else
             {
-                shell.ShowError(error, result.MaskValues);
+                shell.ShowFailed(error, result.MaskValues, result.Source);
             }
         }
 

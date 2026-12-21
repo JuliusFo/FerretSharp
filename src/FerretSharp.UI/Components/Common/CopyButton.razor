@@ -45,7 +45,7 @@
 
             if (!await Dom.CopyTextAsync(Text))
             {
-                Shell?.Notify(CommonText.ClipboardUnavailable);
+                Shell?.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning);
                 return;
             }
         }

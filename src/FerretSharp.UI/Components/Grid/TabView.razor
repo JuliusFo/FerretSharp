@@ -334,7 +334,7 @@ else if (_dockShown == DockPanel.Inspector)
             var (start, refusal) = await ScriptCellLaunch.PrepareAsync(Tab.WorkspaceId, match, _details.Columns[menu.Column], values, ScriptUsage, CancellationToken.None);
             if (start is null)
             {
-                Shell.Notify(refusal ?? "");
+                Shell.Notify(refusal ?? "", on: Shell.SourceOf(Tab.WorkspaceId), masked: ShellText.Notices_ScriptRefused);
             }
             else if (start.AsksFirst)
             {

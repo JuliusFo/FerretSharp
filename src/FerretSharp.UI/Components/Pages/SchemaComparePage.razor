@@ -516,7 +516,8 @@
         }
 
         var text = CompareExport.Markdown(result, Labels, Compare.Current.OnlyDifferences, Compare.Current.Kinds);
-        Shell.Notify(await Dom.CopyTextAsync(text) ? CompareViewText.Compare_CopiedMarkdown : CommonText.ClipboardUnavailable);
+        var copied = await Dom.CopyTextAsync(text);
+        Shell.Notify(copied ? CompareViewText.Compare_CopiedMarkdown : CommonText.ClipboardUnavailable, level: copied ? null : NoticeLevel.Warning, on: NoticeSource.App);
     }
 
     private void StartSaving(bool asNew)
@@ -531,7 +532,7 @@
         await Compare.SaveAsync(_saveName, _saveAsNew);
         if (Compare.StoreError is null)
         {
-            Shell.Notify(TextFormat.Format(CompareViewText.Compare_Saved, Compare.Current.Name));
+            Shell.Notify(TextFormat.Format(CompareViewText.Compare_Saved, Compare.Current.Name), on: NoticeSource.App);
         }
     }
 

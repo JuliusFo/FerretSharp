@@ -1,0 +1,133 @@
+@* The bell in the status bar (WP-110): how many warnings and errors nobody has seen yet, and the last notices of the whole
+   app in a list above it, newest first. Opening the list marks all as seen, in every window. *@
+@using FerretSharp.Core.Connections
+@implements IDisposable
+@inject AppWork Work
+@inject AppSettingsService Settings
+
+<MenuButton @ref="_menu" Class="@ButtonClass" Title="@Title" AriaLabel="@Title" BelowButton="true" Width="460" EstimatedHeight="320" OnOpening="OpeningAsync">
+    <Label>
+        @Icons.Notices
+        @if (History.Unread > 0)
+        {
+            <span class="notice-count">@History.Unread</span>
+        }
+    </Label>
+    <ChildContent>
+        <div class="notice-list" role="log" aria-label="@ShellText.Notices_Title">
+            <div class="notice-head">@ShellText.Notices_Title</div>
+            @if (History.Entries.Count == 0)
+            {
+                <div class="notice-empty">@ShellText.Notices_Empty</div>
+            }
+            @foreach (var entry in History.Entries)
+            {
+                <div @key="entry" class="notice-entry @LevelClass(entry) @(_fresh.Contains(entry) ? "fresh" : "")">
+                    <div class="notice-meta">
+                        @if (LevelText(entry) is { } level)
+                        {
+                            <span class="notice-level">@Icons.Warning @level</span>
+                        }
+                        <span title="@entry.At.LocalDateTime.ToString("G")">@TimeOf(entry)</span>
+                        @if (entry.Connection is { } connection)
+                        {
+                            <span class="notice-connection @ConnectionKindInfo.CssClass(connection)">
+                                <span class="kind-badge">@ConnectionKindInfo.Short(connection)</span> @ConnectionLabel.Of(connection, Settings.Current)
+                            </span>
+                        }
+                        @if (entry.Count > 1)
+                        {
+                            <span class="notice-repeated" title="@TextFormat.Format(ShellText.Notices_RepeatedTitle, entry.Count)">@TextFormat.Format(ShellText.Notices_Repeated, entry.Count)</span>
+                        }
+                    </div>
+                    <div class="notice-text">@entry.Text</div>
+                    @foreach (var warning in entry.Warnings)
+                    {
+                        <div class="notice-warning">@warning</div>
+                    }
+                    @if (entry.Links.Count > 0)
+                    {
+                        <div class="toast-links">
+                            @foreach (var link in entry.Links)
+                            {
+                                var available = link.IsAvailable?.Invoke() != false;
+                                <button type="button" class="link-btn" disabled="@(!available)" title="@(available ? link.Title : ShellText.Notices_LinkGone)"
+                                        @onclick="() => Follow(link)">@link.Label</button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </ChildContent>
+</MenuButton>
+
+@code {
+    private MenuButton? _menu;
+
+    /// <summary>What was unread when the list opened, or came while it was open: marked until it closes.</summary>
+    private readonly HashSet<NoticeEntry> _fresh = [];
+
+    private NoticeHistory History => Work.Notices;
+
+    private string ButtonClass => "status-link notice-status" + (History.HasUnreadError ? " error" : History.Unread > 0 ? " warn" : "");
+
+    private string Title => History.Unread == 0
+        ? ShellText.Notices_ButtonTitle
+        : TextFormat.Plural(History.Unread, ShellText.Notices_UnreadOne, ShellText.Notices_UnreadOther);
+
+    protected override void OnInitialized() => History.Changed += OnChanged;
+
+    private Task OpeningAsync()
+    {
+        _fresh.Clear();
+        See();
+        return Task.CompletedTask;
+    }
+
+    private void See()
+    {
+        _fresh.UnionWith(History.Entries.Where(e => e.IsUnread));
+        History.MarkRead();
+    }
+
+    /// <summary>A notice of another window, or one that came by itself: the count follows, an open list shows it.</summary>
+    private void OnChanged() => InvokeAsync(() =>
+    {
+        if (_menu is { IsOpen: true } && History.Unread > 0)
+        {
+            See(); // comes back here through MarkRead, with nothing unread
+            return;
+        }
+
+        StateHasChanged();
+    });
+
+    private void Follow(NoticeLink link)
+    {
+        _menu?.Close();
+        link.Open();
+    }
+
+    private static string TimeOf(NoticeEntry entry)
+    {
+        var at = entry.At.LocalDateTime;
+        return at.Date == DateTime.Today ? at.ToString("T") : at.ToString("g");
+    }
+
+    private static string LevelClass(NoticeEntry entry) => entry.Level switch
+    {
+        NoticeLevel.Error => "error",
+        NoticeLevel.Warning => "warn",
+        _ => "",
+    };
+
+    private static string? LevelText(NoticeEntry entry) => entry.Level switch
+    {
+        NoticeLevel.Error => ShellText.Notices_LevelError,
+        NoticeLevel.Warning => ShellText.Notices_LevelWarning,
+        _ => null,
+    };
+
+    public void Dispose() => History.Changed -= OnChanged;
+}

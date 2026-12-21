@@ -2720,6 +2720,26 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .statusbar .agent-status .icon { width: 13px; height: 13px; }
 .statusbar .agent-status.active { color: var(--accent); }
 
+/* ---------- notice history (WP-110) ---------- */
+.statusbar .notice-status { display: inline-flex; align-items: center; gap: 4px; }
+.statusbar .notice-status:hover { text-decoration: none; }
+.statusbar .notice-status .icon { width: 13px; height: 13px; }
+.notice-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.notice-list { max-height: min(60vh, 520px); overflow-y: auto; font-size: 12.5px; user-select: text; }
+.notice-head { padding: 6px 8px; font-weight: 600; }
+.notice-empty { padding: 4px 8px 10px; color: var(--muted); }
+.notice-entry { padding: 6px 8px 7px 10px; border-top: 1px solid var(--border); border-left: 3px solid transparent; }
+.notice-entry.warn { border-left-color: var(--warn); }
+.notice-entry.error { border-left-color: var(--danger); }
+.notice-entry.fresh { background: var(--surface-2); }
+.notice-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 11.5px; color: var(--muted); }
+.notice-level { display: inline-flex; align-items: center; gap: 3px; }
+.notice-level .icon { width: 12px; height: 12px; }
+.notice-entry.warn .notice-level { color: var(--warn-text); }
+.notice-entry.error .notice-level { color: var(--danger); }
+.notice-text { margin-top: 2px; overflow-wrap: anywhere; }
+.notice-warning { margin-top: 2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+
 /* WP-99 M3: changes an agent proposes – its text shown as text, the list scrolls */
 .agent-reason { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; padding: 6px 8px; margin: 4px 0 10px; border-left: 3px solid var(--accent); background: var(--surface-2); }
 .agent-proposal { max-height: 340px; overflow: auto; }

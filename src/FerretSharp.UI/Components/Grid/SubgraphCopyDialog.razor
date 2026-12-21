@@ -438,7 +438,7 @@
     {
         if (result.Error is { } error)
         {
-            Shell.ShowError(error, result.MaskValues);
+            Shell.ShowFailed(error, result.MaskValues, result.Source);
             return true;
         }
 
@@ -464,7 +464,7 @@
             var workspace = Shell.FindWorkspace(target.WorkspaceId) ?? new WorkspaceTabs(target.WorkspaceId, target.ConnectionId);
             if (await Lifecycle.Editing.CopyAsync(workspace, write, cancel.Token) is { } action)
             {
-                Shell.Notify(TextFormat.Format(CopyViewText.Copied, action.Display, target.Label));
+                Shell.Notify(TextFormat.Format(CopyViewText.Copied, action.Display, target.Label), on: new(target.ConnectionId));
                 await CloseAsync();
             }
         }

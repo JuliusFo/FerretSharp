@@ -494,7 +494,8 @@
         var ran = await Rollout.RunAsync(Shell, Lifecycle);
         if (ran.Count > 0)
         {
-            Shell.Notify(TextFormat.Format(SchemaViewText.Rollout_RanNotice, ran.Count(t => t.Result?.Succeeded == true), ran.Count));
+            Shell.Notify(TextFormat.Format(SchemaViewText.Rollout_RanNotice, ran.Count(t => t.Result?.Succeeded == true), ran.Count),
+                level: ran.All(t => t.Result?.Succeeded == true) ? null : NoticeLevel.Warning, on: NoticeSource.App);
         }
     }
 

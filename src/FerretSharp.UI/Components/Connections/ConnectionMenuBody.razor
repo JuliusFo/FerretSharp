@@ -148,7 +148,7 @@
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             Logger.LogWarning(ex, "Moving connection {Name} to another group failed", Profile.Name);
-            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message));
+            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), on: NoticeSource.App, error: ex);
         }
     });
 

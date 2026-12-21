@@ -101,7 +101,7 @@
         await OnClose.InvokeAsync();
         if (!await move())
         {
-            Shell.Notify(ConnectionViewText.Group_StateNotSaved);
+            Shell.Notify(ConnectionViewText.Group_StateNotSaved, level: NoticeLevel.Error, on: NoticeSource.App);
         }
     }
 

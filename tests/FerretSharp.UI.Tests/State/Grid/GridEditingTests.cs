@@ -427,7 +427,7 @@ public sealed class GridEditingTests
 
         public void ChangesMade() => ChangesMadeCount++;
 
-        public void Notify(string text) => Notices.Add(text);
+        public void Notify(string text, string? masked = null) => Notices.Add(text);
 
         public string RowNotLoaded => "Zeile nicht geladen";
 

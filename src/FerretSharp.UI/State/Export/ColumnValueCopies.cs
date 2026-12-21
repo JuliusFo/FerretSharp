@@ -132,11 +132,11 @@ public static class ColumnValueCopies
             read, row => values.Add(row.Values[index]), all.ResetSession);
         if (result.Succeeded)
         {
-            await FinishAsync(shell, clipboard.SetTextAsync, values, columnName, extra ?? []);
+            await FinishAsync(shell, clipboard.SetTextAsync, values, columnName, extra ?? [], NoticeSource.Of(connection));
         }
         else if (result.Cancelled)
         {
-            shell.Notify(TextFormat.Format(GridText.ColumnValues_Cancelled, columnName));
+            shell.Notify(TextFormat.Format(GridText.ColumnValues_Cancelled, columnName), on: NoticeSource.Of(connection));
         }
         else
         {
@@ -153,13 +153,13 @@ public static class ColumnValueCopies
         pending == 0 ? [] : [TextFormat.Plural(pending, GridText.ColumnValues_PendingLeftOutOne, GridText.ColumnValues_PendingLeftOutOther)];
 
     private static async Task FinishAsync(
-        ShellState shell, Func<string, Task<bool>> copy, ColumnValues values, string columnName, IReadOnlyList<string> extra)
+        ShellState shell, Func<string, Task<bool>> copy, ColumnValues values, string columnName, IReadOnlyList<string> extra, NoticeSource? on = null)
     {
         if (values.TooMany)
         {
             shell.Notify(values.TooLong
                 ? TextFormat.Format(GridText.ColumnValues_TooLong, ColumnValues.MaxCharacters)
-                : TextFormat.Format(GridText.ColumnValues_TooMany, ColumnValues.MaxValues), extra);
+                : TextFormat.Format(GridText.ColumnValues_TooMany, ColumnValues.MaxValues), extra, on: on);
             return;
         }
 
@@ -167,7 +167,7 @@ public static class ColumnValueCopies
         IReadOnlyList<string> warnings = [.. text.Warnings, .. extra];
         if (text.Values == 0)
         {
-            shell.Notify(TextFormat.Format(GridText.ColumnValues_None, columnName), warnings);
+            shell.Notify(TextFormat.Format(GridText.ColumnValues_None, columnName), warnings, on: on);
         }
         else if (await copy(text.Text))
         {
@@ -177,11 +177,11 @@ public static class ColumnValueCopies
                 ColumnValuesFormat.InList => TextFormat.Plural(text.Values, GridText.ColumnValues_CopiedInListOne, GridText.ColumnValues_CopiedInListOther, columnName),
                 ColumnValuesFormat.DistinctLines => TextFormat.Plural(text.Values, GridText.ColumnValues_CopiedDistinctOne, GridText.ColumnValues_CopiedDistinctOther, columnName),
                 _ => TextFormat.Plural(text.Values, GridText.ColumnValues_CopiedOne, GridText.ColumnValues_CopiedOther, columnName),
-            }, warnings);
+            }, warnings, on: on);
         }
         else
         {
-            shell.Notify(CommonText.ClipboardUnavailable);
+            shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning, on: on);
         }
     }
 }

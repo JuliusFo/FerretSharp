@@ -86,7 +86,7 @@
     {
         if (!await Clones.SetActiveAsync(Active.Profile?.Group, path, CancellationToken.None))
         {
-            Shell.Notify(ShellText.WorkClone_NotSaved);
+            Shell.Notify(ShellText.WorkClone_NotSaved, level: NoticeLevel.Error);
         }
 
         await OnClose.InvokeAsync();

@@ -27,7 +27,7 @@ public static class LinkCopy
         if (await dom.CopyTextAsync(shell, link.ToWebUri()))
         {
             var (text, values) = Notice(profile, link, rowsOnly);
-            shell.Notify(text, values);
+            shell.Notify(text, values, level: NoticeLevel.Info, on: new(profile.Id), masked: text); // the history keeps no filter values
         }
     }
 }

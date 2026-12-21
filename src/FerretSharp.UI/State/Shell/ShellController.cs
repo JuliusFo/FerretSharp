@@ -75,6 +75,7 @@ public sealed class ShellController : IDisposable
         _host = host;
         _exitGuard = exitGuard;
         state.CurrentSettings = () => settings.Current;
+        state.ProfileOf = id => hub.Find(id)?.Profile ?? connections.Profiles.FirstOrDefault(p => p.Id == id);
         Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time, window);
         Lifecycle = new WorkspaceLifecycle(
             state, hub, window, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
@@ -371,7 +372,8 @@ public sealed class ShellController : IDisposable
             return; // closed or moved to another window meanwhile
         }
 
-        _state.ReportConnectionFailure(scope.Id, scope.Lost ?? (object?)(scope.Active.Status == ConnectionStatus.Failed ? scope.Active.Error : null));
+        _state.ReportConnectionFailure(
+            scope.Id, scope.Lost ?? (object?)(scope.Active.Status == ConnectionStatus.Failed ? scope.Active.Error : null), Reconnect.RunOf(scope) is not null);
         if (scope.Active.IsConnected && scope.Active.Schema is { } schema && scope.Workspaces.Profile?.Id == scope.Id)
         {
             _state.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, schema);

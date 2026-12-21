@@ -251,7 +251,8 @@ public sealed class StatementRunner(
         {
             var refresh = await lifecycle.RefreshSchemaAsync(scope, workspaceId);
             lifecycle.ShellOf(scope).Notify(refresh.Error is { } error ? TextFormat.Format(SqlEditorText.SqlView_SchemaNotReloaded, error.Display) : SqlEditorText.SqlView_SchemaReloaded,
-                refresh.Warnings, refresh.Links);
+                refresh.Warnings, refresh.Links, on: new(scope.Id), error: refresh.Error ?? refresh.ModelError,
+                level: refresh.Error is not null ? NoticeLevel.Error : refresh.Warnings.Count > 0 ? NoticeLevel.Warning : null);
         }
 
         if (wrote || changedSchema)

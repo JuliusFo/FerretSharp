@@ -294,7 +294,7 @@ public sealed class GridDisplayNamesTests
 
         public void Fire(Func<Task> work) => _work.Add(work());
 
-        public void Notify(string text) => Notices.Add(text);
+        public void Notify(string text, Exception? error = null) => Notices.Add(text);
 
         /// <summary>The fired work runs inline up to the next answer it waits for; a failure is thrown here.</summary>
         public async Task SettledAsync()

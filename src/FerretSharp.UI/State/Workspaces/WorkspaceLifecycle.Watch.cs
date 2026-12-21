@@ -14,7 +14,7 @@ public sealed partial class WorkspaceLifecycle
         ArgumentNullException.ThrowIfNull(tab);
         if (tab.WatchUnavailable(tab.Details) is { } refusal)
         {
-            shell.Notify(refusal);
+            shell.Notify(refusal, on: shell.SourceOf(tab.WorkspaceId));
             return false;
         }
 
@@ -36,6 +36,6 @@ public sealed partial class WorkspaceLifecycle
     public void ResetWatchReads(Guid workspaceId)
     {
         ScopeOf(workspaceId).Active.WatchReads.Reset();
-        shell.Notify(ShellText.Lifecycle_ReadsReset);
+        shell.Notify(ShellText.Lifecycle_ReadsReset, on: shell.SourceOf(workspaceId));
     }
 }

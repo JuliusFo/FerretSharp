@@ -339,7 +339,7 @@
     {
         if (!await Groups.ToggleAsync(group))
         {
-            Shell.Notify(ConnectionViewText.Group_StateNotSaved);
+            Shell.Notify(ConnectionViewText.Group_StateNotSaved, level: NoticeLevel.Error, on: NoticeSource.App);
         }
     }
 
@@ -348,7 +348,7 @@
     {
         if (!await Groups.ToggleTemplateAsync(templateId))
         {
-            Shell.Notify(ConnectionViewText.Group_StateNotSaved);
+            Shell.Notify(ConnectionViewText.Group_StateNotSaved, level: NoticeLevel.Error, on: NoticeSource.App);
         }
     }
 

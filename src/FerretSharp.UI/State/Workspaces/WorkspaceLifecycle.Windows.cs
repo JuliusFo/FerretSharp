@@ -27,9 +27,9 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public void MoveToWindow(ConnectionScope scope, ShellWindow? target)
     {
-        if (MoveRefusal(scope) is { } refused)
+        if (Refusal(scope, ShellText.Window_MoveRefusedBusy) is { } refused)
         {
-            shell.Notify(refused);
+            shell.Notify(refused.Text, on: new(scope.Id), masked: refused.Typed ? ShellText.Notices_ValueRefused : null);
             return;
         }
 
@@ -69,7 +69,8 @@ public sealed partial class WorkspaceLifecycle
             return true;
         }
 
-        if (window.Open.Select(s => Refusal(s, ShellText.Window_CloseRefusedBusy)).FirstOrDefault(reason => reason is not null) is not { } refused)
+        if (window.Open.Select(s => (Scope: s, Refusal: Refusal(s, ShellText.Window_CloseRefusedBusy))).FirstOrDefault(r => r.Refusal is not null)
+            is not { Refusal: { } refused } held)
         {
             foreach (var scope in window.Open)
             {
@@ -79,7 +80,7 @@ public sealed partial class WorkspaceLifecycle
             return false;
         }
 
-        shell.Notify(refused);
+        shell.Notify(refused.Text, on: new(held.Scope.Id), masked: refused.Typed ? ShellText.Notices_ValueRefused : null);
         return true;
     }
 
@@ -95,19 +96,18 @@ public sealed partial class WorkspaceLifecycle
     /// (its progress, its dialogs), so it finishes first. Values typed but not confirmed in a form become pending changes
     /// here (the forms of the connection's window take them, as before a write).
     /// </summary>
-    public string? MoveRefusal(ConnectionScope scope) => Refusal(scope, ShellText.Window_MoveRefusedBusy);
-
     /// <param name="busy">The text when work runs on the connection, with its name: for a move or for closing the window.</param>
-    private string? Refusal(ConnectionScope scope, string busy)
+    /// <returns>The reason; <c>Typed</c>: it names a typed value that is not valid.</returns>
+    private (string Text, bool Typed)? Refusal(ConnectionScope scope, string busy)
     {
         var name = scope.Profile?.Name ?? "";
         var workspaces = scope.Workspaces.Open.Select(w => w.Id).ToList();
         if (workspaces.Any(id => editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null))
         {
-            return TextFormat.Format(busy, name);
+            return (TextFormat.Format(busy, name), false);
         }
 
         var owner = shell.OtherWindowOf(scope.Id) ?? shell;
-        return workspaces.Select(owner.PrepareWrite).FirstOrDefault(reason => reason is not null);
+        return workspaces.Select(owner.PrepareWrite).FirstOrDefault(reason => reason is not null) is { } typed ? (typed, true) : null;
     }
 }

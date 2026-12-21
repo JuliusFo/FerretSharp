@@ -19,6 +19,29 @@ public static class LoggedErrors
     public static Exception ForLog(Exception exception) =>
         exception is not RedactedException && Chain(exception).Any(FromDatabase) ? new RedactedException(exception) : exception;
 
+    /// <summary>
+    /// A text shown with the message of <paramref name="error"/> in it, without what the database wrote: each copy of a
+    /// database error's message – with or without its code in front – becomes that error's codes; the rest of the text stays
+    /// (the notice history on Prod, WP-110).
+    /// </summary>
+    public static string WithoutValues(string text, Exception error)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(error);
+        foreach (var part in DatabaseErrors(error))
+        {
+            var codes = part.LogText(codesOnly: true);
+            text = text.Replace(part.Display, codes, StringComparison.Ordinal).Replace(part.Message, codes, StringComparison.Ordinal);
+        }
+
+        foreach (var message in Chain(error).Select(e => e.Message).Where(DatabaseException.HasOracleCode))
+        {
+            text = text.Replace(message, DatabaseException.CodesIn(message), StringComparison.Ordinal);
+        }
+
+        return text;
+    }
+
     /// <summary>A database error with its code (the message may hold values), or any message naming an Oracle error.</summary>
     private static bool FromDatabase(Exception exception) =>
         exception is DatabaseException { ErrorCode: not null } || DatabaseException.HasOracleCode(exception.Message);

@@ -414,7 +414,8 @@
 
     void IDisplayNamesGrid.Fire(Func<Task> work) => Fire(work);
 
-    void IDisplayNamesGrid.Notify(string text) => Shell.Notify(text);
+    void IDisplayNamesGrid.Notify(string text, Exception? error) =>
+        Shell.Notify(text, level: NoticeLevel.Warning, on: Shell.SourceOf(WorkspaceId), error: error);
 
     /// <summary>Redraws the held rows <paramref name="touches"/> selects (names came, the columns were relabelled); the form follows.</summary>
     private async Task RedrawAsync(Func<IReadOnlyList<object?>, bool> touches)

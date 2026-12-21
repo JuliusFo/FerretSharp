@@ -20,7 +20,7 @@ public interface IAuditChangesGrid
     /// <summary>Runs work outside of a Blazor event on the component (its error boundary sees a failure).</summary>
     void Fire(Func<Task> work);
 
-    void Notify(string text);
+    void Notify(string text, Exception? error = null);
 }
 
 /// <summary>How a row of an audit table is drawn (WP-63): its cells changed against the version before, and its action.</summary>
@@ -166,7 +166,7 @@ public sealed class GridAuditChanges(
 
                 if (result.Error is { } error)
                 {
-                    SwitchOff(error.Display);
+                    SwitchOff(error.Display, error);
                     continue;
                 }
 
@@ -187,11 +187,11 @@ public sealed class GridAuditChanges(
         }
     }
 
-    private void SwitchOff(string why)
+    private void SwitchOff(string why, Exception? error = null)
     {
         _off = true;
         _blocks.Clear();
-        grid.Notify(TextFormat.Format(GridText.Grid_AuditChangesOff, why));
+        grid.Notify(TextFormat.Format(GridText.Grid_AuditChangesOff, why), error);
     }
 
     /// <summary>

@@ -123,7 +123,7 @@
                 await CloseAsync();
                 if (notSaved.Count > 0)
                 {
-                    Shell.Notify(ConnectionViewText.GroupName_PartlyNotSaved, notSaved);
+                    Shell.Notify(ConnectionViewText.GroupName_PartlyNotSaved, notSaved, level: NoticeLevel.Error, on: NoticeSource.App);
                 }
             }
             else if (Request.Profile is { } profile)

@@ -61,7 +61,7 @@
         var copied = await Dom.CopyTextAsync(linq.Text);
         Shell.Notify(copied
             ? TextFormat.Plural(linq.Rows, SqlEditorText.LinqMenu_CopiedOne, SqlEditorText.LinqMenu_CopiedOther)
-            : CommonText.ClipboardUnavailable, linq.Warnings);
+            : CommonText.ClipboardUnavailable, linq.Warnings, level: copied ? null : NoticeLevel.Warning);
     }
 
     private void OpenConsole()

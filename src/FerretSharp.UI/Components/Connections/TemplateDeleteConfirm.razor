@@ -29,7 +29,7 @@
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Logger.LogWarning(ex, "Deleting template {Name} failed", Template.Name);
-            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message));
+            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), on: NoticeSource.App, error: ex);
         }
     }
 }

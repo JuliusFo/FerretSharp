@@ -246,6 +246,7 @@ public sealed class SchemaRefreshTests
         Assert.Equal(["KUNDEN"], added.NewModelDrift.Select(t => t.Name));
         var link = Assert.Single(added.Links);
         Assert.Equal("KUNDEN", link.Label);
+        Assert.True(link.IsAvailable!());
         link.Open();
         var tab = Assert.Single(workspace.TableTabs, t => t.Table.Ref == TestApp.Kunden.Ref);
         Assert.Equal(TabMode.Structure, tab.Mode);

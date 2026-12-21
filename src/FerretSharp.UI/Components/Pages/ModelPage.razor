@@ -265,7 +265,7 @@
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message));
+            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), error: ex);
         }
         finally
         {

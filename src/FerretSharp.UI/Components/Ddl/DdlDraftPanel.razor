@@ -376,7 +376,7 @@ else
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Shell.Notify(TextFormat.Format(SchemaViewText.Ddl_SaveFailed, ex.Message));
+            Shell.Notify(TextFormat.Format(SchemaViewText.Ddl_SaveFailed, ex.Message), error: ex);
         }
     }
 }

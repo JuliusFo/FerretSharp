@@ -229,7 +229,7 @@ public static class CellFilters
         var list = InList(column, rows.Select(r => (r.Values[columnIndex], stageOf(r))));
         if (list.Refusal is { } refusal)
         {
-            shell.Notify(refusal);
+            shell.Notify(refusal, on: NoticeSource.Of(connection));
         }
 
         return list.Rows.Count > 0 ? list.Rows : null;

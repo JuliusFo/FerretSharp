@@ -300,7 +300,7 @@
         {
             var count = await Transfer.ImportAsync(plan, _cts.Token);
             Shell.CloseImport();
-            Shell.Notify(TextFormat.Plural(count, ConnectionViewText.Import_DoneOne, ConnectionViewText.Import_DoneOther));
+            Shell.Notify(TextFormat.Plural(count, ConnectionViewText.Import_DoneOne, ConnectionViewText.Import_DoneOther), on: NoticeSource.App);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {

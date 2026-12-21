@@ -590,7 +590,7 @@
                 }
                 catch (RefusedException ex)
                 {
-                    Shell.Notify(ex.Message);
+                    Shell.Notify(ex.Message, error: ex);
                 }
 
                 break;

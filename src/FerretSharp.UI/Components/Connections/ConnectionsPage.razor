@@ -208,7 +208,7 @@
     {
         if (!await Groups.ToggleTemplateAsync(templateId))
         {
-            Shell.Notify(ConnectionViewText.Group_StateNotSaved);
+            Shell.Notify(ConnectionViewText.Group_StateNotSaved, level: NoticeLevel.Error, on: NoticeSource.App);
         }
     }
 
@@ -225,7 +225,7 @@
     {
         if (!await Groups.ToggleAsync(group))
         {
-            Shell.Notify(ConnectionViewText.Group_StateNotSaved);
+            Shell.Notify(ConnectionViewText.Group_StateNotSaved, level: NoticeLevel.Error, on: NoticeSource.App);
         }
     }
 
@@ -255,7 +255,7 @@
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             Logger.LogWarning(ex, "Moving connection {Name} to another group failed", profile.Name);
-            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message));
+            Shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), on: NoticeSource.App, error: ex);
         }
     }
 
@@ -288,7 +288,7 @@
         var before = to >= names.Count ? null : to < from ? names[to] : to + 1 < names.Count ? names[to + 1] : null;
         if (!await Groups.MoveAsync(name, before))
         {
-            Shell.Notify(ConnectionViewText.Group_StateNotSaved);
+            Shell.Notify(ConnectionViewText.Group_StateNotSaved, level: NoticeLevel.Error, on: NoticeSource.App);
         }
     }
 

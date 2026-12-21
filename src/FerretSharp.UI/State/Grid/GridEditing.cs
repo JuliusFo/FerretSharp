@@ -35,7 +35,8 @@ public interface IEditableGrid
     /// <summary>The tab's changes changed: status bar, tab header and form follow.</summary>
     void ChangesMade();
 
-    void Notify(string text);
+    /// <param name="masked">What the notice history keeps on Prod instead: the text names a typed value (WP-110).</param>
+    void Notify(string text, string? masked = null);
 
     /// <summary>"Row no longer loaded – F5 loads it again."</summary>
     string RowNotLoaded { get; }
@@ -313,7 +314,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
             var fill = marks is not null ? await FillAsync(marks, CellFill.Value(value)) : FillRows(selectedRows, column, CellFill.Value(value));
             if (fill.Error is { Length: > 0 } error)
             {
-                grid.Notify(error);
+                grid.Notify(error, ShellText.Notices_ValueRefused);
             }
 
             return fill.Rows;
@@ -322,7 +323,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         var edit = Edit(rowIndex, newId, column, value);
         if (edit.Error is not null)
         {
-            grid.Notify(edit.Error);
+            grid.Notify(edit.Error, ShellText.Notices_ValueRefused);
         }
 
         if (edit.Row is not { } row)
@@ -379,7 +380,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
             }
         }
 
-        grid.Notify(FillNotice.Text(result));
+        grid.Notify(FillNotice.Text(result), FillNotice.Text(result, reasons: false));
         return new GridFill([.. updates], null);
     }
 

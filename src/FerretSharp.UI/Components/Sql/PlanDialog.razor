@@ -178,7 +178,7 @@
             _copied = await Dom.CopyTextAsync(Plans.Format(_plan));
             if (!_copied)
             {
-                Shell.Notify(CommonText.ClipboardUnavailable);
+                Shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning);
             }
         }
     }

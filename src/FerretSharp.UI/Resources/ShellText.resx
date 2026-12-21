@@ -1699,6 +1699,52 @@
   <data name="Agents_NoCalls" xml:space="preserve">
     <value>No agent has asked anything yet.</value>
   </data>
+  <data name="Notices_Title" xml:space="preserve">
+    <value>Messages</value>
+  </data>
+  <data name="Notices_ButtonTitle" xml:space="preserve">
+    <value>The last messages of the app: exports, lost connections, errors</value>
+    <comment>Tooltip of the bell in the status bar</comment>
+  </data>
+  <data name="Notices_UnreadOne" xml:space="preserve">
+    <value>{0} unread warning or error. Click for the last messages.</value>
+    <comment>Tooltip of the bell; {0} is 1</comment>
+  </data>
+  <data name="Notices_UnreadOther" xml:space="preserve">
+    <value>{0} unread warnings and errors. Click for the last messages.</value>
+    <comment>Tooltip of the bell</comment>
+  </data>
+  <data name="Notices_Empty" xml:space="preserve">
+    <value>No messages yet.</value>
+  </data>
+  <data name="Notices_Repeated" xml:space="preserve">
+    <value>×{0}</value>
+    <comment>{0} how often the same message came in a row</comment>
+  </data>
+  <data name="Notices_RepeatedTitle" xml:space="preserve">
+    <value>{0} times in a row; the time is that of the last one</value>
+    <comment>{0} how often the same message came in a row</comment>
+  </data>
+  <data name="Notices_LinkGone" xml:space="preserve">
+    <value>The connection, its workspace or the table is no longer there</value>
+    <comment>Tooltip of a greyed out link</comment>
+  </data>
+  <data name="Notices_LevelError" xml:space="preserve">
+    <value>Error</value>
+    <comment>Read aloud for the mark of a message</comment>
+  </data>
+  <data name="Notices_LevelWarning" xml:space="preserve">
+    <value>Warning</value>
+    <comment>Read aloud for the mark of a message</comment>
+  </data>
+  <data name="Notices_ScriptRefused" xml:space="preserve">
+    <value>The script was not started. (Production: the message is not kept, it may name the cell’s value.)</value>
+    <comment>What the list keeps on a production connection</comment>
+  </data>
+  <data name="Notices_ValueRefused" xml:space="preserve">
+    <value>A typed value was not accepted. (Production: the message is not kept, it names the value.)</value>
+    <comment>What the list keeps on a production connection</comment>
+  </data>
   <data name="Agents_Status" xml:space="preserve">
     <value>{0} · {1}</value>
     <comment>Status bar chip of the MCP server: {0} agents connected now, {1} calls in this run</comment>
