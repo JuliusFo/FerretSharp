@@ -372,7 +372,7 @@ function registerHoverProvider(monaco, language) {
 }
 
 /**
- * Formatting for one editor (WP-111): "Format Document" and "Format Selection" (context menu, Ctrl+K Ctrl+F) ask .NET for
+ * Formatting for one editor (WP-111): "Format Document" and "Format Selection" (context menu; Ctrl+K Ctrl+F never completes: shortcuts.js takes Ctrl+F) ask .NET for
  * edits by offsets; Monaco applies them as one undo step. Which statements change and how is decided in .NET (SqlFormat), the
  * formatting itself in sqlFormat.js. The providers are registered for this editor's model alone (scheme and path, both from
  * its URI): registered per language, every other SQL editor (the condition field) offered a "Format Document" that did

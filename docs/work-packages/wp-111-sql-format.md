@@ -55,7 +55,7 @@ Branch `wp/111-sql-format`. Aus der UX-Ideensammlung vom 2026-12-06; Backlog „
 Entscheidung des Nutzers: „Alle beheben, Shift+Alt+F auf Markierung oder ganzes Skript“.
 - **#1 (M) Formatieren verschob Statement-Grenzen** (Spalte `begin` an den Zeilenanfang → der Splitter sah einen Block): behoben. Nach dem Formatieren wird neu zerlegt; was die Statements ändert, wird zurückgenommen. Test mit Stand-in und mit der echten Bibliothek.
 - **#2 (M) Markierung in einem Literal formatierte dessen Text:** behoben. Eine Markierung formatiert die Statements, deren Code sie berührt, jedes ganz.
-- **#3 (M) Shift+Alt+F formatierte immer alles:** behoben wie entschieden. Shift+Alt+F formatiert die Markierung, ohne Markierung das ganze Skript (Context-Key je Editor); Ctrl+K Ctrl+F und das Kontextmenü bleiben.
+- **#3 (M) Shift+Alt+F formatierte immer alles:** behoben wie entschieden. Shift+Alt+F formatiert die Markierung, ohne Markierung das ganze Skript (Context-Key je Editor); das Kontextmenü bleibt.
 - **#4 (M) Zeilen in Blockkommentaren wurden neu eingerückt:** behoben. Jeder Kommentar kommt so zurück, wie er geschrieben war.
 - **#5 (M/K) „Dokument formatieren“ im Feld der SQL-Bedingung tat nichts:** behoben. Die Provider gelten nur für das Modell des eigenen Editors.
 - **#6 (K) Hinweis bei `COMMIT`, nach Abbau:**
@@ -77,3 +77,15 @@ Entscheidung des Nutzers: „Alle beheben, Shift+Alt+F auf Markierung oder ganze
   - **#14 (K) Letztes Statement ohne `;` mit `BEGIN` am Zeilenanfang:** behoben mit #13 (die lokale Prüfung hängt `;` an).
   - **#15 (K) `SqlCode` bei A → B → A:** behoben. Der Zähler zählt auch einen Treffer im Cache; dazu ein bUnit-Test.
   - **#16 (K) `_ = InvokeAsync` in `SqlCode`:** behoben. `SqlCode` erbt von `FerretComponent` und nimmt `Fire`.
+
+## E2E mit echter Eingabe (2026-12-21, nach dem Review)
+Der Eingabefilter war aus (`Test-InjectedInput.ps1`: SendInput 4/4). Geprüft in der Scratch-Instanz am eigenen Container `ferret-wp111` (neu angelegt), alle Klicks und Tasten per `SendInput` (Tastenkombinationen über eine Kopie von `Invoke-RealClick.ps1` im Scratchpad):
+- **Shift+Alt+F mit Markierung:** Mit der Maus „date kunde“ im eingerückten UPDATE markiert, dann Shift+Alt+F gedrückt. Nur das UPDATE wird formatiert, ganz und mit Einrückung.
+- **Strg+Z** nimmt das Formatieren in einem Schritt zurück.
+- **Shift+Alt+F ohne Markierung** formatiert das ganze Skript. Der PL/SQL-Block und das Statement mit `:"B"` bleiben, der Hinweis nennt 2.
+- **Kontextmenü (Rechtsklick):** Mit Markierung stehen „Dokument formatieren“ und „Auswahl formatieren“ darin. Ein Klick auf „Auswahl formatieren“ formatiert nur das markierte Statement.
+- **Ctrl+K Ctrl+F kommt nicht an:** Ctrl+F nimmt `shortcuts.js` global, es öffnet die Suche im Editor, und Monacos Akkord bricht ab. Die Doku versprach es; korrigiert in CHANGELOG, `architecture.md`, ADR und dem Hinweis in der Tastenübersicht. Shift+Alt+F deckt die Markierung ab.
+- **Serverlast:** Ein echter Klick auf „Formatiert“ zeigt das SQL formatiert (`aria-pressed` true, Kopierknopf bleibt). Ein zweiter Klick zeigt es wieder wie geschrieben.
+- **Einstellungen:** Echte Klicks auf „Groß“ und „4 Leerzeichen“ landen in `settings.json`. Unter „Tastenkürzel“ steht die Zeile „SQL formatieren“.
+- **Nicht mit echter Eingabe geprüft:** das Feld der SQL-Bedingung. Dort wurde nur per Monaco-API geprüft, dass ein anderer SQL-Editor kein „Dokument formatieren“ hat.
+- Log der Instanz: 0 Warnungen und Fehler.

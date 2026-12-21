@@ -209,7 +209,7 @@
     <value>In the editor; not for written changes.</value>
   </data>
   <data name="HintInSqlEditorFormat" xml:space="preserve">
-    <value>In the SQL editor; Ctrl+K Ctrl+F formats only the selection.</value>
+    <value>In the SQL editor; “Format Selection” in the context menu does the same for the selection.</value>
   </data>
   <data name="ReservedAltF4" xml:space="preserve">
     <value>Alt+F4 closes the window.</value>

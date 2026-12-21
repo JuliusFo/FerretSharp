@@ -172,7 +172,7 @@
     <value>Im Editor; nicht für geschriebene Änderungen.</value>
   </data>
   <data name="HintInSqlEditorFormat" xml:space="preserve">
-    <value>Im SQL-Editor; Ctrl+K Ctrl+F formatiert nur die Markierung.</value>
+    <value>Im SQL-Editor; „Auswahl formatieren“ im Kontextmenü tut dasselbe für die Markierung.</value>
   </data>
   <data name="ReservedAltF4" xml:space="preserve">
     <value>Alt+F4 schließt das Fenster.</value>

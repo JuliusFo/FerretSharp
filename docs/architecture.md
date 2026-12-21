@@ -298,7 +298,7 @@ Eine Aktion im Grid (`ShortcutScope.Grid`, `GridAndForm`) bekommt nie Ctrl+C –
 | Ctrl+Shift+L | Neue LINQ-Konsole (mit verknüpftem C#-Projekt); im LINQ-Tab führen Ctrl+Enter und F5 aus, Ctrl+F sucht im Editor, Ctrl+Leertaste schlägt Member/Typen vor (3.5) | 2.3 |
 | Ctrl+Shift+Q | Neuer SQL-Editor; im SQL-Tab führen Ctrl+Enter und F5 das Statement am Cursor aus, Ctrl+F sucht, Ctrl+Leertaste schlägt Tabellen/Spalten vor | 3.2 |
 | Alt+X | Im SQL-Tab: das ganze Skript (bzw. die markierten Statements) nacheinander ausführen | 3.3 |
-| Shift+Alt+F (fest) | Im SQL-Tab: die Statements der Markierung formatieren, ohne Markierung das ganze Skript; Ctrl+K Ctrl+F nur die Markierung. Monacos Taste, an den Editor gebunden (`monaco.js registerFormatting`) | WP-111 |
+| Shift+Alt+F (fest) | Im SQL-Tab: die Statements der Markierung formatieren, ohne Markierung das ganze Skript. Monacos Taste, an den Editor gebunden (`monaco.js registerFormatting`) | WP-111 |
 | – (frei belegbar) | Im SQL-Tab: das gezeigte Ergebnis behalten bzw. loslassen | WP-81 |
 | – (frei belegbar) | Im SQL-Tab: das Skript in seine Datei speichern bzw. als neues Skript anlegen | WP-77 |
 | – (frei belegbar) | Hilfe zu SQL-Skripten im Dock rechts (bis WP-92 neben dem aktiven oder einem neuen SQL-Tab) | WP-89 |
