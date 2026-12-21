@@ -29,6 +29,7 @@ public sealed class SqlSchemaHintsTests
         Column("STATUS", "VARCHAR2", 2, 1, comment: "O = offen, G = gesperrt"),
         Column("NAME", "VARCHAR2", 3, 100, nullable: true),
         Column("KUNDE_ART", "NUMBER", 4, nullable: true),
+        Column("TYPE", "VARCHAR2", 5, 1, nullable: true), // reserved in PL/SQL only: a plain column name (review WP-108, 10)
     ];
 
     private static readonly ColumnInfo[] AuftragColumns = [Column("ID", "NUMBER", 1), Column("KUNDE_ID", "NUMBER", 2), Column("STATUS", "VARCHAR2", 3, 1)];
@@ -354,13 +355,16 @@ public sealed class SqlSchemaHintsTests
     }
 
     [Fact]
-    public async Task A_reserved_word_is_not_looked_up_as_a_column()
+    public async Task A_word_sql_reserves_is_not_looked_up_as_a_column_one_only_plsql_reserves_is()
     {
         var context = await ContextAsync();
-        const string sql = "SELECT * FROM kunden WHERE id = 1 AND name IS NULL";
+        const string sql = "SELECT * FROM kunden WHERE id = 1 AND type = 'P'";
 
         Assert.Null(await SqlSchemaHover.HoverAsync(sql, At(sql, "AND"), context, Ct));
         await _reader.DidNotReceive().GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>());
+        var type = await SqlSchemaHover.HoverAsync(sql, At(sql, "type"), context, Ct);
+
+        Assert.StartsWith("`KUNDEN.TYPE`", Assert.IsType<SqlHover>(type).Paragraphs[0], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -409,7 +413,7 @@ public sealed class SqlSchemaHintsTests
         var context = await ContextAsync();
         const string sql = "SELECT * FROM kundn";
 
-        var marker = Assert.Single(SqlNameMarkers.Markers(sql, context));
+        var marker = Assert.Single(SqlNameMarkers.Markers(sql, context, Ct));
 
         Assert.Equal((At(sql, "kundn"), 5), (marker.Start, marker.Length));
         Assert.Equal("kunden", marker.Fix);
@@ -422,7 +426,7 @@ public sealed class SqlSchemaHintsTests
     {
         var context = await ContextAsync();
 
-        var marker = Assert.Single(SqlNameMarkers.Markers("SELECT * FROM Auftraege", context));
+        var marker = Assert.Single(SqlNameMarkers.Markers("SELECT * FROM Auftraege", context, Ct));
 
         Assert.Equal("AUFTRAG", marker.Fix);
     }
@@ -447,7 +451,7 @@ public sealed class SqlSchemaHintsTests
     {
         var context = await ContextAsync();
 
-        Assert.Empty(SqlNameMarkers.Markers(sql, context));
+        Assert.Empty(SqlNameMarkers.Markers(sql, context, Ct));
     }
 
     [Fact]
@@ -456,8 +460,9 @@ public sealed class SqlSchemaHintsTests
         var context = await ContextAsync();
         var unloaded = context with { Schema = new SchemaCache(_reader, Owner) };
 
-        Assert.Empty(SqlNameMarkers.Markers("SELECT * FROM kundn", unloaded));
-        Assert.Empty(SqlNameMarkers.Markers("SELECT * FROM kundn" + new string(' ', SqlNameMarkers.MaxLength), context));
+        Assert.Empty(SqlNameMarkers.Markers("SELECT * FROM kundn", unloaded, Ct));
+        Assert.Empty(SqlNameMarkers.Markers("SELECT * FROM kundn" + new string(' ', SqlNameMarkers.MaxLength), context, Ct));
+        Assert.Throws<OperationCanceledException>(() => SqlNameMarkers.Markers("SELECT * FROM kundn", context, new CancellationToken(true))); // review WP-108, 11
     }
 
     [Fact]
@@ -466,11 +471,11 @@ public sealed class SqlSchemaHintsTests
         var context = await ContextAsync();
         const string sql = "SELECT k.namee FROM kunden k";
 
-        Assert.Empty(SqlNameMarkers.Markers(sql, context));
+        Assert.Empty(SqlNameMarkers.Markers(sql, context, Ct));
         await _reader.DidNotReceive().GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>());
 
         await LoadAsync(context, Kunden);
-        var marker = Assert.Single(SqlNameMarkers.Markers(sql, context));
+        var marker = Assert.Single(SqlNameMarkers.Markers(sql, context, Ct));
         Assert.Equal((At(sql, "namee"), "name"), (marker.Start, marker.Fix));
         Assert.Contains("KUNDEN", marker.Message, StringComparison.Ordinal);
     }
@@ -481,8 +486,8 @@ public sealed class SqlSchemaHintsTests
         var context = await ContextAsync();
         await LoadAsync(context, Auftrag);
 
-        var marker = Assert.Single(SqlNameMarkers.Markers("SELECT a.KundeId FROM auftrag a", context));
-        var inExtract = Assert.Single(SqlNameMarkers.Markers("SELECT EXTRACT(YEAR FROM a.KundeId) FROM auftrag a", context)); // review WP-108, 1
+        var marker = Assert.Single(SqlNameMarkers.Markers("SELECT a.KundeId FROM auftrag a", context, Ct));
+        var inExtract = Assert.Single(SqlNameMarkers.Markers("SELECT EXTRACT(YEAR FROM a.KundeId) FROM auftrag a", context, Ct)); // review WP-108, 1
 
         Assert.Equal(("KUNDE_ID", "KUNDE_ID"), (marker.Fix, inExtract.Fix));
     }
@@ -500,7 +505,7 @@ public sealed class SqlSchemaHintsTests
         var context = await ContextAsync();
         await LoadAsync(context, Kunden, Auftrag);
 
-        Assert.Empty(SqlNameMarkers.Markers(sql, context));
+        Assert.Empty(SqlNameMarkers.Markers(sql, context, Ct));
     }
 
     [Fact]
@@ -509,7 +514,7 @@ public sealed class SqlSchemaHintsTests
         var context = await ContextAsync();
         const string sql = "SELECT * FROM kunden;\nSELECT * FROM auftrg";
 
-        var marker = Assert.Single(SqlNameMarkers.Markers(sql, context));
+        var marker = Assert.Single(SqlNameMarkers.Markers(sql, context, Ct));
 
         Assert.Equal(At(sql, "auftrg"), marker.Start);
         Assert.Equal("auftrag", marker.Fix);

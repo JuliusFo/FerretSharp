@@ -175,7 +175,7 @@ public static class SqlCompletion
         reference.Owner is { } owner
             ? schema.Find(new TableRef(owner, reference.Name)) ?? schema.Tables.FirstOrDefault(t => t.Owner == owner && t.Name == reference.Name)
             : schema.Find(new TableRef(schema.Owner, reference.Name))
-              ?? schema.Tables.Where(t => t.Synonym?.Name == reference.Name).OrderBy(t => t.Synonym!.IsPublic).FirstOrDefault();
+              ?? schema.FindSynonym(reference.Name);
 
     /// <summary>A name as SQL: plain if Oracle reads it as written, quoted otherwise (<c>MixedCase</c>, reserved words).</summary>
     public static string Quote(string name) => OracleIdentifier.QuoteIfNeeded(name);

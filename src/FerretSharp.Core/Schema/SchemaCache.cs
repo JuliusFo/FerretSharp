@@ -21,6 +21,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>> _columns = new(StringComparer.Ordinal);
     private int _columnsVersion;
     private Dictionary<TableRef, TableSummary> _byRef = [];
+    private Dictionary<string, TableSummary> _bySynonym = [];
     private Dictionary<PlSqlRef, PlSqlObjectSummary> _plSqlByRef = [];
     private ILookup<TableRef, ForeignKeyInfo> _outgoing = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.From);
     private ILookup<TableRef, ForeignKeyInfo> _incoming = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.To);
@@ -168,6 +169,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
         Tables = state.Tables;
         _byRef = state.Tables.ToDictionary(t => t.Ref);
+        _bySynonym = SynonymsOf(state.Tables);
         PlSqlObjects = state.PlSqlObjects;
         _plSqlByRef = state.PlSqlObjects.ToDictionary(o => o.Ref);
         _primaryKeys = primaryKeys;
@@ -217,6 +219,24 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     public Task RefreshAsync(IProgress<string>? progress, CancellationToken cancellationToken) => LoadAsync(progress, cancellationToken);
 
     public TableSummary? Find(TableRef table) => _byRef.GetValueOrDefault(table);
+
+    /// <summary>
+    /// The object a synonym of that name leads to, a private synonym before a public one as Oracle resolves it; null if
+    /// there is none. A lookup, not a search: the SQL editor's markers resolve every name after each pause in typing, and a
+    /// database has thousands of public synonyms (review WP-108, 11).
+    /// </summary>
+    public TableSummary? FindSynonym(string name) => _bySynonym.GetValueOrDefault(name);
+
+    private static Dictionary<string, TableSummary> SynonymsOf(IReadOnlyList<TableSummary> tables)
+    {
+        var synonyms = new Dictionary<string, TableSummary>(StringComparer.Ordinal);
+        foreach (var table in tables.Where(t => t.Synonym is not null).OrderBy(t => t.Synonym!.IsPublic))
+        {
+            synonyms.TryAdd(table.Synonym!.Name, table);
+        }
+
+        return synonyms;
+    }
 
     /// <summary>
     /// The name people know a table by here: the synonym it is reached through, its name in this schema, otherwise owner

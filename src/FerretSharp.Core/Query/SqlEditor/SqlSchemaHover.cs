@@ -82,9 +82,10 @@ public static class SqlSchemaHover
             return names.TableOf((owner, names.NameAt(i)!), schema) is { } table ? TableParagraphs(table, context) : null;
         }
 
-        // A reserved word written plainly (AND, FROM, THEN) is no column: nothing to look up (review WP-108, 3).
+        // A word SQL reserves written plainly (AND, FROM, THEN) is no column: nothing to look up (review WP-108, 3) – but
+        // TYPE or END, which only PL/SQL reserves, are column names (review WP-108, 10).
         if (names.IsSymbol(i - 1, ".") || names.IsSymbol(i + 1, "(") || names.IsPseudoColumn(i)
-            || (names.Tokens[i].Kind == SqlTokenKind.Word && OracleIdentifier.NeedsQuotes(names.NameAt(i)!)))
+            || (names.Tokens[i].Kind == SqlTokenKind.Word && OracleIdentifier.IsSqlReserved(names.NameAt(i)!)))
         {
             return null;
         }

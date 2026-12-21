@@ -41,7 +41,8 @@ public static class SqlNameMarkers
     };
 
     /// <param name="text">The editor's text.</param>
-    public static IReadOnlyList<SqlNameMarker> Markers(string text, SqlSchemaContext context)
+    /// <param name="cancellationToken">Stops a run a newer text has overtaken (review WP-108, 11); checked per statement.</param>
+    public static IReadOnlyList<SqlNameMarker> Markers(string text, SqlSchemaContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length > MaxLength || context.Schema.LoadedAt is null)
@@ -53,6 +54,7 @@ public static class SqlNameMarkers
         var fixes = new Fixes(context);
         foreach (var statement in SqlScript.Split(text))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var names = SqlNames.Of(statement.Text);
             if (!names.ChecksNames)
             {
