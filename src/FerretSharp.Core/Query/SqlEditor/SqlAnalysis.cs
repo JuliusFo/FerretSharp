@@ -13,6 +13,9 @@ public sealed record SqlTableReference(string? Owner, string Name, string? Alias
     public string? DbLink { get; init; }
 }
 
+/// <summary>A table reference with the tokens of its name, owner and alias, as written (WP-108).</summary>
+internal sealed record SqlTableUse(SqlTableReference Reference, SqlToken Name, SqlToken? Owner, SqlToken? Alias);
+
 /// <summary>A bind variable compared with a column (<c>k.KUNDE_ID = :id</c>): the column suggests its type.</summary>
 /// <param name="Qualifier">Alias or table before the column (<c>k</c>), in dictionary form; null without one.</param>
 public sealed record SqlBindUse(string Bind, string? Qualifier, string Column);
@@ -190,7 +193,7 @@ public static class SqlAnalysis
         }
 
         // In a trigger ":new.x", ":old.x" (and the names of its REFERENCING clause) are its rows, not values to ask for.
-        var (tables, inlineViews) = TablesOf(tokens);
+        var (tables, inlineViews, _) = TablesOf(tokens);
         var runsIntoBlock = kind is not (SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger or SqlStatementKind.PlSqlObject or SqlStatementKind.PlSql)
             && tokens.SkipLast(1).Any(t => t.IsSymbol(";"));
         return kind is SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger
@@ -322,9 +325,83 @@ public static class SqlAnalysis
     /// Tables after FROM (and the commas of its list), JOIN, INTO, USING and a leading UPDATE, with their aliases. Subqueries
     /// in FROM are skipped as tables; their own FROM counts at a deeper level, their alias is an inline view.
     /// </summary>
-    private static (List<SqlTableReference> Tables, List<string> InlineViews) TablesOf(List<SqlToken> tokens)
+    /// <summary>
+    /// The tables a statement names with the tokens they are written with (WP-108: hover, markers): <paramref name="tokens"/>
+    /// are the significant ones (<see cref="SqlTokenizer.Significant"/>).
+    /// </summary>
+    internal static List<SqlTableUse> TableUsesOf(List<SqlToken> tokens) => TablesOf(tokens).Uses;
+
+    /// <summary>
+    /// The names of the statement's common table expressions in dictionary form (<c>WITH offen AS (…), alt (a, b) AS (…)</c>):
+    /// row sources that are no table (WP-108). Also in a subquery's own WITH.
+    /// </summary>
+    internal static HashSet<string> CteNamesOf(List<SqlToken> tokens)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (!tokens[i].IsWord("WITH"))
+            {
+                continue;
+            }
+
+            var next = i + 1;
+            while (CteAt(tokens, next) is { } cte)
+            {
+                names.Add(cte.Name);
+                next = CloseOf(tokens, cte.Body) + 1;
+                if (next >= tokens.Count || !tokens[next].IsSymbol(","))
+                {
+                    break;
+                }
+
+                next++;
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary><c>name [(columns)] AS (</c> at <paramref name="i"/>: the name and the index of the body's parenthesis.</summary>
+    private static (string Name, int Body)? CteAt(List<SqlToken> tokens, int i)
+    {
+        if (Name(tokens, i) is not { } name)
+        {
+            return null;
+        }
+
+        var next = i + 1;
+        if (next < tokens.Count && tokens[next].IsSymbol("("))
+        {
+            next = CloseOf(tokens, next) + 1;
+        }
+
+        return next + 1 < tokens.Count && tokens[next].IsWord("AS") && tokens[next + 1].IsSymbol("(") ? (name, next + 1) : null;
+    }
+
+    /// <summary>The index of the parenthesis closing the one at <paramref name="open"/>; the last token if it is never closed.</summary>
+    private static int CloseOf(List<SqlToken> tokens, int open)
+    {
+        var depth = 0;
+        for (var i = open; i < tokens.Count; i++)
+        {
+            if (tokens[i].IsSymbol("("))
+            {
+                depth++;
+            }
+            else if (tokens[i].IsSymbol(")") && --depth == 0)
+            {
+                return i;
+            }
+        }
+
+        return tokens.Count - 1;
+    }
+
+    private static (List<SqlTableReference> Tables, List<string> InlineViews, List<SqlTableUse> Uses) TablesOf(List<SqlToken> tokens)
     {
         var tables = new List<SqlTableReference>();
+        var uses = new List<SqlTableUse>();
         var inlineViews = new List<string>();
         var depth = 0;
         var fromListDepth = new HashSet<int>();
@@ -372,11 +449,13 @@ public static class SqlAnalysis
             if (ReferenceAt(tokens, i + 1, depth) is { } reference)
             {
                 tables.Add(reference.Table);
+                uses.Add(new SqlTableUse(reference.Table, tokens[reference.NameAt], reference.OwnerAt is { } o ? tokens[o] : null,
+                    reference.AliasAt is { } a ? tokens[a] : null));
                 i = reference.Next - 1;
             }
         }
 
-        return (tables, inlineViews);
+        return (tables, inlineViews, uses);
     }
 
     /// <summary>
@@ -399,7 +478,7 @@ public static class SqlAnalysis
         return Name(tokens, i);
     }
 
-    private static (SqlTableReference Table, int Next)? ReferenceAt(List<SqlToken> tokens, int i, int depth)
+    private static (SqlTableReference Table, int Next, int NameAt, int? OwnerAt, int? AliasAt)? ReferenceAt(List<SqlToken> tokens, int i, int depth)
     {
         if (Name(tokens, i) is not { } first)
         {
@@ -407,12 +486,16 @@ public static class SqlAnalysis
         }
 
         string? owner = null;
+        int? ownerAt = null;
         var name = first;
+        var nameAt = i;
         var next = i + 1;
         if (next + 1 < tokens.Count && tokens[next].IsSymbol(".") && Name(tokens, next + 1) is { } second)
         {
             owner = first;
+            ownerAt = i;
             name = second;
+            nameAt = next + 1;
             next += 2;
         }
 
@@ -435,14 +518,16 @@ public static class SqlAnalysis
         }
 
         string? alias = null;
+        int? aliasAt = null;
         if (next < tokens.Count && (tokens[next].Kind == SqlTokenKind.QuotedIdentifier
                                     || (tokens[next].Kind == SqlTokenKind.Word && !NotAliases.Contains(tokens[next].Value))))
         {
             alias = Normalize(tokens[next]);
+            aliasAt = next;
             next++;
         }
 
-        return (new SqlTableReference(owner, name, alias, depth) { DbLink = link }, next);
+        return (new SqlTableReference(owner, name, alias, depth) { DbLink = link }, next, nameAt, ownerAt, aliasAt);
     }
 
     /// <summary>
@@ -571,6 +656,8 @@ public static class SqlAnalysis
         token.Kind is SqlTokenKind.Symbol or SqlTokenKind.Word && ComparisonOperators.Contains(token.Value);
 
     /// <summary>A name token in dictionary form; null for anything else (keywords that end a reference included).</summary>
+    internal static string? NameAt(List<SqlToken> tokens, int i) => Name(tokens, i);
+
     private static string? Name(List<SqlToken> tokens, int i) =>
         i >= 0 && i < tokens.Count && tokens[i].Kind switch
         {

@@ -251,6 +251,13 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
     }
 
+    /// <summary>
+    /// The details of a table if they are already loaded; null if they were never asked for, are still loading or failed.
+    /// Never starts a load: the SQL editor's markers (WP-108) use only what is there.
+    /// </summary>
+    public TableDetails? TryGetLoadedDetails(TableRef table) =>
+        _details.TryGetValue(table, out var entry) && entry.IsValueCreated && entry.Value.IsCompletedSuccessfully ? entry.Value.Result : null;
+
     /// <summary>Async, so even a reader that throws at once ends up in the task (the Lazy must not cache an exception).</summary>
     private async Task<TableDetails> ReadDetailsAsync(TableSummary table) => await reader.GetDetailsAsync(table, CancellationToken.None);
 

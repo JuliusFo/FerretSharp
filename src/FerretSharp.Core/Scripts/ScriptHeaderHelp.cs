@@ -368,7 +368,7 @@ public static partial class ScriptHeaderHelp
     }
 
     /// <summary>Edit distance with swapped neighbors as one edit (optimal string alignment).</summary>
-    private static int Distance(string a, string b)
+    internal static int Distance(string a, string b)
     {
         var d = new int[a.Length + 1, b.Length + 1];
         for (var i = 0; i <= a.Length; i++)

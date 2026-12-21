@@ -363,4 +363,43 @@
   <data name="BindListTooLong" xml:space="preserve">
     <value>Mit den Werten für :{0} würde das Skript zu lang.</value>
   </data>
+  <data name="Hover_InvalidView" xml:space="preserve">
+    <value>**Ungültig** – Oracle kompiliert die View bei der nächsten Verwendung neu; das scheitert, wenn einer ihrer Tabellen eine Spalte fehlt.</value>
+  </data>
+  <data name="Hover_Entity" xml:space="preserve">
+    <value>C#-Entity {0}</value>
+  </data>
+  <data name="Hover_Property" xml:space="preserve">
+    <value>C#-Property {0} · {1}</value>
+  </data>
+  <data name="Hover_References" xml:space="preserve">
+    <value>Verweist auf {0}</value>
+  </data>
+  <data name="Hover_ReferencesModel" xml:space="preserve">
+    <value>Verweist auf {0} (Beziehung des C#-Modells, kein Constraint)</value>
+  </data>
+  <data name="Hover_ReferencesInferred" xml:space="preserve">
+    <value>Verweist auf {0} (aus dem Spaltennamen abgeleitet)</value>
+  </data>
+  <data name="Hover_Values" xml:space="preserve">
+    <value>Werte von {0}:</value>
+  </data>
+  <data name="Hover_MoreValuesOne" xml:space="preserve">
+    <value>… und {0} weiterer Wert</value>
+  </data>
+  <data name="Hover_MoreValuesOther" xml:space="preserve">
+    <value>… und {0} weitere Werte</value>
+  </data>
+  <data name="Marker_UnknownTable" xml:space="preserve">
+    <value>Der Schema-Cache kennt keine Tabelle, View oder Synonym {0} (Schema neu laden, falls es neu ist).</value>
+  </data>
+  <data name="Marker_UnknownColumn" xml:space="preserve">
+    <value>{0} hat laut Schema-Cache keine Spalte {1}.</value>
+  </data>
+  <data name="Marker_DidYouMean" xml:space="preserve">
+    <value>Meintest du {0}?</value>
+  </data>
+  <data name="Marker_Fix" xml:space="preserve">
+    <value>Durch {0} ersetzen</value>
+  </data>
 </root>
