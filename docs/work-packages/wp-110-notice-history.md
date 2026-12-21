@@ -34,7 +34,16 @@ Vorschlag (nicht bestätigt), so gebaut:
 - **Texte:** `ShellText.Notices_*`, Englisch und Deutsch.
 - **Tests:** `LoggedErrorsTests`, `NoticeHistoryTests` (Liste, Prod, Verbindung, Fenster, Verlust, Neuverbinden), `NoticeStatusTests` (bUnit), `SchemaRefreshTests` (Link).
 
+## E2E
+Testinstanz gegen den eigenen Container `ferret-wp110` (Port 1564) mit drei Verbindungen (Dev, Test, Prod), Klicks mit echter Windows-Eingabe.
+- Gefunden und behoben:
+  - Der Toast verdeckte die offene Liste. Sie liegt jetzt darüber.
+  - Eine kurze Liste schwebte weit über der Glocke (Platz nach geschätzter Höhe). Sie hängt jetzt mit der Unterkante über der Statusleiste und wächst nach oben.
+  - Der Prod-Text eines kopierten Links endete mit einem Doppelpunkt vor nichts.
+- Nicht im E2E geprüft (nur Unit-Tests): Links zu Modell-Unterschieden, automatisches Neuverbinden, Speicherfehler beim Export.
+
 ## Fallen
+- Eine offene Liste nimmt neue Meldungen sofort als gelesen, auch wenn sie in einem anderen Fenster offen steht; der Eintrag bleibt dort hinterlegt.
 - Eine Meldung nach einem `await` ohne `on:` hängt an der gerade angezeigten Verbindung – und mit ihr die Maskierung. Steht in `.claude/rules/ui-state.md`.
 
 ## Offen

@@ -2726,6 +2726,9 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .statusbar .notice-status .icon { width: 13px; height: 13px; }
 .notice-count { font-weight: 600; font-variant-numeric: tabular-nums; }
 .notice-list { max-height: min(60vh, 520px); overflow-y: auto; font-size: 12.5px; user-select: text; }
+/* Above the toast (70): it would cover entries that say the same. Held at its lower edge, right over the status bar
+   (26px): placed by an estimated height a short list floated far above the bell, a growing one ran out of the window. */
+.ctx-menu:has(.notice-list) { z-index: 71; top: auto !important; bottom: 30px; }
 .notice-head { padding: 6px 8px; font-weight: 600; }
 .notice-empty { padding: 4px 8px 10px; color: var(--muted); }
 .notice-entry { padding: 6px 8px 7px 10px; border-top: 1px solid var(--border); border-left: 3px solid transparent; }
@@ -2737,7 +2740,7 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 .notice-level .icon { width: 12px; height: 12px; }
 .notice-entry.warn .notice-level { color: var(--warn-text); }
 .notice-entry.error .notice-level { color: var(--danger); }
-.notice-text { margin-top: 2px; overflow-wrap: anywhere; }
+.notice-text { margin-top: 2px; color: var(--text); overflow-wrap: anywhere; }
 .notice-warning { margin-top: 2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 
 /* WP-99 M3: changes an agent proposes – its text shown as text, the list scrolls */

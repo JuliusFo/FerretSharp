@@ -1405,10 +1405,10 @@
     <value>Die letzten Meldungen der App: Exporte, verlorene Verbindungen, Fehler</value>
   </data>
   <data name="Notices_UnreadOne" xml:space="preserve">
-    <value>{0} ungelesene Warnung oder ungelesener Fehler. Klick zeigt die letzten Meldungen.</value>
+    <value>{0} ungelesene Meldung (Warnung oder Fehler). Klick zeigt die letzten Meldungen.</value>
   </data>
   <data name="Notices_UnreadOther" xml:space="preserve">
-    <value>{0} ungelesene Warnungen und Fehler. Klick zeigt die letzten Meldungen.</value>
+    <value>{0} ungelesene Meldungen (Warnungen und Fehler). Klick zeigt die letzten Meldungen.</value>
   </data>
   <data name="Notices_Empty" xml:space="preserve">
     <value>Noch keine Meldungen.</value>

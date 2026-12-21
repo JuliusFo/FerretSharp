@@ -1,5 +1,8 @@
 using Bunit;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Links;
+using FerretSharp.Core.Query;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Components.Shell;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
@@ -51,5 +54,22 @@ public sealed class NoticeStatusTests : ComponentTest
         var gone = bell.Find(".notice-entry .link-btn");
         Assert.True(gone.HasAttribute("disabled"));
         Assert.Equal(ShellText.Notices_LinkGone, gone.GetAttribute("title"));
+    }
+
+    /// <summary>E2E: the notice names the filter values a link carries out of Prod; the list keeps only that it did.</summary>
+    [Fact]
+    public async Task A_link_copied_from_prod_leaves_its_values_out_of_the_list()
+    {
+        Dom.Setup<bool>("copyText", _ => true).SetResult(true);
+        var prod = TestApp.Profile("Kasse", ConnectionKind.Prod);
+        await App.OpenAsync(prod);
+        var link = new TableLink("Kasse", null, "APP_USER", "KUNDEN", [new FilterCondition("NAME", FilterOperator.Equals, ["Müller"])], [], TabMode.Data);
+
+        await LinkCopy.CopyAsync(App.Shell, new DomModule(JSInterop.JSRuntime), prod, link);
+
+        Assert.Contains("Müller", Assert.Single(App.Shell.Notice!.Warnings));
+        var entry = App.Shell.Work.Notices.Entries[0];
+        Assert.Empty(entry.Warnings);
+        Assert.EndsWith("(Produktion).", entry.Text); // no colon before nothing
     }
 }
