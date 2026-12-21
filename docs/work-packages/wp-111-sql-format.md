@@ -5,6 +5,7 @@ Branch `wp/111-sql-format`. Aus der UX-Ideensammlung vom 2026-12-06; Backlog „
 ## Planung und Entscheidungen des Nutzers (2026-12-21)
 - **Woher der Formatierer kommt:** Variante (a), `sql-formatter` (MIT, Dialekt `plsql`) lokal als JS-Bibliothek. Zerlegen, Kopfzeilen, `/`-Zeilen und die Prüfung der Tokenfolge liegen in C#, ein Statement mit Abweichung bleibt unverändert. Das ist eine Ausnahme von „keine Logik in JS“, festgehalten in ADR 0070. (Vorschlag von Claude, vom Nutzer gewählt.)
 - **Download** von `sql-formatter` 15.10.1 von registry.npmjs.org freigegeben. Übernommen wurden nur das Bundle und die Lizenzen; die Lizenz von `nearley` kam aus dessen Paket.
+- **Nach dem Review (2026-12-21):** „200 000 passt, Kopieren bleibt wie geschrieben“ – die Grenze für zu lange Statements bleibt, und Kopieren nimmt bei eingeschaltetem „Formatiert“ weiter den Text, wie er geschrieben ist.
 - Der Plan im Übrigen wie in der Roadmap: Shift+Alt+F, Einstellungen (Schreibweise, Einrückung), was bleiben muss, Knopf „Formatiert“ bei angezeigtem SQL.
 
 ## Gebaut
@@ -45,7 +46,6 @@ Branch `wp/111-sql-format`. Aus der UX-Ideensammlung vom 2026-12-06; Backlog „
 - **PL/SQL bleibt unformatiert:** `sql-formatter` legte anonyme Blöcke und `DECLARE … BEGIN … END` beim Probelauf unbrauchbar aus (jedes `;` mit Leerzeile, `BEGIN FOR … LOOP` auf einer Zeile). Ein eigener PL/SQL-Formatierer wäre Variante (b) als eigene Stufe.
 
 ## Offen (Fragen an den Nutzer)
-- Soll Kopieren bei eingeschaltetem „Formatiert“ den formatierten Text nehmen? Gebaut ist: wie geschrieben.
 - Sollen die Schalterstellungen „Formatiert“ je Ansicht gemerkt werden? Gebaut ist: beim Öffnen aus.
 - Bekannte Eigenheiten von `sql-formatter` (Tokens bleiben gleich, nur unschön):
   - ein Leerzeichen vor der Klammer bei unbekannten Funktionen (`pkg.proc (`, `listagg (`) und bei `(+)`;
@@ -64,7 +64,7 @@ Entscheidung des Nutzers: „Alle beheben, Shift+Alt+F auf Markierung oder ganze
 - **#7 (K) Tooltip bei PL/SQL:** behoben. Der Tooltip hat je Grund einen eigenen Text: PL/SQL, zu lang, nicht lesbar.
 - **#8 (K) Shift+Alt+F fehlte in den Übersichten:** behoben in `ShortcutMap.Fixed`, in der Warnung bei globaler Belegung und in `architecture.md`.
 - **#9 (K) Einrückung bei Markierung ab dem ersten Wort:** behoben mit #2.
-- **#10 (K) Keine Größengrenze:** behoben. Statements über 200 000 Zeichen werden nicht formatiert (Grenze: Vorschlag, nicht bestätigt; gemessen nur in Node).
+- **#10 (K) Keine Größengrenze:** behoben. Statements über 200 000 Zeichen werden nicht formatiert (gemessen nur in Node; Grenze vom Nutzer bestätigt: „200 000 passt“).
 - **#11 (K) `SqlCode` folgte neuen Einstellungen nicht, ältere Läufe konnten gewinnen:** behoben mit einem Zähler je Lauf und einem Abo auf die Einstellungen.
 - **#12 (K) Einrückung 3 aus `settings.json`:** behoben. Nur 2 oder 4 wird gelesen, sonst gilt der Standard, und die Einstellung wird als übersprungen gemeldet.
 - **E2E nach den Fixes** (Scratch-Instanz, eigener Container):

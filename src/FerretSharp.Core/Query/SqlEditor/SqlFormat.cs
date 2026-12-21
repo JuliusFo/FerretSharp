@@ -70,7 +70,7 @@ public static class SqlFormat
 {
     /// <summary>
     /// Longer statements are not formatted: sql-formatter runs on the WebView's UI thread and needs about a second for a
-    /// megabyte (an IN list of an ORM) – the window would stand still (review WP-111; limit: proposal, not confirmed).
+    /// megabyte (an IN list of an ORM) – the window would stand still (review WP-111; limit decided by the user 2026-12-21).
     /// </summary>
     public const int MaxStatementLength = 200_000;
 
