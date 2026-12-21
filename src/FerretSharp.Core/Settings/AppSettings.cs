@@ -392,6 +392,18 @@ public sealed record AppSettings
     public int SqlFormatIndent { get; init; } = 4;
 
     /// <summary>
+    /// The SQL editor shows the enum member behind a literal in grey (<c>STATUS = 'O'</c> Offen, WP-108); on by default (plan
+    /// agreed 2026-12-21).
+    /// </summary>
+    public bool SqlEnumHints { get; init; } = true;
+
+    /// <summary>
+    /// The SQL editor marks tables and qualified columns the schema cache does not know, without a round trip (WP-108); on by
+    /// default (plan agreed 2026-12-21).
+    /// </summary>
+    public bool SqlNameMarkers { get; init; } = true;
+
+    /// <summary>
     /// The view a table tab opens on when nothing asks for another one (explorer, command palette, diagrams, a column
     /// header's menu): the data (default) or one of the detail views. A jump to referencing or referenced rows opens the
     /// data, a link its own view, a restored tab its saved view.

@@ -153,6 +153,23 @@
     public sealed record FormatEdit(int Start, int Length, string Text);
 
     /// <summary>
+    /// Inlay hints from .NET (WP-108: enum members after literals in the SQL editor): Monaco asks with (text, start, end of the
+    /// visible range); null = no hints. Read only when the editor is created; <see cref="RefreshInlayHintsAsync"/> asks again.
+    /// </summary>
+    [Parameter]
+    public Func<string, int, int, Task<IReadOnlyList<InlayHint>>>? InlayHints { get; set; }
+
+    /// <param name="Offset">Where the hint stands in the text it was asked for.</param>
+    public sealed record InlayHint(int Offset, string Label);
+
+    /// <summary>
+    /// Marks set with <see cref="SetOffsetMarkersAsync"/> may carry a quick fix (<see cref="EditorMarker.Fix"/>, WP-108): Monaco
+    /// offers it at the light bulb and with Ctrl+. on the mark. Read only when the editor is created.
+    /// </summary>
+    [Parameter]
+    public bool QuickFixes { get; set; }
+
+    /// <summary>
     /// Suggestions while typing also in comments (WP-89: a script's header lines are comments); <see cref="Completion"/>
     /// answers there with nothing but on a header line. Read only when the editor is created.
     /// </summary>
@@ -175,6 +192,7 @@
                 new
                 {
                     language = Language, minimal = Minimal, field = Field, placeholder = Placeholder, completion = Completion is not null, hover = Hover is not null, format = Format is not null,
+                    inlayHints = InlayHints is not null, quickFixes = QuickFixes,
                     commentSuggestions = SuggestInComments, readOnly = ReadOnly, fitHeight = FitHeight,
                     readOnlyMessage = ReadOnlyMessage, wordWrap = WordWrap, lineFeed = LineFeed, reportEdits = OnEdit.HasDelegate,
                     uiLanguage = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,
@@ -263,6 +281,14 @@
     public Task<object[]> OnFormat(string elementId, string text, int start, int end) => GuardAsync<object[]>(async () =>
         Format is null ? [] : [.. (await Format(text, start, end)).Select(e => (object)new { start = e.Start, length = e.Length, text = e.Text })], []);
 
+    /// <summary>Monaco's inlay hints provider asks for the visible range (WP-108); none shows nothing.</summary>
+    [JSInvokable]
+    public Task<object[]> OnInlayHints(string elementId, string text, int start, int end) => GuardAsync<object[]>(async () =>
+        InlayHints is null ? [] : [.. (await InlayHints(text, start, end)).Select(h => (object)new { offset = h.Offset, label = h.Label })], []);
+
+    /// <summary>Monaco asks for the inlay hints again (a setting or the C# model changed).</summary>
+    public Task RefreshInlayHintsAsync() => CallAsync("refreshInlayHints", _id);
+
     /// <summary>The text with selection start and end (equal without a selection) as offsets; null if the editor is gone.</summary>
     public Task<EditorRunContext?> GetRunContextAsync() => CallAsync<EditorRunContext?>("getRunContext", _id);
 
@@ -275,13 +301,17 @@
     /// the errors of a run do not clear each other.
     /// </param>
     public Task SetOffsetMarkersAsync(IEnumerable<EditorMarker> markers, string owner = RunMarkers) =>
-        CallAsync("setOffsetMarkers", _id, markers.Select(m => new { start = m.Start, length = m.Length, severity = m.Severity, message = m.Message }), owner);
+        CallAsync("setOffsetMarkers", _id,
+            markers.Select(m => new { start = m.Start, length = m.Length, severity = m.Severity, message = m.Message, fix = m.Fix, fixTitle = m.FixTitle }), owner);
 
     /// <summary>The owner of the marks of a run (errors, warnings of the script plan).</summary>
     public const string RunMarkers = "ferretsharp";
 
     /// <summary>The owner of the marks on a script's header lines (WP-89).</summary>
     public const string HeaderMarkers = "ferretsharp-header";
+
+    /// <summary>The owner of the marks on names the schema cache does not know (WP-108).</summary>
+    public const string NameMarkers = "ferretsharp-names";
 
     public Task RevealOffsetAsync(int offset) => CallAsync("revealOffset", _id, offset);
 
@@ -291,7 +321,9 @@
     public sealed record EditorRunContext(string Text, int Start, int End);
 
     /// <param name="Severity"><c>error</c>, <c>warning</c> or <c>info</c>.</param>
-    public sealed record EditorMarker(int Start, int Length, string Severity, string Message);
+    /// <param name="Fix">The text that replaces the marked range as a quick fix (<see cref="QuickFixes"/>); null without one.</param>
+    /// <param name="FixTitle">The quick fix as Monaco's light bulb menu lists it.</param>
+    public sealed record EditorMarker(int Start, int Length, string Severity, string Message, string? Fix = null, string? FixTitle = null);
 
     public Task SetTextAsync(string text) => CallAsync("setText", _id, text);
 

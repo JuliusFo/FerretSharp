@@ -75,7 +75,7 @@
 
     <div class="sql-main">
         <div class="sql-editors">
-            <MonacoEditor @ref="_editor" Language="sql" Class="sql-code" Text="@Tab.Text" OnChange="OnTextChanged" Completion="CompleteAsync" Hover="HoverAsync" Format="FormatAsync" SuggestInComments="true" FocusOnCreate="_focusOnCreate"
+            <MonacoEditor @ref="_editor" Language="sql" Class="sql-code" Text="@Tab.Text" OnChange="OnTextChanged" Completion="CompleteAsync" Hover="HoverAsync" InlayHints="InlayHintsAsync" QuickFixes="true" Format="FormatAsync" SuggestInComments="true" FocusOnCreate="_focusOnCreate"
                           OnCreated="OnEditorCreated" ContextActions="EditorActions" Placeholder="SELECT * FROM kunden WHERE kunde_id = :id;" />
             <SqlVariablesEditor Variables="Tab.Variables" Binds="_binds" OnChange="SetVariables" />
         </div>
@@ -437,6 +437,9 @@
         Shell.TabCommandRequested += OnTabCommand;
         Workspaces.Changed += OnWorkspacesChanged;
         Library.Changed += OnLibraryChanged;
+        Settings.Changed += OnSchemaHintsChanged;
+        Presentations.Changed += OnSchemaHintsChanged;
+        _schemaHints = SchemaHintsState;
         await UpdateVariablesAsync(Tab.Text);
         Fire(CheckScriptFileAsync); // a restored tab: the file may have changed while FerretSharp was closed
     }
@@ -447,6 +450,7 @@
     private void OnEditorCreated()
     {
         Fire(RefreshHeaderMarkersAsync);
+        Fire(RefreshNameMarkersAsync);
         if (_runOnCreate)
         {
             _runOnCreate = false;
@@ -527,6 +531,7 @@
         // WP-94: the offer to run without COMMIT holds the statements as they were – edited, they are no longer what it says.
         _withoutCommit = null;
         Fire(() => UpdateHeaderMarkersAsync(text)); // may read table structures: typing goes on meanwhile
+        Fire(() => UpdateNameMarkersAsync(text));
         await UpdateVariablesAsync(text);
     }
 
@@ -605,11 +610,86 @@
         }
     }
 
-    /// <summary>The hover over a header line (WP-89); nothing elsewhere.</summary>
-    private async Task<MonacoEditor.HoverInfo?> HoverAsync(string text, int offset) =>
-        await ScriptHeaderHelp.HoverAsync(text, offset, Active.Schema, CancellationToken.None) is { } hover
+    /// <summary>The hover over a header line (WP-89), else over a table, alias or column of the schema (WP-108).</summary>
+    private async Task<MonacoEditor.HoverInfo?> HoverAsync(string text, int offset)
+    {
+        if (await ScriptHeaderHelp.HoverAsync(text, offset, Active.Schema, CancellationToken.None) is { } header)
+        {
+            return new MonacoEditor.HoverInfo(header.Start, header.Length, header.Paragraphs);
+        }
+
+        return SchemaContext is { } context && await SqlSchemaHover.HoverAsync(text, offset, context, CancellationToken.None) is { } hover
             ? new MonacoEditor.HoverInfo(hover.Start, hover.Length, hover.Paragraphs)
             : null;
+    }
+
+    /// <summary>What the hover, the enum hints and the name markers know of the schema (WP-108); null before the schema is there.</summary>
+    private SqlSchemaContext? SchemaContext =>
+        Active.Schema is { } schema ? new SqlSchemaContext(schema, Presentations.For, Presentations.EntityNameOf, Presentations.Mapping) : null;
+
+    /// <summary>
+    /// The enum members after literals in the visible range (WP-108), with a C# model and the setting on. The structures they
+    /// read may let the name markers judge more columns: those are worked out again.
+    /// </summary>
+    private async Task<IReadOnlyList<MonacoEditor.InlayHint>> InlayHintsAsync(string text, int start, int end)
+    {
+        if (!Settings.Current.SqlEnumHints || Presentations.Mapping is null || SchemaContext is not { } context)
+        {
+            return [];
+        }
+
+        var hints = await SqlEnumHints.HintsAsync(text, start, end, context, CancellationToken.None);
+        Fire(RefreshNameMarkersAsync);
+        return [.. hints.Select(h => new MonacoEditor.InlayHint(h.Offset, h.Label))];
+    }
+
+    /// <summary>The name markers last shown: the same again costs no call into the editor.</summary>
+    private IReadOnlyList<SqlNameMarker> _nameMarkers = [];
+
+    /// <summary>
+    /// Marks tables and qualified columns the schema cache does not know (WP-108), without a round trip – nothing is read for
+    /// them. Their own owner: the header marks and a run's errors stay.
+    /// </summary>
+    /// <param name="text">The editor's text, as Monaco has it: the offsets are its.</param>
+    private async Task UpdateNameMarkersAsync(string text)
+    {
+        IReadOnlyList<SqlNameMarker> markers = Settings.Current.SqlNameMarkers && SchemaContext is { } context ? SqlNameMarkers.Markers(text, context) : [];
+        if (_editor is null || markers.SequenceEqual(_nameMarkers))
+        {
+            return;
+        }
+
+        _nameMarkers = markers;
+        await _editor.SetOffsetMarkersAsync(
+            markers.Select(m => new MonacoEditor.EditorMarker(m.Start, m.Length, "warning", m.Message, m.Fix, m.FixTitle)), MonacoEditor.NameMarkers);
+    }
+
+    /// <summary>The name markers for the editor's text as it is now (editor created, schema loaded, structures read, setting changed).</summary>
+    private async Task RefreshNameMarkersAsync()
+    {
+        if (_editor is not null && await _editor.GetTextAsync() is { } text)
+        {
+            await UpdateNameMarkersAsync(text);
+        }
+    }
+
+    /// <summary>The settings and the C# model the hints and markers were worked out with (WP-108).</summary>
+    private (bool Hints, bool Markers, int Model) _schemaHints;
+
+    private (bool Hints, bool Markers, int Model) SchemaHintsState => (Settings.Current.SqlEnumHints, Settings.Current.SqlNameMarkers, Presentations.Version);
+
+    /// <summary>A setting or the C# model changed (may fire on a background thread): hints and markers again if theirs did.</summary>
+    private void OnSchemaHintsChanged() => Fire(async () =>
+    {
+        if (_disposed || SchemaHintsState == _schemaHints || _editor is null)
+        {
+            return;
+        }
+
+        _schemaHints = SchemaHintsState;
+        await RefreshNameMarkersAsync();
+        await _editor.RefreshInlayHintsAsync();
+    });
 
     /// <summary>The help on scripts is shown in the dock (WP-89, WP-92).</summary>
     private bool HelpShown => Shell.Dock == DockPanel.Help && Shell.HelpTopic == HelpTopic.Scripts;
@@ -1043,6 +1123,7 @@
         {
             _headerMarkersSchema = (schema, schema.LoadedAt);
             Fire(RefreshHeaderMarkersAsync);
+            Fire(RefreshNameMarkersAsync);
         }
     }
 
@@ -1401,6 +1482,8 @@
         Shell.TabCommandRequested -= OnTabCommand;
         Workspaces.Changed -= OnWorkspacesChanged;
         Library.Changed -= OnLibraryChanged;
+        Settings.Changed -= OnSchemaHintsChanged;
+        Presentations.Changed -= OnSchemaHintsChanged;
         _cts?.Cancel();
         _columns?.Cancel();
         _loadingAll?.Cancel();
