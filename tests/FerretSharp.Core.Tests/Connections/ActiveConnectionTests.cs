@@ -102,6 +102,39 @@ public sealed class ActiveConnectionTests : IDisposable
         Assert.Equal(ConnectionText.Step_OpeningSession, _active.Steps[1].Name);
     }
 
+    /// <summary>
+    /// Review 2026-12-21 (M2): the sessions closed one after another – over a silent VPN up to 10 s each before the next connect
+    /// began. All of them are asked to close before the first has.
+    /// </summary>
+    [Fact]
+    public async Task Disconnecting_closes_all_sessions_side_by_side()
+    {
+        var silent = new TaskCompletionSource();
+        var closing = 0;
+        _connector.OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            var session = FakeDatabase.Connection(_reader, serverVersion: "23.26.3.0.0");
+            session.DisposeAsync().Returns(_ =>
+            {
+                Interlocked.Increment(ref closing);
+                return new ValueTask(silent.Task);
+            });
+            return Task.FromResult(session);
+        });
+        await _active.ConnectAsync(_profile, Ct);
+        await _active.Reads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        await _active.AgentReads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        await _active.WatchReads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+
+        var disconnecting = _active.DisconnectAsync();
+
+        await Wait.UntilAsync(() => Volatile.Read(ref closing) == 4, "explorer, reads, agents and watch closing");
+        Assert.False(disconnecting.IsCompleted);
+        silent.SetResult();
+        await disconnecting;
+        Assert.Equal(ConnectionStatus.Disconnected, _active.Status);
+    }
+
     /// <summary>ODP.NET runs the TCP connect to its timeout (15 s) whatever the token says: Cancel did nothing until then.</summary>
     [Fact]
     public async Task Cancel_returns_while_opening_and_a_session_that_opens_later_is_closed()

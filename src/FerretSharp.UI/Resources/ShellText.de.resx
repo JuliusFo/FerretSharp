@@ -1584,6 +1584,10 @@
   <data name="Window_Main" xml:space="preserve">
     <value>Hauptfenster</value>
   </data>
+  <data name="Window_CloseRefusedTyping" xml:space="preserve">
+    <value>Im eigenen Fenster von „{0}“ wird gerade ein Wert eingegeben: erst abschließen (Enter) oder verwerfen (Esc).</value>
+    <comment>{0} the tab shown in a window of its own (WP-115), while the window of its connection closes.</comment>
+  </data>
   <data name="Window_CloseRefusedBusy" xml:space="preserve">
     <value>Das Fenster bleibt offen, solange „{0}“ arbeitet (schreibt, exportiert oder wartet auf eine Antwort) – danach schließen.</value>
   </data>

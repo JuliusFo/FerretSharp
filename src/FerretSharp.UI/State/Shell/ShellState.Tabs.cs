@@ -95,7 +95,8 @@ public sealed partial class ShellState
     /// <summary>
     /// Forgets the workspace tabs of a connection (disconnected, lost, connecting again). Their state is saved by then. The
     /// windows of its tabs (WP-115) wait for the workspace to come back (review WP-115, decision of the user); one whose tab
-    /// is not saved (the draft of a new table) closes.
+    /// is not saved (the draft of a new table) closes. The tabs' work ends; that a tab was watched is kept for the one restored
+    /// in its place (review 2026-12-21, M1: it came back unwatched without a word, and its hold kept the watch session).
     /// </summary>
     public void ClearWorkspaces(Guid connectionId) => Set(() =>
     {
@@ -112,6 +113,16 @@ public sealed partial class ShellState
                 {
                     tab.Satellite!.End();
                 }
+            }
+
+            Work.EndedWatches[workspace.WorkspaceId] =
+            [
+                .. saved.OfType<TableTab>().Where(t => t.Watch is not null || t.WatchEnd is not null).Select(t => new EndedWatch(
+                    saved.IndexOf(t), t.Table.Ref, t.Watch is { } watch ? new TabWatchEnd(watch.Interval, GridText.Watch_ConnectionGone) : t.WatchEnd!)),
+            ];
+            foreach (var tab in workspace.Tabs)
+            {
+                tab.StopWork();
             }
         }
 
@@ -1322,6 +1333,17 @@ public sealed partial class ShellState
     private WorkspaceTabs Restored(Workspace workspace, Guid connectionId, SchemaCache schema)
     {
         var (result, bySaved) = Restore(workspace, connectionId, schema);
+        if (Work.EndedWatches.Remove(workspace.Id, out var ended))
+        {
+            foreach (var watch in ended)
+            {
+                if (bySaved.GetValueOrDefault(watch.SavedAt) is TableTab watched && watched.Table.Ref == watch.Table)
+                {
+                    watched.ShowWatchEnd(watch.End);
+                }
+            }
+        }
+
         foreach (var satellite in Work.Satellites.Open.Where(s => s.IsWaiting && s.Tab.WorkspaceId == workspace.Id).ToList())
         {
             if (bySaved.GetValueOrDefault(satellite.WaitingAt!.Value) is { InBar: true } tab && SameTab(satellite.Tab, tab))

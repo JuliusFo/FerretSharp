@@ -66,6 +66,9 @@
   <data name="Explorer_ReloadSchema" xml:space="preserve">
     <value>Schema neu laden</value>
   </data>
+  <data name="Explorer_SchemaNotReloaded" xml:space="preserve">
+    <value>Schema nicht neu geladen: {0}</value>
+  </data>
   <data name="Explorer_SchemaReloaded" xml:space="preserve">
     <value>Schema neu geladen.</value>
   </data>

@@ -48,10 +48,27 @@ public sealed partial class WorkspaceLifecycle
 
     /// <summary>
     /// This window is about to close and give its connections back to the main window – a move (review WP-112): true if it
-    /// stays open, because work runs on one of them or a value typed into a form is not valid; the reason is shown here.
+    /// stays open, because work runs on one of them, a value typed into a form is not valid, or one is being typed in a cell;
+    /// the reason is shown here. The page is asked for the cell (<see cref="ShellWindow.Typing"/>): Alt+F4 leaves the focus in
+    /// it, and the value was gone without a word (review 2026-12-21, M3). So are the windows of its connections' tabs (WP-115):
+    /// their views are built anew in the main window's shell, too.
     /// </summary>
-    public bool CloseRefused()
+    public async Task<bool> CloseRefusedAsync()
     {
+        var satellites = shell.Work.Satellites.Open.Where(s => !s.IsWaiting && s.ScopeIn(hub) is { } scope && window.Open.Contains(scope)).ToList();
+        var typing = await Task.WhenAll([TypingInAsync(window.Typing), .. satellites.Select(s => TypingInAsync(s.Typing))]);
+        if (typing[0])
+        {
+            shell.Notify(ShellText.Satellite_RefusedTyping);
+            return true;
+        }
+
+        if (satellites.Where((_, i) => typing[i + 1]).FirstOrDefault() is { } typed)
+        {
+            shell.Notify(TextFormat.Format(ShellText.Window_CloseRefusedTyping, typed.Tab.Caption));
+            return true;
+        }
+
         if (window.Open.Select(s => Refusal(s, ShellText.Window_CloseRefusedBusy)).FirstOrDefault(reason => reason is not null) is not { } refused)
         {
             foreach (var scope in window.Open)

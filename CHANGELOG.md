@@ -14,6 +14,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The SQL editor marks a table of your schema and a column behind an alias (`k.NAME`) that the schema cache does not know, while you type and without asking the database – a warning, since the cache may be old. A column is checked once its table's structure was read (by completion, hover or the enum members); nothing is read for a mark. Synonyms, common table expressions, database links, Oracle's own views (`DUAL`, `ALL_…`, `V$…`), pseudo columns and PL/SQL are left alone. The light bulb (Ctrl+.) offers the name you probably meant: the column of a C# property (`KundeId` → `KUNDE_ID`), the table of an entity, or the closest name. (WP-108)
 - *Settings › Data view* switches the enum members and the marks of the SQL editor off; both are on by default. (WP-108)
 
+### Fixed
+- Closing another window (Alt+F4) while a value is being typed in a cell no longer drops the value: the window stays open and says so, as a tab's own window does. The same goes for a value being typed in a tab's own window whose connection belongs to the closing window.
+- A watched table tab whose connection was lost or disconnected says after connecting again that watching has ended, with *Go on*. Before, it came back unwatched without a word.
+- Disconnecting closes the sessions of a connection side by side. Over a VPN gone silent they closed one after another, up to ten seconds each, before the next connect began.
+- While its connection is being disconnected, a tab in its own window shows the connection's state instead of *This tab is no longer open*.
+- A schema refresh or check that ends after its connection has moved to another window updates that window and shows its notice there.
+- A LINQ tab in its own window keeps its LINQ host while the connection itself is in the background; it was stopped after 15 minutes.
+
 ## [3.82.0] - 2026-12-21
 
 ### Added

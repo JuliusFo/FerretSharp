@@ -103,5 +103,29 @@ public sealed class WatchedTabTests : IAsyncDisposable
         Assert.False(tab.IsPreview);
     }
 
+    /// <summary>
+    /// Review 2026-12-21 (M1): connected again after a loss, a watched tab came back unwatched without a word, and the old tab
+    /// kept its hold on the watch session. The restored tab says that the watch ended, with the interval to go on with.
+    /// </summary>
+    [Fact]
+    public async Task Connected_again_after_a_loss_a_watched_tab_says_that_its_watch_ended()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.Shell.OpenSql(); // the watched tab is not the first one of the saved list
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        Assert.True(_app.Lifecycle.StartWatch(tab, TabWatch.Intervals[2]));
+        Assert.True(scope.Active.ReportLost(TestApp.LostError()));
+
+        await _app.Lifecycle.ReconnectInPlaceAsync(scope);
+        _app.Pump();
+
+        Assert.Null(tab.Watch); // its hold ended
+        var restored = Assert.Single(_app.WorkspaceOf(scope).TableTabs);
+        Assert.NotSame(tab, restored);
+        Assert.Null(restored.Watch);
+        Assert.Equal(new TabWatchEnd(TabWatch.Intervals[2], FerretSharp.UI.Resources.GridText.Watch_ConnectionGone), restored.WatchEnd);
+        Assert.Empty(_app.Shell.Work.EndedWatches);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

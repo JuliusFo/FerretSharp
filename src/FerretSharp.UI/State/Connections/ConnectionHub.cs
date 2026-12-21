@@ -93,7 +93,7 @@ public sealed class ConnectionScope : IAsyncDisposable
 /// disconnects. A LINQ host of a connection in the background for <see cref="LinqIdleTime"/> is ended (it holds a .NET
 /// process with the model) and starts again when needed.
 /// </summary>
-public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? timeProvider = null, ILogger<ConnectionHub>? logger = null)
+public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? timeProvider = null, ILogger<ConnectionHub>? logger = null, AppWork? work = null)
     : IOpenConnections, IAsyncDisposable
 {
     public static readonly TimeSpan LinqIdleTime = TimeSpan.FromMinutes(15);
@@ -383,11 +383,23 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
         await Task.WhenAll(scopes.Select(s => s.DisposeAsync().AsTask()));
     }
 
-    /// <summary>Ends the LINQ hosts of connections that have been in the background for <see cref="LinqIdleTime"/>.</summary>
+    /// <summary>
+    /// The connections that have been in the background for <see cref="LinqIdleTime"/> – not while a tab's own window shows a
+    /// LINQ tab of it (<see cref="TabSatellites.ShowsLinqOf"/>).
+    /// </summary>
+    internal IReadOnlyList<ConnectionScope> LinqIdle
+    {
+        get
+        {
+            var now = Now;
+            return Open.Where(s => s.HiddenSince is { } since && now - since >= LinqIdleTime && work?.Satellites.ShowsLinqOf(s, this) != true).ToList();
+        }
+    }
+
+    /// <summary>Ends the LINQ hosts of <see cref="LinqIdle"/>.</summary>
     public async Task StopIdleLinqHostsAsync()
     {
-        var now = Now;
-        foreach (var scope in Open.Where(s => s.HiddenSince is { } since && now - since >= LinqIdleTime))
+        foreach (var scope in LinqIdle)
         {
             await scope.Linq.StopIdleAsync();
         }

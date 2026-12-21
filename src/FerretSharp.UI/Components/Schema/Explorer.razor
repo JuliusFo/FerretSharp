@@ -642,13 +642,9 @@
         _refreshError = null;
 
         // WP-22: also the structure of open tabs and the C# model match follow, as after DDL.
-        var result = await Lifecycle.RefreshSchemaAsync(Scope);
+        var error = await Lifecycle.ReloadSchemaAsync(Scope);
         _refreshing = false;
-        _refreshError = result.Error?.Display;
-        if (result.Warnings is { Count: > 0 } warnings)
-        {
-            Shell.Notify(SchemaViewText.Explorer_SchemaReloaded, warnings, result.Links);
-        }
+        _refreshError = error?.Display;
     }
 
     private static string Tooltip(TableSummary table, string? entity)

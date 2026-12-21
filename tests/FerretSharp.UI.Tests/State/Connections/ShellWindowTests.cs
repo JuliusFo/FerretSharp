@@ -275,7 +275,7 @@ public sealed class ShellWindowTests : IAsyncDisposable
         other.Reconnect.Check(test);
         await Wait.UntilAsync(() => { _app.Pump(); return other.Reconnect.RunOf(test) is { Phase: ReconnectPhase.Waiting }; }, "waiting to try again");
 
-        Assert.False(other.Lifecycle.CloseRefused());
+        Assert.False(await other.Lifecycle.CloseRefusedAsync());
         Assert.Null(other.Reconnect.RunOf(test));
     }
 
@@ -296,7 +296,7 @@ public sealed class ShellWindowTests : IAsyncDisposable
 
         Assert.Null(_app.Editing.Halt);
         Assert.Same(problem, other.Editing.Halt);
-        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
         Assert.True(_app.Editing.HasHalt(tab.WorkspaceId)); // asked from any window
     }
 
@@ -308,8 +308,35 @@ public sealed class ShellWindowTests : IAsyncDisposable
         var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
         using var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
 
-        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
         Assert.Equal(TextFormat.Format(ShellText.Window_CloseRefusedBusy, "Test"), other.State.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Review 2026-12-21 (K2): a schema being read again finished in the window it started in, although the connection had moved
+    /// meanwhile – its new window did not render the changed tabs.
+    /// </summary>
+    [Fact]
+    public async Task A_schema_read_that_ends_after_a_move_renders_the_new_window()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        tab.UseStructure(_app.KundenDetails with { Columns = [] });
+        var reading = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        _app.OnDetails = () => { reading.TrySetResult(); return release.Task; };
+        var refresh = _app.Lifecycle.RefreshSchemaAsync(test);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var other = _app.OpenWindow();
+        _app.Lifecycle.MoveToWindow(test, other.Window);
+        _app.Pump();
+        var rendered = 0;
+        other.State.Changed += () => rendered += tab.StructureVersion > 0 ? 1 : 0;
+
+        release.SetResult();
+        await refresh;
+
+        Assert.True(rendered > 0);
     }
 
     /// <summary>Review WP-112: values typed into a form of the closing window become pending changes, or it stays open.</summary>
@@ -321,12 +348,94 @@ public sealed class ShellWindowTests : IAsyncDisposable
         var asked = 0;
         other.State.BeforeWrite += _ => { asked++; return null; };
 
-        Assert.False(other.Lifecycle.CloseRefused());
+        Assert.False(await other.Lifecycle.CloseRefusedAsync());
         Assert.Equal(1, asked);
 
         other.State.BeforeWrite += _ => "Kein gültiges Datum.";
-        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
         Assert.Equal("Kein gültiges Datum.", other.State.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Review 2026-12-21 (M3): Alt+F4 while a value was being typed in a cell closed the window, and the value was gone. A page
+    /// that does not answer holds the window for two seconds only.
+    /// </summary>
+    [Fact]
+    public async Task A_window_in_which_a_value_is_being_typed_does_not_close()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        other.Window.Typing = () => Task.FromResult(true);
+
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
+        Assert.Equal(ShellText.Satellite_RefusedTyping, other.State.Notice?.Text);
+
+        other.Window.Typing = () => new TaskCompletionSource<bool>().Task; // never answers
+        var closing = other.Lifecycle.CloseRefusedAsync();
+        Assert.False(closing.IsCompleted);
+        _app.Time.Advance(WorkspaceLifecycle.TypingAnswer);
+        Assert.False(await closing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// Code review 2026-12-21: closing a window builds the views of its connections' tab windows anew – a value typed there was
+    /// gone. A tab window of another window's connection does not hold it.
+    /// </summary>
+    [Fact]
+    public async Task A_window_does_not_close_while_a_value_is_typed_in_a_tab_window_of_its_connection()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var elsewhere = _app.Shell.ShowInOwnWindow(_app.Shell.OpenTable(TestApp.Kunden)!)!;
+        elsewhere.Typing = () => Task.FromResult(true);
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        var tab = other.State.OpenTable(TestApp.Kunden)!;
+        var satellite = other.State.ShowInOwnWindow(tab)!;
+        satellite.Typing = () => Task.FromResult(true);
+
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
+        Assert.Equal(TextFormat.Format(ShellText.Window_CloseRefusedTyping, tab.Caption), other.State.Notice?.Text);
+
+        satellite.Typing = () => Task.FromResult(false);
+        Assert.False(await other.Lifecycle.CloseRefusedAsync());
+    }
+
+    /// <summary>
+    /// Code review 2026-12-21: "Schema neu laden" and DDL said what came of it in the window they started in, although the
+    /// connection had moved while the schema was read – its tabs there were not reloaded either.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_schema_reload_that_ends_after_a_move_reports_in_the_new_window(bool ddl)
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var other = _app.OpenWindow();
+        var reloaded = 0;
+        other.State.TabCommandRequested += (t, command) => reloaded += t == tab && command == TabCommand.Reload ? 1 : 0;
+        // Reading the schema is where the connection moves.
+        _app.FailSchemaRead = () =>
+        {
+            _app.Lifecycle.MoveToWindow(test, other.Window);
+            return !ddl ? new DatabaseException("no rights", "ORA-01031") : null;
+        };
+
+        if (ddl)
+        {
+            await _app.Lifecycle.Statements.FinishAsync(tab.WorkspaceId, wrote: false, changedSchema: true);
+            Assert.Equal(SqlEditorText.SqlView_SchemaReloaded, other.State.Notice?.Text);
+            Assert.Equal(1, reloaded);
+        }
+        else
+        {
+            var error = await _app.Lifecycle.ReloadSchemaAsync(test);
+            Assert.NotNull(error);
+            Assert.Equal(TextFormat.Format(SchemaViewText.Explorer_SchemaNotReloaded, error.Display), other.State.Notice?.Text);
+        }
+
+        Assert.Same(other.Window, _app.Hub.WindowOf(test));
+        Assert.Null(_app.Shell.Notice);
     }
 
     /// <summary>Review WP-112: the menu "Move to window B" was left open while B closed.</summary>

@@ -1928,6 +1928,10 @@
     <value>main window</value>
     <comment>How the menus name the main window while it shows no connection (WP-112)</comment>
   </data>
+  <data name="Window_CloseRefusedTyping" xml:space="preserve">
+    <value>A value is being typed in the window of “{0}”: finish it first (Enter) or discard it (Esc).</value>
+    <comment>{0} the tab shown in a window of its own (WP-115), while the window of its connection closes.</comment>
+  </data>
   <data name="Window_CloseRefusedBusy" xml:space="preserve">
     <value>The window stays open while “{0}” is busy (writing, exporting or waiting for an answer); close it once that is done.</value>
     <comment>{0}: the connection. Shown when the user closes a window other than the main one; its connections would go back to the main window.</comment>

@@ -91,14 +91,14 @@ public sealed partial class WorkspaceLifecycle
             return refreshed.Error is { } error ? new SchemaRefreshResult(error, [], []) : SchemaRefreshResult.None;
         }
 
-        shell.RemoveVanishedTabs(scope.Id, schema);
+        ShellOf(scope).RemoveVanishedTabs(scope.Id, schema);
         steps?.Start("Comparing the structure of open tabs"); // log only, never shown
         var stale = await RebuildChangedTabsAsync(scope, schema);
 
         steps?.Start("Matching the C# model again");
         var remapped = await shell.RunDbAsync(logger, scope.Active, () => scope.Models.RemapAsync(CancellationToken.None));
         var drifted = remapped.Value is { } mapping ? NewModelDrift(scope, mapping, driftBefore) : [];
-        shell.NotifyChanged();
+        ShellOf(scope).NotifyChanged();
         return new SchemaRefreshResult(null, drifted, stale, remapped.Error)
         {
             // Into a linked project only: a model file cannot be written into (review WP-104) – the notice still names the tables.
@@ -106,6 +106,34 @@ public sealed partial class WorkspaceLifecycle
                 .Select(table => new NoticeLink(table.Name, ShellText.Schema_NewModelDriftLink, () => OpenModelDrift(scope, workspaceId, table)))],
         };
     }
+
+    /// <summary>
+    /// "Schema neu laden" in the explorer: reads the schema again and shows what to know about it in the window the connection
+    /// is in by then (code review 2026-12-21). The error is the explorer's to show – unless the connection moved meanwhile:
+    /// that explorer is gone, and the new window says it.
+    /// </summary>
+    public async Task<DatabaseException?> ReloadSchemaAsync(ConnectionScope scope)
+    {
+        var result = await RefreshSchemaAsync(scope);
+        var owner = ShellOf(scope);
+        if (result.Error is { } error && owner != shell)
+        {
+            owner.Notify(TextFormat.Format(SchemaViewText.Explorer_SchemaNotReloaded, error.Display));
+        }
+
+        if (result.Warnings is { Count: > 0 } warnings)
+        {
+            owner.Notify(SchemaViewText.Explorer_SchemaReloaded, warnings, result.Links);
+        }
+
+        return result.Error;
+    }
+
+    /// <summary>
+    /// The state of the window the connection is in now: reading the schema takes long over a VPN, and the connection may move
+    /// to another window meanwhile – that one renders and shows the notice (review 2026-12-21, K2).
+    /// </summary>
+    internal ShellState ShellOf(ConnectionScope scope) => shell.OtherWindowOf(scope.Id) ?? shell;
 
     /// <summary>
     /// The mapped tables with a difference to the C# model they did not have before. A table whose designer change is not yet
@@ -130,7 +158,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         window.ShowWorkspace(scope, target);
-        shell.OpenModelDrift(target, table, scope.Models.Mapping?.ColumnsOf(table.Ref) ?? []);
+        ShellOf(scope).OpenModelDrift(target, table, scope.Models.Mapping?.ColumnsOf(table.Ref) ?? []);
     }
 
     /// <summary>
@@ -161,7 +189,7 @@ public sealed partial class WorkspaceLifecycle
                 // explorer says "not read again" instead of "being read again" (review WP-47).
                 logger.LogInformation("Checking the cached schema of {Connection} ended without reading it after {Ms} ms", scope.Profile?.Name, (long)took.TotalMilliseconds);
                 schema.EndCheck();
-                shell.NotifyChanged();
+                ShellOf(scope).NotifyChanged();
                 return;
             }
 
@@ -169,8 +197,8 @@ public sealed partial class WorkspaceLifecycle
             {
                 logger.LogWarning("Checking the cached schema of {Connection} failed after {Ms} ms: {Error} – {Measured}", scope.Profile?.Name, (long)took.TotalMilliseconds, error.Message, measured);
                 schema.EndCheck(); // before the notice: the explorer renders with it and says "not read again"
-                shell.NotifyChanged();
-                shell.Notify(TextFormat.Format(ShellText.Schema_CheckFailed, error.Display, cachedAt?.LocalDateTime.ToString("g") ?? ""));
+                ShellOf(scope).NotifyChanged();
+                ShellOf(scope).Notify(TextFormat.Format(ShellText.Schema_CheckFailed, error.Display, cachedAt?.LocalDateTime.ToString("g") ?? ""));
                 return;
             }
 
@@ -178,7 +206,7 @@ public sealed partial class WorkspaceLifecycle
                 scope.Profile?.Name, cachedAt, (long)took.TotalMilliseconds, measured);
             if (result.Warnings.Count > 0)
             {
-                shell.Notify(ShellText.Schema_Checked, result.Warnings, result.Links);
+                ShellOf(scope).Notify(ShellText.Schema_Checked, result.Warnings, result.Links);
             }
         }
         finally

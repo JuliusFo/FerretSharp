@@ -244,17 +244,21 @@ public sealed class StatementRunner(
     /// </summary>
     public async Task FinishAsync(Guid workspaceId, bool wrote, bool changedSchema)
     {
+        // The connection may move to another window while the schema is read: that one says so and reloads its tabs – a
+        // command to a tab reaches only the views of the state it is given to (code review 2026-12-21).
+        var scope = hub.ScopeOfWorkspace(workspaceId);
         if (changedSchema)
         {
-            var refresh = await lifecycle.RefreshSchemaAsync(hub.ScopeOfWorkspace(workspaceId), workspaceId);
-            shell.Notify(refresh.Error is { } error ? TextFormat.Format(SqlEditorText.SqlView_SchemaNotReloaded, error.Display) : SqlEditorText.SqlView_SchemaReloaded,
+            var refresh = await lifecycle.RefreshSchemaAsync(scope, workspaceId);
+            lifecycle.ShellOf(scope).Notify(refresh.Error is { } error ? TextFormat.Format(SqlEditorText.SqlView_SchemaNotReloaded, error.Display) : SqlEditorText.SqlView_SchemaReloaded,
                 refresh.Warnings, refresh.Links);
         }
 
         if (wrote || changedSchema)
         {
-            shell.ReloadTableTabs(workspaceId);
-            shell.NotifyChanged();
+            var owner = lifecycle.ShellOf(scope);
+            owner.ReloadTableTabs(workspaceId);
+            owner.NotifyChanged();
         }
     }
 

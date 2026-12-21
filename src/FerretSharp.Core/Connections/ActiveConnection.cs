@@ -442,19 +442,18 @@ public sealed class ActiveConnection(
         await CloseAsync();
     }
 
+    /// <summary>
+    /// Closes every session, side by side: over a silent VPN each takes up to 10 s, and one after another they held up
+    /// disconnecting and the next connect for the sum of them (review 2026-12-21, M2).
+    /// </summary>
     private async Task CloseAsync()
     {
-        await Reads.DetachAsync();
-        await AgentReads.DetachAsync();
-        await WatchReads.DetachAsync();
-        await workspaces.DetachAsync();
+        await Task.WhenAll(
+            Reads.DetachAsync(), AgentReads.DetachAsync(), WatchReads.DetachAsync(), workspaces.DetachAsync(),
+            _explorer?.DisposeAsync().AsTask() ?? Task.CompletedTask);
+        _explorer = null;
         Schema = null;
         ServerVersion = null;
-        if (_explorer is not null)
-        {
-            await _explorer.DisposeAsync();
-            _explorer = null;
-        }
     }
 
     /// <summary>One attempt; its end is reported (<see cref="SessionOpenEnded"/>), also after the connect has ended.</summary>

@@ -611,5 +611,50 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.False(b.InBar);
     }
 
+    /// <summary>
+    /// Review 2026-12-21 (K1): while the sessions closed – seconds over a silent VPN – the tab's window said "no longer open";
+    /// it waits from the moment its connection is gone.
+    /// </summary>
+    [Fact]
+    public async Task A_tab_s_window_waits_as_soon_as_its_connection_closes()
+    {
+        var (scope, _, b, _) = await ThreeTabsAsync();
+        var satellite = _app.Shell.ShowInOwnWindow(b)!;
+        var waiting = new List<bool>();
+        _app.Hub.Changed += () =>
+        {
+            if (_app.Hub.Find(scope.Id) is null)
+            {
+                waiting.Add(satellite.IsWaiting);
+            }
+        };
+
+        await _app.Lifecycle.DisconnectAsync(scope);
+
+        Assert.NotEmpty(waiting);
+        Assert.DoesNotContain(false, waiting);
+    }
+
+    /// <summary>Review 2026-12-21 (K3): a LINQ tab in a window of its own is on screen, also while the connection's window shows another one.</summary>
+    [Fact]
+    public async Task A_linq_tab_in_its_own_window_keeps_the_linq_host_of_a_hidden_connection()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var other = await _app.OpenAsync(TestApp.Profile("Other"));
+        _app.Window.Show(scope);
+        _app.Pump();
+        var linq = _app.Shell.OpenLinq()!;
+        var sql = _app.Shell.OpenSql()!;
+        _app.Shell.ShowInOwnWindow(sql);
+        var satellite = _app.Shell.ShowInOwnWindow(linq)!;
+        _app.Window.Show(other);
+        scope.HiddenSince = DateTimeOffset.UtcNow - ConnectionHub.LinqIdleTime; // the hub runs on the system's clock here
+
+        Assert.Empty(_app.Hub.LinqIdle);
+
+        satellite.End();
+        Assert.Equal([scope], _app.Hub.LinqIdle); // the SQL tab's window does not count
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }
