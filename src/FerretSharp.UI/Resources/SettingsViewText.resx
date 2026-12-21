@@ -106,6 +106,31 @@
   <data name="Settings_CompletionLowercaseHint" xml:space="preserve">
     <value>The completion in the SQL editor and the SQL condition inserts names of tables, views and columns in lower case – “kunden” instead of “KUNDEN”. Names in quotes keep their case, keywords stay upper case. Oracle reads both the same.</value>
   </data>
+  <data name="Settings_SqlFormatKeywordCase" xml:space="preserve">
+    <value>Formatted SQL: keywords</value>
+  </data>
+  <data name="Settings_SqlFormatKeywordCaseHint" xml:space="preserve">
+    <value>How formatting writes keywords, data types and built-in functions – Shift+Alt+F in the SQL editor and “Formatted” where SQL is shown. Names, string literals and comments stay as written.</value>
+  </data>
+  <data name="Settings_SqlFormatUpper" xml:space="preserve">
+    <value>Upper case</value>
+  </data>
+  <data name="Settings_SqlFormatLower" xml:space="preserve">
+    <value>Lower case</value>
+  </data>
+  <data name="Settings_SqlFormatAsWritten" xml:space="preserve">
+    <value>As written</value>
+  </data>
+  <data name="Settings_SqlFormatIndent" xml:space="preserve">
+    <value>Formatted SQL: indent</value>
+  </data>
+  <data name="Settings_SqlFormatIndentHint" xml:space="preserve">
+    <value>Blanks per level when SQL is formatted.</value>
+  </data>
+  <data name="Settings_SqlFormatIndentBlanks" xml:space="preserve">
+    <value>{0} blanks</value>
+    <comment>{0}: number of blanks (2 or 4)</comment>
+  </data>
   <data name="Settings_FilterSqlListed" xml:space="preserve">
     <value>Each column</value>
     <comment>Option of "SQL of a filter"; the other option is "SELECT t.*"</comment>

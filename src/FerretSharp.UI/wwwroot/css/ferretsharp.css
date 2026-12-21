@@ -1031,6 +1031,14 @@ pre.sql.definition { max-height: 360px; border: 1px solid var(--border); border-
 .sql-block { position: relative; }
 .sql-block > pre.sql { padding-right: 52px; }
 .sql-copy { position: absolute; top: 8px; right: 16px; }
+/* SqlCode's switch "Formatted" (WP-111) left of the copy button; the text keeps clear of both. */
+.sql-block.formattable > pre.sql { padding-right: 150px; }
+.sql-format {
+  position: absolute; top: 8px; right: 48px; height: 26px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--muted); font-size: 12px;
+}
+.sql-format:hover { color: var(--text); background: var(--hover); }
+.sql-format.on { color: var(--accent); border-color: var(--accent); }
 .sql-copy, .sql-viewer-copy {
   height: 26px; min-width: 26px; padding: 0 6px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;

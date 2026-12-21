@@ -38,6 +38,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(TabBarLayout.SingleRow, settings.TabBar);
         Assert.Equal((AgentServer: false, AgentAppStatements: false), (settings.AgentServer, settings.AgentAppStatements));
         Assert.Equal((SchemaFromCache: true, SinceLastVisit: true), (settings.SchemaFromCache, settings.SinceLastVisit));
+        Assert.Equal((Core.Query.SqlKeywordCase.Upper, 4), (settings.SqlFormatKeywordCase, settings.SqlFormatIndent)); // WP-111, plan agreed 2026-12-21
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 // Bridge to the Monaco editor (vendored AMD build, ADR 0011) for the LINQ console and the SQL editor. Loads the editor
 // once in the UI language (German texts for "de", Monaco's built-in English otherwise), follows light/dark, reports text
-// changes to .NET, shows diagnostics as markers and asks .NET for completion items (SQL editor, LINQ console). No logic
-// and no texts here: what the user reads comes from .NET.
+// changes to .NET, shows diagnostics as markers and asks .NET for completion items (SQL editor, LINQ console) and for
+// formatting (SQL editor, WP-111). No logic and no texts here: what the user reads comes from .NET.
 
 const base = './_content/FerretSharp.UI/lib/monaco/vs';
 const editors = new Map();
@@ -16,6 +16,8 @@ const completions = new Map(); // model uri → { id, dotnet } of editors that a
 const providers = new Set(); // languages with a registered completion provider
 const hovers = new Map(); // model uri → { id, dotnet } of editors that ask .NET for hovers (WP-89)
 const hoverProviders = new Set(); // languages with a registered hover provider
+const formats = new Map(); // model uri → { id, dotnet } of editors that ask .NET for formatting (WP-111)
+const formatProviders = new Set(); // languages with registered formatting providers
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 let loading = null;
 
@@ -247,6 +249,10 @@ export async function create(elementId, dotnet, text, options) {
     hovers.set(editor.getModel().uri.toString(), { id: elementId, dotnet });
     registerHoverProvider(monaco, options.language ?? 'csharp');
   }
+  if (options.format) {
+    formats.set(editor.getModel().uri.toString(), { id: elementId, dotnet });
+    registerFormatProviders(monaco, options.language ?? 'csharp');
+  }
 }
 
 /**
@@ -366,6 +372,37 @@ function registerHoverProvider(monaco, language) {
         contents: hover.paragraphs.map(value => ({ value, isTrusted: false, supportHtml: false })),
       };
     },
+  });
+}
+
+/**
+ * Formatting providers per language (WP-111): "Format Document" and "Format Selection" (Shift+Alt+F, the context menu) ask
+ * the .NET side of the editor for edits by offsets; Monaco applies them as one undo step. Which statements change and how
+ * is decided in .NET (SqlFormat), the formatting itself in sqlFormat.js.
+ */
+function registerFormatProviders(monaco, language) {
+  if (formatProviders.has(language)) return;
+  formatProviders.add(language);
+  const edits = async (model, start, end) => {
+    const target = formats.get(model.uri.toString());
+    if (!target) return [];
+    let result = [];
+    try {
+      result = await target.dotnet.invokeMethodAsync('OnFormat', target.id, model.getValue(), start, end);
+    } catch (err) {
+      console.debug('Formatting not received', err); // .NET reports its own errors (GuardAsync); this is the interop
+      return [];
+    }
+    return result.map(e => ({
+      range: monaco.Range.fromPositions(model.getPositionAt(e.start), model.getPositionAt(e.start + e.length)),
+      text: e.text,
+    }));
+  };
+  monaco.languages.registerDocumentFormattingEditProvider(language, {
+    provideDocumentFormattingEdits: model => edits(model, 0, 0),
+  });
+  monaco.languages.registerDocumentRangeFormattingEditProvider(language, {
+    provideDocumentRangeFormattingEdits: (model, range) => edits(model, model.getOffsetAt(range.getStartPosition()), model.getOffsetAt(range.getEndPosition())),
   });
 }
 
@@ -536,6 +573,7 @@ export function destroy(elementId) {
     if (model) {
       completions.delete(model.uri.toString());
       hovers.delete(model.uri.toString());
+      formats.delete(model.uri.toString());
     }
     model?.dispose();
     editor.dispose();

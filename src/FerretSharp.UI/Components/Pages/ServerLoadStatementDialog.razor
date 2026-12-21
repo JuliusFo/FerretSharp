@@ -69,7 +69,7 @@
             <ChildContent>
                 @if (text is not null)
                 {
-                    <SqlCode Sql="@(whole ?? text + " …")" />
+                    <SqlCode Sql="@(whole ?? text + " …")" Formattable="true" />
                     @if (whole is null && !view.CursorLoading)
                     {
                         <p class="hint">@ServerLoadText.ServerLoad_TextCut</p>

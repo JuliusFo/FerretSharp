@@ -1,5 +1,7 @@
 @* Settings › Data view: how a new table tab opens (view, rows, filter bar or SQL condition), type and NOT NULL in the column headers (table grid and SQL
-   result), what "SQL" in the filter bar shows, whether the DDL view leaves the owner out, and the case of completed names. *@
+   result), what "SQL" in the filter bar shows, whether the DDL view leaves the owner out, the case of completed names and how
+   SQL is formatted (WP-111). *@
+@using FerretSharp.Core.Query
 @using FerretSharp.Core.Workspaces
 
 <section class="settings-section">
@@ -43,6 +45,11 @@
     </SettingsChoice>
     <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.CompletionLowercase" Options="SettingsOptions.OnOff"
                     Value="Settings.Current.CompletionLowercase" OnChange="on => UpdateAsync(s => s with { CompletionLowercase = on })" />
+    @* WP-111: Shift+Alt+F in the SQL editor, "Formatted" at shown SQL. *@
+    <SettingsChoice TValue="SqlKeywordCase" Filter="Filter" Key="SettingKey.SqlFormatKeywordCase" Options="SettingsOptions.SqlKeywordCases"
+                    Value="Settings.Current.SqlFormatKeywordCase" OnChange="kind => UpdateAsync(s => s with { SqlFormatKeywordCase = kind })" />
+    <SettingsChoice TValue="int" Filter="Filter" Key="SettingKey.SqlFormatIndent" Options="SettingsOptions.SqlIndents"
+                    Value="Settings.Current.SqlFormatIndent" OnChange="blanks => UpdateAsync(s => s with { SqlFormatIndent = blanks })" />
 </section>
 
 @code {

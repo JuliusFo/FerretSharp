@@ -1,10 +1,21 @@
 @* Read-only SQL with lightweight syntax highlighting (keywords, strings, binds, quoted identifiers) and a copy button in
-   its top right corner – every SQL block can be copied the same way. *@
-<div class="sql-block">
+   its top right corner – every SQL block can be copied the same way. With Formattable a switch beside it shows the SQL
+   formatted (WP-111: long one-line SQL of the server load and the app statements); copying still takes it as written. *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject AppSettingsService Settings
+
+<div class="sql-block @(Formattable ? "formattable" : null)">
     <pre class="sql @Class">@foreach (var (text, css) in Tokens)
     {
         if (css is null) { @text } else { <span class="@css">@text</span> }
     }</pre>
+    @if (Formattable)
+    {
+        <button type="button" class="sql-format @(_formattedOn ? "on" : null)" aria-pressed="@(_formattedOn ? "true" : "false")"
+                title="@(_formattedOn && _notFormatted ? SqlEditorText.SqlCode_NotFormatted : SqlEditorText.SqlCode_FormattedTitle)"
+                @onclick="ToggleFormattedAsync">@SqlEditorText.SqlCode_Formatted</button>
+    }
     <CopyButton Text="@Sql" Title="@SqlEditorText.SqlCode_Copy" Class="sql-copy" />
 </div>
 
@@ -44,6 +55,63 @@
     [Parameter]
     public bool Plain { get; set; }
 
+    /// <summary>A switch "Formatted" beside the copy button (WP-111); off when the block shows.</summary>
+    [Parameter]
+    public bool Formattable { get; set; }
+
+    private SqlFormatting? _formatting;
+    private bool _formattedOn;
+    private bool _disposed;
+
+    /// <summary>The text and settings the formatted text is for: the same text formats once, new settings anew.</summary>
+    private (string Sql, Core.Query.SqlFormatOptions Options)? _formattedFor;
+    private string? _formattedText;
+
+    /// <summary>The formatter left the text as it was (could not read it): the switch says so.</summary>
+    private bool _notFormatted;
+
+    /// <summary>The text shown: formatted once the switch is on and the formatting is done, else as written.</summary>
+    private string Shown => _formattedOn && _formattedText is { } formatted && _formattedFor?.Sql == Sql ? formatted : Sql;
+
+    protected override Task OnParametersSetAsync() => _formattedOn ? FormatAsync() : Task.CompletedTask;
+
+    private async Task ToggleFormattedAsync()
+    {
+        _formattedOn = !_formattedOn;
+        if (_formattedOn)
+        {
+            await FormatAsync();
+        }
+    }
+
+    /// <summary>Formats <see cref="Sql"/> unless that text is formatted with the current settings already.</summary>
+    private async Task FormatAsync()
+    {
+        _formatting ??= new SqlFormatting(JS, Settings);
+        var key = (Sql, _formatting.Options);
+        if (_formattedFor == key)
+        {
+            return;
+        }
+
+        var result = await _formatting.FormatAsync(Sql, 0, 0, CancellationToken.None);
+        if (_disposed || key.Sql != Sql)
+        {
+            return; // gone, or a newer text came while this one was formatted
+        }
+
+        (_formattedFor, _formattedText, _notFormatted) = (key, result.Apply(Sql), result.Edits.Count == 0 && result.LeftAsIs > 0);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_formatting is { } formatting)
+        {
+            await formatting.DisposeAsync();
+        }
+    }
+
     /// <summary>
     /// Highlighted once per text: by content, not by reference (R4b) – the change overview and the designer build their SQL
     /// on every render. Blazor itself skips a render when the text is equal; this covers the renders of the copy button.
@@ -52,10 +120,11 @@
     {
         get
         {
-            if (!string.Equals(_highlightedFor, Sql, StringComparison.Ordinal))
+            var shown = Shown;
+            if (!string.Equals(_highlightedFor, shown, StringComparison.Ordinal))
             {
-                _tokens = Plain ? [(Sql, null)] : Highlight(Sql);
-                _highlightedFor = Sql;
+                _tokens = Plain ? [(shown, null)] : Highlight(shown);
+                _highlightedFor = shown;
             }
 
             return _tokens;
