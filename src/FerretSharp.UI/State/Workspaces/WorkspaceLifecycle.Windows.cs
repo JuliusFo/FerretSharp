@@ -48,10 +48,18 @@ public sealed partial class WorkspaceLifecycle
 
     /// <summary>
     /// This window is about to close and give its connections back to the main window – a move (review WP-112): true if it
-    /// stays open, because work runs on one of them or a value typed into a form is not valid; the reason is shown here.
+    /// stays open, because work runs on one of them, a value typed into a form is not valid, or one is being typed in a cell;
+    /// the reason is shown here. The page is asked for the cell (<see cref="ShellWindow.Typing"/>): Alt+F4 leaves the focus in
+    /// it, and the value was gone without a word (review 2026-12-21, M3).
     /// </summary>
-    public bool CloseRefused()
+    public async Task<bool> CloseRefusedAsync()
     {
+        if (await TypingInAsync(window.Typing))
+        {
+            shell.Notify(ShellText.Satellite_RefusedTyping);
+            return true;
+        }
+
         if (window.Open.Select(s => Refusal(s, ShellText.Window_CloseRefusedBusy)).FirstOrDefault(reason => reason is not null) is not { } refused)
         {
             foreach (var scope in window.Open)

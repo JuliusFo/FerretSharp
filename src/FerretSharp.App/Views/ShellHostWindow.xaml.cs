@@ -17,6 +17,8 @@ public partial class ShellHostWindow : Window
     private readonly ShellWindow _window;
     private CoreWebView2? _core;
     private bool _exitApproved;
+    private bool _askingToClose;
+    private bool _closeApproved;
 
     public ShellHostWindow(IServiceProvider services, ShellWindow window, ConnectionHub hub, WindowTheme theme, ExitGuard exitGuard,
         WebViewCrashGuard crashes, ILogger<ShellHostWindow> logger)
@@ -60,10 +62,35 @@ public partial class ShellHostWindow : Window
             // would (review WP-112, decision of the user 2026-12-10). When the app ends, the main window has asked already.
             Closing += (_, e) =>
             {
-                if (!exitGuard.IsExiting && !crashes.IsPageDead(_core) && window.Controller?.Lifecycle.CloseRefused() == true)
+                if (!_closeApproved && !exitGuard.IsExiting && !crashes.IsPageDead(_core) && window.Controller is { } shell)
                 {
+                    // Its page is asked first whether a value is being typed in a cell (review 2026-12-21, M3); asking is
+                    // asynchronous, so this close waits and the window closes again once nothing speaks against it.
                     e.Cancel = true;
-                    logger.LogInformation("Window not closing: work runs on its connections, or a form value is not valid");
+                    if (_askingToClose)
+                    {
+                        return;
+                    }
+
+                    _askingToClose = true;
+                    _ = crashes.Logged(async () =>
+                    {
+                        try
+                        {
+                            if (await shell.Lifecycle.CloseRefusedAsync())
+                            {
+                                logger.LogInformation("Window not closing: a value is typed, work runs on its connections, or a form value is not valid");
+                                return;
+                            }
+                        }
+                        finally
+                        {
+                            _askingToClose = false;
+                        }
+
+                        _closeApproved = true;
+                        Close();
+                    });
                     return;
                 }
 

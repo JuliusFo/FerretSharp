@@ -37,6 +37,12 @@ public sealed class ShellWindow
         }
     }
 
+    /// <summary>
+    /// Asks the window's page whether a value is being typed that .NET does not have yet (a grid cell; <c>typing()</c> in
+    /// shortcuts.js), as <see cref="TabSatellite.Typing"/> does; null while no shell runs in it.
+    /// </summary>
+    public Func<Task<bool>>? Typing { get; set; }
+
     /// <summary>The window the app starts with: closing it ends the app, the connections of a closed window go back to it.</summary>
     public bool IsMain { get; }
 

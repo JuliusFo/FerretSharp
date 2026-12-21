@@ -275,7 +275,7 @@ public sealed class ShellWindowTests : IAsyncDisposable
         other.Reconnect.Check(test);
         await Wait.UntilAsync(() => { _app.Pump(); return other.Reconnect.RunOf(test) is { Phase: ReconnectPhase.Waiting }; }, "waiting to try again");
 
-        Assert.False(other.Lifecycle.CloseRefused());
+        Assert.False(await other.Lifecycle.CloseRefusedAsync());
         Assert.Null(other.Reconnect.RunOf(test));
     }
 
@@ -296,7 +296,7 @@ public sealed class ShellWindowTests : IAsyncDisposable
 
         Assert.Null(_app.Editing.Halt);
         Assert.Same(problem, other.Editing.Halt);
-        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
         Assert.True(_app.Editing.HasHalt(tab.WorkspaceId)); // asked from any window
     }
 
@@ -308,8 +308,35 @@ public sealed class ShellWindowTests : IAsyncDisposable
         var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
         using var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
 
-        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
         Assert.Equal(TextFormat.Format(ShellText.Window_CloseRefusedBusy, "Test"), other.State.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Review 2026-12-21 (K2): a schema being read again finished in the window it started in, although the connection had moved
+    /// meanwhile – its new window did not render the changed tabs.
+    /// </summary>
+    [Fact]
+    public async Task A_schema_read_that_ends_after_a_move_renders_the_new_window()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        tab.UseStructure(_app.KundenDetails with { Columns = [] });
+        var reading = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        _app.OnDetails = () => { reading.TrySetResult(); return release.Task; };
+        var refresh = _app.Lifecycle.RefreshSchemaAsync(test);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var other = _app.OpenWindow();
+        _app.Lifecycle.MoveToWindow(test, other.Window);
+        _app.Pump();
+        var rendered = 0;
+        other.State.Changed += () => rendered += tab.StructureVersion > 0 ? 1 : 0;
+
+        release.SetResult();
+        await refresh;
+
+        Assert.True(rendered > 0);
     }
 
     /// <summary>Review WP-112: values typed into a form of the closing window become pending changes, or it stays open.</summary>
@@ -321,12 +348,33 @@ public sealed class ShellWindowTests : IAsyncDisposable
         var asked = 0;
         other.State.BeforeWrite += _ => { asked++; return null; };
 
-        Assert.False(other.Lifecycle.CloseRefused());
+        Assert.False(await other.Lifecycle.CloseRefusedAsync());
         Assert.Equal(1, asked);
 
         other.State.BeforeWrite += _ => "Kein gültiges Datum.";
-        Assert.True(other.Lifecycle.CloseRefused());
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
         Assert.Equal("Kein gültiges Datum.", other.State.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Review 2026-12-21 (M3): Alt+F4 while a value was being typed in a cell closed the window, and the value was gone. A page
+    /// that does not answer holds the window for two seconds only.
+    /// </summary>
+    [Fact]
+    public async Task A_window_in_which_a_value_is_being_typed_does_not_close()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        other.Window.Typing = () => Task.FromResult(true);
+
+        Assert.True(await other.Lifecycle.CloseRefusedAsync());
+        Assert.Equal(ShellText.Satellite_RefusedTyping, other.State.Notice?.Text);
+
+        other.Window.Typing = () => new TaskCompletionSource<bool>().Task; // never answers
+        var closing = other.Lifecycle.CloseRefusedAsync();
+        Assert.False(closing.IsCompleted);
+        _app.Time.Advance(WorkspaceLifecycle.TypingAnswer);
+        Assert.False(await closing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
     }
 
     /// <summary>Review WP-112: the menu "Move to window B" was left open while B closed.</summary>
