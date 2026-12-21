@@ -179,6 +179,10 @@
     <value>Undo, redo</value>
     <comment>Fixed shortcut</comment>
   </data>
+  <data name="FixedFormatSql" xml:space="preserve">
+    <value>Format SQL: the selection, else the whole script</value>
+    <comment>Fixed shortcut</comment>
+  </data>
   <data name="FixedClose" xml:space="preserve">
     <value>Close menu or dialog, clear search field</value>
     <comment>Fixed shortcut</comment>
@@ -203,6 +207,9 @@
   </data>
   <data name="HintInEditorNotWritten" xml:space="preserve">
     <value>In the editor; not for written changes.</value>
+  </data>
+  <data name="HintInSqlEditorFormat" xml:space="preserve">
+    <value>In the SQL editor; “Format Selection” in the context menu does the same for the selection.</value>
   </data>
   <data name="ReservedAltF4" xml:space="preserve">
     <value>Alt+F4 closes the window.</value>
@@ -275,6 +282,10 @@
   </data>
   <data name="EditorMoveLineDown" xml:space="preserve">
     <value>Move line down in the editors</value>
+    <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>
+  </data>
+  <data name="EditorFormatSql" xml:space="preserve">
+    <value>Format SQL in the SQL editor</value>
     <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>
   </data>
   <data name="GridDeleteRows" xml:space="preserve">

@@ -142,6 +142,17 @@
     public sealed record HoverInfo(int Start, int Length, IReadOnlyList<string> Paragraphs);
 
     /// <summary>
+    /// Formatting from .NET (WP-111): Monaco's "Format Document" and "Format Selection" (Shift+Alt+F, also in its context
+    /// menu) ask with (text, selection start, selection end) and apply the edits as one undo step; null = no formatting.
+    /// Read only when the editor is created.
+    /// </summary>
+    [Parameter]
+    public Func<string, int, int, Task<IReadOnlyList<FormatEdit>>>? Format { get; set; }
+
+    /// <summary>Replaces <c>[Start, Start + Length)</c> of the text the formatting was asked for.</summary>
+    public sealed record FormatEdit(int Start, int Length, string Text);
+
+    /// <summary>
     /// Suggestions while typing also in comments (WP-89: a script's header lines are comments); <see cref="Completion"/>
     /// answers there with nothing but on a header line. Read only when the editor is created.
     /// </summary>
@@ -163,7 +174,7 @@
             await CallAsync("create", _id, _selfRef, Text,
                 new
                 {
-                    language = Language, minimal = Minimal, field = Field, placeholder = Placeholder, completion = Completion is not null, hover = Hover is not null,
+                    language = Language, minimal = Minimal, field = Field, placeholder = Placeholder, completion = Completion is not null, hover = Hover is not null, format = Format is not null,
                     commentSuggestions = SuggestInComments, readOnly = ReadOnly, fitHeight = FitHeight,
                     readOnlyMessage = ReadOnlyMessage, wordWrap = WordWrap, lineFeed = LineFeed, reportEdits = OnEdit.HasDelegate,
                     uiLanguage = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,
@@ -246,6 +257,11 @@
         Hover is not null && await Hover(text, offset) is { } hover
             ? new { start = hover.Start, length = hover.Length, paragraphs = hover.Paragraphs }
             : null, null);
+
+    /// <summary>Monaco's formatting providers ask (WP-111); no edits change nothing.</summary>
+    [JSInvokable]
+    public Task<object[]> OnFormat(string elementId, string text, int start, int end) => GuardAsync<object[]>(async () =>
+        Format is null ? [] : [.. (await Format(text, start, end)).Select(e => (object)new { start = e.Start, length = e.Length, text = e.Text })], []);
 
     /// <summary>The text with selection start and end (equal without a selection) as offsets; null if the editor is gone.</summary>
     public Task<EditorRunContext?> GetRunContextAsync() => CallAsync<EditorRunContext?>("getRunContext", _id);

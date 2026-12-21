@@ -11,11 +11,12 @@
 @using FerretSharp.Core.Workspaces
 @using System.Runtime.ExceptionServices
 @inherits FerretComponent
-@implements IDisposable
+@implements IAsyncDisposable
 @inject SqlHistoryStore History
 @inject ShortcutService Shortcuts
 @inject ILogger<SqlView> Logger
 @inject AppSettingsService Settings
+@inject IJSRuntime JS
 
 <div class="sqlview" style="@PanelSizes.Property(PanelSizes.SqlEditorHeight, Tab.EditorHeight)">
     <div class="tab-toolbar">
@@ -74,7 +75,7 @@
 
     <div class="sql-main">
         <div class="sql-editors">
-            <MonacoEditor @ref="_editor" Language="sql" Class="sql-code" Text="@Tab.Text" OnChange="OnTextChanged" Completion="CompleteAsync" Hover="HoverAsync" SuggestInComments="true" FocusOnCreate="_focusOnCreate"
+            <MonacoEditor @ref="_editor" Language="sql" Class="sql-code" Text="@Tab.Text" OnChange="OnTextChanged" Completion="CompleteAsync" Hover="HoverAsync" Format="FormatAsync" SuggestInComments="true" FocusOnCreate="_focusOnCreate"
                           OnCreated="OnEditorCreated" ContextActions="EditorActions" Placeholder="SELECT * FROM kunden WHERE kunde_id = :id;" />
             <SqlVariablesEditor Variables="Tab.Variables" Binds="_binds" OnChange="SetVariables" />
         </div>
@@ -354,6 +355,10 @@
     public PresentationService Presentations { get; set; } = null!;
 
     private MonacoEditor? _editor;
+
+    /// <summary>sql-formatter for Shift+Alt+F (WP-111), its module imported on the first formatting.</summary>
+    private SqlFormatting? _formatting;
+    private bool _disposed;
     private CancellationTokenSource? _cts;
     private bool _running;
 
@@ -1374,13 +1379,34 @@
         await StartAsync(start.Statements, start.Single);
     });
 
-    public void Dispose()
+    /// <summary>
+    /// Shift+Alt+F (WP-111): the statements of the text or the selection formatted, as edits for Monaco. What stays as it is
+    /// (PL/SQL, what sql-formatter cannot read or would change) is said in the status bar.
+    /// </summary>
+    private async Task<IReadOnlyList<MonacoEditor.FormatEdit>> FormatAsync(string text, int start, int end)
     {
+        _formatting ??= new SqlFormatting(JS, Settings);
+        var result = await _formatting.FormatAsync(text, start, end, CancellationToken.None);
+        if (result.LeftAsIs > 0 && !_disposed) // the tab may have closed while it was formatted (review WP-111)
+        {
+            Shell.Notify(TextFormat.Plural(result.LeftAsIs, SqlEditorText.Format_LeftAsIsOne, SqlEditorText.Format_LeftAsIsOther));
+        }
+
+        return [.. result.Edits.Select(e => new MonacoEditor.FormatEdit(e.Start, e.Length, e.Text))];
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
         Shell.TabCommandRequested -= OnTabCommand;
         Workspaces.Changed -= OnWorkspacesChanged;
         Library.Changed -= OnLibraryChanged;
         _cts?.Cancel();
         _columns?.Cancel();
         _loadingAll?.Cancel();
+        if (_formatting is { } formatting)
+        {
+            await formatting.DisposeAsync();
+        }
     }
 }

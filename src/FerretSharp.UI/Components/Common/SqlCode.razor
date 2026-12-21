@@ -1,10 +1,22 @@
 @* Read-only SQL with lightweight syntax highlighting (keywords, strings, binds, quoted identifiers) and a copy button in
-   its top right corner – every SQL block can be copied the same way. *@
-<div class="sql-block">
+   its top right corner – every SQL block can be copied the same way. With Formattable a switch beside it shows the SQL
+   formatted (WP-111: long one-line SQL of the server load and the app statements); copying still takes it as written. *@
+@inherits FerretComponent
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject AppSettingsService Settings
+
+<div class="sql-block @(Formattable ? "formattable" : null)">
     <pre class="sql @Class">@foreach (var (text, css) in Tokens)
     {
         if (css is null) { @text } else { <span class="@css">@text</span> }
     }</pre>
+    @if (Formattable)
+    {
+        <button type="button" class="sql-format @(_formattedOn ? "on" : null)" aria-pressed="@(_formattedOn ? "true" : "false")"
+                title="@(_formattedOn && _leftAsIs is { } why ? why : SqlEditorText.SqlCode_FormattedTitle)"
+                @onclick="ToggleFormattedAsync">@SqlEditorText.SqlCode_Formatted</button>
+    }
     <CopyButton Text="@Sql" Title="@SqlEditorText.SqlCode_Copy" Class="sql-copy" />
 </div>
 
@@ -44,6 +56,87 @@
     [Parameter]
     public bool Plain { get; set; }
 
+    /// <summary>A switch "Formatted" beside the copy button (WP-111); off when the block shows.</summary>
+    [Parameter]
+    public bool Formattable { get; set; }
+
+    private SqlFormatting? _formatting;
+    private bool _formattedOn;
+    private bool _disposed;
+
+    /// <summary>The text and settings the formatted text is for: the same text formats once, new settings anew.</summary>
+    private (string Sql, Core.Query.SqlFormatOptions Options)? _formattedFor;
+    private string? _formattedText;
+
+    /// <summary>Counts the formatting runs: only the newest one shows (two may overlap when the settings change, review WP-111).</summary>
+    private int _run;
+
+    /// <summary>Why nothing was formatted, for the switch's tooltip; null if something was.</summary>
+    private string? _leftAsIs;
+
+    /// <summary>The text shown: formatted once the switch is on and the formatting is done, else as written.</summary>
+    private string Shown => _formattedOn && _formattedText is { } formatted && _formattedFor?.Sql == Sql ? formatted : Sql;
+
+    protected override Task OnParametersSetAsync() => _formattedOn ? FormatAsync() : Task.CompletedTask;
+
+    private async Task ToggleFormattedAsync()
+    {
+        _formattedOn = !_formattedOn;
+        if (_formattedOn)
+        {
+            await FormatAsync();
+        }
+    }
+
+    /// <summary>Formats <see cref="Sql"/> unless that text is formatted with the current settings already.</summary>
+    private async Task FormatAsync()
+    {
+        if (_formatting is null)
+        {
+            _formatting = new SqlFormatting(JS, Settings);
+            Settings.Changed += OnSettingsChanged; // the switch follows new keyword case and indent (review WP-111)
+        }
+
+        var run = ++_run; // also when cached: a run for another text still going must not show (A → B → A, second review)
+        var key = (Sql, _formatting.Options);
+        if (_formattedFor == key)
+        {
+            return;
+        }
+
+        var result = await _formatting.FormatAsync(Sql, 0, 0, CancellationToken.None);
+        if (_disposed || run != _run)
+        {
+            return; // gone, or a newer run (text or settings) started while this one was formatted
+        }
+
+        _formattedFor = key;
+        _formattedText = result.Apply(key.Sql);
+        _leftAsIs = result.Formatted > 0 || result.LeftAsIs == 0 ? null
+            : result.OtherKinds > 0 ? SqlEditorText.SqlCode_KindNotFormatted
+            : result.TooLarge > 0 ? SqlEditorText.SqlCode_TooLarge
+            : SqlEditorText.SqlCode_NotFormatted;
+    }
+
+    private void OnSettingsChanged() => Fire(async () =>
+    {
+        if (_formattedOn && !_disposed)
+        {
+            await FormatAsync();
+            StateHasChanged();
+        }
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_formatting is { } formatting)
+        {
+            Settings.Changed -= OnSettingsChanged;
+            await formatting.DisposeAsync();
+        }
+    }
+
     /// <summary>
     /// Highlighted once per text: by content, not by reference (R4b) – the change overview and the designer build their SQL
     /// on every render. Blazor itself skips a render when the text is equal; this covers the renders of the copy button.
@@ -52,10 +145,11 @@
     {
         get
         {
-            if (!string.Equals(_highlightedFor, Sql, StringComparison.Ordinal))
+            var shown = Shown;
+            if (!string.Equals(_highlightedFor, shown, StringComparison.Ordinal))
             {
-                _tokens = Plain ? [(Sql, null)] : Highlight(Sql);
-                _highlightedFor = Sql;
+                _tokens = Plain ? [(shown, null)] : Highlight(shown);
+                _highlightedFor = shown;
             }
 
             return _tokens;

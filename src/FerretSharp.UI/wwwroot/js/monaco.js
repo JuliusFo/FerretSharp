@@ -1,7 +1,7 @@
 // Bridge to the Monaco editor (vendored AMD build, ADR 0011) for the LINQ console and the SQL editor. Loads the editor
 // once in the UI language (German texts for "de", Monaco's built-in English otherwise), follows light/dark, reports text
-// changes to .NET, shows diagnostics as markers and asks .NET for completion items (SQL editor, LINQ console). No logic
-// and no texts here: what the user reads comes from .NET.
+// changes to .NET, shows diagnostics as markers and asks .NET for completion items (SQL editor, LINQ console) and for
+// formatting (SQL editor, WP-111). No logic and no texts here: what the user reads comes from .NET.
 
 const base = './_content/FerretSharp.UI/lib/monaco/vs';
 const editors = new Map();
@@ -16,6 +16,7 @@ const completions = new Map(); // model uri → { id, dotnet } of editors that a
 const providers = new Set(); // languages with a registered completion provider
 const hovers = new Map(); // model uri → { id, dotnet } of editors that ask .NET for hovers (WP-89)
 const hoverProviders = new Set(); // languages with a registered hover provider
+const formatProviders = new Map(); // element id → disposables of its formatting providers (WP-111)
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 let loading = null;
 
@@ -247,6 +248,7 @@ export async function create(elementId, dotnet, text, options) {
     hovers.set(editor.getModel().uri.toString(), { id: elementId, dotnet });
     registerHoverProvider(monaco, options.language ?? 'csharp');
   }
+  if (options.format) registerFormatting(monaco, elementId, editor, dotnet);
 }
 
 /**
@@ -368,6 +370,48 @@ function registerHoverProvider(monaco, language) {
     },
   });
 }
+
+/**
+ * Formatting for one editor (WP-111): "Format Document" and "Format Selection" (context menu; Ctrl+K Ctrl+F never completes: shortcuts.js takes Ctrl+F) ask .NET for
+ * edits by offsets; Monaco applies them as one undo step. Which statements change and how is decided in .NET (SqlFormat), the
+ * formatting itself in sqlFormat.js. The providers are registered for this editor's model alone (scheme and path, both from
+ * its URI): registered per language, every other SQL editor (the condition field) offered a "Format Document" that did
+ * nothing (review WP-111). Shift+Alt+F formats the selection if there is one, else the whole script.
+ */
+function registerFormatting(monaco, elementId, editor, dotnet) {
+  const uri = editor.getModel().uri;
+  const selector = { scheme: uri.scheme, pattern: uri.fsPath };
+  const edits = async (model, start, end) => {
+    let result = [];
+    try {
+      result = await dotnet.invokeMethodAsync('OnFormat', elementId, model.getValue(), start, end);
+    } catch (err) {
+      console.debug('Formatting not received', err); // .NET reports its own errors (GuardAsync); this is the interop
+      return [];
+    }
+    return result.map(e => ({
+      range: monaco.Range.fromPositions(model.getPositionAt(e.start), model.getPositionAt(e.start + e.length)),
+      text: e.text,
+    }));
+  };
+  formatProviders.set(elementId, [
+    monaco.languages.registerDocumentFormattingEditProvider(selector, {
+      provideDocumentFormattingEdits: model => edits(model, 0, 0),
+    }),
+    monaco.languages.registerDocumentRangeFormattingEditProvider(selector, {
+      provideDocumentRangeFormattingEdits: (model, range) => edits(model, model.getOffsetAt(range.getStartPosition()), model.getOffsetAt(range.getEndPosition())),
+    }),
+  ]);
+  // Shift+Alt+F is Monaco's "Format Document"; here the selection if there is one, else the whole script (what Monaco's
+  // "editor.action.format" does for the focused editor). addCommand binds the key for all editors: a context key of this
+  // editor limits it (see makeField); its binding outlives the editor and never applies again.
+  const key = `fsFormatting${++formattingCount}`;
+  editor.createContextKey(key, true);
+  editor.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF,
+    () => editor.getAction(editor.getSelection()?.isEmpty() === false ? 'editor.action.formatSelection' : 'editor.action.formatDocument')?.run(),
+    key);
+}
+let formattingCount = 0;
 
 /** Text, selection and cursor as offsets: what Ctrl+Enter runs is decided in .NET. */
 export function getRunContext(elementId) {
@@ -530,6 +574,8 @@ export function destroy(elementId) {
   pendingTexts.delete(elementId);
   typing.delete(elementId);
   startVersions.delete(elementId);
+  formatProviders.get(elementId)?.forEach(d => d.dispose());
+  formatProviders.delete(elementId);
   const editor = editors.get(elementId);
   if (editor) {
     const model = editor.getModel();

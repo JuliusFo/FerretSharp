@@ -623,6 +623,29 @@
   <data name="SqlCode_Copy" xml:space="preserve">
     <value>Copy SQL</value>
   </data>
+  <data name="SqlCode_Formatted" xml:space="preserve">
+    <value>Formatted</value>
+  </data>
+  <data name="SqlCode_FormattedTitle" xml:space="preserve">
+    <value>Show the SQL formatted – copying takes it as written</value>
+  </data>
+  <data name="SqlCode_NotFormatted" xml:space="preserve">
+    <value>The formatter cannot read this SQL – shown as written</value>
+  </data>
+  <data name="SqlCode_KindNotFormatted" xml:space="preserve">
+    <value>PL/SQL is not formatted – shown as written</value>
+  </data>
+  <data name="SqlCode_TooLarge" xml:space="preserve">
+    <value>Too long to format – shown as written</value>
+  </data>
+  <data name="Format_LeftAsIsOne" xml:space="preserve">
+    <value>One statement left as it is – PL/SQL and very long statements are not formatted, the others only where the formatter reads them without changing a token</value>
+    <comment>{0}: number of statements (1)</comment>
+  </data>
+  <data name="Format_LeftAsIsOther" xml:space="preserve">
+    <value>{0} statements left as they are – PL/SQL and very long statements are not formatted, the others only where the formatter reads them without changing a token</value>
+    <comment>{0}: number of statements</comment>
+  </data>
   <data name="Linq_ConsoleLabel" xml:space="preserve">
     <value>C# console:</value>
     <comment>Label before the state of the LINQ console (ready, starting …)</comment>

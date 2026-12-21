@@ -96,6 +96,31 @@
   <data name="Settings_CompletionLowercaseHint" xml:space="preserve">
     <value>Die Vervollständigung im SQL-Editor und in der SQL-Bedingung fügt Namen von Tabellen, Views und Spalten kleingeschrieben ein – „kunden“ statt „KUNDEN“. Namen in Anführungszeichen behalten ihre Schreibweise, Schlüsselwörter bleiben groß. Oracle liest beides gleich.</value>
   </data>
+  <data name="Settings_SqlFormatKeywordCase" xml:space="preserve">
+    <value>Formatiertes SQL: Schlüsselwörter</value>
+  </data>
+  <data name="Settings_SqlFormatKeywordCaseHint" xml:space="preserve">
+    <value>Wie das Formatieren Schlüsselwörter, Datentypen und eingebaute Funktionen schreibt – Shift+Alt+F im SQL-Editor und „Formatiert“ bei angezeigtem SQL. Namen, Text-Literale und Kommentare bleiben, wie sie geschrieben sind.</value>
+  </data>
+  <data name="Settings_SqlFormatUpper" xml:space="preserve">
+    <value>Groß</value>
+  </data>
+  <data name="Settings_SqlFormatLower" xml:space="preserve">
+    <value>Klein</value>
+  </data>
+  <data name="Settings_SqlFormatAsWritten" xml:space="preserve">
+    <value>Wie geschrieben</value>
+  </data>
+  <data name="Settings_SqlFormatIndent" xml:space="preserve">
+    <value>Formatiertes SQL: Einrückung</value>
+  </data>
+  <data name="Settings_SqlFormatIndentHint" xml:space="preserve">
+    <value>Leerzeichen je Ebene beim Formatieren von SQL.</value>
+  </data>
+  <data name="Settings_SqlFormatIndentBlanks" xml:space="preserve">
+    <value>{0} Leerzeichen</value>
+    <comment>{0}: Anzahl Leerzeichen (2 oder 4)</comment>
+  </data>
   <data name="Settings_FilterSqlListed" xml:space="preserve">
     <value>Jede Spalte</value>
   </data>

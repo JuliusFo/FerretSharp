@@ -178,6 +178,14 @@ public sealed class ShortcutMapTests
     public void Warns_when_the_grid_loses_a_key(ShortcutAction action, string text, bool warns) =>
         Assert.Equal(warns, new ShortcutMap().Check(action, Chord(text)).Warning is not null);
 
+    /// <summary>Shift+Alt+F formats SQL in the editor (WP-111): listed with the fixed keys, named when a global action takes it (review).</summary>
+    [Fact]
+    public void Shift_alt_f_is_listed_as_formatting_and_named_when_an_action_takes_it()
+    {
+        Assert.Equal("Shift+Alt+F", ShortcutMap.Fixed.Single(f => f.Label == "SQL formatieren: die Markierung, sonst das ganze Skript").Keys);
+        Assert.Contains("SQL formatieren im SQL-Editor", new ShortcutMap().Check(ShortcutAction.Flush, Chord("shift+alt+f")).Warning, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_fixed_keys_list_the_grid_selection_keys()
     {

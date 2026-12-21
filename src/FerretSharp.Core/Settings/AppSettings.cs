@@ -385,6 +385,12 @@ public sealed record AppSettings
     /// </summary>
     public bool CompletionLowercase { get; init; }
 
+    /// <summary>How formatting SQL (Shift+Alt+F, WP-111) writes keywords, data types and built-in functions; default upper case.</summary>
+    public Query.SqlKeywordCase SqlFormatKeywordCase { get; init; } = Query.SqlKeywordCase.Upper;
+
+    /// <summary>Blanks per level when formatting SQL (WP-111): 2 or 4 (default).</summary>
+    public int SqlFormatIndent { get; init; } = 4;
+
     /// <summary>
     /// The view a table tab opens on when nothing asks for another one (explorer, command palette, diagrams, a column
     /// header's menu): the data (default) or one of the detail views. A jump to referencing or referenced rows opens the

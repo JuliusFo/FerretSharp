@@ -1,3 +1,4 @@
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
@@ -47,6 +48,17 @@ public static class SettingsOptions
     /// <summary>"Filter starts with" (WP-79).</summary>
     public static IReadOnlyList<(FilterStart Start, string Label)> FilterStarts =>
         [(FilterStart.FilterBar, SettingsViewText.Settings_FilterStartBar), (FilterStart.SqlCondition, SettingsViewText.Settings_FilterStartCondition)];
+
+    /// <summary>How formatted SQL writes keywords (WP-111).</summary>
+    public static IReadOnlyList<(SqlKeywordCase Case, string Label)> SqlKeywordCases =>
+    [
+        (SqlKeywordCase.Upper, SettingsViewText.Settings_SqlFormatUpper), (SqlKeywordCase.Lower, SettingsViewText.Settings_SqlFormatLower),
+        (SqlKeywordCase.AsWritten, SettingsViewText.Settings_SqlFormatAsWritten),
+    ];
+
+    /// <summary>Blanks per level of formatted SQL (WP-111).</summary>
+    public static IReadOnlyList<(int Blanks, string Label)> SqlIndents =>
+        [.. new[] { 2, 4 }.Select(n => (n, TextFormat.Format(SettingsViewText.Settings_SqlFormatIndentBlanks, n)))];
 
     public static IReadOnlyList<(int Hours, string Label)> UpdateIntervals =>
     [

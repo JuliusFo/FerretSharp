@@ -144,6 +144,9 @@
   <data name="FixedUndoRedo" xml:space="preserve">
     <value>Rückgängig, wiederholen</value>
   </data>
+  <data name="FixedFormatSql" xml:space="preserve">
+    <value>SQL formatieren: die Markierung, sonst das ganze Skript</value>
+  </data>
   <data name="FixedClose" xml:space="preserve">
     <value>Menü oder Dialog schließen, Suchfeld leeren</value>
   </data>
@@ -167,6 +170,9 @@
   </data>
   <data name="HintInEditorNotWritten" xml:space="preserve">
     <value>Im Editor; nicht für geschriebene Änderungen.</value>
+  </data>
+  <data name="HintInSqlEditorFormat" xml:space="preserve">
+    <value>Im SQL-Editor; „Auswahl formatieren“ im Kontextmenü tut dasselbe für die Markierung.</value>
   </data>
   <data name="ReservedAltF4" xml:space="preserve">
     <value>Alt+F4 schließt das Fenster.</value>
@@ -227,6 +233,9 @@
   </data>
   <data name="EditorMoveLineDown" xml:space="preserve">
     <value>Zeile nach unten verschieben in den Editoren</value>
+  </data>
+  <data name="EditorFormatSql" xml:space="preserve">
+    <value>SQL formatieren im SQL-Editor</value>
   </data>
   <data name="GridDeleteRows" xml:space="preserve">
     <value>Zeilen löschen im Grid oder markierte Zellen auf NULL setzen</value>

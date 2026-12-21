@@ -52,7 +52,7 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 | Solution | **`FerretSharp.slnx`**, Central Package Management (`Directory.Packages.props`) | Repo-lokales `nuget.config` (nur nuget.org; Source Mapping: `build-release.md`). |
 | UI | **Blazor Hybrid**: WPF-Host mit `BlazorWebView` aus dem Fork **`Scarlet.AspNetCore.Components.WebView.Wpf`** (HWND-basiertes WebView2, ADR 0054), Komponenten in einer Razor Class Library (ADR 0004) | App-TFM `net10.0-windows`; Airspace und Heben des Forks: `app-host.md`. |
 | Theme, UI-Zustand | eigenes CSS mit Design-Tokens (`ferretsharp.css`); Komponenten + schlanke State-/Service-Klassen | **Nicht verwenden:** WPF-UI, AvalonDock, CommunityToolkit.Mvvm, AvalonEdit, CSS-Frameworks, MVVM- oder Docking-Frameworks. |
-| JS-Interop | ein ES-Modul pro Thema in `wwwroot/js` | JS bleibt dünn. **Keine Geschäftslogik in JS.** |
+| JS-Interop | ein ES-Modul pro Thema in `wwwroot/js` | JS bleibt dünn. **Keine Geschäftslogik in JS.** Einzige Ausnahme: SQL formatieren mit **sql-formatter 15.10.1**, nur einzelne Statements, Gerüst und Prüfung in C# (ADR 0070). |
 | Hosting, Logging | `Microsoft.Extensions.Hosting`; **Serilog** (Datei unter `%APPDATA%\FerretSharp\logs`) | Die BlazorWebView nutzt den Service Provider des Hosts. |
 | Grid, Editor | **AG Grid Community 36.2.0** (Infinite Row Model), **Monaco 0.57** (ADR 0011), beide lokal | Keine AG-Grid-Enterprise-Features. |
 | Icons | **Lucide 1.55** als Pfade in `Icons.cs` (ADR 0035) | Kein Paket, keine Icon-Schrift; neue Icons aus derselben Version. |
