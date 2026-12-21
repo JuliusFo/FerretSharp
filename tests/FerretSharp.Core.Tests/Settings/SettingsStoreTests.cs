@@ -64,7 +64,9 @@ public sealed class SettingsStoreTests : IDisposable
         var changed = AppSettings.Default;
         foreach (var property in Properties.Where(p => p.PropertyType != typeof(SettingsMap)))
         {
-            var value = Changed(property.PropertyType, property.GetValue(AppSettings.Default));
+            var value = property.Name == nameof(AppSettings.SqlFormatIndent)
+                ? 2 // only 2 or 4 is read back (review WP-111)
+                : Changed(property.PropertyType, property.GetValue(AppSettings.Default));
             changed = With(changed, property, value);
         }
 
@@ -157,12 +159,12 @@ public sealed class SettingsStoreTests : IDisposable
     public async Task A_setting_this_version_cannot_read_has_its_default_and_the_others_stay()
     {
         await File.WriteAllTextAsync(_store.FilePath,
-            """{ "version": 1, "settings": { "theme": "purple", "language": "german", "fkCounts": 3, "dock": 42, "keepAlive": false } }""", Ct);
+            """{ "version": 1, "settings": { "theme": "purple", "language": "german", "fkCounts": 3, "dock": 42, "keepAlive": false, "sqlFormatIndent": 3 } }""", Ct);
 
         var read = await _store.ReadAsync(Ct);
 
         Assert.Equal(AppSettings.Default with { Language = UiLanguage.German, KeepAlive = false }, read.Settings);
-        Assert.Equal(["theme", "fkCounts", "dock"], read.Skipped); // a nullable enum too (review WP-92)
+        Assert.Equal(["theme", "fkCounts", "dock", "sqlFormatIndent"], read.Skipped); // a nullable enum too (review WP-92), the indent of formatted SQL (review WP-111)
     }
 
     /// <summary>

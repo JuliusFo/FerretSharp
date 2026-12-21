@@ -113,6 +113,13 @@ public sealed class SettingsStore(string filePath)
             }
         }
 
+        // The indent of formatted SQL is 2 or 4; another number would format with 4 and show no choice (review WP-111).
+        if (normalized.SqlFormatIndent is not (2 or 4))
+        {
+            normalized = normalized with { SqlFormatIndent = AppSettings.Default.SqlFormatIndent };
+            skipped.Add(JsonNamingPolicy.CamelCase.ConvertName(nameof(AppSettings.SqlFormatIndent)));
+        }
+
         return normalized;
     }
 
