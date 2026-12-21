@@ -98,6 +98,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   views, columns, keys, indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or
   went, or the C# model report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do
   either they keep counting, also across restarts. Off in *Settings › Connection*.
+- **Message history**: a bell in the status bar keeps the app's last 50 messages with time and connection – exports,
+  connections lost in the background, errors – and counts the warnings and errors you have not seen. Opening the list
+  marks them as read. In memory only; on production connections without values.
 - **Fewer waits over a slow line**: a block of rows takes two round trips to the database however wide the table, opening
   a table two statements, and connecting opens the session of the active workspace while the schema is read. A tab that
   waits for its structure behind the C# model says so. 
