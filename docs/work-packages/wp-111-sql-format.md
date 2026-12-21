@@ -72,3 +72,8 @@ Entscheidung des Nutzers: „Alle beheben, Shift+Alt+F auf Markierung oder ganze
   - Ein anderer SQL-Editor ohne Formatieren hat kein „Dokument formatieren“.
   - Ein PL/SQL-Block in der Serverlast nennt im Tooltip „PL/SQL wird nicht formatiert“.
   - Tasten und Klicks liefen per CDP. Log: 0 Warnungen und Fehler.
+- **Zweiter Durchgang** (Entscheidung des Nutzers: „Alle vier beheben“):
+  - **#13 (S) Rücknahme quadratisch:** behoben. Je Statement wird lokal geprüft, ob es mit `;` und einem Folge-Statement ein Statement bleibt; das ganze Skript wird nur einmal als Netz neu zerlegt, und scheitert das, bleibt alles, wie es war. Gegenprobe: 2000 Statements mit einer Spalte `begin` brauchten mit dem alten Code 34 s, jetzt deutlich unter der Testgrenze von 5 s.
+  - **#14 (K) Letztes Statement ohne `;` mit `BEGIN` am Zeilenanfang:** behoben mit #13 (die lokale Prüfung hängt `;` an).
+  - **#15 (K) `SqlCode` bei A → B → A:** behoben. Der Zähler zählt auch einen Treffer im Cache; dazu ein bUnit-Test.
+  - **#16 (K) `_ = InvokeAsync` in `SqlCode`:** behoben. `SqlCode` erbt von `FerretComponent` und nimmt `Fire`.
