@@ -20,7 +20,7 @@ const hoverProviders = new Set(); // languages with a registered hover provider
 const formatProviders = new Map(); // element id → disposables of its formatting providers (WP-111)
 const hintProviders = new Map(); // element id → { disposable, changed } of its inlay hints provider (WP-108)
 const fixProviders = new Map(); // element id → disposable of its quick fix provider (WP-108)
-const fixes = new Map(); // element id → Map(marker owner → [{ range, message, fix, fixTitle }]) for the quick fixes (WP-108)
+const fixes = new Map(); // element id → Map(marker owner → [{ range, message, fix, fixTitle, fixFor }]) for the quick fixes (WP-108)
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 let loading = null;
 
@@ -457,14 +457,16 @@ export function refreshInlayHints(elementId) {
 
 /**
  * Quick fixes for one editor (WP-108): a marker set with a fix (setOffsetMarkers) offers it at the light bulb and with Ctrl+.
- * The fix and its title come from .NET; here only the marker is matched to its fix by range and message.
+ * The fix and its title come from .NET; here only the marker is matched to its fix by range and message, and offered only
+ * while the range still holds the text the fix was made for (marks do not move with edits, review WP-108, 5).
  */
 function registerQuickFixes(monaco, elementId, editor) {
   fixProviders.set(elementId, monaco.languages.registerCodeActionProvider(selectorOf(editor), {
     provideCodeActions: (model, range, context) => {
       const known = [...(fixes.get(elementId)?.values() ?? [])].flat();
       const actions = context.markers.flatMap(marker => known
-        .filter(f => f.message === marker.message && monaco.Range.equalsRange(f.range, marker))
+        .filter(f => f.message === marker.message && monaco.Range.equalsRange(f.range, marker)
+          && (f.fixFor == null || model.getValueInRange(f.range) === f.fixFor))
         .map(f => ({
           title: f.fixTitle,
           kind: 'quickfix',
@@ -501,7 +503,7 @@ export function flash(elementId, start, length) {
 }
 
 /**
- * Markers by text offsets: [{ start, length, severity: 'error'|'warning'|'info', message, fix?, fixTitle? }]. owner: marks
+ * Markers by text offsets: [{ start, length, severity: 'error'|'warning'|'info', message, fix?, fixTitle?, fixFor? }]. owner: marks
  * of one owner replace only that owner's (a run's errors, the header marks while typing). A fix is offered as a quick fix
  * (registerQuickFixes).
  */
@@ -516,15 +518,16 @@ export function setOffsetMarkers(elementId, markers, owner) {
     return {
       startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column,
       severity: m.severity === 'error' ? severity.Error : m.severity === 'info' ? severity.Info : severity.Warning, message: m.message,
-      fix: m.fix, fixTitle: m.fixTitle,
+      fix: m.fix, fixTitle: m.fixTitle, fixFor: m.fixFor,
     };
   });
   const byOwner = fixes.get(elementId) ?? new Map();
   byOwner.set(owner ?? 'ferretsharp', shown.filter(m => m.fix != null).map(m => ({
     range: new window.monaco.Range(m.startLineNumber, m.startColumn, m.endLineNumber, m.endColumn), message: m.message, fix: m.fix, fixTitle: m.fixTitle,
+    fixFor: m.fixFor,
   })));
   fixes.set(elementId, byOwner);
-  window.monaco.editor.setModelMarkers(model, owner ?? 'ferretsharp', shown.map(({ fix, fixTitle, ...marker }) => marker));
+  window.monaco.editor.setModelMarkers(model, owner ?? 'ferretsharp', shown.map(({ fix, fixTitle, fixFor, ...marker }) => marker));
 }
 
 /** Puts the cursor at a text offset, shows it and focuses the editor. */

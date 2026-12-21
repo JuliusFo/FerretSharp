@@ -628,8 +628,9 @@
         Active.Schema is { } schema ? new SqlSchemaContext(schema, Presentations.For, Presentations.EntityNameOf, Presentations.Mapping) : null;
 
     /// <summary>
-    /// The enum members after literals in the visible range (WP-108), with a C# model and the setting on. The structures they
-    /// read may let the name markers judge more columns: those are worked out again.
+    /// The enum members after literals in the visible range (WP-108), with a C# model and the setting on. A structure read
+    /// since the markers were worked out (by these hints, a hover, the completion) may let them judge more columns: they are
+    /// worked out again then, not after every request (review WP-108, 2).
     /// </summary>
     private async Task<IReadOnlyList<MonacoEditor.InlayHint>> InlayHintsAsync(string text, int start, int end)
     {
@@ -639,29 +640,52 @@
         }
 
         var hints = await SqlEnumHints.HintsAsync(text, start, end, context, CancellationToken.None);
-        Fire(RefreshNameMarkersAsync);
+        if (context.Schema.DetailsRead != _nameMarkersRead)
+        {
+            Fire(RefreshNameMarkersAsync);
+        }
+
         return [.. hints.Select(h => new MonacoEditor.InlayHint(h.Offset, h.Label))];
     }
 
-    /// <summary>The name markers last shown: the same again costs no call into the editor.</summary>
-    private IReadOnlyList<SqlNameMarker> _nameMarkers = [];
+    /// <summary>
+    /// The name markers last shown and the text they were shown for: the same again costs no call into the editor. Not the
+    /// markers alone – the same offsets in another text can stand on other lines (review WP-108, 5).
+    /// </summary>
+    private (string Text, IReadOnlyList<SqlNameMarker> Markers) _nameMarkers = ("", []);
+
+    /// <summary>Counts <see cref="UpdateNameMarkersAsync"/> calls; only the newest may show its marks.</summary>
+    private int _nameMarkersVersion;
+
+    /// <summary><see cref="SchemaCache.DetailsRead"/> when the markers were last worked out.</summary>
+    private int _nameMarkersRead;
 
     /// <summary>
     /// Marks tables and qualified columns the schema cache does not know (WP-108), without a round trip – nothing is read for
-    /// them. Their own owner: the header marks and a run's errors stay.
+    /// them. Worked out on the thread pool – a long script with many names took a noticeable time (review WP-108, 2) – and
+    /// shown only if no newer call came meanwhile. Their own owner: the header marks and a run's errors stay.
     /// </summary>
     /// <param name="text">The editor's text, as Monaco has it: the offsets are its.</param>
     private async Task UpdateNameMarkersAsync(string text)
     {
-        IReadOnlyList<SqlNameMarker> markers = Settings.Current.SqlNameMarkers && SchemaContext is { } context ? SqlNameMarkers.Markers(text, context) : [];
-        if (_editor is null || markers.SequenceEqual(_nameMarkers))
+        var version = ++_nameMarkersVersion;
+        IReadOnlyList<SqlNameMarker> markers = [];
+        if (Settings.Current.SqlNameMarkers && SchemaContext is { } context)
+        {
+            _nameMarkersRead = context.Schema.DetailsRead;
+            markers = await Task.Run(() => SqlNameMarkers.Markers(text, context));
+        }
+
+        if (version != _nameMarkersVersion || _editor is null || (markers.Count == 0 && _nameMarkers.Markers.Count == 0)
+            || (text == _nameMarkers.Text && markers.SequenceEqual(_nameMarkers.Markers)))
         {
             return;
         }
 
-        _nameMarkers = markers;
+        _nameMarkers = (text, markers);
         await _editor.SetOffsetMarkersAsync(
-            markers.Select(m => new MonacoEditor.EditorMarker(m.Start, m.Length, "warning", m.Message, m.Fix, m.FixTitle)), MonacoEditor.NameMarkers);
+            markers.Select(m => new MonacoEditor.EditorMarker(m.Start, m.Length, "warning", m.Message, m.Fix, m.FixTitle, text.Substring(m.Start, m.Length))),
+            MonacoEditor.NameMarkers);
     }
 
     /// <summary>The name markers for the editor's text as it is now (editor created, schema loaded, structures read, setting changed).</summary>

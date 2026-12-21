@@ -302,7 +302,7 @@
     /// </param>
     public Task SetOffsetMarkersAsync(IEnumerable<EditorMarker> markers, string owner = RunMarkers) =>
         CallAsync("setOffsetMarkers", _id,
-            markers.Select(m => new { start = m.Start, length = m.Length, severity = m.Severity, message = m.Message, fix = m.Fix, fixTitle = m.FixTitle }), owner);
+            markers.Select(m => new { start = m.Start, length = m.Length, severity = m.Severity, message = m.Message, fix = m.Fix, fixTitle = m.FixTitle, fixFor = m.FixFor }), owner);
 
     /// <summary>The owner of the marks of a run (errors, warnings of the script plan).</summary>
     public const string RunMarkers = "ferretsharp";
@@ -323,7 +323,11 @@
     /// <param name="Severity"><c>error</c>, <c>warning</c> or <c>info</c>.</param>
     /// <param name="Fix">The text that replaces the marked range as a quick fix (<see cref="QuickFixes"/>); null without one.</param>
     /// <param name="FixTitle">The quick fix as Monaco's light bulb menu lists it.</param>
-    public sealed record EditorMarker(int Start, int Length, string Severity, string Message, string? Fix = null, string? FixTitle = null);
+    /// <param name="FixFor">
+    /// The text the fix replaces: offered only while the range still holds it – Monaco does not move a mark with an edit, so
+    /// it could replace other characters until the marks are worked out again (review WP-108, 5).
+    /// </param>
+    public sealed record EditorMarker(int Start, int Length, string Severity, string Message, string? Fix = null, string? FixTitle = null, string? FixFor = null);
 
     public Task SetTextAsync(string text) => CallAsync("setText", _id, text);
 
