@@ -141,7 +141,7 @@
     <value>SQL editor: mark unknown names</value>
   </data>
   <data name="Settings_SqlNameMarkersHint" xml:space="preserve">
-    <value>The SQL editor marks tables of the own schema and columns behind an alias that the schema cache does not know, before the statement runs – a warning, the cache may be old. Columns only once their table's structure was read; nothing is read for a mark.</value>
+    <value>The SQL editor marks tables of the own schema and columns behind an alias that the schema cache does not know, before the statement runs – a warning, the cache may be old. Columns only once their table’s structure was read; nothing is read for a mark.</value>
   </data>
   <data name="Settings_FilterSqlListed" xml:space="preserve">
     <value>Each column</value>
