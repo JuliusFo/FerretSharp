@@ -38,20 +38,131 @@ public sealed record SqlFormatEdit(int Start, int Length, string Text);
 
 /// <param name="Edits">In text order, not overlapping; empty when nothing changed.</param>
 /// <param name="Formatted">Statements handed to the formatter and taken back (also those it left as they were).</param>
-/// <param name="LeftAsIs">
-/// Statements left as they are: PL/SQL and other kinds that are not formatted (<see cref="SqlFormat.IsFormatted"/>), those the
-/// formatter could not read, and those whose tokens it would have changed.
+/// <param name="OtherKinds">
+/// Statements of kinds that are not formatted (<see cref="SqlFormat.IsFormatted"/>): PL/SQL, <c>CALL</c>, triggers …; not
+/// counted are those with nothing to lay out (<c>COMMIT</c>, <c>ALTER SESSION</c>).
 /// </param>
-public sealed record SqlFormatResult(IReadOnlyList<SqlFormatEdit> Edits, int Formatted, int LeftAsIs)
+/// <param name="Unreadable">
+/// Statements left as they are because the formatter could not read them, would have changed their tokens, or would have
+/// moved where the script is cut into statements.
+/// </param>
+/// <param name="TooLarge">Statements longer than <see cref="SqlFormat.MaxStatementLength"/>: not handed to the formatter.</param>
+public sealed record SqlFormatResult(IReadOnlyList<SqlFormatEdit> Edits, int Formatted, int OtherKinds = 0, int Unreadable = 0, int TooLarge = 0)
 {
-    public static readonly SqlFormatResult Nothing = new([], 0, 0);
+    public static readonly SqlFormatResult Nothing = new([], 0);
+
+    /// <summary>Statements left as they are, for whatever reason.</summary>
+    public int LeftAsIs => OtherKinds + Unreadable + TooLarge;
 
     /// <summary>The text with the edits applied.</summary>
-    public string Apply(string text)
+    public string Apply(string text) => SqlFormat.Apply(text, Edits);
+}
+
+/// <summary>
+/// Formatting a script (WP-111, ADR 0070): the script is cut into its statements here (<see cref="SqlSplitter"/>), each
+/// statement's code goes to an <see cref="ISqlFormatter"/> on its own, and what comes back replaces it only if its tokens
+/// are the same apart from blanks and the case of words (<see cref="SameTokens"/>) and the script still cuts into the same
+/// statements. Comments keep their text as written, also the lines of a block comment. Everything between the statements
+/// stays as it is: the header lines of a script (WP-77/89), comments above a statement, <c>;</c>, <c>/</c> lines and blank
+/// lines.
+/// </summary>
+public static class SqlFormat
+{
+    /// <summary>
+    /// Longer statements are not formatted: sql-formatter runs on the WebView's UI thread and needs about a second for a
+    /// megabyte (an IN list of an ORM) – the window would stand still (review WP-111; limit: proposal, not confirmed).
+    /// </summary>
+    public const int MaxStatementLength = 200_000;
+
+    /// <summary>
+    /// The edits that format <paramref name="text"/>. With a selection (<c>[selectionStart, selectionEnd)</c> not empty)
+    /// only the statements whose code it touches, each as a whole – a selection inside a string literal formats the
+    /// statement around it, never the literal's text (review WP-111); without one, every statement.
+    /// </summary>
+    public static async Task<SqlFormatResult> FormatAsync(string text, int selectionStart, int selectionEnd, ISqlFormatter formatter,
+        SqlFormatOptions options, CancellationToken cancellationToken)
+    {
+        selectionStart = Math.Clamp(selectionStart, 0, text.Length);
+        selectionEnd = Math.Clamp(selectionEnd, selectionStart, text.Length);
+        var selected = selectionEnd > selectionStart;
+        var pieces = new List<SqlStatement>();
+        var (otherKinds, tooLarge) = (0, 0);
+        foreach (var statement in SqlSplitter.Split(text))
+        {
+            var code = CodeOf(statement);
+            if (selected && (code is null || code.End <= selectionStart || code.Start >= selectionEnd))
+            {
+                continue;
+            }
+
+            if (code is not null && IsFormatted(code.Text))
+            {
+                if (code.Length > MaxStatementLength)
+                {
+                    tooLarge++;
+                }
+                else
+                {
+                    pieces.Add(code);
+                }
+            }
+            else if (SqlClassifier.KindOf(statement.Text) is not (SqlStatementKind.Empty or SqlStatementKind.TransactionControl
+                or SqlStatementKind.SessionControl))
+            {
+                otherKinds++;
+            }
+        }
+
+        if (pieces.Count == 0)
+        {
+            return new SqlFormatResult([], 0, otherKinds, 0, tooLarge);
+        }
+
+        var formatted = await formatter.FormatAsync([.. pieces.Select(p => p.Text)], options, cancellationToken);
+        var newLine = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var edits = new List<SqlFormatEdit>();
+        var (taken, unreadable) = (0, 0);
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            var piece = pieces[i];
+            if (i >= formatted.Count || formatted[i] is not { } result || !SameTokens(piece.Text, result))
+            {
+                unreadable++;
+                continue;
+            }
+
+            taken++;
+            var laidOut = Indented(WithCommentsOf(piece.Text, result.Trim()), LeadOf(text, piece.Start), newLine);
+            if (!string.Equals(laidOut, piece.Text, StringComparison.Ordinal))
+            {
+                edits.Add(new SqlFormatEdit(piece.Start, piece.Length, laidOut));
+            }
+        }
+
+        // The splitter reads line starts too (BEGIN at the start of a line opens a block): an edit that moves where the script
+        // is cut – a column "begin" put at the start of a line – is taken back (review WP-111). Each one alone only if all
+        // together fail.
+        if (!CutsTheSame(text, edits))
+        {
+            var kept = edits.Where(edit => CutsTheSame(text, [edit])).ToList();
+            if (!CutsTheSame(text, kept))
+            {
+                kept = [];
+            }
+
+            var dropped = edits.Count - kept.Count;
+            (taken, unreadable, edits) = (taken - dropped, unreadable + dropped, kept);
+        }
+
+        return new SqlFormatResult(edits, taken, otherKinds, unreadable, tooLarge);
+    }
+
+    /// <summary>The text with the edits (in text order, not overlapping) applied.</summary>
+    public static string Apply(string text, IReadOnlyList<SqlFormatEdit> edits)
     {
         var builder = new System.Text.StringBuilder(text.Length + 64);
         var at = 0;
-        foreach (var edit in Edits)
+        foreach (var edit in edits)
         {
             builder.Append(text, at, edit.Start - at).Append(edit.Text);
             at = edit.Start + edit.Length;
@@ -59,74 +170,48 @@ public sealed record SqlFormatResult(IReadOnlyList<SqlFormatEdit> Edits, int For
 
         return builder.Append(text, at, text.Length - at).ToString();
     }
-}
 
-/// <summary>
-/// Formatting a script (WP-111, ADR 0070): the script is cut into its statements here (<see cref="SqlSplitter"/>), each
-/// statement's code goes to an <see cref="ISqlFormatter"/> on its own, and what comes back replaces it only if its tokens
-/// are the same apart from blanks and the case of words (<see cref="SameTokens"/>). Everything between the statements stays
-/// as it is: the header lines of a script (WP-77/89), comments above a statement, <c>;</c>, <c>/</c> lines and blank lines.
-/// </summary>
-public static class SqlFormat
-{
-    /// <summary>
-    /// The edits that format <paramref name="text"/> – only the selection <c>[selectionStart, selectionEnd)</c> if it holds
-    /// more than blanks, taken as a script of its own; offsets are those of <paramref name="text"/>.
-    /// </summary>
-    public static async Task<SqlFormatResult> FormatAsync(string text, int selectionStart, int selectionEnd, ISqlFormatter formatter,
-        SqlFormatOptions options, CancellationToken cancellationToken)
+    /// <summary>The text with the edits cuts into as many statements as before, each with the same tokens.</summary>
+    private static bool CutsTheSame(string text, IReadOnlyList<SqlFormatEdit> edits)
     {
-        selectionStart = Math.Clamp(selectionStart, 0, text.Length);
-        selectionEnd = Math.Clamp(selectionEnd, selectionStart, text.Length);
-        var offset = 0;
-        if (selectionEnd > selectionStart && !text.AsSpan(selectionStart, selectionEnd - selectionStart).IsWhiteSpace())
+        if (edits.Count == 0)
         {
-            offset = selectionStart;
-            text = text[selectionStart..selectionEnd];
+            return true;
         }
 
-        var statements = SqlSplitter.Split(text);
-        var pieces = new List<SqlStatement>();
-        var leftAsIs = 0;
-        foreach (var statement in statements)
+        var before = SqlSplitter.Split(text);
+        var after = SqlSplitter.Split(Apply(text, edits));
+        return before.Count == after.Count && before.Zip(after).All(pair => SameTokens(pair.First.Text, pair.Second.Text));
+    }
+
+    /// <summary>
+    /// The formatted text with each comment as it was written (the formatter indents the lines of a block comment anew);
+    /// <paramref name="formatted"/> has the same tokens as <paramref name="original"/> (<see cref="SameTokens"/>). A line
+    /// comment without its <c>\r</c>: the line break after it is laid out like the others.
+    /// </summary>
+    private static string WithCommentsOf(string original, string formatted)
+    {
+        var comments = new Queue<string>(SqlTokenizer.Tokenize(original).Where(t => t.Kind == SqlTokenKind.Comment)
+            .Select(t => t.Value.StartsWith("--", StringComparison.Ordinal) ? t.Value.TrimEnd('\r') : t.Value));
+        if (comments.Count == 0)
         {
-            if (CodeOf(statement) is { } code && IsFormatted(code.Text))
-            {
-                pieces.Add(code);
-            }
-            else if (SqlClassifier.KindOf(statement.Text) != SqlStatementKind.Empty)
-            {
-                leftAsIs++;
-            }
+            return formatted;
         }
 
-        if (pieces.Count == 0)
+        var builder = new System.Text.StringBuilder(formatted.Length + 16);
+        foreach (var token in SqlTokenizer.Tokenize(formatted))
         {
-            return new SqlFormatResult([], 0, leftAsIs);
-        }
-
-        var formatted = await formatter.FormatAsync([.. pieces.Select(p => p.Text)], options, cancellationToken);
-        var newLine = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var edits = new List<SqlFormatEdit>();
-        var taken = 0;
-        for (var i = 0; i < pieces.Count; i++)
-        {
-            var piece = pieces[i];
-            if (i >= formatted.Count || formatted[i] is not { } result || !SameTokens(piece.Text, result))
+            if (token.Kind == SqlTokenKind.Comment)
             {
-                leftAsIs++;
-                continue;
+                builder.Append(comments.Dequeue());
             }
-
-            taken++;
-            var laidOut = Indented(result.Trim(), LeadOf(text, piece.Start), newLine);
-            if (!string.Equals(laidOut, piece.Text, StringComparison.Ordinal))
+            else
             {
-                edits.Add(new SqlFormatEdit(piece.Start + offset, piece.Length, laidOut));
+                builder.Append(formatted, token.Start, token.Length); // Value drops the quotes of names and the colon of binds
             }
         }
 
-        return new SqlFormatResult(edits, taken, leftAsIs);
+        return builder.ToString();
     }
 
     /// <summary>

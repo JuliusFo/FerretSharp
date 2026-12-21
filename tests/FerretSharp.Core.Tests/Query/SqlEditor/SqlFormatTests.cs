@@ -47,12 +47,14 @@ public sealed class SqlFormatTests
         Assert.Equal(1, result.LeftAsIs);
     }
 
+    /// <summary>COMMIT and ALTER SESSION have nothing to lay out: they stay too, but are not reported (review WP-111).</summary>
     [Theory]
-    [InlineData("call pkg.proc(1)")]
-    [InlineData("declare v number; begin null; end;")]
-    [InlineData("create or replace procedure p is begin null; end;")]
-    [InlineData("commit")]
-    public async Task Plsql_and_other_kinds_are_left_as_they_are(string statement)
+    [InlineData("call pkg.proc(1)", 1)]
+    [InlineData("declare v number; begin null; end;", 1)]
+    [InlineData("create or replace procedure p is begin null; end;", 1)]
+    [InlineData("commit", 0)]
+    [InlineData("alter session set nls_date_format = 'YYYY'", 0)]
+    public async Task Plsql_and_other_kinds_are_left_as_they_are(string statement, int reported)
     {
         var formatter = new LineFormatter();
 
@@ -60,7 +62,48 @@ public sealed class SqlFormatTests
 
         Assert.Equal(statement, text);
         Assert.Empty(formatter.Asked);
-        Assert.Equal(1, result.LeftAsIs);
+        Assert.Equal((reported, reported), (result.OtherKinds, result.LeftAsIs));
+    }
+
+    [Fact]
+    public async Task A_statement_longer_than_the_limit_is_not_handed_to_the_formatter()
+    {
+        var statement = "select '" + new string('x', SqlFormat.MaxStatementLength) + "' from dual";
+        var formatter = new LineFormatter();
+
+        var (text, result) = await FormatAsync(statement + ";\nselect b from u", formatter);
+
+        Assert.Equal(statement + ";\nSELECT\n  b\nFROM\n  u", text);
+        Assert.Equal(["select b from u"], formatter.Asked);
+        Assert.Equal((1, 1), (result.Formatted, result.TooLarge));
+    }
+
+    /// <summary>
+    /// sql-formatter puts a column named BEGIN at the start of a line; the splitter then sees a block there and the statement
+    /// runs into the next one – Ctrl+Enter would refuse a script that ran before (review WP-111). Such an edit is taken back,
+    /// the others stay.
+    /// </summary>
+    [Fact]
+    public async Task An_edit_that_moves_where_the_script_is_cut_is_taken_back()
+    {
+        const string script = "select x, begin b from t;\ndelete from u where 1 = 1;\n";
+        var formatter = new LineFormatter(s => s.StartsWith("select", StringComparison.Ordinal) ? "SELECT\n  x,\nBEGIN b\nFROM\n  t" : "DELETE FROM u\nWHERE\n  1 = 1");
+
+        var (text, result) = await FormatAsync(script, formatter);
+
+        Assert.Equal("select x, begin b from t;\nDELETE FROM u\nWHERE\n  1 = 1;\n", text);
+        Assert.Equal(2, SqlSplitter.Split(text).Count);
+        Assert.Equal((1, 1), (result.Formatted, result.Unreadable));
+    }
+
+    /// <summary>The formatter indents the lines of a block comment anew; they come back as written (review WP-111).</summary>
+    [Fact]
+    public async Task Comments_keep_their_text_as_written_also_the_lines_of_a_block_comment()
+    {
+        var (text, _) = await FormatAsync("select a /* x\r\n  |  y */ -- z\r\nfrom t",
+            new LineFormatter(_ => "SELECT\n    a\n    /* x\n    |  y */ -- z\nFROM\n    t"));
+
+        Assert.Equal("SELECT\r\n    a\r\n    /* x\r\n  |  y */ -- z\r\nFROM\r\n    t", text);
     }
 
     [Theory]
@@ -107,6 +150,38 @@ public sealed class SqlFormatTests
 
         Assert.Equal("select a from t;\nSELECT\n  b\nFROM\n  u;\nselect c from v;", text);
         Assert.Equal(start, Assert.Single(result.Edits).Start);
+    }
+
+    private const string LiteralScript = "insert into j (t) values ('first\nselect   a,b   from   x\nlast');\n\n    SELECT a,b from x;";
+
+    /// <summary>
+    /// A selection formats the statements it touches, each as a whole: one inside a string literal (Monaco's "Format
+    /// Selection" without a selection takes the cursor's line) hands the whole INSERT to the formatter, never the literal's
+    /// text as a script of its own; one between statements formats nothing (review WP-111).
+    /// </summary>
+    [Theory]
+    [InlineData("select   a,b   from   x", "insert into j (t) values ('first\nselect   a,b   from   x\nlast')")]
+    [InlineData("\n\n", null)]
+    public async Task A_selection_inside_a_literal_or_between_statements_formats_no_part_of_a_statement(string selection, string? asked)
+    {
+        var start = LiteralScript.IndexOf(selection, StringComparison.Ordinal);
+        var formatter = new LineFormatter(s => s);
+
+        var (text, _) = await FormatAsync(LiteralScript, formatter, start, start + selection.Length);
+
+        Assert.Equal(asked is null ? [] : [asked], formatter.Asked);
+        Assert.Equal(LiteralScript, text);
+    }
+
+    /// <summary>A selection from the first word of an indented statement keeps the indent of its line (review WP-111).</summary>
+    [Fact]
+    public async Task A_selection_from_the_first_word_of_an_indented_statement_keeps_its_indent()
+    {
+        var start = LiteralScript.IndexOf("SELECT", StringComparison.Ordinal);
+
+        var (text, _) = await FormatAsync(LiteralScript, new LineFormatter(), start, start + "SELECT a".Length);
+
+        Assert.EndsWith(";\n\n    SELECT\n      a,b\n    FROM\n      x;", text, StringComparison.Ordinal);
     }
 
     [Fact]

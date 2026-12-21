@@ -67,4 +67,35 @@ public sealed class SqlFormatCorpusTests
 
         Assert.True(failures.Count == 0, string.Join("\n\n", failures));
     }
+
+    /// <summary>sql-formatter through <c>sqlFormat.js</c> in Node, as the app's <see cref="SqlFormatting"/> runs it in the WebView.</summary>
+    private sealed class NodeFormatter : ISqlFormatter
+    {
+        public async Task<IReadOnlyList<string?>> FormatAsync(IReadOnlyList<string> statements, SqlFormatOptions options, CancellationToken cancellationToken)
+        {
+            var input = JsonSerializer.Serialize(new { statements, options = new { keywordCase = options.KeywordCase.ToString(), indent = options.Blanks } });
+            var (code, output) = await JsTests.RunNodeAsync([Path.Combine("tests", "js", "sqlFormatCorpus.mjs")], input);
+            Assert.True(code == 0, output);
+            return JsonSerializer.Deserialize<string?[]>(output)!;
+        }
+    }
+
+    /// <summary>
+    /// The whole way with the real library (review WP-111): a column named BEGIN, which sql-formatter puts at the start of a
+    /// line where the splitter would see a block, stays as written; a block comment keeps its lines; the script cuts into the
+    /// same statements as before.
+    /// </summary>
+    [Fact]
+    public async Task A_script_formatted_with_the_library_cuts_into_the_same_statements_and_keeps_its_comments()
+    {
+        const string script = "select x, begin b from t;\n/*\n  |  keep\n  +--- this\n*/\ndelete from u where a = 1 /* x\n     y */ and b = 2;\n";
+
+        var result = await SqlFormat.FormatAsync(script, 0, 0, new NodeFormatter(), SqlFormatOptions.Default, TestContext.Current.CancellationToken);
+        var text = result.Apply(script);
+
+        Assert.StartsWith("select x, begin b from t;\n/*\n  |  keep\n  +--- this\n*/\nDELETE FROM u\n", text, StringComparison.Ordinal);
+        Assert.Contains("/* x\n     y */", text, StringComparison.Ordinal);
+        Assert.Equal(SqlSplitter.Split(script).Count, SqlSplitter.Split(text).Count);
+        Assert.Equal((1, 1), (result.Formatted, result.Unreadable));
+    }
 }
