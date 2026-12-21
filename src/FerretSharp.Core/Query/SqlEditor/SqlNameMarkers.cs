@@ -50,6 +50,7 @@ public static class SqlNameMarkers
         }
 
         var markers = new List<SqlNameMarker>();
+        var fixes = new Fixes(context);
         foreach (var statement in SqlScript.Split(text))
         {
             var names = SqlNames.Of(statement.Text);
@@ -60,7 +61,7 @@ public static class SqlNameMarkers
 
             foreach (var use in names.Tables)
             {
-                if (UnknownTable(names, use, context) is { } marker)
+                if (UnknownTable(names, use, context, fixes) is { } marker)
                 {
                     markers.Add(marker with { Start = statement.Start + marker.Start });
                 }
@@ -68,7 +69,7 @@ public static class SqlNameMarkers
 
             for (var i = 0; i < names.Tokens.Count; i++)
             {
-                if (UnknownColumn(names, i, context) is { } marker)
+                if (UnknownColumn(names, i, context, fixes) is { } marker)
                 {
                     markers.Add(marker with { Start = statement.Start + marker.Start });
                 }
@@ -78,7 +79,7 @@ public static class SqlNameMarkers
         return markers;
     }
 
-    private static SqlNameMarker? UnknownTable(SqlNames names, SqlTableUse use, SqlSchemaContext context)
+    private static SqlNameMarker? UnknownTable(SqlNames names, SqlTableUse use, SqlSchemaContext context, Fixes fixes)
     {
         var schema = context.Schema;
         var reference = use.Reference;
@@ -91,12 +92,12 @@ public static class SqlNameMarkers
         }
 
         var written = names.Tokens[i];
-        var fix = TableFix(reference, schema, context.Mapping) is { } name ? Written(name, written) : null;
+        var fix = fixes.Table(reference) is { } name ? Written(name, written) : null;
         var message = TextFormat.Format(QueryText.Marker_UnknownTable, reference.Name);
         return Marker(written, fix, message);
     }
 
-    private static SqlNameMarker? UnknownColumn(SqlNames names, int i, SqlSchemaContext context)
+    private static SqlNameMarker? UnknownColumn(SqlNames names, int i, SqlSchemaContext context, Fixes fixes)
     {
         if (names.Tokens[i].Kind is not (SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier) || names.NameAt(i) is not { } name
             || names.QualifierOf(i) is not { } qualifier || names.IsSymbol(i + 1, "(") || names.IsSymbol(i + 1, ".")
@@ -108,7 +109,7 @@ public static class SqlNameMarkers
         }
 
         var written = names.Tokens[i];
-        var fix = ColumnFix(name, written, details, context.Present(details)) is { } column ? Written(column, written) : null;
+        var fix = fixes.Column(name, written, details) is { } column ? Written(column, written) : null;
         var message = TextFormat.Format(QueryText.Marker_UnknownColumn, table.DisplayName, name);
         return Marker(written, fix, message);
     }
@@ -126,13 +127,8 @@ public static class SqlNameMarkers
     /// The table a name may mean: the table of an entity (short name or DbSet, <c>Kunde</c>, <c>Kunden</c>) the name stands
     /// for, else the closest name of the own schema and its synonyms.
     /// </summary>
-    private static string? TableFix(SqlTableReference reference, SchemaCache schema, ClrModelMapping? mapping)
+    private static string? TableFix(SqlTableReference reference, List<TableSummary> candidates, ClrModelMapping? mapping)
     {
-        // A name of the own schema, as it can be written in place of the one there: a synonym or own table without owner,
-        // with an owner only the own tables.
-        var candidates = schema.Tables
-            .Where(t => reference.Owner is null ? t.Synonym is not null || t.Owner == schema.Owner : t.Owner == schema.Owner && t.Synonym is null)
-            .ToList();
         if (mapping is not null)
         {
             foreach (var entity in mapping.Entities)
@@ -161,6 +157,58 @@ public static class SqlNameMarkers
         }
 
         return Closest(name, details.Columns.Select(c => c.Name));
+    }
+
+    /// <summary>
+    /// The fixes of one run, each name worked out once (review WP-108, 2): a script that creates a table and fills it names
+    /// the same unknown table hundreds of times, and every search goes through all names of the schema.
+    /// </summary>
+    private sealed class Fixes(SqlSchemaContext context)
+    {
+        private readonly Dictionary<(string? Owner, string Name), string?> _tables = [];
+        private readonly Dictionary<(TableRef Table, string Name, string Written), string?> _columns = [];
+        private readonly Dictionary<TableRef, TablePresentation> _presentations = [];
+        private List<TableSummary>? _unqualified;
+        private List<TableSummary>? _qualified;
+
+        public string? Table(SqlTableReference reference)
+        {
+            var key = (reference.Owner, reference.Name);
+            if (!_tables.TryGetValue(key, out var fix))
+            {
+                _tables[key] = fix = TableFix(reference, Candidates(reference.Owner is null), context.Mapping);
+            }
+
+            return fix;
+        }
+
+        public string? Column(string name, SqlToken written, TableDetails details)
+        {
+            var key = (details.Table.Ref, name, written.Value);
+            if (!_columns.TryGetValue(key, out var fix))
+            {
+                if (!_presentations.TryGetValue(details.Table.Ref, out var presentation))
+                {
+                    _presentations[details.Table.Ref] = presentation = context.Present(details);
+                }
+
+                _columns[key] = fix = ColumnFix(name, written, details, presentation);
+            }
+
+            return fix;
+        }
+
+        /// <summary>
+        /// The names of the own schema, as they can be written in place of the one there: a synonym or own table without
+        /// owner, with an owner only the own tables.
+        /// </summary>
+        private List<TableSummary> Candidates(bool unqualified)
+        {
+            var schema = context.Schema;
+            return unqualified
+                ? _unqualified ??= [.. schema.Tables.Where(t => t.Synonym is not null || t.Owner == schema.Owner)]
+                : _qualified ??= [.. schema.Tables.Where(t => t.Owner == schema.Owner && t.Synonym is null)];
+        }
     }
 
     /// <summary>

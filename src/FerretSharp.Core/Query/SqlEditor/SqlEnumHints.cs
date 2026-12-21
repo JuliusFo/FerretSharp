@@ -1,5 +1,4 @@
 using FerretSharp.Core.ClrModel;
-using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Query;
@@ -23,6 +22,12 @@ public static class SqlEnumHints
     {
         ArgumentNullException.ThrowIfNull(text);
         var hints = new List<SqlInlayHint>();
+        if (text.Length > SqlNameMarkers.MaxLength)
+        {
+            return hints; // Monaco asks after every pause and scroll; the markers stop there too (review WP-108, 2)
+        }
+
+        using var reads = new SqlDetailReads(context, automatic: true, cancellationToken);
         var presentations = new Dictionary<TableRef, TablePresentation?>();
         foreach (var statement in SqlScript.Split(text).Where(s => s.End >= start && s.Start <= end))
         {
@@ -42,7 +47,7 @@ public static class SqlEnumHints
                     continue;
                 }
 
-                if (await ColumnAsync(names, c, context, presentations, cancellationToken) is { } column
+                if (await ColumnAsync(names, c, context, reads, presentations) is { } column
                     && column.Presentation.ValuesOf(column.Index)?.FindOption(value) is { } option)
                 {
                     hints.Add(new SqlInlayHint(at, option.Name));
@@ -58,7 +63,7 @@ public static class SqlEnumHints
     /// that has it. Null if neither tells, or the structure cannot be read in time.
     /// </summary>
     private static async Task<(TablePresentation Presentation, int Index)?> ColumnAsync(
-        SqlNames names, int i, SqlSchemaContext context, Dictionary<TableRef, TablePresentation?> presentations, CancellationToken cancellationToken)
+        SqlNames names, int i, SqlSchemaContext context, SqlDetailReads reads, Dictionary<TableRef, TablePresentation?> presentations)
     {
         var name = names.NameAt(i)!;
         var tables = names.QualifierOf(i) is { } qualifier
@@ -67,7 +72,7 @@ public static class SqlEnumHints
         (TablePresentation, int)? found = null;
         foreach (var table in tables)
         {
-            if (await PresentationAsync(table, context, presentations, cancellationToken) is { } presentation
+            if (await PresentationAsync(table, context, reads, presentations) is { } presentation
                 && presentation.Details.IndexOf(name) is var index and >= 0)
             {
                 if (found is not null)
@@ -83,26 +88,14 @@ public static class SqlEnumHints
     }
 
     private static async Task<TablePresentation?> PresentationAsync(
-        TableSummary table, SqlSchemaContext context, Dictionary<TableRef, TablePresentation?> presentations, CancellationToken cancellationToken)
+        TableSummary table, SqlSchemaContext context, SqlDetailReads reads, Dictionary<TableRef, TablePresentation?> presentations)
     {
-        if (presentations.TryGetValue(table.Ref, out var known))
-        {
-            return known;
-        }
-
-        TablePresentation? presentation = null;
-        try
-        {
-            var details = context.Schema.TryGetLoadedDetails(table.Ref)
-                          ?? await context.Schema.GetDetailsAsync(table, cancellationToken).WaitAsync(SqlSchemaHover.ReadLimit, cancellationToken);
-            presentation = context.Present(details);
-        }
-        catch (Exception ex) when (ex is TimeoutException or DatabaseException)
+        if (!presentations.TryGetValue(table.Ref, out var presentation))
         {
             // Not in time or not readable: no hints for this table now; a later request finds it in the cache.
+            presentations[table.Ref] = presentation = await reads.GetAsync(table) is { } details ? context.Present(details) : null;
         }
 
-        presentations[table.Ref] = presentation;
         return presentation;
     }
 }

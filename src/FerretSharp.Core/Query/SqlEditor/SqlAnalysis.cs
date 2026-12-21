@@ -323,9 +323,14 @@ public static class SqlAnalysis
 
     /// <summary>
     /// The tables a statement names with the tokens they are written with (WP-108: hover, markers): <paramref name="tokens"/>
-    /// are the significant ones (<see cref="SqlTokenizer.Significant"/>).
+    /// are the significant ones (<see cref="SqlTokenizer.Significant"/>). With the aliases of its inline views, from the same
+    /// pass (review WP-108, 2: the markers run after every pause in typing).
     /// </summary>
-    internal static List<SqlTableUse> TableUsesOf(List<SqlToken> tokens) => TablesOf(tokens).Uses;
+    internal static (List<SqlTableUse> Uses, List<string> InlineViews) TableUsesOf(List<SqlToken> tokens)
+    {
+        var (_, inlineViews, uses) = TablesOf(tokens);
+        return (uses, inlineViews);
+    }
 
     /// <summary>
     /// The names of the statement's common table expressions in dictionary form (<c>WITH offen AS (…), alt (a, b) AS (…)</c>):

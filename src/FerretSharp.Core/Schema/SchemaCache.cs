@@ -16,6 +16,8 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private readonly Dictionary<FkSource, IReadOnlyList<ForeignKeyInfo>> _otherSources = [];
     private IReadOnlyList<ForeignKeyInfo> _declared = [];
     private ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>> _details = new();
+    private ConcurrentDictionary<TableRef, bool> _failedDetails = new();
+    private int _detailsRead;
     private ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>> _columns = new(StringComparer.Ordinal);
     private int _columnsVersion;
     private Dictionary<TableRef, TableSummary> _byRef = [];
@@ -177,6 +179,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
 
         _details = new ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>>();
+        _failedDetails = new ConcurrentDictionary<TableRef, bool>();
         ForgetColumns();
         RefreshAuditTemplate();
         LoadedAt = state.ReadAt;
@@ -237,8 +240,8 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public async Task<TableDetails> GetDetailsAsync(TableSummary table, CancellationToken cancellationToken)
     {
-        var details = _details;
-        var entry = details.GetOrAdd(table.Ref, _ => new Lazy<Task<TableDetails>>(() => ReadDetailsAsync(table)));
+        var (details, failed) = (_details, _failedDetails);
+        var entry = details.GetOrAdd(table.Ref, _ => new Lazy<Task<TableDetails>>(() => Observed(ReadDetailsAsync(table, details, failed))));
         var load = entry.Value;
         try
         {
@@ -258,8 +261,47 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     public TableDetails? TryGetLoadedDetails(TableRef table) =>
         _details.TryGetValue(table, out var entry) && entry.IsValueCreated && entry.Value.IsCompletedSuccessfully ? entry.Value.Result : null;
 
-    /// <summary>Async, so even a reader that throws at once ends up in the task (the Lazy must not cache an exception).</summary>
-    private async Task<TableDetails> ReadDetailsAsync(TableSummary table) => await reader.GetDetailsAsync(table, CancellationToken.None);
+    /// <summary>
+    /// Whether the last read of the table's structure failed (not readable, connection gone). What the editor asks by itself
+    /// (the enum hints, WP-108) does not read it again until a read succeeds or the schema is reloaded (review WP-108, 4).
+    /// </summary>
+    public bool DetailsFailed(TableRef table) => _failedDetails.ContainsKey(table);
+
+    /// <summary>Counts the table structures read since the start: the SQL editor's markers judge more columns after a new one.</summary>
+    public int DetailsRead => Volatile.Read(ref _detailsRead);
+
+    /// <summary>
+    /// Async, so even a reader that throws at once ends up in the task (the Lazy must not cache an exception). A failed read
+    /// leaves the cache at once: a caller who stopped waiting (a time limit, review WP-108, 3) leaves none behind for the next.
+    /// </summary>
+    private async Task<TableDetails> ReadDetailsAsync(
+        TableSummary table, ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>> details, ConcurrentDictionary<TableRef, bool> failed)
+    {
+        try
+        {
+            var read = await reader.GetDetailsAsync(table, CancellationToken.None);
+            failed.TryRemove(table.Ref, out _);
+            Interlocked.Increment(ref _detailsRead);
+            return read;
+        }
+        catch
+        {
+            failed[table.Ref] = true;
+            details.TryRemove(table.Ref, out _);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The load, its failure observed: callers who stopped waiting do not see it, and an unobserved failure would be logged
+    /// as an error (review WP-108, 6). Those still waiting get it as before.
+    /// </summary>
+    private static Task<TableDetails> Observed(Task<TableDetails> load)
+    {
+        load.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return load;
+    }
 
     // Detail views (not cached here: each tab keeps what it loaded until it is reloaded).
 

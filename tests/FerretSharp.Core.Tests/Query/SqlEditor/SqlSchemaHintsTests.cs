@@ -1,7 +1,9 @@
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace FerretSharp.Core.Tests.Query;
@@ -193,7 +195,7 @@ public sealed class SqlSchemaHintsTests
 
         Assert.NotNull(hover);
         Assert.Equal("`KUNDEN.STATUS` · `VARCHAR2(1)` · NOT NULL", hover.Paragraphs[0]);
-        Assert.Equal("O = offen, G = gesperrt", hover.Paragraphs[1]);
+        Assert.Equal("O \\= offen\\, G \\= gesperrt", hover.Paragraphs[1]);
         Assert.Contains(hover.Paragraphs, p => p.Contains("`Kunde.Status`", StringComparison.Ordinal) && p.Contains("`KundenStatus`", StringComparison.Ordinal));
         var values = hover.Paragraphs[^1];
         Assert.Contains("`O` Offen", values, StringComparison.Ordinal);
@@ -310,6 +312,93 @@ public sealed class SqlSchemaHintsTests
         var hints = await SqlEnumHints.HintsAsync(sql, second, sql.Length, context, Ct);
 
         Assert.Equal(["Gesperrt (Mahnung)"], hints.Select(h => h.Label));
+    }
+
+    [Fact]
+    public async Task A_text_too_long_for_markers_gets_no_hints_either()
+    {
+        var context = await ContextAsync();
+        await LoadAsync(context, Kunden);
+        var sql = "SELECT * FROM kunden WHERE status = 'O'" + new string(' ', SqlNameMarkers.MaxLength); // review WP-108, 2
+
+        Assert.Empty(await SqlEnumHints.HintsAsync(sql, 0, sql.Length, context, Ct));
+    }
+
+    [Theory] // review WP-108, 7: text from the dictionary stays text
+    [InlineData("siehe https://intranet.firma/x", "siehe https\\:\\/\\/intranet\\.firma\\/x")]
+    [InlineData("an it@firma.de", "an it\\@firma\\.de")]
+    [InlineData("**fett** [link](x)", "\\*\\*fett\\*\\* \\[link\\]\\(x\\)")]
+    public void Text_from_the_database_becomes_no_markdown(string text, string expected) => Assert.Equal(expected, SqlSchemaHover.Plain(text));
+
+    [Theory]
+    [InlineData("KUNDEN", "`KUNDEN`")]
+    [InlineData("a`b", "`` a`b ``")]
+    [InlineData("a```b", "```` a```b ````")]
+    public void A_code_span_takes_a_fence_longer_than_any_backticks_inside(string text, string expected) => Assert.Equal(expected, SqlSchemaHover.Code(text));
+
+    // --- reading structures (review WP-108, 3, 4, 6) ------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_hover_waits_the_time_limit_once_for_all_tables_it_reads()
+    {
+        var time = new FakeTimeProvider();
+        var context = await ContextAsync() with { Time = time };
+        _reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<TableDetails>().Task);
+        const string sql = "SELECT status FROM kunden, auftrag";
+
+        var hover = SqlSchemaHover.HoverAsync(sql, At(sql, "status"), context, Ct);
+        time.Advance(SqlSchemaHover.ReadLimit);
+
+        Assert.Null(await hover.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        await _reader.Received(1).GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()); // the second: no time left
+    }
+
+    [Fact]
+    public async Task A_reserved_word_is_not_looked_up_as_a_column()
+    {
+        var context = await ContextAsync();
+        const string sql = "SELECT * FROM kunden WHERE id = 1 AND name IS NULL";
+
+        Assert.Null(await SqlSchemaHover.HoverAsync(sql, At(sql, "AND"), context, Ct));
+        await _reader.DidNotReceive().GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_structure_that_failed_is_not_read_again_for_hints_but_for_a_hover()
+    {
+        var context = await ContextAsync();
+        _reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<TableDetails>(new DatabaseException("not readable")));
+        const string sql = "SELECT * FROM kunden WHERE status = 'O'";
+
+        Assert.Empty(await SqlEnumHints.HintsAsync(sql, 0, sql.Length, context, Ct));
+        Assert.Empty(await SqlEnumHints.HintsAsync(sql, 0, sql.Length, context, Ct));
+        await _reader.Received(1).GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>());
+        Assert.True(context.Schema.DetailsFailed(Kunden.Ref));
+
+        Assert.Null(await SqlSchemaHover.HoverAsync(sql, At(sql, "status"), context, Ct));
+        await _reader.Received(2).GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_after_its_callers_gave_up_leaves_nothing_behind()
+    {
+        var time = new FakeTimeProvider();
+        var context = await ContextAsync() with { Time = time };
+        var late = new TaskCompletionSource<TableDetails>();
+        _reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>())
+            .Returns(late.Task, Task.FromResult(new TableDetails(Kunden, KundenColumns, ["ID"], [], false)));
+        const string sql = "SELECT * FROM kunden WHERE status = 'O'";
+
+        var hints = SqlEnumHints.HintsAsync(sql, 0, sql.Length, context, Ct);
+        time.Advance(SqlSchemaHover.ReadLimit);
+        Assert.Empty(await hints.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        late.SetException(new DatabaseException("connection lost"));
+        Assert.True(SpinWait.SpinUntil(() => context.Schema.DetailsFailed(Kunden.Ref), TimeSpan.FromSeconds(10)));
+
+        var details = await context.Schema.GetDetailsAsync(Kunden, Ct); // read again, not the old failure
+
+        Assert.Equal((KundenColumns.Length, false), (details.Columns.Count, context.Schema.DetailsFailed(Kunden.Ref)));
     }
 
     // --- markers -------------------------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 using System.Text;
 using FerretSharp.Core.ClrModel;
-using FerretSharp.Core.Connections;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
@@ -13,11 +13,14 @@ public sealed record SqlHover(int Start, int Length, IReadOnlyList<string> Parag
 /// The hover over a name in the SQL editor (WP-108): a table, view or synonym (what it is, its entity), an alias (the table
 /// behind it) or a column (type, NULL, comment, C# property, foreign key target, enum members). Names resolve as the
 /// completion resolves them (<see cref="SqlCompletion.Resolve"/>, WP-48). The structure of a table may be read for it – one
-/// dictionary query per table, kept in the cache – but the hover waits only <see cref="ReadLimit"/>.
+/// dictionary query per table, kept in the cache – but the hover waits only <see cref="ReadLimit"/> for all of them.
 /// </summary>
 public static class SqlSchemaHover
 {
-    /// <summary>How long a hover waits for a table's structure (a silent VPN); the read goes on and is kept for the next one.</summary>
+    /// <summary>
+    /// How long a hover or a request for enum hints waits for the table structures it reads, all together (a silent VPN); the
+    /// reads go on and are kept for the next one.
+    /// </summary>
     public static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(3);
 
     /// <summary>The most enum members listed; the rest are counted.</summary>
@@ -44,11 +47,12 @@ public static class SqlSchemaHover
         }
 
         var token = names.Tokens[i];
-        var paragraphs = await ParagraphsAsync(names, i, context, cancellationToken);
+        using var reads = new SqlDetailReads(context, automatic: false, cancellationToken);
+        var paragraphs = await ParagraphsAsync(names, i, context, reads);
         return paragraphs is null ? null : new SqlHover(statement.Start + token.Start, token.Length, paragraphs);
     }
 
-    private static async Task<IReadOnlyList<string>?> ParagraphsAsync(SqlNames names, int i, SqlSchemaContext context, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<string>?> ParagraphsAsync(SqlNames names, int i, SqlSchemaContext context, SqlDetailReads reads)
     {
         var schema = context.Schema;
         if (names.UseAt(i) is { } use)
@@ -66,7 +70,7 @@ public static class SqlSchemaHover
                 return null;
             }
 
-            return await DetailsAsync(owning, schema, cancellationToken) is { } details && details.IndexOf(names.NameAt(i)!) is var column and >= 0
+            return await reads.GetAsync(owning) is { } details && details.IndexOf(names.NameAt(i)!) is var column and >= 0
                 ? ColumnParagraphs(details, column, context)
                 : null;
         }
@@ -78,7 +82,9 @@ public static class SqlSchemaHover
             return names.TableOf((owner, names.NameAt(i)!), schema) is { } table ? TableParagraphs(table, context) : null;
         }
 
-        if (names.IsSymbol(i - 1, ".") || names.IsSymbol(i + 1, "(") || names.IsPseudoColumn(i))
+        // A reserved word written plainly (AND, FROM, THEN) is no column: nothing to look up (review WP-108, 3).
+        if (names.IsSymbol(i - 1, ".") || names.IsSymbol(i + 1, "(") || names.IsPseudoColumn(i)
+            || (names.Tokens[i].Kind == SqlTokenKind.Word && OracleIdentifier.NeedsQuotes(names.NameAt(i)!)))
         {
             return null;
         }
@@ -89,7 +95,7 @@ public static class SqlSchemaHover
         var tables = 0;
         foreach (var table in names.LocalTables(schema))
         {
-            if (await DetailsAsync(table, schema, cancellationToken) is { } details && details.IndexOf(name) is var column and >= 0)
+            if (await reads.GetAsync(table) is { } details && details.IndexOf(name) is var column and >= 0)
             {
                 found.AddRange(ColumnParagraphs(details, column, context));
                 if (++tables >= ShownTables)
@@ -100,23 +106,6 @@ public static class SqlSchemaHover
         }
 
         return found.Count > 0 ? found : null;
-    }
-
-    private static async Task<TableDetails?> DetailsAsync(TableSummary table, SchemaCache schema, CancellationToken cancellationToken)
-    {
-        if (schema.TryGetLoadedDetails(table.Ref) is { } loaded)
-        {
-            return loaded;
-        }
-
-        try
-        {
-            return await schema.GetDetailsAsync(table, cancellationToken).WaitAsync(ReadLimit, cancellationToken);
-        }
-        catch (Exception ex) when (ex is TimeoutException or DatabaseException)
-        {
-            return null;
-        }
     }
 
     private static List<string> TableParagraphs(TableSummary table, SqlSchemaContext context)
@@ -194,17 +183,29 @@ public static class SqlSchemaHover
     /// <summary>A name or value as a code span: the dictionary's text never becomes Markdown (review WP-89, 2).</summary>
     internal static string Code(string text)
     {
+        // A fence longer than the longest run of backticks inside (review WP-108, 7).
         var flat = text.ReplaceLineEndings(" ");
-        return flat.Contains('`', StringComparison.Ordinal) ? "`` " + flat.Replace("``", "` `", StringComparison.Ordinal) + " ``" : "`" + flat + "`";
+        var (longest, run) = (0, 0);
+        foreach (var c in flat)
+        {
+            run = c == '`' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
+
+        var fence = new string('`', longest + 1);
+        return longest == 0 ? fence + flat + fence : fence + " " + flat + " " + fence;
     }
 
-    /// <summary>Text from the database (a comment, a display name) as plain text: Markdown characters escaped.</summary>
+    /// <summary>
+    /// Text from the database (a comment, a display name) as plain text: every ASCII punctuation character escaped, as
+    /// CommonMark allows – also <c>:</c> and <c>@</c>, so a URL or mail address in a comment becomes no link (review WP-108, 7).
+    /// </summary>
     internal static string Plain(string text)
     {
         var escaped = new StringBuilder(text.Length);
         foreach (var c in text.ReplaceLineEndings(" "))
         {
-            if (c is '\\' or '`' or '*' or '_' or '[' or ']' or '<' or '>' or '#' or '|' or '~' or '!' or '(' or ')' or '{' or '}' or '+' or '-' or '.')
+            if (!char.IsAsciiLetterOrDigit(c) && c is > ' ' and <= '~')
             {
                 escaped.Append('\\');
             }

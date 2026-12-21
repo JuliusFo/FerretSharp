@@ -10,8 +10,10 @@ namespace FerretSharp.Core.Query;
 /// <param name="Present">The presentation of a table; <see cref="TablePresentation.Plain"/> without a model.</param>
 /// <param name="EntityOf">The entity name of a table; null without one.</param>
 /// <param name="Mapping">The C# model, for the quick fix from an entity name to its table; null without one.</param>
+/// <param name="Time">The clock of the time limit for reading table structures; null = the system's (tests set their own).</param>
 public sealed record SqlSchemaContext(
-    SchemaCache Schema, Func<TableDetails, TablePresentation> Present, Func<TableRef, string?> EntityOf, ClrModelMapping? Mapping);
+    SchemaCache Schema, Func<TableDetails, TablePresentation> Present, Func<TableRef, string?> EntityOf, ClrModelMapping? Mapping,
+    TimeProvider? Time = null);
 
 /// <summary>
 /// The names of one statement with their places (WP-108): the tables it names, their aliases, its common table expressions
@@ -63,8 +65,8 @@ internal sealed class SqlNames
         }
 
         var kind = SqlClassifier.KindOf(tokens);
-        var inlineViews = SqlAnalysis.Analyze(statement).InlineViews.ToHashSet(StringComparer.Ordinal);
-        return new SqlNames(statement, tokens, kind, SqlAnalysis.TableUsesOf(tokens), SqlAnalysis.CteNamesOf(tokens), inlineViews);
+        var (uses, inlineViews) = SqlAnalysis.TableUsesOf(tokens);
+        return new SqlNames(statement, tokens, kind, uses, SqlAnalysis.CteNamesOf(tokens), inlineViews.ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>The index of the token at <paramref name="offset"/>; -1 between tokens.</summary>
