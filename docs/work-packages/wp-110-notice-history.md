@@ -48,3 +48,15 @@ Testinstanz gegen den eigenen Container `ferret-wp110` (Port 1564) mit drei Verb
 
 ## Offen
 - Benachrichtigung beim Beobachten über den Verlauf: Backlog (Fortsetzung von WP-109).
+
+## Nachtrag: Code-Review (2026-12-21)
+Entscheidung des Nutzers: „Alle beheben“. Alle Befunde nachgelesen und behoben, je mit Test außer wo genannt.
+- M1 Zeilen als C#-Objekte oder HasData kopiert: Die Warnung nannte den Zellwert, auch auf Prod. Behoben (`ShellState.NotifyNamingValues`).
+- M2 LINQ aus Filtern: „Nicht übernommen“ nannte den Filterwert, auch auf Prod. Behoben in `LinqMenu` und `TableMenuBody` (Test nur für `LinqMenu`).
+- M3 Gescheiterte Anmeldung und aufgegebenes Neuverbinden behielten auf Prod den Datenbanktext (Logon-Trigger). Behoben (`ConnectionError.ToException`); der Toast nach dem Aufgeben nennt jetzt auch den ORA-Code.
+- M4 Ein Verlust während einer Aktion ergab zwei Fehler, mit Anzeigenamen oder Audit-Hervorhebung mehr. Behoben: Ein Verlust-Fehler steht nicht noch einmal in der Liste, solange die Verbindung verloren ist (`ShellState.IsNotedAsLoss`); Dialog und Toast bleiben.
+- M5 Ein Link, geklickt in der Liste eines anderen Fensters, wirkte tot. Behoben: Das Fenster der Verbindung kommt nach vorn.
+- K1 Eine Kopie mit ORA-Fehler und ein im Hintergrund abgelehnter Export zählten als Info. Behoben: Fehler mit Datenbankfehler als Ursache, Warnung bei `ShowFailure(…, inBackground: true)`.
+- K2 „Ein getippter Wert …“ stand auf Prod auch bei Ablehnungen ohne Wert. Behoben (`GridFill.Masked`, `GridEdit.NamesValue`).
+- K3 Meldungen nach einem Lesen hingen an der gerade gezeigten Verbindung. Behoben (Test nur für `CellCopies`).
+- Nicht noch einmal im E2E geprüft, nur per Unit-Test.
