@@ -108,10 +108,32 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
+    /// "Schema neu laden" in the explorer: reads the schema again and shows what to know about it in the window the connection
+    /// is in by then (code review 2026-12-21). The error is the explorer's to show – unless the connection moved meanwhile:
+    /// that explorer is gone, and the new window says it.
+    /// </summary>
+    public async Task<DatabaseException?> ReloadSchemaAsync(ConnectionScope scope)
+    {
+        var result = await RefreshSchemaAsync(scope);
+        var owner = ShellOf(scope);
+        if (result.Error is { } error && owner != shell)
+        {
+            owner.Notify(TextFormat.Format(SchemaViewText.Explorer_SchemaNotReloaded, error.Display));
+        }
+
+        if (result.Warnings is { Count: > 0 } warnings)
+        {
+            owner.Notify(SchemaViewText.Explorer_SchemaReloaded, warnings, result.Links);
+        }
+
+        return result.Error;
+    }
+
+    /// <summary>
     /// The state of the window the connection is in now: reading the schema takes long over a VPN, and the connection may move
     /// to another window meanwhile – that one renders and shows the notice (review 2026-12-21, K2).
     /// </summary>
-    private ShellState ShellOf(ConnectionScope scope) => shell.OtherWindowOf(scope.Id) ?? shell;
+    internal ShellState ShellOf(ConnectionScope scope) => shell.OtherWindowOf(scope.Id) ?? shell;
 
     /// <summary>
     /// The mapped tables with a difference to the C# model they did not have before. A table whose designer change is not yet

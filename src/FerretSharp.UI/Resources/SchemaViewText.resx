@@ -80,6 +80,10 @@
   <data name="Explorer_ReloadSchema" xml:space="preserve">
     <value>Reload schema</value>
   </data>
+  <data name="Explorer_SchemaNotReloaded" xml:space="preserve">
+    <value>Schema not reloaded: {0}</value>
+    <comment>{0} the database error; shown as a notice when the connection moved to another window meanwhile.</comment>
+  </data>
   <data name="Explorer_SchemaReloaded" xml:space="preserve">
     <value>Schema reloaded.</value>
     <comment>Toast after "Reload schema" when there is something to point out</comment>
