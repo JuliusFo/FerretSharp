@@ -30,6 +30,16 @@ Branch `wp/111-sql-format`. Aus der UX-Ideensammlung vom 2026-12-06; Backlog „
   - `SqlCodeTests` (bUnit).
   - `JsTests.RunNodeAsync` als gemeinsamer Node-Aufruf.
 
+## E2E (Scratch-Instanz, eigener Container `ferret-wp111`, 2026-12-21)
+- **Editor, Shift+Alt+F** (Taste per CDP): Kopfzeilen `-- @param`, Leerzeilen zwischen Statements, `/`-Zeilen und ein eingerücktes UPDATE (Einrückung bleibt) wie erwartet. Ein PL/SQL-Block und ein Statement mit `:"B"` bleiben; die Statusleiste meldet „2 Statements blieben, wie sie sind …“. Ein Strg+Z stellt alles wieder her.
+- **Auswahl formatieren:** nur das markierte UPDATE ändert sich.
+- **Einstellungen:** beide Zeilen erscheinen. „Klein“ und „2 Leerzeichen“ landen in `settings.json`, das nächste Formatieren folgt ihnen.
+- **Serverlast:** Unter Last aus SQL*Plus im eigenen Container zeigt der Statement-Dialog „Formatiert“. Ein Klick per CDP schaltet um: formatierter Text klein mit 2 Leerzeichen, `aria-pressed` true, der Kopierknopf bleibt.
+- **Nicht geprüft:**
+  - echte Windows-Klicks, weil `Test-InjectedInput.ps1` eingespeiste Eingaben gefiltert meldet (SendInput 0/4); Mausklicks liefen nur per CDP;
+  - die Seite „App-Statements“, weil dafür eine angehängte App fehlte.
+- Log der Instanz: 0 Warnungen und Fehler.
+
 ## Abweichungen vom Plan (Vorschlag, nicht bestätigt)
 - **Agenten-Dock ohne Knopf:** Es zeigt je Aufruf höchstens 200 Zeichen in einer Zeile (Verbindung · Gegenstand, gekürzt). Formatieren hilft dort kaum.
 - **PL/SQL bleibt unformatiert:** `sql-formatter` legte anonyme Blöcke und `DECLARE … BEGIN … END` beim Probelauf unbrauchbar aus (jedes `;` mit Leerzeile, `BEGIN FOR … LOOP` auf einer Zeile). Ein eigener PL/SQL-Formatierer wäre Variante (b) als eigene Stufe.
