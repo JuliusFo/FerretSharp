@@ -640,7 +640,7 @@
         }
 
         var hints = await SqlEnumHints.HintsAsync(text, start, end, context, CancellationToken.None);
-        if (context.Schema.DetailsRead != _nameMarkersRead)
+        if (Settings.Current.SqlNameMarkers && context.Schema.DetailsRead != _nameMarkersRead)
         {
             Fire(RefreshNameMarkersAsync);
         }
@@ -660,6 +660,9 @@
     /// <summary><see cref="SchemaCache.DetailsRead"/> when the markers were last worked out.</summary>
     private int _nameMarkersRead;
 
+    /// <summary>Stops the run of the markers a newer call overtook (review WP-108, 11).</summary>
+    private CancellationTokenSource? _nameMarkersRun;
+
     /// <summary>
     /// Marks tables and qualified columns the schema cache does not know (WP-108), without a round trip – nothing is read for
     /// them. Worked out on the thread pool – a long script with many names took a noticeable time (review WP-108, 2) – and
@@ -669,11 +672,26 @@
     private async Task UpdateNameMarkersAsync(string text)
     {
         var version = ++_nameMarkersVersion;
+        _nameMarkersRun?.Cancel(); // no timer inside: nothing to dispose, and the overtaken run may still read its token
+        _nameMarkersRun = null;
         IReadOnlyList<SqlNameMarker> markers = [];
         if (Settings.Current.SqlNameMarkers && SchemaContext is { } context)
         {
             _nameMarkersRead = context.Schema.DetailsRead;
-            markers = await Task.Run(() => SqlNameMarkers.Markers(text, context));
+            var run = _nameMarkersRun = new CancellationTokenSource();
+            var token = run.Token;
+            try
+            {
+                markers = await Task.Run(() => SqlNameMarkers.Markers(text, context, token), token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return; // a newer call works them out
+            }
+        }
+        else if (Active.Schema is { } schema)
+        {
+            _nameMarkersRead = schema.DetailsRead; // switched off: no refresh after every hint request (review WP-108, 12)
         }
 
         if (version != _nameMarkersVersion || _editor is null || (markers.Count == 0 && _nameMarkers.Markers.Count == 0)
@@ -1503,6 +1521,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        _nameMarkersRun?.Cancel();
         Shell.TabCommandRequested -= OnTabCommand;
         Workspaces.Changed -= OnWorkspacesChanged;
         Library.Changed -= OnLibraryChanged;
