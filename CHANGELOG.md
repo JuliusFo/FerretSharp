@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Settings › Data view* switches the enum members and the marks of the SQL editor off; both are on by default. (WP-108)
 
 ### Fixed
-- Closing another window (Alt+F4) while a value is being typed in a cell no longer drops the value: the window stays open and says so, as a tab's own window does.
+- Closing another window (Alt+F4) while a value is being typed in a cell no longer drops the value: the window stays open and says so, as a tab's own window does. The same goes for a value being typed in a tab's own window whose connection belongs to the closing window.
 - A watched table tab whose connection was lost or disconnected says after connecting again that watching has ended, with *Go on*. Before, it came back unwatched without a word.
 - Disconnecting closes the sessions of a connection side by side. Over a VPN gone silent they closed one after another, up to ten seconds each, before the next connect began.
 - While its connection is being disconnected, a tab in its own window shows the connection's state instead of *This tab is no longer open*.
