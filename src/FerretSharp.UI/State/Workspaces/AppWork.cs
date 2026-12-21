@@ -40,6 +40,9 @@ public sealed class AppWork(TimeProvider? time = null)
     /// <summary>Per workspace what stopped its write, oldest first (<see cref="WorkspaceEditing.Halt"/>).</summary>
     internal List<WriteHalt> Halts { get; } = [];
 
+    /// <summary>Per workspace gone with its connection: the watches that ended with it, until its tabs are restored.</summary>
+    internal Dictionary<Guid, IReadOnlyList<EndedWatch>> EndedWatches { get; } = [];
+
     /// <summary>The tabs shown in a window of their own (WP-115).</summary>
     public TabSatellites Satellites { get; } = new();
 

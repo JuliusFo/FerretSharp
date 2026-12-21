@@ -142,6 +142,9 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         WatchEnd = end;
     }
 
+    /// <summary>The tab restored in place of a watched one says that the watch ended with its connection.</summary>
+    internal void ShowWatchEnd(TabWatchEnd end) => WatchEnd = end;
+
     /// <summary>The footer's notice of an ended watch goes.</summary>
     public void DismissWatchEnd() => WatchEnd = null;
 

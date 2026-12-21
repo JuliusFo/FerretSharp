@@ -286,13 +286,15 @@ public sealed partial class WorkspaceLifecycle
             editing.Forget(workspace.WorkspaceId);
         }
 
-        await hub.CloseAsync(scopes);
-
-        // Opened again while its sessions closed (review 3.31.0, A29): the tabs belong to the new connection now.
-        foreach (var scope in scopes.Where(s => hub.Find(s.Id) is null))
+        // Right after saving, not once the sessions have closed – seconds over a silent VPN (review 2026-12-21, K1): a tab's own
+        // window said "no longer open" meanwhile, and tabs moved or closed in between no longer matched the saved list.
+        // Opened again while they close, the connection restores its tabs from what was saved (review 3.31.0, A29).
+        foreach (var scope in scopes)
         {
             shell.ClearWorkspaces(scope.Id);
         }
+
+        await hub.CloseAsync(scopes);
 
         if (window.Current is null)
         {

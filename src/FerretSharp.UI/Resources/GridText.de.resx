@@ -1752,6 +1752,9 @@
   <data name="Watch_SessionGone" xml:space="preserve">
     <value>Die Session wurde getrennt</value>
   </data>
+  <data name="Watch_ConnectionGone" xml:space="preserve">
+    <value>Die Verbindung wurde getrennt</value>
+  </data>
   <data name="Watch_NotResponding" xml:space="preserve">
     <value>Die Datenbank antwortet nicht – Session getrennt</value>
   </data>

@@ -121,7 +121,8 @@ public sealed class TabSatellite
 /// </summary>
 public sealed class TabSatellites
 {
-    private readonly List<TabSatellite> _open = [];
+    /// <summary>Replaced, never changed: the hub's timer reads it off the UI thread (<see cref="ShowsLinqOf"/>).</summary>
+    private IReadOnlyList<TabSatellite> _open = [];
 
     /// <summary>The satellites shown, in the order they opened.</summary>
     public IReadOnlyList<TabSatellite> Open => _open;
@@ -147,6 +148,13 @@ public sealed class TabSatellites
     public TabSatellite? FocusedIn(ShellWindow window, ConnectionHub hub) =>
         _open.FirstOrDefault(s => s.Focused && s.ScopeIn(hub) is { } scope && hub.WindowOf(scope) == window);
 
+    /// <summary>
+    /// A LINQ tab of the connection is on screen in a satellite, whatever its window shows: its LINQ host is not idle
+    /// (review 2026-12-21, K3). Any thread.
+    /// </summary>
+    internal bool ShowsLinqOf(ConnectionScope scope, ConnectionHub hub) =>
+        _open.Any(s => s is { IsWaiting: false, Tab: LinqTab } && s.ScopeIn(hub) == scope);
+
     /// <summary>Shows <paramref name="tab"/> in a satellite of its own (one per tab: an open one is returned).</summary>
     internal TabSatellite Add(WorkspaceTab tab, ScreenPoint? at = null)
     {
@@ -157,15 +165,16 @@ public sealed class TabSatellites
 
         var satellite = new TabSatellite(this, tab, at);
         tab.Satellite = satellite;
-        _open.Add(satellite);
+        _open = [.. _open, satellite];
         Opened?.Invoke(satellite);
         return satellite;
     }
 
     internal void Remove(TabSatellite satellite)
     {
-        if (_open.Remove(satellite))
+        if (_open.Contains(satellite))
         {
+            _open = [.. _open.Where(s => s != satellite)];
             Closed?.Invoke(satellite);
         }
     }

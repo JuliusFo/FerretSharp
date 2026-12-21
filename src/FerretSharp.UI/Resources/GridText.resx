@@ -2221,6 +2221,9 @@
   <data name="Watch_SessionGone" xml:space="preserve">
     <value>the session was disconnected</value>
   </data>
+  <data name="Watch_ConnectionGone" xml:space="preserve">
+    <value>the connection was closed</value>
+  </data>
   <data name="Watch_NotResponding" xml:space="preserve">
     <value>the database does not answer – session disconnected</value>
   </data>

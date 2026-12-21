@@ -77,3 +77,7 @@ public sealed class TabWatch : IDisposable
 /// <param name="Interval">The interval it ran with, to go on with.</param>
 /// <param name="Error">Why reading failed; null if the time ran out.</param>
 public sealed record TabWatchEnd(TimeSpan Interval, string? Error);
+
+/// <summary>A tab whose watch ended when its connection went away, for the tab restored in its place (<see cref="ShellState.ClearWorkspaces"/>).</summary>
+/// <param name="SavedAt">The tab's index in its workspace's saved list.</param>
+internal sealed record EndedWatch(int SavedAt, Core.Schema.TableRef Table, TabWatchEnd End);
