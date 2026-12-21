@@ -67,14 +67,13 @@ public sealed partial class ShellState
     /// <summary>A connection was lost or did not open: into the history (WP-110) – the user may look at another one.</summary>
     private void NoteFailure(Guid connectionId, object failure)
     {
-        var (text, reason, error) = failure switch
+        var (text, error) = failure switch
         {
-            DatabaseException lost => (ConnectionViewText.Connection_Lost, lost.Display, lost),
-            ConnectionError { ErrorCode: { } code } refused => (ShellText.Status_ConnectionFailed, $"{code}: {refused.Message}", null),
-            ConnectionError refused => (ShellText.Status_ConnectionFailed, refused.Message, null),
-            _ => (ShellText.Status_ConnectionFailed, null, (DatabaseException?)null),
+            DatabaseException lost => (ConnectionViewText.Connection_Lost, lost),
+            ConnectionError refused => (ShellText.Status_ConnectionFailed, refused.ToException()), // a logon trigger writes what it likes
+            _ => (ShellText.Status_ConnectionFailed, (DatabaseException?)null),
         };
-        Note(new Notice(text, reason is null ? [] : [reason], DateTimeOffset.UtcNow), NoticeLevel.Error, new(connectionId), error);
+        Note(new Notice(text, error is null ? [] : [error.Display], DateTimeOffset.UtcNow), NoticeLevel.Error, new(connectionId), error);
     }
 
     /// <summary>A link or script waiting for <paramref name="connectionId"/> no longer opens on its own: connecting failed or was cancelled.</summary>

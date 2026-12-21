@@ -77,14 +77,21 @@ public static class DbCalls
     /// For actions without a place of their own to show errors (status bar, menus): a database error opens the error dialog,
     /// a refusal becomes a notice. True if the call succeeded.
     /// </summary>
-    public static bool ShowFailure<T>(this ShellState shell, DbResult<T> result)
+    /// <param name="inBackground">
+    /// It ran on while the user did something else (an export, copying whole columns): a refusal counts as unread then.
+    /// </param>
+    public static bool ShowFailure<T>(this ShellState shell, DbResult<T> result, bool inBackground = false)
     {
         if (result.Error is { } error)
         {
             if (result.IsRefusal)
             {
                 // A refused filter names its value; the notice history leaves it out on Prod (WP-110).
-                shell.Notify(error.Message, level: NoticeLevel.Info, on: result.Source, error: error,
+                // A refusal around a database error (a copy that failed at a step) is a failure, not an answer to the click.
+                var level = error.InnerException?.InnerException is DatabaseException { ErrorCode: not null } ? NoticeLevel.Error
+                    : inBackground ? NoticeLevel.Warning
+                    : NoticeLevel.Info;
+                shell.Notify(error.Message, level: level, on: result.Source, error: error,
                     masked: error.InnerException is QueryValidationException ? ShellText.Notices_ValueRefused : null);
             }
             else

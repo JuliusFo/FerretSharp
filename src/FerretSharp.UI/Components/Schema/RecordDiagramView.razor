@@ -374,7 +374,7 @@
 
         if (Shell.ShowFailure(result) && sayIfNothing && Shape == shownBefore)
         {
-            Shell.Notify(SchemaViewText.Records_NothingNew);
+            Shell.Notify(SchemaViewText.Records_NothingNew, on: NoticeSource.Of(Active));
         }
 
         if (before is not null && AnchorBox(anchor) is { } after)

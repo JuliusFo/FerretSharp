@@ -168,6 +168,7 @@ public sealed partial class WorkspaceLifecycle
 
         window.ShowWorkspace(scope, target);
         ShellOf(scope).OpenModelDrift(target, table, scope.Models.Mapping?.ColumnsOf(table.Ref) ?? []);
+        hub.RequestFocus(hub.WindowOf(scope)); // clicked in the notice list of another window: this one may be behind it (WP-110)
     }
 
     /// <summary>

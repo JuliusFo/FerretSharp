@@ -192,14 +192,23 @@ public sealed class ExportActions(
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
         }
 
-        shell.Notify(copied ? CopiedText(kind, export.Rows) : CommonText.ClipboardUnavailable, Warnings(export.Warnings), level: copied ? null : NoticeLevel.Warning);
+        var text = copied ? CopiedText(kind, export.Rows) : CommonText.ClipboardUnavailable;
+        NoticeLevel? level = copied ? null : NoticeLevel.Warning;
+        if (kind is ExportCopy.CSharpObjects or ExportCopy.HasData)
+        {
+            shell.NotifyNamingValues(text, Warnings(export.Warnings), level, NoticeSource.Of(connection)); // a value without a C# literal
+        }
+        else
+        {
+            shell.Notify(text, Warnings(export.Warnings), level: level, on: NoticeSource.Of(connection));
+        }
     }
 
     /// <summary>The values of one column of the selected rows (WP-57); rows no longer loaded are named as not copied.</summary>
     /// <param name="column">The column as presented; <see cref="ExportColumn.Source"/> is the index of its value.</param>
     public async Task CopyColumnAsync(ExportColumn column, string columnName, ColumnValuesFormat format, IReadOnlyList<RowData> rows)
     {
-        await ColumnValueCopies.CopyRowsAsync(shell, dom.CopyTextAsync, column, columnName, format, rows, missingRows);
+        await ColumnValueCopies.CopyRowsAsync(shell, dom.CopyTextAsync, column, columnName, format, rows, missingRows, NoticeSource.Of(connection));
         await close();
     }
 
@@ -212,7 +221,7 @@ public sealed class ExportActions(
         {
             if (await files.SaveTextAsync(fileName, filter, export.Text, utf8Bom) is { } path)
             {
-                shell.Notify(TextFormat.Plural(export.Rows, GridText.Export_SavedOne, GridText.Export_SavedOther, path), Warnings(export.Warnings));
+                shell.Notify(TextFormat.Plural(export.Rows, GridText.Export_SavedOne, GridText.Export_SavedOther, path), Warnings(export.Warnings), on: NoticeSource.Of(connection));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -275,7 +284,7 @@ public sealed class ExportActions(
             }
             else
             {
-                shell.ShowFailure(result);
+                shell.ShowFailure(result, inBackground: true);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

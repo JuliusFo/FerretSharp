@@ -252,6 +252,12 @@ public sealed class SchemaRefreshTests
         Assert.Equal(TabMode.Structure, tab.Mode);
         Assert.Equal(new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default), tab.CodeChange);
 
+        // Followed from the notice list of another window: the connection's window may be behind it (review WP-110, M5).
+        ShellWindow? focused = null;
+        app.Hub.FocusRequested += window => focused = window;
+        link.Open();
+        Assert.Same(app.Window, focused);
+
         // A designer change of KUNDEN not yet written: its view shows it, the notice does not name the table again.
         tab.CodeChange = new CodeChangeRequest.ForTable(app.KundenDetails, [], new Dictionary<string, string>());
         app.KundenDetails = app.KundenDetails with

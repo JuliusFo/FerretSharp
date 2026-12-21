@@ -225,6 +225,76 @@ public sealed class NoticeHistoryTests : IAsyncDisposable
         Assert.Equal(2, Notices.Unread);
     }
 
+    /// <summary>Review M3: a logon trigger writes what it likes; the attempt's error is no DatabaseException, so its text stayed.</summary>
+    [Fact]
+    public async Task A_refused_login_on_prod_keeps_only_the_code()
+    {
+        _app.Secrets.SetPassword(Prod.Id, "pw");
+        _app.FailOpen = () => new DatabaseException($"account of {Secret} is locked", "ORA-20001");
+        var scope = _app.Window.Show(Prod);
+        await scope.Active.ConnectAsync(Prod, CancellationToken.None);
+        _app.Pump();
+
+        Assert.Equal(["ORA-20001"], Assert.Single(Notices.Entries).Warnings);
+    }
+
+    [Fact]
+    public async Task Giving_up_reconnecting_on_prod_keeps_only_the_code()
+    {
+        await _app.Settings.UpdateAsync(s => s with { AutoReconnect = true }, TestContext.Current.CancellationToken);
+        var scope = await _app.OpenAsync(Prod);
+        _app.FailOpen = () => new DatabaseException($"account of {Secret} is locked", "ORA-20001"); // not worth a retry
+
+        Assert.True(scope.Active.ReportLost(TestApp.LostError()));
+        await Wait.UntilAsync(() => Settled(scope) && _app.Controller.Reconnect.RunOf(scope) is null, "it gave up");
+
+        Assert.Equal(TextFormat.Format(ShellText.AutoReconnect_GaveUp, "Prod"), Notices.Entries[0].Text);
+        Assert.Equal(["ORA-20001"], Notices.Entries[0].Warnings);
+        Assert.Contains(Secret, Assert.Single(_app.Shell.Notice!.Warnings)); // the toast says it
+    }
+
+    /// <summary>Review M4: the loss and the action that ran into it were two unread errors with the same ORA-03113.</summary>
+    [Fact]
+    public async Task A_loss_during_an_action_is_one_entry_the_dialog_still_opens()
+    {
+        var scope = await _app.OpenAsync(Dev);
+        var lost = TestApp.LostError();
+        var result = await _app.Shell.RunDbAsync<int>(NullLogger.Instance, scope.Active, () => throw lost, TestContext.Current.CancellationToken);
+
+        Assert.False(_app.Shell.ShowFailure(result));
+        _app.Shell.Notify("names off", level: NoticeLevel.Warning, on: new(scope.Id), error: TestApp.LostError()); // a read in the background
+        _app.Pump();
+
+        Assert.Equal([ConnectionViewText.Connection_Lost], Notices.Entries.Select(e => e.Text));
+        Assert.Same(lost, _app.Shell.ErrorDetails);
+        Assert.Equal("names off", _app.Shell.Notice!.Text);
+    }
+
+    [Fact]
+    public async Task A_lost_session_of_a_connection_that_is_not_lost_is_kept()
+    {
+        var scope = await _app.OpenAsync(Dev);
+
+        _app.Shell.ShowFailed(TestApp.LostError(), maskValues: false, new(scope.Id)); // nobody reported it: no other line
+
+        Assert.Equal([ShellText.ErrorDialog_Title], Notices.Entries.Select(e => e.Text));
+    }
+
+    /// <summary>Review K1: a copy stopped by ORA-00001 and an export that stopped in the background left the bell silent.</summary>
+    [Fact]
+    public async Task A_refusal_around_a_database_error_is_an_error_one_in_the_background_a_warning()
+    {
+        var scope = await _app.OpenAsync(Dev);
+        async Task<DbResult<int>> Refused(Exception? cause) => await _app.Shell.RunDbAsync<int>(
+            NullLogger.Instance, scope.Active, () => throw new RefusedException("stopped", cause), TestContext.Current.CancellationToken);
+
+        _app.Shell.ShowFailure(await Refused(null));
+        _app.Shell.ShowFailure(await Refused(null), inBackground: true);
+        _app.Shell.ShowFailure(await Refused(new DatabaseException("unique constraint", "ORA-00001")));
+
+        Assert.Equal([NoticeLevel.Error, NoticeLevel.Warning, NoticeLevel.Info], Notices.Entries.Select(e => e.Level));
+    }
+
     private bool Settled(ConnectionScope scope)
     {
         _app.Pump();

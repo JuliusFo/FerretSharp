@@ -75,6 +75,7 @@ public sealed class ShellController : IDisposable
         _host = host;
         _exitGuard = exitGuard;
         state.CurrentSettings = () => settings.Current;
+        state.IsDown = id => hub.Find(id) is { } scope && (scope.Lost is not null || scope.Active.Status is ConnectionStatus.Connecting or ConnectionStatus.Failed);
         state.ProfileOf = id => hub.Find(id)?.Profile ?? connections.Profiles.FirstOrDefault(p => p.Id == id);
         Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time, window);
         Lifecycle = new WorkspaceLifecycle(

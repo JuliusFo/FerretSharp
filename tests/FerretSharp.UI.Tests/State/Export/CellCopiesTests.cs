@@ -1,4 +1,5 @@
 using System.Globalization;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -381,5 +382,22 @@ public sealed class CellCopiesTests
 
         Assert.Equal(["7\tN1\r\nGewerbe (2)\tN2"], _copied);
         Assert.Equal(2, all.Total);
+    }
+
+    /// <summary>Review WP-110, K3: rows read first take a moment – the user may be on another connection when the copy is done.</summary>
+    [Theory]
+    [InlineData(MarksCopy.Cells, 3)]
+    [InlineData(MarksCopy.Cells, 0)] // one cell
+    [InlineData(MarksCopy.InList, 3)]
+    public async Task The_notice_belongs_to_the_connection_of_the_rows(MarksCopy kind, int to)
+    {
+        await using var app = new TestApp();
+        var prod = await app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        await app.OpenAsync(TestApp.Profile("Dev")); // shown by now
+        Load(0, to);
+
+        await CellCopies.CopyAsync(app.Shell, CopyAsync, _clipboard, new ListLogger(), prod.Active, Grid(), new GridMarks(0, to, ["c1"], false), kind);
+
+        Assert.Equal(prod.Id, Assert.Single(app.Shell.Work.Notices.Entries).Connection?.Id);
     }
 }

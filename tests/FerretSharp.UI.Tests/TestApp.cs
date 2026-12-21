@@ -233,7 +233,7 @@ internal sealed class TestApp : IAsyncDisposable
     /// Opens a connection linked to a C# project (not a model file: <c>ClrModelState.Link</c> is set, as for writing into the
     /// project) whose build the model host reads as <paramref name="model"/>; returns once the model is mapped.
     /// </summary>
-    public async Task<ConnectionScope> OpenWithProjectAsync(ModelExport model)
+    public async Task<ConnectionScope> OpenWithProjectAsync(ModelExport model, ConnectionKind? kind = null)
     {
         var project = Path.Combine(Directory.CreateDirectory(_folder.Combine("Shop.Data")).FullName, "Shop.Data.csproj");
         File.WriteAllText(project, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
@@ -245,7 +245,7 @@ internal sealed class TestApp : IAsyncDisposable
         _services.GetRequiredService<IModelHostRunner>()
             .ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
             .Returns(new ModelHostResult(model, null));
-        var scope = await OpenAsync(Profile("Test") with { ClrProject = new ClrProjectLink(project) });
+        var scope = await OpenAsync(Profile("Test", kind) with { ClrProject = new ClrProjectLink(project) });
         await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the project's model is mapped");
         return scope;
     }

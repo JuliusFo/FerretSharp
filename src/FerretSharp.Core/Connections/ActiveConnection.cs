@@ -20,6 +20,12 @@ public sealed record ConnectionError(string Message, string? ErrorCode)
 {
     /// <summary>Every attempt to open the session ran past its limit (<see cref="SessionOpening.AttemptLimits"/>).</summary>
     public bool TimedOut { get; init; }
+
+    /// <summary>
+    /// As an exception, for a text shown with this error in it (the notice history keeps only its codes on Prod, WP-110). No
+    /// lost session, whatever the code: there was none yet.
+    /// </summary>
+    public DatabaseException ToException() => new(Message, ErrorCode) { IsConnectionLost = false };
 }
 
 /// <summary>How an attempt to open the explorer session ended, seen from the thread pool (<see cref="ActiveConnection.SessionOpenEnded"/>).</summary>

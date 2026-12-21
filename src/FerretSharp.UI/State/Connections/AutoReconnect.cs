@@ -206,7 +206,8 @@ public sealed class AutoReconnect(
         {
             logger.LogWarning("{Connection}: not reconnected after {Attempts} attempt(s): {Code} {Error}", NameOf(scope), run.Attempts, error?.ErrorCode, error?.Message);
             shell.Work.NotedFailures.Report(scope.Id, error, _ => { }); // this notice says it: no "connection failed" beside it
-            shell.Notify(TextFormat.Format(ShellText.AutoReconnect_GaveUp, NameOf(scope)), error is null ? null : [error.Message], level: NoticeLevel.Error, on: new(scope.Id));
+            var why = error?.ToException();
+            shell.Notify(TextFormat.Format(ShellText.AutoReconnect_GaveUp, NameOf(scope)), why is null ? null : [why.Display], level: NoticeLevel.Error, on: new(scope.Id), error: why);
         }
         else
         {

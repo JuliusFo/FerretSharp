@@ -179,7 +179,7 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         Assert.Null(_reconnect.RunOf(test));
         Assert.Equal(ConnectionStatus.Failed, test.Active.Status);
         Assert.Equal(TextFormat.Format(ShellText.AutoReconnect_GaveUp, "Test"), _app.Shell.Notice?.Text);
-        Assert.Equal(["invalid username/password; logon denied"], _app.Shell.Notice!.Warnings);
+        Assert.Equal(["ORA-01017: invalid username/password; logon denied"], _app.Shell.Notice!.Warnings);
     }
 
     [Fact]

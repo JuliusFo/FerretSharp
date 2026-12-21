@@ -100,14 +100,15 @@ public static class ColumnValueCopies
     /// <param name="rows">The selected rows still loaded, in order, pending values applied.</param>
     /// <param name="missing">Selected rows no longer loaded.</param>
     /// <param name="copy">Writes the clipboard; false if it is not available.</param>
+    /// <param name="on">The connection of the rows, for the notice; the shown one if null (nothing was read before).</param>
     public static async Task CopyRowsAsync(
         ShellState shell, Func<string, Task<bool>> copy, ExportColumn column, string columnName, ColumnValuesFormat format,
-        IReadOnlyList<RowData> rows, int missing)
+        IReadOnlyList<RowData> rows, int missing, NoticeSource? on = null)
     {
         var values = new ColumnValues(column, format);
         values.AddRange(rows.Select(r => r.Values[column.Source]));
         IReadOnlyList<string> extra = missing == 0 ? [] : [TextFormat.Plural(missing, GridText.Grid_SelectedRowsNotCopiedOne, GridText.Grid_SelectedRowsNotCopiedOther)];
-        await FinishAsync(shell, copy, values, columnName, extra);
+        await FinishAsync(shell, copy, values, columnName, extra, on);
     }
 
     /// <summary>
@@ -140,7 +141,7 @@ public static class ColumnValueCopies
         }
         else
         {
-            shell.ShowFailure(result);
+            shell.ShowFailure(result, inBackground: true);
         }
     }
 
@@ -153,7 +154,7 @@ public static class ColumnValueCopies
         pending == 0 ? [] : [TextFormat.Plural(pending, GridText.ColumnValues_PendingLeftOutOne, GridText.ColumnValues_PendingLeftOutOther)];
 
     private static async Task FinishAsync(
-        ShellState shell, Func<string, Task<bool>> copy, ColumnValues values, string columnName, IReadOnlyList<string> extra, NoticeSource? on = null)
+        ShellState shell, Func<string, Task<bool>> copy, ColumnValues values, string columnName, IReadOnlyList<string> extra, NoticeSource? on)
     {
         if (values.TooMany)
         {
