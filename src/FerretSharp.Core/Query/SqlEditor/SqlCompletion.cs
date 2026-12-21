@@ -175,7 +175,7 @@ public static class SqlCompletion
         reference.Owner is { } owner
             ? schema.Find(new TableRef(owner, reference.Name)) ?? schema.Tables.FirstOrDefault(t => t.Owner == owner && t.Name == reference.Name)
             : schema.Find(new TableRef(schema.Owner, reference.Name))
-              ?? schema.Tables.Where(t => t.Synonym?.Name == reference.Name).OrderBy(t => t.Synonym!.IsPublic).FirstOrDefault();
+              ?? schema.FindSynonym(reference.Name);
 
     /// <summary>A name as SQL: plain if Oracle reads it as written, quoted otherwise (<c>MixedCase</c>, reserved words).</summary>
     public static string Quote(string name) => OracleIdentifier.QuoteIfNeeded(name);
@@ -188,17 +188,28 @@ public static class SqlCompletion
 
     internal static SqlCompletionItem TableItem(TableSummary table, string insert, string label, Func<TableRef, string?> entityOf)
     {
-        var (kind, text) = table switch
+        var kind = table switch
         {
-            { Synonym: { } synonym } => (SqlCompletionKind.Synonym,
-                TextFormat.Format(synonym.IsPublic ? QueryText.CompletionPublicSynonym : QueryText.CompletionSynonym, $"{table.Owner}.{table.Name}")),
-            { Kind: TableKind.View } => (SqlCompletionKind.View, QueryText.CompletionView),
-            { Kind: TableKind.MaterializedView } => (SqlCompletionKind.View, QueryText.CompletionMaterializedView),
-            _ => (SqlCompletionKind.Table, QueryText.CompletionTable),
+            { Synonym: not null } => SqlCompletionKind.Synonym,
+            { Kind: TableKind.View or TableKind.MaterializedView } => SqlCompletionKind.View,
+            _ => SqlCompletionKind.Table,
         };
         var entity = entityOf(table.Ref) is { } name ? $" · Entity {name}" : "";
-        return new SqlCompletionItem(label, insert, kind, text + entity, 2);
+        return new SqlCompletionItem(label, insert, kind, KindText(table, target => target) + entity, 2);
     }
+
+    /// <summary>
+    /// What a table is, for the user: <c>Tabelle</c>, <c>View</c>, <c>Synonym für APP.KUNDEN</c>; <paramref name="target"/>
+    /// writes the synonym's target (plain in the completion list, as code in the hover, WP-108).
+    /// </summary>
+    internal static string KindText(TableSummary table, Func<string, string> target) => table switch
+    {
+        { Synonym: { } synonym } =>
+            TextFormat.Format(synonym.IsPublic ? QueryText.CompletionPublicSynonym : QueryText.CompletionSynonym, target($"{table.Owner}.{table.Name}")),
+        { Kind: TableKind.View } => QueryText.CompletionView,
+        { Kind: TableKind.MaterializedView } => QueryText.CompletionMaterializedView,
+        _ => QueryText.CompletionTable,
+    };
 
     private static async Task<List<SqlCompletionItem>> ColumnsAsync(
         IReadOnlyList<TableSummary> tables, SchemaCache schema, Func<TableDetails, TablePresentation> present, int rank,

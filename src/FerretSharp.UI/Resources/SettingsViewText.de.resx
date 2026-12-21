@@ -121,6 +121,18 @@
     <value>{0} Leerzeichen</value>
     <comment>{0}: Anzahl Leerzeichen (2 oder 4)</comment>
   </data>
+  <data name="Settings_SqlEnumHints" xml:space="preserve">
+    <value>SQL-Editor: Enum-Werte hinter Werten</value>
+  </data>
+  <data name="Settings_SqlEnumHintsHint" xml:space="preserve">
+    <value>Hinter einem Wert, der mit einer Enum-Spalte des C#-Modells verglichen wird, zeigt der SQL-Editor grau den Enum-Wert – STATUS = 'O' Offen. Braucht ein verknüpftes C#-Projekt.</value>
+  </data>
+  <data name="Settings_SqlNameMarkers" xml:space="preserve">
+    <value>SQL-Editor: unbekannte Namen markieren</value>
+  </data>
+  <data name="Settings_SqlNameMarkersHint" xml:space="preserve">
+    <value>Der SQL-Editor markiert Tabellen des eigenen Schemas und Spalten hinter einem Alias, die der Schema-Cache nicht kennt, schon vor dem Ausführen – als Warnung, der Cache kann veraltet sein. Spalten erst, wenn die Struktur ihrer Tabelle gelesen ist; für eine Markierung wird nichts gelesen.</value>
+  </data>
   <data name="Settings_FilterSqlListed" xml:space="preserve">
     <value>Jede Spalte</value>
   </data>

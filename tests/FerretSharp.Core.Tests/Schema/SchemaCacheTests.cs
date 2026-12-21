@@ -109,6 +109,20 @@ public class SchemaCacheTests
     }
 
     [Fact]
+    public async Task A_synonym_name_finds_the_private_synonym_before_the_public_one()
+    {
+        // Review WP-108, 11: looked up, not searched – and as Oracle resolves two synonyms of one name to different objects.
+        var viaPublic = new TableSummary("STAMM", "LAND", TableKind.Table, new SynonymInfo(SynonymInfo.PublicOwner, "LAND"));
+        var viaPrivate = new TableSummary("ERP", "LAND", TableKind.Table, new SynonymInfo(Owner, "LAND"));
+        _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new SynonymTargets([viaPublic, viaPrivate], []));
+        var cache = new SchemaCache(_reader, Owner);
+
+        await cache.LoadAsync(Ct);
+
+        Assert.Equal((viaPrivate, null), (cache.FindSynonym("LAND"), cache.FindSynonym("KUNDEN")));
+    }
+
+    [Fact]
     public async Task A_table_is_labelled_by_its_synonym_its_own_name_or_owner_and_name()
     {
         var produkt = new TableSummary("ERP", "PRODUKT", TableKind.Table, new SynonymInfo(Owner, "S_PRODUKT"));

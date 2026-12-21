@@ -1,7 +1,8 @@
 // Bridge to the Monaco editor (vendored AMD build, ADR 0011) for the LINQ console and the SQL editor. Loads the editor
 // once in the UI language (German texts for "de", Monaco's built-in English otherwise), follows light/dark, reports text
-// changes to .NET, shows diagnostics as markers and asks .NET for completion items (SQL editor, LINQ console) and for
-// formatting (SQL editor, WP-111). No logic and no texts here: what the user reads comes from .NET.
+// changes to .NET, shows diagnostics as markers and asks .NET for completion items (SQL editor, LINQ console), for
+// formatting (SQL editor, WP-111) and for inlay hints and quick fixes (SQL editor, WP-108). No logic and no texts here: what
+// the user reads comes from .NET.
 
 const base = './_content/FerretSharp.UI/lib/monaco/vs';
 const editors = new Map();
@@ -17,6 +18,9 @@ const providers = new Set(); // languages with a registered completion provider
 const hovers = new Map(); // model uri → { id, dotnet } of editors that ask .NET for hovers (WP-89)
 const hoverProviders = new Set(); // languages with a registered hover provider
 const formatProviders = new Map(); // element id → disposables of its formatting providers (WP-111)
+const hintProviders = new Map(); // element id → { disposable, changed } of its inlay hints provider (WP-108)
+const fixProviders = new Map(); // element id → disposable of its quick fix provider (WP-108)
+const fixes = new Map(); // element id → Map(marker owner → [{ range, message, fix, fixTitle, fixFor }]) for the quick fixes (WP-108)
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 let loading = null;
 
@@ -249,6 +253,8 @@ export async function create(elementId, dotnet, text, options) {
     registerHoverProvider(monaco, options.language ?? 'csharp');
   }
   if (options.format) registerFormatting(monaco, elementId, editor, dotnet);
+  if (options.inlayHints) registerInlayHints(monaco, elementId, editor, dotnet);
+  if (options.quickFixes) registerQuickFixes(monaco, elementId, editor);
 }
 
 /**
@@ -413,6 +419,66 @@ function registerFormatting(monaco, elementId, editor, dotnet) {
 }
 let formattingCount = 0;
 
+/** The selector of this editor's model alone (see registerFormatting): a provider per language would serve every SQL editor. */
+function selectorOf(editor) {
+  const uri = editor.getModel().uri;
+  return { scheme: uri.scheme, pattern: uri.fsPath };
+}
+
+/**
+ * Inlay hints for one editor (WP-108: the enum member after a literal): Monaco asks for the visible range, .NET answers with
+ * offsets and labels. refreshInlayHints makes Monaco ask again (a setting changed).
+ */
+function registerInlayHints(monaco, elementId, editor, dotnet) {
+  const changed = new monaco.Emitter();
+  const disposable = monaco.languages.registerInlayHintsProvider(selectorOf(editor), {
+    onDidChangeInlayHints: changed.event,
+    provideInlayHints: async (model, range) => {
+      let hints = [];
+      try {
+        hints = await dotnet.invokeMethodAsync('OnInlayHints', elementId, model.getValue(),
+          model.getOffsetAt(range.getStartPosition()), model.getOffsetAt(range.getEndPosition()));
+      } catch (err) {
+        console.debug('Inlay hints not received', err); // .NET reports its own errors (GuardAsync); this is the interop
+      }
+      return {
+        hints: hints.map(h => ({ position: model.getPositionAt(h.offset), label: h.label, kind: monaco.languages.InlayHintKind.Type, paddingLeft: true })),
+        dispose: () => {},
+      };
+    },
+  });
+  hintProviders.set(elementId, { disposable, changed });
+}
+
+/** Monaco asks for the inlay hints of the editor again. */
+export function refreshInlayHints(elementId) {
+  hintProviders.get(elementId)?.changed.fire();
+}
+
+/**
+ * Quick fixes for one editor (WP-108): a marker set with a fix (setOffsetMarkers) offers it at the light bulb and with Ctrl+.
+ * The fix and its title come from .NET; here only the marker is matched to its fix by range and message, and offered only
+ * while the range still holds the text the fix was made for (marks do not move with edits, review WP-108, 5).
+ */
+function registerQuickFixes(monaco, elementId, editor) {
+  fixProviders.set(elementId, monaco.languages.registerCodeActionProvider(selectorOf(editor), {
+    provideCodeActions: (model, range, context) => {
+      const known = [...(fixes.get(elementId)?.values() ?? [])].flat();
+      const actions = context.markers.flatMap(marker => known
+        .filter(f => f.message === marker.message && monaco.Range.equalsRange(f.range, marker)
+          && (f.fixFor == null || model.getValueInRange(f.range) === f.fixFor))
+        .map(f => ({
+          title: f.fixTitle,
+          kind: 'quickfix',
+          diagnostics: [marker],
+          isPreferred: true,
+          edit: { edits: [{ resource: model.uri, textEdit: { range: f.range, text: f.fix }, versionId: model.getVersionId() }] },
+        })));
+      return { actions, dispose: () => {} };
+    },
+  }, { providedCodeActionKinds: ['quickfix'] }));
+}
+
 /** Text, selection and cursor as offsets: what Ctrl+Enter runs is decided in .NET. */
 export function getRunContext(elementId) {
   const editor = editors.get(elementId);
@@ -437,22 +503,31 @@ export function flash(elementId, start, length) {
 }
 
 /**
- * Markers by text offsets: [{ start, length, severity: 'error'|'warning'|'info', message }]. owner: marks of one owner
- * replace only that owner's (a run's errors, the header marks while typing).
+ * Markers by text offsets: [{ start, length, severity: 'error'|'warning'|'info', message, fix?, fixTitle?, fixFor? }]. owner: marks
+ * of one owner replace only that owner's (a run's errors, the header marks while typing). A fix is offered as a quick fix
+ * (registerQuickFixes).
  */
 export function setOffsetMarkers(elementId, markers, owner) {
   const editor = editors.get(elementId);
   if (!editor || !window.monaco) return;
   const model = editor.getModel();
   const severity = window.monaco.MarkerSeverity;
-  window.monaco.editor.setModelMarkers(model, owner ?? 'ferretsharp', (markers ?? []).map(m => {
+  const shown = (markers ?? []).map(m => {
     const from = model.getPositionAt(m.start);
     const to = model.getPositionAt(m.start + Math.max(1, m.length));
     return {
       startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column,
       severity: m.severity === 'error' ? severity.Error : m.severity === 'info' ? severity.Info : severity.Warning, message: m.message,
+      fix: m.fix, fixTitle: m.fixTitle, fixFor: m.fixFor,
     };
-  }));
+  });
+  const byOwner = fixes.get(elementId) ?? new Map();
+  byOwner.set(owner ?? 'ferretsharp', shown.filter(m => m.fix != null).map(m => ({
+    range: new window.monaco.Range(m.startLineNumber, m.startColumn, m.endLineNumber, m.endColumn), message: m.message, fix: m.fix, fixTitle: m.fixTitle,
+    fixFor: m.fixFor,
+  })));
+  fixes.set(elementId, byOwner);
+  window.monaco.editor.setModelMarkers(model, owner ?? 'ferretsharp', shown.map(({ fix, fixTitle, fixFor, ...marker }) => marker));
 }
 
 /** Puts the cursor at a text offset, shows it and focuses the editor. */
@@ -576,6 +651,12 @@ export function destroy(elementId) {
   startVersions.delete(elementId);
   formatProviders.get(elementId)?.forEach(d => d.dispose());
   formatProviders.delete(elementId);
+  hintProviders.get(elementId)?.disposable.dispose();
+  hintProviders.get(elementId)?.changed.dispose();
+  hintProviders.delete(elementId);
+  fixProviders.get(elementId)?.dispose();
+  fixProviders.delete(elementId);
+  fixes.delete(elementId);
   const editor = editors.get(elementId);
   if (editor) {
     const model = editor.getModel();

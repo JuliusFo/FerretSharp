@@ -377,6 +377,13 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Bind variables (`:kundeId`) become typed input fields – values are bound, never pasted into the SQL.
 - Completion for tables, views, synonyms and columns (with their C# names) – in lower case if you prefer
   (`SELECT * FROM kunden`, *Settings › Data view*) –, history per connection, export of results.
+- **The editor knows your schema while you type:** hovering a table, view, synonym, alias or column shows what it is –
+  type, NULL, comment, C# property, the table a foreign key refers to and the enum members by their database value. With
+  a linked C# project the enum member stands in grey after a value (`STATUS = 'O'` *Offen*, also in `IN (…)` and `SET`).
+  A table of your schema or a column behind an alias that the schema cache does not know gets a warning before the
+  statement runs, without asking the database; the light bulb (<kbd>Ctrl</kbd>+<kbd>.</kbd>) offers the name you
+  probably meant – the column of a C# property (`KundeId` → `KUNDE_ID`), an entity's table or the closest name. Both can
+  be switched off in *Settings › Data view*.
 - **Format SQL:** <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> lays out the statements of the selection, or the whole
   script without one, one step to undo (also *Format Document* / *Format Selection* in the editor's context menu) – each
   statement as a whole, keywords in upper case, lower case or as written, indent 2 or 4 (*Settings › Data view*). Header

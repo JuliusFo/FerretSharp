@@ -39,6 +39,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal((AgentServer: false, AgentAppStatements: false), (settings.AgentServer, settings.AgentAppStatements));
         Assert.Equal((SchemaFromCache: true, SinceLastVisit: true), (settings.SchemaFromCache, settings.SinceLastVisit));
         Assert.Equal((Core.Query.SqlKeywordCase.Upper, 4), (settings.SqlFormatKeywordCase, settings.SqlFormatIndent)); // WP-111, plan agreed 2026-12-21
+        Assert.Equal((SqlEnumHints: true, SqlNameMarkers: true), (settings.SqlEnumHints, settings.SqlNameMarkers)); // WP-108, plan agreed 2026-12-21
     }
 
     /// <summary>

@@ -50,6 +50,11 @@
                     Value="Settings.Current.SqlFormatKeywordCase" OnChange="kind => UpdateAsync(s => s with { SqlFormatKeywordCase = kind })" />
     <SettingsChoice TValue="int" Filter="Filter" Key="SettingKey.SqlFormatIndent" Options="SettingsOptions.SqlIndents"
                     Value="Settings.Current.SqlFormatIndent" OnChange="blanks => UpdateAsync(s => s with { SqlFormatIndent = blanks })" />
+    @* WP-108: what the SQL editor shows from the schema cache while typing. *@
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SqlEnumHints" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.SqlEnumHints" OnChange="on => UpdateAsync(s => s with { SqlEnumHints = on })" />
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SqlNameMarkers" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.SqlNameMarkers" OnChange="on => UpdateAsync(s => s with { SqlNameMarkers = on })" />
 </section>
 
 @code {

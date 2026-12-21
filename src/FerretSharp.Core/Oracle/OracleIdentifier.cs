@@ -9,14 +9,9 @@ public static partial class OracleIdentifier
     /// <summary>Oracle's limit for names since 12.2: 128 bytes (UTF-8), not characters.</summary>
     public const int MaxBytes = 128;
 
-    /// <summary>
-    /// Reserved words of SQL (<c>V$RESERVED_WORDS</c> with RESERVED = 'Y') and of PL/SQL (PL/SQL Language Reference,
-    /// "PL/SQL Reserved Words"): a name like these needs quotes. Both lists, so a name written plainly works in SQL and in a
-    /// trigger body alike; a name quoted without need is still exact.
-    /// </summary>
-    private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal)
+    /// <summary>The reserved words of SQL alone (<c>V$RESERVED_WORDS</c> with RESERVED = 'Y').</summary>
+    private static readonly HashSet<string> SqlReserved = new(StringComparer.Ordinal)
     {
-        // SQL
         "ACCESS", "ADD", "ALL", "ALTER", "AND", "ANY", "AS", "ASC", "AUDIT", "BETWEEN", "BY", "CHAR", "CHECK", "CLUSTER", "COLUMN",
         "COMMENT", "COMPRESS", "CONNECT", "CREATE", "CURRENT", "DATE", "DECIMAL", "DEFAULT", "DELETE", "DESC", "DISTINCT", "DROP",
         "ELSE", "EXCLUSIVE", "EXISTS", "FILE", "FLOAT", "FOR", "FROM", "GRANT", "GROUP", "HAVING", "IDENTIFIED", "IMMEDIATE", "IN",
@@ -26,11 +21,27 @@ public static partial class OracleIdentifier
         "ROWNUM", "ROWS", "SELECT", "SESSION", "SET", "SHARE", "SIZE", "SMALLINT", "START", "SUCCESSFUL", "SYNONYM", "SYSDATE",
         "TABLE", "THEN", "TO", "TRIGGER", "UID", "UNION", "UNIQUE", "UPDATE", "USER", "VALIDATE", "VALUES", "VARCHAR", "VARCHAR2",
         "VIEW", "WHENEVER", "WHERE", "WITH",
+    };
 
-        // PL/SQL, as far as not above
+    /// <summary>The reserved words of PL/SQL, as far as not reserved in SQL.</summary>
+    private static readonly string[] PlSqlReserved =
+    [
         "AT", "BEGIN", "CASE", "CLUSTERS", "COLAUTH", "COLUMNS", "CRASH", "CURSOR", "DECLARE", "END", "EXCEPTION", "FETCH",
         "FUNCTION", "GOTO", "IF", "INDEXES", "OVERLAPS", "PROCEDURE", "SQL", "SUBTYPE", "TABAUTH", "TYPE", "VIEWS", "WHEN",
-    };
+    ];
+
+    /// <summary>
+    /// Reserved words of SQL (<c>V$RESERVED_WORDS</c> with RESERVED = 'Y') and of PL/SQL (PL/SQL Language Reference,
+    /// "PL/SQL Reserved Words"): a name like these needs quotes. Both lists, so a name written plainly works in SQL and in a
+    /// trigger body alike; a name quoted without need is still exact.
+    /// </summary>
+    private static readonly HashSet<string> Reserved = new([.. SqlReserved, .. PlSqlReserved], StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether SQL reserves the word (<c>AND</c>, <c>FROM</c>): written plainly it is never a name in a query. Words only
+    /// PL/SQL reserves (<c>TYPE</c>, <c>END</c>) are plain column names in SQL (review WP-108, 10).
+    /// </summary>
+    public static bool IsSqlReserved(string name) => SqlReserved.Contains(name);
 
     /// <summary>
     /// Quotes a name exactly as stored in the data dictionary, so mixed-case and special names work:

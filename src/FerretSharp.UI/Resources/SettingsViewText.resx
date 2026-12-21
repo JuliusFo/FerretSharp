@@ -131,6 +131,18 @@
     <value>{0} blanks</value>
     <comment>{0}: number of blanks (2 or 4)</comment>
   </data>
+  <data name="Settings_SqlEnumHints" xml:space="preserve">
+    <value>SQL editor: enum members after values</value>
+  </data>
+  <data name="Settings_SqlEnumHintsHint" xml:space="preserve">
+    <value>After a value compared with an enum column of the C# model the SQL editor shows its member in grey – STATUS = 'O' Offen. Needs a linked C# project.</value>
+  </data>
+  <data name="Settings_SqlNameMarkers" xml:space="preserve">
+    <value>SQL editor: mark unknown names</value>
+  </data>
+  <data name="Settings_SqlNameMarkersHint" xml:space="preserve">
+    <value>The SQL editor marks tables of the own schema and columns behind an alias that the schema cache does not know, before the statement runs – a warning, the cache may be old. Columns only once their table’s structure was read; nothing is read for a mark.</value>
+  </data>
   <data name="Settings_FilterSqlListed" xml:space="preserve">
     <value>Each column</value>
     <comment>Option of "SQL of a filter"; the other option is "SELECT t.*"</comment>

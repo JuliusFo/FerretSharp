@@ -465,4 +465,56 @@
     <value>Spreading the values over :{0} would make the script too long.</value>
     <comment>{0}: name of the bind</comment>
   </data>
+  <data name="Hover_InvalidView" xml:space="preserve">
+    <value>**Invalid** – Oracle compiles the view again on its next use; that fails if a table it reads lost a column.</value>
+    <comment>Markdown, hover over a view in the SQL editor; keep ** as is</comment>
+  </data>
+  <data name="Hover_Entity" xml:space="preserve">
+    <value>C# entity {0}</value>
+    <comment>Hover over a table in the SQL editor; {0}: entity name as code</comment>
+  </data>
+  <data name="Hover_Property" xml:space="preserve">
+    <value>C# property {0} · {1}</value>
+    <comment>Hover over a column in the SQL editor; {0}: Entity.Property as code; {1}: C# type as code</comment>
+  </data>
+  <data name="Hover_References" xml:space="preserve">
+    <value>References {0}</value>
+    <comment>Hover over a column with a foreign key; {0}: TABLE.COLUMN as code</comment>
+  </data>
+  <data name="Hover_ReferencesModel" xml:space="preserve">
+    <value>References {0} (relationship of the C# model, no constraint)</value>
+    <comment>Hover over a column; {0}: TABLE.COLUMN as code</comment>
+  </data>
+  <data name="Hover_ReferencesInferred" xml:space="preserve">
+    <value>References {0} (inferred from the column name)</value>
+    <comment>Hover over a column; {0}: TABLE.COLUMN as code</comment>
+  </data>
+  <data name="Hover_Values" xml:space="preserve">
+    <value>Values of {0}:</value>
+    <comment>Hover over an enum column, a list of database value and member follows; {0}: the C# type as code</comment>
+  </data>
+  <data name="Hover_MoreValuesOne" xml:space="preserve">
+    <value>… and {0} more value</value>
+    <comment>End of the value list in the hover; {0}: count</comment>
+  </data>
+  <data name="Hover_MoreValuesOther" xml:space="preserve">
+    <value>… and {0} more values</value>
+    <comment>End of the value list in the hover; {0}: count</comment>
+  </data>
+  <data name="Marker_UnknownTable" xml:space="preserve">
+    <value>The schema cache knows no table, view or synonym {0} (reload the schema if it is new).</value>
+    <comment>Warning on a name in the SQL editor; {0}: the name</comment>
+  </data>
+  <data name="Marker_UnknownColumn" xml:space="preserve">
+    <value>{0} has no column {1} in the schema cache.</value>
+    <comment>Warning on a column in the SQL editor; {0}: table; {1}: column</comment>
+  </data>
+  <data name="Marker_DidYouMean" xml:space="preserve">
+    <value>Did you mean {0}?</value>
+    <comment>Appended to a warning in the SQL editor; {0}: the name meant</comment>
+  </data>
+  <data name="Marker_Fix" xml:space="preserve">
+    <value>Replace with {0}</value>
+    <comment>Quick fix in the light bulb menu of the SQL editor; {0}: the name</comment>
+  </data>
 </root>

@@ -16,9 +16,12 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private readonly Dictionary<FkSource, IReadOnlyList<ForeignKeyInfo>> _otherSources = [];
     private IReadOnlyList<ForeignKeyInfo> _declared = [];
     private ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>> _details = new();
+    private ConcurrentDictionary<TableRef, bool> _failedDetails = new();
+    private int _detailsRead;
     private ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>> _columns = new(StringComparer.Ordinal);
     private int _columnsVersion;
     private Dictionary<TableRef, TableSummary> _byRef = [];
+    private Dictionary<string, TableSummary> _bySynonym = [];
     private Dictionary<PlSqlRef, PlSqlObjectSummary> _plSqlByRef = [];
     private ILookup<TableRef, ForeignKeyInfo> _outgoing = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.From);
     private ILookup<TableRef, ForeignKeyInfo> _incoming = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.To);
@@ -166,6 +169,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
         Tables = state.Tables;
         _byRef = state.Tables.ToDictionary(t => t.Ref);
+        _bySynonym = SynonymsOf(state.Tables);
         PlSqlObjects = state.PlSqlObjects;
         _plSqlByRef = state.PlSqlObjects.ToDictionary(o => o.Ref);
         _primaryKeys = primaryKeys;
@@ -177,6 +181,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
 
         _details = new ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>>();
+        _failedDetails = new ConcurrentDictionary<TableRef, bool>();
         ForgetColumns();
         RefreshAuditTemplate();
         LoadedAt = state.ReadAt;
@@ -216,6 +221,24 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     public TableSummary? Find(TableRef table) => _byRef.GetValueOrDefault(table);
 
     /// <summary>
+    /// The object a synonym of that name leads to, a private synonym before a public one as Oracle resolves it; null if
+    /// there is none. A lookup, not a search: the SQL editor's markers resolve every name after each pause in typing, and a
+    /// database has thousands of public synonyms (review WP-108, 11).
+    /// </summary>
+    public TableSummary? FindSynonym(string name) => _bySynonym.GetValueOrDefault(name);
+
+    private static Dictionary<string, TableSummary> SynonymsOf(IReadOnlyList<TableSummary> tables)
+    {
+        var synonyms = new Dictionary<string, TableSummary>(StringComparer.Ordinal);
+        foreach (var table in tables.Where(t => t.Synonym is not null).OrderBy(t => t.Synonym!.IsPublic))
+        {
+            synonyms.TryAdd(table.Synonym!.Name, table);
+        }
+
+        return synonyms;
+    }
+
+    /// <summary>
     /// The name people know a table by here: the synonym it is reached through, its name in this schema, otherwise owner
     /// and name (another schema without synonym, or a table the cache does not list). Links, the relationship diagram and
     /// its Mermaid export all name tables so (WP-46 review: they had three versions of this rule).
@@ -237,8 +260,8 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public async Task<TableDetails> GetDetailsAsync(TableSummary table, CancellationToken cancellationToken)
     {
-        var details = _details;
-        var entry = details.GetOrAdd(table.Ref, _ => new Lazy<Task<TableDetails>>(() => ReadDetailsAsync(table)));
+        var (details, failed) = (_details, _failedDetails);
+        var entry = details.GetOrAdd(table.Ref, _ => new Lazy<Task<TableDetails>>(() => Observed(ReadDetailsAsync(table, details, failed))));
         var load = entry.Value;
         try
         {
@@ -251,8 +274,54 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
     }
 
-    /// <summary>Async, so even a reader that throws at once ends up in the task (the Lazy must not cache an exception).</summary>
-    private async Task<TableDetails> ReadDetailsAsync(TableSummary table) => await reader.GetDetailsAsync(table, CancellationToken.None);
+    /// <summary>
+    /// The details of a table if they are already loaded; null if they were never asked for, are still loading or failed.
+    /// Never starts a load: the SQL editor's markers (WP-108) use only what is there.
+    /// </summary>
+    public TableDetails? TryGetLoadedDetails(TableRef table) =>
+        _details.TryGetValue(table, out var entry) && entry.IsValueCreated && entry.Value.IsCompletedSuccessfully ? entry.Value.Result : null;
+
+    /// <summary>
+    /// Whether the last read of the table's structure failed (not readable, connection gone). What the editor asks by itself
+    /// (the enum hints, WP-108) does not read it again until a read succeeds or the schema is reloaded (review WP-108, 4).
+    /// </summary>
+    public bool DetailsFailed(TableRef table) => _failedDetails.ContainsKey(table);
+
+    /// <summary>Counts the table structures read since the start: the SQL editor's markers judge more columns after a new one.</summary>
+    public int DetailsRead => Volatile.Read(ref _detailsRead);
+
+    /// <summary>
+    /// Async, so even a reader that throws at once ends up in the task (the Lazy must not cache an exception). A failed read
+    /// leaves the cache at once: a caller who stopped waiting (a time limit, review WP-108, 3) leaves none behind for the next.
+    /// </summary>
+    private async Task<TableDetails> ReadDetailsAsync(
+        TableSummary table, ConcurrentDictionary<TableRef, Lazy<Task<TableDetails>>> details, ConcurrentDictionary<TableRef, bool> failed)
+    {
+        try
+        {
+            var read = await reader.GetDetailsAsync(table, CancellationToken.None);
+            failed.TryRemove(table.Ref, out _);
+            Interlocked.Increment(ref _detailsRead);
+            return read;
+        }
+        catch
+        {
+            failed[table.Ref] = true;
+            details.TryRemove(table.Ref, out _);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The load, its failure observed: callers who stopped waiting do not see it, and an unobserved failure would be logged
+    /// as an error (review WP-108, 6). Those still waiting get it as before.
+    /// </summary>
+    private static Task<TableDetails> Observed(Task<TableDetails> load)
+    {
+        load.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return load;
+    }
 
     // Detail views (not cached here: each tab keeps what it loaded until it is reloaded).
 
