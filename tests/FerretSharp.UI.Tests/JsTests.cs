@@ -14,6 +14,18 @@ public sealed class JsTests
     [Fact]
     public async Task The_javascript_modules_pass_their_tests()
     {
+        var (code, output) = await RunNodeAsync(
+            ["--test", .. Directory.GetFiles(Path.Combine(Repository.Root, "tests", "js"), "*.test.mjs").Order(StringComparer.Ordinal)]);
+
+        Assert.True(code == 0, output);
+    }
+
+    /// <summary>
+    /// Runs Node in the repository with the arguments (and <paramref name="input"/> on stdin): exit code and stdout, stderr
+    /// after it. Without Node the test is skipped – a failure in the CI.
+    /// </summary>
+    internal static async Task<(int Code, string Output)> RunNodeAsync(IEnumerable<string> arguments, string? input = null)
+    {
         var node = ExecutableSearch.FindOnPath(OperatingSystem.IsWindows() ? "node.exe" : "node");
         if (node is null)
         {
@@ -21,18 +33,26 @@ public sealed class JsTests
             Assert.Skip("Node is not on the PATH.");
         }
 
-        var start = new ProcessStartInfo(node) { WorkingDirectory = Repository.Root, RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add("--test");
-        foreach (var file in Directory.GetFiles(Path.Combine(Repository.Root, "tests", "js"), "*.test.mjs").Order(StringComparer.Ordinal))
+        var start = new ProcessStartInfo(node)
         {
-            start.ArgumentList.Add(file);
+            WorkingDirectory = Repository.Root, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = input is not null,
+            StandardOutputEncoding = System.Text.Encoding.UTF8, StandardInputEncoding = input is null ? null : new System.Text.UTF8Encoding(false),
+        };
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
         }
 
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
         var errors = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        if (input is not null)
+        {
+            await process.StandardInput.WriteAsync(input);
+            process.StandardInput.Close();
+        }
 
-        Assert.True(process.ExitCode == 0, await output + await errors);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        return (process.ExitCode, await output + await errors);
     }
 }
