@@ -12,10 +12,10 @@ public sealed class SqlCodeTests : ComponentTest
 {
     private const string Sql = "select a from t";
 
-    private IRenderedComponent<SqlCode> RenderBlock(params string?[] formatted)
+    private IRenderedComponent<SqlCode> RenderBlock(string? formatted, string sql = Sql)
     {
-        JSInterop.SetupModule(SqlFormatting.Path).Setup<string?[]>("formatStatements", _ => true).SetResult(formatted);
-        return Render<SqlCode>(p => p.Add(c => c.Sql, Sql).Add(c => c.Formattable, true));
+        JSInterop.SetupModule(SqlFormatting.Path).Setup<string?[]>("formatStatements", _ => true).SetResult([formatted]);
+        return Render<SqlCode>(p => p.Add(c => c.Sql, sql).Add(c => c.Formattable, true));
     }
 
     [Fact]
@@ -33,20 +33,28 @@ public sealed class SqlCodeTests : ComponentTest
         var options = JSInterop.Invocations.Single(i => i.Identifier == "formatStatements").Arguments[1];
         Assert.Equal("""{"keywordCase":"Lower","indent":2}""", JsonSerializer.Serialize(options));
 
+        // New settings format the shown SQL anew (review WP-111).
+        await App.Settings.UpdateAsync(s => s with { SqlFormatKeywordCase = SqlKeywordCase.Upper }, Ct);
+        await block.WaitForAssertionAsync(() => Assert.Equal("""{"keywordCase":"Upper","indent":2}""",
+            JsonSerializer.Serialize(JSInterop.Invocations.Last(i => i.Identifier == "formatStatements").Arguments[1])));
+
         await block.Find("button.sql-format").ClickAsync();
 
         Assert.Equal(Sql, block.Find("pre").TextContent);
     }
 
-    [Fact]
-    public async Task Sql_the_formatter_cannot_read_stays_as_written_and_the_switch_says_so()
+    /// <summary>The switch says why: the formatter could not read it, or PL/SQL that is never formatted (review WP-111).</summary>
+    [Theory]
+    [InlineData(Sql, false)]
+    [InlineData("begin pkg.p(:1); end;", true)]
+    public async Task Sql_left_as_written_says_why_on_the_switch(string sql, bool plsql)
     {
-        var block = RenderBlock((string?)null);
+        var block = RenderBlock(null, sql);
 
         await block.Find("button.sql-format").ClickAsync();
 
-        Assert.Equal(Sql, block.Find("pre").TextContent);
-        Assert.Equal(SqlEditorText.SqlCode_NotFormatted, block.Find("button.sql-format").GetAttribute("title"));
+        Assert.Equal(sql, block.Find("pre").TextContent);
+        Assert.Equal(plsql ? SqlEditorText.SqlCode_KindNotFormatted : SqlEditorText.SqlCode_NotFormatted, block.Find("button.sql-format").GetAttribute("title"));
     }
 
     [Fact]

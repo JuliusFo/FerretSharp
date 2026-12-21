@@ -21,10 +21,6 @@ public sealed class SqlFormatting(IJSRuntime js, AppSettingsService settings)
     public Task<SqlFormatResult> FormatAsync(string text, int selectionStart, int selectionEnd, CancellationToken cancellationToken) =>
         SqlFormat.FormatAsync(text, selectionStart, selectionEnd, this, Options, cancellationToken);
 
-    /// <summary>A text formatted as a whole (shown SQL): the formatted text, or the text itself if nothing could be formatted.</summary>
-    public async Task<string> FormattedAsync(string text, CancellationToken cancellationToken) =>
-        (await FormatAsync(text, 0, 0, cancellationToken)).Apply(text);
-
     /// <summary>Gone (component disposed, page away): every statement as not read, so nothing changes.</summary>
     async Task<IReadOnlyList<string?>> ISqlFormatter.FormatAsync(IReadOnlyList<string> statements, SqlFormatOptions options, CancellationToken cancellationToken)
     {

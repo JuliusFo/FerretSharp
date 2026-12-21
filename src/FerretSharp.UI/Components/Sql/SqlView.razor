@@ -358,6 +358,7 @@
 
     /// <summary>sql-formatter for Shift+Alt+F (WP-111), its module imported on the first formatting.</summary>
     private SqlFormatting? _formatting;
+    private bool _disposed;
     private CancellationTokenSource? _cts;
     private bool _running;
 
@@ -1386,7 +1387,7 @@
     {
         _formatting ??= new SqlFormatting(JS, Settings);
         var result = await _formatting.FormatAsync(text, start, end, CancellationToken.None);
-        if (result.LeftAsIs > 0)
+        if (result.LeftAsIs > 0 && !_disposed) // the tab may have closed while it was formatted (review WP-111)
         {
             Shell.Notify(TextFormat.Plural(result.LeftAsIs, SqlEditorText.Format_LeftAsIsOne, SqlEditorText.Format_LeftAsIsOther));
         }
@@ -1396,6 +1397,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         Shell.TabCommandRequested -= OnTabCommand;
         Workspaces.Changed -= OnWorkspacesChanged;
         Library.Changed -= OnLibraryChanged;

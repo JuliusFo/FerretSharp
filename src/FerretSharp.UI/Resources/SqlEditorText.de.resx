@@ -535,12 +535,18 @@
   <data name="SqlCode_NotFormatted" xml:space="preserve">
     <value>Der Formatierer kann dieses SQL nicht lesen – es steht da, wie es geschrieben ist</value>
   </data>
+  <data name="SqlCode_KindNotFormatted" xml:space="preserve">
+    <value>PL/SQL wird nicht formatiert – es steht da, wie es geschrieben ist</value>
+  </data>
+  <data name="SqlCode_TooLarge" xml:space="preserve">
+    <value>Zu lang zum Formatieren – es steht da, wie es geschrieben ist</value>
+  </data>
   <data name="Format_LeftAsIsOne" xml:space="preserve">
-    <value>Ein Statement blieb, wie es ist – PL/SQL wird nicht formatiert, andere Statements nur, wo der Formatierer sie liest, ohne ein Token zu ändern</value>
+    <value>Ein Statement blieb, wie es ist – PL/SQL und sehr lange Statements werden nicht formatiert, die anderen nur, wo der Formatierer sie liest, ohne ein Token zu ändern</value>
     <comment>{0}: Anzahl Statements (1)</comment>
   </data>
   <data name="Format_LeftAsIsOther" xml:space="preserve">
-    <value>{0} Statements blieben, wie sie sind – PL/SQL wird nicht formatiert, andere Statements nur, wo der Formatierer sie liest, ohne ein Token zu ändern</value>
+    <value>{0} Statements blieben, wie sie sind – PL/SQL und sehr lange Statements werden nicht formatiert, die anderen nur, wo der Formatierer sie liest, ohne ein Token zu ändern</value>
     <comment>{0}: Anzahl Statements</comment>
   </data>
   <data name="Linq_ConsoleLabel" xml:space="preserve">

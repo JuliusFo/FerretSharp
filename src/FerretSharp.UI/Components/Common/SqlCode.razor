@@ -13,7 +13,7 @@
     @if (Formattable)
     {
         <button type="button" class="sql-format @(_formattedOn ? "on" : null)" aria-pressed="@(_formattedOn ? "true" : "false")"
-                title="@(_formattedOn && _notFormatted ? SqlEditorText.SqlCode_NotFormatted : SqlEditorText.SqlCode_FormattedTitle)"
+                title="@(_formattedOn && _leftAsIs is { } why ? why : SqlEditorText.SqlCode_FormattedTitle)"
                 @onclick="ToggleFormattedAsync">@SqlEditorText.SqlCode_Formatted</button>
     }
     <CopyButton Text="@Sql" Title="@SqlEditorText.SqlCode_Copy" Class="sql-copy" />
@@ -67,8 +67,11 @@
     private (string Sql, Core.Query.SqlFormatOptions Options)? _formattedFor;
     private string? _formattedText;
 
-    /// <summary>The formatter left the text as it was (could not read it): the switch says so.</summary>
-    private bool _notFormatted;
+    /// <summary>Counts the formatting runs: only the newest one shows (two may overlap when the settings change, review WP-111).</summary>
+    private int _run;
+
+    /// <summary>Why nothing was formatted, for the switch's tooltip; null if something was.</summary>
+    private string? _leftAsIs;
 
     /// <summary>The text shown: formatted once the switch is on and the formatting is done, else as written.</summary>
     private string Shown => _formattedOn && _formattedText is { } formatted && _formattedFor?.Sql == Sql ? formatted : Sql;
@@ -87,27 +90,48 @@
     /// <summary>Formats <see cref="Sql"/> unless that text is formatted with the current settings already.</summary>
     private async Task FormatAsync()
     {
-        _formatting ??= new SqlFormatting(JS, Settings);
+        if (_formatting is null)
+        {
+            _formatting = new SqlFormatting(JS, Settings);
+            Settings.Changed += OnSettingsChanged; // the switch follows new keyword case and indent (review WP-111)
+        }
+
         var key = (Sql, _formatting.Options);
         if (_formattedFor == key)
         {
             return;
         }
 
+        var run = ++_run;
         var result = await _formatting.FormatAsync(Sql, 0, 0, CancellationToken.None);
-        if (_disposed || key.Sql != Sql)
+        if (_disposed || run != _run)
         {
-            return; // gone, or a newer text came while this one was formatted
+            return; // gone, or a newer run (text or settings) started while this one was formatted
         }
 
-        (_formattedFor, _formattedText, _notFormatted) = (key, result.Apply(Sql), result.Edits.Count == 0 && result.LeftAsIs > 0);
+        _formattedFor = key;
+        _formattedText = result.Apply(key.Sql);
+        _leftAsIs = result.Formatted > 0 || result.LeftAsIs == 0 ? null
+            : result.OtherKinds > 0 ? SqlEditorText.SqlCode_KindNotFormatted
+            : result.TooLarge > 0 ? SqlEditorText.SqlCode_TooLarge
+            : SqlEditorText.SqlCode_NotFormatted;
     }
+
+    private void OnSettingsChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_formattedOn && !_disposed)
+        {
+            await FormatAsync();
+            StateHasChanged();
+        }
+    });
 
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
         if (_formatting is { } formatting)
         {
+            Settings.Changed -= OnSettingsChanged;
             await formatting.DisposeAsync();
         }
     }
