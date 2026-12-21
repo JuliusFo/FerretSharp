@@ -50,3 +50,25 @@ Branch `wp/111-sql-format`. Aus der UX-Ideensammlung vom 2026-12-06; Backlog „
 - Bekannte Eigenheiten von `sql-formatter` (Tokens bleiben gleich, nur unschön):
   - ein Leerzeichen vor der Klammer bei unbekannten Funktionen (`pkg.proc (`, `listagg (`) und bei `(+)`;
   - manche Wörter bleiben in der Schreibweise wie geschrieben (`constraint`, `rows`).
+
+## Nachtrag: Code-Review (2026-12-21)
+Entscheidung des Nutzers: „Alle beheben, Shift+Alt+F auf Markierung oder ganzes Skript“.
+- **#1 (M) Formatieren verschob Statement-Grenzen** (Spalte `begin` an den Zeilenanfang → der Splitter sah einen Block): behoben. Nach dem Formatieren wird neu zerlegt; was die Statements ändert, wird zurückgenommen. Test mit Stand-in und mit der echten Bibliothek.
+- **#2 (M) Markierung in einem Literal formatierte dessen Text:** behoben. Eine Markierung formatiert die Statements, deren Code sie berührt, jedes ganz.
+- **#3 (M) Shift+Alt+F formatierte immer alles:** behoben wie entschieden. Shift+Alt+F formatiert die Markierung, ohne Markierung das ganze Skript (Context-Key je Editor); Ctrl+K Ctrl+F und das Kontextmenü bleiben.
+- **#4 (M) Zeilen in Blockkommentaren wurden neu eingerückt:** behoben. Jeder Kommentar kommt so zurück, wie er geschrieben war.
+- **#5 (M/K) „Dokument formatieren“ im Feld der SQL-Bedingung tat nichts:** behoben. Die Provider gelten nur für das Modell des eigenen Editors.
+- **#6 (K) Hinweis bei `COMMIT`, nach Abbau:**
+  - behoben: Transaktions- und Session-Steuerung zählt nicht, nach dem Abbau kommt kein Hinweis;
+  - nicht behoben: Verwirft Monaco die Änderungen, weil sich währenddessen Text oder Cursor geändert haben, kommt der Hinweis trotzdem – .NET erfährt davon nichts.
+- **#7 (K) Tooltip bei PL/SQL:** behoben. Der Tooltip hat je Grund einen eigenen Text: PL/SQL, zu lang, nicht lesbar.
+- **#8 (K) Shift+Alt+F fehlte in den Übersichten:** behoben in `ShortcutMap.Fixed`, in der Warnung bei globaler Belegung und in `architecture.md`.
+- **#9 (K) Einrückung bei Markierung ab dem ersten Wort:** behoben mit #2.
+- **#10 (K) Keine Größengrenze:** behoben. Statements über 200 000 Zeichen werden nicht formatiert (Grenze: Vorschlag, nicht bestätigt; gemessen nur in Node).
+- **#11 (K) `SqlCode` folgte neuen Einstellungen nicht, ältere Läufe konnten gewinnen:** behoben mit einem Zähler je Lauf und einem Abo auf die Einstellungen.
+- **#12 (K) Einrückung 3 aus `settings.json`:** behoben. Nur 2 oder 4 wird gelesen, sonst gilt der Standard, und die Einstellung wird als übersprungen gemeldet.
+- **E2E nach den Fixes** (Scratch-Instanz, eigener Container):
+  - Shift+Alt+F mit einer Markierung mitten im eingerückten UPDATE formatiert nur dieses Statement, ganz und mit Einrückung. Ein Strg+Z, danach Shift+Alt+F ohne Markierung formatiert das ganze Skript.
+  - Ein anderer SQL-Editor ohne Formatieren hat kein „Dokument formatieren“.
+  - Ein PL/SQL-Block in der Serverlast nennt im Tooltip „PL/SQL wird nicht formatiert“.
+  - Tasten und Klicks liefen per CDP. Log: 0 Warnungen und Fehler.

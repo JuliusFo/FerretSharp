@@ -21,14 +21,16 @@ Der SQL-Editor soll SQL formatieren (Einrücken, Schreibweise der Schlüsselwör
   - Geladen wird es nur über `js/sqlFormat.js` und erst, wenn etwas formatiert wird.
 - **Die Ausnahme ist eng:** `sqlFormat.js` formatiert nur einzelne Statements (`formatStatements`, `null`, wo die Bibliothek eines nicht lesen kann). Alles andere entscheidet `SqlFormat` in Core (Vorschlag):
   - **Zerlegen** mit `SqlSplitter`: Zum Formatierer geht nur der Code eines Statements, vom ersten bis zum letzten Token. Kopfzeilen (`-- @param`, WP-77/89), Kommentare über einem Statement, `;`, `/`-Zeilen und Leerzeilen zwischen Statements bleiben unberührt.
-  - **Was formatiert wird:** Abfragen, DML und DDL ohne PL/SQL-Rumpf. PL/SQL-Blöcke, `CALL`, PL/SQL-Objekte, Trigger und Statements mit einem `;` darin bleiben, wie sie sind: `sql-formatter` legt PL/SQL schlecht aus (beim Start geprüft).
+  - **Was formatiert wird:** Abfragen, DML und DDL ohne PL/SQL-Rumpf. PL/SQL-Blöcke, `CALL`, PL/SQL-Objekte, Trigger und Statements mit einem `;` darin bleiben, wie sie sind: `sql-formatter` legt PL/SQL schlecht aus (beim Start geprüft). Statements über 200 000 Zeichen auch: Die Bibliothek läuft im UI-Thread der WebView und braucht für 1 MB etwa eine Sekunde (Review, Grenze: Vorschlag).
+  - **Mit Markierung** die Statements, deren Code sie berührt, jedes ganz – nie ein Stück Text als eigenes Skript; sonst ließe eine Markierung in einem Literal dessen Inhalt umbauen (Review).
   - **Prüfung je Statement** (`SameTokens`): Das Ergebnis wird nur übernommen, wenn die Tokens ohne Leerraum gleich sind.
-    - Wörter werden ohne Groß-/Kleinschreibung verglichen, Kommentare Zeile für Zeile ohne Leerraum am Rand.
+    - Wörter werden ohne Groß-/Kleinschreibung verglichen, Kommentare Zeile für Zeile ohne Leerraum am Rand – danach kommt jeder Kommentar wieder so in den Text, wie er geschrieben war (die Bibliothek rückt die Zeilen eines Blockkommentars neu ein, Review).
     - Literale, Namen in Anführungszeichen, Binds, Zahlen und Symbole müssen exakt gleich sein.
-    - Fällt die Prüfung durch, bleibt das Statement unverändert, und die Statusleiste nennt die Zahl solcher Statements.
+    - **Danach neu zerlegen:** Das formatierte Skript muss in dieselben Statements mit denselben Tokens zerfallen. Der Splitter liest auch Zeilenanfänge (`BEGIN` am Zeilenanfang öffnet einen Block), und die Bibliothek setzt eine Spalte namens `begin` dorthin (Review).
+    - Fällt eine Prüfung durch, bleibt das Statement unverändert, und die Statusleiste nennt die Zahl solcher Statements (ohne `COMMIT` & Co.).
   - **Einrückung und Zeilenenden:** Ein eingerücktes Statement behält seine Einrückung auf jeder Zeile, und die Zeilenenden folgen dem Skript. Das passiert nur zwischen Tokens; ein Zeilenumbruch in einem Literal oder Kommentar bleibt unverändert.
-- **Im Editor:** Monacos „Dokument formatieren“ und „Auswahl formatieren“ (Shift+Alt+F, Kontextmenü).
-  - `monaco.js` registriert die beiden Provider und fragt .NET (`OnFormat`).
+- **Im Editor:** Shift+Alt+F formatiert die Markierung, ohne Markierung das ganze Skript (Entscheidung des Nutzers im Review); dazu Monacos „Dokument formatieren“ und „Auswahl formatieren“ (Kontextmenü, Ctrl+K Ctrl+F).
+  - `monaco.js` registriert die beiden Provider nur für das Modell dieses Editors und fragt .NET (`OnFormat`).
   - .NET antwortet mit Änderungen nach Offsets, und Monaco wendet sie als einen Undo-Schritt an.
 - **Einstellungen:** Schreibweise (groß, klein, wie geschrieben; gilt für Schlüsselwörter, Datentypen und eingebaute Funktionen) und Einrückung 2 oder 4. Standard: groß, 4.
 
