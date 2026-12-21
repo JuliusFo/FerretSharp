@@ -377,6 +377,12 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Bind variables (`:kundeId`) become typed input fields – values are bound, never pasted into the SQL.
 - Completion for tables, views, synonyms and columns (with their C# names) – in lower case if you prefer
   (`SELECT * FROM kunden`, *Settings › Data view*) –, history per connection, export of results.
+- **Format SQL:** <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> (or *Format Document* / *Format Selection* in the
+  editor's context menu) lays out the whole text or the selection, one step to undo – statement by statement, keywords in
+  upper case, lower case or as written, indent 2 or 4 (*Settings › Data view*). Header lines of a script, comments above a
+  statement, `;`, `/` lines and blank lines stay as they are, and so do PL/SQL blocks and `CALL`. A statement changes only
+  if its tokens stay the same, string literals, quoted names, binds and comments exactly. Long SQL in the server load and
+  on the *App statements* page has a *Formatted* switch beside its copy button.
 - **What is it waiting for?** A statement that runs longer says when it waits for a lock – on which table, held by whom
   ("your workspace “Bug 3711”", with a button to go there, or another session with user, machine and program) – and shows
   long operations (full scans, sorts) as a progress bar with Oracle's estimate of the time left. Needs read access to

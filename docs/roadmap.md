@@ -133,6 +133,8 @@ Vorschlag (nicht bestätigt):
 - Offen: Fehler beim Verbinden, die der Verbindungsbaum heute schon zeigt, zusätzlich in die Liste aufnehmen? Vorschlag: ja, eine Zeile je Fehlschlag.
 
 ### WP-111 SQL formatieren
+Gebaut (Branch `wp/111-sql-format`), Entscheidungen, Abweichungen und offene Fragen: `docs/work-packages/wp-111-sql-format.md`, ADR 0070. Der Vorschlag unten ist der Stand der Planung.
+
 Branch `wp/111-sql-format`. Größe: klein bis mittel. Backlog „SQL-Editor, PL/SQL, Explain-Plan“ (Fortsetzung von WP-17/18: Formatieren, Einrücken, Großschreibung der Schlüsselwörter).
 
 Vorschlag (nicht bestätigt):

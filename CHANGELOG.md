@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- Shift+Alt+F in the SQL editor formats the SQL – the whole text, or only the selection – as one step to undo; *Format Document* and *Format Selection* in the editor's context menu do the same. Each statement is laid out on its own: header lines of a script, comments above a statement, `;`, `/` lines and blank lines between statements stay as they are, and so do PL/SQL blocks and `CALL`. A statement is only changed if its tokens stay the same – string literals, quoted names, binds and comments exactly; one the formatter cannot read stays as written, and the status bar says how many did. (WP-111)
+- *Formatted* beside the copy button shows long SQL laid out in the server load's statement dialog and on the *App statements* page; copying still takes it as written. (WP-111)
+- *Settings › Data view* chooses how formatted SQL writes keywords, data types and built-in functions (upper case, lower case, as written) and the indent (2 or 4 blanks). (WP-111)
+
 ## [3.82.0] - 2026-12-21
 
 ### Added
