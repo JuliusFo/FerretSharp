@@ -1,4 +1,4 @@
-# WP-106 Filtern aus dem Zellmenü
+# WP-106 Filtern aus dem Zellmenü → Release 3.82.0
 
 Branch `wp/106-cell-menu-filter`. Aus der UX-Ideensammlung vom 2026-12-06. Vorher ging „nach diesem Wert filtern“ nur im Spalten-Inspektor (`ColumnInspection.FilterOf`, WP-92); in DBeaver und TablePlus ist es der häufigste Griff im Zellmenü.
 

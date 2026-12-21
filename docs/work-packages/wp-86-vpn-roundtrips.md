@@ -1,4 +1,4 @@
-# WP-86 Reaktionszeit über das VPN: messen, dann weniger Roundtrips
+# WP-86 Reaktionszeit über das VPN: messen, dann weniger Roundtrips → Release 3.82.0
 
 Aus der Backlog-Priorisierung 2026-11-12: Backlog „Reaktionszeit über das VPN“, Messen und die Punkte 2 und 3, „Hänger beim Verbinden“ a. Begründung der Messung: ADR 0069 (Vorschlag). Branch `wp/86-vpn-roundtrips`.
 

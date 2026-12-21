@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.82.0] - 2026-12-21
+
 ### Added
 - A cell's right-click menu filters by its value: *= value* and *≠ value* (*is NULL* and *is not NULL* on an empty cell), and for marked cells of one column *In the marked values* – an `IN` list of their values, each once, with NULL among them in an OR group with *is NULL*. The row goes into the filter bar and applies at once; Shift+click puts it into an OR group with the filter the menu added last, so *= Open*, then Shift *= Blocked* shows both. *≠* keeps the rows with NULL, as in the filter bar, and always combines with AND: each click hides one more value. In the detail pane the row goes into the pane's own filter bar. A value not saved yet, a LOB, and a type that cannot be compared exactly (floats, INTERVAL) offer no filter. (WP-106)
 - *Copy as table* puts an HTML table on the clipboard beside the text, so Teams, Outlook, Word and Confluence paste a real table – bold header, thin borders, numbers to the right, no colour. Excel keeps text cells as text (`00123` stays `00123`). Up to 10,000 cells; a larger table goes as text only, and the notice says so. Ctrl+C stays plain text. (WP-107)
