@@ -1,0 +1,40 @@
+# WP-108 Der SQL-Editor kennt das Schema beim Tippen
+
+Branch `wp/108-sql-schema-hints`. Aus der UX-Ideensammlung vom 2026-12-06, Fortsetzung von WP-17 und WP-18. ADR 0071.
+
+## Planung und Entscheidungen des Nutzers (2026-12-21)
+Der Nutzer hat den Plan mit diesen fünf Vorschlägen von Claude bestätigt („Ja, so umsetzen“):
+1. **Spalten-Marker nur für qualifizierte Spalten** (`k.KUNDE_IDD`). Unqualifizierte bekommen Hover und Enum-Hinweise, aber keine Marker (Backlog).
+2. **Wer Tabellenstrukturen lesen darf:** Hover und Enum-Hinweise dürfen die Struktur einer genannten Tabelle lesen (eine Dictionary-Abfrage je Tabelle und Session, im Cache geteilt, höchstens 3 s Warten). Marker lesen nie. Damit ist die offene Frage der Roadmap („Sollen Marker für Spalten nachladen dürfen?“) mit Nein beantwortet.
+3. **Zwei Einstellungen**, beide standardmäßig an: „SQL-Editor: Enum-Werte hinter Werten“ und „SQL-Editor: unbekannte Namen markieren“.
+4. **Marker für das ganze Skript** bis 200 000 Zeichen, nicht nur für das Statement am Cursor. Hinweise fragt Monaco ohnehin nur für den sichtbaren Bereich ab.
+5. **Nicht im Paket:** die LINQ-Konsole (hat Roslyn), Enum-Hinweise in `INSERT … VALUES` und in `CASE spalte WHEN` (Backlog).
+
+## Gebaut
+- **Core** (`Core/Query/SqlEditor`):
+  - `SqlNames` (intern): Namen eines Statements mit Positionen – Tabellenverweise mit Name-, Owner- und Alias-Token, CTE-Namen (`WITH x AS (…)`, auch mit Spaltenliste), Inline-Views, Auflösung eines Qualifiers zu genau einer Tabelle (`TableOf`), Spalte eines Vergleichs mit einem Literal (`ColumnComparedWith`), Wert eines Literals (`LiteralValue`, auch `N'…'` und `q'[…]'`).
+  - `SqlAnalysis.TableUsesOf` und `CteNamesOf` (intern): Die Tabellenverweise kennen jetzt ihre Tokens; `SqlTableReference` bleibt unverändert.
+  - `SqlSchemaContext`: Cache, Präsentation (C#-Namen, Enum-Werte), Entity einer Tabelle, C#-Modell.
+  - `SqlSchemaHover`: Tabelle, View, Synonym (Art, Synonym-Ziel, Entity, Hinweis auf ungültige View), Alias und Qualifier (Tabelle dahinter), Spalte (Typ, NULL, Kommentar, `Entity.Property` mit CLR-Typ, FK-Ziele mit Quelle, Enum-Werte bis 20). Eine unqualifizierte Spalte zeigt jede Tabelle des Statements, die sie hat (höchstens drei). Namen und Werte stehen als Code, Kommentare und Anzeigenamen mit maskiertem Markdown.
+  - `SqlEnumHints`: `spalte = 'O'`, `<>`, `!=`, `^=`, Literal links, `[NOT] IN (…)`, `SET spalte = …`. Die Spalte wird über ihren Qualifier aufgelöst, sonst über die eine Tabelle des Statements, die sie hat (zwei → kein Hinweis).
+  - `SqlNameMarkers` mit Quick-Fix, Regeln wie in ADR 0071.
+  - `SchemaCache.TryGetLoadedDetails`: Struktur nur, wenn schon geladen; startet nie ein Lesen.
+  - `SqlCompletion.KindText`: der Text „Tabelle“/„View“/„Synonym für …“ für Vervollständigung und Hover.
+  - `ScriptHeaderHelp.Distance` ist intern geworden und wird für den Quick-Fix mitbenutzt.
+- **UI:**
+  - `MonacoEditor.InlayHints` (`OnInlayHints`, `RefreshInlayHintsAsync`), `QuickFixes`, `EditorMarker.Fix`/`FixTitle`, Owner `NameMarkers`.
+  - `monaco.js`: `registerInlayHintsProvider` und `registerCodeActionProvider` nur für das Modell des eigenen Editors (`selectorOf`); `setOffsetMarkers` merkt sich die Fixes je Owner; der Code-Action-Provider ordnet einen Marker über Bereich und Meldung seinem Fix zu.
+  - `SqlView`: Hover zuerst für den Skriptkopf, dann aus dem Schema; Enum-Hinweise nur mit C#-Modell und Einstellung; Marker nach jeder Textänderung, beim Anlegen des Editors, nach dem Laden des Schemas und nach jedem Hinweis-Abruf (der kann Strukturen gelesen haben). Ändern sich die beiden Einstellungen oder das C#-Modell, fragt der Editor Hinweise und Marker neu.
+  - Einstellungen › Datenansicht: die beiden Schalter.
+- **Tests:** `SqlSchemaHintsTests` (Core, 60 Fälle: Namen, Literale, `TryGetLoadedDetails`, Hover, Hinweise, Marker, Editierdistanz); Standardwerte in `SettingsStoreTests`.
+
+## Vorschläge beim Bauen (nicht bestätigt)
+- Oracle-eigene Namen, die nie markiert werden: `DUAL`, `DICT`, `DICTIONARY`, `TAB`, `TABS`, `COLS`, `CAT`, `OBJ`, `SYN`, `SEQ`, `IND`, `CLU`, `PLAN_TABLE`, `GLOBAL_NAME`, `PRODUCT_COMPONENT_VERSION` und die Präfixe `ALL_`, `USER_`, `DBA_`, `CDB_`, `V$`, `GV$`, `V_$`, `GV_$`, `X$`, `NLS_`, `SESSION_`, `ROLE_`.
+- Pseudospalten, die nie markiert und nie nachgeschlagen werden: `ROWID`, `ROWNUM`, `LEVEL`, `NEXTVAL`, `CURRVAL`, `ORA_ROWSCN`, `COLUMN_VALUE`, `OBJECT_VALUE`, `OBJECT_ID`, `SYSDATE`, `SYSTIMESTAMP`, `USER`, `UID`, `CURRENT_DATE`, `CURRENT_TIMESTAMP`, `LOCALTIMESTAMP`, `DBTIMEZONE`, `SESSIONTIMEZONE`, `CONNECT_BY_ISLEAF`, `CONNECT_BY_ISCYCLE`, `NULL`, `TRUE`, `FALSE`.
+- Grenze der Editierdistanz: eine Änderung bei Namen bis vier Zeichen, sonst zwei; Vertauschen zählt einfach.
+- Bekannte Lücken des Caches (private Synonyme auf eigene Tabellen, Synonym-Ketten, unsichtbare Ziele öffentlicher Synonyme) werden als Warnung hingenommen; der Schalter in den Einstellungen ist der Ausweg.
+- Die Hinweise erscheinen nur mit verknüpftem C#-Modell (ohne Modell gibt es keine Enum-Werte).
+
+## Offene Fragen
+- Sollen unqualifizierte Spalten markiert werden, wenn das Statement genau eine Tabelle ohne Unterabfragen liest? (Backlog)
+- Soll der Cache private Synonyme auf eigene Tabellen mitlesen, damit die Marker sie kennen? (Backlog)

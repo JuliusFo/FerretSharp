@@ -88,35 +88,15 @@ Claude hat den Backlog am 2026-12-04 erneut priorisiert (Maßstab: Invariante od
 ## Pakete aus der UX-Ideensammlung (2026-12-06)
 Claude hat am 2026-12-06 die UI/UX-Arbeit durchgesehen und Ideen gesammelt. Der Nutzer hat sechs davon als Pakete eintragen lassen: vier neue Ideen, dazu den Meldungsverlauf (bisher kleines Thema) und das Formatieren aus dem Backlog. Am 2026-12-07 kam das zweite Fenster als WP-112 dazu. **Zuschnitt und Inhalt sind Vorschlag (nicht bestätigt)** und werden beim Start wie üblich abgestimmt. Die Größen sind Schätzungen von Claude.
 
-Die Pakete hängen nicht voneinander ab. WP-108 und WP-111 bauen aber beide Monaco-Provider in `monaco.js` und `SqlView.razor` und sollten deshalb nacheinander laufen, nicht gleichzeitig.
+Die Pakete hängen nicht voneinander ab.
 
 Nicht eingetragene Ideen derselben Sammlung (Entscheidung offen): Merkliste für Testdatensätze, Oracle-Fehler mit Aktion, Grid-Dichte und Zoom, Diagramme als SVG/PNG, FK-Vorschau beim Hovern.
 
 ### WP-106 Filtern aus dem Zellmenü – gebaut
 Protokoll mit den Entscheidungen: `docs/work-packages/wp-106-cell-menu-filter.md`.
 
-### WP-108 Der SQL-Editor kennt das Schema beim Tippen
-Branch `wp/108-sql-schema-hints`. Größe: mittel. Fortsetzung von WP-17 und WP-18. Die Vervollständigung (`SqlCompletion`) kennt Tabellen, Aliase und Spalten samt C#-Namen schon. Hover gibt es bisher nur für den Skriptkopf (`ScriptHeaderHelp.HoverAsync`). Fehler-Marker kommen erst nach ORA-00904 oder ORA-00942, also nach einem Roundtrip.
-
-Vorschlag (nicht bestätigt):
-- **Hover** über Tabelle, View, Synonym, Spalte oder Alias. Er zeigt:
-  - Typ, NULL und Kommentar,
-  - Entity und Property mit CLR-Typ,
-  - FK-Ziel,
-  - bei Enum-Spalten die Werte mit Namen.
-
-  Die Auflösung ist dieselbe wie bei der Vervollständigung (Owner, Synonyme, Aliase, WP-48).
-- **Inlay-Hints für Enum-Werte:** Hinter `STATUS = 'O'` und in `IN ('O', 'G')` steht grau `Offen` bzw. `Gesperrt`. Die Werte kommen aus dem C#-Modell (`ClrModelMapping`). Abschaltbar in den Einstellungen.
-- **Marker für unbekannte Namen:** aus dem Schema-Cache, ohne Roundtrip, als Warnung und nicht als Fehler.
-  - Eine Tabelle wird nur markiert, wenn die Objekte ihres Owners geladen sind und weder ein Synonym noch eine CTE passt.
-  - Eine Spalte wird nur markiert, wenn ihre Tabelle eindeutig aufgelöst ist und ihre Spalten schon im Cache liegen. Es gibt kein Nachladen nur für Marker.
-  - Nie markiert werden PL/SQL-Blöcke, DB-Links, Funktionen, Pseudospalten (`ROWID`, `LEVEL`, `NEXTVAL`) und Namen hinter Anführungszeichen mit Kleinbuchstaben, solange der Cache sie nicht kennt.
-- **Quick-Fix „Meintest du …?“** als Monaco-Code-Action. Er nimmt den nächsten Namen nach Editierdistanz. Ist das Geschriebene ein C#-Property- oder Entity-Name (`KundeId`), ersetzt er es durch den Spaltennamen (`KUNDE_ID`).
-- **Wo der Code liegt:** Die Logik steht in C# unter `Core/Query/SqlEditor`, auf `SqlTokenizer` und der Objektauflösung von `SqlCompletion`. `monaco.js` registriert nur die Provider (`registerHoverProvider` gibt es, dazu `registerInlayHintsProvider`, `registerCodeActionProvider` und `setModelMarkers`) und reicht an .NET weiter. Kein Paket nötig.
-- **Kosten:** Monaco fragt bei jeder Änderung. Marker und Hints laufen deshalb verzögert (Vorschlag: 300 ms Ruhe) und nur für das Statement am Cursor bzw. den sichtbaren Bereich.
-- Offen:
-  - Gilt das auch für den LINQ-Konsolen-Editor? Vorschlag: nein, der hat Roslyn (Backlog).
-  - Sollen Marker für Spalten nachladen dürfen? Das wäre eine Dictionary-Abfrage je Tabelle über das VPN.
+### WP-108 Der SQL-Editor kennt das Schema beim Tippen – gebaut
+Branch `wp/108-sql-schema-hints`. Protokoll mit den Entscheidungen, Vorschlägen und offenen Fragen: `docs/work-packages/wp-108-sql-schema-hints.md`, ADR 0071.
 
 ### WP-109 Tab beobachten
 Gebaut (Branch `wp/109-watch-tab`), Planung, Entscheidungen und Vorschläge: `docs/work-packages/wp-109-watch-tab.md`, Nachtrag zu ADR 0047.
