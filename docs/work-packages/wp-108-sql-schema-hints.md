@@ -41,7 +41,7 @@ Testinstanz mit eigenem Datenordner, eigener Container mit dem Beispielschema, v
 - Oracle-eigene Namen, die nie markiert werden: `DUAL`, `DICT`, `DICTIONARY`, `TAB`, `TABS`, `COLS`, `CAT`, `OBJ`, `SYN`, `SEQ`, `IND`, `CLU`, `PLAN_TABLE`, `GLOBAL_NAME`, `PRODUCT_COMPONENT_VERSION` und die Präfixe `ALL_`, `USER_`, `DBA_`, `CDB_`, `V$`, `GV$`, `V_$`, `GV_$`, `X$`, `NLS_`, `SESSION_`, `ROLE_`.
 - Pseudospalten, die nie markiert und nie nachgeschlagen werden: `ROWID`, `ROWNUM`, `LEVEL`, `NEXTVAL`, `CURRVAL`, `ORA_ROWSCN`, `COLUMN_VALUE`, `OBJECT_VALUE`, `OBJECT_ID`, `SYSDATE`, `SYSTIMESTAMP`, `USER`, `UID`, `CURRENT_DATE`, `CURRENT_TIMESTAMP`, `LOCALTIMESTAMP`, `DBTIMEZONE`, `SESSIONTIMEZONE`, `CONNECT_BY_ISLEAF`, `CONNECT_BY_ISCYCLE`, `NULL`, `TRUE`, `FALSE`.
 - Grenze der Editierdistanz: eine Änderung bei Namen bis vier Zeichen, sonst zwei; Vertauschen zählt einfach.
-- Bekannte Lücken des Caches (private Synonyme auf eigene Tabellen, Synonym-Ketten, unsichtbare Ziele öffentlicher Synonyme) werden als Warnung hingenommen; der Schalter in den Einstellungen ist der Ausweg.
+- Bekannte Lücken des Caches (private Synonyme auf eigene Tabellen, Synonym-Ketten, unsichtbare Ziele öffentlicher Synonyme, INVISIBLE-Spalten) werden als Warnung hingenommen; der Schalter in den Einstellungen ist der Ausweg.
 - Die Hinweise erscheinen nur mit verknüpftem C#-Modell (ohne Modell gibt es keine Enum-Werte).
 
 ## Offene Fragen
