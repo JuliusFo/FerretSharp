@@ -883,7 +883,7 @@
         var result = await Editing.FillAsync(marks, fill);
         if (result.Error is { Length: > 0 } error)
         {
-            Shell.Notify(error, on: Shell.SourceOf(Tab.WorkspaceId), masked: ShellText.Notices_ValueRefused);
+            Shell.Notify(error, on: Shell.SourceOf(Tab.WorkspaceId), masked: result.Masked);
         }
 
         return result.Rows;

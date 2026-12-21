@@ -254,6 +254,26 @@ public sealed class GridEditingTests
         Assert.StartsWith("In der Zwischenablage liegt kein Text", _grid.Notices[2]);
     }
 
+    /// <summary>Review WP-110, K2: on Prod the history said "a typed value was refused" for a refusal that had nothing to do with one.</summary>
+    [Fact]
+    public async Task Only_a_refusal_that_names_the_value_is_masked_for_the_notice_history()
+    {
+        _grid.Rows[0] = Row(1, "Peter");
+        var marks = new GridMarks(0, 0, ["c2"], false);
+
+        Assert.Null((await Editing.FillAsync(marks, CellFill.Down)).Masked); // needs two rows
+        Assert.Equal(ShellText.Notices_ValueRefused, (await Editing.FillAsync(marks, CellFill.Value(new string('x', 31)))).Masked);
+
+        await Editing.PasteAsync(0, null, 2, new string('x', 31), marks, []);
+        await Editing.PasteAsync(0, null, 2, new string('x', 31), null, []);
+        await Editing.PasteAsync(9, null, 2, "x", null, []); // not loaded
+        _grid.WriteRunning = true;
+        await Editing.PasteAsync(0, null, 2, "x", marks, []);
+        await Editing.PasteAsync(0, null, 2, "x", null, []);
+
+        Assert.Equal([ShellText.Notices_ValueRefused, ShellText.Notices_ValueRefused, null, null, null], _grid.Masked);
+    }
+
     [Fact]
     public async Task A_value_copied_here_pastes_back_with_its_line_breaks()
     {
@@ -427,7 +447,14 @@ public sealed class GridEditingTests
 
         public void ChangesMade() => ChangesMadeCount++;
 
-        public void Notify(string text, string? masked = null) => Notices.Add(text);
+        public void Notify(string text, string? masked = null) 
+        {
+            Notices.Add(text);
+            Masked.Add(masked);
+        }
+
+        /// <summary>What the notice history keeps on Prod instead, by notice.</summary>
+        public List<string?> Masked { get; } = [];
 
         public string RowNotLoaded => "Zeile nicht geladen";
 

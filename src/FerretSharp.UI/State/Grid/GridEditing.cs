@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
@@ -58,7 +59,14 @@ public interface IEditableGrid
 /// <param name="Error">Why nothing was set; empty if that was said already (a read failed); null if the command ran.</param>
 public sealed record GridFill(GridRowUpdate[] Rows, string? Error)
 {
+    /// <summary>What the notice history keeps of <see cref="Error"/> on Prod: null unless it names the typed value (WP-110).</summary>
+    [JsonIgnore]
+    public string? Masked { get; private init; }
+
     public static GridFill Refused(string error) => new([], error);
+
+    /// <summary>The value does not fit the column: the reason names it.</summary>
+    public static GridFill RefusedValue(string error) => new([], error) { Masked = ShellText.Notices_ValueRefused };
 }
 
 /// <param name="Row">The new row.</param>
@@ -108,7 +116,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
                 grid.QueueDisplayNames(ValuesOf(added));
             }
 
-            return new GridEdit(result.IsValid ? grid.Draw(added, null) : null, result.Error);
+            return new GridEdit(result.IsValid ? grid.Draw(added, null) : null, result.Error) { NamesValue = !result.IsValid };
         }
 
         if (newId is not null || grid.RowAt(rowIndex) is not { } row)
@@ -123,7 +131,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
             grid.QueueDisplayNames(changes.Find(row.Key) is { } change ? ValuesOf(change) : row.Values);
         }
 
-        return new GridEdit(result.IsValid ? Draw(changes, row) : null, result.Error);
+        return new GridEdit(result.IsValid ? Draw(changes, row) : null, result.Error) { NamesValue = !result.IsValid };
     }
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
@@ -314,7 +322,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
             var fill = marks is not null ? await FillAsync(marks, CellFill.Value(value)) : FillRows(selectedRows, column, CellFill.Value(value));
             if (fill.Error is { Length: > 0 } error)
             {
-                grid.Notify(error, ShellText.Notices_ValueRefused);
+                grid.Notify(error, fill.Masked);
             }
 
             return fill.Rows;
@@ -323,7 +331,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         var edit = Edit(rowIndex, newId, column, value);
         if (edit.Error is not null)
         {
-            grid.Notify(edit.Error, ShellText.Notices_ValueRefused);
+            grid.Notify(edit.Error, edit.NamesValue ? ShellText.Notices_ValueRefused : null);
         }
 
         if (edit.Row is not { } row)
@@ -363,7 +371,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         var result = changes.SetCells([.. rows.Select(r => r.Row)], columns, fill);
         if (result.Error is not null)
         {
-            return GridFill.Refused(result.Error);
+            return GridFill.RefusedValue(result.Error); // Refusal said everything else before
         }
 
         grid.ChangesMade();
