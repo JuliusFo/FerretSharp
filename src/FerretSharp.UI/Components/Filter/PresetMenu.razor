@@ -202,7 +202,7 @@
         }
 
         var (saved, error) = await Presets.SaveAsync(Details.Table, preset.Name, filters, preset.Sorts.Count > 0 ? Tab.Sorts : []);
-        Shell.Notify(saved is null ? error! : TextFormat.Format(GridText.Presets_Updated, saved.Name));
+        Shell.Notify(saved is null ? error! : TextFormat.Format(GridText.Presets_Updated, saved.Name), level: saved is null ? NoticeLevel.Error : null);
     }
 
     private void OpenRename(FilterPreset preset)
@@ -281,7 +281,7 @@
         _delete = null;
         if (await Presets.DeleteAsync(preset) is { } error)
         {
-            Shell.Notify(error);
+            Shell.Notify(error, level: NoticeLevel.Error);
         }
     }
 

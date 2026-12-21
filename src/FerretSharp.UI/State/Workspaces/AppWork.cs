@@ -43,6 +43,12 @@ public sealed class AppWork(TimeProvider? time = null)
     /// <summary>Per workspace gone with its connection: the watches that ended with it, until its tabs are restored.</summary>
     internal Dictionary<Guid, IReadOnlyList<EndedWatch>> EndedWatches { get; } = [];
 
+    /// <summary>The last notices of every window (WP-110, decision of the user in WP-112: one list for the whole app).</summary>
+    public NoticeHistory Notices { get; } = new();
+
+    /// <summary>The failures the history has: a connection moved to another window reports the same one again there.</summary>
+    internal ConnectionFailures NotedFailures { get; } = new();
+
     /// <summary>The tabs shown in a window of their own (WP-115).</summary>
     public TabSatellites Satellites { get; } = new();
 

@@ -159,7 +159,7 @@
         Shell.OpenLinq(linq.Text);
         if (linq.Warnings.Count > 0)
         {
-            Shell.Notify(TextFormat.Plural(linq.Rows, SqlEditorText.LinqMenu_AdoptedOne, SqlEditorText.LinqMenu_AdoptedOther), linq.Warnings);
+            Shell.NotifyNamingValues(TextFormat.Plural(linq.Rows, SqlEditorText.LinqMenu_AdoptedOne, SqlEditorText.LinqMenu_AdoptedOther), linq.Warnings);
         }
     });
 

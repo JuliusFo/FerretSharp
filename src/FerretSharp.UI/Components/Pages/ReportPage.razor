@@ -601,7 +601,7 @@
         catch (RefusedException ex)
         {
             Logger.LogWarning(ex, "The report's exceptions file could not be changed");
-            Shell.Notify(ex.Message);
+            Shell.Notify(ex.Message, error: ex);
         }
     }
 

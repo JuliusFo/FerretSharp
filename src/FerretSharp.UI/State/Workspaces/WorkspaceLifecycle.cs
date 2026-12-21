@@ -79,7 +79,7 @@ public sealed partial class WorkspaceLifecycle(
         }
 
         shell.ReloadTableTabs(workspaceId);
-        shell.Notify(TextFormat.Format(ShellText.Lifecycle_Unlocked, WorkspaceName(workspaceId)));
+        shell.Notify(TextFormat.Format(ShellText.Lifecycle_Unlocked, WorkspaceName(workspaceId)), on: shell.SourceOf(workspaceId));
     }
 
     /// <summary>
@@ -98,7 +98,7 @@ public sealed partial class WorkspaceLifecycle(
             editing.SessionReset(workspace, discard);
         }
 
-        shell.Notify(TextFormat.Format(discard ? ShellText.Lifecycle_SessionResetRolledBack : ShellText.Lifecycle_SessionReset, WorkspaceName(workspaceId)));
+        shell.Notify(TextFormat.Format(discard ? ShellText.Lifecycle_SessionResetRolledBack : ShellText.Lifecycle_SessionReset, WorkspaceName(workspaceId)), on: shell.SourceOf(workspaceId));
         shell.NotifyChanged(); // status bar: the transaction is gone
         await closing;
     }
@@ -110,7 +110,7 @@ public sealed partial class WorkspaceLifecycle(
     public void ResetReads(Guid workspaceId)
     {
         ScopeOf(workspaceId).Active.Reads.Reset();
-        shell.Notify(ShellText.Lifecycle_ReadsReset);
+        shell.Notify(ShellText.Lifecycle_ReadsReset, on: shell.SourceOf(workspaceId));
     }
 
     /// <summary>
@@ -218,7 +218,7 @@ public sealed partial class WorkspaceLifecycle(
         {
             if (shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.LockAsync(workspaceId, CancellationToken.None))))
             {
-                shell.Notify(TextFormat.Format(ShellText.Lifecycle_Locked, WorkspaceName(workspaceId)));
+                shell.Notify(TextFormat.Format(ShellText.Lifecycle_Locked, WorkspaceName(workspaceId)), on: shell.SourceOf(workspaceId));
             }
         });
 
@@ -317,7 +317,7 @@ public sealed partial class WorkspaceLifecycle(
 
         if (editing.RedoBlocker(workspace) is { } blocker)
         {
-            shell.Notify(blocker);
+            shell.Notify(blocker, on: shell.SourceOf(workspace.WorkspaceId));
             return Task.CompletedTask;
         }
 
@@ -348,7 +348,7 @@ public sealed partial class WorkspaceLifecycle(
         }
         else
         {
-            shell.Notify(TextFormat.Format(GridText.Editing_Redone, again.Display));
+            shell.Notify(TextFormat.Format(GridText.Editing_Redone, again.Display), on: shell.SourceOf(workspace.WorkspaceId));
         }
     }
 
@@ -521,7 +521,7 @@ public sealed partial class WorkspaceLifecycle(
         var free = tabs.Where(tab => tab is not TableTab { Changes.PendingCount: > 0 } || !editing.GateOf(tab.WorkspaceId).IsHeld).ToList();
         if (free.Count < tabs.Count)
         {
-            shell.Notify(DataText.WorkspaceWriting);
+            shell.Notify(DataText.WorkspaceWriting, on: shell.SourceOf(tabs[0].WorkspaceId));
         }
 
         return free;

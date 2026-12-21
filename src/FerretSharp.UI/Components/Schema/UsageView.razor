@@ -450,7 +450,7 @@ else
     {
         if (solution is not null && await Usage.SelectSolutionAsync(solution, _lifetime.Token) is { } notSaved)
         {
-            Shell.Notify(TextFormat.Format(ModelViewText.Usage_SolutionNotSaved, notSaved));
+            Shell.Notify(TextFormat.Format(ModelViewText.Usage_SolutionNotSaved, notSaved), level: NoticeLevel.Error);
         }
     }
 
@@ -471,7 +471,7 @@ else
 
         if (await Opener.OpenAsync(use.Use, link, Usage.Solution, Active.Profile?.Group, _lifetime.Token) is { } notice)
         {
-            Shell.Notify(notice);
+            Shell.Notify(notice, level: NoticeLevel.Warning);
         }
     }
 

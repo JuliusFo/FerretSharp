@@ -352,7 +352,8 @@
 
     void IAuditChangesGrid.Fire(Func<Task> work) => Fire(work);
 
-    void IAuditChangesGrid.Notify(string text) => Shell.Notify(text);
+    void IAuditChangesGrid.Notify(string text, Exception? error) =>
+        Shell.Notify(text, level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId), error: error);
 
     bool IDisplayNamesGrid.IsAlive => Bridge.IsCreated;
 
@@ -360,7 +361,8 @@
 
     void IDisplayNamesGrid.Fire(Func<Task> work) => Fire(work);
 
-    void IDisplayNamesGrid.Notify(string text) => Shell.Notify(text);
+    void IDisplayNamesGrid.Notify(string text, Exception? error) =>
+        Shell.Notify(text, level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId), error: error);
 
     /// <summary>
     /// New column metadata (badges, alignment of columns with names) without fetching the rows again: they are redrawn
@@ -518,7 +520,7 @@
 
     void IEditableGrid.ChangesMade() => ChangesMade();
 
-    void IEditableGrid.Notify(string text) => Shell.Notify(text);
+    void IEditableGrid.Notify(string text, string? masked) => Shell.Notify(text, on: Shell.SourceOf(Tab.WorkspaceId), masked: masked);
 
     string IEditableGrid.RowNotLoaded => RowNotLoaded;
 
@@ -881,7 +883,7 @@
         var result = await Editing.FillAsync(marks, fill);
         if (result.Error is { Length: > 0 } error)
         {
-            Shell.Notify(error);
+            Shell.Notify(error, on: Shell.SourceOf(Tab.WorkspaceId), masked: result.Masked);
         }
 
         return result.Rows;

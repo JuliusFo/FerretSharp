@@ -314,7 +314,7 @@
     private void Failed(Exception ex)
     {
         LoggerFactory.CreateLogger("FerretSharp.UI.Shell").LogError(ex, "Shell action failed");
-        _state.Notify(CommonText.UnexpectedError, [ex.Message]);
+        _state.Notify(CommonText.UnexpectedError, [ex.Message], on: NoticeSource.App, error: ex); // which connection it was is not known
     }
     private ErrorBoundary? _errorBoundary;
     private JsModule? _shortcuts;
@@ -390,7 +390,7 @@
 
         if (Settings.StartupNotice is { } notice)
         {
-            _state.Notify(SettingsViewText.Settings_NotRead, [notice]); // the settings file could not be read (R4a); a warning stays longer
+            _state.Notify(SettingsViewText.Settings_NotRead, [notice], level: NoticeLevel.Error, on: NoticeSource.App); // the settings file could not be read (R4a); a warning stays longer
         }
 
         await Connections.LoadAsync(CancellationToken.None);
@@ -398,7 +398,7 @@
         {
             // The reason (line and position of a hand edit) was only in the status bar's tooltip (E2E 2026-10-22).
             LoggerFactory.CreateLogger("FerretSharp.UI.Shell").LogWarning("Connections could not be loaded: {Reason}", loadError);
-            _state.Notify(ShellText.Status_ConnectionsNotLoaded, [loadError]);
+            _state.Notify(ShellText.Status_ConnectionsNotLoaded, [loadError], level: NoticeLevel.Error, on: NoticeSource.App);
         }
 
         await Recent.LoadAsync(CancellationToken.None);

@@ -26,7 +26,7 @@ public static class SettingsSaving
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger?.LogWarning(ex, "Setting not saved");
-            shell.Notify(TextFormat.Format(SettingsViewText.Settings_NotSaved, ex.Message));
+            shell.Notify(TextFormat.Format(SettingsViewText.Settings_NotSaved, ex.Message), on: NoticeSource.App, error: ex);
             return false;
         }
     }

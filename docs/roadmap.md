@@ -51,7 +51,6 @@ Branch `wp/43-relationship-check`.
 ### Kleine Themen
 Entschieden mit dem Nutzer am 2026-11-12 (vorher offene UX-Fragen), der Meldungsverlauf am 2026-11-19.
 - **„Kein Index“ in Spalten-Ansicht und Designer, „Index anlegen“** (`small-usage-filter-without-index.md`): Die Spalten-Ansicht markiert gefilterte Spalten ohne Index wie „ungenutzt“; der Hinweis des Designers nennt sie; der Hinweis bekommt einen Knopf „Index anlegen“, der einen Entwurf in der Index-Ansicht öffnet wie bei Fremdschlüsseln ohne Index.
-- **Meldungsverlauf:** seit 2026-12-06 ein eigenes Paket, WP-110 (unten).
 - **Ctrl+C auf markierte ganze Spalten über der Grenze** (WP-58): Ist die Zeilenzahl bekannt und Zeilen × Spalten über 100 000, wird nicht gelesen, sondern sofort gemeldet, dass es zu viele Zellen sind, mit einem Knopf zum Export. Bei unbekannter Zeilenzahl bleibt es wie heute (lesen bis zur Grenze, dann „nichts kopiert“).
 
 ## Vorschläge aus der Backlog-Priorisierung (2026-11-12)
@@ -101,16 +100,8 @@ Branch `wp/108-sql-schema-hints`. Protokoll mit den Entscheidungen, Vorschlägen
 ### WP-109 Tab beobachten
 Gebaut (Branch `wp/109-watch-tab`), Planung, Entscheidungen und Vorschläge: `docs/work-packages/wp-109-watch-tab.md`, Nachtrag zu ADR 0047.
 
-### WP-110 Meldungsverlauf
-Branch `wp/110-notice-history`. Größe: klein. Bisher ein kleines Thema (`small-notice-history`), vom Nutzer gewünscht (UX-Ideensammlung 2026-11-19); Backlog „Verbindungen, Sessions, Workspaces“. Meldungen der Statusleiste (`ShellState.Notice`, z. B. `FillNotice`, Export fertig, Neuverbinden, Verbindung im Hintergrund verloren, Fehler im Hintergrund) sind flüchtig: Die nächste Meldung ersetzt die vorige.
-
-Vorschlag (nicht bestätigt):
-- **Speicher:** `ShellState` hält die letzten 50 Meldungen, nur für die Laufzeit. Jede hat Uhrzeit, Verbindung (mit Farbe der Umgebung) und Warnungen.
-- **Statusleiste:** ein Symbol mit Zähler für ungelesene Fehler und Warnungen. Ein Klick öffnet die Liste, neueste oben. Das Öffnen setzt alles auf gelesen.
-- **Links** einer Meldung (`Notice.Links`) bleiben klickbar, solange ihr Ziel noch existiert, sonst grau.
-- **Fehlerdialoge** (`ErrorReport`) kommen mit ihrem Titel in die Liste, ohne Stapel und ohne SQL.
-- **Prod:** Meldungen ohne Bind-Werte und Text-Literale, wie das Log (`SqlRedaction`). Das ist die offene Frage aus dem Backlog. Vorschlag: dieselbe Regel wie im Log, angewendet beim Eintragen in die Liste.
-- Offen: Fehler beim Verbinden, die der Verbindungsbaum heute schon zeigt, zusätzlich in die Liste aufnehmen? Vorschlag: ja, eine Zeile je Fehlschlag.
+### WP-110 Meldungsverlauf – gebaut
+Branch `wp/110-notice-history`. Protokoll mit den Entscheidungen, Vorschlägen und offenen Fragen: `docs/work-packages/wp-110-notice-history.md`.
 
 ### WP-111 SQL formatieren
 Gebaut (Branch `wp/111-sql-format`), Entscheidungen, Abweichungen und offene Fragen: `docs/work-packages/wp-111-sql-format.md`, ADR 0070. Der Vorschlag unten ist der Stand der Planung.

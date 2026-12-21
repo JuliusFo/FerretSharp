@@ -1,4 +1,6 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Query;
+using FerretSharp.UI.Resources;
 using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
@@ -19,6 +21,9 @@ public readonly record struct DbResult<T>(T? Value, DatabaseException? Error, bo
 
     /// <summary>The call went to a connection that masks values (Prod): the error dialog hides the binds of <see cref="Error"/>.</summary>
     public bool MaskValues { get; init; }
+
+    /// <summary>The connection the call went to, for a notice about it (WP-110); null if none was given.</summary>
+    public NoticeSource? Source { get; init; }
 }
 
 /// <summary>
@@ -60,11 +65,11 @@ public static class DbCalls
                 shell.NotifyChanged();
             }
 
-            return new DbResult<T>(default, ex, false) { MaskValues = connection?.Profile?.MasksValues == true };
+            return new DbResult<T>(default, ex, false) { MaskValues = connection?.Profile?.MasksValues == true, Source = NoticeSource.Of(connection) };
         }
         catch (RefusedException ex)
         {
-            return new DbResult<T>(default, new DatabaseException(ex.Message, inner: ex), false);
+            return new DbResult<T>(default, new DatabaseException(ex.Message, inner: ex), false) { Source = NoticeSource.Of(connection) };
         }
     }
 
@@ -72,17 +77,26 @@ public static class DbCalls
     /// For actions without a place of their own to show errors (status bar, menus): a database error opens the error dialog,
     /// a refusal becomes a notice. True if the call succeeded.
     /// </summary>
-    public static bool ShowFailure<T>(this ShellState shell, DbResult<T> result)
+    /// <param name="inBackground">
+    /// It ran on while the user did something else (an export, copying whole columns): a refusal counts as unread then.
+    /// </param>
+    public static bool ShowFailure<T>(this ShellState shell, DbResult<T> result, bool inBackground = false)
     {
         if (result.Error is { } error)
         {
             if (result.IsRefusal)
             {
-                shell.Notify(error.Message);
+                // A refused filter names its value; the notice history leaves it out on Prod (WP-110).
+                // A refusal around a database error (a copy that failed at a step) is a failure, not an answer to the click.
+                var level = error.InnerException?.InnerException is DatabaseException { ErrorCode: not null } ? NoticeLevel.Error
+                    : inBackground ? NoticeLevel.Warning
+                    : NoticeLevel.Info;
+                shell.Notify(error.Message, level: level, on: result.Source, error: error,
+                    masked: error.InnerException is QueryValidationException ? ShellText.Notices_ValueRefused : null);
             }
             else
             {
-                shell.ShowError(error, result.MaskValues);
+                shell.ShowFailed(error, result.MaskValues, result.Source);
             }
         }
 

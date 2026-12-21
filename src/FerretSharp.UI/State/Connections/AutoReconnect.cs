@@ -185,7 +185,7 @@ public sealed class AutoReconnect(
             logger.LogInformation("{Connection}: connected again after {Attempts} attempt(s)", NameOf(scope), run.Attempts);
             shell.Notify(
                 TextFormat.Format(ShellText.AutoReconnect_Done, NameOf(scope)),
-                run.Unlocked.Count > 0 ? [TextFormat.Format(ShellText.AutoReconnect_LockedAgain, string.Join(", ", run.Unlocked))] : null);
+                run.Unlocked.Count > 0 ? [TextFormat.Format(ShellText.AutoReconnect_LockedAgain, string.Join(", ", run.Unlocked))] : null, on: new(scope.Id));
             return;
         }
 
@@ -205,7 +205,9 @@ public sealed class AutoReconnect(
         if (scope.Active.Status == ConnectionStatus.Failed)
         {
             logger.LogWarning("{Connection}: not reconnected after {Attempts} attempt(s): {Code} {Error}", NameOf(scope), run.Attempts, error?.ErrorCode, error?.Message);
-            shell.Notify(TextFormat.Format(ShellText.AutoReconnect_GaveUp, NameOf(scope)), error is null ? null : [error.Message]);
+            shell.Work.NotedFailures.Report(scope.Id, error, _ => { }); // this notice says it: no "connection failed" beside it
+            var why = error?.ToException();
+            shell.Notify(TextFormat.Format(ShellText.AutoReconnect_GaveUp, NameOf(scope)), why is null ? null : [why.Display], level: NoticeLevel.Error, on: new(scope.Id), error: why);
         }
         else
         {

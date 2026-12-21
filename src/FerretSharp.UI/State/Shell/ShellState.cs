@@ -4,6 +4,7 @@ using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Resources;
 
 namespace FerretSharp.UI.State;
 
@@ -501,11 +502,81 @@ public sealed partial class ShellState
     /// <param name="maskValues">The connection the statement ran on masks values (<see cref="ConnectionProfile.MasksValues"/>).</param>
     public void ShowError(DatabaseException error, bool maskValues) => Set(() => (ErrorDetails, ErrorMasked) = (error, maskValues));
 
+    /// <summary>
+    /// An action failed that has no place of its own to say so: the error dialog opens by itself, and the notice history
+    /// keeps the error (WP-110) – not for "Details" of an error shown somewhere already (<see cref="ShowError"/>).
+    /// </summary>
+    /// <param name="on">The connection it failed on; the shown one if null.</param>
+    public void ShowFailed(DatabaseException error, bool maskValues, NoticeSource? on = null)
+    {
+        if (!IsNotedAsLoss(error, on))
+        {
+            Note(new Notice(ShellText.ErrorDialog_Title, [error.Display], DateTimeOffset.UtcNow), NoticeLevel.Error, on, error);
+        }
+
+        ShowError(error, maskValues);
+    }
+
     public void CloseError() => Set(() => ErrorDetails = null);
 
+    /// <summary>Shows a notice and keeps it in the history (WP-110, <see cref="NoticeHistory"/>).</summary>
     /// <param name="links">Actions under the text (WP-104: the tables whose C# model differs now).</param>
-    public void Notify(string text, IReadOnlyList<string>? warnings = null, IReadOnlyList<NoticeLink>? links = null) =>
-        Set(() => Notice = new Notice(text, warnings ?? [], DateTimeOffset.UtcNow) { Links = links ?? [] });
+    /// <param name="level">An error with <paramref name="error"/>, a warning with <paramref name="warnings"/>, else info, if null.</param>
+    /// <param name="on">
+    /// The connection it is about; if null the one the user works on now. Named by what runs across an <c>await</c> or in the
+    /// background – the user may be on another connection by then, and Prod masking follows this one.
+    /// </param>
+    /// <param name="error">Whose message is in the text or the warnings: the history keeps only its Oracle codes on Prod.</param>
+    /// <param name="masked">Kept by the history on Prod instead: text or warnings name a value (typed, a filter, a key).</param>
+    public void Notify(
+        string text, IReadOnlyList<string>? warnings = null, IReadOnlyList<NoticeLink>? links = null,
+        NoticeLevel? level = null, NoticeSource? on = null, Exception? error = null, string? masked = null) =>
+        Set(() => ShowNotice(text, warnings, links, level, on, error, masked));
+
+    /// <summary>
+    /// <see cref="Notify"/> for warnings that name values (a filter not taken over, a cell without a C# literal): the history
+    /// keeps only <paramref name="text"/> on Prod.
+    /// </summary>
+    public void NotifyNamingValues(string text, IReadOnlyList<string> warnings, NoticeLevel? level = null, NoticeSource? on = null) =>
+        Notify(text, warnings, level: level, on: on, masked: warnings.Count > 0 ? text : null);
+
+    /// <summary><see cref="Notify"/> inside <see cref="Set"/>.</summary>
+    private void ShowNotice(
+        string text, IReadOnlyList<string>? warnings = null, IReadOnlyList<NoticeLink>? links = null,
+        NoticeLevel? level = null, NoticeSource? on = null, Exception? error = null, string? masked = null)
+    {
+        Notice = new Notice(text, warnings ?? [], DateTimeOffset.UtcNow) { Links = links ?? [] };
+        // Warnings beside the error (tabs that kept their old structure after a reload) say more than the loss: kept.
+        if (!IsNotedAsLoss(error, on) || Notice.Warnings.Any(w => !w.Contains(error!.Message, StringComparison.Ordinal)))
+        {
+            Note(Notice, level ?? (error is not null ? NoticeLevel.Error : Notice.Warnings.Count > 0 ? NoticeLevel.Warning : NoticeLevel.Info), on, error, masked);
+        }
+    }
+
+    /// <summary>Into the history only, without a toast.</summary>
+    private void Note(Notice notice, NoticeLevel level, NoticeSource? on, Exception? error = null, string? masked = null) =>
+        Work.Notices.Add(notice, level, SourceIdOf(on) is { } id ? ProfileOf(id) : null, error, masked);
+
+    private Guid? SourceIdOf(NoticeSource? on) => (on ?? new(OpeningWorkspace?.ConnectionId ?? CurrentConnection)).ConnectionId;
+
+    /// <summary>
+    /// The history has a line for the loss itself (<see cref="ReportConnectionFailure"/>): an action or a read in the
+    /// background that failed with it adds none. Without a lost connection (disconnected meanwhile) the error is kept.
+    /// </summary>
+    private bool IsNotedAsLoss(Exception? error, NoticeSource? on) =>
+        error is DatabaseException { IsConnectionLost: true } && SourceIdOf(on) is { } id && IsDown(id);
+
+    /// <summary>The connection is lost, or connects again after that. Set by the shell's controller.</summary>
+    internal Func<Guid, bool> IsDown { get; set; } = _ => false;
+
+    /// <summary>The profile of a connection, open or not, for the notices about it. Set by the shell's controller.</summary>
+    internal Func<Guid, ConnectionProfile?> ProfileOf { get; set; } = _ => null;
+
+    /// <summary>
+    /// The connection of a workspace, for a notice about it. None if the workspace is closed – not the shown connection: the
+    /// history would keep a text about Prod as one about Dev, values included.
+    /// </summary>
+    public NoticeSource SourceOf(Guid workspaceId) => FindWorkspace(workspaceId) is { } workspace ? new(workspace.ConnectionId) : NoticeSource.App;
 
     public void DismissNotice(Notice notice) => Set(() =>
     {
@@ -756,4 +827,8 @@ public sealed record Notice(string Text, IReadOnlyList<string> Warnings, DateTim
 
 /// <summary>A link of a <see cref="Notice"/>.</summary>
 /// <param name="Title">The tooltip: what a click does.</param>
-public sealed record NoticeLink(string Label, string Title, Action Open);
+public sealed record NoticeLink(string Label, string Title, Action Open)
+{
+    /// <summary>Whether its target is still there: the history greys the link out otherwise (WP-110). Always, if null.</summary>
+    public Func<bool>? IsAvailable { get; init; }
+}

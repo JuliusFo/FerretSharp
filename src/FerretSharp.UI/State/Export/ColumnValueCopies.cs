@@ -100,14 +100,15 @@ public static class ColumnValueCopies
     /// <param name="rows">The selected rows still loaded, in order, pending values applied.</param>
     /// <param name="missing">Selected rows no longer loaded.</param>
     /// <param name="copy">Writes the clipboard; false if it is not available.</param>
+    /// <param name="on">The connection of the rows, for the notice; the shown one if null (nothing was read before).</param>
     public static async Task CopyRowsAsync(
         ShellState shell, Func<string, Task<bool>> copy, ExportColumn column, string columnName, ColumnValuesFormat format,
-        IReadOnlyList<RowData> rows, int missing)
+        IReadOnlyList<RowData> rows, int missing, NoticeSource? on = null)
     {
         var values = new ColumnValues(column, format);
         values.AddRange(rows.Select(r => r.Values[column.Source]));
         IReadOnlyList<string> extra = missing == 0 ? [] : [TextFormat.Plural(missing, GridText.Grid_SelectedRowsNotCopiedOne, GridText.Grid_SelectedRowsNotCopiedOther)];
-        await FinishAsync(shell, copy, values, columnName, extra);
+        await FinishAsync(shell, copy, values, columnName, extra, on);
     }
 
     /// <summary>
@@ -132,15 +133,15 @@ public static class ColumnValueCopies
             read, row => values.Add(row.Values[index]), all.ResetSession);
         if (result.Succeeded)
         {
-            await FinishAsync(shell, clipboard.SetTextAsync, values, columnName, extra ?? []);
+            await FinishAsync(shell, clipboard.SetTextAsync, values, columnName, extra ?? [], NoticeSource.Of(connection));
         }
         else if (result.Cancelled)
         {
-            shell.Notify(TextFormat.Format(GridText.ColumnValues_Cancelled, columnName));
+            shell.Notify(TextFormat.Format(GridText.ColumnValues_Cancelled, columnName), on: NoticeSource.Of(connection));
         }
         else
         {
-            shell.ShowFailure(result);
+            shell.ShowFailure(result, inBackground: true);
         }
     }
 
@@ -153,13 +154,13 @@ public static class ColumnValueCopies
         pending == 0 ? [] : [TextFormat.Plural(pending, GridText.ColumnValues_PendingLeftOutOne, GridText.ColumnValues_PendingLeftOutOther)];
 
     private static async Task FinishAsync(
-        ShellState shell, Func<string, Task<bool>> copy, ColumnValues values, string columnName, IReadOnlyList<string> extra)
+        ShellState shell, Func<string, Task<bool>> copy, ColumnValues values, string columnName, IReadOnlyList<string> extra, NoticeSource? on)
     {
         if (values.TooMany)
         {
             shell.Notify(values.TooLong
                 ? TextFormat.Format(GridText.ColumnValues_TooLong, ColumnValues.MaxCharacters)
-                : TextFormat.Format(GridText.ColumnValues_TooMany, ColumnValues.MaxValues), extra);
+                : TextFormat.Format(GridText.ColumnValues_TooMany, ColumnValues.MaxValues), extra, on: on);
             return;
         }
 
@@ -167,7 +168,7 @@ public static class ColumnValueCopies
         IReadOnlyList<string> warnings = [.. text.Warnings, .. extra];
         if (text.Values == 0)
         {
-            shell.Notify(TextFormat.Format(GridText.ColumnValues_None, columnName), warnings);
+            shell.Notify(TextFormat.Format(GridText.ColumnValues_None, columnName), warnings, on: on);
         }
         else if (await copy(text.Text))
         {
@@ -177,11 +178,11 @@ public static class ColumnValueCopies
                 ColumnValuesFormat.InList => TextFormat.Plural(text.Values, GridText.ColumnValues_CopiedInListOne, GridText.ColumnValues_CopiedInListOther, columnName),
                 ColumnValuesFormat.DistinctLines => TextFormat.Plural(text.Values, GridText.ColumnValues_CopiedDistinctOne, GridText.ColumnValues_CopiedDistinctOther, columnName),
                 _ => TextFormat.Plural(text.Values, GridText.ColumnValues_CopiedOne, GridText.ColumnValues_CopiedOther, columnName),
-            }, warnings);
+            }, warnings, on: on);
         }
         else
         {
-            shell.Notify(CommonText.ClipboardUnavailable);
+            shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning, on: on);
         }
     }
 }

@@ -103,7 +103,10 @@ public sealed partial class WorkspaceLifecycle
         {
             // Into a linked project only: a model file cannot be written into (review WP-104) – the notice still names the tables.
             Links = scope.Models.State.Link is null ? [] : [.. drifted.Take(SchemaRefreshResult.MaxNamed)
-                .Select(table => new NoticeLink(table.Name, ShellText.Schema_NewModelDriftLink, () => OpenModelDrift(scope, workspaceId, table)))],
+                .Select(table => new NoticeLink(table.Name, ShellText.Schema_NewModelDriftLink, () => OpenModelDrift(scope, workspaceId, table))
+                {
+                    IsAvailable = () => DriftWorkspace(scope, workspaceId) is not null && scope.Active.Schema?.Find(table.Ref) is not null,
+                })],
         };
     }
 
@@ -118,12 +121,12 @@ public sealed partial class WorkspaceLifecycle
         var owner = ShellOf(scope);
         if (result.Error is { } error && owner != shell)
         {
-            owner.Notify(TextFormat.Format(SchemaViewText.Explorer_SchemaNotReloaded, error.Display));
+            owner.Notify(TextFormat.Format(SchemaViewText.Explorer_SchemaNotReloaded, error.Display), on: new(scope.Id), error: error);
         }
 
         if (result.Warnings is { Count: > 0 } warnings)
         {
-            owner.Notify(SchemaViewText.Explorer_SchemaReloaded, warnings, result.Links);
+            owner.Notify(SchemaViewText.Explorer_SchemaReloaded, warnings, result.Links, NoticeLevel.Warning, new(scope.Id), result.ModelError);
         }
 
         return result.Error;
@@ -149,15 +152,24 @@ public sealed partial class WorkspaceLifecycle
             .Select(t => mapping.EntityOf(t)!.Table).OrderBy(t => t.Name, StringComparer.Ordinal)];
     }
 
+    /// <summary>The workspace a link of the notice opens its table in; null once the connection or the workspace is closed.</summary>
+    private Guid? DriftWorkspace(ConnectionScope scope, Guid? workspaceId) =>
+        hub.Open.Contains(scope) && (workspaceId ?? shell.ActiveWorkspaceOf(scope.Id)?.WorkspaceId) is { } target && shell.FindWorkspace(target) is not null
+            ? target
+            : null;
+
     /// <summary>A link of the notice: shows the connection and the workspace, opens the table's "Columns" view with the preview.</summary>
     private void OpenModelDrift(ConnectionScope scope, Guid? workspaceId, TableSummary table)
     {
-        if (!hub.Open.Contains(scope) || (workspaceId ?? shell.ActiveWorkspaceOf(scope.Id)?.WorkspaceId) is not { } target || shell.FindWorkspace(target) is null)
+        if (DriftWorkspace(scope, workspaceId) is not { } target)
         {
             return; // disconnected or closed meanwhile
         }
 
         window.ShowWorkspace(scope, target);
+        // Clicked in the notice list of another window: the connection's may be behind it (WP-110). Before the tab opens – one
+        // in a window of its own (WP-115) brings that one forward, and it has to stay in front.
+        hub.RequestFocus(hub.WindowOf(scope));
         ShellOf(scope).OpenModelDrift(target, table, scope.Models.Mapping?.ColumnsOf(table.Ref) ?? []);
     }
 
@@ -198,7 +210,7 @@ public sealed partial class WorkspaceLifecycle
                 logger.LogWarning("Checking the cached schema of {Connection} failed after {Ms} ms: {Error} – {Measured}", scope.Profile?.Name, (long)took.TotalMilliseconds, error.Message, measured);
                 schema.EndCheck(); // before the notice: the explorer renders with it and says "not read again"
                 ShellOf(scope).NotifyChanged();
-                ShellOf(scope).Notify(TextFormat.Format(ShellText.Schema_CheckFailed, error.Display, cachedAt?.LocalDateTime.ToString("g") ?? ""));
+                ShellOf(scope).Notify(TextFormat.Format(ShellText.Schema_CheckFailed, error.Display, cachedAt?.LocalDateTime.ToString("g") ?? ""), on: new(scope.Id), error: error);
                 return;
             }
 
@@ -206,7 +218,7 @@ public sealed partial class WorkspaceLifecycle
                 scope.Profile?.Name, cachedAt, (long)took.TotalMilliseconds, measured);
             if (result.Warnings.Count > 0)
             {
-                ShellOf(scope).Notify(ShellText.Schema_Checked, result.Warnings, result.Links);
+                ShellOf(scope).Notify(ShellText.Schema_Checked, result.Warnings, result.Links, NoticeLevel.Warning, new(scope.Id), result.ModelError);
             }
         }
         finally

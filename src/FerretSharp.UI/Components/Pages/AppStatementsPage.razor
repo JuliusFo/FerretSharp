@@ -377,7 +377,7 @@
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ConnectionStoreException)
         {
             Logger.LogWarning(ex, "Remembering the app environment failed");
-            Shell.Notify(TextFormat.Format(AppStatementsText.AppStatements_RememberFailed, ex.Message));
+            Shell.Notify(TextFormat.Format(AppStatementsText.AppStatements_RememberFailed, ex.Message), on: NoticeSource.App, error: ex);
         }
     }
 

@@ -173,7 +173,8 @@
     {
         if (!_disposed && CommitDrafts() is { } failed)
         {
-            Shell.Notify(TextFormat.Format(GridText.Form_TypedValueDropped, Details.Columns[failed].Name, _errors.GetValueOrDefault(failed)));
+            Shell.Notify(TextFormat.Format(GridText.Form_TypedValueDropped, Details.Columns[failed].Name, _errors.GetValueOrDefault(failed)),
+                level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId), masked: ShellText.Notices_ValueRefused);
         }
     }
 

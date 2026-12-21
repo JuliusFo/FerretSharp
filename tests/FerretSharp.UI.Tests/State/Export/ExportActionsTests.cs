@@ -218,4 +218,29 @@ public sealed class ExportActionsTests : IDisposable
     }
 
     public void Dispose() => _folder.Dispose();
+
+    /// <summary>Review WP-110, M1: a value without a C# literal is named in the warning – the notice history keeps it out on Prod.</summary>
+    [Fact]
+    public async Task Rows_copied_as_csharp_from_prod_leave_the_values_out_of_the_notice_history()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        var js = Substitute.For<IJSRuntime>();
+        var actions = new ExportActions(app.Shell, new DomModule(js), _clipboard, _files, 0, () => Task.CompletedTask, new ListLogger(), scope.Active);
+
+        foreach (var kind in new[] { ExportCopy.CSharpObjects, ExportCopy.HasData })
+        {
+            await actions.CopyAsync(new ExportText("new Kunde()", 1, ["Name: custom converter X, database value 'Müller'"]), kind);
+
+            Assert.Contains("Müller", Assert.Single(app.Shell.Notice!.Warnings));
+            Assert.Empty(app.Shell.Work.Notices.Entries[0].Warnings);
+        }
+
+        // On Dev by the time it is copied: still a notice about Prod.
+        await app.OpenAsync(TestApp.Profile("Dev"));
+        await actions.CopyAsync(new ExportText("new Kunde()", 1, ["Name: custom converter X, database value 'Müller'"]), ExportCopy.HasData);
+        var entry = app.Shell.Work.Notices.Entries[0];
+        Assert.Equal(scope.Id, entry.Connection?.Id);
+        Assert.Empty(entry.Warnings);
+    }
 }

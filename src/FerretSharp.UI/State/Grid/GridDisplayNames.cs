@@ -27,7 +27,7 @@ public interface IDisplayNamesGrid
     /// <summary>Runs work outside of a Blazor event on the component (its error boundary sees a failure).</summary>
     void Fire(Func<Task> work);
 
-    void Notify(string text);
+    void Notify(string text, Exception? error = null);
 }
 
 /// <summary>
@@ -150,7 +150,7 @@ public sealed class GridDisplayNames(
                 }
                 else if (result.Error is { } error)
                 {
-                    await SwitchOffAsync(asked, error.Display);
+                    await SwitchOffAsync(asked, error.Display, error);
                 }
                 else if (result.Value is not { } rows)
                 {
@@ -187,17 +187,17 @@ public sealed class GridDisplayNames(
     /// The column shows no names in this tab any more – or, one level deeper (WP-65), its names show the value of that part
     /// instead of the name found for it: told once, the rows are redrawn.
     /// </summary>
-    private async Task SwitchOffAsync(DisplayLookup failed, string reason)
+    private async Task SwitchOffAsync(DisplayLookup failed, string reason, Exception? error = null)
     {
         Names.Failed(failed, reason);
         if (failed.Part is null)
         {
-            grid.Notify(TextFormat.Format(GridText.Grid_DisplayLinkOff, columnName(failed.Link.Column), reason));
+            grid.Notify(TextFormat.Format(GridText.Grid_DisplayLinkOff, columnName(failed.Link.Column), reason), error);
             await grid.RelabelAsync();
         }
         else
         {
-            grid.Notify(TextFormat.Format(GridText.Grid_DisplayPartOff, columnName(failed.Link.Column), failed.Source.Target.Table.DisplayName, reason));
+            grid.Notify(TextFormat.Format(GridText.Grid_DisplayPartOff, columnName(failed.Link.Column), failed.Source.Target.Table.DisplayName, reason), error);
         }
 
         await grid.RedrawAllAsync();

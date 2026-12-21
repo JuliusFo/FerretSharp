@@ -485,7 +485,7 @@
 
         if (await Opener.OpenAsync(use.Use, link, Usage.Solution, Active.Profile?.Group, _lifetime.Token) is { } notice)
         {
-            Shell.Notify(notice);
+            Shell.Notify(notice, level: NoticeLevel.Warning);
         }
     }
 

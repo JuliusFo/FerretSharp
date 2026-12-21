@@ -223,7 +223,7 @@
     /// </summary>
     private async Task RanAsync(DdlRunResult result)
     {
-        Shell.Notify(TextFormat.Plural(result.Ran.Count, CompareViewText.CompareDdl_RanOne, CompareViewText.CompareDdl_RanOther, Labels[_target]));
+        Shell.Notify(TextFormat.Plural(result.Ran.Count, CompareViewText.CompareDdl_RanOne, CompareViewText.CompareDdl_RanOther, Labels[_target]), on: new(Compare.Sides[TargetSide].Side.ConnectionId));
         await Compare.RanAsync(result);
     }
 

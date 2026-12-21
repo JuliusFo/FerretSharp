@@ -103,19 +103,19 @@ public static class CellCopies
         if (kind == MarksCopy.InList)
         {
             var column = grid.ColumnOf(columns[0]);
-            await ColumnValueCopies.CopyRowsAsync(shell, copy, column, column.Column.Name, ColumnValuesFormat.InList, rows, 0);
+            await ColumnValueCopies.CopyRowsAsync(shell, copy, column, column.Column.Name, ColumnValuesFormat.InList, rows, 0, NoticeSource.Of(connection));
             return;
         }
 
         if (kind == MarksCopy.Cells && rows.Count == 1 && columns.Count == 1)
         {
-            await CopyOneAsync(shell, copy, grid.ColumnOf(columns[0]), rows[0], marks);
+            await CopyOneAsync(shell, copy, grid.ColumnOf(columns[0]), rows[0], marks, NoticeSource.Of(connection));
             return;
         }
 
         var cells = new CellValues([.. columns.Select(grid.ColumnOf)], kind == MarksCopy.Table);
         cells.AddRows(rows.Select(r => r.Values));
-        await FinishAsync(shell, copy, clipboard, cells, marks, kind, []);
+        await FinishAsync(shell, copy, clipboard, cells, marks, kind, [], NoticeSource.Of(connection));
     }
 
     /// <summary>
@@ -127,7 +127,7 @@ public static class CellCopies
     internal static async Task<(IReadOnlyList<RowData>? Rows, bool Background)> RangeRowsAsync(
         ShellState shell, ILogger logger, ActiveConnection? connection, MarkedCells grid, GridMarks marks, string label, string title, string cancelled)
     {
-        void Refused(string why) => shell.Notify(why);
+        void Refused(string why) => shell.Notify(why, on: NoticeSource.Of(connection));
         var missing = Missing(grid.RowAt, marks.FromRow, marks.ToRow);
         if (missing == 0)
         {
@@ -145,7 +145,7 @@ public static class CellCopies
             }, grid.ResetSession);
         if (read.Cancelled)
         {
-            shell.Notify(cancelled);
+            shell.Notify(cancelled, on: NoticeSource.Of(connection));
             return (null, true);
         }
 
@@ -156,17 +156,17 @@ public static class CellCopies
     /// One marked cell, copied like Ctrl+C on it (fix-grid-paste): its value, not as presented (an enum's member would be
     /// pasted back as text) and not quoted, and remembered – Ctrl+V gives it back whole, line breaks and NULL included.
     /// </summary>
-    private static async Task CopyOneAsync(ShellState shell, Func<string, Task<bool>> copy, ExportColumn column, RowData row, GridMarks marks)
+    private static async Task CopyOneAsync(ShellState shell, Func<string, Task<bool>> copy, ExportColumn column, RowData row, GridMarks marks, NoticeSource? on)
     {
         var cell = DelimitedExport.CellText(column.Column, row.Values[column.Source]);
         if (!await copy(cell.Text))
         {
-            shell.Notify(CommonText.ClipboardUnavailable);
+            shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning, on: on);
             return;
         }
 
         shell.CellCopied(cell.Warnings.Count == 0 ? cell.Text : null);
-        shell.Notify(TextFormat.Format(GridText.Marks_Copied, marks.Text), cell.Warnings);
+        shell.Notify(TextFormat.Format(GridText.Marks_Copied, marks.Text), cell.Warnings, on: on);
     }
 
     /// <summary>
@@ -308,15 +308,15 @@ public static class CellCopies
             read, row => cells.AddRow(row.Values), all.ResetSession);
         if (result.Succeeded)
         {
-            await FinishAsync(shell, clipboard.SetTextAsync, clipboard, cells, marks, kind, extra);
+            await FinishAsync(shell, clipboard.SetTextAsync, clipboard, cells, marks, kind, extra, NoticeSource.Of(connection));
         }
         else if (result.Cancelled)
         {
-            shell.Notify(TextFormat.Format(GridText.Marks_Cancelled, label));
+            shell.Notify(TextFormat.Format(GridText.Marks_Cancelled, label), on: NoticeSource.Of(connection));
         }
         else
         {
-            shell.ShowFailure(result);
+            shell.ShowFailure(result, inBackground: true);
         }
     }
 
@@ -324,13 +324,13 @@ public static class CellCopies
     /// <param name="clipboard">Writes a table with HTML beside the text – only the host can (WP-107).</param>
     private static async Task FinishAsync(
         ShellState shell, Func<string, Task<bool>> copy, IClipboardService clipboard, CellValues cells, GridMarks marks, MarksCopy kind,
-        IReadOnlyList<string> extra)
+        IReadOnlyList<string> extra, NoticeSource? on)
     {
         if (cells.TooMany)
         {
             shell.Notify(cells.TooLong
                 ? TextFormat.Format(GridText.ColumnValues_TooLong, ColumnValues.MaxCharacters)
-                : TextFormat.Format(GridText.Marks_TooMany, ColumnValues.MaxValues), extra);
+                : TextFormat.Format(GridText.Marks_TooMany, ColumnValues.MaxValues), extra, on: on);
             return;
         }
 
@@ -338,11 +338,11 @@ public static class CellCopies
         List<string> warnings = [.. text.Warnings, .. extra];
         if (text.Rows == 0)
         {
-            shell.Notify(TextFormat.Format(GridText.Marks_None, marks.Text), warnings);
+            shell.Notify(TextFormat.Format(GridText.Marks_None, marks.Text), warnings, on: on);
         }
         else if (!await CopyAsync(copy, clipboard, text, kind, warnings))
         {
-            shell.Notify(CommonText.ClipboardUnavailable);
+            shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning, on: on);
         }
         else if (marks.Whole)
         {
@@ -353,7 +353,7 @@ public static class CellCopies
                 MarksCopy.Markdown => GridText.Marks_ColumnsCopiedAsMarkdown,
                 _ => GridText.Marks_ColumnsCopied,
             };
-            shell.Notify(TextFormat.Format(copied, marks.Text, ExportActions.RowsText(text.Rows)), warnings);
+            shell.Notify(TextFormat.Format(copied, marks.Text, ExportActions.RowsText(text.Rows)), warnings, on: on);
         }
         else
         {
@@ -364,7 +364,7 @@ public static class CellCopies
                 MarksCopy.Markdown => GridText.Marks_CopiedAsMarkdown,
                 _ => GridText.Marks_Copied,
             };
-            shell.Notify(TextFormat.Format(copied, marks.Text), warnings);
+            shell.Notify(TextFormat.Format(copied, marks.Text), warnings, on: on);
         }
     }
 

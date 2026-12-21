@@ -427,7 +427,7 @@
     {
         if (await Favorites.ToggleAsync(favorite) is { } error)
         {
-            Shell.Notify(error);
+            Shell.Notify(error, level: NoticeLevel.Error);
         }
     }
 

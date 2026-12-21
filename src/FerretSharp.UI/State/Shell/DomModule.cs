@@ -26,7 +26,7 @@ public sealed class DomModule(IJSRuntime js) : JsModule(js, Path)
 
         if (!IsDisposed)
         {
-            shell.Notify(CommonText.ClipboardUnavailable);
+            shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning);
         }
 
         return false;

@@ -98,7 +98,7 @@
             Shell.CloseTemplate();
             if (profile is null)
             {
-                Shell.Notify(ConnectionViewText.TemplateConnect_Gone); // deleted while the dialog was open
+                Shell.Notify(ConnectionViewText.TemplateConnect_Gone, level: NoticeLevel.Warning, on: NoticeSource.App); // deleted while the dialog was open
                 return;
             }
 

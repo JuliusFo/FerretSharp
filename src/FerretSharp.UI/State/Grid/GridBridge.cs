@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Resources;
@@ -212,7 +213,12 @@ public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, i
 public sealed record GridVisibleRows(int First, int Last);
 
 /// <summary>Result of an edit for grid.js: the redrawn row, or the message to show in the reopened editor.</summary>
-public sealed record GridEdit(Dictionary<string, object?>? Row, string? Error);
+public sealed record GridEdit(Dictionary<string, object?>? Row, string? Error)
+{
+    /// <summary>The value was refused, not the edit as such: <see cref="Error"/> may name it (WP-110).</summary>
+    [JsonIgnore]
+    public bool NamesValue { get; init; }
+}
 
 /// <summary>A loaded row to redraw after deleting/reverting, by row index.</summary>
 public sealed record GridRowUpdate(int RowIndex, Dictionary<string, object?> Row);

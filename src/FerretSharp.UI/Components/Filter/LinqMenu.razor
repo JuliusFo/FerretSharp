@@ -59,9 +59,9 @@
         }
 
         var copied = await Dom.CopyTextAsync(linq.Text);
-        Shell.Notify(copied
+        Shell.NotifyNamingValues(copied
             ? TextFormat.Plural(linq.Rows, SqlEditorText.LinqMenu_CopiedOne, SqlEditorText.LinqMenu_CopiedOther)
-            : CommonText.ClipboardUnavailable, linq.Warnings);
+            : CommonText.ClipboardUnavailable, linq.Warnings, copied ? null : NoticeLevel.Warning);
     }
 
     private void OpenConsole()
@@ -70,7 +70,7 @@
         Shell.OpenLinq(linq.Text);
         if (linq.Warnings.Count > 0)
         {
-            Shell.Notify(TextFormat.Plural(linq.Rows, SqlEditorText.LinqMenu_AdoptedOne, SqlEditorText.LinqMenu_AdoptedOther), linq.Warnings);
+            Shell.NotifyNamingValues(TextFormat.Plural(linq.Rows, SqlEditorText.LinqMenu_AdoptedOne, SqlEditorText.LinqMenu_AdoptedOther), linq.Warnings);
         }
     }
 

@@ -34,7 +34,7 @@ public sealed partial class WorkspaceLifecycle
         // A comparison running on the read session first: the SCN is read on the same session and would wait behind it, the
         // start point then lay long after the click (second review of WP-44).
         DiffTabOf(workspaceId)?.Cancel();
-        shell.Notify(ShellText.DataDiff_Starting); // the first read opens the read session: over the VPN that takes a moment
+        shell.Notify(ShellText.DataDiff_Starting, on: new(scope.Id)); // the first read opens the read session: over the VPN that takes a moment
         if (await PointAsync(scope.Active, at) is not { } point)
         {
             return;
@@ -56,7 +56,7 @@ public sealed partial class WorkspaceLifecycle
 
         shell.Notify(state.Entries.Count == 0
             ? TextFormat.Format(ShellText.DataDiff_StartedEmpty, state.StartedAt.LocalDateTime)
-            : TextFormat.Format(ShellText.DataDiff_Started, state.StartedAt.LocalDateTime, string.Join(", ", state.Entries.Select(e => e.Table.Name))));
+            : TextFormat.Format(ShellText.DataDiff_Started, state.StartedAt.LocalDateTime, string.Join(", ", state.Entries.Select(e => e.Table.Name))), on: new(scope.Id));
     }
 
     /// <summary>"Startpunkt verwerfen": the start point, its tables and what was found go.</summary>
@@ -88,7 +88,7 @@ public sealed partial class WorkspaceLifecycle
     {
         if (DataDiffUnavailable(table) is { } why)
         {
-            shell.Notify(why);
+            shell.Notify(why, on: shell.SourceOf(table.WorkspaceId));
             return Task.CompletedTask;
         }
 
@@ -100,7 +100,7 @@ public sealed partial class WorkspaceLifecycle
     {
         if (DataDiffOf(workspaceId) is not { } state)
         {
-            shell.Notify(ShellText.DataDiff_NoStartPoint);
+            shell.Notify(ShellText.DataDiff_NoStartPoint, on: shell.SourceOf(workspaceId));
             return Task.CompletedTask;
         }
 
@@ -150,7 +150,7 @@ public sealed partial class WorkspaceLifecycle
     {
         if (tab.Begin(state.Scn) is not { } token)
         {
-            shell.Notify(ShellText.DataDiff_AlreadyRunning);
+            shell.Notify(ShellText.DataDiff_AlreadyRunning, on: shell.SourceOf(workspaceId));
             return;
         }
 

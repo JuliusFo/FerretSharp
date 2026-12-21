@@ -91,7 +91,7 @@ public sealed partial class WorkspaceLifecycle
         tab.SetFilterRows(request.Filters);
         shell.OpenForAgent(workspace, tab);
         var connection = scope.Active.Profile?.Name ?? "";
-        shell.Notify(TextFormat.Format(ShellText.Agent_OpenedTab, summary.DisplayName, connection));
+        shell.Notify(TextFormat.Format(ShellText.Agent_OpenedTab, summary.DisplayName, connection), on: new(scope.Id));
         return $"Opened {summary.Owner}.{summary.Name} in a new tab of the workspace \"{WorkspaceName(workspace.WorkspaceId)}\"{Where(scope)}; the user is told and looks when they want to.";
     }
 
@@ -101,7 +101,7 @@ public sealed partial class WorkspaceLifecycle
         CheckAgentTabs();
         var title = Workspace.FirstFreeName(ShellText.Agent_SqlTabPrefix + " ", workspace.Tabs.OfType<SqlTab>().Select(t => t.Title));
         shell.OpenForAgent(workspace, new SqlTab(workspace.WorkspaceId, title) { Text = request.Sql, FromAgent = true });
-        shell.Notify(TextFormat.Format(ShellText.Agent_OpenedSql, scope.Active.Profile?.Name ?? "", title));
+        shell.Notify(TextFormat.Format(ShellText.Agent_OpenedSql, scope.Active.Profile?.Name ?? "", title), on: new(scope.Id));
         return $"Put the SQL into the new editor tab \"{title}\" of the workspace \"{WorkspaceName(workspace.WorkspaceId)}\"{Where(scope)}; nothing ran. The user is told and looks when they want to.";
     }
 
@@ -167,13 +167,13 @@ public sealed partial class WorkspaceLifecycle
         var proposal = view.Proposal;
         if (shell.FindWorkspace(workspaceId) is null || hub.OwnerOf(workspaceId) is not { } scope || scope.Active.Schema is not { } schema)
         {
-            shell.Notify(ShellText.AgentProposal_Gone);
+            shell.Notify(ShellText.AgentProposal_Gone, level: NoticeLevel.Warning, on: NoticeSource.App);
             return;
         }
 
         if (AcceptRefusal(scope, workspaceId) is { } why || schema.Find(proposal.Table) is not { } summary)
         {
-            shell.Notify(ShellText.AgentProposal_NotApplied, [AcceptRefusal(scope, workspaceId) ?? TextFormat.Format(ShellText.Link_TableMissing, proposal.Table.Name, schema.Owner)]);
+            shell.Notify(ShellText.AgentProposal_NotApplied, [AcceptRefusal(scope, workspaceId) ?? TextFormat.Format(ShellText.Link_TableMissing, proposal.Table.Name, schema.Owner)], on: new(scope.Id));
             return;
         }
 
@@ -187,12 +187,12 @@ public sealed partial class WorkspaceLifecycle
                 stopAt: limit), // the limit cancels it like the status bar's button: past it, "Disconnect session" (WP-101)
             cancelled: timedOut => shell.Notify(ShellText.AgentProposal_NotApplied, [timedOut
                 ? TextFormat.Format(ShellText.AgentProposal_TookTooLong, AgentProposalReadTime.TotalSeconds.ToString("0", System.Globalization.CultureInfo.CurrentCulture))
-                : ShellText.AgentProposal_Cancelled]),
+                : ShellText.AgentProposal_Cancelled], on: new(scope.Id)),
             explained: _ => false,
             // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (ui-state.md),
             // and the connection's switch may have been turned off.
             refusal: found => found.Missing is { } missing ? TextFormat.Format(ShellText.AgentProposal_ColumnGone, missing) : AcceptRefusal(scope, workspaceId),
-            refuse: why => shell.Notify(ShellText.AgentProposal_NotApplied, [why]),
+            refuse: why => shell.Notify(ShellText.AgentProposal_NotApplied, [why], on: new(scope.Id)),
             openTab: _ => shell.OpenTableIn(workspaceId, summary) is { } tab && tab.WorkspaceId == workspaceId ? tab : null,
             details: found => found.Details,
             apply: (tracker, found) => tracker.AllOrNone(t => Apply(t, found.Details, proposal, found.KeyColumns, found.Found)));
@@ -203,12 +203,12 @@ public sealed partial class WorkspaceLifecycle
 
         if (problems.Count > 0)
         {
-            shell.Notify(ShellText.AgentProposal_NotApplied, [.. problems.Take(10)]);
+            shell.Notify(ShellText.AgentProposal_NotApplied, [.. problems.Take(10)], on: new(scope.Id), masked: ShellText.AgentProposal_NotApplied); // they name keys and values
             return;
         }
 
         shell.NotifyChanged();
-        shell.Notify(TextFormat.Plural(proposal.Rows.Count, ShellText.AgentProposal_AppliedOne, ShellText.AgentProposal_AppliedOther, summary.DisplayName));
+        shell.Notify(TextFormat.Plural(proposal.Rows.Count, ShellText.AgentProposal_AppliedOne, ShellText.AgentProposal_AppliedOther, summary.DisplayName), on: new(scope.Id));
     }
 
     /// <summary>What reading the rows of a proposal found; <c>Missing</c> names a column the table no longer has.</summary>

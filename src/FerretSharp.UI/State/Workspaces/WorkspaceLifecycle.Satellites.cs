@@ -18,9 +18,9 @@ public sealed partial class WorkspaceLifecycle
     /// <param name="cellEditing">A value is being typed in the tab (from the shortcut): its view is built anew, the value would be gone.</param>
     public TabSatellite? ShowInOwnWindow(WorkspaceTab tab, ScreenPoint? at = null, bool cellEditing = false)
     {
-        if (tab.Satellite is null && (cellEditing ? ShellText.Satellite_RefusedTyping : SatelliteRefusal(tab, ShellText.Satellite_OpenRefusedBusy)) is { } refused)
+        if (tab.Satellite is null && (cellEditing ? (ShellText.Satellite_RefusedTyping, false) : SatelliteRefusal(tab, ShellText.Satellite_OpenRefusedBusy)) is { } refused)
         {
-            shell.Notify(refused);
+            shell.Notify(refused.Text, on: shell.SourceOf(tab.WorkspaceId), masked: refused.Typed ? ShellText.Notices_ValueRefused : null);
             return null;
         }
 
@@ -35,12 +35,12 @@ public sealed partial class WorkspaceLifecycle
     public bool SatelliteCloseRefused(TabSatellite satellite, bool cellEditing = false)
     {
         if (!satellite.IsOpen || satellite.IsWaiting
-            || (cellEditing ? ShellText.Satellite_RefusedTyping : SatelliteRefusal(satellite.Tab, ShellText.Satellite_CloseRefusedBusy)) is not { } refused)
+            || (cellEditing ? (ShellText.Satellite_RefusedTyping, false) : SatelliteRefusal(satellite.Tab, ShellText.Satellite_CloseRefusedBusy)) is not { } refused)
         {
             return false;
         }
 
-        shell.Notify(refused);
+        shell.Notify(refused.Text, on: shell.SourceOf(satellite.Tab.WorkspaceId), masked: refused.Typed ? ShellText.Notices_ValueRefused : null);
         return true;
     }
 
@@ -85,14 +85,15 @@ public sealed partial class WorkspaceLifecycle
     internal static readonly TimeSpan TypingAnswer = TimeSpan.FromSeconds(2);
 
     /// <param name="busy">The text when work runs on the workspace, with the tab's name.</param>
-    private string? SatelliteRefusal(WorkspaceTab tab, string busy)
+    /// <returns>The reason; <c>Typed</c>: it names a typed value that is not valid.</returns>
+    private (string Text, bool Typed)? SatelliteRefusal(WorkspaceTab tab, string busy)
     {
         var id = tab.WorkspaceId;
         if (editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null)
         {
-            return TextFormat.Format(busy, tab.Caption);
+            return (TextFormat.Format(busy, tab.Caption), false);
         }
 
-        return shell.PrepareWrite(id);
+        return shell.PrepareWrite(id) is { } typed ? (typed, true) : null;
     }
 }

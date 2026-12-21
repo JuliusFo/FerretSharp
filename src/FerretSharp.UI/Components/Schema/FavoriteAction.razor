@@ -33,7 +33,7 @@
         await OnClose.InvokeAsync();
         if (await Favorites.ToggleAsync(Favorite) is { } error)
         {
-            Shell.Notify(error);
+            Shell.Notify(error, level: NoticeLevel.Error);
         }
     }
 

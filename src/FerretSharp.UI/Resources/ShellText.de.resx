@@ -1398,6 +1398,42 @@
   <data name="Agents_NoCalls" xml:space="preserve">
     <value>Noch hat kein Agent etwas gefragt.</value>
   </data>
+  <data name="Notices_Title" xml:space="preserve">
+    <value>Meldungen</value>
+  </data>
+  <data name="Notices_ButtonTitle" xml:space="preserve">
+    <value>Die letzten Meldungen der App: Exporte, verlorene Verbindungen, Fehler</value>
+  </data>
+  <data name="Notices_UnreadOne" xml:space="preserve">
+    <value>{0} ungelesene Meldung (Warnung oder Fehler). Klick zeigt die letzten Meldungen.</value>
+  </data>
+  <data name="Notices_UnreadOther" xml:space="preserve">
+    <value>{0} ungelesene Meldungen (Warnungen und Fehler). Klick zeigt die letzten Meldungen.</value>
+  </data>
+  <data name="Notices_Empty" xml:space="preserve">
+    <value>Noch keine Meldungen.</value>
+  </data>
+  <data name="Notices_Repeated" xml:space="preserve">
+    <value>×{0}</value>
+  </data>
+  <data name="Notices_RepeatedTitle" xml:space="preserve">
+    <value>{0}-mal hintereinander; die Uhrzeit ist die der letzten</value>
+  </data>
+  <data name="Notices_LinkGone" xml:space="preserve">
+    <value>Die Verbindung, ihr Workspace oder die Tabelle ist nicht mehr da</value>
+  </data>
+  <data name="Notices_LevelError" xml:space="preserve">
+    <value>Fehler</value>
+  </data>
+  <data name="Notices_LevelWarning" xml:space="preserve">
+    <value>Warnung</value>
+  </data>
+  <data name="Notices_ScriptRefused" xml:space="preserve">
+    <value>Das Skript wurde nicht gestartet. (Produktion: Die Meldung wird nicht aufbewahrt, sie kann den Wert der Zelle nennen.)</value>
+  </data>
+  <data name="Notices_ValueRefused" xml:space="preserve">
+    <value>Ein getippter Wert wurde nicht angenommen. (Produktion: Die Meldung wird nicht aufbewahrt, sie nennt den Wert.)</value>
+  </data>
   <data name="Agents_Status" xml:space="preserve">
     <value>{0} · {1}</value>
   </data>

@@ -137,9 +137,10 @@
 
         var count = Columns.Count;
         await OnClose.InvokeAsync();
-        Shell.Notify(await Clipboard.SetTextAsync(script)
+        var copied = await Clipboard.SetTextAsync(script);
+        Shell.Notify(copied
             ? TextFormat.Format(SchemaViewText.Columns_AddScriptCopied, TextFormat.Plural(count, SchemaViewText.Columns_PickedOne, SchemaViewText.Columns_PickedOther))
-            : CommonText.ClipboardUnavailable);
+            : CommonText.ClipboardUnavailable, level: copied ? null : NoticeLevel.Warning);
     }
 
     /// <summary>

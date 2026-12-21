@@ -133,7 +133,7 @@
     {
         if (await (_dom ??= new(JS)).CopyTextAsync(Shell, FerretSharp.Core.Audit.AuditTemplates.DefaultText))
         {
-            Shell.Notify(SettingsViewText.Settings_AuditTemplateCopied);
+            Shell.Notify(SettingsViewText.Settings_AuditTemplateCopied, on: NoticeSource.App);
         }
     }
 

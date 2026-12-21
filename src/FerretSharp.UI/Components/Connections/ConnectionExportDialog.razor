@@ -82,13 +82,13 @@
             if (await Files.SaveTextAsync(FerretSharpConnections.FileName, ConnectionViewText.Export_FileFilter, json, utf8Bom: false) is { } path)
             {
                 Shell.CloseExport();
-                Shell.Notify(TextFormat.Plural(profiles.Count, ConnectionViewText.Export_DoneOne, ConnectionViewText.Export_DoneOther, Path.GetFileName(path)));
+                Shell.Notify(TextFormat.Plural(profiles.Count, ConnectionViewText.Export_DoneOne, ConnectionViewText.Export_DoneOther, Path.GetFileName(path)), on: NoticeSource.App);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Logger.LogWarning(ex, "Exporting connections failed");
-            Shell.Notify(TextFormat.Format(ConnectionViewText.Export_Failed, ex.Message));
+            Shell.Notify(TextFormat.Format(ConnectionViewText.Export_Failed, ex.Message), on: NoticeSource.App, error: ex);
         }
     }
 }

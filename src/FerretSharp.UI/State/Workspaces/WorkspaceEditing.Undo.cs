@@ -64,7 +64,7 @@ public sealed partial class WorkspaceEditing
             [{ Kind: WriteActionKind.Grid } single] => TextFormat.Format(GridText.Editing_UndoneGrid, single.Display),
             [var single] => TextFormat.Format(GridText.Editing_Undone, single.Display),
             _ => TextFormat.Format(GridText.Editing_UndoneMany, undone.Count),
-        });
+        }, on: shell.SourceOf(id));
         return true;
     });
 
@@ -139,7 +139,7 @@ public sealed partial class WorkspaceEditing
         }
 
         ClearDecisions(id);
-        shell.Notify(TextFormat.Format(GridText.Editing_Redone, next.Display));
+        shell.Notify(TextFormat.Format(GridText.Editing_Redone, next.Display), on: shell.SourceOf(id));
         return true;
     });
 

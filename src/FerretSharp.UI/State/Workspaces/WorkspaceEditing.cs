@@ -502,7 +502,7 @@ public sealed partial class WorkspaceEditing(
         }
 
         Finish(workspace);
-        shell.Notify(GridText.Editing_Committed);
+        shell.Notify(GridText.Editing_Committed, on: shell.SourceOf(workspace.WorkspaceId));
         return true;
     });
 
@@ -522,14 +522,14 @@ public sealed partial class WorkspaceEditing(
         if (run.Stale)
         {
             // The session was given up meanwhile: what is pending now belongs to the new one (B11) – say why it stays.
-            shell.Notify(GridText.Editing_RollbackAfterReset);
+            shell.Notify(GridText.Editing_RollbackAfterReset, level: NoticeLevel.Warning, on: shell.SourceOf(workspace.WorkspaceId));
             return false;
         }
 
         // A statement may have changed rows of any table tab, also one without edits – whose empty tracker the grid dropped
         // while the rollback ran (E2E of WP-114: the tab kept the rolled back values). Undo of a statement does the same.
         Finish(workspace, reloadAll: rolledBack);
-        shell.Notify(GridText.Editing_RolledBack);
+        shell.Notify(GridText.Editing_RolledBack, on: shell.SourceOf(workspace.WorkspaceId));
         return true;
     });
 
@@ -601,7 +601,7 @@ public sealed partial class WorkspaceEditing(
             // Another write of the workspace started meanwhile (review 3.76.0 structure, B12: "discard" checked nothing): the
             // change stays, and nothing goes on.
             ClearDecisions(problem.WorkspaceId);
-            shell.Notify(ex.Message);
+            shell.Notify(ex.Message, on: shell.SourceOf(problem.WorkspaceId));
             return;
         }
 
@@ -696,7 +696,8 @@ public sealed partial class WorkspaceEditing(
         Forget(workspaceId);
         if (dropped > 0)
         {
-            shell.Notify(TextFormat.Plural(dropped, GridText.Editing_PendingDroppedWithTransactionOne, GridText.Editing_PendingDroppedWithTransactionOther));
+            shell.Notify(TextFormat.Plural(dropped, GridText.Editing_PendingDroppedWithTransactionOne, GridText.Editing_PendingDroppedWithTransactionOther),
+                level: NoticeLevel.Warning, on: shell.SourceOf(workspaceId));
         }
     }
 
@@ -845,7 +846,7 @@ public sealed partial class WorkspaceEditing(
             return false;
         }
 
-        shell.Notify(reason);
+        shell.Notify(reason, on: shell.SourceOf(workspace.WorkspaceId), masked: ShellText.Notices_ValueRefused);
         return true;
     }
 
@@ -867,7 +868,7 @@ public sealed partial class WorkspaceEditing(
         {
             // Pending again on the tracker of a closed tab: nobody sees them, and they are not in the database (R11 A15, as
             // undo says it).
-            shell.Notify(TextFormat.Format(GridText.Editing_RestoredTabClosed, string.Join(", ", closed)));
+            shell.Notify(TextFormat.Format(GridText.Editing_RestoredTabClosed, string.Join(", ", closed)), level: NoticeLevel.Warning, on: shell.SourceOf(workspace.WorkspaceId));
         }
     }
 
@@ -902,7 +903,7 @@ public sealed partial class WorkspaceEditing(
         if (begun is not { } run)
         {
             // Say so (review 3.31.0, A27): "Commit" in the leave dialog closed it without a word while a write hung on the VPN.
-            shell.Notify(refused!);
+            shell.Notify(refused!, on: shell.SourceOf(workspace.WorkspaceId));
             return false;
         }
 
