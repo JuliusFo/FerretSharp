@@ -1,4 +1,4 @@
-# WP-88 Spalten in der Schnellsuche → Release (offen)
+# WP-88 Spalten in der Schnellsuche → Release 3.82.0
 
 Idee des Nutzers vom 2026-11-12, aus der Backlog-Priorisierung („Schema und Explorer“, Spalten in der Schnellsuche). Branch `wp/88-column-quick-search`.
 

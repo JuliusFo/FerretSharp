@@ -1,4 +1,4 @@
-# WP-107 Kopieren für Menschen: HTML und Markdown
+# WP-107 Kopieren für Menschen: HTML und Markdown → Release 3.82.0
 
 Branch `wp/107-copy-html-markdown`. Fortsetzung von WP-58 („Als Tabelle kopieren“, `CellCopies`, `MarksCopy.Table`). Anlass: Ein Kollege des Nutzers möchte Ergebnisse als Tabelle in Teams verschicken. Vom Nutzer am 2026-12-17 besprochen, entschieden und gestartet.
 

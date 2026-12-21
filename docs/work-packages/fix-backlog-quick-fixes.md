@@ -1,4 +1,4 @@
-# Fix: Fokus nach dem Zeilenvergleich, SQL-Lauf nach gescheitertem Aufblinken, flackernde UI-Tests → nach 3.81.1
+# Fix: Fokus nach dem Zeilenvergleich, SQL-Lauf nach gescheitertem Aufblinken, flackernde UI-Tests → Release 3.82.0
 
 Auftrag des Nutzers (2026-12-17): die kleinen Probleme aus `docs/backlog.md` angehen – die zwei Fehler mit klarer Abhilfe und die drei flackernden UI-Tests. Branch `fix/backlog-quick-fixes`, PR #264.
 
