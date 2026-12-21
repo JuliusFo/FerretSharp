@@ -57,6 +57,28 @@ public sealed class SqlCodeTests : ComponentTest
         Assert.Equal(plsql ? SqlEditorText.SqlCode_KindNotFormatted : SqlEditorText.SqlCode_NotFormatted, block.Find("button.sql-format").GetAttribute("title"));
     }
 
+    /// <summary>
+    /// A text formatted before comes back (↑/↓ in the server load's dialog) while another one is still being formatted: the
+    /// late result of the other one does not take its place (second review WP-111).
+    /// </summary>
+    [Fact]
+    public async Task A_late_result_for_a_text_no_longer_shown_does_not_replace_the_one_shown()
+    {
+        var module = JSInterop.SetupModule(SqlFormatting.Path);
+        module.Setup<string?[]>("formatStatements", i => First(i) == Sql).SetResult(["SELECT a FROM t"]);
+        var other = module.Setup<string?[]>("formatStatements", i => First(i) == "select b from u");
+        var block = Render<SqlCode>(p => p.Add(c => c.Sql, Sql).Add(c => c.Formattable, true));
+        await block.Find("button.sql-format").ClickAsync();
+
+        block.Render(p => p.Add(c => c.Sql, "select b from u"));
+        block.Render(p => p.Add(c => c.Sql, Sql));
+        other.SetResult(["SELECT b FROM u"]);
+
+        await block.WaitForAssertionAsync(() => Assert.Equal("SELECT a FROM t", block.Find("pre").TextContent));
+    }
+
+    private static string? First(Bunit.JSRuntimeInvocation invocation) => (invocation.Arguments[0] as IEnumerable<string>)?.FirstOrDefault();
+
     [Fact]
     public void Without_formattable_there_is_no_switch_and_no_formatter()
     {

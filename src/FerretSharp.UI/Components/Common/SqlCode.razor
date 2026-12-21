@@ -1,6 +1,7 @@
 @* Read-only SQL with lightweight syntax highlighting (keywords, strings, binds, quoted identifiers) and a copy button in
    its top right corner – every SQL block can be copied the same way. With Formattable a switch beside it shows the SQL
    formatted (WP-111: long one-line SQL of the server load and the app statements); copying still takes it as written. *@
+@inherits FerretComponent
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject AppSettingsService Settings
@@ -96,13 +97,13 @@
             Settings.Changed += OnSettingsChanged; // the switch follows new keyword case and indent (review WP-111)
         }
 
+        var run = ++_run; // also when cached: a run for another text still going must not show (A → B → A, second review)
         var key = (Sql, _formatting.Options);
         if (_formattedFor == key)
         {
             return;
         }
 
-        var run = ++_run;
         var result = await _formatting.FormatAsync(Sql, 0, 0, CancellationToken.None);
         if (_disposed || run != _run)
         {
@@ -117,7 +118,7 @@
             : SqlEditorText.SqlCode_NotFormatted;
     }
 
-    private void OnSettingsChanged() => _ = InvokeAsync(async () =>
+    private void OnSettingsChanged() => Fire(async () =>
     {
         if (_formattedOn && !_disposed)
         {
