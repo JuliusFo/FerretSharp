@@ -546,7 +546,8 @@ public sealed partial class ShellState
         NoticeLevel? level = null, NoticeSource? on = null, Exception? error = null, string? masked = null)
     {
         Notice = new Notice(text, warnings ?? [], DateTimeOffset.UtcNow) { Links = links ?? [] };
-        if (!IsNotedAsLoss(error, on))
+        // Warnings beside the error (tabs that kept their old structure after a reload) say more than the loss: kept.
+        if (!IsNotedAsLoss(error, on) || Notice.Warnings.Any(w => !w.Contains(error!.Message, StringComparison.Ordinal)))
         {
             Note(Notice, level ?? (error is not null ? NoticeLevel.Error : Notice.Warnings.Count > 0 ? NoticeLevel.Warning : NoticeLevel.Info), on, error, masked);
         }

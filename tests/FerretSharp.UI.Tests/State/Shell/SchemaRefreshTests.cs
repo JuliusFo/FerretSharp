@@ -258,6 +258,15 @@ public sealed class SchemaRefreshTests
         link.Open();
         Assert.Same(app.Window, focused);
 
+        // The tab in a window of its own (WP-115) comes forward last (second pass, N1: the connection's window covered it).
+        var satellite = app.Shell.ShowInOwnWindow(tab)!;
+        var forward = new List<object>();
+        app.Hub.FocusRequested += forward.Add;
+        app.Shell.Work.Satellites.FocusRequested += forward.Add;
+        link.Open();
+        Assert.Equal([app.Window, satellite], forward);
+        app.Shell.ReturnFromSatellite(satellite);
+
         // A designer change of KUNDEN not yet written: its view shows it, the notice does not name the table again.
         tab.CodeChange = new CodeChangeRequest.ForTable(app.KundenDetails, [], new Dictionary<string, string>());
         app.KundenDetails = app.KundenDetails with

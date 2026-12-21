@@ -235,5 +235,12 @@ public sealed class ExportActionsTests : IDisposable
             Assert.Contains("Müller", Assert.Single(app.Shell.Notice!.Warnings));
             Assert.Empty(app.Shell.Work.Notices.Entries[0].Warnings);
         }
+
+        // On Dev by the time it is copied: still a notice about Prod.
+        await app.OpenAsync(TestApp.Profile("Dev"));
+        await actions.CopyAsync(new ExportText("new Kunde()", 1, ["Name: custom converter X, database value 'Müller'"]), ExportCopy.HasData);
+        var entry = app.Shell.Work.Notices.Entries[0];
+        Assert.Equal(scope.Id, entry.Connection?.Id);
+        Assert.Empty(entry.Warnings);
     }
 }

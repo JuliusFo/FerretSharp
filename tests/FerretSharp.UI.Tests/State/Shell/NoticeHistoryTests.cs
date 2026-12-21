@@ -270,6 +270,22 @@ public sealed class NoticeHistoryTests : IAsyncDisposable
         Assert.Equal("names off", _app.Shell.Notice!.Text);
     }
 
+    /// <summary>Second pass of the review: the loss came while the model was matched again; what the reload left was gone with it.</summary>
+    [Fact]
+    public async Task A_notice_that_says_more_than_the_loss_is_kept()
+    {
+        var scope = await _app.OpenAsync(Dev);
+        var lost = TestApp.LostError();
+        Assert.True(scope.Active.ReportLost(lost));
+        _app.Pump();
+
+        _app.Shell.Notify("reloaded", [$"model: {lost.Display}"], level: NoticeLevel.Warning, on: new(scope.Id), error: lost);
+        Assert.Single(Notices.Entries);
+
+        _app.Shell.Notify("reloaded", ["KUNDEN keeps its structure", $"model: {lost.Display}"], level: NoticeLevel.Warning, on: new(scope.Id), error: lost);
+        Assert.Equal(["reloaded", ConnectionViewText.Connection_Lost], Notices.Entries.Select(e => e.Text));
+    }
+
     [Fact]
     public async Task A_lost_session_of_a_connection_that_is_not_lost_is_kept()
     {

@@ -167,8 +167,10 @@ public sealed partial class WorkspaceLifecycle
         }
 
         window.ShowWorkspace(scope, target);
+        // Clicked in the notice list of another window: the connection's may be behind it (WP-110). Before the tab opens – one
+        // in a window of its own (WP-115) brings that one forward, and it has to stay in front.
+        hub.RequestFocus(hub.WindowOf(scope));
         ShellOf(scope).OpenModelDrift(target, table, scope.Models.Mapping?.ColumnsOf(table.Ref) ?? []);
-        hub.RequestFocus(hub.WindowOf(scope)); // clicked in the notice list of another window: this one may be behind it (WP-110)
     }
 
     /// <summary>

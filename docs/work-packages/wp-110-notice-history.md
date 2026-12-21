@@ -59,4 +59,8 @@ Entscheidung des Nutzers: „Alle beheben“. Alle Befunde nachgelesen und behob
 - K1 Eine Kopie mit ORA-Fehler und ein im Hintergrund abgelehnter Export zählten als Info. Behoben: Fehler mit Datenbankfehler als Ursache, Warnung bei `ShowFailure(…, inBackground: true)`.
 - K2 „Ein getippter Wert …“ stand auf Prod auch bei Ablehnungen ohne Wert. Behoben (`GridFill.Masked`, `GridEdit.NamesValue`).
 - K3 Meldungen nach einem Lesen hingen an der gerade gezeigten Verbindung. Behoben (Test nur für `CellCopies`).
+- Zweiter Durchgang, zwei neue Befunde, Entscheidung des Nutzers: „Beheben und pushen“.
+  - N1 (Folge der Korrektur zu M5) Steht der Tab in einem eigenen Fenster, verdeckte ihn das Fenster der Verbindung. Behoben: erst das Fenster der Verbindung, dann der Tab.
+  - N2 Bei einem Verlust während des Modellabgleichs fehlte im Verlauf auch, was die Meldung sonst sagte. Behoben: Weggelassen wird nur, was nichts außer dem Verlust sagt.
+  - Test ergänzt: Zeilen aus Prod kopiert, inzwischen Dev gezeigt.
 - Nicht noch einmal im E2E geprüft, nur per Unit-Test.
