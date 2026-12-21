@@ -28,6 +28,15 @@ Der Nutzer hat den Plan mit diesen fünf Vorschlägen von Claude bestätigt („
   - Einstellungen › Datenansicht: die beiden Schalter.
 - **Tests:** `SqlSchemaHintsTests` (Core, 60 Fälle: Namen, Literale, `TryGetLoadedDetails`, Hover, Hinweise, Marker, Editierdistanz); Standardwerte in `SettingsStoreTests`.
 
+## E2E (2026-12-21)
+Testinstanz mit eigenem Datenordner, eigener Container mit dem Beispielschema, verknüpftes Beispielmodell (Kopie im Scratchpad). Eingeschleuste Eingabe kam an (`Test-InjectedInput.ps1`).
+- Enum-Hinweise: `a.STATUS = 'OFFEN'` → *Offen*, `k.KUNDENART IN (1, 3)` → *Privat*, *Behörde*; in einem zweiten SQL-Tab nur dessen eigene Hinweise (Provider je Modell).
+- Marker: `k.NAMEE` (Meintest du NAME?), `KUNDN` (Meintest du KUNDEN?), `k.KundeId` (KUNDE_ID über die C#-Property), `a.stauts` klein geschrieben → Vorschlag `status`; `DUAL` ohne Marker.
+- Hover mit echter Maus (zwei Bewegungen): Spalte mit Typ, Kommentar, Property und Enum-Werten; Tabelle mit Art und Entity.
+- Quick-Fix: Strg+. (CDP-Taste) zeigt „Durch KUNDE_ID ersetzen“, echter Klick ersetzt, der Marker verschwindet.
+- Einstellungen: beide Schalter per echtem Klick aus → Hinweise und Marker weg, ohne den Text zu ändern; wieder an → zurück.
+- Log der Testinstanz: keine Warnungen oder Fehler.
+
 ## Vorschläge beim Bauen (nicht bestätigt)
 - Oracle-eigene Namen, die nie markiert werden: `DUAL`, `DICT`, `DICTIONARY`, `TAB`, `TABS`, `COLS`, `CAT`, `OBJ`, `SYN`, `SEQ`, `IND`, `CLU`, `PLAN_TABLE`, `GLOBAL_NAME`, `PRODUCT_COMPONENT_VERSION` und die Präfixe `ALL_`, `USER_`, `DBA_`, `CDB_`, `V$`, `GV$`, `V_$`, `GV_$`, `X$`, `NLS_`, `SESSION_`, `ROLE_`.
 - Pseudospalten, die nie markiert und nie nachgeschlagen werden: `ROWID`, `ROWNUM`, `LEVEL`, `NEXTVAL`, `CURRVAL`, `ORA_ROWSCN`, `COLUMN_VALUE`, `OBJECT_VALUE`, `OBJECT_ID`, `SYSDATE`, `SYSTIMESTAMP`, `USER`, `UID`, `CURRENT_DATE`, `CURRENT_TIMESTAMP`, `LOCALTIMESTAMP`, `DBTIMEZONE`, `SESSIONTIMEZONE`, `CONNECT_BY_ISLEAF`, `CONNECT_BY_ISCYCLE`, `NULL`, `TRUE`, `FALSE`.
