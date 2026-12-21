@@ -81,19 +81,37 @@ public sealed class SqlFormatTests
     /// <summary>
     /// sql-formatter puts a column named BEGIN at the start of a line; the splitter then sees a block there and the statement
     /// runs into the next one – Ctrl+Enter would refuse a script that ran before (review WP-111). Such an edit is taken back,
-    /// the others stay.
+    /// the others stay. Also for the last statement without <c>;</c>: a <c>;</c> and another statement added later would run
+    /// into it (second review).
+    /// </summary>
+    [Theory]
+    [InlineData("select x, begin b from t;\ndelete from u where 1 = 1;\n", "select x, begin b from t;\nDELETE FROM u\nWHERE\n  1 = 1;\n")]
+    [InlineData("delete from u where 1 = 1;\nselect x, begin b from t", "DELETE FROM u\nWHERE\n  1 = 1;\nselect x, begin b from t")]
+    public async Task An_edit_that_moves_where_the_script_is_cut_is_taken_back(string script, string expected)
+    {
+        var (text, result) = await FormatAsync(script, BeginFormatter());
+
+        Assert.Equal(expected, text);
+        Assert.Equal((1, 1), (result.Formatted, result.Unreadable));
+    }
+
+    private static LineFormatter BeginFormatter() =>
+        new(s => s.StartsWith("select", StringComparison.Ordinal) ? "SELECT\n  x,\nBEGIN b\nFROM\n  t" : "DELETE FROM u\nWHERE\n  1 = 1");
+
+    /// <summary>
+    /// Taking an edit back costs one split of that statement, not of the whole script: per edit, 3000 statements and one
+    /// column BEGIN took three minutes with the UI standing still (second review WP-111).
     /// </summary>
     [Fact]
-    public async Task An_edit_that_moves_where_the_script_is_cut_is_taken_back()
+    public async Task Taking_an_edit_back_in_a_long_script_stays_fast()
     {
-        const string script = "select x, begin b from t;\ndelete from u where 1 = 1;\n";
-        var formatter = new LineFormatter(s => s.StartsWith("select", StringComparison.Ordinal) ? "SELECT\n  x,\nBEGIN b\nFROM\n  t" : "DELETE FROM u\nWHERE\n  1 = 1");
+        var script = "select x, begin b from t;\n" + string.Concat(Enumerable.Repeat("delete from u where 1 = 1;\n", 2000));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        var (text, result) = await FormatAsync(script, formatter);
+        var (_, result) = await FormatAsync(script, BeginFormatter());
 
-        Assert.Equal("select x, begin b from t;\nDELETE FROM u\nWHERE\n  1 = 1;\n", text);
-        Assert.Equal(2, SqlSplitter.Split(text).Count);
-        Assert.Equal((1, 1), (result.Formatted, result.Unreadable));
+        Assert.Equal((2000, 1), (result.Formatted, result.Unreadable));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
     }
 
     /// <summary>The formatter indents the lines of a block comment anew; they come back as written (review WP-111).</summary>

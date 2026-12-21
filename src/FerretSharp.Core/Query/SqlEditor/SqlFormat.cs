@@ -131,27 +131,25 @@ public static class SqlFormat
                 continue;
             }
 
-            taken++;
             var laidOut = Indented(WithCommentsOf(piece.Text, result.Trim()), LeadOf(text, piece.Start), newLine);
+            if (!CutsAlone(laidOut))
+            {
+                unreadable++;
+                continue;
+            }
+
+            taken++;
             if (!string.Equals(laidOut, piece.Text, StringComparison.Ordinal))
             {
                 edits.Add(new SqlFormatEdit(piece.Start, piece.Length, laidOut));
             }
         }
 
-        // The splitter reads line starts too (BEGIN at the start of a line opens a block): an edit that moves where the script
-        // is cut – a column "begin" put at the start of a line – is taken back (review WP-111). Each one alone only if all
-        // together fail.
+        // The net under CutsAlone: if the script still cuts differently, nothing changes – one more split of the whole text,
+        // never one per edit (that took minutes for a script of thousands of statements, second review WP-111).
         if (!CutsTheSame(text, edits))
         {
-            var kept = edits.Where(edit => CutsTheSame(text, [edit])).ToList();
-            if (!CutsTheSame(text, kept))
-            {
-                kept = [];
-            }
-
-            var dropped = edits.Count - kept.Count;
-            (taken, unreadable, edits) = (taken - dropped, unreadable + dropped, kept);
+            (taken, unreadable, edits) = (taken - edits.Count, unreadable + edits.Count, []);
         }
 
         return new SqlFormatResult(edits, taken, otherKinds, unreadable, tooLarge);
@@ -170,6 +168,14 @@ public static class SqlFormat
 
         return builder.Append(text, at, text.Length - at).ToString();
     }
+
+    /// <summary>
+    /// The splitter reads line starts too: <c>BEGIN</c> or <c>DECLARE</c> at the start of a line opens a block, a line of only
+    /// <c>/</c> ends a statement. The formatter puts a column named <c>begin</c> at the start of a line (review WP-111) – the
+    /// statement would run into the next one, also later when <c>;</c> and another statement are added behind the last
+    /// one. So a laid-out statement must stay one statement with a <c>;</c> and another statement behind it.
+    /// </summary>
+    private static bool CutsAlone(string laidOut) => SqlSplitter.Split(laidOut + ";\nselect 1 from dual;").Count == 2;
 
     /// <summary>The text with the edits cuts into as many statements as before, each with the same tokens.</summary>
     private static bool CutsTheSame(string text, IReadOnlyList<SqlFormatEdit> edits)
