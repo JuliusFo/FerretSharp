@@ -241,6 +241,7 @@ public sealed class ShortcutMap
         new(SettingsText.GroupSqlAndLinq, SettingsText.FixedSuggestions, KeyChord.Parse("ctrl+space")!.Label, SettingsText.HintInEditor),
         new(SettingsText.GroupSqlAndLinq, SettingsText.FixedReplace, "Ctrl+H", SettingsText.HintInEditor),
         new(SettingsText.GroupSqlAndLinq, SettingsText.FixedUndoRedo, "Ctrl+Z, Ctrl+Y", SettingsText.HintInEditorNotWritten),
+        new(SettingsText.GroupSqlAndLinq, SettingsText.FixedFormatSql, KeyChord.Parse("shift+alt+f")!.Label, SettingsText.HintInSqlEditorFormat), // WP-111
         new(SettingsText.GroupGeneral, SettingsText.FixedClose, "Esc"),
     ];
 
@@ -275,6 +276,7 @@ public sealed class ShortcutMap
         "ctrl+shift+k" => SettingsText.EditorDeleteLine,
         "alt+arrowup" => SettingsText.EditorMoveLineUp,
         "alt+arrowdown" => SettingsText.EditorMoveLineDown,
+        "shift+alt+f" => SettingsText.EditorFormatSql, // WP-111 (review)
         "delete" => SettingsText.GridDeleteRows,
         _ => null,
     };
