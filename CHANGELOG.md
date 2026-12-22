@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+- Updated libraries: the Oracle driver 23.26.401, the MCP SDK 2.4.1, SpreadCheetah (Excel export) 1.29.0, Windows Credential Manager access 3.0.14, Roslyn 5.13.
+
 ## [3.83.0] - 2026-12-22
 
 ### Added
