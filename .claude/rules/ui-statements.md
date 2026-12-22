@@ -10,6 +10,10 @@ paths:
   - "src/FerretSharp.UI/Components/Sql/**"
   - "src/FerretSharp.UI/Components/Ddl/**"
   - "src/FerretSharp.UI/Components/Grid/**"
+  - "src/FerretSharp.UI/Components/Schema/QueryDesignPanel*"
+  - "src/FerretSharp.UI/Components/Schema/RecordDiagramView*"
+  - "src/FerretSharp.UI/Components/Shell/ChangesPanel*"
+  - "src/FerretSharp.UI/Components/Shell/ExportStatus*"
   - "tests/FerretSharp.UI.Tests/State/Workspaces/**"
 ---
 
@@ -22,7 +26,7 @@ paths:
 
 ## Statements
 - Was auf der Session eines Workspaces läuft, beginnt über `WorkspaceEditing.TryBegin` (Matrix Schreiben/Statement/DDL/Export an einer Stelle). Was darin absichtlich länger läuft, nimmt `WriteRun.Budget`; jeder Aufruf darin, auch das Laden einer Tabellenstruktur, läuft im Zeitlimit. Der Timer der Statusleiste stellt sich neu, wenn er zu früh feuert.
-- SQL-Editor, Designer und LINQ-Konsole laufen über **einen** Weg, den `StatementRunner` (`Lifecycle.Statements`), nie über ein eigenes `RunDbAsync`: `ReadAsync` (erste Seite), `WriteAsync` (Transaktion des Workspaces), `DdlAsync` (Schemaweg), `DiscardTransactionAsync` vor DDL nach der Bestätigung, `FinishAsync` danach, `RunDdlAsync` für mehrere DDL-Statements. Fehler stehen im `StatementOutcome` (Sperrhalter in `Lock`), nie als Ausnahme; in den Verlauf nur mit `StatementLog` (Prod ohne Werte, `SqlRedaction`).
+- SQL-Editor, Designer und LINQ-Konsole laufen über **einen** Weg, den `StatementRunner` (`Lifecycle.Statements`), nie über ein eigenes `RunDbAsync`: `ReadAsync` (erste Seite), `WriteAsync` (Transaktion des Workspaces), `PlSqlAsync` (Block oder `CALL`, ADR 0053), `DdlAsync` (Schemaweg), `DiscardTransactionAsync` vor DDL nach der Bestätigung, `FinishAsync` danach, `RunDdlAsync` für mehrere DDL-Statements. Fehler stehen im `StatementOutcome` (Sperrhalter in `Lock`), nie als Ausnahme; in den Verlauf nur mit `StatementLog` (Bind-Werte nie auf Prod, Passwörter überall geschwärzt: `SqlRedaction`).
 - Laufende Statements zeigt `RunProgress` dort, wo das Ergebnis erscheint (Abbrechen, nach 5 s ohne Reaktion „Session trennen“ über `WorkspaceLifecycle.ResetSessionAsync`). Die LINQ-Konsole liest die erste Seite selbst und gibt sie dem Grid, damit Abbrechen greift. In einem Dialog außerhalb des `ConnectionScopeView` bekommt er `Workspaces` und `Active` der Zielverbindung als `CascadingValue` (`SubgraphCopyDialog`, `RolloutDialog`).
 - Eine Bestätigung für mehrere Ziele (Rollout) hält beim Öffnen Ziele und Plan fest, der Lauf nimmt nur diese; solange sie offen ist, wird nichts automatisch geprüft.
 

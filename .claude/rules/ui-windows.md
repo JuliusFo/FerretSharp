@@ -9,7 +9,10 @@ paths:
   - "src/FerretSharp.UI/Components/Shell/**"
   - "src/FerretSharp.UI/Components/Grid/TabView*"
   - "src/FerretSharp.UI/Components/Grid/DetailPaneView*"
+  - "src/FerretSharp.UI/Components/Grid/ColumnInspector*"
   - "src/FerretSharp.UI/Components/Ddl/RolloutDialog*"
+  - "src/FerretSharp.UI/Components/Ddl/TableDesigner*"
+  - "src/FerretSharp.UI/State/Schema/Rollout*"
   - "src/FerretSharp.UI/*.razor*"
   - "tests/FerretSharp.UI.Tests/State/Shell/**"
   - "tests/FerretSharp.UI.Tests/State/Tabs/**"
@@ -19,7 +22,7 @@ paths:
 # Fenster, Satelliten und Tabs
 
 ## Mehrere Fenster (WP-112, ADR 0065)
-- Was für die ganze App gilt (Workspaces, Tabs, Schreibvorgänge, Gates, Halte), liegt in `AppWork`; was einem Fenster gehört (Seite, angezeigte Verbindung, Dock, Dialoge), in dessen `ShellState`. Jede offene Verbindung gehört genau einem Fenster (`Hub.WindowOf`); `Window.Open` sind die eigenen, `Hub.Open` alle.
+- Was für die ganze App gilt (Workspaces, Tabs, Schreibvorgänge, Gates, Halte), liegt in `AppWork`; was einem Fenster gehört (Seite, angezeigte Verbindung, Dock, Dialoge), in dessen `ShellState`. Jede offene Verbindung gehört genau einem Fenster (`Hub.WindowOf`).
 - Eine Aktion für eine Verbindung eines anderen Fensters geht an dessen Shell (`ShellState.OtherWindowOf`, `ShellController.HandleAgentRequest`), nie in die eigene. Vorschlag (nicht bestätigt): neue Wege, die eine Verbindung von außen öffnen (Links, Agenten), ebenso weiterleiten.
 - Was über ein `await` hinweg läuft, fragt danach neu, in welchem Fenster die Verbindung jetzt ist (`WorkspaceLifecycle.ShellOf(scope)`), und rendert und meldet dort. Das gilt auch für den Aufrufer: `RequestTabCommand` erreicht nur die Ansichten des `ShellState`, an dem es aufgerufen wird.
 - Was eine Verbindung in ein anderes Fenster bringt (Verschieben, Schließen eines Nebenfensters), geht durch `WorkspaceLifecycle.Refusal`.
@@ -39,4 +42,3 @@ paths:
 - Der Tab eines Detailbereichs (`TableTab.Detail.Tab`, WP-114) steht nicht in `WorkspaceTabs.TableTabs`: Was über alle Tabellen-Tabs läuft (neu laden nach Schreiben/Commit/Rollback, neue Struktur nach DDL, `ConfirmLinks`), nimmt ihn ausdrücklich mit oder erreicht ihn über den Host (`DetailPane.ReloadsOn`).
 - Wer über `DetailPane.Open`/`Tab` entscheidet, hört auf `DetailPane.Changed` – `DetailPaneView` ändert den Zustand von innen und rendert nur sich selbst.
 - Was ein Tab aus seiner Struktur liest und hält (`TableTab.Inspection`), verwirft `TableTab.UseStructure`: DDL lädt die Struktur neu, der Tab bleibt.
-- Filterzeilen eines Tabs nur über die Methoden von `TableTab` ändern (`SetFilterRows`, `AddFilterRow`, `MoveFilterRow` …), nie `FilterRows` direkt: Sie halten die Reihenfolge „ohne Gruppe, dann Gruppe für Gruppe“, der Index einer Zeile ist der ihrer Bedingung.

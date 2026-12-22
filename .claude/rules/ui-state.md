@@ -17,11 +17,13 @@ Muster der Komponenten: `ui.md`; Fenster, Satelliten, Tabs: `ui-windows.md`; Sch
 - Dienste einer Verbindung (`ActiveConnection`, `WorkspaceManager`, `ClrModelManager`, `PresentationService`, `LinqConsoleService`, `CodeUsageService`) sind **Scoped** und kommen als `[CascadingParameter]` über `ConnectionScopeView`, **nie per `@inject`/`[Inject]`** – sonst bekommt die Komponente eine Geisterverbindung (`ConnectionServiceInjectionTests`). `ShortcutService` ist nicht verbindungsgebunden.
 - Explorer und Tab-Seiten jeder offenen Verbindung bleiben unter ihrem `ConnectionScopeView` gemountet. Leisten, Dialoge und Seiten hängen an `Window.Shown`, sind darauf gekeyt (Geschwister mit verschiedenen Keys) und entstehen bei jedem Verbindungswechsel neu: Was ihn überstehen soll (Suche, offener Dialog), liegt im Dienst.
 - Dialoge und Bestätigungen fordern Komponenten über den kaskadierten `ShellState` an. Was mit Workspaces und ihren Änderungen passiert (Commit, Rollback, Sperren, Verbinden, Trennen, Tab schließen, „vorher fragen“ über `GuardAsync`), liegt im kaskadierten `WorkspaceLifecycle`; Leisten und `DialogHost` bekommen ihn als Parameter, damit sie mit der Shell neu rendern. Workspace einer beliebigen Verbindung: `ConnectionHub.OwnerOf(workspaceId)`.
-- Die Dialoge des `DialogHost` bedienen nur die **angezeigte** Verbindung, sonst öffnet die Anfrage später ungefragt. Freischalten nur über `WorkspaceLifecycle.RequestUnlock` (zeigt den Workspace selbst); wer sonst einen Workspace im Hintergrund bedient, zeigt ihn vorher (`Window.ShowWorkspace`).
+- Die Dialoge des `DialogHost` bedienen nur die **angezeigte** Verbindung, sonst öffnet die Anfrage später ungefragt. Freischalten nur über `WorkspaceLifecycle.RequestUnlock` (zeigt den Workspace selbst); wer für einen anderen Dialog des `DialogHost` einen Workspace im Hintergrund bedient (Schema-Vergleich, Kopieren), zeigt ihn vorher (`Window.ShowWorkspace`).
 
-## Zwei Fallen, die fast jede Komponente betreffen
+## Fallen, die fast jede Komponente betreffen
 - Ist eine Ansicht zu sehen? `Shell.Shows(tab)`, nicht `ActiveTab == tab` – sonst liest und rendert ein Tab in eigenem Fenster nicht.
 - Was nach einem `await` einen Tab eines bestimmten Workspaces braucht, öffnet ihn über `ShellState.OpenTableIn(workspaceId, …)`/`FindWorkspace`, nie über `OpenTable`: Der folgt der angezeigten Verbindung, und der Nutzer kann gewechselt haben – ausstehende Änderungen landeten in einer anderen Datenbank.
+- Verbindungen des eigenen Fensters sind `Window.Open`, `Hub.Open` sind die aller Fenster: Was eine Seite zur Wahl stellt, kommt aus `Window.Open` (`ui-windows.md`).
+- Filterzeilen eines Tabs nur über die Methoden von `TableTab` ändern (`SetFilterRows`, `AddFilterRow`, `MoveFilterRow` …), nie `FilterRows` direkt: Sie halten die Reihenfolge „ohne Gruppe, dann Gruppe für Gruppe“, der Index einer Zeile ist der ihrer Bedingung.
 
 ## DB-Aufrufe
 - Aus Komponenten über `Shell.RunDbAsync(Logger, Active, …)` (bzw. `CallDbAsync` auf dem UI-Thread) mit der kaskadierten `ActiveConnection`: einheitlich `DbResult` mit Fehler (geloggt, Verbindungsverlust an genau diese Verbindung), Ablehnung (`RefusedException` → Meldung) oder Abbruch (still). Fachliche Ablehnungen im Core sind `RefusedException`, Programmierfehler-Sperren `InvalidOperationException`.
@@ -32,9 +34,10 @@ Muster der Komponenten: `ui.md`; Fenster, Satelliten, Tabs: `ui-windows.md`; Sch
 
 ## Meldungen (WP-110)
 - `Notify` schreibt jede Meldung auch in den Verlauf. Was nach einem `await` oder im Hintergrund meldet, nennt seine Verbindung (`on: shell.SourceOf(workspaceId)`, `NoticeSource.Of(connection)`, `NoticeSource.App`) – sonst hängt der Eintrag an der angezeigten, und ein Prod-Text steht unmaskiert bei Dev.
-- Text einer Ausnahme (auch `ConnectionError`): `error:` mitgeben, auf Prod bleiben dann nur die Codes. Text mit einem Wert (getippt, Filter, Schlüssel, Zelle): `masked:`. Warnungen mit Werten: `NotifyNamingValues`; bei fertigen Warnungen aus dem Core (`ExportText.Warnings`) an der Quelle nachlesen.
+- Text einer Ausnahme (auch `ConnectionError`): `error:` mitgeben – auf Prod bleiben dann nur die Codes, und ohne `level:` wird die Meldung ein Fehler. Text mit einem Wert (getippt, Filter, Schlüssel, Zelle): `masked:`. Warnungen mit Werten: `NotifyNamingValues`; bei fertigen Warnungen aus dem Core (`ExportText.Warnings`) an der Quelle nachlesen.
 - Eine Ablehnung dort, wo der Nutzer gerade klickt, ist Info, kein Fehler. Ein Fehlerdialog, der von selbst aufgeht: `ShowFailed`; „Details“: `ShowError`.
 
 ## Dateien
+- Einstellungen speichert eine Komponente (auch Breiten und Schalter) nur über `Shell.TrySaveSettingsAsync(…)`: Sie gelten sofort, scheitert die Datei, kommt „nicht gespeichert“ statt einer Ausnahme.
 - Was ein einzelner Klick in eine eigene Datei schreibt (Favoriten), läuft nacheinander und rechnet die neue Liste erst nach dem Warten aus dem aktuellen Stand – sonst verliert ein zweiter Klick den ersten.
 - `HistoryFileStore.AddAsync` liefert bei einer neueren oder gesperrten Datei nur den neuen Eintrag: mit der Liste im Speicher zusammenführen, weder ersetzen noch verwerfen.
