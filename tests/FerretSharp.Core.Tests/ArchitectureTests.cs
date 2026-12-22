@@ -58,7 +58,7 @@ public class ArchitectureTests
             .Where(hit => !SqlShownOnly.Any(allowed => hit.StartsWith(allowed.File + ": ", StringComparison.Ordinal) && hit.Contains(allowed.Text, StringComparison.Ordinal)))
             .ToList();
 
-        Assert.Empty(found);
+        Assert.True(found.Count == 0, string.Join('\n', found)); // Assert.Empty cuts every hit to 50 characters
     }
 
     /// <summary>The files that name the built-in environments: labels and short labels, nothing that protects.</summary>
@@ -90,6 +90,6 @@ public class ArchitectureTests
             .SelectMany(f => File.ReadLines(f.File).Where(line => ProdComparison.IsMatch(line)).Select(line => f.Relative + ": " + line.Trim()))
             .ToList();
 
-        Assert.Empty(found);
+        Assert.True(found.Count == 0, string.Join('\n', found)); // Assert.Empty cuts every hit to 50 characters
     }
 }
