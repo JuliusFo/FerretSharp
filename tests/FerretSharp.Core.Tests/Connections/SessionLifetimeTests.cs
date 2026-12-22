@@ -2,6 +2,7 @@ using FerretSharp.Core.Compare;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
@@ -667,5 +668,56 @@ public sealed class SessionLifetimeTests : IDisposable
 
         Assert.Equal(2, await behind.WaitAsync(Wait.Limit, Ct));
         Assert.Equal((2, 2), (gates.Count, entered));
+    }
+
+    /// <summary>
+    /// Code review R13, 5 (second pass): an export that already handed rows on does not start over on the new session – its file
+    /// would hold them twice.
+    /// </summary>
+    [Fact]
+    public async Task An_export_that_handed_rows_on_does_not_start_over()
+    {
+        var details = new TableDetails(new TableSummary("APP_USER", "KUNDEN", TableKind.Table), [], [], [], false);
+        var closed = new TaskCompletionSource();
+        var data = Substitute.For<IDataAccess>();
+        data.ReadAllAsync(details, RowFilter.None, [], null!, Ct).ReturnsForAnyArgs(async call =>
+        {
+            await call.Arg<RowBlockHandler>()([], null!, call.Arg<CancellationToken>());
+            await closed.Task;
+            throw new OperationCanceledException("The session was closed.");
+        });
+        var connector = FakeDatabase.Connector(_ =>
+        {
+            var connection = FakeDatabase.Connection();
+            connection.Data.Returns(data);
+            connection.DisposeAsync().Returns(_ =>
+            {
+                closed.TrySetResult();
+                return ValueTask.CompletedTask;
+            });
+            return connection;
+        });
+        var reads = new ReadSession(_connections, connector, _time);
+        reads.Attach(_profile);
+        using var cancel = new CancellationTokenSource();
+        var entered = new TaskCompletionSource();
+        var hanging = reads.ReadAsync((_, _) =>
+        {
+            entered.SetResult();
+            return new TaskCompletionSource<int>().Task;
+        }, cancel.Token);
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+        var blocks = 0;
+        var export = reads.Current.ReadAllAsync(details, RowFilter.None, [], (_, _, _) => Task.FromResult(Interlocked.Increment(ref blocks) > 0), Ct);
+        await Wait.UntilAsync(() => Volatile.Read(ref blocks) == 1, "the first block");
+
+        var timers = _time.Timers;
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hanging.WaitAsync(Wait.Limit, Ct));
+        await Wait.UntilAsync(() => _time.Timers > timers, "the grace of the cancel");
+        _time.Advance(SessionWaits.CancelGrace);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => export.WaitAsync(Wait.Limit, Ct));
+        Assert.Equal(1, blocks);
     }
 }

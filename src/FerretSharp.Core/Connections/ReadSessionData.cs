@@ -23,6 +23,22 @@ internal sealed class ReadSessionData(ReadSession reads, long? asOf) : IDataAcce
             return true;
         }, cancellationToken);
 
+    /// <summary>
+    /// A read that hands rows on as they come (an export). The read session runs one again that only waited on a session given
+    /// up; once rows went out that would write them twice, so it ends as cancelled instead (code review R13, 5).
+    /// </summary>
+    private Task ReadBlocksAsync(Func<IDataAccess, RowBlockHandler, CancellationToken, Task> read, RowBlockHandler onBlock, CancellationToken cancellationToken)
+    {
+        var handedOn = false;
+        return ReadAsync((data, ct) => handedOn
+            ? throw new OperationCanceledException("The session was given up while rows were handed on.")
+            : read(data, (rows, lookup, token) =>
+            {
+                handedOn = true;
+                return onBlock(rows, lookup, token);
+            }, ct), cancellationToken);
+    }
+
     public IDataAccess AsOf(long scn) => new ReadSessionData(reads, scn);
 
     public Task<IReadOnlyList<LookupRow>> LookupAsync(
@@ -47,15 +63,15 @@ internal sealed class ReadSessionData(ReadSession reads, long? asOf) : IDataAcce
 
     public Task ReadAllAsync(
         TableDetails table, RowFilter filters, IReadOnlyList<SortSpec> sorts, RowBlockHandler onBlock, CancellationToken cancellationToken) =>
-        ReadAsync((data, ct) => data.ReadAllAsync(table, filters, sorts, onBlock, ct), cancellationToken);
+        ReadBlocksAsync((data, handler, ct) => data.ReadAllAsync(table, filters, sorts, handler, ct), onBlock, cancellationToken);
 
     public Task ReadSqlAllAsync(QuerySpec query, IReadOnlyList<string> columns, RowBlockHandler onBlock, CancellationToken cancellationToken) =>
-        ReadAsync((data, ct) => data.ReadSqlAllAsync(query, columns, onBlock, ct), cancellationToken);
+        ReadBlocksAsync((data, handler, ct) => data.ReadSqlAllAsync(query, columns, handler, ct), onBlock, cancellationToken);
 
     public Task ReadColumnAllAsync(
         TableDetails table, IReadOnlyList<int> columns, RowFilter filters, IReadOnlyList<SortSpec> sorts, bool distinct,
         RowBlockHandler onBlock, CancellationToken cancellationToken) =>
-        ReadAsync((data, ct) => data.ReadColumnAllAsync(table, columns, filters, sorts, distinct, onBlock, ct), cancellationToken);
+        ReadBlocksAsync((data, handler, ct) => data.ReadColumnAllAsync(table, columns, filters, sorts, distinct, handler, ct), onBlock, cancellationToken);
 
     public Task<IReadOnlyList<RowData>> ReadByKeysAsync(
         TableDetails table, IReadOnlyList<int>? keyColumns, IReadOnlyList<IReadOnlyList<object>> keys, bool wholeLobs, int? maxRows,

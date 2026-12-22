@@ -69,6 +69,8 @@ public sealed class SessionStuckStatusTests : ComponentTest
         }
         else
         {
+            Assert.True(App.Editing.IsStuck(scope.Workspaces.Active!.Id)); // what the status bar asked before
+            Assert.False(App.Editing.IsSilent(scope.Workspaces.Active!.Id));
             await Task.Delay(100, Ct); // rendered by a timer's callback, if at all
             Assert.Empty(status.FindAll("button"));
         }

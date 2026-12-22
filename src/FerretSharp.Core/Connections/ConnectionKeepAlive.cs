@@ -70,7 +70,7 @@ public sealed class ConnectionKeepAlive(IOpenConnections connections, AppSetting
         }
         finally
         {
-            Volatile.Write(ref _running, 0);
+            Interlocked.Exchange(ref _running, 0); // a full fence: the look at _again below must not come before it
         }
 
         if (Volatile.Read(ref _again) == 1)
