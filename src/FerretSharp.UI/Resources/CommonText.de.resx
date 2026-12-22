@@ -195,7 +195,7 @@ Ja: Sessions aufgeben und schließen – ob der laufende Commit ankam, ist dann 
 Nein: weiter warten</value>
   </data>
   <data name="SessionEnd_Reason" xml:space="preserve">
-    <value>Nicht committete Änderungen – FerretSharp fragt, was damit geschehen soll.</value>
+    <value>Es ist noch Arbeit offen – FerretSharp fragt, was damit geschehen soll.</value>
   </data>
   <data name="Continue" xml:space="preserve">
     <value>Weiter</value>

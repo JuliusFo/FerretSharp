@@ -24,7 +24,7 @@ public static class ConnectionProfileValidator
     {
         var errors = new Dictionary<string, string>();
 
-        if (string.IsNullOrWhiteSpace(profile.Name))
+        if (VisibleText.Clean(profile.Name).Length == 0) // also one of invisible characters only (code review R14, 9)
         {
             errors[ConnectionField.Name] = ConnectionText.NameMissing;
         }

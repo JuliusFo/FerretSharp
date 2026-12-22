@@ -1758,4 +1758,10 @@
   <data name="Leave_Again" xml:space="preserve">
     <value>Inzwischen ist etwas dazugekommen. Bitte noch einmal prüfen.</value>
   </data>
+  <data name="LostBanner_AutoHoldingTyping" xml:space="preserve">
+    <value>Verbindet sich von selbst neu, sobald die Eingabe in der Zelle abgeschlossen (Enter) oder verworfen (Esc) ist.</value>
+  </data>
+  <data name="Status_ReconnectHoldingTyping" xml:space="preserve">
+    <value>Verbindung verloren – verbindet nach der offenen Eingabe neu</value>
+  </data>
 </root>

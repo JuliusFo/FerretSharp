@@ -439,7 +439,7 @@ public sealed class AutoReconnectTests : IAsyncDisposable
 
         reconnect.Check(scope);
         await SettleAsync();
-        Assert.Equal(ReconnectPhase.Holding, reconnect.RunOf(scope)?.Phase);
+        Assert.Equal((ReconnectPhase.Holding, true), (reconnect.RunOf(scope)?.Phase, reconnect.RunOf(scope)?.WaitsForTyping)); // the banner says what it waits for
         Assert.NotNull(scope.Lost);
 
         typing = false;

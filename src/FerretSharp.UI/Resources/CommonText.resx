@@ -225,7 +225,7 @@ No: go on waiting</value>
     <comment>{0}: seconds</comment>
   </data>
   <data name="SessionEnd_Reason" xml:space="preserve">
-    <value>Uncommitted changes – FerretSharp asks what to do with them.</value>
+    <value>Work is still open – FerretSharp asks what to do with it.</value>
     <comment>Shown by Windows on the screen that names the programs holding up the shutdown</comment>
   </data>
   <data name="Continue" xml:space="preserve">

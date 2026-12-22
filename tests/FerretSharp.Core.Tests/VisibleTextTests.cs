@@ -6,6 +6,7 @@ public sealed class VisibleTextTests
     [Theory]
     [InlineData("DEV\u202EDORP", "DEVDORP")]
     [InlineData("A\r\nB", "AB")]
+    [InlineData("A\u2028B\u2029C", "ABC")]
     [InlineData(" Kasse › Prüfung 🦡 ", "Kasse › Prüfung 🦡")]
     [InlineData("\u200B", "")]
     [InlineData(null, "")]

@@ -186,7 +186,7 @@ public sealed record ConnectionProfile(
                && string.Equals(DefaultSchema ?? "", saved.DefaultSchema ?? "", StringComparison.Ordinal);
     }
 
-    /// <summary>Name and group without invisible characters (<see cref="VisibleText"/>); a name of nothing else stays as it is.</summary>
+    /// <summary>Name and group without invisible characters (<see cref="VisibleText"/>); a name of nothing else stays as it is – the validator refuses it.</summary>
     public ConnectionProfile WithVisibleNames()
     {
         if (VisibleText.IsClean(Name) && VisibleText.IsClean(Group))

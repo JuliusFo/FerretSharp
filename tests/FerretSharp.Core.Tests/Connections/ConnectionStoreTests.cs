@@ -184,13 +184,16 @@ public sealed class ConnectionStoreTests : IDisposable
     }
 
     /// <summary>Review 3.83.0 windows, A19: a block copied by hand – connecting one opened the other. Refused, and so never overwritten.</summary>
-    [Fact]
-    public async Task One_id_twice_is_refused_with_both_names()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // code review R14, 14
+    public async Task One_id_twice_is_refused_with_both_names(bool templates)
     {
         var ct = TestContext.Current.CancellationToken;
         var profile = TestProfiles.HostPort();
         var store = new ConnectionStore(FilePath);
-        await store.SaveAsync(new ConnectionsFile([profile with { Name = "DEV" }, profile with { Name = "PROD" }]), ct);
+        ConnectionProfile[] twice = [profile with { Name = "DEV" }, profile with { Name = "PROD" }];
+        await store.SaveAsync(templates ? new ConnectionsFile([], null, twice) : new ConnectionsFile(twice), ct);
 
         var error = await Assert.ThrowsAsync<ConnectionStoreException>(() => store.LoadAsync(ct));
 

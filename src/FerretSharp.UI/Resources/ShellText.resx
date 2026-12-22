@@ -2137,4 +2137,11 @@
     <value>Something was added meanwhile. Please check again.</value>
     <comment>Above the question before leaving, when it is asked once more</comment>
   </data>
+  <data name="LostBanner_AutoHoldingTyping" xml:space="preserve">
+    <value>Reconnects by itself once you have finished the value being typed (Enter) or discarded it (Esc).</value>
+  </data>
+  <data name="Status_ReconnectHoldingTyping" xml:space="preserve">
+    <value>Connection lost – reconnects after the value being typed</value>
+    <comment>Status bar</comment>
+  </data>
 </root>

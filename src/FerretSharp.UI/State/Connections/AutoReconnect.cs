@@ -8,7 +8,7 @@ namespace FerretSharp.UI.State;
 
 public enum ReconnectPhase
 {
-    /// <summary>A write, commit or export still holds a session of the connection: it starts once that has ended.</summary>
+    /// <summary>A write, commit or export still holds a session of the connection, or a value is being typed: it starts once that has ended.</summary>
     Holding,
 
     Connecting,
@@ -25,6 +25,9 @@ public sealed class ReconnectRun
     public DateTimeOffset LostAt { get; }
 
     public ReconnectPhase Phase { get; internal set; }
+
+    /// <summary>While <see cref="ReconnectPhase.Holding"/>: it waits for a value being typed in a cell, which only the user can finish.</summary>
+    public bool WaitsForTyping { get; internal set; }
 
     /// <summary>Attempts started so far.</summary>
     public int Attempts { get; internal set; }
@@ -180,8 +183,9 @@ public sealed class AutoReconnect(
         {
             // Rendered only on the way in: every recheck rendered the whole shell, every 2 s for as long as an export ran
             // (review 3.54.0, A17).
-            var entering = run.Phase != ReconnectPhase.Holding;
-            run.Phase = ReconnectPhase.Holding;
+            var waitsForTyping = isTyping && !Busy(scope);
+            var entering = run.Phase != ReconnectPhase.Holding || run.WaitsForTyping != waitsForTyping;
+            (run.Phase, run.WaitsForTyping) = (ReconnectPhase.Holding, waitsForTyping);
             Schedule(scope, run, HoldRecheck);
             if (entering)
             {

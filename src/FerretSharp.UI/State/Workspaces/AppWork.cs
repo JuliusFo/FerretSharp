@@ -10,7 +10,7 @@ namespace FerretSharp.UI.State;
 /// history) and the exports reading in the background. One instance per app (a DI singleton); every window's
 /// <see cref="ShellState"/> and <see cref="WorkspaceEditing"/> work on it. A connection belongs to exactly one window, so
 /// a window only looks at its own connections' entries – and a connection moved to another window takes its work along
-/// without copying anything. A page loaded anew (<see cref="CrashReload"/>) finds it as it was.
+/// without copying anything. A page loaded anew (<see cref="CrashedPages{TPage}"/>) finds it as it was.
 /// </summary>
 /// <remarks>Used on the UI thread only, like the shell's state; all windows share the WPF dispatcher.</remarks>
 /// <param name="time">The clock of the reads in the background (when a cancel counts as unanswered); the system's if null.</param>

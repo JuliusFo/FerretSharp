@@ -10,9 +10,10 @@ namespace FerretSharp.Core;
 /// </summary>
 public static class VisibleText
 {
-    private static bool IsVisible(Rune rune) => Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format);
+    private static bool IsVisible(Rune rune) => Rune.GetUnicodeCategory(rune) is not
+        (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
-    /// <summary>The text without control and format characters (bidi marks, tag characters), trimmed.</summary>
+    /// <summary>The text without control and format characters (bidi marks, tag characters) and line breaks of any kind, trimmed.</summary>
     public static string Clean(string? text)
     {
         if (string.IsNullOrEmpty(text) || IsClean(text))

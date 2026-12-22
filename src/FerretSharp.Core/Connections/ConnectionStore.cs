@@ -63,7 +63,7 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
                 JsonFileState.Ok when SharedIds(read.Document!.Connections, read.Document.Templates) =>
                     throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, ConnectionText.TemplateIdShared)),
                 // One id twice (a block copied by hand): connecting one opened the other (review 3.83.0 windows, A19).
-                JsonFileState.Ok when RepeatedId(read.Document!.Connections) is { } twice =>
+                JsonFileState.Ok when (RepeatedId(read.Document!.Connections) ?? RepeatedId(read.Document.Templates)) is { } twice =>
                     throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, TextFormat.Format(ConnectionText.IdTwice, twice.First, twice.Second))),
                 JsonFileState.Ok => new ConnectionsFile(Named(read.Document!.Connections), read.Document.Environments, Named(read.Document.Templates)),
                 JsonFileState.Empty => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileEmpty, FilePath)),
