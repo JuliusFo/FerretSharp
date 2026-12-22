@@ -25,6 +25,8 @@ public class SqlRedactionTests
     // R15 review: a forgotten quote – the literal after IDENTIFIED BY holds the next one – threw in the middle of the log and the error dialog.
     [InlineData("ALTER USER a IDENTIFIED BY 'abc;\nALTER USER b IDENTIFIED BY geheim12345;", "ALTER USER a IDENTIFIED BY ***")]
     [InlineData("ALTER USER a IDENTIFIED BY 'abc;\nALTER USER b IDENTIFIED BY geheim'; SELECT 1 FROM dual", "ALTER USER a IDENTIFIED BY ***; SELECT 1 FROM dual")]
+    [InlineData("ALTER USER a IDENTIFIED BY 'abc;\\nALTER USER b IDENTIFIED BY 'geheim2';", "ALTER USER a IDENTIFIED BY ***")]
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY '||pw; END;", "BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ***'||pw; END;")]
     [InlineData("GRANT CREATE SESSION TO a, b, c IDENTIFIED BY geheim1, \"Geheim#2\", geheim3", "GRANT CREATE SESSION TO a, b, c IDENTIFIED BY ***, ***, ***")]
     [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER app IDENTIFIED BY geheim'; END;", "BEGIN EXECUTE IMMEDIATE 'ALTER USER app IDENTIFIED BY ***'; END;")]
     [InlineData("BEGIN x := q'[alter user a identified  by \"it's\" account unlock]'; y := 'a'; END;", "BEGIN x := q'[alter user a identified  by ***]'; y := 'a'; END;")]

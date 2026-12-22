@@ -779,11 +779,17 @@
     private async Task UpdateVariablesAsync(string text)
     {
         FollowBinds(text);
-        await (_typing = SuggestTypesAsync());
+        await SuggestTypesAsync();
     }
 
     /// <summary>New variables taken as text because their column was not loaded yet, until <see cref="SuggestTypesAsync"/> read it.</summary>
     private readonly HashSet<string> _untyped = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// <see cref="_untyped"/> as the run began: it runs the text of then, so the types come from that one (<see cref="TypesKnownAsync"/>),
+    /// whatever is typed meanwhile.
+    /// </summary>
+    private HashSet<string> _untypedOfRun = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The statements of the newest <see cref="FollowBinds"/>.</summary>
     private IReadOnlyList<SqlStatementInfo> _bindStatements = [];
@@ -824,19 +830,36 @@
         var version = _variablesVersion;
         foreach (var bind in _untyped.Where(b => _binds.Contains(b, StringComparer.OrdinalIgnoreCase)).ToList())
         {
-            var suggested = StatementOf(bind) is { } info && Active.Schema is { } schema
-                ? await SqlBinds.SuggestAsync(info, bind, schema, CancellationToken.None)
-                : null;
+            SqlVariable? suggested;
+            try
+            {
+                suggested = StatementOf(bind) is { } info && Active.Schema is { } schema
+                    ? await SqlBinds.SuggestAsync(info, bind, schema, CancellationToken.None, strict: true)
+                    : null;
+            }
+            catch (DatabaseException)
+            {
+                continue; // only a suggestion; still open: a run that writes asks again and says so
+            }
+
             if (version != _variablesVersion || _disposed)
             {
                 return; // the newer call reads on
             }
 
-            if (_untyped.Remove(bind) && suggested is not null)
+            if (_untyped.Remove(bind))
             {
-                TakeVariables([.. Tab.Variables.Select(v => v.Type == SqlVariableType.Text && string.Equals(v.Name, bind, StringComparison.OrdinalIgnoreCase)
-                    ? v with { Type = suggested.Type } : v)]);
+                TakeType(bind, suggested);
             }
+        }
+    }
+
+    private void TakeType(string bind, SqlVariable? suggested)
+    {
+        if (suggested is not null)
+        {
+            TakeVariables([.. Tab.Variables.Select(v => v.Type == SqlVariableType.Text && string.Equals(v.Name, bind, StringComparison.OrdinalIgnoreCase)
+                ? v with { Type = suggested.Type } : v)]);
         }
     }
 
@@ -855,6 +878,7 @@
         foreach (var chosen in variables.Where(v => v.Type != SqlVariableType.Text))
         {
             _untyped.Remove(chosen.Name); // the user's type; Text again afterwards is one too
+            _untypedOfRun.Remove(chosen.Name);
         }
 
         Tab.Variables = variables;
@@ -941,8 +965,8 @@
         Tab.Text = context.Text;
         Shell.MarkDirty();
         FollowBinds(context.Text);
-        _typing = SuggestTypesAsync();
-        Fire(() => _typing); // waited for only where the run needs a type (TypesKnownAsync)
+        _untypedOfRun = new HashSet<string>(_untyped, _untyped.Comparer);
+        Fire(SuggestTypesAsync); // waited for only where the run needs a type (TypesKnownAsync)
         _error = null;
         _needsUnlock = false;
         _withoutCommit = null;
@@ -995,55 +1019,37 @@
         await ExecuteAsync(runs);
     }
 
-    /// <summary>The newest <see cref="SuggestTypesAsync"/>, of a run or of a change to the text: an older one ends without the types.</summary>
-    private Task _typing = Task.CompletedTask;
-
     /// <summary>
     /// A variable whose column is still being read: without a value it would run as NULL as text, as a number or date it is asked
     /// for; with one it would be compared as text. The wait shows with Cancel; a script that only reads goes on after
-    /// <see cref="ColumnLookupLimit"/> with text, as in <see cref="NationalBindsAsync"/>, and says which one had no value
-    /// (review 3.83.0, A9: nothing to see, nothing to cancel, no limit).
+    /// <see cref="ColumnLookupLimit"/> or a failed read with text, as in <see cref="NationalBindsAsync"/>, and says which one had no
+    /// value (review 3.83.0, A9: nothing to see, nothing to cancel, no limit).
     /// </summary>
-    /// <remarks>Typing meanwhile starts the reading again (<see cref="_typing"/>): waited for until each type is there (R15 review, 1).</remarks>
-    /// <returns>False: cancelled, nothing runs.</returns>
+    /// <remarks>
+    /// Asked of the statements that run, never of the text in the editor: changed meanwhile – the variable renamed, the line
+    /// commented out –, it no longer knew the type, and an UPDATE wrote NULL (R15 review).
+    /// </remarks>
+    /// <returns>False: cancelled or not read, nothing runs.</returns>
     private async Task<bool> TypesKnownAsync(IReadOnlyList<SqlStatement> statements)
     {
         var infos = statements.Select(s => SqlAnalysis.Analyze(s.Text)).ToList();
-        var binds = infos.SelectMany(i => i.Binds).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var onlyReads = infos.All(i => i.IsQuery);
-        List<SqlVariable> Open() => [.. Tab.Variables.Where(v => v.Type == SqlVariableType.Text && binds.Contains(v.Name) && _untyped.Contains(v.Name))];
-        if (_typing.IsCompleted || Open().Count == 0)
+        var open = infos.SelectMany(i => i.Binds).Distinct(StringComparer.OrdinalIgnoreCase).Where(_untypedOfRun.Contains).ToList();
+        if (open.Count == 0 || Active.Schema is not { } schema)
         {
             return true;
         }
 
         using var cts = _columns = new CancellationTokenSource();
-        StateHasChanged(); // the line with Cancel
+        var reading = Shell.CallDbAsync(Logger, Active, () => ReadTypesAsync(infos, open, schema, cts.Token));
+        if (!reading.IsCompleted)
+        {
+            StateHasChanged(); // the line with Cancel
+        }
+
+        DbResult<IReadOnlyList<string>> result;
         try
         {
-            using var limit = new CancellationTokenSource(onlyReads ? ColumnLookupLimit : Timeout.InfiniteTimeSpan);
-            using var either = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, limit.Token);
-            try
-            {
-                while (Open().Count > 0 && !_typing.IsCompleted)
-                {
-                    await _typing.WaitAsync(either.Token);
-                }
-            }
-            catch (OperationCanceledException) when (!cts.IsCancellationRequested)
-            {
-                // As text: it only reads.
-                if (Open().Where(v => v.Value.Length == 0).Select(v => ":" + v.Name).ToList() is { Count: > 0 } empty)
-                {
-                    Notice(TextFormat.Format(SqlEditorText.SqlView_BindsWithoutValue, string.Join(", ", empty)));
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            _error = SqlEditorText.SqlView_ColumnsCanceled;
-            StateHasChanged();
-            return false;
+            result = await reading;
         }
         finally
         {
@@ -1053,7 +1059,51 @@
             }
         }
 
-        return true;
+        if (result.Succeeded)
+        {
+            var empty = Tab.Variables.Where(v => v is { Type: SqlVariableType.Text, Value: "" } && result.Value!.Contains(v.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (empty.Count > 0)
+            {
+                Notice(TextFormat.Format(SqlEditorText.SqlView_BindsWithoutValue, string.Join(", ", empty.Select(v => ":" + v.Name))));
+            }
+
+            return true;
+        }
+
+        _error = result.Error is { } error
+            ? TextFormat.Format(SqlEditorText.SqlView_ColumnsNotRead, error.Display)
+            : SqlEditorText.SqlView_ColumnsCanceled;
+        StateHasChanged();
+        return false;
+    }
+
+    /// <summary>Gives the variables <paramref name="open"/> the types of the columns <paramref name="infos"/> compare them with.</summary>
+    /// <returns>Those without: the script only reads, and the limit was over or their table could not be read.</returns>
+    /// <exception cref="DatabaseException">The script writes, and a table could not be read.</exception>
+    private async Task<IReadOnlyList<string>> ReadTypesAsync(
+        IReadOnlyList<SqlStatementInfo> infos, IReadOnlyList<string> open, SchemaCache schema, CancellationToken cancellationToken)
+    {
+        var onlyReads = infos.All(i => i.IsQuery);
+        using var limit = new CancellationTokenSource(onlyReads ? ColumnLookupLimit : Timeout.InfiniteTimeSpan);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        var left = new List<string>();
+        foreach (var bind in open)
+        {
+            try
+            {
+                var info = infos.FirstOrDefault(i => i.BindUses.Any(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)));
+                TakeType(bind, info is null ? null : await SqlBinds.SuggestAsync(info, bind, schema, either.Token, strict: true));
+                _untyped.Remove(bind);
+                _untypedOfRun.Remove(bind);
+            }
+            catch (Exception ex) when (onlyReads
+                && (ex is DatabaseException || (ex is OperationCanceledException && limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)))
+            {
+                left.Add(bind);
+            }
+        }
+
+        return left;
     }
 
     /// <summary>

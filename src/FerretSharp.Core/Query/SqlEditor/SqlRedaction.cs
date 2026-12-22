@@ -57,8 +57,8 @@ public static partial class SqlRedaction
         var copied = 0;
         foreach (var (start, length) in secrets.OrderBy(s => s.Start).ThenByDescending(s => s.Length))
         {
-            // One can lie in another: a forgotten quote makes a literal of the next statement, with its own IDENTIFIED BY.
-            if (start >= copied)
+            // One mask for places that touch. One can lie in another: a forgotten quote makes a literal of the next statement, with its own IDENTIFIED BY.
+            if (start > copied)
             {
                 text.Append(sql, copied, start - copied).Append(Mask);
             }
@@ -92,8 +92,15 @@ public static partial class SqlRedaction
             var found = IdentifiedBy().Match(sql, token.Start, token.Length - tail);
             if (found.Success)
             {
-                yield return (found.Index + found.Length, token.End - tail - found.Index - found.Length);
+                var from = found.Index + found.Length;
+                yield return (from, token.End - tail - from);
                 joined |= isText;
+                if (isText && from == token.End - tail && token.End < sql.Length && !char.IsWhiteSpace(sql[token.End]) && !"|),;".Contains(sql[token.End]))
+                {
+                    // A quote forgotten before: this one, taken for the literal's end, opens the password.
+                    var end = sql.AsSpan(token.End).IndexOfAny("'\r\n");
+                    yield return (token.End, end < 0 ? sql.Length - token.End : end);
+                }
             }
             else if (isText && joined)
             {

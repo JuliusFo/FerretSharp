@@ -159,7 +159,7 @@ public sealed class SqlViewColumnsTests : ComponentTest
         var running = view.Find($"button.btn[title='{SqlEditorText.SqlView_RunScriptTitle}']").ClickAsync(new MouseEventArgs());
         await view.WaitForElementAsync(".linq-notice .link-btn");
 
-        await view.InvokeAsync(() => { _ = view.FindComponent<MonacoEditor>().Instance.OnChange.InvokeAsync(text + " "); });
+        await view.InvokeAsync(() => { _ = view.FindComponent<MonacoEditor>().Instance.OnChange.InvokeAsync("SELECT 1 FROM dual"); });
         releases[0].SetResult();
         await Wait.UntilAsync(() => tab.Variables.Any(v => v is { Name: "id", Type: SqlVariableType.Number }), "the first table is read");
         Assert.False(running.IsCompleted);
@@ -170,6 +170,48 @@ public sealed class SqlViewColumnsTests : ComponentTest
         Assert.NotEmpty(view.FindAll(".tab-error span")); // asked for its value
         Assert.False(Wrote);
         Assert.False(view.HasComponent<ConfirmDialog>());
+    }
+
+    /// <summary>
+    /// Second pass of the R15 review: the run executes the text of its start, but took the types from the one in the editor – changed
+    /// so that the variable is compared with nothing any more, the old statement wrote with NULL.
+    /// </summary>
+    [Theory]
+    [InlineData("UPDATE kunden SET name = 'a' WHERE id = :idx")]
+    [InlineData("UPDATE kunden SET name = 'a' WHERE id  :id")]
+    [InlineData("-- UPDATE kunden SET name = 'a' WHERE id = :id")]
+    [InlineData("")]
+    public async Task A_run_takes_the_types_from_its_own_statement_whatever_is_typed_meanwhile(string typed)
+    {
+        var release = new TaskCompletionSource();
+        App.OnDetails = () => release.Task;
+        var (tab, view) = await RenderAsync("UPDATE kunden SET name = 'a' WHERE id = :id");
+        var running = RunAsync(view);
+        await view.WaitForElementAsync(".linq-notice .link-btn");
+
+        await view.InvokeAsync(() => { _ = view.FindComponent<MonacoEditor>().Instance.OnChange.InvokeAsync(typed); });
+        release.SetResult();
+        await running.WaitAsync(Wait.Limit, Ct);
+
+        Assert.False(Wrote);
+        Assert.NotEmpty(view.FindAll(".tab-error span"));
+        Assert.Empty(tab.Results.All);
+    }
+
+    /// <summary>The same pass: a table that could not be read counted as "no type known" – a write with an empty variable ran if the next read worked.</summary>
+    [Fact]
+    public async Task A_write_whose_variable_has_no_type_because_its_table_cannot_be_read_does_not_run()
+    {
+        var failures = 0;
+        App.FailDetails = name => name == TestApp.Kunden.Name && ++failures <= 3 ? // the render, the start of the run, the run itself
+            new DatabaseException("insufficient privileges", "ORA-01031") : null;
+        var (tab, view) = await RenderAsync("DELETE FROM kunden WHERE id = :id");
+
+        await RunAsync(view);
+
+        Assert.False(Wrote);
+        Assert.Equal(TextFormat.Format(SqlEditorText.SqlView_ColumnsNotRead, "ORA-01031: insufficient privileges"), view.Find(".tab-error span").TextContent);
+        Assert.Empty(tab.Results.All);
     }
 
     /// <summary>R15 review, 2: a value filled in before the type was known kept the variable a text for good. A type the user chose stays.</summary>

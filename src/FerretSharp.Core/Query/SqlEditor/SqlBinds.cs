@@ -118,12 +118,13 @@ public static class SqlBinds
 
     /// <summary>
     /// A new variable for the column <paramref name="bind"/> is compared with in <paramref name="info"/>
-    /// (<c>k.KUNDE_ID = :id</c>), if the schema knows it (<see cref="For"/>) – a suggestion; null if unknown or the column
-    /// could not be read.
+    /// (<c>k.KUNDE_ID = :id</c>), if the schema knows it (<see cref="For"/>) – a suggestion; null if unknown or, unless
+    /// <paramref name="strict"/>, the column could not be read.
     /// </summary>
+    /// <exception cref="Connections.DatabaseException"><paramref name="strict"/>, and the table could not be read.</exception>
     public static async Task<SqlVariable?> SuggestAsync(
-        SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken) =>
-        await ColumnOfAsync(info, bind, schema, [], strict: false, cancellationToken) is { } column ? For(bind, column) : null;
+        SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken, bool strict = false) =>
+        await ColumnOfAsync(info, bind, schema, [], strict, cancellationToken) is { } column ? For(bind, column) : null;
 
     /// <summary><see cref="SuggestAsync"/> from the table structures already loaded; null without them. Reads nothing (review 3.83.0, A9).</summary>
     public static SqlVariable? SuggestLoaded(SqlStatementInfo info, string bind, SchemaCache schema)
