@@ -42,6 +42,12 @@ public static class CSharpCode
     public static string LocalName(string name) =>
         Identifier(name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..]);
 
+    /// <summary>
+    /// A line comment. A value from the database, a filter or a quoted name may hold a line break (in C# also U+0085, U+2028
+    /// and U+2029), and what follows it was code – run by whoever opens the filter in the LINQ console (review 3.83.0, A1).
+    /// </summary>
+    public static string Comment(string text) => "// " + text.ReplaceLineEndings(" ");
+
     /// <summary>A regular string literal; control characters and line breaks as escapes.</summary>
     public static string String(string value)
     {

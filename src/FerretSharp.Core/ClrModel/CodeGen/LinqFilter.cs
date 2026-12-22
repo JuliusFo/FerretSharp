@@ -49,7 +49,7 @@ public static class LinqFilter
         var text = new System.Text.StringBuilder();
         foreach (var line in skipped)
         {
-            text.Append("// ").Append(TextFormat.Format(ClrModelText.FilterSkippedComment, line)).Append("\r\n");
+            text.Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.FilterSkippedComment, line))).Append("\r\n");
         }
 
         var indent = source is null ? "" : "    ";

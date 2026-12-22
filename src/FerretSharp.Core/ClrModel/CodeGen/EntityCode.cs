@@ -206,8 +206,7 @@ public static class EntityCode
         var text = new StringBuilder($"// {dependentName}\n{declaration}\n\n// {dependentName}Configuration\n{configuration}");
         foreach (var column in foreignKey.FromColumns.Where(c => mapping.PropertyOf(foreignKey.From, c) is null))
         {
-            // A quoted Oracle name may hold a line break: it must not end the comment.
-            text.Append("\n// ").Append(TextFormat.Format(ClrModelText.NavigationPropertyMissing, column.ReplaceLineEndings(" ")));
+            text.Append('\n').Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.NavigationPropertyMissing, column)));
         }
 
         return text.ToString();
@@ -228,7 +227,7 @@ public static class EntityCode
         var text = new StringBuilder($"// {entityName}\n{suggestion.Declaration}\n\n// {entityName}Configuration\n{suggestion.Configuration}");
         foreach (var note in suggestion.Notes)
         {
-            text.Append("\n// ").Append(note.ReplaceLineEndings(" ")); // names from the database or the model: one line each
+            text.Append('\n').Append(CSharpCode.Comment(note));
         }
 
         return text.ToString();

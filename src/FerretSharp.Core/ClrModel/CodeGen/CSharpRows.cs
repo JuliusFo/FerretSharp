@@ -133,7 +133,7 @@ public static class CSharpRows
 
             if (presentation.PropertyOf(i) is not { } property)
             {
-                text.Append(inner).Append("// ").Append(TextFormat.Format(ClrModelText.CommentNoProperty, column.Name, CSharpCode.Shown(column, raw)))
+                text.Append(inner).Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.CommentNoProperty, column.Name, CSharpCode.Shown(column, raw))))
                     .Append("\r\n");
                 notes.Add(column.Name, ClrModelText.NoProperty);
                 continue;
@@ -141,8 +141,9 @@ public static class CSharpRows
 
             if (!presentation.IsEntityProperty(i))
             {
-                text.Append(inner).Append("// ")
-                    .Append(TextFormat.Format(ClrModelText.CommentOtherEntity, column.Name, CSharpCode.Shown(column, raw), property.Name)).Append("\r\n");
+                text.Append(inner)
+                    .Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.CommentOtherEntity, column.Name, CSharpCode.Shown(column, raw), property.Name)))
+                    .Append("\r\n");
                 notes.Add(column.Name, TextFormat.Format(ClrModelText.NoteOtherEntity, property.Name));
                 continue;
             }
@@ -150,14 +151,14 @@ public static class CSharpRows
             var value = CSharpCode.Value(property, presentation.ValuesOf(i), column, raw);
             if (value.Code is null)
             {
-                text.Append(inner).Append("// ").Append(property.Name).Append(": ").Append(value.Problem).Append("\r\n");
+                text.Append(inner).Append(CSharpCode.Comment($"{property.Name}: {value.Problem}")).Append("\r\n");
                 notes.Add(property.Name, value.Problem!);
                 continue;
             }
 
             if (property.IsShadow && !seed)
             {
-                text.Append(inner).Append("// ").Append(TextFormat.Format(ClrModelText.CommentShadowProperty, property.Name, value.Code))
+                text.Append(inner).Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.CommentShadowProperty, property.Name, value.Code)))
                     .Append("\r\n");
                 notes.Add(property.Name, ClrModelText.NoteShadowProperty);
                 continue;

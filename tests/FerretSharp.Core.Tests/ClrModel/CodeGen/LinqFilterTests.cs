@@ -111,6 +111,21 @@ public sealed class LinqFilterTests
         Assert.Equal(expected, Assert.Single(terms.Conditions));
     }
 
+    /// <summary>Review 3.83.0, A1: a value from the database with a line break ended the comment, its rest was code in the LINQ console.</summary>
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\u0085")]
+    [InlineData("\u2028")]
+    [InlineData("\u2029")]
+    public async Task A_line_break_in_a_skipped_filter_does_not_end_the_comment(string lineBreak)
+    {
+        var result = LinqFilter.Build(await CodeGenerationModel.PresentationAsync(),
+            [FilterCondition.Of("LEGACY_CODE", FilterOperator.Equals, $"x{lineBreak}Evil();")], "db.Kunden");
+
+        Assert.Equal("// Nicht übernommen: LEGACY_CODE = x Evil();: keine Property\r\ndb.Kunden", result.Text);
+    }
+
     [Fact]
     public async Task Untranslatable_filters_stay_as_comments_disabled_ones_are_ignored()
     {

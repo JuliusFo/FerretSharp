@@ -12,6 +12,14 @@ public class SqlRedactionTests
     [InlineData("ALTER USER app IDENTIFIED BY VALUES 'S:ABCDEF'", "ALTER USER app IDENTIFIED BY VALUES ***")]
     [InlineData("CREATE DATABASE LINK l CONNECT TO u IDENTIFIED BY pw USING 'PROD'", "CREATE DATABASE LINK l CONNECT TO u IDENTIFIED BY *** USING 'PROD'")]
     [InlineData("CREATE USER x IDENTIFIED /* hm */ BY\n  pw", "CREATE USER x IDENTIFIED /* hm */ BY\n  ***")]
+    // Review 3.83.0, A2: the second password of a GRANT, dynamic SQL in a block and a commented-out line stayed, also in the history of Prod.
+    [InlineData("GRANT CREATE SESSION TO a, b, c IDENTIFIED BY geheim1, \"Geheim#2\", geheim3", "GRANT CREATE SESSION TO a, b, c IDENTIFIED BY ***, ***, ***")]
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER app IDENTIFIED BY geheim'; END;", "BEGIN EXECUTE IMMEDIATE 'ALTER USER app IDENTIFIED BY ***'; END;")]
+    [InlineData("BEGIN x := q'[alter user a identified  by \"it's\" account unlock]'; y := 'a'; END;", "BEGIN x := q'[alter user a identified  by ***]'; y := 'a'; END;")]
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER ' || u || ' IDENTIFIED BY \"' || 'geheim' || '\"'; y := 'a'; END;",
+        "BEGIN EXECUTE IMMEDIATE 'ALTER USER ' || u || ' IDENTIFIED BY ***' || *** || ***; y := 'a'; END;")]
+    [InlineData("-- ALTER USER app IDENTIFIED BY geheim\nSELECT 1 FROM dual", "-- ALTER USER app IDENTIFIED BY ***\nSELECT 1 FROM dual")]
+    [InlineData("/* ALTER USER app IDENTIFIED BY geheim */ SELECT 1 FROM dual", "/* ALTER USER app IDENTIFIED BY ****/ SELECT 1 FROM dual")]
     public void The_password_after_identified_by_is_masked(string sql, string expected) =>
         Assert.Equal(expected, SqlRedaction.Redact(sql));
 

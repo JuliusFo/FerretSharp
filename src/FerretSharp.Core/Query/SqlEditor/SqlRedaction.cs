@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace FerretSharp.Core.Query;
 
@@ -7,14 +8,19 @@ namespace FerretSharp.Core.Query;
 /// <c>CONNECT TO … IDENTIFIED BY</c> – masked before the text goes into the log or the SQL history (review 3.31.0, A10).
 /// Bind values are masked elsewhere (<see cref="BindValues"/>); this is about the text itself.
 /// </summary>
-public static class SqlRedaction
+public static partial class SqlRedaction
 {
     public const string Mask = "***";
 
     /// <summary>
-    /// The text with what follows <c>IDENTIFIED BY</c> masked – also <c>IDENTIFIED BY VALUES '…'</c> and the old password
-    /// after <c>REPLACE</c>; unchanged if there is none.
+    /// The text with what follows <c>IDENTIFIED BY</c> masked – also <c>IDENTIFIED BY VALUES '…'</c>, the old password after
+    /// <c>REPLACE</c> and the further ones of <c>GRANT … TO a, b IDENTIFIED BY x, y</c>; unchanged if there is none.
     /// </summary>
+    /// <remarks>
+    /// Review 3.83.0, A2: also inside a comment and inside the literals of anything but a query (<c>EXECUTE IMMEDIATE 'ALTER USER
+    /// … IDENTIFIED BY x'</c>), there to its end, with the literals joined to it up to the next <c>;</c>. A query keeps its
+    /// literals: it looks for such a text (<c>LIKE '%IDENTIFIED BY%'</c>), and the history runs it again.
+    /// </remarks>
     public static string Redact(string sql)
     {
         if (sql.IndexOf("IDENTIFIED", StringComparison.OrdinalIgnoreCase) < 0)
@@ -23,7 +29,8 @@ public static class SqlRedaction
         }
 
         var tokens = SqlTokenizer.Significant(sql);
-        var secrets = new List<SqlToken>();
+        var secrets = new List<(int Start, int Length)>();
+        void Add(SqlToken token) => secrets.Add((token.Start, token.Length));
         for (var i = 0; i + 2 < tokens.Count; i++)
         {
             if (!tokens[i].IsWord("IDENTIFIED") || !tokens[i + 1].IsWord("BY"))
@@ -31,22 +38,71 @@ public static class SqlRedaction
                 continue;
             }
 
-            var at = tokens[i + 2].IsWord("VALUES") && i + 3 < tokens.Count ? i + 3 : i + 2;
-            secrets.Add(tokens[at]);
-            if (at + 2 < tokens.Count && tokens[at + 1].IsWord("REPLACE"))
+            var at = i + 1;
+            do
             {
-                secrets.Add(tokens[at + 2]);
+                at += at + 2 < tokens.Count && tokens[at + 1].IsWord("VALUES") ? 2 : 1;
+                Add(tokens[at]);
+            }
+            while (at + 2 < tokens.Count && tokens[++at].IsSymbol(","));
+
+            if (at + 1 < tokens.Count && tokens[at].IsWord("REPLACE"))
+            {
+                Add(tokens[at + 1]);
             }
         }
 
+        secrets.AddRange(InsideTexts(sql, isQuery: tokens.Count > 0 && (tokens[0].IsWord("SELECT") || tokens[0].IsWord("WITH"))));
         var text = new StringBuilder(sql);
-        foreach (var secret in secrets.OrderByDescending(t => t.Start))
+        foreach (var (start, length) in secrets.Distinct().OrderByDescending(s => s.Start))
         {
-            text.Remove(secret.Start, secret.Length).Insert(secret.Start, Mask);
+            text.Remove(start, length).Insert(start, Mask);
         }
 
         return text.ToString();
     }
+
+    /// <summary>What follows <c>IDENTIFIED BY</c> inside comments and, unless it is a query, inside literals.</summary>
+    private static IEnumerable<(int Start, int Length)> InsideTexts(string sql, bool isQuery)
+    {
+        var joined = false; // a literal ended after IDENTIFIED BY: the password may come from the ones joined to it
+        foreach (var token in SqlTokenizer.Tokenize(sql))
+        {
+            if (token.IsSymbol(";"))
+            {
+                joined = false;
+            }
+
+            var isText = token.Kind == SqlTokenKind.Text;
+            if (isText ? isQuery : token.Kind != SqlTokenKind.Comment)
+            {
+                continue;
+            }
+
+            var raw = sql.AsSpan(token.Start, token.Length);
+            var tail = isText ? Closing(raw) : raw.StartsWith("/*") && raw.EndsWith("*/") ? 2 : 0;
+            var found = IdentifiedBy().Match(sql, token.Start, token.Length - tail);
+            if (found.Success)
+            {
+                yield return (found.Index + found.Length, token.End - tail - found.Index - found.Length);
+                joined |= isText;
+            }
+            else if (isText && joined)
+            {
+                yield return (token.Start, token.Length);
+            }
+        }
+    }
+
+    /// <summary>The length of a literal's end: <c>'</c>, <c>]'</c> of <c>q'[…]'</c>, 0 if it is not closed.</summary>
+    private static int Closing(ReadOnlySpan<char> literal)
+    {
+        var quote = literal.IndexOf('\'');
+        return literal.Length < quote + 2 || literal[^1] != '\'' ? 0 : quote > 0 && literal[quote - 1] is 'q' or 'Q' ? 2 : 1;
+    }
+
+    [GeneratedRegex(@"\bIDENTIFIED(?:\s|/\*.*?\*/)+BY\b\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex IdentifiedBy();
 
     /// <summary>
     /// The text with every string literal (also <c>N'…'</c>, <c>q'[…]'</c>) as <c>'***'</c>: what the log keeps of a Prod
