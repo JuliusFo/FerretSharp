@@ -70,6 +70,11 @@ public static class WrittenKey
             return Stored(column, time);
         }
 
+        if (value is DateTimeOffset zoned)
+        {
+            return ValueInput.TryWithOffset(Stored(column, zoned.DateTime), zoned.Offset, out var rounded) ? rounded : value;
+        }
+
         if (value is not string text || !OracleTypes.IsFixedChar(column.DataType) || column.Length is not { } length)
         {
             return value;
@@ -98,6 +103,7 @@ public static class WrittenKey
         var fraction = time.Ticks % unit;
         var whole = time.Ticks - fraction;
         var truncated = category == ColumnCategory.Date; // DATE cuts off, TIMESTAMP rounds half up
-        return new DateTime(truncated || fraction * 2 < unit ? whole : whole + unit, time.Kind);
+        var up = !truncated && fraction * 2 >= unit && whole <= DateTime.MaxValue.Ticks - unit; // else beyond 9999: Oracle refuses it
+        return new DateTime(up ? whole + unit : whole, time.Kind);
     }
 }

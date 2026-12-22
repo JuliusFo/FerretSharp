@@ -117,6 +117,7 @@ public static class InsertExport
         LobValue { Preview: { } preview } clob when preview.Length == clob.Length => Text(column, preview),
         LobValue { Preview: null } blob => Skipped(column, warnings, LobContent.ByteCount(blob.Length), DataText.ExportReasonOnlyLength),
         LobValue clob => Skipped(column, warnings, LobContent.CharacterCount(clob.Length), DataText.ExportReasonOnlyPreview),
+        OutOfRangeTime => Skipped(column, warnings, column.DisplayType, DataText.ExportReasonTimeOutOfRange),
         NotNullMarker marker => Skipped(column, warnings, marker.DataType, DataText.ExportReasonTypeNotExported),
         _ => Skipped(column, warnings, value.GetType().Name, DataText.ExportReasonTypeNotExported),
     };

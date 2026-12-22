@@ -394,8 +394,41 @@ public partial class QueryBuilderTests
             [new DateTimeOffset(2026, 3, 15, 0, 0, 0, new TimeSpan(-5, -30, 0)), new DateTimeOffset(2026, 3, 16, 0, 0, 0, new TimeSpan(-5, -30, 0))],
             day.Parameters.Select(p => p.Value));
         Assert.Empty(QueryBuilder.Validate(table, [FilterCondition.Of("BEGINN", FilterOperator.Gt, "2026-03-15T23:30:00Z")]));
+        // Review 3.83.0, A3: .NET holds no time before the year 1 in UTC – the filter threw.
+        Assert.StartsWith("„01.01.0001 +01:00“ ist kein Datum",
+            QueryBuilder.Validate(table, [FilterCondition.Of("BEGINN", FilterOperator.Equals, "01.01.0001 +01:00")])[0]);
         Assert.StartsWith("„2026-03-15 23:30 +05:00“ ist kein Datum",
             QueryBuilder.Validate(table, [FilterCondition.Of("GEAENDERT", FilterOperator.Equals, "2026-03-15 23:30 +05:00")])[0]);
+    }
+
+    /// <summary>
+    /// Review 3.83.0, A3: "31.12.9999" (valid without end) has no day after it – building the query threw, and the tab stayed
+    /// broken with the filter it kept. Nothing comes later, so the upper bound falls away.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, "t.\"ERSTELLT_AM\" >= :p0")]
+    [InlineData(FilterOperator.In, "t.\"ERSTELLT_AM\" >= :p0")]
+    [InlineData(FilterOperator.NotEquals, "(t.\"ERSTELLT_AM\" < :p0 OR t.\"ERSTELLT_AM\" IS NULL)")]
+    [InlineData(FilterOperator.Gt, "1 = 0")]
+    [InlineData(FilterOperator.Gte, "t.\"ERSTELLT_AM\" >= :p0")]
+    [InlineData(FilterOperator.Lt, "t.\"ERSTELLT_AM\" < :p0")]
+    [InlineData(FilterOperator.Lte, "t.\"ERSTELLT_AM\" IS NOT NULL")]
+    public void The_last_day_has_no_day_after_it(FilterOperator op, string expected)
+    {
+        var (where, parameters) = Where(FilterCondition.Of("ERSTELLT_AM", op, "31.12.9999"));
+
+        Assert.Equal(expected, where);
+        Assert.All(parameters, p => Assert.Equal(new DateTime(9999, 12, 31), p.Value));
+        Assert.Equal(where.Contains(":p0", StringComparison.Ordinal) ? 1 : 0, parameters.Count); // an unused bind is ORA-01036
+    }
+
+    [Fact]
+    public void Between_up_to_the_last_day_has_no_end()
+    {
+        var (where, parameters) = Where(FilterCondition.Of("ERSTELLT_AM", FilterOperator.Between, "1.10.2026", "31.12.9999"));
+
+        Assert.Equal("t.\"ERSTELLT_AM\" >= :p0", where);
+        Assert.Equal(new DateTime(2026, 10, 1), Assert.Single(parameters).Value);
     }
 
     [Fact]

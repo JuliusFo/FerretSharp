@@ -574,6 +574,75 @@ public class EditingTests
         Assert.Equal("AB ", Assert.Single(tracker.PendingOperations()).Expected[I("KZ")]);
     }
 
+    /// <summary>
+    /// Review 3.83.0, A4: columns the grid cannot write back exactly were left out of what a written row goes on with – a TIMESTAMP
+    /// WITH TIME ZONE filled by a default showed NULL until the commit, and setting it to NULL was "unchanged"; one set by a
+    /// trigger made the next edit a conflict with oneself.
+    /// </summary>
+    [Fact]
+    public void A_written_row_goes_on_with_every_column_the_database_filled()
+    {
+        var table = Kunden with { Columns = [C("ID"), C("NAME"), Tz, C("NOTIZ"), Col("DAUER", "INTERVAL DAY(2) TO SECOND(6)"), Col("GROSS", "NUMBER")] };
+        var at = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.FromHours(2));
+        IReadOnlyList<object?> stored = [7m, "Neu", at, new LobValue("Vorgabe", 7), "+01 00:00:00", new BigNumber("12345678901234567890123456789012")];
+        var tracker = new ChangeTracker(table);
+        var row = tracker.AddRow();
+        tracker.SetValue(row, 0, "7");
+        tracker.SetValue(row, 1, "Neu");
+        var key = new RowKey.PrimaryKey([7m]);
+        var read = new RowData(key, stored);
+
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [row.Id] = key }, new Dictionary<Guid, RowData> { [row.Id] = read });
+
+        Assert.Equal(stored, Enumerable.Range(0, stored.Count).Select(row.ValueOf));
+        tracker.SetValue(read, 2, "");
+        Assert.Null(Assert.Single(tracker.PendingOperations()).Values[2]);
+
+        var later = read with { Values = [7m, "Neu", at.AddHours(1), stored[3], stored[4], stored[5]] };
+        tracker.DiscardPending();
+        tracker.Adopt([later]); // a trigger set it since
+        tracker.SetValue(later, 2, "02.10.2026 08:00 +02:00");
+        Assert.Equal(at.AddHours(1), Assert.Single(tracker.PendingOperations()).Expected.GetValueOrDefault(2) ?? row.ExpectedOf(2));
+    }
+
+    /// <summary>A4: a time with zone is compared as stored too – TIMESTAMP(3) rounds what was typed.</summary>
+    [Fact]
+    public void A_time_with_zone_is_compared_as_stored()
+    {
+        var table = Kunden with { Columns = [C("ID"), Col("TZ", "TIMESTAMP(3) WITH TIME ZONE", scale: 3)] };
+        var tracker = new ChangeTracker(table);
+        var loaded = new RowData(new RowKey.PrimaryKey([1m]), [1m, null]);
+
+        tracker.SetValue(loaded, 1, "01.10.2026 14:30:05,1239 +02:00");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SetValue(loaded, 1, "");
+
+        Assert.Equal(new DateTimeOffset(2026, 10, 1, 14, 30, 5, 124, TimeSpan.FromHours(2)), Assert.Single(tracker.PendingOperations()).Expected[1]);
+    }
+
+    /// <summary>
+    /// A4: a written LOB comes back as preview and length. The whole value stays the reference while they fit – against the
+    /// preview alone a change behind it counted as none.
+    /// </summary>
+    [Fact]
+    public void A_written_lob_stays_known_as_a_whole()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var (first, second) = (new string('a', 300) + "1", new string('a', 300) + "2");
+        var row = Row(1, "Anna");
+        tracker.SetContent(row, I("NOTIZ"), loaded: null, value: first);
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        var values = row.Values.ToArray();
+        values[I("NOTIZ")] = LobValue.FromContent(first);
+        var read = row with { Values = values };
+        tracker.Adopt([read]);
+
+        tracker.SetContent(read, I("NOTIZ"), loaded: first, value: second);
+
+        var update = Assert.Single(tracker.PendingOperations());
+        Assert.Equal((second, first), (update.Values[I("NOTIZ")], update.Expected[I("NOTIZ")]));
+    }
+
     // ---------- LOB editor (WP-10) ----------
 
     private static readonly ColumnInfo Bild = Col("BILD", "BLOB");

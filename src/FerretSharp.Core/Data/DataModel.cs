@@ -109,6 +109,16 @@ public sealed record LobValue(string? Preview, long Length)
     };
 }
 
+/// <summary>
+/// A date or time .NET cannot hold, as the driver writes it (review 3.83.0, A5): a TIMESTAMP WITH TIME ZONE whose UTC time lies
+/// before the year 1 or after 9999 (<c>0001-01-01 00:00 +01:00</c>, what .NET stores for an unset time) or whose offset has
+/// seconds, a date before Christ. Shown and copied, not edited – one such value made the whole table unreadable.
+/// </summary>
+public sealed record OutOfRangeTime(string Text)
+{
+    public override string ToString() => Text;
+}
+
 /// <summary>Value of a column that is only checked for NULL (LONG, XMLTYPE, object types …).</summary>
 public sealed record NotNullMarker(string DataType);
 

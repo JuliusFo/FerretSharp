@@ -42,6 +42,15 @@ public enum DateComparison
 
     /// <summary>Before from or from to on – not within; NULL counts as not equal.</summary>
     Outside,
+
+    /// <summary>Before from; NULL counts as not equal: <see cref="Outside"/> a last day, which has no day after it.</summary>
+    Before,
+
+    /// <summary>Every date, not NULL: up to and including the last day.</summary>
+    Any,
+
+    /// <summary>No date: after the last day.</summary>
+    None,
 }
 
 /// <summary>
@@ -59,6 +68,12 @@ public readonly record struct DateRange(DateComparison Comparison, DateBound Fro
     public static DateRange? Of(FilterOperator op, FilterDate first, FilterDate? second = null)
     {
         var day = first.DateOnly;
+        if (day && first.IsLastDay && op is FilterOperator.Equals or FilterOperator.NotEquals or FilterOperator.Gt or FilterOperator.Lte
+            || op == FilterOperator.Between && second is { DateOnly: true, IsLastDay: true })
+        {
+            return ToTheEnd(op);
+        }
+
         static DateBound First(DateBoundKind kind) => new(0, kind);
         return op switch
         {
@@ -82,4 +97,17 @@ public readonly record struct DateRange(DateComparison Comparison, DateBound Fro
             _ => null,
         };
     }
+
+    /// <summary>
+    /// The ranges that would need the day after 31.12.9999 (review 3.83.0, A3: the filter threw, and with it the tab stayed
+    /// broken): nothing comes later, so the upper bound falls away.
+    /// </summary>
+    private static DateRange ToTheEnd(FilterOperator op) => op switch
+    {
+        FilterOperator.Equals => new DateRange(DateComparison.GreaterOrEqual, new DateBound(0, DateBoundKind.Day)),
+        FilterOperator.NotEquals => new DateRange(DateComparison.Before, new DateBound(0, DateBoundKind.Day)),
+        FilterOperator.Gt => new DateRange(DateComparison.None, new DateBound(0, DateBoundKind.Day)),
+        FilterOperator.Lte => new DateRange(DateComparison.Any, new DateBound(0, DateBoundKind.Day)),
+        _ => new DateRange(DateComparison.GreaterOrEqual, new DateBound(0, DateBoundKind.AsTyped)), // between
+    };
 }
