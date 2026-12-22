@@ -22,4 +22,5 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | Ablauf | Zuletzt | Review |
 |---|---|---|
 | `write-path` – Schreibweg | 2026-12-08 | [3.75.0-write-path](review-3.75.0-write-path.md) |
-| `connection` – Verbindung, Fenster und stilles VPN | noch nie | – |
+| `connection-sessions` – Verbindung: Sessions und stilles VPN | noch nie | – |
+| `connection-windows` – Verbindung: Fenster und Beenden | noch nie | – |
