@@ -172,10 +172,13 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.Equal(ServerLoadStatus.Failed, view.Status);
         Assert.Contains("ORA-01017", view.Error, StringComparison.Ordinal);
 
+        Assert.Equal(ServerLoadText.ServerLoad_StoppedRefused, view.StoppedHint); // not "Refresh tries again" (code review R13, 3)
+
         await _service.HideAsync(_profile.Id);
         await _service.ShowAsync(_profile); // review 3.83.0, C3: leaving the page and coming back is no new attempt either
         await _service.RefreshAsync(_profile);
         await Wait.UntilAsync(() => view.Stopped, "refused without a login"); // decision of the user, 2026-12-22
+        Assert.Null(view.StoppedHint); // the refusal remembered names the way out itself
         await _connector.Received(1).OpenAsync(_profile, "secret", ServerLoadService.SessionAction, Arg.Any<CancellationToken>());
 
         _connections.AllowLogin(_profile.Id); // the user connected again

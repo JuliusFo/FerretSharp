@@ -69,9 +69,9 @@ public static class OwnSession
             await locking.WaitAsync(SessionWaits.LockLimit, time, cancellationToken);
             return connection;
         }
-        catch (TimeoutException) when (!locking.IsCompleted)
+        catch (TimeoutException)
         {
-            Abandon(connection, locking);
+            Abandon(connection, locking); // also if it ended just now: the caller hears of the limit, never of a bare timeout
             throw new SessionOpenTimeoutException([SessionWaits.LockLimit], lastError: null);
         }
         catch

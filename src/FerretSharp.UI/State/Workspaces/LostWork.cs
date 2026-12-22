@@ -32,6 +32,7 @@ public static class LostWork
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(workspace);
-        return workspace.Tabs.Count(t => CloseTabQuestion.For(t, shell.HasTypedValues(t)) is { Loss: CloseTabLoss.TableDraft or CloseTabLoss.TypedValue });
+        var own = shell.OtherWindowOf(workspace.ConnectionId) ?? shell; // the forms answer to the window they are in (code review R13, 6)
+        return workspace.Tabs.Count(t => CloseTabQuestion.For(t, own.HasTypedValues(t)) is { Loss: CloseTabLoss.TableDraft or CloseTabLoss.TypedValue });
     }
 }

@@ -72,6 +72,11 @@ public sealed class ConnectionKeepAlive(IOpenConnections connections, AppSetting
         {
             Volatile.Write(ref _running, 0);
         }
+
+        if (Volatile.Read(ref _again) == 1)
+        {
+            await TickAsync(); // asked for between the last look at it and the end of this round (code review R13, 8)
+        }
     }
 
     private async Task PingAsync(ActiveConnection connection)

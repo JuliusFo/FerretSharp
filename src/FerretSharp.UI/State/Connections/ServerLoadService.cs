@@ -113,6 +113,9 @@ public sealed class ServerLoadView(Guid profileId)
     /// <summary>The loop ended by itself (no rights, login refused): only „Refresh“ tries again.</summary>
     public bool Stopped { get; internal set; }
 
+    /// <summary>What helps now that the loop stopped: "Refresh" – or, after a refused login, only another password or connecting again.</summary>
+    public string? StoppedHint { get; internal set; }
+
     /// <summary>The lines of the top list as the page shows them.</summary>
     public IReadOnlyList<StatementRow> Top =>
         Mode == ServerLoadMode.Window ? Tracker.Top(Window, Sort, Filter, ServerLoadService.TopCount) : SinceLoad;
@@ -291,8 +294,8 @@ public sealed class ServerLoadService(
     }
 
     /// <summary>
-    /// Looks now instead of at the next interval, also once while paused; after missing rights or a refused login it tries
-    /// again.
+    /// Looks now instead of at the next interval, also once while paused; after missing rights it tries again. After a refused
+    /// login it logs in only once the password changed or the user connected again (<see cref="ConnectionManager.RequireLoginAllowed"/>).
     /// </summary>
     public async Task RefreshAsync(ConnectionProfile profile)
     {
@@ -504,7 +507,7 @@ public sealed class ServerLoadService(
             catch (LookTimedOutException) when (reading && ++baselineTimeouts >= 2)
             {
                 // All cursors once more would load server and line again and again without a result (second review of WP-75).
-                await FailAsync(view, ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_BaselineTooSlow, (int)limit.TotalMinutes), stop: true);
+                await FailAsync(view, ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_BaselineTooSlow, (int)limit.TotalMinutes), stop: true, ServerLoadText.ServerLoad_StoppedRetry);
                 return;
             }
             catch (LookTimedOutException)
@@ -526,7 +529,11 @@ public sealed class ServerLoadService(
                 // Never log in again by itself (review of WP-75): every refused login counts towards FAILED_LOGIN_ATTEMPTS,
                 // every 30 s the account would be locked in minutes (.claude/rules/connections.md).
                 logger.LogWarning(ex.InnerException, "Opening the server load session was refused");
-                await FailAsync(view, ServerLoadStatus.Failed, ex.Message, stop: true);
+                // The refusal remembered names the way out itself; "Refresh" would not log in (code review R13, 3).
+                await FailAsync(view, ServerLoadStatus.Failed, ex.Message, stop: true,
+                    ex.InnerException is LoginRefusedBeforeException ? null
+                    : ConnectionManager.IsLoginRefusal(ex) ? ServerLoadText.ServerLoad_StoppedRefused
+                    : ServerLoadText.ServerLoad_StoppedRetry);
                 return;
             }
             catch (DatabaseException ex)
@@ -615,9 +622,11 @@ public sealed class ServerLoadService(
     }
 
     /// <param name="stop">The loop ends (no rights, login refused, baseline too slow): set last, so whoever sees it sees the rest too.</param>
-    private async Task FailAsync(ServerLoadView view, ServerLoadStatus status, string error, bool stop = false)
+    /// <param name="hint">What helps then (<see cref="ServerLoadView.StoppedHint"/>).</param>
+    private async Task FailAsync(ServerLoadView view, ServerLoadStatus status, string error, bool stop = false, string? hint = null)
     {
         await CloseAsync(view);
+        view.StoppedHint = hint;
         (view.Status, view.Error) = (status, error);
         view.Stopped = stop;
         Changed?.Invoke();

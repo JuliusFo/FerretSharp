@@ -67,6 +67,12 @@ public sealed class ReadSession(
         public ITimer? Idle { get; set; }
 
         /// <summary>
+        /// Given up because a read left behind did not answer its cancel. That read held the session's gate, so every other one on
+        /// it only waited: it may run on the next session (code review R13, 5).
+        /// </summary>
+        public bool GivenUp { get; set; }
+
+        /// <summary>
         /// Closes it off the calling thread (ODP.NET closes synchronously and blocks on a silent line). Still opening, no further
         /// login is tried and the reads waiting for it end.
         /// </summary>
@@ -328,6 +334,23 @@ public sealed class ReadSession(
 
     private async Task<T> ReadOnSessionAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
+        try
+        {
+            return await ReadOnceAsync(read, cancellationToken);
+        }
+        catch (WaitedBehindHangException)
+        {
+            // Ended without its own doing, the tab stayed empty and said nothing (code review R13, 5). Once: a line that hangs
+            // again ends it.
+            return await ReadOnceAsync(read, cancellationToken);
+        }
+    }
+
+    /// <summary>The session went under a read that only waited there, given up for another one.</summary>
+    private sealed class WaitedBehindHangException(Exception inner) : OperationCanceledException(inner.Message, inner);
+
+    private async Task<T> ReadOnceAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
         Lease lease;
         lock (_lock)
         {
@@ -367,10 +390,23 @@ public sealed class ReadSession(
             _ = GiveUpUnlessAnsweredAsync(lease, reading);
             throw;
         }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && MayRunAgain(lease))
+        {
+            throw new WaitedBehindHangException(ex);
+        }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
         {
             Drop(lease);
             throw;
+        }
+    }
+
+    /// <summary>Not once the connection closed: the read ends with it.</summary>
+    private bool MayRunAgain(Lease lease)
+    {
+        lock (_lock)
+        {
+            return lease.GivenUp && _profile is not null;
         }
     }
 
@@ -386,6 +422,11 @@ public sealed class ReadSession(
         }
         catch (TimeoutException) when (!reading.IsCompleted)
         {
+            lock (_lock)
+            {
+                lease.GivenUp = true;
+            }
+
             Drop(lease);
             _ = reading.ContinueWith(ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }

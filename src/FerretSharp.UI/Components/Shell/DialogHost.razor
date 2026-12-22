@@ -270,7 +270,7 @@
     <SqlPreviewDialog Sql="@pendingSql" Parameters="NoParameters" Error="@null" OnClose="Lifecycle.ClosePendingSql" />
 }
 
-@if (Shell.ReconnectOffer is { } changed)
+@if (Lifecycle.ReconnectOffer is { } changed)
 {
     <ConfirmDialog Title="@ShellText.Dialogs_ReconnectTitle" ConfirmLabel="@ConnectionViewText.Connection_Reconnect" CancelLabel="@ShellText.Dialogs_ReconnectLater"
                    OnConfirm="() => Lifecycle.ReconnectChangedAsync(changed)" OnCancel="Shell.CancelReconnectOffer">

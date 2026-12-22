@@ -1,24 +1,43 @@
 @* "Disconnect session …" in the status bar for the shown workspace when a cancelled read holds its session (review 3.83.0, A5):
    a count, a LOB, a grid block whose cancel a silent VPN swallowed. What waits behind it ends with its own cancel at once and
-   never showed a way out. Looks every two seconds – nothing else tells that a cancel stays unanswered. *@
+   never showed a way out. Also when locking or unlocking takes long. Not for work that merely runs long, like DDL (code
+   review R13, 1). Looks every two seconds – nothing else tells that a cancel stays unanswered. *@
 @inherits FerretComponent
 @implements IDisposable
 
-@if (_stuck && WorkspaceId is { } id && !ShownElsewhere(id))
+@if (WorkspaceId is { } id && !ShownElsewhere(id))
 {
-    <span class="item error">
-        <span class="dot err"></span> @ShellText.Status_SessionSilent
-        <button class="status-btn danger" title="@ShellText.Status_ReadStuckTitle"
-                @onclick="() => Lifecycle.RequestResetSession(id)">@SqlEditorText.Run_DisconnectSessionAsk</button>
-    </span>
+    @if (_shown == Trouble.Silent)
+    {
+        <span class="item error">
+            <span class="dot err"></span> @ShellText.Status_SessionSilent
+            <button class="status-btn danger" title="@ShellText.Status_ReadStuckTitle"
+                    @onclick="() => Lifecycle.RequestResetSession(id)">@SqlEditorText.Run_DisconnectSessionAsk</button>
+        </span>
+    }
+    else if (_shown == Trouble.Locking)
+    {
+        <span class="item">
+            <span class="spinner small"></span> @ShellText.Status_LockingLong
+            <button class="status-btn" title="@ShellText.Status_LockingLongTitle"
+                    @onclick="() => Lifecycle.RequestResetSession(id)">@SqlEditorText.Run_DisconnectSessionAsk</button>
+        </span>
+    }
 }
 
 @code {
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
 
     private ITimer? _look;
-    private bool _stuck;
+    private Trouble _shown;
     private bool _disposed;
+
+    private enum Trouble
+    {
+        None,
+        Silent,
+        Locking,
+    }
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
@@ -37,10 +56,13 @@
 
     private void Look()
     {
-        var stuck = WorkspaceId is { } id && Lifecycle.Editing.IsStuck(id);
-        if (!_disposed && stuck != _stuck)
+        var trouble = WorkspaceId is not { } id ? Trouble.None
+            : Lifecycle.Editing.IsSilent(id) ? Trouble.Silent
+            : Lifecycle.Editing.IsLockingLong(id) ? Trouble.Locking
+            : Trouble.None;
+        if (!_disposed && trouble != _shown)
         {
-            _stuck = stuck;
+            _shown = trouble;
             Shell.NotifyChanged(); // the write buttons offer it as well
             StateHasChanged();
         }

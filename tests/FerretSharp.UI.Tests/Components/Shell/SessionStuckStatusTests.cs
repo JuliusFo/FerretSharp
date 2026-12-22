@@ -2,6 +2,7 @@ using Bunit;
 using FerretSharp.Core.Connections;
 using FerretSharp.UI.Components.Shell;
 using FerretSharp.UI.Resources;
+using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.Components.Shell;
 
@@ -44,5 +45,34 @@ public sealed class SessionStuckStatusTests : ComponentTest
         App.SilentSince = null; // the session was given up
         App.Time.Advance(SessionStuckStatus.Interval);
         await status.WaitForAssertionAsync(() => Assert.Empty(status.FindAll("button")));
+    }
+
+    /// <summary>
+    /// Code review R13, 1: DDL that merely runs long (an index of a minute) was called a session that does not answer – and
+    /// confirming cancelled it. Locking that takes long offers the way out, in its own words.
+    /// </summary>
+    [Theory]
+    [InlineData(WorkKind.Ddl, false)]
+    [InlineData(WorkKind.Lock, true)]
+    public async Task Work_that_runs_long_is_no_silent_session(WorkKind kind, bool offered)
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        using var running = App.Editing.TryBegin(scope.Workspaces.Active!.Id, kind).Run!;
+        var status = Render<SessionStuckStatus>(p => p.AddCascadingValue(App.Shell).Add(s => s.Lifecycle, App.Lifecycle));
+
+        App.Time.Advance(SessionWaits.StuckAfter + SessionStuckStatus.Interval);
+
+        if (offered)
+        {
+            await status.WaitForAssertionAsync(() => Assert.Contains(ShellText.Status_LockingLong, status.Markup, StringComparison.Ordinal));
+            Assert.Single(status.FindAll("button"));
+        }
+        else
+        {
+            await Task.Delay(100, Ct); // rendered by a timer's callback, if at all
+            Assert.Empty(status.FindAll("button"));
+        }
+
+        Assert.DoesNotContain(ShellText.Status_SessionSilent, status.Markup, StringComparison.Ordinal);
     }
 }

@@ -625,4 +625,47 @@ public sealed class SessionLifetimeTests : IDisposable
 
         Assert.Equal(2, pings);
     }
+
+    /// <summary>
+    /// Code review R13, 5: the read session is shared by every time travel tab and diff. Given up for a read of one, the read of
+    /// another waiting behind it ended without its doing, and its tab stayed empty and silent. It runs on the new session.
+    /// </summary>
+    [Fact]
+    public async Task A_read_waiting_behind_the_one_that_hung_runs_on_the_new_session()
+    {
+        var gates = new List<SessionGate>();
+        var connector = FakeDatabase.Connector(_ =>
+        {
+            var gate = new SessionGate(_ => null);
+            var connection = FakeDatabase.Connection();
+            connection.DisposeAsync().Returns(_ => new ValueTask(gate.BeginCloseAsync()));
+            lock (gates)
+            {
+                gates.Add(gate);
+            }
+
+            return connection;
+        });
+        var reads = new ReadSession(_connections, connector, _time);
+        reads.Attach(_profile);
+        using var cancel = new CancellationTokenSource();
+        var hanging = reads.ReadAsync((_, ct) => gates[^1].RunAsync(() => new TaskCompletionSource<int>().Task, ct), cancel.Token);
+        await Wait.UntilAsync(() => gates.Count == 1 && gates[0].IsBusy, "the read that hangs");
+        var entered = 0;
+        var behind = reads.ReadAsync((_, ct) =>
+        {
+            Interlocked.Increment(ref entered);
+            return gates[^1].RunAsync(() => Task.FromResult(2), ct);
+        }, Ct);
+        await Wait.UntilAsync(() => Volatile.Read(ref entered) == 1, "the read behind it");
+
+        var timers = _time.Timers;
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hanging.WaitAsync(Wait.Limit, Ct));
+        await Wait.UntilAsync(() => _time.Timers > timers, "the grace of the cancel");
+        _time.Advance(SessionWaits.CancelGrace);
+
+        Assert.Equal(2, await behind.WaitAsync(Wait.Limit, Ct));
+        Assert.Equal((2, 2), (gates.Count, entered));
+    }
 }

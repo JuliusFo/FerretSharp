@@ -338,6 +338,17 @@ public sealed partial class WorkspaceEditing(
     }
 
     /// <summary>
+    /// A cancelled call holds the workspace's session past its grace: nothing answers there any more. Not <see cref="IsStuck"/>,
+    /// which work takes that merely runs long – a healthy CREATE INDEX of a minute (code review R13, 1).
+    /// </summary>
+    public bool IsSilent(Guid workspaceId) =>
+        WorkspacesOf(workspaceId).CancelUnansweredSince(workspaceId) + SessionWaits.CancelGrace <= _time.GetUtcNow();
+
+    /// <summary>Locking or unlocking has run for <see cref="SessionWaits.StuckAfter"/>: it hangs, or waits behind a long read.</summary>
+    public bool IsLockingLong(Guid workspaceId) =>
+        RunningOn(workspaceId).Any(r => r.Kind == WorkKind.Lock && r.Started + SessionWaits.StuckAfter <= _time.GetUtcNow());
+
+    /// <summary>
     /// A writing statement of this workspace is running (review 3.40.0, A1): it holds the editor and is not in its log yet –
     /// a commit would wait for it and commit it unseen, a rollback take it back unseen. Both are refused meanwhile.
     /// </summary>

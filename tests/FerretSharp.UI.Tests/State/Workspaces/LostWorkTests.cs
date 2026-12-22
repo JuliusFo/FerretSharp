@@ -173,4 +173,58 @@ public sealed class LostWorkTests : IAsyncDisposable
         Assert.True(scope.Active.IsConnected);
         Assert.False(scope.Workspaces.IsWritable(scope.Workspaces.Active!.Id));
     }
+
+    /// <summary>Code review R13, 4: locking asked whether to drop changes and dropped none.</summary>
+    [Fact]
+    public async Task Locking_a_lost_workspace_asks_nothing_and_keeps_its_changes()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP", ConnectionKind.Prod));
+        var id = scope.Workspaces.Active!.Id;
+        await scope.Workspaces.UnlockAsync(id, TestContext.Current.CancellationToken);
+        _app.AddPendingWork(scope);
+        scope.Active.ReportLost(TestApp.LostError());
+
+        await Lifecycle.LockAsync(id);
+
+        Assert.Null(Lifecycle.ConfirmDrop);
+        Assert.Null(Lifecycle.PendingLeave);
+        Assert.Single(_app.Editing.WithWork());
+    }
+
+    /// <summary>Code review R13, 6: a value typed in the form of another window answered to that window only, and went unsaid.</summary>
+    [Fact]
+    public async Task A_value_typed_in_the_window_of_the_connection_counts_from_every_window()
+    {
+        var other = _app.OpenWindow();
+        var scope = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(scope);
+        tab.Changes!.Clear();
+        other.State.TypedValuesOf += t => t == tab;
+        scope.Active.ReportLost(TestApp.LostError());
+
+        await Lifecycle.ReconnectInPlaceAsync(scope); // the rollout dialog of the main window
+
+        Assert.Equal(1, Assert.Single(Lifecycle.ConfirmDrop!.Items).Drafts);
+    }
+
+    /// <summary>
+    /// Code review R13, 9: an import made two open connections safer. The offer for the second lay over the question about the
+    /// work of the first, and answering it replaced that question: the first stayed unprotected unsaid.
+    /// </summary>
+    [Fact]
+    public async Task The_next_offer_to_reconnect_waits_for_the_question_of_the_one_before()
+    {
+        var first = await _app.OpenAsync(TestApp.Profile("A"));
+        var second = await _app.OpenAsync(TestApp.Profile("B"));
+        _app.AddPendingWork(first);
+        _app.Shell.OfferReconnects([first.Profile!, second.Profile!], [first.Profile! with { ReadOnly = true }, second.Profile! with { ReadOnly = true }]);
+        Assert.Equal(first.Id, Lifecycle.ReconnectOffer?.Id);
+
+        await Lifecycle.ReconnectChangedAsync(Lifecycle.ReconnectOffer!);
+
+        Assert.NotNull(Lifecycle.PendingLeave);
+        Assert.Null(Lifecycle.ReconnectOffer);
+        Lifecycle.CancelLeave();
+        Assert.Equal(second.Id, Lifecycle.ReconnectOffer?.Id);
+    }
 }

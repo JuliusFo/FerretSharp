@@ -2081,4 +2081,10 @@
     <value>The session does not answer</value>
     <comment>Status bar, beside “Disconnect session …”</comment>
   </data>
+  <data name="Status_LockingLong" xml:space="preserve">
+    <value>Locking or unlocking takes longer</value>
+  </data>
+  <data name="Status_LockingLongTitle" xml:space="preserve">
+    <value>It waits for a read on the workspace’s session, or the connection hangs (VPN, firewall). Disconnecting the session ends both.</value>
+  </data>
 </root>

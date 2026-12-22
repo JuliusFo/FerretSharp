@@ -148,12 +148,15 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (OracleAddress Address, string User, DatabaseException Error)> _refusedLogins = new();
 
+    /// <summary>The database refused the login itself, now or before (<see cref="LoginRefusals"/>).</summary>
+    public static bool IsLoginRefusal(DatabaseException error) => error?.ErrorCode is { } code && LoginRefusals.Contains(code);
+
     /// <summary>Remembers <paramref name="error"/> if it refuses the login (<see cref="LoginRefusals"/>); anything else is left alone.</summary>
     public void LoginRefused(ConnectionProfile profile, DatabaseException error)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(error);
-        if (error is not LoginRefusedBeforeException && error.ErrorCode is { } code && LoginRefusals.Contains(code))
+        if (error is not LoginRefusedBeforeException && IsLoginRefusal(error))
         {
             _refusedLogins[profile.Id] = (profile.Address, profile.User, error);
         }

@@ -1713,4 +1713,10 @@
   <data name="Status_SessionSilent" xml:space="preserve">
     <value>Die Session antwortet nicht</value>
   </data>
+  <data name="Status_LockingLong" xml:space="preserve">
+    <value>Sperren oder Freischalten dauert länger</value>
+  </data>
+  <data name="Status_LockingLongTitle" xml:space="preserve">
+    <value>Es wartet auf ein Lesen in der Session des Workspaces, oder die Verbindung hängt (VPN, Firewall). Die Session zu trennen beendet beides.</value>
+  </data>
 </root>

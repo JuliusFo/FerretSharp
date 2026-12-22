@@ -61,9 +61,9 @@
             @if (view is { Status: ServerLoadStatus.Failed, Error: { } openError })
             {
                 <div class="test-result error"><span>@openError</span></div>
-                @if (view.Stopped)
+                @if (view is { Stopped: true, StoppedHint: { } hint })
                 {
-                    <p class="hint">@ServerLoadText.ServerLoad_StoppedRetry</p>
+                    <p class="hint">@hint</p>
                 }
             }
             else
@@ -80,9 +80,9 @@
             @if (view is { Status: ServerLoadStatus.Failed, Error: { } lookError })
             {
                 <div class="test-result error"><span>@TextFormat.Format(ServerLoadText.ServerLoad_LookFailed, lookError)</span></div>
-                @if (view.Stopped)
+                @if (view is { Stopped: true, StoppedHint: { } hint })
                 {
-                    <p class="hint">@ServerLoadText.ServerLoad_StoppedRetry</p>
+                    <p class="hint">@hint</p>
                 }
             }
             @if (view.Environment is { IsPluggable: true })

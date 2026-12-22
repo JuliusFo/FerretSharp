@@ -227,9 +227,12 @@ public sealed partial class WorkspaceLifecycle(
         });
     }
 
-    /// <summary>Locks the workspace again – after asking what happens to its uncommitted changes.</summary>
+    /// <summary>
+    /// Locks the workspace again – after asking what happens to its uncommitted changes. Not about those of a lost connection:
+    /// locking drops nothing there (code review R13, 4).
+    /// </summary>
     public Task LockAsync(Guid workspaceId) =>
-        GuardAsync(ShellText.Lifecycle_LockWhat, [workspaceId], async () =>
+        GuardConnectedAsync(ShellText.Lifecycle_LockWhat, [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
         {
             using var run = BeginLock(workspaceId);
             if (run is not null && shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.LockAsync(workspaceId, CancellationToken.None))))
@@ -280,6 +283,12 @@ public sealed partial class WorkspaceLifecycle(
 
     /// <summary>Asking before work of a lost connection is dropped (review 3.83.0, A2).</summary>
     public DropWorkQuestion? ConfirmDrop { get; private set; }
+
+    /// <summary>
+    /// The offer to reconnect a changed connection, once no question is open: an import may change several, and the next offer
+    /// lay over the question about the work of the one before, whose answer it replaced (code review R13, 9).
+    /// </summary>
+    public ConnectionProfile? ReconnectOffer => PendingLeave is null && ConfirmDrop is null ? shell.ReconnectOffer : null;
 
     public Task DropAndContinueAsync()
     {
