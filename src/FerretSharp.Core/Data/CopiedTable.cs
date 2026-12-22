@@ -69,13 +69,15 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
     public static bool Fits(long rows, int columns) => rows * columns <= MaxHtmlCells;
 
     /// <summary>The rows with the table's columns (database names), raw values in the notation of Ctrl+C – the row export's "Copy as table".</summary>
-    public static CopiedTable Of(TableDetails table, IReadOnlyList<RowData> rows)
+    /// <param name="shown">The columns to copy (indexes, <see cref="TableDetails.ShownColumns"/>); null copies all.</param>
+    public static CopiedTable Of(TableDetails table, IReadOnlyList<RowData> rows, IReadOnlyList<int>? shown = null)
     {
+        var columns = ExportColumn.Raw(table, shown);
         var notes = new ExportWarnings();
         var cells = rows
-            .Select(row => (IReadOnlyList<TableCell>)[.. table.Columns.Select((c, i) => Cell(c, row.Values[i], notes))])
+            .Select(row => (IReadOnlyList<TableCell>)[.. columns.Select(c => Cell(c.Column, row.Values[c.Source], notes))])
             .ToList();
-        return new CopiedTable([.. table.Columns.Select(c => c.Name)], cells, notes.ToList());
+        return new CopiedTable([.. columns.Select(c => c.Header)], cells, notes.ToList());
     }
 
     /// <summary>One cell of a value (as presented, if it is): its notation, null for a value not exported (counted in <paramref name="warnings"/>).</summary>

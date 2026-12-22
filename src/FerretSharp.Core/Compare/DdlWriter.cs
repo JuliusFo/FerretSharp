@@ -220,7 +220,9 @@ internal sealed class DdlWriter(
             return;
         }
 
-        var common = reference.Columns.Select(c => c.Name).Intersect(target.Columns.Select(c => c.Name), StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        // Only columns visible on both sides have a place in the order (WP-119).
+        var common = reference.Columns.Where(c => !c.IsInvisible).Select(c => c.Name)
+            .Intersect(target.Columns.Where(c => !c.IsInvisible).Select(c => c.Name), StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
         var referenceOrder = reference.Columns.Where(c => common.Contains(c.Name)).Select(c => c.Name);
         var targetOrder = target.Columns.Where(c => common.Contains(c.Name)).Select(c => c.Name);
         if (!referenceOrder.SequenceEqual(targetOrder, StringComparer.Ordinal))
@@ -402,11 +404,10 @@ internal sealed class DdlWriter(
             return;
         }
 
-        var columns = view.Columns.Select(c => c.Name).ToList();
         if (view.Kind == TableKind.MaterializedView)
         {
             var options = MViewOf(view);
-            var create = CreateMaterializedView(Target(view.Name), columns, view.Definition!, options);
+            var create = CreateMaterializedView(Target(view.Name), Names(view), view.Definition!, options);
             if (options.Prebuilt)
             {
                 Hint(view.Name, create, CompareText.MaterializedViewPrebuilt);
@@ -417,7 +418,7 @@ internal sealed class DdlWriter(
         }
         else
         {
-            Add(view.Name, DdlStepKind.CreateView, OracleDdl.CreateView(Target(view.Name), columns, view.Definition!, orReplace: false, view.ViewOption),
+            Add(view.Name, DdlStepKind.CreateView, OracleDdl.CreateView(Target(view.Name), view.Columns, view.Definition!, orReplace: false, view.ViewOption),
                 Join(ViewWarnings(view)));
         }
 
@@ -442,7 +443,8 @@ internal sealed class DdlWriter(
     {
         var definition = differing.Any(c => c.Row.Kind == CompareKind.Definition);
         var names = differing
-            .Where(c => c.Row.Kind == CompareKind.Column && (Present(c.Reference) != Present(c.Target) || c.Target.State == CellState.OtherCase))
+            .Where(c => c.Row.Kind == CompareKind.Column && (Present(c.Reference) != Present(c.Target) || c.Target.State == CellState.OtherCase
+                || c.Reference.Column?.IsInvisible != c.Target.Column?.IsInvisible))
             .Select(c => c.Row.Name)
             .ToList();
         if (!definition && names.Count == 0)
@@ -451,7 +453,6 @@ internal sealed class DdlWriter(
             return;
         }
 
-        var columns = reference.Columns.Select(c => c.Name).ToList();
         if (NotWritable(reference) is { } reason)
         {
             IReadOnlyList<string> what = names.Count > 0 ? names : [CompareText.RowDefinition];
@@ -466,16 +467,18 @@ internal sealed class DdlWriter(
         else if (reference.Kind == TableKind.MaterializedView)
         {
             Hint(target.Name, DropObject(target.Kind, Target(target.Name)), CompareText.MaterializedViewRecreate);
-            Hint(target.Name, CreateMaterializedView(Target(target.Name), columns, reference.Definition!, MViewOf(reference)), Join(MViewWarnings(reference)));
+            Hint(target.Name, CreateMaterializedView(Target(target.Name), Names(reference), reference.Definition!, MViewOf(reference)), Join(MViewWarnings(reference)));
         }
         else
         {
             // CREATE OR REPLACE keeps the grants but drops the view's INSTEAD OF triggers (Oracle 23, review WP-82).
             Add(target.Name, DdlStepKind.CreateView,
-                OracleDdl.CreateView(Target(target.Name), columns, reference.Definition!, orReplace: true, reference.ViewOption),
+                OracleDdl.CreateView(Target(target.Name), reference.Columns, reference.Definition!, orReplace: true, reference.ViewOption),
                 Join([CompareText.ViewReplaceDropsTriggers, .. ViewWarnings(reference)]));
         }
     }
+
+    private static List<string> Names(ObjectSnapshot view) => [.. view.Columns.Select(c => c.Name)];
 
     private void CompileIfInvalid(ObjectSnapshot reference, ObjectSnapshot target)
     {

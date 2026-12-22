@@ -67,6 +67,10 @@ public sealed record TableColumns(TableSummary Table, IReadOnlyList<ColumnInfo> 
 /// <param name="IdentityAlways">
 /// An identity column <c>GENERATED ALWAYS</c>: Oracle refuses any value for it (ORA-32795), a copy cannot keep its key (WP-42).
 /// </param>
+/// <param name="IsInvisible">
+/// <c>INVISIBLE</c> (WP-119): <c>SELECT *</c> and an INSERT without column list leave the column out, named it works like any
+/// other. Every reader of a column list gets it; who does not want to show it asks <see cref="TableDetails.ShownByDefault"/>.
+/// </param>
 public sealed record ColumnInfo(
     string Name,
     string DataType,
@@ -81,13 +85,21 @@ public sealed record ColumnInfo(
     string? Comment = null,
     bool IsVirtual = false,
     bool DefaultOnNull = false,
-    bool IdentityAlways = false)
+    bool IdentityAlways = false,
+    bool IsInvisible = false)
 {
     /// <summary>The type as shown to the user, e.g. <c>VARCHAR2(50 CHAR)</c>, <c>NUMBER(12,2)</c>, <c>DATE</c> (<see cref="OracleTypes.DisplayType"/>).</summary>
     public string DisplayType => OracleTypes.DisplayType(this);
+
+    /// <summary>An INSERT has to give a value: NOT NULL, and nothing fills the column by itself.</summary>
+    public bool NeedsValue => !Nullable && Default is null && !IsIdentity && !IsVirtual && !DefaultOnNull;
 }
 
 /// <summary>Lazily loaded per table.</summary>
+/// <param name="Columns">
+/// All columns the user made: of a table the visible ones in column order, then the <c>INVISIBLE</c> ones (WP-119); of a view
+/// in the order of its query, invisible ones in their place.
+/// </param>
 /// <param name="Definition">SELECT behind a view or materialized view; null for tables.</param>
 /// <param name="DefinitionTruncated">The definition is longer than what could be fetched.</param>
 public sealed record TableDetails(
@@ -105,6 +117,21 @@ public sealed record TableDetails(
     /// enforced; a (read-only) view keeps its declared key as its row identity.
     /// </summary>
     public bool PrimaryKeyEnforced { get; init; } = true;
+
+    /// <summary>
+    /// Whether a column is shown without being asked for (WP-119, decision of the user): every visible one, an invisible one
+    /// only if the row makes no sense without it – it is part of the primary key, or a new row needs a value in it.
+    /// </summary>
+    public bool ShownByDefault(ColumnInfo column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return !column.IsInvisible || PrimaryKey.Contains(column.Name, StringComparer.Ordinal) || (Table.Kind == TableKind.Table && column.NeedsValue);
+    }
+
+    /// <summary>The columns a tab shows, as indexes into <see cref="Columns"/> in their order: those of <see cref="ShownByDefault"/>, or all.</summary>
+    /// <param name="invisible">The user asked for the invisible ones too.</param>
+    public IReadOnlyList<int> ShownColumns(bool invisible) =>
+        [.. Enumerable.Range(0, Columns.Count).Where(i => invisible || ShownByDefault(Columns[i]))];
 
     /// <summary>The position of a column by its exact dictionary name in <see cref="Columns"/>; -1 if the table has none.</summary>
     public int IndexOf(string column)

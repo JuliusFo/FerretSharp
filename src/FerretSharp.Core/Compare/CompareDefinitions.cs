@@ -34,10 +34,11 @@ internal static class CompareDefinitions
 
     /// <summary>
     /// <c>VARCHAR2(200 CHAR) NOT NULL DEFAULT 'x'</c>, <c>NUMBER(12) NOT NULL IDENTITY</c> (BY DEFAULT; <c>IDENTITY ALWAYS</c>),
-    /// <c>NUMBER NULL VIRTUAL AS (A + B)</c>; views and materialized views only type and nullability. With
+    /// <c>NUMBER NULL VIRTUAL AS (A + B)</c>, <c>… INVISIBLE</c> (WP-119); views and materialized views only type, nullability and
+    /// visibility. With
     /// <paramref name="position"/> (column order counts) <c> · #3</c> is appended.
     /// </summary>
-    /// <param name="position">1-based place in the side's visible columns (not <see cref="ColumnInfo.Position"/>, which may have gaps).</param>
+    /// <param name="position">1-based place in the side's visible columns, null for an invisible one (not <see cref="ColumnInfo.Position"/>, which may have gaps).</param>
     public static string Column(ColumnInfo c, TableKind kind, int? position)
     {
         var text = new StringBuilder(c.DisplayType).Append(c.Nullable ? " NULL" : " NOT NULL");
@@ -58,6 +59,11 @@ internal static class CompareDefinitions
             {
                 text.Append(c.DefaultOnNull ? " DEFAULT ON NULL " : " DEFAULT ").Append(expression);
             }
+        }
+
+        if (c.IsInvisible)
+        {
+            text.Append(" INVISIBLE");
         }
 
         if (position is { } p)

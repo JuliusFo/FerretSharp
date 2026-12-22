@@ -23,12 +23,13 @@ public sealed record ExportColumn(string Header, int Source, ColumnInfo Column)
     public Func<object?, object?>? Present { get; init; }
 
     /// <summary>The table's columns with their database names and raw values.</summary>
-    public static IReadOnlyList<ExportColumn> Raw(TableDetails table) =>
-        [.. table.Columns.Select((c, i) => new ExportColumn(c.Name, i, c))];
+    /// <param name="shown">Only these (indexes, <see cref="TableDetails.ShownColumns"/>); null for all.</param>
+    public static IReadOnlyList<ExportColumn> Raw(TableDetails table, IReadOnlyList<int>? shown = null) =>
+        [.. (shown ?? Enumerable.Range(0, table.Columns.Count)).Select(i => new ExportColumn(table.Columns[i].Name, i, table.Columns[i]))];
 
     /// <summary>Whether the columns show anything else than <see cref="Raw"/> would: only then is the raw variant offered.</summary>
     public static bool DiffersFromRaw(IReadOnlyList<ExportColumn> columns) =>
-        columns.Where((c, i) => c.Present is not null || c.Source != i || c.Header != c.Column.Name).Any();
+        columns.Any(c => c.Present is not null || c.Header != c.Column.Name) || columns.DistinctBy(c => c.Source).Count() != columns.Count;
 }
 
 /// <summary>

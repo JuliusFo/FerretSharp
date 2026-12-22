@@ -324,6 +324,9 @@
   <data name="EntityForeignKeyUnmapped" xml:space="preserve">
     <value>{0} verweist auf {1}, für die es noch keine Entity gibt: keine Navigation.</value>
   </data>
+  <data name="EntityInvisibleLeftOut" xml:space="preserve">
+    <value>{0} ist unsichtbar, und eine neue Zeile braucht keinen Wert dafür: keine Property.</value>
+  </data>
   <data name="EntityWithoutKey" xml:space="preserve">
     <value>Die Tabelle hat keinen Primärschlüssel: EF Core kann sie nur lesen (HasNoKey).</value>
   </data>

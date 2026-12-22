@@ -88,6 +88,13 @@ public static class ColumnChange
             }
         }
 
+        if (before.IsInvisible != after.IsInvisible)
+        {
+            steps.Add(Step(table, after.IsInvisible ? DdlStepKind.MakeInvisible : DdlStepKind.MakeVisible,
+                OracleDdl.ModifyVisibility(table, column, after.IsInvisible), DdlRisk.Safe,
+                after.IsInvisible ? CompareText.BecomesInvisible : CompareText.BecomesVisible));
+        }
+
         if (!string.Equals(before.Comment, after.Comment, StringComparison.Ordinal))
         {
             steps.Add(Step(table, DdlStepKind.Comment, OracleDdl.CommentOnColumn(table, column, after.Comment)));
@@ -132,7 +139,7 @@ public static class ColumnChange
     public static bool NeedsEmptyTable(ColumnInfo column)
     {
         ArgumentNullException.ThrowIfNull(column);
-        return !column.Nullable && column.Default is null && !column.IsIdentity && !column.IsVirtual && !column.DefaultOnNull;
+        return column.NeedsValue;
     }
 
     private static void Add(List<DdlStep> steps, TableRef table, ColumnInfo column)

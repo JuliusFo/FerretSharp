@@ -15,12 +15,14 @@ public static class DelimitedExport
     public const char CsvSeparator = ';';
     public const char ClipboardSeparator = '\t';
 
-    public static ExportText Build(TableDetails table, IReadOnlyList<RowData> rows, char separator)
+    /// <param name="shown">The columns to write (indexes, <see cref="TableDetails.ShownColumns"/>); null writes all.</param>
+    public static ExportText Build(TableDetails table, IReadOnlyList<RowData> rows, char separator, IReadOnlyList<int>? shown = null)
     {
+        var columns = ExportColumn.Raw(table, shown);
         var warnings = new ExportWarnings();
         var text = new StringBuilder();
-        AppendHeader(text, table, separator);
-        AppendRows(text, table, rows, separator, warnings);
+        AppendHeader(text, columns, separator);
+        AppendRows(text, columns, rows, separator, warnings);
         return new ExportText(text.ToString(), rows.Count, warnings.ToList());
     }
 
@@ -28,16 +30,18 @@ public static class DelimitedExport
     /// A CSV file written block by block (WP-54): UTF-8 with byte order mark (Excel needs it to read UTF-8), separator
     /// <see cref="CsvSeparator"/>, the notation of <see cref="Build"/>. The stream stays open.
     /// </summary>
-    public static IExportWriter CreateWriter(Stream stream, TableDetails table) => new Writer(stream, table, CsvSeparator);
+    /// <param name="shown">As in <see cref="Build"/>.</param>
+    public static IExportWriter CreateWriter(Stream stream, TableDetails table, IReadOnlyList<int>? shown = null) =>
+        new Writer(stream, ExportColumn.Raw(table, shown), CsvSeparator);
 
-    private static void AppendHeader(StringBuilder text, TableDetails table, char separator) =>
-        AppendLine(text, table.Columns.Select(c => c.Name), separator);
+    private static void AppendHeader(StringBuilder text, IReadOnlyList<ExportColumn> columns, char separator) =>
+        AppendLine(text, columns.Select(c => c.Header), separator);
 
-    private static void AppendRows(StringBuilder text, TableDetails table, IEnumerable<RowData> rows, char separator, ExportWarnings warnings)
+    private static void AppendRows(StringBuilder text, IReadOnlyList<ExportColumn> columns, IEnumerable<RowData> rows, char separator, ExportWarnings warnings)
     {
         foreach (var row in rows)
         {
-            AppendLine(text, table.Columns.Select((c, i) => Value(c, row.Values[i], warnings)), separator);
+            AppendLine(text, columns.Select(c => Value(c.Column, row.Values[c.Source], warnings)), separator);
         }
     }
 
@@ -86,7 +90,7 @@ public static class DelimitedExport
         }
     }
 
-    private sealed class Writer(Stream stream, TableDetails table, char separator) : IExportWriter
+    private sealed class Writer(Stream stream, IReadOnlyList<ExportColumn> columns, char separator) : IExportWriter
     {
         private readonly StreamWriter _file = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), bufferSize: 1 << 16, leaveOpen: true);
         private readonly ExportWarnings _warnings = new();
@@ -98,7 +102,7 @@ public static class DelimitedExport
         public async ValueTask<bool> WriteAsync(IReadOnlyList<RowData> rows, CancellationToken cancellationToken)
         {
             Start();
-            AppendRows(_text, table, rows, separator, _warnings);
+            AppendRows(_text, columns, rows, separator, _warnings);
             await FlushTextAsync(cancellationToken);
             Rows += rows.Count;
             return true;
@@ -119,7 +123,7 @@ public static class DelimitedExport
             if (!_started)
             {
                 _started = true;
-                AppendHeader(_text, table, separator);
+                AppendHeader(_text, columns, separator);
             }
         }
 

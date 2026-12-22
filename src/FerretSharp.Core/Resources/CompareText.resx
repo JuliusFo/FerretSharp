@@ -187,6 +187,12 @@
   <data name="DropColumn" xml:space="preserve">
     <value>Drops the column with its data.</value>
   </data>
+  <data name="BecomesInvisible" xml:space="preserve">
+    <value>SELECT * and an INSERT without column list leave the column out from then on.</value>
+  </data>
+  <data name="BecomesVisible" xml:space="preserve">
+    <value>The column goes to the end of the column order. SELECT * returns it from then on, and an INSERT without column list needs a value for it.</value>
+  </data>
   <data name="ColumnDiffersHint" xml:space="preserve">
     <value>{0}: reference {1}, target {2}</value>
     <comment>Comment line in the DDL proposal; {0}: table.column; {1}, {2}: the column on each side (definition, or identity/virtual/normal column)</comment>

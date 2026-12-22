@@ -341,7 +341,7 @@ public sealed partial class AgentToolbox(
             property?.Values is { Count: > 0 } values
                 ? [.. values.Select(v => new AgentEnumValue(v.Name, v.ClrValue, v.ProviderValue == v.ClrValue ? null : v.ProviderValue, v.DisplayName))]
                 : null,
-            mismatches is { Count: > 0 } ? mismatches : null);
+            mismatches is { Count: > 0 } ? mismatches : null) { Invisible = column.IsInvisible ? true : null };
     }
 
     private static AgentRelation Relation(ForeignKeyInfo fk) =>

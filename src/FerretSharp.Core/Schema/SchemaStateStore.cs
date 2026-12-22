@@ -35,6 +35,12 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
 {
     public const int CurrentVersion = 1;
 
+    /// <summary>
+    /// The version of <see cref="SeenFile"/>: 2 since the structure holds INVISIBLE columns (WP-119). An older one counts as
+    /// nothing seen – every invisible column would be reported as new.
+    /// </summary>
+    public const int CurrentSeenVersion = 2;
+
     public string Directory { get; } = directory;
 
     /// <summary>Connecting starts with the schema read last (on without settings, as in tests).</summary>
@@ -107,8 +113,8 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     /// <summary>What the user saw last of <paramref name="owner"/> on the connection; null if nothing (or the file cannot be used).</summary>
     public async Task<SeenState?> ReadSeenAsync(Guid connection, string owner, CancellationToken cancellationToken)
     {
-        var read = await VersionedJsonFile.ReadAsync<SeenFile>(SeenPath(connection), CurrentVersion, JsonFiles.Compact, cancellationToken,
-            complete: f => f.Seen is { } seen && IsComplete(seen));
+        var read = await VersionedJsonFile.ReadAsync<SeenFile>(SeenPath(connection), CurrentSeenVersion, JsonFiles.Compact, cancellationToken,
+            complete: f => f.Version >= CurrentSeenVersion && f.Seen is { } seen && IsComplete(seen));
         return read is { State: JsonFileState.Ok, Document.Seen: { } seen } && string.Equals(seen.Owner, owner, StringComparison.Ordinal)
             ? seen
             : null;
@@ -116,7 +122,7 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
 
     /// <summary>Keeps what the user saw; false if the file could not be written.</summary>
     public Task<bool> SaveSeenAsync(Guid connection, SeenState seen, CancellationToken cancellationToken) =>
-        WriteAsync(SeenPath(connection), new SeenFile(CurrentVersion, seen), cancellationToken);
+        WriteAsync(SeenPath(connection), new SeenFile(CurrentSeenVersion, seen), cancellationToken);
 
     /// <summary>Removes both files of a connection (it was deleted); a file that cannot be removed stays.</summary>
     public void Forget(Guid connection)

@@ -339,6 +339,10 @@ public static partial class TableDesign
             {
                 Problems.Add(DesignText.TableNeedsAColumn);
             }
+            else if (kept.All(c => c.Column.IsInvisible))
+            {
+                Problems.Add(DesignText.TableNeedsAVisibleColumn); // ORA-54039
+            }
 
             CheckNames(kept);
             var problems = Problems.Count;
@@ -524,6 +528,11 @@ public static partial class TableDesign
                 }
             }
 
+            if (column.IsInvisible)
+            {
+                CheckInvisible(column.Name);
+            }
+
             var added = Normalized(column);
             if (creating is null)
             {
@@ -535,6 +544,15 @@ public static partial class TableDesign
             if (added.Comment is { } comment)
             {
                 Keep(DdlStepKind.Comment, OracleDdl.CommentOnColumn(Table, added.Name, comment));
+            }
+        }
+
+        /// <summary>A temporary table takes no invisible column (WP-119, ORA-54042).</summary>
+        private void CheckInvisible(string column)
+        {
+            if (context.Tablespaces.TemporaryTable)
+            {
+                Problems.Add(TextFormat.Format(DesignText.InvisibleTemporaryTable, column));
             }
         }
 
@@ -582,10 +600,19 @@ public static partial class TableDesign
             }
 
             var steps = ColumnChange.Steps(Table, Normalized(before), Normalized(after), ChangeIntent.Known).Where(s => s.Kind != DdlStepKind.RenameColumn).ToList();
-            Keep(steps.Where(s => s.Kind == DdlStepKind.Comment));
+            Keep(steps.Where(s => s.Kind is DdlStepKind.Comment or DdlStepKind.MakeVisible or DdlStepKind.MakeInvisible));
+            if (after.IsInvisible && !before.IsInvisible)
+            {
+                CheckInvisible(name);
+                Warnings.Add(TextFormat.Format(DesignText.BecomesInvisible, name));
+            }
+            else if (before.IsInvisible && !after.IsInvisible)
+            {
+                Warnings.Add(TextFormat.Format(DesignText.BecomesVisible, name));
+            }
 
             // Virtual and identity columns: their definition is not the designer's (the type of an identity column, its
-            // generation, a virtual expression); renaming and comments are.
+            // generation, a virtual expression); name, comment and visibility are.
             var changed = OracleTypes.ChangeOf(before, after) != ColumnTypeChange.Same
                           || before.Nullable != after.Nullable || before.DefaultOnNull != after.DefaultOnNull
                           || !string.Equals(Default(before), Default(after), StringComparison.Ordinal);
@@ -614,7 +641,7 @@ public static partial class TableDesign
                     // After DEFAULT ON NULL was taken away: NOT NULL again, together with the default step.
                     DdlStepKind.ModifyNull when before.DefaultOnNull => defaultTaken,
                     DdlStepKind.ModifyNull => NullChange(before, after),
-                    _ => false, // the comment is kept already
+                    _ => false, // comment and visibility are kept already
                 };
                 if (take)
                 {

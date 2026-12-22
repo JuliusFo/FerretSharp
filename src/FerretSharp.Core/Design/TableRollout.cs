@@ -50,7 +50,8 @@ public static class TableRollout
 {
     /// <summary>
     /// What the draft does to <paramref name="table"/>: extending if every column is new with NULL or a default (or an
-    /// identity or virtual one), gets only longer or another comment; anything else changes it (decision of the user).
+    /// identity or virtual one), gets only longer or another comment; anything else changes it (decision of the user) – also
+    /// its visibility (WP-119): <c>SELECT *</c> and an INSERT without column list of the application then mean other columns.
     /// A constraint added, dropped or changed on an existing table changes it – a new table's are part of the new table.
     /// </summary>
     public static ChangeReach Reach(TableDetails table, IReadOnlyList<ConstraintInfo> constraints, TableDraft draft)
@@ -87,7 +88,7 @@ public static class TableRollout
             }
 
             var after = column.Column;
-            if (after.Name != before.Name || before.Nullable != after.Nullable || before.DefaultOnNull != after.DefaultOnNull
+            if (after.Name != before.Name || before.IsInvisible != after.IsInvisible || before.Nullable != after.Nullable || before.DefaultOnNull != after.DefaultOnNull
                 || Default(before) != Default(after)
                 || (OracleTypes.ChangeOf(before, after) != ColumnTypeChange.Same && !OracleTypes.IsWidening(before, after)))
             {
@@ -177,7 +178,7 @@ public static class TableRollout
             {
                 // There with another definition: made like the column the change added – what that does there decides the reach.
                 differences.Add(TextFormat.Format(DesignText.RolloutColumnDiffers, added.Name, Describe(there, comment), Describe(added, comment)));
-                columns[at] = columns[at] with { Column = Take(there, added, type: true, nulls: true, defaults: true, comment) };
+                columns[at] = columns[at] with { Column = Take(there, added, type: true, nulls: true, defaults: true, visibility: true, comment) };
             }
         }
 
@@ -198,10 +199,11 @@ public static class TableRollout
             var type = OracleTypes.ChangeOf(before, after) != ColumnTypeChange.Same;
             var nulls = before.Nullable != after.Nullable;
             var defaults = before.DefaultOnNull != after.DefaultOnNull || Default(before) != Default(after);
+            var visibility = before.IsInvisible != after.IsInvisible;
             var comment = Comment(before) != Comment(after);
             if (at < 0)
             {
-                if (after.Name != before.Name || type || nulls || defaults || comment)
+                if (after.Name != before.Name || type || nulls || defaults || visibility || comment)
                 {
                     conflicts.Add(TextFormat.Format(DesignText.RolloutColumnMissing, before.Name));
                 }
@@ -215,7 +217,7 @@ public static class TableRollout
                 differences.Add(TextFormat.Format(DesignText.RolloutColumnDiffers, before.Name, there.DisplayType, before.DisplayType));
             }
 
-            columns[at] = columns[at] with { Column = Take(there, after, type, nulls, defaults, comment) with { Name = after.Name } };
+            columns[at] = columns[at] with { Column = Take(there, after, type, nulls, defaults, visibility, comment) with { Name = after.Name } };
         }
     }
 
@@ -347,7 +349,7 @@ public static class TableRollout
                 && there.OnDelete == ConstraintInfo.RuleOf(draft.DeleteRule)));
 
     /// <summary>The column there, with what the change touched taken from the column as the change wants it.</summary>
-    private static ColumnInfo Take(ColumnInfo there, ColumnInfo wanted, bool type, bool nulls, bool defaults, bool comment)
+    private static ColumnInfo Take(ColumnInfo there, ColumnInfo wanted, bool type, bool nulls, bool defaults, bool visibility, bool comment)
     {
         var column = there;
         if (type)
@@ -368,13 +370,19 @@ public static class TableRollout
             column = column with { Default = wanted.Default, DefaultOnNull = wanted.DefaultOnNull };
         }
 
+        if (visibility)
+        {
+            column = column with { IsInvisible = wanted.IsInvisible };
+        }
+
         return comment ? column with { Comment = wanted.Comment } : column;
     }
 
-    /// <summary>Type, NULL, default and comment as DDL writes them.</summary>
+    /// <summary>Type, NULL, default, visibility and comment as DDL writes them.</summary>
     private static bool SameDefinition(ColumnInfo a, ColumnInfo b) =>
         OracleTypes.ChangeOf(a, b) == ColumnTypeChange.Same && a.Nullable == b.Nullable && a.DefaultOnNull == b.DefaultOnNull
-        && Default(a) == Default(b) && Comment(a) == Comment(b) && a.IsIdentity == b.IsIdentity && a.IsVirtual == b.IsVirtual;
+        && Default(a) == Default(b) && Comment(a) == Comment(b) && a.IsIdentity == b.IsIdentity && a.IsVirtual == b.IsVirtual
+        && a.IsInvisible == b.IsInvisible;
 
     /// <summary>
     /// A column for a difference, with all <see cref="SameDefinition"/> compares: <c>NUMBER(10) NOT NULL DEFAULT 0</c>,
@@ -382,7 +390,7 @@ public static class TableRollout
     /// (otherwise the one there stays and is no difference).
     /// </summary>
     private static string Describe(ColumnInfo column, bool comment) =>
-        column.DisplayType + (column.IsIdentity ? " GENERATED AS IDENTITY" : "") + (column.IsVirtual ? " VIRTUAL" : "") + (column.Nullable ? "" : " NOT NULL")
+        column.DisplayType + (column.IsInvisible ? " INVISIBLE" : "") + (column.IsIdentity ? " GENERATED AS IDENTITY" : "") + (column.IsVirtual ? " VIRTUAL" : "") + (column.Nullable ? "" : " NOT NULL")
         + (column.DefaultOnNull ? " DEFAULT ON NULL" : Default(column) is not null ? " DEFAULT" : "") + (Default(column) is { } value ? " " + value : "")
         + (comment && Comment(column) is { } text ? " COMMENT '" + text + "'" : "");
 

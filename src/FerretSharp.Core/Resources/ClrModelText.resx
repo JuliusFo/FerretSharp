@@ -412,6 +412,10 @@
     <value>{0} references {1}, which has no entity yet: no navigation.</value>
     <comment>{0}: foreign key name; {1}: referenced table</comment>
   </data>
+  <data name="EntityInvisibleLeftOut" xml:space="preserve">
+    <value>{0} is invisible and a new row does not need it: no property.</value>
+    <comment>{0}: column name</comment>
+  </data>
   <data name="EntityWithoutKey" xml:space="preserve">
     <value>The table has no primary key: EF Core can only read it (HasNoKey).</value>
   </data>
