@@ -102,7 +102,7 @@ else
                     @TabButton(designer, shown, DesignerSection.Audit, SchemaViewText.Designer_TabAudit, problem: auditProblems, warning: auditWarning)
                     @if (codeChange is CodeChangeRequest.ForTable forTable)
                     {
-                        @TabButton(designer, shown, DesignerSection.CSharp, SchemaViewText.Designer_TabCSharp, forTable.Changes.Count)
+                        @TabButton(designer, shown, DesignerSection.CSharp, SchemaViewText.Designer_TabCSharp, forTable.Changes.Count(c => c.ConcernsProject))
                     }
                     @TabButton(designer, shown, DesignerSection.Script, SchemaViewText.Designer_TabScript, steps.Count, problem: problems.Count > 0)
                 </div>

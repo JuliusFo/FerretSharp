@@ -135,7 +135,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
                                                            WHERE ic.owner = c.owner AND ic.table_name = c.table_name
                                                              AND ic.column_name = c.column_name), 'YES') END,
                c.data_default, c.column_id, cm.comments, c.virtual_column, c.default_on_null,
-               c.table_name, c.hidden_column
+               c.table_name, c.hidden_column, c.default_length
         """;
 
     // USER_GENERATED, not HIDDEN_COLUMN (WP-119, ADR 0072): INVISIBLE columns are hidden like the ones Oracle makes for itself –
@@ -151,6 +151,8 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
     private const int ColumnsTableOrdinal = 14;
 
     private const int ColumnsHiddenOrdinal = 15;
+
+    private const int ColumnsDefaultLengthOrdinal = 16;
 
     // SEARCH_CONDITION is LONG (fetched up to InitialLONGFetchSize); it may be selected but not sorted on.
     private const string ConstraintsSelect = """
@@ -440,6 +442,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             _ => null,
         };
 
+        var defaultText = reader.IsDBNull(9) ? null : reader.GetString(9).Trim() is { Length: > 0 } d ? d : null;
         return new ColumnInfo(
             Name: reader.GetString(0),
             DataType: dataType,
@@ -449,13 +452,14 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             Scale: Int(reader, 6),
             Nullable: reader.GetString(7) == "Y",
             IsIdentity: !reader.IsDBNull(8),
-            Default: reader.IsDBNull(9) ? null : reader.GetString(9).Trim() is { Length: > 0 } d ? d : null,
+            Default: defaultText,
             Position: Int(reader, 10) ?? 0, // an invisible column has none: InOrder
             Comment: Text(reader, 11),
             IsVirtual: Text(reader, 12) == "YES",
             DefaultOnNull: Text(reader, 13) == "YES",
             IdentityAlways: Text(reader, 8) == "ALWAYS",
-            IsInvisible: Text(reader, ColumnsHiddenOrdinal) == "YES");
+            IsInvisible: Text(reader, ColumnsHiddenOrdinal) == "YES",
+            DefaultNotRead: defaultText is null && Int(reader, ColumnsDefaultLengthOrdinal) > 0);
     }
 
     /// <summary>One row of <see cref="ConstraintsSelect"/>; the column lists are keyed by constraint name.</summary>

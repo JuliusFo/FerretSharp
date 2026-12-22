@@ -3,7 +3,7 @@
 
 import { comboOf, localCombo, setEditFinisher } from './shortcuts.js';
 import {
-  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, spanOf,
+  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
 } from './gridSelection.js';
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
@@ -1634,18 +1634,17 @@ export function setSorts(elementId, sorts) {
 
 /**
  * Pins exactly these columns to the left, in this order. The other columns keep their current order; a released
- * column goes back in front of the first column that follows it in the schema (ids are c + schema index).
+ * column goes back where .NET lists it (releasedAt).
  */
 export function setPinned(elementId, pinnedIds) {
   const api = grids.get(elementId);
   if (!api) return;
   const pinned = new Set(pinnedIds);
-  const schemaIndex = colId => Number(colId.slice(1));
+  const isInvisible = colId => !!metas.get(elementId)?.get(colId)?.invisible;
   const state = api.getColumnState().filter(s => !pinned.has(s.colId));
   const rest = state.filter(s => !s.pinned).map(s => s.colId);
   for (const released of state.filter(s => s.pinned)) {
-    const at = rest.findIndex(id => schemaIndex(id) > schemaIndex(released.colId));
-    rest.splice(at < 0 ? rest.length : at, 0, released.colId);
+    rest.splice(releasedAt(rest, released.colId, isInvisible), 0, released.colId);
   }
   api.applyColumnState({
     state: [...pinnedIds.map(colId => ({ colId, pinned: 'left' })), ...rest.map(colId => ({ colId, pinned: null }))],

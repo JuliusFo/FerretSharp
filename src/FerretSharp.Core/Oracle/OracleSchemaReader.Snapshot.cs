@@ -80,7 +80,8 @@ public sealed partial class OracleSchemaReader
 
     /// <summary>
     /// All columns of a schema (C# model comparison): <see cref="ColumnFields"/> in the same positions, without the LONG
-    /// default (counts 32 KB a row in the fetch size) and the comments, which that comparison does not need.
+    /// default (counts 32 KB a row in the fetch size; its length says whether there is one) and the comments, which that
+    /// comparison does not need.
     /// </summary>
     private static readonly string SchemaColumnsSql = $"""
         SELECT {ColumnFields.Replace("c.data_default", "NULL", StringComparison.Ordinal).Replace("cm.comments", "NULL", StringComparison.Ordinal)}

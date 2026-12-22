@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Updated libraries: the Oracle driver 23.26.401, the MCP SDK 2.4.1, SpreadCheetah (Excel export) 1.29.0, Windows Credential Manager access 3.0.14, Roslyn 5.13.
 
 ### Fixed
+- The C# model report said an insert through EF fails for every NOT NULL column without property, also for one with a default. (WP-119)
 - A new row could not be written in a table with a mandatory invisible column (ORA-01400 on a column the grid did not show). (WP-119)
 - Copying rows to another connection, INSERT scripts and bringing deleted rows back left out the values of invisible columns without a word; the data diff did not see their changes. (WP-119)
 - The schema comparison did not see invisible columns and wrote views that have one with too short a column list. (WP-119)

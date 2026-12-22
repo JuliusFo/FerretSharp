@@ -71,6 +71,10 @@ public sealed record TableColumns(TableSummary Table, IReadOnlyList<ColumnInfo> 
 /// <c>INVISIBLE</c> (WP-119): <c>SELECT *</c> and an INSERT without column list leave the column out, named it works like any
 /// other. Every reader of a column list gets it; who does not want to show it asks <see cref="TableDetails.ShownByDefault"/>.
 /// </param>
+/// <param name="DefaultNotRead">
+/// The column has a default, but <see cref="Default"/> does not hold its text: the read of a whole schema leaves the LONG out
+/// (<see cref="ISchemaReader.GetColumnsAsync"/>).
+/// </param>
 public sealed record ColumnInfo(
     string Name,
     string DataType,
@@ -86,13 +90,18 @@ public sealed record ColumnInfo(
     bool IsVirtual = false,
     bool DefaultOnNull = false,
     bool IdentityAlways = false,
-    bool IsInvisible = false)
+    bool IsInvisible = false,
+    bool DefaultNotRead = false)
 {
     /// <summary>The type as shown to the user, e.g. <c>VARCHAR2(50 CHAR)</c>, <c>NUMBER(12,2)</c>, <c>DATE</c> (<see cref="OracleTypes.DisplayType"/>).</summary>
     public string DisplayType => OracleTypes.DisplayType(this);
 
-    /// <summary>An INSERT has to give a value: NOT NULL, and nothing fills the column by itself.</summary>
-    public bool NeedsValue => !Nullable && Default is null && !IsIdentity && !IsVirtual && !DefaultOnNull;
+    /// <summary>
+    /// An INSERT has to give a value: NOT NULL, and nothing fills the column by itself. A default taken away with
+    /// <c>DEFAULT NULL</c> stays in the dictionary as the text <c>null</c> and fills nothing.
+    /// </summary>
+    public bool NeedsValue => !Nullable && !IsIdentity && !IsVirtual && !DefaultOnNull && !DefaultNotRead
+        && (string.IsNullOrWhiteSpace(Default) || Default.Trim().Equals("NULL", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// An application can do without knowing the column (WP-119, decision of the user): it is invisible and an insert does not
@@ -376,7 +385,7 @@ public interface ISchemaReader
     /// <summary>
     /// The columns of every table, view and materialized view of a schema in one query (C# model comparison, where one
     /// query per table costs minutes over a slow network). Table name → columns in column order, without
-    /// <see cref="ColumnInfo.Default"/> and <see cref="ColumnInfo.Comment"/>.
+    /// <see cref="ColumnInfo.Comment"/> and the text of <see cref="ColumnInfo.Default"/> (<see cref="ColumnInfo.DefaultNotRead"/> says there is one).
     /// </summary>
     Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>> GetColumnsAsync(string owner, CancellationToken cancellationToken);
 

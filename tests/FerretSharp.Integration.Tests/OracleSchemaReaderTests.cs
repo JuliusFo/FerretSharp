@@ -155,7 +155,7 @@ public class OracleSchemaReaderTests(OracleContainerFixture oracle) : IAsyncLife
         Assert.Contains("MV_UMSATZ", columns.Keys);
         // The same as per table, without default and comment (the default is a LONG: 32 KB per row in the fetch size).
         var details = await Reader.GetDetailsAsync(new TableSummary(_owner, "KUNDEN", TableKind.Table), Ct);
-        Assert.Equal(details.Columns.Select(c => c with { Default = null, Comment = null }), columns["KUNDEN"]);
+        Assert.Equal(details.Columns.Select(c => c with { Default = null, Comment = null, DefaultNotRead = c.Default is not null }), columns["KUNDEN"]);
         Assert.Contains(columns["KUNDEN"], c => c is { Name: "NAME", DisplayType: "VARCHAR2(100 CHAR)", Nullable: false });
     }
 

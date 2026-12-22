@@ -127,6 +127,25 @@ public sealed class InvisibleColumnTests(OracleContainerFixture oracle) : IAsync
         await connection.Editor.RollbackAsync(Ct);
     }
 
+    /// <summary>
+    /// Second review of WP-119: the read of a whole schema leaves the default's text out – the C# model report took an invisible
+    /// NOT NULL column with a default for one an insert needs, unlike the designer, which reads the text.
+    /// </summary>
+    [Fact]
+    public async Task Both_reads_agree_on_the_columns_an_insert_needs()
+    {
+        await ExecuteAsync("CREATE TABLE IV_DEFAULT (ID NUMBER GENERATED ALWAYS AS IDENTITY, A NUMBER DEFAULT 0 NOT NULL, B NUMBER INVISIBLE DEFAULT 1 NOT NULL, C NUMBER NOT NULL, D NUMBER INVISIBLE NOT NULL, E NUMBER)");
+        await using var connection = await OpenAsync("Invisible defaults");
+
+        var details = (await DetailsAsync(connection, "IV_DEFAULT")).Columns;
+        var schema = (await connection.Schema.GetColumnsAsync(Owner, Ct))["IV_DEFAULT"];
+
+        Assert.Equal(["C", "D"], details.Where(c => c.NeedsValue).Select(c => c.Name));
+        Assert.Equal(["C", "D"], schema.Where(c => c.NeedsValue).Select(c => c.Name));
+        Assert.All(schema, c => Assert.Null(c.Default));
+        Assert.DoesNotContain(details, c => c.DefaultNotRead);
+    }
+
     [Fact]
     public async Task A_primary_key_on_an_invisible_column_identifies_the_row()
     {

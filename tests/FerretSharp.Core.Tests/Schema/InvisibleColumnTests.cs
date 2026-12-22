@@ -41,6 +41,8 @@ public sealed class InvisibleColumnTests
         Assert.False(Konto.ShownByDefault(Intern with { Nullable = false, Default = "0" }));
         Assert.False(Konto.ShownByDefault(Intern with { Nullable = false, IsIdentity = true }));
         Assert.False(Konto.ShownByDefault(Intern with { Nullable = false, DefaultOnNull = true }));
+        Assert.False(Konto.ShownByDefault(Intern with { Nullable = false, DefaultNotRead = true })); // the read of a whole schema
+        Assert.True(Konto.ShownByDefault(Intern with { Nullable = false, Default = "null" })); // a default taken away: DEFAULT NULL
         // Nobody inserts into a view here: NOT NULL there says nothing about a new row.
         Assert.False((Konto with { Table = Konto.Table with { Kind = TableKind.View } }).ShownByDefault(Intern with { Nullable = false }));
 

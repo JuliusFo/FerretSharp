@@ -147,12 +147,15 @@
             await SetNewRowsAsync(); // the tab was mounted again (workspace switch) with new rows still unsaved
         }
 
+        // The switch for invisible columns, clicked meanwhile (review WP-119) – before the handlers below: they find what changed
+        // by themselves, and a new C# model has to read the rows again, which a relabel in between would swallow.
+        await RelabelAsync();
+
         // An unlock, a C# model or header lines that came while the grid was created: the handlers skipped it (R4a). All
         // check for themselves whether anything changed.
         OnWorkspacesChanged();
         OnPresentationChanged();
         OnHeaderChanged();
-        await RelabelAsync(); // the switch for invisible columns, clicked meanwhile (review WP-119)
         await JumpAskedAsync();
         await DisplayNamesOf.PlanAsync();
     }
