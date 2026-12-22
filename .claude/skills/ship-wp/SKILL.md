@@ -3,8 +3,8 @@ name: ship-wp
 description: Implement a work package from the roadmap end to end, from plan to green CI
 disable-model-invocation: true
 ---
-1. Read the WP from the roadmap and write the plan. Wait for approval.
-2. Implement core, UI, tests and docs.
+1. Read the WP's file in `docs/work-packages/` (listed in `docs/roadmap.md`) and write the plan. Wait for approval.
+2. Implement core, UI, tests and docs. The planning file becomes the protocol; move its line from the roadmap to the index (`docs/work-packages/README.md`).
 3. Run E2E in a scratch instance (`docs/e2e-testing.md`): CDP for state, real Windows clicks via `tools/e2e/Invoke-RealClick.ps1` for mouse interactions. Run `tools/e2e/Test-InjectedInput.ps1` first; if a driver (an anti-cheat one) filters injected input, ask the user to click and read the effect via CDP.
 4. Run `pwsh -NoProfile -File tools/linux/Test-Linux.ps1` (build and unit tests under Linux, like the CI's first job) and fix what fails there.
 5. Push, open the PR and enable auto-fix.

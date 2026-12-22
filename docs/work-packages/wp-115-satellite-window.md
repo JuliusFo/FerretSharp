@@ -3,11 +3,35 @@
 Branch `wp/115-satellite-window` (von `main` nach WP-112), 2026-12-10. ADR 0066.
 
 ## Planung
-Ziel: ein einzelner Tab auf einem zweiten Monitor, z. B. ein verknüpfter Tab (WP-113) neben seiner Quelle. Entscheidungen des Nutzers vom 2026-12-09 und 2026-12-10 stehen vollständig in `docs/roadmap.md` (WP-115) und in ADR 0066; kurz:
+Ziel: ein einzelner Tab auf einem zweiten Monitor, z. B. ein verknüpfter Tab (WP-113) neben seiner Quelle. Entscheidungen des Nutzers vom 2026-12-09 und 2026-12-10 stehen vollständig unter „Entscheidungen im Einzelnen“ und in ADR 0066; kurz:
 
 - Die Verbindung gehört weiter genau einem Fenster (WP-112); der Satellit gehört zum Fenster seiner Verbindung und geht mit ihr um.
 - Bearbeitbar wie der Tab selbst; Commit, Rollback und Sperren im Fenster der Verbindung. Getrennt: derselbe Zustand wie dort, mit Hinweis und Knopf zum Verbinden.
 - Beim Start bestätigt („Ja, loslegen“): ein Tab ohne Explorer, Tab-Leiste und Dock; Einstieg über das Tab-Menü und Ziehen aus dem Fenster; Schließen gibt den Tab zurück, Schließen des Tabs schließt den Satelliten; Dialoge des `ShellState` im Fenster der Verbindung, das nach vorn kommt; nur die Kürzel des Tabs, „Tab schließen“ gibt zurück (ohne Standardtaste); ein Satellit je Tab, beliebig viele, Vorschau-Tab wird fest; nicht wiederhergestellt nach Neustart, ein gemerkter Platz.
+
+### Entscheidungen im Einzelnen (aus der Roadmap, Stand 2026-12-10)
+**Entschieden (Nutzer, 2026-12-09):**
+- Ein Tab lässt sich in ein eigenes Fenster abkoppeln, z. B. ein verknüpfter Tab auf den zweiten Monitor.
+- Die Regel aus WP-112 bleibt: **Eine Verbindung gehört genau einem Fenster.** Der Satellit ist kein vollwertiges Fenster mit eigener Verbindung, sondern gehört zum Fenster seiner Verbindung.
+
+**Entschieden (Nutzer, 2026-12-10):**
+- **Bearbeitbar:** Der Satellit ist bearbeitbar wie der Tab selbst, nicht nur lesend wie der Detailbereich. Commit und Rollback liegen ohnehin im Fenster seiner Verbindung.
+- **Getrennte Verbindung:** Der Satellit zeigt denselben Zustand wie der Tab im Fenster seiner Verbindung, mit Hinweis und Knopf zum Verbinden.
+
+**Entschieden (Nutzer, 2026-12-10, Plan beim Start bestätigt):** die Vorschläge zu Inhalt, Einstieg, Zurück, Transaktion, Host und Merken, mit diesen Einzelheiten:
+- **Inhalt:** genau ein Tab, ohne Explorer, ohne Tab-Leiste und ohne Dock (kein Formular, kein Inspektor; der Detailbereich geht). Kennzeichnung der Umgebung wie im Hauptfenster (Prod-Rahmen), Titel nennt Tab und Verbindung.
+- **Einstieg:** Tab aus der Leiste aus dem Fenster ziehen, dazu „In eigenem Fenster öffnen“ im Tab-Menü. Ein Satellit je Tab, beliebig viele. Ein Vorschau-Tab wird beim Abkoppeln fest.
+- **Zurück:** Schließt man den Satelliten, kehrt der Tab in die Tab-Leiste seines Fensters zurück (er wird nicht geschlossen). Schließt man den Tab, schließt der Satellit. Zieht die Verbindung in ein anderes Fenster (WP-112), gehört der Satellit danach zu diesem.
+- **Transaktion:** Der Tab bleibt im Workspace seines Fensters, mit dessen Session und Transaktion. Commit, Rollback und Sperren laufen weiter über das Fenster der Verbindung. Der Satellit zeigt den Zustand (ausstehende Änderungen, gesperrt).
+- **Dialoge:** Was über den `ShellState` angefordert wird, erscheint im Fenster der Verbindung, das nach vorn kommt; Menüs und Dialoge der Komponenten selbst bleiben im Satelliten.
+- **Tastenkürzel:** im Satelliten nur die des Tabs (Filter anwenden, Neu laden, Zellbearbeitung, Schreiben mit Ctrl+S); „Tab schließen“ gibt den Tab zurück. Kein Commit, Rollback, keine Palette, kein Verbindungswechsel. (Beim Bau festgestellt: „Tab schließen“ hat keine Standardtaste, Ctrl+W wirkt nur, wenn der Nutzer sie so belegt hat.)
+- **Host:** eine eigene BlazorWebView auf derselben WebView2-Umgebung wie die Fenster aus WP-112, auf demselben WPF-Dispatcher mit denselben Zustandsobjekten; die kaskadierten Werte in einer eigenen Wurzel. Prüfliste des Forks (`app-host.md`) wie in WP-112.
+- **Merken:** Satelliten kommen nach einem Neustart nicht wieder. Gemerkt wird ein Platz für den nächsten Satelliten, nicht einer je Tab.
+
+**Entschieden (Nutzer, 2026-12-10, Code-Review „Alle, wie vorgeschlagen“):**
+- **Neue Tabs aus dem Satelliten** (FK-Sprung, „Als SQL öffnen“, „Verknüpft öffnen“, Tabelle aus dem Spaltenmenü) kommen in die Leiste des Fensters der Verbindung; das Fenster zeigt deren Workspace und kommt nach vorn.
+- **Getrennt oder Verbindung verloren:** Der Satellit bleibt offen und zeigt den Zustand mit Hinweis und Knopf zum Verbinden; nach dem Verbinden steht der Tab wieder darin.
+- **Zurückgeben, während eine Zelle bearbeitet wird,** wird abgelehnt (wie das Kürzel „Tab schließen“), mit Hinweis.
 
 ## Gebaut
 1. **Zustand:** `TabSatellite`/`TabSatellites` (in `AppWork`), `WorkspaceTab.Satellite`/`InBar`, `WorkspaceTabs.Bar`/`LeftBar`, `ShellState.BarTabs`/`Shows`/`ShowInOwnWindow`/`ReturnFromSatellite`, `AppWork.Return`. Leiste, Schließen anderer, Wechseln und Rückfall des aktiven Tabs nehmen nur Tabs der Leiste; `ActivateTab`/`ShowTab` auf einen Satelliten-Tab holen dessen Fenster nach vorn. Trennen und Verbindungsverlust lassen die Satelliten warten (`IsWaiting`), nach dem Verbinden steht der Tab wieder darin (Code-Review, M2).

@@ -6,7 +6,19 @@ Branch `wp/111-sql-format`. Aus der UX-Ideensammlung vom 2026-12-06; Backlog „
 - **Woher der Formatierer kommt:** Variante (a), `sql-formatter` (MIT, Dialekt `plsql`) lokal als JS-Bibliothek. Zerlegen, Kopfzeilen, `/`-Zeilen und die Prüfung der Tokenfolge liegen in C#, ein Statement mit Abweichung bleibt unverändert. Das ist eine Ausnahme von „keine Logik in JS“, festgehalten in ADR 0070. (Vorschlag von Claude, vom Nutzer gewählt.)
 - **Download** von `sql-formatter` 15.10.1 von registry.npmjs.org freigegeben. Übernommen wurden nur das Bundle und die Lizenzen; die Lizenz von `nearley` kam aus dessen Paket.
 - **Nach dem Review (2026-12-21):** „200 000 passt, Kopieren bleibt wie geschrieben“ – die Grenze für zu lange Statements bleibt, und Kopieren nimmt bei eingeschaltetem „Formatiert“ weiter den Text, wie er geschrieben ist.
-- Der Plan im Übrigen wie in der Roadmap: Shift+Alt+F, Einstellungen (Schreibweise, Einrückung), was bleiben muss, Knopf „Formatiert“ bei angezeigtem SQL.
+- Der Plan im Übrigen wie unten vorgeschlagen: Shift+Alt+F, Einstellungen (Schreibweise, Einrückung), was bleiben muss, Knopf „Formatiert“ bei angezeigtem SQL.
+
+### Vorschlag aus der Roadmap (Stand der Planung, 2026-12-06)
+Vorschlag (nicht bestätigt):
+- **Bedienung:** Shift+Alt+F (Monacos Standard „Dokument formatieren“) formatiert das ganze Fenster oder die Markierung. Das geht als ein Schritt auf den Undo-Stapel von Monaco.
+- **Einstellungen:** Schreibweise der Schlüsselwörter (groß, klein, wie geschrieben) und Einrückung (2 oder 4 Leerzeichen).
+- **Was bleiben muss:** String-Literale, Bezeichner in Anführungszeichen, Kommentare, die Kopfzeilen eines Skripts (`-- @param`, WP-77/89), Binds `:name`, Trennzeilen `/` und Leerzeilen zwischen Statements. Ein Test prüft je Beispiel, dass die Tokenfolge ohne Leerraum gleich bleibt.
+- **Auch für angezeigtes SQL:** Langes einzeiliges SQL aus Serverlast (WP-76), Mitschnitt (WP-33) und Agenten-Protokoll bekommt einen Knopf „formatiert anzeigen“.
+- **Offen: woher der Formatierer kommt.** Das entscheidet ein ADR.
+  - (a) **[`sql-formatter`](https://github.com/sql-formatter-org/sql-formatter):** MIT, Dialekt `plsql`, Version 15.8.x, lokal als ES-Modul wie Monaco. Das ist Logik in JS, also eine Ausnahme von der Stack-Regel. Tests über `tests/js` (node:test). Größe und Umgang mit PL/SQL-Blöcken beim Start prüfen.
+  - (b) **Eigener Formatierer in `Core/Query` auf `SqlTokenizer`:** in C# testbar und auch ohne WebView nutzbar (MCP, Log), aber deutlich mehr Arbeit, vor allem für PL/SQL.
+
+  Vorschlag von Claude: (a) für den Editor. Braucht Core später einen Formatierer, kommt (b) als eigene Stufe dazu.
 
 ## Gebaut
 - **Core `SqlFormat`** (`Core/Query/SqlEditor/SqlFormat.cs`):

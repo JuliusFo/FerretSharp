@@ -70,7 +70,7 @@ Eigener Reviewer-Agent über den Branch, zwei Durchgänge über die Fixes. Entsc
 - Nicht in der App geprüft: das Grid-Szenario von 1/B/C (nur Core- und UI-Tests); in der App geprüft: 4 und der Hinweis von 3.
 
 ## Offen
-- Stufe 2 (Prozedur aufrufen: Parameter-Dialog, OUT-Werte, `SYS_REFCURSOR`) und Kompilieren über den Schemaweg: `docs/roadmap.md`.
+- Stufe 2 (Prozedur aufrufen: Parameter-Dialog, OUT-Werte, `SYS_REFCURSOR`) und Kompilieren über den Schemaweg: „Stufe 2“ am Ende dieser Datei.
 - Bekannte Lücke dynamisches SQL (ADR 0053, Hilfe).
 
 ## Zu testen
@@ -78,3 +78,8 @@ Eigener Reviewer-Agent über den Branch, zwei Durchgänge über die Fixes. Entsc
 - Block mit `COMMIT;` am Ende: Ablehnung, Markierung, „Ohne COMMIT ausführen“, danach Commit über die Statusleiste.
 - `EXECUTE IMMEDIATE 'COMMIT'` im Block: Warnung „Transaktion beendet“, Undo-Stapel leer.
 - Gesperrter Prod-Workspace: Ablehnung mit Entsperren-Link; entsperrt: Prod-Bestätigung.
+
+## Stufe 2 – Prozedur aufrufen (geplant)
+Vorschlag (nicht bestätigt):
+- **Stufe 2 – Prozedur aufrufen:** Parameter-Dialog aus `PlSqlSubprogram`, der Block entsteht in `Core/Query` mit Binds; OUT-Werte, `SYS_REFCURSOR` als Grid; zuerst nur skalare Typen. Läuft über denselben Weg (`ExecutePlSqlAsync`).
+- Kompilieren (`CREATE OR REPLACE PROCEDURE/PACKAGE…`) läuft über den Schemaweg ohne Transaktion und bleibt eine eigene Stufe im Backlog.

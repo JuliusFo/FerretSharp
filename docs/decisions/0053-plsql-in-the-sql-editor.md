@@ -8,7 +8,7 @@
 
 Der SQL-Editor wies anonyme Blöcke und `CALL`/`EXEC` ab (`QueryText.SqlRejectPlSql`): PL/SQL kann selbst committen, zurückrollen und DDL ausführen, und keiner der drei Wege aus ADR 0006/0019 nimmt es an. Der Nutzer hat Debug-Blöcke wie „Zeile einfügen, Ergebnis mit `DBMS_OUTPUT` ausgeben, `COMMIT;`“, die er bisher in einem anderen Werkzeug laufen ließ.
 
-Der Spike (`PlSqlBehaviorTests`, Oracle 23 Free, ODP.NET managed, 32 Fälle; Ergebnisse in `docs/roadmap.md` und `.claude/rules/oracle-transactions.md`) zeigte:
+Der Spike (`PlSqlBehaviorTests`, Oracle 23 Free, ODP.NET managed, 32 Fälle; Ergebnisse in `docs/work-packages/wp-94-plsql-execute.md` und `.claude/rules/oracle-transactions.md`) zeigte:
 - `ALTER SESSION DISABLE COMMIT IN PROCEDURE` stoppt mit ORA-00034 nur **gespeicherten** Code (Prozeduren, auch mit `PRAGMA AUTONOMOUS_TRANSACTION`, Trigger mit eigener Transaktion).
 - **Nicht** gestoppt werden COMMIT/ROLLBACK im anonymen Block selbst, auch dynamisch, und DDL aus PL/SQL.
 - Was durchrutscht, zeigt die vor dem Block erzwungene Transaktions-ID: Danach ist sie anders oder NULL.
@@ -38,7 +38,7 @@ Vorschläge von Claude, vom Nutzer am 2026-12-02 bestätigt:
 - **Bekannte Lücke: dynamisches SQL.** Was der Block erst zur Laufzeit baut (`EXECUTE IMMEDIATE`, `DBMS_SQL`, `DBMS_TRANSACTION`) und DDL in aufgerufenen Prozeduren sieht die Vorprüfung nicht; Netz 3 merkt es erst danach – was davor in der Transaktion stand, ist dann festgeschrieben oder verworfen. Ebenso unsichtbar: ein dynamisches `ROLLBACK TO SAVEPOINT` auf einen älteren Savepoint des Workspaces (die ID bleibt gleich). Hilfe (`HelpTopic.PlSql`) und Meldung nennen das; für Prod bleibt die Empfehlung eines Users mit reinen SELECT-Grants.
 - **Session-Einstellungen:** Dynamisches SQL kann auch die Session selbst ändern (`ALTER SESSION SET NLS_SORT/CURRENT_SCHEMA`, `DBMS_APPLICATION_INFO.SET_CLIENT_INFO` – dann erkennt die App den Workspace nicht mehr als Sperrhalter, ADR 0027). Undo nimmt das nicht zurück; die Hilfe sagt es (Review WP-94).
 - Jeder Block kostet drei Roundtrips (davor, Block, danach) plus den Savepoint.
-- Stufe 2 (Prozedur mit Parameter-Dialog, OUT-Werte, `SYS_REFCURSOR`) und Kompilieren über den Schemaweg bleiben eigene Stufen (`docs/roadmap.md`).
+- Stufe 2 (Prozedur mit Parameter-Dialog, OUT-Werte, `SYS_REFCURSOR`) und Kompilieren über den Schemaweg bleiben eigene Stufen (`docs/work-packages/wp-94-plsql-execute.md`).
 
 ## Nachtrag (2026-12-07, Gesamt-Review 3.75.0, A9): autonome anonyme Blöcke
 

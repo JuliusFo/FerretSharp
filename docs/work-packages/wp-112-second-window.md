@@ -3,7 +3,7 @@
 Branch `wp/112-second-window` (von `main`), 2026-12-10. ADR 0065.
 
 ## Planung
-Ziel: zwei Verbindungen gleichzeitig sehen, z. B. Prod auf dem zweiten Monitor neben Test. Entscheidungen des Nutzers vom 2026-12-07 und 2026-12-10 stehen vollständig in `docs/roadmap.md` (WP-112) und in ADR 0065; kurz:
+Ziel: zwei Verbindungen gleichzeitig sehen, z. B. Prod auf dem zweiten Monitor neben Test. Entscheidungen des Nutzers vom 2026-12-07 und 2026-12-10 stehen vollständig unter „Entscheidungen im Einzelnen“ und in ADR 0065; kurz:
 
 - Eigenes Fenster statt geteilter Ansicht, beliebig viele; eine Verbindung gehört genau einem Fenster und zieht mit Workspaces, Tabs und Transaktionen um.
 - Hauptfenster besonders (Schließen beendet die App, Frage über alle Fenster); Nebenfenster selbstständig, Schließen gibt die Verbindungen zurück.
@@ -14,6 +14,59 @@ Beim Start (2026-12-10, „Ja, loslegen“) bestätigt:
 - Verschieben baut die Tabs im Zielfenster neu auf: Zeilen und Scrollstand laden neu; Filter, Ausstehendes, Undo und Transaktion bleiben; getippte, nicht übernommene Formularwerte werden vorher ausstehende Änderungen.
 - Die Frage vor dem Neuladen nach einem Absturz (`CrashReload`) bleibt unverändert; ob sie entfallen kann, kommt in den Backlog.
 - Eine noch nicht offene Verbindung, von außen geöffnet, geht an ihren gemerkten Fensterplatz, sonst an das zuletzt fokussierte Fenster; eine offene holt ihr Fenster nach vorn.
+
+### Entscheidungen im Einzelnen (aus der Roadmap, Stand 2026-12-15)
+**Entschieden (Nutzer, 2026-12-07):** ein zweites Fenster statt einer geteilten Ansicht im selben Fenster, auch wenn es mehr Arbeit ist.
+
+**Ausgangslage im Code (2026-12-07):**
+- `Shell.razor` legt seinen `ShellState` selbst an (`new()`). Eine zweite `Shell` in einem zweiten Fenster hätte also ihren eigenen.
+- Gemeinsam bleiben die Singletons des Hosts: `ConnectionHub` (ein DI-Scope je offener Verbindung mit `ActiveConnection` und `WorkspaceManager`), `ConnectionManager`, die Stores, die Einstellungen und `ShortcutService`.
+- `ShellState` hält aber auch, was für die ganze App gilt: die Tab-Modelle (`WorkspaceTabs`) aller Verbindungen, Meldungen und den Agenten-Eingang.
+- Der Host kennt genau ein `MainWindow` (rund 17 Stellen: Besitzer der Dialoge, Theme, Beenden, Absturzschutz).
+
+Bauplan (Vorschlag von Claude, vom Nutzer am 2026-12-10 als Ganzes bestätigt):
+- **Eine Verbindung gehört genau einem Fenster** (entschieden, Nutzer 2026-12-07).
+  - „In neuem Fenster öffnen“ gibt es im Verbindungsbaum und in der Befehlspalette. Die Verbindung zieht mit ihren Workspaces, Tabs und offenen Transaktionen um, nichts wird neu verbunden.
+  - Die übrigen Fenster zeigen sie als „in Fenster ‹Titel›“ mit einem Sprung dorthin.
+  - Damit gibt es nie zwei Tab-Modelle für denselben Workspace und keinen Abgleich zwischen Fenstern.
+- **Zuschnitt des Zustands, als erste Stufe ohne sichtbare Änderung** (Refactoring, Tests grün, eigener Commit):
+  - *für die ganze App:* offene Verbindungen, Workspaces und ihre Tabs, Meldungsverlauf (WP-110), Agenten-Eingang, `ExitGuard`;
+  - *je Fenster:* Seite, aktuelle Verbindung, aktiver Workspace, Dock, Dialoge, Fokus.
+
+  Das ist der Großteil der Arbeit. Danach erst das Fenster.
+- **Host:**
+  - Ein `IWindowService` liegt in UI, die Umsetzung in App. Jedes Fenster ist ein WPF-Fenster mit eigener BlazorWebView auf derselben WebView2-Umgebung: ein gemeinsamer Browserprozess, ein eigener Renderer je Fenster.
+  - Dialoge, native Datei-Dialoge und Fehlerberichte gehören dem Fenster, aus dem sie kommen.
+  - Dunkle Titelleiste (`WindowTheme`), Render- und Absturzschutz gibt es je Fenster.
+  - Die Prüfliste des Forks (`app-host.md`) für zwei WebViews durchgehen.
+- **Tastenkürzel** gelten im Fenster mit dem Fokus.
+- **Kennzeichnung:** Der Fenstertitel nennt die Verbindungen, damit man die Fenster in der Taskleiste unterscheidet: `FerretSharp – Prod-ABC · Test-XYZ`, auch im Hauptfenster, bei vielen Verbindungen gekürzt; ohne Verbindung nur `FerretSharp`. Geändert (Nutzer, 2026-12-15): die angezeigte Verbindung vorn, der App-Name hinten (`Prod-ABC · Test-XYZ – FerretSharp`). Die Umgebung in Titelleiste und Taskleiste hat der Nutzer am 2026-11-19 abgelehnt, deshalb gibt es keine Farbe dort; die Kennzeichnung im Fenster selbst bleibt wie heute.
+- **Schließen:**
+  - Schließt man ein zweites Fenster, wandern seine Verbindungen ins Hauptfenster zurück. Keine Transaktion endet.
+  - Beenden der App über das Hauptfenster fragt wie heute nach offenen Transaktionen, jetzt über alle Fenster.
+- **Merken:** Position, Größe und Monitor jedes Fensters und welche Verbindungen es zeigte. Die App verbindet beim Start nichts von selbst, deshalb startet nur das Hauptfenster. Verbindet man eine Verbindung, die zuletzt in einem Nebenfenster war, öffnet dieses Fenster wieder an seinem Platz (kommt eine zweite Verbindung desselben Fensters dazu, geht sie in dasselbe Fenster). Leere Fenster nach dem Start gibt es nicht. Fehlt der Monitor, öffnet das Fenster auf dem Monitor des Hauptfensters.
+- **Links und Agenten:** Links (ADR 0026) und `open_tab` (WP-99) öffnen in dem Fenster, das die Verbindung zeigt.
+- **Entschieden (Nutzer, 2026-12-10), Verhalten der Fenster** (Vorschläge von Claude, alle übernommen):
+  - **Hauptfenster:** bleibt besonders. Schließen beendet die App (Frage nach offenen Transaktionen über alle Fenster), die Nebenfenster schließen mit. Ein zweiter Start holt weiter das Hauptfenster nach vorn (`RunningInstance`); Updates und Absturzschutz hängen daran.
+  - **Selbstständig:** Nebenfenster sind unabhängige Fenster ohne WPF-`Owner`, mit eigenem Taskleisten-Knopf, einzeln minimierbar und auch hinter dem Hauptfenster.
+  - **Volle Oberfläche:** Jedes Fenster zeigt Explorer, Verbindungsbaum, Befehlspalette und Einstellungen. Der Verbindungsbaum zeigt alle Verbindungen; die eines anderen Fensters mit „in Fenster ‹Titel›“ und Sprung dorthin. Verbinden aus einem Fenster verbindet in diesem Fenster.
+  - **Letzte Verbindung getrennt:** Das Nebenfenster bleibt offen und zeigt die Startseite; geschlossen wird es nur vom Nutzer.
+  - **Kein Ziehen von Tabs** zwischen Fenstern, es wandert nur die ganze Verbindung.
+  - **Einstellungen** gelten für die ganze App, eine Änderung wirkt sofort in allen Fenstern (z. B. Theme). Das **Dock** gilt je Fenster (eigenes offenes Panel); die Breite ist eine für alle, gespeichert wird die zuletzt gesetzte.
+  - **Meldungen:** Ein Toast erscheint im Fenster seiner Verbindung, ohne Verbindung im Fenster mit dem Fokus. Meldungsverlauf und Agenten-Eingang gelten für die ganze App, ihre Zahl steht in jedem Fenster.
+  - **Befehlspalette** je Fenster, dazu „Zu Fenster ‹Titel› wechseln“ und die beiden Befehle zum Verschieben.
+  - **Tastenkürzel** für „In neuem Fenster öffnen“: standardmäßig keins, vergebbar unter Einstellungen › Tastenkürzel.
+- **E2E:** zwei Fenster mit echter Windows-Eingabe prüfen (`docs/e2e-testing.md`), auch Ziehen zwischen Monitoren mit verschiedener DPI.
+- **Entschieden (Nutzer, 2026-12-07), zu den offenen Fragen:**
+  - **Anwendungsfall:** zwei unabhängige Arbeiten nebeneinander, kein Vergleich derselben Tabelle. Deshalb gibt es keinen „gleichen Filter im anderen Fenster“ und keine Kopplung zwischen den Fenstern. Einzige Ausnahme: ein Satellit-Fenster mit einem einzelnen Tab (WP-115, Nutzer 2026-12-09).
+  - **Dieselbe Verbindung in zwei Fenstern:** nein. Eine Verbindung gehört genau einem Fenster (siehe oben).
+  - **Geteilte Ansicht im selben Fenster:** eventuell später, als eigenes Paket nach WP-112, das auf denselben Zuschnitt des Zustands baut. Steht im Backlog.
+- **Wie viele Fenster: beliebig viele** (entschieden, Nutzer 2026-12-07). Zur Frage des Nutzers, wie relevant das ist: Für den Aufwand kaum.
+  - Ist der Zustand je Fenster getrennt, kostet ein N-tes Fenster im Code nicht mehr als das zweite. Eine Festlegung auf genau zwei spart nichts, schafft aber Sonderfälle („Fenster 2“).
+  - Begrenzt ist die Zahl ohnehin durch die Verbindungen, weil jede genau einem Fenster gehört.
+  - Spürbar ist nur der Speicher: ein Renderer-Prozess von WebView2 je Fenster.
+  - Gebaut als Liste von Fenstern, ohne festes Limit. Menütexte (entschieden, Nutzer 2026-12-07): „In neuem Fenster öffnen“ und „In Fenster ‹Titel› verschieben“.
+- **Satellit-Fenster für einen einzelnen Tab:** eigenes Paket WP-115 nach diesem. Die Regel „eine Verbindung gehört genau einem Fenster“ bleibt, der Satellit gehört zum Fenster seiner Verbindung (entschieden, Nutzer 2026-12-09).
 
 ## Gebaut
 In Stufen, jede mit eigenem Commit:

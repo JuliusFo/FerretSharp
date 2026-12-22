@@ -10,8 +10,8 @@ Diese Datei lädt in jede Session und enthält nur, was immer gilt. Die Fallen e
 | Datei | Lesen … |
 |---|---|
 | `docs/architecture.md` – Domänenmodell, Query-Regeln, Änderungen, UI-Konzept, Shortcuts | vor Änderungen am jeweiligen Bereich |
-| `docs/work-packages/` – Index mit Bereichen, je Paket ein Protokoll mit den Entscheidungen des Nutzers | bevor ein Bereich angefasst wird: im Index suchen, dann nur diese Datei |
-| `docs/roadmap.md` (Geplantes, Labels, UX-Fragen), `docs/backlog.md` (Ideen) | beim Start eines Pakets; neue Ideen in den Backlog |
+| `docs/work-packages/` – Index mit Bereichen, je Paket eine Datei: erst Planung, dann Protokoll, mit den Entscheidungen des Nutzers | bevor ein Bereich angefasst wird: im Index suchen, dann nur diese Datei |
+| `docs/roadmap.md` (Übersicht der geplanten Pakete, kleine Themen, Labels, UX-Fragen), `docs/backlog.md` (Ideen: Einstieg, je Bereich eine Datei unter `docs/backlog/`) | beim Start eines Pakets; neue Ideen in die Backlog-Datei ihres Bereichs |
 | `docs/release.md` – CI, Versionierung, Velopack | vor Änderungen an CI/Version und vor jedem Release |
 | `docs/e2e-testing.md`, `docs/localization.md`, `docs/audit-templates.md`, `docs/sql-scripts.md` | vor E2E-Läufen, neuen Texten, Änderungen an `Core/Audit` bzw. `Core/Scripts` |
 | `docs/decisions/` – ADRs | bei Stack- oder Architekturänderungen |
@@ -42,7 +42,7 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 - FK-Quellen sind ein Enum (`Declared`, `Convention`, `ClrModel`), kein `bool IsVirtual`; manuelle Beziehungen gibt es nicht (Entscheidung des Nutzers, WP-87, ADR 0068).
 - Das Filtermodell (Spalte, Operator, Werte) bleibt so einfach, dass es sich 1:1 in einen LINQ-`Where`-Ausdruck übersetzen lässt.
 
-**Versionierung:** SemVer, `CHANGELOG.md` pflegen, Tag `vX.Y.Z` je Release – der Push des Tags veröffentlicht das Release, also erst taggen, wenn der CHANGELOG-Abschnitt steht (`docs/release.md`). Features späterer Pakete nicht vorziehen, sondern in `docs/backlog.md` notieren.
+**Versionierung:** SemVer, `CHANGELOG.md` pflegen, Tag `vX.Y.Z` je Release – der Push des Tags veröffentlicht das Release, also erst taggen, wenn der CHANGELOG-Abschnitt steht (`docs/release.md`). Features späterer Pakete nicht vorziehen, sondern im Backlog notieren.
 
 ## 3. Stack (entschieden – Änderungen nur per ADR in `docs/decisions/`)
 
@@ -99,7 +99,7 @@ Verbindung (`ConnectionProfile`, je offene ein `ConnectionScope`), Workspace (ei
 
 ## 6. Arbeitsweise
 
-- **Pakete:** eigener Branch `wp/NN-kurzname` (kleinere Themen `feat/…`, `fix/…`; reine Doku-Commits direkt auf `main`, ohne Branch und PR); neue Arbeit immer von `main` abzweigen. Welches Paket als Nächstes kommt, entscheidet der Nutzer jeweils selbst – keine Reihenfolge planen, nur Abhängigkeiten festhalten („braucht WP-NN“). Vor dem Start den Plan nennen, dann umsetzen. Ein Paket zu Ende bringen, bevor andere Themen angefasst werden; Ideen unterwegs nach `docs/backlog.md`. Ist unklar, **welches** Element eine Bitte meint, vor dem Bauen einmal kurz nachfragen; ist nur unklar, **wie** es aussehen oder sich verhalten soll, die einfachste Variante bauen und als Frage in der Zusammenfassung bzw. in `docs/roadmap.md` notieren, nicht blockieren.
+- **Pakete:** eigener Branch `wp/NN-kurzname` (kleinere Themen `feat/…`, `fix/…`; reine Doku-Commits direkt auf `main`, ohne Branch und PR); neue Arbeit immer von `main` abzweigen. Welches Paket als Nächstes kommt, entscheidet der Nutzer jeweils selbst – keine Reihenfolge planen, nur Abhängigkeiten festhalten („braucht WP-NN“). Vor dem Start den Plan nennen, dann umsetzen. Ein Paket zu Ende bringen, bevor andere Themen angefasst werden; Ideen unterwegs in den Backlog (`docs/backlog/`, Datei des Bereichs). Ist unklar, **welches** Element eine Bitte meint, vor dem Bauen einmal kurz nachfragen; ist nur unklar, **wie** es aussehen oder sich verhalten soll, die einfachste Variante bauen und als Frage in der Zusammenfassung bzw. in `docs/roadmap.md` notieren, nicht blockieren.
 - **Entschieden ist nur, was der Nutzer entschieden hat.** Regeln, Verbote und Festlegungen, die Claude selbst vorschlägt, stehen in Doku, Regeln und ADRs als „Vorschlag (nicht bestätigt)“, bis der Nutzer zustimmt – sonst hält die nächste Session sie für gesetzt.
 - **Fertig heißt:** `dotnet build -warnaserror` und `dotnet test` grün, jeder sichtbare Text in Englisch und Deutsch, eine sichtbare Funktion in `docs/features.md` (Englisch, wie das README; eine große zusätzlich als Stichwort in „What's inside“ im README – Entscheidung des Nutzers 2026-11-20), ADR bei nicht-trivialen Entscheidungen, Protokoll in `docs/work-packages/` (eigene Datei, Zeile im Index), Eintrag im `CHANGELOG.md`. Danach eine kurze Zusammenfassung auf Deutsch (was gebaut, was offen, was zu testen).
 - **Commits** klein und thematisch, Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`).

@@ -75,5 +75,5 @@ A security finding names the concrete path from source to sink, the check at the
 ## Not a finding
 
 - Decisions the user already made: "Entscheidung des Nutzers" in `docs/work-packages/`, `docs/review-*.md`, ADRs. In particular no extra Prod guards on deliberate user actions (copy, export) – the invariants above stay.
-- Items already in `docs/backlog.md` or `docs/roadmap.md`, unless the change makes them worse.
+- Items already in `docs/backlog/` or planned in `docs/roadmap.md`, unless the change makes them worse.
 - Style preferences without a concrete cost.
