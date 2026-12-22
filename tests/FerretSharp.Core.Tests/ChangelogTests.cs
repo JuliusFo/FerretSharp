@@ -14,8 +14,12 @@ public sealed partial class ChangelogTests
     private const long MaxBytes = 400 * 1024;
 
     [Fact]
-    public void Every_image_is_a_line_of_its_own_and_exists_in_the_repository() =>
-        Assert.Empty(Problems(File.ReadAllLines(Path.Combine(Repository.Root, "CHANGELOG.md")), Repository.Root));
+    public void Every_image_is_a_line_of_its_own_and_exists_in_the_repository()
+    {
+        var problems = Problems(File.ReadAllLines(Path.Combine(Repository.Root, "CHANGELOG.md")), Repository.Root);
+
+        Assert.True(problems.Count == 0, string.Join('\n', problems)); // Assert.Empty cuts each one off after 50 characters
+    }
 
     [Fact]
     public void The_check_finds_every_kind_of_wrong_image()

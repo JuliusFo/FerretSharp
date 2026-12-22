@@ -118,8 +118,10 @@ available also `tools/coverage/Get-Coverage.ps1` (writes only under `artifacts/`
   rule.
 - `.claude/rules/`: every `paths` glob matches files, no rule without `paths`, size per rule, contradictions between rules,
   traps that are fixed and no longer need a rule.
-- `docs/architecture.md`, ADRs (numbering without gaps, status), work package protocols and index (release versions),
-  roadmap and backlog (done items still listed, duplicates).
-- All relative Markdown links resolve; CHANGELOG sections match the tags.
+- `docs/architecture.md`, ADRs (numbering without gaps, status), work package protocols and index (release versions).
+- `docs/backlog/` and `docs/roadmap.md`: check every entry against the code and the protocols. List each one that is
+  done, partly done, outdated or a duplicate, with its file and the evidence (`path:line` or the package) – as one finding.
+- CHANGELOG sections match the tags. `DocsTests` checks where a package is listed and the relative
+  links in `docs/`, `README.md` and `CLAUDE.md`; links elsewhere (`.claude/`, other READMEs, CHANGELOG) are yours.
 - No names or structure from the user's customer database anywhere.
 - Leave to: RE (code comments).
