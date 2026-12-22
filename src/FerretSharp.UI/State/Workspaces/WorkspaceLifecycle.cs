@@ -513,7 +513,8 @@ public sealed partial class WorkspaceLifecycle(
         {
             Workspaces = open,
             StillMeant = leaving.Scope,
-            Shown = open.ToDictionary(w => w.WorkspaceId, editing.SummaryOf),
+            Shown = open.ToDictionary(w => w.WorkspaceId, editing.SnapshotOf),
+            KeepsForms = leaving.OnlyUncommitted,
             AskAgain = () => GuardAsync(leaving, again: true),
             Again = again,
             FormsDropped = [.. leaving.Agreed.Where(a => a.Drafts > 0).Select(a => a.Workspace.WorkspaceId)],
@@ -549,8 +550,12 @@ public sealed partial class WorkspaceLifecycle(
 
             var id = workspace.WorkspaceId;
             var seen = (shown ?? leave.Shown).GetValueOrDefault(id);
-            shell.PrepareWrite(id); // typed in a form since: counts as a pending change
-            if (!editing.SummaryOf(workspace).IsCoveredBy(seen))
+            if (commit || !leave.KeepsForms)
+            {
+                shell.PrepareWrite(id); // typed in a form since: counts as a pending change
+            }
+
+            if (!editing.SnapshotOf(workspace).IsCoveredBy(seen))
             {
                 CancelLeave();
                 await leave.AskAgain();
@@ -605,10 +610,10 @@ public sealed partial class WorkspaceLifecycle(
     public async Task<bool> CommitAllAsync()
     {
         var named = shell.AllWorkspaces.Where(w => !IsLost(w.WorkspaceId) && editing.SummaryOf(w).HasWork)
-            .Select(w => (Workspace: w, Shown: editing.SummaryOf(w))).ToList();
+            .Select(w => (Workspace: w, Shown: editing.SnapshotOf(w))).ToList();
         foreach (var (workspace, shown) in named)
         {
-            if (!editing.SummaryOf(workspace).IsCoveredBy(shown)
+            if (!editing.SnapshotOf(workspace).IsCoveredBy(shown)
                 || !await editing.CommitAsync(workspace, ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? shown.Actions : null))
             {
                 return false;
@@ -616,6 +621,15 @@ public sealed partial class WorkspaceLifecycle(
         }
 
         return CanExit;
+    }
+
+    /// <summary>
+    /// Remembers the open work; the answer says later whether there is other or more than that (<see cref="ExitGuard.WatchWork"/>).
+    /// </summary>
+    public Func<bool> WatchOpenWork()
+    {
+        var then = shell.AllWorkspaces.ToDictionary(w => w.WorkspaceId, editing.SnapshotOf);
+        return () => shell.AllWorkspaces.Any(w => !editing.SnapshotOf(w).IsCoveredBy(then.GetValueOrDefault(w.WorkspaceId)));
     }
 
     /// <summary>What quitting would lose or stop, one line each, with connection and production (<see cref="ExitGuard.OpenWork"/>).</summary>

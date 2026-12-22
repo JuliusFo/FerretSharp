@@ -840,6 +840,9 @@ public sealed record LeaveRequest(string What, IReadOnlyList<Guid> WorkspaceIds,
     /// </summary>
     public IReadOnlyDictionary<Guid, EditSummary> Shown { get; init; } = new Dictionary<Guid, EditSummary>();
 
+    /// <summary>Discarding leaves what is typed in a form: locking drops nothing but what can be committed.</summary>
+    public bool KeepsForms { get; init; }
+
     /// <summary>Asks once more: there is more than was shown.</summary>
     public Func<Task> AskAgain { get; init; } = () => Task.CompletedTask;
 

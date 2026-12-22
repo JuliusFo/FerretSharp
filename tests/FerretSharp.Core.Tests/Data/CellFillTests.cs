@@ -52,6 +52,29 @@ public sealed class CellFillTests
         Assert.All(Rows, r => Assert.Equal("ABC", Value(changes, r, "KZ")));
     }
 
+    /// <summary>
+    /// Code review R14, N1: what a question showed is compared row by row. Another value or column in the same row is another change;
+    /// a new row above only moves the others.
+    /// </summary>
+    [Fact]
+    public void A_pending_row_is_the_same_only_with_the_same_values()
+    {
+        var changes = new ChangeTracker(Kunden);
+        changes.AddRow();
+        changes.SetCells([Rows[0]], [I("NAME")], CellFill.Value("ABC"));
+        var shown = changes.PendingRows().ToDictionary(r => r.Id);
+        bool[] Same() => [.. changes.PendingRows().Select(r => shown.TryGetValue(r.Id, out var then) && r.IsSameAs(then)).Order()];
+        Assert.Equal([true, true], Same());
+
+        changes.AddRow();
+        Assert.Equal([false, true, true], Same());
+        changes.SetCells([Rows[0]], [I("NAME")], CellFill.Value("XYZ"));
+        Assert.Equal([false, false, true], Same());
+        changes.SetCells([Rows[0]], [I("NAME")], CellFill.Value("ABC"));
+        changes.SetCells([Rows[0]], [I("KZ")], CellFill.Value("K"));
+        Assert.Equal([false, false, true], Same());
+    }
+
     [Fact]
     public void A_value_one_column_cannot_take_sets_nothing_and_names_the_column()
     {

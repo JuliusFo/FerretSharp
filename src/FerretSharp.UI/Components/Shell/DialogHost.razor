@@ -332,7 +332,7 @@
     private IReadOnlyList<LeaveDialog.Item> LeaveItems(LeaveRequest leave) =>
     [
         .. leave.Workspaces.Where(w => ReferenceEquals(Shell.FindWorkspace(w.WorkspaceId), w)).Select(w =>
-            new LeaveDialog.Item(FullName(w.WorkspaceId), w, Editing.SummaryOf(w), Editing.WorksOn(w.WorkspaceId),
+            new LeaveDialog.Item(FullName(w.WorkspaceId), w, Editing.SnapshotOf(w), Editing.WorksOn(w.WorkspaceId),
                 Hub.ScopeOf(w).Profile is { IsProduction: true } profile ? profile : null)),
     ];
 

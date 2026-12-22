@@ -45,6 +45,12 @@ public sealed class ExitGuard
     /// <summary>Set by the shell: what is open, one line each – for the host's own question and for a session Windows ends.</summary>
     public Func<IReadOnlyList<string>>? OpenWork { get; set; }
 
+    /// <summary>
+    /// Set by the shell: remembers the open work as it is named; what it returns says whether other or more has come up since. The
+    /// lines only count – one change taken back and another one made read the same (second pass of the code review R14, N1).
+    /// </summary>
+    public Func<Func<bool>>? WatchWork { get; set; }
+
     /// <summary>Windows ends the session and nothing is open: the windows close without a question (WPF ignores their "no" then).</summary>
     public bool SessionEnds { get; set; }
 

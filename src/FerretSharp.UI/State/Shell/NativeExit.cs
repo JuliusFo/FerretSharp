@@ -24,9 +24,11 @@ public static class NativeExit
         // committed (code review R14, 3).
         bool commit;
         IReadOnlyList<string> named, now = guard.OpenWork?.Invoke() ?? [];
+        Func<bool>? isNew;
         do
         {
             named = now;
+            isNew = guard.WatchWork?.Invoke();
             if (ask(named) is not { } answer)
             {
                 return false;
@@ -35,7 +37,7 @@ public static class NativeExit
             commit = answer;
             now = guard.OpenWork?.Invoke() ?? [];
         }
-        while (now.Except(named).Any());
+        while (now.Except(named).Any() || isNew?.Invoke() == true);
 
         if (!commit)
         {

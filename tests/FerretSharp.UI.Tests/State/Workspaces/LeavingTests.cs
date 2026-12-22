@@ -168,6 +168,60 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Equal((commit ? 1 : 0, 1), (commits, approved));
     }
 
+    /// <summary>Code review R14, N1: one change taken back, another one made – the count is the same, the change is not the one shown.</summary>
+    [Fact]
+    public async Task Another_change_than_the_one_shown_is_asked_about_again()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(scope);
+        var native = _app.Lifecycle.WatchOpenWork();
+        await _app.Lifecycle.DisconnectAsync(scope);
+        Assert.False(native());
+
+        tab.Changes!.UndoEdit();
+        Assert.Equal(0, tab.Changes.PendingCount);
+        _app.AddPendingWork(scope);
+        await _app.Lifecycle.LeaveAsync(commit: true);
+
+        Assert.True(_app.Lifecycle.PendingLeave?.Again);
+        Assert.True(native()); // the question without a page asks the same
+    }
+
+    /// <summary>Code review R14, N3: locking takes no value typed in a form, so discarding must not take it along either.</summary>
+    [Fact]
+    public async Task Locking_with_discard_leaves_what_is_typed_in_a_form()
+    {
+        var prod = await _app.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Prod));
+        var id = prod.Workspaces.Active!.Id;
+        await _app.Lifecycle.UnlockAsync(id);
+        await _app.WriteAsync(prod);
+        var taken = 0;
+        _app.Shell.BeforeWrite += _ => { taken++; return null; };
+
+        await _app.Lifecycle.LockAsync(id);
+        await _app.Lifecycle.LeaveAsync(commit: false);
+
+        Assert.Equal((0, false), (taken, prod.Workspaces.IsWritable(id)));
+    }
+
+    /// <summary>Code review R14, N2: only the exports the question named are stopped; another one is asked about.</summary>
+    [Fact]
+    public async Task An_export_started_during_the_question_is_not_cancelled_with_the_others()
+    {
+        var reads = _app.Shell.BackgroundReads;
+        var named = reads.Start("A.xlsx", null);
+        named.Token.Register(() => reads.End(named));
+        var approved = 0;
+        await _app.Lifecycle.RequestExitAsync(() => approved++);
+        var later = reads.Start("B.xlsx", null);
+
+        await _app.Lifecycle.ExitCancellingExportsAsync().WaitAsync(Wait.Limit, Ct);
+
+        Assert.Null(later.CancelledAt);
+        Assert.Equal([later], _app.Lifecycle.ConfirmExitExports);
+        Assert.Equal(0, approved);
+    }
+
     /// <summary>Code review R14, 1: a value typed in a form of another window since is not yet a pending change, but the commit would take it along.</summary>
     [Fact]
     public async Task A_value_typed_in_a_form_since_is_asked_about_too()

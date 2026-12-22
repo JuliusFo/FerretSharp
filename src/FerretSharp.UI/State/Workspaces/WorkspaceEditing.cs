@@ -19,12 +19,25 @@ public sealed record EditSummary(int Pending, int Flushed, TransactionInfo? Tran
 
     public bool HasWork => Pending > 0 || Flushed > 0 || Transaction?.Mode == TransactionMode.ReadWrite;
 
+    /// <summary>The rows of <see cref="Pending"/> as they were, only in <see cref="WorkspaceEditing.SnapshotOf"/>.</summary>
+    public IReadOnlyList<PendingRowState> PendingRows { get; init; } = [];
+
     /// <summary>
     /// Nothing here is new to someone who was shown <paramref name="shown"/>: another window goes on working while a question
-    /// is open, and its answer must neither commit nor discard that (code review R14, 1).
+    /// is open, and its answer must neither commit nor discard that (code review R14, 1). Both are snapshots
+    /// (<see cref="WorkspaceEditing.SnapshotOf"/>); without the rows, pending changes count as new.
     /// </summary>
-    public bool IsCoveredBy(EditSummary? shown) =>
-        Pending <= (shown?.Pending ?? 0) && Actions.All(a => shown?.Actions.Any(s => s.Id == a.Id) == true);
+    public bool IsCoveredBy(EditSummary? shown)
+    {
+        if (Pending != PendingRows.Count)
+        {
+            return false;
+        }
+
+        var rows = (shown?.PendingRows ?? []).ToDictionary(r => r.Id);
+        return PendingRows.All(r => rows.TryGetValue(r.Id, out var then) && r.IsSameAs(then))
+            && Actions.All(a => shown?.Actions.Any(s => s.Id == a.Id) == true);
+    }
 
     public bool CanUndo => Actions.Count > 0;
 
@@ -444,6 +457,10 @@ public sealed partial class WorkspaceEditing(
 
     public static IEnumerable<ChangeTracker> Trackers(WorkspaceTabs workspace) =>
         workspace.TableTabs.Select(t => t.Changes).OfType<ChangeTracker>();
+
+    /// <summary>The summary with the pending rows themselves: what a question shows, to compare once it is answered.</summary>
+    public EditSummary SnapshotOf(WorkspaceTabs workspace) =>
+        SummaryOf(workspace) with { PendingRows = [.. Trackers(workspace).SelectMany(t => t.PendingRows())] };
 
     public EditSummary SummaryOf(WorkspaceTabs workspace) => new(
         Trackers(workspace).Sum(t => t.PendingCount),

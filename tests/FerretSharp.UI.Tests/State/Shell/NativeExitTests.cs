@@ -52,6 +52,18 @@ public sealed class NativeExitTests
         Assert.Equal(commit ? 1 : 0, committed);
     }
 
+    /// <summary>Code review R14, N1: the lines only count; another change behind the same number is named again too.</summary>
+    [Fact]
+    public async Task Another_change_behind_the_same_line_is_named_again()
+    {
+        var rounds = 0;
+        var guard = Guard(() => Task.FromResult(true));
+        guard.WatchWork = () => () => ++rounds == 1;
+
+        Assert.True(await FinishAsync(guard, answer: true));
+        Assert.Equal(["Kasse|Lager", "Kasse|Lager"], _asked);
+    }
+
     /// <summary>Code review R14, 7: the time was up and the commit back before anyone looked – the window stayed open with an error in the log.</summary>
     [Fact]
     public async Task A_commit_that_ends_just_at_the_limit_counts()

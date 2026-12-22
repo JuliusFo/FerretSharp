@@ -46,7 +46,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 30 Brüche im neuen Code, je einer; ein Test fängt jeden. „Nie in einem geschlossenen Fenster“ (A14) fing zuerst keiner, dafür kam `A_closed_window_opens_nothing` dazu.
 
 ## Prüfung
-`dotnet build -warnaserror` ohne Fehler und Warnungen, Core.Tests 4584 (4 übersprungen), UI.Tests 1898, Integration.Tests 478, JavaScript 38, alle grün. Unter Linux (`Test-Linux.ps1`) Core 4584 (11 übersprungen) und UI 1898 (4 übersprungen), grün.
+`dotnet build -warnaserror` ohne Fehler und Warnungen, Core.Tests 4591 (4 übersprungen), UI.Tests 1918, Integration.Tests 478, JavaScript 38, alle grün; Core und UI auch unter Linux (`Test-Linux.ps1`). Stand nach dem Code-Review.
 
 ## E2E
 Eigene Testinstanz (`tools/e2e`, `--data-dir` im Scratchpad, `--lang=de`), eigener Container `ferret-r14` (beide danach entfernt), Bedienung über CDP und Fensternachrichten; das Passwort lag nur für den Lauf in der App.
@@ -74,3 +74,8 @@ Review des Branches durch einen eigenen Reviewer-Agenten, 15 Befunde (1 S, 3 M, 
 - **Gegenproben:** 17 Brüche in den Korrekturen und die betroffenen älteren. Ein Test fängt jeden bis auf einen: „Weiter“ zurück auf den Commit-Weg ändert nichts, weil die Prüfung aus #1 davor steht. Zwei ältere Sicherungen (A2, A20) deckte nach dem Umbau kein Test mehr allein ab, dafür gibt es neue.
 - **Unterwegs gefunden:** Zwei Tests mit abgebrochenem Verbinden waren unter Last rot (die Session des Fakes öffnete vor dem Abbruch); das Öffnen wird jetzt angehalten.
 - **E2E** (eigene Instanz und Container, beide entfernt): Prod in Fenster 2, Beenden im Hauptfenster, dritte Zeile während der Frage, „Commit auf Produktion“ → nichts committet, die Frage kommt mit „3 ausstehend“ und dem Hinweis wieder. Hauptseite zweimal abgestürzt, native Frage, vierte Zeile, „Nein“ → neue Frage mit „4 ausstehend“, die App bleibt. Zweiter Start mit und ohne Link bei toter Hauptseite holt das minimierte Fenster zurück.
+- **Zweiter Durchgang** (derselbe Reviewer, nur die Korrekturen): alle decken ihren Befund, vier Restpunkte (K). Entscheidung des Nutzers: „Alle vier beheben“.
+  - **N1 – behoben:** Ausstehendes wurde nur gezählt; eine Änderung zurückgenommen und dafür eine andere gemacht fiel nicht auf, auch auf Prod. Verglichen werden jetzt die Zeilen samt Werten (`WorkspaceEditing.SnapshotOf`, `ChangeTracker.PendingRows`), auch hinter der nativen Frage (`ExitGuard.WatchWork`).
+  - **N2 – behoben:** „Exporte abbrechen und beenden“ bricht nur die genannten ab (`BackgroundReads.CancelAsync`), nach späteren wird gefragt.
+  - **N3 – behoben:** „Verwerfen“ beim Sperren lässt stehen, was im Formular getippt ist (`LeaveRequest.KeepsForms`). Beim Commit wird der Wert übernommen und deshalb noch einmal gefragt.
+  - **N4 – behoben:** CHANGELOG und Testzahlen. Dass `WindowHost` den zweiten Start anmeldet, prüft nur der E2E (kein Testprojekt für die App).

@@ -328,14 +328,14 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public async Task ExitCancellingExportsAsync()
     {
-        if (_exit is not { } exit)
+        if (_exit is not { } exit || ConfirmExitExports is not { } named)
         {
             return;
         }
 
         CancelExitExports();
-        exit.StoppedExports.AddRange(shell.BackgroundReads.Running);
-        await shell.BackgroundReads.CancelAllAsync(ExportsCancelWait);
+        exit.StoppedExports.AddRange(named); // one started since the question is asked about (second pass of the code review R14, N2)
+        await BackgroundReads.CancelAsync(named, ExportsCancelWait);
         await ExitAsync(exit);
     }
 

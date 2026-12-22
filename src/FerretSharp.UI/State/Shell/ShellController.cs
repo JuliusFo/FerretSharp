@@ -180,6 +180,7 @@ public sealed class ShellController : IDisposable
             guard.Shell = this;
             guard.CanExit = () => Lifecycle.CanExit;
             guard.OpenWork = Lifecycle.DescribeOpenWork;
+            guard.WatchWork = Lifecycle.WatchOpenWork;
             guard.RequestExit = () => _host.Run(async () =>
             {
                 try
