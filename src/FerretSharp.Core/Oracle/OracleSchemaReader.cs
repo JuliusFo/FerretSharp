@@ -386,7 +386,8 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
     /// <summary>
     /// Columns as <see cref="TableDetails.Columns"/> has them, from their internal order (WP-119): of a table the visible ones by
     /// their column id – not the internal order once one was made visible again –, then the invisible ones, whose positions go
-    /// on counting. A view keeps the internal order: its column list has to fit its query.
+    /// on counting. A view keeps the internal order: its column list has to fit its query. A
+    /// materialized view has no invisible column (Oracle 23 refuses every way to one: ORA-54042, ORA-42067, ORA-00907).
     /// </summary>
     private static IReadOnlyList<ColumnInfo> InOrder(IReadOnlyList<ColumnInfo>? read, TableKind kind)
     {
