@@ -1,6 +1,6 @@
 # Review checklist (FerretSharp)
 
-Shared by `branch-code-review` and `complete-code-review`. Hand this file to every reviewer agent; it lists what is specific to this project. General review craft (logic errors, edge cases, resource leaks) applies on top.
+Shared by `branch-code-review`, `complete-code-review` and `deep-review`. Hand this file to every reviewer agent; it lists what is specific to this project. General review craft (logic errors, edge cases, resource leaks) applies on top.
 
 ## Severity
 

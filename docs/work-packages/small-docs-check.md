@@ -21,6 +21,13 @@ Auftrag des Nutzers: „UI-Regeln kürzen“, Freigabe: „So übernehmen“.
 - Ergänzt: `CodeUsageService` fehlte in der Liste der Dienste einer Verbindung (`ConnectionServiceInjectionTests` prüft ihn schon).
 - Kommentare zum Doppelklick berichtigt, die noch das Verhalten vor ADR 0054 beschrieben (`ConnectionsPage`, `TabBar`, `WorkspaceBar`, `ResizeClick`, `SqlView`, `ResizeClickTests`).
 
+## Skill für Tiefen-Reviews (2026-12-22, `docs/deep-review-skill`)
+Auftrag des Nutzers: „Ja, so bauen“.
+- Anlass: `complete-code-review` geht in die Breite und sieht vor allem Neues. Das Tiefen-Review des Schreibwegs fand einen Tag nach dem Gesamt-Review 3.75.0 noch 19 Fehler in Teil A, zwei davon schwer.
+- `deep-review` ist ein allgemeiner Skill mit dem Ablauf als Argument, das Vorgehen folgt dem Review `3.75.0-write-path`. `flows.md` hält je Ablauf Grenzen, Einstieg, Invarianten und Blickwinkel, bewusst keine Landkarte (veraltet mit jedem Paket).
+- Zwei Abläufe: `write-path` und `connection`; dessen Invarianten sind Vorschlag (nicht bestätigt), der Skill legt sie vor dem ersten Lauf vor.
+- `docs/reviews/README.md` zeigt, welcher Ablauf wann zuletzt geprüft wurde.
+
 ## Bewusst nicht
 - Größengrenzen für Backlog und Protokolle: Ausführliche Einträge sind dort gewollt, gelesen wird nur die Datei des Bereichs.
 - `CHANGELOG.md` aufteilen: Release-Workflow und Update-Dialog lesen es.
