@@ -39,3 +39,6 @@ Review per `/branch-code-review` (eigener Reviewer-Agent). Entscheidung des Nutz
 - Zweiter Durchgang: N1 M `Find` auf dem Threadpool las den Code-Index gleichzeitig mit den Ansichten auf dem Render-Thread, der Index füllt beim Lesen einen Cache (`_ancestors`) – **behoben:** Kandidaten wieder auf dem Render-Thread (billig mit Grenze und linearem Parser), nur das Parsen im Hintergrund; damit entfiel N3 (spätes Ergebnis über altem Index). N2 K `CASE WHEN` im Wert beendete die `SET`-Liste, `SET (a, b) = (…)` lieferte nichts – **behoben** mit Testfällen. N4 K Der Test zur Textgrenze prüfte sie nicht – jetzt mit Filterspalte hinter der Grenze.
 - Vorher schon da, in den Backlog: `DELETE t WHERE …` (ohne `FROM`) erkennt `SqlAnalysis` die Tabelle nicht.
 - E2E nach den Fixes (eigener Container, echte Klicks): `UPDATE` und `SaveChanges`-Block zeigen nur noch die schreibende Methode, Statements mit zwei Tabellen „filtert AUFTRAG nach …“. Ein UI-Test scheiterte in einem von sechs Läufen, ohne Bezug zu diesem Paket (nicht ermittelt welcher; fünf Läufe danach grün).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ServerLoadPage`.

@@ -50,3 +50,5 @@ Zweiter Durchgang über die Fixes:
 
 E2E nach dem Review (eigene Testinstanz und Container wie oben): Der Filter auf der TSTZ-Spalte zeigt den Platzhalter `TT.MM.JJJJ [hh:mm] [+hh:mm]`. Die TIMESTAMP(9)-Zeile aus einer zweiten Session gesperrt, dann geschrieben: Schreibproblem-Dialog „Zeile ist gesperrt“ mit „Zeile 08.10.2026 12:00:00,123456789“ – Oracle fand die Zeile über den exakten Schlüssel (Sperre statt „inzwischen gelöscht“). Keine neuen Warnungen im Log. Formular bei gelöschter Zeile und Umsortieren nur per Unit-Test geprüft.
 
+## Weitere Stellen im Code
+Aus dem Index übernommen: `QueryBuilder.DateCondition`.

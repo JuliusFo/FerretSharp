@@ -69,3 +69,6 @@ Fragen aus dem Review:
 - TIMESTAMP(9)-Spalten: Zeilen „geändert“ ohne markierte Zelle mit Hinweis kennzeichnen, oder so lassen?
 - Startpunkt an die Datenbank binden (z. B. `DBID`/Name mitspeichern und bei Abweichung verwerfen)? → Ja, entschieden 2026-11-09, umgesetzt mit WP-78 (`docs/roadmap.md`).
 - Lese-Session nach einem Öffnungsfehler: nur echte Anmelde-Ablehnungen (ORA-01017, 28000, 28001 …) bis zum Neuverbinden sperren und Limits wie ORA-02391 beim nächsten Vergleich erneut versuchen lassen?
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `Connections/ReadSession`.

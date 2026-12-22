@@ -33,3 +33,6 @@ Unabhängiger Reviewer, fünf Befunde. Entscheidung des Nutzers: „Alle beheben
   - **8 (K, an der Grenze zu M) – behoben:** Tab oder Enter während dieser Messung fand die Liste noch zu – keine Spalte übernommen, der getippte Text blieb neben der alten Spalte im Feld. Jetzt öffnet Tippen sofort und misst danach (`ColumnPickerTests.Tab_right_after_typing_…`, Messung ohne Antwort; Gegenprobe „erst messen, dann öffnen“: keine Spalte).
   - **9 (K) – behoben:** Der Stil-Test fand `.col-item>.col-item-name`, `:hover` und zusammengesetzte Klassen nicht; jetzt per Regex auf das letzte Selektor-Element.
 - **Vierter Durchgang:** beide Fixes decken ihren Befund, keine neuen Wettläufe; das Protokoll beschrieb das Messen beim Tippen noch falsch (hier korrigiert).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ColumnJump`, `TabView`.

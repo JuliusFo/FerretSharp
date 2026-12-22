@@ -75,3 +75,6 @@ Zweiter Durchgang (derselbe Reviewer, nur die Fix-Commits): 1–12 passen, die T
 - Ohne Test geblieben (kleine direkte Änderungen, Test-App bräuchte Umbau): 7, 10 und der Abbruch selbst.
 
 E2E der Fixes (2026-11-09, dieselbe Testinstanz und derselbe Container, echte Klicks): Zeitreise-Tab zeigt nur „Daten“; sein Tab-Menü sperrt Designer, die anderen Ansichten, LINQ und „Abfrage bauen“ mit Grund, „SQL“ enthält `AS OF SCN`. Startpunkt und Zeitreise-Tab aus Builds vor 8 (Kennung mit `DB_UNIQUE_NAME`) wurden beim ersten Vergleich bzw. Zeigen mit Meldung verworfen („… gehört zur Datenbank FREE/FREEPDB1/…, die Verbindung erreicht jetzt FREEPDB1/FREEPDB1/…“) – in einer PDB liefert `DB_NAME` den PDB-Namen; betrifft nur Dateien von Builds dieses Branches (WP-44 speicherte keine Kennung). Diff ab 10:19 → alle zurücksetzen → Schreiben, Commit → DB wieder auf dem Startstand (auch der CLOB mit 5500 Zeichen). Log ohne neue Warnungen. Nicht in der App nachgestellt: Zurücksetzen während eines Commits und das Abbrechen (Lesen lokal zu schnell; beides im UI-Test bzw. ohne Test).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `TabBar`.

@@ -67,3 +67,6 @@ Branch `fix/record-diagram-steps`. Bei der Frage des Nutzers nach einem Kopf ohn
 - **Behoben:** Eine ganze Seite aufzuklappen ist immer ein Schritt. `ReplayAsync` behält jeden Schritt, auch einen, der gerade übersprungen wird (Zeile fehlt, Beziehung unbekannt, Gruppe nicht da), und ruft die Arbeit ohne eigenes Festhalten (`ExpandSideAsync`, `OpenGroup`). Wie Review-Befund 1: die Zeile kann nach einem Rollback zurück sein, die Beziehung mit dem Modell. Gespeicherte Schritte toter Zeilen bleiben damit in der Workspace-Datei – klein, und „Zurücksetzen“ räumt sie ab.
 - **Tests:** `RecordDiagramTests` (Seite ohne Beziehung, dann mit Modell; Schritt entlang einer unbekannten Beziehung; übersprungener Schritt bleibt).
 - Frage des Nutzers dabei: wie viele Ebenen beim Öffnen geladen werden – nicht einstellbar (je Seite eine), im Backlog.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `GridContextMenu`, `ferretsharp.css`.

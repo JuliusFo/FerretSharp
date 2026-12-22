@@ -22,3 +22,6 @@ Ohne Antwort übernommen (Vorschlag aus der Rückfrage): Standard bleibt das Sta
 
 ## E2E
 Eigene Testinstanz mit eigenem Container (Beispielschema), per CDP: Kopf im Tabellen- und im SQL-Grid mit beiden Teilen, nur NOT NULL und ohne Zeile (30 px), jeweils sofort nach dem Umschalten mit offenem Tab; `SELECT t.*` mit Sortierung im Dialog, im SQL-Editor geöffnet und ausgeführt (FK-Badge über die Herkunft der Spalten bleibt); „Jede Spalte“ zeigt das Statement wie bisher. Nach dem Review: Tooltip des Kopfs mit verborgenem Typ, `SELECT t.*` einer Materialized View ohne Schlüssel endet mit `ORDER BY t.ROWID` und läuft im SQL-Editor. Bedient nur per DOM-Klick – neu ist keine Mausinteraktion, die echte Eingabe bräuchte. Die Race beim Aufbau des Grids ist nicht nachgestellt (nur per Code und Muster R4a).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `SettingsCatalog`.

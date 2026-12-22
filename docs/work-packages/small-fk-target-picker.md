@@ -50,3 +50,5 @@ Getrennter Reviewer über den Branch (vor dem Merge von `main` mit WP-74), zweit
 
 E2E nach den Korrekturen (eigene Instanz und eigener Container, wieder entfernt; Log ohne `[ERR]`/`[WRN]`): „Weg zu …“ mit echter Maus geöffnet (unter dem Knopf, Start nicht in der Liste, keine PK-Spalte), Enter auf einem Treffer (Wege gefunden, Knopf hervorgehoben, Fokus auf dem Knopf), ✕ zurück. Nicht geprüft: schmales Fenster, ein Vorschlag aus einer Beziehung in der App (kein verknüpftes C#-Projekt; Unit-Tests).
 
+## Weitere Stellen im Code
+Aus dem Index übernommen: `PathTargetPicker`, `TableDesigner`.

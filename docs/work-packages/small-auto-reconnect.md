@@ -28,3 +28,6 @@ Eigener Container, Testinstanz mit `--data-dir`, Passwort ohne Speichern. Sessio
 
 ## Offen / Fragen
 - Ein Lesestatement auf einer anderen, noch lebenden Session der Verbindung (Grid-Seite, SQL-Abfrage) zählt nicht als laufende Arbeit und wird beim Neuverbinden abgebrochen. Selten (meist sind nach einem Verlust alle Sessions weg); fällt es auf, die laufenden Lesezugriffe zählen.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `SessionOpening`, `ReconnectCountdown`, `ConnectionLostBanner`, `StatusBar`, `ConnectionSwitcher`, `App.WatchSleep`.

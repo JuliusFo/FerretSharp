@@ -53,3 +53,6 @@ Separater Reviewer, zwei Runden plus Nachprüfung der Fixes. Entscheidung des Nu
   - K3 (K) Ausgeblendete `@param`-Zeilen ohne Namen oder ohne Bind blieben unlöschbar: behoben – sie fallen beim Speichern weg (ohne Wirkung).
 - Vierte Runde: K1–K3 gedeckt. Entscheidung des Nutzers: „R2 und pushen“. R1 (K) „●“ bleibt nach dem Löschen einer nicht gespeicherten Zeile stehen, wenn der Kopf ohne Leerzeile getippt war: nicht geändert (kosmetisch, verschwindet beim nächsten Speichern). R2 (K) ADR 0046 nannte den Wegfall wirkungsloser `@param`-Zeilen nicht: behoben (Nachtrag).
 - Vorher schon da (Backlog): Ein unverbundener Tab aus dem Zellmenü (anderer Text im verbundenen) bekommt nur das SQL ohne Ziele; „Als Skript speichern“ aus ihm verliert sie.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `HeaderNotice`.

@@ -53,3 +53,6 @@ Separater Reviewer-Agent über `7ebd31b8..c99e82a8`; Sicherheitsdurchgang ohne B
 
 ## Offen
 - Leiste statt Chip, gesperrte SQL-Bedingung, kein Verknüpfen in Basistabellen, Nachladen erst beim Anzeigen: Vorschläge, siehe Planung.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `GridBase.ReportFocus`.

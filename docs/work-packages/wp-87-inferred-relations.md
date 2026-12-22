@@ -55,3 +55,6 @@ Zweiter Durchgang (derselbe Reviewer, nur die Fix-Commits): alle elf gedeckt, dr
 - Regelzeile zu Audit-Kopien zusätzlich in `ui-grid.md`.
 
 Vorher schon da, in `docs/backlog.md`: `TryFill` fängt nur `ArgumentException`; `ForeignKeys`/`_outgoing`/`_incoming` werden einzeln und ohne Sperre gelesen; der flackernde Test `RelationPathsStateTests.A_block_of_a_replaced_search_ends_unseen`.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `DiagramStyle`.

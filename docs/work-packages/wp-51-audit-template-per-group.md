@@ -26,3 +26,6 @@ Eigene Instanz (`--data-dir`, eigener WebView2-Ordner, deutsch, hell), Verbindun
 
 ## Offen
 - Die Audit-Zeile liest eine geänderte Vorlage weiterhin erst beim nächsten Laden des Tabs (Backlog seit WP-26). Das gilt jetzt auch, wenn die Gruppe einer Verbindung geändert wird.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `SettingsPage`, `ConnectionDialog`, `AuditStatusLine`.

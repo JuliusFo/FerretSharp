@@ -20,3 +20,6 @@ Auftrag des Nutzers (2026-10-17): zweites Gesamt-Review über die ganze Solution
 - Nicht bestätigt bzw. in den Backlog: **A36 Kodierung (PH-7)** nachgestellt: `dotnet build` eines Projekts in „Jörg Müßig“ liefert die Umlaute umgeleitet sauber als UTF-8 – kein Fehler. **A32 `SaveTabs` (ST-10)** gemessen: 36 Workspaces mit 360 SQL-Tabs à 10 KB kosten 17 ms je Änderung; im Alltag weit darunter → Backlog.
 - E2E (eigene Instanz mit `--data-dir`, `--lang=de`; Container `ferret-r6a`; CDP; A1 mit echter Zeilensperre zwischen zwei Workspaces, Links über einen zweiten Start): nichts gefunden. Gemessen für A14: 41 Tastendrücke eines UNC-Pfads auf einen fehlenden Server, danach Dialog schließen – neu 21 ms, Build 3.35.1 605 ms (lokal wird der Server schnell abgelehnt; über ein stilles VPN wären es Sekunden je Taste).
 - Nicht geprüft: das echte Hängen über ein stilles VPN (A2–A4), das Job Object mit laufendem ModelHost (kein C#-Projekt in der Testinstanz), die Wait-Anzeige mit V$-Rechten (der Testbenutzer hat keine).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `SqlClassifier`, `SqlResultOrigins`.

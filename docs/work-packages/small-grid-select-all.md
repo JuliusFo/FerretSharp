@@ -26,3 +26,6 @@ Nachtrag (2026-10-21, Entscheidungen des Nutzers auf die offenen Fragen: beides 
 E2E Nachtrag: Esc mit und ohne Markierung (ohne läuft das Ereignis unverändert bis `document`), Meldung an .NET nach Ctrl+A (`500/true`), nach Esc (`0/false`), nach Shift+↓ ×5, Klick direkt vor Ctrl+A, Rechtsklick nach Ctrl+A (Bereich bleibt, Weiterscrollen markiert mit), Linksklick danach (Bereich endet). Die Fußzeile selbst nicht in der App gesehen (keine Test-DB).
 
 E2E: `grid.js` mit AG Grid und einem Fake-.NET (Blöcke mit 150 ms Verzögerung, Zeilenzahl bekannt oder unbekannt) auf einer Testseite im eingebauten Browser, CDP-Eingabe (Stufe 2): Ctrl+A und Weiterscrollen bis 2000 Zeilen, Klick beendet das Mitmarkieren, Sortieren leert Auswahl und Bereich, Shift+Pos1, Shift+Ende zweimal bei unbekannter Zeilenzahl, Ctrl+Shift+↓ mit bekannter Zeilenzahl, Ctrl+Shift+↑, Leertaste und Ctrl+Leertaste, Shift+↑ ↓ wie zuvor, Ctrl+A und Leertaste im Zelleditor. Nicht geprüft: in der App selbst (Docker lief nicht, also keine Test-DB) und damit Tastatur durch den WPF-Host, das SQL-Ergebnis-Grid und Entf/Ctrl+C nach Ctrl+A auf echter Tabelle.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `onSelectKey`, `selectAll`, `reportSelection`.

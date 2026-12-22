@@ -75,3 +75,6 @@ Zweiter Durchgang über die Fix-Commits, vier neue Befunde. Entscheidung des Nut
 E2E der UI-Fixes (eigene Instanz, Container `ferret-e2e-fk` neu angelegt und danach entfernt, verzögernder TCP-Proxy 0,4 s je Paket vor einer dritten Verbindung): Während des Lesens beide Chips deaktiviert und der Hinweis im Menü, nach gut 4 s schließt das Menü, das Skript liegt mit Umlauten in der Windows-Zwischenablage, darin die Warnung zum fehlenden Schlüssel. Log ohne `[ERR]`/`[WRN]`.
 
 Offen: Ob der FK eine Elterntabelle anderen Namens im Ziel (Synonym) braucht, wie `AddColumnsTargets.Table` sie für die Zieltabelle sucht – bisher nur über den Owner.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

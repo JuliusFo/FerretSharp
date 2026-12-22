@@ -96,3 +96,6 @@ Review des Branches durch einen eigenen Agenten (15 Befunde), jeder am Code nach
 - Rest zu #12, nicht behoben: Gibt der Nutzer Klasse und DTO denselben Namen, kompiliert der Code nicht.
 
 **E2E** (eigener Container `ferret-wp69-e2e`, Testinstanz mit Daten aus dem ersten Lauf, Modell-Cache beiseitegelegt): Neustart – der Schritt über `Auftrag.Bearbeiter` (nur C#-Modell) steht weiter in der Abfrage; dreimal dieselbe Kante: heraus, hinein (gewählt), heraus; Vorlage: nur der Kopf bleibt in den Einstellungen (Code weiter mit Projektion), Leeren entfernt ihn; Vorschau zeigt „Abfrage läuft · Abbrechen“ und 100 Zeilen; Operator „in Liste“ bleibt nach dem Wechsel auf eine Textspalte richtig angezeigt. Log ohne `[ERR]`/`[WRN]`. Klicks per CDP-Eingabe (Stufe 2): Die Probe `Test-InjectedInput.ps1` meldete gefilterte Windows-Eingabe. Nicht geprüft: Abbrechen einer langsamen Vorschau, „Aus der Abfrage entfernen“ und „Erneut versuchen“ in der Oberfläche (beides nur über Unit-Tests).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

@@ -60,3 +60,6 @@ Wunsch des Nutzers: „Mach noch E2E“. Eigene Testinstanz, eigener Container m
 - Langsame Leitung (3 s je Paket ab Ctrl+S, 4 → 40 mit drei verweisenden Beziehungen): Rückfrage nach 10,5 s, die ersten zwei „nicht gezählt“ (Tooltip „Zählen nach 5 s abgebrochen“), die dritte „Nicht mehr gezählt: Das Zählen hat schon 10 s gedauert.“; „Session trennen“ während des Zählens nicht angeboten. Nach „Trotzdem schreiben“ erschien es nach 5 s; Verzögerung weg → ORA-02292 im Schreibproblem-Dialog.
 - Log ohne Warnungen und Fehler.
 - Titel der Rückfrage (Vorschlag angenommen, „Klingt gut“): „Primärschlüssel wird noch verwendet“ und „Auf die alten Schlüssel verweisen noch Zeilen:“ nur, wenn eine Beziehung Zeilen gezählt hat; sonst – nur „nicht gezählt“ oder nur der Hinweis – „Verweise nicht vollständig geprüft“ und „Beziehungen auf die alten Schlüssel:“ (`KeyChangeQuestion.Found`).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `DialogHost`.

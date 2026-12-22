@@ -68,3 +68,6 @@ Entscheidung des Nutzers nach dem Code-Review: „Ich würde erstmal je Tab eine
 - Die Höhe steht in `SqlTab`/`LinqTab.EditorHeight` und in `SqlTabState`/`LinqTabState` (optionaler letzter Parameter, alte Workspace-Dateien laden mit Standardhöhe). Die Ansicht rendert sie als CSS-Variable an `.sqlview`/`.linqview` (`PanelSizes.Property`); `ResizeHandle VariableOn` setzt sie beim Ziehen dort. Geändert wird über `Shell.MarkDirty()` wie die Formularbreite.
 - Tests: `FormTabsTests` (Tab ↔ Zustand), `WorkspaceStoreTests.Sql_tabs_keep_script_typed_variables_and_editor_height` (Datei), `PanelSizesTests`.
 - E2E mit echter Maus: zwei SQL-Tabs und ein LINQ-Tab; Ziehen in „SQL 1“ lässt die anderen auf dem Standard. Drei eigene Höhen (411, 181, 298 px) stehen im Workspace; der Doppelklick in „SQL 1“ setzt nur diesen Tab zurück; nach dem Neustart sind alle drei wieder da. Log ohne `[ERR]`/`[WRN]`.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `SqlView`, `LinqView`, `FormPanelFrame`, `ChangesPanel`, `ferretsharp.css`, `QueryDesignPanel`.

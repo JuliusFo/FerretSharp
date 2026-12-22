@@ -29,3 +29,6 @@ Teil B des Gesamt-Reviews (`docs/reviews/review-3.31.0.md`, B1–B19) und A50, o
 - Bewusst nicht (Backlog): `DisplayName` an `TableSummary`/`ValueMapping` (35 Dateien bzw. Exportformat), die zwei DDL-Bestätigungen ganz zusammenlegen, `TabFooter`/`ResultFooter` als eine Komponente, Descriptor-Adressen im JDBC-Import, Kontrast der Warnfarbe im hellen Modus.
 - E2E (eigene Instanz mit `--data-dir`, `--lang=de`, hell und dunkel; Container `ferret-r5b`; CDP): nichts gefunden. Geprüft wurden u. a. Workspaces aus den Dateien des neuen Lesers, Umbenennen per Doppelklick (Enter, Esc), Anzeigenamen nach Ändern der Datei im Betrieb, Kopieren (Zelle, drei Zeilen, ohne Zwischenablage), Fehlerdialog kopieren, Explorer-Suche „auf pos“, Fußzeilen, DDL-Bestätigung, SQL-Variable, Tab schließen bei offener Zelle, Kürzel aufnehmen/Esc, Dunkel-Farben berechnet. Ungeprüft: LINQ-Konsole (`TagWith`-Beschriftung, `NChar`) – nur Unit-Tests; nationale Bindung bei einer Nicht-Unicode-DB (der Container ist AL32UTF8); Statements der App (B10, B6) nur Unit-Tests.
 - Nachtrag R4b: Ursache des wackeligen Tests im R4b-Protokoll nachgetragen (B19).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

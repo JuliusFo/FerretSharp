@@ -57,3 +57,6 @@ Eigener Container mit der Beispiel-DB, verknüpftes `samples`-Projekt (C#-Modell
 8. Daraus folgt: eine Regel für den Namen einer Tabelle, `SchemaCache.LabelOf` – Synonym, eigener Name oder Owner und Name. `TableLink.razor`, die Ansicht und `RelationMermaid.Write(diagram, label)` nutzen sie.
 
 Nur mit Tests geprüft (`TableLinkTests`, `SchemaCacheTests`, `DiagramLayoutTests`, `RelationDiagramTests`, `RelationMermaidTests`, `RelationsDiagramStateTests`), kein neuer E2E-Lauf.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `TabModeLabels`.

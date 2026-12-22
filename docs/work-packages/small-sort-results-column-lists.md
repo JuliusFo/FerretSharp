@@ -36,3 +36,6 @@ Eigene Instanz (`--data-dir`, eigener WebView2-Ordner, deutsch, dunkel), eigener
 ## Offen / Fragen
 - Ein laufender Block (langsame Abfrage) wird bei einem Klick auf den Kopf nicht abgebrochen wie im Tabellen-Grid (`PageLoads.Supersede`): Die neue Ordnung wartet, bis er da ist. Bisher nicht gebraucht, weil das Ergebnis-Grid nicht sortierte.
 - Sortierung im Speicher, die die Datenbank nicht nachbilden kann (gleichnamige Spalten mit `FETCH`): Export aller Zeilen und Spaltenwerte, die neu lesen, kommen dann in der Reihenfolge der Abfrage.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

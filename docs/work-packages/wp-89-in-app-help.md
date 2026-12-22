@@ -59,3 +59,6 @@ Eigener Reviewer-Agent über den Branch, zwei Durchgänge nach den Fixes. Entsch
 | N5 | Der Unterordner kam ohne seine Wurzel mit | behoben: nur zusammen; Einschränkung auf das ganze Fenster oben vermerkt |
 
 E2E nach den Fixes (Testinstanz, echte Klicks): Eingaben nach Hilfe-Link und zurück behalten, eine im Text getippte Beschreibung gewinnt, sonst die des Felds; beim Tippen mit Ziel aus dem Cache blieb der Ziel-Marker bei jedem Tastendruck stehen; Ergebnis-Kopf und Verlauf ohne Kopf, „Als Skript speichern“ aus dem Verlauf übernimmt die `@description`; nach Neuladen des Schemas kommen die Ziel-Marker wieder. Log ohne Warnungen.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `MonacoEditor.Hover`, `SqlView`, `ShortcutAction.ScriptHelp`, `monaco.js`.

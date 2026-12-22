@@ -64,3 +64,6 @@ Entscheidung des Nutzers: „Alle beheben“. Alle Befunde nachgelesen und behob
   - N2 Bei einem Verlust während des Modellabgleichs fehlte im Verlauf auch, was die Meldung sonst sagte. Behoben: Weggelassen wird nur, was nichts außer dem Verlust sagt.
   - Test ergänzt: Zeilen aus Prod kopiert, inzwischen Dev gezeigt.
 - Nicht noch einmal im E2E geprüft, nur per Unit-Test.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `SourceOf`.

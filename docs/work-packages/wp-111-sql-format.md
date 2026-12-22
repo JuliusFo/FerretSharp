@@ -101,3 +101,6 @@ Der Eingabefilter war aus (`Test-InjectedInput.ps1`: SendInput 4/4). Geprüft in
 - **Einstellungen:** Echte Klicks auf „Groß“ und „4 Leerzeichen“ landen in `settings.json`. Unter „Tastenkürzel“ steht die Zeile „SQL formatieren“.
 - **Nicht mit echter Eingabe geprüft:** das Feld der SQL-Bedingung. Dort wurde nur per Monaco-API geprüft, dass ein anderer SQL-Editor kein „Dokument formatieren“ hat.
 - Log der Instanz: 0 Warnungen und Fehler.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `DataViewSettings`.

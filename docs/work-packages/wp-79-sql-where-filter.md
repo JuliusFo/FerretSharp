@@ -60,3 +60,6 @@ Zweiter Durchgang (derselbe Reviewer, nur die Fix-Commits): 1–7 passen, nichts
 
 ## Offen / Fragen an den Nutzer
 - Der Wechsel per Tastenkürzel ist als Aktion ohne Standardtaste angelegt („Filterleiste ↔ SQL-Bedingung“, auch in der Befehlspalette) – reicht das?
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `TableOpening.StartsWithCondition`.

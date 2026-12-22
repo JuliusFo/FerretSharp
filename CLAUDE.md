@@ -10,7 +10,7 @@ Diese Datei lädt in jede Session und enthält nur, was immer gilt. Die Fallen e
 | Datei | Lesen … |
 |---|---|
 | `docs/architecture.md` – Domänenmodell, Query-Regeln, Änderungen, UI-Konzept, Shortcuts | vor Änderungen am jeweiligen Bereich |
-| `docs/work-packages/` – Index mit Bereichen, je Paket eine Datei: erst Planung, dann Protokoll, mit den Entscheidungen des Nutzers | bevor ein Bereich angefasst wird: im Index suchen, dann nur diese Datei |
+| `docs/work-packages/` – je Paket eine Datei: erst Planung, dann Protokoll, mit den Entscheidungen des Nutzers; `README.md` ist der Index | bevor ein Bereich angefasst wird: Klassennamen im ganzen Ordner suchen (nur Dateinamen ausgeben) oder das Thema im Index, dann nur die passende Datei lesen |
 | `docs/roadmap.md` (Übersicht der geplanten Pakete, kleine Themen, Labels, UX-Fragen), `docs/backlog.md` (Ideen: Einstieg, je Bereich eine Datei unter `docs/backlog/`) | beim Start eines Pakets; neue Ideen in die Backlog-Datei ihres Bereichs |
 | `docs/release.md` – CI, Versionierung, Velopack | vor Änderungen an CI/Version und vor jedem Release |
 | `docs/e2e-testing.md`, `docs/localization.md`, `docs/audit-templates.md`, `docs/sql-scripts.md` | vor E2E-Läufen, neuen Texten, Änderungen an `Core/Audit` bzw. `Core/Scripts` |

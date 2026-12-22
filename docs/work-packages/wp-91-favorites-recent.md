@@ -41,3 +41,6 @@ Eigener Reviewer-Agent über den ganzen Branch; kein S- und kein M-Befund. Entsc
 - Zweiter Durchgang, außerdem: B (veralteter Satz zu „Zuletzt geöffnet“ in diesem Protokoll) und C (Formatierung in einem Test) → behoben.
 - Vorher schon da, nicht durch das Paket schlimmer: dasselbe Rennen beim Speichern in `FilterPresetService` (dort aus Dialogen), keine Größengrenze in Bytes in `VersionedJsonFile`.
 - Fixes 4 und 5 im E2E geprüft (Testinstanz, echter Rechtsklick, 13 Favoriten).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `QuickPalette`.

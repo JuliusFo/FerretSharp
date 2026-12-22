@@ -64,3 +64,5 @@ Unabhängiges Review des Branches (eigener Agent, Skill `branch-code-review`). E
 
 **Vierter Durchgang** (nur der Commit zu Punkt 10): ohne Befund am Code – kein JS liest oder setzt Scroll-Offsets des `body`, Overlays am `body` sind `position: fixed`, Tabs in eigenem Fenster laden dasselbe Stylesheet. Einziger Punkt: Der neue Style-Test verbot `overflow` an jedem Selektor unter `.tab-data`, auch an Kindern; jetzt nur an der Tab-Fläche selbst (Gegenprobe in beide Richtungen).
 
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

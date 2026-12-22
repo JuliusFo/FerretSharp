@@ -75,3 +75,6 @@ Dritter Durchgang (Fix-Commits), drei Punkte; Entscheidung des Nutzers: „Ja, a
 Vierter Durchgang (Fix-Commits): kein S- oder M-Befund mehr, zwei wahlweise K-Punkte; Entscheidung des Nutzers: „K-f beheben, pushen“.
 - **K-f** Die nationalen Synonyme fehlten (`NCHAR VARYING`, `NATIONAL CHAR(ACTER) VARYING` → `NVARCHAR2`, `NATIONAL CHAR(ACTER)` → `NCHAR`). Behoben, ein Fall mehr im Test.
 - **K-g** Ein Umbenennen per Hand mit vergessenem Konverter sagt in der Vorschau nicht, dass der Typ weiter nicht passt. Nicht behoben (Entscheidung des Nutzers): `Changes` liefert keine Hinweise, der Fall ist selten, die Abweichung bleibt im Modellbericht.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `WorkspaceLifecycle.RefreshSchemaAsync`.

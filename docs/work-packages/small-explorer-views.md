@@ -19,3 +19,6 @@ Entscheidungen des Nutzers:
 
 ## E2E
 Nicht geprüft: Docker lief nicht, also kein eigener Test-DB-Container; ohne Schema zeigt der Explorer keine Liste.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `SettingsCatalog`.

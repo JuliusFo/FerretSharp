@@ -61,3 +61,6 @@ Unabhängiger Reviewer über `83cc0144..6c16572a` (Kopfzeile klebt wieder unter 
 ## Offen / Backlog
 - Reiter „Tabelle“ (Kommentar, Umbenennen) – vom Nutzer zurückgestellt.
 - Reiter „Indizes“ in der Maske statt der eigenen Ansicht.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `DdlStepKind.RenameConstraint`.

@@ -54,3 +54,6 @@ Review per `/branch-code-review` (eigener Reviewer-Agent): kein S, ein M, drei K
 - E2E nach den Fixes (CDP-Eingabe, eigener Container wie oben): Schalter im Kopf auch auf dem Tab „Spalten“, Umschalten im Skript-Tab ändert die Anzeige sofort in beide Richtungen, Hinweis beim Audit-Trigger. Log ohne Warnungen und Fehler.
 - Zweiter Durchgang des Reviewers: alle vier Fixes decken ihren Befund. Neu: R1 (K) Der Hinweis auf den ungequoteten Owner stand nur im Skript-Tab, wer vom Tab „Spalten“ speicherte, sah ihn nicht. Entscheidung des Nutzers: „In den Kopf“. **Behoben:** eine Warnung des Designers (Chip, Tooltip, Liste im Skript-Tab); `TableDesignerTests`, Gegenproben: Zeile im Designer entfernt bzw. `OwnerSwitched` entfernt → der Test scheitert je. E2E: Default `FERRET.KUNDEN_SEQ.NEXTVAL` auf dem Tab „Spalten“ → „1 Warnung“ mit Tooltip, ausgeschaltet weg; Log ohne Warnungen und Fehler.
 - Dritter Durchgang: R1 gedeckt. K1 (anderes Fenster, nur Anzeige) als Grenze notiert, wie die Ansicht DDL; K2 (doppelte Leerzeile im Test) behoben.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

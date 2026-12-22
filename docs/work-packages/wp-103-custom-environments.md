@@ -65,3 +65,6 @@ E2E der Review-Fixes (2026-12-05, gleicher Container, echte Klicks):
 - Nicht per E2E: Namensabgleich mit einer FerretSharp-Datei („Datei wählen…“ ist ein nativer Dialog, `e2e-testing.md`) – geprüft über einen echten Export in `ConnectionImportPlanTests`.
 
 Vorher schon da, auf Wunsch des Nutzers in `docs/backlog.md`: `CopyTarget.Kind` wird nirgends gelesen; `.env-prod .kind-badge` greift im Verbindungsmenü nicht (wie früher `kind-prod`). ADR 0060 sagte „Vorgabe beim Wechseln“ – korrigiert, gilt nur beim Anlegen.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `Transfer/*`.

@@ -81,3 +81,6 @@ Nachtrag 2026-12-11: PR 236 wurde mit dem Stand vor dem Review gemergt (`ef8f72b
 - Ablehnen bei Zellbearbeitung mit dem Hinweis „Erst die Eingabe abschließen (Enter) oder verwerfen (Esc).“ – auch für das Kürzel „Tab schließen“, das vorher still nichts tat.
 - Wartender Satellit: „‹Tab› wartet auf die Verbindung ‹Name›“, beim Verbinden der Zustand von `ConnectionNotReady`; „Verbinden“ verbindet wie das Fenster, in dem die Verbindung zuletzt war, und holt es nach vorn, wenn es nach dem Passwort fragt. Ein wartender Satellit endet, wenn der Tab nicht wiederkommt (Workspace geschlossen, Tabelle weg) oder die Verbindung gelöscht wird.
 - Abreißen erst 40 px außerhalb der Seite (über die Titelleiste hinaus).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `WorkspaceLifecycle.Satellites`.

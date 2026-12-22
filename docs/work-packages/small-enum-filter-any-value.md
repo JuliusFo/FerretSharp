@@ -44,3 +44,6 @@ Vor dem Merge, Stand mit `main` (3.53.0 + Audit-Fixes): eigener Container `ferre
 - KUNDENART `in`: `2,0` → nur Gewerbe, Enter wählt ihn, Liste bleibt offen; `0.0000001` → eigener Eintrag, im Feld „Gewerbe, 0.0000001“ (kein `1E-07`). Esc im leeren Feld schließt; Anwenden → ≥ 500 Zeilen ohne Fehler.
 - Log ohne `[ERR]`/`[WRN]`.
 - Aufgefallen, nicht geändert: Nach Esc oder ✕ steht die Markierung auf dem ersten Eintrag, nicht auf dem gewählten Wert (wie nach jedem Tippen).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `.valpick-search`.

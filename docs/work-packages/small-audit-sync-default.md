@@ -15,3 +15,6 @@ Entscheidung des Nutzers: ein Schalter für alle Verbindungen, nicht je Gruppe o
 
 ## E2E
 Nicht geprüft: Die Startregel ist getestet, die Anbindung ist eine Zeile im Designer und ein Schalter nach dem Muster der übrigen.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `AuditSettings`.

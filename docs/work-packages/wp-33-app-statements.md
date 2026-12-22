@@ -19,3 +19,6 @@ Idee des Nutzers (2026-10-12), Issue #12, ADR 0023: FerretSharp hängt sich von 
   - Nicht zutreffend (gemessen, Szenario `--scenario shapes` der Test-App): Zeilen 0 bei `First`/`Single`/`Count` (L6) – EF liest auch dort bis zum Ende, `ReadCount − 1` stimmt. Dabei gefunden: `SaveChanges` zählte 0 Zeilen, jetzt die zurückgelesenen Werte.
 - Offen (Backlog): App unter dem echten VS-Debugger, Apps auf anderen Rechnern, Mitschnitt speichern/exportieren, Bind-Werte, EF Core < 7 (Herkunft „Unbekannt“), Umgebung aus Umgebungsvariablen.
 - Nachtrag (2026-10-13, Wunsch des Nutzers nach „Clear“ und „Pause“, Branch `feat/app-trace-pause`): „Zurücksetzen“ gab es schon, wurde aber nicht als „Clear“ erkannt → heißt jetzt „Leeren“/„Clear“ (Glossar). Neu „Pausieren“/„Fortsetzen“: angehängt bleiben, neue Commands und Lazy-Load-Events weglassen (`StatementRecording.Paused`, `AppTraceService.SetPaused`); ein Reader eines Commands von vor der Pause zählt beim Schließen noch Zeilen und Lesezeit. Leeren behält die Pause (pausieren, leeren, fortsetzen = sauberer Startpunkt), ein neues Anhängen beginnt ohne Pause. Status „pausiert“ mit gelbem Punkt.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `Connections/OracleAddress`.

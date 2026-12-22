@@ -68,3 +68,5 @@ Zweiter Durchgang (derselbe Review-Agent, nur die Fix-Commits): Die Fixes decken
 - Den gesehenen Stand schrieb `MarkSeenAsync` im UI-Thread (Snapshot serialisieren): jetzt über `Task.Run`. Ohne Test.
 - Fehlende Tests: der abgebrochene Abgleich ist jetzt ein Fall von `A_failed_or_cancelled_check_…` (Stand aus dem Cache bleibt, keine Meldung); dass der Explorer dabei neu rendert (`NotifyChanged`), prüft er nicht. Weiter ohne Test: zwei überlappende Schreibvorgänge (Befund 5) und die Modell-Einträge über `ClrModelManager.Changed` im Dienst.
 
+## Weitere Stellen im Code
+Aus dem Index übernommen: `.schema-cached`.

@@ -65,3 +65,6 @@ Separater Reviewer (`/branch-code-review`), zwei Durchgänge plus Nachprüfung. 
 13. K – ADR ungenau zum gemerkten Fehlschlag: behoben.
 
 Vorher schon da (nicht geändert): Hover und Vervollständigung hängen weiter an der Sprache und bekommen kein Abbruch-Token.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `DataViewSettings`.

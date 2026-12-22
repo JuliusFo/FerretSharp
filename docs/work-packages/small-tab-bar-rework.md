@@ -40,3 +40,6 @@ Ein unabhängiger Reviewer-Agent (`/branch-code-review`), zwei Durchgänge; kein
 - **K5 Zwei volle Shell-Renders je Ablegen** (`MoveTab`, dann `ActivateTab`): behoben, `MoveTab(…, activate)` meldet einmal; Test `A_dropped_tab_is_moved_and_activated_in_one_change` (scheitert ohne den Fix, auch „eigener Platz, schon aktiv“ → keine Meldung).
 - **K6 Zeiger wurde beim Ziehen über ✕/Pin zur Hand:** behoben (`.tabs.dragging *` mit `!important` wie `.conn-table`), per CDP geprüft.
 - Learnings: eine Zeile in `.claude/rules/ui.md` (Ziehen mit Timer endet auch, wenn sein Element aus dem DOM fällt – kommt bei Auto-Scroll wieder); K1, K3–K6 waren Einzelfälle. In `docs/e2e-testing.md`: Ziehen per CDP braucht nach dem Drücken eine Pause, bis Blazor das Skript aufgerufen hat.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `AppearanceSettings`, `.drop-before/-after`.

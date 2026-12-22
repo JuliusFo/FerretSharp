@@ -59,3 +59,6 @@ Eigener Container mit der Beispiel-DB (`ferret-e2e63`, Port 1563, danach entfern
 - Sprung von einer Zeile der Haupttabelle in ihren Verlauf (gefilterte Audit-Tabelle): bewusst nicht gebaut (Wunsch 1: nichts auf die Audit-Tabelle), im Backlog.
 - LOB-Spalten werden nicht hervorgehoben (kein `LAG` auf LOBs; `DBMS_LOB.COMPARE` wäre je Zeile teuer).
 - Die Hervorhebung gilt ab dem nächsten Öffnen des Tabs, wenn Einstellung oder Vorlage geändert werden (wie die Audit-Zeile).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

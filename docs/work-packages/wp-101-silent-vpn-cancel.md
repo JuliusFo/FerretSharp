@@ -76,3 +76,6 @@ Zweiter Durchgang über die Fix-Commits: alle zwölf Fixes decken ihre Befunde. 
 - A. M – `SilentPathExplorerTests` setzte `Limited` nicht und lief mit Docker immer in seine Zeitgrenze (Folge von Fix 10): behoben, mit Container grün.
 - B. K – Die gemerkte Ablehnung kam als `RefusedException`, das Nachschlagen der Sperrhalter fängt nur `DatabaseException` – statt des Sperrkonflikt-Dialogs kam die Ablehnung: behoben, jetzt `DatabaseException` mit dem Code der Datenbank.
 - C. K – Gemerkt wurde jede Ablehnung, auch eine vorübergehende Grenze (ORA-02391): jetzt nur abgelehnte Anmeldungen (ORA-01017, 28000, 28001, 01045; welche Codes: Vorschlag, nicht bestätigt), alles andere versucht der nächste Aufruf neu.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ExplorerGivenUp`, `BackgroundRuns`, `WorkspaceEditing.IsCommitting`, `ResetLoss`, `DataDiffView`, `DialogHost`.

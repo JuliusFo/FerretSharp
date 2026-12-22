@@ -48,3 +48,5 @@ Eigener Reviewer-Agent über den Branch, danach zweiter Durchgang über die Fix-
 6. K – kein Test für den Textwechsel des Viewers: `SqlViewerTests` (neuer Text nach und während des Anlegens), Gegenprobe je Weg.
 7. K (zweiter Durchgang) – im Tab-Fenster blieb Strg+F ohne Suche still, der DDL-Hinweis kam dagegen (in beiden Fenstern): Entscheidung des Nutzers „Dort auch melden“ – `SatelliteActions` meldet „Nicht in diesem Tab“ wie das Fenster der Verbindung; der Hinweis erscheint dort und im Fenster der Verbindung (Satelliten zeigen die Hinweise ihres Verbindungsfensters). Test `TabSatelliteTests.Find_in_a_tab_s_window_searches_or_says_there_is_nothing_to_find`, Gegenprobe gemacht.
 
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

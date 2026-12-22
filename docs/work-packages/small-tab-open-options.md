@@ -36,3 +36,6 @@ Review per `/branch-code-review` (eigener Reviewer-Agent), Entscheidung des Nutz
 - K Leerzeichen in `SettingsCatalog`: behoben.
 - K Test für `StillDeferred` ab Zeile > 0: als Fall im bestehenden `[Theory]`.
 - Vorher schon da, auf Wunsch des Nutzers in `docs/backlog.md` („Bekannte Fehler und Lücken“): ein von Hand gebauter Link mit Ansicht „Verwendung“ öffnet sie auch ohne Projekt; ein unbekannter Enum-Wert in `settings.json` lässt die ganze Datei scheitern (gilt für alle Enum-Einstellungen).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ViewFallsBack`, `TabFooter`, `DataViewSettings`.

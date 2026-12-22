@@ -87,3 +87,6 @@ Vom Nutzer nach dem Merge gemeldet: Gruppenköpfe ließen sich ziehen (Linie sic
 ## Offen
 - Tastenkürzel systemweit (Backlog).
 - Die Taste einer Verbindung in einem „@“-Modus der Schnellsuche (Backlog, Fortsetzung von WP-38).
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ShellState.GroupName`.

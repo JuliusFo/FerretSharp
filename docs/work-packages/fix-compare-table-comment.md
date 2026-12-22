@@ -24,3 +24,6 @@ Entscheidung des Nutzers: „Alle beheben“.
 - 2 (K) Backlog „Schema-Vergleich, zweite Stufe“ nannte Kommentare als ganz offen – präzisiert (Snapshot liest sie, offen sind Vergleich und Abgleich bei bestehenden Tabellen).
 - 3 (K, zweiter Durchgang, „Ja, korrigieren“) Protokoll sagte, bei bestehenden Tabellen komme nie ein Spaltenkommentar – präzisiert (mit, wenn die Spalte aus anderem Grund abweicht); PR-Beschreibung ebenso.
 - Vorher schon da (K): Ein Kommentar mit `\r\n` kommt im Skript mit `\n` an (`DdlScript.Lines`), für Spaltenkommentare schon immer – im Backlog notiert.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `Oracle/OracleSchemaReader.Snapshot`.

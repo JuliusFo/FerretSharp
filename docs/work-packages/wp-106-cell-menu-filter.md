@@ -34,3 +34,6 @@ Entscheidung des Nutzers: „Alle, mit deinen Empfehlungen“ – ≠ und „ist
 7. (K) Regel `ui-grid.md`, `architecture.md` (Aufbau des Zellmenüs) und `features.md` nachgezogen.
 - Verworfen: Statusleiste nennt den Oracle-Namen der Spalte statt „n × 1 Zellen“ – wie das Kopieren der Werte einer Spalte; der Name sagt, wonach gefiltert wird.
 - Vorher schon da (Backlog): Ein neuer Filter während des Nachlesens markierter Zeilen liest unter dem neuen Filter weiter (Kopieren ebenso); meist greift die Ankerprüfung.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `FerretGrid`, `DetailPaneView.FilterByCellAsync`.

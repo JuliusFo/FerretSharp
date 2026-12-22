@@ -45,3 +45,6 @@ Review des Branches durch einen eigenen Reviewer-Agenten, danach ein zweiter Dur
 - **K-b – Text-Parameter eines Skriptziels** (behoben): Seit K1 bekam ein `text`-/`char`-Parameter „4711,5“ und fand „4711.5“ in einer Textspalte nicht mehr. `ScriptTargetRun.PassedText` gibt Dezimalzahlen an Text-Parameter wieder mit Punkt; Zahl-Parameter lesen beides. Test in `ScriptTargetsTests`.
 - **K-c – Gespeicherte Filter älterer FK-Sprünge** (bekannte Restwirkung, nicht geändert): Ein Tab, den ein Release bis 3.77.1 per FK-Sprung von NUMBER(12,3) auf NUMBER(10) geöffnet hat, speicherte `ID = 1.234`; nach dem Update liest der Filter 1234. Getippte und erzeugte Filterzeilen sind nicht zu unterscheiden, und für getippte gilt die neue Regel. Sehr selten.
 - Testname `Number_that_the_grid_shows_grouped_is_written_without_grouping` (vorher `…_invariant`) passt wieder zu dem, was er prüft.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `DataViewSettings`, `SqlView`.

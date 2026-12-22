@@ -56,3 +56,6 @@ Vor dem Merge, Stand mit `main` (3.53.0 + Audit-Fixes + Werteauswahl): eigener C
 - Sessions der Instanz im Container beendet (`KILL SESSION`), dann F5: über den Spalten „The connection to the database was lost. Without the indexes, columns filtered without one are not marked.“ mit „Details“, keine Markierung, kein Hinweis. Nach „Reconnect“: Hinweis und Markierung wieder da.
 - Log: nur die `[WRN]` „Query failed: ORA-12537“ des absichtlichen Abbruchs.
 - Aufgefallen: „no index“ hatte fast dieselbe Farbe wie „unused“ (`--warn` gegenüber `--yellow`) in derselben Spalte, und der englische Hinweis sagte bei einer Spalte „Queries filtering by them“. Entscheidung des Nutzers: „Rahmen in Warnfarbe“ und „Neutral formulieren“ – „no index“ hat jetzt einen Rahmen in `--warn` (`box-shadow: inset`, die Zeile behält ihre Höhe), der Hinweis heißt „A query filtering by such a column may read the whole table …“ (Deutsch unverändert). Hell und dunkel im Screenshot nachgeprüft.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ferretsharp.css`.

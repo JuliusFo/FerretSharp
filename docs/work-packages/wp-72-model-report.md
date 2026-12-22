@@ -55,3 +55,6 @@ Unabhängiger Agent über den Branch, zwei Durchgänge, alle Befunde nachgeprüf
 16. (K, zweiter Durchgang) Dieser Nachtrag fehlte.
 
 Beim ersten Unit-Testlauf nach den Korrekturen des zweiten Durchgangs scheiterte ein Core-Test einmal (Name nicht festgehalten); vier weitere Läufe und der volle Lauf waren grün.
+
+## Weitere Stellen im Code
+Aus dem Index übernommen: `ModelPage`, `ferretsharp.css`.
