@@ -23,5 +23,5 @@ disable-model-invocation: true
 5. Merge, pull main, tag vX.Y.Z and push the tag.
 6. Watch the release workflow until it is published, then delete merged branches and worktrees (show the list first).
 7. Count the work packages (`WP-NN` rows only; review follow-ups `R…` and `Fixes` rows do not count) in
-   `docs/work-packages/README.md` released since the last `docs/reviews/review-*.md` and name those whose protocol has no code
+   `docs/work-packages/README.md` released since the last full review (Art "Gesamt" in `docs/reviews/README.md`, not a deep review) and name those whose protocol has no code
    review. Five or more packages, or two or more without a review: suggest `/complete-code-review` in the final message.

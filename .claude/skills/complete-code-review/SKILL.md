@@ -10,7 +10,7 @@ Talk to the user in German. Format and wording follow the earlier reviews: read 
 
 - `git branch --show-current` must be an own branch, not `main` and not detached; otherwise refuse and stop. `git fetch origin main`; the branch must be at `origin/main` with a clean working tree – if not, say what differs and ask.
 - Snapshot: note the HEAD SHA and the released version (latest tag `vX.Y.Z`); the review is called `X.Y.Z`. All agents read this SHA. If this session is not in its own worktree (other sessions may switch branches in the shared copy), create a detached worktree of the SHA in the scratchpad and point the agents there; remove it afterwards with `git worktree remove`.
-- Context for the agents: the last `docs/reviews/review-*.md` (findings, decisions, "Stand"), `docs/backlog/`, `docs/roadmap.md`, and the work packages since that review (`docs/work-packages/README.md`), plus `.claude/skills/branch-code-review/checklist.md`. Each agent also gets its brief from `agents.md` (next to this file): what it checks at least, and what it leaves to which other agent.
+- Context for the agents: the last full review (Art "Gesamt" in `docs/reviews/README.md`; findings, decisions, "Stand") – "the last review" in every prompt – and the deep reviews since then, `docs/backlog/`, `docs/roadmap.md`, and the work packages since that review (`docs/work-packages/README.md`), plus `.claude/skills/branch-code-review/checklist.md`. Each agent also gets its brief from `agents.md` (next to this file): what it checks at least, and what it leaves to which other agent.
 
 ## 2. Eight agents by topic
 

@@ -23,9 +23,10 @@ Auftrag des Nutzers: „UI-Regeln kürzen“, Freigabe: „So übernehmen“.
 
 ## Skill für Tiefen-Reviews (2026-12-22, `docs/deep-review-skill`)
 Auftrag des Nutzers: „Ja, so bauen“.
-- Anlass: `complete-code-review` geht in die Breite und sieht vor allem Neues. Das Tiefen-Review des Schreibwegs fand einen Tag nach dem Gesamt-Review 3.75.0 noch 19 Fehler in Teil A, zwei davon schwer.
+- Anlass: `complete-code-review` geht in die Breite und sieht vor allem Neues. Das Tiefen-Review des Schreibwegs fand einen Tag nach dem Gesamt-Review 3.75.0 noch 19 Befunde in Teil A, zwei davon schwer (einer ließ sich später nicht nachstellen).
 - `deep-review` ist ein allgemeiner Skill mit dem Ablauf als Argument, das Vorgehen folgt dem Review `3.75.0-write-path`. `flows.md` hält je Ablauf Grenzen, Einstieg, Invarianten und Blickwinkel, bewusst keine Landkarte (veraltet mit jedem Paket).
-- Zwei Abläufe: `write-path` und `connection`; dessen Invarianten sind Vorschlag (nicht bestätigt), der Skill legt sie vor dem ersten Lauf vor.
+- Zwei Abläufe: `write-path` und `connection`. Vorschlag (nicht bestätigt) sind dessen Grenzen, Invarianten und Blickwinkel, die Grenzen von `write-path` und der Richtwert von 10.000 Zeilen je Agent; der Skill legt sie vor dem ersten Lauf vor.
+- `release` und `complete-code-review` meinen mit dem letzten Review jetzt das letzte Gesamt-Review – sonst verschiebt jedes Tiefen-Review ihren Bezugspunkt.
 - `docs/reviews/README.md` zeigt, welcher Ablauf wann zuletzt geprüft wurde.
 
 ## Bewusst nicht
@@ -75,3 +76,18 @@ Entscheidung des Nutzers: „Alle beheben“.
 - 12 (K) Zeile zu globalen Tasten nennt jetzt auch die Lösung (`ShortcutService.LocalCombos`).
 - 13 (K, vorher schon da) `StatementRunner.PlSqlAsync` fehlte in der Aufzählung: ergänzt.
 - Zweiter Durchgang: 14–15 (K), zwei Sätze aus den Fixes waren weiter gefasst als der Code (`Window.Open` für jede Auswahl, `ExportActions` für jede Kopie) – behoben („Beheben und pushen“).
+
+## Nachtrag: Code-Review von `deep-review` (2026-12-22)
+Entscheidung des Nutzers: „Alle beheben“.
+- 1 (M) Der Skill änderte `flows.md`, bevor er einen sauberen Baum verlangte: Branch-Prüfung zuerst, eigener Commit vor dem Snapshot.
+- 2 (M) Ein Tiefen-Review galt in `release` und `complete-code-review` als „letztes Review“: beide nennen jetzt das Gesamt-Review.
+- 3 (M) Invariante 6 von `connection` widersprach ADR 0008 und 0064: neu gefasst.
+- 4 (M) Worktree des Test-Agenten ohne Ende, Nachstellen ohne Ort: beides festgelegt, Messungen nur in einem eigenen Container.
+- 5 (M) Mutationen ohne Schranken: Zeitgrenze, verbotene Stellen, sauberer Stand vor jedem Bruch. Dass ein Bruch von `SafeDelete` fremde Ordner löscht, stimmt für den vorhandenen Test nicht (er trifft nur seinen Testordner); die Schranke steht trotzdem.
+- 6 (K) „Nur lesen, nicht bauen“ steht jetzt in jedem Auftrag.
+- 7 (K) Der Sicherheitsdurchgang gilt für jeden Ablauf, nicht nur für die ohne eigene Blickwinkel.
+- 8 (K) `connection` ist mit rund 15.000 Zeilen größer als gedacht: Richtwert, Auswahl der Member, Hinweis zum Teilen.
+- 9 (K), 10 (K) Fehlende Einstiege, Typen und ADRs in beiden Abläufen ergänzt.
+- 11 (K) Drei Invarianten waren strenger als das gewollte Verhalten: Ausnahmen genannt.
+- 12 (K) Tippfehler im Namen legte einen neuen Ablauf an: Nachfrage, feste Form der Kennung.
+- 13 (K) Kennzeichnung der Vorschläge vervollständigt, Zahl im Protokoll berichtigt.
