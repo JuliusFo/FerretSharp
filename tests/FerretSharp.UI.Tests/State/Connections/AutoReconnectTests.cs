@@ -424,4 +424,61 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             log.Log(logLevel, eventId, state, exception, formatter);
     }
+
+    /// <summary>Review 3.83.0 windows, A7: the first attempt builds the tabs anew – a value being typed in a cell went with them.</summary>
+    [Fact]
+    public async Task Waits_while_a_value_is_being_typed()
+    {
+        await SwitchOnAsync();
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var typing = true;
+        _app.Window.Typing = () => Task.FromResult(typing);
+        using var reconnect = new AutoReconnect(_app.Shell, _app.Hub, _app.Editing, _app.Settings, _app.Lifecycle.ReconnectByItselfAsync, Post,
+            NullLogger<AutoReconnect>.Instance, _app.Time, _app.Lifecycle.IsTypingInAsync);
+        scope.Active.ReportLost(TestApp.LostError());
+
+        reconnect.Check(scope);
+        await SettleAsync();
+        Assert.Equal(ReconnectPhase.Holding, reconnect.RunOf(scope)?.Phase);
+        Assert.NotNull(scope.Lost);
+
+        typing = false;
+        await AdvanceAsync(AutoReconnect.HoldRecheck);
+        Assert.True(scope.Active is { IsConnected: true, Lost: null });
+    }
+
+    /// <summary>
+    /// Review 3.83.0 windows, A26: the page loaded anew after a crash while the connection waited for its next attempt, or during
+    /// one – the run ended without a word, and the connection stayed failed.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_goes_on_in_the_page_loaded_anew(bool duringTheAttempt)
+    {
+        await SwitchOnAsync();
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var attempt = new TaskCompletionSource();
+        var old = new AutoReconnect(_app.Shell, _app.Hub, _app.Editing, _app.Settings, async s =>
+        {
+            await _app.Lifecycle.ReconnectByItselfAsync(s);
+            await (duringTheAttempt ? attempt.Task : Task.CompletedTask);
+        }, Post, NullLogger<AutoReconnect>.Instance, _app.Time);
+        _app.FailOpen = NoListener;
+        scope.Active.ReportLost(TestApp.LostError());
+        old.Check(scope);
+        await Wait.UntilAsync(() => scope.Active.Status == ConnectionStatus.Failed && (duringTheAttempt || old.RunOf(scope)?.Phase == ReconnectPhase.Waiting), "the first attempt failed");
+
+        old.Dispose();
+        attempt.SetResult();
+        await SettleAsync();
+        _reconnect.TakeOver([scope]);
+        await SettleAsync();
+
+        Assert.Equal((ReconnectPhase.Waiting, 1), (_reconnect.RunOf(scope)?.Phase, _reconnect.RunOf(scope)?.Attempts));
+        _app.FailOpen = null;
+        await AdvanceAsync(_reconnect.RunOf(scope)!.NextAt!.Value - _app.Time.GetUtcNow());
+        Assert.True(scope.Active.IsConnected);
+        Assert.Null(_reconnect.RunOf(scope));
+    }
 }
