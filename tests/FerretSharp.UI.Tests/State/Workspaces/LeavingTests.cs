@@ -105,6 +105,22 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Equal((0, 1), (approved, _app.Editing.WithWork().Count));
     }
 
+    /// <summary>A2: also where nothing but this question looks again – "Disconnect all" of a group.</summary>
+    [Fact]
+    public async Task Work_that_came_up_during_the_question_is_not_dropped_by_disconnecting_a_group()
+    {
+        var a = await _app.OpenAsync(TestApp.Profile("A"));
+        _app.AddPendingWork(a);
+        var b = await _app.OpenAsync(TestApp.Profile("B"));
+        await _app.Lifecycle.DisconnectAllAsync([a, b], "Gruppe trennen");
+
+        _app.AddPendingWork(b);
+        await _app.Lifecycle.LeaveAsync(commit: false);
+
+        Assert.NotNull(_app.Hub.Find(b.Id));
+        Assert.Equal([b.Workspaces.Active!.Id], _app.Lifecycle.PendingLeave?.WorkspaceIds);
+    }
+
     /// <summary>A2: what the user agreed to drop is not asked about again, what came up since is.</summary>
     [Theory]
     [InlineData(false)]
@@ -150,6 +166,33 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.True(_app.Lifecycle.PendingLeave!.Again); // the dialog says why it is there again
         await _app.Lifecycle.LeaveAsync(commit);
         Assert.Equal((commit ? 1 : 0, 1), (commits, approved));
+    }
+
+    /// <summary>Code review R14, 1: a value typed in a form of another window since is not yet a pending change, but the commit would take it along.</summary>
+    [Fact]
+    public async Task A_value_typed_in_a_form_since_is_asked_about_too()
+    {
+        var other = _app.OpenWindow();
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        await _app.WriteAsync(test);
+        await _app.Lifecycle.RequestExitAsync(() => { });
+        var typed = true;
+        other.State.BeforeWrite += _ =>
+        {
+            if (typed)
+            {
+                typed = false;
+                _app.AddPendingWork(test); // as the form does with a valid value
+            }
+
+            return null;
+        };
+
+        await _app.Lifecycle.LeaveAsync(commit: true);
+
+        Assert.True(_app.Lifecycle.PendingLeave!.Again);
+        Assert.Equal(1, _app.Editing.SummaryOf(_app.WorkspaceOf(test)).Pending);
     }
 
     /// <summary>Code review R14, 2: a commit takes a minute over a VPN, and the other windows go on.</summary>
@@ -365,6 +408,26 @@ public sealed class LeavingTests : IAsyncDisposable
 
         Assert.NotEmpty(again.Workspaces.ActionsOf(again.Workspaces.Active!.Id));
         Assert.NotEmpty(_app.Shell.AllWorkspaces);
+    }
+
+    /// <summary>A20: nor is what was pending in the tabs of then written and committed on the new session.</summary>
+    [Fact]
+    public async Task Pending_changes_of_then_are_not_committed_on_the_connection_opened_anew()
+    {
+        var other = _app.OpenWindow();
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        _app.AddPendingWork(scope);
+        var commits = 0;
+        _app.OnCommit = () => { commits++; return Task.CompletedTask; };
+        await _app.Lifecycle.DisconnectAsync(scope);
+        await _app.Hub.CloseAsync(scope);
+        _app.Pump();
+        await _app.OpenInAsync(other.Window, profile);
+
+        await _app.Lifecycle.LeaveAsync(commit: true);
+
+        Assert.Equal(0, commits);
     }
 
     /// <summary>A20: closing took seconds over a silent VPN.</summary>
