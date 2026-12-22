@@ -21,6 +21,20 @@ public sealed class LinkInbox
     /// <summary>A second start asked for the window (<see cref="ShowWindow"/>); may fire on a background thread.</summary>
     public event Action? ShowRequested;
 
+    /// <summary>
+    /// The host: a second start brings the main window forward, with a link or without. Not the shell's business – its page may
+    /// have crashed or be loading, and then nothing came (code review R14, 4).
+    /// </summary>
+    /// <param name="onUi">Brings the call to the UI thread.</param>
+    public void BringForward(ConnectionHub hub, Action<Action> onUi)
+    {
+        ArgumentNullException.ThrowIfNull(hub);
+        ArgumentNullException.ThrowIfNull(onUi);
+        void Forward() => onUi(() => hub.RequestFocus(hub.MainWindow));
+        ShowRequested += Forward;
+        Received += Forward;
+    }
+
     /// <summary>Takes a text that is meant as a link (<see cref="TableLink.IsLink"/>); anything else is dropped.</summary>
     public void Post(string? text)
     {

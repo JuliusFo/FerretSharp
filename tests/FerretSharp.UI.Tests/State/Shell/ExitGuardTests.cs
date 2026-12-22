@@ -164,6 +164,50 @@ public sealed class ExitGuardTests : IAsyncDisposable
         Assert.Single(_app.Editing.WithWork());
     }
 
+    /// <summary>Code review R14, 3: another window writes on while one commit takes its time – that is not committed with it.</summary>
+    [Fact]
+    public async Task Committing_all_leaves_what_came_up_meanwhile()
+    {
+        var a = await _app.OpenAsync(TestApp.Profile("A"));
+        _app.AddPendingWork(a);
+        var b = await _app.OpenAsync(TestApp.Profile("B"));
+        _app.AddPendingWork(b);
+        var commits = 0;
+        _app.OnCommit = () =>
+        {
+            if (++commits == 1)
+            {
+                _app.AddPendingWork(b);
+            }
+
+            return Task.CompletedTask;
+        };
+
+        Assert.False(await _app.Lifecycle.CommitAllAsync());
+
+        Assert.Equal((1, 2), (commits, _app.Editing.SummaryOf(_app.WorkspaceOf(b)).Pending));
+    }
+
+    /// <summary>
+    /// A17: a second start brings the main window forward, not whichever is in front; so does a link. Without any page (code
+    /// review R14, 4): it has crashed or is loading.
+    /// </summary>
+    [Theory]
+    [InlineData(LinkInbox.ShowWindow)]
+    [InlineData("ferretsharp://open?v=1&s=APP&t=A")]
+    public void A_second_start_brings_the_main_window_forward(string message)
+    {
+        var inbox = new LinkInbox();
+        _app.Hub.OpenWindow();
+        ShellWindow? forward = null;
+        _app.Hub.FocusRequested += w => forward = w;
+        inbox.BringForward(_app.Hub, call => call());
+
+        inbox.Post(message);
+
+        Assert.Same(_app.Hub.MainWindow, forward);
+    }
+
     /// <summary>A16: the native question names connection, production and counts.</summary>
     [Fact]
     public async Task Open_work_is_described_with_its_connection()

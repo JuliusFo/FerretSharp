@@ -235,27 +235,6 @@ public sealed class ShellTests : ComponentTest
         Assert.Empty(store.ReceivedCalls());
     }
 
-    /// <summary>A17: a second start brings the main window forward, not whichever is in front; so does a link.</summary>
-    [Theory]
-    [InlineData(LinkInbox.ShowWindow)]
-    [InlineData("ferretsharp://open?v=1&s=APP&t=A")]
-    public async Task A_second_start_brings_the_main_window_forward(string message)
-    {
-        App.Hub.OpenWindow();
-        ShellWindow? forward = null;
-        App.Hub.FocusRequested += w => forward = w;
-        Render<FerretSharp.UI.Shell>();
-        await Wait.UntilAsync(() => App.Connections.IsLoaded, "started");
-
-        await Wait.UntilAsync(() =>
-        {
-            Services.GetRequiredService<LinkInbox>().Post(message);
-            return forward is not null;
-        }, "the window asked to the front");
-
-        Assert.Same(App.Window, forward);
-    }
-
     protected override async ValueTask DisposeAsyncCore()
     {
         try

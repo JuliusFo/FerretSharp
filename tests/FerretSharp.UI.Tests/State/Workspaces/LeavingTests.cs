@@ -177,6 +177,18 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Equal((0, what == "export", what == "rollout"), (approved, _app.Lifecycle.ConfirmExitExports is not null, _app.Lifecycle.ExitBlockedByRun));
     }
 
+    /// <summary>Code review R14, 8: a page that fails to answer kept the app from ever closing.</summary>
+    [Fact]
+    public async Task A_page_that_cannot_be_asked_does_not_hold_up_quitting()
+    {
+        _app.OpenWindow().Window.Typing = () => throw new InvalidOperationException("shortcuts.js");
+        var approved = 0;
+
+        await _app.Lifecycle.RequestExitAsync(() => approved++);
+
+        Assert.Equal(1, approved);
+    }
+
     /// <summary>Code review R14, 2: a table draft agreed to be dropped, or an export that hangs, does not ask for ever.</summary>
     [Fact]
     public async Task Quitting_comes_to_an_end_with_a_draft_and_an_export_that_hangs()

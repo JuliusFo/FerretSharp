@@ -17,7 +17,7 @@ namespace FerretSharp.App.Services;
 /// the place of the last one is remembered when it closes. Runs on the UI thread.
 /// </summary>
 internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, ConnectionManager connections, WindowLayout layout,
-    AppWork work, ILogger<WindowHost> logger)
+    AppWork work, LinkInbox links, ILogger<WindowHost> logger)
 {
     /// <summary>How far a new window opens below and right of the main window, so both stay visible.</summary>
     private const double NewWindowOffset = 48;
@@ -42,6 +42,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         hub.RememberedWindowOf = id => layout.WindowOf(id)?.Id;
         hub.Changed += OnChanged;
         hub.FocusRequested += OnFocusRequested;
+        links.BringForward(hub, forward => Application.Current?.Dispatcher.BeginInvoke(forward));
         // A renamed connection renames the window of a tab waiting for it (not open: the hub does not know it). One that is
         // open takes the new name only after this ran (ShellController.OnConnectionsSaved); the hub reports it then.
         connections.Changed += OnChanged;

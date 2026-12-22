@@ -20,10 +20,22 @@ public static class NativeExit
         ArgumentNullException.ThrowIfNull(ask);
         ArgumentNullException.ThrowIfNull(closeAnyway);
         ArgumentNullException.ThrowIfNull(giveUp);
-        if (ask(guard.OpenWork?.Invoke() ?? []) is not { } commit)
+        // The box locks only its own window: what comes up in another one meanwhile is named too, before it is dropped or
+        // committed (code review R14, 3).
+        bool commit;
+        IReadOnlyList<string> named, now = guard.OpenWork?.Invoke() ?? [];
+        do
         {
-            return false;
+            named = now;
+            if (ask(named) is not { } answer)
+            {
+                return false;
+            }
+
+            commit = answer;
+            now = guard.OpenWork?.Invoke() ?? [];
         }
+        while (now.Except(named).Any());
 
         if (!commit)
         {
@@ -39,17 +51,17 @@ public static class NativeExit
         var committing = commitAll();
         while (true)
         {
-            try
+            // The commit's own state decides, not which came first: ending just at the limit, it counts (code review R14, 7).
+            await Task.WhenAny(committing, Task.Delay(AnswerLimit, time));
+            if (committing.IsCompleted)
             {
-                return await committing.WaitAsync(AnswerLimit, time) || closeAnyway();
+                return await committing || closeAnyway();
             }
-            catch (TimeoutException) when (!committing.IsCompleted)
+
+            if (giveUp())
             {
-                if (giveUp())
-                {
-                    _ = committing.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                    return true;
-                }
+                _ = committing.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                return true;
             }
         }
     }

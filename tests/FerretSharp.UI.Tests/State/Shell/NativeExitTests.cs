@@ -28,6 +28,50 @@ public sealed class NativeExitTests
         Assert.Equal(asked, string.Join(" ", _asked));
     }
 
+    /// <summary>Code review R14, 3: another window goes on working behind the box – what came up there was dropped or committed unnamed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Work_that_came_up_behind_the_question_is_named_before_the_answer_counts(bool commit)
+    {
+        List<string> open = ["Kasse", "Lager"];
+        var committed = 0;
+        var guard = new ExitGuard { OpenWork = () => [.. open], CommitAll = () => { committed++; return Task.FromResult(true); } };
+
+        Assert.True(await NativeExit.FinishAsync(
+            guard,
+            work =>
+            {
+                _asked.Add(string.Join("|", work));
+                open = _asked.Count == 1 ? ["Lager", "Prod"] : ["Prod"]; // one more; then only less than was named
+                return commit;
+            },
+            () => false, () => false, _time));
+
+        Assert.Equal(["Kasse|Lager", "Lager|Prod"], _asked);
+        Assert.Equal(commit ? 1 : 0, committed);
+    }
+
+    /// <summary>Code review R14, 7: the time was up and the commit back before anyone looked – the window stayed open with an error in the log.</summary>
+    [Fact]
+    public async Task A_commit_that_ends_just_at_the_limit_counts()
+    {
+        using var ui = new UiThread();
+        var commit = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool>? finishing = null;
+        await ui.RunAsync(() =>
+        {
+            finishing = FinishAsync(Guard(() => commit.Task), answer: true);
+            // From another thread: what waits for the limit is posted to this one, which is still busy here.
+            Assert.True(Task.Run(() => _time.Advance(NativeExit.AnswerLimit)).Wait(Wait.Limit));
+            commit.SetResult(true);
+            return Task.CompletedTask;
+        });
+
+        Assert.True(await finishing!.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("silent", _asked);
+    }
+
     /// <summary>A11: not over the wire, which may be silent – closing the sessions rolls back.</summary>
     [Fact]
     public async Task Closing_without_a_commit_calls_nothing()

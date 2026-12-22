@@ -79,6 +79,12 @@ public sealed partial class WorkspaceLifecycle
             logger.LogWarning("A window did not say whether a value is typed; it closes");
             return false;
         }
+        catch (Exception ex)
+        {
+            // Its page cannot even be asked (a script that did not load): the app would never close (code review R14, 8).
+            logger.LogError(ex, "A window could not be asked whether a value is typed; it closes");
+            return false;
+        }
     }
 
     /// <summary>How long closing a window or giving a tab back waits for its page to say whether a value is typed.</summary>

@@ -431,7 +431,6 @@
 
         // Links (WP-37): the start argument is waiting already; a second start hands one over through the host's pipe.
         Links.Received += OnLinkReceived;
-        Links.ShowRequested += OnShowRequested;
         _state.IncomingLinkClosed += OnLinkReceived;
         TakeLinks();
 
@@ -451,9 +450,6 @@
     }
 
     private void OnLinkReceived() => Run(TakeLinks);
-
-    /// <summary>A second start: this window, not whichever is in front (review 3.83.0 windows, A17).</summary>
-    private void OnShowRequested() => Run(() => Hub.RequestFocus(_window));
 
     /// <summary>
     /// Links from outside are confirmed in the main window (WP-112): a second start brings it to the front. A connection
@@ -699,7 +695,6 @@
         Shortcuts.Changed -= OnShortcutsChanged;
         Settings.Changed -= OnSettingsChanged;
         Links.Received -= OnLinkReceived;
-        Links.ShowRequested -= OnShowRequested;
         AgentUi.Received -= OnAgentRequest;
         _state.IncomingLinkClosed -= OnLinkReceived;
         if (_shortcuts is not null)
