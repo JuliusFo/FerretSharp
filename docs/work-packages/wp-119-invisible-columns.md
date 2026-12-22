@@ -81,3 +81,26 @@ Drei Abfragen filtern `hidden_column = 'NO'`: `ColumnsSelect` und `KeyNamedColum
   - Eine markierte Spalte blieb nach dem Ausblenden markiert, Ctrl+C nahm sie statt der gewählten Zeilen → `clearMarksAfterHiding` in `grid.js`.
   - Mit der Spalte „INVISIBLE“ lag das ✕ im Designer bei 1440 px außerhalb des Bildes → Kommentarspalte darf schmaler werden.
 - Mit echtem Mausklick geprüft: der Schalter; das Übrige per CDP. Nicht im E2E: Rollout, Vergleich, Audit, Export in Dateien und der MCP-Server (dort nur Unit- und Integrationstests).
+
+## Nachtrag: Code-Review (2026-12-22)
+Getrennter Reviewer (Agent), zwei Durchgänge. Entscheidung des Nutzers zu beiden: „Alle beheben“, also auch die Empfehlungen zu den Fragen: keine Property für eine entbehrliche unsichtbare Spalte im Designer (3), der Schalter zählt bei einem Vorschau-Tab als berührt (5).
+
+**Erster Durchgang**
+1. M – Alle sichtbaren Spalten löschen und im selben Lauf eine andere sichtbar machen oder anlegen scheiterte mitten im Lauf (ORA-12983), nachdem gelöschte Constraints schon committet waren. Behoben: Problem im Designer (`VisibleColumnStays`), auch für „alle löschen und neue anlegen“ (vorher schon so).
+2. M – Eine sichtbare virtuelle Spalte wurde vor der unsichtbaren angelegt, aus der sie rechnet (ORA-00904). Behoben: `ColumnChange.InAddOrder` in `AddColumnsScript` und `DdlWriter`. `CREATE TABLE` nimmt den Vorwärtsbezug (gemessen).
+3. K – Der Designer bot eine Property für eine entbehrliche unsichtbare Spalte an. Behoben: `ColumnInfo.CanStayUnknown`, `ColumnChange.ConcernsProject`, Notiz statt Property.
+4. K – Der Schalter, geklickt während das Grid entsteht, blieb ohne Wirkung. Behoben: Abgleich nach dem Erzeugen.
+5. K – Ein Vorschau-Tab mit umgelegtem Schalter wurde vom nächsten Sprung ersetzt. Behoben.
+6. K – Bei Views standen unsichtbare Spalten in Formular und Zeilenvergleich nicht am Ende. Behoben in `ColumnPinning.DisplayOrder`, also auch im Grid.
+7. K – Ein CSS-Kommentar stand über der falschen Regel. Behoben.
+8. K – Der CHANGELOG sagte nicht, dass sensible unsichtbare Spalten für Agenten auszublenden sind. Ergänzt.
+- Verworfen: Materialized Views mit unsichtbarer Spalte. Oracle 23 lehnt jeden Weg dorthin ab (`ALTER MATERIALIZED VIEW` und Spaltenliste ORA-00907, `ALTER TABLE` auf den Container ORA-54042, `ON PREBUILT TABLE` ORA-42067).
+- Vorher schon da: `ModelReport` und `SubgraphCopyPlanner` nehmen `NeedsValue` statt eigener Regeln; `ModelHostProcessTests` flackert gelegentlich (Backlog, Tests und Werkzeuge).
+
+**Zweiter Durchgang** (nur die Fixes)
+1. M – Das Lesen des ganzen Schemas lässt den Text der Defaults weg: Der Modell-Bericht hielt jede NOT-NULL-Spalte mit Default für eine, die ein INSERT braucht, auch sichtbare (vorher schon so). Behoben: `DEFAULT_LENGTH` und `ColumnInfo.DefaultNotRead`. Dazu zählt ein per `DEFAULT NULL` entfernter Default (Text `null`) nicht mehr als Default. **Offen:** Beim Lesen des ganzen Schemas ist dieser Fall nicht zu erkennen.
+2. K – Der Abgleich aus 4 konnte ein nötiges Neuladen nach dem C#-Modell verschlucken. Behoben: Er läuft vor den anderen Abgleichen (ohne eigenen Test).
+3. K – Der Reiter „C#“ des Designers zählte Spalten ohne Property mit. Behoben.
+4. K – Eine gelöste angeheftete Spalte einer View stand im Grid anders als nach dem nächsten Öffnen. Behoben: `releasedAt` in `gridSelection.js`.
+
+**CI:** Rot war zuerst ein alter Test in `DetailPaneViewTests`: Er klickte „neu laden“, während das zweite Laden noch lief. Mit verlangsamtem Laden nachgestellt, er wartet jetzt auf dessen Ende.
