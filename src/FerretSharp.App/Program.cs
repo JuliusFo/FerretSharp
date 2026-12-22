@@ -9,6 +9,7 @@ using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Settings;
 using FerretSharp.UI.Resources;
+using FerretSharp.UI.State;
 using Velopack;
 
 namespace FerretSharp.App;
@@ -44,10 +45,12 @@ internal static class Program
         {
             if (!InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out var running))
             {
-                // A clicked link goes to the running instance (WP-37), which asks before opening it.
+                // A clicked link goes to the running instance (WP-37), which asks before opening it – in its main window, which it
+                // brings forward; without a link that is all it is asked for.
                 var link = CommandLine.LinkOf(args);
-                var handedOver = link is not null && LinkPipe.TrySend(paths, link);
-                if (!RunningInstance.BringForward(running) && !handedOver)
+                RunningInstance.LetComeForward(running);
+                var handedOver = LinkPipe.TrySend(paths, link ?? LinkInbox.ShowWindow);
+                if (!handedOver && !RunningInstance.BringForward(running))
                 {
                     MessageBox.Show(TextFormat.Format(CommonText.AlreadyRunning, paths.Root), "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
                 }

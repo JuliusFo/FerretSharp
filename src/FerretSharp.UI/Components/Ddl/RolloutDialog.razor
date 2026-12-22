@@ -18,7 +18,7 @@
 @inject AppSettingsService Settings
 @inject ConnectionManager Connections
 
-@if (Rollout.Current is { } session)
+@if (Rollout.Current is { } session && IsHere(session))
 {
     Watch(session);
     var runnable = Rollout.Runnable(Shell, Lifecycle);
@@ -197,12 +197,21 @@
     /// <summary>A target connected meanwhile is checked (one after the other; a failed check waits for "Check again").</summary>
     protected override void OnAfterRender(bool firstRender)
     {
-        if (Rollout.Current is { Running: false } session
+        if (Rollout.Current is { Running: false } session && IsHere(session)
             && session.Targets.Any(t => t.Check is null && t.CheckError is null && !t.Checking && Rollout.Ready(t) is not null))
         {
             Fire(() => Rollout.CheckAllAsync(Shell));
         }
     }
+
+    [CascadingParameter]
+    public ShellWindow? Window { get; set; }
+
+    /// <summary>
+    /// In the window of the source's connection only: every window's shell mounts the dialog, and it opened – modal – in all of them
+    /// (review 3.83.0 windows, A33).
+    /// </summary>
+    private bool IsHere(RolloutSession session) => Window is null || (Hub.WindowOf(session.Source.Id) ?? Hub.MainWindow) == Window;
 
     private void Watch(RolloutSession session)
     {

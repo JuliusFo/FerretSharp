@@ -1719,4 +1719,34 @@
   <data name="Status_LockingLongTitle" xml:space="preserve">
     <value>Es wartet auf ein Lesen in der Session des Workspaces, oder die Verbindung hängt (VPN, Firewall). Die Session zu trennen beendet beides.</value>
   </data>
+  <data name="Leave_Running" xml:space="preserve">
+    <value>läuft noch</value>
+  </data>
+  <data name="Leave_NothingLeft" xml:space="preserve">
+    <value>fertig, nichts mehr offen</value>
+  </data>
+  <data name="Dialogs_DropUnsavedText" xml:space="preserve">
+    <value>{0}: Das ist nirgends gespeichert oder lässt sich nicht mehr schreiben und wird verworfen.</value>
+  </data>
+  <data name="Exit_Export" xml:space="preserve">
+    <value>Export „{0}“ läuft</value>
+  </data>
+  <data name="Exit_SchemaRun" xml:space="preserve">
+    <value>DDL läuft auf mehreren Verbindungen oder aus einem Vergleich</value>
+  </data>
+  <data name="Exit_LostLastTime" xml:space="preserve">
+    <value>Windows hat FerretSharp mit offener Arbeit beendet, sie ist verloren:</value>
+  </data>
+  <data name="Lifecycle_NotDeletedOpenAgain" xml:space="preserve">
+    <value>„{0}“ wurde inzwischen wieder geöffnet und nicht gelöscht.</value>
+  </data>
+  <data name="Window_NotOpened" xml:space="preserve">
+    <value>Das neue Fenster ließ sich nicht öffnen; der Grund steht im Log.</value>
+  </data>
+  <data name="Window_RefusedTypingIn" xml:space="preserve">
+    <value>Im Fenster „{0}“ wird gerade ein Wert eingegeben: erst abschließen (Enter) oder verwerfen (Esc).</value>
+  </data>
+  <data name="Window_RefusedQuestion" xml:space="preserve">
+    <value>Zu „{0}“ ist noch eine Frage offen: erst beantworten.</value>
+  </data>
 </root>

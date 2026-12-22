@@ -28,6 +28,7 @@
 @inject FerretSharp.Core.Schema.SchemaStateStore SchemaStates
 @inject RolloutService Rollouts
 @inject SchemaCompareService SchemaCompare
+@inject FerretSharp.Core.Workspaces.UnfinishedExit LastExit
 
 @if (_orphan)
 {
@@ -393,7 +394,19 @@
             _state.Notify(SettingsViewText.Settings_NotRead, [notice], level: NoticeLevel.Error, on: NoticeSource.App); // the settings file could not be read (R4a); a warning stays longer
         }
 
-        await Connections.LoadAsync(CancellationToken.None);
+        if (!Connections.IsLoaded && await LastExit.TakeAsync(CancellationToken.None) is { } gone)
+        {
+            _state.Notify(ShellText.Exit_LostLastTime, [.. gone.Lines], level: NoticeLevel.Warning, on: NoticeSource.App);
+        }
+
+        // Not when the page was only loaded anew: what is just in memory (a file newer than this version, one not writable) would be
+        // replaced, and a file locked for a moment would empty the lists of every window (review 3.83.0 windows, A27).
+        var first = !Connections.IsLoaded;
+        if (first || Connections.LoadError is not null)
+        {
+            await Connections.LoadAsync(CancellationToken.None);
+        }
+
         if (Connections.LoadError is { } loadError)
         {
             // The reason (line and position of a hand edit) was only in the status bar's tooltip (E2E 2026-10-22).
@@ -401,10 +414,14 @@
             _state.Notify(ShellText.Status_ConnectionsNotLoaded, [loadError], level: NoticeLevel.Error, on: NoticeSource.App);
         }
 
-        await Recent.LoadAsync(CancellationToken.None);
-        await WorkClones.LoadAsync(CancellationToken.None);
-        await ScriptUsage.LoadAsync(CancellationToken.None);
-        await Groups.LoadAsync(CancellationToken.None);
+        if (first)
+        {
+            await Recent.LoadAsync(CancellationToken.None);
+            await WorkClones.LoadAsync(CancellationToken.None);
+            await ScriptUsage.LoadAsync(CancellationToken.None);
+            await Groups.LoadAsync(CancellationToken.None);
+        }
+
         if (_disposed)
         {
             // Reloaded early in the start (review 3.75.0, A19): Dispose ran already, the singletons would hold on to this
@@ -414,6 +431,7 @@
 
         // Links (WP-37): the start argument is waiting already; a second start hands one over through the host's pipe.
         Links.Received += OnLinkReceived;
+        Links.ShowRequested += OnShowRequested;
         _state.IncomingLinkClosed += OnLinkReceived;
         TakeLinks();
 
@@ -433,6 +451,9 @@
     }
 
     private void OnLinkReceived() => Run(TakeLinks);
+
+    /// <summary>A second start: this window, not whichever is in front (review 3.83.0 windows, A17).</summary>
+    private void OnShowRequested() => Run(() => Hub.RequestFocus(_window));
 
     /// <summary>
     /// Links from outside are confirmed in the main window (WP-112): a second start brings it to the front. A connection
@@ -604,12 +625,15 @@
 
     /// <summary>If the tab bar itself keeps failing: close the active workspace's tabs, asking first if they hold changes.</summary>
     private Task CloseTabsAfterErrorAsync() =>
-        Lifecycle.GuardAsync(ShellText.Shell_CloseTabs, _state.ActiveWorkspace is { } active ? [active] : [], () =>
-        {
-            _state.CloseAllTabs(remember: false);
-            _errorBoundary?.Recover();
-            return Task.CompletedTask;
-        });
+        _state.ActiveWorkspace is var asked && asked is null ? CloseTabsOf(null) : Lifecycle.GuardAsync(ShellText.Shell_CloseTabs, [asked], () => CloseTabsOf(asked));
+
+    /// <summary>The tabs of the workspace asked about: another may be active by the answer (review 3.83.0 windows, A25).</summary>
+    private Task CloseTabsOf(WorkspaceTabs? workspace)
+    {
+        _state.CloseAllTabs(workspace, remember: false);
+        _errorBoundary?.Recover();
+        return Task.CompletedTask;
+    }
 
     private void OnChanged()
     {
@@ -675,6 +699,7 @@
         Shortcuts.Changed -= OnShortcutsChanged;
         Settings.Changed -= OnSettingsChanged;
         Links.Received -= OnLinkReceived;
+        Links.ShowRequested -= OnShowRequested;
         AgentUi.Received -= OnAgentRequest;
         _state.IncomingLinkClosed -= OnLinkReceived;
         if (_shortcuts is not null)

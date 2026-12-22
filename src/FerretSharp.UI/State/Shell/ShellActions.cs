@@ -123,7 +123,7 @@ public static class ShellActions
                 }),
             [ShortcutAction.OpenInNewWindow] = new(
                 context => context.Connected ? null : WorkspaceText.NoActiveConnection,
-                (shell, _, _) => shell.Lifecycle.MoveToWindow(shell.Window.Shown, null)),
+                (shell, _, cellEditing) => shell.Lifecycle.MoveToWindow(shell.Window.Shown, null, cellEditing)),
             [ShortcutAction.SwitchWorkClone] = new(
                 context => !context.Connected ? WorkspaceText.NoActiveConnection : context.LinkedProject ? null : ShellText.Palette_NoLinkedProject,
                 (shell, _, _) => shell.State.OpenWorkClones()),

@@ -39,16 +39,24 @@ public sealed class ConnectionScope : IAsyncDisposable
     /// The profile it is connected with – after an edit and reconnect the new one (Prod masking must follow it) – or the
     /// one it was opened with while not connected; null for <see cref="ConnectionHub.Idle"/>.
     /// </summary>
-    public ConnectionProfile? Profile => Active.Profile ?? _openedWith;
+    /// <remarks>Cancelled while reconnecting there is no session whose protection counts: the profile as saved (review 3.83.0 windows, A32).</remarks>
+    public ConnectionProfile? Profile => Active.Profile ?? _saved ?? _openedWith;
+
+    /// <summary>The profile as saved since it was opened; null if not saved again.</summary>
+    private ConnectionProfile? _saved;
 
     public Guid Id => _openedWith?.Id ?? Guid.Empty;
 
     /// <summary>The profile was saved again: what applies at once, applies (<see cref="ActiveConnection.UseSaved"/>).</summary>
     internal void UseSaved(ConnectionProfile saved)
     {
-        if (_openedWith is { } opened && opened.Id == saved.Id && opened.AppliesAtOnce(saved))
+        if (_openedWith is { } opened && opened.Id == saved.Id)
         {
-            _openedWith = saved;
+            _saved = saved;
+            if (opened.AppliesAtOnce(saved))
+            {
+                _openedWith = saved;
+            }
         }
 
         Active.UseSaved(saved);
@@ -291,8 +299,14 @@ public sealed class ConnectionHub(IServiceScopeFactory scopes, TimeProvider? tim
     /// stays in its window). Synchronous and meant for the UI thread (R3b): the list of open connections changes only there,
     /// while the UI renders it.
     /// </summary>
+    /// <remarks>Never in a window closed meanwhile – the connection would be open and nowhere to be seen (review 3.83.0 windows, A14): then in the main one.</remarks>
     internal ConnectionScope OpenIn(ShellWindow window, ConnectionProfile profile)
     {
+        if (!IsOpen(window))
+        {
+            window = MainWindow;
+        }
+
         ConnectionScope scope;
         bool added;
         lock (_lock)

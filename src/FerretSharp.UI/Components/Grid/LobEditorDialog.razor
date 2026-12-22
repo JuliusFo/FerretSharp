@@ -11,6 +11,7 @@
 @inject ILogger<LobEditorDialog> Logger
 @inject ShortcutService Shortcuts
 @inject AppSettingsService Settings
+@implements IDisposable
 
 <ModalFrame Label="@Column.Name" Class="lob-dialog" OnCancel="CancelAsync" FocusOnOpen="true">
     <header>
@@ -230,6 +231,27 @@
         LobTextFormat.Xml => "xml",
         _ => "plaintext",
     };
+
+    /// <summary>
+    /// A changed value nobody else knows of counts like one typed in the form: closing the window or tab, disconnecting and
+    /// quitting ask about it, and a write or move waits (review 3.83.0 windows, A7: a long text was gone without a word).
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        Shell.TypedValuesOf += OnTypedValues;
+        Shell.BeforeWrite += OnBeforeWrite;
+    }
+
+    private bool OnTypedValues(WorkspaceTab tab) => tab == Tab && Changed;
+
+    private string? OnBeforeWrite(Guid workspaceId) =>
+        workspaceId == Tab.WorkspaceId && Changed ? TextFormat.Format(GridText.Lob_OpenWithChanges, Column.Name) : null;
+
+    public void Dispose()
+    {
+        Shell.TypedValuesOf -= OnTypedValues;
+        Shell.BeforeWrite -= OnBeforeWrite;
+    }
 
     private ColumnInfo Column => Details.Columns[Request.Column];
 

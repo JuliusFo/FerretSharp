@@ -36,6 +36,9 @@ public sealed class ReconnectRun
     internal IReadOnlyList<string> Unlocked { get; }
 
     internal ITimer? Timer { get; set; }
+
+    /// <summary>Its attempt was started by the shell of a page gone since (<see cref="AutoReconnect.TakeOver"/>).</summary>
+    internal bool TakenOver { get; set; }
 }
 
 /// <summary>
@@ -46,6 +49,10 @@ public sealed class ReconnectRun
 /// <paramref name="post"/> brings the timers' calls there (the shell's <c>Run</c>).
 /// </summary>
 /// <param name="reconnect">One attempt, ending when connecting has ended (<see cref="WorkspaceLifecycle.ReconnectByItselfAsync"/>).</param>
+/// <param name="typing">
+/// Whether a value is being typed in a page showing the connection (<see cref="WorkspaceLifecycle.IsTypingInAsync"/>): the first attempt
+/// builds the tabs anew, so it waits (review 3.83.0 windows, A7). None: never.
+/// </param>
 public sealed class AutoReconnect(
     ShellState shell,
     ConnectionHub hub,
@@ -54,7 +61,8 @@ public sealed class AutoReconnect(
     Func<ConnectionScope, Task> reconnect,
     Action<Func<Task>> post,
     ILogger<AutoReconnect> logger,
-    TimeProvider? time = null) : IDisposable
+    TimeProvider? time = null,
+    Func<ConnectionScope, Task<bool>>? typing = null) : IDisposable
 {
     /// <summary>While a write, commit or export holds a session, how often it looks again.</summary>
     public static readonly TimeSpan HoldRecheck = TimeSpan.FromSeconds(2);
@@ -85,6 +93,11 @@ public sealed class AutoReconnect(
             if (running is { Phase: ReconnectPhase.Holding } && scope.Lost is null)
             {
                 Stop(scope); // "Reconnect" in the banner meanwhile
+            }
+            else if (running is { Phase: ReconnectPhase.Connecting, TakenOver: true } && scope.Active.Status is not ConnectionStatus.Connecting)
+            {
+                running.TakenOver = false;
+                Attempted(scope, running); // the attempt began before the page was loaded anew; who started it is gone
             }
 
             return;
@@ -141,6 +154,19 @@ public sealed class AutoReconnect(
             return;
         }
 
+        // Asked before the checks below, so nothing changes between them and the attempt.
+        var isTyping = run.Attempts == 0 && typing is not null && await typing(scope);
+        if (!IsCurrent(scope, run) || run.Phase == ReconnectPhase.Connecting)
+        {
+            return;
+        }
+
+        if (run.Attempts == 0 && scope.Lost is null)
+        {
+            Stop(scope); // "Reconnect" in the banner meanwhile
+            return;
+        }
+
         if (HasWork(scope))
         {
             // Typed while an export held the session or between attempts (R11 A14): reconnecting would drop it unasked. The
@@ -150,7 +176,7 @@ public sealed class AutoReconnect(
             return;
         }
 
-        if (run.Attempts == 0 && Busy(scope))
+        if (run.Attempts == 0 && (isTyping || Busy(scope)))
         {
             // Rendered only on the way in: every recheck rendered the whole shell, every 2 s for as long as an export ran
             // (review 3.54.0, A17).
@@ -171,11 +197,15 @@ public sealed class AutoReconnect(
         shell.NotifyChanged();
         logger.LogInformation("{Connection}: reconnect attempt {Attempt}", NameOf(scope), run.Attempts);
         await reconnect(scope);
-        if (!IsCurrent(scope, run))
+        if (IsCurrent(scope, run))
         {
-            return;
+            Attempted(scope, run);
         }
+    }
 
+    /// <summary>What comes after an attempt has ended: connected, another one after a pause, or no more.</summary>
+    private void Attempted(ConnectionScope scope, ReconnectRun run)
+    {
         var now = _time.GetUtcNow();
         if (scope.Active is { Status: ConnectionStatus.Failed, Error: { } failed })
         {
@@ -229,7 +259,7 @@ public sealed class AutoReconnect(
 
     private IEnumerable<WorkspaceTabs> WorkspacesOf(ConnectionScope scope) => shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id);
 
-    private bool HasWork(ConnectionScope scope) => WorkspacesOf(scope).Any(w => editing.SummaryOf(w).HasWork || LostWork.DraftsIn(shell, w) > 0);
+    private bool HasWork(ConnectionScope scope) => WorkspacesOf(scope).Any(w => editing.SummaryOf(w).HasWork || LostWork.DraftsIn(shell, w).Count > 0);
 
     /// <summary>Reconnecting closes every session of the connection: a write, commit or export on one that still works would end.</summary>
     private bool Busy(ConnectionScope scope) =>
@@ -240,11 +270,39 @@ public sealed class AutoReconnect(
 
     private static string? NameOf(ConnectionScope scope) => scope.Profile?.Name;
 
+    /// <summary>
+    /// Goes on with the runs of the window's former page, loaded anew after a crash (<see cref="AppWork.ReconnectRuns"/>): they
+    /// ended without a word, and the connection stayed failed (review 3.83.0 windows, A26).
+    /// </summary>
+    internal void TakeOver(IEnumerable<ConnectionScope> scopes)
+    {
+        foreach (var scope in scopes)
+        {
+            if (!shell.Work.ReconnectRuns.Remove(scope, out var run) || _runs.ContainsKey(scope))
+            {
+                continue;
+            }
+
+            _runs[scope] = run;
+            if (run.Phase == ReconnectPhase.Connecting)
+            {
+                run.TakenOver = true;
+                Check(scope);
+            }
+            else
+            {
+                var now = _time.GetUtcNow();
+                Schedule(scope, run, run.NextAt is { } next && next > now ? next - now : TimeSpan.Zero);
+            }
+        }
+    }
+
     public void Dispose()
     {
-        foreach (var run in _runs.Values)
+        foreach (var (scope, run) in _runs)
         {
             run.Timer?.Dispose();
+            shell.Work.ReconnectRuns[scope] = run; // taken over if only the page went (TakeOver)
         }
 
         _runs.Clear();

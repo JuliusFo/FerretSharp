@@ -23,7 +23,7 @@
                 {
                     <span>@(" " + ShellText.LostBanner_AutoKeptForWork)</span>
                 }
-                else if (LostWork.Of(Shell, Lifecycle.Editing, Shell.AllWorkspaces.Where(w => w.ConnectionId == Scope.Id)).Count > 0)
+                else if (LostWork.Of(Shell, Lifecycle.Editing, Shell.AllWorkspaces.Where(w => w.ConnectionId == Scope.Id), _ => true).Count > 0)
                 {
                     <strong>@(" " + ShellText.LostBanner_ReconnectDrops)</strong>
                 }
@@ -32,7 +32,7 @@
         </span>
         <button class="btn primary" @onclick="() => Lifecycle.ReconnectAsync(profile)">@ConnectionViewText.Connection_Reconnect</button>
         <button class="btn ghost" @onclick="() => Shell.ShowError(lost, Active.Profile?.MasksValues == true)">@CommonText.Details</button>
-        <button class="btn ghost" @onclick="Lifecycle.DisconnectAsync">@ConnectionViewText.Connection_Disconnect</button>
+        <button class="btn ghost" @onclick="() => Lifecycle.DisconnectAsync(Scope)">@ConnectionViewText.Connection_Disconnect</button>
     </div>
 }
 

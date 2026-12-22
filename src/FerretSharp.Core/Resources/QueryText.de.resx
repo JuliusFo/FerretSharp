@@ -402,4 +402,7 @@
   <data name="Marker_Fix" xml:space="preserve">
     <value>Durch {0} ersetzen</value>
   </data>
+  <data name="LinkNameInvisible" xml:space="preserve">
+    <value>Der Link nennt eine Tabelle oder Verbindung mit unsichtbaren Zeichen und wird nicht geöffnet.</value>
+  </data>
 </root>

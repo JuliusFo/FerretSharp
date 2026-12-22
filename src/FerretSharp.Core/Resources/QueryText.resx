@@ -517,4 +517,7 @@
     <value>Replace with {0}</value>
     <comment>Quick fix in the light bulb menu of the SQL editor; {0}: the name</comment>
   </data>
+  <data name="LinkNameInvisible" xml:space="preserve">
+    <value>The link names a table or connection with invisible characters and is not opened.</value>
+  </data>
 </root>

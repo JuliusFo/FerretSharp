@@ -128,4 +128,17 @@ public sealed class LockedWorkspaceTests : IAsyncDisposable
     }
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    /// <summary>Review 3.83.0 windows, C13.</summary>
+    [Fact]
+    public async Task Unlocking_ends_the_question()
+    {
+        var prod = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        var id = prod.Workspaces.Active!.Id;
+        _app.Lifecycle.RequestUnlock(id);
+
+        await _app.Lifecycle.UnlockAsync(id);
+
+        Assert.Null(_app.Shell.PendingUnlock);
+    }
 }

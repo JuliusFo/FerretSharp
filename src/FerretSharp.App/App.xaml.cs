@@ -67,9 +67,6 @@ public partial class App : Application
             .WriteTo.Sink(new RedactingLogSink(file))
             .CreateLogger();
         RegisterGlobalExceptionHandlers(); // before anything that can fail (R4a: a failing host build left no trace)
-        // With the main window's close (ShellHostWindow), the log tells why the app ended.
-        SessionEnding += (_, args) => Log.Information("Windows session ending ({Reason})", args.ReasonSessionEnding);
-
         // Model host, LINQ console and builds end with FerretSharp, also after a crash (review 3.40.0, A18).
         ChildProcesses.Adopt = ChildJob.Create();
         if (ChildProcesses.Adopt is null)
@@ -229,6 +226,8 @@ public partial class App : Application
         builder.Services.AddSingleton<WindowHost>(); // the native windows, one per window of the hub (WP-112)
         builder.Services.AddSingleton(new FerretSharp.Core.Workspaces.WindowLayout(paths.WindowsFile));
         builder.Services.AddSingleton<WebViewCrashGuard>();
+        builder.Services.AddSingleton(new FerretSharp.Core.Workspaces.UnfinishedExit(paths.UnfinishedExitFile));
+        builder.Services.AddSingleton<SessionEnd>();
         builder.Services.AddSingleton(sp => new UiStallMonitor(
             Dispatcher, sp.GetRequiredService<ILogger<UiStallMonitor>>(), paths.LogsDirectory, sp.GetRequiredService<AppSettingsService>()));
         builder.Services.AddSingleton(sp => new UiHangWatch(Dispatcher, sp.GetRequiredService<ILogger<UiHangWatch>>()));
@@ -256,6 +255,7 @@ public partial class App : Application
         await _host.Services.GetRequiredService<FerretSharp.Core.Workspaces.WindowLayout>().LoadAsync(CancellationToken.None);
         var window = _host.Services.GetRequiredService<WindowHost>().OpenMain();
         MainWindow = window;
+        _host.Services.GetRequiredService<SessionEnd>().Attach(this, window);
         window.Show();
         if (CommandLine.LinkOf(args) is { } link)
         {
@@ -303,6 +303,7 @@ public partial class App : Application
             SystemEvents.PowerModeChanged -= _powerModeChanged; // a static event: it would keep the app's objects alive
         }
 
+        _host?.Services.GetService<FerretSharp.Core.Workspaces.UnfinishedExit>()?.Forget(); // ended in order: nothing to say at the next start
         CloseConnection();
 
         // Synchronously, off the dispatcher and with a limit (review 3.31.0, A44): in the former async void OnExit the process

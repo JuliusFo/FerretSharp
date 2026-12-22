@@ -1869,4 +1869,7 @@
   <data name="CellFilter_NotNow" xml:space="preserve">
     <value>Der Tab filtert gerade mit einer SQL-Bedingung – der Filter wurde nicht hinzugefügt.</value>
   </data>
+  <data name="Lob_OpenWithChanges" xml:space="preserve">
+    <value>Der Wert von {0} ist im Editor offen und geändert: erst übernehmen oder verwerfen.</value>
+  </data>
 </root>

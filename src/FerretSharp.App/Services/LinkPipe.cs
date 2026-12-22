@@ -13,7 +13,7 @@ namespace FerretSharp.App.Services;
 /// <summary>
 /// Hands a link from a second start to the running instance of the same data folder (WP-37, ADR 0026): one named pipe per
 /// data folder, for the current Windows user only (<see cref="PipeOptions.CurrentUserOnly"/>); one message per connection,
-/// the link as UTF-8, at most <see cref="TableLink.MaxLength"/> characters.
+/// the link as UTF-8, at most <see cref="TableLink.MaxLength"/> characters. Without a link <see cref="LinkInbox.ShowWindow"/>.
 /// </summary>
 internal static class LinkPipe
 {
@@ -66,7 +66,7 @@ internal sealed class LinkPipeServer(AppPaths paths, LinkInbox inbox, ILogger<Li
                 await pipe.WaitForConnectionAsync(stoppingToken);
                 var text = await ReadAsync(pipe, stoppingToken);
                 // Never the link itself: it may hold values from Prod (like bind values, never in the log).
-                logger.LogInformation("Link received from a second start ({Length} characters)", text.Length);
+                logger.LogInformation("Received from a second start ({Length} characters)", text.Length);
                 inbox.Post(text);
                 failures = 0;
             }

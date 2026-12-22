@@ -199,7 +199,7 @@ public sealed class DataDiffTests : IAsyncDisposable
         await arrived.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
         if (allTabs)
         {
-            _app.Shell.CloseAllTabs(remember: false);
+            _app.Shell.CloseAllTabs(_app.Shell.ActiveWorkspace, remember: false);
         }
         else
         {

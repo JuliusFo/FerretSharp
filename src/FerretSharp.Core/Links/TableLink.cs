@@ -204,6 +204,11 @@ public sealed record TableLink(
             return Failed(QueryText.LinkTableMissing);
         }
 
+        if (!VisibleText.IsClean(owner) || !VisibleText.IsClean(table) || !VisibleText.IsClean(Single("c")))
+        {
+            return Failed(QueryText.LinkNameInvisible); // the confirmation would show another name than the one opened (A31)
+        }
+
         if ((OracleIdentifier.Problem(owner) ?? OracleIdentifier.Problem(table)) is { } nameProblem)
         {
             return Failed(nameProblem);

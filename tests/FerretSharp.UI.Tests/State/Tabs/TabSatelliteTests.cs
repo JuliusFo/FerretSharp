@@ -17,6 +17,8 @@ public sealed class TabSatelliteTests : IAsyncDisposable
 {
     private readonly TestApp _app = new();
 
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     private static readonly TableSummary Auftraege = new("APP_USER", "AUFTRAEGE", TableKind.Table);
 
     private TabSatellites Satellites => _app.Shell.Work.Satellites;
@@ -282,7 +284,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         var (scope, a, b, c) = await ThreeTabsAsync();
         var satellite = _app.Shell.ShowInOwnWindow(b)!;
 
-        _app.Shell.CloseAllTabs(remember: false);
+        _app.Shell.CloseAllTabs(_app.Shell.ActiveWorkspace, remember: false);
 
         Assert.Equal([b], _app.WorkspaceOf(scope).Tabs.ToList<WorkspaceTab>());
         Assert.True(satellite.IsOpen);
@@ -657,4 +659,103 @@ public sealed class TabSatelliteTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    /// <summary>Review 3.83.0 windows, C6.</summary>
+    [Fact]
+    public async Task A_tab_with_an_invalid_form_value_neither_leaves_nor_comes_back()
+    {
+        await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Lifecycle.ShowInOwnWindow(_app.Shell.OpenSql()!)!;
+        _app.Shell.BeforeWrite += _ => "Kein gültiges Datum.";
+
+        Assert.Null(_app.Lifecycle.ShowInOwnWindow(tab));
+        Assert.Equal("Kein gültiges Datum.", _app.Shell.Notice?.Text);
+        Assert.False(await _app.Lifecycle.ReturnFromSatelliteAsync(satellite));
+        Assert.True(satellite.IsOpen);
+    }
+
+    /// <summary>Review 3.83.0 windows, C10.</summary>
+    [Fact]
+    public async Task A_tab_window_whose_tab_does_not_come_back_closes()
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var draft = _app.Shell.ShowInOwnWindow(_app.Shell.OpenNewTable("APP_USER")!)!;
+        var table = _app.Shell.ShowInOwnWindow(_app.Shell.OpenTable(TestApp.Kunden)!)!;
+
+        await _app.Lifecycle.DisconnectAsync(scope);
+        await _app.Lifecycle.DropAndContinueAsync(); // the draft is asked about
+        Assert.False(draft.IsOpen); // never saved: nothing to wait for
+        Assert.True(table.IsWaiting);
+
+        _app.Tables = [new TableSummary("APP_USER", "AUFTRAEGE", TableKind.Table)]; // KUNDEN was dropped meanwhile
+        await _app.OpenAsync(profile);
+        Assert.False(table.IsOpen);
+    }
+
+    /// <summary>Review 3.83.0 windows, C10.</summary>
+    [Fact]
+    public async Task A_tab_window_whose_workspace_does_not_come_back_closes()
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var satellite = _app.Shell.ShowInOwnWindow(_app.Shell.OpenSql()!)!;
+        await _app.Lifecycle.DisconnectAsync(scope);
+        _app.WorkspaceStore.Saved.Clear(); // its file was deleted or could not be read
+
+        await _app.OpenAsync(profile);
+
+        Assert.False(satellite.IsOpen);
+    }
+
+    /// <summary>Review 3.83.0 windows, C10.</summary>
+    [Fact]
+    public async Task Deleting_a_disconnected_connection_closes_the_tab_windows_waiting_for_it()
+    {
+        var profile = TestApp.Profile("Test");
+        await _app.Connections.SaveAsync(profile, "pw", Ct);
+        var scope = await _app.OpenAsync(profile);
+        var satellite = _app.Shell.ShowInOwnWindow(_app.Shell.OpenSql()!)!;
+        await _app.Lifecycle.DisconnectAsync(scope);
+        Assert.True(satellite.IsWaiting);
+
+        await _app.Lifecycle.DeleteAsync(profile);
+
+        Assert.False(satellite.IsOpen);
+        Assert.Empty(_app.WorkspaceStore.Saved);
+    }
+
+    /// <summary>Review 3.83.0 windows, C10.</summary>
+    [Fact]
+    public async Task A_waiting_tab_window_does_not_take_another_tab_at_its_place()
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var id = scope.Workspaces.Active!.Id;
+        var satellite = _app.Shell.ShowInOwnWindow(_app.Shell.OpenTable(TestApp.Kunden)!)!;
+        await _app.Lifecycle.DisconnectAsync(scope);
+        var saved = _app.WorkspaceStore.Saved[id];
+        _app.WorkspaceStore.Saved[id] = saved with { Tabs = [new SqlTab(id, "SQL 1").ToState([])] }; // the file changed meanwhile
+
+        await _app.OpenAsync(profile);
+
+        Assert.False(satellite.IsOpen);
+        Assert.Single(_app.WorkspaceOf(_app.Hub.Find(profile.Id)!).Bar);
+    }
+
+    /// <summary>Review 3.83.0 windows, C10.</summary>
+    [Fact]
+    public async Task The_only_tab_shown_again_in_its_own_window_is_not_the_active_one_of_the_bar()
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var satellite = _app.Shell.ShowInOwnWindow(_app.Shell.OpenSql()!)!;
+        await _app.Lifecycle.DisconnectAsync(scope);
+
+        await _app.OpenAsync(profile);
+
+        Assert.True(satellite.IsOpen);
+        Assert.Null(_app.Shell.ActiveTab);
+    }
 }

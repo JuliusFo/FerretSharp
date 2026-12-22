@@ -485,4 +485,27 @@ public sealed class WorkspaceStoreTests : IDisposable
     }
 
     public void Dispose() => _folder.Dispose();
+
+    /// <summary>
+    /// Review 3.83.0 windows, A18: a file copied by hand for another connection, its id forgotten – the tabs there read from their
+    /// own database and wrote into the one of the original. It is reported and left as it is.
+    /// </summary>
+    [Fact]
+    public async Task A_copy_with_the_id_of_the_original_is_reported_and_not_loaded()
+    {
+        var original = Sample();
+        await _store.SaveAsync(original, Ct);
+        var other = Guid.NewGuid();
+        var file = Path.Combine(_directory, original.Id.ToString("D") + ".json");
+        var copy = Path.Combine(_directory, "Kopie.json");
+        await File.WriteAllTextAsync(copy, (await File.ReadAllTextAsync(file, Ct)).Replace(_connectionId.ToString("D"), other.ToString("D"), StringComparison.Ordinal), Ct);
+
+        var loaded = await _store.LoadAsync(other, Ct);
+
+        Assert.Empty(loaded.Workspaces);
+        Assert.Contains("Kopie.json", Assert.Single(loaded.Errors), StringComparison.Ordinal);
+        await _store.DeleteForConnectionAsync(other, Ct);
+        Assert.True(File.Exists(copy));
+        Assert.Equal(original.Id, Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces).Id);
+    }
 }

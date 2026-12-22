@@ -1,0 +1,56 @@
+namespace FerretSharp.UI.State;
+
+/// <summary>
+/// The app closes with open work while no page can ask – the main window's has crashed or is loading anew (review 3.70.0, A2;
+/// review 3.83.0 windows, A9): the host asks natively. Out of the host so it can be tested (B2).
+/// </summary>
+public static class NativeExit
+{
+    /// <summary>How long the commit may take before the user can give up the sessions (decision of the user 2026-12-22).</summary>
+    public static readonly TimeSpan AnswerLimit = TimeSpan.FromSeconds(15);
+
+    /// <summary>True if the window may close now.</summary>
+    /// <param name="ask">Names the open work: true commit all and close, false close without a commit, null keep it open.</param>
+    /// <param name="closeAnyway">Not everything could be committed: close all the same?</param>
+    /// <param name="giveUp">The database does not answer: give up the sessions and close? No: it goes on waiting.</param>
+    public static async Task<bool> FinishAsync(
+        ExitGuard guard, Func<IReadOnlyList<string>, bool?> ask, Func<bool> closeAnyway, Func<bool> giveUp, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        ArgumentNullException.ThrowIfNull(ask);
+        ArgumentNullException.ThrowIfNull(closeAnyway);
+        ArgumentNullException.ThrowIfNull(giveUp);
+        if (ask(guard.OpenWork?.Invoke() ?? []) is not { } commit)
+        {
+            return false;
+        }
+
+        if (!commit)
+        {
+            return true; // not over the wire, which may be silent: closing the sessions rolls back (review 3.83.0 windows, A11)
+        }
+
+        if (guard.CommitAll is not { } commitAll)
+        {
+            return closeAnyway();
+        }
+
+        // Before, a commit that never returned kept the app from closing for good: every ✕ only waited for it (A11).
+        var committing = commitAll();
+        while (true)
+        {
+            try
+            {
+                return await committing.WaitAsync(AnswerLimit, time) || closeAnyway();
+            }
+            catch (TimeoutException) when (!committing.IsCompleted)
+            {
+                if (giveUp())
+                {
+                    _ = committing.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                    return true;
+                }
+            }
+        }
+    }
+}

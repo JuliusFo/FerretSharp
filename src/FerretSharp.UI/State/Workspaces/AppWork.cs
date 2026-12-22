@@ -43,6 +43,9 @@ public sealed class AppWork(TimeProvider? time = null)
     /// <summary>Per workspace gone with its connection: the watches that ended with it, until its tabs are restored.</summary>
     internal Dictionary<Guid, IReadOnlyList<EndedWatch>> EndedWatches { get; } = [];
 
+    /// <summary>Reconnecting by itself that the page running it left behind (<see cref="AutoReconnect.TakeOver"/>), until its window's new page takes it.</summary>
+    internal Dictionary<ConnectionScope, ReconnectRun> ReconnectRuns { get; } = [];
+
     /// <summary>The last notices of every window (WP-110, decision of the user in WP-112: one list for the whole app).</summary>
     public NoticeHistory Notices { get; } = new();
 

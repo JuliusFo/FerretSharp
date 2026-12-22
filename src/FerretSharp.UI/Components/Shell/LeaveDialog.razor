@@ -1,17 +1,23 @@
 @* Uncommitted changes before closing a workspace, disconnecting, switching the connection or exiting (v2). While a write or
    commit of the listed workspaces runs, committing and discarding wait; "Cancel" and Escape always work, and the session
    can be given up – over a silent VPN the write may never return (review 3.40.0, A2). *@
+@using FerretSharp.Core.Connections
 
 <ModalFrame Label="@ShellText.Leave_Title" Class="confirm" Alert="true" OnCancel="OnCancel">
     <header><span>@ShellText.Leave_Title</span></header>
     <div class="dialog-body">
         <p>@TextFormat.Format(ShellText.Leave_Text, Request.What)</p>
         <ul class="leave-list">
-            @foreach (var (name, summary) in Items)
+            @foreach (var item in Items)
             {
                 <li>
-                    <strong>@name</strong> –
-                    @Counts(summary)
+                    <strong>@item.Name</strong>@if (item.Production is { } production) { <span class="@ConnectionKindInfo.CssClass(production)"> <span class="kind-badge">@ConnectionKindInfo.Short(production)</span></span> } –
+                    @LeaveText.Of(item.Summary, item.Running)
+                    @if (item.Production is not null)
+                    {
+                        @* What exactly a commit makes visible to everyone, as its own confirmation lists it (WP-30). *@
+                        <OpenChangesList Workspace="item.Workspace" Summary="item.Summary" Heading="@ShellText.Dialogs_CommitActions" />
+                    }
                 </li>
             }
         </ul>
@@ -27,29 +33,41 @@
             <button class="btn danger" title="@SqlEditorText.Run_DisconnectSessionTitle" @onclick="OnResetSession">@SqlEditorText.Run_DisconnectSessionAsk</button>
         }
         <span class="spacer"></span>
-        <button class="btn danger-solid" @onclick="OnDiscard" disabled="@Busy">@CommonText.Discard</button>
-        <button class="btn primary" @onclick="OnCommit" disabled="@Busy">@ShellText.CommitButton</button>
+        @if (NothingLeft)
+        {
+            @* The statement or DDL it waited for has ended and left nothing to decide. *@
+            <button class="btn primary" @onclick="OnCommit">@CommonText.Continue</button>
+        }
+        else if (Items.Any(i => i.Production is not null))
+        {
+            <button class="btn danger" @onclick="OnDiscard" disabled="@Busy">@CommonText.Discard</button>
+            <button class="btn danger-solid" @onclick="OnCommit" disabled="@Busy">@ShellText.Dialogs_CommitProdTitle</button>
+        }
+        else
+        {
+            <button class="btn danger-solid" @onclick="OnDiscard" disabled="@Busy">@CommonText.Discard</button>
+            <button class="btn primary" @onclick="OnCommit" disabled="@Busy">@ShellText.CommitButton</button>
+        }
     </footer>
 </ModalFrame>
 
 @code {
     private ElementReference _cancel;
 
-    /// <summary>What a workspace holds: pending and written changes, or only an open transaction.</summary>
-    internal static string Counts(EditSummary summary) => summary switch
-    {
-        { Pending: > 0, Flushed: > 0 } => TextFormat.Format(ShellText.Leave_PendingAndWritten, summary.Pending, summary.Flushed),
-        { Pending: > 0 } => TextFormat.Format(ShellText.Changes_Pending, summary.Pending),
-        { Flushed: > 0 } => TextFormat.Format(ShellText.Changes_Written, summary.Flushed),
-        _ => ShellText.Leave_OpenTransaction,
-    };
-
     [Parameter, EditorRequired]
     public LeaveRequest Request { get; set; } = null!;
 
-    /// <summary>Workspace name and counts.</summary>
+    /// <summary>A listed workspace.</summary>
+    /// <param name="Name">With its connection in front.</param>
+    /// <param name="Summary">Its changes; on production the writes as the question listed them – no other is committed.</param>
+    /// <param name="Running">A write, commit, statement or DDL runs on its session.</param>
+    /// <param name="Production">Its connection, if that is production; else null.</param>
+    public sealed record Item(string Name, WorkspaceTabs Workspace, EditSummary Summary, bool Running, ConnectionProfile? Production);
+
     [Parameter, EditorRequired]
-    public IReadOnlyList<(string Name, EditSummary Summary)> Items { get; set; } = [];
+    public IReadOnlyList<Item> Items { get; set; } = [];
+
+    private bool NothingLeft => !Busy && Items.All(i => !i.Summary.HasWork);
 
     /// <summary>A write, commit or rollback of a listed workspace is running.</summary>
     [Parameter]

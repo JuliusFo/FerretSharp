@@ -52,9 +52,10 @@ public class ConnectionImportPlanTests
         Assert.True(live.ReadOnly); // DBeaver marks it read-only
 
         var ferret = Plan(ReadContent(Utf8(FerretSharpConnections.Export(
-            [new ConnectionProfile(Guid.NewGuid(), "P", ConnectionKind.Prod, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false)],
+            [new ConnectionProfile(Guid.NewGuid(), "P\u202E", ConnectionKind.Prod, new HostPortAddress("h", 1521, "S", null), "u", null, ReadOnly: false)],
             includeLocalPaths: false))));
         Assert.True(Assert.Single(ferret.Rows).ReadOnly);
+        Assert.Equal("P", Assert.Single(ferret.File.Candidates).Profile!.Name); // review 3.83.0 windows, A31
     }
 
     [Fact]

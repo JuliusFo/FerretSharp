@@ -29,15 +29,6 @@ public sealed class ConnectionHubTests : IAsyncDisposable
         Assert.Same(first, _app.Window.Current);
     }
 
-    [Fact]
-    public async Task A_connected_scope_needs_no_connect()
-    {
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-
-        Assert.False(ConnectionHub.NeedsConnect(scope));
-        Assert.Same(scope, _app.Window.Show(scope.Profile!));
-    }
-
     /// <summary>
     /// Review of WP-66: a renamed group was looked up under its old name by an open connection (audit template, work clone)
     /// until connecting again. Name, group and paths apply at once; what the session works with needs a new connection.

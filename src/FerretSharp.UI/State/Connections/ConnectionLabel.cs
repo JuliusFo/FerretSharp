@@ -25,14 +25,10 @@ public static class ConnectionLabel
         GroupOf(profile, settings) is { } group ? group + Separator + profile.Name : profile.Name;
 
     /// <summary>
-    /// Workspaces named in one list (the leave dialog): with their connection in front (<c>Kunde A › DEV › Workspace 1</c>)
-    /// once the list spans several connections – each has its own "Workspace 1" ("Disconnect all" of a group, quitting;
-    /// E2E of WP-66). A list of one connection keeps the bare names.
+    /// A workspace with its connection in front (<c>Kunde A › DEV › Workspace 1</c>): in every question about it – each connection
+    /// has its own "Workspace 1", and the one asked about need not be the one shown (E2E of WP-66; review 3.83.0 windows, A16:
+    /// quitting asked about "Workspace 1" and committed on production).
     /// </summary>
-    public static IReadOnlyList<string> WorkspaceNames(IReadOnlyList<(ConnectionProfile? Connection, string Workspace)> workspaces, AppSettings settings)
-    {
-        ArgumentNullException.ThrowIfNull(workspaces);
-        var several = workspaces.Select(w => w.Connection?.Id).Distinct().Count() > 1;
-        return workspaces.Select(w => several && w.Connection is { } connection ? Of(connection, settings) + Separator + w.Workspace : w.Workspace).ToList();
-    }
+    public static string WorkspaceName(ConnectionProfile? connection, string workspace, AppSettings settings) =>
+        connection is null ? workspace : Of(connection, settings) + Separator + workspace;
 }

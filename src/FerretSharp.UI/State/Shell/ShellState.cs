@@ -100,9 +100,18 @@ public sealed partial class ShellState
     /// </summary>
     public event Func<Guid, string?>? BeforeWrite;
 
-    /// <summary>Runs every <see cref="BeforeWrite"/> handler for the workspace; the first reason against writing, or null.</summary>
+    /// <summary>
+    /// The state of the window the workspace's connection is in now: its views hang on that one, whichever window asks – to quit,
+    /// disconnect or commit from another window took no form along and reloaded no tab (review 3.83.0 windows, A8).
+    /// </summary>
+    private ShellState StateOf(Guid workspaceId) => FindWorkspace(workspaceId) is { } workspace ? OtherWindowOf(workspace.ConnectionId) ?? this : this;
+
+    /// <summary>
+    /// Runs every <see cref="BeforeWrite"/> handler for the workspace – in the window its connection is in –; the first reason
+    /// against writing, or null.
+    /// </summary>
     public string? PrepareWrite(Guid workspaceId) =>
-        (BeforeWrite?.GetInvocationList() ?? [])
+        (StateOf(workspaceId).BeforeWrite?.GetInvocationList() ?? [])
             .Cast<Func<Guid, string?>>()
             .Select(handler => handler(workspaceId))
             .ToList()
@@ -114,9 +123,9 @@ public sealed partial class ShellState
     /// </summary>
     public event Func<WorkspaceTab, bool>? TypedValuesOf;
 
-    /// <summary>Whether any <see cref="TypedValuesOf"/> handler has typed values for the tab.</summary>
+    /// <summary>Whether any <see cref="TypedValuesOf"/> handler has typed values for the tab, in the window its connection is in.</summary>
     public bool HasTypedValues(WorkspaceTab tab) =>
-        (TypedValuesOf?.GetInvocationList() ?? []).Cast<Func<WorkspaceTab, bool>>().Any(handler => handler(tab));
+        (StateOf(tab.WorkspaceId).TypedValuesOf?.GetInvocationList() ?? []).Cast<Func<WorkspaceTab, bool>>().Any(handler => handler(tab));
 
     public ShellPage Page
     {
@@ -745,6 +754,7 @@ public sealed partial class ShellState
         if (latest is not null)
         {
             ShowIncomingLink(IncomingLink.Read(latest, profiles));
+            Focus?.Invoke(); // another window may be in front of this one (review 3.83.0 windows, A17)
         }
     }
 
@@ -829,6 +839,18 @@ public sealed record LeaveRequest(string What, IReadOnlyList<Guid> WorkspaceIds,
     /// 3.44.0, A19 – a statement finishing meanwhile was committed unseen, as R4a ruled out for the commit confirmation).
     /// </summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<WriteAction>> Shown { get; init; } = new Dictionary<Guid, IReadOnlyList<WriteAction>>();
+
+    /// <summary>The tabs of <see cref="WorkspaceIds"/> as asked about.</summary>
+    public IReadOnlyList<WorkspaceTabs> Workspaces { get; init; } = [];
+
+    /// <summary>
+    /// The workspaces it is about now: one closed since, or of a connection disconnected and opened anew, is no longer among
+    /// them – its work is another's, which the answer must not touch (review 3.83.0 windows, A20).
+    /// </summary>
+    public Func<IReadOnlyList<WorkspaceTabs>> StillMeant { get; init; } = () => [];
+
+    /// <summary>The workspaces whose forms hold a value the user agreed to drop: it does not stop the commit.</summary>
+    public IReadOnlyCollection<Guid> FormsDropped { get; init; } = [];
 }
 
 /// <param name="Warnings">Shown below the text, e.g. LOB values that were not exported.</param>

@@ -15,9 +15,21 @@ public sealed class LinkInbox
     /// <summary>A link was posted; may fire on a background thread.</summary>
     public event Action? Received;
 
+    /// <summary>What a second start without a link hands over: the main window comes to the front (WP-112, decision of the user).</summary>
+    public const string ShowWindow = "show-window";
+
+    /// <summary>A second start asked for the window (<see cref="ShowWindow"/>); may fire on a background thread.</summary>
+    public event Action? ShowRequested;
+
     /// <summary>Takes a text that is meant as a link (<see cref="TableLink.IsLink"/>); anything else is dropped.</summary>
     public void Post(string? text)
     {
+        if (text == ShowWindow)
+        {
+            ShowRequested?.Invoke();
+            return;
+        }
+
         if (!TableLink.IsLink(text))
         {
             return;

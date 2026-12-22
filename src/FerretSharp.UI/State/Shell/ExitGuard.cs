@@ -1,9 +1,22 @@
 namespace FerretSharp.UI.State;
 
+/// <summary>What the host does as its main window is about to close (<see cref="ExitGuard.Decide"/>).</summary>
+public enum CloseAnswer
+{
+    /// <summary>Close now.</summary>
+    Close,
+
+    /// <summary>Stay open; the shell asks and closes the window once nothing speaks against it.</summary>
+    Ask,
+
+    /// <summary>Stay open; no page can ask, so the host does (<see cref="NativeExit"/>).</summary>
+    AskNatively,
+}
+
 /// <summary>
-/// Lets the shell veto closing the window while there are uncommitted changes (v2). The host asks
-/// <see cref="CanExit"/> when the window is about to close; if the answer is no, it cancels the close and calls
-/// <see cref="RequestExit"/>, the shell asks the user and raises <see cref="ExitApproved"/> once it may close.
+/// Lets the shell veto closing the window while there are uncommitted changes (v2). The host asks <see cref="Decide"/> when
+/// the window is about to close; with <see cref="CloseAnswer.Ask"/> it cancels the close and calls <see cref="RequestExit"/>, the
+/// shell asks the user and raises <see cref="ExitApproved"/> once it may close.
 /// The app can close itself the same way (<see cref="RequestClose"/>, the restart into an update, WP-32).
 /// </summary>
 public sealed class ExitGuard
@@ -11,26 +24,47 @@ public sealed class ExitGuard
     private readonly Lock _lock = new();
     private Action? _onExit;
 
-    /// <summary>Set by the shell: true if nothing is left to decide.</summary>
+    /// <summary>
+    /// The shell that can ask now; null while its page loads anew. What it set below stays until the next one replaces it: the
+    /// open work is the app's, not the page's – without an answer the window closed unasked meanwhile (review 3.83.0 windows, A9).
+    /// </summary>
+    public object? Shell { get; set; }
+
+    /// <summary>Set by the shell: true if nothing is left to decide. Null before the first shell: nothing can be open.</summary>
     public Func<bool>? CanExit { get; set; }
 
-    /// <summary>Set by the shell: shows the dialog for the uncommitted changes.</summary>
+    /// <summary>Set by the shell: asks about what is open and approves the exit (<see cref="ApproveExit"/>), at once if nothing is.</summary>
     public Action? RequestExit { get; set; }
 
     /// <summary>
-    /// Set by the shell: commits (true) or rolls back every workspace with uncommitted work without asking; true if all
-    /// succeeded. For the host's own question when the page has crashed and cannot ask (review 3.70.0, A2).
+    /// Set by the shell: commits every workspace with uncommitted work without asking; true if nothing is left. For the
+    /// host's own question when the page cannot ask (review 3.70.0, A2).
     /// </summary>
-    public Func<bool, Task<bool>>? FinishAll { get; set; }
+    public Func<Task<bool>>? CommitAll { get; set; }
 
-    /// <summary>
-    /// Set by the shell: the grid changes not written yet in any workspace. They live in the page: a reload after a crash
-    /// would drop them without a word (code review of R9, finding 1).
-    /// </summary>
-    public Func<Task<int>>? PendingChanges { get; set; }
+    /// <summary>Set by the shell: what is open, one line each – for the host's own question and for a session Windows ends.</summary>
+    public Func<IReadOnlyList<string>>? OpenWork { get; set; }
 
-    /// <summary>Set by the shell: writes the pending changes of every workspace (no commit); true if all were written.</summary>
-    public Func<Task<bool>>? FlushAll { get; set; }
+    /// <summary>Windows ends the session and nothing is open: the windows close without a question (WPF ignores their "no" then).</summary>
+    public bool SessionEnds { get; set; }
+
+    /// <param name="pageDead">The main window's page has crashed.</param>
+    /// <param name="approved">The question was answered: it may close.</param>
+    public CloseAnswer Decide(bool pageDead, bool approved)
+    {
+        if (approved || SessionEnds || CanExit is not { } canExit)
+        {
+            return CloseAnswer.Close;
+        }
+
+        if (pageDead || Shell is null)
+        {
+            return canExit() ? CloseAnswer.Close : CloseAnswer.AskNatively;
+        }
+
+        // Also with nothing open: only the page knows whether a value is being typed in a cell (review 3.83.0 windows, A7).
+        return CloseAnswer.Ask;
+    }
 
     /// <summary>Raised by the shell after commit or rollback; the host then closes the window for real.</summary>
     public event Action? ExitApproved;

@@ -77,7 +77,7 @@ public sealed class ReopenClosedTabTests : IAsyncDisposable
             _app.Shell.CloseTab(jump); // closed first, comes back last
         }
 
-        _app.Shell.CloseAllTabs();
+        _app.Shell.CloseAllTabs(_app.Shell.ActiveWorkspace);
         var first = Assert.IsType<TableTab>(_app.Shell.ReopenClosedTab());
         var second = Assert.IsType<TableTab>(_app.Shell.ReopenClosedTab());
         var (origin, reopened) = originFirst ? (first, second) : (second, first);

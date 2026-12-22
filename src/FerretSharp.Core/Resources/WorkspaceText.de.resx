@@ -36,4 +36,7 @@
   <data name="InvalidFile" xml:space="preserve">
     <value>{0} ist kein gültiges Workspace-JSON: {1}</value>
   </data>
+  <data name="FileNameNotId" xml:space="preserve">
+    <value>{0}: Die Datei enthält den Workspace {1}, nicht den, nach dem sie heißt. Eine Kopie braucht eine eigene Id, und die Datei heißt danach.</value>
+  </data>
 </root>

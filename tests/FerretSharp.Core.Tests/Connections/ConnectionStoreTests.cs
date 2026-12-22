@@ -182,4 +182,31 @@ public sealed class ConnectionStoreTests : IDisposable
     {
         _folder.Dispose();
     }
+
+    /// <summary>Review 3.83.0 windows, A19: a block copied by hand – connecting one opened the other. Refused, and so never overwritten.</summary>
+    [Fact]
+    public async Task One_id_twice_is_refused_with_both_names()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var profile = TestProfiles.HostPort();
+        var store = new ConnectionStore(FilePath);
+        await store.SaveAsync(new ConnectionsFile([profile with { Name = "DEV" }, profile with { Name = "PROD" }]), ct);
+
+        var error = await Assert.ThrowsAsync<ConnectionStoreException>(() => store.LoadAsync(ct));
+
+        Assert.Contains("„DEV“ und „PROD“", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Review 3.83.0 windows, A31.</summary>
+    [Fact]
+    public async Task Names_from_a_file_lose_invisible_characters()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new ConnectionStore(FilePath);
+        await store.SaveAsync(new ConnectionsFile([TestProfiles.HostPort() with { Name = "DEV\u202EDORP", Group = "\u200B" }]), ct);
+
+        var profile = Assert.Single((await store.LoadAsync(ct)).Profiles);
+
+        Assert.Equal(("DEVDORP", null), (profile.Name, profile.Group));
+    }
 }

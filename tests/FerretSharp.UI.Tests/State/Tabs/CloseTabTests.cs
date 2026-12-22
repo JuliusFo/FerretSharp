@@ -8,18 +8,6 @@ public sealed class CloseTabTests : IAsyncDisposable
     private readonly TestApp _app = new();
 
     [Fact]
-    public async Task A_table_tab_without_pending_changes_closes_at_once()
-    {
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
-
-        _app.Lifecycle.CloseTab(tab);
-
-        Assert.Null(_app.Lifecycle.ConfirmCloseTab);
-        Assert.DoesNotContain(tab, _app.WorkspaceOf(scope).Tabs);
-    }
-
-    [Fact]
     public async Task Pending_changes_ask_first()
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));

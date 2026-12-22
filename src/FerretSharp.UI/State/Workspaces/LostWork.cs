@@ -1,38 +1,75 @@
+using FerretSharp.Core.Data;
+
 namespace FerretSharp.UI.State;
 
-/// <summary>What one workspace of a lost connection still holds in memory, and connecting again or disconnecting drops.</summary>
-/// <param name="Drafts">Tabs with a table draft or a value typed in the form.</param>
+/// <summary>What one workspace would lose that nobody can write any more: named first, then dropped.</summary>
+/// <param name="Summary">Changes of a lost connection; none for a healthy one – those are committed or discarded (<see cref="LeaveRequest"/>).</param>
+/// <param name="DraftTabs">Tabs with a table draft or a value typed in the form or the LOB editor: saved nowhere.</param>
 /// <param name="Committing">A commit was on its way when the connection was lost: whether it arrived is not known.</param>
-public sealed record LostWorkItem(WorkspaceTabs Workspace, EditSummary Summary, int Drafts, bool Committing);
+public sealed record LostWorkItem(WorkspaceTabs Workspace, EditSummary Summary, IReadOnlyList<WorkspaceTab> DraftTabs, bool Committing)
+{
+    public int Drafts => DraftTabs.Count;
 
-/// <summary>Asked before work of a lost connection is dropped; <paramref name="Continue"/> runs once the user agreed.</summary>
-/// <param name="What">What was asked for ("Reconnect …", "Disconnect …").</param>
+    /// <summary>The connection is lost: its changes cannot be written any more.</summary>
+    public bool IsLost { get; init; }
+
+    /// <summary>The user agreed to drop this; is <paramref name="now"/> no more than that? Work since then is asked about anew.</summary>
+    public bool Covers(LostWorkItem now)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        return ReferenceEquals(Workspace, now.Workspace) && now.Summary.Pending <= Summary.Pending && now.Summary.Flushed <= Summary.Flushed
+            && now.DraftTabs.All(DraftTabs.Contains) && (Committing || !now.Committing);
+    }
+}
+
+/// <summary>Asked before work nobody can write any more is dropped; <paramref name="Continue"/> runs once the user agreed.</summary>
+/// <param name="What">What was asked for ("Reconnect …", "Disconnect …", "Quit").</param>
 public sealed record DropWorkQuestion(string What, string ConfirmLabel, IReadOnlyList<LostWorkItem> Items, Func<Task> Continue);
 
 /// <summary>
-/// The work a lost connection leaves behind (review 3.83.0, A2 and A9). With the session only its transaction is gone; pending
-/// changes, drafts and typed values live in the app and went away unsaid with "Reconnect". One place for the banner, the
-/// dialogs that reconnect, disconnecting and reconnecting by itself.
+/// What leaving a workspace would lose – the one place for every way out: disconnecting, closing, quitting, reconnecting, also
+/// by itself (review 3.83.0 windows, B1; there were five definitions, and each way forgot something else). Work that can still
+/// be committed is asked about by the leave dialog (<see cref="IsUnfinished"/>); what cannot be written any more – the
+/// changes of a lost connection (review 3.83.0, A2), drafts and typed values of any – is named and dropped (<see cref="Of"/>).
 /// </summary>
 public static class LostWork
 {
-    /// <summary>The workspaces that would lose something, each with what.</summary>
-    public static IReadOnlyList<LostWorkItem> Of(ShellState shell, WorkspaceEditing editing, IEnumerable<WorkspaceTabs> workspaces)
+    /// <summary>The workspaces that would lose something nobody can write any more, each with what.</summary>
+    /// <param name="isLost">Whether a workspace's connection is lost.</param>
+    public static IReadOnlyList<LostWorkItem> Of(ShellState shell, WorkspaceEditing editing, IEnumerable<WorkspaceTabs> workspaces, Func<WorkspaceTabs, bool> isLost)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(editing);
         ArgumentNullException.ThrowIfNull(workspaces);
+        ArgumentNullException.ThrowIfNull(isLost);
         return [.. workspaces
-            .Select(w => new LostWorkItem(w, editing.SummaryOf(w), DraftsIn(shell, w), editing.IsCommitting(w.WorkspaceId)))
+            .Select(w => isLost(w)
+                ? new LostWorkItem(w, editing.SummaryOf(w), DraftsIn(shell, w), editing.IsCommitting(w.WorkspaceId)) { IsLost = true }
+                : new LostWorkItem(w, Nothing, DraftsIn(shell, w), Committing: false))
             .Where(i => i.Summary.Pending > 0 || i.Summary.Flushed > 0 || i.Drafts > 0 || i.Committing)];
     }
 
+    private static readonly EditSummary Nothing = new(0, 0, null, Array.Empty<WriteAction>());
+
+    /// <summary>
+    /// The workspace of a healthy connection holds changes to commit or discard, or work runs on its session – a statement, DDL
+    /// (review 3.83.0 windows, A6: closing the window stopped the designer between two ALTER TABLE).
+    /// </summary>
+    public static bool IsUnfinished(WorkspaceEditing editing, WorkspaceTabs workspace)
+    {
+        ArgumentNullException.ThrowIfNull(editing);
+        ArgumentNullException.ThrowIfNull(workspace);
+        return editing.SummaryOf(workspace).HasWork || editing.WorksOn(workspace.WorkspaceId);
+    }
+
     /// <summary>The tabs closing would ask about for a draft or a typed value (<see cref="CloseTabQuestion.For"/>).</summary>
-    public static int DraftsIn(ShellState shell, WorkspaceTabs workspace)
+    public static IReadOnlyList<WorkspaceTab> DraftsIn(ShellState shell, WorkspaceTabs workspace)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(workspace);
-        var own = shell.OtherWindowOf(workspace.ConnectionId) ?? shell; // the forms answer to the window they are in (code review R13, 6)
-        return workspace.Tabs.Count(t => CloseTabQuestion.For(t, own.HasTypedValues(t)) is { Loss: CloseTabLoss.TableDraft or CloseTabLoss.TypedValue });
+        return [.. workspace.Tabs.Where(t => IsDraft(t) || shell.HasTypedValues(t))];
     }
+
+    /// <summary>A table draft: also of a tab with pending changes, which closing names first.</summary>
+    private static bool IsDraft(WorkspaceTab tab) => tab is TableTab { Designer.Draft.HasChanges: true } or NewTableTab { Designer.HasChanges: true };
 }

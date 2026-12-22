@@ -184,4 +184,7 @@
   <data name="LoginRefusedBefore" xml:space="preserve">
     <value>Die Datenbank hat diese Anmeldung schon abgewiesen ({0}). Damit das Konto nicht gesperrt wird, meldet sich keine Session der Verbindung noch einmal an: Passwort unter „Bearbeiten“ ändern oder die Verbindung trennen und neu verbinden.</value>
   </data>
+  <data name="IdTwice" xml:space="preserve">
+    <value>„{0}“ und „{1}“ haben dieselbe Id</value>
+  </data>
 </root>
