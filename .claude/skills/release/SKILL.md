@@ -10,7 +10,8 @@ disable-model-invocation: true
    Internal; the main topic may go first). Leave out empty sections. In `docs/work-packages/README.md` set the release
    column of every package in it, keep the rows in release order and extend the package range of its version line; in
    each of their protocols the first line ends in ` → Release X.Y.Z` – replace "noch ohne Release" or "Release offen"
-   there, add it where it is missing (review 3.70.0, D1; review 3.75.0, D2). Run `git diff --stat` to verify.
+   there, add it where it is missing (review 3.70.0, D1; review 3.75.0, D2). For an `R…` package also set the release in
+   the "Stand" line of its review and in the table of `docs/reviews/README.md`. Run `git diff --stat` to verify.
    Runtime check (review 3.75.0, A6): read `https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/10.0/releases.json`;
    if a release newer than `MinimumBundledRuntime` (`Directory.Build.props`) has `"security": true`, raise it and the
    10.0.x packages in `Directory.Packages.props` (Components.Web, Components.WebView, Extensions.Hosting) to that version in
@@ -22,5 +23,5 @@ disable-model-invocation: true
 5. Merge, pull main, tag vX.Y.Z and push the tag.
 6. Watch the release workflow until it is published, then delete merged branches and worktrees (show the list first).
 7. Count the work packages (`WP-NN` rows only; review follow-ups `R…` and `Fixes` rows do not count) in
-   `docs/work-packages/README.md` released since the last `docs/review-*.md` and name those whose protocol has no code
+   `docs/work-packages/README.md` released since the last `docs/reviews/review-*.md` and name those whose protocol has no code
    review. Five or more packages, or two or more without a review: suggest `/complete-code-review` in the final message.

@@ -1,6 +1,6 @@
 # R6a Fehlerbehebung nach dem Gesamt-Review 3.40.0 → Release 3.40.1
 
-Auftrag des Nutzers (2026-10-17): zweites Gesamt-Review über die ganze Solution (`docs/review-3.40.0.md`, acht Agenten nach Themen, nur lesend), danach Teil A (Fehler und Sicherheit) als Patch. Gebaut in einer Session ohne weitere Agenten, im eigenen Worktree (`fix/r6a-review-3.40`), weil andere Sessions die Arbeitskopie teilen.
+Auftrag des Nutzers (2026-10-17): zweites Gesamt-Review über die ganze Solution (`docs/reviews/review-3.40.0.md`, acht Agenten nach Themen, nur lesend), danach Teil A (Fehler und Sicherheit) als Patch. Gebaut in einer Session ohne weitere Agenten, im eigenen Worktree (`fix/r6a-review-3.40`), weil andere Sessions die Arbeitskopie teilen.
 
 - Entscheidungen des Nutzers (alle Vorschläge übernommen, Details im Review): `DROP TABLE … PURGE` und `DROP USER … CASCADE` wie TRUNCATE (SE-8); auf Prod Literale im Log geschwärzt, im Verlauf nicht (SE-6); Pages-Seite nur im ADR (SE-4); `comparisons.json` wie die Filter-Vorlagen (ST-8); A12/A32 erst messen, A23/A36 erst nachstellen; A13 (Excel im Hintergrund) mit WP-54.
 - Schwer, mit Test, der ohne Fix scheitert:

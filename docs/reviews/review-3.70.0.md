@@ -5,9 +5,9 @@ Auftrag des Nutzers (2026-11-12): `/complete-code-review` nach dem Release 3.70.
 - WP-44 (Daten-Diff), WP-81 (Ergebnisse behalten), WP-82/83 (View-Definitionen, DDL-Vorschlag ausführen), WP-84 (Skripte im Zellmenü), WP-41 (Designer-Änderungen ins C#-Projekt)
 - PK-Werte ändern, ziehbare Panels, Tab-Leiste, WebView-/RDP-/GPU-Fixes u. a.
 
-Acht parallele Agenten nach Themen, nur lesend, auf einer festen Kopie von `213bd507`: DB-Zugriff (DB), Zustand/Nebenläufigkeit (ST), UI/JS/CSS (UI), Host/Prozesse/Build (PH), Sicherheit (SE), Wiederverwendung/toter Code (RE), Tests (TE), Doku (DO). Befunde aus `docs/review-3.54.0.md` und dem Backlog wurden nur gemeldet, wenn ihre Umsetzung fehlt oder fehlerhaft ist. Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = zusätzlich von Hand im Code bestätigt; sonst die Einschätzung des Agenten.
+Acht parallele Agenten nach Themen, nur lesend, auf einer festen Kopie von `213bd507`: DB-Zugriff (DB), Zustand/Nebenläufigkeit (ST), UI/JS/CSS (UI), Host/Prozesse/Build (PH), Sicherheit (SE), Wiederverwendung/toter Code (RE), Tests (TE), Doku (DO). Befunde aus `docs/reviews/review-3.54.0.md` und dem Backlog wurden nur gemeldet, wenn ihre Umsetzung fehlt oder fehlerhaft ist. Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = zusätzlich von Hand im Code bestätigt; sonst die Einschätzung des Agenten.
 
-**Stand:** umgesetzt mit R9 (`docs/work-packages/r9-review-3.70.md`, Branch `wp/r9-review-3.70`), noch ohne Release; A10 nicht nachgestellt (Begründung im Protokoll); offen im Backlog: C6-Rest, C9 (CI), C12, C13, C15 (Wege-Panel), D2-Rest, die README-Bilder (D8).
+**Stand:** umgesetzt mit R9 (`docs/work-packages/r9-review-3.70.md`, Branch `wp/r9-review-3.70`, Release 3.71.0); A10 nicht nachgestellt (Begründung im Protokoll); offen im Backlog: C6-Rest, C9 (CI), C12, C13, C15 (Wege-Panel), D2-Rest, die README-Bilder (D8).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 

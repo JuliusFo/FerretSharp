@@ -14,6 +14,7 @@ Diese Datei lädt in jede Session und enthält nur, was immer gilt. Die Fallen e
 | `docs/roadmap.md` (Übersicht der geplanten Pakete, kleine Themen, Labels, UX-Fragen), `docs/backlog.md` (Ideen: Einstieg, je Bereich eine Datei unter `docs/backlog/`) | beim Start eines Pakets; neue Ideen in die Backlog-Datei ihres Bereichs |
 | `docs/release.md` – CI, Versionierung, Velopack | vor Änderungen an CI/Version und vor jedem Release |
 | `docs/e2e-testing.md`, `docs/localization.md`, `docs/audit-templates.md`, `docs/sql-scripts.md` | vor E2E-Läufen, neuen Texten, Änderungen an `Core/Audit` bzw. `Core/Scripts` |
+| `docs/reviews/` – Gesamt- und Tiefen-Reviews mit Befundnummern und Entscheidungen | wenn ein Kommentar oder Protokoll einen Befund nennt; vor einem neuen Review |
 | `docs/decisions/` – ADRs | bei Stack- oder Architekturänderungen |
 
 ## 1. Ziel

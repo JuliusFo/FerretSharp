@@ -11,7 +11,7 @@ Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen
 - `settings.json` ohne die erwartete Struktur (E2E WP-100, von Hand geschrieben, vorher schon so): Das Log meldet „… ist leer“, obwohl die Datei Inhalt hat; die Datei wird richtig als `.bad-…` beiseitegelegt. Meldung ggf. „nicht lesbar“.
 - Fehlertext im Agenten-Protokoll (Code-Review WP-100, vorher schon so): Das Fehlerfeld eines Aufrufs hält Oracles Text, darin können vom Agenten getippte Bezeichner stehen (ORA-00904), nie ein Zeilenwert. Nur notiert; ändern, falls das Protokoll auch Namen des Agenten nicht zeigen soll.
 - `run_script` auf Prod (Review WP-99 M3): führt Skripte aus allen Ordnern aus (persönlich, allgemein, Gruppe); eine Funktion mit autonomer Transaktion in einem geteilten Skript könnte schreiben. Mittelweg: auf Prod nur der persönliche Ordner. Nutzer 2026-12-04: „Passt erstmal so, eventuell ändern wir das später.“
-- Aus dem Gesamt-Review 3.31.0, nicht in R5a (selten oder ungeprüft, `docs/review-3.31.0.md`):
+- Aus dem Gesamt-Review 3.31.0, nicht in R5a (selten oder ungeprüft, `docs/reviews/review-3.31.0.md`):
   - SQL_ID per MD5 über UTF-8 – bei einer Nicht-AL32UTF8-Datenbank findet „tatsächlicher Plan“/„Statements der App“ den Cursor eines Statements mit Umlaut nicht; `V$SQL` statt `GV$SQL` auf RAC (A34).
   - LONG im SQL-Editor bei 32.767 Zeichen still gekürzt – als gekürzt kennzeichnen wie eine LOB-Vorschau (A35).
   - SQL-Editor-Variablen: Eine für eine Spalte vorgeschlagene (oder aus LINQ übernommene) Variable bindet seit R5a national wie die Spalte (`SqlVariable.National`, A18); von Hand lässt sich „national“ für eine getippte Variable nicht wählen.

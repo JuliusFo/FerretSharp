@@ -1,5 +1,5 @@
 # R6b Struktur und Tests nach dem Gesamt-Review 3.40.0 → Release 3.41.0
-Teil B (B1–B14) und Teil C (C1–C3, C5–C12; C4 kam mit R6a) des Gesamt-Reviews (`docs/review-3.40.0.md`), ohne neue Features. Auftrag des Nutzers (2026-10-17): zuerst die drei Ordnerumbauten als reine `git mv`-Commits, dann die Bausteine, je Baustein erst Tests, dann Umbau; Verhalten gleich, außer wo der Review es ändert. Gebaut in einer Session ohne weitere Agenten, im eigenen Worktree (`wp/r6b-structure`), weil andere Sessions die Arbeitskopie teilen.
+Teil B (B1–B14) und Teil C (C1–C3, C5–C12; C4 kam mit R6a) des Gesamt-Reviews (`docs/reviews/review-3.40.0.md`), ohne neue Features. Auftrag des Nutzers (2026-10-17): zuerst die drei Ordnerumbauten als reine `git mv`-Commits, dann die Bausteine, je Baustein erst Tests, dann Umbau; Verhalten gleich, außer wo der Review es ändert. Gebaut in einer Session ohne weitere Agenten, im eigenen Worktree (`wp/r6b-structure`), weil andere Sessions die Arbeitskopie teilen.
 
 ## Ordner (B1–B3)
 - Vorher geprüft: kein anderer Branch offen (Teil D war schon in `main`).

@@ -1,5 +1,5 @@
 # R5b Struktur nach dem Gesamt-Review 3.31.0 → Release 3.32.0
-Teil B des Gesamt-Reviews (`docs/review-3.31.0.md`, B1–B19) und A50, ohne neue Features. Zuschnitt, Reihenfolge und Fragen mit dem Nutzer abgestimmt (2026-10-13); gebaut in einer Session ohne weitere Agenten (Wunsch des Nutzers), in einem eigenen Worktree, weil andere Sessions die Arbeitskopie teilen. Je Baustein erst Tests, dann Umbau, dann Aufrufer; Verhalten gleich, außer wo unten ausdrücklich genannt.
+Teil B des Gesamt-Reviews (`docs/reviews/review-3.31.0.md`, B1–B19) und A50, ohne neue Features. Zuschnitt, Reihenfolge und Fragen mit dem Nutzer abgestimmt (2026-10-13); gebaut in einer Session ohne weitere Agenten (Wunsch des Nutzers), in einem eigenen Worktree, weil andere Sessions die Arbeitskopie teilen. Je Baustein erst Tests, dann Umbau, dann Aufrufer; Verhalten gleich, außer wo unten ausdrücklich genannt.
 
 - Entscheidungen des Nutzers: ein Adressvergleich für App-Zuordnung und Import (Service **und** SID, leer = keiner), JDBC-Descriptoren nicht (Backlog); die A18-Reste mitnehmen; Explorer und Schema-Vergleich suchen nach Wörtern wie die Einstellungen; von `DisplayName` nur den WP-31-Record umbenennen; eine kaputte SQL-Historie als `.bad`-Kopie behalten.
 - **Tests zuerst (Gruppe 2):**

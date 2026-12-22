@@ -1,0 +1,16 @@
+# Reviews – Übersicht
+
+Reviews über die ganze Solution oder einen Bereich: Befunde mit Nummer, Fragen und die Entscheidungen des Nutzers. Umgesetzt werden sie als R-Paket, dessen Protokoll unter `docs/work-packages/` liegt. Kommentare in Code und Tests nennen Befunde als „review 3.44.0, A1“; die Nummer führt in die Datei hier. Code-Reviews einzelner Branches stehen als Nachtrag im Protokoll des Pakets.
+
+Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews oder R-Pakets. Neues Gesamt-Review: Skill `complete-code-review`.
+
+| Review | Datum | Art | Umgesetzt als | Release |
+|---|---|---|---|---|
+| [3.76.0-structure](review-3.76.0-structure.md) | 2026-12-08 | Tiefen-Review Struktur, vier Agenten nach Bereich | [R12](../work-packages/r12-review-structure.md) | 3.76.0 |
+| [3.75.0-write-path](review-3.75.0-write-path.md) | 2026-12-08 | Tiefen-Review Schreibweg, vier Agenten nach Blickwinkel | [R11](../work-packages/r11-review-write-path.md) | 3.76.0 |
+| [3.75.0](review-3.75.0.md) | 2026-12-07 | Gesamt | [R10](../work-packages/r10-review-3.75.md) | 3.76.0 |
+| [3.70.0](review-3.70.0.md) | 2026-11-12 | Gesamt | [R9](../work-packages/r9-review-3.70.md) | 3.71.0 |
+| [3.54.0](review-3.54.0.md) | 2026-10-29 | Gesamt | [R8](../work-packages/r8-review-3.54.md) | 3.55.0 |
+| [3.44.0](review-3.44.0.md) | 2026-10-21 | Gesamt | [R7](../work-packages/r7-review-3.44.md) | 3.45.0 |
+| [3.40.0](review-3.40.0.md) | 2026-10-17 | Gesamt | [R6a](../work-packages/r6a-review-3.40.md), [R6b](../work-packages/r6b-review-3.40.md) | 3.40.1, 3.41.0 |
+| [3.31.0](review-3.31.0.md) | 2026-10-13 | Gesamt | [R5a](../work-packages/r5a-review-3.31.md), [R5b](../work-packages/r5b-structure.md) | 3.31.1, 3.32.0 |

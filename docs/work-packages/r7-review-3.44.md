@@ -1,5 +1,5 @@
 # R7 Fehler, Struktur, Tests und Doku nach dem Gesamt-Review 3.44.0 → Release 3.45.0
-Teil A bis D des Gesamt-Reviews (`docs/review-3.44.0.md`) in **einem** Paket und einem Release (Entscheidung des Nutzers, 2026-10-21), dazu das nachgeholte E2E von WP-56. Branch `wp/r7-review-3.44` mit dem Review-Commit vorne, gebaut in einer Session ohne weitere Agenten. Reihenfolge: erst die reinen Verschiebungen (B9, C6), dann Teil A mit Tests, dann Struktur (B), Tests (C), Doku (D), zuletzt E2E.
+Teil A bis D des Gesamt-Reviews (`docs/reviews/review-3.44.0.md`) in **einem** Paket und einem Release (Entscheidung des Nutzers, 2026-10-21), dazu das nachgeholte E2E von WP-56. Branch `wp/r7-review-3.44` mit dem Review-Commit vorne, gebaut in einer Session ohne weitere Agenten. Reihenfolge: erst die reinen Verschiebungen (B9, C6), dann Teil A mit Tests, dann Struktur (B), Tests (C), Doku (D), zuletzt E2E.
 
 ## Ordner (B9, C6)
 - `State/Export` (`AllRowsExports`, `BackgroundReads` – vorher `FileExports` –, `ExportActions`, `ColumnValueCopies`), `Query/Search` (`TextSearch`, `NameRank`, `ObjectSearch`, `ColumnSearch`); Namespaces bleiben. `ShellState.Tabs.cs` (600 Zeilen) geteilt: `WorkspaceTabs`/`TabCommand` nach `State/Tabs`, wartende Öffnungen in `ShellState.Pending.cs`.

@@ -18,7 +18,7 @@ Jeder Agent hat zuerst seinen Bereich kartiert (Anhang B) und erst dann Vorschl�
 
 Nicht gesucht: Aufteilen nur wegen der Zeilenzahl, Frameworks und Muster, die `CLAUDE.md` §3 ausschließt, Änderungen an den Invarianten aus §2, Umbenennungen ohne Nutzen.
 
-**Stand:** Entscheidungen des Nutzers am Ende (vor Anhang A); Umsetzung als R12 (Branch `wp/r12-review-structure`, Protokoll `docs/work-packages/r12-review-structure.md`), noch ohne Release. Umgesetzt: Teil B und A1–A21 sowie A23 (ohne den optionalen Slot); offen A22, A24–A30 (kein Schritt berührte den Bereich) und der Rest von B22.
+**Stand:** Entscheidungen des Nutzers am Ende (vor Anhang A); Umsetzung als R12 (Branch `wp/r12-review-structure`, Protokoll `docs/work-packages/r12-review-structure.md`), Release 3.76.0. Umgesetzt: Teil B und A1–A21 sowie A23 (ohne den optionalen Slot); offen A22, A24–A30 (kein Schritt berührte den Bereich) und der Rest von B22 (Backlog, `docs/backlog/tests-tools.md`).
 
 ## Ergebnis in Kürze
 
@@ -244,7 +244,7 @@ Längste Methoden: `grid.js create` 805, `AuditTemplates.Parse` 184, `AgentToolb
 
 ### A.3 Befunddichte
 
-Nennungen in `docs/review-*.md` und den Review-Abschnitten der Protokolle (grob über Dateinamen): `WorkspaceEditing` 42 · `Explorer` 42 · `ShellState` 35 · `WorkspaceLifecycle` 24 · `OracleSession` 23 · `OracleDataEditor` 22 · `ChangeTracker` 22 · `FerretGrid` 18 · `StatementRunner` 17 · `ConnectionHub` 15 · `RunProgress` 15. Je kLoC am dichtesten: `QueryErrorLog`, `DomModule`, `ModalFrame`, `SqlScript`, `PopoverMenu` – klein und stark beansprucht, kein Strukturproblem.
+Nennungen in `docs/reviews/review-*.md` und den Review-Abschnitten der Protokolle (grob über Dateinamen): `WorkspaceEditing` 42 · `Explorer` 42 · `ShellState` 35 · `WorkspaceLifecycle` 24 · `OracleSession` 23 · `OracleDataEditor` 22 · `ChangeTracker` 22 · `FerretGrid` 18 · `StatementRunner` 17 · `ConnectionHub` 15 · `RunProgress` 15. Je kLoC am dichtesten: `QueryErrorLog`, `DomModule`, `ModalFrame`, `SqlScript`, `PopoverMenu` – klein und stark beansprucht, kein Strukturproblem.
 
 ### A.4 Änderungsradius
 
