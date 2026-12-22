@@ -1,4 +1,4 @@
-# WP-110 Meldungsverlauf
+# WP-110 Meldungsverlauf → Release 3.83.0
 
 Branch `wp/110-notice-history`. Vom Nutzer gewünscht (UX-Ideensammlung 2026-11-19, „finde ich gut“), seit 2026-12-06 ein eigenes Paket.
 

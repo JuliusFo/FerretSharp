@@ -1,4 +1,4 @@
-# Fix: Trennen, Beobachten und mehrere Fenster (`fix/connection-close-and-windows`)
+# Fix: Trennen, Beobachten und mehrere Fenster (`fix/connection-close-and-windows`) → Release 3.83.0
 
 Fokussiertes Code-Review vom 2026-12-21 über Fenster und Tab-Fenster (WP-112, WP-115), Beobachten (WP-109) und das Verhalten bei stillem VPN. Entscheidung des Nutzers: „Alle sechs“ – M3 erst nach dem Nachstellen.
 
