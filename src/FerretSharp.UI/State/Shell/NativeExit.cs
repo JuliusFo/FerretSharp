@@ -10,11 +10,11 @@ public static class NativeExit
     public static readonly TimeSpan AnswerLimit = TimeSpan.FromSeconds(15);
 
     /// <summary>True if the window may close now.</summary>
-    /// <param name="ask">Names the open work: true commit all and close, false close without a commit, null keep it open.</param>
+    /// <param name="ask">Names the open work, and whether it is asked once more because of other or more work since: true commit all and close, false close without a commit, null keep it open.</param>
     /// <param name="closeAnyway">Not everything could be committed: close all the same?</param>
     /// <param name="giveUp">The database does not answer: give up the sessions and close? No: it goes on waiting.</param>
     public static async Task<bool> FinishAsync(
-        ExitGuard guard, Func<IReadOnlyList<string>, bool?> ask, Func<bool> closeAnyway, Func<bool> giveUp, TimeProvider time)
+        ExitGuard guard, Func<IReadOnlyList<string>, bool, bool?> ask, Func<bool> closeAnyway, Func<bool> giveUp, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(guard);
         ArgumentNullException.ThrowIfNull(ask);
@@ -25,16 +25,18 @@ public static class NativeExit
         bool commit;
         IReadOnlyList<string> named, now = guard.OpenWork?.Invoke() ?? [];
         Func<bool>? isNew;
+        var again = false;
         do
         {
             named = now;
             isNew = guard.WatchWork?.Invoke();
-            if (ask(named) is not { } answer)
+            if (ask(named, again) is not { } answer)
             {
                 return false;
             }
 
             commit = answer;
+            again = true;
             now = guard.OpenWork?.Invoke() ?? [];
         }
         while (now.Except(named).Any() || isNew?.Invoke() == true);

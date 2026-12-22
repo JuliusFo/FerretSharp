@@ -31,7 +31,7 @@ public sealed class PendingRowState
     public bool IsSameAs(PendingRowState other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        return Id == other.Id && _state.Same(other._state with { NewRowIndex = _state.NewRowIndex });
+        return Id == other.Id && _state.Same(other._state);
     }
 }
 

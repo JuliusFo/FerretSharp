@@ -79,3 +79,4 @@ Review des Branches durch einen eigenen Reviewer-Agenten, 15 Befunde (1 S, 3 M, 
   - **N2 – behoben:** „Exporte abbrechen und beenden“ bricht nur die genannten ab (`BackgroundReads.CancelAsync`), nach späteren wird gefragt.
   - **N3 – behoben:** „Verwerfen“ beim Sperren lässt stehen, was im Formular getippt ist (`LeaveRequest.KeepsForms`). Beim Commit wird der Wert übernommen und deshalb noch einmal gefragt.
   - **N4 – behoben:** CHANGELOG und Testzahlen. Dass `WindowHost` den zweiten Start anmeldet, prüft nur der E2E (kein Testprojekt für die App).
+- **Dritter, kurzer Durchgang** (nur N1–N4): alle gedeckt, drei Kleinigkeiten an N1, gleich mitgezogen: Der Vergleich sucht die Position neuer Zeilen nicht mehr (kostete quadratisch); die native Frage sagt beim zweiten Mal, dass etwas dazukam; ein Test hält die Verdrahtung von `WatchWork`. Gegenproben zu N1 bis N3: ein Test fängt jeden Bruch. Die native Frage mit diesem Satz ist nicht mehr im E2E gelaufen.

@@ -160,8 +160,12 @@ public sealed class ExitGuardTests : IAsyncDisposable
             _app.OnCommit = () => throw new DatabaseException("deadlock", "ORA-00060");
         }
 
+        var isNew = _guard.WatchWork!();
+        Assert.False(isNew());
         Assert.False(await _guard.CommitAll!());
         Assert.Single(_app.Editing.WithWork());
+        _app.AddPendingWork(test);
+        Assert.True(isNew()); // the native question asks again (N1)
     }
 
     /// <summary>Code review R14, 3: another window writes on while one commit takes its time – that is not committed with it.</summary>

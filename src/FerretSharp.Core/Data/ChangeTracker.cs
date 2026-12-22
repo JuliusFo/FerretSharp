@@ -308,7 +308,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     public int PendingCount => Changes.Count(c => c.HasPending);
 
     /// <summary>The rows of <see cref="PendingCount"/> as they are now.</summary>
-    public IReadOnlyList<PendingRowState> PendingRows() => [.. Changes.Where(c => c.HasPending).Select(c => new PendingRowState(State(c)))];
+    public IReadOnlyList<PendingRowState> PendingRows() => [.. Changes.Where(c => c.HasPending).Select(c => new PendingRowState(new(c, new Dictionary<int, object?>(c.PendingValues), c.Deleted, NewRowIndex: -1)))]; // its place does not matter, and finding it searches the list
 
     public int FlushedCount => Changes.Count(c => c.HasFlushed);
 

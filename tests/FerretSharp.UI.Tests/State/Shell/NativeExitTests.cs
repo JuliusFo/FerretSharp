@@ -10,7 +10,7 @@ public sealed class NativeExitTests
 
     private Task<bool> FinishAsync(ExitGuard guard, bool? answer, bool anyway = false, Func<bool>? giveUp = null) => NativeExit.FinishAsync(
         guard,
-        work => { _asked.Add(string.Join("|", work)); return answer; },
+        (work, again) => { _asked.Add(string.Join("|", work) + (again ? " again" : "")); return answer; },
         () => { _asked.Add("anyway"); return anyway; },
         () => { _asked.Add("silent"); return giveUp?.Invoke() ?? false; },
         _time);
@@ -40,7 +40,7 @@ public sealed class NativeExitTests
 
         Assert.True(await NativeExit.FinishAsync(
             guard,
-            work =>
+            (work, _) =>
             {
                 _asked.Add(string.Join("|", work));
                 open = _asked.Count == 1 ? ["Lager", "Prod"] : ["Prod"]; // one more; then only less than was named
@@ -61,7 +61,7 @@ public sealed class NativeExitTests
         guard.WatchWork = () => () => ++rounds == 1;
 
         Assert.True(await FinishAsync(guard, answer: true));
-        Assert.Equal(["Kasse|Lager", "Kasse|Lager"], _asked);
+        Assert.Equal(["Kasse|Lager", "Kasse|Lager again"], _asked); // the same text otherwise: it says why
     }
 
     /// <summary>Code review R14, 7: the time was up and the commit back before anyone looked – the window stayed open with an error in the log.</summary>

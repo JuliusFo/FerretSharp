@@ -149,7 +149,9 @@ public sealed class WebViewCrashGuard(IDialogService dialogs, ExitGuard exitGuar
         {
             return await NativeExit.FinishAsync(
                 exitGuard,
-                work => dialogs.AskYesNoCancel("FerretSharp", TextFormat.Format(CommonText.NativeExit_Close, ListOf(work))),
+                (work, again) => dialogs.AskYesNoCancel(
+                    "FerretSharp",
+                    (again ? ShellText.Leave_Again + Environment.NewLine + Environment.NewLine : "") + TextFormat.Format(CommonText.NativeExit_Close, ListOf(work))),
                 () =>
                 {
                     logger.LogWarning("Closing without a page: not everything was committed");
