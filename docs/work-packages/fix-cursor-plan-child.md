@@ -1,4 +1,4 @@
-# Fix: Serverlast-Test findet den Cursor ohne Plan
+# Fix: Serverlast-Test findet den Cursor ohne Plan → Release 3.69.0
 
 Branch `fix/cursor-plan-child` (von `main`), 2026-11-10, Release 3.69.0.
 

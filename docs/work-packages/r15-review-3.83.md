@@ -1,2 +1,58 @@
 # R15 Fehler, Struktur, Tests und Doku nach dem Gesamt-Review 3.83.0
-Teil A bis D des Gesamt-Reviews (`docs/reviews/review-3.83.0.md`) in **einem** Paket. Der Nutzer hat Auswahl und Lösungen an Claude übergeben (2026-12-22: „überlegen was die beste Lösung wäre und diese dann umsetzen“, ohne Aufsicht bis zum Merge). Branch `wp/r15-review-3.83` mit dem Review vorne.
+Teil A bis D des Gesamt-Reviews (`docs/reviews/review-3.83.0.md`) in **einem** Paket. Der Nutzer hat Auswahl und Lösungen an Claude übergeben (2026-12-22: „überlegen was die beste Lösung wäre und diese dann umsetzen“, ohne Aufsicht bis zum Merge). Was unten als Entscheidung steht, ist deshalb **von Claude im Auftrag entschieden** und nicht im Einzelnen vom Nutzer bestätigt. Branch `wp/r15-review-3.83` mit dem Review vorne, 2026-12-22/23, gebaut in einer Session.
+
+## Offene Fragen an den Nutzer
+1. **D1:** Stammte das frühere Beispiel für vermutete Beziehungen aus der Kundendatenbank? Im Repo ist es ersetzt (`LAGER`). Der Release-Text von 3.81.0 auf GitHub und die Git-Historie sind nicht angefasst.
+2. **A20:** `ALTER FLASHBACK ARCHIVE … PURGE` und `DROP FLASHBACK ARCHIVE` stehen jetzt in der Liste „nie ausführen“ (Vorschlag, `ddl.md`).
+3. **A14:** Obergrenze 2.000 Verbindungen je Importdatei (Wert: Vorschlag).
+
+## Teil A – Fehler und Sicherheit
+**Text aus der Datenbank (A1, A2, A16, A22, A23, A31, A32)**
+- **A1:** `CSharpCode.Comment` ist die einzige Stelle für `//` mit fremdem Text (auch U+0085, U+2028, U+2029). `WorkspaceEditing.DescribePending` nimmt `SqlComment.Of`.
+- **A2:** `SqlRedaction.Redact` maskiert die Liste nach dem Komma, dazu Kommentare und, außer bei Abfragen, Literale: ab `IDENTIFIED BY` bis zum Ende, samt den mit `||` angehängten bis zum `;`. Abfragen behalten ihre Literale, der Verlauf führt sie wieder aus.
+- **A16, A31:** `MarkdownText` (`Cell`, `Code`, `Plain`) ersetzt drei Regeln.
+- **A32:** `ModelFileCheck` lehnt nur Zeichen ab, die die Schreibrichtung drehen, und Zeilentrenner – nicht alle unsichtbaren: ein Emoji in einem `[Display]`-Namen hätte sonst die ganze Modelldatei gesperrt.
+
+**Werte (A3, A4, A5, A21)**
+- **A3:** `DateRange` hat am letzten Tag kein Ende (`Before`, `Any`, `None`); SQL und LINQ folgen gemeinsam. Als Parameter geht der Tag nicht, ein anderer Wert bräuchte ein Ende.
+- **A4:** `RowChange.Store` nimmt die ganze gelesene Zeile. Ein LOB kommt als Vorschau zurück; der bekannte ganze Wert bleibt die Referenz, solange beides passt – sonst gälte eine Änderung hinter der Vorschau als keine.
+- **A5, gemessen** (Oracle 23, Treiber 23.26): `0001-01-01 00:00 +01:00` und Daten vor Christus werfen in `GetValue`; der Text des Treibers hat zweistellige Jahre, deshalb baut `OutOfRangeText` ihn aus den Teilen (das Jahr 0 des Treibers ist das Jahr 1). Von `9999-12-31 23:59:59 -05:00` gibt der Treiber gar nichts her, dann steht der Typ da. **Nicht bestätigt:** Offsets mit Sekunden – der Treiber schneidet sie ab, sie lesen sich normal.
+
+**Zustand (A6–A10, A25–A28)**
+- **A7:** `AppWork.BeginRun` statt eines weiteren `WorkKind`: `TryBegin` hätte Commit und Rollback neben einem SELECT gesperrt.
+- **A8:** `ConfirmStopExports` für alle Wege, die Sessions schließen (`Leaving.EndsSessions`). „Tabs schließen“ fragt nicht, der Export läuft ohne sie weiter.
+- **A9:** Das Feld einer neuen Variablen ist sofort da, der Typ folgt. Der Lauf wartet nur, wenn der Typ einer leeren Variablen fehlt – sichtbar, abbrechbar, beim Lesen höchstens 5 s. Der erste Entwurf wartete gar nicht und hätte die Variable als leeren Text (NULL) geschickt; das fiel im eigenen Test auf.
+- **A10:** Der Doppelklick ist im Test nachgestellt (zwei Antworten auf dieselbe Frage), nicht mit der Maus.
+
+**Fenster und Host (A11–A13, A15, A18; B2)**
+- **A11:** Kein Formular ohne Dock (`IFormTab.InBar`).
+- **A12:** `ShellState.WorkspaceFor` an allen Aufrufern von `OpenTable`.
+- **A13:** `App.StopTakingStarts` schließt die Link-Pipe zuerst, `SecondStart` wartet auf Ende oder Fenster (20 s). Der zweite Start übernimmt dann, mit seinem Link.
+- **A18:** `ConnectionStateTag` für Umschalter, Seite und Menü.
+
+**Übrige:** A14 (`ImportLimits.MaxConnections`, Abgleich über `OracleAddress.Identity`), A15, A17, A19, A20, A24 (`SqlFormat.IsNestedSoundly`), A29, A30, A33 wie vorgeschlagen.
+
+## Teil B – Struktur
+B1 bis B3 umgesetzt; `ArchitectureTests` findet zwei `<summary>` hintereinander. Von den nur in Tests benutzten Mitgliedern sind `ConnectionGroups.All` und `ShellState.OpenScript` weg (dessen Tests prüften den Weg, den 3.75.0 A16 abgeschafft hatte); `QueryDesignEditor.Select`, `ListSelection.Clear`/`Count`, `SqlScript.Terminated` und `ShortcutMap.HasYielded` bleiben als Beobachtungspunkte. B4 und B5 stehen im Backlog.
+
+## Teil C – Tests
+- **C1:** Die Entscheidung bleibt in der Ansicht, geprüft mit bUnit (`SqlViewScriptFileTests`) statt einer neuen State-Klasse: Sie hängt am Text des Editors.
+- **C4:** nachgeholt sind die Namens-Marken und R12 B12; R12 A6, R11 A13 und die Gruppe im `QueryNodeEditor` stehen im Backlog.
+- **C6:** `LinqConsoleHost` wartet auf das Ende der Fehlerausgabe (2 s). Die Ursache hatte das Review nachgestellt.
+- **C9:** `LEVEL <= 60` statt 100.
+- C2, C3, C5, C7, C8, C10 bis C18 wie vorgeschlagen.
+
+### Gegenproben
+28 Brüche in den Korrekturen und den neuen Tests, je einer in einer eigenen Kopie; ein Test fängt jeden. Zwei fing zuerst keiner (der ganze Wert eines LOB beim erneuten Lesen, der zweite Klick in der Bestätigung), dafür kamen Fälle dazu.
+
+## Teil D – Doku
+D1 bis D3, D5 bis D10, D12, D13 umgesetzt. `DocsTests` prüft jetzt, dass ein Protokoll sein Release im Kopf nennt; 30 ältere Köpfe sind ergänzt. D4 (Regeln kürzen) und D11 (Bilder) stehen im Backlog.
+
+## Prüfung
+`dotnet build -warnaserror` ohne Warnungen; Core.Tests 4651 (4 übersprungen), UI.Tests 1949, Integration.Tests 479, alle grün. Vorher 4591, 1918, 478.
+
+**E2E** (eigene Testinstanz und Container `ferret-r15`, beide danach entfernt, Bedienung über CDP und Fensternachrichten; das Passwort lag nur für den Lauf in der App):
+- **A5:** Tabelle mit `0001-01-01 00:00 +01:00` und `31.12.9999` öffnet und zeigt beide Werte.
+- **A11, B2:** Tab in eigenem Fenster ohne „Formular“, Hauptfenster und Tab-Fenster starten über `HostPage`.
+- **A13:** Datenbank angehalten, Fenster geschlossen (nach 68 ms weg, der Prozess lief noch rund 10 s), sofort neu gestartet: Der zweite Start wartet und öffnet sich dann. Bei laufender Instanz endet er nach 0,2 s, das Hauptfenster kommt nach vorn.
+- Nicht im E2E: Export-Frage, Editor während des Rollbacks, LOB-Dialog, Verschieben bei laufender Abfrage (alle mit bUnit bzw. State-Tests), Einfügen in Excel (A23), das Kunden-VPN.

@@ -11,7 +11,7 @@ Viele Funktionen hängen an Beziehungen: FK-Navigation, Diagramme, Beziehungspfa
 ## Entscheidung (Nutzer, 2026-12-15)
 
 - **Keine manuellen Beziehungen.** Es gibt keine Drittanbieter-Schemas; eine Beziehung ohne Constraint und ohne Navigation im C#-Modell ist ein Fehler, der in der Datenbank (FK über den Designer) oder im Modell behoben wird. Eine Pflege in FerretSharp würde ihn verdecken. `FkSource.Manual` entfällt (Enums stehen als Text in den Dateien, `manual` wurde nie geschrieben).
-- **Vermutete Beziehungen** nur über den **gleichen Spaltennamen**: Eine Spalte eines Objekts des Schemas (Tabelle, View, MView), deren Name der einspaltige Primärschlüssel **genau einer** anderen Tabelle des Schemas ist, verweist auf sie (`AUFTRAG.SDKUNDE_ID` → `SDKUNDE.SDKUNDE_ID`) – nur, wenn keine deklarierte oder Modell-Beziehung von dieser Spalte ausgeht. Keine Konvention über Tabellennamen (`KUNDE_ID` → `KUNDE.ID`); die bleibt ein Vorschlag des Designers (`ForeignKeyTargets`). Synonym-Ziele und andere Schemas nehmen nicht teil, Audit-Tabellen sind nie Quelle.
+- **Vermutete Beziehungen** nur über den **gleichen Spaltennamen**: Eine Spalte eines Objekts des Schemas (Tabelle, View, MView), deren Name der einspaltige Primärschlüssel **genau einer** anderen Tabelle des Schemas ist, verweist auf sie (`AUFTRAG.LAGER_ID` → `LAGER.LAGER_ID`) – nur, wenn keine deklarierte oder Modell-Beziehung von dieser Spalte ausgeht. Keine Konvention über Tabellennamen (`KUNDE_ID` → `KUNDE.ID`); die bleibt ein Vorschlag des Designers (`ForeignKeyTargets`). Synonym-Ziele und andere Schemas nehmen nicht teil, Audit-Tabellen sind nie Quelle.
 - **Immer an**, keine Einstellung.
 - **Wirkung:** FK-Navigation, Badge, Formular, Detailbereich; Diagramm und Ansicht „Beziehungen“ mit eigener Farbe; Beziehungspfade hinter `Declared` und `ClrModel`; Anzeigespalten. **Nicht** für `@target` in SQL-Skripten – Skripte schreiben, eine Vermutung soll nicht bestimmen, welche Zeilen sie treffen.
 - **Eine zusätzliche Abfrage beim Verbinden** (`ISchemaReader.GetKeyNamedColumnsAsync`): Der Cache kennt die PKs aller Tabellen, aber nicht deren übrige Spalten. Sie liest nur die sichtbaren Spalten, deren Name ein einspaltiger PK-Name des Schemas ist, und steht mit im gespeicherten Schema (`SchemaState.KeyNamedColumns`), sodass der Start aus dem Cache keinen Roundtrip mehr braucht.
@@ -27,5 +27,5 @@ Viele Funktionen hängen an Beziehungen: FK-Navigation, Diagramme, Beziehungspfa
 ## Folgen
 
 - Ein neuer Verbraucher von Beziehungen entscheidet ausdrücklich, ob Vermutungen für ihn zählen (`IsInferred`), sobald er schreibt oder Daten über Verbindungen trägt.
-- Bekannte Grenze: Teilt eine 1:1-Erweiterung den PK-Namen ihrer Basistabelle (`SDKUNDE_EXT.SDKUNDE_ID`), ist der Name nicht eindeutig – keine Vermutung, auch nicht für `AUFTRAG.SDKUNDE_ID`.
+- Bekannte Grenze: Teilt eine 1:1-Erweiterung den PK-Namen ihrer Basistabelle (`LAGER_EXT.LAGER_ID`), ist der Name nicht eindeutig – keine Vermutung, auch nicht für `AUFTRAG.LAGER_ID`.
 - Agenten (MCP) sehen vermutete Beziehungen mit der Quelle `convention`.

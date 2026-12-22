@@ -1,4 +1,4 @@
-# WP-41 Designer-Änderungen ins C#-Projekt
+# WP-41 Designer-Änderungen ins C#-Projekt → Release 3.70.0
 
 Branch `wp/41-designer-to-code` (von `main`), 2026-11-12, Release 3.70.0. ADR 0050. Baut auf WP-40 (Arbeits-Klone, ADR 0030) und WP-23 (Designer, „Entity aus Tabelle“).
 

@@ -1,4 +1,4 @@
-# Fix: `CopyTarget.Kind` entfernt (`fix/copy-target-kind`)
+# Fix: `CopyTarget.Kind` entfernt (`fix/copy-target-kind`) → Release 3.77.0
 
 Aus dem Backlog, Abschnitt „Bekannte Fehler und Lücken“ (Review WP-103, vorher schon so): `CopyTarget.Kind` (`SubgraphCopyDraft`) wird nirgends gelesen; ein späterer Prod-Vergleich daran ginge am Haken „Produktion“ vorbei (seit WP-103 fragt man nur `ConnectionProfile.IsProduction`, nie `Kind == ConnectionKind.Prod`). Auftrag des Nutzers 2026-12-09. Branch `fix/copy-target-kind` von `main`.
 

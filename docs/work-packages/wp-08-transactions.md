@@ -1,4 +1,4 @@
-# WP-08 Transaktionsmodell & Schreibschutz
+# WP-08 Transaktionsmodell & Schreibschutz → Release 1.8.0
 - `OracleSession` bekommt ein Transaktions-API (Begin, Savepoint, Commit, Rollback, `ExecuteNonQueryAsync`).
 - Prod gesperrt → `SET TRANSACTION READ ONLY` mit Snapshot-Semantik (Refresh = neue Tx, `ORA-01555` → Neustart).
 - Statusleiste: Tx-Alter, Anzahl Pending/Flushed, Warnung bei Verbindungsverlust mit offener Transaktion.

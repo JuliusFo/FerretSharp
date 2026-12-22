@@ -1,4 +1,4 @@
-# WP-14 Explain-Plan
+# WP-14 Explain-Plan → Release 2.4.0
 - Plan-Dialog für die Grid-Abfrage (Button neben „SQL“ an der Filterleiste) und für LINQ-Queries aus der Konsole; der Nutzer wählt die Variante:
   - **Geschätzt:** `EXPLAIN PLAN FOR …` → `PLAN_TABLE`, ohne Ausführung. Schreibt in die (session-lokale, temporäre) `PLAN_TABLE` → nur über den bewussten Schreibweg aus WP-08, nicht über die Lesesperre. Prüfen, ob das in einer `READ ONLY`-Transaktion (gesperrtes Prod) erlaubt ist.
   - **Tatsächlich:** `DBMS_XPLAN.DISPLAY_CURSOR` bzw. `V$SQL_PLAN…` für die letzte Ausführung, optional mit echten Zeilenzahlen (`GATHER_PLAN_STATISTICS`). Reines SELECT, braucht aber Leserechte auf die `V$`-Views (`SELECT_CATALOG_ROLE`) → klarer Hinweis, wenn sie fehlen.

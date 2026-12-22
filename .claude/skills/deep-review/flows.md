@@ -46,7 +46,7 @@ A new flow gets its section when it is first reviewed. What the user has not con
 
 **Start at:** `ConnectionHub`, `ConnectionScope`, `ShellWindow`, `ShellController`, `AppWork`, `WorkspaceManager`, `WorkspaceLifecycle` (`.Connections`, `.Windows`, `.Satellites`), `TabSatellites`, `SatelliteShell`, `ExitGuard`, `LostWork`, `LeaveDialog`, `DialogHost`; in the host `WindowHost`, `ShellHostWindow`, `WebViewCrashGuard`, `App.xaml.cs` (`SessionEnding`, `OnExit`).
 
-**Read first:** `docs/architecture.md` 1.1 and 1.2; rules `connections.md`, `ui-windows.md`, `app-host.md`; ADRs 0005, 0008, 0064, 0065, 0066.
+**Read first:** `docs/architecture.md` 1.1 and 1.2; rules `connections.md`, `ui-windows.md`, `app-host.md`; ADRs 0005, 0008, 0064, 0065, 0066, 0073.
 
 **Size:** about 9,000 lines in full plus about 1,000 of named members of the shared files (2026-12-22).
 

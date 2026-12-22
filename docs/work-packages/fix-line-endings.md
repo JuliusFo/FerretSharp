@@ -1,4 +1,4 @@
-# Fix: Coverage-Badge auf main an Zeilenenden gescheitert
+# Fix: Coverage-Badge auf main an Zeilenenden gescheitert → Release 3.71.0
 
 Branch `fix/line-endings` (von `main`), 2026-11-12, PR #178, Release 3.71.0.
 

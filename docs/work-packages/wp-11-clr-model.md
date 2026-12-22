@@ -1,4 +1,4 @@
-# WP-11 Projekt-Anbindung & Modell-Export
+# WP-11 Projekt-Anbindung & Modell-Export → Release 2.1.0
 - Pro Connection (oder Workspace) ein .NET-Projekt bzw. Build-Output verknüpfen; DbContext-Typ auswählen.
 - EF-Core-Modell laden (Entity ↔ Tabelle, Property ↔ Spalte, Value Converter/Enums, Navigations, Owned Types). DbContext-Erzeugung wie `dotnet ef` (`IDesignTimeDbContextFactory`, sonst Host-Builder/Default-Konstruktor).
 - **ADR zu Beginn:** In-Process (`AssemblyLoadContext` + `AssemblyDependencyResolver`) vs. Out-of-Process (Hilfsprozess im Kontext des Zielprojekts wie `dotnet ef`, exportiert das Modell als JSON). Tendenz Out-of-Process wegen Versionskonflikten bei EF-Core-/Oracle-Provider-Assemblies; WP-13 (LINQ-Konsole) fließt in die Entscheidung ein.

@@ -1,4 +1,4 @@
-# Fix: CI-Lauf auf main nach dem Merge abgebrochen
+# Fix: CI-Lauf auf main nach dem Merge abgebrochen → Release 3.69.0
 
 Branch `fix/ci-concurrency` (von `main`), 2026-11-10, Release 3.69.0.
 

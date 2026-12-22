@@ -227,8 +227,8 @@ dotnet run --project src/FerretSharp.App
 - Integration tests start Oracle Free in Docker ([Testcontainers](https://dotnet.testcontainers.org/)) and are skipped
   when Docker is not available.
 - `tools/coverage/Get-Coverage.ps1` measures the test coverage like CI does and writes an HTML report to
-  `artifacts/coverage/report`. The coverage badge counts unit and integration tests over `FerretSharp.Core` and
-  `FerretSharp.UI` without generated code and Razor markup (`tests/coverage.config`); the report of each CI run is
+  `artifacts/coverage/report`. The coverage badge counts unit and integration tests over `FerretSharp.Core`,
+  `FerretSharp.UI`, `FerretSharp.AppTrace` and `FerretSharp.Mcp` without generated code and Razor markup (`tests/coverage.config`); the report of each CI run is
   attached to it as an artifact.
 - `tools/linux/Test-Linux.ps1` builds and runs the unit tests under Linux in Docker, like the first CI job, on the
   working tree including uncommitted changes – CI tests on Linux first, so platform differences show up before a push.
@@ -246,7 +246,7 @@ dotnet run --project src/FerretSharp.App
 
 ## License
 
-[MIT](LICENSE). AG Grid Community and Monaco Editor are included under their MIT licenses, the icons come from
+[MIT](LICENSE). AG Grid Community, Monaco Editor and sql-formatter are included under their MIT licenses, the icons come from
 [Lucide](https://lucide.dev) under the ISC license (see `src/FerretSharp.UI/wwwroot/lib`). Every third-party component
 in the package, with its license, is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which ships next to
 `FerretSharp.exe`.

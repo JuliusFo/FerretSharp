@@ -26,6 +26,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Connecting from a menu, the schema comparison or the app statements opens a connection in the window it was in last, as the connections page does.
 
 ### Fixed
+- Generated C# (copied objects, filters as LINQ, the LINQ console) kept a value with a line break in a comment only up to the break; what followed was code. Text from the database could run as code when you ran the console.
+- Passwords stayed in the SQL history and the log in three cases: the second one of `GRANT … IDENTIFIED BY a, b`, one inside `EXECUTE IMMEDIATE '…'` in a PL/SQL block, and one in a commented-out line.
+- A filter on *31.12.9999* – valid without end, in many tables – broke its tab for good, also after a restart.
+- One `TIMESTAMP WITH TIME ZONE` value that .NET cannot hold (`0001-01-01 00:00 +01:00`, an unset time saved by a .NET app), or a date before Christ, made the whole table unreadable. Such a value shows as text now and is not editable.
+- After writing, columns with a time zone, nanoseconds, a LOB, an interval or more than 28 digits went on showing the value from before a default or trigger filled them – a new row NULL. Editing such a time next was called a conflict with someone else.
+- Closing the LOB editor while it reads a large value now ends the read; before, it held up everything else in the workspace, a commit too.
+- Moving a tab or a connection to another window no longer cancels a query, a script or a LINQ run on its way; it is refused until that ends.
+- *Disconnect*, closing a workspace, deleting and reconnecting a changed connection ask before they cancel an export.
+- Running SQL with a new variable while the schema is still being checked shows what it waits for, with *Cancel*; before, every button was dead for up to 20 seconds.
+- While the open transaction is rolled back before DDL, the SQL editor shows it and starts nothing else.
+- In a tab's own window, *Form* opened the form in the main window beside another tab; it is not offered there any more. A table clicked there opens in the workspace of the tab, not in the one the main window shows, and help brings the main window forward.
+- Starting FerretSharp again right after quitting over a VPN gone silent did nothing at all; it now waits for the old one to end and starts, with its link if it was given one.
+- A connection file with thousands of connections froze all windows; at most 2,000 are taken.
+- A link with an impossible port stopped the start halfway: agents could no longer open anything in the window.
+- The schema comparison copied as Markdown lost what looks like an HTML tag (`VON<BIS AND BIS>0`).
+- The column searches of *Columns* and of the query in the diagram follow the same rule as all others: words in any order, underscores left out, C# names.
+- The connections page and a connection's menu said *connected* of a connection that was lost.
+- Copying rows to another connection and *Reset* read wide rows in a few round trips instead of dozens.
+- `ALTER FLASHBACK ARCHIVE … PURGE` and `DROP FLASHBACK ARCHIVE` are refused like `TRUNCATE`.
+- A number with more than 28 digits in a filter is no longer called "not a number".
+- Hidden and reversing characters in an error text of the database are shown to agents as escapes, as in their answers.
+- Copying as a table: a long text that starts with `+`, `-` or a blank and could be a formula keeps Excel's text format.
+- Formatting SQL with unclosed or very deeply nested parentheses no longer freezes the window.
+- *Helper process crashed* in the LINQ console now always says why.
+- Smaller ones: a column search went on showing the failure of a read long over; two filter presets changed at once lost one; *Disconnect session* showed for a moment for the wrong workspace; an apostrophe in a comment coloured the rest of the SQL as text.
 - The C# model report said an insert through EF fails for every NOT NULL column without property, also for one with a default. (WP-119)
 - A new row could not be written in a table with a mandatory invisible column (ORA-01400 on a column the grid did not show). (WP-119)
 - Copying rows to another connection, INSERT scripts and bringing deleted rows back left out the values of invisible columns without a word; the data diff did not see their changes. (WP-119)
@@ -107,7 +132,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [3.81.0] - 2026-12-15
 
 ### Added
-- Inferred relationships: a column named like the single-column primary key of exactly one other table (`AUFTRAG.SDKUNDE_ID` → `SDKUNDE.SDKUNDE_ID`) can be followed like a foreign key even when neither a constraint nor your C# model relates it. It is marked *inferred* – an amber FK badge in the header, a note in menus, form and detail pane, a dashed amber line in the diagrams – so the missing constraint stays visible, and it goes away by itself once a foreign key or the model covers the column. Paths, linked tabs and display names follow it; a SQL script's `@target` does not, the rows behind an inferred incoming jump are counted only on hover, and a copy to another connection leaves inferred relationships off until you switch them on. Connecting reads one more, small list from the dictionary for it. (WP-87)
+- Inferred relationships: a column named like the single-column primary key of exactly one other table (`AUFTRAG.LAGER_ID` → `LAGER.LAGER_ID`) can be followed like a foreign key even when neither a constraint nor your C# model relates it. It is marked *inferred* – an amber FK badge in the header, a note in menus, form and detail pane, a dashed amber line in the diagrams – so the missing constraint stays visible, and it goes away by itself once a foreign key or the model covers the column. Paths, linked tabs and display names follow it; a SQL script's `@target` does not, the rows behind an inferred incoming jump are counted only on hover, and a copy to another connection leaves inferred relationships off until you switch them on. Connecting reads one more, small list from the dictionary for it. (WP-87)
 - The table designer brings a change to other connections before its first run: *Run on …* beside *Run* opens the dialog of *Other connections …* with this connection as its first row, ticked for good. It runs first; when it fails or you cancel it, no other connection starts and the designer stays open with what is left. Afterwards FerretSharp goes back to the table tab, and what the dialog unlocked is locked again – also when the dialog came from the bar in the columns view. (WP-118)
 
 ### Changed

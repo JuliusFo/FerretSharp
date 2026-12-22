@@ -1,4 +1,4 @@
-# Fix: Prod-Kürzel im Kopf des Verbindungsmenüs rot (`fix/connection-menu-prod-badge`)
+# Fix: Prod-Kürzel im Kopf des Verbindungsmenüs rot (`fix/connection-menu-prod-badge`) → Release 3.77.0
 
 Aus dem Backlog, Abschnitt „Bekannte Fehler und Lücken“ (Review WP-103, mit `kind-prod` war es genauso): Im Verbindungsmenü (`ConnectionMenuBody`) sitzen `kind-badge` und `env-prod` am selben Element, die Regel `.env-prod .kind-badge` färbt das Kürzel dort nicht rot. Auftrag des Nutzers 2026-12-09. Branch `fix/connection-menu-prod-badge` von `main`.
 

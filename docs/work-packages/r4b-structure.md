@@ -1,4 +1,4 @@
-# R4b Struktur-Refactoring nach dem Review 3.24.0
+# R4b Struktur-Refactoring nach dem Review 3.24.0 → Release 3.25.0
 Die Strukturpunkte des Reviews vom 2026-10-11 (Umfang mit dem Nutzer vereinbart), ohne neue Features, als Vorbereitung für WP-26. Core zuerst mit Tests, je Schritt ein Commit mit grünen Tests; vor dem Umbau hielten Golden-Tests die ganze DDL-Ausgabe von Vergleich und Designer fest (`DdlOutputTests`).
 - **`Core/Ddl`** (Pflicht):
   - `OracleDdl` übernimmt `DdlText` und hat jetzt jeden Statement-Text (ADD/MODIFY/RENAME/DROP, Constraints, Indizes, COMMENT, CREATE TABLE, Hinweis-Statements des Vergleichs).

@@ -1,4 +1,4 @@
-# Fix: ✕ schließt den Detailbereich sofort (`fix/detail-pane-close`)
+# Fix: ✕ schließt den Detailbereich sofort (`fix/detail-pane-close`) → Release 3.77.1
 
 Gemeldet vom Nutzer 2026-12-10: Das ✕ im Kopf des Detailbereichs (WP-114) schloss ihn nicht, erst beim nächsten Rechtsklick. Branch `fix/detail-pane-close` von `main`.
 
