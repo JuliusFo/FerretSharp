@@ -125,6 +125,22 @@ public static class SqlBinds
         SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken) =>
         await ColumnOfAsync(info, bind, schema, [], strict: false, cancellationToken) is { } column ? For(bind, column) : null;
 
+    /// <summary><see cref="SuggestAsync"/> from the table structures already loaded; null without them. Reads nothing (review 3.83.0, A9).</summary>
+    public static SqlVariable? SuggestLoaded(SqlStatementInfo info, string bind, SchemaCache schema)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(schema);
+        return info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is { } use
+            && Candidates(info, use).Select(t => SqlCompletion.Resolve(schema, t)).OfType<TableSummary>()
+                .Select(t => schema.TryGetLoadedDetails(t.Ref)?.Columns.FirstOrDefault(c => c.Name == use.Column)).FirstOrDefault(c => c is not null) is { } column
+            ? For(bind, column)
+            : null;
+    }
+
+    private static IEnumerable<SqlTableReference> Candidates(SqlStatementInfo info, SqlBindUse use) => use.Qualifier is { } qualifier
+        ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
+        : info.Tables;
+
     /// <summary>
     /// <paramref name="query"/> with its text binds in the national character set where <paramref name="info"/> compares them
     /// with an NCHAR, NVARCHAR2 or NCLOB column the schema knows – as the filter binds; in the database character set,
@@ -207,10 +223,7 @@ public static class SqlBinds
     private static async Task<ColumnInfo?> LookUpAsync(
         SqlStatementInfo info, SqlBindUse use, SchemaCache schema, bool strict, CancellationToken cancellationToken)
     {
-        var candidates = use.Qualifier is { } qualifier
-            ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
-            : info.Tables;
-        foreach (var reference in candidates)
+        foreach (var reference in Candidates(info, use))
         {
             if (SqlCompletion.Resolve(schema, reference) is not { } table)
             {

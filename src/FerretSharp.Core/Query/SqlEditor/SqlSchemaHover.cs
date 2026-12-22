@@ -111,7 +111,7 @@ public static class SqlSchemaHover
 
     private static List<string> TableParagraphs(TableSummary table, SqlSchemaContext context)
     {
-        var paragraphs = new List<string> { $"{Code(table.DisplayName)} · {SqlCompletion.KindText(table, Code)}" };
+        var paragraphs = new List<string> { $"{MarkdownText.Code(table.DisplayName)} · {SqlCompletion.KindText(table, MarkdownText.Code)}" };
         if (table.IsInvalid)
         {
             paragraphs.Add(QueryText.Hover_InvalidView);
@@ -119,7 +119,7 @@ public static class SqlSchemaHover
 
         if (context.EntityOf(table.Ref) is { } entity)
         {
-            paragraphs.Add(TextFormat.Format(QueryText.Hover_Entity, Code(entity)));
+            paragraphs.Add(TextFormat.Format(QueryText.Hover_Entity, MarkdownText.Code(entity)));
         }
 
         return paragraphs;
@@ -130,23 +130,23 @@ public static class SqlSchemaHover
         var column = details.Columns[index];
         var paragraphs = new List<string>
         {
-            $"{Code(details.Table.DisplayName + "." + column.Name)} · {Code(column.DisplayType)} · {(column.Nullable ? "NULL" : "NOT NULL")}{(column.IsInvisible ? " · INVISIBLE" : "")}",
+            $"{MarkdownText.Code(details.Table.DisplayName + "." + column.Name)} · {MarkdownText.Code(column.DisplayType)} · {(column.Nullable ? "NULL" : "NOT NULL")}{(column.IsInvisible ? " · INVISIBLE" : "")}",
         };
         if (!string.IsNullOrWhiteSpace(column.Comment))
         {
-            paragraphs.Add(Plain(column.Comment));
+            paragraphs.Add(MarkdownText.Plain(column.Comment));
         }
 
         var presentation = context.Present(details);
         if (presentation.PropertyOf(index) is { } property)
         {
             var owner = presentation.EntityName is { } entity ? entity + "." : "";
-            paragraphs.Add(TextFormat.Format(QueryText.Hover_Property, Code(owner + property.Name), Code(TablePresentation.ClrTypeText(property))));
+            paragraphs.Add(TextFormat.Format(QueryText.Hover_Property, MarkdownText.Code(owner + property.Name), MarkdownText.Code(TablePresentation.ClrTypeText(property))));
         }
 
         foreach (var fk in context.Schema.OutgoingOf(details.Table.Ref).Where(f => f.FromColumns.Contains(column.Name)).Take(ShownTables))
         {
-            var target = Code(context.Schema.LabelOf(fk.To) + "." + fk.ToColumns[fk.FromColumns.ToList().IndexOf(column.Name)]);
+            var target = MarkdownText.Code(context.Schema.LabelOf(fk.To) + "." + fk.ToColumns[fk.FromColumns.ToList().IndexOf(column.Name)]);
             paragraphs.Add(TextFormat.Format(
                 fk.IsInferred ? QueryText.Hover_ReferencesInferred : fk.Source == FkSource.ClrModel ? QueryText.Hover_ReferencesModel : QueryText.Hover_References,
                 target));
@@ -163,13 +163,13 @@ public static class SqlSchemaHover
     /// <summary>The members by their database value, one per line: <c>`O` Offen</c>.</summary>
     private static string ValuesText(ValueTable values)
     {
-        var text = new StringBuilder(TextFormat.Format(QueryText.Hover_Values, Code(values.Property.ClrType)));
+        var text = new StringBuilder(TextFormat.Format(QueryText.Hover_Values, MarkdownText.Code(values.Property.ClrType)));
         foreach (var option in values.Options.Take(ShownValues))
         {
-            text.Append("  \n").Append(Code(option.Value)).Append(' ').Append(Plain(option.Name));
+            text.Append("  \n").Append(MarkdownText.Code(option.Value)).Append(' ').Append(MarkdownText.Plain(option.Name));
             if (option.Member is { } member)
             {
-                text.Append(" (").Append(Code(member)).Append(')');
+                text.Append(" (").Append(MarkdownText.Code(member)).Append(')');
             }
         }
 
@@ -179,41 +179,5 @@ public static class SqlSchemaHover
         }
 
         return text.ToString();
-    }
-
-    /// <summary>A name or value as a code span: the dictionary's text never becomes Markdown (review WP-89, 2).</summary>
-    internal static string Code(string text)
-    {
-        // A fence longer than the longest run of backticks inside (review WP-108, 7).
-        var flat = text.ReplaceLineEndings(" ");
-        var (longest, run) = (0, 0);
-        foreach (var c in flat)
-        {
-            run = c == '`' ? run + 1 : 0;
-            longest = Math.Max(longest, run);
-        }
-
-        var fence = new string('`', longest + 1);
-        return longest == 0 ? fence + flat + fence : fence + " " + flat + " " + fence;
-    }
-
-    /// <summary>
-    /// Text from the database (a comment, a display name) as plain text: every ASCII punctuation character escaped, as
-    /// CommonMark allows – also <c>:</c> and <c>@</c>, so a URL or mail address in a comment becomes no link (review WP-108, 7).
-    /// </summary>
-    internal static string Plain(string text)
-    {
-        var escaped = new StringBuilder(text.Length);
-        foreach (var c in text.ReplaceLineEndings(" "))
-        {
-            if (!char.IsAsciiLetterOrDigit(c) && c is > ' ' and <= '~')
-            {
-                escaped.Append('\\');
-            }
-
-            escaped.Append(c);
-        }
-
-        return escaped.ToString();
     }
 }

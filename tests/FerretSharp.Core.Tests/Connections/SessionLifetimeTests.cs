@@ -143,40 +143,6 @@ public sealed class SessionLifetimeTests : IDisposable
         Assert.True(testing.IsCompleted, "the test still waits");
     }
 
-    /// <summary>Review 3.83.0, A5: the read left behind keeps the gate, every later read waited behind it.</summary>
-    [Fact]
-    public async Task After_a_cancelled_read_that_hangs_the_next_one_gets_a_new_session()
-    {
-        var opened = 0;
-        var connector = FakeDatabase.Connector(_ =>
-        {
-            var first = Interlocked.Increment(ref opened) == 1;
-            var gate = new SessionGate(_ => null);
-            var data = Substitute.For<IDataAccess>();
-            data.CurrentPointAsync(default, Ct).ReturnsForAnyArgs(call => gate.RunAsync(
-                () => first ? new TaskCompletionSource<DatabasePoint>().Task : Task.FromResult(new DatabasePoint(4711L, "FREE")), call.Arg<CancellationToken>()));
-            var connection = FakeDatabase.Connection();
-            connection.Data.Returns(data);
-            connection.DisposeAsync().Returns(_ => new ValueTask(gate.BeginCloseAsync()));
-            return connection;
-        });
-        var reads = new ReadSession(Connections(), connector, _time);
-        reads.Attach(_profile);
-        using var cancel = new CancellationTokenSource();
-        var hanging = reads.ReadAsync((d, ct) => d.CurrentPointAsync(false, ct), cancel.Token);
-        await Wait.UntilAsync(() => Volatile.Read(ref opened) == 1, "the first session");
-        await Task.Delay(200, Ct);
-        await cancel.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hanging.WaitAsync(Limit, Ct));
-        await Task.Delay(200, Ct);
-        _time.Advance(SessionWaits.CancelGrace);
-        await Task.Delay(200, Ct);
-
-        var next = await reads.ReadAsync((d, ct) => d.CurrentPointAsync(false, ct), Ct).WaitAsync(Limit, Ct);
-
-        Assert.Equal(4711L, next.Scn);
-    }
-
     /// <summary>Review 3.83.0, A8.</summary>
     [Fact]
     public async Task A_loss_the_ping_tells_only_after_its_timeout_is_reported()
@@ -199,8 +165,8 @@ public sealed class SessionLifetimeTests : IDisposable
         await round.WaitAsync(Limit, Ct);
 
         ping.SetException(new DatabaseException("error reading packet", "ORA-12570")); // TCP gave up
-        await Task.Delay(500, Ct);
 
+        await Wait.UntilAsync(() => lost.Count > 0, "the loss is reported");
         Assert.Single(lost);
     }
 
@@ -238,7 +204,7 @@ public sealed class SessionLifetimeTests : IDisposable
             await Task.Delay(100, Ct);
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{pinged} pinged, {advanced} x 30 s");
+        Assert.Equal(12, pinged);
         Assert.True(advanced <= 1, $"the round took {advanced} x 30 s");
     }
 
@@ -291,9 +257,8 @@ public sealed class SessionLifetimeTests : IDisposable
         await Record.ExceptionAsync(() => waiting.WaitAsync(Limit, Ct));
 
         _time.Advance(ReadSession.IdleTimeout);
-        await Task.Delay(300, Ct);
 
-        Assert.True(Disposed(second), "the second session stays open");
+        await Wait.UntilAsync(() => Disposed(second), "the second session to close");
     }
 
     /// <summary>Review 3.83.0, A13.</summary>
@@ -367,16 +332,6 @@ public sealed class SessionLifetimeTests : IDisposable
         var late = FakeDatabase.Connection();
         opening.SetResult(late);
         await Wait.UntilAsync(() => Disposed(late), "the late session closed");
-    }
-
-    /// <summary>Review 3.83.0, C12.</summary>
-    [Fact]
-    public async Task A_lost_read_session_is_closed()
-    {
-        var reads = new ReadSession(_connections, _connector, _time);
-        reads.Attach(_profile);
-        await Assert.ThrowsAsync<DatabaseException>(() => reads.ReadAsync<int>((_, _) => throw new DatabaseException("gone", "ORA-03113"), Ct));
-        await Wait.UntilAsync(() => Disposed(_opened[0].Connection), "the lost session closed");
     }
 
     /// <summary>Review 3.83.0, C10.</summary>
@@ -667,6 +622,7 @@ public sealed class SessionLifetimeTests : IDisposable
         _time.Advance(SessionWaits.CancelGrace);
 
         Assert.Equal(2, await behind.WaitAsync(Wait.Limit, Ct));
+        Assert.Equal(3, await reads.ReadAsync((_, ct) => gates[^1].RunAsync(() => Task.FromResult(3), ct), Ct).WaitAsync(Wait.Limit, Ct)); // and every later one (A5)
         Assert.Equal((2, 2), (gates.Count, entered));
     }
 

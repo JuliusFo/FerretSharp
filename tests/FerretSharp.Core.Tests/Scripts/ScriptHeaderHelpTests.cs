@@ -219,7 +219,7 @@ public sealed class ScriptHeaderHelpTests
     [Fact]
     public void A_name_in_a_code_span_cannot_end_it()
     {
-        Assert.Equal("`a'b c`", ScriptHeaderHelp.Code("a`b\nc"));
+        Assert.Equal("`` a`b c ``", MarkdownText.Code("a`b\nc"));
     }
 
     private static async Task<IReadOnlyList<SqlCompletionItem>?> CompleteAsync(string marked, SchemaCache? schema = null)

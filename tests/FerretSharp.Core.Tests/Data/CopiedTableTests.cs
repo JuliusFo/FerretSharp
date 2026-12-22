@@ -42,6 +42,11 @@ public sealed partial class CopiedTableTests
     [InlineData("=", 300, 'x', true)]
     [InlineData("-1", 300, 'x', true)]
     [InlineData("- ", 300, 'x', false)]
+    // Review 3.83.0, A23: any name after the sign, and what Excel drops before the first character.
+    [InlineData("-HYPERLINK(", 300, 'x', true)]
+    [InlineData("+HYPERLINK(", 300, 'x', true)]
+    [InlineData(" =HYPERLINK(", 300, 'x', true)]
+    [InlineData(" - ", 300, 'x', false)]
     public void Long_text_goes_without_excel_s_text_format_unless_excel_could_read_a_number_or_formula(string start, int length, char c, bool textFormat)
     {
         var value = start + new string(c, length);
@@ -51,6 +56,11 @@ public sealed partial class CopiedTableTests
         Assert.Equal(textFormat, html.Contains($"mso-number-format:'\\@'\">{value}</td>", StringComparison.Ordinal));
         Assert.Contains($">{value}</td>", html, StringComparison.Ordinal);
     }
+
+    /// <summary>Review 3.83.0, A23: the control character is left out of the HTML, and "=" stood first in the cell.</summary>
+    [Fact]
+    public void A_control_character_does_not_hide_a_formula() =>
+        Assert.Contains("mso-number-format:'\\@'\">=HYPERLINK(", Table([Text("\u0001=HYPERLINK(" + new string('x', 300)), Number("1")]).Html(), StringComparison.Ordinal);
 
     /// <summary>E2E WP-107: a date marked as text stayed text in Excel, where the tab-separated text made a date.</summary>
     [Fact]

@@ -635,9 +635,8 @@ public class EditingTests
         var values = row.Values.ToArray();
         values[I("NOTIZ")] = LobValue.FromContent(first);
         var read = row with { Values = values };
-        tracker.Adopt([read]);
-
         tracker.SetContent(read, I("NOTIZ"), loaded: first, value: second);
+        tracker.Adopt([read]); // the grid reads again, e.g. after another write
 
         var update = Assert.Single(tracker.PendingOperations());
         Assert.Equal((second, first), (update.Values[I("NOTIZ")], update.Expected[I("NOTIZ")]));

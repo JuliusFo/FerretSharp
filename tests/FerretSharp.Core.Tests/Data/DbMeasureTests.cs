@@ -39,12 +39,14 @@ public sealed class DbMeasureTests
         }
 
         await ahead;
+        var ended = new TaskCompletionSource();
         var late = Task.Run(async () =>
         {
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await ended.Task;
             DbMeasure.CountStatement();
         }, TestContext.Current.CancellationToken);
         measure.Dispose();
+        ended.SetResult();
         await late;
 
         Assert.Equal(DbUse.None, measure.Use);

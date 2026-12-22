@@ -28,6 +28,13 @@ public static class ValueInput
             ? decimal.TryParse(text.Trim(), NumberStyles.Number, German, out value)
             : decimal.TryParse(text.Trim(), NumberStyles.Number & ~NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value);
 
+    /// <summary>A number of more digits than <c>decimal</c> holds (NUMBER has 38): "not a number" was wrong for what the grid shows (review 3.83.0, A21).</summary>
+    public static bool IsLongNumber(string text)
+    {
+        var digits = text.Count(char.IsAsciiDigit);
+        return digits > 28 && text.Trim().All(c => char.IsAsciiDigit(c) || c is '.' or ',' or '-' or '+');
+    }
+
     /// <summary>
     /// A number typed for <paramref name="column"/> – into a filter, a cell, the form, pasted: in a column of whole numbers
     /// (<see cref="OracleTypes.HoldsWholeNumbers"/>) dots between groups of three digits are thousands separators, as the

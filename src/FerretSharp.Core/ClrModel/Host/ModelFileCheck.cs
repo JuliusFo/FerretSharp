@@ -106,12 +106,18 @@ internal static class ModelFileCheck
             ? null
             : Invalid(name, at);
 
-    /// <summary>Any text without control characters (names of tables and columns, display names, stored values).</summary>
-    private static string? Text(string? text, string at) => text is null || !text.Any(char.IsControl) ? null : Invalid(text, at);
+    /// <summary>
+    /// Any text without control characters and marks that turn the writing direction (names of tables and columns, display names,
+    /// stored values): those show a name as another one (review 3.83.0, A32). Other invisible ones stay – an emoji may need them.
+    /// </summary>
+    private static string? Text(string? text, string at) => text is null || !text.Any(IsUnsafe) ? null : Invalid(text, at);
+
+    private static bool IsUnsafe(char c) => char.IsControl(c)
+        || c is '\u061C' or '\u200E' or '\u200F' or (>= '\u2028' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
 
     private static string Invalid(string value, string at) => TextFormat.Format(ClrModelText.ModelFileInvalidName, Shown(value), Shown(at));
 
     /// <summary>The value as the message shows it: control characters visible, long values cut.</summary>
     private static string Shown(string value) =>
-        new string(value.Select(c => char.IsControl(c) ? '·' : c).Take(MaxShown).ToArray()) + (value.Length > MaxShown ? "…" : "");
+        new string(value.Select(c => IsUnsafe(c) ? '·' : c).Take(MaxShown).ToArray()) + (value.Length > MaxShown ? "…" : "");
 }

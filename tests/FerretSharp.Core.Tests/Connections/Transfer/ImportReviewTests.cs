@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Connections.Transfer;
@@ -296,6 +297,25 @@ etworkadmin") };
 
         Assert.StartsWith("Die Datei ließ sich nicht lesen:", damaged.Message);
         Assert.Equal("Die Datei ist zu groß für eine Verbindungsdatei (mehr als 16 MB).", many.Message);
+    }
+
+    /// <summary>
+    /// Review 3.83.0, A14: a small file with thousands of connections held every window of the app – each was compared with all the
+    /// others, on every render.
+    /// </summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void More_connections_than_anyone_keeps_are_refused(int beyond, bool refused)
+    {
+        var connections = Enumerable.Range(1, ImportLimits.MaxConnections + beyond).Select(i =>
+            $$$"""{"name":"c{{{i}}}","type":"jdbc","info":{"OracleConnectionType":"BASIC","RaptorConnectionType":"Oracle","serviceName":"S{{{i}}}","hostname":"db","port":"1521","user":"u"}}""");
+        var file = Encoding.UTF8.GetBytes("{\"connections\":[" + string.Join(",", connections) + "]}");
+
+        var error = Record.Exception(() => ConnectionImportReader.Read(file, Ct));
+
+        Assert.Equal(refused ? typeof(ConnectionImportException) : null, error?.GetType());
+        Assert.StartsWith(refused ? "Die Datei enthält mehr als " : "", error?.Message ?? "", StringComparison.Ordinal);
     }
 
     /// <summary>

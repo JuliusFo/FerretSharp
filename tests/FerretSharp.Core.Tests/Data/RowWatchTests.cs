@@ -96,6 +96,17 @@ public sealed class RowWatchTests
         Assert.Equal(allHeld ? 1 : 0, round.NewKeys.Count);
     }
 
+    /// <summary>Review 3.83.0, C10: with all rows held and none new, each round would have loaded the grid again.</summary>
+    [Fact]
+    public void A_round_that_reads_exactly_the_held_rows_moves_nothing()
+    {
+        RowData?[] before = [Row(1), Row(2)];
+
+        var round = Watching(before.OfType<RowData>()).Compare(before, [Row(1), Row(2)], Range.All, heldEnd: 2);
+
+        Assert.True(round.IsEmpty);
+    }
+
     [Fact]
     public void A_row_the_grid_loaded_by_scrolling_is_not_new()
     {

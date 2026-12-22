@@ -484,11 +484,13 @@ public partial class QueryBuilderTests
             FilterCondition.Of("NOPE", FilterOperator.IsNull),
             FilterCondition.Of("ERSTELLT_AM", FilterOperator.Between, "1.1.2026"),
             FilterCondition.Of("NAME", FilterOperator.Contains, "ok"),
+            FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "123456789012345678901234567890"),
         ];
 
         var ex = Assert.Throws<QueryValidationException>(() => QueryBuilder.BuildSelect(Kunden, filters, [], FirstPage));
 
-        Assert.Equal([0, 1, 2, 3, 4], ex.Errors.Keys.Order());
+        Assert.Equal([0, 1, 2, 3, 4, 6], ex.Errors.Keys.Order());
+        Assert.Contains("mehr als 28 Stellen", ex.Errors[6]); // what the grid shows is a number (review 3.83.0, A21)
         Assert.Contains("NULL", ex.Errors[0]);
     }
 

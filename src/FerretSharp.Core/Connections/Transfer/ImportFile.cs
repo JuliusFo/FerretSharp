@@ -1,3 +1,5 @@
+using FerretSharp.Core.Resources;
+
 namespace FerretSharp.Core.Connections.Transfer;
 
 /// <summary>Where imported connections come from (WP-35).</summary>
@@ -32,7 +34,13 @@ public sealed record ImportCandidate(
 /// Empty for other sources.
 /// </param>
 public sealed record ImportFile(
-    ConnectionImportSource Source, IReadOnlyList<ImportCandidate> Candidates, int OtherDatabases = 0, IReadOnlyList<ConnectionEnvironment>? Environments = null);
+    ConnectionImportSource Source, IReadOnlyList<ImportCandidate> Candidates, int OtherDatabases = 0, IReadOnlyList<ConnectionEnvironment>? Environments = null)
+{
+    /// <summary>At most <see cref="ImportLimits.MaxConnections"/>, whatever the format: every reader ends here.</summary>
+    public IReadOnlyList<ImportCandidate> Candidates { get; init; } = Candidates.Count <= ImportLimits.MaxConnections
+        ? Candidates
+        : throw new ConnectionImportException(TextFormat.Format(ConnectionText.ImportTooManyConnections, ImportLimits.MaxConnections));
+}
 
 /// <summary>A file that cannot be imported; the message is for the user.</summary>
 public sealed class ConnectionImportException(string message, Exception? inner = null) : Exception(message, inner);

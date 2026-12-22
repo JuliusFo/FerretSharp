@@ -58,6 +58,10 @@
     <value>“{0}” is not a number.</value>
     <comment>{0} = the value as typed</comment>
   </data>
+  <data name="NumberTooLongToFilter" xml:space="preserve">
+    <value>A number with more than 28 digits cannot be used in a filter: “{0}”</value>
+    <comment>Error at a filter value; {0} = the text typed</comment>
+  </data>
   <data name="NotADate" xml:space="preserve">
     <value>“{0}” is not a date (DD.MM.YYYY [hh:mm[:ss]]).</value>
     <comment>{0} = the value as typed. The format hint describes the input format the filter parses (day.month.year), only the letters are translated.</comment>

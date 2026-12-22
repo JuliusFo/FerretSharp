@@ -99,6 +99,7 @@ public sealed class ReadSessionTests
         await Assert.ThrowsAsync<DatabaseException>(ScnAsync);
 
         Assert.False(_reads.HasSession);
+        await Wait.UntilAsync(() => _opened[0].ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync)), "the lost session closed"); // review 3.83.0, C12
         Assert.Equal(4711L, await ScnAsync());
         Assert.Equal(2, _opened.Count);
     }

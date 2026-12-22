@@ -406,6 +406,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
             var room = maxRows - rows.Count;
             rows.AddRange(await ReadAsync(new QuerySpec(query.Sql, query.Parameters), async (reader, ct) =>
             {
+                OracleReading.FetchRows(reader, Math.Min(chunk.Length, room ?? int.MaxValue) + 1); // WP-86, as a block of the grid (review 3.83.0, A19)
                 var found = new List<RowData>();
                 while (found.Count < (room ?? int.MaxValue) && await reader.ReadAsync(ct))
                 {

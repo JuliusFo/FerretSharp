@@ -91,6 +91,7 @@ public sealed class ImportRow
         {
             var wasPlain = Duplicate is null && SameAsEarlier is null;
             _user = value.Trim();
+            _plan.ForgetTwins();
             if (wasPlain && (Duplicate is not null || SameAsEarlier is not null))
             {
                 Selected = false;
@@ -345,16 +346,34 @@ public sealed class ConnectionImportPlan
         return SelectedRows.Select(r => r.Build(DefaultGroup)).ToList();
     }
 
+    // By address and user: asked for every row on every render, a search through all the others each time (review 3.83.0, A14).
+    private Dictionary<string, ConnectionProfile>? _saved;
+    private Dictionary<string, ImportRow>? _first;
+
     internal ConnectionProfile? DuplicateOf(ImportRow row) =>
-        row.Candidate.Profile is { } imported && !row.UserMissing
-            ? _existing.FirstOrDefault(p => p.Address.SameAs(imported.Address) && SameUser(p.User, row.User))
-            : null;
+        KeyOf(row) is { } key ? (_saved ??= FirstByKey(_existing, p => KeyOf(p.Address, p.User))).GetValueOrDefault(key) : null;
 
     internal ImportRow? EarlierTwinOf(ImportRow row) =>
-        row.Candidate.Profile is { } imported && !row.UserMissing
-            ? Rows.TakeWhile(r => r != row).FirstOrDefault(r =>
-                r.Candidate.Profile is { } earlier && !r.UserMissing && earlier.Address.SameAs(imported.Address) && SameUser(r.User, row.User))
-            : null;
+        KeyOf(row) is { } key && (_first ??= FirstByKey(Rows, KeyOf))[key] is var first && first != row ? first : null;
 
-    private static bool SameUser(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    /// <summary>A row got another user.</summary>
+    internal void ForgetTwins() => _first = null;
+
+    private static string? KeyOf(ImportRow row) => row.Candidate.Profile is { } imported && !row.UserMissing ? KeyOf(imported.Address, row.User) : null;
+
+    private static string KeyOf(OracleAddress address, string user) => $"{address.Identity}\n\n{user}";
+
+    private static Dictionary<string, T> FirstByKey<T>(IEnumerable<T> items, Func<T, string?> keyOf)
+    {
+        var first = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            if (keyOf(item) is { } key)
+            {
+                first.TryAdd(key, item);
+            }
+        }
+
+        return first;
+    }
 }

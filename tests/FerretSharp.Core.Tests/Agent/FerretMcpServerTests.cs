@@ -235,6 +235,24 @@ public sealed class FerretMcpServerTests
         }
     }
 
+    /// <summary>Review 3.83.0, A22: hidden and reversed text of the database is marked in an error as it is in an answer.</summary>
+    [Fact]
+    public async Task Invisible_characters_in_an_error_are_shown()
+    {
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<SourceHit>>(new DatabaseException("ORA-20001: Kunde\u202Eabc\U000E0041", "ORA-20001")));
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var result = await client.CallToolAsync("search_plsql", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["text"] = "KUNDEN" }, cancellationToken: Ct);
+
+                Assert.Contains("ORA-20001: Kunde\\u202Eabc\\uDB40\\uDC41", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+            }
+        }
+    }
+
     /// <summary>Review WP-99: an argument is a name or a search text – a longer one is refused before any tool reads it.</summary>
     [Theory]
     [InlineData(1000, false)]

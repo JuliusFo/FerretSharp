@@ -38,10 +38,6 @@
     <value>Cursor {0} is no longer in the shared pool – try again.</value>
     <comment>{0}: SQL_ID of the statement</comment>
   </data>
-  <data name="UndoWrittenMeanwhile" xml:space="preserve">
-    <value>Something else was written in the meantime – ↶ would now undo “{0}”. Choose again.</value>
-    <comment>{0}: description of the newest write action, e.g. "UPDATE AUFTRAG" or "KUNDEN: 2 changed"</comment>
-  </data>
   <data name="WorkspaceReadOnly" xml:space="preserve">
     <value>The workspace is read-only – unlock it before writing.</value>
   </data>

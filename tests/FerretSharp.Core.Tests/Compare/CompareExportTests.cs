@@ -62,6 +62,22 @@ public sealed class CompareExportTests
         Assert.Contains("| V_LANG · Definition | SELECT A FROM T … (nicht verglichen: der Text einer Seite ist gekürzt oder nicht sichtbar) (Referenz) |", text); // review WP-82
     }
 
+    /// <summary>
+    /// Review 3.83.0, A16: in a ticket <c>VON&lt;BIS AND BIS&gt;0</c> lost what looks like a tag, and stars turned into italics – a
+    /// definition the database does not have.
+    /// </summary>
+    [Fact]
+    public void A_definition_is_shown_as_it_is()
+    {
+        var comparison = new SchemaComparison([], new CompareOptions(null),
+            [new CompareRow("T", CompareKind.Check, "T", [Different("CHECK (VON<BIS AND BIS>0)", 0), Different("CHECK (A*B*C > 0)", 1)], [])]);
+
+        var text = CompareExport.Markdown(comparison, ["Dev", "Test"], onlyDifferences: true);
+
+        Assert.Contains("CHECK (VON\\<BIS AND BIS>0)", text, StringComparison.Ordinal);
+        Assert.Contains("CHECK (A\\*B\\*C > 0)", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Kinds_filter_keeps_objects_with_a_matching_child()
     {

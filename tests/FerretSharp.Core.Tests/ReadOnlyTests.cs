@@ -134,6 +134,8 @@ public class ReadOnlyTests
     [InlineData("ALTER TABLE t MOVE INCLUDING ROWS WHERE id <= 5")] // review 3.70.0, A3
     [InlineData("DROP TYPE pt FORCE")]
     [InlineData("ALTER TYPE at DROP ATTRIBUTE b CASCADE")]
+    [InlineData("ALTER FLASHBACK ARCHIVE fa PURGE ALL")] // review 3.83.0, A20
+    [InlineData("DROP FLASHBACK ARCHIVE fa")]
     [InlineData("ALTER DATABASE CLOSE")]
     [InlineData("ALTER SESSION SET CURRENT_SCHEMA = X")]
     [InlineData("ALTER SYSTEM KILL SESSION '1,2'")]

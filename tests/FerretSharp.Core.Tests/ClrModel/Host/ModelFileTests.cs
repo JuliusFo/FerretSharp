@@ -155,6 +155,7 @@ public sealed class ModelFileTests : IDisposable
     [InlineData("converter", "JaNein(\"x\")")]
     [InlineData("display", "Aktiv\n}; Evil(); //")]
     [InlineData("dbset", "Kunden.Where(x => Evil())")]
+    [InlineData("display", "\u202Egnunhaz")] // review 3.83.0, A32: shown as another name
     public async Task A_name_that_would_leave_the_generated_code_is_refused(string where, string value)
     {
         var property = Model.Entities[0].Properties[1];
