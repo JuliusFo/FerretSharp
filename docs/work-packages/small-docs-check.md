@@ -16,10 +16,10 @@ Freigabe des Nutzers: „So übernehmen“.
 
 ## UI-Regeln gekürzt (2026-12-22, `docs/shorter-ui-rules`)
 Auftrag des Nutzers: „UI-Regeln kürzen“, Freigabe: „So übernehmen“.
-- `.claude/rules/ui.md` und `ui-state.md` von zusammen 31 auf knapp 13 KB. Was nur einen Teil der UI betrifft, steht in eigenen Regeln, die nur dort laden: `ui-menus.md`, `ui-settings.md`, `ui-windows.md`, `ui-statements.md`. Eine Datei der UI lädt im Schnitt 13 statt 22 KB Regeln.
+- `.claude/rules/ui.md` und `ui-state.md` von zusammen 31 auf gut 14 KB. Was nur einen Teil der UI betrifft, steht in eigenen Regeln, die nur dort laden: `ui-menus.md`, `ui-settings.md`, `ui-windows.md`, `ui-statements.md`. Eine `.razor`- oder `.cs`-Datei der UI lädt im Schnitt knapp 17 statt 27 KB Regeln.
 - Gestrichen: Fundgeschichten, Verweise auf Review-Befunde und Aufzählungen, die der Code zeigt; nachzulesen mit `git log -p -- .claude/rules/ui.md .claude/rules/ui-state.md`. ADRs, Entscheidungen des Nutzers und „Vorschlag (nicht bestätigt)“ blieben.
 - Ergänzt: `CodeUsageService` fehlte in der Liste der Dienste einer Verbindung (`ConnectionServiceInjectionTests` prüft ihn schon).
-- Kommentare zum Doppelklick berichtigt, die noch das Verhalten vor ADR 0054 beschrieben (`ConnectionsPage`, `TabBar`, `WorkspaceBar`, `ResizeClick`).
+- Kommentare zum Doppelklick berichtigt, die noch das Verhalten vor ADR 0054 beschrieben (`ConnectionsPage`, `TabBar`, `WorkspaceBar`, `ResizeClick`, `SqlView`, `ResizeClickTests`).
 
 ## Bewusst nicht
 - Größengrenzen für Backlog und Protokolle: Ausführliche Einträge sind dort gewollt, gelesen wird nur die Datei des Bereichs.
@@ -28,6 +28,7 @@ Auftrag des Nutzers: „UI-Regeln kürzen“, Freigabe: „So übernehmen“.
 ## Fallen
 - Reine Doku-Commits gehen ohne PR auf `main`, die CI meldet einen Fehler dort erst nach dem Push – `DocsTests` deshalb vorher lokal laufen lassen (`CLAUDE.md`, Abschnitt 6).
 - Backlog am 2026-12-22 einmal ganz gegen den Code geprüft (201 Einträge, einer ganz gestrichen, sonst erledigte Teilpunkte, Doppelungen und alte Namen); das nächste Gesamt-Review wiederholt es.
+- Eine Regel aufteilen: Für jede verschobene Falle die Verwendungsstellen im Code suchen und mit `paths` abgleichen. Bei den UI-Regeln fehlten so über 20 Dateien; was fast überall gilt, bleibt als kurzer Satz in der Regel, die überall lädt.
 
 ## Nachtrag: Code-Review (2026-12-22)
 Entscheidung des Nutzers: „Alle beheben“.
@@ -50,3 +51,19 @@ Entscheidung des Nutzers: „Alle beheben“.
 - 6 (K) Satz zu `FakeDatabase` missverständlich und nur für UI.Tests geladen: umformuliert, jetzt in `tests.md`.
 - Vorher schon da: Schließen einer stummen Session kann laut Code bis knapp 20 s statt 10 s dauern (nicht nachgestellt, Backlog `connections.md`); die Kommentare in `ActiveConnection` nennen keine Zahl mehr.
 - Zweiter Durchgang: 7–9 (K), drei ungenaue Formulierungen aus den Fixes (Bremse durch `processes=1000`, Bezug bei `SessionOpening`, Zahl im Kommentar von `CloseAsync`) – behoben („Beheben und pushen“).
+
+## Nachtrag: Code-Review der UI-Regeln (2026-12-22)
+Entscheidung des Nutzers: „Alle beheben“.
+- 1 (M) Menü-, Export- und Zwischenablage-Regeln luden an über 20 Verwendungsstellen nicht: zwei kurze Punkte in `ui.md`, Details in `ui-menus.md`.
+- 2 (M) `ui-statements.md` lud nicht in `QueryDesignPanel`, `RecordDiagramView`, `ChangesPanel`, `ExportStatus`: `paths` ergänzt.
+- 3 (M) Filterzeilen und `Window.Open`/`Hub.Open` stehen jetzt in `ui-state.md`; `ui-windows.md` lädt auch bei `ColumnInspector`, `TableDesigner` und Rollout.
+- 4 (M) „Einstellungen nur über `TrySaveSettingsAsync`“ lud nur bei den Einstellungsseiten: Satz in `ui-state.md`.
+- 5 (K, vorher schon da) Die Regel nannte `cellEditing()` statt `typing()`: berichtigt.
+- 6 (K) Passwörter schwärzt der Verlauf überall, nicht nur auf Prod: Wortlaut berichtigt.
+- 7 (K) „Workspace vorher zeigen“ gilt nur für andere Dialoge des `DialogHost`: Einschränkung zurück.
+- 8 (K) `error:` ohne `level:` macht die Meldung zum Fehler: ergänzt.
+- 9 (K) Verweise in `AddColumnsMenuItems` und ADR 0058 zeigten auf die alte Regel: umgestellt.
+- 10 (K) Veraltete Kommentare in `SqlView` und `ResizeClickTests` berichtigt; der in `grid.js` ist nicht nachgestellt (Backlog `grid.md`).
+- 11 (K) Durchschnitt der geladenen Regeln falsch gemessen (JS-Bibliotheken und Tests zählten mit): Zahl berichtigt.
+- 12 (K) Zeile zu globalen Tasten nennt jetzt auch die Lösung (`ShortcutService.LocalCombos`).
+- 13 (K, vorher schon da) `StatementRunner.PlSqlAsync` fehlte in der Aufzählung: ergänzt.
