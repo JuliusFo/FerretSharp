@@ -46,7 +46,7 @@ B1 bis B3 siehe oben. **B4 – anders als vorgeschlagen:** keine gemeinsame Attr
 D1 ADR 0005 Nachtrag, D2/D4 `connections.md`, D3 `architecture.md`, D5 `tests.md`; dazu ADR 0067 Nachtrag, `features.md`, zwei Einträge im Backlog (Änderungen über das Neuverbinden retten, Beenden mit verlorener Verbindung).
 
 ## Prüfung
-- `dotnet build -warnaserror` ohne Warnung; Core 4566, UI 1769, Integration 478 ausgeführte Fälle grün. Vorher: Core 4540, UI 1739.
+- `dotnet build -warnaserror` ohne Warnung; Core 4568, UI 1775, Integration 478 ausgeführte Fälle grün (Integration nach den Korrekturen des Code-Reviews, vor dem letzten Fix aus dem zweiten Durchgang); `tools/linux/Test-Linux.ps1` mit dem letzten Stand grün. E2E vor dem Code-Review. Vorher: Core 4540, UI 1739.
 
 ## E2E
 Eigene Testinstanz (`tools/e2e`, `--data-dir` im Scratchpad, `--lang=de`), eigener Container `ferret-r13` hinter einem TCP-Proxy, der auf Kommando verstummt (beide danach entfernt), Bedienung über CDP. Das Testpasswort lag für A1 kurz im Credential Manager und ist wieder gelöscht.
@@ -56,3 +56,17 @@ Eigene Testinstanz (`tools/e2e`, `--data-dir` im Scratchpad, `--lang=de`), eigen
 - **A3:** Serverlast bei stiller Strecke gezeigt und verlassen: danach nur die Sessions „Explorer“ und „Workspace 1“ in `V$SESSION`.
 - Log der Instanz: vier `[WRN]`, alle erwartet (Verlust, Ablehnung), kein `[ERR]`.
 - Nicht im E2E: A4, A6–A16 – Unit-Tests; das echte Kunden-VPN.
+
+## Nachtrag: Code-Review (2026-12-22)
+Review des Branches durch einen eigenen Reviewer-Agenten, acht Befunde (1 M, 7 K) und ein älterer Punkt, alle im Code nachgeprüft. Entscheidung des Nutzers: „Alle beheben“.
+- **#1 (M) – behoben:** Die Statusleiste nannte jedes DDL über 5 s eine Session, die nicht antwortet; „Session trennen“ hätte es abgebrochen. Sie fragt jetzt `IsSilent` (unbeantworteter Abbruch); langes Sperren und Freischalten hat einen eigenen, neutralen Text.
+- **#2 (K) – behoben:** Ein Lauf, der hinter einem hängenden Aufruf wartet, behält „Abbrechen“ neben „Session trennen …“. Der Test zeigte einen Rest: Nach „Abbrechen“ verschwand „Session trennen …“ noch einmal für 5 s.
+- **#3 (K) – behoben:** Die Serverlast nennt nach einer abgelehnten Anmeldung den Weg, der hilft, statt „Aktualisieren“ (`ServerLoadView.StoppedHint`).
+- **#4 (K) – behoben:** Sperren auf einer verlorenen Verbindung fragt nicht mehr nach einem Verwerfen, das nicht stattfindet.
+- **#5 (K) – behoben:** Gibt sich die Lese-Session auf, läuft ein Lesen, das nur dahinter wartete, einmal auf der neuen. Es hatte das Gate nie, also auch noch keine Zeilen weitergegeben.
+- **#6 (K) – behoben:** Getippte Formularwerte beantwortet das Fenster der Verbindung.
+- **#7 (K) – behoben, ohne Test:** Die Grenze beim Sperren endet immer als `SessionOpenTimeoutException`. Der Wettlauf (Ende genau beim Ablauf) lässt sich nicht anhalten.
+- **#8 (K) – behoben, ohne Test:** Eine Prüfung nach dem Aufwachen, die ins Ende einer Runde fällt, folgt danach. Dasselbe Hindernis.
+- **#9 (K, vorher schon da) – behoben:** Das nächste Angebot zum Neuverbinden wartet, bis die Rückfrage zum vorigen beantwortet ist (`WorkspaceLifecycle.ReconnectOffer`).
+- **Zweiter Durchgang** (derselbe Reviewer, nur die Korrekturen): decken ihren Befund, nichts kaputt; zwei Restfenster (K), beide behoben. Ein Export, der schon Zeilen weitergegeben hat, beginnt nach #5 nicht von vorn (`ReadSessionData.ReadBlocksAsync`, Test); das Nachsehen aus #8 hat eine volle Speicherbarriere.
+- **Gegenproben:** #1 bis #6 und #9 je einmal zurückgedreht, der neue Test scheitert.
