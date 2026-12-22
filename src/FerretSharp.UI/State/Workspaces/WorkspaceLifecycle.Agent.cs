@@ -189,7 +189,7 @@ public sealed partial class WorkspaceLifecycle
                 ? TextFormat.Format(ShellText.AgentProposal_TookTooLong, AgentProposalReadTime.TotalSeconds.ToString("0", System.Globalization.CultureInfo.CurrentCulture))
                 : ShellText.AgentProposal_Cancelled], on: new(scope.Id)),
             explained: _ => false,
-            // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (ui-state.md),
+            // The rows took a while: the workspace may have been locked, or started writing or committing meanwhile (ui-statements.md),
             // and the connection's switch may have been turned off.
             refusal: found => found.Missing is { } missing ? TextFormat.Format(ShellText.AgentProposal_ColumnGone, missing) : AcceptRefusal(scope, workspaceId),
             refuse: why => shell.Notify(ShellText.AgentProposal_NotApplied, [why], on: new(scope.Id)),

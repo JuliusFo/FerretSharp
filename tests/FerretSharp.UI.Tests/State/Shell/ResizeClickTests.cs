@@ -9,7 +9,7 @@ public sealed class ResizeClickTests
     // axis the handle drags on, "across" the other one; each case runs for a bottom (vertical) and a side handle.
     [Theory]
     [InlineData(2, 0, 228, 0, true)] // double click where pressed
-    [InlineData(3, 0, 229, 0, true)] // the host's duplicated mouse-down counts to 3; a pixel of jitter
+    [InlineData(3, 0, 229, 0, true)] // the earlier host's duplicated mouse-down counted to 3; a pixel of jitter
     [InlineData(2, 0, 228, 10, true)] // slipped across the drag axis: dom.js did not drag, so it resets
     [InlineData(1, 0, 228, 0, false)] // single click
     [InlineData(2, 2, 228, 0, false)] // right button

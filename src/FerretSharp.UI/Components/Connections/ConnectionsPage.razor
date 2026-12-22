@@ -186,7 +186,7 @@
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
-    /// <summary>Not @ondblclick: in the WPF host a real double click never raises dblclick (see .claude/rules/ui.md).</summary>
+    /// <summary>Double click, read from the click's detail instead of @ondblclick (see .claude/rules/ui.md).</summary>
     private void ConnectOnDoubleClick(MouseEventArgs e, ConnectionProfile profile)
     {
         if (e.Detail >= 2)

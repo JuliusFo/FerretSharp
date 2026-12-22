@@ -2,8 +2,8 @@ namespace FerretSharp.UI.State;
 
 /// <summary>
 /// Whether a click on a drag handle (<c>ResizeHandle</c>) asks for the default size: a double click – <c>Detail</c> 2 or
-/// more, there is no <c>dblclick</c> in the WPF host (<c>ui.md</c>) – where the button went down. The click that ends a
-/// drag counts on too when its press followed a click (detail 2, and 3 for the host's duplicated mouse-down), but it lands
+/// more, not <c>dblclick</c> (<c>ui.md</c>) – where the button went down. The click that ends a
+/// drag counts on too when its press followed a click (detail 2; 3 with the earlier host's duplicated mouse-down), but it lands
 /// where the pointer was released (review 2026-11-04: a click and a drag right after it reset the size just dragged).
 /// </summary>
 public static class ResizeClick
