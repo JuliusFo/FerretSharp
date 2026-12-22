@@ -41,4 +41,5 @@ Entscheidung des Nutzers: „Alle beheben“.
 - 4 (K) Dass `processes=1000` manche Tests bremst, war mit der Messung weggefallen: Satz und Verweis auf R10 zurück.
 - 5 (K) `branch-code-review` hängte weiter je Learning eine Zeile an: gleiche Vorgabe wie in `complete-code-review`; der Satz dazu steht im Kopf von `tests.md`.
 - 6 (K) Satz zu `FakeDatabase` missverständlich und nur für UI.Tests geladen: umformuliert, jetzt in `tests.md`.
-- Vorher schon da: Schließen einer stummen Session dauert bis knapp 20 s statt 10 s (Backlog `connections.md`); der Kommentar in `ActiveConnection` nennt keine Zahl mehr.
+- Vorher schon da: Schließen einer stummen Session kann laut Code bis knapp 20 s statt 10 s dauern (nicht nachgestellt, Backlog `connections.md`); die Kommentare in `ActiveConnection` nennen keine Zahl mehr.
+- Zweiter Durchgang: 7–9 (K), drei ungenaue Formulierungen aus den Fixes (Bremse durch `processes=1000`, Bezug bei `SessionOpening`, Zahl im Kommentar von `CloseAsync`) – behoben („Beheben und pushen“).
