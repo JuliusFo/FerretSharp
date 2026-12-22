@@ -294,6 +294,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _logger?.LogInformation("FerretSharp shutting down");
+        StopTakingStarts();
         // Closing blocks the UI thread for up to 13 s (sessions over a silent VPN): the watches would log that as a hang
         // (review 3.70.0, A15).
         _host?.Services.GetService<UiHangWatch>()?.Dispose();
@@ -333,6 +334,27 @@ public partial class App : Application
 
         Log.CloseAndFlush();
         base.OnExit(e);
+    }
+
+    /// <summary>
+    /// First of all: a second start from now on finds nobody to bring forward and waits for the end instead
+    /// (<see cref="SecondStart"/>) – closing the sessions below takes seconds over a silent VPN (review 3.83.0, A13).
+    /// </summary>
+    private void StopTakingStarts()
+    {
+        if (_host?.Services.GetServices<IHostedService>().OfType<LinkPipeServer>().FirstOrDefault() is not { } pipe)
+        {
+            return;
+        }
+
+        try
+        {
+            Task.Run(() => pipe.StopAsync(CancellationToken.None)).Wait(TimeSpan.FromSeconds(1));
+        }
+        catch (AggregateException ex)
+        {
+            _logger?.LogWarning(ex, "Stopping the link pipe failed");
+        }
     }
 
     /// <summary>
@@ -456,7 +478,7 @@ public partial class App : Application
                 start.ArgumentList.Add(argument);
             }
 
-            _logger?.LogInformation("Restarting after the render thread failed");
+            _logger?.LogInformation("Restarting after the display failed");
             Process.Start(start)?.Dispose();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)

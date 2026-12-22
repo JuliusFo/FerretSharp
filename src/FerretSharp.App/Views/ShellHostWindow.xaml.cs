@@ -2,7 +2,6 @@ using System.Windows;
 using FerretSharp.App.Services;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.Logging;
-using Microsoft.Web.WebView2.Core;
 
 namespace FerretSharp.App.Views;
 
@@ -14,8 +13,6 @@ namespace FerretSharp.App.Views;
 /// </summary>
 public partial class ShellHostWindow : Window
 {
-    private readonly ShellWindow _window;
-    private CoreWebView2? _core;
     private bool _exitApproved;
     private bool _askingToClose;
     private bool _closeApproved;
@@ -23,37 +20,12 @@ public partial class ShellHostWindow : Window
     public ShellHostWindow(IServiceProvider services, ShellWindow window, ConnectionHub hub, WindowTheme theme, ExitGuard exitGuard,
         WebViewCrashGuard crashes, ILogger<ShellHostWindow> logger)
     {
-        _window = window;
         theme.PrepareWebViewBackground();
         InitializeComponent();
 
         WebView.Services = services;
         WebView.RootComponents[0].Parameters = new Dictionary<string, object?> { [nameof(UI.Shell.WindowId)] = window.Id };
-        theme.Attach(this);
-        WebView.BlazorWebViewInitialized += (_, e) =>
-        {
-            theme.AttachWebView(this, e.WebView);
-            MinimizedPage.Follow(this, e.WebView);
-            _core = e.WebView.CoreWebView2;
-            crashes.Attach(_core);
-        };
-        // Only web links leave the app (release notes, GitHub): BlazorWebView opens every other URL with the system's default
-        // handler – a file dropped on the window would be opened or run (review 3.31.0, A39).
-        WebView.UrlLoading += (_, e) =>
-        {
-            if (e.UrlLoadingStrategy == Microsoft.AspNetCore.Components.WebView.UrlLoadingStrategy.OpenExternally
-                && e.Url.Scheme != Uri.UriSchemeHttps)
-            {
-                e.UrlLoadingStrategy = Microsoft.AspNetCore.Components.WebView.UrlLoadingStrategy.CancelLoad;
-            }
-        };
-        Closed += (_, _) =>
-        {
-            if (_core is { } core)
-            {
-                crashes.Detach(core);
-            }
-        };
+        var page = HostPage.Attach(this, WebView, theme, crashes);
 
         if (!window.IsMain)
         {
@@ -62,7 +34,7 @@ public partial class ShellHostWindow : Window
             // would (review WP-112, decision of the user 2026-12-10). When the app ends, the main window has asked already.
             Closing += (_, e) =>
             {
-                if (!_closeApproved && !exitGuard.IsExiting && !exitGuard.SessionEnds && !crashes.IsPageDead(_core) && window.Controller is { } shell)
+                if (!_closeApproved && !exitGuard.IsExiting && !exitGuard.SessionEnds && !crashes.IsPageDead(page.Core) && window.Controller is { } shell)
                 {
                     // Its page is asked first whether a value is being typed in a cell (review 2026-12-21, M3); asking is
                     // asynchronous, so this close waits and the window closes again once nothing speaks against it.
@@ -124,7 +96,7 @@ public partial class ShellHostWindow : Window
                 exitGuard.UserClosing(); // the user's own close never installs an update whose restart they cancelled
             }
 
-            var answer = exitGuard.Decide(crashes.IsPageDead(_core), _exitApproved);
+            var answer = exitGuard.Decide(crashes.IsPageDead(page.Core), _exitApproved);
             if (answer == CloseAnswer.Close)
             {
                 logger.LogInformation("Main window closing {By}", by);
@@ -173,20 +145,9 @@ public partial class ShellHostWindow : Window
         });
     }
 
-    /// <summary>The window of the shell shown here.</summary>
-    public ShellWindow Shell => _window;
-
     /// <summary>Set while <see cref="ExitGuard.RequestClose"/> closes the window, to tell it from the user's close.</summary>
     private bool _closeFromApp;
 
-    /// <summary>Brings the window to the front, out of the taskbar if it was minimized (WP-112: "in window ‹title›").</summary>
-    public void BringForward()
-    {
-        if (WindowState == WindowState.Minimized)
-        {
-            WindowState = WindowState.Normal;
-        }
-
-        Activate();
-    }
+    /// <inheritdoc cref="HostPage.BringForward"/>
+    public void BringForward() => HostPage.BringForward(this);
 }
