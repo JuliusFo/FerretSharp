@@ -41,7 +41,7 @@ public sealed class ConnectionGroupsTests : IAsyncDisposable
         Assert.Equal(["Kasse", "Zoll", "ERP"], Groups.Names);
         await Groups.MoveAsync("ERP", "Kasse");
         Assert.Equal(["ERP", "Kasse", "Zoll"], Groups.Names);
-        Assert.Null(Groups.All()[^1].Name); // without group stays last
+        Assert.Null(Groups.WithTemplates()[^1].Name); // without group stays last
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class ConnectionGroupsTests : IAsyncDisposable
 
         Assert.Empty(notSaved);
         Assert.Equal(["Kasse", "Warenwirtschaft", "Zoll"], Groups.Names);
-        Assert.Equal(2, Groups.All().Single(g => g.Name == "Warenwirtschaft").Profiles.Count);
+        Assert.Equal(2, Groups.WithTemplates().Single(g => g.Name == "Warenwirtschaft").Profiles.Count);
         Assert.True(Groups.IsCollapsed("Warenwirtschaft"));
         Assert.Equal(@"C:\erp.sql", _app.Settings.Current.AuditTemplateGroups["Warenwirtschaft"]);
         Assert.Equal(clone, _app.WorkClones.ActiveFor("Warenwirtschaft"));
@@ -74,7 +74,7 @@ public sealed class ConnectionGroupsTests : IAsyncDisposable
 
         Assert.True(rename.Merges);
         Assert.Equal(["ERP", "Kasse"], Groups.Names);
-        Assert.Equal(["Kasse", "Zoll"], Groups.All().Single(g => g.Name == "Kasse").Profiles.Select(p => p.Name));
+        Assert.Equal(["Kasse", "Zoll"], Groups.WithTemplates().Single(g => g.Name == "Kasse").Profiles.Select(p => p.Name));
         Assert.Null(Groups.PlanRename("Zoll", "  "));
     }
 

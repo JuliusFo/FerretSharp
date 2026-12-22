@@ -206,7 +206,7 @@ public sealed partial class WorkspaceLifecycle
             // Its window may have closed while the sessions did, seconds over a silent VPN: then the main one takes it.
             var there = (hub.IsOpen(home) ? home.Controller : null) ?? hub.MainWindow.Controller;
             await (there?.Lifecycle ?? this).ConnectHereAsync(profile);
-        }));
+        }) { EndsSessions = true });
     }
 
     /// <summary>Disconnects an open connection, shown or not, after asking about its uncommitted work.</summary>
@@ -219,7 +219,7 @@ public sealed partial class WorkspaceLifecycle
     /// (review 3.54.0, A1).
     /// </summary>
     public Task DisconnectAllAsync(IReadOnlyList<ConnectionScope> scopes, string what) =>
-        GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes)));
+        GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes)) { EndsSessions = true });
 
     public Task DeleteAsync(ConnectionProfile profile)
     {
@@ -240,7 +240,7 @@ public sealed partial class WorkspaceLifecycle
             }
 
             await DeleteCoreAsync(profile);
-        }));
+        }) { EndsSessions = true });
     }
 
     /// <summary>
@@ -270,11 +270,11 @@ public sealed partial class WorkspaceLifecycle
         shell.NotifyChanged();
     }
 
-    /// <summary>Asking before quitting while these exports run: they would be cancelled (review 3.44.0, A5).</summary>
-    public IReadOnlyList<BackgroundRead>? ConfirmExitExports { get; private set; }
-
-    /// <summary>The quitting <see cref="ConfirmExitExports"/> asks for.</summary>
-    private Leaving? _exit;
+    /// <summary>
+    /// Asking before quitting (review 3.44.0, A5), disconnecting, closing a workspace … while these exports run: they would be
+    /// cancelled.
+    /// </summary>
+    public StopExportsQuestion? ConfirmStopExports { get; private set; }
 
     public Task RequestExitAsync(Action approve)
     {
@@ -312,7 +312,12 @@ public sealed partial class WorkspaceLifecycle
 
         if (shell.BackgroundReads.Running.Except(exit.StoppedExports).ToList() is { Count: > 0 } running)
         {
-            (ConfirmExitExports, _exit) = (running, exit);
+            ConfirmStopExports = new StopExportsQuestion(exit.What, running, async () =>
+            {
+                exit.StoppedExports.AddRange(running); // one started since the question is asked about (second pass of the code review R14, N2)
+                await BackgroundReads.CancelAsync(running, ExportsCancelWait);
+                await ExitAsync(exit);
+            });
             shell.NotifyChanged();
             hub.RequestFocus(window);
             return;
@@ -323,28 +328,26 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
-    /// "Cancel exports and quit": cancels them and waits a moment for their temporary files to go (a read hanging on the VPN
-    /// is not waited for), then asks about uncommitted work as usual.
+    /// "Cancel exports": cancels them and waits a moment for their temporary files to go (a read hanging on the VPN is not waited
+    /// for), then goes on – with the question about uncommitted work as usual.
     /// </summary>
-    public async Task ExitCancellingExportsAsync()
+    public Task StopExportsAsync()
     {
-        if (_exit is not { } exit || ConfirmExitExports is not { } named)
+        if (ConfirmStopExports is not { } question)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        CancelExitExports();
-        exit.StoppedExports.AddRange(named); // one started since the question is asked about (second pass of the code review R14, N2)
-        await BackgroundReads.CancelAsync(named, ExportsCancelWait);
-        await ExitAsync(exit);
+        KeepExporting();
+        return question.Then();
     }
 
-    /// <summary>How long quitting waits for cancelled exports to end.</summary>
+    /// <summary>How long leaving waits for cancelled exports to end.</summary>
     internal static readonly TimeSpan ExportsCancelWait = TimeSpan.FromSeconds(3);
 
-    public void CancelExitExports()
+    public void KeepExporting()
     {
-        (ConfirmExitExports, _exit) = (null, null);
+        ConfirmStopExports = null;
         shell.NotifyChanged();
     }
 

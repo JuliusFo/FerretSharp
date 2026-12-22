@@ -227,13 +227,14 @@ public sealed partial class WorkspaceLifecycle(
             return Task.CompletedTask;
         }
 
-        return GuardAsync(TextFormat.Format(ShellText.Workspaces_CloseWhat, WorkspaceName(workspaceId)), [workspaceId], async () =>
+        return GuardAsync(new Leaving(TextFormat.Format(ShellText.Workspaces_CloseWhat, WorkspaceName(workspaceId)),
+            () => [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
         {
             // Before the session closes, seconds on a silent path: opened again meanwhile, the workspace lost the history of what
             // it had written since (review 3.83.0, A15).
             editing.Forget(workspaceId);
             await workspaces.CloseAsync(workspaceId);
-        });
+        }) { EndsSessions = true });
     }
 
     /// <summary>
@@ -297,7 +298,7 @@ public sealed partial class WorkspaceLifecycle(
     /// The offer to reconnect a changed connection, once no question is open: an import may change several, and the next offer
     /// lay over the question about the work of the one before, whose answer it replaced (code review R13, 9).
     /// </summary>
-    public ConnectionProfile? ReconnectOffer => PendingLeave is null && ConfirmDrop is null ? shell.ReconnectOffer : null;
+    public ConnectionProfile? ReconnectOffer => PendingLeave is null && ConfirmDrop is null && ConfirmStopExports is null ? shell.ReconnectOffer : null;
 
     public Task DropAndContinueAsync()
     {
@@ -451,6 +452,9 @@ public sealed partial class WorkspaceLifecycle(
         /// <summary>Only what can be committed: locking drops nothing else (code review R13, 4).</summary>
         public bool OnlyUncommitted { get; init; }
 
+        /// <summary>The sessions of the workspaces close: exports reading in them end. Closing all tabs leaves them running.</summary>
+        public bool EndsSessions { get; init; }
+
         /// <summary>What the user agreed to drop so far; more than that is asked about again.</summary>
         public List<LostWorkItem> Agreed { get; } = [];
 
@@ -484,6 +488,21 @@ public sealed partial class WorkspaceLifecycle(
             {
                 shell.PrepareWrite(workspace.WorkspaceId); // valid values typed in a form become pending changes; an invalid one is named
             }
+        }
+
+        // Exports reading in their sessions would be cut off: quitting asks about all of them itself (ExitAsync), the other ways
+        // out ended them without a word (review 3.83.0, A8). Those of a lost connection are over anyway.
+        if (leaving.EndsSessions && shell.BackgroundReads.Running.Except(leaving.StoppedExports)
+                .Where(e => scope.Any(w => w.WorkspaceId == e.WorkspaceId && !IsLost(w.WorkspaceId))).ToList() is { Count: > 0 } exports)
+        {
+            ConfirmStopExports = new StopExportsQuestion(leaving.What, exports, async () =>
+            {
+                leaving.StoppedExports.AddRange(exports);
+                await BackgroundReads.CancelAsync(exports, ExportsCancelWait);
+                await GuardAsync(leaving);
+            });
+            Asked();
+            return Task.CompletedTask;
         }
 
         if (!leaving.OnlyUncommitted)

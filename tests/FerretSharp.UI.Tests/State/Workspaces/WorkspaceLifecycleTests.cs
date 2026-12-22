@@ -394,17 +394,17 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
 
         Assert.False(Lifecycle.CanExit);
         await Lifecycle.RequestExitAsync(() => approved++);
-        Assert.Equal([export], Lifecycle.ConfirmExitExports);
+        Assert.Equal([export], Lifecycle.ConfirmStopExports?.Exports);
         Assert.Null(Lifecycle.PendingLeave);
 
-        Lifecycle.CancelExitExports(); // "keep exporting"
+        Lifecycle.KeepExporting(); // "keep exporting"
         Assert.Equal([export], _app.Shell.BackgroundReads.Running);
 
         await Lifecycle.RequestExitAsync(() => approved++);
-        await Lifecycle.ExitCancellingExportsAsync();
+        await Lifecycle.StopExportsAsync();
 
         Assert.Empty(_app.Shell.BackgroundReads.Running);
-        Assert.Null(Lifecycle.ConfirmExitExports);
+        Assert.Null(Lifecycle.ConfirmStopExports);
         Assert.NotNull(Lifecycle.PendingLeave); // the pending change is asked about next
         await Lifecycle.LeaveAsync(commit: false);
         Assert.Equal(1, approved);

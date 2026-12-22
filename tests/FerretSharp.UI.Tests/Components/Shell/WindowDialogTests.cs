@@ -41,6 +41,23 @@ public sealed class WindowDialogTests : ComponentTest
         Assert.Same(dev, App.Hub.Find(dev.Id));
     }
 
+    /// <summary>Review 3.83.0, A18: the menu and the connections page went on with "connected" after the connection was lost.</summary>
+    [Fact]
+    public async Task The_menu_of_a_lost_connection_says_so()
+    {
+        var test = await App.OpenAsync(TestApp.Profile("Test"));
+        var menu = Render<ConnectionMenuBody>(p => p
+            .AddCascadingValue(App.Window).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(m => m.Profile, test.Profile!));
+        Assert.Equal(ConnectionViewText.Connection_TagShown, menu.Find(".ctx-fact.fk").TextContent);
+
+        test.Active.ReportLost(TestApp.LostError());
+        menu.Render();
+
+        Assert.Equal(ConnectionViewText.Connection_Lost, menu.Find(".ctx-fact.bad").TextContent);
+        Assert.Empty(menu.FindAll(".ctx-fact.fk"));
+    }
+
     /// <summary>Review 3.83.0 windows, C10.</summary>
     [Fact]
     public async Task A_link_handed_to_another_window_does_not_open_here_as_well()

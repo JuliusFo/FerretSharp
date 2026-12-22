@@ -95,7 +95,7 @@ public sealed partial class WorkspaceLifecycle
     private (string Text, bool Typed)? SatelliteRefusal(WorkspaceTab tab, string busy)
     {
         var id = tab.WorkspaceId;
-        if (editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null)
+        if (IsAtWork(id))
         {
             return (TextFormat.Format(busy, tab.Caption), false);
         }

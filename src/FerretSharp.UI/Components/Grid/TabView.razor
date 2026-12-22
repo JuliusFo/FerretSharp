@@ -44,10 +44,13 @@
             {
                 <button class="btn ghost" title="@TextFormat.Format(SchemaViewText.Tab_AddRowTitle, Shortcuts.Hint(ShortcutAction.Flush))" @onclick="AddRowAsync">@SchemaViewText.Tab_AddRow</button>
             }
+            @if (HasForm)
+            {
             <button class="btn ghost @(FormShown ? "active" : "")" aria-pressed="@(FormShown ? "true" : "false")"
                     title="@(Shortcuts.Label(ShortcutAction.ToggleForm) is { } key ? TextFormat.Format(SchemaViewText.Tab_FormTitleWithKey, key) : SchemaViewText.Tab_FormTitle)" @onclick="ToggleForm">
                 @SchemaViewText.Tab_Form <Kbd Action="ShortcutAction.ToggleForm" />
             </button>
+            }
             @if (Tab.Detail is { } pane)
             {
                 @* WP-114: the read-only detail pane under the grid; it keeps its relationship while closed. *@
@@ -99,7 +102,7 @@
             <div class="tab-data @(Tab.Mode == TabMode.Data ? "" : "hidden")">
                 @if (Tab.SqlMode)
                 {
-                    <ConditionBar @ref="_condition" Tab="Tab" Details="_details" OnApply="() => ApplyFiltersAsync()" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
+                    <ConditionBar @ref="_condition" Tab="Tab" OnApply="() => ApplyFiltersAsync()" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
                                   OnBack="BackToFilterBarAsync" FocusOnCreate="_focusCondition" />
                 }
                 else
@@ -809,7 +812,10 @@ else if (_dockShown == DockPanel.Inspector)
     /// <summary>Alt+Enter in the grid: several selected rows are compared, otherwise the form opens or closes.</summary>
     private Task OnFormRequested(FerretGrid.FormRequest request) => FormActions.KeyAsync(request.Selected);
 
-    bool IFormHost.HasForm => true;
+    bool IFormHost.HasForm => HasForm;
+
+    /// <summary>A tab in a window of its own has no dock and so no form (ADR 0066): there it opened beside another tab of the main window (review 3.83.0, A11).</summary>
+    private bool HasForm => Tab.InBar;
 
     bool IFormHost.FormShown => FormShown;
 

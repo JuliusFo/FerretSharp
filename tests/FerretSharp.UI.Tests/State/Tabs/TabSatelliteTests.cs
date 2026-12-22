@@ -360,6 +360,31 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Same(_app.Window, forward);
     }
 
+    /// <summary>
+    /// Review 3.83.0, A12: a table clicked in a view (constraints, dependencies, grants) of a tab's own window opened in the
+    /// workspace the connection shows – another session, another transaction. A11: its help opened behind that window.
+    /// </summary>
+    [Fact]
+    public async Task A_table_clicked_in_a_tab_s_own_window_opens_in_its_workspace_and_help_brings_the_main_window_forward()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(kunden)!;
+        var other = await test.Workspaces.CreateAsync("Zweiter");
+        _app.Pump();
+        Assert.Equal(other.Id, _app.Shell.WorkspaceFor(test.Workspaces));
+        var forward = 0;
+        _app.Hub.FocusRequested += _ => forward++;
+        _app.Shell.ShowPlSqlHelp();
+        Assert.Equal(0, forward);
+
+        satellite.Focused = true;
+
+        Assert.Equal(kunden.WorkspaceId, _app.Shell.WorkspaceFor(test.Workspaces));
+        _app.Shell.ShowPlSqlHelp();
+        Assert.Equal(1, forward);
+    }
+
     /// <summary>Review WP-115 (S1): "Open as SQL" and the like from a tab's window of its own, likewise.</summary>
     [Fact]
     public async Task A_SQL_tab_opened_from_a_tab_s_own_window_goes_into_its_workspace()
@@ -526,13 +551,15 @@ public sealed class TabSatelliteTests : IAsyncDisposable
     /// The view is built anew in the other window: work running on the tab's workspace (its progress and result are drawn by
     /// the view) finishes first, both ways (proposal, not confirmed by the user).
     /// </summary>
-    [Fact]
-    public async Task A_tab_neither_leaves_nor_comes_back_while_work_runs_on_its_workspace()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a query or a LINQ run: cancelled by the view that went (review 3.83.0, A7)
+    public async Task A_tab_neither_leaves_nor_comes_back_while_work_runs_on_its_workspace(bool query)
     {
         var (_, a, b, _) = await ThreeTabsAsync();
         var satellite = _app.Lifecycle.ShowInOwnWindow(a)!;
 
-        using (_app.Editing.TryBegin(b.WorkspaceId, WorkKind.Statement).Run!)
+        using (query ? _app.Shell.Work.BeginRun(b.WorkspaceId) : _app.Editing.TryBegin(b.WorkspaceId, WorkKind.Statement).Run!)
         {
             Assert.Null(_app.Lifecycle.ShowInOwnWindow(b));
             Assert.Equal(TextFormat.Format(ShellText.Satellite_OpenRefusedBusy, b.Caption), _app.Shell.Notice?.Text);
@@ -570,6 +597,27 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Equal(returned, !satellite.IsOpen);
         Assert.All(commands, c => Assert.Same(b, c.Tab));
         Assert.Equal(acts && !returned, commands.Count == 1);
+    }
+
+    /// <summary>Review 3.83.0, C2: Ctrl+S in a tab's own window writes its workspace – not a locked one, and it commits nothing.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_write_key_writes_the_tab_s_workspace_unless_it_is_locked(bool locked)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test") with { ReadOnly = locked });
+        var tab = _app.AddPendingWork(scope);
+        var satellite = _app.Shell.ShowInOwnWindow(tab)!;
+
+        Assert.Equal(!locked, SatelliteActions.Run(ShortcutAction.Flush, satellite, _app.Controller, cellEditing: false));
+        await Wait.UntilAsync(() =>
+        {
+            _app.Pump();
+            return !_app.Editing.IsBusy(tab.WorkspaceId) && (locked || tab.Changes!.PendingCount == 0);
+        }, "written, or refused");
+
+        Assert.Equal(locked ? 1 : 0, tab.Changes!.PendingCount);
+        Assert.All(_app.Editors, e => Assert.Equal(0, e.Commits));
     }
 
     /// <summary>

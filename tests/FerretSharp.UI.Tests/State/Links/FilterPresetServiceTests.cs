@@ -52,6 +52,19 @@ public sealed class FilterPresetServiceTests : IDisposable
         Assert.Equal(["Testkunden"], reread.For(Kunde).Select(p => p.Name));
     }
 
+    /// <summary>Review 3.83.0, A26: of two changes at the same time the second saved the list from before the first.</summary>
+    [Fact]
+    public async Task Two_changes_at_the_same_time_both_stay()
+    {
+        var service = await ServiceAsync();
+        var (old, _) = await service.SaveAsync(AuftragTest, "Alt", [Offen], []);
+
+        await Task.WhenAll(service.SaveAsync(AuftragTest, "Neu", [Offen], []), service.DeleteAsync(old!), service.SaveAsync(Kunde, "Test", [], [new SortSpec("ID", false)]));
+
+        Assert.Equal(["Neu"], service.For(AuftragTest).Select(p => p.Name));
+        Assert.Equal(["Test"], service.For(Kunde).Select(p => p.Name));
+    }
+
     /// <summary>Review of WP-37: every restored tab's filter bar asks at the start – one read for all of them.</summary>
     [Fact]
     public async Task Filter_bars_asking_at_the_same_time_share_one_read()

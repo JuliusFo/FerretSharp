@@ -101,8 +101,6 @@ public sealed class SubgraphCopyDraft
     /// <summary>Why the last load failed (too many rows, a database error); null otherwise.</summary>
     public string? LoadError { get; private set; }
 
-    public IReadOnlyDictionary<TableRef, ConflictMode> Modes => _modes;
-
     public void ChooseTarget(CopyTarget target)
     {
         if (Target == target)

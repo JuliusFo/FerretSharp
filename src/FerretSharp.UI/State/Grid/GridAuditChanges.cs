@@ -67,8 +67,6 @@ public sealed class GridAuditChanges(
     private bool _off;
     private bool _disposed;
 
-    public AuditView View => view;
-
     /// <summary>Counts reads from the first row: an answer for an older generation is not applied.</summary>
     public int Generation { get; private set; }
 

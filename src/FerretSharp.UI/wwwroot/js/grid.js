@@ -196,11 +196,6 @@ class FerretHeader {
 }
 
 /**
- * Cell editor (v2): starts with the full value from .NET (the grid shows shortened texts and grouped numbers), or
- * with the typed character, or – after a rejected value – with that value and the message below it. Long text
- * columns get a multi-line box (Shift+Enter: new line, Enter: done).
- */
-/**
  * Enter in an editor: the message if .NET refuses the text, else null. A failed call counts as "no objection" – the edit
  * itself (OnCellEdit) checks again and keeps the editor open with its reason (review 3.31.0, A47: unhandled rejections).
  */
@@ -260,6 +255,11 @@ function cancelEditor(params, e) {
   params.stopEditing(true);
 }
 
+/**
+ * Cell editor (v2): starts with the full value from .NET (the grid shows shortened texts and grouped numbers), or
+ * with the typed character, or – after a rejected value – with that value and the message below it. Long text
+ * columns get a multi-line box (Shift+Enter: new line, Enter: done).
+ */
 class FerretCellEditor {
   init(params) {
     this.params = params;

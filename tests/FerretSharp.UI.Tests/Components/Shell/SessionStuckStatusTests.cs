@@ -42,6 +42,14 @@ public sealed class SessionStuckStatusTests : ComponentTest
         await status.Find("button.danger").ClickAsync(new());
         Assert.Equal(id, App.Lifecycle.ConfirmReset);
 
+        // Review 3.83.0, A28: another workspace becoming active showed it for up to two seconds, with a button for that one.
+        await scope.Workspaces.CreateAsync("Zweiter");
+        App.Pump();
+        status.Render();
+        Assert.Empty(status.FindAll("button"));
+        scope.Workspaces.Activate(id);
+        App.Pump();
+
         App.SilentSince = null; // the session was given up
         App.Time.Advance(SessionStuckStatus.Interval);
         await status.WaitForAssertionAsync(() => Assert.Empty(status.FindAll("button")));

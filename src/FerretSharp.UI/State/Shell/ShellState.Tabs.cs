@@ -417,15 +417,9 @@ public sealed partial class ShellState
 
     /// <summary>
     /// A SQL tab with a script of the library (WP-77): its text, its parameters as variables with their types, linked to
-    /// the file and named after it. Nothing runs. A tab of the active workspace already linked to the same file is shown
-    /// instead of a second one.
-    /// </summary>
-    public SqlTab? OpenScript(Core.Scripts.ScriptRoot root, string path, Core.Scripts.ScriptDocument document) =>
-        OpeningWorkspace is { } workspace ? OpenScriptIn(workspace.WorkspaceId, root, path, document) : null;
-
-    /// <summary>
-    /// <see cref="OpenScript"/> in the workspace that was active when the user chose the script (review 3.75.0, A16): the file
-    /// is read in between, and a switch meanwhile would open it – and F5 run it – against the other connection. Null if the
+    /// the file and named after it. Nothing runs. A tab of the workspace already linked to the same file is shown instead of a
+    /// second one. The workspace is the one that was active when the user chose the script (review 3.75.0, A16): the file is
+    /// read in between, and a switch meanwhile would open it – and F5 run it – against the other connection. Null if the
     /// workspace is gone.
     /// </summary>
     public SqlTab? OpenScriptIn(Guid workspaceId, Core.Scripts.ScriptRoot root, string path, Core.Scripts.ScriptDocument document)
@@ -543,6 +537,10 @@ public sealed partial class ShellState
     {
         Set(() => (HelpTopic, HelpPage) = (topic, Page));
         ShowDock(DockPanel.Help);
+        if (FocusedSatellite() is not null)
+        {
+            Focus?.Invoke(); // a tab's own window has no dock (ADR 0066): the help opened behind it (review 3.83.0, A11)
+        }
     }
 
     /// <summary>
@@ -832,6 +830,17 @@ public sealed partial class ShellState
     /// went into the workspace this window showed, maybe another connection's), else the active one.
     /// </summary>
     private WorkspaceTabs? OpeningWorkspace => FocusedSatellite()?.Tab is { } source ? FindWorkspace(source.WorkspaceId) : ActiveWorkspace;
+
+    /// <summary>
+    /// Where a table clicked in a view of a connection opens (<see cref="OpenTable"/>): the workspace of the tab window the click was
+    /// made in, else the connection's active one. From a tab window it went into the active one – another session, another
+    /// transaction (review 3.83.0, A12).
+    /// </summary>
+    public Guid? WorkspaceFor(WorkspaceManager workspaces)
+    {
+        ArgumentNullException.ThrowIfNull(workspaces);
+        return FocusedSatellite()?.Tab.WorkspaceId is { } id && workspaces.Find(id) is not null ? id : workspaces.Active?.Id;
+    }
 
     /// <summary>The tab an opening in <paramref name="workspace"/> starts from: the focused satellite's tab (WP-115), else the active one.</summary>
     private WorkspaceTab? OpeningSource(WorkspaceTabs workspace) =>

@@ -271,8 +271,6 @@
     /// <summary>The wiring of editing, lifecycle and the open connections (review 3.76.0 structure, A14).</summary>
     private ShellController _controller = null!;
 
-    private WorkspaceEditing Editing => _controller.Editing;
-
     private WorkspaceLifecycle Lifecycle => _controller.Lifecycle;
 
     private AutoReconnect Reconnect => _controller.Reconnect;
@@ -432,7 +430,7 @@
         // Links (WP-37): the start argument is waiting already; a second start hands one over through the host's pipe.
         Links.Received += OnLinkReceived;
         _state.IncomingLinkClosed += OnLinkReceived;
-        TakeLinks();
+        OnLinkReceived(); // guarded: a link that fails must not stop the rest of the start (review 3.83.0, A15)
 
         // Agents acting in the window (WP-99 M3): requests from the MCP tools, answered on this thread.
         AgentUi.Received += OnAgentRequest;

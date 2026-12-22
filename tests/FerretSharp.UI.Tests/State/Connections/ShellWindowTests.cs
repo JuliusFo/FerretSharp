@@ -42,11 +42,14 @@ public sealed class ShellWindowTests : IAsyncDisposable
         ShellWindow? focused = null;
         _app.Hub.FocusRequested += window => focused = window;
 
+        other.State.ShowConnections();
+
         _app.Window.Show(test);
 
         Assert.Same(test, other.Window.Current);
         Assert.Same(dev, _app.Window.Current);
         Assert.Same(other.Window, focused);
+        Assert.Equal(ShellPage.Explorer, other.State.Page); // not on its connections page (review WP-112)
     }
 
     [Fact]
@@ -301,12 +304,15 @@ public sealed class ShellWindowTests : IAsyncDisposable
     }
 
     /// <summary>Review WP-112, decision of the user 2026-12-10: closing a window moves its connections – refused like a move.</summary>
-    [Fact]
-    public async Task A_window_with_work_running_on_a_connection_does_not_close()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a query or a LINQ run (review 3.83.0, A7)
+    public async Task A_window_with_work_running_on_a_connection_does_not_close(bool query)
     {
         var other = _app.OpenWindow();
         var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
-        using var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
+        var id = test.Workspaces.Active!.Id;
+        using var running = query ? _app.Shell.Work.BeginRun(id) : _app.Editing.TryBegin(id, WorkKind.Statement).Run!;
 
         Assert.True(await other.Lifecycle.CloseRefusedAsync());
         Assert.Equal(TextFormat.Format(ShellText.Window_CloseRefusedBusy, "Test"), other.State.Notice?.Text);
@@ -483,20 +489,6 @@ public sealed class ShellWindowTests : IAsyncDisposable
         _app.Window.Show(_app.Hub.Idle);
 
         Assert.Same(dev, _app.Window.Current);
-    }
-
-    /// <summary>Review WP-112: the jump from another window shows the connection in its window's explorer, not on its connections page.</summary>
-    [Fact]
-    public async Task Jumping_to_a_connection_of_another_window_shows_its_explorer_there()
-    {
-        var other = _app.OpenWindow();
-        await _app.OpenAsync(TestApp.Profile("Dev"));
-        var test = await _app.OpenInAsync(other.Window, TestApp.Profile("Test"));
-        other.State.ShowConnections();
-
-        _app.Window.Show(test);
-
-        Assert.Equal(ShellPage.Explorer, other.State.Page);
     }
 
     /// <summary>Review WP-112: pending changes in another window count for the exit question of the main window.</summary>

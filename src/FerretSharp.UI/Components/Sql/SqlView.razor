@@ -165,6 +165,10 @@
                          Title="@RunTitle(current)" Hint="@(current.Info.IsDdl ? SqlEditorText.Run_DdlWaiting : null)" MayWaitForLock="!current.Info.IsQuery"
                          Detail="@ScriptHeaderHelp.WithoutHeader(current.Statement.Text)" ScriptStarted="@(_total > 1 ? _scriptStarted : null)" />
         }
+        else if (_rollingBack is { } since)
+        {
+            <RunProgress WorkspaceId="Tab.WorkspaceId" Title="ROLLBACK" Detail="@SchemaViewText.Ddl_RollingBack" Started="since" OnCancel="() => _stopAfterRollback = true" />
+        }
         else if (Tab.ShownRun is { } run && _error is null)
         {
             @if (run.Error is { } failure)
@@ -391,7 +395,7 @@
     /// <summary>The binds of the whole script, in order (unused variables are shown dimmed).</summary>
     private IReadOnlyList<string> _binds = [];
 
-    /// <summary>Counts <see cref="UpdateVariablesAsync"/> calls; only the newest may apply its result.</summary>
+    /// <summary>Counts <see cref="FollowBinds"/> calls; only the newest may apply what it reads (<see cref="SuggestTypesAsync"/>).</summary>
     private int _variablesVersion;
 
     [CascadingParameter]
@@ -768,36 +772,79 @@
         ShowHelp();
     }
 
-    /// <summary>Variables follow the binds of the script; new ones get the type of the column they are compared with.</summary>
+    /// <summary>
+    /// Variables follow the binds of the script; new ones get the type of the column they are compared with – at once from the
+    /// structures already loaded, else once those are read.
+    /// </summary>
     private async Task UpdateVariablesAsync(string text)
+    {
+        FollowBinds(text);
+        await SuggestTypesAsync();
+    }
+
+    /// <summary>New variables taken as text because their column was not loaded yet, until <see cref="SuggestTypesAsync"/> read it.</summary>
+    private readonly HashSet<string> _untyped = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The statements of the newest <see cref="FollowBinds"/>.</summary>
+    private IReadOnlyList<SqlStatementInfo> _bindStatements = [];
+
+    /// <summary>
+    /// The fields for the binds, without reading anything: a run waited here for the explorer session – after connecting it
+    /// checks the schema for up to 20 seconds – with every button disabled, no progress and no cancel (review 3.83.0, A9).
+    /// </summary>
+    private void FollowBinds(string text)
+    {
+        _variablesVersion++;
+        _bindStatements = SqlScript.Split(text).Select(s => SqlScript.Analyze(s.Text)).ToList();
+        _binds = _bindStatements.SelectMany(s => s.Binds).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var variables = SqlBinds.Reconcile(_binds, Tab.Variables, bind =>
+        {
+            var suggested = StatementOf(bind) is { } info && Active.Schema is { } schema ? SqlBinds.SuggestLoaded(info, bind, schema) : null;
+            if (suggested is null)
+            {
+                _untyped.Add(bind);
+            }
+
+            return suggested;
+        });
+        TakeVariables(variables);
+    }
+
+    private SqlStatementInfo? StatementOf(string bind) =>
+        _bindStatements.FirstOrDefault(s => s.BindUses.Any(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Reads the columns of the variables without a type yet; one the user filled in or changed meanwhile stays as it is.</summary>
+    private async Task SuggestTypesAsync()
     {
         // Type suggestions may read table structures over the VPN: a call for an older text that ends later must not
         // reconcile the newer binds with its suggestions (R4a).
-        var version = ++_variablesVersion;
-        var statements = SqlScript.Split(text).Select(s => SqlScript.Analyze(s.Text)).ToList();
-        var binds = statements.SelectMany(s => s.Binds).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var known = Tab.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var suggestions = new Dictionary<string, SqlVariable>(StringComparer.OrdinalIgnoreCase);
-        foreach (var bind in binds.Where(b => !known.Contains(b)))
+        var version = _variablesVersion;
+        foreach (var bind in _untyped.Where(b => _binds.Contains(b, StringComparer.OrdinalIgnoreCase)).ToList())
         {
-            if (statements.FirstOrDefault(s => s.BindUses.Any(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase))) is { } info
-                && Active.Schema is { } schema && await SqlBinds.SuggestAsync(info, bind, schema, CancellationToken.None) is { } suggested)
+            var suggested = StatementOf(bind) is { } info && Active.Schema is { } schema
+                ? await SqlBinds.SuggestAsync(info, bind, schema, CancellationToken.None)
+                : null;
+            if (version != _variablesVersion || _disposed)
             {
-                suggestions[bind] = suggested;
+                return; // the newer call reads on
+            }
+
+            _untyped.Remove(bind);
+            if (suggested is not null)
+            {
+                TakeVariables([.. Tab.Variables.Select(v => string.Equals(v.Name, bind, StringComparison.OrdinalIgnoreCase)
+                    && v is { Type: SqlVariableType.Text, Value: "" } ? suggested : v)]);
             }
         }
+    }
 
-        if (version != _variablesVersion)
-        {
-            return;
-        }
-
-        _binds = binds;
-        var variables = SqlBinds.Reconcile(_binds, Tab.Variables, b => suggestions.GetValueOrDefault(b));
+    private void TakeVariables(IReadOnlyList<SqlVariable> variables)
+    {
         if (!variables.SequenceEqual(Tab.Variables))
         {
             Tab.Variables = variables;
             Shell.MarkDirty();
+            StateHasChanged();
         }
     }
 
@@ -886,7 +933,9 @@
 
         Tab.Text = context.Text;
         Shell.MarkDirty();
-        await UpdateVariablesAsync(context.Text);
+        FollowBinds(context.Text);
+        _typing = SuggestTypesAsync();
+        Fire(() => _typing); // waited for only where the run needs a type (TypesKnownAsync)
         _error = null;
         _needsUnlock = false;
         _withoutCommit = null;
@@ -902,6 +951,11 @@
     /// </summary>
     private async Task StartAsync(IReadOnlyList<SqlStatement> statements, bool single)
     {
+        if (!await TypesKnownAsync(statements))
+        {
+            return;
+        }
+
         if (await NationalBindsAsync(SqlScriptPlan.Prepare(statements, Tab.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single)) is not { } plan)
         {
             return;
@@ -929,6 +983,51 @@
         }
 
         await ExecuteAsync(runs);
+    }
+
+    /// <summary>The newest <see cref="SuggestTypesAsync"/> of a run.</summary>
+    private Task _typing = Task.CompletedTask;
+
+    /// <summary>
+    /// A variable without a value whose column is still being read: as text it would run as NULL, as a number or date it is asked
+    /// for. The wait shows with Cancel; a script that only reads goes on after <see cref="ColumnLookupLimit"/> with text, as in
+    /// <see cref="NationalBindsAsync"/> (review 3.83.0, A9: nothing to see, nothing to cancel, no limit).
+    /// </summary>
+    /// <returns>False: cancelled, nothing runs.</returns>
+    private async Task<bool> TypesKnownAsync(IReadOnlyList<SqlStatement> statements)
+    {
+        var infos = statements.Select(s => SqlAnalysis.Analyze(s.Text)).ToList();
+        if (_typing.IsCompleted || !Tab.Variables.Any(v => v is { Type: SqlVariableType.Text, Value: "" } && _untyped.Contains(v.Name)
+                && infos.Any(i => i.Binds.Contains(v.Name, StringComparer.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+
+        using var cts = _columns = new CancellationTokenSource();
+        StateHasChanged(); // the line with Cancel
+        try
+        {
+            await _typing.WaitAsync(infos.All(i => i.IsQuery) ? ColumnLookupLimit : Timeout.InfiniteTimeSpan, cts.Token);
+        }
+        catch (TimeoutException)
+        {
+            // As text: it only reads.
+        }
+        catch (OperationCanceledException)
+        {
+            _error = SqlEditorText.SqlView_ColumnsCanceled;
+            StateHasChanged();
+            return false;
+        }
+        finally
+        {
+            if (ReferenceEquals(_columns, cts))
+            {
+                _columns = null;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -988,20 +1087,69 @@
     /// </param>
     private async Task ConfirmAsync(IReadOnlyList<SqlRun> runs, WorkspaceTabs? discard)
     {
-        _confirm = null;
-        if (discard is not null && !await Lifecycle.Statements.DiscardTransactionAsync(discard))
+        if (!ReferenceEquals(_confirm, runs))
         {
-            _error = SqlEditorText.SqlView_DdlNotRun;
-            return;
+            return; // answered already: a second click ran the script twice
         }
 
-        await ExecuteAsync(runs);
+        // Busy until the run ends: while the transaction was rolled back the tab counted as free, and what was started then ran
+        // beside the confirmed statements, each clearing the other's results (review 3.83.0, A10).
+        _starting = true;
+        _confirm = null;
+        try
+        {
+            if (discard is not null && !await DiscardAsync(discard))
+            {
+                return;
+            }
+
+            await ExecuteAsync(runs);
+        }
+        finally
+        {
+            _starting = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>When the rollback before DDL began; null while none runs.</summary>
+    private DateTimeOffset? _rollingBack;
+
+    /// <summary>"Cancel" during that rollback: it ends – half of one would leave the transaction unclear – but nothing runs after it.</summary>
+    private bool _stopAfterRollback;
+
+    /// <returns>False: nothing runs, the editor says why.</returns>
+    private async Task<bool> DiscardAsync(WorkspaceTabs workspace)
+    {
+        (_rollingBack, _stopAfterRollback) = (DateTimeOffset.Now, false);
+        StateHasChanged();
+        try
+        {
+            if (!await Lifecycle.Statements.DiscardTransactionAsync(workspace))
+            {
+                _error = SqlEditorText.SqlView_DdlNotRun;
+                return false;
+            }
+        }
+        finally
+        {
+            _rollingBack = null;
+        }
+
+        if (_stopAfterRollback)
+        {
+            _error = SqlEditorText.Run_Canceled;
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>Runs the statements one after the other in the workspace's session; the first failure stops the rest.</summary>
     private async Task ExecuteAsync(IReadOnlyList<SqlRun> runs)
     {
         _running = true;
+        using var run = Shell.Work.BeginRun(Tab.WorkspaceId);
         using var cts = _cts = new CancellationTokenSource();
         var token = cts.Token;
         _loadingAll?.Cancel(); // its rows would belong to a result the run replaces
@@ -1016,12 +1164,12 @@
             // Inside the try: a failed flash (JS interop) left the editor running for good (WP-100 code review).
             await _editor!.FlashAsync(first.Start, last.End - first.Start);
             StateHasChanged();
-            foreach (var run in runs)
+            foreach (var next in runs)
             {
-                (_current, _currentStarted) = (run, DateTimeOffset.Now);
+                (_current, _currentStarted) = (next, DateTimeOffset.Now);
                 StateHasChanged();
-                running = run;
-                var result = await RunOneAsync(run, token);
+                running = next;
+                var result = await RunOneAsync(next, token);
                 running = null;
                 results.Add(result);
                 Tab.Results.Add(result);

@@ -26,6 +26,11 @@ public sealed record LostWorkItem(WorkspaceTabs Workspace, EditSummary Summary, 
 /// <param name="What">What was asked for ("Reconnect …", "Disconnect …", "Quit").</param>
 public sealed record DropWorkQuestion(string What, string ConfirmLabel, IReadOnlyList<LostWorkItem> Items, Func<Task> Continue);
 
+/// <summary>Asked before exports still running are cancelled (review 3.44.0, A5; 3.83.0, A8).</summary>
+/// <param name="What">What was asked for ("Quit", "Disconnect …").</param>
+/// <param name="Then">Cancels them and goes on.</param>
+public sealed record StopExportsQuestion(string What, IReadOnlyList<BackgroundRead> Exports, Func<Task> Then);
+
 /// <summary>
 /// What leaving a workspace would lose – the one place for every way out: disconnecting, closing, quitting, reconnecting, also
 /// by itself (review 3.83.0 windows, B1; there were five definitions, and each way forgot something else). Work that can still

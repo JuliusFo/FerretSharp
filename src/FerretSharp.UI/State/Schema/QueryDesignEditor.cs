@@ -103,19 +103,17 @@ public sealed class QueryDesignEditor(TableTab tab)
             : [];
 
     /// <summary>
-    /// The columns the card lists for a node: those whose name contains the search (case does not matter), with
-    /// <paramref name="onlyChosen"/> only those in the result. In the table's order, as the grid shows them.
+    /// The columns the card lists for a node: those the search finds by the rule of every column search
+    /// (<see cref="ColumnSearch"/>; review 3.83.0, A17), with <paramref name="onlyChosen"/> only those in the result. In the
+    /// table's order, as the grid shows them.
     /// </summary>
-    public static IReadOnlyList<ColumnInfo> CardColumns(TableDetails details, QueryNode node, string? search, bool onlyChosen)
-    {
-        var text = search?.Trim() ?? "";
-        return
+    /// <param name="propertyName">The C# name of a column by its position, searched too; null without.</param>
+    public static IReadOnlyList<ColumnInfo> CardColumns(
+        TableDetails details, QueryNode node, string? search, bool onlyChosen, Func<int, string?>? propertyName = null) =>
         [
-            .. details.Columns.Where(c =>
-                (text.Length == 0 || c.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
-                && (!onlyChosen || node.State.Columns.Any(q => q.Column == c.Name))),
+            .. ColumnSearch.Find(details.Columns, search, propertyName).Order().Select(i => details.Columns[i])
+                .Where(c => !onlyChosen || node.State.Columns.Any(q => q.Column == c.Name)),
         ];
-    }
 
     /// <summary>
     /// A click on an edge of the diagram: the selected node goes out if it came over it; otherwise the step from the

@@ -56,4 +56,22 @@ public sealed class HostRulesTests
 
     /// <summary>An absolute path on this platform (C:\… on Windows, /… elsewhere – the CI runs the UI tests on Linux).</summary>
     private static string At(params string[] parts) => Path.Combine([OperatingSystem.IsWindows() ? @"C:\" : "/", .. parts]);
+
+    /// <summary>
+    /// Review 3.83.0, A13: started again right after quitting, nothing came up – the ending instance had taken the message. Its end is
+    /// waited for now; one that is only starting gets a window and comes forward.
+    /// </summary>
+    [Theory]
+    [InlineData(3, 99, SecondStartOutcome.Ended, 3)]
+    [InlineData(99, 2, SecondStartOutcome.Forward, 2)]
+    [InlineData(0, 0, SecondStartOutcome.Ended, 0)]
+    [InlineData(99, 99, SecondStartOutcome.StillThere, 80)] // 20 s in steps of a quarter
+    public void A_second_start_waits_for_the_running_instance_to_end_or_to_show_a_window(int endsAfter, int windowAfter, SecondStartOutcome expected, int waits)
+    {
+        var waited = 0;
+
+        var outcome = SecondStart.Await(() => waited >= endsAfter, () => waited >= windowAfter, _ => waited++);
+
+        Assert.Equal((expected, waits), (outcome, waited));
+    }
 }

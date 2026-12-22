@@ -206,6 +206,19 @@ public sealed class CellCopiesTests
         Assert.Equal(GridText.Marks_Shifted, _shell.Notice?.Text);
     }
 
+    /// <summary>Review 3.83.0, C10: rows gone since – the read ends before the loaded row behind the gap – threw instead of saying so.</summary>
+    [Fact]
+    public async Task A_gap_whose_rows_are_gone_copies_nothing()
+    {
+        Load(0, 2);
+        Load(6, 9);
+
+        await CopyAsync(Grid(rowsInDatabase: 5), new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Empty(_copied);
+        Assert.Equal(GridText.Marks_Shifted, _shell.Notice?.Text);
+    }
+
     [Fact]
     public async Task A_read_that_ends_early_ends_the_range_there()
     {

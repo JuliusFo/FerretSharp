@@ -128,6 +128,8 @@ public class QueryDesignEditorCardTests
     [Theory]
     [InlineData(null, false, "ID,NAME,NAME2,ORT")]
     [InlineData(" name ", false, "NAME,NAME2")]
+    [InlineData("na me2", false, "NAME2")] // every word, as in each column search (review 3.83.0, A17)
+    [InlineData("wohnort", false, "ORT")] // by its C# name
     [InlineData("", true, "NAME2")]
     [InlineData("ort", true, "")]
     public void The_card_lists_the_columns_containing_the_search_in_any_case_and_with_chosen_only_those_in_the_result(string? search, bool onlyChosen, string expected)
@@ -136,7 +138,7 @@ public class QueryDesignEditorCardTests
         editor.ToggleEdge(Kunde1);
         editor.ToggleColumn(editor.Selected!, "NAME2");
 
-        var columns = QueryDesignEditor.CardColumns(Kunde, editor.Selected!, search, onlyChosen);
+        var columns = QueryDesignEditor.CardColumns(Kunde, editor.Selected!, search, onlyChosen, i => Kunde.Columns[i].Name == "ORT" ? "Wohnort" : null);
 
         Assert.Equal(expected, string.Join(",", columns.Select(c => c.Name)));
     }

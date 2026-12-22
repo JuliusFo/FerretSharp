@@ -962,16 +962,17 @@
   <data name="Dialogs_ExitRunText" xml:space="preserve">
     <value>A rollout or a DDL run is executing statements. Quitting now would stop it in the middle of a statement, and it would stay unclear which targets got the change. Wait until it has finished, or cancel it in its dialog, then quit.</value>
   </data>
-  <data name="Dialogs_ExitExportsTitle" xml:space="preserve">
+  <data name="Dialogs_StopExportsTitle" xml:space="preserve">
     <value>Exports are still running</value>
   </data>
-  <data name="Dialogs_ExitExportsText" xml:space="preserve">
-    <value>Quitting now cancels them; an unfinished file is not kept:</value>
+  <data name="Dialogs_StopExportsText" xml:space="preserve">
+    <value>“{0}” cancels them; an unfinished file is not kept:</value>
+    <comment>{0} = what is about to happen (“Quit FerretSharp”, “Disconnect ERP”)</comment>
   </data>
-  <data name="Dialogs_ExitExportsConfirm" xml:space="preserve">
-    <value>Cancel exports and quit</value>
+  <data name="Dialogs_StopExportsConfirm" xml:space="preserve">
+    <value>Cancel exports and continue</value>
   </data>
-  <data name="Dialogs_ExitExportsKeep" xml:space="preserve">
+  <data name="Dialogs_StopExportsKeep" xml:space="preserve">
     <value>Keep exporting</value>
   </data>
   <data name="Status_StuckTitle" xml:space="preserve">

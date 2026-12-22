@@ -49,7 +49,7 @@
                          Unavailable="@PinAction.Of(Pinned, primary).Unavailable" OnClick="TogglePinAsync" />
             @if (!InDetail)
             {
-                <FormQuickAction Count="Request.Selected.Count" Indexes="Request.SelectedIndexes" Close="CloseAsync" OnOpenForm="OnOpenForm" OnCompare="OnCompare" />
+                <FormQuickAction Count="Request.Selected.Count" Indexes="Request.SelectedIndexes" OffersForm="Tab.InBar" Close="CloseAsync" OnOpenForm="OnOpenForm" OnCompare="OnCompare" />
             }
             @if (!InDetail)
             {

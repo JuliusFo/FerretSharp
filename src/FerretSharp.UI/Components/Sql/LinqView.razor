@@ -465,6 +465,7 @@
         }
 
         _running = true;
+        using var run = Shell.Work.BeginRun(Tab.WorkspaceId);
         using var cts = _cts = new CancellationTokenSource();
         try
         {

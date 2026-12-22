@@ -76,9 +76,13 @@ public sealed class FilterPresetService(FilterPresetStore store, ILogger<FilterP
             return (null, problem);
         }
 
-        var existing = Find(table, name);
-        var preset = new FilterPreset(existing?.Id ?? Guid.NewGuid(), name.Trim(), FilterPresets.TableKey(table), filters, sorts);
-        var error = await WriteAsync(_presets.Where(p => p.Id != preset.Id).Append(preset).ToList());
+        FilterPreset? preset = null;
+        var error = await WriteAsync(presets =>
+        {
+            var existing = Find(table, name);
+            preset = new FilterPreset(existing?.Id ?? Guid.NewGuid(), name.Trim(), FilterPresets.TableKey(table), filters, sorts);
+            return presets.Where(p => p.Id != preset.Id).Append(preset);
+        });
         return error is null ? (preset, null) : (null, error);
     }
 
@@ -95,30 +99,43 @@ public sealed class FilterPresetService(FilterPresetStore store, ILogger<FilterP
             return TextFormat.Format(GridText.Presets_NameTaken, name.Trim());
         }
 
-        return await WriteAsync(_presets.Select(p => p.Id == preset.Id ? p with { Name = name.Trim() } : p).ToList());
+        return await WriteAsync(presets => presets.Select(p => p.Id == preset.Id ? p with { Name = name.Trim() } : p));
     }
 
     /// <returns>The error to show, or null.</returns>
-    public Task<string?> DeleteAsync(FilterPreset preset) => WriteAsync(_presets.Where(p => p.Id != preset.Id).ToList());
+    public Task<string?> DeleteAsync(FilterPreset preset) => WriteAsync(presets => presets.Where(p => p.Id != preset.Id));
 
-    private async Task<string?> WriteAsync(IReadOnlyList<FilterPreset> presets)
+    /// <summary>One change at a time (two tabs or windows): each starts from the list the one before left.</summary>
+    private readonly SemaphoreSlim _writing = new(1, 1);
+
+    /// <param name="change">
+    /// The new list from the current one – worked out only once it is this change's turn: from the list before, a change made while
+    /// another was still being saved put that one back (review 3.83.0, A26).
+    /// </param>
+    private async Task<string?> WriteAsync(Func<IReadOnlyList<FilterPreset>, IEnumerable<FilterPreset>> change)
     {
         if (!_loaded)
         {
             return LoadError ?? GridText.Presets_NotLoaded;
         }
 
+        await _writing.WaitAsync();
         try
         {
+            IReadOnlyList<FilterPreset> presets = [.. change(_presets)];
             await store.SaveAsync(presets, CancellationToken.None);
+            _presets = presets;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Filter presets could not be saved to {File}", store.FilePath);
             return TextFormat.Format(CommonText.SaveFailed, ex.Message);
         }
+        finally
+        {
+            _writing.Release();
+        }
 
-        _presets = presets;
         Changed?.Invoke();
         return null;
     }

@@ -146,7 +146,7 @@
                                 <td><b>@p.Name</b></td>
                                 <td class="num muted">@p.Id</td>
                                 <td class="mono">@p.Environment</td>
-                                <td class="muted">@(p.StartTime?.LocalDateTime.ToString("g", CultureInfo.CurrentCulture))</td>
+                                <td class="muted">@(p.StartTime is { } started ? TimeText.DateAndTime(started) : null)</td>
                                 <td class="num"><button class="btn" disabled="@Trace.Switching" @onclick="() => AttachAsync(p)">@AppStatementsText.AppStatements_Attach</button></td>
                             </tr>
                         }

@@ -7,6 +7,7 @@ using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Scripts;
+using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.Testing;
 using FerretSharp.UI.Components.Filter;
@@ -78,6 +79,37 @@ public sealed class TabViewTests : ComponentTest
         pane.SetOpen(open); // what the pane's ✕ does, from inside the pane
 
         await view.WaitForAssertionAsync(() => Assert.Equal(open, view.HasComponent<Stub<DetailPaneView>>()));
+    }
+
+    /// <summary>
+    /// Review 3.83.0, A11: a tab's own window has no dock (ADR 0066). "Form" there did nothing to see – it opened the form in the
+    /// main window beside another tab and kept that in the settings.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_form_is_offered_only_where_there_is_a_dock(bool ownWindow)
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        if (ownWindow)
+        {
+            Assert.NotNull(App.Shell.ShowInOwnWindow(tab));
+        }
+
+        var view = Render<TabView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .Add(v => v.Tab, tab));
+        await view.WaitForAssertionAsync(() => Assert.True(view.HasComponent<FerretGrid>()));
+
+        Assert.Equal(!ownWindow, view.FindAll("button").Any(b => b.TextContent.Contains(SchemaViewText.Tab_Form, StringComparison.Ordinal)));
+        await view.InvokeAsync(() => view.FindComponent<FerretGrid>().Instance.OnFormRequested.InvokeAsync(new FerretGrid.FormRequest(null, [])));
+        Assert.Equal(ownWindow ? DockPanel.None : DockPanel.Form, App.Shell.Dock);
     }
 
     /// <summary>

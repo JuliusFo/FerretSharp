@@ -204,6 +204,41 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Equal((0, false), (taken, prod.Workspaces.IsWritable(id)));
     }
 
+    /// <summary>
+    /// Review 3.83.0, A8: disconnecting and closing a workspace ended an export of half an hour without a word. One of another
+    /// workspace, or a way out that leaves the session open, asks nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("workspace")]
+    public async Task Leaving_a_session_an_export_reads_in_asks_first(string way)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var id = scope.Workspaces.Active!.Id;
+        await scope.Workspaces.CreateAsync("Zweiter");
+        var reads = _app.Shell.BackgroundReads;
+        var export = reads.Start("KUNDEN.xlsx", null, workspaceId: id);
+        export.Token.Register(() => reads.End(export));
+        var elsewhere = reads.Start("ANDERE.xlsx", null, workspaceId: Guid.NewGuid());
+        Task LeaveAsync() => way == "disconnect" ? _app.Lifecycle.DisconnectAsync(scope) : _app.Lifecycle.CloseWorkspaceAsync(id);
+        bool Left() => way == "disconnect" ? _app.Hub.Find(scope.Id) is null : scope.Workspaces.Open.All(w => w.Id != id);
+        var went = false;
+        await _app.Lifecycle.GuardAsync("Tabs schließen", [id], () => { went = true; return Task.CompletedTask; });
+        Assert.True(went); // the export goes on without the tabs
+
+        await LeaveAsync();
+        Assert.Equal([export], _app.Lifecycle.ConfirmStopExports?.Exports);
+        _app.Lifecycle.KeepExporting();
+        Assert.False(Left());
+        Assert.Null(export.CancelledAt);
+
+        await LeaveAsync();
+        await _app.Lifecycle.StopExportsAsync().WaitAsync(Wait.Limit, Ct);
+
+        Assert.True(Left());
+        Assert.Equal([elsewhere], reads.Running);
+    }
+
     /// <summary>Code review R14, N2: only the exports the question named are stopped; another one is asked about.</summary>
     [Fact]
     public async Task An_export_started_during_the_question_is_not_cancelled_with_the_others()
@@ -215,10 +250,10 @@ public sealed class LeavingTests : IAsyncDisposable
         await _app.Lifecycle.RequestExitAsync(() => approved++);
         var later = reads.Start("B.xlsx", null);
 
-        await _app.Lifecycle.ExitCancellingExportsAsync().WaitAsync(Wait.Limit, Ct);
+        await _app.Lifecycle.StopExportsAsync().WaitAsync(Wait.Limit, Ct);
 
         Assert.Null(later.CancelledAt);
-        Assert.Equal([later], _app.Lifecycle.ConfirmExitExports);
+        Assert.Equal([later], _app.Lifecycle.ConfirmStopExports?.Exports);
         Assert.Equal(0, approved);
     }
 
@@ -271,7 +306,7 @@ public sealed class LeavingTests : IAsyncDisposable
 
         await _app.Lifecycle.LeaveAsync(commit: true);
 
-        Assert.Equal((0, what == "export", what == "rollout"), (approved, _app.Lifecycle.ConfirmExitExports is not null, _app.Lifecycle.ExitBlockedByRun));
+        Assert.Equal((0, what == "export", what == "rollout"), (approved, _app.Lifecycle.ConfirmStopExports is not null, _app.Lifecycle.ExitBlockedByRun));
     }
 
     /// <summary>Code review R14, 8: a page that fails to answer kept the app from ever closing.</summary>
@@ -297,7 +332,7 @@ public sealed class LeavingTests : IAsyncDisposable
         var approved = 0;
         await _app.Lifecycle.RequestExitAsync(() => approved++);
 
-        await _app.Lifecycle.ExitCancellingExportsAsync().WaitAsync(Wait.Limit, Ct);
+        await _app.Lifecycle.StopExportsAsync().WaitAsync(Wait.Limit, Ct);
         await _app.Lifecycle.DropAndContinueAsync();
         await _app.Lifecycle.LeaveAsync(commit: true);
 
