@@ -51,6 +51,9 @@
   <data name="TableNeedsAVisibleColumn" xml:space="preserve">
     <value>A table needs at least one visible column.</value>
   </data>
+  <data name="DropsEveryVisibleColumn" xml:space="preserve">
+    <value>Every visible column is dropped before a new one is there – Oracle refuses that. Add a column or make one visible first, run it, and drop the others afterwards.</value>
+  </data>
   <data name="ColumnNameMissing" xml:space="preserve">
     <value>Every column needs a name.</value>
   </data>

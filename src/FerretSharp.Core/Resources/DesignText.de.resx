@@ -45,6 +45,9 @@
   <data name="TableNeedsAVisibleColumn" xml:space="preserve">
     <value>Eine Tabelle braucht mindestens eine sichtbare Spalte.</value>
   </data>
+  <data name="DropsEveryVisibleColumn" xml:space="preserve">
+    <value>Alle sichtbaren Spalten würden gelöscht, bevor eine neue da ist – das lehnt Oracle ab. Lege zuerst eine Spalte an oder mache eine sichtbar, führe das aus und lösche die anderen danach.</value>
+  </data>
   <data name="ColumnNameMissing" xml:space="preserve">
     <value>Jede Spalte braucht einen Namen.</value>
   </data>

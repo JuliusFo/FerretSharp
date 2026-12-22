@@ -155,7 +155,7 @@ internal sealed class DdlWriter(
         }
         else
         {
-            foreach (var (_, referenceColumn, targetColumn) in columns)
+            foreach (var (_, referenceColumn, targetColumn) in ColumnChange.InAddOrder(columns, c => Present(c.Target) ? null : c.Reference.Column))
             {
                 AlignColumn(name, referenceColumn, targetColumn);
             }

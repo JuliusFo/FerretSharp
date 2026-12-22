@@ -13,7 +13,7 @@ public static class AddColumnsScript
 {
     /// <param name="source">The table the columns come from, named in the header.</param>
     /// <param name="target">The table the statements change: on another connection the matching table there (the owner may differ).</param>
-    /// <param name="columns">The columns to add; their order does not matter (schema order, so a virtual column follows its base columns).</param>
+    /// <param name="columns">The columns to add; their order does not matter (schema order, virtual ones last: <see cref="ColumnChange.InAddOrder{T}"/>).</param>
     /// <param name="constraints">
     /// The source table's constraints: its foreign keys whose columns are all added come along. Null when they could not be
     /// read – the header then says the foreign keys are missing.
@@ -23,7 +23,7 @@ public static class AddColumnsScript
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(columns);
-        var added = columns.OrderBy(c => c.Position).ToList();
+        var added = ColumnChange.InAddOrder(columns.OrderBy(c => c.Position), c => c).ToList();
         var steps = added.SelectMany(c => ColumnChange.Steps(target, null, c, ChangeIntent.Known)).ToList();
         steps.AddRange(ForeignKeys(source, target, added, constraints ?? []));
         List<string> header = ["-- " + TextFormat.Format(CompareText.AddColumnsHeader, source)];

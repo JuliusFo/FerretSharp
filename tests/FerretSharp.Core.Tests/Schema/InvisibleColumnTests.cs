@@ -213,6 +213,52 @@ public sealed class InvisibleColumnTests
         Assert.Contains("Eine Tabelle braucht mindestens eine sichtbare Spalte.", create.Problems);
     }
 
+    /// <summary>
+    /// Review WP-119: drops run first, so the last visible column would go before another one is there (ORA-12983) – with the
+    /// constraints dropped before it already committed.
+    /// </summary>
+    [Fact]
+    public void The_designer_refuses_to_drop_every_visible_column_before_another_one_is_there()
+    {
+        const string Problem = "Alle sichtbaren Spalten würden gelöscht, bevor eine neue da ist – das lehnt Oracle ab. Lege zuerst eine Spalte an oder mache eine sichtbar, führe das aus und lösche die anderen danach.";
+        var table = Table(Betrag, Intern) with { PrimaryKey = [] };
+        DesignPlan Draft(ColumnInfo intern, bool drop, params ColumnInfo[] added) => TableDesign.Plan(
+            DesignContext.Of(table),
+            new TableDraft([new ColumnDraft("BETRAG", Betrag, drop), new ColumnDraft("INTERN", intern), .. added.Select(c => new ColumnDraft(null, c))]), DataFacts.None);
+
+        Assert.Equal([Problem], Draft(Intern with { IsInvisible = false }, drop: true).Problems);
+        Assert.Equal([Problem], Draft(Intern, drop: true, Col("NEU", 0)).Problems);
+        Assert.Empty(Draft(Intern with { IsInvisible = false }, drop: false).Problems);
+        // Another visible column stays: fine.
+        Assert.Empty(TableDesign.Plan(DesignContext.Of(Konto with { PrimaryKey = [] }),
+            new TableDraft([new ColumnDraft("ID", Id), new ColumnDraft("BETRAG", Betrag, Dropped: true), new ColumnDraft("INTERN", Intern)]), DataFacts.None).Problems);
+    }
+
+    /// <summary>Review WP-119: a visible virtual column stands before the invisible one it computes from – added first, it failed (ORA-00904).</summary>
+    [Fact]
+    public void A_virtual_column_is_added_after_the_invisible_column_it_computes_from()
+    {
+        var anzeige = Col("ANZEIGE", 2, @default: "\"ROH\"*2") with { IsVirtual = true };
+        var roh = Col("ROH", 3, invisible: true);
+        string[] expected = ["ALTER TABLE \"TEST\".\"KONTO\" ADD (\"ROH\" NUMBER INVISIBLE)", "ALTER TABLE \"TEST\".\"KONTO\" ADD (\"ANZEIGE\" NUMBER GENERATED ALWAYS AS (\"ROH\"*2) VIRTUAL)"];
+
+        var proposal = SchemaDdl.Align(Compare(Snapshot(TableKind.Table, null, Id, anzeige, roh), Snapshot(TableKind.Table, null, Id)), 0, 1);
+        var script = AddColumnsScript.Write(Ref, new TableRef("TEST", "KONTO"), [anzeige, roh], []);
+
+        Assert.Equal(expected, proposal.Steps.Select(s => s.Sql));
+        Assert.True(script.IndexOf(expected[0], StringComparison.Ordinal) is >= 0 and var first && first < script.IndexOf(expected[1], StringComparison.Ordinal), script);
+    }
+
+    /// <summary>A view lists an invisible column in its place; what shows a row puts it last (decision of the user).</summary>
+    [Fact]
+    public void Invisible_columns_are_shown_last_unless_pinned()
+    {
+        var view = Konto with { Columns = [Id, Intern, Betrag] };
+
+        Assert.Equal([0, 2, 1], Core.Workspaces.ColumnPinning.DisplayOrder(view, []));
+        Assert.Equal([0, 1, 2], Core.Workspaces.ColumnPinning.DisplayOrder(view, ["INTERN"]));
+    }
+
     private static RolloutDraft Onto(TableDetails target, params ColumnDraft[] changes)
     {
         var columns = Konto.Columns.Select(c => changes.FirstOrDefault(d => d.Original == c.Name) ?? new ColumnDraft(c.Name, c)).Concat(changes.Where(d => d.IsNew)).ToList();

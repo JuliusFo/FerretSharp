@@ -343,6 +343,10 @@ public static partial class TableDesign
             {
                 Problems.Add(DesignText.TableNeedsAVisibleColumn); // ORA-54039
             }
+            else if (creating is null && !VisibleColumnStays(draft))
+            {
+                Problems.Add(DesignText.DropsEveryVisibleColumn);
+            }
 
             CheckNames(kept);
             var problems = Problems.Count;
@@ -387,6 +391,17 @@ public static partial class TableDesign
             problems = Problems.Count;
             AddConstraints(draft, kept);
             _constraintProblems.AddRange(Problems.Skip(problems));
+        }
+
+        /// <summary>
+        /// One of the columns visible now is not dropped. Drops run first (they free names), before a column is added or made
+        /// visible: Oracle refuses to drop the last visible one (ORA-12983), after the constraints before it were committed
+        /// (review WP-119).
+        /// </summary>
+        private bool VisibleColumnStays(TableDraft draft)
+        {
+            var dropped = draft.Columns.Where(c => c is { Original: not null, Dropped: true }).Select(c => c.Original!).ToHashSet(StringComparer.Ordinal);
+            return dropped.Count == 0 || current.Columns.Any(c => !c.IsInvisible && !dropped.Contains(c.Name));
         }
 
         /// <summary>The name of a table to create: there, without quotes, within 128 bytes, not taken by another object.</summary>

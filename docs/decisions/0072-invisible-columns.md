@@ -14,7 +14,7 @@ Oracle kennt seit 12c unsichtbare Spalten: `SELECT *` und ein `INSERT` ohne Spal
 - **Eine Liste mit Kennzeichen** (`ColumnInfo.IsInvisible`), keine zweite Liste daneben. Jeder Verbraucher sieht die Spalte; wer sie nicht zeigen will, filtert ausdrücklich. Ein vergessener Verbraucher zeigt dann eine Spalte zu viel, statt Daten still wegzulassen.
 - **Eine Regel, was man von sich aus zeigt** (`TableDetails.ShownByDefault`, Entscheidung des Nutzers): sichtbare Spalten, dazu unsichtbare, die zum Primärschlüssel gehören oder die eine neue Zeile braucht. Grid, Export, „Entity aus Tabelle“ und Agenten fragen sie.
 - **Das Grid bekommt alle Spalten und blendet aus** (`GridColumn.Hidden`, AG Grid `hide`): Der Schalter je Tab liest nichts neu, und Schreiben und Vergleichen (`ChangeTracker`) kennen immer die ganze Zeile.
-- **Die Sichtbarkeit ist ein eigener DDL-Schritt** (`MakeVisible`, `MakeInvisible`), weil Oracle sie mit keiner anderen Änderung kombiniert (ORA-54046). Er läuft nach neuen Spalten, `VISIBLE` vor `INVISIBLE`: Die Tabelle braucht in jedem Moment eine sichtbare Spalte (ORA-54039).
+- **Die Sichtbarkeit ist ein eigener DDL-Schritt** (`MakeVisible`, `MakeInvisible`), weil Oracle sie mit keiner anderen Änderung kombiniert (ORA-54046). Er läuft nach neuen Spalten, `VISIBLE` vor `INVISIBLE`: Die Tabelle braucht in jedem Moment eine sichtbare Spalte (ORA-54039). Gelöscht wird weiter zuerst, das gibt Namen frei: Alle sichtbaren Spalten löschen und im selben Lauf eine andere sichtbar machen lehnt der Designer ab (ORA-12983, Code-Review).
 
 ## Verworfen
 
