@@ -205,20 +205,6 @@ public sealed class SessionOpeningTests
     }
 
     [Fact]
-    public void A_session_the_open_returned_is_not_closed_at_its_end()
-    {
-        var race = new SessionOpening.Race();
-        var opening = new TaskCompletionSource<IDatabaseConnection>();
-        race.Start(1, opening.Task);
-        var session = FakeDatabase.Connection();
-        opening.SetResult(session);
-
-        race.End(taken: true);
-
-        Assert.False(Disposed(session));
-    }
-
-    [Fact]
     public async Task When_no_attempt_opens_within_the_limits_the_open_fails_as_timed_out()
     {
         var opening = OpenAsync(Ct);

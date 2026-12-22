@@ -35,6 +35,8 @@ public sealed class OracleDatabaseConnector : IDatabaseConnector
 
         public DbAction? HeldFor => session.HeldFor;
 
+        public DateTimeOffset? CancelUnansweredSince => session.CancelUnansweredSince;
+
         public ISchemaReader Schema { get; } = new OracleSchemaReader(session);
 
         public IDataAccess Data { get; } = new OracleDataAccess(session);

@@ -23,6 +23,12 @@ public static class SessionWaits
     public static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Locking a session right after its login (<c>SET TRANSACTION READ ONLY</c>, one round trip) may take this long; then the
+    /// open failed like one past its attempts and the session is closed (review 3.83.0, A6).
+    /// </summary>
+    public static readonly TimeSpan LockLimit = TimeSpan.FromSeconds(15);
+
+    /// <summary>
     /// A call of the explorer session (data dictionary, source search) may run this long; then it is cancelled, and after
     /// <see cref="CancelGrace"/> without an answer the session is replaced. Generous: <c>ALL_TAB_COLS</c> of a large schema
     /// takes a few seconds over the VPN even when nothing is wrong.

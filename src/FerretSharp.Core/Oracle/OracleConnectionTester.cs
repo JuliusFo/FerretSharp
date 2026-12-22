@@ -23,10 +23,14 @@ public sealed class OracleConnectionTester(IDatabaseConnector connector, TimePro
         var stopwatch = Stopwatch.StartNew();
         try
         {
-            await using var connection = await SessionOpening.OpenAsync(
+            var opened = await SessionOpening.OpenAsync(
                 (_, token) => connector.OpenAsync(profile, password, "Connection test", token), time, retrying: null, cancellationToken);
-            await connection.PingIfIdleAsync(TimeSpan.Zero, cancellationToken);
-            return ConnectionTestResult.Ok(stopwatch.Elapsed, connection.ServerVersion);
+            var version = await OwnSession.UseAsync(opened, async (connection, ct) =>
+            {
+                await connection.PingIfIdleAsync(TimeSpan.Zero, ct);
+                return connection.ServerVersion;
+            }, cancellationToken);
+            return ConnectionTestResult.Ok(stopwatch.Elapsed, version);
         }
         catch (OperationCanceledException)
         {

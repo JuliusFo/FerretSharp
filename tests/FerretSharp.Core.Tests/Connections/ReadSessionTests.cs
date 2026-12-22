@@ -16,6 +16,7 @@ public sealed class ReadSessionTests
     private readonly List<IDatabaseConnection> _opened = [];
     private readonly IDatabaseConnector _connector;
     private readonly ReadSession _reads;
+    private readonly ConnectionManager _connections;
 
     public ReadSessionTests()
     {
@@ -32,7 +33,8 @@ public sealed class ReadSessionTests
 
             return connection;
         });
-        _reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _time);
+        _connections = new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets);
+        _reads = new ReadSession(_connections, _connector, _time);
         _secrets.SetPassword(_profile.Id, "pw");
     }
 
@@ -114,12 +116,12 @@ public sealed class ReadSessionTests
         _reads.Attach(_profile);
 
         await Assert.ThrowsAsync<DatabaseException>(ScnAsync);
-        await Assert.ThrowsAsync<RefusedException>(ScnAsync);
-        await Assert.ThrowsAsync<RefusedException>(ScnAsync);
+        await Assert.ThrowsAsync<LoginRefusedBeforeException>(ScnAsync);
+        await Assert.ThrowsAsync<LoginRefusedBeforeException>(ScnAsync);
         Assert.Equal(1, attempts);
 
         _connector.Opens(_ => FakeDatabase.Connection());
-        _reads.Attach(_profile); // connected again
+        _connections.AllowLogin(_profile.Id); // the user connected again
         await _reads.ReadAsync((_, _) => Task.FromResult(0), Ct);
         Assert.Equal(1, attempts); // the new connector counts no more
     }

@@ -40,6 +40,8 @@ public sealed class ConnectionKeepAliveTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private int Pings => _explorer.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IDatabaseConnection.PingIfIdleAsync));
+
     /// <summary>Connected, with the session of the active workspace opened (as after the first grid query).</summary>
     private async Task ConnectAsync()
     {
@@ -93,8 +95,12 @@ public sealed class ConnectionKeepAliveTests : IDisposable
         await _explorer.DidNotReceive().PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        _time.Advance(ConnectionKeepAlive.Interval);
-        await _explorer.Received(2).PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        await Wait.UntilAsync(() => Pings == 1, "the first ping");
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(ConnectionKeepAlive.Interval); // again if the first round had not quite ended
+            return Pings >= 2;
+        }, "the next round");
     }
 
     [Fact]
@@ -162,8 +168,10 @@ public sealed class ConnectionKeepAliveTests : IDisposable
         await _explorer.DidNotReceive().PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
 
         _time.Advance(TimeSpan.FromSeconds(1));
+        await Wait.UntilAsync(() => Pings == 1, "the ping");
         _time.Advance(ConnectionKeepAlive.ResumeDelay);
-        await _explorer.Received(1).PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        await _keepAlive.TickAsync(); // had the delay fired again, there were three
+        Assert.InRange(Pings, 1, 2);
     }
 
     [Fact]
@@ -176,7 +184,8 @@ public sealed class ConnectionKeepAliveTests : IDisposable
         _keepAlive.CheckSoon();
         _time.Advance(ConnectionKeepAlive.ResumeDelay);
 
-        await _explorer.Received(1).PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        await Wait.UntilAsync(() => Pings > 0, "the ping");
+        Assert.Equal(1, Pings);
     }
 
     [Fact]

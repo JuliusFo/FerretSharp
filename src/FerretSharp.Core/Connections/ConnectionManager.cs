@@ -89,6 +89,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     public void SetPassword(Guid profileId, string password, bool remember)
     {
         _sessionPasswords[profileId] = password;
+        AllowLogin(profileId);
         if (remember)
         {
             _saveWhenConnected[profileId] = true;
@@ -105,6 +106,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// </summary>
     public bool PasswordWorked(Guid profileId)
     {
+        AllowLogin(profileId);
         if (!_saveWhenConnected.TryRemove(profileId, out _) || !_sessionPasswords.TryGetValue(profileId, out var password))
         {
             return true;
@@ -132,6 +134,49 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         _sessionPasswords.TryRemove(profileId, out _);
         _saveWhenConnected.TryRemove(profileId, out _);
     }
+
+    /// <summary>
+    /// The answers that refuse the login itself: wrong password, locked account, expired password, no CREATE SESSION. Proposal
+    /// (not confirmed) – which codes count. Any other answer (too many sessions, ORA-02391) passes and may be tried again.
+    /// </summary>
+    private static readonly HashSet<string> LoginRefusals = [WrongPasswordCode, "ORA-28000", "ORA-28001", "ORA-01045"];
+
+    /// <summary>
+    /// Logins the database refused, one per connection (R13 B1). Every session of a connection opens with the same password: tried
+    /// again by each of them – a workspace on every grid block, the read sessions, the server load –, the refusals added up to
+    /// <c>FAILED_LOGIN_ATTEMPTS</c> and locked the account (review 3.83.0, A1).
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (OracleAddress Address, string User, DatabaseException Error)> _refusedLogins = new();
+
+    /// <summary>Remembers <paramref name="error"/> if it refuses the login (<see cref="LoginRefusals"/>); anything else is left alone.</summary>
+    public void LoginRefused(ConnectionProfile profile, DatabaseException error)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(error);
+        if (error is not LoginRefusedBeforeException && error.ErrorCode is { } code && LoginRefusals.Contains(code))
+        {
+            _refusedLogins[profile.Id] = (profile.Address, profile.User, error);
+        }
+    }
+
+    /// <summary>
+    /// Asked before every login that is not the user's own "Connect" (decision of the user, 2026-12-22): once refused, no
+    /// session of the connection logs in again until a password is entered or saved, a login works or the user connects
+    /// (<see cref="AllowLogin"/>). Another address or user is another login.
+    /// </summary>
+    /// <exception cref="LoginRefusedBeforeException">The database refused this login before.</exception>
+    public void RequireLoginAllowed(ConnectionProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (_refusedLogins.TryGetValue(profile.Id, out var refused) && refused.Address == profile.Address
+            && string.Equals(refused.User, profile.User, StringComparison.Ordinal))
+        {
+            throw new LoginRefusedBeforeException(refused.Error);
+        }
+    }
+
+    /// <summary>The user connects, or the password changed: the next login may be tried.</summary>
+    public void AllowLogin(Guid profileId) => _refusedLogins.TryRemove(profileId, out _);
 
     /// <summary>
     /// Adds or replaces several profiles in one write (WP-35, import): one <see cref="Changed"/>, and nothing is saved if one
@@ -311,6 +356,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         {
             secrets.SetPassword(profile.Id, newPassword);
             _sessionPasswords.TryRemove(profile.Id, out _);
+            AllowLogin(profile.Id);
         }
 
         _profiles = Sort(updated);
@@ -364,6 +410,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             await SaveFileAsync(updated, _environments, _templates, cancellationToken);
             secrets.DeletePassword(profileId);
             _sessionPasswords.TryRemove(profileId, out _);
+            AllowLogin(profileId);
 
             _profiles = updated;
         }, cancellationToken);

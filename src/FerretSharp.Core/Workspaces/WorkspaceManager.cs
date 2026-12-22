@@ -99,6 +99,9 @@ public sealed class WorkspaceManager : IAsyncDisposable
     /// <summary>The uncommitted writes of the workspace's transaction (status bar, undo); empty while the session is not open.</summary>
     public IReadOnlyList<WriteAction> ActionsOf(Guid workspaceId) => _sessions.Connection(workspaceId)?.Editor.Actions ?? [];
 
+    /// <summary>Since when a cancelled call still holds the workspace's session (<see cref="IDatabaseConnection.CancelUnansweredSince"/>).</summary>
+    public DateTimeOffset? CancelUnansweredSince(Guid workspaceId) => _sessions.Connection(workspaceId)?.CancelUnansweredSince;
+
     /// <summary>The tag of the workspace's open session (WP-52); null while none is open.</summary>
     public string? SessionTagOf(Guid workspaceId) => _sessions.Connection(workspaceId)?.SessionTag;
 
@@ -137,7 +140,11 @@ public sealed class WorkspaceManager : IAsyncDisposable
         }
         catch
         {
-            _sessions.MarkLocked(workspaceId);
+            if (_sessions.LockAfterFailedUnlock(workspaceId) is { } unprotected)
+            {
+                _ = WorkspaceSessions.CloseAsync(unprotected); // the next one opens locked
+            }
+
             throw;
         }
 

@@ -18,6 +18,12 @@ public interface IDatabaseConnection : IAsyncDisposable
     /// <summary>The measured action whose call holds the session now (WP-86: a tab says it waits for the C# model); null if none.</summary>
     DbAction? HeldFor => null;
 
+    /// <summary>
+    /// Since when a cancelled call still holds the session (review 3.83.0, A5): past <see cref="SessionWaits.CancelGrace"/> the
+    /// path is silent, and only giving up the session lets the calls behind it go. Null if none does.
+    /// </summary>
+    DateTimeOffset? CancelUnansweredSince => null;
+
     ISchemaReader Schema { get; }
 
     IDataAccess Data { get; }

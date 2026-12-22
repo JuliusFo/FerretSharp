@@ -188,7 +188,11 @@ public sealed class ActiveConnection(
     /// Closes any current connection, then opens <paramref name="profile"/>. Failures end in <see cref="ConnectionStatus.Failed"/>;
     /// opening the session runs in attempts with growing limits (<see cref="SessionOpening"/>), each one a step of its own.
     /// </summary>
-    public async Task ConnectAsync(ConnectionProfile profile, CancellationToken cancellationToken)
+    /// <param name="byUser">
+    /// The user asked for it: a login refused before is tried again. False for connecting again by itself – then it fails as
+    /// refused, without a login (<see cref="ConnectionManager.RequireLoginAllowed"/>).
+    /// </param>
+    public async Task ConnectAsync(ConnectionProfile profile, CancellationToken cancellationToken, bool byUser = true)
     {
         CancelPendingConnect();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -197,6 +201,16 @@ public sealed class ActiveConnection(
         var requested = Stopwatch.GetTimestamp();
         var startedAt = DateTimeOffset.Now;
         await _gate.WaitAsync(CancellationToken.None);
+        if (_disposed)
+        {
+            // Started late (a busy pool), after the connection was closed: nobody would close what it opens (review 3.83.0, A7).
+            _gate.Release();
+            return;
+        }
+
+        // As saved now: closing the sessions before may have taken seconds, and an environment marked as production meanwhile was
+        // set back to the profile this call started with (review 3.83.0, A13).
+        profile = connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile;
         using var measure = DbMeasure.Begin(DbAction.Connect); // WP-86: what each step did on the database
         try
         {
@@ -213,6 +227,12 @@ public sealed class ActiveConnection(
             var password = connections.GetPassword(profile.Id)
                 ?? throw new DatabaseException(ConnectionText.NoPasswordSaved);
 
+            if (byUser)
+            {
+                connections.AllowLogin(profile.Id);
+            }
+
+            connections.RequireLoginAllowed(profile);
             StartStep(ConnectionText.Step_OpeningSession);
             var first = await SessionOpening.OpenAsync(
                 (attempt, token) => OpenAsync(attempt, profile, password, token),
@@ -246,7 +266,7 @@ public sealed class ActiveConnection(
             ServerVersion = first.ServerVersion;
             _explorer.Limited = true; // connecting has a cancel of its own; a large schema may answer slowly there (review WP-101, 10)
             FinishSteps();
-            Set(ConnectionStatus.Connected, Saved(profile));
+            SetSaved(ConnectionStatus.Connected, profile);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -261,11 +281,12 @@ public sealed class ActiveConnection(
             // "disconnected" (review of fix-session-open-retry).
             FinishSteps();
             await CloseAsync();
-            Set(ConnectionStatus.Failed, Saved(profile), new ConnectionError(ConnectionText.ConnectEndedUnasked, null));
+            SetSaved(ConnectionStatus.Failed, profile, new ConnectionError(ConnectionText.ConnectEndedUnasked, null));
             return;
         }
         catch (DatabaseException ex)
         {
+            connections.LoginRefused(profile, ex);
             if (ex.ErrorCode == ConnectionManager.WrongPasswordCode)
             {
                 connections.ForgetSessionPassword(profile.Id); // asked again next time instead of failing the same way
@@ -273,7 +294,7 @@ public sealed class ActiveConnection(
 
             FinishSteps();
             await CloseAsync();
-            Set(ConnectionStatus.Failed, Saved(profile), new ConnectionError(ex.Message, ex.ErrorCode) { TimedOut = ex is SessionOpenTimeoutException });
+            SetSaved(ConnectionStatus.Failed, profile, new ConnectionError(ex.Message, ex.ErrorCode) { TimedOut = ex is SessionOpenTimeoutException });
             return;
         }
         catch (Exception ex)
@@ -281,7 +302,7 @@ public sealed class ActiveConnection(
             // Never leave the UI stuck in "Connecting".
             FinishSteps();
             await CloseAsync();
-            Set(ConnectionStatus.Failed, Saved(profile), new ConnectionError(ex.Message, null));
+            SetSaved(ConnectionStatus.Failed, profile, new ConnectionError(ex.Message, null));
             return;
         }
         finally
@@ -442,10 +463,25 @@ public sealed class ActiveConnection(
         }
     }
 
+    private volatile bool _disposed;
+
+    /// <summary>
+    /// Closed for good: a connect that starts later opens nothing (<see cref="ConnectAsync"/>), one under way is cancelled and
+    /// waited for – closing beside it could overlook a session it had just opened (review 3.83.0, A7).
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         CancelPendingConnect();
-        await CloseAsync();
+        await _gate.WaitAsync();
+        try
+        {
+            await CloseAsync();
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>
@@ -472,7 +508,9 @@ public sealed class ActiveConnection(
                 attempt,
                 Stopwatch.GetElapsedTime(started),
                 synchronous,
-                opened.IsCanceled ? "cancelled" : opened.Exception?.GetBaseException().Message)),
+                opened.IsCanceled ? "cancelled"
+                : opened.Exception?.GetBaseException() is DatabaseException error ? error.LogText(profile.MasksValues)
+                : opened.Exception?.GetBaseException().Message)),
             CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         return opening;
     }
@@ -537,19 +575,36 @@ public sealed class ActiveConnection(
     public void UseSaved(ConnectionProfile saved)
     {
         ArgumentNullException.ThrowIfNull(saved);
-        if (Profile is { } current && current.Id == saved.Id && current != saved && current.AppliesAtOnce(saved))
+        lock (_profileLock)
         {
+            if (Profile is not { } current || current.Id != saved.Id || current == saved || !current.AppliesAtOnce(saved))
+            {
+                return;
+            }
+
             Profile = saved;
-            Changed?.Invoke();
         }
+
+        Changed?.Invoke();
     }
 
+    /// <summary>Saving a profile and the end of connecting both replace <see cref="Profile"/>, on different threads.</summary>
+    private readonly Lock _profileLock = new();
+
     /// <summary>
-    /// The profile to keep at the end of connecting: one saved meanwhile (<see cref="UseSaved"/>, review of WP-66) if the
-    /// session it opened is the same, else the one it started with.
+    /// The end of connecting: the profile saved meanwhile (<see cref="UseSaved"/>, review of WP-66) if the session it opened is
+    /// the same, else the one it started with.
     /// </summary>
-    private ConnectionProfile Saved(ConnectionProfile started) =>
-        Profile is { } now && now.Id == started.Id && started.AppliesAtOnce(now) ? now : started;
+    private void SetSaved(ConnectionStatus status, ConnectionProfile started, ConnectionError? error = null)
+    {
+        lock (_profileLock)
+        {
+            Profile = Profile is { } now && now.Id == started.Id && started.AppliesAtOnce(now) ? now : started;
+            (Status, Error, Lost) = (status, error, null);
+        }
+
+        Changed?.Invoke();
+    }
 
     private void Set(ConnectionStatus status, ConnectionProfile? profile, ConnectionError? error = null)
     {

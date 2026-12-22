@@ -30,6 +30,8 @@ public sealed class ConnectionKeepAlive(IOpenConnections connections, AppSetting
 
     public void Start() => _timer ??= _time.CreateTimer(_ => _ = TickAsync(), null, Interval, Interval);
 
+    private int _again;
+
     /// <summary>
     /// The computer woke from sleep: one round after <see cref="ResumeDelay"/> instead of up to <see cref="Interval"/> later, so
     /// connections that died meanwhile are reported (and reconnected, <see cref="AppSettings.AutoReconnect"/>) before the next
@@ -37,7 +39,13 @@ public sealed class ConnectionKeepAlive(IOpenConnections connections, AppSetting
     /// </summary>
     public void CheckSoon()
     {
-        var soon = _time.CreateTimer(_ => _ = TickAsync(), null, ResumeDelay, Timeout.InfiniteTimeSpan);
+        // A round may run already: the regular timer is overdue after sleep and fires at once, before the network is back. This
+        // one then follows it instead of being skipped (review 3.83.0, A8).
+        var soon = _time.CreateTimer(_ =>
+        {
+            Interlocked.Exchange(ref _again, 1);
+            _ = TickAsync();
+        }, null, ResumeDelay, Timeout.InfiniteTimeSpan);
         Interlocked.Exchange(ref _soon, soon)?.Dispose();
     }
 
@@ -51,32 +59,47 @@ public sealed class ConnectionKeepAlive(IOpenConnections connections, AppSetting
 
         try
         {
-            // One after another: a dead VPN would otherwise hang several pings at once; each has its own timeout.
-            foreach (var connection in connections.All.Where(c => c.IsConnected).ToList())
+            do
             {
-                using var timeout = new CancellationTokenSource(PingTimeout, _time);
-                DatabaseException? lost;
-                try
-                {
-                    // The timeout bounds the wait, not only the ping (review 3.40.0, A4): a cancel the VPN swallows left the
-                    // ping – and with it the round – hanging, and no other connection was pinged meanwhile. The ping left
-                    // behind keeps its session busy; the next round skips it.
-                    lost = await connection.PingIdleSessionsAsync(IdleFor, timeout.Token).WaitAsync(timeout.Token);
-                }
-                catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-                {
-                    continue;
-                }
-
-                if (lost is not null)
-                {
-                    ConnectionLost?.Invoke(connection, lost);
-                }
+                Interlocked.Exchange(ref _again, 0);
+                // Side by side (decision of the user, 2026-12-22): one after another, twelve connections gone silent took six
+                // minutes until the last was looked at. Within a connection still one session after the other.
+                await Task.WhenAll(connections.All.Where(c => c.IsConnected).Select(PingAsync));
             }
+            while (Volatile.Read(ref _again) == 1);
         }
         finally
         {
             Volatile.Write(ref _running, 0);
+        }
+    }
+
+    private async Task PingAsync(ActiveConnection connection)
+    {
+        using var timeout = new CancellationTokenSource(PingTimeout, _time);
+        var token = timeout.Token;
+        var schema = connection.Schema; // one per connect: tells a loss of this connect from one of the sessions before
+        var ping = Task.Run(() => connection.PingIdleSessionsAsync(IdleFor, token), CancellationToken.None);
+        try
+        {
+            // The timeout bounds the wait, not only the ping (review 3.40.0, A4): a cancel the VPN swallows left the ping –
+            // and with it the round – hanging. The ping left behind keeps its session busy; the next round skips it.
+            Report(await ping.WaitAsync(token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // It still tells when TCP gives up, minutes later: nobody listened, and the loss came with the next click
+            // (review 3.83.0, A8).
+            _ = ping.ContinueWith(late => Report(late.IsCompletedSuccessfully ? late.Result : null), CancellationToken.None,
+                TaskContinuationOptions.None, TaskScheduler.Default);
+        }
+
+        void Report(DatabaseException? lost)
+        {
+            if (lost is not null && ReferenceEquals(connection.Schema, schema))
+            {
+                ConnectionLost?.Invoke(connection, lost);
+            }
         }
     }
 
