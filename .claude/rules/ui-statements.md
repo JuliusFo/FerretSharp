@@ -1,0 +1,31 @@
+---
+paths:
+  - "src/FerretSharp.UI/State/Workspaces/**"
+  - "src/FerretSharp.UI/State/Tabs/**"
+  - "src/FerretSharp.UI/State/Grid/**"
+  - "src/FerretSharp.UI/State/Copy/**"
+  - "src/FerretSharp.UI/State/Export/**"
+  - "src/FerretSharp.UI/State/Schema/Rollout*"
+  - "src/FerretSharp.UI/State/Shell/ShellState*"
+  - "src/FerretSharp.UI/Components/Sql/**"
+  - "src/FerretSharp.UI/Components/Ddl/**"
+  - "src/FerretSharp.UI/Components/Grid/**"
+  - "tests/FerretSharp.UI.Tests/State/Workspaces/**"
+---
+
+# Schreiben, Statements und Lesen auf Sessions
+
+## Ausstehende Änderungen
+- Einen Tracker legt nur `TableTab.TrackerFor(details, Editing.GateOf(workspaceId))` an: Er lehnt jede Bearbeitung ab, solange sein Workspace schreibt (`WriteGate`). Eine Prüfung vorher dient nur der Anzeige.
+- Wer Ausstehendes ohne den Tracker verwirft (Tab schließen, Neuverbinden), prüft `GateOf(id).IsHeld` **vor und nach** der Rückfrage – ein laufender Flush schreibt es gerade.
+- `OpenTableIn` übergeht Tabs, die nur lesen (Zeitreise, beobachtet), weil das Geöffnete ausstehende Änderungen bekommt. Ein neuer nur lesender Tab-Zustand gehört in diese Bedingung.
+
+## Statements
+- Was auf der Session eines Workspaces läuft, beginnt über `WorkspaceEditing.TryBegin` (Matrix Schreiben/Statement/DDL/Export an einer Stelle). Was darin absichtlich länger läuft, nimmt `WriteRun.Budget`; jeder Aufruf darin, auch das Laden einer Tabellenstruktur, läuft im Zeitlimit. Der Timer der Statusleiste stellt sich neu, wenn er zu früh feuert.
+- SQL-Editor, Designer und LINQ-Konsole laufen über **einen** Weg, den `StatementRunner` (`Lifecycle.Statements`), nie über ein eigenes `RunDbAsync`: `ReadAsync` (erste Seite), `WriteAsync` (Transaktion des Workspaces), `DdlAsync` (Schemaweg), `DiscardTransactionAsync` vor DDL nach der Bestätigung, `FinishAsync` danach, `RunDdlAsync` für mehrere DDL-Statements. Fehler stehen im `StatementOutcome` (Sperrhalter in `Lock`), nie als Ausnahme; in den Verlauf nur mit `StatementLog` (Prod ohne Werte, `SqlRedaction`).
+- Laufende Statements zeigt `RunProgress` dort, wo das Ergebnis erscheint (Abbrechen, nach 5 s ohne Reaktion „Session trennen“ über `WorkspaceLifecycle.ResetSessionAsync`). Die LINQ-Konsole liest die erste Seite selbst und gibt sie dem Grid, damit Abbrechen greift. In einem Dialog außerhalb des `ConnectionScopeView` bekommt er `Workspaces` und `Active` der Zielverbindung als `CascadingValue` (`SubgraphCopyDialog`, `RolloutDialog`).
+- Eine Bestätigung für mehrere Ziele (Rollout) hält beim Öffnen Ziele und Plan fest, der Lauf nimmt nur diese; solange sie offen ist, wird nichts automatisch geprüft.
+
+## Nachlesen für einen Tab
+- Was Zeilen einer Markierung nachliest (Füllen, Kopieren, `CellCopies.RowsAsync`), prüft das Gelesene an einer geladenen Zeile im oder neben dem Bereich (Anker): Commits anderer Sessions verschieben die Positionen. Ohne Anker ablehnen, nicht blind lesen.
+- Ein Lesen im Hintergrund nimmt mit der Session aus `TabData` auch deren Ausweg aus `TabData.ResetOf` (`BackgroundRead.ResetSession`): Zeitreise und beobachtete Tabs lesen nicht auf der Session ihres Workspaces, „Session trennen“ über die `WorkspaceId` kostete dort die Transaktion.

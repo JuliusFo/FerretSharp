@@ -242,7 +242,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-connection-close-and-windows.md) | Beobachten, Trennen und Fenster: sechs Befunde aus einem Review | Core `ActiveConnection`; UI `ShellState.Tabs`, `WorkspaceLifecycle`, `ConnectionHub`, `TabSatellites`; App `ShellHostWindow` | 3.83.0 | – |
 | [WP-110](wp-110-notice-history.md) | Meldungsverlauf (Glocke in der Statusleiste) | Core `LoggedErrors.WithoutValues`; UI `NoticeHistory`/`NoticeEntry`/`NoticeSource`/`NoticeLevel` (`AppWork.Notices`) | 3.83.0 | – |
 | [Fixes](fix-package-updates.md) | Pakete Dezember 2026, CVE-Pins, Bewertung von .NET 11 | `Directory.Packages.props`, `samples/Directory.Packages.props` | Unreleased | – |
-| [Klein](small-docs-check.md) | Doku und Test-Regeln aufgeteilt und gekürzt, `DocsTests` hält sie in Form | Core.Tests `DocsTests`; Skills `ship-wp`, `complete-code-review`; Regeln `tests*.md` | – | – |
+| [Klein](small-docs-check.md) | Doku, Test- und UI-Regeln aufgeteilt und gekürzt, `DocsTests` hält sie in Form | Core.Tests `DocsTests`; Skills `ship-wp`, `complete-code-review`; Regeln `tests*.md`, `ui*.md` | – | – |
 
 ## Neues Protokoll
 

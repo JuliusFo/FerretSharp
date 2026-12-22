@@ -14,6 +14,13 @@ Freigabe des Nutzers: „So übernehmen“.
 - `complete-code-review`: Ein Learning kommt in die passende Zeile der Regel, das Beispiel ins Protokoll – das verlangte Beispiel je Learning ließ die Regel wachsen.
 - Tests, die Funde sammeln, zeigen sie ungekürzt über `Findings.AssertNone` (`tests/Shared`); zwei veraltete Kommentare (`ActiveConnection`, `ColumnMenu`) berichtigt.
 
+## UI-Regeln gekürzt (2026-12-22, `docs/shorter-ui-rules`)
+Auftrag des Nutzers: „UI-Regeln kürzen“, Freigabe: „So übernehmen“.
+- `.claude/rules/ui.md` und `ui-state.md` von zusammen 31 auf knapp 13 KB. Was nur einen Teil der UI betrifft, steht in eigenen Regeln, die nur dort laden: `ui-menus.md`, `ui-settings.md`, `ui-windows.md`, `ui-statements.md`. Eine Datei der UI lädt im Schnitt 13 statt 22 KB Regeln.
+- Gestrichen: Fundgeschichten, Verweise auf Review-Befunde und Aufzählungen, die der Code zeigt; nachzulesen mit `git log -p -- .claude/rules/ui.md .claude/rules/ui-state.md`. ADRs, Entscheidungen des Nutzers und „Vorschlag (nicht bestätigt)“ blieben.
+- Ergänzt: `CodeUsageService` fehlte in der Liste der Dienste einer Verbindung (`ConnectionServiceInjectionTests` prüft ihn schon).
+- Kommentare zum Doppelklick berichtigt, die noch das Verhalten vor ADR 0054 beschrieben (`ConnectionsPage`, `TabBar`, `WorkspaceBar`, `ResizeClick`).
+
 ## Bewusst nicht
 - Größengrenzen für Backlog und Protokolle: Ausführliche Einträge sind dort gewollt, gelesen wird nur die Datei des Bereichs.
 - `CHANGELOG.md` aufteilen: Release-Workflow und Update-Dialog lesen es.
