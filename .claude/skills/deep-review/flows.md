@@ -20,24 +20,39 @@ A new flow gets its section when it is first reviewed. What the user has not con
 
 **Angles** (as in that review): WD data, WS state, WI guards and Prod, WT tests.
 
-## connection (Verbindung, Fenster und stilles VPN)
+## connection-sessions (Verbindung: Sessions und stilles VPN)
 
-**Proposal, not confirmed:** bounds, invariants and angles.
+**Bounds:** the life of every session, from opening it (all attempts, connection test included) over keep-alive, cancel, silent path, loss and reconnect to closing it on disconnect or at the end of the app. The sessions: explorer, one per workspace (also opened ahead), read, watch, agents' reads, server load, schema compare, connection test. Including what the UI does about it: connect progress and its cancel, banner, automatic reconnect, "Disconnect session …", and what becomes of uncommitted work when a session goes. Not part: windows, moving a connection, satellites, exit question and crashed page (connection-windows; here only that the sessions close at the end of the app), what a statement does inside its transaction (write-path), the content of the dictionary and server load queries, the MCP protocol, the LINQ helper process, managing profiles (groups, templates, import).
 
-**Bounds:** from every way to connect (connections page, switcher, shortcut, template, link, agent, automatic reconnect) and the connection test in the dialog to the last session closed. Including all sessions of a connection (explorer, workspaces, read, watch, agents' reads, server load, compare), keep-alive, loss and reconnect, restoring workspaces and tabs, moving a connection to another window, tabs in windows of their own, disconnecting, quitting and a crashed page. Not part: what a statement does inside its transaction, locking and unlocking (write-path; here only that a move keeps the state and a disconnect or reconnect locks again), the content of the dictionary queries, the MCP protocol.
+**Start at:** `SessionOpening`, `OwnSession`, `ActiveConnection`, `ExplorerSession`, `ReadSession`, `WorkspaceSessions` and the session members of `WorkspaceManager`, `OracleSession` (`.Breaks`, `.Streaming`; of `.Transactions` how begin, commit and rollback wait and end), `SessionGate`, `OracleErrors`, `OracleConnectionTester`, `ConnectionKeepAlive`, `ReconnectPolicy`, `SessionWaits`, `ConnectionHub` (open, close, dispose), `AutoReconnect`, `ServerLoadService` (its loop and session), `SchemaCompareLoader`, `BackgroundReads`, `SessionWatch`, `WorkspaceLifecycle` (`.Connections`, the "Disconnect session" members), `WorkspaceEditing` (`Forget`, `SessionReset`, `IsStuck`, `HoldsSession`), `RunProgress`, `ConnectionLostBanner`; in the host `App.xaml.cs` (waking up, `OnExit`).
 
-**Start at:** `ConnectionHub`, `ConnectionScope`, `ActiveConnection`, `SessionOpening`, `OwnSession`, `ExplorerSession`, `ReadSession`, `OracleSession` and `SessionGate` (cancelling, closing), `OracleConnectionTester`, `ConnectionKeepAlive`, `ReconnectPolicy`, `AutoReconnect`, `SessionWaits`, `WorkspaceManager`, `WorkspaceSessions`, `BackgroundReads`, `ServerLoadService`, `SchemaCompareLoader`, `AppWork`, `ShellWindow`, `ShellController`, `WorkspaceLifecycle` (`.Connections`, `.Windows`, `.Satellites`), `TabSatellites`, `ExitGuard`; in the host `WindowHost`, `WebViewCrashGuard`.
+**Read first:** `docs/architecture.md` 1.1 and 1.2; rules `connections.md`, `oracle.md` (sessions and concurrency); ADRs 0005, 0008, 0027, 0041, 0047, 0067.
 
-**Read first:** `docs/architecture.md` 1.1 and 1.2; rules `connections.md`, `oracle.md` (cancelling, the session's gate), `ui-windows.md`, `app-host.md`; ADRs 0005, 0008, 0041, 0064, 0065, 0066, 0067.
+**Size:** about 7,700 lines in full plus the named members of the shared files (2026-12-22).
 
-**Size:** the starting points with their neighbours and the connection components have about 15,000 lines (2026-12-22). The map must name members for the shared files, or the flow is split, e.g. into sessions (1, 2, 5) and windows (3, 4, 6).
+**Invariants** (confirmed by the user on 2026-12-22):
+1. Every session has exactly one owner that gives it up: after a disconnect, a loss, a reset or the end of the app it is released at once and closed in the background, also one that opens late or ignores the cancel. At the end of the app only within its time limit.
+2. A silent path never blocks the UI: no wait on the network on the UI thread, and every wait ends at a limit or offers a way out.
+3. A refused login is never repeated without the user, on no session and in no loop – otherwise the account gets locked. Except within one opening: a refusal that arrives after the first limit finds the next attempt started.
+4. A lost session is reported, and uncommitted work never disappears silently with it: the app asks before it gives a session up, or says what is lost and what is pending again; the automatic reconnect leaves a connection with uncommitted work alone. Exception: a rollback that hangs is cut off without asking, and what it would have discarded is gone (ADR 0067, itself a proposal there).
+5. Nothing of an old session reaches the new one: a late result, error, loss report or cancel after a reset, replacement or reconnect changes neither the state nor the tabs of the session that followed.
+6. A new session is never less protected than the profile asks: on a read-only profile the sessions of workspaces, reads and watched tabs start in a read-only transaction, the agents' always; a reconnect locks an unlocked workspace again (a reset of only its session does not). Explorer, server load and schema compare open without one and only read.
+
+**Angles:** CL lifetimes and resources (instead of data: is every session, attempt, timer, token and subscription released? 1), CS state, races and the silent path (2, 4, 5), CG guards (3, 6; redaction; outside sources: profiles with address, TNS alias and user, passwords, error texts from the database, agents that trigger reads), CT tests.
+
+## connection-windows (Verbindung: Fenster und Beenden)
+
+**Proposal, not confirmed:** bounds, invariants and angles. Cut from `connection` on 2026-12-22; to be worked out when it is reviewed.
+
+**Bounds:** which window a connection and a tab belong to, from every way to connect or show (connections page, switcher, shortcut, template, link, agent) to the last window closed: restoring workspaces and tabs, moving a connection to another window, tabs in windows of their own, disconnecting, quitting and a crashed page. Not part: opening, holding and closing the sessions (connection-sessions), locking and unlocking (write-path; here only that a move keeps the state).
+
+**Start at:** `ConnectionHub`, `ConnectionScope`, `ShellWindow`, `ShellController`, `AppWork`, `WorkspaceManager`, `WorkspaceLifecycle` (`.Connections`, `.Windows`, `.Satellites`), `TabSatellites`, `ExitGuard`; in the host `WindowHost`, `WebViewCrashGuard`.
+
+**Read first:** `docs/architecture.md` 1.1 and 1.2; rules `connections.md`, `ui-windows.md`, `app-host.md`; ADRs 0005, 0008, 0064, 0065, 0066.
 
 **Invariants:**
-1. Every session has an owner that gives it up: after a disconnect, a loss or the end of the app each one is released at once and closed in the background, also one that opens late or ignores the cancel.
-2. A silent path never blocks the UI: no wait on the network on the UI thread, and every wait ends at a limit or offers a way out.
-3. Uncommitted work never disappears silently: whoever ends a session or closes a tab, window or the app asks first, or says what is lost and what is pending again. Exception: a rollback that hangs is cut off without asking, and what it would have discarded is gone (ADR 0067, itself a proposal there).
-4. A connection belongs to exactly one window and a tab stands in exactly one place; an action, dialog or notice reaches the connection it was meant for, also after an `await`, a move or a reconnect.
-5. A refused login is never repeated without the user – otherwise the account gets locked.
-6. Protection is never loosened on the way. Only the user unlocks a workspace; it stays unlocked until it is locked, closed, disconnected or reconnected, also across a move to another window (ADR 0008, 0065). An open connection whose environment is marked as production is protected at once; a change to another environment, or read-only set later, applies with the reconnect that is offered (ADR 0064, `connections.md`).
+1. Uncommitted work never disappears silently: whoever closes a tab, window or the app asks first, or says what is lost.
+2. A connection belongs to exactly one window and a tab stands in exactly one place; an action, dialog or notice reaches the connection it was meant for, also after an `await`, a move or a reconnect.
+3. Protection is never loosened on the way. Only the user unlocks a workspace; it stays unlocked until it is locked, closed, disconnected or reconnected, also across a move to another window (ADR 0008, 0065). An open connection whose environment is marked as production is protected at once; a change to another environment, or read-only set later, applies with the reconnect that is offered (ADR 0064, `connections.md`).
 
-**Angles:** CL lifetimes and resources (instead of data: is every session, timer and subscription released? 1, 5), CS state, races and the silent path (2, 3), CW windows, ownership and guards (4, 6; outside sources: links, agents, imported connections, workspace, settings and window files, texts from the database), CT tests.
+**Angles:** WL lifetimes and resources (instead of data), WS state and races, WG ownership and guards (outside sources: links, agents, imported connections, workspace, settings and window files, texts from the database), WT tests.
