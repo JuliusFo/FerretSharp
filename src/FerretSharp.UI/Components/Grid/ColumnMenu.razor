@@ -39,7 +39,7 @@
     </QuickBar>
     @if (!isDisplay && parts.Count > 0 && notPossible is null)
     {
-        @* A second column for the name (WP-65): a line, the quick bar keeps its place for the column profile (WP-55). *@
+        @* A second column for the name (WP-65): a line of its own, not a quick action. *@
         <MenuEntry Label="@TextFormat.Format(GridText.ColumnMenu_AddToName, string.Join(DisplayNames.Separator, [.. parts, Column.Name]))"
                    Title="@TextFormat.Format(GridText.ColumnMenu_AddToNameTitle, Details.Table.DisplayName, display.Path)" OnClick="AddToNameAsync" />
     }
