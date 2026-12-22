@@ -22,7 +22,7 @@ Muster der Komponenten: `ui.md`; Fenster, Satelliten, Tabs: `ui-windows.md`; Sch
 ## Fallen, die fast jede Komponente betreffen
 - Ist eine Ansicht zu sehen? `Shell.Shows(tab)`, nicht `ActiveTab == tab` – sonst liest und rendert ein Tab in eigenem Fenster nicht.
 - Was nach einem `await` einen Tab eines bestimmten Workspaces braucht, öffnet ihn über `ShellState.OpenTableIn(workspaceId, …)`/`FindWorkspace`, nie über `OpenTable`: Der folgt der angezeigten Verbindung, und der Nutzer kann gewechselt haben – ausstehende Änderungen landeten in einer anderen Datenbank.
-- Verbindungen des eigenen Fensters sind `Window.Open`, `Hub.Open` sind die aller Fenster: Was eine Seite zur Wahl stellt, kommt aus `Window.Open` (`ui-windows.md`).
+- Verbindungen des eigenen Fensters sind `Window.Open`, `Hub.Open` sind die aller Fenster: Eine Seite, die zwischen den Verbindungen des eigenen Fensters wechseln lässt (Report, Serverlast), nimmt `Window.Open` (`ui-windows.md`).
 - Filterzeilen eines Tabs nur über die Methoden von `TableTab` ändern (`SetFilterRows`, `AddFilterRow`, `MoveFilterRow` …), nie `FilterRows` direkt: Sie halten die Reihenfolge „ohne Gruppe, dann Gruppe für Gruppe“, der Index einer Zeile ist der ihrer Bedingung.
 
 ## DB-Aufrufe

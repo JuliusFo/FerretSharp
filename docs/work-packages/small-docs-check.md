@@ -67,3 +67,4 @@ Entscheidung des Nutzers: „Alle beheben“.
 - 11 (K) Durchschnitt der geladenen Regeln falsch gemessen (JS-Bibliotheken und Tests zählten mit): Zahl berichtigt.
 - 12 (K) Zeile zu globalen Tasten nennt jetzt auch die Lösung (`ShortcutService.LocalCombos`).
 - 13 (K, vorher schon da) `StatementRunner.PlSqlAsync` fehlte in der Aufzählung: ergänzt.
+- Zweiter Durchgang: 14–15 (K), zwei Sätze aus den Fixes waren weiter gefasst als der Code (`Window.Open` für jede Auswahl, `ExportActions` für jede Kopie) – behoben („Beheben und pushen“).
