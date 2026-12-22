@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The table designer makes a column invisible or visible, also an identity or virtual one, and warns that a column made visible goes to the end of the column order. (WP-119)
 - Agents see in `describe_table` which columns are invisible; `query_table` reads such a column when it is named. One an agent must not read belongs under *Hidden from agents* of the connection, like any other. (WP-119)
 - *Disconnect session …* in the status bar and in the grid also when a read you cancelled earlier still holds the session of a workspace – a count, a LOB, locking or unlocking over a VPN gone silent. Before, everything after it waited, and only cancelling was offered.
+- Signing out of Windows, shutting down or a restart for Windows updates no longer drops open work: FerretSharp holds it up and asks as when you close it. If Windows ends it all the same, the next start says what is gone.
 
 ### Changed
 - *Reconnect*, *Disconnect* and closing a workspace of a lost connection ask first if changes not written yet, table drafts or typed values would be dropped, and name them; the banner says so too. Before, they went without a word. If a commit was on its way, the question says that nobody knows whether it arrived.
@@ -19,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Audit tables take the invisible columns of their table too: an existing audit table of such a table shows as outdated until it is brought up to date. (WP-119)
 - *Since your last visit* starts over once after this update. (WP-119)
 - Updated libraries: the Oracle driver 23.26.401, the MCP SDK 2.4.1, SpreadCheetah (Excel export) 1.29.0, Windows Credential Manager access 3.0.14, Roslyn 5.13.
+- Quitting, *Disconnect*, closing a workspace and deleting a connection also ask about a table draft and a value typed in a form or the LOB editor, and wait for a statement or DDL still running. Quitting also names the work of a lost connection. Before, all of that went without a word.
+- The question before leaving always names the connection. On production it carries the mark, lists the writes and has a red button, as the confirmation of a commit does; before, it could say no more than *Workspace 1*. *Rollback* and *Disconnect session* name the connection too.
+- After a crash of the display the page loads anew without asking: changes not written yet stay. The question said they would be lost, and *discard* discarded nothing.
+- Connecting from a menu, the schema comparison or the app statements opens a connection in the window it was in last, as the connections page does.
 
 ### Fixed
 - The C# model report said an insert through EF fails for every NOT NULL column without property, also for one with a default. (WP-119)
@@ -37,6 +42,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Unlock* that failed while the session was being replaced could leave a session without Oracle's own read-only protection, although the workspace was shown as locked.
 - An environment marked as production while a connection was connecting did not apply until the next connect.
 - Error texts of the database no longer reach the log of a production connection when connecting, reconnecting and comparing; only their codes do.
+- *Cancel* in the question before quitting or disconnecting now cancels while a commit hangs. Before, FerretSharp committed the next workspace and quit once the commit came back.
+- What you change in another window while the question before quitting is open is asked about too, instead of going without a word.
+- A commit or rollback started from another window – by quitting or disconnecting there – takes the values typed in the forms along and reloads the tabs.
+- *Disconnect* in the banner of a tab's own window disconnects the lost connection, not the one its main window shows.
+- *Reconnect* after changing a connection keeps it in its window.
+- *Open in new window* by its key and quitting wait while a value is being typed in a cell; reconnecting by itself does too.
+- *Unlock* for a connection of another window asks in that window, and a connection stays where it is while a question about it is open.
+- Questions of the main window – before quitting for an update, a link from the browser – come to the front, also with another window before it. So does the main window on a second start.
+- With a crashed display and a VPN gone silent, FerretSharp could not be closed any more; after 15 seconds it now offers to give up the sessions. While the display loads anew after a crash, closing no longer skips the question about open work.
+- A second window whose display crashed while such a question was open stayed white.
+- A workspace file copied by hand with the id of the original could make a tab write into the other connection's database, and *connections.json* with one id twice opened the wrong connection. Both are refused with a reason now.
+- A link or script no longer opens by itself after you cancelled connecting; a window that cannot be opened is said, and its connection connects in the main window.
+- Names of imported connections lose invisible characters, and a link with such a name is refused.
 
 ## [3.83.0] - 2026-12-22
 

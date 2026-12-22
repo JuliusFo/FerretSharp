@@ -12,7 +12,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-119 |
-| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R13 beides in einem Release) | R1 … R13 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R14 beides in einem Release) | R1 … R14 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -245,6 +245,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Klein](small-docs-check.md) | Doku, Test- und UI-Regeln aufgeteilt und gekürzt, `DocsTests` hält sie in Form | Core.Tests `DocsTests`; Skills `ship-wp`, `complete-code-review`, `deep-review`; Regeln `tests*.md`, `ui*.md` | – | – |
 | [WP-119](wp-119-invisible-columns.md) | INVISIBLE-Spalten lesen, im Grid ausblenden, in die DDL schreiben | Core `ColumnInfo.IsInvisible`, `TableDetails.ShownByDefault`; UI `FerretGrid`, `TableDesigner` | – | 0072 |
 | [R13](r13-review-connection-sessions.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review der Sessions | Core `ConnectionManager.RequireLoginAllowed`, `OwnSession.UseAsync`, `CancelUnansweredSince`; UI `LostWork`, `DropWorkQuestion`, `SessionStuckStatus` | – | 0005, 0067 |
+| [R14](r14-review-connection-windows.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review der Fenster | Core `UnfinishedExit`, `VisibleText`; UI `LostWork`, `ExitGuard.Decide`, `CrashedPages`, `NativeExit`; App `SessionEnd` | – | 0073 |
 
 ## Neues Protokoll
 
