@@ -18,7 +18,7 @@ public sealed class OutOfBandBreakTests(OracleContainerFixture oracle)
 
     /// <summary>Some seconds of work on the server without a row before the end (4 s on a developer machine).</summary>
     private const string BoundedSql =
-        "SELECT COUNT(*) FROM all_objects a, (SELECT LEVEL n FROM dual CONNECT BY LEVEL <= 100) b WHERE MOD(a.object_id + b.n, 7) = 3";
+        "SELECT COUNT(*) FROM all_objects a, (SELECT LEVEL n FROM dual CONNECT BY LEVEL <= 60) b WHERE MOD(a.object_id + b.n, 7) = 3";
 
     private const string EndlessSql = "SELECT COUNT(*) FROM all_objects a CROSS JOIN all_objects b CROSS JOIN all_objects c";
 

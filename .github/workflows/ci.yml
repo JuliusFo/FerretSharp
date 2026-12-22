@@ -180,7 +180,23 @@ jobs:
       - name: Build
         run: dotnet build -warnaserror
 
+      # As on Linux (review 3.83.0, C12): a test that hangs only here (file locks, pipes) names itself before the job's timeout.
       - name: Unit tests
+        id: unit
         run: |
-          dotnet test tests/FerretSharp.Core.Tests --no-build
-          dotnet test tests/FerretSharp.UI.Tests --no-build
+          dotnet test tests/FerretSharp.Core.Tests --no-build --results-directory "$env:GITHUB_WORKSPACE/hang" --hangdump --hangdump-timeout 5m --hangdump-type Heap
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/FerretSharp.UI.Tests --no-build --results-directory "$env:GITHUB_WORKSPACE/hang" --hangdump --hangdump-timeout 5m --hangdump-type Heap
+
+      - name: Hanging tests
+        if: failure() && steps.unit.conclusion == 'failure'
+        run: Get-ChildItem hang -Recurse -Filter *_hang.log -ErrorAction SilentlyContinue | Get-Content
+
+      # Test data only, as on Linux: this job stays without secrets.
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.unit.conclusion == 'failure'
+        with:
+          name: hang-dump-windows
+          path: hang/**/*_hang.*
+          if-no-files-found: ignore
+          retention-days: 7

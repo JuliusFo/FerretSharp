@@ -30,6 +30,7 @@ public sealed partial class DocsTests
             "| [WP-01](wp-01-built.md) | Short | Core | 1.0.0 | – |",
             "| [WP-02](wp-02-long.md) | " + new string('x', MaxRow) + " | Core | 1.0.0 | – |",
             "| [WP-03](wp-03-planned-in-index.md) | Short | Core | – | – |",
+            "| [WP-07](wp-07-released.md) | Short | Core | 1.1.0 | – |",
             "## Neues Protokoll");
         Write(folder, "docs/roadmap.md",
             "| [WP-03](work-packages/wp-03-planned-in-index.md) | Topic | open |",
@@ -42,10 +43,12 @@ public sealed partial class DocsTests
         Write(folder, Packages + "wp-04-planned.md", "# WP-04 (geplant)");
         Write(folder, Packages + "wp-05-planned-nowhere.md", "# WP-05 (geplant)");
         Write(folder, Packages + "wp-06-built-only-in-roadmap.md", "# WP-06");
+        Write(folder, Packages + "wp-07-released.md", "# WP-07", "Release 1.1.0");
 
         Assert.Collection(
             PackageProblems(folder.Path),
             p => Assert.StartsWith("docs/work-packages/README.md:4: the row has ", p, StringComparison.Ordinal),
+            p => Assert.StartsWith("docs/work-packages/wp-07-released.md: released with 1.1.0", p, StringComparison.Ordinal),
             p => Assert.StartsWith("docs/work-packages/wp-03-planned-in-index.md: planned, but in the index", p, StringComparison.Ordinal),
             p => Assert.StartsWith("docs/work-packages/wp-05-planned-nowhere.md: planned, but not in docs/roadmap.md", p, StringComparison.Ordinal),
             p => Assert.StartsWith("docs/work-packages/wp-06-built-only-in-roadmap.md: built, but not in the index", p, StringComparison.Ordinal),
@@ -132,6 +135,7 @@ public sealed partial class DocsTests
             problems.Add($"{Packages}README.md: no package rows below \"## Übersicht\".");
         }
 
+        problems.AddRange(ReleaseProblems(root, index));
         var built = Targets(index, "");
         var planned = Targets(File.ReadAllLines(Path.Combine(root, "docs/roadmap.md")), "work-packages/");
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, Packages), "*.md").Order(StringComparer.Ordinal))
@@ -170,6 +174,32 @@ public sealed partial class DocsTests
 
         return problems;
     }
+
+    /// <summary>
+    /// A released package has its version in the heading of its protocol too (docs/release.md): forgotten in three reviews in a row
+    /// (3.70.0 D1, 3.75.0 D2, 3.83.0 D3).
+    /// </summary>
+    private static IEnumerable<string> ReleaseProblems(string root, string[] index)
+    {
+        foreach (var row in index.SkipWhile(line => !line.StartsWith("## Übersicht", StringComparison.Ordinal)).Where(line => line.StartsWith('|')))
+        {
+            var cells = row.Trim('|', ' ').Split(" | ");
+            var versions = cells.Length < 2 ? [] : Version().Matches(cells[^2]).Select(m => m.Value).ToList();
+            if (versions.Count == 0 || Link().Match(row) is not { Success: true } link || link.Groups["anchor"].Success
+                || Path.Combine(root, Packages, link.Groups["path"].Value) is var file && !File.Exists(file))
+            {
+                continue;
+            }
+
+            if (!versions.Any(File.ReadLines(file).First().Contains))
+            {
+                yield return $"{Packages}{link.Groups["path"].Value}: released with {versions[0]}, its heading does not say so (\"… → Release {versions[0]}\").";
+            }
+        }
+    }
+
+    [GeneratedRegex(@"\b\d+\.\d+\.\d+\b")]
+    private static partial Regex Version();
 
     /// <summary>The files directly below <paramref name="prefix"/> that the lines link to as a whole, not one of their sections.</summary>
     private static HashSet<string> Targets(string[] lines, string prefix) =>

@@ -52,6 +52,7 @@ public sealed class LinqConsoleTests : IAsyncLifetime
             "var kundeId = 4711;", Ct);
 
         Assert.False(result.HasErrors, string.Join("\n", result.Diagnostics));
+        Assert.Null(result.Exception);
         var command = Assert.Single(result.Commands);
         Assert.Equal(LinqProtocol.Reader, command.Kind);
         // The project's converters: the enum as its number, the bool as 'J'.
@@ -257,6 +258,7 @@ public sealed class LinqConsoleTests : IAsyncLifetime
         var result = await _console.RunAsync(query.Text, "", Ct);
 
         Assert.False(result.HasErrors, string.Join("\n", result.Diagnostics));
+        Assert.Null(result.Exception);
         var sql = Assert.Single(result.Commands).Sql;
         Assert.Contains("UPPER(", sql);
         Assert.Contains("\"GESPERRT\" = 'J'", sql);
