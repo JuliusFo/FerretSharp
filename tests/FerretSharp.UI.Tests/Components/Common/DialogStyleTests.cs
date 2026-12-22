@@ -45,7 +45,7 @@ public sealed partial class DialogStyleTests
             }
         }
 
-        Assert.Empty(problems);
+        Findings.AssertNone(problems);
     }
 
     /// <summary>The classes the dialogs give their <c>ModalFrame</c>.</summary>

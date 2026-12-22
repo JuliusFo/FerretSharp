@@ -41,7 +41,7 @@ public sealed partial class PackViewTests
                 .Select(m => $"{Path.GetRelativePath(src, f)}: {m.Value}"))
             .ToList();
 
-        Assert.Empty(found);
+        Findings.AssertNone(found);
     }
 
     [Theory]

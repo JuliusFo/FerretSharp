@@ -31,6 +31,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\TestFolder.cs" Link="Shared\TestFolder.cs" />
     <Compile Include="..\Shared\Wait.cs" Link="Shared\Wait.cs" />
+    <Compile Include="..\Shared\Findings.cs" Link="Shared\Findings.cs" />
     <Compile Include="..\Shared\CountingTimeProvider.cs" Link="Shared\CountingTimeProvider.cs" />
     <Compile Include="..\Shared\UiCulture.cs" Link="Shared\UiCulture.cs" />
     <Compile Include="..\Shared\ResourceChecks.cs" Link="Shared\ResourceChecks.cs" />
