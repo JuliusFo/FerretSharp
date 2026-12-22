@@ -501,8 +501,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
-        await _lifetime.CancelAsync();
-        _lifetime.Dispose();
+        CancelOffThread.End(_lifetime);
         Usage.Changed -= OnUsageChanged;
         if (_subscribed is not null)
         {

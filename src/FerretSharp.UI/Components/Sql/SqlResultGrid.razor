@@ -848,8 +848,7 @@
         }
 
         CancelOffThread.Run(Closing);
-        await _cts.CancelAsync();
-        _cts.Dispose();
+        CancelOffThread.End(_cts);
         await Bridge.DisposeAsync();
     }
 }

@@ -210,9 +210,5 @@ else if (MissingRows > 0 && !Filtering)
         await OnJumped.InvokeAsync();
     }
 
-    public void Dispose()
-    {
-        _cts.Cancel();
-        _cts.Dispose();
-    }
+    public void Dispose() => CancelOffThread.End(_cts);
 }

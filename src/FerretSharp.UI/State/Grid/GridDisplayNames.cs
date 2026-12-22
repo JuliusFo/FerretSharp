@@ -208,19 +208,24 @@ public sealed class GridDisplayNames(
         a.Count == b.Count && a.Zip(b).All(p => p.First.SameAs(p.Second));
 
     /// <summary>A running lookup stops, queued ones are not run; the token source goes once the last lookup ended.</summary>
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         if (_disposed)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         _disposed = true;
         _lookups.Clear();
-        await _cancel.CancelAsync();
-        if (!_lookingUp)
+        if (_lookingUp)
+        {
+            CancelOffThread.Run(_cancel); // freed once the last one has ended
+        }
+        else
         {
             _cancel.Dispose();
         }
+
+        return ValueTask.CompletedTask;
     }
 }

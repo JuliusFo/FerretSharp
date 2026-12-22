@@ -231,20 +231,25 @@ public sealed class GridAuditChanges(
     }
 
     /// <summary>A running query stops, queued ones are not run; the token source goes once the last one ended.</summary>
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         if (_disposed)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         _disposed = true;
         _blocks.Clear();
-        await _cancel.CancelAsync();
-        if (!_reading)
+        if (_reading)
+        {
+            CancelOffThread.Run(_cancel); // freed once the last one has ended
+        }
+        else
         {
             _cancel.Dispose();
         }
+
+        return ValueTask.CompletedTask;
     }
 
     /// <summary>
