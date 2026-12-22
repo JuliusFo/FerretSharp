@@ -278,6 +278,13 @@ public sealed class GridBridge(IJSRuntime js, string elementId, IDisposable self
     public async Task<GridVisibleRows?> VisibleRowsAsync() =>
         _module.IsLoaded ? await _module.InvokeAsync<GridVisibleRows?>("visibleRows", elementId) : null;
 
+    /// <summary>
+    /// Ends an open cell editor and hands its value over, before its column may go (WP-119); false if the value was refused and
+    /// the editor stays open with the reason.
+    /// </summary>
+    public async Task<bool> FinishEditAsync() =>
+        !_module.IsLoaded || await _module.InvokeAsync<bool?>("finishEdit", elementId) is not false;
+
     /// <summary>Reloads from the first row (grid.js asks for one block at a time: the new query would wait for the old one).</summary>
     public Task RefreshAsync()
     {

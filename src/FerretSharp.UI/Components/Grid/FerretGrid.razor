@@ -190,7 +190,7 @@
     /// </summary>
     public async Task ShowInvisibleAsync(bool show)
     {
-        if (Tab.ShowInvisible == show)
+        if (Tab.ShowInvisible == show || (!show && !await Bridge.FinishEditAsync()))
         {
             return;
         }

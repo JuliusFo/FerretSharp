@@ -148,6 +148,18 @@ public sealed class TabViewTests : ComponentTest
         Assert.DoesNotContain((IEnumerable<GridColumn>)update.Arguments[1]!, c => c.Hidden);
         Assert.Empty(grid.Invocations["reload"]);
         Assert.Equal(jump ? 1 : 0, grid.Invocations["jumpToColumn"].Count);
+
+        // Hiding ends an open cell editor first – its value went with the column (E2E). Refused, the columns stay.
+        var finish = grid.Setup<bool?>("finishEdit", _ => true);
+        var refused = Toggle().ClickAsync(new());
+        finish.SetResult(false);
+        await refused;
+        Assert.True(tab.ShowInvisible);
+
+        finish.SetResult(true);
+        await Toggle().ClickAsync(new());
+        Assert.False(tab.ShowInvisible);
+        Assert.Equal([false, true], ((IEnumerable<GridColumn>)grid.Invocations["updateColumns"][1].Arguments[1]!).Select(c => c.Hidden));
     }
 
     /// <summary>

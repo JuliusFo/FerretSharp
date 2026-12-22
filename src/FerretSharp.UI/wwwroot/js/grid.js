@@ -997,6 +997,20 @@ export function create(elementId, dotnet, columns, options) {
     else if (marked.size > 0) drawMarks();
   }
 
+  // Columns were shown or hidden (WP-119): marked cells go, and a marked column nobody sees is no longer marked – Ctrl+C
+  // took the marks instead of the selected rows (E2E).
+  function clearMarksAfterHiding() {
+    const shown = inDisplayOrder(marked, displayOrder(api));
+    if (shown.length < marked.size) {
+      marked = new Set(shown);
+      if (!marked.has(markAnchor)) markAnchor = null;
+      cells = null;
+      drawMarks();
+    } else {
+      clearMarksAfterMove();
+    }
+  }
+
   // What is marked, for .NET: the rows and columns of the marked cells, or whole columns (all rows); null if nothing is.
   function marksOf() {
     if (rect) return { fromRow: rect.top, toRow: rect.bottom, columns: rect.cols, whole: false };
@@ -1447,7 +1461,7 @@ export function create(elementId, dotnet, columns, options) {
       if (pinning && e.source?.startsWith('ui')) reportPinned(api, dotnet);
       clearMarksAfterMove();
     },
-    onColumnVisible: () => clearMarksAfterMove(),
+    onColumnVisible: () => clearMarksAfterHiding(),
     onColumnMoved: e => {
       if (!e.finished) return;
       if (pinning && e.source?.startsWith('ui') && e.column?.getPinned()) reportPinned(api, dotnet);
@@ -1660,6 +1674,15 @@ export function jumpToColumn(elementId, colId) {
       header.classList.add('fs-flash');
     }
   }, 50);
+}
+
+/**
+ * Before columns are hidden (WP-119): an open cell editor goes with its column, what was typed would be lost. Ends it as a
+ * click elsewhere does and waits for .NET; false if the value was refused – the editor is open again with the reason.
+ */
+export async function finishEdit(elementId) {
+  const api = grids.get(elementId);
+  return !api || api.getEditingCells().length === 0 || await finishEditing();
 }
 
 /** Known total (after COUNT): the scrollbar then reflects the full table. */

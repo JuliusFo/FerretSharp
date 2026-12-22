@@ -74,3 +74,10 @@ Drei Abfragen filtern `hidden_column = 'NO'`: `ColumnsSelect` und `KeyNamedColum
 - **„Im SQL-Editor öffnen“ im Explorer-Menü** nennt unsichtbare Spalten, wenn ein Tab der Tabelle sie zeigt (geplant war nur die Filterleiste).
 - **Sortierung nach einer Spalte, die danach ausgeblendet wird,** bleibt; der Kopf mit dem Pfeil ist dann nicht zu sehen.
 - **Nicht gekennzeichnet:** Abfrage-Entwurf, Index- und Constraint-Auswahl zeigen unsichtbare Spalten wie jede andere.
+
+## E2E (2026-12-22, Testinstanz mit eigenem Container)
+- **Befunde, behoben:**
+  - Wurde eine Spalte ausgeblendet, während eine Zelle in ihr bearbeitet wurde, ging der getippte Wert verloren → `FerretGrid.ShowInvisibleAsync` beendet die Eingabe vorher (`finishEdit`); wird der Wert abgelehnt, bleiben die Spalten stehen.
+  - Eine markierte Spalte blieb nach dem Ausblenden markiert, Ctrl+C nahm sie statt der gewählten Zeilen → `clearMarksAfterHiding` in `grid.js`.
+  - Mit der Spalte „INVISIBLE“ lag das ✕ im Designer bei 1440 px außerhalb des Bildes → Kommentarspalte darf schmaler werden.
+- Mit echtem Mausklick geprüft: der Schalter; das Übrige per CDP. Nicht im E2E: Rollout, Vergleich, Audit, Export in Dateien und der MCP-Server (dort nur Unit- und Integrationstests).
