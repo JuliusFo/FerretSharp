@@ -44,9 +44,11 @@ A new flow gets its section when it is first reviewed. What the user has not con
 
 **Bounds:** which window a connection and a tab belong to, from every way to connect or show (connections page, switcher, shortcut, template, link, agent) to the last window closed: restoring workspaces and tabs, moving a connection to another window, tabs in windows of their own, disconnecting, quitting and a crashed page. Not part: opening, holding and closing the sessions (connection-sessions), locking and unlocking (write-path; here only that a move keeps the state).
 
-**Start at:** `ConnectionHub`, `ConnectionScope`, `ShellWindow`, `ShellController`, `AppWork`, `WorkspaceManager`, `WorkspaceLifecycle` (`.Connections`, `.Windows`, `.Satellites`), `TabSatellites`, `ExitGuard`; in the host `WindowHost`, `WebViewCrashGuard`.
+**Start at:** `ConnectionHub`, `ConnectionScope`, `ShellWindow`, `ShellController`, `AppWork`, `WorkspaceManager`, `WorkspaceLifecycle` (`.Connections`, `.Windows`, `.Satellites`), `TabSatellites`, `SatelliteShell`, `ExitGuard`, `LostWork`, `LeaveDialog`, `DialogHost`; in the host `WindowHost`, `ShellHostWindow`, `WebViewCrashGuard`, `App.xaml.cs` (`SessionEnding`, `OnExit`).
 
 **Read first:** `docs/architecture.md` 1.1 and 1.2; rules `connections.md`, `ui-windows.md`, `app-host.md`; ADRs 0005, 0008, 0064, 0065, 0066.
+
+**Size:** about 9,000 lines in full plus about 1,000 of named members of the shared files (2026-12-22).
 
 **Invariants** (confirmed by the user on 2026-12-22):
 1. Uncommitted work never disappears silently: whoever closes a tab, window or the app asks first, or says what is lost.
