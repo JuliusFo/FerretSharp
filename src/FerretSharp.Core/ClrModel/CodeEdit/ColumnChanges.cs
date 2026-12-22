@@ -25,7 +25,11 @@ public enum ColumnChangeKind
 /// <param name="Column">Its name before; for a new column its name.</param>
 /// <param name="Before">The column as it was; null for a new one.</param>
 /// <param name="After">The column as it is now; null for a dropped one.</param>
-public sealed record ColumnChange(ColumnChangeKind Kind, string Column, ColumnInfo? Before, ColumnInfo? After);
+public sealed record ColumnChange(ColumnChangeKind Kind, string Column, ColumnInfo? Before, ColumnInfo? After)
+{
+    /// <summary>The project gets something from it: not from a new column it need not know (<see cref="ColumnInfo.CanStayUnknown"/>, WP-119).</summary>
+    public bool ConcernsProject => Kind != ColumnChangeKind.Added || After is not { CanStayUnknown: true };
+}
 
 /// <summary>The changes between two states of a table that matter for the C# project (WP-41).</summary>
 public static class ColumnChanges

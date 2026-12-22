@@ -113,6 +113,23 @@ public sealed class ProjectCodeChangeTests : IDisposable
         Assert.Same(afterFirst, CodeChangeRequest.ForTable.AfterRun(kept with { Written = true }, afterFirst, second).Before);
     }
 
+    /// <summary>
+    /// WP-119: a new INVISIBLE column the application need not know is nothing to write – neither the preview nor the bar after the
+    /// run shows for it, and it does not hide the drift's.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_new_invisible_column_concerns_the_project_only_if_an_insert_needs_it(bool nullable, bool concerns)
+    {
+        var added = new ColumnInfo("INTERN", "NUMBER", null, false, 5, 0, nullable, false, null, 3, IsInvisible: true);
+
+        var preview = CodeChangeRequest.ForTable.OfDraft(Kunden, TableDraft.Of(Kunden) with { Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, added)] });
+
+        Assert.Equal(concerns, preview.HasChanges);
+        Assert.Equal(concerns, preview.ChangesColumns([.. Kunden.Columns, added]));
+    }
+
     /// <summary>Review WP-41, M1: the linked clone chosen as work clone was written into – it fits its own project.</summary>
     [Fact]
     public async Task The_linked_clone_of_a_connection_as_work_clone_is_refused_also_when_another_connection_links_it()

@@ -62,6 +62,9 @@ public static partial class EntityCodeChanges
         {
             switch (change.Kind)
             {
+                case ColumnChangeKind.Added when !change.ConcernsProject:
+                    notes.Add(TextFormat.Format(ClrModelText.EntityInvisibleLeftOut, change.Column));
+                    break;
                 case ColumnChangeKind.Added:
                     Add(context, mapping, change.After!, added);
                     break;

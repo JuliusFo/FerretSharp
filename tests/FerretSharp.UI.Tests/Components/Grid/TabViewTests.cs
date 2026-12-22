@@ -163,6 +163,37 @@ public sealed class TabViewTests : ComponentTest
     }
 
     /// <summary>
+    /// Review WP-119: the switch clicked while the grid is still being created was on, but the columns stayed hidden – the grid
+    /// had got them before, and nothing told it afterwards.
+    /// </summary>
+    [Fact]
+    public async Task The_switch_for_invisible_columns_counts_while_the_grid_is_created()
+    {
+        ColumnInfo id = App.KundenDetails.Columns[0];
+        App.KundenDetails = App.KundenDetails with { Columns = [id, id with { Name = "INTERN", Nullable = true, IsInvisible = true, Position = 2 }] };
+        var grid = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        var create = grid.SetupVoid("create", _ => true);
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        var view = Render<TabView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .Add(v => v.Tab, tab));
+        await Wait.UntilAsync(() => grid.Invocations["create"].Count == 1, "the grid being created");
+
+        await view.InvokeAsync(() => view.FindComponent<FerretGrid>().Instance.ShowInvisibleAsync(true));
+        Assert.Empty(grid.Invocations["updateColumns"]);
+        create.SetVoidResult();
+
+        await Wait.UntilAsync(() => grid.Invocations["updateColumns"].Count == 1, "the columns shown");
+        Assert.DoesNotContain((IEnumerable<GridColumn>)grid.Invocations["updateColumns"][0].Arguments[1]!, c => c.Hidden);
+    }
+
+    /// <summary>
     /// WP-88: a column asked for by the quick open box is jumped to once the grid is created, in a new tab and in one that is
     /// open already, and only once.
     /// </summary>

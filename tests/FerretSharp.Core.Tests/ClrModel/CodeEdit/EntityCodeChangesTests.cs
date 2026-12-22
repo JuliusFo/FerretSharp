@@ -82,6 +82,26 @@ public sealed class EntityCodeChangesTests
             TextOf(plan, "Configurations.cs"));
     }
 
+    /// <summary>
+    /// WP-119: a new INVISIBLE column an insert does not need gets no property, only a note – as in the report and "entity from
+    /// table"; one it needs is a property like any other.
+    /// </summary>
+    [Fact]
+    public async Task A_new_invisible_column_gets_a_property_only_if_an_insert_needs_it()
+    {
+        var mapping = await MappingAsync();
+        ColumnInfo New(string name, bool nullable) => new(name, "NUMBER", null, false, 5, 0, nullable, false, null, 13, IsInvisible: true);
+        var draft = TableDraft.Of(Kunden) with { Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, New("INTERN", true)), new ColumnDraft(null, New("PFLICHT", false))] };
+        var changes = ColumnChanges.Of(Kunden, draft);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, changes, Scan());
+
+        Assert.Equal([false, true], changes.Select(c => c.ConcernsProject));
+        Assert.DoesNotContain("Intern", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
+        Assert.Contains("public int Pflicht { get; set; }", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
+        Assert.Contains("INTERN ist unsichtbar, und eine neue Zeile braucht keinen Wert dafür: keine Property.", plan.Notes);
+    }
+
     [Fact]
     public async Task Changed_facets_adjust_what_the_project_configures_and_nothing_else()
     {

@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Added
 - Columns that are `INVISIBLE` in Oracle. The data view hides them like `SELECT *` does; *N invisible* above the grid shows them, per tab and without reading again. A column of the primary key and one a new row needs always show. The form, the comparison of rows, the columns view, filters and the column search have them with a badge. Copying as a table, CSV and Excel take what the grid shows, INSERT takes all. (WP-119)
 - The table designer makes a column invisible or visible, also an identity or virtual one, and warns that a column made visible goes to the end of the column order. (WP-119)
-- Agents see in `describe_table` which columns are invisible; `query_table` reads such a column when it is named. (WP-119)
+- Agents see in `describe_table` which columns are invisible; `query_table` reads such a column when it is named. One an agent must not read belongs under *Hidden from agents* of the connection, like any other. (WP-119)
 
 ### Changed
 - Audit tables take the invisible columns of their table too: an existing audit table of such a table shows as outdated until it is brought up to date. (WP-119)

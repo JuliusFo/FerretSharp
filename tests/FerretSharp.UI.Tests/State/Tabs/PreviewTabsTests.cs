@@ -56,6 +56,7 @@ public sealed class PreviewTabsTests : IAsyncDisposable
     [InlineData("condition")]
     [InlineData("sort")]
     [InlineData("view")]
+    [InlineData("invisible columns")] // WP-119
     [InlineData("edit")]
     [InlineData("pin")]
     [InlineData("double click")]
@@ -77,6 +78,9 @@ public sealed class PreviewTabsTests : IAsyncDisposable
                 break;
             case "sort":
                 preview.Sorts = [new SortSpec("ID", true)];
+                break;
+            case "invisible columns":
+                preview.ShowInvisible = true;
                 break;
             case "view":
                 preview.Mode = TabMode.Structure;

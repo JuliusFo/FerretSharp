@@ -809,7 +809,7 @@ else
             return [];
         }
 
-        return designer.NewColumns().Select(c => PropertyCode.Suggest(mapping.Model, c))
+        return designer.NewColumns().Where(c => !c.CanStayUnknown).Select(c => PropertyCode.Suggest(mapping.Model, c))
             .ToList();
     }
 

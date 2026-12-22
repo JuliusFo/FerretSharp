@@ -811,7 +811,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     private PreviewStart? _preview;
 
-    private sealed record PreviewStart(IReadOnlyList<FilterCondition> Filters, IReadOnlyList<SortSpec> Sorts, TabMode Mode, string? Condition);
+    private sealed record PreviewStart(IReadOnlyList<FilterCondition> Filters, IReadOnlyList<SortSpec> Sorts, TabMode Mode, string? Condition, bool ShowInvisible);
 
     /// <summary>
     /// A preview tab (WP-90, title in italics): the next FK jump out of it takes its place, as long as it was not touched –
@@ -826,14 +826,15 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public bool ReplacedOrigin { get; set; }
 
     /// <summary>Marks a tab just opened by an FK jump as a preview: what it shows now is what "untouched" means.</summary>
-    public void StartPreview() => _preview = new PreviewStart(AppliedFilters, Sorts, Mode, SqlCondition?.Applied);
+    public void StartPreview() => _preview = new PreviewStart(AppliedFilters, Sorts, Mode, SqlCondition?.Applied, ShowInvisible);
 
     /// <summary>The tab stays (double click on its title, pinned, Ctrl+click on the jump): no later jump replaces it.</summary>
     public void KeepOpen() => _preview = null;
 
     /// <summary>
     /// A preview tab the user touched stays from now on (decision of the user, 2026-12-03): a filter or SQL condition applied,
-    /// the sort order or the view changed, a cell edited, the designer opened, pinned. Scrolling and marking rows do not count.
+    /// the sort order or the view changed, a cell edited, the designer opened, pinned – and the invisible columns shown or hidden
+    /// (decision of the user, WP-119). Scrolling and marking rows do not count.
     /// True if it just stopped being a preview.
     /// </summary>
     public bool LeavePreviewIfTouched()
@@ -847,6 +848,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
                       || !ReferenceEquals(AppliedFilters, start.Filters)
                       || !Sorts.SequenceEqual(start.Sorts)
                       || Mode != start.Mode
+                      || ShowInvisible != start.ShowInvisible
                       || SqlCondition?.Applied != start.Condition
                       || Changes is { HasChanges: true }
                       || Designer is not null;

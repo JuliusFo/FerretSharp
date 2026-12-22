@@ -93,6 +93,12 @@ public sealed record ColumnInfo(
 
     /// <summary>An INSERT has to give a value: NOT NULL, and nothing fills the column by itself.</summary>
     public bool NeedsValue => !Nullable && Default is null && !IsIdentity && !IsVirtual && !DefaultOnNull;
+
+    /// <summary>
+    /// An application can do without knowing the column (WP-119, decision of the user): it is invisible and an insert does not
+    /// need it. The C# model does not miss a property for it, and none is suggested.
+    /// </summary>
+    public bool CanStayUnknown => IsInvisible && !NeedsValue;
 }
 
 /// <summary>Lazily loaded per table.</summary>
