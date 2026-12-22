@@ -146,6 +146,20 @@ public sealed class WindowRoutingTests : IAsyncDisposable
         Assert.Equal(1, approved);
     }
 
+    /// <summary>The user cancels while the session opens. It is held until then: opened at once, the fake's session won against the cancel under load.</summary>
+    private async Task ConnectCancelledAsync(ConnectionScope scope, ConnectionProfile profile)
+    {
+        var cancelled = new ManualResetEventSlim(); // not disposed: the opening may still be waiting on it
+        _app.FailOpen = () =>
+        {
+            cancelled.Wait(Wait.Limit);
+            return new OperationCanceledException();
+        };
+        await scope.Active.ConnectAsync(profile, new CancellationToken(true));
+        _app.FailOpen = null;
+        cancelled.Set();
+    }
+
     /// <summary>A21: only a failure dropped it.</summary>
     [Fact]
     public async Task A_script_waiting_for_a_cancelled_connect_does_not_open_later()
@@ -155,7 +169,7 @@ public sealed class WindowRoutingTests : IAsyncDisposable
         var scope = _app.Window.Show(profile);
         _app.Pump();
         _app.Shell.OpenSqlIn(profile.Id, "SELECT 1 FROM dual");
-        await scope.Active.ConnectAsync(profile, new CancellationToken(true));
+        await ConnectCancelledAsync(scope, profile);
         Assert.Equal(ConnectionStatus.Disconnected, scope.Active.Status);
         _app.Pump();
 
@@ -252,7 +266,7 @@ public sealed class WindowRoutingTests : IAsyncDisposable
         _app.Hub.UseSaved([prod]);
         scope.Active.ReportLost(TestApp.LostError());
         scope.Active.BeginReconnect();
-        await scope.Active.ConnectAsync(prod, new CancellationToken(true));
+        await ConnectCancelledAsync(scope, prod);
 
         Assert.True(scope.Profile!.IsProduction);
     }

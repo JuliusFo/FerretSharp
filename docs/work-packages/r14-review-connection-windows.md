@@ -55,3 +55,22 @@ Eigene Testinstanz (`tools/e2e`, `--data-dir` im Scratchpad, `--lang=de`), eigen
 - **A7, A16, A17:** Prod in Fenster 2 mit offenem Statement, Hauptfenster geschlossen: Frage mit Verbindung, Kennzeichen, Liste und rotem Knopf. Offene Zelle: Das Fenster bleibt, der Wert steht noch. Ein zweiter Start holt das Hauptfenster vor Fenster 2.
 - **Gefunden und behoben:** Die Frage zählte SQL- und LINQ-Statements nicht mit („1 ausstehend“ neben einem UPDATE, sonst nur „offene Transaktion“).
 - Nicht im E2E: ein echtes Herunterfahren samt Windows-Bildschirm, die 15-s-Grenze über eine stille Strecke, LOB-Editor, Rollout über zwei Fenster, Update-Neustart, das Kunden-VPN.
+
+## Nachtrag: Code-Review (2026-12-22)
+Review des Branches durch einen eigenen Reviewer-Agenten, 15 Befunde (1 S, 3 M, 11 K), alle im Code nachgeprüft bis auf #8 (Verdacht). Entscheidung des Nutzers: „Alle beheben“.
+- **#1 (S) – behoben:** „Weiter“ ging den Weg von „Commit“; eine Zelle, die seit dem Ende des DDL in einem anderen Fenster dazukam, wurde ungefragt committet, auch auf Prod. „Weiter“ entscheidet nichts mehr (`ContinueLeaveAsync`). Eine Antwort gilt nur für das, was der Dialog beim Klick zeigte (`EditSummary.IsCoveredBy`); mehr davon fragt neu und sagt es – auch vor dem Verwerfen und bei Werten, die seither im Formular getippt wurden.
+- **#2 (M) – behoben:** Nach jeder Antwort sieht Beenden wieder nach Exporten, Rollout und offener Zelle. Verworfene Entwürfe und abgebrochene Exporte werden nicht noch einmal gefragt.
+- **#3 (M) – behoben:** Die native Frage nennt, was hinter ihr dazukam, bevor die Antwort zählt; `CommitAllAsync` committet nur, was beim Start da war.
+- **#4 (M, Rückschritt durch R14) – behoben:** Beim zweiten Start und bei einem Link holt der Host das Hauptfenster (`LinkInbox.BringForward`), auch ohne lebende Seite. Hängt der ganze UI-Thread, kommt weiter nichts.
+- **#5 (K) – behoben:** Der Dialog zeigt den Stand von jetzt; das Statement, auf das er wartete, steht in der Liste und lässt sich auf Prod committen.
+- **#6 (K) – ADR 0073 eingeschränkt:** Ein Entwurf, der nach dem Ja nur wächst, gilt als derselbe.
+- **#7 (K) – behoben:** Ein Commit, der genau an der Grenze endet, zählt.
+- **#8 (K, Verdacht) – behoben:** Eine Seite, die sich nicht fragen lässt, hält das Schließen nicht auf. Im Test nachgestellt, ein Auslöser in der App nicht.
+- **#9, #10, #11 (K) – behoben:** Namen nur aus unsichtbaren Zeichen lehnt der Validator ab; jedes Speichern bereinigt; U+2028/U+2029 gelten als unsichtbar, Umgebungen nehmen `VisibleText`.
+- **#12, #13 (K) – behoben:** neutraler Grund für Windows; Banner und Statusleiste nennen die offene Eingabe.
+- **#14 (K) – behoben:** Eine Id zweimal unter den Vorlagen wird abgelehnt.
+- **#15 (K) – behoben:** Verweis auf `CrashReload`, fehlende Tests.
+- **Vorher schon da:** zwei Einträge in `docs/backlog/bugs.md` (Commit-Bestätigung auf Prod, „Tabs schließen“). Die Seite, die hängt, ohne abzustürzen, steht dort seit R9.
+- **Gegenproben:** 17 Brüche in den Korrekturen und die betroffenen älteren. Ein Test fängt jeden bis auf einen: „Weiter“ zurück auf den Commit-Weg ändert nichts, weil die Prüfung aus #1 davor steht. Zwei ältere Sicherungen (A2, A20) deckte nach dem Umbau kein Test mehr allein ab, dafür gibt es neue.
+- **Unterwegs gefunden:** Zwei Tests mit abgebrochenem Verbinden waren unter Last rot (die Session des Fakes öffnete vor dem Abbruch); das Öffnen wird jetzt angehalten.
+- **E2E** (eigene Instanz und Container, beide entfernt): Prod in Fenster 2, Beenden im Hauptfenster, dritte Zeile während der Frage, „Commit auf Produktion“ → nichts committet, die Frage kommt mit „3 ausstehend“ und dem Hinweis wieder. Hauptseite zweimal abgestürzt, native Frage, vierte Zeile, „Nein“ → neue Frage mit „4 ausstehend“, die App bleibt. Zweiter Start mit und ohne Link bei toter Hauptseite holt das minimierte Fenster zurück.
