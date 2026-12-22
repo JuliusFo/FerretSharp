@@ -10,7 +10,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 30 Eintrittspunkte, rund 9.000 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgestellt** = ein Test, der nur für das Review existiert, zeigt das falsche Verhalten (rot auf dem heutigen Code; liegt für R14 im Scratchpad). **Gemessen** = mit einer kleinen WPF-App, die nur dafür gebaut wurde. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten.
 
-**Stand:** vorgelegt, Entscheidungen des Nutzers offen.
+**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R14 (Branch `wp/r14-review-connection-windows`, Protokoll `docs/work-packages/r14-review-connection-windows.md`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
@@ -281,6 +281,17 @@ Mutations-Stichprobe: 107 Brüche, je gegen UI.Tests (1775) und, wo Core betroff
 3. **A16 – Prod im Verlassen-Dialog:** Verbindung, Prod-Kennzeichen, Liste der Schreibvorgänge und roter Knopf wie beim normalen Commit. Einverstanden?
 4. **A11 – Beenden mit abgestürzter Seite und stillem VPN:** Nach 15 s anbieten, die Sessions aufzugeben und zu beenden. Einverstanden?
 5. **Umfang:** Alles (Teil A bis D) in **einem** Paket R14, Branch `wp/r14-review-connection-windows`, Release zusammen mit WP-119 und R13 als 3.84.0? Oder 3.84.0 ohne R14 und R14 als 3.85.0?
+
+## Entscheidungen des Nutzers (2026-12-22)
+
+„Vorschläge übernehmen“:
+1. **A3** – Bei offener Arbeit lehnt FerretSharp das Ende der Windows-Sitzung ab und fragt; ein erzwungenes Ende nennt der nächste Start.
+2. **A10** – Die Frage vor dem Neuladen nach einem Absturz entfällt, die Seite lädt immer neu (ersetzt die Entscheidung vom 2026-12-10).
+3. **A16** – Der Verlassen-Dialog nennt immer die Verbindung, bei Prod mit Kennzeichen, Liste der Schreibvorgänge und rotem Knopf.
+4. **A11** – Nach 15 s ohne Antwort bietet die native Frage an, die Sessions aufzugeben und zu beenden.
+5. **Umfang** – Alles (Teil A bis D) in **einem** Paket R14, Release zusammen mit WP-119 und R13 als 3.84.0.
+
+Für alle übrigen Punkte gelten die Vorschläge oben. Verdachtsfälle werden vor einer Änderung nachgestellt; was sich nicht bestätigt, kommt mit Begründung ins Protokoll.
 
 ## Anhang – Landkarte (Snapshot ed1263e6)
 
