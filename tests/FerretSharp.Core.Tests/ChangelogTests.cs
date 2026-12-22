@@ -18,7 +18,7 @@ public sealed partial class ChangelogTests
     {
         var problems = Problems(File.ReadAllLines(Path.Combine(Repository.Root, "CHANGELOG.md")), Repository.Root);
 
-        Assert.True(problems.Count == 0, string.Join('\n', problems)); // Assert.Empty cuts each one off after 50 characters
+        Findings.AssertNone(problems);
     }
 
     [Fact]

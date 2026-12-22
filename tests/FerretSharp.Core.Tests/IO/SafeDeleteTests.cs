@@ -93,7 +93,7 @@ public sealed partial class SafeDeleteTests : IDisposable
             .Select(l => $"{Path.GetRelativePath(root, l.file)}:{l.index + 1}: {l.line.Trim()}")
             .ToList();
 
-        Assert.Empty(offenders);
+        Findings.AssertNone(offenders);
     }
 
     [Theory]

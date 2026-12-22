@@ -8,7 +8,7 @@ paths:
 
 # UI – Zustand, Dienste und Statements
 
-Muster der Komponenten (Lebensdauer, Rendern, Bausteine, WebView2): `ui.md`; Tests der State-Klassen: `tests.md`.
+Muster der Komponenten (Lebensdauer, Rendern, Bausteine, WebView2): `ui.md`; Tests der State-Klassen: `tests-ui.md`.
 
 ## Ordner (R6b)
 - `State/` hat eigene Ordner (Connections, Copy, Export, Grid, Host = Schnittstellen zur App und ihre reinen Regeln, Links, Model, Schema, Scripts, Settings, Shell, Tabs, Workspaces), der Namespace bleibt `FerretSharp.UI.State`. Neue Dateien in den passenden Ordner, sonst greifen die `paths` der Regeln nicht.

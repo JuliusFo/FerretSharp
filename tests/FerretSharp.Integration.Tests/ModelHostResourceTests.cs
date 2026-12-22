@@ -14,6 +14,6 @@ public sealed class ModelHostResourceTests
         // Only the text class is touched: the rest of the host references Roslyn and EF Core, which this process need not load.
         var texts = Assembly.LoadFrom(ModelHostTests.ModelHostPath).GetType("FerretSharp.ModelHost.Resources.ModelHostText", throwOnError: true)!;
 
-        Assert.Empty(ResourceChecks.Problems(texts));
+        Findings.AssertNone(ResourceChecks.Problems(texts));
     }
 }

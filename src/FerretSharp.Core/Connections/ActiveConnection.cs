@@ -201,7 +201,7 @@ public sealed class ActiveConnection(
         try
         {
             BeginSteps(startedAt, Stopwatch.GetElapsedTime(requested), measure);
-            // Connecting from here on, also while the old sessions close (up to 10 s each over a silent VPN).
+            // Connecting from here on, also while the old sessions close (side by side, some seconds over a silent VPN).
             Set(ConnectionStatus.Connecting, profile);
             if (_explorer is not null)
             {
@@ -449,7 +449,7 @@ public sealed class ActiveConnection(
     }
 
     /// <summary>
-    /// Closes every session, side by side: over a silent VPN each takes up to 10 s, and one after another they held up
+    /// Closes every session, side by side: over a silent VPN each takes some seconds, and one after another they held up
     /// disconnecting and the next connect for the sum of them (review 2026-12-21, M2).
     /// </summary>
     private async Task CloseAsync()

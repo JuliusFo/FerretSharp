@@ -14,11 +14,11 @@ public sealed partial class DocsTests
 
     [Fact]
     public void The_package_index_has_short_rows_and_lists_every_built_package() =>
-        AssertNone(PackageProblems(Repository.Root));
+        Findings.AssertNone(PackageProblems(Repository.Root));
 
     [Fact]
     public void Relative_links_in_the_docs_lead_somewhere() =>
-        AssertNone(LinkProblems(Repository.Root));
+        Findings.AssertNone(LinkProblems(Repository.Root));
 
     [Fact]
     public void The_package_check_finds_every_kind_of_problem()
@@ -104,9 +104,6 @@ public sealed partial class DocsTests
             ],
             LinkProblems(folder.Path).Order(StringComparer.Ordinal));
     }
-
-    /// <summary>Every problem in full: <c>Assert.Empty</c> cuts each one off after 50 characters and shows five.</summary>
-    private static void AssertNone(List<string> problems) => Assert.True(problems.Count == 0, string.Join('\n', problems));
 
     private static List<string> PackageProblems(string root)
     {
