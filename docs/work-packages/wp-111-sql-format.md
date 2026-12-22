@@ -1,4 +1,4 @@
-# WP-111 SQL formatieren
+# WP-111 SQL formatieren → Release 3.83.0
 
 Branch `wp/111-sql-format`. Aus der UX-Ideensammlung vom 2026-12-06; Backlog „SQL-Editor, PL/SQL, Explain-Plan“ (Fortsetzung von WP-17/18). ADR 0070.
 

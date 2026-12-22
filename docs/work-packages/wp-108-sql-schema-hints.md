@@ -1,4 +1,4 @@
-# WP-108 Der SQL-Editor kennt das Schema beim Tippen
+# WP-108 Der SQL-Editor kennt das Schema beim Tippen → Release 3.83.0
 
 Branch `wp/108-sql-schema-hints`. Aus der UX-Ideensammlung vom 2026-12-06, Fortsetzung von WP-17 und WP-18. ADR 0071.
 
