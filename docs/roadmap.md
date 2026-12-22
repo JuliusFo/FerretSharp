@@ -12,7 +12,6 @@
 | [WP-93](work-packages/wp-93-record-file.md) | Datensatz-Akte im Formular: „Verweist auf“ und „Referenziert von“ | Mockup bestätigt |
 | [WP-94, Stufe 2](work-packages/wp-94-plsql-execute.md#stufe-2--prozedur-aufrufen-geplant) | Prozedur mit Parameter-Dialog aufrufen | Vorschlag |
 | [WP-117](work-packages/wp-117-template-propagation.md) | Änderungen einer Verbindungsvorlage an ihre Verbindungen geben | Kern entschieden |
-| [WP-119](work-packages/wp-119-invisible-columns.md) | INVISIBLE-Spalten: lesen, kennzeichnen, im Grid ausblenden, in die DDL schreiben | Kern entschieden |
 
 Offene Abhängigkeiten: keine. Neue stehen als „braucht WP-NN“ in der Spalte „Stand“.
 

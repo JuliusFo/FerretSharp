@@ -5,8 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- Columns that are `INVISIBLE` in Oracle. The data view hides them like `SELECT *` does; *N invisible* above the grid shows them, per tab and without reading again. A column of the primary key and one a new row needs always show. The form, the comparison of rows, the columns view, filters and the column search have them with a badge. Copying as a table, CSV and Excel take what the grid shows, INSERT takes all. (WP-119)
+- The table designer makes a column invisible or visible, also an identity or virtual one, and warns that a column made visible goes to the end of the column order. (WP-119)
+- Agents see in `describe_table` which columns are invisible; `query_table` reads such a column when it is named. (WP-119)
+
 ### Changed
+- Audit tables take the invisible columns of their table too: an existing audit table of such a table shows as outdated until it is brought up to date. (WP-119)
+- *Since your last visit* starts over once after this update. (WP-119)
 - Updated libraries: the Oracle driver 23.26.401, the MCP SDK 2.4.1, SpreadCheetah (Excel export) 1.29.0, Windows Credential Manager access 3.0.14, Roslyn 5.13.
+
+### Fixed
+- A new row could not be written in a table with a mandatory invisible column (ORA-01400 on a column the grid did not show). (WP-119)
+- Copying rows to another connection, INSERT scripts and bringing deleted rows back left out the values of invisible columns without a word; the data diff did not see their changes. (WP-119)
+- The schema comparison did not see invisible columns and wrote views that have one with too short a column list. (WP-119)
+- The C# model report called a property on an invisible column a property without column, and the SQL editor marked the column's name as unknown. (WP-119)
 
 ## [3.83.0] - 2026-12-22
 

@@ -1,8 +1,8 @@
-# WP-119 INVISIBLE-Spalten (geplant)
+# WP-119 INVISIBLE-Spalten
 
 Branch `wp/119-invisible-columns`. Größe: groß (Schätzung von Claude): Der Kern ist klein, die neue Eigenschaft berührt aber fast jeden Verbraucher der Spaltenliste. Eigenes Paket (Entscheidung des Nutzers, 2026-11-12, beim Start von WP-85). Braucht kein anderes Paket. Befund A17 aus dem Gesamt-Review 3.31.0.
 
-Zuschnitt, Regeln und Empfehlungen sind Vorschlag (nicht bestätigt), soweit sie nicht unter „Entschieden“ stehen.
+ADR 0072. Der Nutzer hat die fünf Entscheidungen und den Bauplan am 2026-12-22 bestätigt, dazu drei Festlegungen: Tabelle kopieren, CSV und Excel nehmen, was das Grid zeigt (INSERT alle Spalten); ein Wechsel der Sichtbarkeit ist beim Rollout „ändernd“; Formular und Zeilenvergleich zeigen unsichtbare Spalten immer, am Ende und gekennzeichnet.
 
 ## Planung
 
@@ -62,8 +62,15 @@ Drei Abfragen filtern `hidden_column = 'NO'`: `ColumnsSelect` und `KeyNamedColum
 - `ORA_ARCHIVE_STATE` und andere vom System versteckte Spalten anzeigen.
 - „Spalten ausblenden“ nach Wahl (`docs/backlog/grid.md`). Der Weg im Grid (nur gezeigte Spalten übergeben) wird aber so gebaut, dass es darauf aufsetzen kann.
 
-### Reihenfolge und Prüfung
-1. Core: lesen, Kennzeichen, Regel, Reihenfolge; DDL, Vergleich, Designer-Plan, Rollout, Audit; Export, Kopieren, Agent, Modell.
-2. UI: Grid mit Schalter, Kopf und Inspektor, Formular, Ansicht „Spalten“, Designer; Texte in Englisch und Deutsch.
-3. Integrationstests: eine Tabelle je Art versteckter Systemspalte (keine darf auftauchen), PK über eine unsichtbare Spalte, neue Zeile mit unsichtbarer Pflichtspalte, View mit unsichtbarer Spalte in der Mitte, das erzeugte DDL einmal ausgeführt und zurückgelesen.
-4. Doku: neues ADR (eine Liste mit Kennzeichen, `USER_GENERATED`), Nachträge zu ADR 0048 und 0071, `docs/architecture.md` 1.3, die Zeile „Row-Key“ in `.claude/rules/oracle.md`, `docs/features.md`, `CHANGELOG.md`.
+## Gebaut
+- **Core, lesen:** `ColumnInfo.IsInvisible` und `NeedsValue`, `TableDetails.ShownByDefault`/`ShownColumns`; `OracleSchemaReader` liest über `USER_GENERATED = 'YES'`, `InOrder` sortiert (Tabelle: unsichtbare hinten, View: Reihenfolge der Abfrage).
+- **Core, DDL:** `OracleDdl.ColumnDefinition`/`ModifyVisibility`/`CreateView` mit `INVISIBLE` in der Spaltenliste, `DdlStepKind.MakeVisible`/`MakeInvisible`, `ColumnChange.Steps`; `CompareDefinitions`, `SchemaDiff` und `DdlWriter` (eine View, die sich nur in der Sichtbarkeit unterscheidet, wird ersetzt; unsichtbare Spalten zählen nicht zur Reihenfolge); `TableDesign` (Probleme für die letzte sichtbare Spalte und temporäre Tabellen, Warnungen), `TableRollout`.
+- **Core, Verbraucher:** `DelimitedExport`, `CopiedTable`, `ExportColumn.Raw` und `PresentedExport` nehmen die gezeigten Spalten; `QueryBuilder.BuildSelectStar` nennt gezeigte unsichtbare Spalten hinter `t.*`; `ClrModelMapping`, `EntityCode`, `AgentToolbox` nach den Entscheidungen; `SchemaStateStore.CurrentSeenVersion`.
+- **UI:** `GridColumn.Hidden`/`Invisible`, `TableTab.ShowInvisible` (gespeichert in `TabState`), Schalter in `TabView`, `FerretGrid.ShowInvisibleAsync`; `updateColumns` in `grid.js` blendet ein und aus; `InvisibleBadge` in Spaltenliste, Formular, Zeilenvergleich und Inspektor; Häkchen in `TableDesigner`/`DesignColumn`.
+- **Tests:** Core `InvisibleColumnTests`, UI `InvisibleGridColumnsTests` und `TabViewTests`, Integration `InvisibleColumnTests` (das DDL von Designer und Vergleich ausgeführt und zurückgelesen).
+
+## Abweichungen und Vorschläge (nicht bestätigt)
+- **Das Grid bekommt alle Spalten und blendet aus** (AG Grids `hide`), statt nur die gezeigten zu bekommen wie geplant: Umschalten braucht so keine Abfrage, und Markieren, Kopieren und Tasten in `grid.js` rechnen ohnehin mit den angezeigten Spalten.
+- **„Im SQL-Editor öffnen“ im Explorer-Menü** nennt unsichtbare Spalten, wenn ein Tab der Tabelle sie zeigt (geplant war nur die Filterleiste).
+- **Sortierung nach einer Spalte, die danach ausgeblendet wird,** bleibt; der Kopf mit dem Pfeil ist dann nicht zu sehen.
+- **Nicht gekennzeichnet:** Abfrage-Entwurf, Index- und Constraint-Auswahl zeigen unsichtbare Spalten wie jede andere.

@@ -35,7 +35,8 @@ public sealed class InvisibleColumnTests(OracleContainerFixture oracle) : IAsync
 
             await ExecuteAsync(
                 // Every kind of column Oracle makes and hides itself, next to one INVISIBLE column.
-                "CREATE TABLE IV_SYSTEM (ID NUMBER PRIMARY KEY, TXT VARCHAR2(20), WEG NUMBER, INTERN NUMBER INVISIBLE, X XMLTYPE, VON DATE, BIS DATE, PERIOD FOR GUELTIG (VON, BIS)) ROW ARCHIVAL",
+                "CREATE TABLE IV_SYSTEM (ID NUMBER PRIMARY KEY, TXT VARCHAR2(20), WEG NUMBER, INTERN NUMBER INVISIBLE, X XMLTYPE, VON DATE, BIS DATE, PERIOD FOR GUELTIG (VON, BIS))",
+                "CREATE TABLE IV_ARCHIVE (ID NUMBER, INTERN NUMBER INVISIBLE) ROW ARCHIVAL", // not together with PERIOD FOR (ORA-38353)
                 "CREATE INDEX IX_IV_SYSTEM_1 ON IV_SYSTEM (UPPER(TXT))",
                 "CREATE INDEX IX_IV_SYSTEM_2 ON IV_SYSTEM (TXT DESC)",
                 "ALTER TABLE IV_SYSTEM SET UNUSED (WEG)",
@@ -93,6 +94,7 @@ public sealed class InvisibleColumnTests(OracleContainerFixture oracle) : IAsync
 
         Assert.Equal(["ID", "TXT", "X", "VON", "BIS", "INTERN"], details.Columns.Select(c => c.Name));
         Assert.Equal(["INTERN"], details.Columns.Where(c => c.IsInvisible).Select(c => c.Name));
+        Assert.Equal("ID1 INTERN~2", Shape((await DetailsAsync(connection, "IV_ARCHIVE")).Columns)); // without ORA_ARCHIVE_STATE
         Assert.Equal(details.Columns, snapshot.Objects.Single(o => o.Name == "IV_SYSTEM").Columns);
         Assert.Equal(Shape(details.Columns), Shape(all["IV_SYSTEM"]));
     }

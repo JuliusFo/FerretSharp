@@ -39,7 +39,7 @@ Die Frage war, wie viel der Editor beim Tippen über das Schema sagen darf, ohne
   - Private Synonyme auf eigene Tabellen und Synonym-Ketten liest `OracleSchemaReader` nicht (`table_owner <> :owner`, nur Tabellen, Views und PL/SQL als Ziel).
   - Öffentliche Synonyme auf Objekte, die der User nicht sieht, oder über DB-Links.
   - Eine Tabelle, die nach dem letzten Lesen des Schemas angelegt wurde (die Meldung nennt „Schema neu laden“).
-  - INVISIBLE-Spalten: Die Spaltenliste liest nur `hidden_column = 'NO'`, `k.UNSICHTBAR` bekommt deshalb eine Warnung (Review WP-108, 8).
+  - INVISIBLE-Spalten: Die Spaltenliste liest nur `hidden_column = 'NO'`, `k.UNSICHTBAR` bekommt deshalb eine Warnung (Review WP-108, 8). Erledigt mit WP-119 (ADR 0072).
 - Die Marker rechnen nach jeder Tipp-Pause über das ganze Skript, auf dem Threadpool (`SqlView`), nach Hinweisen nur, wenn seitdem eine Struktur gelesen wurde (`SchemaCache.DetailsRead`); Vorschläge rechnet ein Lauf je Name einmal (Review WP-108, 2), Synonyme schlägt `SchemaCache.FindSynonym` nach (privat vor öffentlich), und ein überholter Lauf bricht ab (Review WP-108, 11). Ein Quick-Fix wird nur angeboten, solange an der Stelle noch der Text steht, für den er berechnet wurde (Review WP-108, 5).
 - Neue Monaco-Provider des SQL-Editors folgen dem Muster `selectorOf(editor)` in `monaco.js` und entsorgen sich in `destroy`.
 - `SqlTableReference` bleibt ohne Positionen; wer Positionen braucht, nimmt `SqlAnalysis.TableUsesOf` (intern) bzw. `SqlNames`.
