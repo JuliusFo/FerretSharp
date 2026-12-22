@@ -163,11 +163,23 @@ internal sealed class WorkspaceSessions(ConnectionManager connections, IDatabase
         }
     }
 
-    public void MarkLocked(Guid workspaceId)
+    /// <summary>
+    /// Unlocking failed: locked again. "Disconnect session" meanwhile may have opened another session, which saw the workspace
+    /// unlocked and has no read-only transaction – shown locked, Oracle would not have refused a write there (review 3.83.0,
+    /// A12). That one leaves the pool; the caller closes it. Null if the session is protected, or there is none.
+    /// </summary>
+    public Task<IDatabaseConnection>? LockAfterFailedUnlock(Guid workspaceId)
     {
         lock (_lock)
         {
             _unlocked.Remove(workspaceId);
+            if (!_sessions.TryGetValue(workspaceId, out var session) || session is { IsCompletedSuccessfully: true, Result.UsesReadOnlySnapshots: true })
+            {
+                return null;
+            }
+
+            _sessions.Remove(workspaceId);
+            return session;
         }
     }
 

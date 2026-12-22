@@ -40,12 +40,12 @@ public sealed class ReconnectRun
 
 /// <summary>
 /// Connects a lost connection again by itself, if switched on (<see cref="AppSettings.AutoReconnect"/>, decision of the user
-/// 2026-10-21): only when none of its workspaces had uncommitted work – that loss is for the user to see, so the banner
+/// 2026-10-21): only when none of its workspaces had uncommitted work, a table draft or a typed value – that loss is for the user to see, so the banner
 /// stays as before –, where the user is (no switch, no jump), and while the network or the database is away again with
 /// pauses (<see cref="ReconnectPolicy"/>). A connection in the background is connected again as well. Runs on the UI thread:
 /// <paramref name="post"/> brings the timers' calls there (the shell's <c>Run</c>).
 /// </summary>
-/// <param name="reconnect">One attempt, ending when connecting has ended (<see cref="WorkspaceLifecycle.ReconnectInPlaceAsync"/>).</param>
+/// <param name="reconnect">One attempt, ending when connecting has ended (<see cref="WorkspaceLifecycle.ReconnectByItselfAsync"/>).</param>
 public sealed class AutoReconnect(
     ShellState shell,
     ConnectionHub hub,
@@ -98,7 +98,7 @@ public sealed class AutoReconnect(
         var unlocked = scope.Workspaces.Open.Where(w => scope.Workspaces.IsUnlocked(w.Id)).Select(w => w.Name).ToList();
         var run = new ReconnectRun(_time.GetUtcNow(), unlocked);
         _runs[scope] = run;
-        logger.LogInformation("{Connection}: lost ({Error}), reconnecting by itself", NameOf(scope), lost.Display);
+        logger.LogInformation("{Connection}: lost ({Error}), reconnecting by itself", NameOf(scope), lost.LogText(MasksValues(scope)));
         post(() => AttemptAsync(scope, run));
     }
 
@@ -124,14 +124,17 @@ public sealed class AutoReconnect(
 
     private async Task AttemptAsync(ConnectionScope scope, ReconnectRun run)
     {
-        if (!IsCurrent(scope, run))
+        if (!IsCurrent(scope, run) || run.Phase == ReconnectPhase.Connecting)
         {
-            return;
+            return; // "Try now" just as the pause ran: one attempt is enough
         }
 
         // Before the first attempt the loss is still there; later ones follow a failed attempt. Anything else means the user
-        // connected, reconnected or disconnected meanwhile – or switched it off.
-        var expected = run.Attempts == 0 ? scope.Lost is not null && scope.Active.IsConnected : scope.Active.Status == ConnectionStatus.Failed;
+        // connected, reconnected or disconnected meanwhile – or switched it off. A failure must still be one of the network: the
+        // user may have connected by hand during the pause and been refused (review 3.83.0, A10 – one more login for the account).
+        var expected = run.Attempts == 0
+            ? scope.Lost is not null && scope.Active.IsConnected
+            : scope.Active.Status == ConnectionStatus.Failed && ReconnectPolicy.IsWorthRetrying(scope.Active.Error);
         if (!expected || !settings.Current.AutoReconnect)
         {
             Stop(scope);
@@ -176,7 +179,7 @@ public sealed class AutoReconnect(
         var now = _time.GetUtcNow();
         if (scope.Active is { Status: ConnectionStatus.Failed, Error: { } failed })
         {
-            logger.LogInformation("{Connection}: attempt {Attempt} failed: {Code} {Error}", NameOf(scope), run.Attempts, failed.ErrorCode, failed.Message);
+            logger.LogInformation("{Connection}: attempt {Attempt} failed: {Error}", NameOf(scope), run.Attempts, failed.ToException().LogText(MasksValues(scope)));
         }
 
         if (scope.Active.IsConnected)
@@ -204,7 +207,7 @@ public sealed class AutoReconnect(
         _runs.Remove(scope);
         if (scope.Active.Status == ConnectionStatus.Failed)
         {
-            logger.LogWarning("{Connection}: not reconnected after {Attempts} attempt(s): {Code} {Error}", NameOf(scope), run.Attempts, error?.ErrorCode, error?.Message);
+            logger.LogWarning("{Connection}: not reconnected after {Attempts} attempt(s): {Error}", NameOf(scope), run.Attempts, error?.ToException().LogText(MasksValues(scope)));
             shell.Work.NotedFailures.Report(scope.Id, error, _ => { }); // this notice says it: no "connection failed" beside it
             var why = error?.ToException();
             shell.Notify(TextFormat.Format(ShellText.AutoReconnect_GaveUp, NameOf(scope)), why is null ? null : [why.Display], level: NoticeLevel.Error, on: new(scope.Id), error: why);
@@ -226,11 +229,14 @@ public sealed class AutoReconnect(
 
     private IEnumerable<WorkspaceTabs> WorkspacesOf(ConnectionScope scope) => shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id);
 
-    private bool HasWork(ConnectionScope scope) => WorkspacesOf(scope).Any(w => editing.SummaryOf(w).HasWork);
+    private bool HasWork(ConnectionScope scope) => WorkspacesOf(scope).Any(w => editing.SummaryOf(w).HasWork || LostWork.DraftsIn(shell, w) > 0);
 
     /// <summary>Reconnecting closes every session of the connection: a write, commit or export on one that still works would end.</summary>
     private bool Busy(ConnectionScope scope) =>
         WorkspacesOf(scope).Any(w => editing.HoldsSession(w.WorkspaceId) || shell.BackgroundReads.ReadingIn(w.WorkspaceId) is not null);
+
+    /// <summary>The log of a Prod connection names only the error's code (R11 A17).</summary>
+    private static bool MasksValues(ConnectionScope scope) => scope.Profile?.MasksValues == true;
 
     private static string? NameOf(ConnectionScope scope) => scope.Profile?.Name;
 

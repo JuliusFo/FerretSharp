@@ -122,7 +122,8 @@ public sealed class TimeTravelTests : IAsyncDisposable
 
     /// <summary>
     /// Review 3.70.0, A1: the lookup of the point hung on a silent read session with no way out. Past its limit it ends with a
-    /// notice, and the read session is given up – the workspace's session and its transaction are not touched.
+    /// notice, and the read session is given up once the cancel stays unanswered – the workspace's session and its transaction
+    /// are not touched.
     /// </summary>
     [Fact]
     public async Task A_point_lookup_past_its_limit_gives_up_only_the_read_session()
@@ -143,10 +144,14 @@ public sealed class TimeTravelTests : IAsyncDisposable
         await entered.Task.WaitAsync(Wait.Limit, Ct);
         _app.Time.Advance(WorkspaceLifecycle.PointLimit);
         await travel.WaitAsync(Wait.Limit, Ct);
-        release.Set();
 
         Assert.Equal(TextFormat.Format(ShellText.Lifecycle_PointTimedOut, 30), _app.Shell.Notice?.Text);
-        Assert.False(scope.Active.Reads.HasSession);
+        await Wait.UntilAsync(() =>
+        {
+            _app.Time.Advance(SessionWaits.CancelGrace);
+            return !scope.Active.Reads.HasSession;
+        }, "the read session given up");
+        release.Set();
         Assert.Same(source, _app.WorkspaceOf(scope).ActiveTab);
         Assert.Same(workspaceSession, await scope.Workspaces.GetEditorAsync(source.WorkspaceId, Ct)); // never the workspace's session
     }

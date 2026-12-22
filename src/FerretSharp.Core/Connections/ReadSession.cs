@@ -11,7 +11,8 @@ namespace FerretSharp.Core.Connections;
 /// leaves it (<see cref="IDataAccess"/>). Opened on the first read through <see cref="SessionOpening"/>, closed after
 /// <see cref="IdleTimeout"/> without a read and when the connection closes; pinged by the keep-alive like the others while
 /// open. On a read-only profile it runs in read-only snapshots like a locked workspace. A session found lost is dropped, the
-/// next read opens a new one – never by itself: a refused login counts towards <c>FAILED_LOGIN_ATTEMPTS</c>.
+/// next read opens a new one. A read that does not answer its cancel within <see cref="SessionWaits.CancelGrace"/> gives the
+/// session up as well: it holds nothing to lose, and every later read waited behind it (review 3.83.0, A5).
 /// </summary>
 /// <param name="time">The clock of the idle timeout and the limits on opening (tests); the system's if null.</param>
 /// <param name="action">ACTION of the session in <c>V$SESSION</c>: <see cref="Action"/>, the agents' <see cref="AgentAction"/>.</param>
@@ -37,19 +38,50 @@ public sealed class ReadSession(
     private readonly Lock _lock = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private ConnectionProfile? _profile;
-    private CancellationTokenSource _lifetime = new();
-    private Task<IDatabaseConnection>? _session;
-    private int _reads;
-    private ITimer? _idle;
+    private Lease? _current;
     private readonly SemaphoreSlim _turn = new(1, 1);
     private int _holds;
-    private bool _closeAfterReads;
 
     /// <summary>
-    /// Why the database refused to log in (review of WP-44): no further attempt until the connection is opened again – a
-    /// comparison of twelve tables tried twelve logins, and every refused one counts towards <c>FAILED_LOGIN_ATTEMPTS</c>.
+    /// One session with what belongs to it alone (R13 B3): how it opens, the reads on it, its idle timer. Counted for the read
+    /// session as a whole, a read still waiting for a session given up kept the next one from ever closing (review 3.83.0, A14).
     /// </summary>
-    private string? _refused;
+    private sealed class Lease
+    {
+        private readonly CancellationTokenSource _opening = new(); // not disposed: an open still running holds its token
+
+        public Lease(Func<CancellationToken, Task<IDatabaseConnection>> open) =>
+            Session = Task.Run(() => open(_opening.Token), CancellationToken.None);
+
+        public Task<IDatabaseConnection> Session { get; }
+
+        /// <summary>It did not open: the next read opens another.</summary>
+        public bool Failed => Session is { IsFaulted: true } or { IsCanceled: true };
+
+        /// <summary>Reads running on it, also one whose caller was let go.</summary>
+        public int Reads { get; set; }
+
+        /// <summary>The last hold ended while reads ran: it closes after them, not under them (review WP-109, 5).</summary>
+        public bool CloseAfterReads { get; set; }
+
+        public ITimer? Idle { get; set; }
+
+        /// <summary>
+        /// Given up because a read left behind did not answer its cancel. That read held the session's gate, so every other one on
+        /// it only waited: it may run on the next session (code review R13, 5).
+        /// </summary>
+        public bool GivenUp { get; set; }
+
+        /// <summary>
+        /// Closes it off the calling thread (ODP.NET closes synchronously and blocks on a silent line). Still opening, no further
+        /// login is tried and the reads waiting for it end.
+        /// </summary>
+        public Task CloseAsync() => Task.Run(async () =>
+        {
+            await _opening.CancelAsync();
+            await WorkspaceSessions.CloseAsync(Session);
+        }, CancellationToken.None);
+    }
 
     /// <summary>
     /// <c>V$DATABASE</c> could not be read (WP-78): the current SCN is mapped from the time until the connection is opened again
@@ -64,7 +96,7 @@ public sealed class ReadSession(
         {
             lock (_lock)
             {
-                return _session is { IsFaulted: false, IsCanceled: false };
+                return _current is { Failed: false };
             }
         }
     }
@@ -76,7 +108,7 @@ public sealed class ReadSession(
         {
             lock (_lock)
             {
-                return _session is { IsCompletedSuccessfully: true } session ? session.Result : null;
+                return _current?.Session is { IsCompletedSuccessfully: true } session ? session.Result : null;
             }
         }
     }
@@ -87,8 +119,6 @@ public sealed class ReadSession(
         lock (_lock)
         {
             _profile = profile;
-            _lifetime = new CancellationTokenSource();
-            _refused = null;
             _noExactScn = false;
         }
     }
@@ -109,7 +139,7 @@ public sealed class ReadSession(
         {
             lock (_lock)
             {
-                return _reads > 0;
+                return _current is { Reads: > 0 };
             }
         }
     }
@@ -123,7 +153,10 @@ public sealed class ReadSession(
         lock (_lock)
         {
             _holds++;
-            _closeAfterReads = false;
+            if (_current is { } current)
+            {
+                current.CloseAfterReads = false;
+            }
         }
 
         return new SessionHold(this);
@@ -138,11 +171,9 @@ public sealed class ReadSession(
                 return;
             }
 
-            if (_reads > 0)
+            if (_current is { Reads: > 0 } busy)
             {
-                // A read still runs (an export of all rows, a count of the watched tab): the session closes after it, not
-                // under it (review WP-109, 5).
-                _closeAfterReads = true;
+                busy.CloseAfterReads = true; // an export of all rows, a count of the watched tab
                 return;
             }
         }
@@ -206,37 +237,33 @@ public sealed class ReadSession(
     /// </summary>
     public void Reset()
     {
-        Task<IDatabaseConnection>? session;
+        Lease? given;
         lock (_lock)
         {
-            session = TakeSession();
+            given = Take();
         }
 
-        if (session is not null)
-        {
-            _ = CloseAsync(session);
-        }
+        _ = given?.CloseAsync();
     }
 
     /// <summary>The connection closes: the session too; reads still running end with a cancel.</summary>
     internal Task DetachAsync()
     {
-        Task<IDatabaseConnection>? session;
+        Lease? given;
         lock (_lock)
         {
-            _lifetime.Cancel(); // not disposed: an open still running holds its token
             _profile = null;
-            session = TakeSession();
+            given = Take();
         }
 
-        return session is null ? Task.CompletedTask : CloseAsync(session);
+        return given?.CloseAsync() ?? Task.CompletedTask;
     }
 
     /// <summary>
     /// Runs <paramref name="read"/> on the session's read path, opening the session first if there is none (or the last one
     /// failed to open). Runs off the calling thread: opening and reading block on ODP.NET's synchronous parts.
     /// </summary>
-    /// <exception cref="RefusedException">The connection is not open, or the database refused to log in before.</exception>
+    /// <exception cref="RefusedException">The connection is not open.</exception>
     /// <exception cref="DatabaseException">Opening or reading failed; a lost session is dropped.</exception>
     public Task<T> ReadAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
@@ -307,132 +334,165 @@ public sealed class ReadSession(
 
     private async Task<T> ReadOnSessionAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
-        Task<IDatabaseConnection> session;
+        try
+        {
+            return await ReadOnceAsync(read, cancellationToken);
+        }
+        catch (WaitedBehindHangException)
+        {
+            // Ended without its own doing, the tab stayed empty and said nothing (code review R13, 5). Once: a line that hangs
+            // again ends it.
+            return await ReadOnceAsync(read, cancellationToken);
+        }
+    }
+
+    /// <summary>The session went under a read that only waited there, given up for another one.</summary>
+    private sealed class WaitedBehindHangException(Exception inner) : OperationCanceledException(inner.Message, inner);
+
+    private async Task<T> ReadOnceAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        Lease lease;
         lock (_lock)
         {
             var profile = _profile ?? throw new RefusedException(ConnectionText.ReadSessionNotConnected);
-            if (_refused is { } refused)
+            if (_current is null or { Failed: true })
             {
-                throw new RefusedException(TextFormat.Format(ConnectionText.ReadSessionRefused, refused));
+                // Read-only profile (Prod by default): Oracle itself rejects DML in this session, as in a locked workspace.
+                _current = new Lease(token => OwnSession.OpenAsync(connector, connections, profile, action, _time, readOnlySnapshots || profile.ReadOnly, token));
             }
 
-            if (_session is null or { IsFaulted: true } or { IsCanceled: true })
-            {
-                var token = _lifetime.Token;
-                _session = Task.Run(() => OpenAsync(profile, token), CancellationToken.None);
-            }
-
-            session = _session;
-            _reads++;
-            _idle?.Dispose();
-            _idle = null;
+            lease = _current;
+            lease.Reads++;
+            lease.Idle?.Dispose();
+            lease.Idle = null;
         }
 
+        var reading = Task.Run(async () =>
+        {
+            try
+            {
+                var connection = await lease.Session.WaitAsync(cancellationToken);
+                return await read(connection, cancellationToken);
+            }
+            finally
+            {
+                Ended(lease);
+            }
+        }, CancellationToken.None);
         try
         {
             // A read that does not react to the cancel (silent VPN; ODP.NET may also block synchronously) is left behind, as a
             // workspace's is (review 3.70.0, A1).
-            return await Task.Run(async () =>
-            {
-                var connection = await session.WaitAsync(cancellationToken);
-                return await read(connection, cancellationToken);
-            }, CancellationToken.None).WaitAsync(cancellationToken);
+            return await reading.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !reading.IsCompleted)
+        {
+            _ = GiveUpUnlessAnsweredAsync(lease, reading);
+            throw;
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && MayRunAgain(lease))
+        {
+            throw new WaitedBehindHangException(ex);
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
         {
-            Drop(session);
+            Drop(lease);
             throw;
         }
-        finally
-        {
-            var close = false;
-            lock (_lock)
-            {
-                _reads--;
-                if (_reads == 0 && ReferenceEquals(_session, session))
-                {
-                    if (_closeAfterReads)
-                    {
-                        _closeAfterReads = false;
-                        TakeSession();
-                        close = true;
-                    }
-                    else
-                    {
-                        _idle = _time.CreateTimer(_ => CloseIfIdle(session), null, IdleTimeout, Timeout.InfiniteTimeSpan);
-                    }
-                }
-            }
-
-            if (close)
-            {
-                _ = CloseAsync(session);
-            }
-        }
     }
 
-    private void CloseIfIdle(Task<IDatabaseConnection> session)
+    /// <summary>Not once the connection closed: the read ends with it.</summary>
+    private bool MayRunAgain(Lease lease)
     {
         lock (_lock)
         {
-            if (_reads > 0 || !ReferenceEquals(_session, session))
-            {
-                return;
-            }
-
-            TakeSession();
+            return lease.GivenUp && _profile is not null;
         }
-
-        _ = CloseAsync(session);
     }
 
-    private void Drop(Task<IDatabaseConnection> session)
-    {
-        lock (_lock)
-        {
-            if (!ReferenceEquals(_session, session))
-            {
-                return;
-            }
-
-            TakeSession();
-        }
-
-        _ = CloseAsync(session);
-    }
-
-    /// <summary>Removes the session (under the lock); the caller closes it.</summary>
-    private Task<IDatabaseConnection>? TakeSession()
-    {
-        var session = _session;
-        _session = null;
-        _idle?.Dispose();
-        _idle = null;
-        return session;
-    }
-
-    /// <summary>Closes off the calling thread: ODP.NET closes synchronously and blocks on a silent line.</summary>
-    private static Task CloseAsync(Task<IDatabaseConnection> session) =>
-        Task.Run(() => WorkspaceSessions.CloseAsync(session), CancellationToken.None);
-
-    private async Task<IDatabaseConnection> OpenAsync(ConnectionProfile profile, CancellationToken cancellationToken)
+    /// <summary>
+    /// A read left behind by its cancel holds the session (its gate): one the database answers in time ends, otherwise the
+    /// session is given up. A read that only waited behind another one ends with the cancel and gives up nothing.
+    /// </summary>
+    private async Task GiveUpUnlessAnsweredAsync(Lease lease, Task reading)
     {
         try
         {
-            // Read-only profile (Prod by default): Oracle itself rejects DML in this session, as in a locked workspace.
-            return await OwnSession.OpenAsync(connector, connections, profile, action, _time, readOnlySnapshots || profile.ReadOnly, cancellationToken);
+            await reading.WaitAsync(SessionWaits.CancelGrace, _time);
         }
-        catch (DatabaseException ex) when (ex is not SessionOpenTimeoutException && !ReconnectPolicy.IsNetworkError(ex.ErrorCode))
+        catch (TimeoutException) when (!reading.IsCompleted)
         {
             lock (_lock)
             {
-                if (_profile == profile)
-                {
-                    _refused = ex.Display;
-                }
+                lease.GivenUp = true;
             }
 
-            throw;
+            Drop(lease);
+            _ = reading.ContinueWith(ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }
+        catch (Exception)
+        {
+            // It ended; its caller has been told already.
+        }
+    }
+
+    private void Ended(Lease lease)
+    {
+        lock (_lock)
+        {
+            if (--lease.Reads > 0 || !ReferenceEquals(_current, lease))
+            {
+                return;
+            }
+
+            if (!lease.CloseAfterReads)
+            {
+                lease.Idle = _time.CreateTimer(_ => CloseIfIdle(lease), null, IdleTimeout, Timeout.InfiniteTimeSpan);
+                return;
+            }
+
+            Take();
+        }
+
+        _ = lease.CloseAsync();
+    }
+
+    private void CloseIfIdle(Lease lease)
+    {
+        lock (_lock)
+        {
+            if (lease.Reads > 0 || !ReferenceEquals(_current, lease))
+            {
+                return;
+            }
+
+            Take();
+        }
+
+        _ = lease.CloseAsync();
+    }
+
+    private void Drop(Lease lease)
+    {
+        lock (_lock)
+        {
+            if (!ReferenceEquals(_current, lease))
+            {
+                return;
+            }
+
+            Take();
+        }
+
+        _ = lease.CloseAsync();
+    }
+
+    /// <summary>Removes the session (under the lock); the caller closes it.</summary>
+    private Lease? Take()
+    {
+        var lease = _current;
+        _current = null;
+        lease?.Idle?.Dispose();
+        return lease;
     }
 }

@@ -43,6 +43,7 @@ internal sealed class TestApp : IAsyncDisposable
         services.AddSingleton<ConnectionManager>();
         services.AddSingleton(new RecentConnections(_folder.Combine("recent.json")));
         services.AddSingleton(connector);
+        services.AddSingleton<TimeProvider>(Time); // the limits on opening, the explorer's calls and the read session run on the test's clock (R13 B4)
         services.AddSingleton<IWorkspaceStore>(WorkspaceStore);
         services.AddSingleton(Substitute.For<IModelHostRunner>());
         services.AddSingleton(new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), new AppSettings()));
@@ -280,6 +281,18 @@ internal sealed class TestApp : IAsyncDisposable
     public TableDetails KundenDetails { get; set; } = new(
         Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false);
 
+    /// <summary>A cancelled call holds the sessions since then (a VPN gone silent); null: every cancel is answered.</summary>
+    public DateTimeOffset? SilentSince { get; set; }
+
+    /// <summary>Unlocking hangs until this ends; null: it works at once.</summary>
+    public Task? HangUnlock { get; set; }
+
+    /// <summary>Runs as a session closes: a test holds it, like a silent path does.</summary>
+    public Func<Task>? OnClose { get; set; }
+
+    /// <summary>A count that hangs instead of <see cref="CountRows"/>; it ignores its cancel like a silent path.</summary>
+    public Func<Task<long>>? OnCount { get; set; }
+
     /// <summary>Sessions with locks on any table; null = no rights on the V$ views.</summary>
     public IReadOnlyList<LockHolder>? LockHolders { get; set; }
 
@@ -445,7 +458,12 @@ internal sealed class TestApp : IAsyncDisposable
             {
                 // The filters are checked like the session does (review of `small-pk-edit`, 1: a refused filter got past the tests).
                 QueryBuilder.BuildCount(call.Arg<TableDetails>(), call.Arg<RowFilter>());
-                return CountRows(call.Arg<RowFilter>().Conditions);
+                if (OnCount is { } hang)
+                {
+                    return hang();
+                }
+
+                return Task.FromResult(CountRows(call.Arg<RowFilter>().Conditions));
             });
         data.CurrentPointAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
@@ -467,6 +485,7 @@ internal sealed class TestApp : IAsyncDisposable
             });
         var connection = FakeDatabase.Connection(reader);
         connection.HeldFor.Returns(_ => ExplorerHeldFor);
+        connection.CancelUnansweredSince.Returns(_ => SilentSince);
         connection.SessionTag.Returns("FerretSharp " + Guid.NewGuid().ToString("N")[..12]); // like the app: one tag per session (WP-52)
         connection.Data.Returns(data);
         connection.Editor.Returns(editor);
@@ -475,11 +494,12 @@ internal sealed class TestApp : IAsyncDisposable
             editor.ReadOnly = true;
             return Task.CompletedTask;
         });
-        connection.StopReadOnlySnapshotsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        connection.StopReadOnlySnapshotsAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
         {
+            await (HangUnlock ?? Task.CompletedTask);
             editor.ReadOnly = false;
-            return Task.CompletedTask;
         });
+        connection.DisposeAsync().Returns(_ => new ValueTask(OnClose?.Invoke() ?? Task.CompletedTask));
         connection.UsesReadOnlySnapshots.Returns(_ => editor.ReadOnly);
         connection.Transaction.Returns(_ => editor.Transaction);
         return connection;

@@ -1686,4 +1686,37 @@
   <data name="Lifecycle_SessionResetRolledBack" xml:space="preserve">
     <value>Rollback von „{0}“: Session getrennt, alle Änderungen verworfen – beim nächsten Zugriff öffnet sich eine neue Session.</value>
   </data>
+  <data name="LostBanner_ReconnectDrops" xml:space="preserve">
+    <value>„Neu verbinden“ verwirft die noch nicht geschriebenen Änderungen – es fragt vorher.</value>
+  </data>
+  <data name="Lifecycle_ReconnectWhat" xml:space="preserve">
+    <value>„{0}“ neu verbinden</value>
+  </data>
+  <data name="Dialogs_DropTitle" xml:space="preserve">
+    <value>Änderungen verwerfen?</value>
+  </data>
+  <data name="Dialogs_DropText" xml:space="preserve">
+    <value>{0}: Die Verbindung ist verloren. Diese Änderungen lassen sich nicht mehr schreiben und werden verworfen.</value>
+  </data>
+  <data name="Dialogs_DropDraftsOne" xml:space="preserve">
+    <value>{0} Entwurf oder getippter Wert</value>
+  </data>
+  <data name="Dialogs_DropDraftsOther" xml:space="preserve">
+    <value>{0} Entwürfe oder getippte Werte</value>
+  </data>
+  <data name="Dialogs_DropCommitUnknown" xml:space="preserve">
+    <value>Ein Commit war unterwegs: Ob er ankam, ist offen. Prüfe die Daten, bevor du die Änderungen noch einmal eingibst.</value>
+  </data>
+  <data name="Dialogs_DropAndReconnect" xml:space="preserve">
+    <value>Verwerfen und neu verbinden</value>
+  </data>
+  <data name="Status_SessionSilent" xml:space="preserve">
+    <value>Die Session antwortet nicht</value>
+  </data>
+  <data name="Status_LockingLong" xml:space="preserve">
+    <value>Sperren oder Freischalten dauert länger</value>
+  </data>
+  <data name="Status_LockingLongTitle" xml:space="preserve">
+    <value>Es wartet auf ein Lesen in der Session des Workspaces, oder die Verbindung hängt (VPN, Firewall). Die Session zu trennen beendet beides.</value>
+  </data>
 </root>

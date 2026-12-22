@@ -20,3 +20,7 @@ Workspaces (WP-05) sind Arbeitskontexte auf einer Verbindung. Ab v2 hält jeder 
 - Bei vielen offenen Workspaces viele Sessions; auf Datenbanken mit knappem `SESSIONS_PER_USER`-Limit kann das stören. Abhilfe ist dann das Schließen von Workspaces.
 - Mehrere gemountete AG-Grid-Instanzen kosten Speicher in der WebView; bisher unkritisch.
 - ODP.NET (23.26) verliert die Session, wenn ACTION/CLIENT_INFO Nicht-ASCII enthalten (ORA-12537). Workspace-Namen werden deshalb für ACTION nach ASCII transliteriert („Prüfung“ → „Pruefung“); in der Oberfläche bleibt der Name unverändert.
+
+## Nachtrag (R13, 2026-12-22)
+
+„Ein fehlgeschlagenes Öffnen wird nicht gecacht“ gilt für Netzfehler und vorübergehende Grenzen. Eine **abgelehnte Anmeldung** merkt sich der `ConnectionManager` für alle Sessions der Verbindung, bis der Nutzer ein anderes Passwort eingibt oder ausdrücklich verbindet (Entscheidung des Nutzers, Review 3.83.0, A1): Jeder Zugriff eines Workspaces war sonst eine weitere Anmeldung, zehn sperren das Konto.

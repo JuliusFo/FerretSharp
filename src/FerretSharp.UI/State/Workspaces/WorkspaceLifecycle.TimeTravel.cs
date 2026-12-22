@@ -52,18 +52,16 @@ public sealed partial class WorkspaceLifecycle
         return shell.ShowFailure(read) ? read.Value : null;
     }
 
-    /// <summary>A lookup on the read session within <see cref="PointLimit"/>; null past it, the read session then given up.</summary>
+    /// <summary>
+    /// A lookup on the read session within <see cref="PointLimit"/>; null past it. One that hangs gives the session up itself
+    /// (<see cref="ReadSession"/>); one that only waited behind an export left it alone (review 3.83.0, A19: the export was
+    /// cancelled with the session).
+    /// </summary>
     private async Task<DbResult<DatabasePoint>?> LimitedAsync(ActiveConnection active, Func<CancellationToken, Task<DatabasePoint>> lookup)
     {
         using var limit = new CancellationTokenSource(PointLimit, _time);
         var read = await shell.RunDbAsync(logger, active, () => lookup(limit.Token), limit.Token);
-        if (!read.Cancelled || !limit.IsCancellationRequested)
-        {
-            return read;
-        }
-
-        active.Reads.Reset();
-        return null;
+        return read.Cancelled && limit.IsCancellationRequested ? null : read;
     }
 
     /// <summary>

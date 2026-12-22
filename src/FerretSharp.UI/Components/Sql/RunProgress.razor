@@ -63,12 +63,14 @@
         {
             <span class="run-meta"><span class="spinner small"></span> @SqlEditorText.Run_Disconnecting</span>
         }
-        else if (_cancelledAt is null)
+        else if (_cancelledAt is null && OnCancel.HasDelegate)
         {
-            @if (OnCancel.HasDelegate)
-            {
-                <button class="btn" @onclick="CancelAsync">@CommonText.Cancel</button>
-            }
+            @* Stays beside "Disconnect session" while the run only waits behind a call that hangs: cancelling ends that wait and
+               costs nothing, disconnecting costs the transaction (code review R13, 2). *@
+            <button class="btn" @onclick="CancelAsync">@CommonText.Cancel</button>
+        }
+        @if (_resetting || UnansweredSince is null)
+        {
         }
         else if (!Stuck)
         {
@@ -87,7 +89,7 @@
         else
         {
             <div class="run-stuck">
-                <p>@TextFormat.Format(Database ? SqlEditorText.Run_StuckDatabase : SqlEditorText.Run_Stuck, Clock(Now - _cancelledAt.Value))</p>
+                <p>@TextFormat.Format(Database ? SqlEditorText.Run_StuckDatabase : SqlEditorText.Run_Stuck, Clock(Now - UnansweredSince.Value))</p>
                 @if (Database)
                 {
                     <div class="run-buttons">
@@ -172,7 +174,16 @@
 
     private static DateTimeOffset Now => DateTimeOffset.Now;
 
-    private bool Stuck => _cancelledAt is { } at && Now - at >= FerretSharp.Core.Connections.SessionWaits.CancelGrace;
+    private bool Stuck => UnansweredSince is { } at && Now - at >= FerretSharp.Core.Connections.SessionWaits.CancelGrace;
+
+    /// <summary>
+    /// This run was cancelled – or another call cancelled before it holds the workspace's session, and this one only waits
+    /// behind it: cancelling it would end at once, and the next one waited the same way (review 3.83.0, A5).
+    /// </summary>
+    private DateTimeOffset? UnansweredSince => SilentSince ?? _cancelledAt;
+
+    private DateTimeOffset? SilentSince => Database && OnResetReads is null && Workspaces.CancelUnansweredSince(WorkspaceId) is { } since
+                                           && Now - since >= FerretSharp.Core.Connections.SessionWaits.CancelGrace ? since : null;
 
     protected override void OnInitialized()
     {

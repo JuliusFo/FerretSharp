@@ -36,7 +36,7 @@
     private ElementReference _cancel;
 
     /// <summary>What a workspace holds: pending and written changes, or only an open transaction.</summary>
-    private static string Counts(EditSummary summary) => summary switch
+    internal static string Counts(EditSummary summary) => summary switch
     {
         { Pending: > 0, Flushed: > 0 } => TextFormat.Format(ShellText.Leave_PendingAndWritten, summary.Pending, summary.Flushed),
         { Pending: > 0 } => TextFormat.Format(ShellText.Changes_Pending, summary.Pending),

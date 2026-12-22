@@ -190,7 +190,13 @@
         }
     }
 
-    private void CancelCount() => _countCts?.Cancel();
+    /// <summary>The footer lets go at once: over a silent VPN the count itself returns only when its session closes (review 3.83.0, A5).</summary>
+    private void CancelCount()
+    {
+        var counting = _countCts;
+        _countCts = null;
+        counting?.Cancel();
+    }
 
     /// <summary>shortcuts.js, imported on the first start of a watch (is a grid cell being edited?).</summary>
     private JsModule? _shortcuts;

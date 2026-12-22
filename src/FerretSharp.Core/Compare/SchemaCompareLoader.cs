@@ -83,14 +83,15 @@ public sealed class SchemaCompareLoader(ConnectionManager connections, IDatabase
             return;
         }
 
-        await using (connection)
+        // Cancelling ends this at once, also on a silent path (review 3.83.0, A4): the caller gets a cancel, never these results.
+        await OwnSession.UseAsync(connection, async (session, ct) =>
         {
             foreach (var (side, index) in sides)
             {
                 try
                 {
-                    var snapshot = await connection.Schema.ReadSnapshotAsync(
-                        side.OwnerFor(profile), new SyncProgress<string>(step => progress?.Invoke(index, step)), cancellationToken);
+                    var snapshot = await session.Schema.ReadSnapshotAsync(
+                        side.OwnerFor(profile), new SyncProgress<string>(step => progress?.Invoke(index, step)), ct);
                     results[index] = new SideResult(snapshot);
                 }
                 catch (DatabaseException ex)
@@ -104,10 +105,12 @@ public sealed class SchemaCompareLoader(ConnectionManager connections, IDatabase
                             results[rest] = new SideResult(null, ex);
                         }
 
-                        return;
+                        return false;
                     }
                 }
             }
-        }
+
+            return true;
+        }, cancellationToken);
     }
 }

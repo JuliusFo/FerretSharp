@@ -144,9 +144,6 @@
   <data name="ReadSessionNotConnected" xml:space="preserve">
     <value>Die Verbindung ist nicht geöffnet.</value>
   </data>
-  <data name="ReadSessionRefused" xml:space="preserve">
-    <value>Die Datenbank hat die Anmeldung der Session für Vergleiche abgewiesen ({0}). Verbinde neu, um es noch einmal zu versuchen.</value>
-  </data>
   <data name="AgentHiddenColumnsInvalid" xml:space="preserve">
     <value>Kein Spaltenmuster: {0}. Schreibweise SPALTE, TABELLE.SPALTE oder OWNER.TABELLE.SPALTE, * für beliebige Zeichen.</value>
     <comment>{0} = the entries that are no pattern</comment>
@@ -184,7 +181,7 @@
   <data name="ExplorerNoAnswer" xml:space="preserve">
     <value>Die Datenbank hat in {0} s nicht geantwortet, das Lesen wurde abgebrochen. Passiert es wieder, liegt es vielleicht am Netz (VPN).</value>
   </data>
-  <data name="ExplorerRefused" xml:space="preserve">
-    <value>Die Datenbank hat die Anmeldung einer neuen Explorer-Session abgewiesen ({0}). Verbinde neu, um es noch einmal zu versuchen.</value>
+  <data name="LoginRefusedBefore" xml:space="preserve">
+    <value>Die Datenbank hat diese Anmeldung schon abgewiesen ({0}). Damit das Konto nicht gesperrt wird, meldet sich keine Session der Verbindung noch einmal an: Passwort unter „Bearbeiten“ ändern oder die Verbindung trennen und neu verbinden.</value>
   </data>
 </root>

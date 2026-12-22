@@ -43,12 +43,26 @@ public static class ReconnectPolicy
         code is not null && (DatabaseException.IsConnectionLostCode(code) || Unavailable.Contains(code) || IsNetworkRange(code));
 
     /// <summary>
+    /// Within the TNS range, but no matter of the network: native authentication and encryption refused (review 3.83.0, A18) –
+    /// tried again they fail the same way, the server load every 30 s. Proposal (not confirmed) – which codes; from Oracle's
+    /// error messages, not measured.
+    /// </summary>
+    private static readonly HashSet<int> Authentication =
+    [
+        12631, // username retrieval failed
+        12638, // credential retrieval failed
+        12649, 12650, // no common encryption or data integrity algorithm
+        12660, // encryption or crypto-checksumming parameters incompatible
+    ];
+
+    /// <summary>
     /// ORA-12150 … ORA-12699: TNS and network (no listener, host unreachable, connect timeout, service not registered yet).
     /// ORA-50000 … ORA-50999: the managed driver's own errors – a refused port is ORA-50201 "Failed to connect to server or failed
     /// to parse connect string" (seen with the database stopped; the connect string had worked before), a timeout ORA-50000.
-    /// Logins are refused with ORA-01017 and its kin, never from these ranges.
+    /// Logins are refused with ORA-01017 and its kin. A timeout may hide a refusal the server answers too late: the database
+    /// counts that login all the same.
     /// </summary>
     private static bool IsNetworkRange(string code) =>
         code.StartsWith("ORA-", StringComparison.Ordinal) && int.TryParse(code.AsSpan(4), out var number)
-        && number is >= 12150 and <= 12699 or >= 50000 and <= 50999;
+        && number is >= 12150 and <= 12699 or >= 50000 and <= 50999 && !Authentication.Contains(number);
 }

@@ -49,6 +49,14 @@ public sealed partial class OracleSession : IAsyncDisposable
     private readonly SessionGate _gate;
     private long _lastRoundTrip = Environment.TickCount64;
     private volatile OracleCommand? _running;
+    private long _cancelledAt;
+
+    /// <summary>
+    /// Since when a cancelled command still holds the session: normally milliseconds, over a path gone silent until TCP gives up
+    /// – and every other call waits behind it (review 3.83.0, A5). Null if none does.
+    /// </summary>
+    public DateTimeOffset? CancelUnansweredSince =>
+        Interlocked.Read(ref _cancelledAt) is var ticks and > 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 
     private OracleSession(OracleConnection connection)
     {
@@ -56,6 +64,7 @@ public sealed partial class OracleSession : IAsyncDisposable
         _gate = new SessionGate(Translate, () =>
         {
             _running = null;
+            Interlocked.Exchange(ref _cancelledAt, 0);
             Interlocked.Exchange(ref _lastRoundTrip, Environment.TickCount64);
         });
     }
@@ -419,7 +428,11 @@ public sealed partial class OracleSession : IAsyncDisposable
         // is cancelled on a pool thread – its own registrations (async calls) included.
         using var background = new CancellationTokenSource();
         var trace = StartTrace(command);
-        await using var forward = cancellationToken.Register(static b => CancelInBackground((CancellationTokenSource)b!), background);
+        await using var forward = cancellationToken.Register(() =>
+        {
+            Interlocked.CompareExchange(ref _cancelledAt, DateTimeOffset.UtcNow.Ticks, 0);
+            CancelInBackground(background);
+        });
         var cancelRegistration = background.Token.Register(static t => ((CommandTrace)t!).Cancel(), trace);
         var ended = "with an error";
         try

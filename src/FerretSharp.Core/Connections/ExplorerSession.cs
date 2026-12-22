@@ -14,8 +14,8 @@ namespace FerretSharp.Core.Connections;
 /// that does not answer within <see cref="SessionWaits.CancelGrace"/> gives the session up, without asking – it holds no
 /// transaction, nothing is lost. The next call opens a new one. A call that ran into the limit is tried once more on the new
 /// session, also one that only waited behind the call that hung; a cancelled one is not. A new session that does not open
-/// for a network error makes the connection lost (banner, reconnecting); a refused login is remembered until the next
-/// connect, so no call logs in again (<c>FAILED_LOGIN_ATTEMPTS</c>).
+/// for a network error makes the connection lost (banner, reconnecting); a refused login is an error, and no call logs in
+/// again (<see cref="ConnectionManager.RequireLoginAllowed"/>, asked by <see cref="OwnSession"/>).
 /// </summary>
 /// <param name="first">The session opened by connecting.</param>
 /// <param name="open">Opens another explorer session (attempts with limits, <see cref="SessionOpening"/>).</param>
@@ -27,7 +27,6 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
     /// <summary>Cancelled by <see cref="DisposeAsync"/>: an open or a wait for one ends at once (review WP-101, 1).</summary>
     private readonly CancellationTokenSource _lifetime = new();
     private Held? _current = new(first);
-    private DatabaseException? _refused;
     private int _generation;
     private int _disposed;
 
@@ -52,12 +51,6 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
     private Reader? _schema;
 
     private bool Disposed => Volatile.Read(ref _disposed) != 0;
-
-    /// <summary>
-    /// The answers that refuse the login itself: wrong password, locked account, expired password, no CREATE SESSION. Proposal
-    /// (not confirmed) – which codes count.
-    /// </summary>
-    private static readonly HashSet<string> LoginRefusals = [ConnectionManager.WrongPasswordCode, "ORA-28000", "ORA-28001", "ORA-01045"];
 
     /// <summary>
     /// Runs <paramref name="call"/> on the current session (opened first if one was given up).
@@ -199,13 +192,6 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
                 return opened;
             }
 
-            if (_refused is { } refused)
-            {
-                // A refused login is not tried again before the next connect (review WP-101, 8). A DatabaseException like the
-                // refusal itself: callers that look up something on the side catch only those (second review WP-101, B).
-                throw new DatabaseException(TextFormat.Format(ConnectionText.ExplorerRefused, refused.Message), refused.ErrorCode);
-            }
-
             IDatabaseConnection session;
             try
             {
@@ -218,16 +204,9 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
             }
             catch (DatabaseException ex) when (ex is SessionOpenTimeoutException || ReconnectPolicy.IsNetworkError(ex.ErrorCode))
             {
-                // The network does not answer a new session either: the connection is lost (banner, reconnecting).
+                // The network does not answer a new session either: the connection is lost (banner, reconnecting). A refused login
+                // or a passing limit (too many sessions) is an error, not a loss (review WP-101, 7; second review, C).
                 throw new DatabaseException(ex.Message, ex.ErrorCode, ex) { IsConnectionLost = true };
-            }
-            catch (DatabaseException ex) when (ex is not MissingPasswordException && ex.ErrorCode is { } code && LoginRefusals.Contains(code))
-            {
-                // The database refused the login (review WP-101, 7 and 8): not a lost connection; remembered until the next connect,
-                // each attempt counts towards FAILED_LOGIN_ATTEMPTS. Any other answer (too many sessions) is an error the next
-                // call tries again (second review WP-101, C: a passing limit left the explorer unusable until reconnecting).
-                _refused = ex;
-                throw;
             }
 
             var held = new Held(session);

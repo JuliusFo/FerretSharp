@@ -115,7 +115,7 @@ public sealed class SinceLastVisitService(
         var took = (long)_time.GetElapsedTime(started).TotalMilliseconds;
         if (side.Snapshot is not { } now || !string.Equals(now.Owner, owner, StringComparison.Ordinal))
         {
-            logger.LogInformation("Changes since the last visit of {Connection} not checked: {Error}", profile.Name, side.Error?.Message ?? "other schema");
+            logger.LogInformation("Changes since the last visit of {Connection} not checked: {Error}", profile.Name, side.Error?.LogText(profile.MasksValues) ?? "other schema");
             return;
         }
 

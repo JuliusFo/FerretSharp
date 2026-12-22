@@ -73,13 +73,26 @@ public sealed partial class WorkspaceLifecycle(
     public async Task UnlockAsync(Guid workspaceId)
     {
         shell.CloseUnlock();
-        if (!shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.UnlockAsync(workspaceId, CancellationToken.None))))
+        using var run = BeginLock(workspaceId);
+        if (run is null || !shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.UnlockAsync(workspaceId, CancellationToken.None))))
         {
             return;
         }
 
         shell.ReloadTableTabs(workspaceId);
         shell.Notify(TextFormat.Format(ShellText.Lifecycle_Unlocked, WorkspaceName(workspaceId)), on: shell.SourceOf(workspaceId));
+    }
+
+    /// <summary>Locking and unlocking count as work on the session: one that hangs offers the way out (review 3.83.0, A5).</summary>
+    private WriteRun? BeginLock(Guid workspaceId)
+    {
+        var (run, refused) = editing.TryBegin(workspaceId, WorkKind.Lock);
+        if (refused is not null)
+        {
+            shell.Notify(refused, on: shell.SourceOf(workspaceId));
+        }
+
+        return run;
     }
 
     /// <summary>
@@ -207,16 +220,22 @@ public sealed partial class WorkspaceLifecycle(
 
         return GuardAsync(TextFormat.Format(ShellText.Workspaces_CloseWhat, WorkspaceName(workspaceId)), [workspaceId], async () =>
         {
-            await workspaces.CloseAsync(workspaceId);
+            // Before the session closes, seconds on a silent path: opened again meanwhile, the workspace lost the history of what
+            // it had written since (review 3.83.0, A15).
             editing.Forget(workspaceId);
+            await workspaces.CloseAsync(workspaceId);
         });
     }
 
-    /// <summary>Locks the workspace again – after asking what happens to its uncommitted changes.</summary>
+    /// <summary>
+    /// Locks the workspace again – after asking what happens to its uncommitted changes. Not about those of a lost connection:
+    /// locking drops nothing there (code review R13, 4).
+    /// </summary>
     public Task LockAsync(Guid workspaceId) =>
-        GuardAsync(ShellText.Lifecycle_LockWhat, [workspaceId], async () =>
+        GuardConnectedAsync(ShellText.Lifecycle_LockWhat, [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
         {
-            if (shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.LockAsync(workspaceId, CancellationToken.None))))
+            using var run = BeginLock(workspaceId);
+            if (run is not null && shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.LockAsync(workspaceId, CancellationToken.None))))
             {
                 shell.Notify(TextFormat.Format(ShellText.Lifecycle_Locked, WorkspaceName(workspaceId)), on: shell.SourceOf(workspaceId));
             }
@@ -258,8 +277,39 @@ public sealed partial class WorkspaceLifecycle(
     public void CancelConfirmation()
     {
         (ConfirmCommit, ConfirmRollback, ConfirmCloseTab, ConfirmCloseTabs, ConfirmRedo, ConfirmReset, ConfirmClosePinned) = (null, null, null, null, null, null, null);
-        ConfirmDeleteWorkspace = null;
+        (ConfirmDeleteWorkspace, ConfirmDrop) = (null, null);
         shell.NotifyChanged();
+    }
+
+    /// <summary>Asking before work of a lost connection is dropped (review 3.83.0, A2).</summary>
+    public DropWorkQuestion? ConfirmDrop { get; private set; }
+
+    /// <summary>
+    /// The offer to reconnect a changed connection, once no question is open: an import may change several, and the next offer
+    /// lay over the question about the work of the one before, whose answer it replaced (code review R13, 9).
+    /// </summary>
+    public ConnectionProfile? ReconnectOffer => PendingLeave is null && ConfirmDrop is null ? shell.ReconnectOffer : null;
+
+    public Task DropAndContinueAsync()
+    {
+        var question = ConfirmDrop;
+        ConfirmDrop = null;
+        shell.NotifyChanged();
+        return question?.Continue() ?? Task.CompletedTask;
+    }
+
+    /// <summary>Runs <paramref name="then"/> – after asking, if a lost connection's workspaces hold work it drops.</summary>
+    private Task GuardLostAsync(string what, string confirmLabel, IEnumerable<WorkspaceTabs> scope, Func<Task> then)
+    {
+        var items = LostWork.Of(shell, editing, scope.Where(w => IsLost(w.WorkspaceId)));
+        if (items.Count == 0)
+        {
+            return then();
+        }
+
+        ConfirmDrop = new DropWorkQuestion(what, confirmLabel, items, then);
+        shell.NotifyChanged();
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -385,10 +435,14 @@ public sealed partial class WorkspaceLifecycle(
         GuardAsync(what, shell.AllWorkspaces.Where(w => workspaceIds.Contains(w.WorkspaceId)).ToList(), then);
 
     /// <summary>
-    /// Asks before <paramref name="then"/> if workspaces have uncommitted work; runs it right away otherwise. Workspaces of a
-    /// lost connection are left out: their transactions are gone, committing is impossible (each connection on its own, WP-24).
+    /// Asks before <paramref name="then"/> if workspaces have uncommitted work; runs it right away otherwise. Committing is
+    /// impossible in the workspaces of a lost connection: what they still hold is only named first (review 3.83.0, A2; each
+    /// connection on its own, WP-24).
     /// </summary>
-    public Task GuardAsync(string what, IReadOnlyList<WorkspaceTabs> scope, Func<Task> then)
+    public Task GuardAsync(string what, IReadOnlyList<WorkspaceTabs> scope, Func<Task> then) =>
+        GuardLostAsync(what, CommonText.Discard, scope, () => GuardConnectedAsync(what, scope, then));
+
+    private Task GuardConnectedAsync(string what, IReadOnlyList<WorkspaceTabs> scope, Func<Task> then)
     {
         var withWork = scope.Where(w => !IsLost(w.WorkspaceId) && editing.SummaryOf(w).HasWork).Select(w => w.WorkspaceId).ToList();
         if (withWork.Count == 0)

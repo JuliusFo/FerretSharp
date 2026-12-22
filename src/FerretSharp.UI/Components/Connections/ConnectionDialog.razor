@@ -530,11 +530,7 @@
                     .Select(p => Hub.Find(p.Id)?.Profile).OfType<ConnectionProfile>().ToList();
                 await Connections.SaveTemplateAsync(profile, CancellationToken.None);
                 await CloseAsync();
-                foreach (var changed in ConnectionTemplates.ToReconnect(openBefore, Connections.Profiles))
-                {
-                    Shell.OfferReconnect(changed);
-                }
-
+                Shell.OfferReconnects(openBefore, Connections.Profiles);
                 return;
             }
 

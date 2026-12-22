@@ -489,6 +489,19 @@ public sealed partial class ShellState
         _reconnectsWaiting.Add(profile);
     });
 
+    /// <summary>
+    /// Offers it for every open connection the saved profiles changed in a way its sessions do not take over: a template made
+    /// safer, an import over an open connection (review 3.83.0, A11: made Prod by it, the open one stayed unprotected unsaid).
+    /// </summary>
+    /// <param name="openBefore">The open connections' profiles before saving.</param>
+    public void OfferReconnects(IEnumerable<ConnectionProfile> openBefore, IEnumerable<ConnectionProfile> saved)
+    {
+        foreach (var changed in ConnectionTemplates.ToReconnect(openBefore, saved))
+        {
+            OfferReconnect(changed);
+        }
+    }
+
     /// <summary>The offer is answered: the next waiting one, if any.</summary>
     public void CancelReconnectOffer() => Set(() =>
     {

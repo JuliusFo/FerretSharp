@@ -82,7 +82,7 @@ public sealed class ShellController : IDisposable
             state, hub, window, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
             schemaStates, schemaRunRunning);
         _afterConnect = sinceLastVisit is null ? null : new SchemaAfterConnect(Lifecycle, sinceLastVisit);
-        Reconnect = new AutoReconnect(state, hub, Editing, settings, Lifecycle.ReconnectInPlaceAsync, host.Run, loggers.CreateLogger<AutoReconnect>(), time);
+        Reconnect = new AutoReconnect(state, hub, Editing, settings, Lifecycle.ReconnectByItselfAsync, host.Run, loggers.CreateLogger<AutoReconnect>(), time);
     }
 
     public WorkspaceEditing Editing { get; }

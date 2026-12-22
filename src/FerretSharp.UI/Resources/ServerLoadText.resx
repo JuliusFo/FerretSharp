@@ -369,4 +369,10 @@
   <data name="ServerLoad_NotInList" xml:space="preserve">
     <value>Not in the list as shown, so no figures from it.</value>
   </data>
+  <data name="ServerLoad_LookCancelled" xml:space="preserve">
+    <value>The database cancelled the look at the server load. The next one tries again.</value>
+  </data>
+  <data name="ServerLoad_StoppedRefused" xml:space="preserve">
+    <value>So that the account is not locked, the page does not log in again. Change the password under “Edit” or disconnect and connect again, then “Refresh”.</value>
+  </data>
 </root>

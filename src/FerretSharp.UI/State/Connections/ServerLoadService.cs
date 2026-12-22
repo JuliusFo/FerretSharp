@@ -113,6 +113,9 @@ public sealed class ServerLoadView(Guid profileId)
     /// <summary>The loop ended by itself (no rights, login refused): only „Refresh“ tries again.</summary>
     public bool Stopped { get; internal set; }
 
+    /// <summary>What helps now that the loop stopped: "Refresh" – or, after a refused login, only another password or connecting again.</summary>
+    public string? StoppedHint { get; internal set; }
+
     /// <summary>The lines of the top list as the page shows them.</summary>
     public IReadOnlyList<StatementRow> Top =>
         Mode == ServerLoadMode.Window ? Tracker.Top(Window, Sort, Filter, ServerLoadService.TopCount) : SinceLoad;
@@ -291,8 +294,8 @@ public sealed class ServerLoadService(
     }
 
     /// <summary>
-    /// Looks now instead of at the next interval, also once while paused; after missing rights or a refused login it tries
-    /// again.
+    /// Looks now instead of at the next interval, also once while paused; after missing rights it tries again. After a refused
+    /// login it logs in only once the password changed or the user connected again (<see cref="ConnectionManager.RequireLoginAllowed"/>).
     /// </summary>
     public async Task RefreshAsync(ConnectionProfile profile)
     {
@@ -495,10 +498,16 @@ public sealed class ServerLoadService(
             {
                 return;
             }
+            catch (OperationCanceledException)
+            {
+                // Not ours: the database or a DBA cancelled the statement. Uncaught it ended the loop without a word (review
+                // 3.83.0, A16); the next look tries again.
+                await FailAsync(view, ServerLoadStatus.Failed, ServerLoadText.ServerLoad_LookCancelled);
+            }
             catch (LookTimedOutException) when (reading && ++baselineTimeouts >= 2)
             {
                 // All cursors once more would load server and line again and again without a result (second review of WP-75).
-                await FailAsync(view, ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_BaselineTooSlow, (int)limit.TotalMinutes), stop: true);
+                await FailAsync(view, ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_BaselineTooSlow, (int)limit.TotalMinutes), stop: true, ServerLoadText.ServerLoad_StoppedRetry);
                 return;
             }
             catch (LookTimedOutException)
@@ -520,7 +529,11 @@ public sealed class ServerLoadService(
                 // Never log in again by itself (review of WP-75): every refused login counts towards FAILED_LOGIN_ATTEMPTS,
                 // every 30 s the account would be locked in minutes (.claude/rules/connections.md).
                 logger.LogWarning(ex.InnerException, "Opening the server load session was refused");
-                await FailAsync(view, ServerLoadStatus.Failed, ex.Message, stop: true);
+                // The refusal remembered names the way out itself; "Refresh" would not log in (code review R13, 3).
+                await FailAsync(view, ServerLoadStatus.Failed, ex.Message, stop: true,
+                    ex.InnerException is LoginRefusedBeforeException ? null
+                    : ConnectionManager.IsLoginRefusal(ex) ? ServerLoadText.ServerLoad_StoppedRefused
+                    : ServerLoadText.ServerLoad_StoppedRetry);
                 return;
             }
             catch (DatabaseException ex)
@@ -575,8 +588,9 @@ public sealed class ServerLoadService(
     }
 
     /// <summary>
-    /// Runs a look within <paramref name="timeout"/>. Past it the look is cancelled and the session closed: ODP.NET may wait
-    /// for a break on a silent line until TCP gives up, closing ends the call at once. A session opened meanwhile is closed too.
+    /// Runs a look within <paramref name="timeout"/>. Past it, or when the page is left, the look is cancelled and the session
+    /// closed: ODP.NET may wait for a break on a silent line until TCP gives up, closing ends the call at once. A session opened
+    /// meanwhile is closed too – left behind, the look opened it after the page was gone, and nobody closed it (review 3.83.0, A3).
     /// </summary>
     /// <exception cref="LookTimedOutException">The look took too long; the session is closed.</exception>
     private async Task WithinLimitAsync(ServerLoadView view, Func<CancellationToken, Task> look, TimeSpan timeout, CancellationToken cancellationToken)
@@ -587,28 +601,32 @@ public sealed class ServerLoadService(
         {
             await work.WaitAsync(timeout, _time, cancellationToken);
         }
-        catch (TimeoutException)
+        catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
+            // Said here: the linked source hears of the cancel only after this continuation may have disposed it.
             await limit.CancelAsync();
             await CloseAsync(view);
             try
             {
                 await work;
             }
-            catch (Exception ex) when (ex is OperationCanceledException or DatabaseException)
+            catch (Exception ended) when (ended is OperationCanceledException or DatabaseException or RefusedException)
             {
                 // ended by the close
             }
 
             await CloseAsync(view);
+            cancellationToken.ThrowIfCancellationRequested();
             throw new LookTimedOutException();
         }
     }
 
     /// <param name="stop">The loop ends (no rights, login refused, baseline too slow): set last, so whoever sees it sees the rest too.</param>
-    private async Task FailAsync(ServerLoadView view, ServerLoadStatus status, string error, bool stop = false)
+    /// <param name="hint">What helps then (<see cref="ServerLoadView.StoppedHint"/>).</param>
+    private async Task FailAsync(ServerLoadView view, ServerLoadStatus status, string error, bool stop = false, string? hint = null)
     {
         await CloseAsync(view);
+        view.StoppedHint = hint;
         (view.Status, view.Error) = (status, error);
         view.Stopped = stop;
         Changed?.Invoke();

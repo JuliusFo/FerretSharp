@@ -207,7 +207,7 @@ public sealed partial class WorkspaceLifecycle
 
             if (result.Error is { } error)
             {
-                logger.LogWarning("Checking the cached schema of {Connection} failed after {Ms} ms: {Error} – {Measured}", scope.Profile?.Name, (long)took.TotalMilliseconds, error.Message, measured);
+                logger.LogWarning("Checking the cached schema of {Connection} failed after {Ms} ms: {Error} – {Measured}", scope.Profile?.Name, (long)took.TotalMilliseconds, error.LogText(scope.Profile?.MasksValues == true), measured);
                 schema.EndCheck(); // before the notice: the explorer renders with it and says "not read again"
                 ShellOf(scope).NotifyChanged();
                 ShellOf(scope).Notify(TextFormat.Format(ShellText.Schema_CheckFailed, error.Display, cachedAt?.LocalDateTime.ToString("g") ?? ""), on: new(scope.Id), error: error);

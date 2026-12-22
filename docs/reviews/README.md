@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.83.0-connection-sessions](review-3.83.0-connection-sessions.md) | 2026-12-22 | Tiefen-Review Sessions und stilles VPN, vier Agenten nach Blickwinkel | [R13](../work-packages/r13-review-connection-sessions.md) | – |
 | [3.76.0-structure](review-3.76.0-structure.md) | 2026-12-08 | Tiefen-Review Struktur, vier Agenten nach Bereich | [R12](../work-packages/r12-review-structure.md) | 3.76.0 |
 | [3.75.0-write-path](review-3.75.0-write-path.md) | 2026-12-08 | Tiefen-Review Schreibweg, vier Agenten nach Blickwinkel | [R11](../work-packages/r11-review-write-path.md) | 3.76.0 |
 | [3.75.0](review-3.75.0.md) | 2026-12-07 | Gesamt | [R10](../work-packages/r10-review-3.75.md) | 3.76.0 |
@@ -22,4 +23,5 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | Ablauf | Zuletzt | Review |
 |---|---|---|
 | `write-path` – Schreibweg | 2026-12-08 | [3.75.0-write-path](review-3.75.0-write-path.md) |
-| `connection` – Verbindung, Fenster und stilles VPN | noch nie | – |
+| `connection-sessions` – Verbindung: Sessions und stilles VPN | 2026-12-22 | [3.83.0-connection-sessions](review-3.83.0-connection-sessions.md) |
+| `connection-windows` – Verbindung: Fenster und Beenden | noch nie | – |

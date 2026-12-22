@@ -9,8 +9,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Columns that are `INVISIBLE` in Oracle. The data view hides them like `SELECT *` does; *N invisible* above the grid shows them, per tab and without reading again. A column of the primary key and one a new row needs always show. The form, the comparison of rows, the columns view, filters and the column search have them with a badge. Copying as a table, CSV and Excel take what the grid shows, INSERT takes all. (WP-119)
 - The table designer makes a column invisible or visible, also an identity or virtual one, and warns that a column made visible goes to the end of the column order. (WP-119)
 - Agents see in `describe_table` which columns are invisible; `query_table` reads such a column when it is named. One an agent must not read belongs under *Hidden from agents* of the connection, like any other. (WP-119)
+- *Disconnect session …* in the status bar and in the grid also when a read you cancelled earlier still holds the session of a workspace – a count, a LOB, locking or unlocking over a VPN gone silent. Before, everything after it waited, and only cancelling was offered.
 
 ### Changed
+- *Reconnect*, *Disconnect* and closing a workspace of a lost connection ask first if changes not written yet, table drafts or typed values would be dropped, and name them; the banner says so too. Before, they went without a word. If a commit was on its way, the question says that nobody knows whether it arrived.
+- Once the database has refused a login (wrong password, locked or expired account), no session of that connection logs in again by itself until you enter another password or connect again.
+- After sleep and every two minutes, all open connections are checked at the same time instead of one after another; with twelve connections over a silent VPN the last one was looked at after six minutes.
+- Reconnecting by itself also leaves a connection alone that holds a table draft or a value typed in the form.
 - Audit tables take the invisible columns of their table too: an existing audit table of such a table shows as outdated until it is brought up to date. (WP-119)
 - *Since your last visit* starts over once after this update. (WP-119)
 - Updated libraries: the Oracle driver 23.26.401, the MCP SDK 2.4.1, SpreadCheetah (Excel export) 1.29.0, Windows Credential Manager access 3.0.14, Roslyn 5.13.
@@ -21,6 +26,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Copying rows to another connection, INSERT scripts and bringing deleted rows back left out the values of invisible columns without a word; the data diff did not see their changes. (WP-119)
 - The schema comparison did not see invisible columns and wrote views that have one with too short a column list. (WP-119)
 - The C# model report called a property on an invisible column a property without column, and the SQL editor marked the column's name as unknown. (WP-119)
+- With an outdated saved password, loading a grid again after *Disconnect session* logged in once per block and could lock the account.
+- Leaving the server load page while it was connecting left its session open, reading, until the app ended.
+- *Cancel* in the schema comparison and the connection test had no effect over a VPN gone silent, and a comparison cancelled that way could later overwrite the result of the next one. The check since your last visit held its session the same way.
+- After a cancelled read that hung, a time travel tab or data diff waited behind it for every further read; the read session now gives itself up after five seconds.
+- Disconnecting or reconnecting a read-only connection could hang if the VPN went silent right after a login.
+- A connection found lost only after the check had given up waiting was not reported until the next click.
+- Reconnecting by itself tried once more with the saved password after you had connected by hand and been refused.
+- An import that made an open connection production or read-only left its sessions unprotected without a word; it now offers to reconnect.
+- *Unlock* that failed while the session was being replaced could leave a session without Oracle's own read-only protection, although the workspace was shown as locked.
+- An environment marked as production while a connection was connecting did not apply until the next connect.
+- Error texts of the database no longer reach the log of a production connection when connecting, reconnecting and comparing; only their codes do.
 
 ## [3.83.0] - 2026-12-22
 

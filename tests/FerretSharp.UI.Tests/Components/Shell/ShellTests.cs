@@ -1,3 +1,4 @@
+using NSubstitute;
 using Bunit;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Compare;
@@ -119,5 +120,24 @@ public sealed class ShellTests : ComponentTest
 
             public IComponent Create(Type componentType) => new TabBarProbe { Into = seen };
         }
+    }
+
+    /// <summary>Review 3.83.0, C2: a loss the keep-alive finds reaches the connection, and with it the banner.</summary>
+    [Fact]
+    public async Task A_loss_found_by_the_keep_alive_marks_the_connection()
+    {
+        var connector = App.Services.GetRequiredService<IDatabaseConnector>();
+        connector.Opens(_ =>
+        {
+            var connection = FakeDatabase.Connection(FakeDatabase.Reader(TestApp.Kunden));
+            connection.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<bool>(TestApp.LostError()));
+            return connection;
+        });
+        var scope = await App.OpenAsync(TestApp.Profile("ERP Test"));
+        Render<FerretSharp.UI.Shell>();
+
+        await Services.GetRequiredService<ConnectionKeepAlive>().TickAsync();
+
+        await Wait.UntilAsync(() => scope.Lost is not null, "the loss reported");
     }
 }

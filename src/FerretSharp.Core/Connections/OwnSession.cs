@@ -7,14 +7,23 @@ public sealed class MissingPasswordException(ConnectionProfile profile)
     : DatabaseException(TextFormat.Format(ConnectionText.NoPasswordFor, profile.Name));
 
 /// <summary>
+/// The database refused this login before (<see cref="ConnectionManager.RequireLoginAllowed"/>): no login was tried. Carries the
+/// refusal's code, so whoever tells a refused login from the network by it (<see cref="ReconnectPolicy"/>) sees the same.
+/// </summary>
+public sealed class LoginRefusedBeforeException(DatabaseException refusal)
+    : DatabaseException(TextFormat.Format(ConnectionText.LoginRefusedBefore, refusal.Message), refusal.ErrorCode, refusal);
+
+/// <summary>
 /// Opens a session of its own beside the connection's main one – the read session (diff, time travel), a workspace's
 /// session, the server load, the schema compare (review 3.70.0, B1: five copies that drifted apart). The open runs in
-/// attempts (<see cref="SessionOpening"/>); a refused login is never tried again by it.
+/// attempts (<see cref="SessionOpening"/>); a refused login is never tried again by it, nor by any other session of the
+/// connection (<see cref="ConnectionManager.RequireLoginAllowed"/>).
 /// </summary>
 public static class OwnSession
 {
     /// <param name="readOnlySnapshots">A read-only profile (Prod by default): Oracle itself rejects DML in the session.</param>
     /// <exception cref="MissingPasswordException">No password for the connection.</exception>
+    /// <exception cref="LoginRefusedBeforeException">The login was refused before; no login was tried.</exception>
     /// <exception cref="DatabaseException">Refused, unreachable or every attempt past its limit (<see cref="SessionOpenTimeoutException"/>).</exception>
     public static async Task<IDatabaseConnection> OpenAsync(
         IDatabaseConnector connector,
@@ -26,17 +35,23 @@ public static class OwnSession
         CancellationToken cancellationToken)
     {
         var password = connections.GetPassword(profile.Id) ?? throw new MissingPasswordException(profile);
+        connections.RequireLoginAllowed(profile);
         IDatabaseConnection connection;
         try
         {
             connection = await SessionOpening.OpenAsync(
                 (_, token) => connector.OpenAsync(profile, password, action, token), time, retrying: null, cancellationToken);
         }
-        catch (DatabaseException ex) when (ex.ErrorCode == ConnectionManager.WrongPasswordCode)
+        catch (DatabaseException ex)
         {
-            // A password entered for this run is forgotten and asked for again. Tried again, each attempt counts towards
-            // FAILED_LOGIN_ATTEMPTS – the server load's "Refresh" could lock the account (review 3.70.0, A5).
-            connections.ForgetSessionPassword(profile.Id);
+            connections.LoginRefused(profile, ex);
+            if (ex.ErrorCode == ConnectionManager.WrongPasswordCode)
+            {
+                // A password entered for this run is forgotten and asked for again. Tried again, each attempt counts towards
+                // FAILED_LOGIN_ATTEMPTS – the server load's "Refresh" could lock the account (review 3.70.0, A5).
+                connections.ForgetSessionPassword(profile.Id);
+            }
+
             throw;
         }
 
@@ -46,15 +61,80 @@ public static class OwnSession
             return connection;
         }
 
+        // Nobody but this method knows the session yet: a path that goes silent right after the login must not hold whoever waits
+        // for the open – disconnecting and connecting again hung with it (review 3.83.0, A6).
+        var locking = LockAsync();
         try
         {
-            await connection.UseReadOnlySnapshotsAsync(cancellationToken);
+            await locking.WaitAsync(SessionWaits.LockLimit, time, cancellationToken);
             return connection;
+        }
+        catch (TimeoutException)
+        {
+            Abandon(connection, locking); // also if it ended just now: the caller hears of the limit, never of a bare timeout
+            throw new SessionOpenTimeoutException([SessionWaits.LockLimit], lastError: null);
         }
         catch
         {
-            await connection.DisposeAsync();
+            if (locking.IsCompleted)
+            {
+                await connection.DisposeAsync();
+            }
+            else
+            {
+                Abandon(connection, locking);
+            }
+
             throw;
         }
+
+        async Task LockAsync() => await connection.UseReadOnlySnapshotsAsync(cancellationToken); // a throw at once is its failure too
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on a session opened for it alone and closes the session afterwards (R13 B2: the schema
+    /// comparison, the check since the last visit, the connection test). Cancelling ends it at once, also on a path gone silent:
+    /// <c>await using</c> alone closed the session only after the call that waited for exactly that (review 3.83.0, A4) – the
+    /// work is left behind and the session closes in the background.
+    /// </summary>
+    public static async Task<T> UseAsync<T>(
+        IDatabaseConnection connection, Func<IDatabaseConnection, CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(work);
+        Task<T>? running = null;
+        try
+        {
+            running = work(connection, cancellationToken);
+            return await running.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            if (running is { IsCompleted: false })
+            {
+                Abandon(connection, running);
+            }
+            else
+            {
+                await connection.DisposeAsync();
+            }
+        }
+    }
+
+    /// <summary>Closes a session whose work does not end, in the background; what comes of the work is observed.</summary>
+    private static void Abandon(IDatabaseConnection connection, Task work)
+    {
+        _ = work.ContinueWith(ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await connection.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+            {
+                // A session nobody uses; closing it is all that is left to try.
+            }
+        });
     }
 }

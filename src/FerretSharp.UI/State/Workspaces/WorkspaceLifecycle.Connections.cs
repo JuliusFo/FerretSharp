@@ -12,7 +12,7 @@ public sealed partial class WorkspaceLifecycle
     /// Shows the connection, opening it if it is not open yet (WP-24): the connection shown so far stays open in the
     /// background with its workspaces and transactions, so there is nothing to ask. A connection found lost in the
     /// background is only shown – with the banner, so the user sees that its uncommitted work is gone – and connected
-    /// again through <see cref="Reconnect"/>; a failed one is connected again right away. Always with the profile as saved
+    /// again through <see cref="ReconnectAsync"/>; a failed one is connected again right away. Always with the profile as saved
     /// (<see cref="Saved"/>).
     /// </summary>
     public Task ConnectAsync(ConnectionProfile profile)
@@ -86,32 +86,51 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
-    /// "Reconnect" after the connection was lost: its transactions are gone, nothing left to confirm. Its old
+    /// "Reconnect" after the connection was lost: its transactions are gone. What the app still holds of it – pending changes,
+    /// drafts – is named first and dropped only if the user agrees (review 3.83.0, A2; decision of the user). Its old
     /// sessions and workspace tabs are dropped; the workspaces are restored from what was saved. Connects with the profile as
     /// saved, like <see cref="ReconnectInPlaceAsync"/>: the banner holds the one of the lost session, and a change the session
     /// waited for (environment, read-only) would wait on (review WP-103).
     /// </summary>
-    public void Reconnect(ConnectionProfile profile)
+    public Task ReconnectAsync(ConnectionProfile profile)
     {
-        profile = Saved(profile);
         if (hub.Find(profile.Id) is not { } scope)
         {
-            shell.Connect(profile);
-            return;
+            shell.Connect(Saved(profile));
+            return Task.CompletedTask;
         }
 
-        DropLost(scope);
-        window.Show(scope);
-        shell.ShowExplorer();
-        _ = Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
+        return GuardReconnectAsync(scope, () =>
+        {
+            DropLost(scope);
+            window.Show(scope);
+            shell.ShowExplorer();
+            var saved = Saved(profile);
+            _ = Task.Run(() => scope.Active.ConnectAsync(saved, CancellationToken.None));
+            return Task.CompletedTask;
+        });
     }
 
+    /// <summary>Asks about the work reconnecting drops; answered after the connection came back otherwise, nothing happens.</summary>
+    private Task GuardReconnectAsync(ConnectionScope scope, Func<Task> reconnect) =>
+        GuardLostAsync(TextFormat.Format(ShellText.Lifecycle_ReconnectWhat, scope.Profile?.Name), ShellText.Dialogs_DropAndReconnect, WorkspacesOf(scope),
+            () => scope.Lost is null || !hub.Open.Contains(scope) ? Task.CompletedTask : reconnect());
+
     /// <summary>
-    /// Reconnecting by itself (<see cref="AutoReconnect"/>): like <see cref="Reconnect"/>, but where the user is – a connection
-    /// in the background stays there, the shown one stays on its page. A later attempt after a failed one only connects. Ends
-    /// when connecting has ended (opening the session has limits, <see cref="SessionOpening"/>: nobody watches the attempt).
+    /// "Reconnect" in a dialog about a lost connection (the rollout, the DDL of a comparison): like <see cref="ReconnectAsync"/>,
+    /// but where the user is – after the same question about the work it drops.
     /// </summary>
-    public Task ReconnectInPlaceAsync(ConnectionScope scope)
+    public Task ReconnectInPlaceAsync(ConnectionScope scope) => GuardReconnectAsync(scope, () => ConnectInPlaceAsync(scope, byUser: true));
+
+    /// <summary>
+    /// Reconnecting by itself (<see cref="AutoReconnect"/>, which starts only if nothing would be lost): where the user is – a
+    /// connection in the background stays there, the shown one stays on its page. A later attempt after a failed one only
+    /// connects; a login refused before is not tried again. Ends when connecting has ended (opening the session has limits,
+    /// <see cref="SessionOpening"/>: nobody watches the attempt).
+    /// </summary>
+    public Task ReconnectByItselfAsync(ConnectionScope scope) => ConnectInPlaceAsync(scope, byUser: false);
+
+    private Task ConnectInPlaceAsync(ConnectionScope scope, bool byUser)
     {
         if (scope.Profile is not { } shown)
         {
@@ -125,7 +144,7 @@ public sealed partial class WorkspaceLifecycle
             DropLost(scope);
         }
 
-        return Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
+        return Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None, byUser));
     }
 
     /// <summary>
@@ -242,8 +261,9 @@ public sealed partial class WorkspaceLifecycle
         return GuardExitAsync(approve);
     }
 
+    /// <summary>The work of a lost connection does not hold up quitting (<see cref="CanExit"/>).</summary>
     private Task GuardExitAsync(Action approve) =>
-        GuardAsync(ShellText.Lifecycle_ExitWhat, shell.AllWorkspaces, () =>
+        GuardConnectedAsync(ShellText.Lifecycle_ExitWhat, shell.AllWorkspaces, () =>
         {
             approve();
             return Task.CompletedTask;
