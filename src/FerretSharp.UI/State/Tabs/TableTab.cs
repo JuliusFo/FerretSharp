@@ -639,6 +639,12 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// <summary>Columns the user pinned to the left, in pin order (without the always pinned primary key).</summary>
     public IReadOnlyList<string> PinnedColumns { get; set; } = [];
 
+    /// <summary>
+    /// The grid shows all <c>INVISIBLE</c> columns (WP-119, decision of the user: a switch per tab), not only those of
+    /// <see cref="TableDetails.ShownByDefault"/>.
+    /// </summary>
+    public bool ShowInvisible { get; set; }
+
     public int RowsLoaded { get; set; }
 
     public bool AllRowsLoaded { get; set; }
@@ -1027,6 +1033,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
                 ? new TabLinkState(source, kept.Relation.ForeignKey, kept.Relation.Direction, kept.Filters, kept.ResultSource)
                 : null,
             PinnedColumns = PinnedColumns,
+            ShowInvisible = ShowInvisible,
             Preset = Preset,
             OriginTab = OpenOrigin(workspaceTabs) is { } origin ? IndexOf(workspaceTabs, origin) : null,
             Form = FormTabs.Save(this),
@@ -1061,6 +1068,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
             Sorts = state.Sorts,
             FirstVisibleRow = state.FirstVisibleRow,
             PinnedColumns = state.PinnedColumns,
+            ShowInvisible = state.ShowInvisible,
             Preset = state.Preset,
             Design = state.Design,
             PathTarget = state.PathTarget,

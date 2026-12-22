@@ -27,6 +27,24 @@ public sealed class EntityCodeTests
     private static readonly ForeignKeyInfo ToKunde = new("FK_AUFTRAG_KUNDE", Auftrag.Table.Ref, ["KUNDE_ID"], Kunden.Table.Ref, ["KUNDE_ID"], FkSource.Declared);
     private static readonly ForeignKeyInfo ToLager = new("FK_AUFTRAG_LAGER", Auftrag.Table.Ref, ["LAGER_ID"], new TableRef(Owner, "LAGER"), ["LAGER_ID"], FkSource.Declared);
 
+    /// <summary>
+    /// WP-119, decision of the user: an INVISIBLE column a new row does not need gets no property, only a note – and no
+    /// navigation over it; one the row needs is a property like any other.
+    /// </summary>
+    [Fact]
+    public async Task An_invisible_column_gets_a_property_only_if_a_row_needs_it()
+    {
+        var mapping = await MappingAsync();
+        var table = Auftrag with { Columns = [.. Auftrag.Columns.Select(c => c.Name is "KUNDE_ID" or "BEZAHLT" ? c with { IsInvisible = true, Nullable = c.Name == "KUNDE_ID" } : c)] };
+
+        var code = EntityCode.Write(mapping, table, [ToKunde], "Auftrag");
+
+        Assert.DoesNotContain("Kunde", code.Entity, StringComparison.Ordinal);
+        Assert.DoesNotContain("Kunde", code.Configuration, StringComparison.Ordinal);
+        Assert.Contains("public bool Bezahlt", code.Entity, StringComparison.Ordinal);
+        Assert.Contains("KUNDE_ID ist unsichtbar, und eine neue Zeile braucht keinen Wert dafür: keine Property.", code.Notes);
+    }
+
     [Fact]
     public async Task An_entity_with_key_navigation_and_the_projects_converter()
     {

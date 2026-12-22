@@ -60,6 +60,17 @@ public sealed class AuditTemplateTests
         new("NAME_UPPER", "VARCHAR2", 80, false, null, null, Nullable: true, IsIdentity: false, Default: "UPPER(\"NAME\")", Position: 6, IsVirtual: true),
     ];
 
+    /// <summary>WP-119, decision of the user: an INVISIBLE column is audited too, as an ordinary visible column of the audit table.</summary>
+    [Fact]
+    public void An_invisible_column_is_audited_as_a_visible_one()
+    {
+        var template = AuditTemplates.Parse(CompanyTemplate);
+        IReadOnlyList<ColumnInfo> columns = [.. KundeColumns.Select(c => c.Name == "NAME" ? c with { IsInvisible = true } : c)];
+
+        Assert.False(Assert.Single(template.TableFor(Kunde, columns).Columns, c => c.Name == "NAME").IsInvisible);
+        Assert.Equal(template.TriggerFor(Kunde, KundeColumns).ToString(), template.TriggerFor(Kunde, columns).ToString());
+    }
+
     [Fact]
     public void Company_template_renders_the_trigger_exactly()
     {

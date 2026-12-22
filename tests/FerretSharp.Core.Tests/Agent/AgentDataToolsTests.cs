@@ -112,6 +112,32 @@ public sealed class AgentDataToolsTests
         }
     }
 
+    /// <summary>
+    /// WP-119, decision of the user: an INVISIBLE column comes only when the agent names it, or if the row needs it (key,
+    /// mandatory); one the connection hides stays unknown, invisible or not.
+    /// </summary>
+    [Fact]
+    public async Task An_invisible_column_comes_only_when_named()
+    {
+        await OpenAsync(hidden: "*.GEHEIM");
+        ColumnInfo[] columns = [.. KundenColumns[..2], Column("INTERN", "NUMBER", 3) with { IsInvisible = true },
+            Column("PFLICHT", "NUMBER", 4) with { IsInvisible = true, Nullable = false }, Column("GEHEIM", "NUMBER", 5) with { IsInvisible = true }];
+        _reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(new TableDetails(Kunden, columns, ["ID"], [], false));
+
+        var all = await Box.QueryTableAsync("erp-dev", "KUNDEN", [], [], null, 10, 0, Ct);
+        var read = _rows.Details!.Columns.Select(c => c.Name).ToList();
+        var named = await Box.QueryTableAsync("erp-dev", "KUNDEN", [], [], ["INTERN"], 10, 0, Ct);
+        var filtered = await Box.QueryTableAsync("erp-dev", "KUNDEN", Filter("INTERN", "eq", "1"), [], null, 10, 0, Ct);
+        var described = await Box.DescribeTableAsync("erp-dev", "KUNDEN", Ct);
+
+        Assert.Equal(["ID", "STATUS", "PFLICHT"], all.Columns.Select(c => c.Name));
+        Assert.DoesNotContain("INTERN", read);
+        Assert.Equal(["INTERN"], named.Columns.Select(c => c.Name));
+        Assert.Equal(["ID", "STATUS", "PFLICHT"], filtered.Columns.Select(c => c.Name));
+        Assert.Contains("has no column", (await Assert.ThrowsAsync<AgentException>(() => Box.QueryTableAsync("erp-dev", "KUNDEN", [], [], ["GEHEIM"], 10, 0, Ct))).Message, StringComparison.Ordinal);
+        Assert.Equal([null, null, true, true, true], described.Columns.Select(c => c.Invisible));
+    }
+
     [Fact]
     public async Task A_hidden_key_column_reads_the_table_by_rowid()
     {

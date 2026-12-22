@@ -50,6 +50,7 @@
                     <tr class="@(field.Differs ? "differs" : "")">
                         <th class="cr-col" title="@ColumnTitle(field)">
                             <span class="cr-name">@field.Label.Name</span>
+                            <InvisibleBadge Column="field.Info" />
                             @if (field.Label.AlternateName is { } alternate)
                             {
                                 <span class="cr-alt">@alternate</span>

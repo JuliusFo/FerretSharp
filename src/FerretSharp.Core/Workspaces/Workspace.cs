@@ -44,6 +44,9 @@ public sealed record TabState(
     /// <summary>Columns the user pinned to the left, in pin order; primary key columns are always pinned (<see cref="ColumnPinning"/>).</summary>
     public IReadOnlyList<string> PinnedColumns { get; init; } = [];
 
+    /// <summary>The grid shows all <c>INVISIBLE</c> columns (WP-119). An older FerretSharp ignores it.</summary>
+    public bool ShowInvisible { get; init; }
+
     /// <summary>
     /// The tab itself is pinned (WP-34): it stands at the left with the other pinned tabs and stays open when closing
     /// other tabs, the tabs to the right or all tabs. Not to be confused with <see cref="PinnedColumns"/>.

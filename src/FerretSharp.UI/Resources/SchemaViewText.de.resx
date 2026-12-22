@@ -716,6 +716,12 @@
   <data name="Designer_DefaultOnNull" xml:space="preserve">
     <value>DEFAULT ON NULL: Der Default ersetzt auch ein ausdrückliches NULL (macht die Spalte NOT NULL)</value>
   </data>
+  <data name="Designer_Invisible" xml:space="preserve">
+    <value>INVISIBLE: SELECT * und ein INSERT ohne Spaltenliste lassen die Spalte weg</value>
+  </data>
+  <data name="Designer_InvisibleTemporary" xml:space="preserve">
+    <value>Eine temporäre Tabelle kann keine unsichtbare Spalte haben.</value>
+  </data>
   <data name="Designer_Drop" xml:space="preserve">
     <value>Löschen</value>
   </data>

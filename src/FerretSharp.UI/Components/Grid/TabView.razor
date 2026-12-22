@@ -54,6 +54,11 @@
                 <button class="btn ghost @(pane.Open ? "active" : "")" aria-pressed="@(pane.Open ? "true" : "false")" title="@SchemaViewText.Tab_DetailTitle"
                         @onclick="() => ToggleDetail(pane)">@SchemaViewText.Tab_Detail</button>
             }
+            @if (_details.Columns.Count(c => !_details.ShownByDefault(c)) is > 0 and var invisible)
+            {
+                <button class="btn ghost @(Tab.ShowInvisible ? "active" : "")" aria-pressed="@(Tab.ShowInvisible ? "true" : "false")" title="@GridText.Grid_InvisibleToggleTitle"
+                        @onmousedown:preventDefault="true" @onclick="ToggleInvisibleAsync">@TextFormat.Format(GridText.Grid_InvisibleToggle, invisible)</button>
+            }
             <ColumnJump @ref="_jump" Details="_details" OnJump="c => _pendingJump = c" />
         }
         @if (_details is not null && Tab.Mode != TabMode.Structure)
@@ -542,6 +547,9 @@ else if (_dockShown == DockPanel.Inspector)
     private bool FormShown => _dockShown == DockPanel.Form;
 
 
+    /// <summary>The switch for the INVISIBLE columns (WP-119).</summary>
+    private Task ToggleInvisibleAsync() => _grid?.ShowInvisibleAsync(!Tab.ShowInvisible) ?? Task.CompletedTask;
+
     private void Visit(TabMode mode)
     {
         _visited.Add(mode);
@@ -868,7 +876,7 @@ else if (_dockShown == DockPanel.Inspector)
 
         try
         {
-            var query = FilterStatement.Of(_details, Tab.EditedFilter(_details), Tab.Sorts, Settings.Current.FilterSql, Tab.TimeTravel?.Scn);
+            var query = FilterStatement.Of(_details, Tab.EditedFilter(_details), Tab.Sorts, Settings.Current.FilterSql, Tab.TimeTravel?.Scn, Tab.ShowInvisible);
             _sql = (query.Sql, query.Parameters, null);
         }
         catch (QueryValidationException ex)

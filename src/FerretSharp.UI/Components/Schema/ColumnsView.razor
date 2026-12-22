@@ -143,7 +143,7 @@
             {
                 <tr class="@(pickable && _picked.Contains(column.Name) ? "selected" : null)" @onclick="e => PickAsync(e, column.Name, shownNames, pickable)"
                     @oncontextmenu="e => OpenMenuAsync(e, column.Name, shownNames, pickable)" @oncontextmenu:preventDefault="@pickable">
-                    <td class="num">@column.Position</td>
+                    <td class="num">@(column.IsInvisible ? "–" : column.Position.ToString(CultureInfo.CurrentCulture))</td>
                     <td class="name">
                         @column.Name
                         @if (Details.PrimaryKey.Contains(column.Name))
@@ -502,6 +502,7 @@
         column.IsIdentity ? "IDENTITY" : null,
         column.IsVirtual ? "VIRTUAL" : null,
         column.DefaultOnNull ? "DEFAULT ON NULL" : null,
+        column.IsInvisible ? "INVISIBLE" : null,
     }.OfType<string>());
 
     private async Task PickAsync(MouseEventArgs e, string column, IReadOnlyList<string> shown, bool pickable)

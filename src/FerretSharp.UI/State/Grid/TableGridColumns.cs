@@ -15,11 +15,12 @@ namespace FerretSharp.UI.State;
 /// <param name="Names">Which columns show names beside their values (WP-31).</param>
 /// <param name="Display">The display columns of all tables (badges of this table's own, WP-65).</param>
 /// <param name="Pinned">The tab's pinned columns.</param>
+/// <param name="ShowInvisible">The tab shows all <c>INVISIBLE</c> columns (WP-119), not only those of <see cref="TableDetails.ShownByDefault"/>.</param>
 public sealed record TableGridColumns(
     TableDetails Details, TablePresentation Presentation, ColumnHeaderLines Header, IReadOnlyList<ForeignKeyInfo> Links,
-    DisplayNames Names, DisplayColumns Display, IReadOnlyList<string> Pinned)
+    DisplayNames Names, DisplayColumns Display, IReadOnlyList<string> Pinned, bool ShowInvisible = false)
 {
-    /// <summary>Every column in schema order.</summary>
+    /// <summary>Every column in schema order, hidden ones too.</summary>
     public IReadOnlyList<GridColumn> All() => [.. Enumerable.Range(0, Details.Columns.Count).Select(Of)];
 
     /// <summary>Every column in the order the grid shows them: pinned ones first (<see cref="ColumnPinning"/>).</summary>
@@ -51,6 +52,8 @@ public sealed record TableGridColumns(
             Named = named,
             Sortable = ColumnCategories.IsSortable(category),
             Pinned = ColumnPinning.IsPinned(Details, Pinned, c.Name),
+            Invisible = c.IsInvisible,
+            Hidden = !ShowInvisible && !Details.ShownByDefault(c),
             Comment = c.Comment,
             // LOBs are not edited in the cell: they open the LOB editor (also to read them whole on a locked workspace).
             Editable = !lob && OracleTypeMapper.NotEditableReason(Details, c) is null,

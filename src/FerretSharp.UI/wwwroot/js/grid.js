@@ -151,6 +151,14 @@ class FerretHeader {
       badge.textContent = meta.displayBadge;
       badges.appendChild(badge);
     }
+    if (meta.invisible) {
+      // An INVISIBLE column (WP-119).
+      const badge = document.createElement('span');
+      badge.className = 'fs-badge invisible';
+      badge.title = texts.invisibleTitle;
+      badge.textContent = texts.invisibleBadge;
+      badges.appendChild(badge);
+    }
     this.sortEl = this.eGui.querySelector('.fs-h-sort');
     // Ctrl+click marks the column instead of sorting it, Ctrl+Shift+click the columns up to it (WP-58) – where the grid
     // marks columns at all (params.markColumn). Alt+click sorts by the column descending at once, one query instead of two
@@ -633,7 +641,7 @@ function reportPinned(api, dotnet) {
 
 /**
  * columns: [{ id, name, label, alternate, clrType, clrLine, type, typeLine, typeHint, category, nullable, pk, fk, fkModel, fkInferred, numeric,
- *   sortable, pinned, options, unknownText, … }] in display order (GridColumn in .NET).
+ *   sortable, pinned, invisible, hidden, options, unknownText, … }] in display order (GridColumn in .NET).
  * options (GridOptions in .NET):
  *   sorts: [{ colId, sort }] initial sort state.
  *   firstRow: rough scroll position to restore (0 = top); the block containing it is loaded on demand.
@@ -753,6 +761,8 @@ export function create(elementId, dotnet, columns, options) {
       isMarked: colId => marked.has(colId),
     },
     pinned: meta.pinned ? 'left' : null,
+    // INVISIBLE columns the tab does not show (WP-119): their values are there, updateColumns shows them without a query.
+    hide: !!meta.hidden,
     // The primary key always stays pinned at the very left; other columns can also be pinned by dragging them there.
     lockPinned: meta.pk,
     lockPosition: meta.pk ? 'left' : undefined,
@@ -1437,6 +1447,7 @@ export function create(elementId, dotnet, columns, options) {
       if (pinning && e.source?.startsWith('ui')) reportPinned(api, dotnet);
       clearMarksAfterMove();
     },
+    onColumnVisible: () => clearMarksAfterMove(),
     onColumnMoved: e => {
       if (!e.finished) return;
       if (pinning && e.source?.startsWith('ui') && e.column?.getPinned()) reportPinned(api, dotnet);
@@ -1700,6 +1711,11 @@ export function updateColumns(elementId, columns, headerHeight, keepEditing) {
     if (before !== after && api.getColumn(meta.id)?.getActualWidth() === before) resized.push({ key: meta.id, newWidth: after });
   }
   if (resized.length) api.setColumnWidths(resized);
+  // INVISIBLE columns shown or hidden (WP-119).
+  for (const visible of [true, false]) {
+    const changed = columns.filter(m => !m.hidden === visible && api.getColumn(m.id)?.isVisible() === !visible).map(m => m.id);
+    if (changed.length) api.setColumnsVisible(changed, visible);
+  }
   api.refreshCells({ force: true }); // alignment classes follow meta
   if (headerHeights.get(elementId) !== headerHeight) {
     headerHeights.set(elementId, headerHeight);

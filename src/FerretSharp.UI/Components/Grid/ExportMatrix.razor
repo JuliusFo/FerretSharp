@@ -50,6 +50,13 @@
     [Parameter, EditorRequired]
     public TableDetails Table { get; set; } = null!;
 
+    /// <summary>
+    /// The columns the grid shows (indexes into <see cref="Table"/>): what table, Markdown, CSV and Excel write (WP-119). INSERT
+    /// takes all. Null for all.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<int>? Shown { get; set; }
+
     /// <summary>The selected rows.</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<RowData> Rows { get; set; } = [];
@@ -134,9 +141,9 @@
         if (raw)
         {
             rows.Add(new(GridText.Matrix_ExcelRaw, null,
-                new(GridText.GridMenu_SaveXlsxRaw, GridText.GridMenu_SaveXlsxRawTitle, () => SaveXlsxAsync(ExportColumn.Raw(Table))),
+                new(GridText.GridMenu_SaveXlsxRaw, GridText.GridMenu_SaveXlsxRawTitle, () => SaveXlsxAsync(ExportColumn.Raw(Table, Shown))),
                 all is null ? null : new(GridText.GridMenu_SaveXlsxRaw, AllRowsTitle(all, GridText.GridMenu_SaveXlsxRawTitle),
-                    () => SaveAllXlsxAsync(all, new AllRowsExcel(ExportColumn.Raw(Table), null)))));
+                    () => SaveAllXlsxAsync(all, new AllRowsExcel(ExportColumn.Raw(Table, Shown), null)))));
         }
 
         rows.Add(new("INSERT",
@@ -154,11 +161,12 @@
         all.Heading + Environment.NewLine + format + Environment.NewLine + all.Note;
 
     private Task CopyTableAsync() =>
-        Export.CopyTableAsync(DelimitedExport.Build(Table, Rows, DelimitedExport.ClipboardSeparator), Table.Columns.Count, () => CopiedTable.Of(Table, Rows));
+        Export.CopyTableAsync(DelimitedExport.Build(Table, Rows, DelimitedExport.ClipboardSeparator, Shown), Shown?.Count ?? Table.Columns.Count,
+            () => CopiedTable.Of(Table, Rows, Shown));
 
     private Task CopyMarkdownAsync()
     {
-        var table = CopiedTable.Of(Table, Rows);
+        var table = CopiedTable.Of(Table, Rows, Shown);
         return Export.CopyAsync(new ExportText(table.Markdown(), Rows.Count, table.Warnings), ExportCopy.Markdown);
     }
 
@@ -206,9 +214,9 @@
 
     private Task SaveCsvAsync()
     {
-        var (table, rows) = (Table, Rows);
+        var (table, rows, shown) = (Table, Rows, Shown);
         return Export.SaveRowsAsync(FileName + ".csv", GridText.Export_CsvFilter, rows.Count, (stream, progress, ct) =>
-            RowExport.WriteAsync(RowExport.FromRows(rows), DelimitedExport.CreateWriter(stream, table), null, progress, ct));
+            RowExport.WriteAsync(RowExport.FromRows(rows), DelimitedExport.CreateWriter(stream, table, shown), null, progress, ct));
     }
 
     private Task SaveXlsxAsync(IReadOnlyList<ExportColumn> columns)
@@ -220,9 +228,9 @@
 
     private Task SaveAllCsvAsync(AllRowsExport all)
     {
-        var table = Table;
+        var (table, shown) = (Table, Shown);
         return Export.SaveAllRowsAsync(FileName + ".csv", GridText.Export_CsvFilter, all.Total, all.WorkspaceId, (stream, progress, ct) =>
-            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table), null, progress, ct), all.ResetSession);
+            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table, shown), null, progress, ct), all.ResetSession);
     }
 
     /// <param name="excel">The columns and the names they write, looked up while reading.</param>

@@ -48,11 +48,13 @@ public static class ObjectMenuFacts
     public static (string Sql, IReadOnlyList<SqlVariable> Variables) SqlOf(TableSummary table, ConnectionProfile profile, TableTab? tab = null)
     {
         var asOf = tab?.TimeTravel?.Scn;
-        if (tab is { Details: { } details } && (tab.ActiveFilterCount > 0 || tab.Sorts.Count > 0 || asOf is not null))
+        // An INVISIBLE column the tab shows is not in SELECT * either (WP-119).
+        if (tab is { Details: { } details } && (tab.ActiveFilterCount > 0 || tab.Sorts.Count > 0 || asOf is not null
+            || details.Columns.Any(c => c.IsInvisible && (tab.ShowInvisible || details.ShownByDefault(c)))))
         {
             try
             {
-                var query = QueryBuilder.BuildSelectStar(details, tab.ReadFilter, tab.Sorts, asOf);
+                var query = QueryBuilder.BuildSelectStar(details, tab.ReadFilter, tab.Sorts, asOf, tab.ShowInvisible);
                 return (query.Sql + ";\n", query.Parameters.Select(SqlBinds.FromParameter).ToList());
             }
             catch (QueryValidationException)

@@ -1029,6 +1029,7 @@ public sealed partial class ShellState
             Preset = source.Preset,
             Mode = source.Mode,
             PinnedColumns = source.PinnedColumns,
+            ShowInvisible = source.ShowInvisible,
             RowsDeferred = source.RowsDeferred, // a copy of a tab that has not read its rows does not read them either
            
         };

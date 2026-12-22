@@ -4,6 +4,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Scripts;
 using FerretSharp.Core.Workspaces;
@@ -110,6 +111,43 @@ public sealed class TabViewTests : ComponentTest
         release.SetResult();
 
         await view.WaitForAssertionAsync(() => Assert.True(view.HasComponent<FerretGrid>()));
+    }
+
+    /// <summary>
+    /// WP-119: the switch for INVISIBLE columns is there only for a table that hides some; it shows them in the grid that is
+    /// there – without reading the rows again – and stays with the tab. A jump to a hidden column shows them too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Invisible_columns_show_by_the_switch_or_a_jump(bool jump)
+    {
+        ColumnInfo id = App.KundenDetails.Columns[0];
+        App.KundenDetails = App.KundenDetails with { Columns = [id, id with { Name = "INTERN", Nullable = true, IsInvisible = true, Position = 2 }] };
+        var grid = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        var view = Render<TabView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .Add(v => v.Tab, tab));
+        await Wait.UntilAsync(() => grid.Invocations["create"].Count == 1, "the grid created");
+        Assert.Equal([false, true], ((IEnumerable<GridColumn>)grid.Invocations["create"][0].Arguments[2]!).Select(c => c.Hidden));
+        await view.InvokeAsync(() => { }); // the rest of the first render after creating the grid has run
+        AngleSharp.Dom.IElement Toggle() => view.FindAll(".tab-toolbar button").Single(b => b.TextContent.Trim() == TextFormat.Format(GridText.Grid_InvisibleToggle, 1));
+        Assert.Equal("false", Toggle().GetAttribute("aria-pressed"));
+
+        await (jump ? view.InvokeAsync(() => view.FindComponent<FerretGrid>().Instance.JumpToColumnAsync(1)) : Toggle().ClickAsync(new()));
+
+        Assert.True(tab.ShowInvisible);
+        var update = Assert.Single(grid.Invocations["updateColumns"]);
+        Assert.DoesNotContain((IEnumerable<GridColumn>)update.Arguments[1]!, c => c.Hidden);
+        Assert.Empty(grid.Invocations["reload"]);
+        Assert.Equal(jump ? 1 : 0, grid.Invocations["jumpToColumn"].Count);
     }
 
     /// <summary>

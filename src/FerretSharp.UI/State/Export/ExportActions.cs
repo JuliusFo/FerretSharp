@@ -51,10 +51,12 @@ public sealed class ExportActions(
     /// named as not copied. A missing clipboard says so itself (<see cref="GridBridge.CopyTextAsync"/>).
     /// </summary>
     /// <param name="selected">The selected rows in order; null for one no longer loaded.</param>
-    public static async Task CopyRowsAsync(ShellState shell, GridBridge grid, TableDetails table, IReadOnlyList<RowData?> selected)
+    /// <param name="shown">The columns the grid shows (<see cref="TableDetails.ShownColumns"/>, WP-119); null copies all.</param>
+    public static async Task CopyRowsAsync(
+        ShellState shell, GridBridge grid, TableDetails table, IReadOnlyList<RowData?> selected, IReadOnlyList<int>? shown = null)
     {
         var rows = selected.OfType<RowData>().ToList();
-        var export = DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator);
+        var export = DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator, shown);
         if (await grid.CopyTextAsync(shell, export.Text))
         {
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
@@ -68,7 +70,9 @@ public sealed class ExportActions(
     /// as not copied.
     /// </summary>
     /// <param name="selected">The rows in order; null for one no longer loaded.</param>
-    public static async Task CopyRowsAsTableAsync(ShellState shell, IClipboardService clipboard, TableDetails table, IReadOnlyList<RowData?> selected)
+    /// <param name="shown">As in <see cref="CopyRowsAsync"/>.</param>
+    public static async Task CopyRowsAsTableAsync(
+        ShellState shell, IClipboardService clipboard, TableDetails table, IReadOnlyList<RowData?> selected, IReadOnlyList<int>? shown = null)
     {
         var rows = selected.OfType<RowData>().ToList();
         if (rows.Count == 0)
@@ -82,9 +86,10 @@ public sealed class ExportActions(
             return;
         }
 
-        var export = DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator);
+        var export = DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator, shown);
         var warnings = WithMissing(export.Warnings, selected.Count - rows.Count);
-        if (!await PutTableAsync(clipboard.SetTextAsync, clipboard, export.Text, rows.Count, table.Columns.Count, () => CopiedTable.Of(table, rows), warnings))
+        if (!await PutTableAsync(clipboard.SetTextAsync, clipboard, export.Text, rows.Count, shown?.Count ?? table.Columns.Count,
+                () => CopiedTable.Of(table, rows, shown), warnings))
         {
             shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning);
             return;
