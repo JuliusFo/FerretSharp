@@ -65,7 +65,7 @@ A security finding names the concrete path from source to sink, the check at the
 
 - Core logic has unit tests without a DB; DB-dependent tests live in `FerretSharp.Integration.Tests` and skip cleanly without Docker.
 - A bug fix comes with a test that fails without it, where feasible.
-- Rules in `.claude/rules/tests.md` (UI culture, number formats, `TestFolder`).
+- Rules in `.claude/rules/tests.md` (UI culture, number formats, `TestFolder`), `tests-integration.md` and `tests-ui.md`.
 
 ## Docs
 

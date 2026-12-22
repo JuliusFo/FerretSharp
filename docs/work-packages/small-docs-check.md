@@ -7,6 +7,13 @@ Auftrag (2026-12-22): Roadmap und Backlog sollen nicht je eine große Datei sein
 - Ursache des Wachstums (Index 17 → 114 KB, Backlog 43 → 96 KB seit Mitte Oktober): Die Regeln standen in der Doku, geprüft hat sie niemand. `DocsTests` (Core.Tests) prüft jetzt: Indexzeile höchstens 300 Zeichen; jede Paketdatei steht im Index oder, mit „(geplant)“ in der Überschrift, in der Roadmap, nie in beiden (nur ein Link auf einen Abschnitt darf bleiben, WP-94 Stufe 2); relative Links, Bilder und Anker in `docs/`, `README.md` und `CLAUDE.md` (Markdown und HTML) führen in genau dieser Schreibweise zu etwas im Repo.
 - `ship-wp`: Backlog beim Abschluss nachziehen. `complete-code-review`: Der Doku-Agent prüft jeden Backlog-Eintrag gegen den Code.
 
+## Test-Regeln gekürzt (2026-12-22, `test/shorter-test-rules`)
+Freigabe des Nutzers: „So übernehmen“.
+- `.claude/rules/tests.md` von 20 auf 6,4 KB, dazu `tests-integration.md` (Container, ORA-50201) und `tests-ui.md` (`TestApp`, `FakeDataEditor`), die nur in ihrem Testprojekt laden.
+- Gestrichen: Entstehungsgeschichten (welcher Test wann rot war, Gegenproben) – sie stehen in den Protokollen der Reviews und Pakete oder in den Commits der Fixes (`git log -- .claude/rules/tests.md`). Die Anweisungen blieben, „Redundante Tests“ ist von 18 auf 8 Punkte zusammengefasst.
+- `complete-code-review`: Ein Learning kommt in die passende Zeile der Regel, das Beispiel ins Protokoll – das verlangte Beispiel je Learning ließ die Regel wachsen.
+- `ArchitectureTests` und `SafeDeleteTests` zeigen ihre Funde ungekürzt; zwei veraltete Kommentare (`ActiveConnection`, `ColumnMenu`) berichtigt.
+
 ## Bewusst nicht
 - Größengrenzen für Backlog und Protokolle: Ausführliche Einträge sind dort gewollt, gelesen wird nur die Datei des Bereichs.
 - `CHANGELOG.md` aufteilen: Release-Workflow und Update-Dialog lesen es.

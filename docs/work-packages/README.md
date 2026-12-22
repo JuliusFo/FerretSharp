@@ -199,7 +199,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [WP-90](wp-90-preview-tabs.md) | Vorschau-Tabs, Spur der Sprünge, geschlossene Tabs wieder öffnen | Core `AppSettings.PreviewTabs`; UI `ShellState.Jump`/`GoToTrailLink`/`ReopenClosedTab`/`KeepTab` | 3.74.0 | 0057 |
 | [WP-98](wp-98-query-without-navigation.md) | Abfrage aus dem Diagramm ohne Navigationen | Core `QueryCodeBuilder`, `QueryCode.Joins`, `ClrModelMapping.EntitiesOf`; UI `QueryDesignPanel` (`.query-joins`) | 3.74.0 | 0040 (Nachtrag) |
 | [WP-47](wp-47-since-last-visit.md) | Schema aus dem Cache, „Seit deinem letzten Besuch“ | Core `SchemaState`, `SchemaStateStore`; UI `SinceLastVisitService`, `SchemaAfterConnect` | 3.74.0 | 0059 |
-| [WP-102](wp-102-integration-tests-windows.md) | Integrationstests unter Windows zuverlässig (ORA-12516) | Tests `OracleContainerFixture`, Paket `Microsoft.Testing.Extensions.HangDump`, CI `ci.yml`; Regel `tests.md` | 3.75.0 | – |
+| [WP-102](wp-102-integration-tests-windows.md) | Integrationstests unter Windows zuverlässig (ORA-12516) | Tests `OracleContainerFixture`, Paket `Microsoft.Testing.Extensions.HangDump`, CI `ci.yml`; Regel `tests-integration.md` | 3.75.0 | – |
 | [WP-103](wp-103-custom-environments.md) | Frei definierbare Umgebungen, Produktion als Haken | Core `Connections/ConnectionKind`, `ConnectionEnvironment`; UI `EnvironmentsDialog`, `EnvironmentsDraft` | 3.75.0 | 0060 |
 | [WP-104](wp-104-table-to-code.md) | Tabellenänderungen ins C#-Projekt aus dem Unterschied Modell ↔ DB | Core `ClrModel/CodeEdit/ModelDrift`; UI `CodeChangeRequest.ForDrift` | 3.75.0 | 0050 |
 | [WP-105](wp-105-designer-rollout.md) | Designer-Änderung auf weitere Verbindungen ausrollen | Core `Design/TableRollout`, `OracleTypes.IsWidening`; UI `RolloutPlanner`, `RolloutService` | 3.75.0 | 0061 |
@@ -242,7 +242,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-connection-close-and-windows.md) | Beobachten, Trennen und Fenster: sechs Befunde aus einem Review | Core `ActiveConnection`; UI `ShellState.Tabs`, `WorkspaceLifecycle`, `ConnectionHub`, `TabSatellites`; App `ShellHostWindow` | 3.83.0 | – |
 | [WP-110](wp-110-notice-history.md) | Meldungsverlauf (Glocke in der Statusleiste) | Core `LoggedErrors.WithoutValues`; UI `NoticeHistory`/`NoticeEntry`/`NoticeSource`/`NoticeLevel` (`AppWork.Notices`) | 3.83.0 | – |
 | [Fixes](fix-package-updates.md) | Pakete Dezember 2026, CVE-Pins, Bewertung von .NET 11 | `Directory.Packages.props`, `samples/Directory.Packages.props` | Unreleased | – |
-| [Klein](small-docs-check.md) | Doku aufgeteilt und gekürzt, `DocsTests` hält sie in Form | Core.Tests `DocsTests`; Skills `ship-wp`, `complete-code-review` | – | – |
+| [Klein](small-docs-check.md) | Doku und Test-Regeln aufgeteilt und gekürzt, `DocsTests` hält sie in Form | Core.Tests `DocsTests`; Skills `ship-wp`, `complete-code-review`; Regeln `tests*.md` | – | – |
 
 ## Neues Protokoll
 
