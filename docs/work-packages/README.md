@@ -12,7 +12,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-119 |
-| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R12 beides in einem Release) | R1 … R12 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R13 beides in einem Release) | R1 … R13 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -244,6 +244,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-package-updates.md) | Pakete Dezember 2026, CVE-Pins, Bewertung von .NET 11 | `Directory.Packages.props`, `samples/Directory.Packages.props` | Unreleased | – |
 | [Klein](small-docs-check.md) | Doku, Test- und UI-Regeln aufgeteilt und gekürzt, `DocsTests` hält sie in Form | Core.Tests `DocsTests`; Skills `ship-wp`, `complete-code-review`, `deep-review`; Regeln `tests*.md`, `ui*.md` | – | – |
 | [WP-119](wp-119-invisible-columns.md) | INVISIBLE-Spalten lesen, im Grid ausblenden, in die DDL schreiben | Core `ColumnInfo.IsInvisible`, `TableDetails.ShownByDefault`; UI `FerretGrid`, `TableDesigner` | – | 0072 |
+| [R13](r13-review-connection-sessions.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review der Sessions | Core `ConnectionManager.RequireLoginAllowed`, `OwnSession.UseAsync`, `ReadSession.Lease`, `CancelUnansweredSince`; UI `LostWork`, `DropWorkQuestion`, `SessionStuckStatus` | – | 0005, 0067 |
 
 ## Neues Protokoll
 

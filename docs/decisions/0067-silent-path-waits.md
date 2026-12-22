@@ -29,3 +29,12 @@
 - Ein neuer Weg, der über die Explorer-Session liest, geht über `ActiveConnection.Schema` und bekommt Grenze und Ersatz mit; wer die Session selbst braucht, nimmt `ExplorerSession.Current` und muss mit einem Wechsel rechnen.
 - Ein neues Lesen im Hintergrund auf einer Workspace-Session meldet sich bei `BackgroundReads` mit `workspaceId` an – dann bietet die Statusleiste den Ausweg von selbst; liest es für einen Tab, gibt es dazu `TabData.ResetOf` mit.
 - Ob ein Commit ankam, bleibt nach dem Trennen offen; die App prüft es nicht selbst.
+
+## Nachtrag (R13, 2026-12-22)
+
+Aus dem Tiefen-Review 3.83.0 (A4–A6, A8), mit den Entscheidungen des Nutzers dort:
+
+- Die Lese-Session (Zeitreise, Daten-Diff, Beobachten) gibt sich wie die Explorer-Session selbst auf, wenn ein abgebrochenes Lesen in `CancelGrace` nicht endet. „Session trennen“ erschien dort nie, weil der Aufrufer sofort losgelassen wird.
+- Auf der Session eines Workspaces zählt jeder abgebrochene Aufruf, den die Datenbank nicht beantwortet, als Hänger (`CancelUnansweredSince`), auch Sperren und Freischalten nach `StuckAfter`. Statusleiste und Laufanzeige bieten dann „Session trennen …“ an.
+- Kurzlebige Sessions schließen beim Abbruch sofort im Hintergrund (`OwnSession.UseAsync`). Das Sperren direkt nach dem Login hat eine Grenze: `SessionWaits.LockLimit`, 15 s (Vorschlag, nicht bestätigt).
+- Der Keep-alive prüft alle Verbindungen nebeneinander.
