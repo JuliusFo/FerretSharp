@@ -474,4 +474,17 @@ public sealed class WindowRoutingTests : IAsyncDisposable
         _app.Pump();
         Assert.Equal((true, false), (prod.Workspaces.IsWritable(unlocked), prod.Workspaces.IsWritable(locked)));
     }
+
+    /// <summary>A14: the hub's own rule, whoever asks – a password dialog answered as its window closed, for example.</summary>
+    [Fact]
+    public void A_closed_window_opens_nothing()
+    {
+        var window = _app.Hub.OpenWindow();
+        _app.Hub.CloseWindow(window);
+
+        var scope = window.Show(TestApp.Profile("Test"));
+
+        Assert.Same(_app.Hub.MainWindow, _app.Hub.WindowOf(scope));
+        Assert.Same(scope, _app.Hub.MainWindow.Current);
+    }
 }

@@ -2125,4 +2125,12 @@
     <value>A question about “{0}” is still open: answer it first.</value>
     <comment>{0}: connection</comment>
   </data>
+  <data name="Leave_StatementsOne" xml:space="preserve">
+    <value>{0} statement run</value>
+    <comment>{0}: number of writing SQL or LINQ statements in the open transaction</comment>
+  </data>
+  <data name="Leave_StatementsOther" xml:space="preserve">
+    <value>{0} statements run</value>
+    <comment>{0}: number of writing SQL or LINQ statements in the open transaction</comment>
+  </data>
 </root>

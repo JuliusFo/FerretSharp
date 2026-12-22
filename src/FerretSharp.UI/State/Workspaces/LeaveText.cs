@@ -1,3 +1,4 @@
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Resources;
 using FerretSharp.UI.Resources;
 
@@ -6,16 +7,29 @@ namespace FerretSharp.UI.State;
 /// <summary>What a workspace holds, in words: for the questions before leaving it, in the shell and – with a crashed page – natively.</summary>
 public static class LeaveText
 {
-    /// <summary>Pending and written changes, or only an open transaction.</summary>
+    /// <summary>
+    /// Pending and written changes of the grid and the statements run beside them – those went unsaid, next to a pending change
+    /// or as a mere "open transaction" (E2E of R14) –, or only an open transaction.
+    /// </summary>
     public static string Counts(EditSummary summary)
     {
         ArgumentNullException.ThrowIfNull(summary);
-        return summary switch
+        var changes = summary switch
         {
             { Pending: > 0, Flushed: > 0 } => TextFormat.Format(ShellText.Leave_PendingAndWritten, summary.Pending, summary.Flushed),
             { Pending: > 0 } => TextFormat.Format(ShellText.Changes_Pending, summary.Pending),
             { Flushed: > 0 } => TextFormat.Format(ShellText.Changes_Written, summary.Flushed),
-            _ => ShellText.Leave_OpenTransaction,
+            _ => null,
+        };
+        var statements = summary.Actions.Count(a => a.Kind != WriteActionKind.Grid) is > 0 and var count
+            ? TextFormat.Plural(count, ShellText.Leave_StatementsOne, ShellText.Leave_StatementsOther)
+            : null;
+        return (changes, statements) switch
+        {
+            (null, null) => ShellText.Leave_OpenTransaction,
+            (null, _) => statements,
+            (_, null) => changes,
+            _ => changes + ", " + statements,
         };
     }
 

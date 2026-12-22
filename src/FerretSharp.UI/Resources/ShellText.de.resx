@@ -1749,4 +1749,10 @@
   <data name="Window_RefusedQuestion" xml:space="preserve">
     <value>Zu „{0}“ ist noch eine Frage offen: erst beantworten.</value>
   </data>
+  <data name="Leave_StatementsOne" xml:space="preserve">
+    <value>{0} Statement ausgeführt</value>
+  </data>
+  <data name="Leave_StatementsOther" xml:space="preserve">
+    <value>{0} Statements ausgeführt</value>
+  </data>
 </root>

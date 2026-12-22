@@ -11,7 +11,7 @@
             @foreach (var item in Items)
             {
                 <li>
-                    <strong>@item.Name</strong>@if (item.Production is { } production) { <span class="@ConnectionKindInfo.CssClass(production)"> <span class="kind-badge">@ConnectionKindInfo.Short(production)</span></span> } –
+                    <strong>@item.Name</strong>@if (item.Production is { } production) { @(" ")<span class="@ConnectionKindInfo.CssClass(production)"><span class="kind-badge">@ConnectionKindInfo.Short(production)</span></span> } –
                     @LeaveText.Of(item.Summary, item.Running)
                     @if (item.Production is not null)
                     {

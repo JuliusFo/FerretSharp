@@ -178,6 +178,7 @@ public sealed class ExitGuardTests : IAsyncDisposable
 
         Assert.Equal(3, lines.Count);
         Assert.StartsWith("Kasse › Workspace 1 [", lines[0], StringComparison.Ordinal);
+        Assert.EndsWith("]: 1 Statement ausgeführt", lines[0], StringComparison.Ordinal);
         Assert.Contains("KUNDEN.xlsx", lines[1], StringComparison.Ordinal);
     }
 
