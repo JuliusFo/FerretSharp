@@ -246,6 +246,6 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 ## Neues Protokoll
 
 - Eine Datei je Paket, angelegt beim Einplanen (Überschrift `# WP-NN Titel (geplant)`, Zeile in `docs/roadmap.md`), Name wie der Branch ohne `wp/` (`wp-NN-kurzname.md`, `rNx-….md`), Überschrift `# WP-NN Titel → Release X.Y.Z`; nach dem Bauen Zeile in der Übersicht, dafür die in der Roadmap entfernen.
-- Zeile in der Übersicht kurz halten: Thema in einem Halbsatz (etwa 120 Zeichen), dazu die wichtigsten Klassen oder Ordner (Richtwert: Vorschlag, nicht bestätigt). Einzelheiten und alle übrigen Klassennamen gehören ins Protokoll, dort findet sie die Suche.
+- Zeile in der Übersicht kurz halten: Thema in einem Halbsatz (etwa 120 Zeichen), dazu die wichtigsten Klassen oder Ordner (Entscheidung des Nutzers 2026-12-22). Einzelheiten und alle übrigen Klassennamen gehören ins Protokoll, dort findet sie die Suche.
 - Inhalt: Auftrag/Planung mit den Entscheidungen des Nutzers, was gebaut wurde, Nachträge, Fallen. Fallen, die über das Paket hinaus gelten, zusätzlich in die passende Regel unter `.claude/rules/`.
 - Keine Testzahlen (stehen im Build) und beim E2E nur, was gefunden oder nicht geprüft wurde – nicht jeden bestandenen Schritt.
