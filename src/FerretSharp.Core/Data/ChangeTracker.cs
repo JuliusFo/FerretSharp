@@ -113,9 +113,17 @@ public sealed class RowChange
     }
 
     /// <summary>The whole value of a column as read from the database in the workspace's transaction (LOB editor).</summary>
+    /// <remarks>
+    /// Written already, it is this transaction's value: it goes with the write (<see cref="Take"/>), else it stayed the reference
+    /// after two writes were taken back, and the row conflicted with itself (R15 review).
+    /// </remarks>
     internal void SetLoaded(int column, object? value)
     {
-        _loaded[column] = value;
+        if (!_flushed.ContainsKey(column))
+        {
+            _loaded[column] = value;
+        }
+
         if (_stored is not null)
         {
             _stored[column] = value;

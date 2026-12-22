@@ -34,7 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Closing the LOB editor while it reads a large value now ends the read; before, it held up everything else in the workspace, a commit too.
 - Moving a tab or a connection to another window no longer cancels a query, a script or a LINQ run on its way; it is refused until that ends.
 - *Disconnect*, closing a workspace, deleting and reconnecting a changed connection ask before they cancel an export.
-- Running SQL with a new variable while the schema is still being checked shows what it waits for, with *Cancel*; before, every button was dead for up to 20 seconds.
+- Running SQL with a new variable while the schema is still being checked shows what it waits for, with *Cancel*; before, every button was dead for up to 20 seconds. A query that goes on without the type of a variable left empty says that it ran as NULL.
+- A large text or binary value written twice in one transaction and taken back twice was called a conflict with someone else.
 - While the open transaction is rolled back before DDL, the SQL editor shows it and starts nothing else.
 - In a tab's own window, *Form* opened the form in the main window beside another tab; it is not offered there any more. A table clicked there opens in the workspace of the tab, not in the one the main window shows, and help brings the main window forward.
 - Starting FerretSharp again right after quitting over a VPN gone silent did nothing at all; it now waits for the old one to end and starts, with its link if it was given one.

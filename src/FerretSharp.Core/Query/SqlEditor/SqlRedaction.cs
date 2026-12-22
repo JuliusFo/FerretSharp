@@ -53,12 +53,20 @@ public static partial class SqlRedaction
         }
 
         secrets.AddRange(InsideTexts(sql, isQuery: tokens.Count > 0 && (tokens[0].IsWord("SELECT") || tokens[0].IsWord("WITH"))));
-        var text = new StringBuilder(sql);
-        foreach (var (start, length) in secrets.Distinct().OrderByDescending(s => s.Start))
+        var text = new StringBuilder();
+        var copied = 0;
+        foreach (var (start, length) in secrets.OrderBy(s => s.Start).ThenByDescending(s => s.Length))
         {
-            text.Remove(start, length).Insert(start, Mask);
+            // One can lie in another: a forgotten quote makes a literal of the next statement, with its own IDENTIFIED BY.
+            if (start >= copied)
+            {
+                text.Append(sql, copied, start - copied).Append(Mask);
+            }
+
+            copied = Math.Max(copied, start + length);
         }
 
+        text.Append(sql, copied, sql.Length - copied);
         return text.ToString();
     }
 
@@ -101,7 +109,8 @@ public static partial class SqlRedaction
         return literal.Length < quote + 2 || literal[^1] != '\'' ? 0 : quote > 0 && literal[quote - 1] is 'q' or 'Q' ? 2 : 1;
     }
 
-    [GeneratedRegex(@"\bIDENTIFIED(?:\s|/\*.*?\*/)+BY\b\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    // Atomic: a comment ends at its first */ – taken back, n comments without BY after them had 2^n ways to be split.
+    [GeneratedRegex(@"\bIDENTIFIED(?>\s+|/\*.*?\*/)+BY\b\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex IdentifiedBy();
 
     /// <summary>

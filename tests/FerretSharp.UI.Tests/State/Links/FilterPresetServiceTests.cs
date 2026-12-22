@@ -130,6 +130,20 @@ public sealed class FilterPresetServiceTests : IDisposable
         Assert.Equal(["Alle", "NEU"], (await ServiceAsync()).For(AuftragTest).Select(p => p.Name));
     }
 
+    /// <summary>R15 review: two windows at once – both names were checked against the list before either change.</summary>
+    [Fact]
+    public async Task Two_presets_renamed_at_once_to_one_name_get_it_once()
+    {
+        var service = await ServiceAsync();
+        var (first, _) = await service.SaveAsync(AuftragTest, "Eins", [Offen], []);
+        var (second, _) = await service.SaveAsync(AuftragTest, "Zwei", [Offen], []);
+
+        var errors = await Task.WhenAll(service.RenameAsync(first!, "Alle"), service.RenameAsync(second!, "alle"));
+
+        Assert.Single(errors, e => e is null);
+        Assert.Single(service.For(AuftragTest), p => string.Equals(p.Name, "alle", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public async Task Deleting_removes_only_that_preset()
     {

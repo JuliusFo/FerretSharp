@@ -2,6 +2,7 @@ using Bunit;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
+using FerretSharp.Core.Schema;
 using FerretSharp.Core.Scripts;
 using FerretSharp.Testing;
 using FerretSharp.UI.Components.Common;
@@ -138,6 +139,74 @@ public sealed class SqlViewColumnsTests : ComponentTest
         Assert.False(view.Find("button.btn.primary").HasAttribute("disabled"));
         release.TrySetResult();
         await Wait.UntilAsync(() => tab.Variables[0].Type == SqlVariableType.Number, "the column's type arrives");
+    }
+
+    /// <summary>
+    /// R15 review, 1: a change to the text while the run waited started the reading again, and the run went on without the type –
+    /// an UPDATE wrote NULL. Each table of a script is waited for, not only the first.
+    /// </summary>
+    [Fact]
+    public async Task Typing_while_a_run_waits_for_the_types_does_not_run_it_without_them()
+    {
+        var lager = new TableSummary("APP_USER", "LAGER", TableKind.Table);
+        App.Tables = [TestApp.Kunden, lager];
+        App.OtherDetails["LAGER"] = App.KundenDetails with { Table = lager };
+        TaskCompletionSource[] releases = [new(), new()];
+        var asked = -1;
+        App.OnDetails = () => releases[Math.Min(Interlocked.Increment(ref asked), 1)].Task;
+        const string text = "DELETE FROM kunden WHERE id = :id;\nDELETE FROM lager WHERE id = :nr";
+        var (tab, view) = await RenderAsync(text);
+        var running = view.Find($"button.btn[title='{SqlEditorText.SqlView_RunScriptTitle}']").ClickAsync(new MouseEventArgs());
+        await view.WaitForElementAsync(".linq-notice .link-btn");
+
+        await view.InvokeAsync(() => { _ = view.FindComponent<MonacoEditor>().Instance.OnChange.InvokeAsync(text + " "); });
+        releases[0].SetResult();
+        await Wait.UntilAsync(() => tab.Variables.Any(v => v is { Name: "id", Type: SqlVariableType.Number }), "the first table is read");
+        Assert.False(running.IsCompleted);
+        releases[1].SetResult();
+        await running.WaitAsync(Wait.Limit, Ct);
+
+        Assert.All(["id", "nr"], name => Assert.Contains(new SqlVariable(name, SqlVariableType.Number, ""), tab.Variables));
+        Assert.NotEmpty(view.FindAll(".tab-error span")); // asked for its value
+        Assert.False(Wrote);
+        Assert.False(view.HasComponent<ConfirmDialog>());
+    }
+
+    /// <summary>R15 review, 2: a value filled in before the type was known kept the variable a text for good. A type the user chose stays.</summary>
+    [Theory]
+    [InlineData(SqlVariableType.Text, SqlVariableType.Number)]
+    [InlineData(SqlVariableType.Date, SqlVariableType.Date)]
+    public async Task A_value_filled_in_before_the_type_is_known_gets_it(SqlVariableType chosen, SqlVariableType expected)
+    {
+        var release = new TaskCompletionSource();
+        App.OnDetails = () => release.Task;
+        var (tab, view) = await RenderAsync("SELECT * FROM kunden WHERE id = :id");
+        await view.WaitForAssertionAsync(() => Assert.Contains(tab.Variables, v => v.Name == "id"));
+
+        await view.InvokeAsync(() => view.FindComponent<SqlVariablesEditor>().Instance.OnChange.InvokeAsync([new SqlVariable("id", chosen, "5")]));
+        var running = RunAsync(view);
+        release.SetResult();
+        await running.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(new SqlVariable("id", expected, "5"), Assert.Single(tab.Variables));
+    }
+
+    /// <summary>R15 review, 6: a query goes on without the type after the limit – and says which variable ran as NULL.</summary>
+    [Fact]
+    public async Task A_query_that_stops_waiting_names_the_variable_without_a_value()
+    {
+        App.HangDetailsOf = TestApp.Kunden.Name;
+        var read = App.ReadSql;
+        App.ReadSql = (query, ct) => query.Sql.Contains(":id", StringComparison.Ordinal)
+            ? throw new DatabaseException("ran", "ORA-20000") : read(query, ct); // no result grid
+        var (tab, view) = await RenderAsync("SELECT * FROM kunden WHERE id = :id");
+        view.Instance.ColumnLookupLimit = TimeSpan.FromMilliseconds(50);
+
+        await RunAsync(view);
+
+        await Wait.UntilAsync(() => tab.Results.All.Count == 1, "the query ran");
+        await view.WaitForAssertionAsync(() => Assert.StartsWith(
+            TextFormat.Format(SqlEditorText.SqlView_BindsWithoutValue, ":id"), view.Find(".linq-notice").TextContent, StringComparison.Ordinal));
     }
 
     /// <summary>

@@ -62,6 +62,16 @@ public sealed class CSharpCodeTests
         Assert.Equal("new TimeSpan(2, 0, 0)", Code("TimeSpan", Text, "+00 02:00:00.000000"));
     }
 
+    /// <summary>R15 review: the first and the last day in the client's zone may lie outside what .NET holds – no code then, it threw.</summary>
+    [Fact]
+    public void A_time_without_zone_at_the_edge_of_what_dotnet_holds_has_no_code()
+    {
+        var last = DateTime.MaxValue.AddSeconds(-1);
+
+        Assert.Equal(TimeZoneInfo.Local.GetUtcOffset(DateTime.MinValue) > TimeSpan.Zero, Code("DateTimeOffset", Timestamp, DateTime.MinValue) is null);
+        Assert.Equal(TimeZoneInfo.Local.GetUtcOffset(last) < TimeSpan.Zero, Code("DateTimeOffset", Timestamp, last) is null);
+    }
+
     [Fact]
     public void Guids_read_raw_16_in_dotnet_byte_order()
     {

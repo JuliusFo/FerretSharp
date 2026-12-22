@@ -21,7 +21,7 @@ Teil A bis D des Gesamt-Reviews (`docs/reviews/review-3.83.0.md`) in **einem** P
 **Zustand (A6–A10, A25–A28)**
 - **A7:** `AppWork.BeginRun` statt eines weiteren `WorkKind`: `TryBegin` hätte Commit und Rollback neben einem SELECT gesperrt.
 - **A8:** `ConfirmStopExports` für alle Wege, die Sessions schließen (`Leaving.EndsSessions`). „Tabs schließen“ fragt nicht, der Export läuft ohne sie weiter.
-- **A9:** Das Feld einer neuen Variablen ist sofort da, der Typ folgt. Der Lauf wartet nur, wenn der Typ einer leeren Variablen fehlt – sichtbar, abbrechbar, beim Lesen höchstens 5 s. Der erste Entwurf wartete gar nicht und hätte die Variable als leeren Text (NULL) geschickt; das fiel im eigenen Test auf.
+- **A9:** Das Feld einer neuen Variablen ist sofort da, der Typ folgt. Der Lauf wartet nur, wenn der Typ einer leeren Variablen fehlt – sichtbar, abbrechbar, beim Lesen höchstens 5 s (nach dem Branch-Review auch für ausgefüllte Variablen, siehe dort). Der erste Entwurf wartete gar nicht und hätte die Variable als leeren Text (NULL) geschickt; das fiel im eigenen Test auf.
 - **A10:** Der Doppelklick ist im Test nachgestellt (zwei Antworten auf dieselbe Frage), nicht mit der Maus.
 
 **Fenster und Host (A11–A13, A15, A18; B2)**
@@ -43,16 +43,30 @@ B1 bis B3 umgesetzt; `ArchitectureTests` findet zwei `<summary>` hintereinander.
 - C2, C3, C5, C7, C8, C10 bis C18 wie vorgeschlagen.
 
 ### Gegenproben
-28 Brüche in den Korrekturen und den neuen Tests, je einer in einer eigenen Kopie; ein Test fängt jeden. Zwei fing zuerst keiner (der ganze Wert eines LOB beim erneuten Lesen, der zweite Klick in der Bestätigung), dafür kamen Fälle dazu.
+37 Brüche in den Korrekturen (9 davon nach dem Branch-Review) und den neuen Tests, je einer in einer eigenen Kopie; ein Test fängt jeden. Zwei fing zuerst keiner (der ganze Wert eines LOB beim erneuten Lesen, der zweite Klick in der Bestätigung), dafür kamen Fälle dazu.
 
 ## Teil D – Doku
 D1 bis D3, D5 bis D10, D12, D13 umgesetzt. `DocsTests` prüft jetzt, dass ein Protokoll sein Release im Kopf nennt; 30 ältere Köpfe sind ergänzt. D4 (Regeln kürzen) und D11 (Bilder) stehen im Backlog.
 
 ## Prüfung
-`dotnet build -warnaserror` ohne Warnungen; Core.Tests 4651 (4 übersprungen), UI.Tests 1949, Integration.Tests 479, alle grün. Vorher 4591, 1918, 478.
+`dotnet build -warnaserror` ohne Warnungen; Core.Tests 4657 (4 übersprungen), UI.Tests 1954, Integration.Tests 479, alle grün, die Unit-Tests auch unter Linux. Vorher 4591, 1918, 478.
 
 **E2E** (eigene Testinstanz und Container `ferret-r15`, beide danach entfernt, Bedienung über CDP und Fensternachrichten; das Passwort lag nur für den Lauf in der App):
 - **A5:** Tabelle mit `0001-01-01 00:00 +01:00` und `31.12.9999` öffnet und zeigt beide Werte.
 - **A11, B2:** Tab in eigenem Fenster ohne „Formular“, Hauptfenster und Tab-Fenster starten über `HostPage`.
 - **A13:** Datenbank angehalten, Fenster geschlossen (nach 68 ms weg, der Prozess lief noch rund 10 s), sofort neu gestartet: Der zweite Start wartet und öffnet sich dann. Bei laufender Instanz endet er nach 0,2 s, das Hauptfenster kommt nach vorn.
 - Nicht im E2E: Export-Frage, Editor während des Rollbacks, LOB-Dialog, Verschieben bei laufender Abfrage (alle mit bUnit bzw. State-Tests), Einfügen in Excel (A23), das Kunden-VPN.
+
+## Nachtrag: Code-Review
+Eigener Reviewer über den ganzen Branch, 1 × S, 3 × M, 5 × K. Alle neun bestätigt und behoben, dazu zwei Funde von vorher:
+1. **S, Rückschritt durch A9:** Eine Taste im Editor, während der Lauf auf den Typ wartete, begann das Lesen neu; der Lauf hielt das für das Ende und schickte die Variable als NULL. `TypesKnownAsync` wartet jetzt auf das jeweils neueste Lesen, bis jeder Typ da ist, auch über mehrere Tabellen.
+2. **M, Rückschritt durch A9:** Ein Wert, der vor dem Typ eingetragen war, blieb Text (`CHAR` ohne Auffüllung, Datum im Format der Session). Er bekommt den Typ und behält den Wert; ein selbst gewählter Typ bleibt.
+3. **M, Rückschritt durch A2:** Ein vergessenes Hochkomma schachtelt zwei `IDENTIFIED BY`, `Redact` warf im Log und im Fehlerdialog. Verschachtelte Stellen gelten als eine.
+4. **M:** Der Ausdruck für `IDENTIFIED /* */ BY` lief exponentiell (24 Kommentare 1,2 s). Jetzt atomar.
+5. **K:** „Als LINQ“ warf bei `01.01.0001` für eine `DateTimeOffset`-Property.
+6. **K:** Beide Wartezeiten teilen sich die 5 s; läuft eine Abfrage danach mit einer leeren Variablen, nennt der Hinweis sie.
+7. **K:** Die übrigen Zeiten gehen über `TimeText`, ein Test in `ArchitectureTests` hält es fest.
+8. **K:** `FilterPresetService.RenameAsync` prüft den Namen erst, wenn die Änderung an der Reihe ist.
+9. **K, Verdacht:** Endet die alte Instanz zwischen Sperre und Nachsehen, versucht `InstanceLock` es noch einmal, statt ohne Sperre zu starten. Nicht nachgestellt (Mikrosekunden).
+
+**Von vorher:** Ein LOB, zweimal geschrieben und zweimal zurückgenommen, geriet mit sich selbst in Konflikt (`SetLoaded`). `DetailPaneViewTests.One_reload_of_several_tabs_reads_the_pane_once` zählte Aufrufe neben dem Renderer und fiel einmal um; er zählt jetzt auf dessen Thread. Nicht geändert: `OracleAddress.Parse` nimmt im Descriptor jeden Port, die Prüfung vor dem Verbinden lehnt ihn ab.

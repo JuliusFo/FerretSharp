@@ -41,9 +41,22 @@ internal static class Program
 
         WaitForPreviousInstance(args);
         InstanceLock? instance = null;
+        int? running = null;
+        bool Ended()
+        {
+            try
+            {
+                return InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out running);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false; // asked in the moment the lock file goes: once more in the next step
+            }
+        }
+
         try
         {
-            if (!InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out var running))
+            if (!InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out running))
             {
                 // A clicked link goes to the running instance (WP-37), which asks before opening it – in its main window, which it
                 // brings forward; without a link that is all it is asked for.
@@ -56,7 +69,7 @@ internal static class Program
 
                 // It takes nothing: ending (then this start goes on, with its link), or starting (then it has a window soon).
                 var outcome = SecondStart.Await(
-                    () => InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out running), () => RunningInstance.BringForward(running), Thread.Sleep);
+                    Ended, () => RunningInstance.BringForward(running), Thread.Sleep);
                 if (outcome != SecondStartOutcome.Ended)
                 {
                     if (outcome != SecondStartOutcome.Forward)

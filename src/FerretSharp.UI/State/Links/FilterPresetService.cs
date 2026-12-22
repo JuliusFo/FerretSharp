@@ -94,12 +94,13 @@ public sealed class FilterPresetService(FilterPresetStore store, ILogger<FilterP
             return problem;
         }
 
-        if (_presets.Any(p => p.Table == preset.Table && p.Id != preset.Id && FilterPresets.SameName(p.Name, name)))
+        var taken = false; // asked once it is this change's turn: another window may just be giving the same name
+        var error = await WriteAsync(presets =>
         {
-            return TextFormat.Format(GridText.Presets_NameTaken, name.Trim());
-        }
-
-        return await WriteAsync(presets => presets.Select(p => p.Id == preset.Id ? p with { Name = name.Trim() } : p));
+            taken = presets.Any(p => p.Table == preset.Table && p.Id != preset.Id && FilterPresets.SameName(p.Name, name));
+            return taken ? presets : presets.Select(p => p.Id == preset.Id ? p with { Name = name.Trim() } : p);
+        });
+        return error ?? (taken ? TextFormat.Format(GridText.Presets_NameTaken, name.Trim()) : null);
     }
 
     /// <returns>The error to show, or null.</returns>

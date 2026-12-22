@@ -642,6 +642,24 @@ public class EditingTests
         Assert.Equal((second, first), (update.Values[I("NOTIZ")], update.Expected[I("NOTIZ")]));
     }
 
+    /// <summary>R15 review: the value read between two writes stayed the reference after both were taken back – a conflict with itself.</summary>
+    [Fact]
+    public void A_lob_written_twice_and_taken_back_twice_expects_what_the_database_holds()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = Row(1, "Anna");
+        tracker.SetContent(row, I("NOTIZ"), loaded: "alt", value: "eins");
+        var first = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SetContent(row, I("NOTIZ"), loaded: "eins", value: "zwei");
+        var second = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+
+        tracker.UndoFlush(second);
+        Assert.Equal("eins", Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")]);
+        tracker.UndoFlush(first);
+
+        Assert.Equal("alt", Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")]);
+    }
+
     // ---------- LOB editor (WP-10) ----------
 
     private static readonly ColumnInfo Bild = Col("BILD", "BLOB");

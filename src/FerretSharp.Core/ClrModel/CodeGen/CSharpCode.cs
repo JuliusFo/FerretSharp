@@ -126,7 +126,7 @@ public static class CSharpCode
             {
                 DateTimeOffset dto => DateTimeOffsetLiteral(dto),
                 // A filter value without zone: Oracle reads it in the session's time zone, which is the client's.
-                DateTime local => DateTimeOffsetLiteral(new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local))),
+                DateTime local => ValueInput.TryWithOffset(local, TimeZoneInfo.Local.GetUtcOffset(local), out var zoned) ? DateTimeOffsetLiteral(zoned) : null,
                 _ => null,
             },
             "TimeSpan" => raw is string interval && ParseDayToSecond(interval) is { } span ? TimeSpanLiteral(span) : null,

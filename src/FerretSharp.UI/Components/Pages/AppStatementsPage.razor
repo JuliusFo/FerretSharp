@@ -164,7 +164,7 @@
                 @AppStatementsText.AppStatements_Overview
                 @if (snapshot.Since is { } since)
                 {
-                    <span class="count">@TextFormat.Plural(snapshot.Count, AppStatementsText.AppStatements_SummaryOne, AppStatementsText.AppStatements_SummaryOther, PlanTable.Time(snapshot.Time), since.ToLocalTime().ToString("T", CultureInfo.CurrentCulture))</span>
+                    <span class="count">@TextFormat.Plural(snapshot.Count, AppStatementsText.AppStatements_SummaryOne, AppStatementsText.AppStatements_SummaryOther, PlanTable.Time(snapshot.Time), TimeText.TimeOfDay(since))</span>
                 }
             </h2>
             @if (snapshot.Count == 0)

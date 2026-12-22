@@ -28,7 +28,7 @@
                         {
                             <span class="notice-level">@Icons.Warning @level</span>
                         }
-                        <span title="@entry.At.LocalDateTime.ToString("G")">@TimeOf(entry)</span>
+                        <span title="@TimeText.Exact(entry.At)">@TimeOf(entry)</span>
                         @if (entry.Connection is { } connection)
                         {
                             <span class="notice-connection @ConnectionKindInfo.CssClass(connection)">
