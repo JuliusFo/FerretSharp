@@ -121,6 +121,7 @@ available also `tools/coverage/Get-Coverage.ps1` (writes only under `artifacts/`
 - `docs/architecture.md`, ADRs (numbering without gaps, status), work package protocols and index (release versions).
 - `docs/backlog/` and `docs/roadmap.md`: check every entry against the code and the protocols. List each one that is
   done, partly done, outdated or a duplicate, with its file and the evidence (`path:line` or the package) – as one finding.
-- CHANGELOG sections match the tags. Not to check: relative links and where a package is listed (`DocsTests`).
+- CHANGELOG sections match the tags. `DocsTests` checks where a package is listed and the relative
+  links in `docs/`, `README.md` and `CLAUDE.md`; links elsewhere (`.claude/`, other READMEs, CHANGELOG) are yours.
 - No names or structure from the user's customer database anywhere.
 - Leave to: RE (code comments).
