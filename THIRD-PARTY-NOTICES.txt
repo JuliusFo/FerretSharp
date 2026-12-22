@@ -26,9 +26,9 @@ Components
    Microsoft.AspNetCore.Components.Web 10.0.16,
    Microsoft.AspNetCore.Components.WebView 10.0.16,
    Microsoft.Extensions.Hosting 10.0.16,
-   System.Security.Cryptography.Pkcs 8.0.2 (pinned; only if a package brings
-   it in transitively),
-   Microsoft.CodeAnalysis.CSharp 5.9.0 (Roslyn, in FerretSharp.Core),
+   System.Security.Cryptography.Pkcs 10.0.16 and System.Text.Json 10.0.16
+   (pinned; only if a package brings them in transitively),
+   Microsoft.CodeAnalysis.CSharp 5.13.0 (Roslyn, in FerretSharp.Core),
    Microsoft.CodeAnalysis.CSharp.Scripting 4.11.0 (Roslyn, in the folder
    "modelhost"),
    Microsoft.Diagnostics.NETCore.Client 0.2.750501,
@@ -58,12 +58,12 @@ Components
    License: MIT (section C)
    https://github.com/velopack/velopack
 
-6. Meziantou.Framework.Win32.CredentialManager 3.0.10
+6. Meziantou.Framework.Win32.CredentialManager 3.0.14
    Copyright (c) Gérald Barré
    License: MIT (section C)
    https://github.com/meziantou/Meziantou.Framework
 
-7. SpreadCheetah 1.28.0
+7. SpreadCheetah 1.29.0
    Copyright (c) 2020-present Sveinung
    License: MIT (section C)
    https://github.com/sveinungf/spreadcheetah
@@ -87,7 +87,7 @@ Components
     License: section D, notices of the package: section E
     https://aka.ms/webview
 
-11. Oracle.ManagedDataAccess.Core 23.26.400 (Oracle.ManagedDataAccess.dll)
+11. Oracle.ManagedDataAccess.Core 23.26.401 (Oracle.ManagedDataAccess.dll)
     Copyright (c) 2026, Oracle and/or its affiliates
     License: Oracle Free Distribution, Hosting, and Use Terms and Conditions
     (section F)
@@ -99,7 +99,7 @@ Components
     License: ISC, some icons MIT (section G)
     https://lucide.dev
 
-13. ModelContextProtocol.Core 2.4.0 (the MCP server for agents, in
+13. ModelContextProtocol.Core 2.4.1 (the MCP server for agents, in
     FerretSharp.Mcp.dll; its Microsoft dependencies as in component 3)
     Copyright (c) Model Context Protocol a Series of LF Projects, LLC.
     License: Apache License 2.0 (section A)
