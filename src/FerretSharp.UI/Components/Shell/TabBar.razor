@@ -260,8 +260,8 @@
     public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
     /// <summary>
-    /// Double click renames a SQL or LINQ tab and keeps a preview tab (WP-90). Not via @@ondblclick: in the WPF host a real double
-    /// click never fired it (see .claude/rules/ui.md, like the workspace chips).
+    /// Double click renames a SQL or LINQ tab and keeps a preview tab (WP-90). Read from the
+    /// click's detail instead of @@ondblclick (see .claude/rules/ui.md, like the workspace chips).
     /// </summary>
     private void OnClick(MouseEventArgs e, WorkspaceTab tab)
     {

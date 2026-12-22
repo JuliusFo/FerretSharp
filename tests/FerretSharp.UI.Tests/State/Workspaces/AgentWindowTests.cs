@@ -335,7 +335,7 @@ public sealed class AgentWindowTests : IAsyncDisposable
         }, refused.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>ui-state.md: the user may start other work while the proposal waits – accepting checks again.</summary>
+    /// <summary>ui-statements.md: the user may start other work while the proposal waits – accepting checks again.</summary>
     [Fact]
     public async Task Pending_work_started_while_the_proposal_waits_keeps_it_from_being_taken()
     {
