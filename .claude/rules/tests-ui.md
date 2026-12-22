@@ -7,7 +7,7 @@ paths:
 
 Allgemeines, Zeit und Abbruch: `tests.md`; Komponenten: `ui-component-tests.md`.
 
-- `TestApp` verdrahtet Hub, Scopes und Fakes über denselben `ShellController` wie die Shell, ohne zu rendern. Was dessen Ereignisse anstoßen (Tabs und Workspaces abgleichen), läuft erst, wenn der Test pumpt (`TestApp.Pump`; `OpenAsync` tut es). Nur die Datenbankseite baut `FakeDatabase`.
+- `TestApp` verdrahtet Hub, Scopes und Fakes über denselben `ShellController` wie die Shell, ohne zu rendern. Was dessen Ereignisse anstoßen (Tabs und Workspaces abgleichen), läuft erst, wenn der Test pumpt (`TestApp.Pump`; `OpenAsync` tut es).
 - `FakeDataEditor` spielt Schreiben, Undo/Redo, Commit, DDL, Konflikte und gescheiterte Rollbacks, `TestApp.ReadSql` den Leseweg. Beide lehnen ab wie die Session (`StatementGuard`).
 - **Prod ist im Test gesperrt wie in der App** (`TestApp.Profile`): Wer dort schreibt, entsperrt vorher (`UnlockAsync`).
 - **Wer einen Commit prüft, schreibt vorher** (`TestApp.WriteAsync`): Das erste Schreiben öffnet die Transaktion des Fakes, Commit, Rollback und `End()` schließen sie; ohne sie gibt es keine `Actions`, kein Undo, und ein Commit erreicht die Session nicht.

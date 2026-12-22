@@ -9,10 +9,10 @@ Auftrag (2026-12-22): Roadmap und Backlog sollen nicht je eine große Datei sein
 
 ## Test-Regeln gekürzt (2026-12-22, `test/shorter-test-rules`)
 Freigabe des Nutzers: „So übernehmen“.
-- `.claude/rules/tests.md` von 20 auf 6,4 KB, dazu `tests-integration.md` (Container, ORA-50201) und `tests-ui.md` (`TestApp`, `FakeDataEditor`), die nur in ihrem Testprojekt laden.
+- `.claude/rules/tests.md` von 20 auf knapp 7 KB, dazu `tests-integration.md` (Container, ORA-50201) und `tests-ui.md` (`TestApp`, `FakeDataEditor`), die nur in ihrem Testprojekt laden.
 - Gestrichen: Entstehungsgeschichten (welcher Test wann rot war, Gegenproben) – sie stehen in den Protokollen der Reviews und Pakete oder in den Commits der Fixes (`git log -- .claude/rules/tests.md`). Die Anweisungen blieben, „Redundante Tests“ ist von 18 auf 8 Punkte zusammengefasst.
 - `complete-code-review`: Ein Learning kommt in die passende Zeile der Regel, das Beispiel ins Protokoll – das verlangte Beispiel je Learning ließ die Regel wachsen.
-- `ArchitectureTests` und `SafeDeleteTests` zeigen ihre Funde ungekürzt; zwei veraltete Kommentare (`ActiveConnection`, `ColumnMenu`) berichtigt.
+- Tests, die Funde sammeln, zeigen sie ungekürzt über `Findings.AssertNone` (`tests/Shared`); zwei veraltete Kommentare (`ActiveConnection`, `ColumnMenu`) berichtigt.
 
 ## Bewusst nicht
 - Größengrenzen für Backlog und Protokolle: Ausführliche Einträge sind dort gewollt, gelesen wird nur die Datei des Bereichs.
@@ -32,3 +32,13 @@ Entscheidung des Nutzers: „Alle beheben“.
 - 6 (K) Umbenannte Überschrift „Übersicht“ schaltete die Längenprüfung ab: behoben, fehlende Paketzeilen sind ein Fehler.
 - 7 (K) `DocsTests` unter „Nie weg“ in `.claude/rules/tests.md`: vom Nutzer bestätigt.
 - Verworfen: 300 Zeichen je Indexzeile als eigene Festlegung – stand im Vorschlag, den der Nutzer freigegeben hat.
+
+## Nachtrag: Code-Review der Test-Regeln (2026-12-22)
+Entscheidung des Nutzers: „Alle beheben“.
+- 1 (K) Fünf weitere Testdateien kürzten ihre Funde (`ResourceTests` in Core und UI, `ModelHostResourceTests`, `PackViewTests`, `DialogStyleTests`): behoben mit dem Helfer `Findings`, den auch die schon umgestellten Tests nutzen.
+- 2 (K) „`SettingsStoreTests` prüft alle“ stimmte nicht für `SettingsMap`: Ausnahme steht in der Regel.
+- 3 (K) `CountingTimeProvider` und die Zähler des `BuildOutputWatcher` fehlten: ergänzt.
+- 4 (K) Dass `processes=1000` manche Tests bremst, war mit der Messung weggefallen: Satz und Verweis auf R10 zurück.
+- 5 (K) `branch-code-review` hängte weiter je Learning eine Zeile an: gleiche Vorgabe wie in `complete-code-review`; der Satz dazu steht im Kopf von `tests.md`.
+- 6 (K) Satz zu `FakeDatabase` missverständlich und nur für UI.Tests geladen: umformuliert, jetzt in `tests.md`.
+- Vorher schon da: Schließen einer stummen Session dauert bis knapp 20 s statt 10 s (Backlog `connections.md`); der Kommentar in `ActiveConnection` nennt keine Zahl mehr.
