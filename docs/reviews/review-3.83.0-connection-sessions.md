@@ -10,7 +10,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 24 Eintrittspunkte, rund 7.700 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgestellt** = ein Test, der nur für das Review existiert, zeigt das falsche Verhalten (rot auf dem heutigen Code; liegt für R13 im Scratchpad). **Gemessen** = gegen einen eigenen Oracle-Container hinter einem Proxy, der verstummt. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten.
 
-**Stand:** Entscheidungen des Nutzers offen.
+**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R13 (Branch `wp/r13-review-connection-sessions`, Protokoll `docs/work-packages/r13-review-connection-sessions.md`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger, gesperrtes Konto · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
@@ -218,6 +218,17 @@ Mutations-Stichprobe: 77 Brüche, je gegen Core.Tests (4540) und UI.Tests (1739)
 3. **A5 – Hängendes Lesen:** Die Lese-Session (Zeitreise, Daten-Diff) gibt sich nach 5 s ohne Antwort auf einen Abbruch ohne Rückfrage auf. Beim Workspace erscheint „Session trennen …“ mit der üblichen Rückfrage. Einverstanden?
 4. **A8 – Keep-alive:** Alle Verbindungen nebeneinander prüfen statt nacheinander (je Verbindung weiter eine Session nach der anderen). Bei 12 Verbindungen sind das bis zu 12 Pings zugleich. Einverstanden?
 5. **Umfang:** Alles (Teil A bis D) in **einem** Paket R13, Branch `wp/r13-review-connection-sessions`, Release zusammen mit WP-119 als 3.84.0? Oder A1 und A2 vorab als Patch 3.83.1?
+
+## Entscheidungen des Nutzers (2026-12-22)
+
+„Vorschläge übernehmen“:
+1. **A1** – Nach einer abgelehnten Anmeldung meldet sich keine Session der Verbindung mehr an, bis der Nutzer ein neues Passwort speichert oder eingibt oder ausdrücklich verbindet.
+2. **A2** – „Neu verbinden“ mit ausstehenden Änderungen fragt vorher und nennt sie. Sie über das Neuverbinden zu retten, steht im Backlog.
+3. **A5** – Die Lese-Session gibt sich nach 5 s ohne Antwort auf einen Abbruch selbst auf; beim Workspace erscheint „Session trennen …“ mit der üblichen Rückfrage.
+4. **A8** – Der Keep-alive prüft alle Verbindungen nebeneinander.
+5. **Umfang** – Alles (Teil A bis D) in **einem** Paket R13; Release zusammen mit WP-119 als 3.84.0.
+
+Für alle übrigen Punkte gelten die Vorschläge oben. Verdachtsfälle werden vor einer Änderung nachgestellt; was sich nicht bestätigt, kommt mit Begründung ins Protokoll.
 
 ## Anhang – Landkarte (Snapshot 46ecaa77)
 
