@@ -273,9 +273,29 @@ public sealed partial class WorkspaceLifecycle
     /// <summary>Asking before quitting while these exports run: they would be cancelled (review 3.44.0, A5).</summary>
     public IReadOnlyList<BackgroundRead>? ConfirmExitExports { get; private set; }
 
-    private Action? _approveExit;
+    /// <summary>The quitting <see cref="ConfirmExitExports"/> asks for.</summary>
+    private Leaving? _exit;
 
-    public async Task RequestExitAsync(Action approve)
+    public Task RequestExitAsync(Action approve)
+    {
+        Leaving exit = null!;
+        exit = new Leaving(ShellText.Lifecycle_ExitWhat, () => [.. shell.AllWorkspaces], () =>
+        {
+            // A question locks only its own window, and a commit can take minutes: an export, a rollout or a value typed in
+            // another one meanwhile counts as much as before the question (code review R14, 2).
+            if (exit.Asked)
+            {
+                return ExitAsync(exit);
+            }
+
+            approve();
+            return Task.CompletedTask;
+        }) { ToFront = true };
+        return ExitAsync(exit);
+    }
+
+    /// <summary>Quits unless something holds it up; asks about what is open. Again after every answer, until nothing is new.</summary>
+    private async Task ExitAsync(Leaving exit)
     {
         if (await RefusedByTypingAsync(hub.Windows, shell.Work.Satellites.Open))
         {
@@ -290,23 +310,17 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
-        if (shell.BackgroundReads.Running is { Count: > 0 } running)
+        if (shell.BackgroundReads.Running.Except(exit.StoppedExports).ToList() is { Count: > 0 } running)
         {
-            (ConfirmExitExports, _approveExit) = (running.ToList(), approve);
+            (ConfirmExitExports, _exit) = (running, exit);
             shell.NotifyChanged();
             hub.RequestFocus(window);
             return;
         }
 
-        await GuardExitAsync(approve);
+        exit.Asked = false; // nothing is awaited from here to the approval, unless something is asked
+        await GuardAsync(exit);
     }
-
-    private Task GuardExitAsync(Action approve) =>
-        GuardAsync(new Leaving(ShellText.Lifecycle_ExitWhat, () => [.. shell.AllWorkspaces], () =>
-        {
-            approve();
-            return Task.CompletedTask;
-        }) { ToFront = true });
 
     /// <summary>
     /// "Cancel exports and quit": cancels them and waits a moment for their temporary files to go (a read hanging on the VPN
@@ -314,14 +328,15 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public async Task ExitCancellingExportsAsync()
     {
-        if (_approveExit is not { } approve)
+        if (_exit is not { } exit)
         {
             return;
         }
 
         CancelExitExports();
+        exit.StoppedExports.AddRange(shell.BackgroundReads.Running);
         await shell.BackgroundReads.CancelAllAsync(ExportsCancelWait);
-        await GuardExitAsync(approve); // an export still hanging is not asked about again
+        await ExitAsync(exit);
     }
 
     /// <summary>How long quitting waits for cancelled exports to end.</summary>
@@ -329,7 +344,7 @@ public sealed partial class WorkspaceLifecycle
 
     public void CancelExitExports()
     {
-        (ConfirmExitExports, _approveExit) = (null, null);
+        (ConfirmExitExports, _exit) = (null, null);
         shell.NotifyChanged();
     }
 

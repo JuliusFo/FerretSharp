@@ -19,6 +19,13 @@ public sealed record EditSummary(int Pending, int Flushed, TransactionInfo? Tran
 
     public bool HasWork => Pending > 0 || Flushed > 0 || Transaction?.Mode == TransactionMode.ReadWrite;
 
+    /// <summary>
+    /// Nothing here is new to someone who was shown <paramref name="shown"/>: another window goes on working while a question
+    /// is open, and its answer must neither commit nor discard that (code review R14, 1).
+    /// </summary>
+    public bool IsCoveredBy(EditSummary? shown) =>
+        Pending <= (shown?.Pending ?? 0) && Actions.All(a => shown?.Actions.Any(s => s.Id == a.Id) == true);
+
     public bool CanUndo => Actions.Count > 0;
 
     public bool CanRedo => Undone.Count > 0;

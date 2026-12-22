@@ -127,6 +127,74 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Equal((more ? 0 : 1, more ? 2 : null), (approved, _app.Lifecycle.ConfirmDrop?.Items[0].Summary.Pending));
     }
 
+    /// <summary>
+    /// Code review R14, 1: the answer counts for what was shown. More in the same workspace – a cell changed in another window – was
+    /// committed, also on production, or discarded unseen.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task More_in_a_workspace_than_was_shown_is_asked_about_again(bool commit)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.AddPendingWork(scope);
+        var (commits, approved) = (0, 0);
+        _app.OnCommit = () => { commits++; return Task.CompletedTask; };
+        await _app.Lifecycle.RequestExitAsync(() => approved++);
+        Assert.False(_app.Lifecycle.PendingLeave!.Again);
+
+        _app.AddPendingWork(scope);
+        await _app.Lifecycle.LeaveAsync(commit);
+
+        Assert.Equal((0, 0, 2), (commits, approved, _app.Editing.SummaryOf(_app.WorkspaceOf(scope)).Pending));
+        Assert.True(_app.Lifecycle.PendingLeave!.Again); // the dialog says why it is there again
+        await _app.Lifecycle.LeaveAsync(commit);
+        Assert.Equal((commit ? 1 : 0, 1), (commits, approved));
+    }
+
+    /// <summary>Code review R14, 2: a commit takes a minute over a VPN, and the other windows go on.</summary>
+    [Theory]
+    [InlineData("export")]
+    [InlineData("rollout")]
+    [InlineData("typing")]
+    public async Task What_starts_during_the_question_holds_up_quitting_as_before_it(string what)
+    {
+        var other = _app.OpenWindow();
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        await _app.WriteAsync(scope);
+        var approved = 0;
+        await _app.Lifecycle.RequestExitAsync(() => approved++);
+
+        switch (what)
+        {
+            case "export": _app.Shell.BackgroundReads.Start("KUNDEN.xlsx", null); break;
+            case "rollout": _app.SchemaRunRunning = true; break;
+            default: other.Window.Typing = () => Task.FromResult(true); break;
+        }
+
+        await _app.Lifecycle.LeaveAsync(commit: true);
+
+        Assert.Equal((0, what == "export", what == "rollout"), (approved, _app.Lifecycle.ConfirmExitExports is not null, _app.Lifecycle.ExitBlockedByRun));
+    }
+
+    /// <summary>Code review R14, 2: a table draft agreed to be dropped, or an export that hangs, does not ask for ever.</summary>
+    [Fact]
+    public async Task Quitting_comes_to_an_end_with_a_draft_and_an_export_that_hangs()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        await _app.WriteAsync(scope);
+        _app.Shell.OpenNewTable("APP_USER")!.Designer.AddColumn().Name = "PLZ";
+        _app.Shell.BackgroundReads.Start("KUNDEN.xlsx", null); // never ends
+        var approved = 0;
+        await _app.Lifecycle.RequestExitAsync(() => approved++);
+
+        await _app.Lifecycle.ExitCancellingExportsAsync().WaitAsync(Wait.Limit, Ct);
+        await _app.Lifecycle.DropAndContinueAsync();
+        await _app.Lifecycle.LeaveAsync(commit: true);
+
+        Assert.Equal(1, approved);
+    }
+
     /// <summary>A5, A2: a draft is dropped with the user's word, the changes beside it are committed – in one go.</summary>
     [Fact]
     public async Task A_draft_and_changes_are_asked_about_one_after_the_other()

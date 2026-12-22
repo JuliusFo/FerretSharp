@@ -456,13 +456,21 @@ public sealed partial class WorkspaceLifecycle(
 
         /// <summary>Quitting, asked for in whichever window or by the app: the question must not wait behind another window (review 3.83.0 windows, A17).</summary>
         public bool ToFront { get; init; }
+
+        /// <summary>A question was asked since quitting last looked at everything else that holds it up (code review R14, 2).</summary>
+        public bool Asked { get; set; }
+
+        /// <summary>The exports the user agreed to stop; one that hangs is not asked about again.</summary>
+        public List<BackgroundRead> StoppedExports { get; } = [];
     }
 
-    private Task GuardAsync(Leaving leaving)
+    /// <param name="again">There is more than the last question showed: the next one says so.</param>
+    private Task GuardAsync(Leaving leaving, bool again = false)
     {
         var scope = leaving.Scope();
         void Asked()
         {
+            leaving.Asked = true;
             shell.NotifyChanged();
             if (leaving.ToFront)
             {
@@ -505,7 +513,9 @@ public sealed partial class WorkspaceLifecycle(
         {
             Workspaces = open,
             StillMeant = leaving.Scope,
-            Shown = open.ToDictionary(w => w.WorkspaceId, w => editing.SummaryOf(w).Actions),
+            Shown = open.ToDictionary(w => w.WorkspaceId, editing.SummaryOf),
+            AskAgain = () => GuardAsync(leaving, again: true),
+            Again = again,
             FormsDropped = [.. leaving.Agreed.Where(a => a.Drafts > 0).Select(a => a.Workspace.WorkspaceId)],
         };
         Asked();
@@ -517,7 +527,11 @@ public sealed partial class WorkspaceLifecycle(
     /// commit can hang for minutes over a VPN – ends it after the step that runs: nothing else is committed or discarded, and
     /// nothing goes on (review 3.83.0 windows, A1: the app quit minutes after the cancel).
     /// </summary>
-    public async Task LeaveAsync(bool commit)
+    /// <param name="shown">
+    /// What the dialog showed as the button was pressed; as the question was asked, if not given. With more than that in a
+    /// workspace, it is neither committed nor discarded but asked about again (code review R14, 1).
+    /// </param>
+    public async Task LeaveAsync(bool commit, IReadOnlyDictionary<Guid, EditSummary>? shown = null)
     {
         if (PendingLeave is not { } leave)
         {
@@ -534,8 +548,17 @@ public sealed partial class WorkspaceLifecycle(
             }
 
             var id = workspace.WorkspaceId;
-            var shown = ScopeOf(id).Profile?.IsProduction == true ? leave.Shown.GetValueOrDefault(id) : null;
-            var done = commit ? await editing.CommitAsync(workspace, shown, leave.FormsDropped.Contains(id)) : await editing.RollbackAsync(workspace);
+            var seen = (shown ?? leave.Shown).GetValueOrDefault(id);
+            shell.PrepareWrite(id); // typed in a form since: counts as a pending change
+            if (!editing.SummaryOf(workspace).IsCoveredBy(seen))
+            {
+                CancelLeave();
+                await leave.AskAgain();
+                return;
+            }
+
+            var listed = ScopeOf(id).Profile?.IsProduction == true ? seen?.Actions ?? [] : null;
+            var done = commit ? await editing.CommitAsync(workspace, listed, leave.FormsDropped.Contains(id)) : await editing.RollbackAsync(workspace);
             if (!ReferenceEquals(PendingLeave, leave))
             {
                 return; // cancelled, or another question took its place
@@ -559,18 +582,34 @@ public sealed partial class WorkspaceLifecycle(
     }
 
     /// <summary>
+    /// "Continue" of the leave dialog: the statement or DDL it waited for has ended and left nothing to decide. Commits and
+    /// discards nothing – what came up in another window since is asked about (code review R14, 1: it was committed).
+    /// </summary>
+    public Task ContinueLeaveAsync()
+    {
+        if (PendingLeave is not { } leave)
+        {
+            return Task.CompletedTask;
+        }
+
+        CancelLeave();
+        return leave.AskAgain();
+    }
+
+    /// <summary>
     /// Commits every workspace with uncommitted work, without the leave dialog – the host asked natively, the page has crashed
     /// (review 3.70.0, A2). Stops at the first that fails; true if nothing is left – not with the work of a lost connection or
-    /// a draft, which nobody can commit.
+    /// a draft, which nobody can commit. Commits what there is when it starts – the host has just named that
+    /// (<see cref="NativeExit"/>); what another window adds while a commit takes its time stays open (code review R14, 3).
     /// </summary>
     public async Task<bool> CommitAllAsync()
     {
-        foreach (var workspace in shell.AllWorkspaces.Where(w => !IsLost(w.WorkspaceId) && editing.SummaryOf(w).HasWork).ToList())
+        var named = shell.AllWorkspaces.Where(w => !IsLost(w.WorkspaceId) && editing.SummaryOf(w).HasWork)
+            .Select(w => (Workspace: w, Shown: editing.SummaryOf(w))).ToList();
+        foreach (var (workspace, shown) in named)
         {
-            // Prod commits the writes there are now: whatever comes up between the native question and here is not
-            // committed unseen (the leave dialog passes the list it showed).
-            var shown = ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? editing.SummaryOf(workspace).Actions : null;
-            if (!await editing.CommitAsync(workspace, shown))
+            if (!editing.SummaryOf(workspace).IsCoveredBy(shown)
+                || !await editing.CommitAsync(workspace, ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? shown.Actions : null))
             {
                 return false;
             }

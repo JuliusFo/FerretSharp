@@ -6,6 +6,10 @@
 <ModalFrame Label="@ShellText.Leave_Title" Class="confirm" Alert="true" OnCancel="OnCancel">
     <header><span>@ShellText.Leave_Title</span></header>
     <div class="dialog-body">
+        @if (Request.Again)
+        {
+            <p><strong>@ShellText.Leave_Again</strong></p>
+        }
         <p>@TextFormat.Format(ShellText.Leave_Text, Request.What)</p>
         <ul class="leave-list">
             @foreach (var item in Items)
@@ -36,7 +40,7 @@
         @if (NothingLeft)
         {
             @* The statement or DDL it waited for has ended and left nothing to decide. *@
-            <button class="btn primary" @onclick="OnCommit">@CommonText.Continue</button>
+            <button class="btn primary" @onclick="OnContinue">@CommonText.Continue</button>
         }
         else if (Items.Any(i => i.Production is not null))
         {
@@ -59,7 +63,7 @@
 
     /// <summary>A listed workspace.</summary>
     /// <param name="Name">With its connection in front.</param>
-    /// <param name="Summary">Its changes; on production the writes as the question listed them – no other is committed.</param>
+    /// <param name="Summary">Its changes; an answer counts for these and no other.</param>
     /// <param name="Running">A write, commit, statement or DDL runs on its session.</param>
     /// <param name="Production">Its connection, if that is production; else null.</param>
     public sealed record Item(string Name, WorkspaceTabs Workspace, EditSummary Summary, bool Running, ConnectionProfile? Production);
@@ -75,6 +79,10 @@
 
     [Parameter]
     public EventCallback OnCommit { get; set; }
+
+    /// <summary>Nothing is left to decide: goes on without committing or discarding anything.</summary>
+    [Parameter]
+    public EventCallback OnContinue { get; set; }
 
     [Parameter]
     public EventCallback OnDiscard { get; set; }

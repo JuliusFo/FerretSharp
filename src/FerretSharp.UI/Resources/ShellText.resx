@@ -2133,4 +2133,8 @@
     <value>{0} statements run</value>
     <comment>{0}: number of writing SQL or LINQ statements in the open transaction</comment>
   </data>
+  <data name="Leave_Again" xml:space="preserve">
+    <value>Something was added meanwhile. Please check again.</value>
+    <comment>Above the question before leaving, when it is asked once more</comment>
+  </data>
 </root>

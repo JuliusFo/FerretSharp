@@ -354,7 +354,8 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
 
     /// <summary>
     /// Review 3.44.0, A19: "Commit" in the leave dialog had no check like the Prod confirmation (R4a) – a statement that
-    /// finished after the dialog opened was committed unseen. It is refused now; the dialog closes, nothing goes on.
+    /// finished after the dialog opened was committed unseen. It is asked about again; shown with it, the commit goes through
+    /// (code review R14, 5: on production it was refused for good).
     /// </summary>
     [Fact]
     public async Task Leaving_prod_commits_nothing_written_after_the_question()
@@ -372,8 +373,10 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
 
         Assert.False(committed);
         Assert.False(continued);
-        Assert.Null(Lifecycle.PendingLeave);
-        Assert.StartsWith("Nicht committet:", _app.Shell.Notice?.Text);
+        Assert.Equal(2, Lifecycle.PendingLeave!.Shown[id].Actions.Count);
+        await Lifecycle.LeaveAsync(commit: true);
+        Assert.True(committed);
+        Assert.True(continued);
     }
 
     /// <summary>

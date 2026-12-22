@@ -1755,4 +1755,7 @@
   <data name="Leave_StatementsOther" xml:space="preserve">
     <value>{0} Statements ausgeführt</value>
   </data>
+  <data name="Leave_Again" xml:space="preserve">
+    <value>Inzwischen ist etwas dazugekommen. Bitte noch einmal prüfen.</value>
+  </data>
 </root>

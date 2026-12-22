@@ -835,10 +835,16 @@ public sealed partial class ShellState
 public sealed record LeaveRequest(string What, IReadOnlyList<Guid> WorkspaceIds, Func<Task> Continue)
 {
     /// <summary>
-    /// The writes of each workspace when the question was asked: "Commit" on Prod commits nothing written since (review
+    /// The work of each workspace when the question was asked. An answer counts for what was shown, not for more (review
     /// 3.44.0, A19 – a statement finishing meanwhile was committed unseen, as R4a ruled out for the commit confirmation).
     /// </summary>
-    public IReadOnlyDictionary<Guid, IReadOnlyList<WriteAction>> Shown { get; init; } = new Dictionary<Guid, IReadOnlyList<WriteAction>>();
+    public IReadOnlyDictionary<Guid, EditSummary> Shown { get; init; } = new Dictionary<Guid, EditSummary>();
+
+    /// <summary>Asks once more: there is more than was shown.</summary>
+    public Func<Task> AskAgain { get; init; } = () => Task.CompletedTask;
+
+    /// <summary>Asked once more because of that; the dialog says so – it looks the same otherwise.</summary>
+    public bool Again { get; init; }
 
     /// <summary>The tabs of <see cref="WorkspaceIds"/> as asked about.</summary>
     public IReadOnlyList<WorkspaceTabs> Workspaces { get; init; } = [];

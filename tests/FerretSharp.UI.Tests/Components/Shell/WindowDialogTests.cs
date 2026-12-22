@@ -192,6 +192,48 @@ public sealed class WindowDialogTests : ComponentTest
         Assert.Null(App.Hub.Find(scope.Id));
     }
 
+    /// <summary>
+    /// Code review R14, 1: "Continue" went the way of "Commit" – a cell changed in another window since, which this dialog did
+    /// not hear of, was committed on production without a question.
+    /// </summary>
+    [Fact]
+    public async Task Continue_commits_nothing_and_asks_about_what_came_up()
+    {
+        var prod = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Prod));
+        await prod.Workspaces.UnlockAsync(prod.Workspaces.Active!.Id, Ct);
+        var committed = false;
+        App.OnCommit = () => { committed = true; return Task.CompletedTask; };
+        var run = App.Editing.TryBegin(prod.Workspaces.Active!.Id, WorkKind.Ddl).Run!;
+        await App.Lifecycle.DisconnectAsync(prod);
+        run.Dispose();
+        var host = Dialogs(prod);
+
+        App.AddPendingWork(prod);
+        await host.Find(".modal button.primary").ClickAsync(new());
+
+        Assert.False(committed);
+        Assert.NotNull(App.Hub.Find(prod.Id));
+        Assert.Contains(ShellText.Leave_Again, Dialogs(prod).Find(".modal").TextContent, StringComparison.Ordinal);
+    }
+
+    /// <summary>Code review R14, 5: the UPDATE the question waited for is listed once it has ended, and can be committed.</summary>
+    [Fact]
+    public async Task A_statement_the_leave_dialog_waited_for_can_be_committed_on_production()
+    {
+        var prod = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Prod));
+        await prod.Workspaces.UnlockAsync(prod.Workspaces.Active!.Id, Ct);
+        var run = App.Editing.TryBegin(prod.Workspaces.Active!.Id, WorkKind.Statement).Run!;
+        await App.Lifecycle.DisconnectAsync(prod);
+        var write = await App.WriteAsync(prod);
+        run.Dispose();
+        var host = Dialogs(prod);
+
+        Assert.Contains(write.Display, host.Find(".commit-list").TextContent, StringComparison.Ordinal);
+        await host.Find(".modal button.danger-solid").ClickAsync(new());
+
+        Assert.Null(App.Hub.Find(prod.Id));
+    }
+
     /// <summary>A16: a rollback is final – the question stood over another connection's page and named only "Workspace 1".</summary>
     [Fact]
     public async Task The_rollback_question_names_its_connection()
