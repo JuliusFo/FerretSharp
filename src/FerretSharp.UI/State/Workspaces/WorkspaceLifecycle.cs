@@ -177,11 +177,20 @@ public sealed partial class WorkspaceLifecycle(
     /// shown connection only, and a request for another one stayed and opened later unasked (review WP-83; review 3.76.0
     /// structure, A23: every caller had to remember it).
     /// </summary>
+    /// <remarks>
+    /// In the window of its connection (review 3.83.0 windows, A15): asked for from the rollout dialog of another one, that
+    /// window came forward and the question appeared nowhere.
+    /// </remarks>
     public void RequestUnlock(Guid workspaceId)
     {
         if (hub.OwnerOf(workspaceId) is { } scope)
         {
             window.ShowWorkspace(scope, workspaceId);
+            if (hub.WindowOf(scope) is var owner && owner != window && owner.Controller is { } there)
+            {
+                there.State.RequestUnlock(workspaceId);
+                return;
+            }
         }
 
         shell.RequestUnlock(workspaceId);
@@ -232,14 +241,14 @@ public sealed partial class WorkspaceLifecycle(
     /// locking drops nothing there (code review R13, 4).
     /// </summary>
     public Task LockAsync(Guid workspaceId) =>
-        GuardConnectedAsync(ShellText.Lifecycle_LockWhat, [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
+        GuardAsync(new Leaving(ShellText.Lifecycle_LockWhat, () => [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
         {
             using var run = BeginLock(workspaceId);
             if (run is not null && shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.LockAsync(workspaceId, CancellationToken.None))))
             {
                 shell.Notify(TextFormat.Format(ShellText.Lifecycle_Locked, WorkspaceName(workspaceId)), on: shell.SourceOf(workspaceId));
             }
-        });
+        }) { OnlyUncommitted = true });
 
     /// <summary>Commits right away, on Prod only after a confirmation.</summary>
     public Task RequestCommitAsync(WorkspaceTabs workspace)
@@ -296,20 +305,6 @@ public sealed partial class WorkspaceLifecycle(
         ConfirmDrop = null;
         shell.NotifyChanged();
         return question?.Continue() ?? Task.CompletedTask;
-    }
-
-    /// <summary>Runs <paramref name="then"/> – after asking, if a lost connection's workspaces hold work it drops.</summary>
-    private Task GuardLostAsync(string what, string confirmLabel, IEnumerable<WorkspaceTabs> scope, Func<Task> then)
-    {
-        var items = LostWork.Of(shell, editing, scope.Where(w => IsLost(w.WorkspaceId)));
-        if (items.Count == 0)
-        {
-            return then();
-        }
-
-        ConfirmDrop = new DropWorkQuestion(what, confirmLabel, items, then);
-        shell.NotifyChanged();
-        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -432,51 +427,157 @@ public sealed partial class WorkspaceLifecycle(
 
     /// <summary>Runs <paramref name="then"/> – after asking, if the workspaces have uncommitted changes.</summary>
     public Task GuardAsync(string what, IReadOnlyList<Guid> workspaceIds, Func<Task> then) =>
-        GuardAsync(what, shell.AllWorkspaces.Where(w => workspaceIds.Contains(w.WorkspaceId)).ToList(), then);
+        GuardAsync(new Leaving(what, () => [.. shell.AllWorkspaces.Where(w => workspaceIds.Contains(w.WorkspaceId))], then));
 
     /// <summary>
-    /// Asks before <paramref name="then"/> if workspaces have uncommitted work; runs it right away otherwise. Committing is
-    /// impossible in the workspaces of a lost connection: what they still hold is only named first (review 3.83.0, A2; each
-    /// connection on its own, WP-24).
+    /// Asks before <paramref name="then"/> if workspaces have uncommitted work; runs it right away otherwise. What cannot be
+    /// written any more – of a lost connection (review 3.83.0, A2; each connection on its own, WP-24), drafts and typed values
+    /// – is only named first (<see cref="LostWork"/>).
     /// </summary>
-    public Task GuardAsync(string what, IReadOnlyList<WorkspaceTabs> scope, Func<Task> then) =>
-        GuardLostAsync(what, CommonText.Discard, scope, () => GuardConnectedAsync(what, scope, then));
+    public Task GuardAsync(string what, IReadOnlyList<WorkspaceTabs> scope, Func<Task> then) => GuardAsync(new Leaving(what, () => scope, then));
 
-    private Task GuardConnectedAsync(string what, IReadOnlyList<WorkspaceTabs> scope, Func<Task> then)
+    /// <summary>One way out of some workspaces, from the first question to <paramref name="Then"/>.</summary>
+    /// <param name="Scope">
+    /// The workspaces it leaves, asked for anew after each answer: a question locks only its own window, and what comes up in
+    /// another meanwhile was neither committed nor named (review 3.83.0 windows, A2). None once the connection is no longer the one meant.
+    /// </param>
+    private sealed record Leaving(string What, Func<IReadOnlyList<WorkspaceTabs>> Scope, Func<Task> Then)
     {
-        var withWork = scope.Where(w => !IsLost(w.WorkspaceId) && editing.SummaryOf(w).HasWork).Select(w => w.WorkspaceId).ToList();
-        if (withWork.Count == 0)
+        public string DropLabel { get; init; } = CommonText.Discard;
+
+        /// <summary>Only what a lost connection drops: connecting it again leaves everything else as it is.</summary>
+        public bool OnlyLost { get; init; }
+
+        /// <summary>Only what can be committed: locking drops nothing else (code review R13, 4).</summary>
+        public bool OnlyUncommitted { get; init; }
+
+        /// <summary>What the user agreed to drop so far; more than that is asked about again.</summary>
+        public List<LostWorkItem> Agreed { get; } = [];
+
+        /// <summary>Quitting, asked for in whichever window or by the app: the question must not wait behind another window (review 3.83.0 windows, A17).</summary>
+        public bool ToFront { get; init; }
+
+        /// <summary>A question was asked since quitting last looked at everything else that holds it up (code review R14, 2).</summary>
+        public bool Asked { get; set; }
+
+        /// <summary>The exports the user agreed to stop; one that hangs is not asked about again.</summary>
+        public List<BackgroundRead> StoppedExports { get; } = [];
+    }
+
+    /// <param name="again">There is more than the last question showed: the next one says so.</param>
+    private Task GuardAsync(Leaving leaving, bool again = false)
+    {
+        var scope = leaving.Scope();
+        void Asked()
         {
-            return then();
+            leaving.Asked = true;
+            shell.NotifyChanged();
+            if (leaving.ToFront)
+            {
+                hub.RequestFocus(window);
+            }
         }
 
-        PendingLeave = new LeaveRequest(what, withWork, then)
+        if (!leaving.OnlyLost && !leaving.OnlyUncommitted)
         {
-            Shown = scope.Where(w => withWork.Contains(w.WorkspaceId)).ToDictionary(w => w.WorkspaceId, w => editing.SummaryOf(w).Actions),
+            foreach (var workspace in scope.Where(w => !IsLost(w.WorkspaceId)))
+            {
+                shell.PrepareWrite(workspace.WorkspaceId); // valid values typed in a form become pending changes; an invalid one is named
+            }
+        }
+
+        if (!leaving.OnlyUncommitted)
+        {
+            var items = LostWork.Of(shell, editing, leaving.OnlyLost ? scope.Where(w => IsLost(w.WorkspaceId)) : scope, w => IsLost(w.WorkspaceId))
+                .Where(item => !leaving.Agreed.Any(agreed => agreed.Covers(item))).ToList();
+            if (items.Count > 0)
+            {
+                ConfirmDrop = new DropWorkQuestion(leaving.What, leaving.DropLabel, items, () =>
+                {
+                    leaving.Agreed.AddRange(items);
+                    return GuardAsync(leaving);
+                });
+                Asked();
+                return Task.CompletedTask;
+            }
+        }
+
+        var open = leaving.OnlyLost ? [] : scope.Where(w => !IsLost(w.WorkspaceId)
+            && (leaving.OnlyUncommitted ? editing.SummaryOf(w).HasWork : LostWork.IsUnfinished(editing, w))).ToList();
+        if (open.Count == 0)
+        {
+            return leaving.Then();
+        }
+
+        PendingLeave = new LeaveRequest(leaving.What, [.. open.Select(w => w.WorkspaceId)], () => GuardAsync(leaving))
+        {
+            Workspaces = open,
+            StillMeant = leaving.Scope,
+            Shown = open.ToDictionary(w => w.WorkspaceId, editing.SnapshotOf),
+            KeepsForms = leaving.OnlyUncommitted,
+            AskAgain = () => GuardAsync(leaving, again: true),
+            Again = again,
+            FormsDropped = [.. leaving.Agreed.Where(a => a.Drafts > 0).Select(a => a.Workspace.WorkspaceId)],
         };
-        shell.NotifyChanged();
+        Asked();
         return Task.CompletedTask;
     }
 
-    /// <summary>Leave dialog: commit or discard every listed workspace, then continue (only if all succeeded).</summary>
-    public async Task LeaveAsync(bool commit)
+    /// <summary>
+    /// Leave dialog: commit or discard every listed workspace, then continue (only if all succeeded). "Cancel" meanwhile – a
+    /// commit can hang for minutes over a VPN – ends it after the step that runs: nothing else is committed or discarded, and
+    /// nothing goes on (review 3.83.0 windows, A1: the app quit minutes after the cancel).
+    /// </summary>
+    /// <param name="shown">
+    /// What the dialog showed as the button was pressed; as the question was asked, if not given. With more than that in a
+    /// workspace, it is neither committed nor discarded but asked about again (code review R14, 1).
+    /// </param>
+    public async Task LeaveAsync(bool commit, IReadOnlyDictionary<Guid, EditSummary>? shown = null)
     {
         if (PendingLeave is not { } leave)
         {
             return;
         }
 
-        foreach (var id in leave.WorkspaceIds)
+        foreach (var workspace in leave.Workspaces)
         {
-            if (shell.FindWorkspace(id) is not { } workspace)
+            // Closed meanwhile, or its connection opened anew: that workspace is another one's work (review 3.83.0 windows, A20).
+            // Nothing left to decide: the statement or DDL it waited for has ended.
+            if (!leave.StillMeant().Contains(workspace) || !LostWork.IsUnfinished(editing, workspace))
             {
                 continue;
             }
 
-            var shown = ScopeOf(id).Profile?.IsProduction == true ? leave.Shown.GetValueOrDefault(id) : null;
-            if (!(commit ? await editing.CommitAsync(workspace, shown) : await editing.RollbackAsync(workspace)))
+            var id = workspace.WorkspaceId;
+            var seen = (shown ?? leave.Shown).GetValueOrDefault(id);
+            if (commit || !leave.KeepsForms)
+            {
+                shell.PrepareWrite(id); // typed in a form since: counts as a pending change
+            }
+
+            if (!editing.SnapshotOf(workspace).IsCoveredBy(seen))
+            {
+                CancelLeave();
+                await leave.AskAgain();
+                return;
+            }
+
+            var listed = ScopeOf(id).Profile?.IsProduction == true ? seen?.Actions ?? [] : null;
+            var done = commit ? await editing.CommitAsync(workspace, listed, leave.FormsDropped.Contains(id)) : await editing.RollbackAsync(workspace);
+            if (!ReferenceEquals(PendingLeave, leave))
+            {
+                return; // cancelled, or another question took its place
+            }
+
+            // A rollback that hung and was cut off ("Disconnect session") has discarded what it should: it goes on (A22).
+            if (!done && (commit || editing.SummaryOf(workspace).HasWork))
             {
                 CancelLeave(); // a write problem dialog (or error) explains why; nothing is left behind half done
+                if (editing.HasHalt(id) && ScopeOf(id) is var scope && hub.WindowOf(scope) != window)
+                {
+                    hub.RequestFocus(hub.WindowOf(scope)); // that dialog is in the window of the connection (A17)
+                }
+
                 return;
             }
         }
@@ -486,42 +587,71 @@ public sealed partial class WorkspaceLifecycle(
     }
 
     /// <summary>
-    /// Commits or rolls back every workspace with uncommitted work, without the leave dialog – the host asked natively, the
-    /// page has crashed (review 3.70.0, A2). Stops at the first that fails; true if all succeeded.
+    /// "Continue" of the leave dialog: the statement or DDL it waited for has ended and left nothing to decide. Commits and
+    /// discards nothing – what came up in another window since is asked about (code review R14, 1: it was committed).
     /// </summary>
-    public async Task<bool> FinishAllAsync(bool commit)
+    public Task ContinueLeaveAsync()
     {
-        foreach (var workspace in shell.AllWorkspaces.Where(w => !IsLost(w.WorkspaceId) && editing.SummaryOf(w).HasWork).ToList())
+        if (PendingLeave is not { } leave)
         {
-            // Prod commits the writes there are now: whatever comes up between the native question and here is not
-            // committed unseen (the leave dialog passes the list it showed).
-            var shown = ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? editing.SummaryOf(workspace).Actions : null;
-            if (!(commit ? await editing.CommitAsync(workspace, shown) : await editing.RollbackAsync(workspace)))
+            return Task.CompletedTask;
+        }
+
+        CancelLeave();
+        return leave.AskAgain();
+    }
+
+    /// <summary>
+    /// Commits every workspace with uncommitted work, without the leave dialog – the host asked natively, the page has crashed
+    /// (review 3.70.0, A2). Stops at the first that fails; true if nothing is left – not with the work of a lost connection or
+    /// a draft, which nobody can commit. Commits what there is when it starts – the host has just named that
+    /// (<see cref="NativeExit"/>); what another window adds while a commit takes its time stays open (code review R14, 3).
+    /// </summary>
+    public async Task<bool> CommitAllAsync()
+    {
+        var named = shell.AllWorkspaces.Where(w => !IsLost(w.WorkspaceId) && editing.SummaryOf(w).HasWork)
+            .Select(w => (Workspace: w, Shown: editing.SnapshotOf(w))).ToList();
+        foreach (var (workspace, shown) in named)
+        {
+            if (!editing.SnapshotOf(workspace).IsCoveredBy(shown)
+                || !await editing.CommitAsync(workspace, ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? shown.Actions : null))
             {
                 return false;
             }
         }
 
-        return true;
+        return CanExit;
     }
 
-    /// <summary>Grid changes not written yet, in all workspaces: they go with the page when it is loaded anew.</summary>
-    public int PendingChanges => shell.AllWorkspaces.Sum(w => editing.SummaryOf(w).Pending);
-
     /// <summary>
-    /// Writes the pending changes of every workspace (no commit) before the page loads anew; true if all were written. False
-    /// also for changes of a lost connection: they cannot be written, and "written" would let them go unseen (second pass
-    /// of the code review of R9).
+    /// Remembers the open work; the answer says later whether there is other or more than that (<see cref="ExitGuard.WatchWork"/>).
     /// </summary>
-    public async Task<bool> FlushAllAsync()
+    public Func<bool> WatchOpenWork()
     {
-        var all = true;
-        foreach (var workspace in shell.AllWorkspaces.Where(w => editing.SummaryOf(w).Pending > 0).ToList())
-        {
-            all &= !IsLost(workspace.WorkspaceId) && await editing.FlushAsync(workspace);
-        }
+        var then = shell.AllWorkspaces.ToDictionary(w => w.WorkspaceId, editing.SnapshotOf);
+        return () => shell.AllWorkspaces.Any(w => !editing.SnapshotOf(w).IsCoveredBy(then.GetValueOrDefault(w.WorkspaceId)));
+    }
 
-        return all;
+    /// <summary>What quitting would lose or stop, one line each, with connection and production (<see cref="ExitGuard.OpenWork"/>).</summary>
+    public IReadOnlyList<string> DescribeOpenWork()
+    {
+        var lost = LostWork.Of(shell, editing, shell.AllWorkspaces, w => IsLost(w.WorkspaceId));
+        return
+        [
+            .. shell.AllWorkspaces.Where(w => !IsLost(w.WorkspaceId) && LostWork.IsUnfinished(editing, w))
+                .Select(w => $"{FullName(w)}: {LeaveText.Of(editing.SummaryOf(w), editing.WorksOn(w.WorkspaceId))}"),
+            .. lost.Select(i => $"{FullName(i.Workspace)}: {LeaveText.Of(i)}{(i.IsLost ? $" ({ConnectionViewText.Connection_Lost})" : "")}"),
+            .. shell.BackgroundReads.Running.Select(r => TextFormat.Format(ShellText.Exit_Export, r.Label)),
+            .. SchemaRunRunning ? new[] { ShellText.Exit_SchemaRun } : [],
+        ];
+    }
+
+    /// <summary>The workspace with its connection, which says that it is production: where neither is in sight.</summary>
+    private string FullName(WorkspaceTabs workspace)
+    {
+        var profile = hub.ScopeOf(workspace).Profile;
+        return ConnectionLabel.WorkspaceName(profile, WorkspaceName(workspace.WorkspaceId), shell.CurrentSettings())
+            + (profile?.IsProduction == true ? $" [{ConnectionViewText.Environments_ProductionShort}]" : "");
     }
 
     public void CancelLeave()

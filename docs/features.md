@@ -21,9 +21,14 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   nothing connects anew. A connection belongs to one window; the others show it as "in window ‹title›", a click goes
   there. *Move to window ‹title›* and the palette's *Switch to window* go between them, and each window's title names its
   connections – the one it shows first –, so they can be told apart in the taskbar. Closing a window gives its connections back to the main window,
-  without ending a transaction (while a write, commit or export runs on one of them, the window stays open and says so); closing the main window ends FerretSharp and asks about uncommitted work in all of them.
+  without ending a transaction (while a write, commit or export runs on one of them, the window stays open and says so); closing the main window ends FerretSharp and asks about open work in all of them.
   FerretSharp starts with the main window only; connecting a connection that was in another window last opens that window
   again where it was. Give *Open the connection in a new window* a key under *Settings › Shortcuts* if you like.
+- **Nothing open goes without a word.** Quitting, disconnecting, closing a workspace and deleting a connection name what
+  would be lost, each workspace with its connection: changes to commit or discard, table drafts, values typed in a form or
+  the LOB editor, the work of a lost connection. They wait for a statement or DDL still running, and on production the
+  question lists what a commit makes visible. Windows signing out or shutting down waits for your answer as well; ended by
+  force, FerretSharp says at the next start what is gone.
 - **A tab in a window of its own**, for example a linked tab on the second monitor beside its source: *Open the tab in its
   own window* in the tab's menu (or the command palette), or drag the tab out of the window. The tab leaves the bar but stays in its
   workspace: edit it as before; commit, roll back and unlock in the window of its connection – its status bar shows the

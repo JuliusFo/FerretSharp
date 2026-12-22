@@ -62,7 +62,7 @@ public partial class ShellHostWindow : Window
             // would (review WP-112, decision of the user 2026-12-10). When the app ends, the main window has asked already.
             Closing += (_, e) =>
             {
-                if (!_closeApproved && !exitGuard.IsExiting && !crashes.IsPageDead(_core) && window.Controller is { } shell)
+                if (!_closeApproved && !exitGuard.IsExiting && !exitGuard.SessionEnds && !crashes.IsPageDead(_core) && window.Controller is { } shell)
                 {
                     // Its page is asked first whether a value is being typed in a cell (review 2026-12-21, M3); asking is
                     // asynchronous, so this close waits and the window closes again once nothing speaks against it.
@@ -114,7 +114,7 @@ public partial class ShellHostWindow : Window
             return;
         }
 
-        // Uncommitted changes: the shell asks first (commit / roll back / cancel), then approves the exit.
+        // The shell is asked first – open work, a value being typed – and approves the exit (ExitGuard.Decide).
         // Who closes is logged: after a render thread failure (2026-10-21) the log could not tell the user's close from the app's.
         Closing += (_, e) =>
         {
@@ -124,7 +124,8 @@ public partial class ShellHostWindow : Window
                 exitGuard.UserClosing(); // the user's own close never installs an update whose restart they cancelled
             }
 
-            if (_exitApproved || exitGuard.CanExit?.Invoke() != false)
+            var answer = exitGuard.Decide(crashes.IsPageDead(_core), _exitApproved);
+            if (answer == CloseAnswer.Close)
             {
                 logger.LogInformation("Main window closing {By}", by);
                 exitGuard.Exiting();
@@ -132,11 +133,11 @@ public partial class ShellHostWindow : Window
             }
 
             e.Cancel = true;
-            if (crashes.IsPageDead(_core))
+            if (answer == CloseAnswer.AskNatively)
             {
-                // The shell would ask in the dead page (review 3.70.0, A2): the host asks itself, after this event. While
-                // changes are written, committed or rolled back the guard says so and this close waits (code review of R9).
-                logger.LogInformation("Main window closing {By}: the page has crashed, asking natively", by);
+                // The shell would ask in the dead page (review 3.70.0, A2) or has not started again yet: the host asks itself, after
+                // this event. While changes are committed the guard says so and this close waits (code review of R9).
+                logger.LogInformation("Main window closing {By}: no page to ask in, asking natively", by);
                 Dispatcher.BeginInvoke(() => crashes.Logged(async () =>
                 {
                     if (await crashes.FinishNativelyAsync())
@@ -148,7 +149,8 @@ public partial class ShellHostWindow : Window
                 return;
             }
 
-            logger.LogInformation("Main window closing {By}: asking about uncommitted changes first", by);
+            // Also with nothing open: only the page knows of a value being typed (review 3.83.0 windows, A7).
+            logger.LogInformation("Main window closing {By}: asking the shell first", by);
             exitGuard.RequestExit?.Invoke();
         };
         exitGuard.ExitApproved += () => Dispatcher.BeginInvoke(() =>

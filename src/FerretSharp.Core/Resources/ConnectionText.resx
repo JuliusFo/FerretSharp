@@ -214,4 +214,8 @@
     <value>The database refused this login before ({0}). So that the account is not locked, no session of the connection logs in again: change the password under “Edit”, or disconnect and connect again.</value>
     <comment>{0} = the database's error</comment>
   </data>
+  <data name="IdTwice" xml:space="preserve">
+    <value>“{0}” and “{1}” have the same id</value>
+    <comment>{0}, {1}: connection names; why connections.json cannot be read</comment>
+  </data>
 </root>

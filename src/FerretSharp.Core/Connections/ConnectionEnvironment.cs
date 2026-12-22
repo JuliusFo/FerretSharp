@@ -214,26 +214,12 @@ public sealed class ConnectionEnvironments
         };
     }
 
-    /// <summary>The text without control and format characters (bidi marks, tag characters), trimmed and cut; null if empty.</summary>
+    /// <summary>The text without invisible characters (<see cref="VisibleText"/>), cut; null if empty.</summary>
     private static string? Visible(string? text, int max)
     {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return null;
-        }
-
-        var kept = new StringBuilder();
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format))
-            {
-                kept.Append(rune.ToString());
-            }
-        }
-
         // Cut in characters, as the dialog counts them (Problems), never inside a pair.
         var cut = new StringBuilder();
-        foreach (var rune in kept.ToString().Trim().EnumerateRunes())
+        foreach (var rune in VisibleText.Clean(text).EnumerateRunes())
         {
             if (cut.Length + rune.Utf16SequenceLength > max)
             {

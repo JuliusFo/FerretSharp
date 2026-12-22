@@ -726,4 +726,57 @@ public sealed class WorkspaceManagerTests
 
         Assert.Empty(_store.Saved);
     }
+
+    /// <summary>
+    /// Review 3.83.0 windows, A29: a workspace created right before quitting saves from the UI thread, which the app's exit then
+    /// blocks: the save waited for that thread, and the exit for the save – five seconds, and no session closed in order.
+    /// </summary>
+    [Fact]
+    public async Task Saving_does_not_wait_for_the_thread_that_waits_for_it()
+    {
+        var saving = new TaskCompletionSource();
+        var held = new TaskCompletionSource();
+        var store = new HeldStore(_store, () =>
+        {
+            saving.TrySetResult();
+            return held.Task;
+        });
+        var manager = new WorkspaceManager(store, new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector, _time);
+        await manager.AttachAsync(_profile, TestContext.Current.CancellationToken);
+        store.Holding = true;
+        using var ui = new UiThread();
+
+        var ended = await ui.RunAsync(async () =>
+        {
+            _ = manager.CreateAsync();
+            await Task.Run(() => saving.Task);
+            _ = Task.Run(held.SetResult);
+#pragma warning disable xUnit1031 // the point: the app's exit blocks the UI thread
+            return Task.Run(() => manager.FlushAsync()).Wait(TimeSpan.FromSeconds(5));
+#pragma warning restore xUnit1031
+        });
+
+        Assert.True(ended);
+    }
+
+    private sealed class HeldStore(IWorkspaceStore inner, Func<Task> hold) : IWorkspaceStore
+    {
+        public bool Holding { get; set; }
+
+        public Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken) => inner.LoadAsync(connectionId, cancellationToken);
+
+        public async Task SaveAsync(Workspace workspace, CancellationToken cancellationToken)
+        {
+            if (Holding)
+            {
+                await hold();
+            }
+
+            await inner.SaveAsync(workspace, cancellationToken);
+        }
+
+        public Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken) => inner.DeleteAsync(workspaceId, cancellationToken);
+
+        public Task DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken) => inner.DeleteForConnectionAsync(connectionId, cancellationToken);
+    }
 }

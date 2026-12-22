@@ -218,8 +218,8 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             RefuseWithoutFile();
             RefuseIdsOfTheOtherList(ids, templateIds);
             var list = _environments.With(environments ?? []);
-            var updated = _profiles.Where(p => !ids.Contains(p.Id)).Concat(profiles).ToList();
-            var updatedTemplates = _templates.Where(t => !templateIds.Contains(t.Id)).Concat(templates).ToList();
+            var updated = _profiles.Where(p => !ids.Contains(p.Id)).Concat(profiles.Select(p => p.WithVisibleNames())).ToList();
+            var updatedTemplates = _templates.Where(t => !templateIds.Contains(t.Id)).Concat(templates.Select(t => t.WithVisibleNames())).ToList();
             await SaveFileAsync(updated, list, updatedTemplates, cancellationToken);
 
             _environments = list;
@@ -244,7 +244,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         {
             RefuseWithoutFile();
             RefuseIdsOfTheOtherList(new HashSet<Guid>(), new HashSet<Guid> { template.Id });
-            var saved = (template with { User = "", TemplateId = null }).In(_environments);
+            var saved = (template with { User = "", TemplateId = null }).WithVisibleNames().In(_environments);
             var before = _templates.FirstOrDefault(t => t.Id == template.Id);
             var updated = _templates.Where(t => t.Id != template.Id).Append(saved).ToList();
             // Protection the template gains reaches the connections made from it in the same write (review WP-116). Open
@@ -352,6 +352,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     {
         RefuseWithoutFile();
         RefuseIdsOfTheOtherList(new HashSet<Guid> { profile.Id }, new HashSet<Guid>());
+        profile = profile.WithVisibleNames(); // pasted into the dialog: at once, not from the next start on (code review R14, 10)
         var updated = _profiles.Where(p => p.Id != profile.Id).Append(profile).ToList();
         await SaveFileAsync(updated, _environments, _templates, cancellationToken);
 

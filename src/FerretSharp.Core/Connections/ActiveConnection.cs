@@ -163,6 +163,9 @@ public sealed class ActiveConnection(
         return true;
     }
 
+    /// <summary>The last connect was cancelled, not failed: what waited for the connection no longer opens by itself.</summary>
+    public bool ConnectCancelled { get; private set; }
+
     /// <summary>
     /// "Neu verbinden" was chosen, a <see cref="ConnectAsync"/> follows: the banner goes away right away, before the old
     /// sessions are closed, and the connection counts as connecting from here on. Still connected, the shell would restore
@@ -216,6 +219,7 @@ public sealed class ActiveConnection(
         {
             BeginSteps(startedAt, Stopwatch.GetElapsedTime(requested), measure);
             // Connecting from here on, also while the old sessions close (side by side, some seconds over a silent VPN).
+            ConnectCancelled = false;
             Set(ConnectionStatus.Connecting, profile);
             if (_explorer is not null)
             {
@@ -272,6 +276,7 @@ public sealed class ActiveConnection(
         {
             FinishSteps();
             await CloseAsync();
+            ConnectCancelled = true;
             Set(ConnectionStatus.Disconnected, null);
             return;
         }

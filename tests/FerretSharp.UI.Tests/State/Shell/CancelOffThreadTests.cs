@@ -30,4 +30,18 @@ public sealed class CancelOffThreadTests
         CancelOffThread.Run(freed);
         CancelOffThread.Run(null);
     }
+
+    /// <summary>Review 3.83.0 windows, A9: freed after the cancel, never instead of it – the read would go on.</summary>
+    [Fact]
+    public async Task A_view_that_goes_cancels_first_and_then_frees()
+    {
+        var source = new CancellationTokenSource();
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.Token.Register(cancelled.SetResult);
+
+        CancelOffThread.End(source);
+
+        await cancelled.Task.WaitAsync(Wait.Limit, Ct);
+        await Wait.UntilAsync(() => Record.Exception(() => source.Token) is ObjectDisposedException, "freed");
+    }
 }

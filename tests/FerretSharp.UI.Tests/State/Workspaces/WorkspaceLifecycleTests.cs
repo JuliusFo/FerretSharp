@@ -115,48 +115,11 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// Code review of R9, finding 1: grid changes not written yet live in the page – before it loads anew after a crash the
-    /// host asks, and writes them through the shell (no commit).
-    /// </summary>
-    [Fact]
-    public async Task Pending_changes_are_counted_and_written_without_a_commit_before_the_page_loads_anew()
-    {
-        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
-        var tab = _app.AddPendingWork(scope);
-        var commits = 0;
-        _app.OnCommit = () => { commits++; return Task.CompletedTask; };
-
-        Assert.True(Lifecycle.PendingChanges > 0);
-        Assert.True(await Lifecycle.FlushAllAsync());
-
-        Assert.Equal(0, Lifecycle.PendingChanges);
-        Assert.True(tab.Changes!.FlushedCount > 0);
-        Assert.Equal(0, commits);
-    }
-
-    /// <summary>
-    /// Second pass of the code review of R9: changes of a lost connection cannot be written – "written" would let them go
-    /// with the reload unseen; the host asks whether to load anyway.
-    /// </summary>
-    [Fact]
-    public async Task Pending_changes_of_a_lost_connection_are_not_reported_as_written()
-    {
-        var test = await _app.OpenAsync(TestApp.Profile("ERP Test"));
-        _app.AddPendingWork(test);
-        test.Active.ReportLost(TestApp.LostError());
-
-        Assert.True(Lifecycle.PendingChanges > 0);
-        Assert.False(await Lifecycle.FlushAllAsync());
-    }
-
-    /// <summary>
-    /// Review 3.70.0, A2: with the page crashed, the host asks natively and finishes every connection's work without the leave
+    /// Review 3.70.0, A2: with the page crashed, the host asks natively and commits every connection's work without the leave
     /// dialog – the shell's question would stand in the dead page, and the window could not be closed.
     /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Finishing_all_without_the_dialog_commits_or_rolls_back_every_connection_s_work(bool commit)
+    [Fact]
+    public async Task Committing_all_without_the_dialog_commits_every_connection_s_work()
     {
         var test = await _app.OpenAsync(TestApp.Profile("ERP Test"));
         var dev = await _app.OpenAsync(TestApp.Profile("ERP Dev"));
@@ -164,9 +127,9 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         var commits = 0;
         _app.OnCommit = () => { Interlocked.Increment(ref commits); return Task.CompletedTask; };
 
-        Assert.True(await Lifecycle.FinishAllAsync(commit));
+        Assert.True(await Lifecycle.CommitAllAsync());
 
-        Assert.Equal(commit ? 2 : 0, commits);
+        Assert.Equal(2, commits);
         Assert.All(tabs, tab => Assert.Equal((0, 0), (tab.Changes!.PendingCount, tab.Changes.FlushedCount)));
         Assert.Null(Lifecycle.PendingLeave);
         Assert.True(Lifecycle.CanExit);
@@ -391,7 +354,8 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
 
     /// <summary>
     /// Review 3.44.0, A19: "Commit" in the leave dialog had no check like the Prod confirmation (R4a) – a statement that
-    /// finished after the dialog opened was committed unseen. It is refused now; the dialog closes, nothing goes on.
+    /// finished after the dialog opened was committed unseen. It is asked about again; shown with it, the commit goes through
+    /// (code review R14, 5: on production it was refused for good).
     /// </summary>
     [Fact]
     public async Task Leaving_prod_commits_nothing_written_after_the_question()
@@ -409,8 +373,10 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
 
         Assert.False(committed);
         Assert.False(continued);
-        Assert.Null(Lifecycle.PendingLeave);
-        Assert.StartsWith("Nicht committet:", _app.Shell.Notice?.Text);
+        Assert.Equal(2, Lifecycle.PendingLeave!.Shown[id].Actions.Count);
+        await Lifecycle.LeaveAsync(commit: true);
+        Assert.True(committed);
+        Assert.True(continued);
     }
 
     /// <summary>

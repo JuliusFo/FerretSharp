@@ -15,6 +15,10 @@ public sealed partial class WorkspaceLifecycle
     /// again through <see cref="ReconnectAsync"/>; a failed one is connected again right away. Always with the profile as saved
     /// (<see cref="Saved"/>).
     /// </summary>
+    /// <remarks>
+    /// Not open yet, it goes to the window it was in last (<see cref="ShellState.ConnectInRememberedWindow"/>) with the link or
+    /// script waiting for it, from wherever the user connects it (review 3.83.0 windows, A30: menus and pages opened it here).
+    /// </remarks>
     public Task ConnectAsync(ConnectionProfile profile)
     {
         if (hub.WindowOf(profile.Id) is { } owner && owner != window && owner.Controller is { } there)
@@ -24,6 +28,12 @@ public sealed partial class WorkspaceLifecycle
             return there.Lifecycle.ConnectAsync(profile);
         }
 
+        return shell.ConnectInRememberedWindow(Saved(profile)) ? Task.CompletedTask : ConnectHereAsync(profile);
+    }
+
+    /// <summary><see cref="ConnectAsync"/> in this window, wherever the connection was last.</summary>
+    internal Task ConnectHereAsync(ConnectionProfile profile)
+    {
         profile = Saved(profile);
         var origin = shell.TakeConnectOrigin(profile.Id);
         SaveTabs();
@@ -113,8 +123,12 @@ public sealed partial class WorkspaceLifecycle
 
     /// <summary>Asks about the work reconnecting drops; answered after the connection came back otherwise, nothing happens.</summary>
     private Task GuardReconnectAsync(ConnectionScope scope, Func<Task> reconnect) =>
-        GuardLostAsync(TextFormat.Format(ShellText.Lifecycle_ReconnectWhat, scope.Profile?.Name), ShellText.Dialogs_DropAndReconnect, WorkspacesOf(scope),
-            () => scope.Lost is null || !hub.Open.Contains(scope) ? Task.CompletedTask : reconnect());
+        GuardAsync(new Leaving(TextFormat.Format(ShellText.Lifecycle_ReconnectWhat, scope.Profile?.Name), () => WorkspacesOf([scope]),
+            () => scope.Lost is null || !hub.Open.Contains(scope) ? Task.CompletedTask : reconnect())
+        {
+            DropLabel = ShellText.Dialogs_DropAndReconnect,
+            OnlyLost = true,
+        });
 
     /// <summary>
     /// "Reconnect" in a dialog about a lost connection (the rollout, the DDL of a comparison): like <see cref="ReconnectAsync"/>,
@@ -169,7 +183,8 @@ public sealed partial class WorkspaceLifecycle
 
     /// <summary>
     /// The connection was edited while open (review 3.31.0, A8): disconnect – asking about its uncommitted work first, as
-    /// "Disconnect" does – and connect again with the saved profile, so kind, read-only, address, user and schema apply.
+    /// "Disconnect" does – and connect again with the saved profile, so kind, read-only, address, user and schema apply. In the
+    /// window it is in, whichever one edited it (review 3.83.0 windows, A14).
     /// </summary>
     public Task ReconnectChangedAsync(ConnectionProfile profile)
     {
@@ -179,19 +194,24 @@ public sealed partial class WorkspaceLifecycle
             return Task.CompletedTask;
         }
 
-        return GuardAsync(TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, profile.Name), WorkspacesOf(scope), async () =>
+        return GuardAsync(new Leaving(TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, profile.Name), () => WorkspacesOf([scope]), async () =>
         {
-            await DisconnectCoreAsync(scope);
-            await ConnectAsync(profile);
-        });
-    }
+            if (!hub.Open.Contains(scope))
+            {
+                return; // disconnected meanwhile, maybe opened again: that one has the saved profile
+            }
 
-    /// <summary>Disconnects the shown connection (after asking about its uncommitted work); another open one is shown.</summary>
-    public Task DisconnectAsync() => window.Current is { } current ? DisconnectAsync(current) : Task.CompletedTask;
+            var home = hub.WindowOf(scope);
+            await DisconnectCoreAsync(scope);
+            // Its window may have closed while the sessions did, seconds over a silent VPN: then the main one takes it.
+            var there = (hub.IsOpen(home) ? home.Controller : null) ?? hub.MainWindow.Controller;
+            await (there?.Lifecycle ?? this).ConnectHereAsync(profile);
+        }));
+    }
 
     /// <summary>Disconnects an open connection, shown or not, after asking about its uncommitted work.</summary>
     public Task DisconnectAsync(ConnectionScope scope) =>
-        GuardAsync(TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, scope.Profile?.Name), WorkspacesOf(scope), () => DisconnectCoreAsync(scope));
+        DisconnectAllAsync([scope], TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, scope.Profile?.Name));
 
     /// <summary>
     /// Disconnects several connections (WP-66, "Disconnect all" of a group) after one question about the uncommitted work
@@ -199,7 +219,7 @@ public sealed partial class WorkspaceLifecycle
     /// (review 3.54.0, A1).
     /// </summary>
     public Task DisconnectAllAsync(IReadOnlyList<ConnectionScope> scopes, string what) =>
-        GuardAsync(what, scopes.SelectMany(WorkspacesOf).ToList(), () => DisconnectCoreAsync(scopes));
+        GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes)));
 
     public Task DeleteAsync(ConnectionProfile profile)
     {
@@ -209,18 +229,31 @@ public sealed partial class WorkspaceLifecycle
             return DeleteCoreAsync(profile);
         }
 
-        return GuardAsync(ConnectionViewText.Connection_Delete, WorkspacesOf(scope), async () =>
+        return GuardAsync(new Leaving(ConnectionViewText.Connection_Delete, () => WorkspacesOf([scope]), async () =>
         {
             await DisconnectCoreAsync(scope);
+            if (hub.Find(profile.Id) is not null)
+            {
+                // Opened again while its sessions closed or the question waited: its workspaces are in use (A20).
+                shell.Notify(TextFormat.Format(ShellText.Lifecycle_NotDeletedOpenAgain, profile.Name), level: NoticeLevel.Warning, on: new(profile.Id));
+                return;
+            }
+
             await DeleteCoreAsync(profile);
-        });
+        }));
     }
 
     /// <summary>
     /// Quitting with uncommitted work in any open connection, or while exports run (review 3.44.0, A5), asks first (the
     /// window's closing handler, <see cref="ExitGuard"/>).
     /// </summary>
-    public bool CanExit => !SchemaRunRunning && shell.BackgroundReads.Running.Count == 0 && editing.WithWork().All(w => IsLost(w.WorkspaceId));
+    /// <remarks>
+    /// Also with the work of a lost connection (review 3.83.0 windows, A4; it went without a word), a table draft or a value
+    /// typed in a form (A5), and while a statement or DDL runs (A6).
+    /// </remarks>
+    public bool CanExit => !SchemaRunRunning && shell.BackgroundReads.Running.Count == 0
+        && LostWork.Of(shell, editing, shell.AllWorkspaces, w => IsLost(w.WorkspaceId)).Count == 0
+        && !shell.AllWorkspaces.Any(w => !IsLost(w.WorkspaceId) && LostWork.IsUnfinished(editing, w));
 
     /// <summary>
     /// A rollout or a comparison's DDL runs (review 3.75.0, A3): quitting – or the restart into an update – would stop it in the
@@ -240,34 +273,54 @@ public sealed partial class WorkspaceLifecycle
     /// <summary>Asking before quitting while these exports run: they would be cancelled (review 3.44.0, A5).</summary>
     public IReadOnlyList<BackgroundRead>? ConfirmExitExports { get; private set; }
 
-    private Action? _approveExit;
+    /// <summary>The quitting <see cref="ConfirmExitExports"/> asks for.</summary>
+    private Leaving? _exit;
 
     public Task RequestExitAsync(Action approve)
     {
+        Leaving exit = null!;
+        exit = new Leaving(ShellText.Lifecycle_ExitWhat, () => [.. shell.AllWorkspaces], () =>
+        {
+            // A question locks only its own window, and a commit can take minutes: an export, a rollout or a value typed in
+            // another one meanwhile counts as much as before the question (code review R14, 2).
+            if (exit.Asked)
+            {
+                return ExitAsync(exit);
+            }
+
+            approve();
+            return Task.CompletedTask;
+        }) { ToFront = true };
+        return ExitAsync(exit);
+    }
+
+    /// <summary>Quits unless something holds it up; asks about what is open. Again after every answer, until nothing is new.</summary>
+    private async Task ExitAsync(Leaving exit)
+    {
+        if (await RefusedByTypingAsync(hub.Windows, shell.Work.Satellites.Open))
+        {
+            return;
+        }
+
         if (SchemaRunRunning)
         {
             ExitBlockedByRun = true;
             shell.NotifyChanged();
-            return Task.CompletedTask;
+            hub.RequestFocus(window);
+            return;
         }
 
-        if (shell.BackgroundReads.Running is { Count: > 0 } running)
+        if (shell.BackgroundReads.Running.Except(exit.StoppedExports).ToList() is { Count: > 0 } running)
         {
-            (ConfirmExitExports, _approveExit) = (running.ToList(), approve);
+            (ConfirmExitExports, _exit) = (running, exit);
             shell.NotifyChanged();
-            return Task.CompletedTask;
+            hub.RequestFocus(window);
+            return;
         }
 
-        return GuardExitAsync(approve);
+        exit.Asked = false; // nothing is awaited from here to the approval, unless something is asked
+        await GuardAsync(exit);
     }
-
-    /// <summary>The work of a lost connection does not hold up quitting (<see cref="CanExit"/>).</summary>
-    private Task GuardExitAsync(Action approve) =>
-        GuardConnectedAsync(ShellText.Lifecycle_ExitWhat, shell.AllWorkspaces, () =>
-        {
-            approve();
-            return Task.CompletedTask;
-        });
 
     /// <summary>
     /// "Cancel exports and quit": cancels them and waits a moment for their temporary files to go (a read hanging on the VPN
@@ -275,14 +328,15 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public async Task ExitCancellingExportsAsync()
     {
-        if (_approveExit is not { } approve)
+        if (_exit is not { } exit || ConfirmExitExports is not { } named)
         {
             return;
         }
 
         CancelExitExports();
-        await shell.BackgroundReads.CancelAllAsync(ExportsCancelWait);
-        await GuardExitAsync(approve); // an export still hanging is not asked about again
+        exit.StoppedExports.AddRange(named); // one started since the question is asked about (second pass of the code review R14, N2)
+        await BackgroundReads.CancelAsync(named, ExportsCancelWait);
+        await ExitAsync(exit);
     }
 
     /// <summary>How long quitting waits for cancelled exports to end.</summary>
@@ -290,18 +344,30 @@ public sealed partial class WorkspaceLifecycle
 
     public void CancelExitExports()
     {
-        (ConfirmExitExports, _approveExit) = (null, null);
+        (ConfirmExitExports, _exit) = (null, null);
         shell.NotifyChanged();
     }
 
     private IReadOnlyList<WorkspaceTabs> WorkspacesOf(ConnectionScope scope) => shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id).ToList();
 
+    /// <summary>
+    /// The workspaces of those still open: one disconnected meanwhile (from another window) and opened again is a scope of its
+    /// own, whose work an answer about the former must not touch (review 3.83.0 windows, A20).
+    /// </summary>
+    private IReadOnlyList<WorkspaceTabs> WorkspacesOf(IReadOnlyList<ConnectionScope> scopes) => [.. scopes.Where(hub.Open.Contains).SelectMany(WorkspacesOf)];
+
     private Task DisconnectCoreAsync(ConnectionScope scope) => DisconnectCoreAsync([scope]);
 
-    private async Task DisconnectCoreAsync(IReadOnlyList<ConnectionScope> scopes)
+    private async Task DisconnectCoreAsync(IReadOnlyList<ConnectionScope> asked)
     {
+        var scopes = asked.Where(hub.Open.Contains).ToList();
+        if (scopes.Count == 0)
+        {
+            return;
+        }
+
         SaveTabs();
-        foreach (var workspace in scopes.SelectMany(WorkspacesOf))
+        foreach (var workspace in WorkspacesOf(scopes))
         {
             editing.Forget(workspace.WorkspaceId);
         }
@@ -314,12 +380,14 @@ public sealed partial class WorkspaceLifecycle
             shell.ClearWorkspaces(scope.Id);
         }
 
-        await hub.CloseAsync(scopes);
-
+        var closing = hub.CloseAsync(scopes); // they have left the window already
         if (window.Current is null)
         {
+            // Not once the sessions have closed: over a silent VPN that took the user out of the settings seconds later (A23).
             shell.ShowConnections();
         }
+
+        await closing;
     }
 
     private async Task DeleteCoreAsync(ConnectionProfile profile)

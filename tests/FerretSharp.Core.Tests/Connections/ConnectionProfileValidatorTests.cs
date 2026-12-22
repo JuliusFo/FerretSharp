@@ -12,10 +12,12 @@ public class ConnectionProfileValidatorTests
         Assert.Empty(ConnectionProfileValidator.Validate(TestProfiles.Tns(tnsAdmin: null)));
     }
 
-    [Fact]
-    public void Reports_missing_name_user_and_host()
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("\u202E\u200B")] // a row of the import without a visible name (code review R14, 9)
+    public void Reports_missing_name_user_and_host(string name)
     {
-        var profile = TestProfiles.HostPort() with { Name = " ", User = "", Address = new HostPortAddress("", 1521, "SVC", null) };
+        var profile = TestProfiles.HostPort() with { Name = name, User = "", Address = new HostPortAddress("", 1521, "SVC", null) };
 
         var errors = ConnectionProfileValidator.Validate(profile);
 

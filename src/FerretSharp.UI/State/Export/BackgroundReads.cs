@@ -55,6 +55,11 @@ public sealed class BackgroundRead
 
     public CancellationToken Token => _cts.Token;
 
+    private readonly TaskCompletionSource _hasEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Ends with the read.</summary>
+    internal Task Ended => _hasEnded.Task;
+
     /// <summary>When the read was cancelled (by the user or a limit); null while it runs uncancelled.</summary>
     public DateTimeOffset? CancelledAt
     {
@@ -95,6 +100,8 @@ public sealed class BackgroundRead
             _ended = true;
             _cts.Dispose();
         }
+
+        _hasEnded.TrySetResult();
     }
 }
 
@@ -158,37 +165,23 @@ public sealed class BackgroundReads(TimeProvider? time = null)
             export.End();
             Changed?.Invoke();
         }
-
-        if (_running.Count == 0)
-        {
-            _idle?.TrySetResult();
-            _idle = null;
-        }
     }
 
-    private TaskCompletionSource? _idle;
-
     /// <summary>
-    /// Cancels every export and waits until they ended – each removes its temporary file –, at most <paramref name="max"/>: a
+    /// Cancels these exports – the ones the user was asked about, no other started since – and waits until they ended – each removes its temporary file –, at most <paramref name="max"/>: a
     /// read over a silent VPN may not return on a cancel (quitting, review 3.44.0, A5).
     /// </summary>
-    public async Task CancelAllAsync(TimeSpan max)
+    public static async Task CancelAsync(IReadOnlyList<BackgroundRead> exports, TimeSpan max)
     {
-        if (_running.Count == 0)
-        {
-            return;
-        }
-
-        _idle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var idle = _idle.Task;
-        foreach (var export in _running.ToList())
+        ArgumentNullException.ThrowIfNull(exports);
+        foreach (var export in exports)
         {
             export.Cancel();
         }
 
         try
         {
-            await idle.WaitAsync(max);
+            await Task.WhenAll(exports.Select(e => e.Ended)).WaitAsync(max);
         }
         catch (TimeoutException)
         {

@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -226,5 +227,56 @@ public sealed class LostWorkTests : IAsyncDisposable
         Assert.Null(Lifecycle.ReconnectOffer);
         Lifecycle.CancelLeave();
         Assert.Equal(second.Id, Lifecycle.ReconnectOffer?.Id);
+    }
+
+    /// <summary>Review 3.83.0 windows, C9.</summary>
+    [Fact]
+    public async Task Written_changes_of_a_lost_connection_are_named_before_they_go()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.AddPendingWork(scope);
+        Assert.True(await _app.Editing.FlushAsync(_app.WorkspaceOf(scope)));
+        scope.Active.ReportLost(TestApp.LostError());
+
+        await _app.Lifecycle.ReconnectInPlaceAsync(scope);
+
+        Assert.Equal(1, Assert.Single(_app.Lifecycle.ConfirmDrop!.Items).Summary.Flushed);
+    }
+
+    /// <summary>Review 3.83.0 windows, C4.</summary>
+    [Fact]
+    public async Task Showing_a_connection_found_lost_drops_nothing_and_leaves_reconnecting_to_its_banner()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.AddPendingWork(test);
+        await _app.OpenAsync(TestApp.Profile("Dev")); // shown
+        test.Active.ReportLost(TestApp.LostError());
+
+        await _app.Lifecycle.ConnectAsync(test.Profile!); // a click in the switcher
+
+        Assert.Same(test, _app.Window.Current);
+        Assert.NotNull(test.Lost);
+        Assert.Single(_app.Editing.WithWork());
+    }
+
+    /// <summary>Review 3.83.0 windows, C9.</summary>
+    [Fact]
+    public async Task Disconnecting_a_lost_connection_forgets_its_writes_and_waiting_questions()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(scope);
+        var operation = Assert.Single(tab.Changes!.PendingOperations());
+        Assert.True(await _app.Editing.FlushAsync(_app.WorkspaceOf(scope)));
+        lock (_app.Shell.Work.Halts)
+        {
+            _app.Shell.Work.Halts.Add(new FlushProblem(WriteAttempt.Write(tab.WorkspaceId), tab, new ConcurrencyConflictException(operation, []), null));
+        }
+
+        scope.Active.ReportLost(TestApp.LostError());
+        await _app.Lifecycle.DisconnectAsync(scope);
+        await _app.Lifecycle.DropAndContinueAsync();
+
+        Assert.False(_app.Editing.History.Knows(tab.WorkspaceId));
+        Assert.Null(_app.Editing.Halt); // its dialog would stand in every window
     }
 }

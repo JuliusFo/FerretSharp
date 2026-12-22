@@ -40,4 +40,8 @@
     <value>{0} is not a valid workspace JSON file: {1}</value>
     <comment>{0}: file name of a workspace; {1}: error message of the JSON reader</comment>
   </data>
+  <data name="FileNameNotId" xml:space="preserve">
+    <value>{0}: the file holds the workspace {1}, not the one it is named after. For a copy, give it an id of its own and name the file after it.</value>
+    <comment>{0}: file name, {1}: id</comment>
+  </data>
 </root>

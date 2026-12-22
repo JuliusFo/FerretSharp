@@ -20,7 +20,7 @@
         {
             case ConnectionStatus.Connected when Active.Lost is not null:
                 @* Reconnect and details are in the banner. *@
-                <span class="item error"><span class="dot err"></span> @(Reconnect.RunOf(Scope) is { Phase: ReconnectPhase.Holding } ? ShellText.Status_ReconnectHolding : ConnectionViewText.Connection_Lost)</span>
+                <span class="item error"><span class="dot err"></span> @(Reconnect.RunOf(Scope) is { Phase: ReconnectPhase.Holding } holding ? holding.WaitsForTyping ? ShellText.Status_ReconnectHoldingTyping : ShellText.Status_ReconnectHolding : ConnectionViewText.Connection_Lost)</span>
                 break;
             case ConnectionStatus.Connected:
                 @* Connection, workspace and its lock are in the top bar (switcher, workspace chips, badge); the bar shows
@@ -38,7 +38,7 @@
                 }
                 <span class="item shrink shrink-more" title="Oracle @Active.ServerVersion">Oracle @Active.ServerVersion</span>
                 <span class="item shrink shrink-more" title="@SchemaText">@SchemaText</span>
-                <button class="status-btn" @onclick="Lifecycle.DisconnectAsync">@ConnectionViewText.Connection_Disconnect</button>
+                <button class="status-btn" @onclick="() => Lifecycle.DisconnectAsync(Scope)">@ConnectionViewText.Connection_Disconnect</button>
                 break;
             case ConnectionStatus.Connecting:
                 <span class="item"><span class="spinner small"></span> @TextFormat.Format(ConnectionViewText.Connection_ConnectingTo, NameOf(Active.Profile)) <ConnectProgress Active="Active" Compact="true" /></span>

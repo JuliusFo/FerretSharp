@@ -140,6 +140,10 @@ public sealed partial class ShellState
     {
         // The user went elsewhere: what waits for another connection does not open later on its own.
         DropPendingExcept(connectionId);
+        if (PendingUnlock is { } asked && FindWorkspace(asked)?.ConnectionId != connectionId)
+        {
+            PendingUnlock = null; // its dialog is gone with the connection shown: it came up again unasked (review 3.83.0 windows, A15)
+        }
 
         CurrentConnection = connectionId;
         SwitcherOpen = false;
@@ -1218,9 +1222,9 @@ public sealed partial class ShellState
         FindWorkspace(satellite.Tab.WorkspaceId)?.Activate(satellite.Tab);
     });
 
-    /// <summary>Closes the tabs of the active workspace's bar; a tab in a window of its own (WP-115) stays – the bar's error is not its.</summary>
+    /// <summary>Closes the tabs of a workspace's bar; a tab in a window of its own (WP-115) stays – the bar's error is not its.</summary>
     /// <param name="remember">False after an error of the tab bar (review of WP-90): reopening could bring the error back.</param>
-    public void CloseAllTabs(bool remember = true) => Set(() => ActiveWorkspace?.RemoveAll(t => t.InBar, remember));
+    public void CloseAllTabs(WorkspaceTabs? workspace, bool remember = true) => Set(() => workspace?.RemoveAll(t => t.InBar, remember));
 
     /// <summary>Whether "Reopen closed tab" (WP-90) has something to bring back in the active workspace.</summary>
     public bool CanReopenClosedTab => ActiveWorkspace is { Closed.Count: > 0 };
@@ -1310,8 +1314,11 @@ public sealed partial class ShellState
         }
     }
 
-    /// <summary>A command for a particular tab, also an inactive one (reload after writing, commit, rollback).</summary>
-    public void RequestTabCommand(WorkspaceTab tab, TabCommand command) => TabCommandRequested?.Invoke(tab, command);
+    /// <summary>
+    /// A command for a particular tab, also an inactive one (reload after writing, commit, rollback). It goes to the window the
+    /// tab's connection is in, whichever window asked (<see cref="StateOf"/>).
+    /// </summary>
+    public void RequestTabCommand(WorkspaceTab tab, TabCommand command) => StateOf(tab.WorkspaceId).TabCommandRequested?.Invoke(tab, command);
 
     /// <summary>
     /// After a write in the workspace's transaction (a statement, undo, a lost session): its table tabs fetch the loaded rows

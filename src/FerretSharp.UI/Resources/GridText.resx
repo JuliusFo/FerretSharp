@@ -2373,4 +2373,8 @@
     <value>The tab filters by a SQL condition now – the filter was not added.</value>
     <comment>Notice: switched to a SQL condition while marked values were read</comment>
   </data>
+  <data name="Lob_OpenWithChanges" xml:space="preserve">
+    <value>The value of {0} is open in the editor and changed: apply or discard it first.</value>
+    <comment>{0}: column</comment>
+  </data>
 </root>

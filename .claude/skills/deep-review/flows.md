@@ -42,15 +42,15 @@ A new flow gets its section when it is first reviewed. What the user has not con
 
 ## connection-windows (Verbindung: Fenster und Beenden)
 
-**Proposal, not confirmed:** bounds, invariants and angles. Cut from `connection` on 2026-12-22; to be worked out when it is reviewed.
-
 **Bounds:** which window a connection and a tab belong to, from every way to connect or show (connections page, switcher, shortcut, template, link, agent) to the last window closed: restoring workspaces and tabs, moving a connection to another window, tabs in windows of their own, disconnecting, quitting and a crashed page. Not part: opening, holding and closing the sessions (connection-sessions), locking and unlocking (write-path; here only that a move keeps the state).
 
-**Start at:** `ConnectionHub`, `ConnectionScope`, `ShellWindow`, `ShellController`, `AppWork`, `WorkspaceManager`, `WorkspaceLifecycle` (`.Connections`, `.Windows`, `.Satellites`), `TabSatellites`, `ExitGuard`; in the host `WindowHost`, `WebViewCrashGuard`.
+**Start at:** `ConnectionHub`, `ConnectionScope`, `ShellWindow`, `ShellController`, `AppWork`, `WorkspaceManager`, `WorkspaceLifecycle` (`.Connections`, `.Windows`, `.Satellites`), `TabSatellites`, `SatelliteShell`, `ExitGuard`, `LostWork`, `LeaveDialog`, `DialogHost`; in the host `WindowHost`, `ShellHostWindow`, `WebViewCrashGuard`, `App.xaml.cs` (`SessionEnding`, `OnExit`).
 
 **Read first:** `docs/architecture.md` 1.1 and 1.2; rules `connections.md`, `ui-windows.md`, `app-host.md`; ADRs 0005, 0008, 0064, 0065, 0066.
 
-**Invariants:**
+**Size:** about 9,000 lines in full plus about 1,000 of named members of the shared files (2026-12-22).
+
+**Invariants** (confirmed by the user on 2026-12-22):
 1. Uncommitted work never disappears silently: whoever closes a tab, window or the app asks first, or says what is lost.
 2. A connection belongs to exactly one window and a tab stands in exactly one place; an action, dialog or notice reaches the connection it was meant for, also after an `await`, a move or a reconnect.
 3. Protection is never loosened on the way. Only the user unlocks a workspace; it stays unlocked until it is locked, closed, disconnected or reconnected, also across a move to another window (ADR 0008, 0065). An open connection whose environment is marked as production is protected at once; a change to another environment, or read-only set later, applies with the reconnect that is offered (ADR 0064, `connections.md`).

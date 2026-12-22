@@ -16,6 +16,26 @@ internal sealed record RowState(RowChange Change, IReadOnlyDictionary<int, objec
 }
 
 /// <summary>
+/// A row's pending changes as they were at one moment, for whoever showed them to the user: whether an answer still means
+/// these (code review R14 – a count alone took another row for the one shown).
+/// </summary>
+public sealed class PendingRowState
+{
+    private readonly RowState _state;
+
+    internal PendingRowState(RowState state) => _state = state;
+
+    public Guid Id => _state.Change.Id;
+
+    /// <summary>The same row with the same pending values or delete mark; its place among the new rows does not matter.</summary>
+    public bool IsSameAs(PendingRowState other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Id == other.Id && _state.Same(other._state);
+    }
+}
+
+/// <summary>
 /// The history of a tab's pending edits (WP-30; out of <see cref="ChangeTracker"/> since R4b): each edit is a step from the
 /// pending state of the rows it touched before it to the state after it. Undo hands back the states before the last step,
 /// redo the states after the last one taken back; the tracker applies them. A new edit ends redo; a write, its undo, commit

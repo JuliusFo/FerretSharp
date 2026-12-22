@@ -10,7 +10,7 @@ namespace FerretSharp.UI.State;
 /// history) and the exports reading in the background. One instance per app (a DI singleton); every window's
 /// <see cref="ShellState"/> and <see cref="WorkspaceEditing"/> work on it. A connection belongs to exactly one window, so
 /// a window only looks at its own connections' entries – and a connection moved to another window takes its work along
-/// without copying anything. A page loaded anew (<see cref="CrashReload"/>) finds it as it was.
+/// without copying anything. A page loaded anew (<see cref="CrashedPages{TPage}"/>) finds it as it was.
 /// </summary>
 /// <remarks>Used on the UI thread only, like the shell's state; all windows share the WPF dispatcher.</remarks>
 /// <param name="time">The clock of the reads in the background (when a cancel counts as unanswered); the system's if null.</param>
@@ -42,6 +42,9 @@ public sealed class AppWork(TimeProvider? time = null)
 
     /// <summary>Per workspace gone with its connection: the watches that ended with it, until its tabs are restored.</summary>
     internal Dictionary<Guid, IReadOnlyList<EndedWatch>> EndedWatches { get; } = [];
+
+    /// <summary>Reconnecting by itself that the page running it left behind (<see cref="AutoReconnect.TakeOver"/>), until its window's new page takes it.</summary>
+    internal Dictionary<ConnectionScope, ReconnectRun> ReconnectRuns { get; } = [];
 
     /// <summary>The last notices of every window (WP-110, decision of the user in WP-112: one list for the whole app).</summary>
     public NoticeHistory Notices { get; } = new();

@@ -2087,4 +2087,61 @@
   <data name="Status_LockingLongTitle" xml:space="preserve">
     <value>It waits for a read on the workspace’s session, or the connection hangs (VPN, firewall). Disconnecting the session ends both.</value>
   </data>
+  <data name="Leave_Running" xml:space="preserve">
+    <value>still running</value>
+    <comment>What a workspace holds, in the list of the leave dialog</comment>
+  </data>
+  <data name="Leave_NothingLeft" xml:space="preserve">
+    <value>done, nothing open any more</value>
+    <comment>What a workspace holds, in the list of the leave dialog</comment>
+  </data>
+  <data name="Dialogs_DropUnsavedText" xml:space="preserve">
+    <value>{0}: This is saved nowhere or can no longer be written, and is dropped.</value>
+    <comment>{0}: what was asked for, e.g. "Quit FerretSharp"</comment>
+  </data>
+  <data name="Exit_Export" xml:space="preserve">
+    <value>Export “{0}” is running</value>
+    <comment>{0}: file name</comment>
+  </data>
+  <data name="Exit_SchemaRun" xml:space="preserve">
+    <value>DDL is running on several connections or from a comparison</value>
+  </data>
+  <data name="Exit_LostLastTime" xml:space="preserve">
+    <value>Windows ended FerretSharp with open work, which is gone:</value>
+    <comment>Notice at the next start, followed by the list</comment>
+  </data>
+  <data name="Lifecycle_NotDeletedOpenAgain" xml:space="preserve">
+    <value>“{0}” was opened again meanwhile and is not deleted.</value>
+    <comment>{0}: connection</comment>
+  </data>
+  <data name="Window_NotOpened" xml:space="preserve">
+    <value>The new window could not be opened; the log says why.</value>
+  </data>
+  <data name="Window_RefusedTypingIn" xml:space="preserve">
+    <value>A value is being typed in the window “{0}”: finish it first (Enter) or discard it (Esc).</value>
+    <comment>{0}: window title</comment>
+  </data>
+  <data name="Window_RefusedQuestion" xml:space="preserve">
+    <value>A question about “{0}” is still open: answer it first.</value>
+    <comment>{0}: connection</comment>
+  </data>
+  <data name="Leave_StatementsOne" xml:space="preserve">
+    <value>{0} statement run</value>
+    <comment>{0}: number of writing SQL or LINQ statements in the open transaction</comment>
+  </data>
+  <data name="Leave_StatementsOther" xml:space="preserve">
+    <value>{0} statements run</value>
+    <comment>{0}: number of writing SQL or LINQ statements in the open transaction</comment>
+  </data>
+  <data name="Leave_Again" xml:space="preserve">
+    <value>Something was added meanwhile. Please check again.</value>
+    <comment>Above the question before leaving, when it is asked once more</comment>
+  </data>
+  <data name="LostBanner_AutoHoldingTyping" xml:space="preserve">
+    <value>Reconnects by itself once you have finished the value being typed (Enter) or discarded it (Esc).</value>
+  </data>
+  <data name="Status_ReconnectHoldingTyping" xml:space="preserve">
+    <value>Connection lost – reconnects after the value being typed</value>
+    <comment>Status bar</comment>
+  </data>
 </root>

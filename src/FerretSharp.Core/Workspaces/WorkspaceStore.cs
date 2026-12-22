@@ -131,6 +131,10 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
             // Every file on its own: one that cannot be used is reported and left as it is, the others still load (A41).
             result.Add(read.State switch
             {
+                // A copy made by hand keeps the id of the original (review 3.83.0 windows, A18): the workspace of one connection read
+                // from its database and wrote into the other's, which had the same id. A file is named after its id.
+                JsonFileState.Ok when !string.Equals(name, Path.GetFileName(PathOf(read.Document!.Workspace.Id)), StringComparison.OrdinalIgnoreCase) =>
+                    (file, null, TextFormat.Format(WorkspaceText.FileNameNotId, name, read.Document.Workspace.Id), read.Document.Workspace.ConnectionId),
                 JsonFileState.Ok => (file, read.Document, null, read.Document!.Workspace.ConnectionId),
                 JsonFileState.Empty => (file, null, TextFormat.Format(CoreText.FileEmpty, name), null),
                 JsonFileState.Newer => (file, null, TextFormat.Format(CoreText.FileFromNewerVersion, name, read.Version), await OwnerOfAsync(file)),

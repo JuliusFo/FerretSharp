@@ -67,4 +67,40 @@ public sealed class ShellControllerTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    /// <summary>
+    /// Review 3.83.0 windows, A10: a page loaded anew after a crash finds the changes not written yet – so nothing is asked before
+    /// (the question said they would be lost, and "discard" discarded nothing).
+    /// </summary>
+    [Fact]
+    public async Task A_page_loaded_anew_keeps_the_pending_changes()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(scope);
+        _app.Controller.Dispose();
+
+        var anew = _app.OpenWindow(_app.Hub.MainWindow);
+        _app.Pump();
+
+        Assert.Same(tab, Assert.Single(anew.State.Tabs));
+        Assert.Equal(1, tab.Changes!.PendingCount);
+    }
+
+    /// <summary>Review 3.83.0 windows, C6.</summary>
+    [Theory]
+    [InlineData(ShortcutAction.CloseTab)]
+    [InlineData(ShortcutAction.CloseAllTabs)]
+    [InlineData(ShortcutAction.CloseOtherTabs)]
+    [InlineData(ShortcutAction.TabInOwnWindow)]
+    public async Task A_key_that_closes_or_moves_the_tab_knows_of_a_value_being_typed(ShortcutAction action)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.Shell.ShowExplorer();
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+
+        _app.Controller.RunAction(action, cellEditing: true);
+
+        Assert.Contains(tab, _app.WorkspaceOf(scope).Tabs);
+        Assert.True(tab.InBar);
+    }
 }

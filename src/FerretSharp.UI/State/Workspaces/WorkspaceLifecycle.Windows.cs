@@ -18,16 +18,25 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
-        hub.OpenWindow().ConnectWhenShown(profile);
+        var opened = hub.OpenWindow();
+        if (hub.IsOpen(opened))
+        {
+            opened.ConnectWhenShown(profile);
+        }
+        else
+        {
+            shell.Notify(ShellText.Window_NotOpened, level: NoticeLevel.Error, on: NoticeSource.App);
+        }
     }
 
     /// <summary>
     /// Moves the connection to <paramref name="target"/>, or to a new window; says why not if work runs on it (a write, an
     /// export, a question waiting for an answer) or a value typed into a form is not valid.
     /// </summary>
-    public void MoveToWindow(ConnectionScope scope, ShellWindow? target)
+    /// <param name="cellEditing">A value is being typed in a grid cell (from the shortcut): the views are built anew, it would be gone (review 3.83.0 windows, A7).</param>
+    public void MoveToWindow(ConnectionScope scope, ShellWindow? target, bool cellEditing = false)
     {
-        if (Refusal(scope, ShellText.Window_MoveRefusedBusy) is { } refused)
+        if ((cellEditing ? (ShellText.Satellite_RefusedTyping, false) : Refusal(scope, ShellText.Window_MoveRefusedBusy)) is { } refused)
         {
             shell.Notify(refused.Text, on: new(scope.Id), masked: refused.Typed ? ShellText.Notices_ValueRefused : null);
             return;
@@ -37,7 +46,13 @@ public sealed partial class WorkspaceLifecycle
         var from = hub.WindowOf(scope);
         if (!hub.Move(scope, to))
         {
-            return; // that window has closed meanwhile: it stays, and keeps connecting again
+            if (!hub.IsOpen(to))
+            {
+                // Its native window did not open, or a menu left open offered one closed since: the connection stays where it is.
+                shell.Notify(ShellText.Window_NotOpened, level: NoticeLevel.Error, on: new(scope.Id));
+            }
+
+            return;
         }
 
         from.Controller?.Reconnect.Stop(scope); // see StopReconnecting
@@ -55,17 +70,8 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public async Task<bool> CloseRefusedAsync()
     {
-        var satellites = shell.Work.Satellites.Open.Where(s => !s.IsWaiting && s.ScopeIn(hub) is { } scope && window.Open.Contains(scope)).ToList();
-        var typing = await Task.WhenAll([TypingInAsync(window.Typing), .. satellites.Select(s => TypingInAsync(s.Typing))]);
-        if (typing[0])
+        if (await RefusedByTypingAsync([window], shell.Work.Satellites.Open.Where(s => s.ScopeIn(hub) is { } scope && window.Open.Contains(scope))))
         {
-            shell.Notify(ShellText.Satellite_RefusedTyping);
-            return true;
-        }
-
-        if (satellites.Where((_, i) => typing[i + 1]).FirstOrDefault() is { } typed)
-        {
-            shell.Notify(TextFormat.Format(ShellText.Window_CloseRefusedTyping, typed.Tab.Caption));
             return true;
         }
 
@@ -82,6 +88,50 @@ public sealed partial class WorkspaceLifecycle
 
         shell.Notify(refused.Text, on: new(held.Scope.Id), masked: refused.Typed ? ShellText.Notices_ValueRefused : null);
         return true;
+    }
+
+    /// <summary>
+    /// A value is being typed in the page of one of <paramref name="windows"/> or <paramref name="satellites"/>: whoever closes them –
+    /// a window, or the app with all of them (review 3.83.0 windows, A7) – waits until it is finished. Says where, and brings another window forward.
+    /// </summary>
+    private async Task<bool> RefusedByTypingAsync(IEnumerable<ShellWindow> windows, IEnumerable<TabSatellite> satellites)
+    {
+        var pages = windows.Select(w => (Window: (ShellWindow?)w, Satellite: (TabSatellite?)null, w.Typing))
+            .Concat(satellites.Where(s => !s.IsWaiting).Select(s => (Window: (ShellWindow?)null, Satellite: (TabSatellite?)s, s.Typing))).ToList();
+        var typing = await Task.WhenAll(pages.Select(p => TypingInAsync(p.Typing)));
+        switch (pages.Where((_, i) => typing[i]).FirstOrDefault())
+        {
+            case { Satellite: { } satellite }:
+                shell.Notify(TextFormat.Format(ShellText.Window_CloseRefusedTyping, satellite.Tab.Caption));
+                satellite.RequestFocus();
+                return true;
+            case { Window: { } other } when other != window:
+                shell.Notify(TextFormat.Format(ShellText.Window_RefusedTypingIn, WindowTitle.Label(other)));
+                other.Controller?.State.Notify(ShellText.Satellite_RefusedTyping);
+                hub.RequestFocus(other);
+                return true;
+            case { Window: not null }:
+                shell.Notify(ShellText.Satellite_RefusedTyping);
+                hub.RequestFocus(window); // a restart into an update may be asked for in another one
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether a value of the connection is being typed – in its window, showing it, or in a window of one of its tabs: before
+    /// it reconnects by itself, which builds the tabs anew (review 3.83.0 windows, A7).
+    /// </summary>
+    internal async Task<bool> IsTypingInAsync(ConnectionScope scope)
+    {
+        var home = hub.WindowOf(scope);
+        Func<Task<bool>>?[] pages =
+        [
+            home.Current == scope ? home.Typing : null,
+            .. shell.Work.Satellites.Open.Where(s => !s.IsWaiting && s.ScopeIn(hub) == scope).Select(s => s.Typing),
+        ];
+        return (await Task.WhenAll(pages.Select(TypingInAsync))).Contains(true);
     }
 
     /// <summary>
@@ -107,7 +157,28 @@ public sealed partial class WorkspaceLifecycle
             return (TextFormat.Format(busy, name), false);
         }
 
-        var owner = shell.OtherWindowOf(scope.Id) ?? shell;
-        return workspaces.Select(owner.PrepareWrite).FirstOrDefault(reason => reason is not null) is { } typed ? (typed, true) : null;
+        if ((hub.WindowOf(scope).Controller?.Lifecycle ?? this).AsksAbout(scope))
+        {
+            return (TextFormat.Format(ShellText.Window_RefusedQuestion, name), false);
+        }
+
+        return workspaces.Select(shell.PrepareWrite).FirstOrDefault(reason => reason is not null) is { } typed ? (typed, true) : null;
+    }
+
+    /// <summary>
+    /// A question about the connection waits in this window (a commit or rollback to confirm, a tab to close, a proposal of an
+    /// agent, unlocking): it stays with its answer – moved away, the answer acted on the former window, or the question came up
+    /// unasked once the connection was back (ADR 0065; review 3.83.0 windows, A15: only write problems counted).
+    /// </summary>
+    private bool AsksAbout(ConnectionScope scope)
+    {
+        Guid?[] asked =
+        [
+            ConfirmCommit?.WorkspaceId, ConfirmRollback?.WorkspaceId, ConfirmClosePinned, ConfirmReset, ConfirmDeleteWorkspace?.Id,
+            ConfirmCloseTab?.Tab.WorkspaceId, ConfirmCloseTabs?.Target.WorkspaceId, ConfirmRedo?.Workspace.WorkspaceId, RedoRowsDiffer?.Workspace.WorkspaceId,
+            AgentProposal?.WorkspaceId, shell.PendingUnlock, .. PendingLeave?.WorkspaceIds.Select(id => (Guid?)id) ?? [],
+            .. ConfirmDrop?.Items.Select(i => (Guid?)i.Workspace.WorkspaceId) ?? [],
+        ];
+        return asked.OfType<Guid>().Any(id => scope.Workspaces.Find(id) is not null);
     }
 }

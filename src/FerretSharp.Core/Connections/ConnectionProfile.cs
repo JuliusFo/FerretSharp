@@ -186,6 +186,21 @@ public sealed record ConnectionProfile(
                && string.Equals(DefaultSchema ?? "", saved.DefaultSchema ?? "", StringComparison.Ordinal);
     }
 
+    /// <summary>Name and group without invisible characters (<see cref="VisibleText"/>); a name of nothing else stays as it is – the validator refuses it.</summary>
+    public ConnectionProfile WithVisibleNames()
+    {
+        if (VisibleText.IsClean(Name) && VisibleText.IsClean(Group))
+        {
+            return this;
+        }
+
+        return this with
+        {
+            Name = VisibleText.Clean(Name) is { Length: > 0 } name ? name : Name,
+            Group = VisibleText.Clean(Group) is { Length: > 0 } group ? group : null,
+        };
+    }
+
     /// <summary>The profile without its <see cref="LocalPaths"/> (a TNS alias then reads TNS_ADMIN from the environment).</summary>
     public ConnectionProfile WithoutLocalPaths() => this with
     {

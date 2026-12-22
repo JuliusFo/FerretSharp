@@ -101,4 +101,18 @@ public sealed class RolloutDialogTests : ComponentTest
         Assert.False(tick.HasAttribute("checked"));
         Assert.True(tick.HasAttribute("disabled")); // a click ticked it on screen and, the second, dropped it from the remembered ones
     }
+
+    /// <summary>Review 3.83.0 windows, A33: every window's shell mounts the dialog, and it opened – modal – in all of them.</summary>
+    [Fact]
+    public async Task Only_the_window_of_the_source_shows_the_dialog()
+    {
+        var other = App.OpenWindow();
+        await OpenFromTheDesignerAsync();
+
+        var here = Render<RolloutDialog>(p => p.AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle).AddCascadingValue(App.Window));
+        var there = Render<RolloutDialog>(p => p.AddCascadingValue(other.State).AddCascadingValue(other.Lifecycle).AddCascadingValue(other.Window));
+
+        Assert.NotEmpty(here.FindAll(".rollout-dialog"));
+        Assert.Empty(there.FindAll(".rollout-dialog"));
+    }
 }

@@ -73,10 +73,13 @@
 
 @if (Lifecycle.PendingLeave is { } leave)
 {
-    var busy = leave.WorkspaceIds.Where(Editing.HoldsSession).ToList();
+    var busy = leave.WorkspaceIds.Where(Editing.WorksOn).ToList();
+    var items = LeaveItems(leave);
+    @* The answer goes with what this dialog showed: more than that is asked about again (code review R14, 1). *@
+    var shown = items.ToDictionary(i => i.Workspace.WorkspaceId, i => i.Summary);
     <LeaveDialog @key="leave" Request="leave" Busy="busy.Count > 0"
-                 Items="@LeaveItems(leave)"
-                 OnCommit="() => Lifecycle.LeaveAsync(commit: true)" OnDiscard="() => Lifecycle.LeaveAsync(commit: false)" OnCancel="Lifecycle.CancelLeave"
+                 Items="@items" OnContinue="Lifecycle.ContinueLeaveAsync"
+                 OnCommit="() => Lifecycle.LeaveAsync(commit: true, shown)" OnDiscard="() => Lifecycle.LeaveAsync(commit: false, shown)" OnCancel="Lifecycle.CancelLeave"
                  OnResetSession="() => Lifecycle.RequestResetSession(busy[0])" />
 }
 
@@ -85,7 +88,7 @@
 {
     <ConfirmDialog Title="@ShellText.Dialogs_ResetSessionTitle" ConfirmLabel="@SqlEditorText.Run_DisconnectSession" Danger="true"
                    OnConfirm="() => Lifecycle.ConfirmResetAsync(resetId)" OnCancel="Lifecycle.CancelConfirmation">
-        <p><Fmt Text="@ShellText.Dialogs_ResetSessionLead"><Arg0><strong>@Lifecycle.WorkspaceName(resetId)</strong></Arg0></Fmt></p>
+        <p><Fmt Text="@ShellText.Dialogs_ResetSessionLead"><Arg0><strong>@FullName(resetId)</strong></Arg0></Fmt></p>
         <p>@Lifecycle.ResetLoss(resetId)</p>
         @if (Lifecycle.ResetMeetsCommit(resetId))
         {
@@ -99,11 +102,11 @@
 {
     <ConfirmDialog @key="drop" Title="@ShellText.Dialogs_DropTitle" ConfirmLabel="@drop.ConfirmLabel" Danger="true"
                    OnConfirm="Lifecycle.DropAndContinueAsync" OnCancel="Lifecycle.CancelConfirmation">
-        <p>@TextFormat.Format(ShellText.Dialogs_DropText, drop.What)</p>
+        <p>@TextFormat.Format(drop.Items.All(i => i.IsLost) ? ShellText.Dialogs_DropText : ShellText.Dialogs_DropUnsavedText, drop.What)</p>
         <ul class="leave-list">
-            @foreach (var (name, item) in NamesOf(drop.Items.Select(i => i.Workspace).ToList()).Zip(drop.Items))
+            @foreach (var item in drop.Items)
             {
-                <li><strong>@name</strong> – @DropCounts(item)</li>
+                <li><strong>@FullName(item.Workspace.WorkspaceId)</strong> – @LeaveText.Of(item)</li>
             }
         </ul>
         @if (drop.Items.Any(i => i.Committing))
@@ -140,7 +143,7 @@
 {
     <ConfirmDialog Title="Rollback" ConfirmLabel="@ShellText.DiscardAll" Danger="true"
                    OnConfirm="() => Lifecycle.RollbackAsync(rollbackTabs)" OnCancel="Lifecycle.CancelConfirmation">
-        <Fmt Text="@ShellText.Dialogs_RollbackQuestion"><Arg0><strong>@Lifecycle.WorkspaceName(rollbackTabs.WorkspaceId)</strong></Arg0></Fmt>
+        <Fmt Text="@ShellText.Dialogs_RollbackQuestion"><Arg0><strong>@FullName(rollbackTabs.WorkspaceId)</strong></Arg0></Fmt>
     </ConfirmDialog>
 }
 
@@ -323,32 +326,18 @@
 
     /// <summary>
     /// The workspaces the leave dialog lists – of any open connection (exiting, disconnecting one in the background), not
-    /// only the shown one's.
+    /// only the shown one's. As they are now: the statement it waited for joins the list, and only then can be committed (code
+    /// review R14, 5 – on production that commit was always refused).
     /// </summary>
-    private IReadOnlyList<(string Name, EditSummary Summary)> LeaveItems(LeaveRequest leave)
-    {
-        var workspaces = leave.WorkspaceIds.Select(Shell.FindWorkspace).OfType<WorkspaceTabs>().ToList();
-        return NamesOf(workspaces).Zip(workspaces, (name, w) => (name, Editing.SummaryOf(w))).ToList();
-    }
+    private IReadOnlyList<LeaveDialog.Item> LeaveItems(LeaveRequest leave) =>
+    [
+        .. leave.Workspaces.Where(w => ReferenceEquals(Shell.FindWorkspace(w.WorkspaceId), w)).Select(w =>
+            new LeaveDialog.Item(FullName(w.WorkspaceId), w, Editing.SnapshotOf(w), Editing.WorksOn(w.WorkspaceId),
+                Hub.ScopeOf(w).Profile is { IsProduction: true } profile ? profile : null)),
+    ];
 
-    private IReadOnlyList<string> NamesOf(IReadOnlyList<WorkspaceTabs> workspaces) => ConnectionLabel.WorkspaceNames(
-        workspaces.Select(w => (Hub.ScopeOf(w).Profile, Lifecycle.WorkspaceName(w.WorkspaceId))).ToList(), Settings.Current);
-
-    private static string DropCounts(LostWorkItem item)
-    {
-        var parts = new List<string>();
-        if (item.Summary.Pending > 0 || item.Summary.Flushed > 0)
-        {
-            parts.Add(LeaveDialog.Counts(item.Summary));
-        }
-
-        if (item.Drafts > 0)
-        {
-            parts.Add(TextFormat.Plural(item.Drafts, ShellText.Dialogs_DropDraftsOne, ShellText.Dialogs_DropDraftsOther));
-        }
-
-        return parts.Count > 0 ? string.Join(", ", parts) : ShellText.Leave_OpenTransaction;
-    }
+    private string FullName(Guid workspaceId) =>
+        ConnectionLabel.WorkspaceName(Hub.ScopeOfWorkspace(workspaceId).Profile, Lifecycle.WorkspaceName(workspaceId), Settings.Current);
 
     /// <summary>How a tab is named in the dialogs.</summary>
     private static string TabName(WorkspaceTab tab) => tab.Caption;

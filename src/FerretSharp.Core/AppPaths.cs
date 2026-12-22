@@ -65,6 +65,9 @@ public sealed class AppPaths
     /// <summary>Where the windows were and which connections the other windows showed (WP-112).</summary>
     public string WindowsFile => Path.Combine(Root, "windows.json");
 
+    /// <summary>Open work while Windows wanted to end the session (R14); there only until the app ends in order.</summary>
+    public string UnfinishedExitFile => Path.Combine(Root, "unfinished-exit.json");
+
     /// <summary>The order of the connection groups and which are collapsed (WP-66).</summary>
     public string ConnectionGroupsFile => Path.Combine(Root, "connection-groups.json");
 

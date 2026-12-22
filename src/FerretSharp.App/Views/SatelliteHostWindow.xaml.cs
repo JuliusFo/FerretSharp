@@ -48,7 +48,7 @@ public partial class SatelliteHostWindow : Window
 
         Closing += (_, e) =>
         {
-            if (ClosedByHost || exitGuard.IsExiting || !satellite.IsOpen)
+            if (ClosedByHost || exitGuard.IsExiting || exitGuard.SessionEnds || !satellite.IsOpen)
             {
                 return;
             }

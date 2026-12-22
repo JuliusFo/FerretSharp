@@ -7,7 +7,15 @@ namespace FerretSharp.UI.State;
 /// </summary>
 public static class CancelOffThread
 {
-    public static void Run(CancellationTokenSource? source)
+    public static void Run(CancellationTokenSource? source) => Run(source, free: false);
+
+    /// <summary>
+    /// For a view that goes: cancels and then frees a source nobody else frees. Waited for (<c>CancelAsync</c>), the views of a page
+    /// loaded anew went one after the other, each held by the break – and no shell answered meanwhile (review 3.83.0 windows, A9).
+    /// </summary>
+    public static void End(CancellationTokenSource source) => Run(source, free: true);
+
+    private static void Run(CancellationTokenSource? source, bool free)
     {
         if (source is null)
         {
@@ -19,6 +27,10 @@ public static class CancelOffThread
             try
             {
                 source.Cancel();
+                if (free)
+                {
+                    source.Dispose();
+                }
             }
             catch (ObjectDisposedException)
             {

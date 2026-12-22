@@ -24,8 +24,12 @@ paths:
 ## Mehrere Fenster (WP-112, ADR 0065)
 - Was für die ganze App gilt (Workspaces, Tabs, Schreibvorgänge, Gates, Halte), liegt in `AppWork`; was einem Fenster gehört (Seite, angezeigte Verbindung, Dock, Dialoge), in dessen `ShellState`. Jede offene Verbindung gehört genau einem Fenster (`Hub.WindowOf`).
 - Eine Aktion für eine Verbindung eines anderen Fensters geht an dessen Shell (`ShellState.OtherWindowOf`, `ShellController.HandleAgentRequest`), nie in die eigene. Vorschlag (nicht bestätigt): neue Wege, die eine Verbindung von außen öffnen (Links, Agenten), ebenso weiterleiten.
-- Was über ein `await` hinweg läuft, fragt danach neu, in welchem Fenster die Verbindung jetzt ist (`WorkspaceLifecycle.ShellOf(scope)`), und rendert und meldet dort. Das gilt auch für den Aufrufer: `RequestTabCommand` erreicht nur die Ansichten des `ShellState`, an dem es aufgerufen wird.
-- Was eine Verbindung in ein anderes Fenster bringt (Verschieben, Schließen eines Nebenfensters), geht durch `WorkspaceLifecycle.Refusal`.
+- Was über ein `await` hinweg läuft, fragt danach neu, in welchem Fenster die Verbindung jetzt ist (`WorkspaceLifecycle.ShellOf(scope)`), und rendert und meldet dort.
+- Was die Ansichten einer Verbindung betrifft (getippte Werte, Neuladen eines Tabs), leitet `ShellState` selbst an deren Fenster (`StateOf`: `PrepareWrite`, `HasTypedValues`, `RequestTabCommand`): Beenden und Trennen laufen im fragenden Fenster, nicht in dem der Verbindung (Review 3.83.0 windows, A8). Eine neue Frage oder ein neues Kommando an Ansichten ebenso.
+- Was eine Verbindung in ein anderes Fenster bringt (Verschieben, Schließen eines Nebenfensters), geht durch `WorkspaceLifecycle.Refusal`. Eine neue Rückfrage zu einem Workspace gehört in `AsksAbout`, sonst zieht die Verbindung unter ihr weg.
+- **Verlassen nur über `WorkspaceLifecycle.GuardAsync` (ADR 0073):** Eine Rückfrage sperrt nur ihr Fenster. Wer nach der Antwort etwas verwirft oder committet, prüft den Stand neu – jeden Workspace gegen das, was der Dialog zeigte (`EditSummary.IsCoveredBy`), und alles andere, was vor der Frage geprüft wurde (Exporte, Rollout, offene Zelle; Code-Review R14). Ein Knopf, der nichts entscheidet („Weiter“), geht nie den Weg eines anderen. Was verloren ginge, sagt nur `LostWork`.
+- Eine Verbindung öffnet nie in einem geschlossenen Fenster (`Hub.OpenIn`), und wer sie neu verbindet, tut es in ihrem Fenster. `Hub.OpenWindow` kann ein Fenster liefern, das schon wieder zu ist (natives Fenster gescheitert): danach `IsOpen` fragen.
+- Fragt das Hauptfenster etwas, das woanders ausgelöst wurde (Beenden, Update, Link), holt es sich nach vorn (`RequestFocus`).
 - App-weite Dateien (Verbindungen, Recent, Gruppen …) liest nur die Shell des Hauptfensters – sonst ersetzt jedes neue Fenster, was nur im Speicher steht.
 
 ## Tab in eigenem Fenster (WP-115, ADR 0066)

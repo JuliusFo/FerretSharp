@@ -263,4 +263,26 @@ public class ConnectionManagerTests
         Assert.False(Assert.Single(_manager.Profiles).IsProduction);
         await _store.Received().SaveAsync(Arg.Is<ConnectionsFile>(f => f.Environments![0] == staging), Arg.Any<CancellationToken>());
     }
+
+    /// <summary>
+    /// Code review R14, 10: a name pasted with an invisible character stayed so until the next start, and nobody could open a link to
+    /// the connection.
+    /// </summary>
+    [Theory]
+    [InlineData("one")]
+    [InlineData("many")]
+    [InlineData("template")]
+    public async Task Saving_takes_invisible_characters_out_of_the_name(string way)
+    {
+        var profile = TestProfiles.HostPort() with { Name = "ERP\u200B Test" };
+
+        await (way switch
+        {
+            "one" => _manager.SaveAsync(profile, null, Ct),
+            "many" => _manager.SaveManyAsync([profile], Ct),
+            _ => _manager.SaveTemplateAsync(profile, Ct),
+        });
+
+        Assert.Equal("ERP Test", Assert.Single(way == "template" ? _manager.Templates : _manager.Profiles).Name);
+    }
 }

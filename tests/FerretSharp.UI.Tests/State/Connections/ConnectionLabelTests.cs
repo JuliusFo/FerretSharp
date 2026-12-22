@@ -29,23 +29,11 @@ public sealed class ConnectionLabelTests
     }
 
     [Fact]
-    public void Workspaces_of_several_connections_get_their_connection_in_front()
+    public void A_workspace_gets_its_connection_in_front()
     {
-        // "Disconnect all" of a group: each connection has its own "Workspace 1" (E2E of WP-66).
-        var alpha = Profile("Alpha", "Team");
-        var beta = Profile("Beta", "Team");
-
-        var names = ConnectionLabel.WorkspaceNames([(alpha, "Workspace 1"), (beta, "Workspace 1"), (beta, "Import")], AppSettings.Default);
-
-        Assert.Equal(["Team › Alpha › Workspace 1", "Team › Beta › Workspace 1", "Team › Beta › Import"], names);
-    }
-
-    [Fact]
-    public void Workspaces_of_one_connection_keep_their_names()
-    {
-        var alpha = Profile("Alpha", "Team");
-
-        Assert.Equal(["Workspace 1", "Import"], ConnectionLabel.WorkspaceNames([(alpha, "Workspace 1"), (alpha, "Import")], AppSettings.Default));
+        // Each connection has its own "Workspace 1" (E2E of WP-66), and a question need not be about the one shown.
+        Assert.Equal("Team › Alpha › Workspace 1", ConnectionLabel.WorkspaceName(Profile("Alpha", "Team"), "Workspace 1", AppSettings.Default));
+        Assert.Equal("Workspace 1", ConnectionLabel.WorkspaceName(null, "Workspace 1", AppSettings.Default));
     }
 
     [Fact]

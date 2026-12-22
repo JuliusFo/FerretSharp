@@ -5,6 +5,7 @@ using FerretSharp.Core.Compare;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Scripts;
+using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.Testing;
 using FerretSharp.UI.Components.Connections;
@@ -26,13 +27,18 @@ public sealed class ShellTests : ComponentTest
 {
     private readonly TestFolder _folder = new();
     private readonly TabBarProbe.Seen _seen = new();
+    private readonly ExitGuard _guard = new();
+    private readonly UnfinishedExit _lastExit;
+    private readonly SchemaCompareService _compare;
+    private readonly BunitJSModuleInterop _shortcuts;
 
     public ShellTests()
     {
         var connector = App.Services.GetRequiredService<IDatabaseConnector>();
         Services.AddSingleton(new ScriptUsage(_folder.Combine("script-usage.json"), App.Time));
         Services.AddSingleton(new ConnectionKeepAlive(App.Hub, App.Settings, App.Time));
-        Services.AddSingleton(new ExitGuard());
+        Services.AddSingleton(_guard);
+        Services.AddSingleton(_lastExit = new UnfinishedExit(_folder.Combine("unfinished-exit.json")));
         Services.AddSingleton(new SqlHistoryStore(_folder.Combine("sql-history")));
         Services.AddSingleton(new ConditionHistoryStore(_folder.Combine("condition-history")));
         var recentObjects = new RecentObjectStore(_folder.Combine("recent-objects"));
@@ -46,14 +52,18 @@ public sealed class ShellTests : ComponentTest
         var loader = new SchemaCompareLoader(App.Connections, connector, App.Time);
         Services.AddSingleton(new SinceLastVisitService(
             schemaStates, loader, new ReportExceptionSource(App.Settings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, App.Time));
-        Services.AddSingleton(new SchemaCompareService(
-            new ComparisonStore(_folder.Combine("comparisons.json")), loader, App.Connections, App.Settings, NullLogger<SchemaCompareService>.Instance));
+        _compare = new SchemaCompareService(
+            new ComparisonStore(_folder.Combine("comparisons.json")), loader, App.Connections, App.Settings, NullLogger<SchemaCompareService>.Instance);
+        Services.AddSingleton(_compare);
+        _shortcuts = JSInterop.SetupModule("./_content/FerretSharp.UI/js/shortcuts.js");
+        _shortcuts.Mode = JSRuntimeMode.Loose;
 
         // Every child of the shell is stubbed but the scope view (it only cascades a connection's services); the tab bar is a
         // probe that keeps the shell's state it gets.
         ComponentFactories.Add(new TabBarProbe.Factory(_seen));
         ComponentFactories.AddStub(type => type.Namespace?.StartsWith("FerretSharp.UI.Components", StringComparison.Ordinal) == true
-                                           && type != typeof(ConnectionScopeView) && type != typeof(TabBar));
+                                           && type != typeof(ConnectionScopeView) && type != typeof(TabBar)
+                                           && type != typeof(FerretSharp.UI.Components.Common.EmptyState));
     }
 
     [Fact]
@@ -82,6 +92,147 @@ public sealed class ShellTests : ComponentTest
         Assert.Empty(cut.Markup.Trim());
         Assert.Null(exit.CanExit);
         Assert.Null(_seen.State);
+    }
+
+    /// <summary>Review 3.83.0 windows, C12.</summary>
+    [Fact]
+    public void Only_the_main_windows_shell_reads_the_connections_file()
+    {
+        var store = App.Services.GetRequiredService<IConnectionStore>();
+        var other = App.Hub.OpenWindow();
+        store.ClearReceivedCalls();
+
+        Render<FerretSharp.UI.Shell>(p => p.Add(s => s.WindowId, other.Id));
+
+        Assert.Empty(store.ReceivedCalls());
+        Assert.Null(_guard.CanExit);
+    }
+
+    /// <summary>Review 3.83.0 windows, C6.</summary>
+    [Fact]
+    public async Task The_shell_tells_that_a_value_is_being_typed_so_its_window_stays_open()
+    {
+        _shortcuts.Setup<bool>("typing").SetResult(true);
+        var other = App.Hub.OpenWindow();
+        Render<FerretSharp.UI.Shell>(p => p.Add(s => s.WindowId, other.Id));
+
+        Assert.True(await other.Controller!.Lifecycle.CloseRefusedAsync());
+    }
+
+    /// <summary>Review 3.83.0 windows, C12.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_key_does_nothing_behind_a_dialog(bool modalOpen)
+    {
+        await App.Shortcuts.SetAsync(ShortcutAction.CloseTab, KeyChord.Parse("ctrl+w"));
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenSql()!;
+        var shell = Render<FerretSharp.UI.Shell>();
+
+        await shell.InvokeAsync(() => shell.Instance.OnShortcut("ctrl+w", modalOpen, cellEditing: false));
+
+        Assert.Equal(modalOpen, App.WorkspaceOf(scope).Tabs.Contains(tab));
+    }
+
+    /// <summary>Review 3.83.0 windows, C12.</summary>
+    [Fact]
+    public async Task A_shell_that_ended_no_longer_answers_for_its_window()
+    {
+        await App.OpenAsync(TestApp.Profile("Test"));
+        var shell = Render<FerretSharp.UI.Shell>();
+        Assert.NotNull(_guard.CanExit);
+
+        await shell.InvokeAsync(async () => await shell.Instance.DisposeAsync());
+
+        Assert.Null(App.Window.Controller);
+        Assert.Null(_guard.Shell); // the host asks itself until the next page has started (A9)
+    }
+
+    /// <summary>Review 3.83.0 windows, C12.</summary>
+    [Fact]
+    public void Quitting_waits_while_the_ddl_of_a_comparison_runs()
+    {
+        Render<FerretSharp.UI.Shell>();
+        Assert.True(_guard.CanExit!());
+
+        typeof(SchemaCompareService).GetProperty(nameof(SchemaCompareService.DdlRunning))!.SetValue(_compare, true);
+
+        Assert.False(_guard.CanExit());
+    }
+
+    /// <summary>Review 3.83.0 windows, C12.</summary>
+    [Fact]
+    public async Task A_shell_that_ended_while_it_still_started_takes_no_links()
+    {
+        var reading = new TaskCompletionSource<ConnectionsFile>();
+        App.Services.GetRequiredService<IConnectionStore>().LoadAsync(Arg.Any<CancellationToken>()).Returns(reading.Task);
+        var shell = Render<FerretSharp.UI.Shell>();
+        await shell.InvokeAsync(async () => await shell.Instance.DisposeAsync());
+        reading.SetResult(new ConnectionsFile([]));
+        await Task.Delay(200, Ct);
+        var inbox = Services.GetRequiredService<LinkInbox>();
+
+        inbox.Post("ferretsharp://open?v=1&s=APP&t=A");
+        await Task.Delay(200, Ct);
+
+        Assert.True(inbox.TryTake(out _));
+    }
+
+    /// <summary>Review 3.83.0 windows, C12.</summary>
+    [Fact]
+    public async Task Closing_the_tabs_after_an_error_of_the_bar_asks_about_their_changes()
+    {
+        ComponentFactories.Add(new BrokenBar.Factory());
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        App.AddPendingWork(scope);
+        var shell = Render<FerretSharp.UI.Shell>();
+
+        await shell.FindAll(".button-row button")[1].ClickAsync(new());
+
+        Assert.NotNull(App.Window.Controller!.Lifecycle.PendingLeave);
+        Assert.Single(App.WorkspaceOf(scope).Tabs);
+    }
+
+    private sealed class BrokenBar : Microsoft.AspNetCore.Components.ComponentBase
+    {
+        [Microsoft.AspNetCore.Components.Parameter]
+        public WorkspaceLifecycle? Lifecycle { get; set; }
+
+        protected override void OnParametersSet() => throw new InvalidOperationException("broken");
+
+        public sealed class Factory : IComponentFactory
+        {
+            public bool CanCreate(Type componentType) => componentType == typeof(FerretSharp.UI.Components.Shell.TabBar);
+
+            public Microsoft.AspNetCore.Components.IComponent Create(Type componentType) => new BrokenBar();
+        }
+    }
+
+    /// <summary>A3: Windows ended the session by force while the question was open – the next start says what is gone, once.</summary>
+    [Fact]
+    public async Task The_next_start_says_what_a_forced_end_of_the_session_took()
+    {
+        await _lastExit.NoteAsync(new UnfinishedWork(DateTimeOffset.Now, ["Kasse › Workspace 1: 3 geschrieben"]), Ct);
+
+        Render<FerretSharp.UI.Shell>();
+
+        await Wait.UntilAsync(() => App.Window.Controller?.State.Notice is not null, "the notice");
+        Assert.Equal(["Kasse › Workspace 1: 3 geschrieben"], App.Window.Controller!.State.Notice!.Warnings);
+        Assert.Null(await _lastExit.TakeAsync(Ct));
+    }
+
+    /// <summary>A27: read again, a file locked for a moment emptied the lists of every window.</summary>
+    [Fact]
+    public async Task A_page_loaded_anew_does_not_read_the_connections_again()
+    {
+        await App.Connections.LoadAsync(Ct);
+        var store = App.Services.GetRequiredService<IConnectionStore>();
+        store.ClearReceivedCalls();
+
+        Render<FerretSharp.UI.Shell>();
+
+        Assert.Empty(store.ReceivedCalls());
     }
 
     protected override async ValueTask DisposeAsyncCore()

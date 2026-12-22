@@ -77,10 +77,26 @@ public sealed partial class ShellState
     }
 
     /// <summary>A link or script waiting for <paramref name="connectionId"/> no longer opens on its own: connecting failed or was cancelled.</summary>
-    private void DropPendingFor(Guid connectionId)
+    internal void DropPendingFor(Guid connectionId)
     {
         _pendingLink.DropFor(connectionId);
         _pendingSql.DropFor(connectionId);
+    }
+
+    /// <summary>
+    /// The connection connects in another window: the link or script waiting for it opens there (review 3.83.0 windows, A30).
+    /// </summary>
+    internal void GiveWaitingTo(ShellState other, Guid connectionId)
+    {
+        if (_pendingLink.Take(connectionId) is { } link)
+        {
+            other._pendingLink.Wait(connectionId, link);
+        }
+
+        if (_pendingSql.Take(connectionId) is { } sql)
+        {
+            other._pendingSql.Wait(connectionId, sql);
+        }
     }
 
     /// <summary>What waits for a connection other than <paramref name="shown"/> no longer opens on its own.</summary>

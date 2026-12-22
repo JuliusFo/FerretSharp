@@ -38,7 +38,7 @@ internal sealed class WorkspaceSaver(
     {
         lock (_lock)
         {
-            _timer ??= time.CreateTimer(_ => _ = FlushAsync(), null, delay, Timeout.InfiniteTimeSpan);
+            _timer ??= time.CreateTimer(_ => _ = SaveAsync(), null, delay, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -63,7 +63,14 @@ internal sealed class WorkspaceSaver(
     }
 
     /// <summary>Writes all dirty workspaces now. Never throws: a failure stays dirty and sets <see cref="Error"/>.</summary>
-    public async Task FlushAsync()
+    /// <remarks>
+    /// Off the caller's thread: a workspace created or closed right before quitting saved from the UI thread, whose
+    /// continuation waited for that thread while it waited in the app's exit for this gate – five seconds, and no session
+    /// closed in order (review 3.83.0 windows, A29).
+    /// </remarks>
+    public Task FlushAsync() => Task.Run(SaveAsync);
+
+    private async Task SaveAsync()
     {
         await _gate.WaitAsync();
         try

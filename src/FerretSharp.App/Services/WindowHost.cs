@@ -17,7 +17,7 @@ namespace FerretSharp.App.Services;
 /// the place of the last one is remembered when it closes. Runs on the UI thread.
 /// </summary>
 internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, ConnectionManager connections, WindowLayout layout,
-    AppWork work, ILogger<WindowHost> logger)
+    AppWork work, LinkInbox links, ILogger<WindowHost> logger)
 {
     /// <summary>How far a new window opens below and right of the main window, so both stay visible.</summary>
     private const double NewWindowOffset = 48;
@@ -42,6 +42,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         hub.RememberedWindowOf = id => layout.WindowOf(id)?.Id;
         hub.Changed += OnChanged;
         hub.FocusRequested += OnFocusRequested;
+        links.BringForward(hub, forward => Application.Current?.Dispatcher.BeginInvoke(forward));
         // A renamed connection renames the window of a tab waiting for it (not open: the hub does not know it). One that is
         // open takes the new name only after this ran (ShellController.OnConnectionsSaved); the hub reports it then.
         connections.Changed += OnChanged;
@@ -94,9 +95,10 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
 
         foreach (var window in hub.Windows.Where(w => !_open.ContainsKey(w)).ToList())
         {
+            ShellHostWindow? native = null;
             try
             {
-                var native = Create(window);
+                native = Create(window);
                 Place(native, layout.Windows.FirstOrDefault(w => w.Id == window.Id)?.Place);
                 native.Show();
             }
@@ -107,6 +109,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
                 logger.LogError(ex, "A window could not be opened; its connections go back to the main window");
                 _open.Remove(window);
                 hub.CloseWindow(window);
+                CloseHalfOpen(native);
             }
         }
 
@@ -192,9 +195,10 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
             return;
         }
 
+        SatelliteHostWindow? opened = null;
         try
         {
-            var native = ActivatorUtilities.CreateInstance<SatelliteHostWindow>(services, satellite);
+            var native = opened = ActivatorUtilities.CreateInstance<SatelliteHostWindow>(services, satellite);
             satellite.SetTitle(TitleOf(satellite));
             native.Title = satellite.Title;
             satellite.TitleChanged += () => native.Title = satellite.Title;
@@ -217,6 +221,20 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
             logger.LogError(ex, "A tab's window could not be opened; the tab stays in its bar");
             _satellites.Remove(satellite);
             work.Return(satellite, hub);
+            CloseHalfOpen(opened);
+        }
+    }
+
+    /// <summary>A window whose opening failed after it was created: its WebView and events would stay (review 3.83.0 windows, A24).</summary>
+    private void CloseHalfOpen(Window? native)
+    {
+        try
+        {
+            native?.Close();
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "A window that did not open could not be closed either");
         }
     }
 

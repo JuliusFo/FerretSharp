@@ -187,6 +187,8 @@ public sealed class ConnectionImportPlan
     /// <param name="environments">The environments of this computer; null = the default list.</param>
     public ConnectionImportPlan(ImportFile file, IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments? environments = null)
     {
+        // Names as the lists, questions and window titles show them (review 3.83.0 windows, A31).
+        file = file with { Candidates = [.. file.Candidates.Select(c => c with { Name = VisibleText.Clean(c.Name), Profile = c.Profile?.WithVisibleNames() })] };
         File = file;
         _existing = existing;
         _local = environments ?? ConnectionEnvironments.Default;

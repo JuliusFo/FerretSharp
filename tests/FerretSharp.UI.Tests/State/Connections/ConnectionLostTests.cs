@@ -73,12 +73,16 @@ public sealed class ConnectionLostTests : IAsyncDisposable
         await _app.Lifecycle.RequestExitAsync(() => exited = true);
 
         Assert.False(exited);
+        Assert.Equal([test.Workspaces.Active!.Id], _app.Lifecycle.ConfirmDrop!.Items.Select(i => i.Workspace.WorkspaceId)); // named first: it cannot be written
+        await _app.Lifecycle.DropAndContinueAsync();
+        Assert.False(exited);
         Assert.Equal([dev.Workspaces.Active!.Id], _app.Lifecycle.PendingLeave!.WorkspaceIds);
         Assert.False(_app.Lifecycle.CanExit);
     }
 
+    /// <summary>Review 3.83.0 windows, A4, decision of the user: it went without a word, unlike with "Disconnect" and "Reconnect".</summary>
     [Fact]
-    public async Task Work_of_a_lost_connection_does_not_block_exiting()
+    public async Task Work_of_a_lost_connection_is_named_before_exiting()
     {
         var test = await _app.OpenAsync(TestApp.Profile("Test"));
         await _app.OpenAsync(TestApp.Profile("Dev"));
@@ -88,7 +92,12 @@ public sealed class ConnectionLostTests : IAsyncDisposable
 
         test.Active.ReportLost(TestApp.LostError());
 
-        Assert.True(_app.Lifecycle.CanExit);
+        Assert.False(_app.Lifecycle.CanExit);
+        var exited = false;
+        await _app.Lifecycle.RequestExitAsync(() => exited = true);
+        Assert.NotNull(_app.Lifecycle.ConfirmDrop);
+        await _app.Lifecycle.DropAndContinueAsync();
+        Assert.True(exited);
     }
 
     [Fact]

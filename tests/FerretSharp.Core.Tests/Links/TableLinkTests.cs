@@ -115,6 +115,8 @@ public class TableLinkTests
     [InlineData("ferretsharp://open?v=3&s=ERP&t=X", "neueren FerretSharp-Version (Format 3)")]
     [InlineData("ferretsharp://open?v=1&t=X", "nennt keine Tabelle")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%22B", "\"")]
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=A%E2%80%AEB", "unsichtbaren Zeichen")] // it would read as another table (A31)
+    [InlineData("ferretsharp://open?v=1&c=DEV%0AX&s=ERP&t=X", "unsichtbaren Zeichen")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,drop,1", "ungültigen Filter auf STATUS")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,3,1", "ungültigen Filter auf STATUS")] // enum numbers are no names
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,equals", "ungültigen Filter auf STATUS")] // value missing

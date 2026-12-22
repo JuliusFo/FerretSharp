@@ -86,7 +86,7 @@ public sealed class SilentSessionTests : IAsyncDisposable
     {
         var reads = new BackgroundReads();
         reads.Start("KUNDEN.xlsx", null, workspaceId: Guid.NewGuid());
-        await reads.CancelAllAsync(TimeSpan.FromMilliseconds(50)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await BackgroundReads.CancelAsync(reads.Running, TimeSpan.FromMilliseconds(50)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Single(reads.Running);
     }
 }

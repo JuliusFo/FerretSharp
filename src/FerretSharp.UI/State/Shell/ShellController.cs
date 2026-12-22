@@ -40,6 +40,7 @@ public sealed class ShellController : IDisposable
     private readonly IShellHost _host;
     private readonly ExitGuard? _exitGuard;
     private readonly SchemaAfterConnect? _afterConnect;
+    private readonly ILogger<ShellController> _logger;
 
     /// <summary>Per open connection: the handler for its connection and workspaces, and the one for its model.</summary>
     private readonly Dictionary<ConnectionScope, (Action Scope, Action Model)> _subscribed = [];
@@ -74,6 +75,7 @@ public sealed class ShellController : IDisposable
         _connections = connections;
         _host = host;
         _exitGuard = exitGuard;
+        _logger = loggers.CreateLogger<ShellController>();
         state.CurrentSettings = () => settings.Current;
         state.IsDown = id => hub.Find(id) is { } scope && (scope.Lost is not null || scope.Active.Status is ConnectionStatus.Connecting or ConnectionStatus.Failed);
         state.ProfileOf = id => hub.Find(id)?.Profile ?? connections.Profiles.FirstOrDefault(p => p.Id == id);
@@ -82,7 +84,7 @@ public sealed class ShellController : IDisposable
             state, hub, window, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
             schemaStates, schemaRunRunning);
         _afterConnect = sinceLastVisit is null ? null : new SchemaAfterConnect(Lifecycle, sinceLastVisit);
-        Reconnect = new AutoReconnect(state, hub, Editing, settings, Lifecycle.ReconnectByItselfAsync, host.Run, loggers.CreateLogger<AutoReconnect>(), time);
+        Reconnect = new AutoReconnect(state, hub, Editing, settings, Lifecycle.ReconnectByItselfAsync, host.Run, loggers.CreateLogger<AutoReconnect>(), time, Lifecycle.IsTypingInAsync);
     }
 
     public WorkspaceEditing Editing { get; }
@@ -157,7 +159,8 @@ public sealed class ShellController : IDisposable
     {
         // WP-112: what belongs to a connection of another window goes there; the window comes forward on request.
         _window.Controller = this;
-        _state.OtherWindowOf = id => _hub.WindowOf(id) is { } owner && owner != _window ? owner.Controller?.State : null;
+        // By its controller, not the window: work that outlives a page loaded anew reports to the new one (review 3.83.0 windows, A26).
+        _state.OtherWindowOf = id => _hub.WindowOf(id)?.Controller is { } owner && owner != this ? owner.State : null;
         _state.Focus = () => _hub.RequestFocus(_window);
         // WP-115: tabs opened from its tab – not from a waiting one, its tab is not in a workspace now
         _state.FocusedSatellite = () => _state.Work.Satellites.FocusedIn(_window, _hub) is { IsWaiting: false } focused ? focused : null;
@@ -174,29 +177,27 @@ public sealed class ShellController : IDisposable
         // Exiting is the main window's business (WP-112): its lifecycle asks about the workspaces of every window.
         if (_exitGuard is { } guard && _window.IsMain)
         {
+            guard.Shell = this;
             guard.CanExit = () => Lifecycle.CanExit;
-            guard.RequestExit = () => _host.InvokeAsync(() => Lifecycle.RequestExitAsync(guard.ApproveExit));
-            guard.FinishAll = async commit =>
+            guard.OpenWork = Lifecycle.DescribeOpenWork;
+            guard.WatchWork = Lifecycle.WatchOpenWork;
+            guard.RequestExit = () => _host.Run(async () =>
             {
-                var finished = false;
-                await _host.InvokeAsync(async () => finished = await Lifecycle.FinishAllAsync(commit));
-                return finished;
-            };
-            guard.PendingChanges = async () =>
-            {
-                var pending = 0;
-                await _host.InvokeAsync(() =>
+                try
                 {
-                    pending = Lifecycle.PendingChanges;
-                    return Task.CompletedTask;
-                });
-                return pending;
-            };
-            guard.FlushAll = async () =>
+                    await Lifecycle.RequestExitAsync(guard.ApproveExit);
+                }
+                catch (Exception ex) when (Lifecycle.CanExit)
+                {
+                    _logger.LogError(ex, "Asking before quitting failed; nothing is open");
+                    guard.ApproveExit(); // the window must not stay open for good
+                }
+            });
+            guard.CommitAll = async () =>
             {
-                var flushed = false;
-                await _host.InvokeAsync(async () => flushed = await Lifecycle.FlushAllAsync());
-                return flushed;
+                var committed = false;
+                await _host.InvokeAsync(async () => committed = await Lifecycle.CommitAllAsync());
+                return committed;
             };
         }
 
@@ -212,6 +213,7 @@ public sealed class ShellController : IDisposable
         }
 
         OnHubChanged();
+        Reconnect.TakeOver(_window.Open);
 
         // "Open in new window" of a connection that was not open (WP-112): it connects here, with this window's dialogs.
         foreach (var action in _window.TakeWhenShown())
@@ -230,7 +232,6 @@ public sealed class ShellController : IDisposable
         target.Lifecycle.HandleAgentRequest(request);
     }
 
-    /// <summary>Raised by <see cref="ShellState.Connect"/> from anywhere; the lifecycle asks about open changes first.</summary>
     /// <summary>
     /// WP-112, decision of the user 2026-12-10: only the main window starts; connecting there a connection that was last in
     /// another window opens that window again at its place, and a second connection of it joins it. Connecting in another
@@ -243,14 +244,18 @@ public sealed class ShellController : IDisposable
             return false;
         }
 
-        if (_hub.Windows.FirstOrDefault(w => w.Id == id) is { Controller: { } shell } open)
+        var target = _hub.OpenWindow(id); // the host opens it at its place, its shell connects
+        if (!_hub.IsOpen(target))
         {
-            shell.State.Connect(profile);
-            _hub.RequestFocus(open);
-            return true;
+            return false; // the native window did not open (the log says why): here, not nowhere (review 3.83.0 windows, A24)
         }
 
-        _hub.OpenWindow(id).ConnectWhenShown(profile); // the host opens it at its place, its shell connects
+        target.WhenShown(state =>
+        {
+            _state.GiveWaitingTo(state, profile.Id);
+            state.Connect(profile);
+        });
+        _hub.RequestFocus(target);
         return true;
     }
 
@@ -280,7 +285,7 @@ public sealed class ShellController : IDisposable
         return true;
     }
 
-    private void OnConnectRequested(ConnectionProfile profile) => _host.Run(() => Lifecycle.ConnectAsync(profile));
+    private void OnConnectRequested(ConnectionProfile profile) => _host.Run(() => Lifecycle.ConnectHereAsync(profile));
 
     /// <summary>Open connections take what applies at once from their saved profile (review of WP-66).</summary>
     private void OnConnectionsSaved() => _hub.UseSaved(_connections.Profiles);
@@ -373,6 +378,11 @@ public sealed class ShellController : IDisposable
             return; // closed or moved to another window meanwhile
         }
 
+        if (scope.Active.ConnectCancelled)
+        {
+            _state.DropPendingFor(scope.Id); // cancelled, not failed: a link or script opened when the user connected again later (A21)
+        }
+
         _state.ReportConnectionFailure(
             scope.Id, scope.Lost ?? (object?)(scope.Active.Status == ConnectionStatus.Failed ? scope.Active.Error : null), Reconnect.RunOf(scope) is not null);
         if (scope.Active.IsConnected && scope.Active.Schema is { } schema && scope.Workspaces.Profile?.Id == scope.Id)
@@ -402,11 +412,9 @@ public sealed class ShellController : IDisposable
             _window.Controller = null;
         }
 
-        if (_exitGuard is { } guard && _window.IsMain)
+        if (_exitGuard is { } guard && guard.Shell == this)
         {
-            guard.CanExit = null;
-            guard.RequestExit = null;
-            (guard.FinishAll, guard.PendingChanges, guard.FlushAll) = (null, null, null);
+            guard.Shell = null; // its answers stay until the window's next page has started
         }
 
         if (_started)
@@ -417,11 +425,10 @@ public sealed class ShellController : IDisposable
             _hub.Changed -= OnHubChanged;
         }
 
+        Reconnect.Dispose(); // first: what it still runs is left to the window's next page
         foreach (var (scope, handlers) in _subscribed.ToList())
         {
             Unsubscribe(scope, handlers);
         }
-
-        Reconnect.Dispose();
     }
 }

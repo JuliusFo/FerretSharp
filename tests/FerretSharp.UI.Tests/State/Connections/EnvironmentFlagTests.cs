@@ -26,15 +26,13 @@ public sealed class EnvironmentFlagTests : IAsyncDisposable
         var scope = await _app.OpenAsync(_app.Connections.Profiles.Single());
         Assert.False(_app.Lifecycle.IsProd);
 
-        await SaveFlagAsync(true);
-        _app.Hub.UseSaved(_app.Connections.Profiles);
+        await SaveFlagAsync(true); // nothing else: the shell follows the saved connections (review 3.83.0 windows, C5)
 
         Assert.True(scope.Active.Profile!.IsProduction);
         Assert.True(_app.Lifecycle.IsProd);
         Assert.False(scope.Active.Profile.ReadOnly); // read-only stays at the connection
 
         await SaveFlagAsync(false);
-        _app.Hub.UseSaved(_app.Connections.Profiles);
 
         Assert.True(scope.Active.Profile!.IsProduction); // until the next connection
 
