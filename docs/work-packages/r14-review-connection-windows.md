@@ -46,7 +46,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 30 Brüche im neuen Code, je einer; ein Test fängt jeden. „Nie in einem geschlossenen Fenster“ (A14) fing zuerst keiner, dafür kam `A_closed_window_opens_nothing` dazu.
 
 ## Prüfung
-`dotnet build -warnaserror` ohne Fehler und Warnungen, Core.Tests 4584 (4 übersprungen), UI.Tests 1898, JavaScript 38, alle grün. Integrations- und Linux-Tests: stehen noch aus.
+`dotnet build -warnaserror` ohne Fehler und Warnungen, Core.Tests 4584 (4 übersprungen), UI.Tests 1898, Integration.Tests 478, JavaScript 38, alle grün. Unter Linux (`Test-Linux.ps1`) Core 4584 (11 übersprungen) und UI 1898 (4 übersprungen), grün.
 
 ## E2E
 Eigene Testinstanz (`tools/e2e`, `--data-dir` im Scratchpad, `--lang=de`), eigener Container `ferret-r14` (beide danach entfernt), Bedienung über CDP und Fensternachrichten; das Passwort lag nur für den Lauf in der App.
