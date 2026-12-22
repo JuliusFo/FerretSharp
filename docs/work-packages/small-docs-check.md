@@ -13,7 +13,7 @@ Auftrag (2026-12-22): Roadmap und Backlog sollen nicht je eine große Datei sein
 
 ## Fallen
 - Reine Doku-Commits gehen ohne PR auf `main`, die CI meldet einen Fehler dort erst nach dem Push – `DocsTests` deshalb vorher lokal laufen lassen (`CLAUDE.md`, Abschnitt 6).
-- Nicht geprüft: ob einzelne Einträge des Backlogs im Code schon erledigt sind (macht das nächste Gesamt-Review).
+- Backlog am 2026-12-22 einmal ganz gegen den Code geprüft (201 Einträge, einer ganz gestrichen, sonst erledigte Teilpunkte, Doppelungen und alte Namen); das nächste Gesamt-Review wiederholt es.
 
 ## Nachtrag: Code-Review (2026-12-22)
 Entscheidung des Nutzers: „Alle beheben“.
