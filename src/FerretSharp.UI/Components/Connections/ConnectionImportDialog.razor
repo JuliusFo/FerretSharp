@@ -4,6 +4,8 @@
 @using FerretSharp.Core.Connections.Transfer
 @implements IDisposable
 @inject ConnectionTransfer Transfer
+@inject ConnectionHub Hub
+@inject ConnectionManager Connections
 @inject IFileOpenService Files
 @inject ILogger<ConnectionImportDialog> Logger
 
@@ -298,8 +300,10 @@
         (_busy, _saveError) = (true, null);
         try
         {
+            var openBefore = Hub.Open.Select(s => s.Profile).OfType<ConnectionProfile>().ToList();
             var count = await Transfer.ImportAsync(plan, _cts.Token);
             Shell.CloseImport();
+            Shell.OfferReconnects(openBefore, Connections.Profiles);
             Shell.Notify(TextFormat.Plural(count, ConnectionViewText.Import_DoneOne, ConnectionViewText.Import_DoneOther), on: NoticeSource.App);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)

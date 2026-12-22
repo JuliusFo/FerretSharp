@@ -369,4 +369,7 @@
   <data name="ServerLoad_NotInList" xml:space="preserve">
     <value>Not in the list as shown, so no figures from it.</value>
   </data>
+  <data name="ServerLoad_LookCancelled" xml:space="preserve">
+    <value>The database cancelled the look at the server load. The next one tries again.</value>
+  </data>
 </root>

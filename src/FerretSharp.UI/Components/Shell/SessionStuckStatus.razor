@@ -1,0 +1,54 @@
+@* "Disconnect session …" in the status bar for the shown workspace when a cancelled read holds its session (review 3.83.0, A5):
+   a count, a LOB, a grid block whose cancel a silent VPN swallowed. What waits behind it ends with its own cancel at once and
+   never showed a way out. Looks every two seconds – nothing else tells that a cancel stays unanswered. *@
+@inherits FerretComponent
+@implements IDisposable
+
+@if (_stuck && WorkspaceId is { } id && !ShownElsewhere(id))
+{
+    <span class="item error">
+        <span class="dot err"></span> @ShellText.Status_SessionSilent
+        <button class="status-btn danger" title="@ShellText.Status_ReadStuckTitle"
+                @onclick="() => Lifecycle.RequestResetSession(id)">@SqlEditorText.Run_DisconnectSessionAsk</button>
+    </span>
+}
+
+@code {
+    internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
+
+    private ITimer? _look;
+    private bool _stuck;
+    private bool _disposed;
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
+
+    private Guid? WorkspaceId => Shell.ActiveWorkspace?.WorkspaceId;
+
+    /// <summary>The write buttons beside it or the export name the same way out already.</summary>
+    private bool ShownElsewhere(Guid id) =>
+        Shell.ActiveWorkspace is { } workspace && Lifecycle.Editing.SummaryOf(workspace).HasWork || Shell.BackgroundReads.ReadingIn(id) is not null;
+
+    protected override void OnInitialized() =>
+        _look = Shell.BackgroundReads.Time.CreateTimer(_ => Fire(Look), null, Interval, Interval);
+
+    private void Look()
+    {
+        var stuck = WorkspaceId is { } id && Lifecycle.Editing.IsStuck(id);
+        if (!_disposed && stuck != _stuck)
+        {
+            _stuck = stuck;
+            Shell.NotifyChanged(); // the write buttons offer it as well
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _look?.Dispose();
+    }
+}

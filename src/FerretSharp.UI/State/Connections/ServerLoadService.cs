@@ -495,6 +495,12 @@ public sealed class ServerLoadService(
             {
                 return;
             }
+            catch (OperationCanceledException)
+            {
+                // Not ours: the database or a DBA cancelled the statement. Uncaught it ended the loop without a word (review
+                // 3.83.0, A16); the next look tries again.
+                await FailAsync(view, ServerLoadStatus.Failed, ServerLoadText.ServerLoad_LookCancelled);
+            }
             catch (LookTimedOutException) when (reading && ++baselineTimeouts >= 2)
             {
                 // All cursors once more would load server and line again and again without a result (second review of WP-75).
@@ -575,8 +581,9 @@ public sealed class ServerLoadService(
     }
 
     /// <summary>
-    /// Runs a look within <paramref name="timeout"/>. Past it the look is cancelled and the session closed: ODP.NET may wait
-    /// for a break on a silent line until TCP gives up, closing ends the call at once. A session opened meanwhile is closed too.
+    /// Runs a look within <paramref name="timeout"/>. Past it, or when the page is left, the look is cancelled and the session
+    /// closed: ODP.NET may wait for a break on a silent line until TCP gives up, closing ends the call at once. A session opened
+    /// meanwhile is closed too – left behind, the look opened it after the page was gone, and nobody closed it (review 3.83.0, A3).
     /// </summary>
     /// <exception cref="LookTimedOutException">The look took too long; the session is closed.</exception>
     private async Task WithinLimitAsync(ServerLoadView view, Func<CancellationToken, Task> look, TimeSpan timeout, CancellationToken cancellationToken)
@@ -587,20 +594,22 @@ public sealed class ServerLoadService(
         {
             await work.WaitAsync(timeout, _time, cancellationToken);
         }
-        catch (TimeoutException)
+        catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
+            // Said here: the linked source hears of the cancel only after this continuation may have disposed it.
             await limit.CancelAsync();
             await CloseAsync(view);
             try
             {
                 await work;
             }
-            catch (Exception ex) when (ex is OperationCanceledException or DatabaseException)
+            catch (Exception ended) when (ended is OperationCanceledException or DatabaseException or RefusedException)
             {
                 // ended by the close
             }
 
             await CloseAsync(view);
+            cancellationToken.ThrowIfCancellationRequested();
             throw new LookTimedOutException();
         }
     }

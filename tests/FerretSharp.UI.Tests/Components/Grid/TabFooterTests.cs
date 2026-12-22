@@ -1,4 +1,5 @@
 using Bunit;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.State;
 
@@ -79,5 +80,27 @@ public sealed class TabFooterTests : ComponentTest
         await ClickAsync(footer, "Weiter");
 
         Assert.Equal(TimeSpan.FromSeconds(30), tab.Watch?.Interval);
+    }
+
+    /// <summary>
+    /// Review 3.83.0, A5: over a silent VPN a cancelled count never returned, and the footer went on counting with a "Cancel" that
+    /// did nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_count_lets_go_of_the_footer_at_once()
+    {
+        var hang = new TaskCompletionSource<long>();
+        App.OnCount = () => hang.Task;
+        var (footer, tab) = await RenderAsync(t => t.RowsLoaded = 500);
+        _ = ClickAsync(footer, GridText.Footer_CountRows);
+        await footer.WaitForAssertionAsync(() => Assert.Contains(GridText.Footer_Counting, footer.Markup, StringComparison.Ordinal));
+
+        await ClickAsync(footer, CommonText.Cancel);
+
+        Assert.DoesNotContain(GridText.Footer_Counting, footer.Markup, StringComparison.Ordinal);
+        Assert.Contains(footer.FindAll("button"), b => b.TextContent.Trim() == GridText.Footer_CountRows);
+        hang.SetResult(12345);
+        await Task.Delay(50, Ct);
+        Assert.Null(tab.TotalCount);
     }
 }

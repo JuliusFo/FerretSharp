@@ -94,6 +94,25 @@
     </ConfirmDialog>
 }
 
+@* Review 3.83.0, A2: work of a lost connection, dropped by connecting again or disconnecting. *@
+@if (Lifecycle.ConfirmDrop is { } drop)
+{
+    <ConfirmDialog @key="drop" Title="@ShellText.Dialogs_DropTitle" ConfirmLabel="@drop.ConfirmLabel" Danger="true"
+                   OnConfirm="Lifecycle.DropAndContinueAsync" OnCancel="Lifecycle.CancelConfirmation">
+        <p>@TextFormat.Format(ShellText.Dialogs_DropText, drop.What)</p>
+        <ul class="leave-list">
+            @foreach (var (name, item) in NamesOf(drop.Items.Select(i => i.Workspace).ToList()).Zip(drop.Items))
+            {
+                <li><strong>@name</strong> – @DropCounts(item)</li>
+            }
+        </ul>
+        @if (drop.Items.Any(i => i.Committing))
+        {
+            <p>@ShellText.Dialogs_DropCommitUnknown</p>
+        }
+    </ConfirmDialog>
+}
+
 @* Review 3.44.0, A5: quitting (or the restart into an update) cancelled running exports without a word. *@
 @if (Lifecycle.ConfirmExitExports is { } exports)
 {
@@ -309,9 +328,26 @@
     private IReadOnlyList<(string Name, EditSummary Summary)> LeaveItems(LeaveRequest leave)
     {
         var workspaces = leave.WorkspaceIds.Select(Shell.FindWorkspace).OfType<WorkspaceTabs>().ToList();
-        var names = ConnectionLabel.WorkspaceNames(
-            workspaces.Select(w => (Hub.ScopeOf(w).Profile, Lifecycle.WorkspaceName(w.WorkspaceId))).ToList(), Settings.Current);
-        return workspaces.Select((w, i) => (names[i], Editing.SummaryOf(w))).ToList();
+        return NamesOf(workspaces).Zip(workspaces, (name, w) => (name, Editing.SummaryOf(w))).ToList();
+    }
+
+    private IReadOnlyList<string> NamesOf(IReadOnlyList<WorkspaceTabs> workspaces) => ConnectionLabel.WorkspaceNames(
+        workspaces.Select(w => (Hub.ScopeOf(w).Profile, Lifecycle.WorkspaceName(w.WorkspaceId))).ToList(), Settings.Current);
+
+    private static string DropCounts(LostWorkItem item)
+    {
+        var parts = new List<string>();
+        if (item.Summary.Pending > 0 || item.Summary.Flushed > 0)
+        {
+            parts.Add(LeaveDialog.Counts(item.Summary));
+        }
+
+        if (item.Drafts > 0)
+        {
+            parts.Add(TextFormat.Plural(item.Drafts, ShellText.Dialogs_DropDraftsOne, ShellText.Dialogs_DropDraftsOther));
+        }
+
+        return parts.Count > 0 ? string.Join(", ", parts) : ShellText.Leave_OpenTransaction;
     }
 
     /// <summary>How a tab is named in the dialogs.</summary>

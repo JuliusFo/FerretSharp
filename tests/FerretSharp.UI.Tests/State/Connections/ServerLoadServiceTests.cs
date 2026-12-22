@@ -19,6 +19,7 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
     private readonly IServerLoadReader _reader = Substitute.For<IServerLoadReader>();
     private readonly IDatabaseConnection _connection = FakeDatabase.Connection();
     private readonly IDatabaseConnector _connector;
+    private readonly ConnectionManager _connections;
     private readonly ServerLoadService _service;
     private readonly ConnectionProfile _profile = Profile("Prod");
     private DateTime _serverTime = T0;
@@ -36,7 +37,8 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         });
         _reader.ReadStatementsAsync(Arg.Any<DateTime?>(), Arg.Any<CancellationToken>()).Returns([]);
         _reader.ReadActiveSessionsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _service = new ServerLoadService(new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets), _connector,
+        _connections = new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets);
+        _service = new ServerLoadService(_connections, _connector,
             NullLogger<ServerLoadService>.Instance, _time);
     }
 
@@ -170,6 +172,13 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.Equal(ServerLoadStatus.Failed, view.Status);
         Assert.Contains("ORA-01017", view.Error, StringComparison.Ordinal);
 
+        await _service.HideAsync(_profile.Id);
+        await _service.ShowAsync(_profile); // review 3.83.0, C3: leaving the page and coming back is no new attempt either
+        await _service.RefreshAsync(_profile);
+        await Wait.UntilAsync(() => view.Stopped, "refused without a login"); // decision of the user, 2026-12-22
+        await _connector.Received(1).OpenAsync(_profile, "secret", ServerLoadService.SessionAction, Arg.Any<CancellationToken>());
+
+        _connections.AllowLogin(_profile.Id); // the user connected again
         await _service.RefreshAsync(_profile);
         await Wait.UntilAsync(() => _connector.ReceivedCalls().Count() == 2, "the second attempt");
     }
@@ -436,5 +445,53 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.Equal(("a", "c"), ServerLoadView.Neighbours(rows, "b"));
         Assert.Equal(("b", null), ServerLoadView.Neighbours(rows, "c"));
         Assert.Equal((null, null), ServerLoadView.Neighbours(rows, "from-a-session"));
+    }
+
+    /// <summary>
+    /// Review 3.83.0, A3: the page left while its session opened. The open was never cancelled, read the whole baseline
+    /// afterwards, and nobody closed the session – not even at the end of the app.
+    /// </summary>
+    [Fact]
+    public async Task A_page_left_while_its_session_opens_cancels_the_open_and_leaves_none()
+    {
+        var opening = new TaskCompletionSource<IDatabaseConnection>();
+        var token = CancellationToken.None;
+        _connector.OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            token = call.Arg<CancellationToken>();
+            return opening.Task;
+        });
+        await _service.ShowAsync(_profile);
+        await Wait.UntilAsync(() => token.CanBeCanceled, "opening");
+
+        await _service.HideAsync(_profile.Id).WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        Assert.True(token.IsCancellationRequested);
+        opening.SetResult(_connection); // opened although cancelled
+        await Wait.UntilAsync(() => _connection.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync)), "the late session to close");
+        Assert.Empty(_reader.ReceivedCalls());
+        Assert.Null(_service.For(_profile.Id).Connection);
+    }
+
+    /// <summary>Review 3.83.0, A16: a cancel that is not the page's own (a DBA) ended the loop without a word; now it shows, and the next look goes on.</summary>
+    [Fact]
+    public async Task A_look_cancelled_by_the_database_shows_and_the_next_one_goes_on()
+    {
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        var view = _service.For(_profile.Id);
+        var cancelled = false;
+        _reader.ReadStatementsAsync(Arg.Any<DateTime?>(), Arg.Any<CancellationToken>()).Returns(_ => cancelled
+            ? Task.FromResult<IReadOnlyList<StatementCounters>>([])
+            : Task.FromException<IReadOnlyList<StatementCounters>>(new OperationCanceledException("ORA-01013")));
+
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(2);
+
+        Assert.Equal((ServerLoadStatus.Failed, ServerLoadText.ServerLoad_LookCancelled), (view.Status, view.Error));
+        cancelled = true;
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(3);
+        Assert.Equal(ServerLoadStatus.Watching, view.Status);
     }
 }

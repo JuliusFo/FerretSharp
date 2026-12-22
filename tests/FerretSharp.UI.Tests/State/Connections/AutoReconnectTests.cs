@@ -2,6 +2,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Resources;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FerretSharp.UI.Tests.State;
@@ -18,7 +19,7 @@ public sealed class AutoReconnectTests : IAsyncDisposable
     private readonly List<Task> _posted = [];
 
     public AutoReconnectTests() =>
-        _reconnect = new AutoReconnect(_app.Shell, _app.Hub, _app.Editing, _app.Settings, _app.Lifecycle.ReconnectInPlaceAsync, Post,
+        _reconnect = new AutoReconnect(_app.Shell, _app.Hub, _app.Editing, _app.Settings, _app.Lifecycle.ReconnectByItselfAsync, Post,
             NullLogger<AutoReconnect>.Instance, _app.Time);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -233,7 +234,7 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         using var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
         await LoseAsync(test);
 
-        _app.Lifecycle.Reconnect(test.Profile!);
+        await _app.Lifecycle.ReconnectAsync(test.Profile!);
         _reconnect.Check(test);
 
         Assert.Null(_reconnect.RunOf(test));
@@ -308,5 +309,119 @@ public sealed class AutoReconnectTests : IAsyncDisposable
     {
         _reconnect.Dispose();
         await _app.DisposeAsync();
+    }
+
+    /// <summary>Review 3.83.0, A9: a draft or a typed value goes with the tabs – closing one would have asked.</summary>
+    [Fact]
+    public async Task A_table_draft_keeps_the_banner()
+    {
+        await SwitchOnAsync();
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var draft = _app.Shell.OpenNewTable("APP_USER")!;
+        draft.Name = "LIEFERANT";
+        draft.Designer.Columns[0].Name = "ID";
+        draft.Designer.AddColumn().Name = "PLZ";
+        Assert.NotNull(CloseTabQuestion.For(draft, false)); // closing the tab would ask
+
+        await LoseAsync(scope);
+
+        Assert.NotNull(scope.Lost);
+    }
+
+    /// <summary>
+    /// Review 3.83.0, A10: during a pause the user connected by hand and was refused. The timer still logged in once more with the
+    /// saved password – one more towards FAILED_LOGIN_ATTEMPTS.
+    /// </summary>
+    [Fact]
+    public async Task A_login_refused_by_hand_during_the_pause_ends_it()
+    {
+        await SwitchOnAsync();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.FailOpen = NoListener;
+        await LoseAsync(test);
+        Assert.Equal(ReconnectPhase.Waiting, _reconnect.RunOf(test)?.Phase);
+
+        _app.FailOpen = () => new DatabaseException("invalid credential", "ORA-01017");
+        await test.Active.ConnectAsync(test.Profile!, Ct);
+        var attempts = _app.OpenAttempts;
+        await AdvanceAsync(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(attempts, _app.OpenAttempts);
+        Assert.Null(_reconnect.RunOf(test));
+    }
+
+    /// <summary>Review 3.83.0, A20: "Try now" just as the pause ran – the timer's call was on its way – made two attempts.</summary>
+    [Fact]
+    public async Task Try_now_as_the_pause_ends_makes_one_attempt()
+    {
+        await SwitchOnAsync();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var hold = new TaskCompletionSource();
+        var calls = 0;
+        var waiting = new List<Func<Task>>();
+        var queue = false;
+        using var reconnect = new AutoReconnect(_app.Shell, _app.Hub, _app.Editing, _app.Settings, async scope =>
+        {
+            if (++calls == 1)
+            {
+                _app.FailOpen = NoListener;
+                await _app.Lifecycle.ReconnectByItselfAsync(scope);
+                return;
+            }
+
+            await hold.Task;
+        }, work =>
+        {
+            if (queue)
+            {
+                waiting.Add(work);
+            }
+            else
+            {
+                Post(work);
+            }
+        }, NullLogger<AutoReconnect>.Instance, _app.Time);
+        test.Active.ReportLost(TestApp.LostError());
+        reconnect.Check(test);
+        await SettleAsync();
+        Assert.Equal(ReconnectPhase.Waiting, reconnect.RunOf(test)?.Phase);
+
+        queue = true;
+        _app.Time.Advance(ReconnectPolicy.Pauses[0]); // the timer's call waits for the UI thread
+        reconnect.TryNow(test);
+        var both = waiting.Select(w => w()).ToList();
+        hold.SetResult();
+        await Task.WhenAll(both);
+
+        Assert.Equal(2, both.Count);
+        Assert.Equal(2, calls);
+    }
+
+    /// <summary>Review 3.83.0, A17: on Prod the log names only the code of the loss.</summary>
+    [Fact]
+    public async Task On_prod_the_log_names_only_the_code()
+    {
+        await SwitchOnAsync();
+        var prod = await _app.OpenAsync(TestApp.Profile("ERP", ConnectionKind.Prod));
+        var log = new ListLogger();
+        using var reconnect = new AutoReconnect(_app.Shell, _app.Hub, _app.Editing, _app.Settings, _app.Lifecycle.ReconnectByItselfAsync, Post,
+            new TypedLogger(log), _app.Time);
+        prod.Active.ReportLost(new DatabaseException("session of SCOTT@db01 killed", "ORA-00028"));
+
+        reconnect.Check(prod);
+        await SettleAsync();
+
+        Assert.Contains(log.Lines, l => l.Contains("ORA-00028", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Lines, l => l.Contains("SCOTT", StringComparison.Ordinal));
+    }
+
+    private sealed class TypedLogger(ILogger log) : ILogger<AutoReconnect>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            log.Log(logLevel, eventId, state, exception, formatter);
     }
 }

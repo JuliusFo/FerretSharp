@@ -39,7 +39,7 @@ public sealed class EnvironmentFlagTests : IAsyncDisposable
         Assert.True(scope.Active.Profile!.IsProduction); // until the next connection
 
         scope.Active.ReportLost(TestApp.LostError());
-        _app.Lifecycle.Reconnect(scope.Active.Profile!); // what the banner passes
+        await _app.Lifecycle.ReconnectAsync(scope.Active.Profile!); // what the banner passes
 
         await Wait.UntilAsync(() => scope.Active.Status == ConnectionStatus.Connected && scope.Active.Profile?.IsProduction == false,
             "the reconnected session in the saved environment");

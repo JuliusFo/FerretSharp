@@ -85,6 +85,9 @@ public enum WorkKind
 
     /// <summary>DDL through the schema path (review 3.76.0 structure, B13: it counted nowhere).</summary>
     Ddl,
+
+    /// <summary>Locking or unlocking the workspace: counts, so one that hangs offers to give up the session (review 3.83.0, A5).</summary>
+    Lock,
 }
 
 /// <summary>
@@ -241,6 +244,7 @@ public sealed partial class WorkspaceEditing(
     /// <item>A write or DDL running refuses everything (review 3.40.0, A1: a statement would wait for the editor and land in the
     /// commit unseen).</item>
     /// <item>DDL waits for no statement: it would commit it (WP-22).</item>
+    /// <item>Locking and unlocking wait for reads and refuse a transaction that writes themselves.</item>
     /// <item>An export reading through the session refuses everything (review 3.44.0, A2).</item>
     /// <item>Commit and rollback refuse a running statement themselves (<see cref="RefuseWhileStatementRuns"/>); Ctrl+S writes beside it.</item>
     /// </list>
@@ -250,6 +254,7 @@ public sealed partial class WorkspaceEditing(
         var running = RunningOn(workspaceId).ToList();
         var refused = running.Any(r => r.Kind != WorkKind.Statement) ? DataText.WorkspaceWriting
             : kind == WorkKind.Ddl && running.Count > 0 ? GridText.Editing_StatementRunning
+            : kind == WorkKind.Lock ? null
             : RefusedByExport(workspaceId);
         if (refused is not null)
         {
@@ -321,7 +326,16 @@ public sealed partial class WorkspaceEditing(
         OnlyRollingBack(workspaceId) && RunningOn(workspaceId).Any(r => r.Ending == TransactionEnding.Rollback);
 
     /// <summary>How long until the running work counts as stuck (zero or less: it is); null if nothing runs.</summary>
-    public TimeSpan? StuckIn(Guid workspaceId) => BusySince(workspaceId) is { } since ? since + SessionWaits.StuckAfter - _time.GetUtcNow() : null;
+    /// <remarks>
+    /// Also a cancelled call of any kind the database does not answer (a count, a LOB, a grid block – review 3.83.0, A5): what is
+    /// cancelled behind it ends at once and never showed a way out.
+    /// </remarks>
+    public TimeSpan? StuckIn(Guid workspaceId)
+    {
+        var running = BusySince(workspaceId) + SessionWaits.StuckAfter;
+        var cancelled = WorkspacesOf(workspaceId).CancelUnansweredSince(workspaceId) + SessionWaits.CancelGrace;
+        return (running < cancelled || cancelled is null ? running : cancelled) - _time.GetUtcNow();
+    }
 
     /// <summary>
     /// A writing statement of this workspace is running (review 3.40.0, A1): it holds the editor and is not in its log yet –

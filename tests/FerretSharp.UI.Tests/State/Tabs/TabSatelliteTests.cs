@@ -174,7 +174,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         var satellite = _app.Shell.ShowInOwnWindow(b)!;
         scope.Active.ReportLost(TestApp.LostError());
 
-        _app.Lifecycle.Reconnect(scope.Profile!);
+        await _app.Lifecycle.ReconnectAsync(scope.Profile!);
 
         Assert.True(satellite.IsOpen);
         Assert.True(satellite.IsWaiting);
@@ -200,7 +200,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         var satellite = _app.Shell.ShowInOwnWindow(b)!;
         _app.FailOpen = () => new DatabaseException("TNS:no listener", "ORA-12541");
         scope.Active.ReportLost(TestApp.LostError());
-        _app.Lifecycle.Reconnect(scope.Profile!);
+        await _app.Lifecycle.ReconnectAsync(scope.Profile!);
         await Wait.UntilAsync(() => { _app.Pump(); return scope.Active.Status == ConnectionStatus.Failed; });
         Assert.True(satellite.IsWaiting);
         Assert.Null(_app.Hub.OwnerOf(b.WorkspaceId)); // its workspace is not loaded while the connection failed
@@ -648,7 +648,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         _app.Shell.ShowInOwnWindow(sql);
         var satellite = _app.Shell.ShowInOwnWindow(linq)!;
         _app.Window.Show(other);
-        scope.HiddenSince = DateTimeOffset.UtcNow - ConnectionHub.LinqIdleTime; // the hub runs on the system's clock here
+        scope.HiddenSince = _app.Time.GetUtcNow() - ConnectionHub.LinqIdleTime;
 
         Assert.Empty(_app.Hub.LinqIdle);
 

@@ -306,4 +306,7 @@
   <data name="ServerLoad_NotInList" xml:space="preserve">
     <value>Nicht in der Liste, wie sie gerade gezeigt wird – daher keine Werte aus ihr.</value>
   </data>
+  <data name="ServerLoad_LookCancelled" xml:space="preserve">
+    <value>Die Datenbank hat den Blick auf die Serverlast abgebrochen. Der nächste versucht es wieder.</value>
+  </data>
 </root>

@@ -623,4 +623,44 @@ public sealed class SchemaCompareServiceTests : IDisposable
     }
 
     public void Dispose() => _folder.Dispose();
+
+    /// <summary>
+    /// Review 3.83.0, A4: cancelled over a silent VPN, the comparison went on waiting. Minutes later it ended with ORA-12570 and
+    /// wrote that over the sides of the comparison made since.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_comparison_that_ends_late_leaves_the_new_one_alone()
+    {
+        using var folder = new TestFolder();
+        var (dev, test) = (TestApp.Profile("Dev", ConnectionKind.Dev), TestApp.Profile("Test"));
+        var secrets = new InMemorySecretStore();
+        secrets.SetPassword(dev.Id, "pw");
+        secrets.SetPassword(test.Id, "pw");
+        var store = Substitute.For<IConnectionStore>();
+        store.LoadAsync(Ct).ReturnsForAnyArgs(new ConnectionsFile([dev, test]));
+        var connections = new ConnectionManager(store, secrets);
+        await connections.LoadAsync(Ct);
+        var hanging = new TaskCompletionSource<SchemaSnapshot>();
+        var reads = 0;
+        var reader = Substitute.For<ISchemaReader>();
+        reader.ReadSnapshotAsync(default!, default, Ct).ReturnsForAnyArgs(call => Interlocked.Increment(ref reads) <= 2
+            ? hanging.Task
+            : Task.FromResult(new SchemaSnapshot(call.Arg<string>(), DateTimeOffset.Now, [])));
+        var session = FakeDatabase.Connection(reader);
+        var service = new SchemaCompareService(new ComparisonStore(folder.Combine("c.json")), new SchemaCompareLoader(connections, FakeDatabase.Connector(session)),
+            connections, new AppSettingsService(new SettingsStore(folder.Combine("s.json")), AppSettings.Default), NullLogger<SchemaCompareService>.Instance);
+        await service.EnsureLoadedAsync();
+        service.SetSides([new CompareSide(dev.Id), new CompareSide(test.Id)], 0);
+        var first = service.CompareAsync();
+        await Wait.UntilAsync(() => Volatile.Read(ref reads) == 2, "both snapshots");
+        service.Cancel();
+        await service.CompareAsync().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.NotNull(service.Result);
+
+        hanging.SetException(new DatabaseException("error reading packet", "ORA-12570"));
+        await Record.ExceptionAsync(() => first.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+
+        Assert.All(service.Sides, s => Assert.Null(s.Error));
+        Assert.NotNull(service.Result);
+    }
 }

@@ -8,7 +8,7 @@
         <span class="grow">
             <strong>@ShellText.LostBanner_Title</strong>
             @lost.Display
-            @if (Workspaces.Active is { } workspace && Workspaces.TransactionOf(workspace.Id) is { Mode: TransactionMode.ReadWrite })
+            @if (Workspaces.Open.Any(w => Workspaces.TransactionOf(w.Id) is { Mode: TransactionMode.ReadWrite }))
             {
                 <strong>@(" " + ShellText.LostBanner_TransactionLost)</strong>
             }
@@ -23,10 +23,14 @@
                 {
                     <span>@(" " + ShellText.LostBanner_AutoKeptForWork)</span>
                 }
+                else if (LostWork.Of(Shell, Lifecycle.Editing, Shell.AllWorkspaces.Where(w => w.ConnectionId == Scope.Id)).Count > 0)
+                {
+                    <strong>@(" " + ShellText.LostBanner_ReconnectDrops)</strong>
+                }
                 <span class="muted">@(" " + ShellText.LostBanner_ReconnectRestores)</span>
             }
         </span>
-        <button class="btn primary" @onclick="() => Lifecycle.Reconnect(profile)">@ConnectionViewText.Connection_Reconnect</button>
+        <button class="btn primary" @onclick="() => Lifecycle.ReconnectAsync(profile)">@ConnectionViewText.Connection_Reconnect</button>
         <button class="btn ghost" @onclick="() => Shell.ShowError(lost, Active.Profile?.MasksValues == true)">@CommonText.Details</button>
         <button class="btn ghost" @onclick="Lifecycle.DisconnectAsync">@ConnectionViewText.Connection_Disconnect</button>
     </div>

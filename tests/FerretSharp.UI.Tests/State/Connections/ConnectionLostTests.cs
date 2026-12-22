@@ -99,7 +99,7 @@ public sealed class ConnectionLostTests : IAsyncDisposable
         _app.AddPendingWork(dev);
         test.Active.ReportLost(TestApp.LostError());
 
-        _app.Lifecycle.Reconnect(test.Profile!);
+        await _app.Lifecycle.ReconnectAsync(test.Profile!);
 
         Assert.Null(test.Lost); // the banner goes away right away
         var closed = false;
@@ -136,7 +136,7 @@ public sealed class ConnectionLostTests : IAsyncDisposable
             }
         };
 
-        _app.Lifecycle.Reconnect(test.Profile!);
+        await _app.Lifecycle.ReconnectAsync(test.Profile!);
 
         Assert.False(connectedInGap);
         Assert.False(restoredInGap);

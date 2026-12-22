@@ -15,6 +15,9 @@ public sealed class SideState(CompareSide side)
 
     public bool Loading { get; set; }
 
+    /// <summary>The run that loads this side: one cancelled before it no longer reports here (review 3.83.0, A4).</summary>
+    internal object? Run { get; set; }
+
     /// <summary>The step while loading (<c>Verbinde</c>, <c>Spalten</c> …).</summary>
     public string? Step { get; set; }
 
@@ -456,7 +459,7 @@ public sealed class SchemaCompareService(
         _cts = cts;
         foreach (var (state, _) in targets)
         {
-            (state.Loading, state.Step) = (true, null);
+            (state.Loading, state.Step, state.Run) = (true, null, cts);
             if (!keepMatrix)
             {
                 (state.Snapshot, state.Error, state.NeedsPassword) = (null, null, false);
@@ -475,16 +478,24 @@ public sealed class SchemaCompareService(
             var results = await loader.LoadAsync(targets.Select(t => t.state.Side).ToList(),
                 (index, step) =>
                 {
-                    targets[index].state.Step = step;
-                    Changed?.Invoke();
+                    if (ReferenceEquals(targets[index].state.Run, cts))
+                    {
+                        targets[index].state.Step = step;
+                        Changed?.Invoke();
+                    }
                 }, cts.Token);
             for (var i = 0; i < targets.Count; i++)
             {
                 var (state, result) = (targets[i].state, results[i]);
+                if (!ReferenceEquals(state.Run, cts))
+                {
+                    continue;
+                }
+
                 (state.Snapshot, state.Error, state.NeedsPassword) = (result.Snapshot, result.Error, result.NeedsPassword);
                 if (result.Error is { } error && !result.NeedsPassword)
                 {
-                    logger.LogWarning("Schema comparison: {Side} failed: {Error}", Label(state.Side), error.Message);
+                    logger.LogWarning("Schema comparison: {Side} failed: {Error}", Label(state.Side), error.LogText(MasksValues(state.Side)));
                 }
             }
         }
@@ -494,7 +505,7 @@ public sealed class SchemaCompareService(
             {
                 // Read again after a run and cancelled: the old snapshot is from before the DDL – show nothing instead
                 // of a matrix that looks current (review WP-83).
-                foreach (var (state, _) in targets)
+                foreach (var (state, _) in targets.Where(t => ReferenceEquals(t.state.Run, cts)))
                 {
                     state.Snapshot = null;
                 }
@@ -504,9 +515,9 @@ public sealed class SchemaCompareService(
         }
         finally
         {
-            foreach (var (state, _) in targets)
+            foreach (var (state, _) in targets.Where(t => ReferenceEquals(t.state.Run, cts)))
             {
-                (state.Loading, state.Step) = (false, null);
+                (state.Loading, state.Step, state.Run) = (false, null, null);
             }
 
             if (ReferenceEquals(_cts, cts))
@@ -523,6 +534,9 @@ public sealed class SchemaCompareService(
         await RecomputeAsync(afterRead: true);
         Changed?.Invoke();
     }
+
+    /// <summary>The log of a Prod side names only the error's code (R11 A17).</summary>
+    private bool MasksValues(CompareSide side) => connections.Profiles.FirstOrDefault(p => p.Id == side.ConnectionId)?.MasksValues != false;
 
     public void Cancel()
     {

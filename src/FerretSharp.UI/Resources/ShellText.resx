@@ -2048,4 +2048,37 @@
     <value>Rollback of “{0}”: session disconnected, all changes discarded – a new session opens on the next access.</value>
     <comment>{0} = name of the workspace</comment>
   </data>
+  <data name="LostBanner_ReconnectDrops" xml:space="preserve">
+    <value>“Reconnect” drops the changes not written yet – it asks first.</value>
+  </data>
+  <data name="Lifecycle_ReconnectWhat" xml:space="preserve">
+    <value>Reconnect “{0}”</value>
+    <comment>{0} = connection name</comment>
+  </data>
+  <data name="Dialogs_DropTitle" xml:space="preserve">
+    <value>Drop changes?</value>
+  </data>
+  <data name="Dialogs_DropText" xml:space="preserve">
+    <value>{0}: The connection is lost. These changes can no longer be written and are dropped.</value>
+    <comment>{0} = what was asked for, e.g. “Reconnect “ERP””</comment>
+  </data>
+  <data name="Dialogs_DropDraftsOne" xml:space="preserve">
+    <value>{0} draft or typed value</value>
+    <comment>{0} = 1</comment>
+  </data>
+  <data name="Dialogs_DropDraftsOther" xml:space="preserve">
+    <value>{0} drafts or typed values</value>
+    <comment>{0} = number of tabs with a table draft or a value typed in the form</comment>
+  </data>
+  <data name="Dialogs_DropCommitUnknown" xml:space="preserve">
+    <value>A commit was on its way: whether it arrived is not known. Check the data before entering the changes again.</value>
+  </data>
+  <data name="Dialogs_DropAndReconnect" xml:space="preserve">
+    <value>Drop and reconnect</value>
+    <comment>Button</comment>
+  </data>
+  <data name="Status_SessionSilent" xml:space="preserve">
+    <value>The session does not answer</value>
+    <comment>Status bar, beside “Disconnect session …”</comment>
+  </data>
 </root>
