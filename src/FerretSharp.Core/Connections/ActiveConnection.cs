@@ -201,7 +201,7 @@ public sealed class ActiveConnection(
         try
         {
             BeginSteps(startedAt, Stopwatch.GetElapsedTime(requested), measure);
-            // Connecting from here on, also while the old sessions close (side by side, up to 10 s over a silent VPN).
+            // Connecting from here on, also while the old sessions close (side by side, some seconds over a silent VPN).
             Set(ConnectionStatus.Connecting, profile);
             if (_explorer is not null)
             {
