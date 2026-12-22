@@ -12,6 +12,8 @@
 | [WP-93](work-packages/wp-93-record-file.md) | Datensatz-Akte im Formular: „Verweist auf“ und „Referenziert von“ | Mockup bestätigt |
 | [WP-94, Stufe 2](work-packages/wp-94-plsql-execute.md#stufe-2--prozedur-aufrufen-geplant) | Prozedur mit Parameter-Dialog aufrufen | Vorschlag |
 | [WP-117](work-packages/wp-117-template-propagation.md) | Änderungen einer Verbindungsvorlage an ihre Verbindungen geben | Kern entschieden |
+| [WP-120](work-packages/wp-120-schema-history.md) | Verlauf der Schema-Änderungen, auch im Hintergrund geprüft | Kern entschieden, vor Stufe 2 messen |
+| [WP-121](work-packages/wp-121-connections-in-bar.md) | Offene Verbindungen nebeneinander in der Workspace-Leiste (optional) | teils entschieden |
 
 Offene Abhängigkeiten: keine. Neue stehen als „braucht WP-NN“ in der Spalte „Stand“.
 
