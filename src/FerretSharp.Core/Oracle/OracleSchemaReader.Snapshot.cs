@@ -27,7 +27,7 @@ public sealed partial class OracleSchemaReader
 
     private const string SnapshotColumnsSql = $"""
         {ColumnsSelect}
-         ORDER BY c.table_name, c.column_id
+         ORDER BY c.table_name, c.internal_column_id
         """;
 
     private const string SnapshotConstraintsSql = $"""
@@ -80,18 +80,19 @@ public sealed partial class OracleSchemaReader
 
     /// <summary>
     /// All columns of a schema (C# model comparison): <see cref="ColumnFields"/> in the same positions, without the LONG
-    /// default (counts 32 KB a row in the fetch size) and the comments, which that comparison does not need.
+    /// default (counts 32 KB a row in the fetch size; its length says whether there is one) and the comments, which that
+    /// comparison does not need.
     /// </summary>
     private static readonly string SchemaColumnsSql = $"""
         SELECT {ColumnFields.Replace("c.data_default", "NULL", StringComparison.Ordinal).Replace("cm.comments", "NULL", StringComparison.Ordinal)}
           FROM all_tab_cols c
-         WHERE c.owner = :owner AND c.hidden_column = 'NO'
-         ORDER BY c.table_name, c.column_id
+         WHERE c.owner = :owner AND c.user_generated = 'YES'
+         ORDER BY c.table_name, c.internal_column_id
         """;
 
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>> GetColumnsAsync(string owner, CancellationToken cancellationToken) =>
         (await ReadColumnsByTableAsync(SchemaColumnsSql, [new("owner", owner)], many: true, cancellationToken))
-            .ToDictionary(e => e.Key, e => (IReadOnlyList<ColumnInfo>)e.Value, StringComparer.Ordinal);
+            .ToDictionary(e => e.Key, e => InOrder(e.Value, TableKind.Table), StringComparer.Ordinal);
 
     public async Task<SchemaSnapshot> ReadSnapshotAsync(string owner, IProgress<string>? progress, CancellationToken cancellationToken)
     {
@@ -152,7 +153,7 @@ public sealed partial class OracleSchemaReader
                 return new ObjectSnapshot(
                     o.Name,
                     o.Kind,
-                    columns.GetValueOrDefault(o.Name) ?? [],
+                    InOrder(columns.GetValueOrDefault(o.Name), o.Kind),
                     isView ? ViewConstraints(o.Name) : constraints.GetValueOrDefault(o.Name) ?? [],
                     isView ? [] : indexes.GetValueOrDefault(o.Name) ?? [],
                     IsIndexOrganized: o.Kind == TableKind.Table && iot, // as GetDetailsAsync

@@ -34,7 +34,7 @@ public static class ColumnPinning
 
     /// <summary>
     /// Indexes into <see cref="TableDetails.Columns"/> in display order: primary key, then the user's pinned columns,
-    /// then the rest in schema order.
+    /// then the rest in schema order, <c>INVISIBLE</c> ones last (WP-119) – a view lists them in their place.
     /// </summary>
     public static IReadOnlyList<int> DisplayOrder(TableDetails table, IReadOnlyList<string> pinned)
     {
@@ -42,6 +42,6 @@ public static class ColumnPinning
         var primaryKey = table.Columns.Select((c, i) => (c.Name, i)).Where(x => table.PrimaryKey.Contains(x.Name)).Select(x => x.i);
         var user = Normalize(table, pinned).Select(c => index[c]);
         var front = primaryKey.Concat(user).ToList();
-        return [.. front, .. Enumerable.Range(0, table.Columns.Count).Except(front)];
+        return [.. front, .. Enumerable.Range(0, table.Columns.Count).Except(front).OrderBy(i => table.Columns[i].IsInvisible)];
     }
 }

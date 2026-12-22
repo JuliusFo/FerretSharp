@@ -23,6 +23,7 @@
             {
                 <span class="fs-badge fk @(Field.Jumps.All(j => j.ForeignKey.Source == FkSource.ClrModel) ? "model" : Field.Jumps.All(j => j.ForeignKey.IsInferred) ? "inferred" : "")">FK</span>
             }
+            <InvisibleBadge Column="Field.Info" />
         </div>
         @if (Field.Label.AlternateName is not null || Field.Label.ClrType is not null)
         {

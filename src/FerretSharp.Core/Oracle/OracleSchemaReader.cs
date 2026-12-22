@@ -91,7 +91,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
         """;
 
     /// <summary>
-    /// Visible columns of the schema's objects named like the single-column primary key of one of its tables (WP-87). Only
+    /// Columns of the schema's objects named like the single-column primary key of one of its tables (WP-87). Only
     /// the names are compared here; which key name is unique and which column is related already decides
     /// <see cref="InferredRelations"/>.
     /// </summary>
@@ -99,7 +99,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
         SELECT c.table_name, c.column_name
           FROM all_tab_cols c
          WHERE c.owner = :owner
-           AND c.hidden_column = 'NO'
+           AND c.user_generated = 'YES'
            AND c.table_name NOT LIKE 'BIN$%'
            AND c.column_name IN (
                  SELECT cc.column_name
@@ -135,20 +135,24 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
                                                            WHERE ic.owner = c.owner AND ic.table_name = c.table_name
                                                              AND ic.column_name = c.column_name), 'YES') END,
                c.data_default, c.column_id, cm.comments, c.virtual_column, c.default_on_null,
-               c.table_name
+               c.table_name, c.hidden_column, c.default_length
         """;
 
-    // ALL_TAB_COLS without hidden columns is ALL_TAB_COLUMNS plus VIRTUAL_COLUMN – also without INVISIBLE columns (12c+),
-    // which the grid, the comparison and the designer do not know (backlog); keys over them are left out (GetDetailsAsync).
+    // USER_GENERATED, not HIDDEN_COLUMN (WP-119, ADR 0072): INVISIBLE columns are hidden like the ones Oracle makes for itself –
+    // function-based indexes, extended statistics, SET UNUSED, row archival, PERIOD FOR, object types –, which must not appear.
     private const string ColumnsSelect = $"""
         SELECT {ColumnFields}
           FROM all_tab_cols c
           LEFT JOIN all_col_comments cm
             ON cm.owner = c.owner AND cm.table_name = c.table_name AND cm.column_name = c.column_name
-         WHERE c.owner = :owner AND c.hidden_column = 'NO'
+         WHERE c.owner = :owner AND c.user_generated = 'YES'
         """;
 
     private const int ColumnsTableOrdinal = 14;
+
+    private const int ColumnsHiddenOrdinal = 15;
+
+    private const int ColumnsDefaultLengthOrdinal = 16;
 
     // SEARCH_CONDITION is LONG (fetched up to InitialLONGFetchSize); it may be selected but not sorted on.
     private const string ConstraintsSelect = """
@@ -201,7 +205,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
     private const string ColumnsSql = $"""
         {ColumnsSelect}
            AND c.table_name = :name
-         ORDER BY c.column_id
+         ORDER BY c.internal_column_id
         """;
 
     /// <summary>
@@ -320,7 +324,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
     {
         QueryParameter[] parameters = [new("owner", table.Owner), new("name", table.Name)];
 
-        var columns = await ReadColumnsAsync(ColumnsSql, parameters, many: false, cancellationToken);
+        var columns = InOrder((await ReadColumnsByTableAsync(ColumnsSql, parameters, many: false, cancellationToken)).Values.SingleOrDefault(), table.Kind);
         var rows = await session.ReadListAsync(KeysAndKindSql, parameters, reader => reader.GetString(0) switch
         {
             "K" => new KindRow(Key: (Type: reader.GetString(1), Name: reader.GetString(2), Column: reader.GetString(3),
@@ -330,8 +334,8 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
         }, cancellationToken);
         var allKeys = rows.Where(r => r.Key is not null).Select(r => r.Key!.Value).ToList();
 
-        // A key over a column the list leaves out (INVISIBLE, 12c+: HIDDEN_COLUMN = 'YES') cannot address rows – the table
-        // could not even be opened. Without it the table uses ROWID (review 3.31.0, A17).
+        // A key over a column the list leaves out (one Oracle made itself) cannot address rows – the table could not even be
+        // opened. Without it the table uses ROWID (review 3.31.0, A17).
         var listed = columns.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var unusable = allKeys.Where(k => !listed.Contains(k.Column)).Select(k => k.Name).ToHashSet(StringComparer.Ordinal);
         var keys = allKeys.Where(k => !unusable.Contains(k.Name)).ToList();
@@ -381,12 +385,25 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
 
     // ---- reading the shared select lists ----
 
-    /// <summary>The columns of one table, in order.</summary>
-    private async Task<IReadOnlyList<ColumnInfo>> ReadColumnsAsync(
-        string sql, IReadOnlyList<QueryParameter> parameters, bool many, CancellationToken cancellationToken) =>
-        (await ReadColumnsByTableAsync(sql, parameters, many, cancellationToken)).Values.SingleOrDefault() ?? [];
+    /// <summary>
+    /// Columns as <see cref="TableDetails.Columns"/> has them, from their internal order (WP-119): of a table the visible ones by
+    /// their column id – not the internal order once one was made visible again –, then the invisible ones, whose positions go
+    /// on counting. A view keeps the internal order: its column list has to fit its query. A
+    /// materialized view has no invisible column (Oracle 23 refuses every way to one: ORA-54042, ORA-42067, ORA-00907).
+    /// </summary>
+    private static IReadOnlyList<ColumnInfo> InOrder(IReadOnlyList<ColumnInfo>? read, TableKind kind)
+    {
+        if (read is null)
+        {
+            return [];
+        }
 
-    /// <summary>Columns by table name (statements over <see cref="ColumnFields"/>, ordered by table and column id).</summary>
+        var last = read.Where(c => !c.IsInvisible).Select(c => c.Position).DefaultIfEmpty().Max();
+        var numbered = read.Select(c => c.IsInvisible ? c with { Position = ++last } : c).ToList();
+        return kind == TableKind.View ? numbered : [.. numbered.OrderBy(c => c.Position)];
+    }
+
+    /// <summary>Columns by table name in internal order (statements over <see cref="ColumnFields"/>); <see cref="InOrder"/> sorts them.</summary>
     private Task<Dictionary<string, List<ColumnInfo>>> ReadColumnsByTableAsync(
         string sql, IReadOnlyList<QueryParameter> parameters, bool many, CancellationToken cancellationToken) =>
         session.ExecuteReaderAsync(sql, parameters, async (reader, ct) =>
@@ -404,14 +421,14 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             while (await reader.ReadAsync(ct))
             {
                 var list = ListOf(result, reader.GetString(ColumnsTableOrdinal));
-                list.Add(ReadColumn(reader, list.Count + 1));
+                list.Add(ReadColumn(reader));
             }
 
             return result;
         }, cancellationToken);
 
     /// <summary>One row over <see cref="ColumnFields"/>.</summary>
-    private static ColumnInfo ReadColumn(DbDataReader reader, int fallbackPosition)
+    private static ColumnInfo ReadColumn(DbDataReader reader)
     {
         var dataType = reader.GetString(1);
         var charSemantics = !reader.IsDBNull(2) && reader.GetString(2) == "C";
@@ -425,6 +442,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             _ => null,
         };
 
+        var defaultText = reader.IsDBNull(9) ? null : reader.GetString(9).Trim() is { Length: > 0 } d ? d : null;
         return new ColumnInfo(
             Name: reader.GetString(0),
             DataType: dataType,
@@ -434,12 +452,14 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             Scale: Int(reader, 6),
             Nullable: reader.GetString(7) == "Y",
             IsIdentity: !reader.IsDBNull(8),
-            Default: reader.IsDBNull(9) ? null : reader.GetString(9).Trim() is { Length: > 0 } d ? d : null,
-            Position: Int(reader, 10) ?? fallbackPosition,
+            Default: defaultText,
+            Position: Int(reader, 10) ?? 0, // an invisible column has none: InOrder
             Comment: Text(reader, 11),
             IsVirtual: Text(reader, 12) == "YES",
             DefaultOnNull: Text(reader, 13) == "YES",
-            IdentityAlways: Text(reader, 8) == "ALWAYS");
+            IdentityAlways: Text(reader, 8) == "ALWAYS",
+            IsInvisible: Text(reader, ColumnsHiddenOrdinal) == "YES",
+            DefaultNotRead: defaultText is null && Int(reader, ColumnsDefaultLengthOrdinal) > 0);
     }
 
     /// <summary>One row of <see cref="ConstraintsSelect"/>; the column lists are keyed by constraint name.</summary>

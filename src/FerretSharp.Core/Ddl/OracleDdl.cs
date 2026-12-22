@@ -36,10 +36,15 @@ internal static class OracleDdl
 
     // ---- columns ----
 
-    /// <summary><c>"NAME" type [AS (…) | identity | DEFAULT …] [NOT NULL]</c> for CREATE TABLE and ADD.</summary>
+    /// <summary><c>"NAME" type [INVISIBLE] [AS (…) | identity | DEFAULT …] [NOT NULL]</c> for CREATE TABLE and ADD.</summary>
     public static string ColumnDefinition(ColumnInfo column)
     {
         var sql = new StringBuilder($"{Q(column.Name)} {OracleTypes.DdlType(column)}");
+        if (column.IsInvisible)
+        {
+            sql.Append(" INVISIBLE"); // only here: after DEFAULT or an identity clause Oracle refuses it (ORA-00907, ORA-03076)
+        }
+
         if (column.IsVirtual)
         {
             sql.Append($" GENERATED ALWAYS AS ({Expression(column.Default ?? "")}) VIRTUAL");
@@ -89,6 +94,13 @@ internal static class OracleDdl
 
     public static string ModifyNull(TableRef table, string column, bool nullable) =>
         $"ALTER TABLE {T(table)} MODIFY ({Q(column)} {(nullable ? "NULL" : "NOT NULL")})";
+
+    /// <summary>
+    /// <c>ALTER TABLE t MODIFY ("C" INVISIBLE | VISIBLE)</c> (WP-119): always a statement of its own, Oracle does not combine it
+    /// with another change of the column (ORA-54046). It also works for identity and virtual columns.
+    /// </summary>
+    public static string ModifyVisibility(TableRef table, string column, bool invisible) =>
+        $"ALTER TABLE {T(table)} MODIFY ({Q(column)} {(invisible ? "INVISIBLE" : "VISIBLE")})";
 
     public static string CommentOnColumn(TableRef table, string column, string? comment) => $"COMMENT ON COLUMN {T(table)}.{Q(column)} IS {Literal(comment)}";
 
@@ -235,15 +247,15 @@ internal static class OracleDdl
     /// <summary>
     /// <c>CREATE [OR REPLACE] VIEW "OWNER"."NAME" ("A", "B") AS</c>, the query below it as Oracle keeps it and
     /// <c>WITH READ ONLY</c> or <c>WITH CHECK OPTION</c> (schema comparison, WP-82). The column list carries names a
-    /// <c>CREATE VIEW v (a, b)</c> gave, which the query does not have.
+    /// <c>CREATE VIEW v (a, b)</c> gave, which the query does not have – and which of them are <c>INVISIBLE</c> (WP-119).
     /// </summary>
     /// <param name="option">Appended unless the query already ends with it.</param>
-    public static string CreateView(TableRef view, IReadOnlyList<string> columns, string query, bool orReplace, ViewOption option)
+    public static string CreateView(TableRef view, IReadOnlyList<ColumnInfo> columns, string query, bool orReplace, ViewOption option)
     {
         var text = new StringBuilder(orReplace ? "CREATE OR REPLACE VIEW " : "CREATE VIEW ").Append(T(view));
         if (columns.Count > 0)
         {
-            text.Append(" (").Append(string.Join(", ", columns.Select(Q))).Append(')');
+            text.Append(" (").Append(string.Join(", ", columns.Select(c => c.IsInvisible ? Q(c.Name) + " INVISIBLE" : Q(c.Name)))).Append(')');
         }
 
         text.Append(" AS\n").Append(query);

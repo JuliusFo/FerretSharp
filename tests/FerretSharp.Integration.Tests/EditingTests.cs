@@ -59,7 +59,7 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
                 // A key beyond decimal's 28 digits (read as BigNumber).
                 "CREATE TABLE ED_BIG (ID NUMBER(38) PRIMARY KEY, TXT VARCHAR2(10)) SEGMENT CREATION IMMEDIATE",
                 "INSERT INTO ED_BIG VALUES (123456789012345678901234567890, 'a')",
-                // A primary key over an INVISIBLE column, which the column list leaves out.
+                // A primary key over an INVISIBLE column.
                 "CREATE TABLE ED_INVISIBLE (ID NUMBER INVISIBLE PRIMARY KEY, TXT VARCHAR2(10)) SEGMENT CREATION IMMEDIATE",
                 "INSERT INTO ED_INVISIBLE (ID, TXT) VALUES (1, 'a')",
                 // Changing primary keys (ADR 0007 addendum): a key of two columns, one of them blank-padded, and a child.
@@ -719,15 +719,15 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_table_whose_primary_key_is_on_an_invisible_column_opens_and_is_edited_by_rowid()
+    public async Task A_table_whose_primary_key_is_on_an_invisible_column_is_edited_by_its_key()
     {
         await using var a = await OpenAsync("Workspace A");
         var table = await DetailsAsync(a, "ED_INVISIBLE");
         var row = Assert.Single((await a.Data.ReadPageAsync(table, [], [], new PageSpec(0, 10), Ct)).Rows);
 
-        Assert.Equal(["TXT"], table.Columns.Select(c => c.Name));
-        Assert.Empty(table.PrimaryKey);
-        Assert.IsType<RowKey.RowId>(row.Key);
+        Assert.Equal(["TXT", "ID"], table.Columns.Select(c => c.Name));
+        Assert.Equal(["ID"], table.PrimaryKey);
+        Assert.IsType<RowKey.PrimaryKey>(row.Key);
 
         var tracker = new ChangeTracker(table);
         tracker.SetValue(row, I(table, "TXT"), "b");

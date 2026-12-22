@@ -1,0 +1,13 @@
+@* The badge of an INVISIBLE column (WP-119): beside its name in lists, the form, the comparison of rows and the inspector.
+   The grid's header draws the same one in grid.js. Nothing for a visible column. *@
+@using FerretSharp.Core.Schema
+
+@if (Column.IsInvisible)
+{
+    <span class="fs-badge invisible" title="@GridText.Grid_InvisibleTitle">@GridText.Grid_InvisibleBadge</span>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ColumnInfo Column { get; set; } = null!;
+}

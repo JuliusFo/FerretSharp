@@ -11,6 +11,12 @@ public enum DdlStepKind
     ModifyType,
     ModifyDefault,
     ModifyNull,
+
+    /// <summary>ALTER TABLE … MODIFY (… VISIBLE): the column goes to the end of the column order (WP-119).</summary>
+    MakeVisible,
+
+    /// <summary>ALTER TABLE … MODIFY (… INVISIBLE): after every new and visible column, the table needs a visible one (ORA-54039).</summary>
+    MakeInvisible,
     RenameColumn,
     DropColumn,
     DropConstraint,

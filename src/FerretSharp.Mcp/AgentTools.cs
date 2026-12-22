@@ -40,7 +40,7 @@ internal static class AgentTools
             (a, _) => Task.FromResult<object>(box.FindObjects(a.Text("connection"), a.Text("query"), a.Number("limit", 20))),
             a => a.Text("query")),
         new("describe_table",
-            "Describes a table or view: columns with Oracle type, NULL, default and comment; primary and unique keys; relationships in both directions " +
+            "Describes a table or view: columns with Oracle type, NULL, default and comment (invisible: SELECT * leaves the column out); primary and unique keys; relationships in both directions " +
             "with their source (declared constraint, clrModel = an EF Core navigation without constraint, or convention = inferred from the column name only: " +
             "no constraint, no navigation, unverified); indexes; " +
             "the query of a view. With a linked EF Core model also the entity, DbSet, each column's property and CLR type, enum members with the " +
@@ -89,7 +89,7 @@ internal static class AgentTools
             """enum and bool columns as the window shows them ("Business (2)"), LOBs as preview and length, RAW as hex. """ +
             $"At most {AgentToolbox.MaxRows} rows, each value at most {AgentToolbox.MaxCellText} characters. Columns the user hides from agents are " +
             "left out and cannot be filtered or sorted by. Read on a session of FerretSharp's own, never in the user's transaction.",
-            $$"""{ "type": "object", "properties": { {{Connection}}, {{Table}}, {{Filters}}, "sort": { "type": "array", "items": { "type": "object", "properties": { "column": { "type": "string" }, "descending": { "type": "boolean", "default": false } }, "required": ["column"] } }, "columns": { "type": "array", "items": { "type": "string" }, "description": "Only these columns (name or C# property); all visible ones if left out." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxRows}}, "default": {{AgentToolbox.DefaultRows}} }, "offset": { "type": "integer", "minimum": 0, "default": 0 } }, "required": ["connection", "table"] }""",
+            $$"""{ "type": "object", "properties": { {{Connection}}, {{Table}}, {{Filters}}, "sort": { "type": "array", "items": { "type": "object", "properties": { "column": { "type": "string" }, "descending": { "type": "boolean", "default": false } }, "required": ["column"] } }, "columns": { "type": "array", "items": { "type": "string" }, "description": "Only these columns (name or C# property). If left out: all except INVISIBLE ones that are neither part of the primary key nor mandatory – name those to read them." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxRows}}, "default": {{AgentToolbox.DefaultRows}} }, "offset": { "type": "integer", "minimum": 0, "default": 0 } }, "required": ["connection", "table"] }""",
             (a, ct) => Boxed(box.QueryTableAsync(a.Text("connection"), a.Text("table"), a.Filters("filters"), a.Sorts("sort"), a.Names("columns"),
                 a.Number("limit", AgentToolbox.DefaultRows), a.Number("offset", 0), ct)),
             TableAndFilters),

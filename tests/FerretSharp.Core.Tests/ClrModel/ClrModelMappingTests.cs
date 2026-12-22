@@ -71,6 +71,24 @@ public sealed class ClrModelMappingTests
         await _reader.DidNotReceive().GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// WP-119, decision of the user: an INVISIBLE column without property is missed only if an insert needs it; a property on
+    /// one maps to it – before, its column counted as missing.
+    /// </summary>
+    [Fact]
+    public async Task An_invisible_column_without_property_is_missed_only_if_an_insert_needs_it()
+    {
+        ColumnInfo Invisible(string name, bool nullable) => new(name, "NUMBER", null, false, null, null, nullable, false, null, 0, IsInvisible: true);
+        _typedColumns["KUNDEN"] = [new("ID", "NUMBER", null, false, 10, 0, false, false, null, 1), Invisible("INTERN", true), Invisible("PFLICHT", false), Invisible("VERSION", true),
+            Invisible("STAND", false) with { DefaultNotRead = true }]; // NOT NULL with a default, as the read of a whole schema says it
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID"), Prop("Version", "VERSION"))), schema, Ct);
+
+        Assert.Equal([(MappingIssueKind.ColumnWithoutProperty, "PFLICHT")], mapping.Issues.Select(i => (i.Kind, i.Column)));
+        Assert.Equal("Version", mapping.PropertyOf(new TableRef(Owner, "KUNDEN"), "VERSION")!.Name);
+    }
+
     [Fact]
     public async Task An_unqualified_name_finds_a_synonym_of_the_schema()
     {

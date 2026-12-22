@@ -241,7 +241,10 @@ public sealed class ClrModelMapping
                 entities.Add(new EntityMapping(entity, table, properties));
             }
 
-            foreach (var column in columns.Where(c => !mapped.Contains(c)))
+            // An invisible column is usually one the application is not meant to know: missed only if an insert needs it (WP-119,
+            // decision of the user).
+            foreach (var column in columnInfos.Where(c => !mapped.Contains(c.Name)
+                && (!c.IsInvisible || (table.Kind == TableKind.Table && c.NeedsValue))).Select(c => c.Name))
             {
                 issues.Add(new MappingIssue(MappingIssueKind.ColumnWithoutProperty, group.First().Entity.Name, null, table.Ref, column,
                     TextFormat.Format(ClrModelText.ColumnWithoutProperty, table.DisplayName, column, string.Join(", ", group.Select(g => ShortName(g.Entity.ClrType))))));

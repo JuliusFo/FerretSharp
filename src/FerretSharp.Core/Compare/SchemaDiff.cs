@@ -159,6 +159,8 @@ public static class SchemaDiff
             order.AddRange(rowOf[s].Where(m => m >= 0 && placed.Add(m)).ToList());
         }
 
+        // An invisible column has no place in the order (WP-119).
+        int? PlaceOf(int s, int item) => context.Options.ColumnOrder && !lists[s][item].IsInvisible ? lists[s].Take(item + 1).Count(c => !c.IsInvisible) : null;
         return order.Select(m =>
         {
             var match = matches[m];
@@ -166,7 +168,7 @@ public static class SchemaDiff
             var entries = Enumerable.Range(0, context.Count).Select(s => columns[s] is not { } c
                 ? new Entry(null)
                 : new Entry(
-                    CompareDefinitions.Column(c, objects[s]!.Kind, context.Options.ColumnOrder ? match.Items[s] + 1 : null),
+                    CompareDefinitions.Column(c, objects[s]!.Kind, PlaceOf(s, match.Items[s])),
                     c.Name != match.Name,
                     c.Name != match.Name ? c.Name : null,
                     Unknown: objects[s]!.Invalid && c.DataType == "UNDEFINED")).ToList();

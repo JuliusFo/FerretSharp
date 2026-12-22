@@ -24,7 +24,7 @@ public abstract record CodeChangeRequest
         /// index or a comment leaves a request without changes, which must not hide the drift's bar, notice or preview
         /// (review WP-104).
         /// </summary>
-        public bool ChangesColumns(IReadOnlyList<ColumnInfo> current) => (this with { After = current }).Changes.Count > 0;
+        public bool ChangesColumns(IReadOnlyList<ColumnInfo> current) => (this with { After = current }).HasChanges;
 
         /// <summary>The preview of a draft that has not run.</summary>
         public static ForTable OfDraft(TableDetails before, TableDraft draft) => new(before, ColumnChanges.After(draft), ColumnChanges.RenamesOf(draft));
@@ -63,8 +63,11 @@ public abstract record CodeChangeRequest
     /// </summary>
     public sealed record ForDrift(TableRef Table, DriftChoice Choice) : CodeChangeRequest;
 
-    /// <summary>Whether the table change touches the project at all (a comment or a constraint does not).</summary>
-    public bool HasChanges => this is not ForTable table || table.Changes.Count > 0;
+    /// <summary>
+    /// Whether the table change touches the project at all (a comment, a constraint or a new invisible column it need not know
+    /// does not).
+    /// </summary>
+    public bool HasChanges => this is not ForTable table || table.Changes.Any(c => c.ConcernsProject);
 }
 
 /// <summary>Where a code change stands.</summary>

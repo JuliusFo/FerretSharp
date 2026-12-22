@@ -154,8 +154,7 @@ public sealed class ModelReport
                 continue;
             }
 
-            var required = entity.Table.Kind == TableKind.Table && !column.Nullable && string.IsNullOrWhiteSpace(column.Default)
-                           && !column.IsIdentity && !column.IsVirtual;
+            var required = entity.Table.Kind == TableKind.Table && column.NeedsValue;
             result.Add(new ColumnWithoutProperty(entity, column, required));
         }
 

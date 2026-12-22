@@ -124,11 +124,18 @@ public static partial class QueryBuilder
     /// change, decision of the user). A view without key is ordered by the sorts only.
     /// </summary>
     /// <param name="asOf">The SCN of a time travel tab (WP-78), written as a number: the SQL editor reads what the tab shows.</param>
-    public static QuerySpec BuildSelectStar(TableDetails table, RowFilter filters, IReadOnlyList<SortSpec> sorts, long? asOf = null)
+    /// <param name="invisible">
+    /// The tab shows every <c>INVISIBLE</c> column (WP-119), not only those of <see cref="TableDetails.ShownByDefault"/>: <c>t.*</c>
+    /// leaves them out, those shown follow it by name.
+    /// </param>
+    public static QuerySpec BuildSelectStar(
+        TableDetails table, RowFilter filters, IReadOnlyList<SortSpec> sorts, long? asOf = null, bool invisible = false)
     {
         var builder = new Builder(table);
         var sql = new StringBuilder()
             .Append(StarSelect)
+            .Append(string.Concat(table.Columns.Where(c => c.IsInvisible && (invisible || table.ShownByDefault(c)))
+                .Select(c => $", {Alias}.{OracleIdentifier.Quote(c.Name)}")))
             .Append("\n  FROM ").Append(OracleIdentifier.Qualify(table.Table.Owner, table.Table.Name)).Append(AsOfText(asOf)).Append(' ').Append(Alias)
             .Append(builder.Where(filters));
         var order = builder.OrderBy(sorts, keylessViewByAllColumns: false).ToList();

@@ -110,6 +110,24 @@ public sealed class SchemaStateStoreTests : IDisposable
         Assert.True(Store().UseCache && Store().UseSinceLastVisit);
     }
 
+    /// <summary>
+    /// WP-119: a state seen by a version that did not read INVISIBLE columns counts as nothing seen – each of them would be
+    /// reported as new.
+    /// </summary>
+    [Fact]
+    public async Task A_seen_state_without_invisible_columns_counts_as_nothing_seen()
+    {
+        var store = Store();
+        Assert.True(await store.SaveSeenAsync(Connection, Seen([]), Ct));
+        var path = store.SeenPath(Connection);
+        var text = await File.ReadAllTextAsync(path, Ct);
+        Assert.Contains("\"version\":2", text, StringComparison.Ordinal);
+
+        await File.WriteAllTextAsync(path, text.Replace("\"version\":2", "\"version\":1", StringComparison.Ordinal), Ct);
+
+        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Ct));
+    }
+
     /// <summary>What was seen compares with itself read back without a difference: nothing counts as changed after a restart.</summary>
     [Fact]
     public async Task A_seen_state_read_back_compares_without_differences()
@@ -138,10 +156,10 @@ public sealed class SchemaStateStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData("""{"Version":1,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":null,"PlSqlObjects":[],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":1,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":null,"Constraints":[],"Indexes":[]}]},"PlSqlObjects":[],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":1,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[null],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":1,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":[null]}}""")]
+    [InlineData("""{"Version":2,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":null,"PlSqlObjects":[],"ModelIssues":null}}""")]
+    [InlineData("""{"Version":2,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":null,"Constraints":[],"Indexes":[]}]},"PlSqlObjects":[],"ModelIssues":null}}""")]
+    [InlineData("""{"Version":2,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[null],"ModelIssues":null}}""")]
+    [InlineData("""{"Version":2,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":[null]}}""")]
     public async Task An_unusable_seen_file_reads_as_none(string content)
     {
         var store = Store();

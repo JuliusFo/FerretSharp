@@ -88,6 +88,13 @@ public static class ColumnChange
             }
         }
 
+        if (before.IsInvisible != after.IsInvisible)
+        {
+            steps.Add(Step(table, after.IsInvisible ? DdlStepKind.MakeInvisible : DdlStepKind.MakeVisible,
+                OracleDdl.ModifyVisibility(table, column, after.IsInvisible), DdlRisk.Safe,
+                after.IsInvisible ? CompareText.BecomesInvisible : CompareText.BecomesVisible));
+        }
+
         if (!string.Equals(before.Comment, after.Comment, StringComparison.Ordinal))
         {
             steps.Add(Step(table, DdlStepKind.Comment, OracleDdl.CommentOnColumn(table, column, after.Comment)));
@@ -128,11 +135,19 @@ public static class ColumnChange
         return steps;
     }
 
+    /// <summary>
+    /// The columns to add in an order that works, one statement each: virtual ones last, their expression names other columns
+    /// (ORA-00904). Column order alone no longer does it – an invisible base column stands behind a visible virtual one
+    /// (review WP-119). In a CREATE TABLE the order does not matter.
+    /// </summary>
+    public static IEnumerable<T> InAddOrder<T>(IEnumerable<T> columns, Func<T, ColumnInfo?> added) =>
+        columns.OrderBy(c => added(c) is { IsVirtual: true } ? 1 : 0);
+
     /// <summary>A new NOT NULL column without a value for the existing rows (ORA-01758 if the table has any).</summary>
     public static bool NeedsEmptyTable(ColumnInfo column)
     {
         ArgumentNullException.ThrowIfNull(column);
-        return !column.Nullable && column.Default is null && !column.IsIdentity && !column.IsVirtual && !column.DefaultOnNull;
+        return column.NeedsValue;
     }
 
     private static void Add(List<DdlStep> steps, TableRef table, ColumnInfo column)

@@ -125,8 +125,8 @@
                 }
             }
 
-            <ExportMatrix Export="Export" Table="Details" Rows="Request.Selected" FileName="@Details.Table.DisplayName" XlsxColumns="_xlsxColumns" InsertTable="Details" InsertFile="true"
-                          XlsxColumnsToSave="@(() => PresentedExport.Columns(_presentation, Names.Copy()))" AllRows="_allRows" Marked="@(Request.Marks is not null)" More="_csharp"
+            <ExportMatrix Export="Export" Table="Details" Shown="_shown" Rows="Request.Selected" FileName="@Details.Table.DisplayName" XlsxColumns="_xlsxColumns" InsertTable="Details" InsertFile="true"
+                          XlsxColumnsToSave="@(() => PresentedExport.Columns(_presentation, Names.Copy(), _shown))" AllRows="_allRows" Marked="@(Request.Marks is not null)" More="_csharp"
                           Column="@PresentedExport.Column(_presentation, Request.Column, Column.Name, Request.Column)" />
 
             @if (!InDetail)
@@ -161,6 +161,9 @@
 
     /// <summary>C# objects and seed data of the selected rows as rows of the export matrix; none without an entity.</summary>
     private IReadOnlyList<ExportMatrixRow> _csharp = [];
+
+    /// <summary>The columns the grid shows (WP-119): what the exports write.</summary>
+    private IReadOnlyList<int>? _shown;
     private DomModule? _dom;
     private ExportActions? _export;
 
@@ -388,7 +391,8 @@
     protected override void OnInitialized()
     {
         _presentation = Presentations.For(Details);
-        _xlsxColumns = PresentedExport.Columns(_presentation, Names);
+        _shown = Details.ShownColumns(Tab.ShowInvisible);
+        _xlsxColumns = PresentedExport.Columns(_presentation, Names, _shown);
         _allRows = AllRowsExports.ForTable(Tab, Details, _presentation, Names, Presentations.For, TabData.Of(Tab, Workspaces, Active), TabData.ResetOf(Tab, Active));
         _cell = _presentation.Entity is null ? null : CSharpRows.Cell(_presentation, Request.Column, Request.Row.Values[Request.Column]);
         _csharp = _presentation.Entity is null ? [] :

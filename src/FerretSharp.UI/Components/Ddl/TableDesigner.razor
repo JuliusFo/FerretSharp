@@ -102,7 +102,7 @@ else
                     @TabButton(designer, shown, DesignerSection.Audit, SchemaViewText.Designer_TabAudit, problem: auditProblems, warning: auditWarning)
                     @if (codeChange is CodeChangeRequest.ForTable forTable)
                     {
-                        @TabButton(designer, shown, DesignerSection.CSharp, SchemaViewText.Designer_TabCSharp, forTable.Changes.Count)
+                        @TabButton(designer, shown, DesignerSection.CSharp, SchemaViewText.Designer_TabCSharp, forTable.Changes.Count(c => c.ConcernsProject))
                     }
                     @TabButton(designer, shown, DesignerSection.Script, SchemaViewText.Designer_TabScript, steps.Count, problem: problems.Count > 0)
                 </div>
@@ -809,7 +809,7 @@ else
             return [];
         }
 
-        return designer.NewColumns().Select(c => PropertyCode.Suggest(mapping.Model, c))
+        return designer.NewColumns().Where(c => !c.CanStayUnknown).Select(c => PropertyCode.Suggest(mapping.Model, c))
             .ToList();
     }
 
@@ -863,7 +863,7 @@ else
             <thead>
                 <tr>
                     <th class="num">#</th><th>@SchemaViewText.Head_Name</th><th>@SchemaViewText.Head_Type</th><th>@SchemaViewText.Designer_Size</th>
-                    <th>@SchemaViewText.Designer_Scale</th><th>CHAR</th><th>NOT NULL</th><th>@SchemaViewText.Head_Default</th><th>ON NULL</th>
+                    <th>@SchemaViewText.Designer_Scale</th><th>CHAR</th><th>NOT NULL</th><th>@SchemaViewText.Head_Default</th><th>ON NULL</th><th>INVISIBLE</th>
                     <th>@SchemaViewText.Columns_Comment</th><th></th>
                 </tr>
             </thead>
@@ -873,7 +873,7 @@ else
                     var c = column;
                     var locked = c.Dropped || c.OnlyNameAndComment;
                     <tr class="@(c.Dropped ? "dropped" : c.IsNew ? "new" : c.IsChanged ? "changed" : "")" @key="c">
-                        <td class="num">@(c.Before?.Position.ToString(CultureInfo.CurrentCulture) ?? "+")</td>
+                        <td class="num">@(c.Before is { } was ? was.IsInvisible ? "–" : was.Position.ToString(CultureInfo.CurrentCulture) : "+")</td>
                         <td class="name-cell"><input class="field mono" spellcheck="false" disabled="@c.Dropped" @bind="c.Name" @bind:event="oninput" aria-label="@SchemaViewText.Head_Name" /></td>
                         <td>
                             <select class="field" disabled="@locked" @bind="c.Type" aria-label="@SchemaViewText.Head_Type">
@@ -889,6 +889,8 @@ else
                         <td class="check-cell"><input type="checkbox" disabled="@(locked || c.Identity)" @bind="c.NotNull" title="NOT NULL" /></td>
                         <td class="default-cell"><input class="field mono" spellcheck="false" disabled="@(locked || c.Identity)" @bind="c.Default" @bind:event="oninput" aria-label="@SchemaViewText.Head_Default" /></td>
                         <td class="check-cell"><input type="checkbox" disabled="@(locked || c.Identity)" @bind="c.DefaultOnNull" title="@SchemaViewText.Designer_DefaultOnNull" /></td>
+                        <td class="check-cell"><input type="checkbox" disabled="@(c.Dropped || (designer.Tablespaces.TemporaryTable && !c.Invisible))" @bind="c.Invisible"
+                                                      title="@(designer.Tablespaces.TemporaryTable ? SchemaViewText.Designer_InvisibleTemporary : SchemaViewText.Designer_Invisible)" /></td>
                         <td class="comment-cell"><input class="field" disabled="@c.Dropped" @bind="c.Comment" @bind:event="oninput" aria-label="@SchemaViewText.Columns_Comment" /></td>
                         <td class="row-actions"><span>
                             @if (c.IsNew)

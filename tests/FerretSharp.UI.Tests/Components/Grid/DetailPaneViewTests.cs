@@ -271,7 +271,12 @@ public sealed class DetailPaneViewTests : ComponentTest
 
         view.Render(p => p.Add(v => v.Shown, false));
         view.Render(p => p.Add(v => v.Shown, true));
-        await view.WaitForAssertionAsync(() => Assert.Equal(2, _auftragLoads));
+        // The second load has failed too, not only started: a reload while it runs does nothing (red in the CI of WP-119).
+        await view.WaitForAssertionAsync(() =>
+        {
+            Assert.Equal(2, _auftragLoads);
+            Assert.Single(view.FindAll(".detail-body .tab-error"));
+        });
 
         await view.Find("button[title='Zeilen des Detailbereichs neu laden']").ClickAsync(new MouseEventArgs());
         await view.WaitForAssertionAsync(() => Assert.Equal(3, _auftragLoads));

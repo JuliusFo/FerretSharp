@@ -76,6 +76,12 @@ public sealed record GridColumn(string Id, string Name, string Label, string Typ
 
     public bool Pinned { get; init; }
 
+    /// <summary>An <c>INVISIBLE</c> column (WP-119): the header has a badge.</summary>
+    public bool Invisible { get; init; }
+
+    /// <summary>The tab does not show the column (WP-119): grid.js has it with its values, but hides it.</summary>
+    public bool Hidden { get; init; }
+
     public string? Comment { get; init; }
 
     /// <summary>Whether the cell can be edited at all; whether the workspace may write is switched in grid.js (setEditable).</summary>
@@ -182,6 +188,11 @@ public sealed record GridTexts
     /// <summary>Tooltip of a display column's badge in its header (WP-31).</summary>
     public string DisplayBadgeTitle { get; init; } = GridText.Grid_DisplayBadgeTitle;
 
+    /// <summary>Badge of an <c>INVISIBLE</c> column in its header, and its tooltip (WP-119).</summary>
+    public string InvisibleBadge { get; init; } = GridText.Grid_InvisibleBadge;
+
+    public string InvisibleTitle { get; init; } = GridText.Grid_InvisibleTitle;
+
     /// <summary>Beside a foreign key value without a row in its target.</summary>
     public string NotFound { get; init; } = GridText.Grid_DisplayNotFound;
 
@@ -266,6 +277,13 @@ public sealed class GridBridge(IJSRuntime js, string elementId, IDisposable self
     /// <summary>First and last visible row (a watched tab, WP-109); null while none show, the page is hidden or the grid is gone.</summary>
     public async Task<GridVisibleRows?> VisibleRowsAsync() =>
         _module.IsLoaded ? await _module.InvokeAsync<GridVisibleRows?>("visibleRows", elementId) : null;
+
+    /// <summary>
+    /// Ends an open cell editor and hands its value over, before its column may go (WP-119); false if the value was refused and
+    /// the editor stays open with the reason.
+    /// </summary>
+    public async Task<bool> FinishEditAsync() =>
+        !_module.IsLoaded || await _module.InvokeAsync<bool?>("finishEdit", elementId) is not false;
 
     /// <summary>Reloads from the first row (grid.js asks for one block at a time: the new query would wait for the old one).</summary>
     public Task RefreshAsync()

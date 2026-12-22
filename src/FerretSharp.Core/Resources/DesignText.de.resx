@@ -42,6 +42,12 @@
   <data name="TableNeedsAColumn" xml:space="preserve">
     <value>Eine Tabelle braucht mindestens eine Spalte.</value>
   </data>
+  <data name="TableNeedsAVisibleColumn" xml:space="preserve">
+    <value>Eine Tabelle braucht mindestens eine sichtbare Spalte.</value>
+  </data>
+  <data name="DropsEveryVisibleColumn" xml:space="preserve">
+    <value>Alle sichtbaren Spalten würden gelöscht, bevor eine neue da ist – das lehnt Oracle ab. Lege zuerst eine Spalte an oder mache eine sichtbar, führe das aus und lösche die anderen danach.</value>
+  </data>
   <data name="ColumnNameMissing" xml:space="preserve">
     <value>Jede Spalte braucht einen Namen.</value>
   </data>
@@ -82,7 +88,16 @@
     <value>{0}: Identity-Spalten entstehen nur neu und lassen sich hier nur umbenennen oder kommentieren (ORA-30673).</value>
   </data>
   <data name="VirtualNotChanged" xml:space="preserve">
-    <value>{0}: Eine virtuelle Spalte lässt sich hier nur umbenennen oder kommentieren.</value>
+    <value>{0}: Bei einer virtuellen Spalte lassen sich hier nur Name, Kommentar und Sichtbarkeit ändern.</value>
+  </data>
+  <data name="InvisibleTemporaryTable" xml:space="preserve">
+    <value>{0}: Eine temporäre Tabelle kann keine unsichtbare Spalte haben.</value>
+  </data>
+  <data name="BecomesInvisible" xml:space="preserve">
+    <value>{0} wird unsichtbar: SELECT * und ein INSERT ohne Spaltenliste lassen die Spalte danach weg.</value>
+  </data>
+  <data name="BecomesVisible" xml:space="preserve">
+    <value>{0} wird sichtbar und steht danach am Ende der Spaltenreihenfolge: SELECT * liefert die Spalte mit, und ein INSERT ohne Spaltenliste braucht einen Wert für sie.</value>
   </data>
   <data name="TypeChangeNotPossible" xml:space="preserve">
     <value>{0}: {1} → {2} geht nicht per MODIFY (von oder zu einem LOB, ORA-22858). Neue Spalte anlegen, Werte umkopieren, alte löschen.</value>

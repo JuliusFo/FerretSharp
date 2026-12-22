@@ -147,6 +147,10 @@
             await SetNewRowsAsync(); // the tab was mounted again (workspace switch) with new rows still unsaved
         }
 
+        // The switch for invisible columns, clicked meanwhile (review WP-119) – before the handlers below: they find what changed
+        // by themselves, and a new C# model has to read the rows again, which a relabel in between would swallow.
+        await RelabelAsync();
+
         // An unlock, a C# model or header lines that came while the grid was created: the handlers skipped it (R4a). All
         // check for themselves whether anything changed.
         OnWorkspacesChanged();
@@ -181,7 +185,24 @@
 
     /// <summary>What grid.js needs to know about the columns (header, editing, member list).</summary>
     private TableGridColumns Columns => new(Details, Presentation, _header, [.. Active.Schema?.LinksOf(Details.Table.Ref) ?? []], Names,
-        DisplayColumns.Current().Columns, Tab.PinnedColumns);
+        DisplayColumns.Current().Columns, Tab.PinnedColumns, Tab.ShowInvisible);
+
+    private bool IsHidden(int column) => !Tab.ShowInvisible && !Details.ShownByDefault(Details.Columns[column]);
+
+    /// <summary>
+    /// Shows or hides the <c>INVISIBLE</c> columns of the tab (WP-119). The rows are not read again: every block has their values.
+    /// </summary>
+    public async Task ShowInvisibleAsync(bool show)
+    {
+        if (Tab.ShowInvisible == show || (!show && !await Bridge.FinishEditAsync()))
+        {
+            return;
+        }
+
+        Tab.ShowInvisible = show;
+        await RelabelAsync();
+        Shell.NotifyChanged(); // the switch above the grid, and saved with the tab
+    }
 
     /// <summary>
     /// The C# model was loaded (or unlinked) or the name setting changed: relabel the columns in place and redraw the
@@ -719,7 +740,7 @@
         }
 
         Focused = cell with { RowIndex = pinned ? -1 : index };
-        return Bridge.CallAsync("focusRow", index, cell.Column is { } column ? ColumnId(column) : null, pinned, keepFocus, select);
+        return Bridge.CallAsync("focusRow", index, cell.Column is { } column && !IsHidden(column) ? ColumnId(column) : null, pinned, keepFocus, select);
     }
 
     /// <summary>
@@ -895,7 +916,7 @@
     /// </summary>
     public async Task AddRowAsync(bool inGrid = true)
     {
-        if (!Bridge.IsCreated || await Editing.AddRowAsync(ColumnPinning.DisplayOrder(Details, Tab.PinnedColumns)) is not { } added)
+        if (!Bridge.IsCreated || await Editing.AddRowAsync([.. ColumnPinning.DisplayOrder(Details, Tab.PinnedColumns).Where(c => !IsHidden(c))]) is not { } added)
         {
             return;
         }
@@ -927,8 +948,19 @@
         RaiseRowsChanged();
     }
 
-    /// <summary>Scrolls the column into view, highlights it briefly and focuses its cell in the first visible row.</summary>
-    public Task JumpToColumnAsync(int column) => Bridge.CallAsync("jumpToColumn", ColumnId(column));
+    /// <summary>
+    /// Scrolls the column into view, highlights it briefly and focuses its cell in the first visible row. A hidden
+    /// <c>INVISIBLE</c> column shows with the others (WP-119).
+    /// </summary>
+    public async Task JumpToColumnAsync(int column)
+    {
+        if (IsHidden(column))
+        {
+            await ShowInvisibleAsync(true);
+        }
+
+        await Bridge.CallAsync("jumpToColumn", ColumnId(column));
+    }
 
     public bool IsPinned(int column) => ColumnPinning.IsPinned(Details, Tab.PinnedColumns, Details.Columns[column].Name);
 
@@ -948,7 +980,9 @@
     [JSInvokable]
     public void OnPinnedChanged(string[] colIds) => Guard(() =>
     {
-        Tab.PinnedColumns = ColumnPinning.Normalize(Details, colIds.Select(id => Details.Columns[ColumnIndex(id)].Name));
+        // The grid names what it shows: a pinned INVISIBLE column that is hidden stays pinned.
+        var hidden = Tab.PinnedColumns.Where(name => IndexOf(name) is >= 0 and var i && IsHidden(i));
+        Tab.PinnedColumns = ColumnPinning.Normalize(Details, colIds.Select(id => Details.Columns[ColumnIndex(id)].Name).Concat(hidden));
         Shell.MarkDirty();
     });
 
@@ -1144,7 +1178,8 @@
         // The pending values, as shown (A21).
         if (selectedRows.Length > 1)
         {
-            await ExportActions.CopyRowsAsync(Shell, Bridge, Details, selectedRows.Order().Select(i => Blocks.At(i) is { } r ? Shown(r) : null).ToList());
+            await ExportActions.CopyRowsAsync(Shell, Bridge, Details, selectedRows.Order().Select(i => Blocks.At(i) is { } r ? Shown(r) : null).ToList(),
+                Details.ShownColumns(Tab.ShowInvisible));
         }
         else if (Blocks.At(rowIndex) is { } row && colId.StartsWith('c'))
         {
@@ -1159,7 +1194,8 @@
     /// </summary>
     [JSInvokable]
     public Task OnCopyRowsAsTable(int[] rows) => GuardAsync(() =>
-        ExportActions.CopyRowsAsTableAsync(Shell, Clipboard, Details, rows.Order().Select(i => Blocks.At(i) is { } r ? Shown(r) : null).ToList()));
+        ExportActions.CopyRowsAsTableAsync(Shell, Clipboard, Details, rows.Order().Select(i => Blocks.At(i) is { } r ? Shown(r) : null).ToList(),
+            Details.ShownColumns(Tab.ShowInvisible)));
 
     /// <summary>Ctrl+C on a cell of a new row (pinned on top): its value as in the row, copied like a loaded row's cell.</summary>
     [JSInvokable]

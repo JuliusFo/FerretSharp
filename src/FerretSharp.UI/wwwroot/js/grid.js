@@ -3,7 +3,7 @@
 
 import { comboOf, localCombo, setEditFinisher } from './shortcuts.js';
 import {
-  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, spanOf,
+  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
 } from './gridSelection.js';
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
@@ -149,6 +149,14 @@ class FerretHeader {
       badge.className = 'fs-badge display';
       badge.title = texts.displayBadgeTitle;
       badge.textContent = meta.displayBadge;
+      badges.appendChild(badge);
+    }
+    if (meta.invisible) {
+      // An INVISIBLE column (WP-119).
+      const badge = document.createElement('span');
+      badge.className = 'fs-badge invisible';
+      badge.title = texts.invisibleTitle;
+      badge.textContent = texts.invisibleBadge;
       badges.appendChild(badge);
     }
     this.sortEl = this.eGui.querySelector('.fs-h-sort');
@@ -633,7 +641,7 @@ function reportPinned(api, dotnet) {
 
 /**
  * columns: [{ id, name, label, alternate, clrType, clrLine, type, typeLine, typeHint, category, nullable, pk, fk, fkModel, fkInferred, numeric,
- *   sortable, pinned, options, unknownText, … }] in display order (GridColumn in .NET).
+ *   sortable, pinned, invisible, hidden, options, unknownText, … }] in display order (GridColumn in .NET).
  * options (GridOptions in .NET):
  *   sorts: [{ colId, sort }] initial sort state.
  *   firstRow: rough scroll position to restore (0 = top); the block containing it is loaded on demand.
@@ -753,6 +761,8 @@ export function create(elementId, dotnet, columns, options) {
       isMarked: colId => marked.has(colId),
     },
     pinned: meta.pinned ? 'left' : null,
+    // INVISIBLE columns the tab does not show (WP-119): their values are there, updateColumns shows them without a query.
+    hide: !!meta.hidden,
     // The primary key always stays pinned at the very left; other columns can also be pinned by dragging them there.
     lockPinned: meta.pk,
     lockPosition: meta.pk ? 'left' : undefined,
@@ -985,6 +995,20 @@ export function create(elementId, dotnet, columns, options) {
   function clearMarksAfterMove() {
     if (cells) clearCells();
     else if (marked.size > 0) drawMarks();
+  }
+
+  // Columns were shown or hidden (WP-119): marked cells go, and a marked column nobody sees is no longer marked – Ctrl+C
+  // took the marks instead of the selected rows (E2E).
+  function clearMarksAfterHiding() {
+    const shown = inDisplayOrder(marked, displayOrder(api));
+    if (shown.length < marked.size) {
+      marked = new Set(shown);
+      if (!marked.has(markAnchor)) markAnchor = null;
+      cells = null;
+      drawMarks();
+    } else {
+      clearMarksAfterMove();
+    }
   }
 
   // What is marked, for .NET: the rows and columns of the marked cells, or whole columns (all rows); null if nothing is.
@@ -1437,6 +1461,7 @@ export function create(elementId, dotnet, columns, options) {
       if (pinning && e.source?.startsWith('ui')) reportPinned(api, dotnet);
       clearMarksAfterMove();
     },
+    onColumnVisible: () => clearMarksAfterHiding(),
     onColumnMoved: e => {
       if (!e.finished) return;
       if (pinning && e.source?.startsWith('ui') && e.column?.getPinned()) reportPinned(api, dotnet);
@@ -1609,18 +1634,17 @@ export function setSorts(elementId, sorts) {
 
 /**
  * Pins exactly these columns to the left, in this order. The other columns keep their current order; a released
- * column goes back in front of the first column that follows it in the schema (ids are c + schema index).
+ * column goes back where .NET lists it (releasedAt).
  */
 export function setPinned(elementId, pinnedIds) {
   const api = grids.get(elementId);
   if (!api) return;
   const pinned = new Set(pinnedIds);
-  const schemaIndex = colId => Number(colId.slice(1));
+  const isInvisible = colId => !!metas.get(elementId)?.get(colId)?.invisible;
   const state = api.getColumnState().filter(s => !pinned.has(s.colId));
   const rest = state.filter(s => !s.pinned).map(s => s.colId);
   for (const released of state.filter(s => s.pinned)) {
-    const at = rest.findIndex(id => schemaIndex(id) > schemaIndex(released.colId));
-    rest.splice(at < 0 ? rest.length : at, 0, released.colId);
+    rest.splice(releasedAt(rest, released.colId, isInvisible), 0, released.colId);
   }
   api.applyColumnState({
     state: [...pinnedIds.map(colId => ({ colId, pinned: 'left' })), ...rest.map(colId => ({ colId, pinned: null }))],
@@ -1649,6 +1673,15 @@ export function jumpToColumn(elementId, colId) {
       header.classList.add('fs-flash');
     }
   }, 50);
+}
+
+/**
+ * Before columns are hidden (WP-119): an open cell editor goes with its column, what was typed would be lost. Ends it as a
+ * click elsewhere does and waits for .NET; false if the value was refused – the editor is open again with the reason.
+ */
+export async function finishEdit(elementId) {
+  const api = grids.get(elementId);
+  return !api || api.getEditingCells().length === 0 || await finishEditing();
 }
 
 /** Known total (after COUNT): the scrollbar then reflects the full table. */
@@ -1700,6 +1733,11 @@ export function updateColumns(elementId, columns, headerHeight, keepEditing) {
     if (before !== after && api.getColumn(meta.id)?.getActualWidth() === before) resized.push({ key: meta.id, newWidth: after });
   }
   if (resized.length) api.setColumnWidths(resized);
+  // INVISIBLE columns shown or hidden (WP-119).
+  for (const visible of [true, false]) {
+    const changed = columns.filter(m => !m.hidden === visible && api.getColumn(m.id)?.isVisible() === !visible).map(m => m.id);
+    if (changed.length) api.setColumnsVisible(changed, visible);
+  }
   api.refreshCells({ force: true }); // alignment classes follow meta
   if (headerHeights.get(elementId) !== headerHeight) {
     headerHeights.set(elementId, headerHeight);

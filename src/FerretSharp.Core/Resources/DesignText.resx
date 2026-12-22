@@ -48,6 +48,12 @@
   <data name="TableNeedsAColumn" xml:space="preserve">
     <value>A table needs at least one column.</value>
   </data>
+  <data name="TableNeedsAVisibleColumn" xml:space="preserve">
+    <value>A table needs at least one visible column.</value>
+  </data>
+  <data name="DropsEveryVisibleColumn" xml:space="preserve">
+    <value>Every visible column is dropped before a new one is there – Oracle refuses that. Add a column or make one visible first, run it, and drop the others afterwards.</value>
+  </data>
   <data name="ColumnNameMissing" xml:space="preserve">
     <value>Every column needs a name.</value>
   </data>
@@ -100,7 +106,19 @@
     <comment>{0}: column name</comment>
   </data>
   <data name="VirtualNotChanged" xml:space="preserve">
-    <value>{0}: a virtual column is only renamed or commented here.</value>
+    <value>{0}: of a virtual column, only name, comment and visibility can be changed here.</value>
+    <comment>{0}: column name</comment>
+  </data>
+  <data name="InvisibleTemporaryTable" xml:space="preserve">
+    <value>{0}: a temporary table cannot have an invisible column.</value>
+    <comment>{0}: column name</comment>
+  </data>
+  <data name="BecomesInvisible" xml:space="preserve">
+    <value>{0} becomes invisible: SELECT * and an INSERT without column list leave it out from then on.</value>
+    <comment>{0}: column name</comment>
+  </data>
+  <data name="BecomesVisible" xml:space="preserve">
+    <value>{0} becomes visible and goes to the end of the column order: SELECT * returns it from then on, and an INSERT without column list needs a value for it.</value>
     <comment>{0}: column name</comment>
   </data>
   <data name="TypeChangeNotPossible" xml:space="preserve">

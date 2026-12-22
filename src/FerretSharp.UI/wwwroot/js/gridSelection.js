@@ -112,6 +112,18 @@ export function inDisplayOrder(marked, order) {
   return order.filter(id => marked.has(id));
 }
 
+/**
+ * Where a released pinned column goes among the unpinned ones (rest, in display order): in front of the first that follows it
+ * in the order of .NET (ColumnPinning.DisplayOrder) – by schema index, INVISIBLE columns last (WP-119: a view lists them in
+ * their place).
+ */
+export function releasedAt(rest, colId, isInvisible) {
+  const rank = id => [isInvisible(id) ? 1 : 0, Number(id.slice(1))];
+  const [group, index] = rank(colId);
+  const at = rest.findIndex(id => { const [g, i] = rank(id); return g > group || (g === group && i > index); });
+  return at < 0 ? rest.length : at;
+}
+
 // ---------- many cells at once (WP-59) ----------
 
 /**

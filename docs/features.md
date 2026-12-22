@@ -121,6 +121,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Fast grid for large tables (blocks of 500 rows, server-side sorting, deterministic paging), `NULL` shown as such,
   exact numbers beyond `decimal`, LOB previews, pinned columns, column search (Ctrl+F). The row selection follows the
   keyboard as in the Windows Explorer: Shift+↑/↓, Ctrl+A, Space.
+- `INVISIBLE` columns stay hidden like in `SELECT *` until *N invisible* above the grid shows them (per tab); one of the
+  primary key or one a new row needs always shows. The form has them all. A copied table, CSV and Excel take what the grid
+  shows, INSERT takes every column.
 - Sort by a click on a header, by several columns with Shift+click. Alt+click sorts descending at once – newest first in
   one query instead of two clicks; *Ascending* and *Descending* in the header's right-click menu do the same and take the
   column out of the order again. Also in the results of the SQL editor (the LINQ console has the Alt+click).
@@ -335,7 +338,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       Change the columns, keys, checks and foreign keys of a table in tabs, add indexes (each column ascending or
       descending) or create a new table. Names read as in Oracle: typed without quotes they are upper case, in double
       quotes exactly as typed. Choose the tablespace of a new table, of a new index and of the indexes new keys
-      and foreign keys bring along – suggested from where the table's or schema's others lie. Rename
+      and foreign keys bring along – suggested from where the table's or schema's others lie. Make a column invisible or visible. Rename
       existing constraints (a key takes its index along), give a check a new condition – added before the old one goes –
       or a foreign key another delete rule. A new foreign key finds its table in a searchable list (also by C# name, each
       table with its primary key) and suggests it from the column's name or a relationship of your C# model. You see the DDL before it runs – and the property and configuration lines
@@ -439,7 +442,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 </picture>
 
 - Compare any number of connections or schemas – Dev, Test, Prod, customer databases – in one matrix: tables, views,
-  columns (type, length, NULL, default, identity), keys, foreign keys, checks and indexes. Sides with the same definition
+  columns (type, length, NULL, default, identity, invisible), keys, foreign keys, checks and indexes. Sides with the same definition
   share a colour; names Oracle generated (`SYS_C…`) are matched by content.
 - Views and materialized views compare by their query – spaces, comments, letter case and the own schema do not count –
   with `WITH READ ONLY`/`CHECK OPTION` or their refresh options, and by status (an invalid view is a difference). A click

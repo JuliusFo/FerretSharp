@@ -334,7 +334,11 @@ public sealed partial class AgentToolbox
         var (c, schema, rows) = ResolveData(connection);
         var query = await NarrowTableAsync(c, schema, table, filters, sorts, cancellationToken);
         var (summary, full, hidden, visible, conditions, sortSpecs) = (query.Summary, query.Full, query.Hidden, query.Visible, query.Conditions, query.Sorts);
-        var shownNames = columns is { Count: > 0 } ? columns.Select(query.ColumnName).Distinct().ToList() : visible.Select(col => col.Name).ToList();
+        var shownNames = columns is { Count: > 0 } ? columns.Select(query.ColumnName).Distinct().ToList() : visible.Where(full.ShownByDefault).Select(col => col.Name).ToList(); // an invisible column only when named (WP-119)
+        if (shownNames.Count == 0)
+        {
+            shownNames = visible.Select(col => col.Name).ToList(); // the connection hides all but invisible ones
+        }
 
         // The key decides the order of pages; reading it costs nothing the agent does not see anyway (its columns are visible).
         var keyVisible = full.PrimaryKey.All(k => !hidden.Contains(k));

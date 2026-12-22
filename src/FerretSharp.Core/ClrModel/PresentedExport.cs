@@ -11,11 +11,12 @@ namespace FerretSharp.Core.ClrModel;
 public static class PresentedExport
 {
     /// <param name="names">The names the grid has looked up; <see cref="DisplayNames.None"/> adds no name columns.</param>
-    public static IReadOnlyList<ExportColumn> Columns(TablePresentation presentation, DisplayNames names)
+    /// <param name="shown">The columns to write (indexes, <see cref="Schema.TableDetails.ShownColumns"/>); null writes all.</param>
+    public static IReadOnlyList<ExportColumn> Columns(TablePresentation presentation, DisplayNames names, IReadOnlyList<int>? shown = null)
     {
         var columns = new List<ExportColumn>();
         var details = presentation.Details;
-        for (var i = 0; i < details.Columns.Count; i++)
+        foreach (var i in shown ?? Enumerable.Range(0, details.Columns.Count))
         {
             var column = Column(presentation, i, details.Columns[i].Name, i);
             columns.Add(column);

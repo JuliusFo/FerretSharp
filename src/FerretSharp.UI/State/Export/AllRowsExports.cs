@@ -47,6 +47,7 @@ public static class AllRowsExports
         Func<TableDetails, TablePresentation> presentationOf, Func<Guid, CancellationToken, Task<IDataAccess>> dataOf, Action? resetSession = null)
     {
         var (filters, sorts, workspaceId) = (tab.ReadFilter, tab.Sorts, tab.WorkspaceId);
+        var shown = details.ShownColumns(tab.ShowInvisible);
         var total = TotalOf(tab);
         return new AllRowsExport(
             Heading(GridText.GridMenu_AllRowsGroup, total),
@@ -55,7 +56,7 @@ public static class AllRowsExports
             () =>
             {
                 var names = FreshNames(gridNames, presentationOf);
-                return new AllRowsExcel(PresentedExport.Columns(presentation, names ?? DisplayNames.None), names);
+                return new AllRowsExcel(PresentedExport.Columns(presentation, names ?? DisplayNames.None, shown), names);
             },
             workspaceId) { ResetSession = resetSession };
     }

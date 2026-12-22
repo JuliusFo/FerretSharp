@@ -14,7 +14,7 @@ public sealed record SchemaSnapshot(string Owner, DateTimeOffset ReadAt, IReadOn
 
 /// <summary>A table, view or materialized view of a <see cref="SchemaSnapshot"/>.</summary>
 /// <param name="Name">Exact name as in the dictionary.</param>
-/// <param name="Columns">Visible columns (<c>HIDDEN_COLUMN = 'NO'</c>) in column order, as <see cref="ISchemaReader.GetDetailsAsync"/> reads them.</param>
+/// <param name="Columns">The columns with the <c>INVISIBLE</c> ones (WP-119), in the order <see cref="ISchemaReader.GetDetailsAsync"/> reads them.</param>
 /// <param name="Constraints">
 /// Primary key, unique, foreign key and check constraints as <see cref="ISchemaReader.GetConstraintsAsync"/> reads them,
 /// without the generated NOT NULL checks (<see cref="ConstraintInfo.IsColumnNotNull"/>: they are <see cref="ColumnInfo.Nullable"/>).

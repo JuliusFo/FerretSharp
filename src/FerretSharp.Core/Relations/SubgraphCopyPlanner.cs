@@ -292,8 +292,7 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
             mapped.Add(new ColumnMapping(s, t));
         }
 
-        foreach (var only in target.Columns.Where(c => source.Details.IndexOf(c.Name) < 0
-                                                       && !c.Nullable && c.Default is null && !c.IsIdentity && !c.IsVirtual))
+        foreach (var only in target.Columns.Where(c => source.Details.IndexOf(c.Name) < 0 && c.NeedsValue))
         {
             Issue(CopySeverity.Error, RelationText.CopyColumnOnlyInTarget, only.Name);
         }

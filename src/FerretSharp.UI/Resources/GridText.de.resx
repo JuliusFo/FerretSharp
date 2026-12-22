@@ -786,6 +786,18 @@
   <data name="Grid_DisplayBadgeTitle" xml:space="preserve">
     <value>Anzeigespalte: Ihre Werte stehen neben Fremdschlüsseln auf diese Tabelle</value>
   </data>
+  <data name="Grid_InvisibleBadge" xml:space="preserve">
+    <value>unsichtbar</value>
+  </data>
+  <data name="Grid_InvisibleTitle" xml:space="preserve">
+    <value>INVISIBLE-Spalte: SELECT * und ein INSERT ohne Spaltenliste lassen sie weg</value>
+  </data>
+  <data name="Grid_InvisibleToggle" xml:space="preserve">
+    <value>{0} unsichtbar</value>
+  </data>
+  <data name="Grid_InvisibleToggleTitle" xml:space="preserve">
+    <value>Die INVISIBLE-Spalten dieser Tabelle zeigen. Spalten des Primärschlüssels und solche, die eine neue Zeile braucht, sind immer zu sehen.</value>
+  </data>
   <data name="Grid_DisplayBadgePart" xml:space="preserve">
     <value>Name {0}</value>
   </data>

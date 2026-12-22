@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, spanOf,
+  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
 } from '../../src/FerretSharp.UI/wwwroot/js/gridSelection.js';
 
 const key = (k, mods = {}) => ({ key: k, shiftKey: false, ctrlKey: false, altKey: false, ...mods });
@@ -109,4 +109,12 @@ test('Ctrl+Enter fills the marks the edited cell lies in, else the selected rows
   assert.equal(fillTargetOf(null, new Set(), order, [4, 5, 6], 5, 'c1'), 'rows');
   assert.equal(fillTargetOf(null, new Set(), order, [4, 5, 6], 7, 'c1'), null);
   assert.equal(fillTargetOf(null, new Set(), order, [5], 5, 'c1'), null); // one row: a plain edit
+});
+
+test('a released column goes back by its schema index, an invisible one behind the visible ones', () => {
+  const invisible = id => id === 'c1' || id === 'c4';
+  assert.equal(releasedAt(['c0', 'c3'], 'c2', () => false), 1);
+  assert.equal(releasedAt(['c0', 'c2'], 'c3', () => false), 2);
+  assert.equal(releasedAt(['c0', 'c2', 'c4'], 'c1', invisible), 2); // a view: before c2 by its index alone
+  assert.equal(releasedAt(['c0', 'c1', 'c4'], 'c2', invisible), 1);
 });

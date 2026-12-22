@@ -225,7 +225,7 @@ public static class SqlCompletion
                 var column = details.Columns[c];
                 var property = presentation.PropertyOf(c) is { } p ? $" · {p.Name} · {TablePresentation.ClrTypeText(p)}" : "";
                 var from = tables.Count > 1 ? $"{table.DisplayName} · " : "";
-                items.Add(new SqlCompletionItem(column.Name, Quote(column.Name), SqlCompletionKind.Column, from + column.DisplayType + property, rank));
+                items.Add(new SqlCompletionItem(column.Name, Quote(column.Name), SqlCompletionKind.Column, from + column.DisplayType + (column.IsInvisible ? " · INVISIBLE" : "") + property, rank));
             }
         }
 

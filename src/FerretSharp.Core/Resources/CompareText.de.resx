@@ -156,6 +156,12 @@
   <data name="DropColumn" xml:space="preserve">
     <value>Löscht die Spalte mit ihren Daten.</value>
   </data>
+  <data name="BecomesInvisible" xml:space="preserve">
+    <value>SELECT * und ein INSERT ohne Spaltenliste lassen die Spalte danach weg.</value>
+  </data>
+  <data name="BecomesVisible" xml:space="preserve">
+    <value>Die Spalte steht danach am Ende der Spaltenreihenfolge. SELECT * liefert sie mit, und ein INSERT ohne Spaltenliste braucht einen Wert für sie.</value>
+  </data>
   <data name="ColumnDiffersHint" xml:space="preserve">
     <value>{0}: Referenz {1}, Ziel {2}</value>
   </data>

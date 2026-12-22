@@ -47,6 +47,11 @@ public sealed record AgentColumn(
 {
     /// <summary>True if the connection hides the column from agents (WP-99 M2): it reads no value of it; null otherwise.</summary>
     public bool? HiddenFromAgents { get; init; }
+
+    /// <summary>
+    /// True for an <c>INVISIBLE</c> column (WP-119): <c>SELECT *</c> and an INSERT without column list leave it out; null otherwise.
+    /// </summary>
+    public bool? Invisible { get; init; }
 }
 
 /// <param name="Database">The value as stored in the column (a converter's provider value); null if the same as <see cref="Value"/>.</param>

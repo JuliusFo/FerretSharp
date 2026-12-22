@@ -34,6 +34,7 @@
             {
                 <span class="fs-badge fk">FK</span>
             }
+            <InvisibleBadge Column="column" />
             <span class="col-item-type">@(label.ClrType is { } clrType ? $"{clrType} · {column.DisplayType}" : column.DisplayType)</span>
         </div>
     }

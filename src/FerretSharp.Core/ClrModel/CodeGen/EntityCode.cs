@@ -12,7 +12,8 @@ public sealed record EntitySuggestion(string Name, string Entity, string Configu
 
 /// <summary>
 /// An entity and its configuration from a table, in the style of the linked project as far as the model export shows it
-/// (decision of the user, WP-23): every column a property (<see cref="PropertyCode"/>), the key, a navigation for each
+/// (decision of the user, WP-23): every column a property (<see cref="PropertyCode"/>) – an invisible one only if a row
+/// needs it (<see cref="TableDetails.ShownByDefault"/>, WP-119) –, the key, a navigation for each
 /// foreign key to a table the model maps, <c>ToTable</c>/<c>ToView</c> unless the project names its tables by convention.
 /// No usings and short type names, like the other generated code (ADR 0013).
 /// </summary>
@@ -57,8 +58,15 @@ public static class EntityCode
         // Properties: one per column, names made unique (two columns may suggest the same name).
         var properties = new List<PropertySuggestion>();
         var used = new HashSet<string>(StringComparer.Ordinal) { name };
+        var propertyOf = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var column in table.Columns)
         {
+            if (!table.ShownByDefault(column))
+            {
+                notes.Add(TextFormat.Format(ClrModelText.EntityInvisibleLeftOut, column.Name));
+                continue;
+            }
+
             var suggestion = PropertyCode.Suggest(model, column);
             var unique = suggestion.Name;
             for (var n = 2; !used.Add(unique); n++)
@@ -66,18 +74,19 @@ public static class EntityCode
                 unique = suggestion.Name + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
 
+            propertyOf.Add(column.Name, unique);
             properties.Add(unique == suggestion.Name ? suggestion : Rename(suggestion, unique));
             notes.AddRange(suggestion.Notes.Select(note => $"{unique}: {note}"));
         }
 
-        string PropertyOf(string column) => properties[table.IndexOf(column)].Name;
+        string PropertyOf(string column) => propertyOf[column];
 
         // Navigations: a foreign key to a table the model maps.
         var navigations = new List<(string Declaration, string Configuration)>();
         var declared = outgoing.Where(f => f.Source == FkSource.Declared).ToList();
         foreach (var fk in declared)
         {
-            if (mapping.EntityOf(fk.To) is not { } principal || fk.FromColumns.Any(c => table.IndexOf(c) < 0))
+            if (mapping.EntityOf(fk.To) is not { } principal || !fk.FromColumns.All(propertyOf.ContainsKey))
             {
                 continue;
             }

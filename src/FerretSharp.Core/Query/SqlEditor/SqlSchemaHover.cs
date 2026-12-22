@@ -130,7 +130,7 @@ public static class SqlSchemaHover
         var column = details.Columns[index];
         var paragraphs = new List<string>
         {
-            $"{Code(details.Table.DisplayName + "." + column.Name)} · {Code(column.DisplayType)} · {(column.Nullable ? "NULL" : "NOT NULL")}",
+            $"{Code(details.Table.DisplayName + "." + column.Name)} · {Code(column.DisplayType)} · {(column.Nullable ? "NULL" : "NOT NULL")}{(column.IsInvisible ? " · INVISIBLE" : "")}",
         };
         if (!string.IsNullOrWhiteSpace(column.Comment))
         {

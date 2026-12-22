@@ -997,6 +997,22 @@
     <value>Display column: its values stand beside foreign keys to this table</value>
     <comment>Tooltip of the display column badge</comment>
   </data>
+  <data name="Grid_InvisibleBadge" xml:space="preserve">
+    <value>invisible</value>
+    <comment>Badge of an INVISIBLE column</comment>
+  </data>
+  <data name="Grid_InvisibleTitle" xml:space="preserve">
+    <value>INVISIBLE column: SELECT * and an INSERT without column list leave it out</value>
+    <comment>Tooltip of the badge</comment>
+  </data>
+  <data name="Grid_InvisibleToggle" xml:space="preserve">
+    <value>{0} invisible</value>
+    <comment>Button above the grid that shows or hides the INVISIBLE columns; {0}: their number</comment>
+  </data>
+  <data name="Grid_InvisibleToggleTitle" xml:space="preserve">
+    <value>Show the INVISIBLE columns of this table. A column of the primary key and one a new row needs always show.</value>
+    <comment>Tooltip of the button</comment>
+  </data>
   <data name="Grid_DisplayBadgePart" xml:space="preserve">
     <value>Name {0}</value>
     <comment>Badge of one of several display columns (WP-65); {0}: its position in the name (1, 2 …). Keep it short</comment>
