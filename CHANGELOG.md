@@ -43,7 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An environment marked as production while a connection was connecting did not apply until the next connect.
 - Error texts of the database no longer reach the log of a production connection when connecting, reconnecting and comparing; only their codes do.
 - *Cancel* in the question before quitting or disconnecting now cancels while a commit hangs. Before, FerretSharp committed the next workspace and quit once the commit came back.
-- What you change in another window while the question before quitting is open is asked about too, instead of going without a word.
+- What you change in another window while the question before quitting or disconnecting is open is asked about too, instead of going without a word. An answer counts only for what the question showed; if more has come up, it asks again. An export or a schema rollout started meanwhile holds up quitting as well.
 - A commit or rollback started from another window – by quitting or disconnecting there – takes the values typed in the forms along and reloads the tabs.
 - *Disconnect* in the banner of a tab's own window disconnects the lost connection, not the one its main window shows.
 - *Reconnect* after changing a connection keeps it in its window.
