@@ -43,13 +43,13 @@ B1 bis B3 umgesetzt; `ArchitectureTests` findet zwei `<summary>` hintereinander.
 - C2, C3, C5, C7, C8, C10 bis C18 wie vorgeschlagen.
 
 ### Gegenproben
-40 Brüche in den Korrekturen (12 davon nach dem Branch-Review) und den neuen Tests, je einer in einer eigenen Kopie; ein Test fängt jeden. Zwei fing zuerst keiner (der ganze Wert eines LOB beim erneuten Lesen, der zweite Klick in der Bestätigung), dafür kamen Fälle dazu.
+41 Brüche in den Korrekturen (13 davon nach dem Branch-Review) und den neuen Tests, je einer in einer eigenen Kopie; ein Test fängt jeden. Zwei fing zuerst keiner (der ganze Wert eines LOB beim erneuten Lesen, der zweite Klick in der Bestätigung), dafür kamen Fälle dazu.
 
 ## Teil D – Doku
 D1 bis D3, D5 bis D10, D12, D13 umgesetzt. `DocsTests` prüft jetzt, dass ein Protokoll sein Release im Kopf nennt; 30 ältere Köpfe sind ergänzt. D4 (Regeln kürzen) und D11 (Bilder) stehen im Backlog.
 
 ## Prüfung
-`dotnet build -warnaserror` ohne Warnungen; Core.Tests 4659 (4 übersprungen), UI.Tests 1959, Integration.Tests 479, alle grün, die Unit-Tests auch unter Linux. Vorher 4591, 1918, 478.
+`dotnet build -warnaserror` ohne Warnungen; Core.Tests 4659 (4 übersprungen), UI.Tests 1960, Integration.Tests 479, alle grün, die Unit-Tests auch unter Linux. Vorher 4591, 1918, 478.
 
 **E2E** (eigene Testinstanz und Container `ferret-r15`, beide danach entfernt, Bedienung über CDP und Fensternachrichten; das Passwort lag nur für den Lauf in der App):
 - **A5:** Tabelle mit `0001-01-01 00:00 +01:00` und `31.12.9999` öffnet und zeigt beide Werte.
@@ -74,5 +74,7 @@ Eigener Reviewer über den ganzen Branch, 1 × S, 3 × M, 5 × K. Alle neun best
 - Dabei miterledigt (vorher schon da): Ließ sich die Tabelle nicht lesen, galt das als „kein Typ bekannt“. Ein Skript, das schreibt, läuft dann nicht und sagt es.
 - **K:** Endet das Lesen mit der Session, gilt das nicht mehr als abgelaufene Frist.
 - **K:** Nach einem vergessenen Hochkomma blieb ein zweites Passwort stehen, das selbst in Hochkommas steht.
+
+**Dritter Durchgang:** nur noch ein K, behoben: Eine nicht lesbare Tabelle las der Editor mit jeder Tipp-Pause neu (jetzt wie in WP-108 erst nach einem Erfolg, ein Lauf fragt immer). Dazu ein Fall von vorher: Ohne geladenes Schema bleibt der Typ offen, statt endgültig Text zu sein.
 
 **Von vorher:** Ein LOB, zweimal geschrieben und zweimal zurückgenommen, geriet mit sich selbst in Konflikt (`SetLoaded`). `DetailPaneViewTests.One_reload_of_several_tabs_reads_the_pane_once` zählte Aufrufe neben dem Renderer und fiel einmal um; er zählt jetzt auf dessen Thread. Nicht geändert: `OracleAddress.Parse` nimmt im Descriptor jeden Port, die Prüfung vor dem Verbinden lehnt ihn ab.

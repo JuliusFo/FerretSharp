@@ -203,7 +203,7 @@ public sealed class SqlViewColumnsTests : ComponentTest
     public async Task A_write_whose_variable_has_no_type_because_its_table_cannot_be_read_does_not_run()
     {
         var failures = 0;
-        App.FailDetails = name => name == TestApp.Kunden.Name && ++failures <= 3 ? // the render, the start of the run, the run itself
+        App.FailDetails = name => name == TestApp.Kunden.Name && ++failures <= 2 ? // the render, the run itself
             new DatabaseException("insufficient privileges", "ORA-01031") : null;
         var (tab, view) = await RenderAsync("DELETE FROM kunden WHERE id = :id");
 
@@ -212,6 +212,28 @@ public sealed class SqlViewColumnsTests : ComponentTest
         Assert.False(Wrote);
         Assert.Equal(TextFormat.Format(SqlEditorText.SqlView_ColumnsNotRead, "ORA-01031: insufficient privileges"), view.Find(".tab-error span").TextContent);
         Assert.Empty(tab.Results.All);
+    }
+
+    /// <summary>Third pass of the R15 review: the table was read again over the VPN with every pause in typing.</summary>
+    [Fact]
+    public async Task A_table_that_cannot_be_read_is_not_asked_again_while_typing()
+    {
+        var reads = 0;
+        App.FailDetails = name =>
+        {
+            reads++;
+            return new DatabaseException("insufficient privileges", "ORA-01031");
+        };
+        const string text = "SELECT * FROM kunden WHERE id = :id";
+        var (tab, view) = await RenderAsync(text);
+
+        for (var i = 1; i <= 3; i++)
+        {
+            await view.InvokeAsync(() => view.FindComponent<MonacoEditor>().Instance.OnChange.InvokeAsync(text + new string(' ', i)));
+        }
+
+        Assert.Equal(1, reads);
+        Assert.Contains(new SqlVariable("id", SqlVariableType.Text, ""), tab.Variables);
     }
 
     /// <summary>R15 review, 2: a value filled in before the type was known kept the variable a text for good. A type the user chose stays.</summary>

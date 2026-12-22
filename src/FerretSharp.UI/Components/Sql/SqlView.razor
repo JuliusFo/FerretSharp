@@ -828,14 +828,23 @@
         // Type suggestions may read table structures over the VPN: a call for an older text that ends later must not
         // reconcile the newer binds with its suggestions (R4a).
         var version = _variablesVersion;
+        if (Active.Schema is not { } schema)
+        {
+            return; // still open: asked again with the next change or run
+        }
+
         foreach (var bind in _untyped.Where(b => _binds.Contains(b, StringComparer.OrdinalIgnoreCase)).ToList())
         {
+            var info = StatementOf(bind);
+            if (info is not null && SqlBinds.ReadFailed(info, bind, schema))
+            {
+                continue; // not once more with every pause in typing (as WP-108)
+            }
+
             SqlVariable? suggested;
             try
             {
-                suggested = StatementOf(bind) is { } info && Active.Schema is { } schema
-                    ? await SqlBinds.SuggestAsync(info, bind, schema, CancellationToken.None, strict: true)
-                    : null;
+                suggested = info is null ? null : await SqlBinds.SuggestAsync(info, bind, schema, CancellationToken.None, strict: true);
             }
             catch (DatabaseException)
             {

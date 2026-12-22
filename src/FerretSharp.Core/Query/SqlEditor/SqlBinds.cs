@@ -138,6 +138,18 @@ public static class SqlBinds
             : null;
     }
 
+    /// <summary>
+    /// The last read of a table <see cref="SuggestAsync"/> would ask failed: what the editor asks by itself leaves it alone until one
+    /// succeeds (<see cref="SchemaCache.DetailsFailed"/>), a run asks again.
+    /// </summary>
+    public static bool ReadFailed(SqlStatementInfo info, string bind, SchemaCache schema)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(schema);
+        return info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is { } use
+            && Candidates(info, use).Select(t => SqlCompletion.Resolve(schema, t)).OfType<TableSummary>().Any(t => schema.DetailsFailed(t.Ref));
+    }
+
     private static IEnumerable<SqlTableReference> Candidates(SqlStatementInfo info, SqlBindUse use) => use.Qualifier is { } qualifier
         ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
         : info.Tables;
