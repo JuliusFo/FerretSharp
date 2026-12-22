@@ -14,6 +14,7 @@ The flows are in `flows.md` (next to this file): bounds, where to start, invaria
 - With a flow, check the branch before anything else, as in step 1 of `complete-code-review/SKILL.md`: own branch, at `origin/main`, clean tree. Otherwise refuse or ask as described there.
 - `$ARGUMENTS` names a flow (its id or its German name in `flows.md`): take it. It is close to a known name: ask which one is meant.
 - An unknown flow: draft its section for `flows.md` in the form of the others, under a short English id (only `a-z` and `-`; it ends up in file and branch names).
+- If `flows.md` gives a size above the guide in step 3, ask here whether to split the flow, before anything is confirmed.
 - Whatever `flows.md` marks as "proposal, not confirmed" for this flow – a new section entirely – is shown to the user in German before any agent starts: bounds, invariants, angles. **Stop and wait**, then correct it, remove the mark and commit `flows.md` alone (`docs: confirm the review flow <flow>`).
 
 ## 2. Prepare
@@ -28,7 +29,7 @@ Done in this session, before any agent starts, always anew from the code – nev
 - **Entry points:** every way into the flow, numbered, each with its chain of calls to the end (bind, savepoint, session closed …). Search for the callers of the core types instead of relying on `flows.md`: also shortcuts, menus, links, agents, timers, events, crash and exit paths.
 - **Files:** the files the map touches, with line counts. For a large shared file (`ShellState`, `OracleSession`) the map names the members that belong to the flow; only those are read in full.
 
-Every agent must be able to read all of that. Guide: about 10,000 lines (proposal, not confirmed). Above it, propose a narrower flow to the user and **stop**.
+Every agent must be able to read all of that. Guide: about 10,000 lines (proposal, not confirmed). Above it, propose a narrower flow to the user and **stop**. A narrower flow gets its own section and id in `flows.md` and its own row in "Tiefen-Reviews je Ablauf": back to the confirmation and commit in step 1, then a new snapshot.
 
 ## 4. Agents by angle
 
@@ -54,7 +55,7 @@ Every prompt contains:
 **The test agent** gets a detached worktree of its own in the scratchpad, the only place where it builds, runs tests and breaks code; it never touches the snapshot or this session's checkout. It samples mutations: for every invariant a few breaks at the places that enforce it (remove a check, swap an order, swallow an error).
 - Per break: change, run Core.Tests and UI.Tests, note which test catches it, restore. `git diff --exit-code` must be clean before the next break, otherwise the next result counts two.
 - Every run has a time limit (`--hangdump --hangdump-timeout 5m`, as in the CI, and a limit on the command). A run that hangs counts as caught ("hängt").
-- Never break `SafeDelete`, a path check before deleting or writing, anything that starts a process, or anything that handles credentials. Read their tests instead.
+- Never break `SafeDelete`, a path check before deleting or writing, anything that starts a process, or the Windows Credential Manager store in the App project. Read their tests instead.
 - Integration tests only by reading. A break no test catches is a finding.
 
 Wait for all agents.

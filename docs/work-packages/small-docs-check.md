@@ -23,9 +23,9 @@ Auftrag des Nutzers: „UI-Regeln kürzen“, Freigabe: „So übernehmen“.
 
 ## Skill für Tiefen-Reviews (2026-12-22, `docs/deep-review-skill`)
 Auftrag des Nutzers: „Ja, so bauen“.
-- Anlass: `complete-code-review` geht in die Breite und sieht vor allem Neues. Das Tiefen-Review des Schreibwegs fand einen Tag nach dem Gesamt-Review 3.75.0 noch 19 Befunde in Teil A, zwei davon schwer (einer ließ sich später nicht nachstellen).
+- Anlass: `complete-code-review` geht in die Breite und sieht vor allem Neues. Das Tiefen-Review des Schreibwegs fand einen Tag nach dem Gesamt-Review 3.75.0 noch 19 Befunde in Teil A, zwei davon schwer; A19 (klein) ließ sich später nicht nachstellen.
 - `deep-review` ist ein allgemeiner Skill mit dem Ablauf als Argument, das Vorgehen folgt dem Review `3.75.0-write-path`. `flows.md` hält je Ablauf Grenzen, Einstieg, Invarianten und Blickwinkel, bewusst keine Landkarte (veraltet mit jedem Paket).
-- Zwei Abläufe: `write-path` und `connection`. Vorschlag (nicht bestätigt) sind dessen Grenzen, Invarianten und Blickwinkel, die Grenzen von `write-path` und der Richtwert von 10.000 Zeilen je Agent; der Skill legt sie vor dem ersten Lauf vor.
+- Zwei Abläufe: `write-path` und `connection`. Vorschlag (nicht bestätigt) sind dessen Grenzen, Invarianten und Blickwinkel, die Grenzen von `write-path` und der Richtwert von 10.000 Zeilen je Agent. Der Skill legt die aus `flows.md` vor dem ersten Lauf vor, der Richtwert steht in `SKILL.md`.
 - `release` und `complete-code-review` meinen mit dem letzten Review jetzt das letzte Gesamt-Review – sonst verschiebt jedes Tiefen-Review ihren Bezugspunkt.
 - `docs/reviews/README.md` zeigt, welcher Ablauf wann zuletzt geprüft wurde.
 
@@ -91,3 +91,4 @@ Entscheidung des Nutzers: „Alle beheben“.
 - 11 (K) Drei Invarianten waren strenger als das gewollte Verhalten: Ausnahmen genannt.
 - 12 (K) Tippfehler im Namen legte einen neuen Ablauf an: Nachfrage, feste Form der Kennung.
 - 13 (K) Kennzeichnung der Vorschläge vervollständigt, Zahl im Protokoll berichtigt.
+- Zweiter Durchgang: 14–18 (K), ungenaue Sätze aus den Fixes (Freischalten nach dem Neuverbinden, sofortiger Schutz nur über den Haken der Umgebung, zu weites Verbot bei Zugangsdaten, zwei Sätze hier) und das Vorgehen beim Teilen eines Ablaufs – behoben („Beheben, auf main“).
