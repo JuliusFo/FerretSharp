@@ -615,7 +615,7 @@
         }
     });
 
-    /// <summary>A LOB cell to open in the LOB editor: a loaded row (with its grid index) or a new row.</summary>
+    /// <summary>A LOB cell to open in the LOB editor: a loaded row or a new row.</summary>
     public sealed record LobRequest(RowData? Row, RowChange? NewRow, int Column);
 
     /// <summary>Double click or Enter on a LOB cell (grid.js).</summary>
