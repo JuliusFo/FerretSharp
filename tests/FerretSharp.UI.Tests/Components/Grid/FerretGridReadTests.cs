@@ -74,7 +74,8 @@ public sealed class FerretGridReadTests : ComponentTest
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         late.SetResult(Page(100, 400, false));
 
-        Assert.True((await old).Failed);
+        var dropped = await old;
+        Assert.True(dropped is { Failed: true, Superseded: true }); // grid.js does not ask for it again on its account (review R16, 7)
         Assert.Equal((2, true), (tab.Loaded.Count, tab.Loaded.AllLoaded));
         Assert.Equal(0m, grid.RowAt(0)!.Loaded!.Values[0]);
     }
@@ -192,6 +193,48 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.Equal((500, 30), (first.Rows.Count, second.Rows.Count));
         Assert.Null(tab.Error);
         await data.ReceivedWithAnyArgs(3).ReadPageAsync(default!, default!, default!, default!, Ct);
+    }
+
+    /// <summary>Rolled back, a block failed, another still waits: that one was answered with the values of before (review R16, 1).</summary>
+    [Fact]
+    public async Task A_failed_block_shown_again_lets_the_blocks_of_before_the_reload_be_read()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            _ => Task.FromResult(Page(0, 500, false)), _ => Task.FromResult(Page(500, 500, false)), _ => Task.FromResult(Page(1000, 500, false)),
+            _ => Task.FromResult(Page(0, 500, false)), _ => Task.FromException<RowPage>(new OperationCanceledException()),
+            _ => Task.FromResult(Page(7000, 500, false)));
+        foreach (var start in new[] { 0, 500, 1000 })
+        {
+            await view.InvokeAsync(() => grid.GetRows(start, start + 500, []));
+        }
+
+        await view.InvokeAsync(() => grid.ReloadAsync());
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+        await view.InvokeAsync(grid.OnFailedShown);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.GetRows(1000, 1500, []));
+
+        Assert.Equal(7000m, grid.RowAt(1000)!.Loaded!.Values[0]);
+        await data.ReceivedWithAnyArgs(6).ReadPageAsync(default!, default!, default!, default!, Ct); // the first block came with the reload
+    }
+
+    /// <summary>A click on a header reads the same rows in another order: the number counted stays (review R16, 5).</summary>
+    [Fact]
+    public async Task A_sort_click_keeps_the_count_and_a_filter_drops_it()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(_ => Task.FromResult(Page(0, 500, false)));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        tab.Loaded.Counted(10_000);
+
+        await view.InvokeAsync(() => grid.GetRows(0, 500, [new GridSort("c0", "desc")]));
+        Assert.Equal(10_000, tab.Loaded.Total);
+
+        await view.InvokeAsync(() => grid.RefreshAsync());
+        await view.InvokeAsync(() => grid.GetRows(0, 500, [new GridSort("c0", "desc")]));
+        Assert.Null(tab.Loaded.Total);
     }
 
     /// <summary>C1: pending changes lie over the rows read again, and the grid's markers say so.</summary>

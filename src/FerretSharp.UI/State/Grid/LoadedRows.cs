@@ -15,6 +15,9 @@ public sealed class LoadedRows
 
     private readonly HashSet<int> _failed = [];
 
+    /// <summary>Blocks that arrived in this query (or reload): the grid may answer them again from what it holds.</summary>
+    private readonly HashSet<int> _current = [];
+
     /// <summary>The blocks of a reload in place that have not come yet.</summary>
     private readonly HashSet<int> _round = [];
 
@@ -54,10 +57,23 @@ public sealed class LoadedRows
     /// <summary>The block at <paramref name="start"/> failed: what the grid holds there is nothing, or from before.</summary>
     public bool IsFailed(int start) => _failed.Contains(start);
 
+    /// <summary>
+    /// The rows held for the block at <paramref name="start"/> are of this query and reload. A held block may be of before a
+    /// rollback: AG Grid drops blocks waiting for a reload when the user scrolls on, and never asks for them.
+    /// </summary>
+    public bool IsCurrent(int start) => _current.Contains(start);
+
     /// <summary>A new query – filter, sort order, F5: nothing is known.</summary>
-    public void Begin()
+    /// <param name="sameRows">Only the order is another: the counted number stays, and so does a count under way.</param>
+    public void Begin(bool sameRows = false)
     {
+        var (total, version) = (Total, Version);
         Forget();
+        if (sameRows)
+        {
+            (Total, Version) = (total, version);
+        }
+
         _failed.Clear();
         (Count, AllLoaded, QueryTime, AsOf, SnapshotMoved, Waiting) = (0, false, null, null, false, true);
     }
@@ -81,6 +97,7 @@ public sealed class LoadedRows
         Version++;
         Total = null;
         _full.Clear();
+        _current.Clear();
         _round.Clear();
         _skipped.Clear();
     }
@@ -133,33 +150,44 @@ public sealed class LoadedRows
             }
         }
 
+        _current.Add(start);
         return AllLoaded ? Count : -1;
     }
 
     private void End(int count)
     {
         (Count, AllLoaded) = (count, true);
-        _full.RemoveWhere(start => start >= count);
+        foreach (var blocks in new[] { _full, _failed, _round, _skipped, _current }) // AG Grid drops blocks behind the end and never asks for them again
+        {
+            blocks.RemoveWhere(start => start >= count);
+        }
     }
 
-    /// <summary>A block could not be read. "Cancel" during a reload ends the whole reload, not only the block that ran (A5).</summary>
+    /// <summary>
+    /// A block could not be read. "Cancel" of a reload's block ends the whole reload, not only that block (A5); of any other, only
+    /// that one: blocks AG Grid dropped during a reload stay in <see cref="_round"/>.
+    /// </summary>
     public void Failed(int start, bool byUser)
     {
         Waiting = false;
         _failed.Add(start);
-        _round.Remove(start);
-        if (byUser)
+        _current.Remove(start);
+        if (_round.Remove(start) && byUser)
         {
             _skipped.UnionWith(_round);
             _round.Clear();
         }
     }
 
-    /// <summary>The block at <paramref name="start"/> belongs to a reload the user cancelled: it fails without a query, once.</summary>
+    /// <summary>
+    /// The block at <paramref name="start"/> belongs to a reload the user cancelled: it fails without a query, once. AG Grid asks for
+    /// all of them right after the cancel, before any other: once another is asked for, the rest was dropped and is read when it comes.
+    /// </summary>
     public bool Skips(int start)
     {
         if (!_skipped.Remove(start))
         {
+            _skipped.Clear();
             return false;
         }
 

@@ -1520,7 +1520,7 @@ export function create(elementId, dotnet, columns, options) {
           const sortModel = params.sortModel.map(s => ({ colId: s.colId, sort: s.sort }));
           const page = await dotnet.invokeMethodAsync('GetRows', params.startRow, params.endRow, sortModel);
           if (page.failed) {
-            failed.set(params.startRow, false);
+            if (!page.superseded) failed.set(params.startRow, false); // superseded: another query asks for it by itself
             params.failCallback(); // .NET shows why (footer, status)
             return;
           }

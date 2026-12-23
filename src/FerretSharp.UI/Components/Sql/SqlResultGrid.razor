@@ -524,7 +524,7 @@
             var cancelledByUser = load.CancelledByUser;
             if (!Bridge.Loads.End(load))
             {
-                return GridPage.Failure; // superseded: grid.js has dropped the block, its rows are stale
+                return GridPage.Dropped; // superseded: grid.js has dropped the block, its rows are stale
             }
 
             StateHasChanged(); // the loading panel goes

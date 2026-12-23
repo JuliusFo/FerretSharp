@@ -641,7 +641,7 @@
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     public Task<string?> SetLobAsync(LobRequest request, object? loaded, object? value) =>
-        Editing.SetContentAsync(request.NewRow is null ? (request.RowIndex, request.Row!) : null, request.NewRow, request.Column, loaded, value);
+        Editing.SetContentAsync(request.NewRow is null ? request.Row : null, request.NewRow, request.Column, loaded, value);
 
     /// <summary>
     /// A grid row: display texts by column id; a row the tab's changes know shows their values (pending, else as stored after
@@ -1041,9 +1041,10 @@
         _reloading = false;
         if (newQuery)
         {
+            var sameRows = _querySorts is not null; // a click on a header: as many rows as before
             _querySorts = Tab.Sorts = sorted;
             _queryVersion++; // a watch round read before is stale (WP-109)
-            loaded.Begin();
+            loaded.Begin(sameRows);
             Blocks.Clear(); // blocks from an older filter or sort order are stale
             _heldAnswers.Clear();
             DisplayNamesOf.Clear(); // names too: after writing, commit, rollback or F5 they may read differently
@@ -1095,7 +1096,7 @@
                     load.Dispose();
                 }
             });
-            return GridPage.Failure;
+            return GridPage.Dropped;
         }
 
         var result = await reading;
@@ -1106,7 +1107,7 @@
         var cancelledByUser = load.CancelledByUser;
         if (!Bridge.Loads.End(load))
         {
-            return GridPage.Failure; // a new query superseded it: grid.js has dropped the block, its rows are stale
+            return GridPage.Dropped; // a new query superseded it: grid.js has dropped the block, its rows are stale
         }
 
         StateHasChanged(); // the loading panel goes
@@ -1164,13 +1165,13 @@
 
     /// <summary>
     /// A block that failed is shown again: AG Grid never asks for it by itself, and can only refresh all blocks. grid.js does so
-    /// after this call; the others are answered from what is held, only the failed ones are read (A5).
+    /// after this call; those that came since are answered from what is held, the failed ones and any still of before a reload are read (A5).
     /// </summary>
     [JSInvokable]
     public void OnFailedShown() => Guard(() =>
     {
         _heldAnswers.Clear();
-        _heldAnswers.UnionWith(Blocks.Starts.Where(start => !Tab.Loaded.IsFailed(start)));
+        _heldAnswers.UnionWith(Blocks.Starts.Where(Tab.Loaded.IsCurrent));
     });
 
     protected override Task LoadShownAsync() => OnLoadingShown.InvokeAsync();

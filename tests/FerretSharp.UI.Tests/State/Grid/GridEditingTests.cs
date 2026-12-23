@@ -103,10 +103,14 @@ public sealed class GridEditingTests
         var row = Row(1, "Peter");
         _grid.Rows[0] = Row(2, "Paul");
 
-        Assert.Null(await Editing.SetContentAsync((0, row), null, 3, null, "Text"));
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text"));
 
         Assert.NotNull(_grid.Changes!.Find(row.Key));
         Assert.Empty(_grid.Updated);
+
+        _grid.Rows[1] = Row(1, "Peter"); // it stands below now
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text 2"));
+        Assert.Equal(1, Assert.Single(Assert.Single(_grid.Updated)).RowIndex);
     }
 
     [Fact]
@@ -171,7 +175,7 @@ public sealed class GridEditingTests
     {
         _grid.Rows[0] = Row(1, "Peter");
 
-        var error = await Editing.SetContentAsync((0, _grid.Rows[0]), null, 3, "alt", "neu");
+        var error = await Editing.SetContentAsync(_grid.Rows[0], null, 3, "alt", "neu");
 
         Assert.Null(error);
         Assert.NotNull(_grid.Changes!.Find(new RowKey.PrimaryKey([1m])));
@@ -463,6 +467,8 @@ public sealed class GridEditingTests
         public int NewRowsSet { get; private set; }
 
         public RowData? RowAt(int rowIndex) => Rows.GetValueOrDefault(rowIndex);
+
+        public int? IndexOf(RowKey key) => Rows.Where(r => r.Value.Key.Equals(key)).Select(r => (int?)r.Key).FirstOrDefault();
 
         public Dictionary<string, object?> Draw(RowChange? change, IReadOnlyList<object?>? values) => new() { ["change"] = change, ["values"] = values };
 

@@ -211,9 +211,13 @@ public sealed record GridSort(string ColId, string Sort);
 
 /// <param name="Failed">The block could not be read (the footer says why): grid.js fails it instead of an exception
 /// crossing the interop boundary, which Blazor would leave unobserved.</param>
-public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, int LastRow, bool Failed = false)
+/// <param name="Superseded">Failed only because a new query took over: grid.js does not ask for the block again on its account.</param>
+public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, int LastRow, bool Failed = false, bool Superseded = false)
 {
     public static readonly GridPage Failure = new([], -1, true);
+
+    /// <summary>The answer to a block a new query superseded.</summary>
+    public static readonly GridPage Dropped = new([], -1, true, true);
 
     /// <summary>
     /// The answer to a block before the first row (fix/robustness): AG Grid asked once for rows from −500 (E2E 2026-11-05,

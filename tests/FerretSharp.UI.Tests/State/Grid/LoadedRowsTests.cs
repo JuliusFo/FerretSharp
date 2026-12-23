@@ -121,11 +121,75 @@ public sealed class LoadedRowsTests
         Page(0, Block);
         _loaded.Failed(500, byUser: true);
 
-        Assert.False(_loaded.Skips(0)); // it came
         Assert.True(_loaded.Skips(1000));
         Assert.True(_loaded.IsFailed(1000));
         Assert.False(_loaded.Skips(1000)); // shown again: read
+        Assert.False(_loaded.Skips(0)); // it came
         Assert.False(_loaded.Skips(1500)); // scrolled to: no part of the reload
+    }
+
+    /// <summary>AG Grid drops blocks waiting for a reload when the user scrolls on: a cancel minutes later meant them (review R16, 2).</summary>
+    [Fact]
+    public void Cancelling_another_block_leaves_the_blocks_of_an_old_reload_alone()
+    {
+        Page(0, Block);
+        Page(500, Block);
+        Page(1000, Block);
+        _loaded.Reload([0, 500, 1000], endHeld: true);
+        Page(0, Block);
+        Page(500, Block); // 1000 is never asked for
+        _loaded.Failed(5000, byUser: true);
+        Assert.False(_loaded.Skips(1000));
+    }
+
+    [Fact]
+    public void A_block_the_grid_dropped_after_a_cancel_is_read_once_another_was_asked_for()
+    {
+        _loaded.Reload([0, 500, 1000], endHeld: true);
+        _loaded.Failed(0, byUser: true);
+        Assert.True(_loaded.Skips(500));
+        Assert.False(_loaded.Skips(5000)); // scrolled on
+        Assert.False(_loaded.Skips(1000));
+    }
+
+    /// <summary>The footer said "cancelled" for a block that no longer exists, until F5 (review R16, 3).</summary>
+    [Fact]
+    public void A_failed_block_behind_the_new_end_is_forgotten()
+    {
+        Page(0, Block);
+        Page(500, Block);
+        Page(1000, 200);
+        _loaded.Reload([0, 500, 1000], endHeld: true);
+        Page(0, Block);
+        _loaded.Failed(500, byUser: true);
+        Assert.True(_loaded.Skips(1000));
+
+        Assert.Equal(700, Page(500, 200));
+        Assert.False(_loaded.HasFailed);
+    }
+
+    [Fact]
+    public void Rows_of_before_a_reload_are_not_current_until_their_block_came()
+    {
+        Page(0, Block);
+        Page(500, Block);
+        Assert.True(_loaded.IsCurrent(500));
+
+        _loaded.Reload([0, 500], endHeld: true);
+        Page(0, Block);
+        Assert.Equal((true, false), (_loaded.IsCurrent(0), _loaded.IsCurrent(500)));
+
+        _loaded.Failed(0, byUser: false);
+        Assert.False(_loaded.IsCurrent(0));
+    }
+
+    [Fact]
+    public void Another_order_keeps_the_count()
+    {
+        _loaded.Counted(10_000);
+        var version = _loaded.Version;
+        _loaded.Begin(sameRows: true);
+        Assert.Equal((10_000L, version, true), (_loaded.Total, _loaded.Version, _loaded.Waiting));
     }
 
     [Fact]

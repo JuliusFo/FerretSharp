@@ -22,6 +22,9 @@ public interface IEditableGrid
     /// <summary>A loaded row by its grid index; null if its block is not (or no longer) loaded.</summary>
     RowData? RowAt(int rowIndex);
 
+    /// <summary>Grid index of a loaded row by its key; null if it is not (or no longer) loaded.</summary>
+    int? IndexOf(RowKey key);
+
     /// <summary>The grid row of a loaded or new row, with its pending and written values (<see cref="GridRows.Build"/>).</summary>
     Dictionary<string, object?> Draw(RowChange? change, IReadOnlyList<object?>? values);
 
@@ -138,7 +141,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     /// <param name="row">The loaded row and its grid index, or null for <paramref name="newRow"/>.</param>
     /// <returns>Why the value was not taken; null if it was.</returns>
-    public async Task<string?> SetContentAsync((int Index, RowData Row)? row, RowChange? newRow, int column, object? loaded, object? value)
+    public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value)
     {
         if (grid.Changes is not { } changes)
         {
@@ -161,11 +164,10 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
         else
         {
-            var (index, loadedRow) = row!.Value;
-            result = changes.SetContent(loadedRow, column, loaded, value);
-            if (result.IsValid && grid.RowAt(index) is { } shown && shown.Key.Equals(loadedRow.Key)) // read again meanwhile: another row may stand there (A3)
+            result = changes.SetContent(row!, column, loaded, value);
+            if (result.IsValid && grid.IndexOf(row!.Key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
             {
-                await grid.UpdateRowsAsync([new(index, Draw(changes, loadedRow))]);
+                await grid.UpdateRowsAsync([new(index, Draw(changes, shown))]);
             }
         }
 
