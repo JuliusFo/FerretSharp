@@ -10,7 +10,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 27 Eintrittspunkte, rund 8.750 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgestellt** = ein Test, der nur für das Review existiert, zeigt das falsche Verhalten (rot auf dem heutigen Code; liegt für R17 im Scratchpad). **Gemessen** = gegen Oracle 23.26 in einem eigenen Container. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten. In der laufenden App wurde nichts geprüft.
 
-**Stand:** Entscheidungen des Nutzers stehen aus.
+**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R17 (Branch `wp/r17-review-sql-run`, Protokoll `docs/work-packages/r17-review-sql-run.md`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
@@ -279,6 +279,15 @@ Mutations-Stichprobe: 117 Brüche, je gegen Core.Tests (4714) und UI.Tests (2024
 3. **A17, Passwörter in PL/SQL:** in Blöcken und `CALL` alle Literale maskieren, wenn ein Name mit `CREDENTIAL`, `PASSWORD`, `PASSWD` oder `SET_AUTHENTICATION` vorkommt oder ein Literal `IDENTIFIED BY` enthält? Ein solcher Eintrag lässt sich dann nicht mehr unverändert aus dem Verlauf starten. Vorschlag: ja.
 4. **A15, nach DDL:** den Tab nach dem letzten Statement freigeben, während das Schema neu gelesen wird, oder gesperrt lassen und es anzeigen? Vorschlag: freigeben.
 5. **A21, `NO FLASHBACK ARCHIVE`:** ablehnen wie `PURGE` und `DROP FLASHBACK ARCHIVE`? Vorschlag: ja.
+
+## Entscheidungen des Nutzers (2026-12-23)
+
+„Vorschläge übernehmen und als R17 umsetzen“, also:
+1. Alles in **einem** Paket R17 (Teil A bis D), B1 bis B3 zuerst; A22 aus 3.76.0 ist damit entschieden (B2, ohne die Ergebnis-Abbildung).
+2. A11: Skript aus einer Zelle bei belegtem Tab öffnet einen neuen, nicht verbundenen Tab mit den neuen Werten.
+3. A17: In Blöcken und `CALL` alle Literale maskieren, wenn ein Name mit `CREDENTIAL`, `PASSWORD`, `PASSWD` oder `SET_AUTHENTICATION` vorkommt oder ein Literal `IDENTIFIED BY` enthält; der Eintrag läuft dann nicht mehr unverändert aus dem Verlauf.
+4. A15: Der Tab ist nach dem letzten Statement frei, während das Schema neu gelesen wird.
+5. A21: `ALTER TABLE … NO FLASHBACK ARCHIVE` ablehnen.
 
 ## Anhang – Landkarte (Snapshot 9f55d296)
 
