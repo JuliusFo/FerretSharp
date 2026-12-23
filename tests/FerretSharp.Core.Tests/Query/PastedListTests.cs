@@ -38,10 +38,8 @@ public class PastedListTests
     [InlineData("'A', 'B")] // not closed
     [InlineData("'A' 'B'")]
     [InlineData("'A',")]
-    [InlineData("A\tB\r\n")] // one row
-    [InlineData("UPPER('abc'), 'X'")] // not abc (deep review 3.83.0 read path, A13)
-    [InlineData("TO_DATE('03.04.2026', 'MM.DD.YYYY')")] // not the 3rd of April
-    [InlineData("HEXTORAW('0A', 'B')")]
+    [InlineData("Meier ('Hans')")] // a name, no call
+    [InlineData("UPPER(name)")]
     [InlineData("")]
     public void Anything_else_is_pasted_as_it_is(string pasted) =>
         Assert.Equal(new PasteResult(null, null), PastedList.Read(pasted));
@@ -49,6 +47,11 @@ public class PastedListTests
     /// <summary>The one-line field drops the line ends: "A;B", "C" became the values A and BC (deep review 3.83.0 read path, A13).</summary>
     [Theory]
     [InlineData("A\tB\r\nC\tD", "Mehrere Spalten")]
+    [InlineData("A\tB\r\n", "Mehrere Spalten")] // one row
+    [InlineData("UPPER('abc'), 'X'", "Funktionsaufruf")] // not abc
+    [InlineData("'X',\r\nUPPER('a'),\r\nUPPER('b')", "Funktionsaufruf")] // became the lines
+    [InlineData("TO_DATE('03.04.2026', 'MM.DD.YYYY')", "Datumsformat")] // not the 3rd of April
+    [InlineData("HEXTORAW('0A', 'B')", "Funktionsaufruf")]
     [InlineData("A;B\r\nC", "Trennzeichen")]
     [InlineData("'A;B', 'C'", "Trennzeichen")]
     [InlineData("'AB ', 'C'", "Leerzeichen")]

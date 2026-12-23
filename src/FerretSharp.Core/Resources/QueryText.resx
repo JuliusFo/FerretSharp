@@ -142,6 +142,10 @@
     <value>A pasted value contains “{0}”, which separates the values of the list – nothing was pasted.</value>
     <comment>Why text pasted into a list filter was refused; {0} = the list separator (;)</comment>
   </data>
+  <data name="PasteFunction" xml:space="preserve">
+    <value>The pasted list contains a function call or a date format the list cannot take as a value – nothing was pasted.</value>
+    <comment>Why text pasted into a list filter was refused, e.g. UPPER('a')</comment>
+  </data>
   <data name="PasteSeveralColumns" xml:space="preserve">
     <value>Several columns were copied – the list takes one.</value>
     <comment>Why text pasted into a list filter was refused</comment>

@@ -111,6 +111,9 @@
   <data name="PasteValueWithSeparator" xml:space="preserve">
     <value>Ein eingefügter Wert enthält „{0}“, das Trennzeichen der Liste – nichts eingefügt.</value>
   </data>
+  <data name="PasteFunction" xml:space="preserve">
+    <value>Die eingefügte Liste enthält einen Funktionsaufruf oder ein Datumsformat, das die Liste nicht als Wert übernehmen kann – nichts eingefügt.</value>
+  </data>
   <data name="PasteSeveralColumns" xml:space="preserve">
     <value>Mehrere Spalten kopiert – die Liste nimmt eine.</value>
   </data>

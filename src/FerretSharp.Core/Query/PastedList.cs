@@ -16,13 +16,18 @@ public static class PastedList
     /// The filter text for pasted text. Neither several lines nor an IN list – a single value, or values already separated by
     /// <see cref="FilterCondition.ListSeparator"/> –: pasted as it is. Several lines that are no list the filter could hold are
     /// refused: the one-line field drops the line ends, <c>A;B</c> and <c>C</c> became "A" and "BC" (deep review 3.83.0 read path,
-    /// A13).
+    /// A13). So are cells of several columns, and an IN list with a function whose text is not its value.
     /// </summary>
     public static PasteResult Read(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var list = InList(text);
-        if (list is null && text.Trim().AsSpan().ContainsAny('\r', '\n') && text.Contains('\t', StringComparison.Ordinal))
+        var list = InList(text, out var function);
+        if (function)
+        {
+            return new(null, QueryText.PasteFunction);
+        }
+
+        if (list is null && text.Trim().Contains('\t', StringComparison.Ordinal))
         {
             return new(null, QueryText.PasteSeveralColumns);
         }
@@ -44,8 +49,10 @@ public static class PastedList
     /// filter reads it as the format does); NULL is left out. Null if the text is anything else, or a single bare number (that is just a value). Without a quoted literal a
     /// comma counts only with a space after it: <c>1,5</c> is a German decimal number, <c>1, 5</c> a list.
     /// </summary>
-    private static List<string>? InList(string text)
+    /// <param name="function">It is one but for a function call: <c>UPPER('a')</c>, a date in another format.</param>
+    private static List<string>? InList(string text, out bool function)
     {
+        function = false;
         var s = text.Trim();
         if (s.StartsWith('(') && s.EndsWith(')'))
         {
@@ -84,6 +91,7 @@ public static class PastedList
             }
             else
             {
+                function = FunctionCall.IsMatch(s, i);
                 return null;
             }
 
@@ -176,6 +184,11 @@ public static class PastedList
     /// </summary>
     private static readonly System.Text.RegularExpressions.Regex DateFormat = new(
         @"^(YYYY-MM-DD|DD\.MM\.YYYY)([ T]HH24:MI(:SS([.,]FF[0-9]?)?)?)?( ?TZH:TZM)?$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>A call with a text as its first argument; without a blank before the parenthesis, <c>Miller ('Joe')</c> is a value.</summary>
+    private static readonly System.Text.RegularExpressions.Regex FunctionCall = new(
+        @"\G[A-Z_][A-Z0-9_$#.]*\(\s*N?'",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary><c>NAME('…'[, '…'])</c> of a function whose text is the value: the first literal; null if there is none at <paramref name="i"/>.</summary>
