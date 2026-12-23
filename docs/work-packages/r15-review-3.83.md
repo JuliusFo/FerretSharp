@@ -1,11 +1,10 @@
 # R15 Fehler, Struktur, Tests und Doku nach dem Gesamt-Review 3.83.0
 Teil A bis D des Gesamt-Reviews (`docs/reviews/review-3.83.0.md`) in **einem** Paket. Der Nutzer hat Auswahl und Lösungen an Claude übergeben (2026-12-22: „überlegen was die beste Lösung wäre und diese dann umsetzen“, ohne Aufsicht bis zum Merge). Was unten als Entscheidung steht, ist deshalb **von Claude im Auftrag entschieden** und nicht im Einzelnen vom Nutzer bestätigt. Branch `wp/r15-review-3.83` mit dem Review vorne, 2026-12-22/23, gebaut in einer Session.
 
-## Offene Fragen an den Nutzer
-1. **A20:** `ALTER FLASHBACK ARCHIVE … PURGE` und `DROP FLASHBACK ARCHIVE` stehen jetzt in der Liste „nie ausführen“ (Vorschlag, `ddl.md`).
-2. **A14:** Obergrenze 2.000 Verbindungen je Importdatei (Wert: Vorschlag).
-
-**Beantwortet (2026-12-23), D1:** Der frühere Beispielname für vermutete Beziehungen war erfunden, kein Name aus der Kundendatenbank. Release-Text von 3.81.0 und Git-Historie bleiben, wie sie sind; im Repo steht weiter `LAGER`.
+## Antworten des Nutzers (2026-12-23)
+1. **A20, bestätigt:** `ALTER FLASHBACK ARCHIVE … PURGE` und `DROP FLASHBACK ARCHIVE` stehen in der Liste „nie ausführen“ (`ddl.md`).
+2. **A14, bestätigt:** Obergrenze 2.000 Verbindungen je Importdatei.
+3. **D1:** Der frühere Beispielname für vermutete Beziehungen war erfunden, kein Name aus der Kundendatenbank. Release-Text von 3.81.0 und Git-Historie bleiben, wie sie sind; im Repo steht weiter `LAGER`.
 
 ## Teil A – Fehler und Sicherheit
 **Text aus der Datenbank (A1, A2, A16, A22, A23, A31, A32)**

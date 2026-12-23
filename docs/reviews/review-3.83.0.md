@@ -151,7 +151,7 @@ Der Nutzer hat die Entscheidungen an Claude übergeben („überlegen was die be
 ## Entscheidungen (von Claude im Auftrag des Nutzers, 2026-12-22)
 
 1. **Umfang** – Teil A bis D in **einem** Paket R15, wie bei R7 bis R14. Kein Release, kein Tag.
-2. **A20** – Ja: dieselbe Klasse wie die vom Nutzer entschiedene Liste (Zeilen unwiderruflich weg). In `ddl.md` als „Vorschlag (nicht bestätigt)“.
+2. **A20** – Ja: dieselbe Klasse wie die vom Nutzer entschiedene Liste (Zeilen unwiderruflich weg). **Vom Nutzer bestätigt (2026-12-23)**, ebenso die Grenze von 2.000 Verbindungen je Importdatei (A14).
 3. **A8** – Fragen, mit demselben Dialog wie beim Beenden: Der Nutzer will ja weg, ein Ablehnen hielte ihn auf.
 4. **A11** – Ausblenden: ADR 0066 sagt „kein Formular“. Die Hilfe bleibt und holt das Fenster nach vorn.
 5. **D1** – Im Repo durch neutrale Namen ersetzen, das schadet auch dann nicht, wenn der Verdacht falsch ist. Der Release-Text auf GitHub und die Git-Historie bleiben unangetastet. **Antwort des Nutzers (2026-12-23):** Der Beispielname für vermutete Beziehungen war erfunden, es ist nichts zu bereinigen.
