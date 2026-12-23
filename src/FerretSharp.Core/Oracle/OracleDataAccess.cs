@@ -100,9 +100,10 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
             }
 
             var rows = new List<IReadOnlyList<object?>>(Math.Min(take, 1000));
+            var unreadable = new HashSet<int>();
             while (rows.Count < take && await reader.ReadAsync(ct))
             {
-                rows.Add(ReadSqlRow(oracle, columns));
+                rows.Add(ReadSqlRow(oracle, columns, unreadable));
             }
 
             // One row more tells whether this was the last page.
@@ -149,7 +150,8 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
                 throw new RefusedException(DataText.ExportResultChanged);
             }
 
-            return ReadBlocksAsync(reader, r => new RowData(RowKey.None.Instance, ReadSqlRow(r, read)), nested, onBlock, asOf: null, ct);
+            var unreadable = new HashSet<int>();
+            return ReadBlocksAsync(reader, r => new RowData(RowKey.None.Instance, ReadSqlRow(r, read, unreadable)), nested, onBlock, asOf: null, ct);
         }, QueryBuilder.ClobPreviewLength, cancellationToken);
 
     /// <summary>
@@ -198,7 +200,8 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     /// A row of a free query; LOBs as in the table grid: a preview and the length (free queries cannot be rewritten to
     /// DBMS_LOB.SUBSTR like generated ones; the prefetch brings what is needed).
     /// </summary>
-    private static object?[] ReadSqlRow(OracleDataReader reader, IReadOnlyList<SqlColumn> columns)
+    /// <param name="unreadable">Columns whose type the driver cannot read, found by the rows before: their values are not tried again.</param>
+    private static object?[] ReadSqlRow(OracleDataReader reader, IReadOnlyList<SqlColumn> columns, HashSet<int> unreadable)
     {
         var values = new object?[columns.Count];
         for (var i = 0; i < values.Length; i++)
@@ -208,6 +211,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
                 {
                     ColumnCategory.Clob => ClobPreview(reader, i),
                     ColumnCategory.Blob => BlobLength(reader, i),
+                    ColumnCategory.Unsupported => ReadUnsupported(reader, i, columns[i].Column, unreadable),
                     _ => ReadValue(reader, i, columns[i].Column),
                 };
         }
@@ -256,7 +260,8 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         var precision = Int("NumericPrecision");
         var scale = Int("NumericScale");
         var size = Int("ColumnSize");
-        var dataType = DataTypeName(reader.GetDataTypeName(ordinal), scale);
+        // The driver calls a ROWID a VARCHAR2; Oracle does not sort it as a text (measured: 256 of 300 rows elsewhere).
+        var dataType = schema?.Table.Columns.Contains("IsRowID") == true && schema["IsRowID"] is true ? "ROWID" : DataTypeName(reader.GetDataTypeName(ordinal), scale);
         // NUMBER without precision reports 0 (or 38) and scale -127/0: unknown, as ALL_TAB_COLUMNS would have it.
         if (dataType == "NUMBER" && precision is 0 or 38)
         {
@@ -588,6 +593,32 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     {
         using var blob = reader.GetOracleBlob(ordinal);
         return new LobValue(null, blob.Length);
+    }
+
+    /// <summary>
+    /// A value of a type the grid only shows (measured, Oracle 23, driver 23.26): XMLTYPE, JSON and a nested cursor come as text; an
+    /// object type or a collection throws for want of a .NET type (ORA-50071) and becomes a marker, as in a table – it broke the
+    /// whole query (review 3.83.0 SQL run, A9) –; a VECTOR is an array, shown as Oracle writes it.
+    /// </summary>
+    private static object ReadUnsupported(OracleDataReader reader, int ordinal, ColumnInfo column, HashSet<int> unreadable)
+    {
+        if (!unreadable.Contains(ordinal))
+        {
+            try
+            {
+                return reader.GetValue(ordinal) switch
+                {
+                    Array numbers and not byte[] => "[" + string.Join(",", numbers.Cast<object>().Select(n => Convert.ToString(n, CultureInfo.InvariantCulture))) + "]",
+                    var value => value,
+                };
+            }
+            catch (InvalidOperationException)
+            {
+                unreadable.Add(ordinal);
+            }
+        }
+
+        return new NotNullMarker(column.DataType);
     }
 
     internal static object? ReadValue(OracleDataReader reader, int ordinal, ColumnInfo column)

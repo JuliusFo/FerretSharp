@@ -11,7 +11,10 @@ public enum SqlTokenKind
     Text,
     Number,
 
-    /// <summary><c>:name</c> or <c>:1</c>; <see cref="SqlToken.Value"/> is the name without the colon.</summary>
+    /// <summary>
+    /// <c>:name</c> or <c>:1</c>; <see cref="SqlToken.Value"/> is the name without the colon. Not behind a literal: Oracle reads
+    /// <c>JSON_OBJECT('id':name)</c> as a key with the column as its value (measured, review 3.83.0 SQL run, A34).
+    /// </summary>
     Bind,
 
     /// <summary>One character, or one of <c>&lt;= &gt;= &lt;&gt; != ^= || := =&gt;</c>.</summary>
@@ -42,6 +45,7 @@ public static class SqlTokenizer
     public static IReadOnlyList<SqlToken> Tokenize(string text)
     {
         var tokens = new List<SqlToken>();
+        var afterText = false; // the token before, apart from spaces and comments, is a literal
         var i = 0;
         while (i < text.Length)
         {
@@ -85,7 +89,7 @@ public static class SqlTokenizer
                 kind = SqlTokenKind.QuotedIdentifier;
                 value = text[(start + 1)..(end < 0 ? text.Length : end)];
             }
-            else if (c == ':' && At(text, i + 1) is { } next && (IsWordChar(next) || next == '"'))
+            else if (c == ':' && !afterText && At(text, i + 1) is { } next && (IsWordChar(next) || next == '"')) // 'id':name is a key of JSON_OBJECT with its value
             {
                 if (next == '"')
                 {
@@ -141,6 +145,10 @@ public static class SqlTokenizer
             }
 
             tokens.Add(new SqlToken(kind, start, i - start, value ?? text[start..i]));
+            if (kind is not (SqlTokenKind.Space or SqlTokenKind.Comment))
+            {
+                afterText = kind == SqlTokenKind.Text;
+            }
         }
 
         return tokens;

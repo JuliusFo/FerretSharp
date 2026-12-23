@@ -97,11 +97,39 @@ public sealed class SqlScriptPlanTests
 
     private static readonly TableSummary Kunden = new("APP", "KUNDEN", TableKind.Table);
 
+    /// <summary>ORT is a VARCHAR2 here and an NVARCHAR2 in KUNDEN, KUNDE_ID a text and a number.</summary>
+    private static readonly TableSummary Orte = new("APP", "ORTE", TableKind.Table);
+
+    /// <summary>
+    /// Review 3.83.0 SQL run, A4, A5, A30, C8: the column behind NOT, at the place of an INSERT, of the aliased table; one national use
+    /// is enough, and without an alias the table of the bind's own query comes before those around it.
+    /// </summary>
+    [Theory]
+    [InlineData("SELECT * FROM kunden WHERE ort NOT LIKE :p", OracleTypeHint.NVarchar2)]
+    [InlineData("INSERT INTO kunden (kunde_id, ort) VALUES (1, :p)", OracleTypeHint.NVarchar2)]
+    [InlineData("INSERT INTO orte (ort) VALUES (:p)", OracleTypeHint.Varchar2)]
+    [InlineData("SELECT * FROM kunden k, orte o WHERE o.ort = :p", OracleTypeHint.Varchar2)]
+    [InlineData("SELECT * FROM orte o, kunden k WHERE k.ort = :p", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM orte o, kunden k WHERE o.ort = :p OR k.ort = :p", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM kunden WHERE kunde_id IN (SELECT kunde_id FROM orte WHERE ort = :p)", OracleTypeHint.Varchar2)]
+    [InlineData("SELECT * FROM orte WHERE kunde_id IN (SELECT kuerzel FROM kunden WHERE ort = :p)", OracleTypeHint.NVarchar2)]
+    public async Task A_text_bind_is_national_as_the_column_it_is_meant_for(string sql, OracleTypeHint expected)
+    {
+        var (schema, _) = await KundenAsync();
+        var plan = SqlScriptPlan.Prepare(Script(sql), [new SqlVariable("p", SqlVariableType.Text, "Łódź")], writable: true, single: true);
+
+        var followed = await plan.FollowColumnsAsync(schema, Ct);
+
+        Assert.Equal(expected, Assert.Single(Assert.Single(followed.Statements).Query.Parameters).Type);
+    }
+
     private static async Task<(SchemaCache Schema, ISchemaReader Reader)> KundenAsync()
     {
         var kunden = Kunden;
         var reader = Substitute.For<ISchemaReader>();
-        reader.GetTablesAsync("APP", Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[kunden]);
+        reader.GetTablesAsync("APP", Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[kunden, Orte]);
+        reader.GetDetailsAsync(Orte, Arg.Any<CancellationToken>()).Returns(new TableDetails(Orte,
+            [new ColumnInfo("ORT", "VARCHAR2", 50, true, null, null, true, false, null, 1), new ColumnInfo("KUNDE_ID", "VARCHAR2", 10, true, null, null, true, false, null, 2)], [], [], false));
         reader.GetSynonymTargetsAsync("APP", Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
         reader.GetForeignKeysAsync(Arg.Is<IReadOnlyList<string>>(o => o.Contains("APP")), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<ForeignKeyInfo>)[]);
         reader.GetDetailsAsync(kunden, Arg.Any<CancellationToken>()).Returns(new TableDetails(kunden,
@@ -130,6 +158,8 @@ public sealed class SqlScriptPlanTests
         Assert.Equal(new SqlVariable("ort", SqlVariableType.Text, ""), await SqlBinds.SuggestAsync(info, "ort", schema, Ct));
         Assert.Equal(new SqlVariable("land", SqlVariableType.Char, ""), await SqlBinds.SuggestAsync(info, "land", schema, Ct));
         Assert.Null(await SqlBinds.SuggestAsync(info, "x", schema, Ct)); // not compared with a column
+        var insert = SqlScript.Analyze("INSERT INTO kunden (kunde_id, erstellt_am) VALUES (:id, :von)"); // an empty one is asked for, not run as NULL
+        Assert.Equal([SqlVariableType.Number, SqlVariableType.Date], insert.Binds.Select(b => SqlBinds.SuggestLoaded(insert, b, schema)?.Type ?? SqlVariableType.Text));
 
         reader.GetDetailsAsync(kunden, Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("weg"));
         var other = new SchemaCache(reader, "APP");
@@ -213,7 +243,7 @@ public sealed class SqlScriptPlanTests
         });
         IReadOnlyList<SqlVariable> variables = [new("ort", SqlVariableType.Text, "Łódź")];
         var query = SqlScriptPlan.Prepare(Script("SELECT * FROM kunden WHERE ort = :ort"), variables, writable: true, single: true);
-        var write = SqlScriptPlan.Prepare(Script("UPDATE kunden SET ort = :ort"), variables, writable: true, single: true);
+        var write = SqlScriptPlan.Prepare(Script("BEGIN UPDATE kunden SET ort = :ort; END;"), variables, writable: true, single: true); // a block writes too (C8)
         var limit = TimeSpan.FromMilliseconds(20);
 
         var (late, lateAsTyped) = await query.FollowColumnsAsync(slow, null, limit, Ct);

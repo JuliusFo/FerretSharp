@@ -22,10 +22,18 @@ public static class LinqStatements
     public static LinqCommandKind KindOf(CapturedCommand command) => command.Kind switch
     {
         // Same tokenizer as the SQL editor and the session guards: EF puts TagWith() comments before the statement.
-        LinqProtocol.Reader or LinqProtocol.Scalar when SqlScript.Analyze(command.Sql).IsQuery => LinqCommandKind.Query,
-        LinqProtocol.NonQuery when SqlScript.Analyze(command.Sql).Kind is SqlStatementKind.Update or SqlStatementKind.Delete => LinqCommandKind.Write,
+        // What the session would refuse is not offered: the guard throws, and the tab could not be opened again (review 3.83.0 SQL run, A18).
+        LinqProtocol.Reader or LinqProtocol.Scalar when SqlScript.Analyze(command.Sql) is { IsQuery: true, Rejection: null } => LinqCommandKind.Query,
+        LinqProtocol.NonQuery when SqlScript.Analyze(command.Sql) is { Kind: SqlStatementKind.Update or SqlStatementKind.Delete, Rejection: null } => LinqCommandKind.Write,
         _ => LinqCommandKind.Unsupported,
     };
+
+    /// <summary>
+    /// A command that would run but for a <c>;</c> inside it (<c>FromSqlRaw("SELECT …;")</c>, two statements in <c>ExecuteSqlRaw</c>):
+    /// the reason to show; null for any other.
+    /// </summary>
+    public static string? RefusalOf(CapturedCommand command) =>
+        KindOf(command) == LinqCommandKind.Unsupported && SqlScript.Analyze(command.Sql).RunsIntoBlock ? Resources.QueryText.LinqRejectSemicolon : null;
 
     public static QuerySpec ToQuery(CapturedCommand command) =>
         new(command.Sql.Trim(), command.Parameters.Select(ToParameter).ToList());

@@ -16,9 +16,13 @@ public sealed record SqlTableReference(string? Owner, string Name, string? Alias
 /// <summary>A table reference with the tokens of its name, owner and alias, as written (WP-108).</summary>
 internal sealed record SqlTableUse(SqlTableReference Reference, SqlToken Name, SqlToken? Owner, SqlToken? Alias);
 
-/// <summary>A bind variable compared with a column (<c>k.KUNDE_ID = :id</c>): the column suggests its type.</summary>
+/// <summary>A bind variable compared with a column (<c>k.KUNDE_ID = :id</c>) or inserted into one: the column suggests its type.</summary>
 /// <param name="Qualifier">Alias or table before the column (<c>k</c>), in dictionary form; null without one.</param>
-public sealed record SqlBindUse(string Bind, string? Qualifier, string Column);
+public sealed record SqlBindUse(string Bind, string? Qualifier, string Column)
+{
+    /// <summary>How many parentheses the bind is in, as <see cref="SqlTableReference.Depth"/>: the nearest table that has the column is meant. 0 with a qualifier.</summary>
+    public int Depth { get; init; }
+}
 
 /// <summary>What a statement is, as far as FerretSharp needs to know – not a SQL parser.</summary>
 /// <param name="Binds">Bind variable names in order of first use, without duplicates (Oracle compares them case-insensitively).</param>
@@ -44,6 +48,9 @@ public sealed record SqlStatementInfo(
     /// <c>/</c> line rather than cut the block's body into statements of their own (<see cref="SqlSplitter.Split"/>).
     /// </summary>
     public bool RunsIntoBlock { get; init; }
+
+    /// <summary>A query with a PL/SQL function in it (<c>WITH FUNCTION …</c>): kept whole up to the <c>/</c> line and refused (review 3.83.0 SQL run, A32).</summary>
+    public bool DeclaresFunction { get; init; }
 
     /// <summary>
     /// A PL/SQL block: the first statement in it that would end the workspace's transaction (WP-94, <see cref="SqlPlSql"/>);
@@ -73,6 +80,7 @@ public sealed record SqlStatementInfo(
     /// <summary>Why the SQL editor does not run the statement (for the user); null if it does.</summary>
     public string? Rejection => Kind switch
     {
+        _ when DeclaresFunction => QueryText.SqlRejectWithFunction,
         _ when RunsIntoBlock => QueryText.SqlRejectRunsIntoBlock,
         SqlStatementKind.Query when ForUpdate => QueryText.SqlRejectForUpdate,
         SqlStatementKind.Query or SqlStatementKind.Insert or SqlStatementKind.Update or SqlStatementKind.Delete or SqlStatementKind.Merge => null,
@@ -198,9 +206,10 @@ public static class SqlAnalysis
             && tokens.SkipLast(1).Any(t => t.IsSymbol(";"));
         return kind is SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger
             ? new SqlStatementInfo(kind, first, [], hasWhere, forUpdate, tables, []) { InlineViews = inlineViews }
-            : new SqlStatementInfo(kind, first, binds, hasWhere, forUpdate, tables, BindUsesOf(tokens))
+            : new SqlStatementInfo(kind, first, binds, hasWhere, forUpdate, tables, [.. BindUsesOf(tokens), .. InsertedBindsOf(tokens)])
             {
                 InlineViews = inlineViews,
+                DeclaresFunction = SqlClassifier.DeclaresFunction(tokens),
                 RunsIntoBlock = runsIntoBlock,
                 BlockProblem = kind == SqlStatementKind.PlSql ? SqlPlSql.ProblemOf(tokens) : null,
             };
@@ -400,7 +409,8 @@ public static class SqlAnalysis
     }
 
     /// <summary>
-    /// Tables after FROM (and the commas of its list), JOIN, INTO, USING and a leading UPDATE, with their aliases. Subqueries
+    /// Tables after FROM (and the commas of its list), JOIN, INTO, USING and an UPDATE or DELETE that starts a statement – also one of a
+    /// block –, with their aliases. Subqueries
     /// in FROM are skipped as tables; their own FROM counts at a deeper level, their alias is an inline view. The FROM of
     /// <c>EXTRACT(YEAR FROM d)</c> and <c>TRIM(LEADING '0' FROM n)</c> names a value, not a table (review WP-108, 1).
     /// </summary>
@@ -448,7 +458,8 @@ public static class SqlAnalysis
             }
 
             var startsReference = token.IsWord("FROM") || token.IsWord("JOIN") || token.IsWord("INTO") || token.IsWord("USING")
-                                  || (i == 0 && token.IsWord("UPDATE"))
+                                  || ((token.IsWord("UPDATE") || token.IsWord("DELETE")) && StartsStatement(tokens, i)
+                                      && !(i + 1 < tokens.Count && tokens[i + 1].IsWord("FROM"))) // DELETE t: Oracle takes it without FROM
                                   || (token.IsSymbol(",") && fromListDepth.Contains(depth));
             if (!startsReference)
             {
@@ -471,6 +482,9 @@ public static class SqlAnalysis
 
         return (tables, inlineViews, uses);
     }
+
+    private static bool StartsStatement(List<SqlToken> tokens, int i) => i == 0 || tokens[i - 1].IsSymbol(";") || tokens[i - 1].IsSymbol(">")
+        || tokens[i - 1].IsWord("BEGIN") || tokens[i - 1].IsWord("THEN") || tokens[i - 1].IsWord("ELSE") || tokens[i - 1].IsWord("LOOP");
 
     /// <summary>
     /// The parenthesis at <paramref name="i"/> opens a query that stands as a row source: after FROM, JOIN, APPLY, LATERAL or a
@@ -546,16 +560,19 @@ public static class SqlAnalysis
 
     /// <summary>
     /// Binds compared with a column: <c>col = :b</c>, <c>:b = t.col</c>, <c>col BETWEEN :a AND :b</c>, <c>col IN (:a, :b)</c>,
-    /// also inside text functions (<c>UPPER(RTRIM(col)) LIKE UPPER(:b)</c>).
+    /// also inside text functions (<c>UPPER(RTRIM(col)) LIKE UPPER(:b)</c>) and with <c>NOT</c> before the operator (review 3.83.0
+    /// SQL run, A4: it was taken for the column, and a CHAR column was compared without its padding).
     /// </summary>
     private static List<SqlBindUse> BindUsesOf(List<SqlToken> tokens)
     {
         var uses = new List<SqlBindUse>();
         var lastInList = (Bind: -1, Column: ((string? Qualifier, string Column)?)null);
+        var depth = 0;
         for (var k = 0; k < tokens.Count; k++)
         {
             if (tokens[k].Kind != SqlTokenKind.Bind)
             {
+                depth = tokens[k].IsSymbol("(") ? depth + 1 : tokens[k].IsSymbol(")") ? Math.Max(0, depth - 1) : depth;
                 continue;
             }
 
@@ -564,19 +581,23 @@ public static class SqlAnalysis
             var (left, right) = Unwrapped(tokens, k);
             if (left >= 1 && IsComparison(tokens[left]))
             {
-                column = ColumnBefore(tokens, left - 1);
+                column = ColumnOfOperator(tokens, left);
             }
             else if (right + 1 < tokens.Count && IsComparison(tokens[right]))
             {
                 column = ColumnAfter(tokens, right + 1);
             }
+            else if (right + 2 < tokens.Count && tokens[right].IsWord("NOT") && IsComparison(tokens[right + 1]))
+            {
+                column = ColumnAfter(tokens, right + 2);
+            }
             else if (k >= 2 && tokens[k - 1].IsWord("BETWEEN"))
             {
-                column = ColumnBefore(tokens, k - 2);
+                column = ColumnOfOperator(tokens, k - 1);
             }
             else if (k >= 4 && tokens[k - 1].IsWord("AND") && tokens[k - 3].IsWord("BETWEEN"))
             {
-                column = ColumnBefore(tokens, k - 4);
+                column = ColumnOfOperator(tokens, k - 3);
             }
             else if (InListColumn(tokens, k, lastInList) is { } inList)
             {
@@ -586,11 +607,94 @@ public static class SqlAnalysis
 
             if (column is { } c)
             {
-                uses.Add(new SqlBindUse(bind, c.Qualifier, c.Column));
+                uses.Add(new SqlBindUse(bind, c.Qualifier, c.Column) { Depth = c.Qualifier is null ? depth : 0 });
             }
         }
 
         return uses;
+    }
+
+    /// <summary>
+    /// Binds that stand alone at their place in <c>INSERT INTO t (a, b) VALUES (:x, :y)</c>, with the column at that place – also
+    /// of <c>INSERT ALL</c>, a MERGE and inside a block. Without them a text went into an NVARCHAR2 column in the database character
+    /// set, and an empty number ran as NULL (review 3.83.0 SQL run, A5). An INSERT without a column list names none.
+    /// </summary>
+    private static List<SqlBindUse> InsertedBindsOf(List<SqlToken> tokens)
+    {
+        var uses = new List<SqlBindUse>();
+        SqlTableReference? target = null;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            int open;
+            if (tokens[i].IsWord("INTO") && ReferenceAt(tokens, i + 1, 0) is { } into)
+            {
+                (target, open) = (into.Table, into.Next);
+            }
+            else if (tokens[i].IsWord("INSERT"))
+            {
+                open = i + 1; // MERGE … WHEN NOT MATCHED THEN INSERT (…): its table is the one after MERGE INTO
+            }
+            else
+            {
+                continue;
+            }
+
+            if (target is not { } table || PlacesOf(tokens, open) is not { } columns || !(columns.End < tokens.Count && tokens[columns.End].IsWord("VALUES"))
+                || PlacesOf(tokens, columns.End + 1) is not { } values)
+            {
+                continue;
+            }
+
+            for (var place = 0; place < Math.Min(columns.Places.Count, values.Places.Count); place++)
+            {
+                var (from, to) = values.Places[place];
+                var bind = to - from == 1 ? from : -1;
+                if (bind < 0 && (to - from) % 3 == 1) // UPPER(TRIM(:b)): three tokens for each function
+                {
+                    var middle = from + ((to - from - 1) / 3 * 2);
+                    bind = tokens[middle].Kind == SqlTokenKind.Bind && Unwrapped(tokens, middle) == (from - 1, to) ? middle : -1;
+                }
+
+                if (bind >= 0 && tokens[bind].Kind == SqlTokenKind.Bind && Name(tokens, columns.Places[place].To - 1) is { } column)
+                {
+                    uses.Add(new SqlBindUse(tokens[bind].Value, table.Alias ?? table.Name, column));
+                }
+            }
+
+            i = values.End - 1;
+        }
+
+        return uses;
+    }
+
+    /// <summary>The places of the list in parentheses at <paramref name="open"/>, each from its first token to behind its last; null if none starts there.</summary>
+    private static (List<(int From, int To)> Places, int End)? PlacesOf(List<SqlToken> tokens, int open)
+    {
+        if (open >= tokens.Count || !tokens[open].IsSymbol("("))
+        {
+            return null;
+        }
+
+        var places = new List<(int, int)>();
+        var (depth, from) = (0, open + 1);
+        for (var i = open; i < tokens.Count; i++)
+        {
+            if (tokens[i].IsSymbol("("))
+            {
+                depth++;
+            }
+            else if ((tokens[i].IsSymbol(")") && --depth == 0) || (tokens[i].IsSymbol(",") && depth == 1))
+            {
+                places.Add((from, i));
+                from = i + 1;
+                if (depth == 0)
+                {
+                    return (places, i + 1);
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <param name="last">The bind before in the same list, if it was one, and its column: the walk back stops there – walking
@@ -608,7 +712,7 @@ public static class SqlAnalysis
             i--;
         }
 
-        return i >= 2 && tokens[i].IsSymbol("(") && tokens[i - 1].IsWord("IN") ? ColumnBefore(tokens, i - 2) : null;
+        return i >= 2 && tokens[i].IsSymbol("(") && tokens[i - 1].IsWord("IN") ? ColumnOfOperator(tokens, i - 1) : null;
     }
 
     /// <summary>The tokens left and right of the bind at <paramref name="k"/> outside the text functions around it (<c>UPPER(:b)</c>).</summary>
@@ -624,6 +728,10 @@ public static class SqlAnalysis
     }
 
     private static bool IsTextFunction(SqlToken token) => token.Kind == SqlTokenKind.Word && TextFunctions.Contains(token.Value);
+
+    /// <summary>The column left of the operator at <paramref name="i"/>, before its <c>NOT</c> if it has one.</summary>
+    private static (string? Qualifier, string Column)? ColumnOfOperator(List<SqlToken> tokens, int i) =>
+        ColumnBefore(tokens, i >= 1 && tokens[i - 1].IsWord("NOT") ? i - 2 : i - 1);
 
     /// <summary>The column ending at <paramref name="i"/>, also inside text functions (<c>UPPER(RTRIM(k.col))</c>).</summary>
     private static (string? Qualifier, string Column)? ColumnBefore(List<SqlToken> tokens, int i)

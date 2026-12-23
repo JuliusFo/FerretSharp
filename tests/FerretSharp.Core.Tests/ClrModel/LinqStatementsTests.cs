@@ -18,8 +18,26 @@ public sealed class LinqStatementsTests
     [InlineData(LinqProtocol.Reader, "-- Offene Aufträge\n\nSELECT \"a\".\"ID\" FROM \"AUFTRAG\" \"a\"", LinqCommandKind.Query)] // TagWith()
     [InlineData(LinqProtocol.NonQuery, "-- Stornieren\nDELETE FROM \"AUFTRAG\" \"a\"", LinqCommandKind.Write)]
     [InlineData(LinqProtocol.Reader, "SELECT \"a\".\"ID\" FROM \"AUFTRAG\" \"a\" FOR UPDATE", LinqCommandKind.Unsupported)]
-    public void Commands_are_queries_writes_or_unsupported(string kind, string sql, LinqCommandKind expected) =>
-        Assert.Equal(expected, LinqStatements.KindOf(Command(kind, sql)));
+    [InlineData(LinqProtocol.NonQuery, "INSERT INTO \"KUNDEN\" (\"ID\") VALUES (1)", LinqCommandKind.Unsupported)]
+    // Review 3.83.0 SQL run, A18: offered, the session's guard threw, and the tab could not be opened again.
+    [InlineData(LinqProtocol.Reader, "SELECT k.ID FROM (\nSELECT * FROM KUNDEN;\n) k WHERE k.AKTIV = 1", LinqCommandKind.Unsupported)]
+    [InlineData(LinqProtocol.NonQuery, "UPDATE t SET a = 1; DELETE FROM u", LinqCommandKind.Unsupported)]
+    [InlineData(LinqProtocol.Reader, "SELECT 1 FROM DUAL;", LinqCommandKind.Query)]
+    public void Commands_are_queries_writes_or_unsupported(string kind, string sql, LinqCommandKind expected)
+    {
+        var command = Command(kind, sql);
+
+        Assert.Equal(expected, LinqStatements.KindOf(command));
+        // What is offered passes the session's guard – which throws, as for a programming mistake.
+        var run = LinqStatements.ToQuery(command).Sql;
+        Assert.True(expected switch
+        {
+            LinqCommandKind.Query => Core.Oracle.OracleSession.IsReadOnlyStatement(run),
+            LinqCommandKind.Write => Core.Oracle.OracleSession.IsWriteStatement(run),
+            _ => true,
+        });
+        Assert.Equal(expected == LinqCommandKind.Unsupported && sql.Contains(';') && !sql.StartsWith("BEGIN", StringComparison.Ordinal), LinqStatements.RefusalOf(command) is not null);
+    }
 
     [Fact]
     public void Parameters_get_their_values_and_oracle_types_back()
@@ -32,7 +50,8 @@ public sealed class LinqStatementsTests
             new("guid_4", "Raw", "Byte[]", "AQID"),
             new("leer_5", "Varchar2", null, null),
             new("flag_6", "Boolean", "Boolean", "True"),
-            new("land_7", "NChar", "String", "DE")));
+            new("land_7", "NChar", "String", "DE"),
+            new("am_8", "TimeStampTZ", "DateTimeOffset", "2026-10-05T14:30:00.0000000+02:00")));
 
         Assert.Equal("SELECT 1 FROM DUAL WHERE :a = 1", query.Sql);
         Assert.Equal(
@@ -44,6 +63,7 @@ public sealed class LinqStatementsTests
                 new QueryParameter("leer_5", null, OracleTypeHint.Varchar2),
                 new QueryParameter("flag_6", true, OracleTypeHint.Auto),
                 new QueryParameter("land_7", "DE", OracleTypeHint.NChar), // R5b: blank-padded like EF binds it (was NVarchar2)
+                new QueryParameter("am_8", new DateTimeOffset(2026, 10, 5, 14, 30, 0, TimeSpan.FromHours(2)), OracleTypeHint.TimeStampTZ),
             ],
             query.Parameters.Where(p => p.Name != "guid_4"));
         Assert.Equal(new byte[] { 1, 2, 3 }, Assert.IsType<byte[]>(query.Parameters.Single(p => p.Name == "guid_4").Value));

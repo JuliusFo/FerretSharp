@@ -88,6 +88,12 @@ public static class SqlClassifier
     /// </summary>
     internal static SqlStatementKind KindOf(IReadOnlyList<SqlToken> tokens)
     {
+        if (AfterLabels(tokens) is > 0 and var body && body < tokens.Count)
+        {
+            // <<name>> BEGIN …: a labelled block, whole up to its "/" line (review 3.83.0 SQL run, A32). Nothing else takes a label.
+            return tokens[body].IsWord("BEGIN") || tokens[body].IsWord("DECLARE") ? SqlStatementKind.PlSql : SqlStatementKind.Unknown;
+        }
+
         var first = FirstWordOf(tokens);
         var second = tokens.Count > 1 && tokens[1].Kind == SqlTokenKind.Word ? tokens[1].Value.ToUpperInvariant() : "";
         return first switch
@@ -114,8 +120,10 @@ public static class SqlClassifier
             "ALTER" when second == "TYPE" && Follows(tokens, "DROP", "ATTRIBUTE") && (Follows(tokens, "CASCADE") || Follows(tokens, "INVALIDATE"))
                 => SqlStatementKind.Truncate,
             "FLASHBACK" when !Follows(tokens, "TO", "BEFORE", "DROP") => SqlStatementKind.Truncate,
-            // The history of tables is gone without a trace (review 3.83.0, A20; a proposal, not confirmed by the user yet).
+            // The history of tables is gone without a trace (review 3.83.0, A20, decision of the user); NO FLASHBACK ARCHIVE drops
+            // that of one table at once (measured; review 3.83.0 SQL run, A21, decision of the user).
             "ALTER" when second == "FLASHBACK" && Follows(tokens, "PURGE") => SqlStatementKind.Truncate,
+            "ALTER" when second == "TABLE" && Follows(tokens, "NO", "FLASHBACK", "ARCHIVE") => SqlStatementKind.Truncate,
             "DROP" when second == "FLASHBACK" => SqlStatementKind.Truncate,
             // Decision of the user (review 3.40.0, SE-8): past the recycle bin, and a schema with all its objects.
             "DROP" when second == "TABLE" && Follows(tokens, "PURGE") => SqlStatementKind.Truncate,
@@ -137,6 +145,26 @@ public static class SqlClassifier
             _ => SqlStatementKind.Unknown,
         };
     }
+
+    /// <summary>The index of the first token behind the labels (<c>&lt;&lt;name&gt;&gt;</c>, five tokens each) a block may start with; 0 without one.</summary>
+    internal static int AfterLabels(IReadOnlyList<SqlToken> tokens)
+    {
+        var at = 0;
+        while (at + 4 < tokens.Count && tokens[at].IsSymbol("<") && tokens[at + 1].IsSymbol("<") && tokens[at + 3].IsSymbol(">") && tokens[at + 4].IsSymbol(">"))
+        {
+            at += 5;
+        }
+
+        return at;
+    }
+
+    /// <summary>
+    /// A query with PL/SQL in it: <c>WITH FUNCTION f(…) RETURN …</c>, <c>WITH PROCEDURE …</c> – not a subquery of that name
+    /// (<c>WITH function AS (…)</c>). Its body holds <c>;</c>, which the read guard refuses.
+    /// </summary>
+    internal static bool DeclaresFunction(IReadOnlyList<SqlToken> tokens) =>
+        tokens is [var with, var function, var next, ..] && with.IsWord("WITH") && (function.IsWord("FUNCTION") || function.IsWord("PROCEDURE"))
+        && next.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier && !next.IsWord("AS");
 
     /// <summary><c>TRUNCATE</c> or <c>DROP</c> of partitions anywhere in an ALTER TABLE: the rows in them are gone.</summary>
     private static bool DropsPartition(IReadOnlyList<SqlToken> tokens)
@@ -168,8 +196,12 @@ public static class SqlClassifier
         return false;
     }
 
-    internal static string FirstWordOf(IReadOnlyList<SqlToken> tokens) =>
-        tokens[0].Kind == SqlTokenKind.Word ? tokens[0].Value.ToUpperInvariant() : tokens[0].Value;
+    /// <summary>The first word in upper case, behind the labels of a block; a symbol or literal as written.</summary>
+    internal static string FirstWordOf(IReadOnlyList<SqlToken> tokens)
+    {
+        var first = tokens[AfterLabels(tokens) is var at && at < tokens.Count ? at : 0];
+        return first.Kind == SqlTokenKind.Word ? first.Value.ToUpperInvariant() : first.Value;
+    }
 
     /// <summary>
     /// Where <c>CREATE [OR REPLACE] [EDITIONABLE | NONEDITIONABLE] PROCEDURE …</c> and the other objects with a PL/SQL (or

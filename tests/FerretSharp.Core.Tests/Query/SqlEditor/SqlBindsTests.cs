@@ -92,6 +92,7 @@ public sealed class SqlBindsTests
             new("p_7", new DateTimeOffset(2026, 10, 8, 12, 0, 0, 250, TimeSpan.FromHours(-5.5)), OracleTypeHint.TimeStampTZ),
             new("p_8", "Łódź", OracleTypeHint.NVarchar2), // national again from the column at the run (R12 A3)
             new("p_9", "ŁD", OracleTypeHint.NChar),
+            new("p_10", FerretSharp.Core.Data.ExactNumber.Of("1234567890123456789012345678901.5"), OracleTypeHint.Number), // review 3.83.0 SQL run, A35: became a text
         ];
 
         var variables = parameters.Select(SqlBinds.FromParameter).ToList();

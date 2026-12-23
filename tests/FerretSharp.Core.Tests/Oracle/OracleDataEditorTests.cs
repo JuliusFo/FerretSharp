@@ -71,6 +71,22 @@ public sealed class OracleDataEditorTests
         Assert.Empty(editor.Actions);
     }
 
+    /// <summary>A statement of the SQL editor likewise (C11): one the cancel did not stop would stay in the transaction, while the tab says it was taken back.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_statement_that_fails_or_is_cancelled_goes_back_to_its_savepoint(bool cancelled)
+    {
+        var editor = Editor();
+        _session.NonQuery = _ => cancelled ? throw new OperationCanceledException() : throw new DatabaseException("unique", "ORA-00001");
+
+        var error = await Record.ExceptionAsync(() => editor.ExecuteAsync(Statement("UPDATE CUSTOMERS SET NAME = 'x'"), Ct));
+
+        Assert.Equal(cancelled, error is OperationCanceledException);
+        Assert.Equal(["BEGIN", "SAVEPOINT FS_EXEC_1", "DML UPDATE", "ROLLBACK TO FS_EXEC_1"], _session.Calls);
+        Assert.Empty(editor.Actions);
+    }
+
     /// <summary>The lock found the row, the DML then hit none or several (a key the lock did not see the same way).</summary>
     [Theory]
     [InlineData(OperationKind.Update, 0)]
@@ -209,5 +225,19 @@ public sealed class OracleDataEditorTests
         }
 
         Assert.DoesNotContain(_session.Calls, c => c.StartsWith("DDL", StringComparison.Ordinal));
+    }
+
+    /// <summary>Review 3.83.0 SQL run, A27: the trigger exists, only its status could not be read – "failed" alone said that nothing had changed.</summary>
+    [Fact]
+    public async Task A_trigger_whose_status_cannot_be_read_is_reported_as_created()
+    {
+        _session.ReadText = _ => throw new DatabaseException("lost", "ORA-03113");
+
+        var error = await Assert.ThrowsAsync<TriggerNotCheckedException>(() =>
+            Editor().ExecuteDdlAsync("CREATE TRIGGER app.trg BEFORE INSERT ON customers FOR EACH ROW BEGIN NULL; END;", Ct));
+
+        Assert.True(error.IsConnectionLost);
+        Assert.Contains("APP.TRG", error.Message, StringComparison.Ordinal);
+        Assert.Contains("DDL", _session.Calls);
     }
 }

@@ -14,7 +14,31 @@ public class SqlRedactionTests
         Assert.Equal(sql, SqlRedaction.Redact(sql));
     }
 
+    /// <summary>Review 3.83.0 SQL run, A19: 40,000 literals of a failed block took 21 s on the UI thread – each one moved the rest of the text.</summary>
+    [Fact]
+    public void Many_literals_are_masked_in_one_pass()
+    {
+        var sql = "BEGIN\n" + string.Concat(Enumerable.Repeat("INSERT INTO t VALUES ('a');\n", 100_000)) + "END;";
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.DoesNotContain("'a'", SqlRedaction.WithoutLiterals(sql), StringComparison.Ordinal);
+        Assert.DoesNotContain("'a'", SqlRedaction.WithoutValues(sql, numbers: false), StringComparison.Ordinal);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString());
+    }
+
     [Theory]
+    // Review 3.83.0 SQL run, A16: typed without the quotes it needs, only its first part was masked – and just that fails and is logged.
+    [InlineData("ALTER USER app IDENTIFIED BY 2024Winter", "ALTER USER app IDENTIFIED BY ***")]
+    [InlineData("ALTER USER app IDENTIFIED BY Geheim!2024;", "ALTER USER app IDENTIFIED BY ***;")]
+    [InlineData("ALTER USER app IDENTIFIED BY neu-1 REPLACE alt-99 ACCOUNT UNLOCK", "ALTER USER app IDENTIFIED BY *** REPLACE *** ACCOUNT UNLOCK")]
+    [InlineData("GRANT CONNECT TO a, b IDENTIFIED BY x!1, y$-2", "GRANT CONNECT TO a, b IDENTIFIED BY ***, ***")]
+    // A17 (decision of the user): what hands over credentials loses every literal, the one with IDENTIFIED BY from there on.
+    [InlineData("BEGIN DBMS_CREDENTIAL.CREATE_CREDENTIAL('C1', 'app', 'geheim'); END;", "BEGIN DBMS_CREDENTIAL.CREATE_CREDENTIAL(***, ***, ***); END;")]
+    [InlineData("CALL utl_http.set_authentication(:r, 'app', 'geheim')", "CALL utl_http.set_authentication(:r, ***, ***)")]
+    [InlineData("DECLARE pw VARCHAR2(30) := 'geheim'; BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ' || pw; END;",
+        "DECLARE pw VARCHAR2(30) := ***; BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ***' || pw; END;")]
+    [InlineData("BEGIN v_password := 'geheim'; END;", "BEGIN v_password := ***; END;")]
     [InlineData("ALTER USER app IDENTIFIED BY \"Neu#2026\"", "ALTER USER app IDENTIFIED BY ***")]
     [InlineData("create user x identified by geheim default tablespace users", "create user x identified by *** default tablespace users")]
     [InlineData("ALTER USER app IDENTIFIED BY neu REPLACE alt", "ALTER USER app IDENTIFIED BY *** REPLACE ***")]
@@ -29,9 +53,9 @@ public class SqlRedactionTests
     [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY '||pw; END;", "BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ***'||pw; END;")]
     [InlineData("GRANT CREATE SESSION TO a, b, c IDENTIFIED BY geheim1, \"Geheim#2\", geheim3", "GRANT CREATE SESSION TO a, b, c IDENTIFIED BY ***, ***, ***")]
     [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER app IDENTIFIED BY geheim'; END;", "BEGIN EXECUTE IMMEDIATE 'ALTER USER app IDENTIFIED BY ***'; END;")]
-    [InlineData("BEGIN x := q'[alter user a identified  by \"it's\" account unlock]'; y := 'a'; END;", "BEGIN x := q'[alter user a identified  by ***]'; y := 'a'; END;")]
+    [InlineData("BEGIN x := q'[alter user a identified  by \"it's\" account unlock]'; y := 'a'; END;", "BEGIN x := q'[alter user a identified  by ***]'; y := ***; END;")]
     [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER ' || u || ' IDENTIFIED BY \"' || 'geheim' || '\"'; y := 'a'; END;",
-        "BEGIN EXECUTE IMMEDIATE 'ALTER USER ' || u || ' IDENTIFIED BY ***' || *** || ***; y := 'a'; END;")]
+        "BEGIN EXECUTE IMMEDIATE *** || u || ' IDENTIFIED BY ***' || *** || ***; y := ***; END;")]
     [InlineData("-- ALTER USER app IDENTIFIED BY geheim\nSELECT 1 FROM dual", "-- ALTER USER app IDENTIFIED BY ***\nSELECT 1 FROM dual")]
     [InlineData("/* ALTER USER app IDENTIFIED BY geheim */ SELECT 1 FROM dual", "/* ALTER USER app IDENTIFIED BY ****/ SELECT 1 FROM dual")]
     public void The_password_after_identified_by_is_masked(string sql, string expected) =>
@@ -42,6 +66,8 @@ public class SqlRedactionTests
     [InlineData("SELECT 'IDENTIFIED BY x' FROM dual")]
     [InlineData("UPDATE t SET c = :p0 WHERE id = 1")]
     [InlineData("ALTER USER app IDENTIFIED BY")]
+    [InlineData("SELECT password FROM users WHERE name = 'a'")] // a query is found and run again from the history
+    [InlineData("BEGIN x := 'a'; END;")]
     public void Text_without_a_password_stays_as_it_is(string sql) =>
         Assert.Equal(sql, SqlRedaction.Redact(sql));
 

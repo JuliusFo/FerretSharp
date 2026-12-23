@@ -13,8 +13,11 @@ namespace FerretSharp.Core.Data;
 /// </summary>
 public static class RowOrder
 {
-    /// <summary>The column's values compare in memory as Oracle compares them; INTERVAL is read as text, LOBs as a preview.</summary>
-    public static bool CanSort(ColumnInfo column) => ColumnCategories.Of(column) is ColumnCategory.Text or ColumnCategory.Number
+    /// <summary>
+    /// The column's values compare in memory as Oracle compares them; INTERVAL is read as text, LOBs as a preview, and a ROWID sorts
+    /// by what it stands for, not by its characters (review 3.83.0 SQL run, A31).
+    /// </summary>
+    public static bool CanSort(ColumnInfo column) => column.DataType is not ("ROWID" or "UROWID") && ColumnCategories.Of(column) is ColumnCategory.Text or ColumnCategory.Number
         or ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone or ColumnCategory.Boolean
         or ColumnCategory.Raw;
 

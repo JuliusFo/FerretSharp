@@ -35,7 +35,7 @@ public static class ValueInput
         return number is decimal;
     }
 
-    /// <summary>A number, but one <c>decimal</c> does not hold exactly: a cell and a SQL variable refuse it with a reason of its own.</summary>
+    /// <summary>A number, but one <c>decimal</c> does not hold exactly: a cell refuses it with a reason of its own.</summary>
     public static bool IsLongNumber(string text) => ExactNumber.Typed(text) is { } invariant && !Fits(invariant, out _);
 
     /// <summary>
@@ -62,7 +62,18 @@ public static class ValueInput
     /// <param name="value"><c>decimal</c>, or <see cref="BigNumber"/> where that would round.</param>
     public static bool TryParseFilterNumber(ColumnInfo column, string text, out object value)
     {
-        var invariant = TypedFor(column, text);
+        return Exactly(TypedFor(column, text), out value);
+    }
+
+    /// <summary>
+    /// A number of a SQL variable, with every digit a NUMBER holds like that of a filter – which "Open in SQL editor" hands over
+    /// (review 3.83.0 SQL run, A35: it became a text there).
+    /// </summary>
+    /// <param name="value"><c>decimal</c>, or <see cref="BigNumber"/> where that would round.</param>
+    public static bool TryParseVariableNumber(string text, out object value) => Exactly(ExactNumber.Typed(text), out value);
+
+    private static bool Exactly(string? invariant, out object value)
+    {
         value = invariant is null ? 0m : Fits(invariant, out var exact) ? exact : new BigNumber(ExactNumber.Trimmed(invariant));
         return invariant is not null && (value is decimal || ExactNumber.Pairs(invariant) is not null);
     }

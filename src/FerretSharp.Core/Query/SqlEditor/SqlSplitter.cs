@@ -40,9 +40,12 @@ public static class SqlSplitter
     /// <remarks>
     /// A block behind a statement without <c>;</c> must not fall apart at its inner <c>;</c> – each piece of its body would
     /// run as a statement of its own (review of <c>fix-sql-split-at-semicolon</c>, decision of the user): the
-    /// <c>CREATE</c> of a PL/SQL object starts a statement of its own (<c>CREATE</c> is reserved, it never continues one);
+    /// <c>CREATE</c> of a PL/SQL object starts a statement of its own – except as a system privilege (<c>GRANT CREATE
+    /// PROCEDURE, CREATE TRIGGER TO …</c>, <see cref="NamesPrivilege"/>);
     /// a <c>BEGIN</c>/<c>DECLARE</c> block at the start of a line keeps the statement before it up to the <c>/</c> line, as
     /// one statement that <see cref="SqlStatementInfo.RunsIntoBlock"/> refuses.
+    /// A comment on the line of the <c>;</c> before it belongs to no statement: with the next one, Ctrl+Enter at the end of
+    /// <c>SELECT …; -- note</c> ran the DELETE below (review 3.83.0 SQL run, A6).
     /// </remarks>
     public static IReadOnlyList<SqlStatement> Split(string text)
     {
@@ -55,6 +58,7 @@ public static class SqlSplitter
         int? commentsAbove = null;
         var hasCode = false;
         bool? block = null;
+        var behindEnd = false; // on the line of a ";", nothing but comments since
 
         void Close()
         {
@@ -78,12 +82,18 @@ public static class SqlSplitter
             var token = tokens[i];
             if (token.Kind == SqlTokenKind.Space)
             {
+                behindEnd &= !token.Value.Contains('\n', StringComparison.Ordinal);
                 continue;
             }
 
             if (token.IsSymbol("/") && AloneOnLine(text, token))
             {
                 Close();
+                continue;
+            }
+
+            if (token.Kind == SqlTokenKind.Comment && behindEnd)
+            {
                 continue;
             }
 
@@ -97,10 +107,12 @@ public static class SqlSplitter
                 }
 
                 Close();
+                behindEnd = true;
                 continue;
             }
 
-            if (hasCode && CreatesBlock(tokens, i) && !InBlock(i))
+            behindEnd = false;
+            if (hasCode && CreatesBlock(tokens, i) && !NamesPrivilege(tokens, first, i) && !InBlock(i))
             {
                 // The comment lines directly above it go with it.
                 end = codeEnd;
@@ -132,7 +144,8 @@ public static class SqlSplitter
     private static bool IsBlock(IReadOnlyList<SqlToken> tokens, int from, int to)
     {
         var significant = SignificantIn(tokens, from, to);
-        return significant.Count > 0 && (IsBlock(SqlClassifier.KindOf(significant)) || HasBlockStart(tokens, from, to));
+        return significant.Count > 0
+            && (IsBlock(SqlClassifier.KindOf(significant)) || SqlClassifier.DeclaresFunction(significant) || HasBlockStart(tokens, from, to));
     }
 
     /// <summary>
@@ -157,7 +170,7 @@ public static class SqlSplitter
                 depth = Math.Max(0, depth - 1);
             }
             else if (depth == 0 && (tokens[i].IsWord("BEGIN") || tokens[i].IsWord("DECLARE")) && StartsLine(tokens, i)
-                && SignificantIn(tokens, i + 1, to + 1) is [var next, var second, ..]
+                && SignificantIn(tokens, i + 1, to + 1, most: 2) is [var next, var second]
                 && ((next.Kind == SqlTokenKind.Word && (!ContinuesSql.Contains(next.Value) || second.IsSymbol(":=")
                         || (second.IsSymbol(";") && !EndsSql.Contains(next.Value))))
                     || (next.IsSymbol("<") && second.IsSymbol("<"))))
@@ -173,13 +186,40 @@ public static class SqlSplitter
     private static bool CreatesBlock(IReadOnlyList<SqlToken> tokens, int i) =>
         tokens[i].IsWord("CREATE") && IsBlock(SqlClassifier.KindOf(SignificantIn(tokens, i, Math.Min(tokens.Count, i + 32))));
 
+    /// <summary>
+    /// The <c>CREATE</c> at <paramref name="i"/> is a privilege or an audited action: right behind <c>GRANT</c>, <c>REVOKE</c>,
+    /// <c>AUDIT</c>, <c>NOAUDIT</c>, <c>PRIVILEGES</c> or <c>ACTIONS</c>, or behind a comma of such a statement – which was cut in
+    /// two, the second part up to the next <c>/</c> line (review 3.83.0 SQL run, A7). A <c>GRANT</c> without <c>;</c> before a
+    /// <c>CREATE TRIGGER</c> still ends there.
+    /// </summary>
+    private static bool NamesPrivilege(IReadOnlyList<SqlToken> tokens, int first, int i)
+    {
+        var before = i - 1;
+        while (before > first && tokens[before].Kind is SqlTokenKind.Space or SqlTokenKind.Comment)
+        {
+            before--;
+        }
+
+        return tokens[before].Kind == SqlTokenKind.Word
+            ? PrivilegeWords.Contains(tokens[before].Value)
+            : tokens[before].IsSymbol(",") && SignificantIn(tokens, first, i, most: 2) is [var word, var second]
+                && (PrivilegeWords.Contains(word.Value) || second.IsWord("AUDIT"));
+    }
+
+    /// <summary>Words a system privilege or an audited action follows.</summary>
+    private static readonly HashSet<string> PrivilegeWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "GRANT", "REVOKE", "AUDIT", "NOAUDIT", "PRIVILEGES", "ACTIONS",
+    };
+
     private static bool StartsLine(IReadOnlyList<SqlToken> tokens, int i) =>
         i == 0 || (tokens[i - 1].Kind == SqlTokenKind.Space && tokens[i - 1].Value.Contains('\n', StringComparison.Ordinal));
 
-    private static List<SqlToken> SignificantIn(IReadOnlyList<SqlToken> tokens, int from, int to)
+    /// <param name="most">Stops after that many: for the next two words, not the rest of the script for each <c>BEGIN</c>.</param>
+    private static List<SqlToken> SignificantIn(IReadOnlyList<SqlToken> tokens, int from, int to, int most = int.MaxValue)
     {
         var significant = new List<SqlToken>();
-        for (var i = from; i < to; i++)
+        for (var i = from; i < to && significant.Count < most; i++)
         {
             if (tokens[i].Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment))
             {
@@ -344,9 +384,20 @@ public static class SqlSplitter
 
     internal static bool AloneOnLine(string text, SqlToken token)
     {
-        var lineStart = token.Start == 0 ? 0 : text.LastIndexOf('\n', token.Start - 1) + 1;
-        var lineEnd = text.IndexOf('\n', token.End);
-        lineEnd = lineEnd < 0 ? text.Length : lineEnd;
-        return text[lineStart..token.Start].Trim().Length == 0 && text[token.End..lineEnd].Trim().Length == 0;
+        // Only up to the next character that is no blank: a line of 100,000 characters "1/1/1/…" was copied for each "/"
+        // (review 3.83.0 SQL run, A23: 2.6 s with every pause in typing).
+        var before = token.Start - 1;
+        while (before >= 0 && text[before] != '\n' && char.IsWhiteSpace(text[before]))
+        {
+            before--;
+        }
+
+        var after = token.End;
+        while (after < text.Length && text[after] != '\n' && char.IsWhiteSpace(text[after]))
+        {
+            after++;
+        }
+
+        return (before < 0 || text[before] == '\n') && (after == text.Length || text[after] == '\n');
     }
 }
