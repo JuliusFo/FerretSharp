@@ -236,5 +236,23 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
         static bool IsFormat(char c) => char.GetUnicodeCategory(c) == UnicodeCategory.Format;
     }
 
-    private static CallToolResult Failed(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+    /// <summary>
+    /// The error with invisible characters as <c>\uXXXX</c>, as in an answer (<see cref="AnswerText"/>): a text of the database
+    /// comes here too – <c>RAISE_APPLICATION_ERROR</c>, since Oracle 23 the value of an ORA-01722 (review 3.83.0, A22).
+    /// </summary>
+    private static CallToolResult Failed(string message)
+    {
+        var text = new System.Text.StringBuilder(message.Length);
+        foreach (var rune in message.EnumerateRunes())
+        {
+            var hidden = System.Text.Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format or UnicodeCategory.Control
+                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator && rune.Value is not ('\n' or '\r' or '\t');
+            foreach (var c in rune.ToString())
+            {
+                text.Append(hidden ? $"\\u{(int)c:X4}" : c.ToString());
+            }
+        }
+
+        return new() { IsError = true, Content = [new TextContentBlock { Text = text.ToString() }] };
+    }
 }

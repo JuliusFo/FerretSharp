@@ -1,4 +1,4 @@
-# WP-83 Schema-Vergleich: DDL direkt ausführen, Filter behalten, Felder im Stil
+# WP-83 Schema-Vergleich: DDL direkt ausführen, Filter behalten, Felder im Stil → Release 3.69.0
 
 Branch `wp/83-compare-ddl-run` (von `main`), 2026-11-10, Release 3.69.0. ADR 0019 mit Nachtrag (Ausführen im Vergleich neben „Im SQL-Editor öffnen“); Lese-, Schreib- und Schemaweg bleiben unverändert.
 

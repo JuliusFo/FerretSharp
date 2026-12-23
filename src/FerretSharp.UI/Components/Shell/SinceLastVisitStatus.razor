@@ -152,7 +152,7 @@
     /// <summary>Reports come from a background check: render on the UI thread.</summary>
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
-    private static string Since(SinceLastVisitReport report) => report.Changes.Since.LocalDateTime.ToString("g");
+    private static string Since(SinceLastVisitReport report) => TimeText.DateAndTime(report.Changes.Since);
 
     private async Task OpenAsync()
     {
@@ -172,7 +172,7 @@
     private void OpenTable(TableSummary table)
     {
         _open = null;
-        Shell.OpenTable(Workspaces.Active?.Id, table);
+        Shell.OpenTable(Shell.WorkspaceFor(Workspaces), table);
     }
 
     private void OpenUnit(PlSqlObjectSummary unit)

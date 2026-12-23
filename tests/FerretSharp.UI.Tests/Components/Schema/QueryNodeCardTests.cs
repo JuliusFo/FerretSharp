@@ -41,6 +41,7 @@ public sealed class QueryNodeCardTests : ComponentTest
 
     private IRenderedComponent<QueryNodeCard> RenderCard() =>
         Render<QueryNodeCard>(p => p
+            .AddCascadingValue(App.Window.Shown.Presentations)
             .Add(c => c.Editor, _editor)
             .Add(c => c.Table, Kunde.Table.Ref)
             .Add(c => c.Label, (Func<TableRef, string>)(t => t.Name))

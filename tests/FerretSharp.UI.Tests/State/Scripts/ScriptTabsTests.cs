@@ -20,7 +20,7 @@ public sealed class ScriptTabsTests : IAsyncDisposable
     {
         await _app.OpenAsync(TestApp.Profile("Test"));
 
-        var tab = _app.Shell.OpenScript(Personal, "Orders/Open orders.sql", Document("SELECT * FROM orders WHERE id = :id", new ScriptParameter("id", SqlVariableType.Number)))!;
+        var tab = _app.Shell.OpenScriptIn(_app.Shell.ActiveWorkspace!.WorkspaceId, Personal, "Orders/Open orders.sql", Document("SELECT * FROM orders WHERE id = :id", new ScriptParameter("id", SqlVariableType.Number)))!;
 
         Assert.Equal(("Open orders", "SELECT * FROM orders WHERE id = :id"), (tab.Title, tab.Text));
         Assert.Equal([new SqlVariable("id", SqlVariableType.Number, "")], tab.Variables);
@@ -51,10 +51,10 @@ public sealed class ScriptTabsTests : IAsyncDisposable
     public async Task Opening_the_same_script_again_shows_its_tab()
     {
         await _app.OpenAsync(TestApp.Profile("Test"));
-        var first = _app.Shell.OpenScript(Personal, "a.sql", Document("SELECT 1 FROM dual"))!;
+        var first = _app.Shell.OpenScriptIn(_app.Shell.ActiveWorkspace!.WorkspaceId, Personal, "a.sql", Document("SELECT 1 FROM dual"))!;
         _app.Shell.OpenSql();
 
-        var again = _app.Shell.OpenScript(Personal, "A.SQL", Document("SELECT 1 FROM dual"));
+        var again = _app.Shell.OpenScriptIn(_app.Shell.ActiveWorkspace!.WorkspaceId, Personal, "A.SQL", Document("SELECT 1 FROM dual"));
 
         Assert.Same(first, again);
         Assert.Same(first, _app.Shell.ActiveTab);
@@ -65,7 +65,7 @@ public sealed class ScriptTabsTests : IAsyncDisposable
     public async Task The_dot_follows_text_and_parameter_types_and_the_link_is_saved_with_the_tab()
     {
         await _app.OpenAsync(TestApp.Profile("Test"));
-        var tab = _app.Shell.OpenScript(Personal, "a.sql", Document("SELECT :id FROM dual", new ScriptParameter("id", SqlVariableType.Number)))!;
+        var tab = _app.Shell.OpenScriptIn(_app.Shell.ActiveWorkspace!.WorkspaceId, Personal, "a.sql", Document("SELECT :id FROM dual", new ScriptParameter("id", SqlVariableType.Number)))!;
 
         tab.Variables = [new SqlVariable("id", SqlVariableType.Number, "4711")]; // a value is no change of the script
         Assert.False(tab.ScriptChanged);
@@ -83,7 +83,7 @@ public sealed class ScriptTabsTests : IAsyncDisposable
     public async Task A_file_without_header_is_not_changed_after_opening()
     {
         await _app.OpenAsync(TestApp.Profile("Test"));
-        var tab = _app.Shell.OpenScript(Personal, "a.sql", new ScriptDocument(new ParsedScript(ScriptHeader.Empty, "SELECT :id FROM dual", []), "HASH"))!;
+        var tab = _app.Shell.OpenScriptIn(_app.Shell.ActiveWorkspace!.WorkspaceId, Personal, "a.sql", new ScriptDocument(new ParsedScript(ScriptHeader.Empty, "SELECT :id FROM dual", []), "HASH"))!;
 
         tab.Variables = [new SqlVariable("id", SqlVariableType.Number, "")]; // what the view suggests for the bind
 
@@ -110,7 +110,7 @@ public sealed class ScriptTabsTests : IAsyncDisposable
         Assert.False(restored.ScriptChanged);
 
         await _app.OpenAsync(TestApp.Profile("Test"));
-        var tab = _app.Shell.OpenScript(Personal, new string('n', 60) + ".sql", Document("SELECT 1 FROM dual"))!;
+        var tab = _app.Shell.OpenScriptIn(_app.Shell.ActiveWorkspace!.WorkspaceId, Personal, new string('n', 60) + ".sql", Document("SELECT 1 FROM dual"))!;
         Assert.Equal(FerretSharp.Core.Workspaces.Workspace.MaxNameLength, tab.Title.Length);
     }
 
@@ -122,7 +122,7 @@ public sealed class ScriptTabsTests : IAsyncDisposable
     public async Task A_script_tab_asks_before_closing_only_for_keys_not_reported_yet()
     {
         await _app.OpenAsync(TestApp.Profile("Test"));
-        var tab = _app.Shell.OpenScript(Personal, "a.sql", Document("SELECT 1 FROM dual"))!;
+        var tab = _app.Shell.OpenScriptIn(_app.Shell.ActiveWorkspace!.WorkspaceId, Personal, "a.sql", Document("SELECT 1 FROM dual"))!;
 
         Assert.Null(CloseTabQuestion.For(tab, typedValue: false));
         // Keys the editor has not reported yet (its debounce): reopening would not bring them back (review WP-77).

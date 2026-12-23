@@ -1,4 +1,4 @@
-# Fix: Datenbankfehler im Log der Sammelstellen nur mit Fehlercodes
+# Fix: Datenbankfehler im Log der Sammelstellen nur mit Fehlercodes → Release 3.77.0
 
 Aus dem Backlog, Abschnitt „Aus dem Schreibweg-Review 3.75.0 offen (R11)“ (Code-Review R11, vorher schon da): Eine `DatabaseException`, die an `RunDbAsync` vorbei bis zum `LogError` der Shell durchschlägt, loggte auf Prod den vollen Text – Oracle 23 schreibt Spaltenwerte in die Meldung (R11 A17). Auftrag des Nutzers 2026-12-09 („Ja, R11 fixen“). Branch `fix/shell-log-redaction` von `main`.
 

@@ -8,8 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace FerretSharp.App.Services;
 
 /// <summary>
-/// Logs when the UI thread does not get to its work for a noticeable time (ADR 0016). The WebView's input and frames pass
-/// through the WPF dispatcher, so a stuck UI thread makes typing in the editors stall. A stall is logged with what tells
+/// Logs when the UI thread does not get to its work for a noticeable time (ADR 0016). Blazor renders and answers the page on it,
+/// so a stuck UI thread leaves every click and key without an effect (the page itself draws in a window of its own, ADR 0054). A stall is logged with what tells
 /// its causes apart: the time spent in dispatcher operations and those that ran long (FerretSharp's work on the UI
 /// thread; Blazor handles WebView messages inline, outside of operations), garbage collection pauses and the system's
 /// memory load, and the dotnet processes (model host, LINQ console) with their memory. A stall over 1.5 s also gets the

@@ -2,6 +2,7 @@
    its top right corner – every SQL block can be copied the same way. With Formattable a switch beside it shows the SQL
    formatted (WP-111: long one-line SQL of the server load and the app statements); copying still takes it as written. *@
 @inherits FerretComponent
+@using FerretSharp.Core.Query
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject AppSettingsService Settings
@@ -156,48 +157,32 @@
         }
     }
 
+    /// <summary>
+    /// Coloured by the tokens of <see cref="SqlTokenizer"/>, as the editor and the guards read the SQL: a cutter of its own knew
+    /// neither <c>/* … */</c> nor <c>q'[…]'</c>, and an apostrophe in a comment coloured the rest as text (review 3.83.0, A30).
+    /// </summary>
     private static List<(string Text, string? Css)> Highlight(string sql)
     {
-        var result = new List<(string, string?)>();
-        var i = 0;
-        while (i < sql.Length)
+        var result = new List<(string Text, string? Css)>();
+        foreach (var token in SqlTokenizer.Tokenize(sql))
         {
-            var c = sql[i];
-            if (c is '\'' or '"')
+            var text = sql.Substring(token.Start, token.Length);
+            var css = token.Kind switch
             {
-                var end = sql.IndexOf(c, i + 1);
-                end = end < 0 ? sql.Length - 1 : end;
-                result.Add((sql[i..(end + 1)], c == '\'' ? "str" : "ident"));
-                i = end + 1;
-            }
-            else if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
+                SqlTokenKind.Text => "str",
+                SqlTokenKind.QuotedIdentifier => "ident",
+                SqlTokenKind.Comment => "comment",
+                SqlTokenKind.Bind => "bind",
+                SqlTokenKind.Word when Keywords.Contains(text) => "kw",
+                _ => null,
+            };
+            if (css is null && result.Count > 0 && result[^1].Css is null)
             {
-                var end = sql.IndexOf('\n', i);
-                end = end < 0 ? sql.Length : end;
-                result.Add((sql[i..end], "comment"));
-                i = end;
-            }
-            else if (c == ':' && i + 1 < sql.Length && char.IsLetter(sql[i + 1]))
-            {
-                var end = i + 1;
-                while (end < sql.Length && (char.IsLetterOrDigit(sql[end]) || sql[end] == '_')) end++;
-                result.Add((sql[i..end], "bind"));
-                i = end;
-            }
-            else if (char.IsLetter(c))
-            {
-                var end = i;
-                while (end < sql.Length && (char.IsLetterOrDigit(sql[end]) || sql[end] is '_' or '$' or '#')) end++;
-                var word = sql[i..end];
-                result.Add((word, Keywords.Contains(word) ? "kw" : null));
-                i = end;
+                result[^1] = (result[^1].Text + text, null);
             }
             else
             {
-                var end = i + 1;
-                while (end < sql.Length && !char.IsLetter(sql[end]) && sql[end] is not ('\'' or '"' or ':' or '-')) end++;
-                result.Add((sql[i..end], null));
-                i = end;
+                result.Add((text, css));
             }
         }
 

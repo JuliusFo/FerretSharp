@@ -49,7 +49,7 @@ public static class LinqFilter
         var text = new System.Text.StringBuilder();
         foreach (var line in skipped)
         {
-            text.Append("// ").Append(TextFormat.Format(ClrModelText.FilterSkippedComment, line)).Append("\r\n");
+            text.Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.FilterSkippedComment, line))).Append("\r\n");
         }
 
         var indent = source is null ? "" : "    ";
@@ -368,6 +368,9 @@ public static class LinqFilter
                 DateComparison.Between => $"{m} >= {bound(range.From)} && {m} <= {To()}",
                 DateComparison.Within => $"{m} >= {bound(range.From)} && {m} < {To()}",
                 DateComparison.Outside => $"({m} < {bound(range.From)} || {m} >= {To()}{(property.Nullable ? $" || {m} == null" : "")})",
+                DateComparison.Before => property.Nullable ? $"({m} < {bound(range.From)} || {m} == null)" : $"{m} < {bound(range.From)}",
+                DateComparison.Any => property.Nullable ? $"{m} != null" : "true",
+                DateComparison.None => "false",
                 _ => throw new InvalidOperationException($"Unhandled comparison {range.Comparison}."),
             };
             return parens && range.Comparison == DateComparison.Within ? $"({code})" : code;
@@ -393,6 +396,12 @@ public static class LinqFilter
 
             // A whole day goes through .Date of a DateTime; a DateTimeOffset would compare instants (review).
             if (ByDay && property.ClrType != "DateTime" && filter.Values.Any(v => Date(v).DateOnly))
+            {
+                return CSharpValue.Fails(ClrModelText.ParameterNotForDays);
+            }
+
+            // The range of 31.12.9999 has no end; with another value passed in it would need one.
+            if (ByDay && filter.Values.Any(v => Date(v) is { DateOnly: true, IsLastDay: true }))
             {
                 return CSharpValue.Fails(ClrModelText.ParameterNotForDays);
             }

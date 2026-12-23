@@ -1,4 +1,4 @@
-# R3b Struktur-Refactoring nach dem Review 3.14.0
+# R3b Struktur-Refactoring nach dem Review 3.14.0 → Release 3.15.0
 Die Strukturpunkte (Teile B und C) des Reviews vom 2026-10-08, ohne neue Features. Core zuerst mit Tests, dann UI-Infrastruktur, UI-Struktur und State; je Schritt ein Commit mit grünen Tests.
 - Core:
   - `OracleSchemaReader` als `partial` nach Thema (Katalog mit den gemeinsamen Select-Listen, `ObjectDetails`, `Snapshot`, `Diagnostics`). Tabellen- und Schema-Statements entstehen aus derselben Select-Liste plus WHERE/ORDER; die schlanke Spaltenliste des Modell-Abgleichs wird aus der vollen gebaut (`static readonly`, Ersetzen von `data_default`/`comments` durch `NULL`), ein Test sichert gleiche Positionen. `OracleReading` (`ReadListAsync`, typisierte Getter, `FetchManyRows`) ersetzt ein Dutzend Leseschleifen, auch in `OraclePlans`.

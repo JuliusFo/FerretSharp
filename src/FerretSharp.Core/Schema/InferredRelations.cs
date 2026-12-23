@@ -2,7 +2,7 @@ namespace FerretSharp.Core.Schema;
 
 /// <summary>
 /// Relationships inferred from column names (WP-87, ADR 0068): a column named like the single-column primary key of exactly
-/// one other table of the schema refers to that table (<c>AUFTRAG.SDKUNDE_ID</c> → <c>SDKUNDE.SDKUNDE_ID</c>). Nothing is
+/// one other table of the schema refers to that table (<c>AUFTRAG.LAGER_ID</c> → <c>LAGER.LAGER_ID</c>). Nothing is
 /// kept: they are worked out again whenever the schema or another source of relationships changes, and one disappears as
 /// soon as a constraint or the C# model relates its column. Only by the same column name (decision of the user,
 /// 2026-12-15) – the naming convention over table names (<c>KUNDE_ID</c> → <c>KUNDE.ID</c>) stays a suggestion of the

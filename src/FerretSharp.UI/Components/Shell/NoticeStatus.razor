@@ -28,7 +28,7 @@
                         {
                             <span class="notice-level">@Icons.Warning @level</span>
                         }
-                        <span title="@entry.At.LocalDateTime.ToString("G")">@TimeOf(entry)</span>
+                        <span title="@TimeText.Exact(entry.At)">@TimeOf(entry)</span>
                         @if (entry.Connection is { } connection)
                         {
                             <span class="notice-connection @ConnectionKindInfo.CssClass(connection)">
@@ -111,8 +111,7 @@
 
     private static string TimeOf(NoticeEntry entry)
     {
-        var at = entry.At.LocalDateTime;
-        return at.Date == DateTime.Today ? at.ToString("T") : at.ToString("g");
+        return entry.At.LocalDateTime.Date == DateTime.Today ? TimeText.TimeOfDay(entry.At) : TimeText.DateAndTime(entry.At);
     }
 
     private static string LevelClass(NoticeEntry entry) => entry.Level switch

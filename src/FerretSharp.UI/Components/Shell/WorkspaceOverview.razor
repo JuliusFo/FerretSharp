@@ -94,7 +94,7 @@
                 }
                 <span>@TextFormat.Plural(tabs?.Tabs.Count ?? w.Tabs.Count, ShellText.Workspaces_TabsOne, ShellText.Workspaces_TabsOther)</span>
                 <span>·</span>
-                <span title="@ShellText.WorkspaceOverview_LastUsedTitle">@w.LastActive.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
+                <span title="@ShellText.WorkspaceOverview_LastUsedTitle">@TimeText.DateAndTime(w.LastActive)</span>
             </div>
             @if (summary is { HasWork: true })
             {

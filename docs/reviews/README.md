@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.83.0](review-3.83.0.md) | 2026-12-22 | Gesamt | [R15](../work-packages/r15-review-3.83.md) | – |
 | [3.83.0-connection-windows](review-3.83.0-connection-windows.md) | 2026-12-22 | Tiefen-Review Fenster und Beenden, vier Agenten nach Blickwinkel | [R14](../work-packages/r14-review-connection-windows.md) | – |
 | [3.83.0-connection-sessions](review-3.83.0-connection-sessions.md) | 2026-12-22 | Tiefen-Review Sessions und stilles VPN, vier Agenten nach Blickwinkel | [R13](../work-packages/r13-review-connection-sessions.md) | – |
 | [3.76.0-structure](review-3.76.0-structure.md) | 2026-12-08 | Tiefen-Review Struktur, vier Agenten nach Bereich | [R12](../work-packages/r12-review-structure.md) | 3.76.0 |

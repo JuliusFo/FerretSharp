@@ -89,7 +89,7 @@ internal static partial class ResourceChecks
     /// A straight apostrophe inside a word (“the table's”) or a straight opening quote of prose (“"Compare"”) – review 3.75.0,
     /// A25: 114 such texts. Code keeps its quotes: SQL literals (<c>'OPEN'</c>), <c>sep="…"</c>, <c>Include("…")</c>, <c>\"</c>.
     /// </summary>
-    [GeneratedRegex("""(?:(?<=[^\W\d_])|(?<=\}))'(?=[^\W\d_])|(?:^|(?<=[\s(]))"(?=[\w{+])""")]
+    [GeneratedRegex("""(?:(?<=[^\W\d_])|(?<=\}))'(?=[^\W\d_])|(?:^|(?<=[\s(]))"(?=[\w{+?])""")]
     private static partial Regex StraightQuote();
 
     private static Dictionary<string, string>? Read(ResourceManager manager, CultureInfo culture)

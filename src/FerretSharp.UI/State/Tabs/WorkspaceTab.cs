@@ -114,6 +114,9 @@ public interface ITitledTab
 /// </summary>
 public interface IFormTab
 {
+    /// <summary>In the tab bar, not in a window of its own: only there is a dock for the form (<see cref="WorkspaceTab.InBar"/>).</summary>
+    bool InBar { get; }
+
     /// <summary>"Leere ausblenden" in the form, per tab (decision of the user).</summary>
     bool FormHideEmpty { get; set; }
 }

@@ -251,7 +251,14 @@
     {
         Shell.TypedValuesOf -= OnTypedValues;
         Shell.BeforeWrite -= OnBeforeWrite;
+        CancelOffThread.End(_reading);
     }
+
+    /// <summary>
+    /// Ends with the dialog: up to 100 MB went on being read in the workspace's session, everything after it waited, and a commit
+    /// counted as hanging – with "Disconnect session" as the only way out (review 3.83.0, A6).
+    /// </summary>
+    private readonly CancellationTokenSource _reading = new();
 
     private ColumnInfo Column => Details.Columns[Request.Column];
 
@@ -261,6 +268,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var token = _reading.Token; // before the first await: the dialog may be gone after it
         try
         {
             if (Request.NewRow is { } added)
@@ -278,9 +286,9 @@
 
             var result = await Shell.RunDbAsync(Logger, Active, async () =>
             {
-                var data = await TabData.GetAsync(Tab, Workspaces, Active, CancellationToken.None); // a time travel tab: the value then
-                return await data.ReadLobAsync(Details, row.Key, Request.Column, CancellationToken.None);
-            });
+                var data = await TabData.GetAsync(Tab, Workspaces, Active, token); // a time travel tab: the value then
+                return await data.ReadLobAsync(Details, row.Key, Request.Column, token);
+            }, token);
             if (result.Value is not { } read)
             {
                 _error = result.Error?.Display;

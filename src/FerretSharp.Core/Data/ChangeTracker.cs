@@ -35,8 +35,9 @@ public sealed class RowChange
     private readonly Dictionary<int, object?> _loaded = [];
 
     // What the database holds in the workspace's transaction for a written row, as read after the write (review 3.75.0
-    // write path, A1): defaults, identity values, triggers and padding decide that, not the values typed. Only columns
-    // whose value comes back exactly as stored (no LOB preview, no cut fractions); null until read.
+    // write path, A1): defaults, identity values, triggers and padding decide that, not the values typed. Every column, also
+    // those the grid cannot write back exactly (review 3.83.0, A4: a TIMESTAMP WITH TIME ZONE with a default stayed NULL);
+    // null until read.
     private Dictionary<int, object?>? _stored;
 
     internal RowChange(RowKey key, IReadOnlyList<object?>? original)
@@ -94,10 +95,40 @@ public sealed class RowChange
         : Original?[column];
 
     /// <summary>The row as read after it was written (<see cref="ChangeTracker.Adopt"/>): what the database holds now.</summary>
-    internal void Store(IReadOnlyDictionary<int, object?> values) => _stored = new Dictionary<int, object?>(values);
+    /// <remarks>
+    /// A LOB comes as preview and length: the whole value known of it stays the reference while they fit – compared with a
+    /// preview alone, a change behind it would count as none.
+    /// </remarks>
+    internal void Store(IReadOnlyList<object?> values)
+    {
+        var stored = new Dictionary<int, object?>();
+        for (var i = 0; i < values.Count; i++)
+        {
+            stored[i] = values[i] is LobValue && ExpectedOf(i) is { } whole and (string or byte[]) && OracleTypeMapper.ValuesEqual(values[i], whole)
+                ? whole
+                : values[i];
+        }
+
+        _stored = stored;
+    }
 
     /// <summary>The whole value of a column as read from the database in the workspace's transaction (LOB editor).</summary>
-    internal void SetLoaded(int column, object? value) => _loaded[column] = value;
+    /// <remarks>
+    /// Written already, it is this transaction's value: it goes with the write (<see cref="Take"/>), else it stayed the reference
+    /// after two writes were taken back, and the row conflicted with itself (R15 review).
+    /// </remarks>
+    internal void SetLoaded(int column, object? value)
+    {
+        if (!_flushed.ContainsKey(column))
+        {
+            _loaded[column] = value;
+        }
+
+        if (_stored is not null)
+        {
+            _stored[column] = value;
+        }
+    }
 
     public ChangeStage? StageOf(int column) =>
         _pending.ContainsKey(column) ? ChangeStage.Pending
@@ -357,7 +388,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
 
         if (!OracleTypeMapper.IsEditableValue(row.Values[column]))
         {
-            return new EditResult(null, DataText.NumberTooPreciseToEdit);
+            return new EditResult(null, OracleTypeMapper.NotEditableValueReason(row.Values[column]));
         }
 
         if (existing?.Deleted is not null)
@@ -637,7 +668,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
                 var value = Find(top.Key) is { } change ? change.ValueOf(column) : top.Values[column];
                 if (!OracleTypeMapper.IsEditableValue(value))
                 {
-                    return (null, DataText.NumberTooPreciseToEdit, null);
+                    return (null, OracleTypeMapper.NotEditableValueReason(value), null);
                 }
 
                 return value is null && !info.Nullable ? (null, TextFormat.Format(OracleText.ValueRequired, info.Name), null) : (value, null, null);
@@ -842,7 +873,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
         {
             if (stored?.GetValueOrDefault(operation.Change.Id) is { } row)
             {
-                Store(operation.Change, row);
+                operation.Change.Store(row.Values);
             }
         }
 
@@ -865,24 +896,9 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
         {
             if (_rows.Find(row.Key) is { HasFlushed: true, Deleted: null or ChangeStage.Pending } change)
             {
-                Store(change, row);
+                change.Store(row.Values);
             }
         }
-    }
-
-    private void Store(RowChange change, RowData row)
-    {
-        var values = new Dictionary<int, object?>();
-        for (var i = 0; i < Table.Columns.Count && i < row.Values.Count; i++)
-        {
-            var column = Table.Columns[i];
-            if (!OracleTypeMapper.IsLob(column) && ExactlyWritable(column) && OracleTypeMapper.IsEditableValue(row.Values[i]))
-            {
-                values[i] = row.Values[i];
-            }
-        }
-
-        change.Store(values);
     }
 
     /// <summary>A value as the database stores it in <paramref name="column"/> (CHAR padded, DATE without fractions).</summary>

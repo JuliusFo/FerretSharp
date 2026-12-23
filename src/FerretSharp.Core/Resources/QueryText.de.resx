@@ -48,6 +48,9 @@
   <data name="NotANumber" xml:space="preserve">
     <value>„{0}“ ist keine Zahl.</value>
   </data>
+  <data name="NumberTooLongToFilter" xml:space="preserve">
+    <value>Eine Zahl mit mehr als 28 Stellen geht in einem Filter nicht: „{0}“</value>
+  </data>
   <data name="NotADate" xml:space="preserve">
     <value>„{0}“ ist kein Datum (TT.MM.JJJJ [hh:mm[:ss]]).</value>
   </data>

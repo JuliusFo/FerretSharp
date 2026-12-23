@@ -185,7 +185,7 @@
     {
         if (Active.Schema?.Find(names.AuditTable) is { } summary)
         {
-            Shell.OpenTable(Workspaces.Active?.Id, summary);
+            Shell.OpenTable(Shell.WorkspaceFor(Workspaces), summary);
         }
     }
 

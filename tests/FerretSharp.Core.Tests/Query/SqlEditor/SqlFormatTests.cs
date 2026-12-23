@@ -79,6 +79,27 @@ public sealed class SqlFormatTests
     }
 
     /// <summary>
+    /// Review 3.83.0, A24: what stays open costs the formatter seconds to minutes with the window standing still, and it could not
+    /// read it anyway. A name <c>end</c> closes nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("select (((a from t", 0, false)]
+    [InlineData("select a) from t", 0, false)]
+    [InlineData("select {0}a{1} from t", SqlFormat.MaxDepth + 1, false)]
+    [InlineData("select {0}a{1}, end from t", SqlFormat.MaxDepth, true)]
+    public async Task Only_a_soundly_nested_statement_is_handed_to_the_formatter(string sql, int depth, bool asked)
+    {
+        var statement = string.Format(System.Globalization.CultureInfo.InvariantCulture, sql, new string('(', depth), new string(')', depth));
+        var formatter = new LineFormatter();
+
+        var (text, result) = await FormatAsync(statement + ";\nselect b from u", formatter);
+
+        Assert.Equal(asked ? 2 : 1, formatter.Asked.Count);
+        Assert.EndsWith(";\nSELECT\n  b\nFROM\n  u", text, StringComparison.Ordinal);
+        Assert.Equal(asked ? 0 : 1, result.Unreadable);
+    }
+
+    /// <summary>
     /// sql-formatter puts a column named BEGIN at the start of a line; the splitter then sees a block there and the statement
     /// runs into the next one – Ctrl+Enter would refuse a script that ran before (review WP-111). Such an edit is taken back,
     /// the others stay. Also for the last statement without <c>;</c>: a <c>;</c> and another statement added later would run

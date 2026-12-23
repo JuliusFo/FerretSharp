@@ -51,15 +51,6 @@ public sealed class ConnectionStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Corrupt_file_raises_store_exception()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await File.WriteAllTextAsync(FilePath, "{ not json", ct);
-
-        await Assert.ThrowsAsync<ConnectionStoreException>(() => new ConnectionStore(FilePath).LoadAsync(ct));
-    }
-
-    [Fact]
     public async Task Newer_format_version_is_rejected()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -75,6 +66,7 @@ public sealed class ConnectionStoreTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("""{ "version": 1, "connections": [ { "id": "6f1e1b6e-0000-0000-0000-000000000001", "name": "A", "kind": "Dev", "address": { "host": "db", "port": 1521, "serviceName": "S" }, "user": "u", "readOnly": false } ] }""")]
+    [InlineData("{ not json")]
     [InlineData("""{ "version": 1, "connections": [ null ] }""")]
     [InlineData("""{ "version": 1, "connections": [ { "name": "ohne Adresse", "kind": "Dev", "user": "u" } ] }""")]
     [InlineData("""{ "version": 99, "connections": [ { "address": { "type": "neu" } } ] }""")]

@@ -1,4 +1,4 @@
-# WP-84 Skripte mit Ziel im Zellmenü
+# WP-84 Skripte mit Ziel im Zellmenü → Release 3.70.0
 
 Branch `wp/84-script-targets` (von `main`), 2026-11-12, Release 3.70.0. ADR 0046 mit Nachtrag; Lese-, Schreib- und Schemaweg bleiben unverändert.
 

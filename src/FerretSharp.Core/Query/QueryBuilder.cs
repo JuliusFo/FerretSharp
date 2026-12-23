@@ -654,6 +654,9 @@ public static partial class QueryBuilder
                 DateComparison.Between => $"{c} BETWEEN {Bound(range.From)} AND {Bound(range.To)}",
                 DateComparison.Within => $"({c} >= {Bound(range.From)} AND {c} < {Bound(range.To)})",
                 DateComparison.Outside => NotEqualsIncludingNull(column, c, $"({c} < {Bound(range.From)} OR {c} >= {Bound(range.To)})"),
+                DateComparison.Before => NotEqualsIncludingNull(column, c, $"{c} < {Bound(range.From)}"),
+                DateComparison.Any => $"{c} IS NOT NULL",
+                DateComparison.None => "1 = 0",
                 _ => throw new InvalidOperationException($"Unhandled comparison {range.Comparison}."),
             };
         }

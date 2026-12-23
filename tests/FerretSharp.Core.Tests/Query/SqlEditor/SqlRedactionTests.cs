@@ -5,6 +5,15 @@ namespace FerretSharp.Core.Tests.Query;
 /// <summary>Review 3.31.0, A10: passwords in a statement's text went into the log and the SQL history, also on Prod.</summary>
 public class SqlRedactionTests
 {
+    /// <summary>R15 review: every comment more doubled the time (24 took 1.2 s, 40 hours), with the UI thread waiting.</summary>
+    [Fact]
+    public void Many_comments_after_identified_are_read_once()
+    {
+        var sql = "BEGIN x := 'IDENTIFIED" + string.Concat(Enumerable.Repeat("/**/", 40)) + "X'; END;";
+
+        Assert.Equal(sql, SqlRedaction.Redact(sql));
+    }
+
     [Theory]
     [InlineData("ALTER USER app IDENTIFIED BY \"Neu#2026\"", "ALTER USER app IDENTIFIED BY ***")]
     [InlineData("create user x identified by geheim default tablespace users", "create user x identified by *** default tablespace users")]
@@ -12,6 +21,19 @@ public class SqlRedactionTests
     [InlineData("ALTER USER app IDENTIFIED BY VALUES 'S:ABCDEF'", "ALTER USER app IDENTIFIED BY VALUES ***")]
     [InlineData("CREATE DATABASE LINK l CONNECT TO u IDENTIFIED BY pw USING 'PROD'", "CREATE DATABASE LINK l CONNECT TO u IDENTIFIED BY *** USING 'PROD'")]
     [InlineData("CREATE USER x IDENTIFIED /* hm */ BY\n  pw", "CREATE USER x IDENTIFIED /* hm */ BY\n  ***")]
+    // Review 3.83.0, A2: the second password of a GRANT, dynamic SQL in a block and a commented-out line stayed, also in the history of Prod.
+    // R15 review: a forgotten quote – the literal after IDENTIFIED BY holds the next one – threw in the middle of the log and the error dialog.
+    [InlineData("ALTER USER a IDENTIFIED BY 'abc;\nALTER USER b IDENTIFIED BY geheim12345;", "ALTER USER a IDENTIFIED BY ***")]
+    [InlineData("ALTER USER a IDENTIFIED BY 'abc;\nALTER USER b IDENTIFIED BY geheim'; SELECT 1 FROM dual", "ALTER USER a IDENTIFIED BY ***; SELECT 1 FROM dual")]
+    [InlineData("ALTER USER a IDENTIFIED BY 'abc;\nALTER USER b IDENTIFIED BY 'geheim2';", "ALTER USER a IDENTIFIED BY ***")]
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY '||pw; END;", "BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ***'||pw; END;")]
+    [InlineData("GRANT CREATE SESSION TO a, b, c IDENTIFIED BY geheim1, \"Geheim#2\", geheim3", "GRANT CREATE SESSION TO a, b, c IDENTIFIED BY ***, ***, ***")]
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER app IDENTIFIED BY geheim'; END;", "BEGIN EXECUTE IMMEDIATE 'ALTER USER app IDENTIFIED BY ***'; END;")]
+    [InlineData("BEGIN x := q'[alter user a identified  by \"it's\" account unlock]'; y := 'a'; END;", "BEGIN x := q'[alter user a identified  by ***]'; y := 'a'; END;")]
+    [InlineData("BEGIN EXECUTE IMMEDIATE 'ALTER USER ' || u || ' IDENTIFIED BY \"' || 'geheim' || '\"'; y := 'a'; END;",
+        "BEGIN EXECUTE IMMEDIATE 'ALTER USER ' || u || ' IDENTIFIED BY ***' || *** || ***; y := 'a'; END;")]
+    [InlineData("-- ALTER USER app IDENTIFIED BY geheim\nSELECT 1 FROM dual", "-- ALTER USER app IDENTIFIED BY ***\nSELECT 1 FROM dual")]
+    [InlineData("/* ALTER USER app IDENTIFIED BY geheim */ SELECT 1 FROM dual", "/* ALTER USER app IDENTIFIED BY ****/ SELECT 1 FROM dual")]
     public void The_password_after_identified_by_is_masked(string sql, string expected) =>
         Assert.Equal(expected, SqlRedaction.Redact(sql));
 

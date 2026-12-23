@@ -452,8 +452,8 @@
     /// <summary>The time for today, otherwise date and time – both in the format of the culture.</summary>
     private static string Time(DateTimeOffset? at) =>
         at is not { } time ? "–"
-        : time.LocalDateTime.Date == DateTime.Today ? time.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)
-        : time.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+        : time.LocalDateTime.Date == DateTime.Today ? TimeText.ShortTime(time)
+        : TimeText.DateAndTime(time);
 
     private void ShowConnection(ChangeEventArgs e)
     {
@@ -510,7 +510,7 @@
     private void Open(TableSummary table)
     {
         Shell.ShowExplorer();
-        Shell.OpenTable(Workspaces.Active?.Id, table, TabMode.Structure);
+        Shell.OpenTable(Shell.WorkspaceFor(Workspaces), table, TabMode.Structure);
     }
 
     private void OpenRef(TableRef table)
@@ -525,7 +525,7 @@
     private void CreateEntity(TableSummary table)
     {
         Shell.ShowExplorer();
-        if (Shell.OpenTable(Workspaces.Active?.Id, table, TabMode.Structure) is { } tab)
+        if (Shell.OpenTable(Shell.WorkspaceFor(Workspaces), table, TabMode.Structure) is { } tab)
         {
             tab.OpenEntityCode = true;
             Shell.NotifyChanged();
@@ -541,7 +541,7 @@
         }
 
         Shell.ShowExplorer();
-        if (Shell.OpenTable(Workspaces.Active?.Id, table) is { } tab)
+        if (Shell.OpenTable(Shell.WorkspaceFor(Workspaces), table) is { } tab)
         {
             tab.RequestForeignKey(relation);
             Shell.ShowTab(tab, TabMode.Structure, DesignerSection.Constraints);

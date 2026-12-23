@@ -28,6 +28,13 @@ public static class ValueInput
             ? decimal.TryParse(text.Trim(), NumberStyles.Number, German, out value)
             : decimal.TryParse(text.Trim(), NumberStyles.Number & ~NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value);
 
+    /// <summary>A number of more digits than <c>decimal</c> holds (NUMBER has 38): "not a number" was wrong for what the grid shows (review 3.83.0, A21).</summary>
+    public static bool IsLongNumber(string text)
+    {
+        var digits = text.Count(char.IsAsciiDigit);
+        return digits > 28 && text.Trim().All(c => char.IsAsciiDigit(c) || c is '.' or ',' or '-' or '+');
+    }
+
     /// <summary>
     /// A number typed for <paramref name="column"/> – into a filter, a cell, the form, pasted: in a column of whole numbers
     /// (<see cref="OracleTypes.HoldsWholeNumbers"/>) dots between groups of three digits are thousands separators, as the
@@ -115,8 +122,16 @@ public static class ValueInput
             return false;
         }
 
-        value = new DateTimeOffset(time, offset);
-        return true;
+        return TryWithOffset(time, offset, out value);
+    }
+
+    /// <summary>False if .NET cannot hold it: the UTC time lies before the year 1 or after 9999 (<c>01.01.0001 +01:00</c>; review 3.83.0, A3).</summary>
+    internal static bool TryWithOffset(DateTime time, TimeSpan offset, out DateTimeOffset value)
+    {
+        var utc = time.Ticks - offset.Ticks;
+        var fits = utc >= DateTime.MinValue.Ticks && utc <= DateTime.MaxValue.Ticks;
+        value = fits ? new DateTimeOffset(DateTime.SpecifyKind(time, DateTimeKind.Unspecified), offset) : default;
+        return fits;
     }
 
     /// <summary>Longer texts are no date: <c>2026-10-08T12:00:00.1234567 +02:00</c> has 35 characters.</summary>
@@ -156,7 +171,10 @@ public static class ValueInput
 /// <param name="Offset">The offset typed after it (TIMESTAMP WITH TIME ZONE only); null: the session's time zone applies.</param>
 public readonly record struct FilterDate(DateTime Value, bool DateOnly, TimeSpan? Offset)
 {
-    /// <summary>The same time a day later (the end of a whole day).</summary>
+    /// <summary>31.12.9999, "without end" in many tables: the day after it does not exist in .NET (review 3.83.0, A3).</summary>
+    public bool IsLastDay => Value.Date == DateTime.MaxValue.Date;
+
+    /// <summary>The same time a day later (the end of a whole day); not for the <see cref="IsLastDay"/>.</summary>
     public FilterDate NextDay => this with { Value = Value.AddDays(1) };
 
     /// <summary>As bound and written in C#: a <see cref="DateTimeOffset"/> with an offset, a <see cref="DateTime"/> otherwise.</summary>

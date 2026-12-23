@@ -7,6 +7,7 @@ using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using Oracle.ManagedDataAccess.Client;
+using Oracle.ManagedDataAccess.Types;
 
 namespace FerretSharp.Core.Oracle;
 
@@ -405,6 +406,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
             var room = maxRows - rows.Count;
             rows.AddRange(await ReadAsync(new QuerySpec(query.Sql, query.Parameters), async (reader, ct) =>
             {
+                OracleReading.FetchRows(reader, Math.Min(chunk.Length, room ?? int.MaxValue) + 1); // WP-86, as a block of the grid (review 3.83.0, A19)
                 var found = new List<RowData>();
                 while (found.Count < (room ?? int.MaxValue) && await reader.ReadAsync(ct))
                 {
@@ -589,6 +591,52 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     }
 
     internal static object? ReadValue(OracleDataReader reader, int ordinal, ColumnInfo column)
+    {
+        try
+        {
+            return ReadExact(reader, ordinal, column);
+        }
+        catch (Exception ex) when (ColumnCategories.Of(column) is ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone
+            && ex is ArgumentException or InvalidCastException or OverflowException or OracleTypeException)
+        {
+            return new OutOfRangeTime(OutOfRangeText(reader, ordinal, column));
+        }
+    }
+
+    /// <summary>
+    /// A time beyond .NET's from the driver's parts – its own text has the year with two digits. Measured (Oracle 23, driver
+    /// 23.26): <c>0001-01-01 00:00 +01:00</c> comes with the year 0, which Oracle does not have; of
+    /// <c>9999-12-31 23:59:59 -05:00</c> the driver gives nothing at all, then the type stands for it.
+    /// </summary>
+    private static string OutOfRangeText(OracleDataReader reader, int ordinal, ColumnInfo column)
+    {
+        try
+        {
+            switch (ColumnCategories.Of(column))
+            {
+                case ColumnCategory.Date:
+                    var date = reader.GetOracleDate(ordinal);
+                    return Text(date.Year, date.Month, date.Day, date.Hour, date.Minute, date.Second);
+                case ColumnCategory.Timestamp:
+                    var time = reader.GetOracleTimeStamp(ordinal);
+                    return Text(time.Year, time.Month, time.Day, time.Hour, time.Minute, time.Second);
+                case ColumnCategory.TimestampWithTimeZone when !OracleTypeMapper.IsLocalTimeZone(column):
+                    var zoned = reader.GetOracleTimeStampTZ(ordinal);
+                    return $"{Text(zoned.Year, zoned.Month, zoned.Day, zoned.Hour, zoned.Minute, zoned.Second)} {zoned.TimeZone}";
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidCastException or OverflowException or OracleTypeException)
+        {
+            // Not even the parts.
+        }
+
+        return $"‹{column.DataType}›";
+
+        static string Text(int year, int month, int day, int hour, int minute, int second) =>
+            string.Create(CultureInfo.InvariantCulture, $"{day:00}.{month:00}.{(year == 0 ? 1 : year):0000} {hour:00}:{minute:00}:{second:00}");
+    }
+
+    private static object? ReadExact(OracleDataReader reader, int ordinal, ColumnInfo column)
     {
         switch (ColumnCategories.Of(column))
         {

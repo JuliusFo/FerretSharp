@@ -90,6 +90,23 @@ public class SchemaCacheColumnsTests
         Assert.Equal(["KUNDEN"], (await cache.GetColumnsAsync(Owner, Ct)).Keys);
     }
 
+    /// <summary>Review 3.83.0, A25: with nobody waiting any more the failure stayed, and the next search showed it without reading.</summary>
+    [Fact]
+    public async Task A_read_that_fails_after_its_caller_gave_up_is_read_again()
+    {
+        var read = new TaskCompletionSource<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>();
+        _reader.GetColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns(_ => read.Task, _ => Task.FromResult(Columns(("KUNDEN", "KUNDE_ID"))));
+        var cache = await LoadedAsync();
+        using var giveUp = new CancellationTokenSource();
+        var cancelled = cache.GetColumnsAsync(Owner, giveUp.Token);
+        await giveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+
+        read.SetException(new InvalidOperationException("boom")); // continues the read right here
+
+        Assert.Equal(["KUNDEN"], (await cache.GetColumnsAsync(Owner, Ct)).Keys);
+    }
+
     [Fact]
     public async Task The_search_columns_are_those_of_the_listed_tables_of_every_owner()
     {

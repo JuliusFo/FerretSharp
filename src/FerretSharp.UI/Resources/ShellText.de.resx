@@ -774,14 +774,14 @@
   <data name="Dialogs_ResetSessionTitle" xml:space="preserve">
     <value>Session trennen?</value>
   </data>
-  <data name="Dialogs_ExitExportsTitle" xml:space="preserve">
+  <data name="Dialogs_StopExportsTitle" xml:space="preserve">
     <value>Exporte laufen noch</value>
   </data>
-  <data name="Dialogs_ExitExportsText" xml:space="preserve">
-    <value>Beenden bricht sie ab; eine unfertige Datei wird nicht behalten:</value>
+  <data name="Dialogs_StopExportsText" xml:space="preserve">
+    <value>„{0}“ bricht sie ab; eine unfertige Datei wird nicht behalten:</value>
   </data>
-  <data name="Dialogs_ExitExportsConfirm" xml:space="preserve">
-    <value>Exporte abbrechen und beenden</value>
+  <data name="Dialogs_StopExportsConfirm" xml:space="preserve">
+    <value>Exporte abbrechen und weiter</value>
   </data>
   <data name="Dialogs_ExitRunTitle" xml:space="preserve">
     <value>Ein Schema-Lauf läuft</value>
@@ -789,7 +789,7 @@
   <data name="Dialogs_ExitRunText" xml:space="preserve">
     <value>Ein Rollout oder DDL-Lauf führt gerade Statements aus. Beenden würde ihn mitten in einem Statement abbrechen, und es bliebe offen, welche Ziele die Änderung bekommen haben. Warte, bis er fertig ist, oder brich ihn in seinem Dialog ab, und beende dann.</value>
   </data>
-  <data name="Dialogs_ExitExportsKeep" xml:space="preserve">
+  <data name="Dialogs_StopExportsKeep" xml:space="preserve">
     <value>Weiter exportieren</value>
   </data>
   <data name="Status_StuckTitle" xml:space="preserve">

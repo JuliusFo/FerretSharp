@@ -41,25 +41,48 @@ internal static class Program
 
         WaitForPreviousInstance(args);
         InstanceLock? instance = null;
+        int? running = null;
+        bool Ended()
+        {
+            try
+            {
+                return InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out running);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false; // asked in the moment the lock file goes: once more in the next step
+            }
+        }
+
         try
         {
-            if (!InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out var running))
+            if (!InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out running))
             {
                 // A clicked link goes to the running instance (WP-37), which asks before opening it – in its main window, which it
                 // brings forward; without a link that is all it is asked for.
                 var link = CommandLine.LinkOf(args);
                 RunningInstance.LetComeForward(running);
-                var handedOver = LinkPipe.TrySend(paths, link ?? LinkInbox.ShowWindow);
-                if (!handedOver && !RunningInstance.BringForward(running))
+                if (LinkPipe.TrySend(paths, link ?? LinkInbox.ShowWindow))
                 {
-                    MessageBox.Show(TextFormat.Format(CommonText.AlreadyRunning, paths.Root), "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-                else if (link is not null && !handedOver)
-                {
-                    MessageBox.Show(CommonText.LinkNotHandedOver, "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return 0;
                 }
 
-                return 0;
+                // It takes nothing: ending (then this start goes on, with its link), or starting (then it has a window soon).
+                var outcome = SecondStart.Await(
+                    Ended, () => RunningInstance.BringForward(running), Thread.Sleep);
+                if (outcome != SecondStartOutcome.Ended)
+                {
+                    if (outcome != SecondStartOutcome.Forward)
+                    {
+                        MessageBox.Show(TextFormat.Format(CommonText.AlreadyRunning, paths.Root), "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
+                    }
+                    else if (link is not null && !LinkPipe.TrySend(paths, link))
+                    {
+                        MessageBox.Show(CommonText.LinkNotHandedOver, "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
+                    }
+
+                    return 0;
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -76,8 +99,8 @@ internal static class Program
                 OracleSession.SendBreaksInBand();
             }
 
-            // ADR 0043: WPF renders in software in a remote session on its own, and the WebView's every frame is then read
-            // back from the GPU – typing lags over RDP. Read once when WPF's media system starts, so before the app exists.
+            // ADR 0043: WPF renders in software in a remote session on its own – since the page draws into a window of its own
+            // (ADR 0054) only the window's background and frame. Read once when WPF's media system starts, so before the app exists.
             if (CommandLine.GpuInRemoteSession(args))
             {
                 AppContext.SetSwitch(DisplayWatch.HardwareAccelerationInRdp, true);

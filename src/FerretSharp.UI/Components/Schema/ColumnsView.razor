@@ -21,7 +21,9 @@
     // The table's display columns (WP-31, several since WP-65): their values stand beside foreign keys to the table.
     var displayColumns = DisplaySource.Current().Columns;
     // Filtering keeps the schema order (or the one a header sorts by): this is a table of the columns, not a list of search hits.
-    var filtered = ColumnSearch.Find(Details.Columns, _columnQuery).Order().Select(i => Details.Columns[i]).ToList();
+    // The property names stand in the table, whatever the setting for names says: found too (review 3.83.0, A17).
+    var filtered = ColumnSearch.Find(Details.Columns, _columnQuery, i => Models.Mapping?.PropertyOf(Details.Table.Ref, Details.Columns[i].Name)?.Name)
+        .Order().Select(i => Details.Columns[i]).ToList();
     var filtering = !string.IsNullOrWhiteSpace(_columnQuery);
     // C# model of the linked project (WP-11): entity of this table and the property of each column.
     var mapping = Models.Mapping;

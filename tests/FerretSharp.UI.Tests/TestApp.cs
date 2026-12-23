@@ -337,6 +337,9 @@ internal sealed class TestApp : IAsyncDisposable
     }
 
     /// <summary>What a query of the SQL editor or the LINQ console reads (its first page); a test may make it fail or wait.</summary>
+    /// <summary>The whole value of a LOB cell.</summary>
+    public Func<CancellationToken, Task<LobRead>> ReadLob { get; set; } = _ => Task.FromResult(new LobRead(true, null));
+
     public Func<QuerySpec, CancellationToken, Task<SqlPage>> ReadSql { get; set; } = (_, _) =>
         Task.FromResult(new SqlPage([new SqlColumn("ID", new ColumnInfo("ID", "NUMBER", null, false, null, null, false, false, null, 1))], [[1m]], IsLastPage: true, TimeSpan.FromMilliseconds(5)));
 
@@ -476,6 +479,8 @@ internal sealed class TestApp : IAsyncDisposable
         data.ReadByKeysAsync(Arg.Any<TableDetails>(), Arg.Any<IReadOnlyList<int>?>(), Arg.Any<IReadOnlyList<IReadOnlyList<object>>>(), Arg.Any<bool>(),
                 Arg.Any<int?>(), Arg.Any<CancellationToken>())
             .Returns(call => ByKeys(null, call.Arg<TableDetails>(), call.Arg<IReadOnlyList<IReadOnlyList<object>>>()));
+        data.ReadLobAsync(Arg.Any<TableDetails>(), Arg.Any<RowKey>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => ReadLob(call.Arg<CancellationToken>()));
         data.AsOf(Arg.Any<long>()).Returns(call => AsOfData(call.Arg<long>(), data));
         data.ReadDiffAsync(Arg.Any<TableDetails>(), Arg.Any<IReadOnlyList<FilterCondition>>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(call =>

@@ -563,10 +563,10 @@
                 Shell.ShowTab(tab);
                 break;
             case { Table: { } table }:
-                Shell.OpenTable(Workspaces.Active?.Id, table);
+                Shell.OpenTable(Shell.WorkspaceFor(Workspaces), table);
                 break;
             case { Column: { } hit }:
-                Shell.OpenTable(Workspaces.Active?.Id, hit.Table, TabMode.Data, hit.Column.Name);
+                Shell.OpenTable(Shell.WorkspaceFor(Workspaces), hit.Table, TabMode.Data, hit.Column.Name);
                 break;
             case { Unit: { } unit }:
                 Shell.OpenPlSql(unit);

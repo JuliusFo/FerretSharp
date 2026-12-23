@@ -1,4 +1,4 @@
-# R2 Struktur-Refactoring (keine neuen Features)
+# R2 Struktur-Refactoring (keine neuen Features) → Release 3.6.1
 Vereinbart nach dem Review (2026-10-06), umgesetzt 2026-10-07 in kleinen Schritten, jeder mit grünen Tests und E2E. Ziel: Lesbarkeit und eine Stelle je Aufgabe; Verhalten nur dort geändert, wo zwei Wege bisher verschieden reagierten (CHANGELOG, „Unreleased“).
 - Fehlerarten (Core):
   - `RefusedException` (abgeleitet von `InvalidOperationException`) für Ablehnungen, die der Nutzer sehen soll: Session-Sperren, `DmlBuilder`, `QueryValidationException`, `PlanUnavailableException`. `WorkspaceClosedException` = Workspace nicht geöffnet (zählt in der UI wie ein Abbruch). Ein normales `InvalidOperationException` bleibt ein Programmierfehler.

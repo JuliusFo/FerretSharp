@@ -60,6 +60,9 @@
   <data name="ImportFileTooLarge" xml:space="preserve">
     <value>Die Datei ist zu groß für eine Verbindungsdatei (mehr als 16 MB).</value>
   </data>
+  <data name="ImportTooManyConnections" xml:space="preserve">
+    <value>Die Datei enthält mehr als {0:N0} Verbindungen.</value>
+  </data>
   <data name="ImportNewerVersion" xml:space="preserve">
     <value>Die Datei stammt aus einer neueren Version von FerretSharp (Format {0}).</value>
   </data>

@@ -39,4 +39,7 @@ public static class TimeText
 
     /// <summary>Date and time without seconds in the user's culture and time zone ("12.10.2026 14:30").</summary>
     public static string DateAndTime(DateTimeOffset at) => at.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+
+    /// <summary>Date and time with seconds in the user's culture and time zone ("12.10.2026 14:30:05"), for a tooltip.</summary>
+    public static string Exact(DateTimeOffset at) => at.ToLocalTime().ToString("G", CultureInfo.CurrentCulture);
 }

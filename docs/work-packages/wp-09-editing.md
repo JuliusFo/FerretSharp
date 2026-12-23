@@ -1,4 +1,4 @@
-# WP-09 Editieren
+# WP-09 Editieren → Release 1.9.0
 - `ChangeTracker`, `RowChange`, Dirty-Markierung im Grid (Zellfarbe je Zustand Pending/Flushed, `cellClassRules`), Inline-Editing über AG-Grid-Cell-Editoren (Validierung in .NET), Zeile hinzufügen/löschen. Kein Editieren bei `RowKey.None` oder exotischen Typen.
 - `OracleTypeMapper` Text → Oracle-Typ inkl. Fehlermeldung bei ungültiger Eingabe.
 - `OracleDataAccess.FlushAsync` gemäß 5.6 (Savepoint, `FOR UPDATE WAIT n`, RowKey-WHERE, `RETURNING`, `BindByName`).

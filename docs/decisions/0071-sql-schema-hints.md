@@ -1,6 +1,6 @@
 # ADR 0071: Hinweise im SQL-Editor aus dem Schema-Cache, ohne Roundtrip
 
-- Status: angenommen – der Nutzer hat den Plan von WP-108 mit den fünf Vorschlägen bestätigt (2026-12-21); Einzelheiten, die erst beim Bauen entstanden, sind als „Vorschlag (nicht bestätigt)“ markiert
+- Status: akzeptiert – der Nutzer hat den Plan von WP-108 mit den fünf Vorschlägen bestätigt (2026-12-21); Einzelheiten, die erst beim Bauen entstanden, sind als „Vorschlag (nicht bestätigt)“ markiert
 - Datum: 2026-12-21
 - Paket: WP-108 (`docs/work-packages/wp-108-sql-schema-hints.md`)
 

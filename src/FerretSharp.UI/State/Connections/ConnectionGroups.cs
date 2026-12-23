@@ -48,9 +48,6 @@ public sealed class ConnectionGroups : IDisposable
     /// <summary>The groups in the order the user gave them (<see cref="ConnectionSearch.Group"/> takes it).</summary>
     public IReadOnlyList<string> Order => _state.Order;
 
-    /// <summary>All saved connections grouped.</summary>
-    public IReadOnlyList<ConnectionGroup> All(string? query = null) => Of(_connections.Profiles, query);
-
     /// <summary>The named groups in the order shown, for chips and moving.</summary>
     public IReadOnlyList<string> Names => NamesIn(_state.Order);
 

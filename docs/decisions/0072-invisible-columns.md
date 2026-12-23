@@ -1,6 +1,6 @@
 # ADR 0072: INVISIBLE-Spalten stehen in der Spaltenliste, mit Kennzeichen
 
-- Status: angenommen – der Nutzer hat die fünf Entscheidungen und den Bauplan von WP-119 bestätigt (2026-12-22)
+- Status: akzeptiert – der Nutzer hat die fünf Entscheidungen und den Bauplan von WP-119 bestätigt (2026-12-22)
 - Datum: 2026-12-22
 - Paket: WP-119 (`docs/work-packages/wp-119-invisible-columns.md`)
 

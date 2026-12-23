@@ -55,5 +55,5 @@ public static class CompareExport
         return isReference && cell.State != CellState.Missing ? TextFormat.Format(CompareText.ExportReference, text) : text;
     }
 
-    private static string Escape(string text) => text.Replace("|", "\\|", StringComparison.Ordinal).ReplaceLineEndings(" ");
+    private static string Escape(string text) => MarkdownText.Cell(text);
 }

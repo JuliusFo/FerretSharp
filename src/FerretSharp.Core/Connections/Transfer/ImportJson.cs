@@ -56,6 +56,12 @@ internal static class ImportLimits
     /// <summary>The environments a FerretSharp file brings (WP-103): more than anyone keeps, few enough for every row's choice.</summary>
     public const int MaxEnvironments = 100;
 
+    /// <summary>
+    /// Connections of a file or an installation: far more than anyone keeps. The preview compares every one with the others and
+    /// draws a row for each; 20,000 (2 MB) held all windows for 14 seconds (review 3.83.0, A14).
+    /// </summary>
+    public const int MaxConnections = 2_000;
+
     /// <summary>All entries of a zip together (a zip bomb could otherwise unpack 10,000 × 16 MB).</summary>
     public const long MaxZipBytes = 64 * 1024 * 1024;
 

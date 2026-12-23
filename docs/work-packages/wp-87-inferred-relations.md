@@ -5,7 +5,7 @@ Ursprünglich „Manuelle Beziehungen und Konventions-Vorschläge“ (Backlog-Pr
 ## Entscheidungen des Nutzers
 - 2026-12-15, im Gespräch über den Nutzen (aus `docs/roadmap.md`):
   - **Keine manuellen Beziehungen** – kein Dialog, keine Persistenz, `FkSource.Manual` entfällt. Es gibt keine Drittanbieter-Schemas; eine Beziehung ohne Constraint und ohne Navigation im C#-Modell ist ein Fehler, der in der DB oder im Modell behoben wird. Eine Pflege in FerretSharp würde ihn verdecken.
-  - **Vermutete FKs behalten**, aber nur, wo sie über die Namen eindeutig sind (`AUFTRAG.SDKUNDE_ID` → `SDKUNDE.SDKUNDE_ID`): **nur gleicher Spaltenname**, genau eine andere Tabelle mit diesem einspaltigen PK, keine deklarierte oder Modell-Beziehung auf der Spalte. Keine Konvention über Tabellennamen.
+  - **Vermutete FKs behalten**, aber nur, wo sie über die Namen eindeutig sind (`AUFTRAG.LAGER_ID` → `LAGER.LAGER_ID`): **nur gleicher Spaltenname**, genau eine andere Tabelle mit diesem einspaltigen PK, keine deklarierte oder Modell-Beziehung auf der Spalte. Keine Konvention über Tabellennamen.
   - **Wirkung:** FK-Navigation und Badge, Diagramm und Ansicht „Beziehungen“ mit eigenem Stil, Beziehungspfade und WP-80 hinter `Declared` und `ClrModel`, Anzeigespalten. **Nicht für `@target`** in SQL-Skripten.
   - **Immer an**, kein Schalter.
 - 2026-12-15, zum Start (`/ship-wp wp-87`, „Ich bestätige die Vorschläge.“):

@@ -117,13 +117,13 @@
 }
 
 @* Review 3.44.0, A5: quitting (or the restart into an update) cancelled running exports without a word. *@
-@if (Lifecycle.ConfirmExitExports is { } exports)
+@if (Lifecycle.ConfirmStopExports is { } stopExports)
 {
-    <ConfirmDialog Title="@ShellText.Dialogs_ExitExportsTitle" ConfirmLabel="@ShellText.Dialogs_ExitExportsConfirm" CancelLabel="@ShellText.Dialogs_ExitExportsKeep"
-                   Danger="true" OnConfirm="Lifecycle.ExitCancellingExportsAsync" OnCancel="Lifecycle.CancelExitExports">
-        <p>@ShellText.Dialogs_ExitExportsText</p>
+    <ConfirmDialog Title="@ShellText.Dialogs_StopExportsTitle" ConfirmLabel="@ShellText.Dialogs_StopExportsConfirm" CancelLabel="@ShellText.Dialogs_StopExportsKeep"
+                   Danger="true" OnConfirm="Lifecycle.StopExportsAsync" OnCancel="Lifecycle.KeepExporting">
+        <p>@TextFormat.Format(ShellText.Dialogs_StopExportsText, stopExports.What)</p>
         <ul class="leave-list">
-            @foreach (var export in exports)
+            @foreach (var export in stopExports.Exports)
             {
                 <li title="@export.Title"><strong>@export.Label</strong></li>
             }

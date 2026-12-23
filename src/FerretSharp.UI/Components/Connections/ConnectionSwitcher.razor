@@ -160,9 +160,6 @@
     [CascadingParameter]
     public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
-    [CascadingParameter]
-    public AutoReconnect Reconnect { get; set; } = null!;
-
     private bool Searching => !string.IsNullOrWhiteSpace(_query);
 
     /// <summary>The age of the oldest open write transaction among the workspaces of an open connection (WP-39); null without one.</summary>
@@ -209,23 +206,7 @@
                 @(under is null ? p.Name : ConnectionTemplates.ShortName(p, under))
                 @if (Hub.Find(p.Id) is { } scope)
                 {
-                    @if (!Window.Owns(scope))
-                    {
-                        <WindowTag Scope="scope" Clickable="false" />
-                    }
-                    else if (Reconnect.RunOf(scope) is not null)
-                    {
-                        <span class="connected-tag lost" title="@ConnectionViewText.Switcher_ReconnectingTitle">@ConnectionViewText.Connection_TagReconnecting</span>
-                    }
-                    else if (scope.Lost is not null)
-                    {
-                        <span class="connected-tag lost" title="@scope.Lost.Message">@ConnectionViewText.Connection_Lost</span>
-                    }
-                    else if (scope.Active.IsConnected)
-                    {
-                        <span class="connected-tag" title="@(scope == Window.Current ? ConnectionViewText.Switcher_ShownTitle : ConnectionViewText.Switcher_BackgroundTitle)">@(scope == Window.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
-                    }
-
+                    <ConnectionStateTag Scope="scope" WindowClickable="false" />
                     @if (OldestTransaction(scope) is { } oldest)
                     {
                         @* WP-39: how long the oldest write transaction of the connection's workspaces is open. *@

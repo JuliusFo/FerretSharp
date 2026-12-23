@@ -208,11 +208,15 @@
   <data name="SqlView_BindsAsTyped" xml:space="preserve">
     <value>The column types could not be read, or not in time: text binds without a known column ran in the database character set (VARCHAR2) this time, also where they are compared with an NVARCHAR2 or NCHAR column.</value>
   </data>
+  <data name="SqlView_BindsWithoutValue" xml:space="preserve">
+    <value>{0} had no value and ran as NULL: the type of the column could not be read in time.</value>
+    <comment>{0}: the variables, e.g. ':id, :nr'</comment>
+  </data>
   <data name="SqlView_ColumnsCanceled" xml:space="preserve">
     <value>Nothing was run: reading the column types of the text binds was cancelled.</value>
   </data>
   <data name="SqlView_ColumnsNotRead" xml:space="preserve">
-    <value>Nothing was run: the column types of the text binds could not be read – a text bound in the database character set could store "?" in an NVARCHAR2 column. {0}</value>
+    <value>Nothing was run: the column types of the text binds could not be read – a text bound in the database character set could store “?” in an NVARCHAR2 column. {0}</value>
     <comment>{0} = the database error (code and message)</comment>
   </data>
   <data name="SqlView_ReadingColumns" xml:space="preserve">

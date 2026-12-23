@@ -52,6 +52,19 @@ public sealed class FilterPresetServiceTests : IDisposable
         Assert.Equal(["Testkunden"], reread.For(Kunde).Select(p => p.Name));
     }
 
+    /// <summary>Review 3.83.0, A26: of two changes at the same time the second saved the list from before the first.</summary>
+    [Fact]
+    public async Task Two_changes_at_the_same_time_both_stay()
+    {
+        var service = await ServiceAsync();
+        var (old, _) = await service.SaveAsync(AuftragTest, "Alt", [Offen], []);
+
+        await Task.WhenAll(service.SaveAsync(AuftragTest, "Neu", [Offen], []), service.DeleteAsync(old!), service.SaveAsync(Kunde, "Test", [], [new SortSpec("ID", false)]));
+
+        Assert.Equal(["Neu"], service.For(AuftragTest).Select(p => p.Name));
+        Assert.Equal(["Test"], service.For(Kunde).Select(p => p.Name));
+    }
+
     /// <summary>Review of WP-37: every restored tab's filter bar asks at the start – one read for all of them.</summary>
     [Fact]
     public async Task Filter_bars_asking_at_the_same_time_share_one_read()
@@ -115,6 +128,20 @@ public sealed class FilterPresetServiceTests : IDisposable
         Assert.Null(sameOtherTable); // KUNDE's "Neu" is another table's
         Assert.Null(caseOnly); // its own name in other case
         Assert.Equal(["Alle", "NEU"], (await ServiceAsync()).For(AuftragTest).Select(p => p.Name));
+    }
+
+    /// <summary>R15 review: two windows at once – both names were checked against the list before either change.</summary>
+    [Fact]
+    public async Task Two_presets_renamed_at_once_to_one_name_get_it_once()
+    {
+        var service = await ServiceAsync();
+        var (first, _) = await service.SaveAsync(AuftragTest, "Eins", [Offen], []);
+        var (second, _) = await service.SaveAsync(AuftragTest, "Zwei", [Offen], []);
+
+        var errors = await Task.WhenAll(service.RenameAsync(first!, "Alle"), service.RenameAsync(second!, "alle"));
+
+        Assert.Single(errors, e => e is null);
+        Assert.Single(service.For(AuftragTest), p => string.Equals(p.Name, "alle", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

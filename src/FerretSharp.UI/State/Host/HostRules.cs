@@ -13,6 +13,60 @@ public static class LinkPipeRetry
     }
 }
 
+/// <summary>What became of the instance a second start met (<see cref="SecondStart.Await"/>).</summary>
+public enum SecondStartOutcome
+{
+    /// <summary>It has ended: this start goes on as the only one.</summary>
+    Ended,
+
+    /// <summary>Its window is in front.</summary>
+    Forward,
+
+    /// <summary>Neither within the limit.</summary>
+    StillThere,
+}
+
+/// <summary>
+/// A second start whose running instance took no message: it is just ending – over a silent VPN its sessions take seconds to
+/// close, all windows gone – or just starting. Started again right after quitting, nothing came up, without a word: the ending
+/// instance had still taken "bring your window forward" (review 3.83.0, A13).
+/// </summary>
+public static class SecondStart
+{
+    /// <summary>Longer than quitting takes at most (closing the sessions 5 s, the services 8 s).</summary>
+    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
+
+    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(250);
+
+    /// <param name="ended">The running instance is gone: this start takes its place (the lock).</param>
+    /// <param name="bringForward">Brings its window forward; false if it has none (yet).</param>
+    public static SecondStartOutcome Await(Func<bool> ended, Func<bool> bringForward, Action<TimeSpan> sleep)
+    {
+        ArgumentNullException.ThrowIfNull(ended);
+        ArgumentNullException.ThrowIfNull(bringForward);
+        ArgumentNullException.ThrowIfNull(sleep);
+        for (var waited = TimeSpan.Zero; ; waited += Step)
+        {
+            if (ended())
+            {
+                return SecondStartOutcome.Ended;
+            }
+
+            if (bringForward())
+            {
+                return SecondStartOutcome.Forward;
+            }
+
+            if (waited >= Limit)
+            {
+                return SecondStartOutcome.StillThere;
+            }
+
+            sleep(Step);
+        }
+    }
+}
+
 /// <param name="Path">The program file the process runs; null if it could not be read.</param>
 /// <param name="HasWindow">It shows a main window – the <c>--mcp</c> relays of agents show none.</param>
 public sealed record RunningProcess(int Id, string? Path, bool HasWindow);

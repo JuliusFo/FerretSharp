@@ -382,7 +382,7 @@
         }
         else if (schema.Find(o.Object) is { } table)
         {
-            Shell.OpenTable(Workspaces.Active?.Id, table, TabMode.Grants);
+            Shell.OpenTable(Shell.WorkspaceFor(Workspaces), table, TabMode.Grants);
         }
     }
 

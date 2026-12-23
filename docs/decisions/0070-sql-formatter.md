@@ -1,6 +1,6 @@
 # ADR 0070: SQL formatieren mit sql-formatter, Gerüst und Prüfung in C#
 
-- Status: angenommen – der Nutzer hat Variante (a) gewählt und den Download freigegeben (2026-12-21); die Einzelheiten unten sind Vorschlag (nicht bestätigt)
+- Status: akzeptiert – der Nutzer hat Variante (a) gewählt und den Download freigegeben (2026-12-21); die Einzelheiten unten sind Vorschlag (nicht bestätigt)
 - Datum: 2026-12-21
 - Paket: WP-111 (`docs/work-packages/wp-111-sql-format.md`)
 

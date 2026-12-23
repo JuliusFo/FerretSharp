@@ -792,6 +792,30 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(tab.RowsDeferred);
     }
 
+    /// <summary>
+    /// R12 B12 (review 3.83.0, C4: without a test): "discard" while another write of the workspace runs keeps the change and says so –
+    /// the refused edit went on as an error, or the write went on without the user's answer.
+    /// </summary>
+    [Fact]
+    public async Task Discard_while_another_write_runs_keeps_the_change()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => Locked(operations[0]);
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+
+        using (_app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Write).Run!)
+        {
+            await _app.Editing.ResolveAsync(ProblemChoice.Discard);
+        }
+
+        Assert.Equal(1, tab.Changes.PendingCount);
+        Assert.Equal(DataText.WorkspaceWriting, _app.Shell.Notice?.Text);
+        Assert.Null(_app.Editing.Problem);
+    }
+
     [Fact]
     public async Task Discard_drops_the_change_of_the_row_and_writes_the_rest()
     {

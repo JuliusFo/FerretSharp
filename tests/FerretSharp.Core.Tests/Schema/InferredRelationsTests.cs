@@ -7,26 +7,26 @@ public sealed class InferredRelationsTests
 {
     private const string Owner = "APP";
     private static readonly TableRef Auftrag = new(Owner, "AUFTRAG");
-    private static readonly TableRef SdKunde = new(Owner, "SDKUNDE");
+    private static readonly TableRef Lager = new(Owner, "LAGER");
     private static readonly TableRef Artikel = new(Owner, "ARTIKEL");
     private static readonly TableRef VAuftrag = new(Owner, "V_AUFTRAG");
 
     private static readonly List<TableSummary> Tables =
     [
-        new(Owner, "ARTIKEL", TableKind.Table), new(Owner, "AUFTRAG", TableKind.Table), new(Owner, "SDKUNDE", TableKind.Table),
+        new(Owner, "ARTIKEL", TableKind.Table), new(Owner, "AUFTRAG", TableKind.Table), new(Owner, "LAGER", TableKind.Table),
         new(Owner, "V_AUFTRAG", TableKind.View),
     ];
 
     private static readonly Dictionary<TableRef, IReadOnlyList<string>> Keys = new()
     {
-        [SdKunde] = ["SDKUNDE_ID"],
+        [Lager] = ["LAGER_ID"],
         [Auftrag] = ["AUFTRAG_ID"],
         [Artikel] = ["ARTIKEL_NR", "VARIANTE"], // two columns: no key name to infer from
     };
 
     private static readonly List<KeyNamedColumn> Columns =
     [
-        new(Auftrag, "AUFTRAG_ID"), new(Auftrag, "SDKUNDE_ID"), new(SdKunde, "SDKUNDE_ID"), new(VAuftrag, "SDKUNDE_ID"), new(VAuftrag, "AUFTRAG_ID"),
+        new(Auftrag, "AUFTRAG_ID"), new(Auftrag, "LAGER_ID"), new(Lager, "LAGER_ID"), new(VAuftrag, "LAGER_ID"), new(VAuftrag, "AUFTRAG_ID"),
     ];
 
     private static IReadOnlyList<ForeignKeyInfo> Infer(
@@ -42,7 +42,7 @@ public sealed class InferredRelationsTests
         var inferred = Infer();
 
         Assert.Equal(
-            ["AUFTRAG.SDKUNDE_ID → SDKUNDE.SDKUNDE_ID", "V_AUFTRAG.SDKUNDE_ID → SDKUNDE.SDKUNDE_ID", "V_AUFTRAG.AUFTRAG_ID → AUFTRAG.AUFTRAG_ID"],
+            ["AUFTRAG.LAGER_ID → LAGER.LAGER_ID", "V_AUFTRAG.LAGER_ID → LAGER.LAGER_ID", "V_AUFTRAG.AUFTRAG_ID → AUFTRAG.AUFTRAG_ID"],
             inferred.Select(Text));
         Assert.All(inferred, fk => Assert.True(fk.IsInferred));
         Assert.All(inferred, fk => Assert.Equal((FkSource.Convention, (AuditRelation?)null), (fk.Source, fk.Audit)));
@@ -51,20 +51,20 @@ public sealed class InferredRelationsTests
     [Fact]
     public void A_key_name_two_tables_share_says_nothing()
     {
-        // A 1:1 extension with its base table's key name: which one AUFTRAG.SDKUNDE_ID means is not clear.
-        var extension = new TableRef(Owner, "SDKUNDE_EXT");
-        var keys = new Dictionary<TableRef, IReadOnlyList<string>>(Keys) { [extension] = ["SDKUNDE_ID"] };
+        // A 1:1 extension with its base table's key name: which one AUFTRAG.LAGER_ID means is not clear.
+        var extension = new TableRef(Owner, "LAGER_EXT");
+        var keys = new Dictionary<TableRef, IReadOnlyList<string>>(Keys) { [extension] = ["LAGER_ID"] };
 
-        var inferred = Infer([.. Tables, new(Owner, "SDKUNDE_EXT", TableKind.Table)], keys, [.. Columns, new(extension, "SDKUNDE_ID")]);
+        var inferred = Infer([.. Tables, new(Owner, "LAGER_EXT", TableKind.Table)], keys, [.. Columns, new(extension, "LAGER_ID")]);
 
-        Assert.DoesNotContain(inferred, fk => fk.To == SdKunde || fk.To == extension);
+        Assert.DoesNotContain(inferred, fk => fk.To == Lager || fk.To == extension);
     }
 
     [Fact]
     public void A_column_some_other_source_relates_already_gets_nothing_even_to_another_table()
     {
-        var model = new ForeignKeyInfo("Auftrag.Kunde", Auftrag, ["SDKUNDE_ID"], Artikel, ["ARTIKEL_NR"], FkSource.ClrModel);
-        var declared = new ForeignKeyInfo("FK_V", VAuftrag, ["SDKUNDE_ID", "X"], SdKunde, ["SDKUNDE_ID", "Y"], FkSource.Declared);
+        var model = new ForeignKeyInfo("Auftrag.Kunde", Auftrag, ["LAGER_ID"], Artikel, ["ARTIKEL_NR"], FkSource.ClrModel);
+        var declared = new ForeignKeyInfo("FK_V", VAuftrag, ["LAGER_ID", "X"], Lager, ["LAGER_ID", "Y"], FkSource.Declared);
 
         var inferred = Infer(known: [model, declared]);
 
@@ -83,7 +83,7 @@ public sealed class InferredRelationsTests
             new("OTHER", "LIEFERUNG", TableKind.Table, new SynonymInfo(Owner, "LIEFERUNG")),
         ];
 
-        var inferred = Infer(tables, keys, [new(Auftrag, "V_KUNDE_ID"), new(Auftrag, "BESTELLUNG_ID"), new(new TableRef("OTHER", "LIEFERUNG"), "SDKUNDE_ID")]);
+        var inferred = Infer(tables, keys, [new(Auftrag, "V_KUNDE_ID"), new(Auftrag, "BESTELLUNG_ID"), new(new TableRef("OTHER", "LIEFERUNG"), "LAGER_ID")]);
 
         Assert.Empty(inferred);
     }
@@ -93,7 +93,7 @@ public sealed class InferredRelationsTests
     {
         var audit = new TableRef(Owner, "AUDIT_AUFTRAG");
 
-        var inferred = Infer([.. Tables, new(Owner, "AUDIT_AUFTRAG", TableKind.Table)], columns: [new(audit, "SDKUNDE_ID")], audit: new HashSet<TableRef> { audit });
+        var inferred = Infer([.. Tables, new(Owner, "AUDIT_AUFTRAG", TableKind.Table)], columns: [new(audit, "LAGER_ID")], audit: new HashSet<TableRef> { audit });
 
         Assert.Empty(inferred);
     }

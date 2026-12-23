@@ -46,6 +46,9 @@ public static class RowOrder
         (null, null) => 0,
         (null, _) => 1,
         (_, null) => -1,
+        (OutOfRangeTime a, OutOfRangeTime b) => Math.Sign(string.CompareOrdinal(a.Text, b.Text)),
+        (OutOfRangeTime, _) => 1, // before or after all others – which, the text does not say
+        (_, OutOfRangeTime) => -1,
         (string a, string b) => Math.Sign(string.CompareOrdinal(a, b)),
         (DateTime a, DateTime b) => a.CompareTo(b),
         (DateTimeOffset a, DateTimeOffset b) => a.CompareTo(b),

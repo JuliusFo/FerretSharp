@@ -35,6 +35,26 @@ public sealed class OracleAddressTests
     public void EzConnect(string text, string host, int port, string? service) =>
         Assert.Equal(new HostPortAddress(host, port, service, null), OracleAddress.Parse(text));
 
+    /// <summary>Review 3.83.0, A15: a port beyond the numbers threw, from a link of a web page too.</summary>
+    [Theory]
+    [InlineData("db01:99999999999/ERP")]
+    [InlineData("db01:65536/ERP")]
+    [InlineData("db01:0/ERP")]
+    public void A_port_that_is_none_makes_no_address(string text) => Assert.Null(OracleAddress.Parse(text));
+
+    /// <summary>The import compares by this rule through a key (review 3.83.0, A14).</summary>
+    [Fact]
+    public void The_same_database_is_found_without_regard_to_case_blanks_and_empty_parts()
+    {
+        var address = new HostPortAddress("db01", 1521, "ERP", null);
+
+        Assert.True(address.SameAs(new HostPortAddress(" DB01", 1521, "erp ", "")));
+        Assert.False(address.SameAs(new HostPortAddress("db01", 1522, "ERP", null)));
+        Assert.False(address.SameAs(new HostPortAddress("db01", 1521, null, "ERP"))); // a SID is no service
+        Assert.True(new TnsAliasAddress("erp", null).SameAs(new TnsAliasAddress(" ERP", @"C:\other")));
+        Assert.False(address.SameAs(new TnsAliasAddress("db01", null)));
+    }
+
     [Fact]
     public void A_bare_name_is_a_tns_alias() => Assert.Equal(new TnsAliasAddress("ERP_PROD", null), OracleAddress.Parse(" ERP_PROD "));
 }

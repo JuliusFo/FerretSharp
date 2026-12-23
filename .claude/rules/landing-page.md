@@ -2,6 +2,8 @@
 paths:
   - "README.md"
   - "docs/features.md"
+  - "pages/*.html"
+  - "pages/de/**"
 ---
 
 # Landingpage mitziehen (Entscheidung des Nutzers 2026-12-14)

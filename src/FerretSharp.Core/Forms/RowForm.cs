@@ -219,6 +219,6 @@ public static class RowForm
             return DataText.RowMarkedForDeletion;
         }
 
-        return OracleTypeMapper.IsEditableValue(raw) ? null : DataText.NumberTooPreciseToEdit;
+        return OracleTypeMapper.IsEditableValue(raw) ? null : OracleTypeMapper.NotEditableValueReason(raw);
     }
 }

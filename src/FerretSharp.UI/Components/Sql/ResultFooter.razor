@@ -55,7 +55,7 @@
         }
     }
     <span class="spacer"></span>
-    @if (FormTab is { } tab)
+    @if (FormTab is { InBar: true } tab)
     {
         var formShown = Shell.Dock == DockPanel.Form && ReferenceEquals(Shell.ActiveTab, tab);
         <button class="btn ghost small @(formShown ? "active" : "")" aria-pressed="@(formShown ? "true" : "false")"

@@ -1,4 +1,4 @@
-# R3a Fehlerbehebung nach dem Review 3.14.0
+# R3a Fehlerbehebung nach dem Review 3.14.0 → Release 3.14.1
 Review am 2026-10-08 mit vier parallelen Agenten (UI-Komponenten, UI-State, Core Oracle/Query/Data, Compare/ClrModel/ModelHost) über alles seit R2. Teil A (Fehler) hier umgesetzt, je mit Test; Struktur-Punkte (Teile B–D) bleiben für R3b bzw. den Start von WP-22/23 (Liste im Review-Ergebnis der Session, Kurzfassung unten).
 - Verbindungsverlust je Verbindung (WP-24 hatte noch einen globalen Zustand):
   - `ActiveConnection.Lost`/`ReportLost`/`ClearLost` statt `ShellState.ConnectionLost`; `ConnectionScope.Lost` liest nur noch. `Set` (jeder Statuswechsel) setzt `Lost` zurück.

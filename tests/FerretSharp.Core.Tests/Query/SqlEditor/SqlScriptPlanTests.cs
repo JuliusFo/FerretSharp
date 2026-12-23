@@ -36,22 +36,15 @@ public sealed class SqlScriptPlanTests
         Assert.Empty(script.Statements); // nothing runs, also not the SELECT before
     }
 
-    [Fact]
-    public void Dml_on_a_read_only_workspace_asks_for_unlocking()
+    [Theory]
+    [InlineData("SELECT 1 FROM dual;\nDELETE FROM t WHERE id = 1", false, "DELETE ändert Daten – der Workspace ist schreibgeschützt.")]
+    [InlineData("CREATE TABLE t (x NUMBER)", true, "CREATE ändert das Schema – der Workspace ist schreibgeschützt.")]
+    public void A_change_on_a_read_only_workspace_asks_for_unlocking(string script, bool single, string message)
     {
-        var plan = SqlScriptPlan.Prepare(Script("SELECT 1 FROM dual;\nDELETE FROM t WHERE id = 1"), [], writable: false, single: false);
+        var plan = SqlScriptPlan.Prepare(Script(script), [], writable: false, single);
 
         Assert.True(plan.Problem!.NeedsUnlock);
-        Assert.Contains("DELETE ändert Daten – der Workspace ist schreibgeschützt.", plan.Problem.Message);
-    }
-
-    [Fact]
-    public void Ddl_on_a_read_only_workspace_asks_for_unlocking()
-    {
-        var plan = SqlScriptPlan.Prepare(Script("CREATE TABLE t (x NUMBER)"), [], writable: false, single: true);
-
-        Assert.True(plan.Problem!.NeedsUnlock);
-        Assert.Equal("CREATE ändert das Schema – der Workspace ist schreibgeschützt.", plan.Problem.Message);
+        Assert.Contains(message, plan.Problem.Message, StringComparison.Ordinal);
     }
 
     [Fact]

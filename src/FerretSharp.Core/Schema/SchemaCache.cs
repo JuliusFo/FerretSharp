@@ -316,7 +316,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// The load, its failure observed: callers who stopped waiting do not see it, and an unobserved failure would be logged
     /// as an error (review WP-108, 6). Those still waiting get it as before.
     /// </summary>
-    private static Task<TableDetails> Observed(Task<TableDetails> load)
+    private static Task<T> Observed<T>(Task<T> load)
     {
         load.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -432,7 +432,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>> GetColumnsAsync(string owner, CancellationToken cancellationToken)
     {
         var columns = _columns;
-        var entry = columns.GetOrAdd(owner, o => new Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>(() => ReadColumnsAsync(o)));
+        var entry = columns.GetOrAdd(owner, o => new Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>(() => Observed(ReadColumnsAsync(o, columns))));
         var load = entry.Value;
         try
         {
@@ -486,8 +486,20 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private static IEnumerable<string> SearchOwners(IReadOnlyList<TableSummary> tables) => tables.Select(t => t.Owner).Distinct(StringComparer.Ordinal);
 
     /// <summary>Async, so even a reader that throws at once ends up in the task (the Lazy must not cache an exception).</summary>
-    private async Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>> ReadColumnsAsync(string owner) =>
-        await reader.GetColumnsAsync(owner, CancellationToken.None);
+    /// <remarks>A failed read leaves the cache at once, also with nobody waiting any more (review 3.83.0, A25), as in <see cref="ReadDetailsAsync"/>.</remarks>
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>> ReadColumnsAsync(
+        string owner, ConcurrentDictionary<string, Lazy<Task<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>>> columns)
+    {
+        try
+        {
+            return await reader.GetColumnsAsync(owner, CancellationToken.None);
+        }
+        catch
+        {
+            columns.TryRemove(owner, out _);
+            throw;
+        }
+    }
 
     /// <summary>The estimated plan of a query (explorer session, ADR 0012).</summary>
     public Task<Query.ExecutionPlan> ExplainAsync(Query.QuerySpec query, CancellationToken cancellationToken) =>

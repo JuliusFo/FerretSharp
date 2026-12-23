@@ -36,6 +36,13 @@ public class TableLinkTests
         return read.Error!;
     }
 
+    /// <summary>Review 3.83.0, A15: a port no number holds threw instead; the link stands without an address it could be matched by.</summary>
+    [Fact]
+    public void A_link_with_an_impossible_port_is_read_without_its_address()
+    {
+        Assert.Null(Read("ferretsharp://open?v=1&a=db01%3A99999999999%2FX&s=ERP&t=AUFTRAG").Address);
+    }
+
     [Theory]
     [InlineData(TabMode.Usage)]
     [InlineData(TabMode.Relations)]

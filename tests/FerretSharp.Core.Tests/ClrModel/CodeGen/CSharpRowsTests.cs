@@ -99,6 +99,16 @@ public sealed class CSharpRowsTests
             result.Warnings);
     }
 
+    /// <summary>Review 3.83.0, A1: a note of several lines in a column without property, or a value a property cannot take, was code after its first line.</summary>
+    [Fact]
+    public async Task A_line_break_in_a_value_stays_in_its_comment()
+    {
+        var result = CSharpRows.Initializers(await CodeGenerationModel.PresentationAsync(), [Row(1, "A", legacy: "X1\nEvil();", status: "W\u2028Evil();")]);
+
+        Assert.Contains("    // LEGACY_CODE = 'X1 Evil();' (keine Property)\r\n", result.Text, StringComparison.Ordinal);
+        Assert.Contains("    // Status: 'W Evil();' ist kein Wert von KundeStatus\r\n", result.Text, StringComparison.Ordinal);
+    }
+
     /// <summary>WP-29: comments in the generated code and the warnings follow the UI language; a gap in several rows is counted.</summary>
     [Fact]
     public async Task Comments_and_warnings_in_English()

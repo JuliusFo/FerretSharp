@@ -1,6 +1,7 @@
 using Bunit;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +22,31 @@ public sealed class LobEditorDialogTests : ComponentTest
         Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         Services.AddSingleton(Substitute.For<IFileSaveService>());
         Services.AddSingleton(Substitute.For<IFileOpenService>());
+    }
+
+    /// <summary>Review 3.83.0, A6: the read went on in the workspace's session after the dialog was closed, and everything waited for it.</summary>
+    [Fact]
+    public async Task Closing_the_dialog_ends_the_read_of_a_large_value()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.AddPendingWork(scope);
+        var details = new TableDetails(TestApp.Kunden, [new ColumnInfo("BILD", "BLOB", null, true, null, null, true, false, null, 1)], [], [], false);
+        var token = new TaskCompletionSource<CancellationToken>();
+        App.ReadLob = async ct =>
+        {
+            token.TrySetResult(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+            return new LobRead(true, null);
+        };
+        var dialog = Render<LobEditorDialog>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell)
+            .Add(d => d.Request, new FerretGrid.LobRequest(0, new RowData(new RowKey.RowId("AAA"), [new LobValue(null, 50_000_000)]), null, 0))
+            .Add(d => d.Details, details).Add(d => d.Tab, tab).Add(d => d.CanEdit, true));
+        var read = await token.Task.WaitAsync(Wait.Limit, Ct);
+
+        dialog.Instance.Dispose();
+
+        await Wait.UntilAsync(() => read.IsCancellationRequested, "the read is cancelled");
     }
 
     [Fact]

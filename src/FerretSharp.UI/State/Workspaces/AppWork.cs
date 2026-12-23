@@ -34,6 +34,42 @@ public sealed class AppWork(TimeProvider? time = null)
     /// <summary>Per workspace what runs on its session (<see cref="WorkspaceEditing.TryBegin"/>).</summary>
     internal Dictionary<Guid, WorkspaceWrites> Writes { get; } = [];
 
+    /// <summary>Per workspace how many runs of the SQL editor and the LINQ console go on (<see cref="BeginRun"/>).</summary>
+    private readonly Dictionary<Guid, int> _runs = [];
+
+    /// <summary>
+    /// A run of the SQL editor or the LINQ console, from its start to its end, also while it only reads or translates: its view
+    /// owns it, and moving the tab or its connection to another window builds that anew – a query of minutes was cancelled, a
+    /// script stopped halfway (review 3.83.0, A7). Not in <see cref="Writes"/>: a commit goes beside a query.
+    /// </summary>
+    public IDisposable BeginRun(Guid workspaceId)
+    {
+        _runs[workspaceId] = _runs.GetValueOrDefault(workspaceId) + 1;
+        return new Run(this, workspaceId);
+    }
+
+    /// <summary>A run of a view goes on in the workspace (<see cref="BeginRun"/>).</summary>
+    public bool HasRun(Guid workspaceId) => _runs.ContainsKey(workspaceId);
+
+    private sealed class Run(AppWork work, Guid workspaceId) : IDisposable
+    {
+        private bool _ended;
+
+        public void Dispose()
+        {
+            if (_ended)
+            {
+                return;
+            }
+
+            _ended = true;
+            if (--work._runs[workspaceId] == 0)
+            {
+                work._runs.Remove(workspaceId);
+            }
+        }
+    }
+
     /// <summary>Per workspace the gate of its trackers (<see cref="WorkspaceEditing.GateOf"/>).</summary>
     internal Dictionary<Guid, WriteGate> Gates { get; } = [];
 

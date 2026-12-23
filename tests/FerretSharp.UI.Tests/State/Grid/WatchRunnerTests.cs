@@ -105,12 +105,24 @@ public sealed class WatchRunnerTests
     }
 
     /// <summary>The grid read from row 0 while the round read (F5, filter, sort): the positions no longer match, nothing shows.</summary>
-    [Fact]
-    public async Task A_round_read_before_a_new_query_is_dropped()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the watch ended while the round read (review 3.83.0, C10)
+    public async Task A_round_read_before_a_new_query_is_dropped(bool ended)
     {
         _grid.Held = [Row(1, "Offen")];
         _grid.Read = [Row(2, "Offen")];
-        _grid.DuringRead = () => _grid.QueryVersion++;
+        _grid.DuringRead = () =>
+        {
+            if (ended)
+            {
+                _tab.StopWatch();
+            }
+            else
+            {
+                _grid.QueryVersion++;
+            }
+        };
         var watch = Start();
 
         await new WatchRunner(_tab, _grid, _time).RoundAsync(watch, TestContext.Current.CancellationToken);

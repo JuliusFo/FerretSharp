@@ -118,12 +118,41 @@ public static class SqlBinds
 
     /// <summary>
     /// A new variable for the column <paramref name="bind"/> is compared with in <paramref name="info"/>
-    /// (<c>k.KUNDE_ID = :id</c>), if the schema knows it (<see cref="For"/>) – a suggestion; null if unknown or the column
-    /// could not be read.
+    /// (<c>k.KUNDE_ID = :id</c>), if the schema knows it (<see cref="For"/>) – a suggestion; null if unknown or, unless
+    /// <paramref name="strict"/>, the column could not be read.
     /// </summary>
+    /// <exception cref="Connections.DatabaseException"><paramref name="strict"/>, and the table could not be read.</exception>
     public static async Task<SqlVariable?> SuggestAsync(
-        SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken) =>
-        await ColumnOfAsync(info, bind, schema, [], strict: false, cancellationToken) is { } column ? For(bind, column) : null;
+        SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken, bool strict = false) =>
+        await ColumnOfAsync(info, bind, schema, [], strict, cancellationToken) is { } column ? For(bind, column) : null;
+
+    /// <summary><see cref="SuggestAsync"/> from the table structures already loaded; null without them. Reads nothing (review 3.83.0, A9).</summary>
+    public static SqlVariable? SuggestLoaded(SqlStatementInfo info, string bind, SchemaCache schema)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(schema);
+        return info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is { } use
+            && Candidates(info, use).Select(t => SqlCompletion.Resolve(schema, t)).OfType<TableSummary>()
+                .Select(t => schema.TryGetLoadedDetails(t.Ref)?.Columns.FirstOrDefault(c => c.Name == use.Column)).FirstOrDefault(c => c is not null) is { } column
+            ? For(bind, column)
+            : null;
+    }
+
+    /// <summary>
+    /// The last read of a table <see cref="SuggestAsync"/> would ask failed: what the editor asks by itself leaves it alone until one
+    /// succeeds (<see cref="SchemaCache.DetailsFailed"/>), a run asks again.
+    /// </summary>
+    public static bool ReadFailed(SqlStatementInfo info, string bind, SchemaCache schema)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(schema);
+        return info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is { } use
+            && Candidates(info, use).Select(t => SqlCompletion.Resolve(schema, t)).OfType<TableSummary>().Any(t => schema.DetailsFailed(t.Ref));
+    }
+
+    private static IEnumerable<SqlTableReference> Candidates(SqlStatementInfo info, SqlBindUse use) => use.Qualifier is { } qualifier
+        ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
+        : info.Tables;
 
     /// <summary>
     /// <paramref name="query"/> with its text binds in the national character set where <paramref name="info"/> compares them
@@ -207,10 +236,7 @@ public static class SqlBinds
     private static async Task<ColumnInfo?> LookUpAsync(
         SqlStatementInfo info, SqlBindUse use, SchemaCache schema, bool strict, CancellationToken cancellationToken)
     {
-        var candidates = use.Qualifier is { } qualifier
-            ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
-            : info.Tables;
-        foreach (var reference in candidates)
+        foreach (var reference in Candidates(info, use))
         {
             if (SqlCompletion.Resolve(schema, reference) is not { } table)
             {

@@ -36,9 +36,6 @@
   <data name="CursorGone" xml:space="preserve">
     <value>Der Cursor {0} ist nicht mehr im Shared Pool – bitte erneut versuchen.</value>
   </data>
-  <data name="UndoWrittenMeanwhile" xml:space="preserve">
-    <value>Inzwischen wurde weiter geschrieben – ↶ nimmt jetzt „{0}“ zurück. Bitte noch einmal wählen.</value>
-  </data>
   <data name="WorkspaceReadOnly" xml:space="preserve">
     <value>Der Workspace ist schreibgeschützt – erst freischalten, dann schreiben.</value>
   </data>

@@ -1,4 +1,4 @@
-# WP-82 View-Definitionen im Schema-Vergleich
+# WP-82 View-Definitionen im Schema-Vergleich → Release 3.69.0
 
 Branch `wp/82-compare-view-definitions` (von `main`), 2026-11-10, Release 3.69.0. Kein ADR: weder Stack noch Lese-, Schreib- oder Schemaweg ändern sich (die neuen Statements laufen wie bisher über „Im SQL-Editor öffnen“ und den Schemaweg).
 

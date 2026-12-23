@@ -26,7 +26,7 @@
                     <span class="spinner small"></span> @ShellText.Update_Checking
                     break;
                 case UpdatePhase.UpToDate when Updates.LastChecked is { } at:
-                    @TextFormat.Format(ShellText.Update_UpToDate, at.ToString("t", CultureInfo.CurrentCulture))
+                    @TextFormat.Format(ShellText.Update_UpToDate, TimeText.ShortTime(at))
                     break;
                 case UpdatePhase.CheckFailed:
                     @TextFormat.Format(ShellText.Update_CheckFailed, Updates.Error)

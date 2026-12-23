@@ -4,7 +4,7 @@
 @if (Active.Schema?.Find(Target) is { } table)
 {
     <button class="link" title="@(table.Synonym is null ? SchemaViewText.TableLink_ShowStructure : TextFormat.Format(SchemaViewText.TableLink_ShowStructureViaSynonym, Target))"
-            @onclick="() => Shell.OpenTable(Workspaces.Active?.Id, table, TabMode.Structure)">@Active.Schema.LabelOf(Target)</button>
+            @onclick="() => Shell.OpenTable(Shell.WorkspaceFor(Workspaces), table, TabMode.Structure)">@Active.Schema.LabelOf(Target)</button>
 }
 else
 {

@@ -63,6 +63,9 @@
   <data name="NumberTooPreciseToEdit" xml:space="preserve">
     <value>Zahlen mit mehr als 28 Stellen lassen sich hier nicht bearbeiten.</value>
   </data>
+  <data name="TimeOutOfRangeToEdit" xml:space="preserve">
+    <value>Diese Zeit liegt außerhalb dessen, was sich hier bearbeiten lässt (Jahre 1 bis 9999, Offset in ganzen Minuten).</value>
+  </data>
   <data name="RowMarkedForDeletion" xml:space="preserve">
     <value>Die Zeile ist zum Löschen markiert.</value>
   </data>
@@ -92,6 +95,9 @@
   </data>
   <data name="ExportReasonTypeNotExported" xml:space="preserve">
     <value>Typ wird nicht exportiert</value>
+  </data>
+  <data name="ExportReasonTimeOutOfRange" xml:space="preserve">
+    <value>Zeit außerhalb der Jahre 1 bis 9999</value>
   </data>
   <data name="ExportTruncatedOne" xml:space="preserve">
     <value>{1} ({2}): {0} Wert gekürzt – eine Excel-Zelle fasst höchstens 32.767 Zeichen.</value>

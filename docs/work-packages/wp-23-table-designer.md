@@ -1,4 +1,4 @@
-# WP-23 Tabellen-Designer + Entity aus Tabelle
+# WP-23 Tabellen-Designer + Entity aus Tabelle → Release 3.22.0
 
 ## Stufe 1: Index anlegen → Release 3.22.0
 Issue #10. Entschieden beim Start (2026-10-11, Vorschläge übernommen):

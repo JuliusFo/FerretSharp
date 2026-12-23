@@ -1,4 +1,4 @@
-# WP-13 LINQ-Konsole
+# WP-13 LINQ-Konsole → Release 2.3.0
 - Roslyn-Scripting gegen den geladenen DbContext, Ergebnis im Grid, generiertes SQL (`ToQueryString()`) daneben.
 - **Kern-Anwendungsfall (Nutzer):** eine LINQ-Query direkt aus dem eigenen Code hineinkopieren und ausführen bzw. ihr SQL/ihren Plan sehen – ohne Debugger und ohne den QueryString herauszusuchen. Daraus folgt:
   - Freie Bezeichner der kopierten Query (lokale Variablen, Parameter wie `customerId`, `request.From`, `ct`) erkennen (Roslyn-Diagnose CS0103) und als Eingabefelder anbieten bzw. in einem Variablen-Bereich deklarieren lassen; den Namen des Kontexts (`_context`, `dbContext`, `db` …) auf den geladenen DbContext abbilden.

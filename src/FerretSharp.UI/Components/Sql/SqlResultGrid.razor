@@ -45,7 +45,7 @@
     <ResultMenu Request="menu" Result="AsTable()" Sources="_presentation.Sources" ExportColumns="_presentation.ExportColumns(Names)"
                 ExportColumnsToSave="() => _presentation.ExportColumns(Names.Copy())" WorkspaceId="WorkspaceId" InsertTarget="InsertTarget" LinkSource="@(FormTab as WorkspaceTab)"
                 ExportName="@ExportName" AllRows="@(ExportsAllRows ? AllRowsOf() : null)" OnClose="() => _menu = null"
-                OffersForm="@(FormTab is not null)" OnOpenForm="() => FormActions.OpenAsync(menu.RowIndex, menu.Column)" OnCompare="FormActions.Compare"
+                OffersForm="@(FormTab is { InBar: true })" OnOpenForm="() => FormActions.OpenAsync(menu.RowIndex, menu.Column)" OnCompare="FormActions.Compare"
                 OffersPin="@(PinTab is not null)" Pinned="IsPinned(menu.Column)" OnTogglePin="TogglePinAsync" />
 }
 
@@ -815,7 +815,7 @@
     /// </summary>
     private bool FormShown => FormTab is not null && Shell.Dock == DockPanel.Form && ReferenceEquals(Shell.ActiveTab, FormTab);
 
-    bool IFormHost.HasForm => FormTab is not null;
+    bool IFormHost.HasForm => FormTab is { InBar: true }; // a tab's own window has no dock (review 3.83.0, A11)
 
     bool IFormHost.FormShown => FormShown;
 

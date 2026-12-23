@@ -1,0 +1,44 @@
+@* How an open connection stands, the same in the switcher, on the connections page and in a connection's menu (review 3.83.0,
+   A18: only the switcher said "lost", the other two went on with "connected"): in another window, connecting again, lost,
+   shown or connected. Nothing while it connects or after that failed. *@
+
+@if (!Window.Owns(Scope))
+{
+    <WindowTag Scope="Scope" Clickable="WindowClickable" />
+}
+else if (Reconnect?.RunOf(Scope) is not null)
+{
+    <span class="@Lost" title="@ConnectionViewText.Switcher_ReconnectingTitle">@ConnectionViewText.Connection_TagReconnecting</span>
+}
+else if (Scope.Lost is { } lost)
+{
+    <span class="@Lost" title="@lost.Message">@ConnectionViewText.Connection_Lost</span>
+}
+else if (Scope.Active.IsConnected)
+{
+    <span class="@(AsFact ? "ctx-fact fk" : "connected-tag")" title="@(IsShown ? ConnectionViewText.Switcher_ShownTitle : ConnectionViewText.Switcher_BackgroundTitle)">@(IsShown ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
+}
+
+@code {
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
+    /// <summary>Connecting again by itself; null in a test without.</summary>
+    [CascadingParameter]
+    public AutoReconnect? Reconnect { get; set; }
+
+    [Parameter, EditorRequired]
+    public ConnectionScope Scope { get; set; } = null!;
+
+    /// <summary>The tag of another window goes there itself (not where the line's own click does that already).</summary>
+    [Parameter]
+    public bool WindowClickable { get; set; } = true;
+
+    /// <summary>Drawn as one of the facts in a menu's head instead of a tag behind the name.</summary>
+    [Parameter]
+    public bool AsFact { get; set; }
+
+    private string Lost => AsFact ? "ctx-fact bad" : "connected-tag lost";
+
+    private bool IsShown => Scope == Window.Current;
+}

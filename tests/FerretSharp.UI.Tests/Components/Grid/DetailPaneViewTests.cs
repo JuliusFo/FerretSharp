@@ -146,20 +146,21 @@ public sealed class DetailPaneViewTests : ComponentTest
             .Add(v => v.Pane, pane)
             .Add(v => v.Shown, true));
         await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
-        var before = Reloads();
+        var before = await ReloadsAsync();
 
         await view.InvokeAsync(() => App.Shell.ReloadTableTabs(host.WorkspaceId));
 
-        await view.WaitForAssertionAsync(() => Assert.Equal(before + 1, Reloads()));
+        await Wait.UntilAsync(async () => await ReloadsAsync() == before + 1, "the pane reads its rows");
 
         // A marker instead of a fixed wait (review WP-87): F5 of the host queues behind a second read of the same reload, if
         // there were one – once it arrived, nothing of the first reload is still to come.
         await view.InvokeAsync(() => App.Shell.RequestTabCommand(host, TabCommand.Refresh));
-        await view.WaitForAssertionAsync(() => Assert.Equal(1, Reloads("refresh")));
-        Assert.Equal(before + 1, Reloads());
+        await Wait.UntilAsync(async () => await ReloadsAsync("refresh") == 1, "F5 of the host arrives");
+        Assert.Equal(before + 1, await ReloadsAsync());
     }
 
-    private int Reloads(string identifier = "reload") => JSInterop.Invocations.Count(i => i.Identifier == identifier);
+    // On the renderer's thread, which adds to the list: counted beside it "Collection was modified" (seen once, R15).
+    private Task<int> ReloadsAsync(string identifier = "reload") => Renderer.Dispatcher.InvokeAsync(() => JSInterop.Invocations.Count(i => i.Identifier == identifier));
 
     /// <summary>
     /// "Filter" in the head (`feat/detail-pane-filters`) unfolds a filter bar of the pane's own rows, without the tab's tools

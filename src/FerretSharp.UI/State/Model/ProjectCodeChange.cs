@@ -106,8 +106,6 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
 {
     private readonly Lock _lock = new();
 
-    public CodeChangeRequest Request => request;
-
     public CodeChangeStage Stage { get; private set; } = CodeChangeStage.Planning;
 
     public WorkCloneFit? Fit { get; private set; }

@@ -77,8 +77,8 @@ public sealed class SqlSchemaHintsTests
             ],
             ["Id"], [], "Kunden");
         var auftrag = new EntityExport("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
-            [Prop("Id", "ID", "int"), Prop("KundeId", "KUNDE_ID", "int"), Prop("Status", "STATUS", "AuftragStatus", [new("Neu", "0", "N")])],
-            ["Id"], [], "Auftraege");
+            [Prop("Id", "ID", "int"), Prop("Besteller", "KUNDE_ID", "int"), Prop("Status", "STATUS", "AuftragStatus", [new("Neu", "0", "N")])],
+            ["Id"], [], "Bestellungen");
         var mapping = await ClrModelMapping.BuildAsync(new ModelExport(4, "8.0.11", "Shop.AppDbContext", "options", null, [kunde, auftrag]), schema, Ct);
         return new SqlSchemaContext(schema, d => TablePresentation.Create(d, mapping, ClrNameDisplay.Beside),
             t => mapping.EntityOf(t) is { } e ? ClrModelMapping.ShortName(e.Entity.ClrType) : null, mapping);
@@ -329,13 +329,13 @@ public sealed class SqlSchemaHintsTests
     [InlineData("siehe https://intranet.firma/x", "siehe https\\:\\/\\/intranet\\.firma\\/x")]
     [InlineData("an it@firma.de", "an it\\@firma\\.de")]
     [InlineData("**fett** [link](x)", "\\*\\*fett\\*\\* \\[link\\]\\(x\\)")]
-    public void Text_from_the_database_becomes_no_markdown(string text, string expected) => Assert.Equal(expected, SqlSchemaHover.Plain(text));
+    public void Text_from_the_database_becomes_no_markdown(string text, string expected) => Assert.Equal(expected, MarkdownText.Plain(text));
 
     [Theory]
     [InlineData("KUNDEN", "`KUNDEN`")]
     [InlineData("a`b", "`` a`b ``")]
     [InlineData("a```b", "```` a```b ````")]
-    public void A_code_span_takes_a_fence_longer_than_any_backticks_inside(string text, string expected) => Assert.Equal(expected, SqlSchemaHover.Code(text));
+    public void A_code_span_takes_a_fence_longer_than_any_backticks_inside(string text, string expected) => Assert.Equal(expected, MarkdownText.Code(text));
 
     // --- reading structures (review WP-108, 3, 4, 6) ------------------------------------------------------------------
 
@@ -398,7 +398,7 @@ public sealed class SqlSchemaHintsTests
         time.Advance(SqlSchemaHover.ReadLimit);
         Assert.Empty(await hints.WaitAsync(TimeSpan.FromSeconds(10), Ct));
         late.SetException(new DatabaseException("connection lost"));
-        Assert.True(SpinWait.SpinUntil(() => context.Schema.DetailsFailed(Kunden.Ref), TimeSpan.FromSeconds(10)));
+        await Wait.UntilAsync(() => context.Schema.DetailsFailed(Kunden.Ref), "the late failure");
 
         var details = await context.Schema.GetDetailsAsync(Kunden, Ct); // read again, not the old failure
 
@@ -426,7 +426,7 @@ public sealed class SqlSchemaHintsTests
     {
         var context = await ContextAsync();
 
-        var marker = Assert.Single(SqlNameMarkers.Markers("SELECT * FROM Auftraege", context, Ct));
+        var marker = Assert.Single(SqlNameMarkers.Markers("SELECT * FROM Bestellungen", context, Ct));
 
         Assert.Equal("AUFTRAG", marker.Fix);
     }
@@ -478,6 +478,7 @@ public sealed class SqlSchemaHintsTests
         var marker = Assert.Single(SqlNameMarkers.Markers(sql, context, Ct));
         Assert.Equal((At(sql, "namee"), "name"), (marker.Start, marker.Fix));
         Assert.Contains("KUNDEN", marker.Message, StringComparison.Ordinal);
+        Assert.Empty(SqlNameMarkers.Markers("SELECT k.namee FROM kunden@fern k", context, Ct)); // another database's table (review 3.83.0, C10)
     }
 
     [Fact]
@@ -486,8 +487,8 @@ public sealed class SqlSchemaHintsTests
         var context = await ContextAsync();
         await LoadAsync(context, Auftrag);
 
-        var marker = Assert.Single(SqlNameMarkers.Markers("SELECT a.KundeId FROM auftrag a", context, Ct));
-        var inExtract = Assert.Single(SqlNameMarkers.Markers("SELECT EXTRACT(YEAR FROM a.KundeId) FROM auftrag a", context, Ct)); // review WP-108, 1
+        var marker = Assert.Single(SqlNameMarkers.Markers("SELECT a.Besteller FROM auftrag a", context, Ct));
+        var inExtract = Assert.Single(SqlNameMarkers.Markers("SELECT EXTRACT(YEAR FROM a.Besteller) FROM auftrag a", context, Ct)); // review WP-108, 1
 
         Assert.Equal(("KUNDE_ID", "KUNDE_ID"), (marker.Fix, inExtract.Fix));
     }

@@ -23,6 +23,52 @@ public class ArchitectureTests
         Assert.DoesNotContain(referenced, name => ForbiddenAssemblies.Contains(name));
     }
 
+    /// <summary>
+    /// Review 3.83.0, B3 (and 3.76.0, B19): a member moved or added between a comment and its member leaves two in a row, the first
+    /// saying something wrong about the second.
+    /// </summary>
+    [Fact]
+    public void No_member_has_the_summary_of_another_one_before_its_own()
+    {
+        var root = FerretSharp.Testing.Repository.Root;
+        var found = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
+            .Select(f => (File: f, Relative: Path.GetRelativePath(root, f).Replace('\\', '/')))
+            .Where(f => !f.Relative.Contains("/obj/", StringComparison.Ordinal) && !f.Relative.Contains("/bin/", StringComparison.Ordinal))
+            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f.File), @"</summary>\s*///\s*<summary>"))
+            .Select(f => f.Relative)
+            .ToList();
+
+        FerretSharp.Testing.Findings.AssertNone(found);
+    }
+
+    /// <summary>Dates of the database as they stand there, without a time zone – and TimeText itself.</summary>
+    private static readonly string[] OwnTimeFormats =
+    [
+        "src/FerretSharp.UI/State/Shell/TimeText.cs", "src/FerretSharp.UI/Components/Grid/ColumnInspector.razor",
+        "src/FerretSharp.UI/Components/PlSql/PlSqlHeader.razor", "src/FerretSharp.UI/Components/Schema/ObjectHeader.razor",
+    ];
+
+    /// <summary>
+    /// Reviews 3.75.0 (A26), 3.83.0 (A33) and of R15: times of the app go through <c>TimeText</c> – the user's culture and time
+    /// zone; three reviews found further places with a format of their own.
+    /// </summary>
+    [Fact]
+    public void Times_in_the_ui_are_written_by_TimeText()
+    {
+        var root = FerretSharp.Testing.Repository.Root;
+        var format = new System.Text.RegularExpressions.Regex("ToString\\(\"(?:[gGtTdDfF]|[^\"]*(?:HH|hh|yyyy)[^\"]*)\"");
+        var found = Directory.EnumerateFiles(Path.Combine(root, "src", "FerretSharp.UI"), "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
+            .Select(f => (File: f, Relative: Path.GetRelativePath(root, f).Replace('\\', '/')))
+            .Where(f => !f.Relative.Contains("/obj/", StringComparison.Ordinal) && !f.Relative.Contains("/bin/", StringComparison.Ordinal)
+                        && !OwnTimeFormats.Contains(f.Relative))
+            .SelectMany(f => File.ReadLines(f.File).Where(line => format.IsMatch(line)).Select(line => f.Relative + ": " + line.Trim()))
+            .ToList();
+
+        FerretSharp.Testing.Findings.AssertNone(found);
+    }
+
     /// <summary>Where SQL and DDL text may be written (CLAUDE.md §4): the query builders, the Oracle layer, the DDL texts.</summary>
     private static readonly string[] SqlFolders = ["src/FerretSharp.Core/Query/", "src/FerretSharp.Core/Oracle/", "src/FerretSharp.Core/Ddl/"];
 

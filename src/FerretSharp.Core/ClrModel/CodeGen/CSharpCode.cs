@@ -42,6 +42,12 @@ public static class CSharpCode
     public static string LocalName(string name) =>
         Identifier(name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..]);
 
+    /// <summary>
+    /// A line comment. A value from the database, a filter or a quoted name may hold a line break (in C# also U+0085, U+2028
+    /// and U+2029), and what follows it was code – run by whoever opens the filter in the LINQ console (review 3.83.0, A1).
+    /// </summary>
+    public static string Comment(string text) => "// " + text.ReplaceLineEndings(" ");
+
     /// <summary>A regular string literal; control characters and line breaks as escapes.</summary>
     public static string String(string value)
     {
@@ -120,7 +126,7 @@ public static class CSharpCode
             {
                 DateTimeOffset dto => DateTimeOffsetLiteral(dto),
                 // A filter value without zone: Oracle reads it in the session's time zone, which is the client's.
-                DateTime local => DateTimeOffsetLiteral(new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local))),
+                DateTime local => ValueInput.TryWithOffset(local, TimeZoneInfo.Local.GetUtcOffset(local), out var zoned) ? DateTimeOffsetLiteral(zoned) : null,
                 _ => null,
             },
             "TimeSpan" => raw is string interval && ParseDayToSecond(interval) is { } span ? TimeSpanLiteral(span) : null,

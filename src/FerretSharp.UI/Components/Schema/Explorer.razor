@@ -55,11 +55,11 @@
             @if (cached.IsChecking)
             {
                 <span class="spin">@Icons.Refresh</span>
-                @TextFormat.Format(SchemaViewText.Explorer_CachedChecking, cachedAt.LocalDateTime.ToString("g"))
+                @TextFormat.Format(SchemaViewText.Explorer_CachedChecking, TimeText.DateAndTime(cachedAt))
             }
             else
             {
-                @TextFormat.Format(SchemaViewText.Explorer_CachedNotChecked, cachedAt.LocalDateTime.ToString("g"))
+                @TextFormat.Format(SchemaViewText.Explorer_CachedNotChecked, TimeText.DateAndTime(cachedAt))
             }
         </div>
     }

@@ -614,7 +614,7 @@ public sealed partial class WorkspaceEditing(
         foreach (var tab in workspace.TableTabs.Where(t => t.Changes?.PendingCount > 0))
         {
             var tracker = tab.Changes!;
-            parts.Add($"-- {tab.Table.Owner}.{tab.Table.Name}");
+            parts.Add(SqlComment.Of($"{tab.Table.Owner}.{tab.Table.Name}", Environment.NewLine));
             parts.AddRange(DmlBuilder.Describe(tracker.Table, tracker.PendingOperations(), wait).Select(s => BindValues.Describe(s, mask: false) + ";"));
         }
 

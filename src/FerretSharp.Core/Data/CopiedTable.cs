@@ -176,7 +176,7 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
         text.Append('|');
         foreach (var cell in cells)
         {
-            text.Append(' ').Append(MarkdownCell(cell)).Append(" |");
+            text.Append(' ').Append(MarkdownText.Cell(cell)).Append(" |");
         }
 
         text.Append('\n');
@@ -186,33 +186,28 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
     /// Longer text goes without Excel's text format, which would show it as <c>#####</c> (Review WP-107): Excel reads it as
     /// text anyway, unless it could be a number or a formula.
     /// </summary>
-    private static bool KeepsTextFormat(string text) =>
-        text.Length <= ExcelTextFormatLength
-        || text[0] is '=' or '@'
-        || (text[0] is '+' or '-' && (char.IsAsciiDigit(text[1]) || text[1] is '=' or '(')) // a list "- item" is no formula
-        || text.All(c => char.IsAsciiDigit(c) || c is '.' or ',' or 'e' or 'E' or ' ' or '+' or '-');
-
-    /// <summary>
-    /// No link, picture, entity or emphasis out of a value (Review WP-107): <c>[</c>, <c>]</c>, <c>&amp;</c> and <c>~</c> are
-    /// escaped too, <c>_</c> only where it could start or end emphasis – inside a word (<c>KUNDE_ID</c>) GFM leaves it.
-    /// </summary>
-    private static string MarkdownCell(string text)
+    /// <remarks>
+    /// Judged as Excel gets it (review 3.83.0, A23): without control characters, which the HTML leaves out, and without the blanks
+    /// before it. After <c>+</c> and <c>-</c> any name starts a formula (<c>-HYPERLINK(…)</c>); only a list ("- item") does not.
+    /// </remarks>
+    private static bool KeepsTextFormat(string text)
     {
-        text = text.ReplaceLineEndings(" ");
-        var cell = new StringBuilder(text.Length);
-        for (var i = 0; i < text.Length; i++)
+        if (text.Length <= ExcelTextFormatLength)
         {
-            var c = text[i];
-            if (c is '\\' or '|' or '`' or '*' or '<' or '[' or ']' or '&' or '~'
-                || (c == '_' && !(i > 0 && char.IsLetterOrDigit(text[i - 1]) && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]))))
-            {
-                cell.Append('\\');
-            }
-
-            cell.Append(c);
+            return true;
         }
 
-        return cell.ToString();
+        var start = 0;
+        while (start < text.Length && (char.IsWhiteSpace(text[start]) || char.IsControl(text[start])))
+        {
+            start++;
+        }
+
+        var read = text.AsSpan(start);
+        return read.Length == 0
+            || read[0] is '=' or '@'
+            || (read[0] is '+' or '-' && read.Length > 1 && !char.IsWhiteSpace(read[1]))
+            || text.All(c => char.IsAsciiDigit(c) || c is '.' or ',' or 'e' or 'E' or ' ' or '+' or '-');
     }
 
     /// <summary>Encoded: no markup or link out of a value. Line breaks as line breaks, other control characters left out (not valid in HTML).</summary>

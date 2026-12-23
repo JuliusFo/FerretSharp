@@ -30,7 +30,14 @@ public sealed class InstanceLock : IDisposable
         FileStream file;
         try
         {
-            file = new FileStream(paths.InstanceLockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            try
+            {
+                file = Open(paths);
+            }
+            catch (IOException) when (!File.Exists(paths.InstanceLockFile))
+            {
+                file = Open(paths); // the instance ended between the two: taken for a folder without write access, this start ran without the lock
+            }
         }
         catch (IOException) when (File.Exists(paths.InstanceLockFile))
         {
@@ -50,6 +57,9 @@ public sealed class InstanceLock : IDisposable
         held = new InstanceLock(file);
         return true;
     }
+
+    private static FileStream Open(AppPaths paths) =>
+        new(paths.InstanceLockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
 
     private static int? ReadProcessId(AppPaths paths)
     {

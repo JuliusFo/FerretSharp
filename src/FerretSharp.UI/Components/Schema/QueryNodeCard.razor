@@ -50,7 +50,7 @@
     }
     else
     {
-        var columns = QueryDesignEditor.CardColumns(details, node, _search, _onlyChosen);
+        var columns = QueryDesignEditor.CardColumns(details, node, _search, _onlyChosen, Presentations.For(details).SearchNameOf);
         <SearchBox @ref="_searchBox" Class="popover-search" Placeholder="@SchemaViewText.Query_CardSearch" Value="@_search" ValueChanged="v => _search = v">
             <label class="check small" title="@SchemaViewText.Query_CardOnlyChosen">
                 <input type="checkbox" checked="@_onlyChosen" @onchange="() => _onlyChosen = !_onlyChosen" /> @SchemaViewText.Query_CardOnlyChosen
@@ -109,6 +109,9 @@
     private bool _focused;
     private bool _rootFocused;
     private bool _disposed;
+
+    [CascadingParameter]
+    public PresentationService Presentations { get; set; } = null!;
 
     [Parameter, EditorRequired]
     public QueryDesignEditor Editor { get; set; } = null!;

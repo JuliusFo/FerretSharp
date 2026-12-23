@@ -134,7 +134,7 @@ public static partial class ScriptHeaderHelp
                 paragraphs.Add(ScriptText.Hover_Description);
                 break;
             case "param":
-                paragraphs.Add(TextFormat.Format(ScriptText.Hover_Param, string.Join(", ", ScriptHeaders.TypeNamesWritten.Select(Code))));
+                paragraphs.Add(TextFormat.Format(ScriptText.Hover_Param, string.Join(", ", ScriptHeaders.TypeNamesWritten.Select(MarkdownText.Code))));
                 break;
             case "target":
                 paragraphs.Add(ScriptText.Hover_Target);
@@ -146,8 +146,8 @@ public static partial class ScriptHeaderHelp
                 break;
             default:
                 paragraphs.Add(Similar(name) is { } meant
-                    ? TextFormat.Format(ScriptText.Hover_UnknownSimilar, Code("@" + name), Code("@" + meant))
-                    : TextFormat.Format(ScriptText.Hover_Unknown, Code("@" + name)));
+                    ? TextFormat.Format(ScriptText.Hover_UnknownSimilar, MarkdownText.Code("@" + name), MarkdownText.Code("@" + meant))
+                    : TextFormat.Format(ScriptText.Hover_Unknown, MarkdownText.Code("@" + name)));
                 break;
         }
 
@@ -299,7 +299,7 @@ public static partial class ScriptHeaderHelp
     {
         if (ScriptTargets.Find(target.Table, schema.Tables, schema.Owner) is not { } table)
         {
-            return TextFormat.Format(ScriptText.Target_TableMissing, Code(target.Table));
+            return TextFormat.Format(ScriptText.Target_TableMissing, MarkdownText.Code(target.Table));
         }
 
         TableDetails details;
@@ -309,23 +309,23 @@ public static partial class ScriptHeaderHelp
         }
         catch (DatabaseException ex)
         {
-            return TextFormat.Format(ScriptText.Hover_TargetUnchecked, Code(ex.Message));
+            return TextFormat.Format(ScriptText.Hover_TargetUnchecked, MarkdownText.Code(ex.Message));
         }
 
         if (details.Columns.FirstOrDefault(c => c.Name == target.Column) is not { } column)
         {
-            return TextFormat.Format(ScriptText.Target_ColumnMissing, Code(table.DisplayName), Code(target.Column));
+            return TextFormat.Format(ScriptText.Target_ColumnMissing, MarkdownText.Code(table.DisplayName), MarkdownText.Code(target.Column));
         }
 
         var reached = ScriptTargets.ReachedBy(new ColumnRef(table.Ref, column.Name), schema.Tables.Select(t => t.Ref), schema.LinksOf);
         // The type too is the dictionary's text (an object type's quoted name): only in a code span (review WP-89, 2).
-        var found = TextFormat.Format(ScriptText.Hover_TargetFound, Code(table.DisplayName + "." + column.Name), Code(column.DisplayType));
+        var found = TextFormat.Format(ScriptText.Hover_TargetFound, MarkdownText.Code(table.DisplayName + "." + column.Name), MarkdownText.Code(column.DisplayType));
         if (reached.Count == 1)
         {
             return found + " " + ScriptText.Hover_TargetAlone;
         }
 
-        var others = reached.Skip(1).Select(c => Code(Label(c, schema.Owner))).ToList();
+        var others = reached.Skip(1).Select(c => MarkdownText.Code(Label(c, schema.Owner))).ToList();
         var list = string.Join(", ", others.Take(ShownColumns))
             + (others.Count > ShownColumns ? " " + TextFormat.Format(ScriptText.Hover_TargetAndMore, others.Count - ShownColumns) : "");
         return found + " " + TextFormat.Plural(others.Count, ScriptText.Hover_TargetShowsOnOne, ScriptText.Hover_TargetShowsOnOther, list);
@@ -333,9 +333,6 @@ public static partial class ScriptHeaderHelp
 
     private static string Label(ColumnRef column, string owner) =>
         column.Table.Owner == owner ? column.Table.Name + "." + column.Column : column.ToString();
-
-    /// <summary>Text as a Markdown code span: shown as it is, whatever it holds (a quoted name may hold any character).</summary>
-    internal static string Code(string text) => "`" + text.ReplaceLineEndings(" ").Replace('`', '\'') + "`";
 
     private static bool IsKnown(string name) => Known.Contains(name, StringComparer.OrdinalIgnoreCase);
 

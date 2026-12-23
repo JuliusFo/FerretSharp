@@ -20,7 +20,5 @@
     [Parameter]
     public EventCallback<char> OnJump { get; set; }
 
-    public static char KeyOf(string name) => ExplorerList.KeyOf(name);
-
     private static string Title(char letter) => letter == Other ? SchemaViewText.LetterIndex_Other : letter.ToString();
 }

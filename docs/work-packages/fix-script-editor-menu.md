@@ -1,4 +1,4 @@
-# Fix: Rechtsklick-Menü der Editoren, Speichern der Auswahl, Beschreibungsfeld
+# Fix: Rechtsklick-Menü der Editoren, Speichern der Auswahl, Beschreibungsfeld → Release 3.65.1
 
 Branch `fix/script-editor-menu` (von `main`), 2026-11-08, Release 3.65.1 (Feedback zu WP-77).
 

@@ -76,6 +76,9 @@
   <data name="NumberTooPreciseToEdit" xml:space="preserve">
     <value>Numbers with more than 28 digits cannot be edited here.</value>
   </data>
+  <data name="TimeOutOfRangeToEdit" xml:space="preserve">
+    <value>This time lies outside what can be edited here (years 1 to 9999, offset in whole minutes).</value>
+  </data>
   <data name="RowMarkedForDeletion" xml:space="preserve">
     <value>The row is marked for deletion.</value>
   </data>
@@ -113,6 +116,10 @@
   <data name="ExportReasonTypeNotExported" xml:space="preserve">
     <value>this type is not exported</value>
     <comment>Reason in an export warning (lower case, ends a sentence): values of this data type are not exported</comment>
+  </data>
+  <data name="ExportReasonTimeOutOfRange" xml:space="preserve">
+    <value>a time outside the years 1 to 9999</value>
+    <comment>Reason in an export warning (lower case, ends a sentence): the value is a time that cannot be written as a literal here</comment>
   </data>
   <data name="ExportTruncatedOne" xml:space="preserve">
     <value>{1} ({2}): {0} value shortened – an Excel cell holds at most 32,767 characters.</value>

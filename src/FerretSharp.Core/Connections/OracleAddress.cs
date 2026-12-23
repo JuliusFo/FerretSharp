@@ -29,7 +29,13 @@ public abstract partial record OracleAddress
 
         if (EzConnect().Match(text) is { Success: true } ez && (ez.Groups["port"].Success || ez.Groups["service"].Success || text.StartsWith("//", StringComparison.Ordinal)))
         {
-            var port = ez.Groups["port"].Success ? int.Parse(ez.Groups["port"].Value, CultureInfo.InvariantCulture) : HostPortAddress.DefaultPort;
+            var port = HostPortAddress.DefaultPort;
+            if (ez.Groups["port"].Success
+                && !(int.TryParse(ez.Groups["port"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is > 0 and <= ushort.MaxValue))
+            {
+                return null; // no address – from a link it threw, and the shell stopped halfway through its start (review 3.83.0, A15)
+            }
+
             return new HostPortAddress(ez.Groups["host"].Value, port, ez.Groups["service"].Success ? ez.Groups["service"].Value : null, null);
         }
 
@@ -57,15 +63,14 @@ public abstract partial record OracleAddress
     /// case (Oracle and DNS ignore it) and surrounding blanks, an empty service or SID as none; the port exactly. Where
     /// <c>tnsnames.ora</c> lies does not count. R5b: before, two rules – the app match ignored the SID beside a service.
     /// </summary>
-    public bool SameAs(OracleAddress other) => (this, other) switch
+    public bool SameAs(OracleAddress other) => string.Equals(Identity, other.Identity, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What <see cref="SameAs"/> compares, as one text without regard to letter case: a key for many addresses at once.</summary>
+    internal string Identity => this switch
     {
-        (HostPortAddress x, HostPortAddress y) =>
-            x.Port == y.Port
-            && Same(x.Host, y.Host)
-            && Same(x.ServiceName, y.ServiceName)
-            && Same(x.Sid, y.Sid),
-        (TnsAliasAddress x, TnsAliasAddress y) => Same(x.Alias, y.Alias),
-        _ => false,
+        HostPortAddress hp => string.Create(CultureInfo.InvariantCulture, $"{hp.Port}\n{Part(hp.Host)}\n{Part(hp.ServiceName)}\n{Part(hp.Sid)}"),
+        TnsAliasAddress tns => Part(tns.Alias),
+        _ => throw new InvalidOperationException($"Unhandled address {GetType().Name}."),
     };
 
     /// <summary>
@@ -87,8 +92,7 @@ public abstract partial record OracleAddress
     [GeneratedRegex(@"^[\p{L}\p{N}._$#-]+$")]
     private static partial Regex PlainName();
 
-    private static bool Same(string? a, string? b) =>
-        string.Equals(string.IsNullOrWhiteSpace(a) ? null : a.Trim(), string.IsNullOrWhiteSpace(b) ? null : b.Trim(), StringComparison.OrdinalIgnoreCase);
+    private static string Part(string? text) => text?.Trim().ReplaceLineEndings(" ") ?? "";
 
     private static string? Descriptor(string key, string text) =>
         Regex.Match(text, $@"\(\s*{key}\s*=\s*([^)\s]+)\s*\)", RegexOptions.IgnoreCase) is { Success: true } m ? m.Groups[1].Value : null;

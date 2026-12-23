@@ -152,7 +152,7 @@ public sealed partial class WorkspaceLifecycle
     {
         var name = scope.Profile?.Name ?? "";
         var workspaces = scope.Workspaces.Open.Select(w => w.Id).ToList();
-        if (workspaces.Any(id => editing.HoldsSession(id) || editing.HasHalt(id) || shell.BackgroundReads.ReadingIn(id) is not null))
+        if (workspaces.Any(IsAtWork))
         {
             return (TextFormat.Format(busy, name), false);
         }
@@ -166,6 +166,13 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
+    /// Something runs on the workspace's session or in one of its views, or waits for an answer about a write: its view stays where
+    /// it is (ADR 0065, 0066).
+    /// </summary>
+    private bool IsAtWork(Guid workspaceId) =>
+        editing.HoldsSession(workspaceId) || editing.HasHalt(workspaceId) || shell.Work.HasRun(workspaceId) || shell.BackgroundReads.ReadingIn(workspaceId) is not null;
+
+    /// <summary>
     /// A question about the connection waits in this window (a commit or rollback to confirm, a tab to close, a proposal of an
     /// agent, unlocking): it stays with its answer – moved away, the answer acted on the former window, or the question came up
     /// unasked once the connection was back (ADR 0065; review 3.83.0 windows, A15: only write problems counted).
@@ -177,7 +184,7 @@ public sealed partial class WorkspaceLifecycle
             ConfirmCommit?.WorkspaceId, ConfirmRollback?.WorkspaceId, ConfirmClosePinned, ConfirmReset, ConfirmDeleteWorkspace?.Id,
             ConfirmCloseTab?.Tab.WorkspaceId, ConfirmCloseTabs?.Target.WorkspaceId, ConfirmRedo?.Workspace.WorkspaceId, RedoRowsDiffer?.Workspace.WorkspaceId,
             AgentProposal?.WorkspaceId, shell.PendingUnlock, .. PendingLeave?.WorkspaceIds.Select(id => (Guid?)id) ?? [],
-            .. ConfirmDrop?.Items.Select(i => (Guid?)i.Workspace.WorkspaceId) ?? [],
+            .. ConfirmDrop?.Items.Select(i => (Guid?)i.Workspace.WorkspaceId) ?? [], .. ConfirmStopExports?.Exports.Select(e => e.WorkspaceId) ?? [],
         ];
         return asked.OfType<Guid>().Any(id => scope.Workspaces.Find(id) is not null);
     }

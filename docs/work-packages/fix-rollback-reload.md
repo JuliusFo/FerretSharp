@@ -1,4 +1,4 @@
-# Fix: Rollback lädt jeden Tabellen-Tab des Workspaces neu
+# Fix: Rollback lädt jeden Tabellen-Tab des Workspaces neu → Release 3.77.0
 
 Gefunden im E2E zu WP-114 (2026-12-09), älter als das Paket und auch in normalen Tabellen-Tabs: `UPDATE AUFTRAG SET STATUS = 'X' WHERE AUFTRAG_ID = 2` im SQL-Editor, dann „Rollback“ in der Statusleiste – der offene Tab AUFTRAG zeigte weiter 'X', kein Grid rief `refreshInfiniteCache`. Undo (↶) desselben Statements lud richtig neu. Branch `fix/rollback-reload` von `main`.
 

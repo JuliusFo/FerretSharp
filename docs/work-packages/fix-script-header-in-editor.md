@@ -1,4 +1,4 @@
-# Fix: Kopf eines Skripts im SQL-Editor (`@target` anlegen)
+# Fix: Kopf eines Skripts im SQL-Editor (`@target` anlegen) → Release 3.71.1
 
 Branch `fix/script-header-in-editor` (von `main`), 2026-11-13 (Feedback zu WP-84), PR #182, Release 3.71.1.
 

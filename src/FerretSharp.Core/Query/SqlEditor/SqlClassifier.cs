@@ -114,6 +114,9 @@ public static class SqlClassifier
             "ALTER" when second == "TYPE" && Follows(tokens, "DROP", "ATTRIBUTE") && (Follows(tokens, "CASCADE") || Follows(tokens, "INVALIDATE"))
                 => SqlStatementKind.Truncate,
             "FLASHBACK" when !Follows(tokens, "TO", "BEFORE", "DROP") => SqlStatementKind.Truncate,
+            // The history of tables is gone without a trace (review 3.83.0, A20; a proposal, not confirmed by the user yet).
+            "ALTER" when second == "FLASHBACK" && Follows(tokens, "PURGE") => SqlStatementKind.Truncate,
+            "DROP" when second == "FLASHBACK" => SqlStatementKind.Truncate,
             // Decision of the user (review 3.40.0, SE-8): past the recycle bin, and a schema with all its objects.
             "DROP" when second == "TABLE" && Follows(tokens, "PURGE") => SqlStatementKind.Truncate,
             "DROP" when second == "USER" && Follows(tokens, "CASCADE") => SqlStatementKind.Truncate,

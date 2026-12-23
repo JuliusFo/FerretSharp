@@ -2,7 +2,7 @@
 // column state alone ([{ colId, sort, sortIndex }]), so node tests it without a grid (tests/js/gridSort.test.mjs, ADR 0031).
 
 /** The sorted columns of a column state, in sort order; one without a sort index yet (just joining) goes last. */
-export function sortedOf(state) {
+function sortedOf(state) {
   const at = c => c.sortIndex ?? Infinity;
   return state.filter(c => c.sort).sort((a, b) => at(a) === at(b) ? 0 : at(a) - at(b));
 }

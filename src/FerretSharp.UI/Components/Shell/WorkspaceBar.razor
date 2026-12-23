@@ -73,7 +73,7 @@
                             <div class="ws-closed">
                                 <button class="menu-item" title="@ShellText.Workspaces_Reopen" @onclick="() => RunActionAsync(menu, () => ReopenAsync(w))">
                                     <span class="ws-name">@w.Name</span>
-                                    <span class="ws-meta">@TabCount(w) · @w.LastActive.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
+                                    <span class="ws-meta">@TabCount(w) · @TimeText.DateAndTime(w.LastActive)</span>
                                 </button>
                                 <button class="icon-btn ghost ws-delete" title="@ShellText.Workspaces_DeletePermanently" @onclick="() => RunAction(menu, () => Lifecycle.RequestDeleteWorkspace(w.Id))">@Icons.Close</button>
                             </div>
@@ -145,9 +145,9 @@
         </span>
     };
 
-    /// <summary>"⋯" on a chip: rename, close, lock or unlock, new – like the "⋯" menu of the connections.</summary>
     private static string TabCount(Workspace workspace) => TextFormat.Plural(workspace.Tabs.Count, ShellText.Workspaces_TabsOne, ShellText.Workspaces_TabsOther);
 
+    /// <summary>"⋯" on a chip: rename, close, lock or unlock, new – like the "⋯" menu of the connections.</summary>
     private RenderFragment ActionsMenu(MenuButton menu, Workspace target) => __builder =>
     {
         var lockItems = Workspaces.Profile?.ReadOnly == true;

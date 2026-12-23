@@ -48,6 +48,27 @@ public sealed class ShellControllerTests : IAsyncDisposable
         Assert.Equal("Nicht in diesem Tab.", _app.Shell.Notice?.Text);
     }
 
+    /// <summary>Review 3.83.0, C2: "write" wired to the commit would have passed every test – the rules say when a key acts, not what it does.</summary>
+    [Theory]
+    [InlineData(ShortcutAction.Flush)]
+    [InlineData(ShortcutAction.Commit)]
+    public async Task The_write_key_writes_and_the_commit_key_commits(ShortcutAction action)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(scope);
+        _app.Shell.ShowExplorer();
+
+        _app.Controller.RunAction(action);
+        await Wait.UntilAsync(() =>
+        {
+            _app.Pump();
+            return tab.Changes!.PendingCount == 0 && !_app.Editing.IsBusy(tab.WorkspaceId);
+        }, "written");
+
+        Assert.Equal(action == ShortcutAction.Commit ? 1 : 0, _app.Editors.Sum(e => e.Commits));
+        Assert.Equal(action == ShortcutAction.Flush, _app.Editors.Any(e => e.Actions.Count > 0)); // still open, to be taken back
+    }
+
     [Fact]
     public async Task A_side_page_goes_back_where_it_was_opened_from_and_its_button_toggles_it()
     {

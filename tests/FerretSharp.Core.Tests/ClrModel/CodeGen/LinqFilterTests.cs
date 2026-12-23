@@ -111,6 +111,43 @@ public sealed class LinqFilterTests
         Assert.Equal(expected, Assert.Single(terms.Conditions));
     }
 
+    /// <summary>
+    /// Review 3.83.0, A3: "31.12.9999" (valid without end) has no day after it – the filter threw. The same ranges as the
+    /// grid's SQL (<c>QueryBuilderTests</c>); as a parameter it would need an end for any other value.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, "x.ErstelltAm >= new DateTime(9999, 12, 31)")]
+    [InlineData(FilterOperator.NotEquals, "x.ErstelltAm < new DateTime(9999, 12, 31)")]
+    [InlineData(FilterOperator.Gt, "false")]
+    [InlineData(FilterOperator.Gte, "x.ErstelltAm >= new DateTime(9999, 12, 31)")]
+    [InlineData(FilterOperator.Lt, "x.ErstelltAm < new DateTime(9999, 12, 31)")]
+    [InlineData(FilterOperator.Lte, "true")]
+    [InlineData(FilterOperator.In, "x.ErstelltAm >= new DateTime(9999, 12, 31)")]
+    public async Task The_last_day_has_no_day_after_it(FilterOperator op, string expected)
+    {
+        var presentation = await CodeGenerationModel.PresentationAsync();
+        LinqTerms Terms(string? parameter) => LinqFilter.Terms(
+            presentation, [FilterCondition.Of("ERSTELLT_AM", op, "31.12.9999")], property => LinqFilter.Member("x", property), null, [parameter]);
+
+        Assert.Equal(expected, Assert.Single(Terms(null).Conditions));
+        Assert.Contains("„als Parameter“ abwählen", Assert.Single(Terms("p").Skipped), StringComparison.Ordinal);
+    }
+
+    /// <summary>Review 3.83.0, A1: a value from the database with a line break ended the comment, its rest was code in the LINQ console.</summary>
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\u0085")]
+    [InlineData("\u2028")]
+    [InlineData("\u2029")]
+    public async Task A_line_break_in_a_skipped_filter_does_not_end_the_comment(string lineBreak)
+    {
+        var result = LinqFilter.Build(await CodeGenerationModel.PresentationAsync(),
+            [FilterCondition.Of("LEGACY_CODE", FilterOperator.Equals, $"x{lineBreak}Evil();")], "db.Kunden");
+
+        Assert.Equal("// Nicht übernommen: LEGACY_CODE = x Evil();: keine Property\r\ndb.Kunden", result.Text);
+    }
+
     [Fact]
     public async Task Untranslatable_filters_stay_as_comments_disabled_ones_are_ignored()
     {

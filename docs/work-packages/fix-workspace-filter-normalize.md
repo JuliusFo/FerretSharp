@@ -1,4 +1,4 @@
-# Fix: Von Hand kaputte Filterbedingungen beim Laden reparieren (`fix/workspace-filter-normalize`)
+# Fix: Von Hand kaputte Filterbedingungen beim Laden reparieren (`fix/workspace-filter-normalize`) → Release 3.77.0
 
 Aus dem Backlog, Abschnitt „Bekannte Fehler und Lücken“ (Code-Review WP-113, vorher schon so): `Workspace.Normalized` entfernte nur null-Einträge aus Filterlisten, nicht eine Bedingung mit `"column": null` oder `"values": null`. `QueryBuilder` indizierte `Values[0]`, in einem verknüpften Tab warf zusätzlich der Vergleich in `TabLink.Follow` (Ereignis-Handler). Nur durch Bearbeiten der Workspace-Datei erreichbar. Auftrag des Nutzers 2026-12-09. Branch `fix/workspace-filter-normalize` von `main`.
 

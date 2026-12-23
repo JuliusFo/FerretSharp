@@ -7,7 +7,7 @@
 
 @if (WorkspaceId is { } id && !ShownElsewhere(id))
 {
-    @if (_shown == Trouble.Silent)
+    @if (Shown == Trouble.Silent)
     {
         <span class="item error">
             <span class="dot err"></span> @ShellText.Status_SessionSilent
@@ -15,7 +15,7 @@
                     @onclick="() => Lifecycle.RequestResetSession(id)">@SqlEditorText.Run_DisconnectSessionAsk</button>
         </span>
     }
-    else if (_shown == Trouble.Locking)
+    else if (Shown == Trouble.Locking)
     {
         <span class="item">
             <span class="spinner small"></span> @ShellText.Status_LockingLong
@@ -30,6 +30,11 @@
 
     private ITimer? _look;
     private Trouble _shown;
+
+    /// <summary>The workspace <see cref="_shown"/> was found for: another one becoming active is looked at only with the next round (review 3.83.0, A28).</summary>
+    private Guid? _shownFor;
+
+    private Trouble Shown => _shownFor == WorkspaceId ? _shown : Trouble.None;
     private bool _disposed;
 
     private enum Trouble
@@ -60,9 +65,15 @@
             : Lifecycle.Editing.IsSilent(id) ? Trouble.Silent
             : Lifecycle.Editing.IsLockingLong(id) ? Trouble.Locking
             : Trouble.None;
-        if (!_disposed && trouble != _shown)
+        if (!_disposed && (trouble != _shown || _shownFor != WorkspaceId))
         {
-            _shown = trouble;
+            var before = Shown;
+            (_shown, _shownFor) = (trouble, WorkspaceId);
+            if (before == trouble)
+            {
+                return;
+            }
+
             Shell.NotifyChanged(); // the write buttons offer it as well
             StateHasChanged();
         }

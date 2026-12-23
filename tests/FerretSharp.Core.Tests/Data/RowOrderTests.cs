@@ -44,6 +44,16 @@ public sealed class RowOrderTests
             Sorted([double.NaN, 2.0, double.PositiveInfinity, -1.5, double.NegativeInfinity]));
     }
 
+    /// <summary>Review 3.83.0, A5: times .NET cannot hold stand together after the others.</summary>
+    [Fact]
+    public void Times_out_of_range_come_after_the_others()
+    {
+        var (first, second) = (new OutOfRangeTime("0001-01-01 +01:00"), new OutOfRangeTime("9999-12-31 -05:00"));
+        var time = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal([time, first, second, null], Sorted([second, null, first, time]));
+    }
+
     [Fact]
     public void Times_with_zone_sort_by_their_instant_raw_by_its_bytes()
     {

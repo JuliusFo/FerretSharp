@@ -49,8 +49,6 @@ public sealed record SqlFormatEdit(int Start, int Length, string Text);
 /// <param name="TooLarge">Statements longer than <see cref="SqlFormat.MaxStatementLength"/>: not handed to the formatter.</param>
 public sealed record SqlFormatResult(IReadOnlyList<SqlFormatEdit> Edits, int Formatted, int OtherKinds = 0, int Unreadable = 0, int TooLarge = 0)
 {
-    public static readonly SqlFormatResult Nothing = new([], 0);
-
     /// <summary>Statements left as they are, for whatever reason.</summary>
     public int LeftAsIs => OtherKinds + Unreadable + TooLarge;
 
@@ -74,6 +72,9 @@ public static class SqlFormat
     /// </summary>
     public const int MaxStatementLength = 200_000;
 
+    /// <summary>Parentheses and <c>CASE</c> within one another; people write a handful, a generator a few dozen.</summary>
+    public const int MaxDepth = 100;
+
     /// <summary>
     /// The edits that format <paramref name="text"/>. With a selection (<c>[selectionStart, selectionEnd)</c> not empty)
     /// only the statements whose code it touches, each as a whole – a selection inside a string literal formats the
@@ -86,7 +87,7 @@ public static class SqlFormat
         selectionEnd = Math.Clamp(selectionEnd, selectionStart, text.Length);
         var selected = selectionEnd > selectionStart;
         var pieces = new List<SqlStatement>();
-        var (otherKinds, tooLarge) = (0, 0);
+        var (otherKinds, tooLarge, tooDeep) = (0, 0, 0);
         foreach (var statement in SqlSplitter.Split(text))
         {
             var code = CodeOf(statement);
@@ -100,6 +101,10 @@ public static class SqlFormat
                 if (code.Length > MaxStatementLength)
                 {
                     tooLarge++;
+                }
+                else if (!IsNestedSoundly(code.Text))
+                {
+                    tooDeep++;
                 }
                 else
                 {
@@ -115,13 +120,13 @@ public static class SqlFormat
 
         if (pieces.Count == 0)
         {
-            return new SqlFormatResult([], 0, otherKinds, 0, tooLarge);
+            return new SqlFormatResult([], 0, otherKinds, tooDeep, tooLarge);
         }
 
         var formatted = await formatter.FormatAsync([.. pieces.Select(p => p.Text)], options, cancellationToken);
         var newLine = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var edits = new List<SqlFormatEdit>();
-        var (taken, unreadable) = (0, 0);
+        var (taken, unreadable) = (0, tooDeep);
         for (var i = 0; i < pieces.Count; i++)
         {
             var piece = pieces[i];
@@ -153,6 +158,27 @@ public static class SqlFormat
         }
 
         return new SqlFormatResult(edits, taken, otherKinds, unreadable, tooLarge);
+    }
+
+    /// <summary>
+    /// Every parenthesis closed and nothing deeper than <see cref="MaxDepth"/>: sql-formatter tries every reading of what stays
+    /// open – 400 open parentheses (418 characters, from a shared script) held the window for four seconds, 900 for twelve
+    /// (review 3.83.0, A24). It could not have read them anyway.
+    /// </summary>
+    private static bool IsNestedSoundly(string statement)
+    {
+        var (open, cases) = (0, 0);
+        foreach (var token in SqlTokenizer.Significant(statement))
+        {
+            open += token.IsSymbol("(") ? 1 : token.IsSymbol(")") ? -1 : 0;
+            cases += token.IsWord("CASE") ? 1 : token.IsWord("END") && cases > 0 ? -1 : 0; // END is no reserved word: also a name
+            if (open < 0 || open > MaxDepth || cases > MaxDepth)
+            {
+                return false;
+            }
+        }
+
+        return open == 0;
     }
 
     /// <summary>The text with the edits (in text order, not overlapping) applied.</summary>

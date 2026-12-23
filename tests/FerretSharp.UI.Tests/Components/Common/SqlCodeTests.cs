@@ -43,6 +43,16 @@ public sealed class SqlCodeTests : ComponentTest
         Assert.Equal(Sql, block.Find("pre").TextContent);
     }
 
+    /// <summary>Review 3.83.0, A30: an apostrophe in a comment or in <c>q'[…]'</c> coloured what follows as text.</summary>
+    [Fact]
+    public void Comments_and_quoted_literals_end_where_oracle_ends_them()
+    {
+        var block = RenderBlock(null, "SELECT /* user's */ NAME, q'[it's]', :id FROM \"Kunden\" -- it's");
+
+        Assert.Equal(["kw:SELECT", "comment:/* user's */", "str:q'[it's]'", "bind::id", "kw:FROM", "ident:\"Kunden\"", "comment:-- it's"],
+            block.FindAll("pre span").Select(s => $"{s.ClassName}:{s.TextContent}"));
+    }
+
     /// <summary>The switch says why: the formatter could not read it, or PL/SQL that is never formatted (review WP-111).</summary>
     [Theory]
     [InlineData(Sql, false)]

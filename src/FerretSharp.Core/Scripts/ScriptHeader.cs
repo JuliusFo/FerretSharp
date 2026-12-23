@@ -488,7 +488,6 @@ public static partial class ScriptHeaders
         return AddTo(typed, parameters);
     }
 
-    /// <summary>A line of the header holds no line break: one in a description would end the header.</summary>
     /// <summary>
     /// Every separator the reader splits at (<see cref="string.ReplaceLineEndings()"/>: also NEL, U+2028, U+2029, form feed)
     /// as a space: a header line must stay one line, or its rest lands in the shared script's SQL (review 3.70.0, A9).

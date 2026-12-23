@@ -195,6 +195,11 @@ public sealed class LinqConsoleHost : ILinqConsole
                 // request ran (connection closed, app ends – review 3.31.0, A25).
                 Kill();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (ex is not ObjectDisposedException)
+                {
+                    await EndedAsync(); // its error output comes on a thread of its own: read at once, "crashed" had no reason (review 3.83.0, C6)
+                }
+
                 throw new ClrModelException(ClrModelErrorKind.Timeout, ex switch
                 {
                     IOException => ClrModelText.ConsoleCrashed,
@@ -207,6 +212,19 @@ public sealed class LinqConsoleHost : ILinqConsole
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>The host has ended and what it wrote is here, or a moment has passed.</summary>
+    private async Task EndedAsync()
+    {
+        try
+        {
+            await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
+        {
+            // it does not end, or was disposed meanwhile: what is there has to do
         }
     }
 

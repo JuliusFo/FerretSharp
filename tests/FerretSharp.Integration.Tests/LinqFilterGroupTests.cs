@@ -120,6 +120,7 @@ public sealed class LinqFilterGroupTests(OracleContainerFixture oracle) : IAsync
         var result = await _console!.RunAsync($"return await {linq.Text}.Select(k => k.KundeId).ToListAsync(ct);", "", Ct);
 
         Assert.False(result.HasErrors, string.Join("\n", result.Diagnostics));
+        Assert.Null(result.Exception); // the host's time limit: "the collection was empty" said nothing (review 3.83.0, C8)
         var command = Assert.Single(result.Commands);
         var query = LinqStatements.ToQuery(command);
         var ef = await _data.ReadSqlAsync(query with { Sql = query.Sql.Replace("\"KUNDEN\"", $"\"{Table}\"", StringComparison.Ordinal) }, 0, 100, Ct);

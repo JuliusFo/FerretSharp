@@ -72,6 +72,7 @@ public class WrittenKeyTests
     [InlineData("TIMESTAMP(3)", 3, "01.10.2026 14:30:05,9996", "2026-10-01T14:30:06.0000000")]
     [InlineData("TIMESTAMP(0)", 0, "01.10.2026 14:30:05,5", "2026-10-01T14:30:06.0000000")]
     [InlineData("TIMESTAMP(6)", 6, "01.10.2026 14:30:05,1234564", "2026-10-01T14:30:05.1234560")]
+    [InlineData("TIMESTAMP(6)", 6, "31.12.9999 23:59:59,9999999", "9999-12-31T23:59:59.9999990")] // rounding up threw (review 3.83.0, A3)
     public void A_typed_time_key_is_rounded_as_the_column_stores_it(string type, int? scale, string typed, string stored)
     {
         var table = new TableDetails(new TableSummary("APP", "LOG", TableKind.Table),

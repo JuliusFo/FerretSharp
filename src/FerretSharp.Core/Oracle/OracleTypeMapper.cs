@@ -95,7 +95,11 @@ public static class OracleTypeMapper
     }
 
     /// <summary>A value that cannot be edited even though its column can (NUMBER with more than 28 digits).</summary>
-    public static bool IsEditableValue(object? value) => value is not BigNumber;
+    public static bool IsEditableValue(object? value) => value is not (BigNumber or OutOfRangeTime);
+
+    /// <summary>Why a value the grid cannot write back stays as it is (<see cref="IsEditableValue"/>).</summary>
+    public static string NotEditableValueReason(object? value) =>
+        value is OutOfRangeTime ? DataText.TimeOutOfRangeToEdit : DataText.NumberTooPreciseToEdit;
 
     /// <summary>The full value as text for the editor (no shortening, no thousands separators); empty for NULL.</summary>
     public static string EditText(ColumnInfo column, object? value) => DelimitedExport.CellText(column, value).Text;
@@ -251,8 +255,8 @@ public static class OracleTypeMapper
         }
 
         // No offset (or a date like 2026-10-08, whose "-08" only looks like one).
-        return ValueInput.TryParseDate(text.Trim(), out var local, out _)
-            ? ParsedValue.Ok(new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local)))
+        return ValueInput.TryParseDate(text.Trim(), out var local, out _) && ValueInput.TryWithOffset(local, TimeZoneInfo.Local.GetUtcOffset(local), out value)
+            ? ParsedValue.Ok(value)
             : ParsedValue.Fail(TextFormat.Format(OracleText.NotATimestampWithTimeZone, text));
     }
 

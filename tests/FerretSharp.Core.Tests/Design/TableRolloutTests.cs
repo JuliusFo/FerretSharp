@@ -287,5 +287,8 @@ public class TableRolloutTests
         Assert.False(Build("BUDGET > 0").SameAs(Build("BUDGET > 0", "NAME")));
         Assert.False(Build("BUDGET > 0").SameAs(Build("BUDGET > 0") with { IndexTablespace = "IDX" }));
         Assert.False(Build("BUDGET > 0").SameAs(Draft(Dev, new ColumnDraft(null, Budget(nullable: false)))));
+        // Review 3.83.0, C10: a dropped or changed constraint edited after a run that stopped halfway counted as unchanged.
+        Assert.False(Build("BUDGET > 0").SameAs(Build("BUDGET > 0") with { DroppedConstraints = [] }));
+        Assert.False(Build("BUDGET > 0").SameAs(Build("BUDGET > 0") with { ChangedConstraints = [new ConstraintEdit("CK_ID", "CK_ID3")] }));
     }
 }

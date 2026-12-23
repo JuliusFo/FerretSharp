@@ -1,4 +1,4 @@
-# Klein: Herkunft im Code mit Hinweis auf nicht gebaute Projekte, Fortschritt von „Projekte bauen“
+# Klein: Herkunft im Code mit Hinweis auf nicht gebaute Projekte, Fortschritt von „Projekte bauen“ → Release 3.66.0
 
 Branch `feat/code-origin-build-note` (von `main`), 2026-11-09, Release 3.66.0. Baut auf WP-40 (Verwendung im Code, „Projekte bauen“) und WP-76 (Herkunft im Code).
 

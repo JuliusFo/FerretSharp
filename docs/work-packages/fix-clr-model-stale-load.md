@@ -1,4 +1,4 @@
-# Fix: überholtes Laden des C#-Modells lässt die Modell-Beziehungen stehen (`fix/clr-model-stale-load`)
+# Fix: überholtes Laden des C#-Modells lässt die Modell-Beziehungen stehen (`fix/clr-model-stale-load`) → Release 3.77.1
 
 Aus dem Review von `fix/detail-pane-close` (PR 231): `DetailPaneViewTests.The_head_offers_relationships_that_come_after_the_schema` scheiterte einmal in der Linux-CI. Der Test wartet inzwischen ein eigenes Laden ab; die Lücke im Produktcode hat der Nutzer als eigenen Fix in Auftrag gegeben (2026-12-10). Branch `fix/clr-model-stale-load` von `main`.
 

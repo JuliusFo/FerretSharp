@@ -175,6 +175,54 @@ public sealed class EntityCodeChangesTests
             TextOf(plan, "Configurations.cs"));
     }
 
+    /// <summary>
+    /// Review 3.83.0, C5: this writes into the user's working copy. The <c>?</c> of a string follows the column only where the project
+    /// annotates reference types, and not at all when something else of the column changed.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "string Name { get; set; } = \"\";", true, 50, "string? Name { get; set; } = \"\";")]
+    [InlineData(false, "string Name { get; set; }", true, 50, "string Name { get; set; }")]
+    [InlineData(true, "string? Name { get; set; }", false, 50, "string? Name { get; set; }")] // only longer: declared so on purpose
+    public async Task The_question_mark_of_a_string_follows_a_column_that_becomes_nullable(bool annotated, string declared, bool nullable, int length, string expected)
+    {
+        var mapping = await MappingAsync();
+        var entity = $"{(annotated ? "#nullable enable\n" : "")}namespace Shop;\n\npublic class Kunde\n{{\n    public int KundeId {{ get; set; }}\n    public {declared}\n    public string{(annotated ? "?" : "")} Notiz {{ get; set; }}\n}}\n";
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "NAME" ? c with { Column = c.Column with { Nullable = nullable, Length = length } } : c)] };
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(entity));
+
+        var text = plan.Files.SingleOrDefault(f => f.Relative.EndsWith("Kunde.cs", StringComparison.Ordinal))?.NewText ?? entity;
+        Assert.Equal(entity.Replace(declared, expected, StringComparison.Ordinal), text);
+    }
+
+    /// <summary>C5: a string that is never NULL any more is initialized, as the class does it with its others.</summary>
+    [Fact]
+    public async Task A_string_that_becomes_not_null_loses_its_question_mark_and_gets_an_initializer()
+    {
+        var mapping = await MappingAsync();
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "NOTIZ" ? c with { Column = c.Column with { Nullable = false } } : c)] };
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+
+        Assert.Equal(Entity.Replace("public string? Notiz { get; set; }", "public string Notiz { get; set; } = \"\";", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+    }
+
+    /// <summary>C5: a class without a property to go behind.</summary>
+    [Fact]
+    public async Task A_new_column_goes_into_an_empty_class()
+    {
+        var mapping = await MappingAsync();
+        const string entity = "namespace Shop;\n\npublic class Kunde\n{\n}\n";
+        var rabatt = new ColumnInfo("RABATT", "NUMBER", null, false, 5, 2, true, false, null, 13);
+        var draft = TableDraft.Of(Kunden) with { Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, rabatt)] };
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(entity));
+
+        Assert.Equal("namespace Shop;\n\npublic class Kunde\n{\n    public decimal? Rabatt { get; set; }\n}\n", TextOf(plan, "Kunde.cs"));
+    }
+
     [Fact]
     public async Task OnModelCreating_configures_through_a_lambda_or_a_chain_on_the_entity()
     {

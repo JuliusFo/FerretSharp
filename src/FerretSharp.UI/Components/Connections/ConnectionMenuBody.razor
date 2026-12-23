@@ -29,13 +29,9 @@
         {
             <span class="ctx-fact">@ConnectionViewText.ConnectionMenu_ReadOnly</span>
         }
-        @if (Hub.Find(Profile.Id) is { } elsewhere && !Window.Owns(elsewhere))
+        @if (Hub.Find(Profile.Id) is { } open)
         {
-            <WindowTag Scope="elsewhere" />
-        }
-        else if (Hub.Find(Profile.Id) is { } scope)
-        {
-            <span class="ctx-fact fk">@(scope == Window.Current ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
+            <ConnectionStateTag Scope="open" AsFact="true" />
         }
         @if (ConnectionLastUsed.Text(Recent.LastUsed, Profile.Id, DateTime.Today) is { Length: > 0 } last)
         {

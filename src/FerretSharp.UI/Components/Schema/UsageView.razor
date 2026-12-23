@@ -58,7 +58,7 @@ else
             else if (result is not null && state.BuiltAt is { } builtAt)
             {
                 <span class="muted" title="@CodeUsageRows.ProjectDetails(result)">
-                    @CodeUsageRows.Projects(result) · @TextFormat.Format(ModelViewText.Usage_BuiltAt, builtAt.ToString("t", CultureInfo.CurrentCulture))
+                    @CodeUsageRows.Projects(result) · @TextFormat.Format(ModelViewText.Usage_BuiltAt, TimeText.ShortTime(builtAt))
                 </span>
             }
             <button class="btn" disabled="@(state.Phase == CodeUsagePhase.Building)" title="@ModelViewText.Usage_ReloadTitle" @onclick="RefreshAsync">@ModelViewText.Usage_Reload</button>
