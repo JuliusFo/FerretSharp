@@ -126,7 +126,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 ## Browse and filter data
 
 - Fast grid for large tables (blocks of 500 rows, server-side sorting, deterministic paging), `NULL` shown as such,
-  exact numbers beyond `decimal`, LOB previews, pinned columns, column search (Ctrl+F). The row selection follows the
+  blanks at the ends of a text as dots, tabs and control characters by a sign, exact numbers beyond `decimal`, LOB previews, pinned columns, column search (Ctrl+F). The row selection follows the
   keyboard as in the Windows Explorer: Shift+↑/↓, Ctrl+A, Space.
 - `INVISIBLE` columns stay hidden like in `SELECT *` until *N invisible* above the grid shows them (per tab); one of the
   primary key or one a new row needs always shows. The form has them all. A copied table, CSV and Excel take what the grid
