@@ -57,6 +57,11 @@ public class SqlRedactionTests
     [InlineData("SELECT t.\"NAME\" FROM \"KUNDEN\" t WHERE (\nNAME = \"Muster\" -- Ticket Muster\n)", "SELECT t.\"NAME\" FROM \"KUNDEN\" t WHERE (\nNAME = \"***\" /* *** */\n)")]
     [InlineData("SELECT * FROM t WHERE (\"Name\" IN (\"a\", \"b\") OR x BETWEEN \"a\" AND \"b\")", "SELECT * FROM t WHERE (\"Name\" IN (\"***\", \"***\") OR x BETWEEN \"***\" AND \"***\")")]
     [InlineData("SELECT * FROM t WHERE x = \"Name\" AND t.\"Name\" > 1", "SELECT * FROM t WHERE x = \"Name\" AND t.\"Name\" > 1")]
+    // Review R16: in parentheses it was taken for a name.
+    [InlineData("SELECT * FROM t WHERE UPPER(NAME) = UPPER(\"Muster\") OR NAME = (\"Muster\") OR NAME LIKE LOWER(\"Mu%\")",
+        "SELECT * FROM t WHERE UPPER(NAME) = UPPER(\"***\") OR NAME = (\"***\") OR NAME LIKE LOWER(\"***\")")]
+    [InlineData("SELECT * FROM t WHERE x BETWEEN UPPER(\"a\") AND \"b\" AND ((\"Name\" = 1))", "SELECT * FROM t WHERE x BETWEEN UPPER(\"***\") AND \"***\" AND ((\"Name\" = 1))")]
+    [InlineData("SELECT t.\"Name\" FROM t WHERE UPPER(\"Name\") = 1", "SELECT t.\"Name\" FROM t WHERE UPPER(\"Name\") = 1")]
     public void Without_literals_masks_every_string_literal_and_keeps_the_rest(string sql, string expected) =>
         Assert.Equal(expected, SqlRedaction.WithoutLiterals(sql));
 

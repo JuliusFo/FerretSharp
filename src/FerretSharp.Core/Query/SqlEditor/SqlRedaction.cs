@@ -128,7 +128,8 @@ public static partial class SqlRedaction
     /// <remarks>
     /// Comments go too, and quoted names that stand for a value: <c>NAME = "Miller"</c> with the wrong quotes is just what fails with
     /// ORA-00904 and is logged (decision of the user, deep review 3.83.0 read path, A27). A name counts as one where it is
-    /// qualified, qualified elsewhere in the statement, or stands behind a word that takes a name.
+    /// qualified, qualified elsewhere in the statement, or stands behind a word that takes a name, also with parentheses between:
+    /// <c>WHERE ("Name" …</c>, but not <c>= UPPER("Miller")</c>. When in doubt it is masked – this is only the log.
     /// </remarks>
     public static string WithoutLiterals(string sql)
     {
@@ -148,11 +149,15 @@ public static partial class SqlRedaction
                 continue;
             }
 
-            var before = i > 0 ? significant[i - 1] : default;
-            var upperBound = i > 2 && before.IsWord("AND") && significant[i - 3].IsWord("BETWEEN");
-            var isName = i + 1 < significant.Count && significant[i + 1].IsSymbol(".") || before.IsSymbol(".")
-                || before.IsSymbol("(") && !(i > 1 && significant[i - 2].IsWord("IN"))
-                || !upperBound && NameFollows.Any(word => before.IsWord(word));
+            var before = i - 1;
+            while (before >= 0 && significant[before].IsSymbol("("))
+            {
+                before--;
+            }
+
+            var isName = i + 1 < significant.Count && significant[i + 1].IsSymbol(".")
+                || i > 0 && significant[i - 1].IsSymbol(".")
+                || before >= 0 && NameFollows.Any(word => significant[before].IsWord(word)) && !IsUpperBound(significant, before);
             if (isName)
             {
                 names.Add(significant[i].Value);
@@ -181,6 +186,38 @@ public static partial class SqlRedaction
         }
 
         return text.ToString();
+    }
+
+    /// <summary>The <c>AND</c> at <paramref name="and"/> belongs to a <c>BETWEEN</c>: a value follows, no condition.</summary>
+    private static bool IsUpperBound(List<SqlToken> tokens, int and)
+    {
+        if (!tokens[and].IsWord("AND"))
+        {
+            return false;
+        }
+
+        var depth = 0;
+        for (var i = and - 1; i >= 0; i--)
+        {
+            if (tokens[i].IsSymbol(")"))
+            {
+                depth++;
+            }
+            else if (tokens[i].IsSymbol("(") && --depth < 0)
+            {
+                return false;
+            }
+            else if (depth == 0 && tokens[i].IsWord("BETWEEN"))
+            {
+                return true;
+            }
+            else if (depth == 0 && NameFollows.Any(word => tokens[i].IsWord(word)))
+            {
+                return false; // another condition
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Words a table, a column or an alias follows – not a value, as behind an operator, LIKE or in a list.</summary>
