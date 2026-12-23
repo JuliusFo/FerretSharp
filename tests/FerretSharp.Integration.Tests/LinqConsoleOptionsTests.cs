@@ -38,6 +38,7 @@ public sealed class LinqConsoleOptionsTests
     [InlineData("var options = new DbContextOptionsBuilder<FactoryContext>().Options; return 0;", "DbContextOptionsBuilder")]
     [InlineData("FactoryContext own = new(null!); return 0;", "FactoryContext")]
     [InlineData("var connection = db.Database.GetDbConnection(); connection.Open(); return 0;", "DbConnection.Open")]
+    [InlineData("return db.Things.Where(t => t.Id > 1).CreateDbCommand().ExecuteNonQuery();", "DbCommand.ExecuteNonQuery")] // deep review 3.83.0 SQL run, C14
     // A connection as a value: an extension method (Dapper's Execute) would open it past EF (code review R11 #1).
     [InlineData("return db.Database.GetDbConnection().State.ToString();", "DbConnection")]
     [InlineData("System.Data.IDbConnection connection = db.Database.GetDbConnection(); return 0;", "DbConnection")]

@@ -14,6 +14,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Try again* beside a table whose structure could not be read, and F5 there; before, only closing the tab helped.
 
 ### Changed
+- After DDL in the SQL editor the tab is free at once; before, it stayed disabled for as long as the schema was read again, without saying why.
+- A script started from a cell whose tab is still running opens another tab with the new values.
+- On Prod, the LINQ console asks with the statement it is going to run, and says when an `ExecuteUpdate` or `ExecuteDelete` hits every row; the SQL editor's question counts every write of a script.
+- `ALTER TABLE … NO FLASHBACK ARCHIVE` is refused like `TRUNCATE`: Oracle drops the table's history at once.
+- A PL/SQL block or `CALL` that hands over credentials (`DBMS_CREDENTIAL`, `UTL_HTTP.SET_AUTHENTICATION`, a variable for a password) goes into the SQL history and the log without its literals.
 - *Reconnect*, *Disconnect* and closing a workspace of a lost connection ask first if changes not written yet, table drafts or typed values would be dropped, and name them; the banner says so too. Before, they went without a word. If a commit was on its way, the question says that nobody knows whether it arrived.
 - Once the database has refused a login (wrong password, locked or expired account), no session of that connection logs in again by itself until you enter another password or connect again.
 - After sleep and every two minutes, all open connections are checked at the same time instead of one after another; with twelve connections over a silent VPN the last one was looked at after six minutes.
@@ -31,6 +36,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
 
 ### Fixed
+- *Load all rows* after a click on a column header mixed two orders: rows came twice, others were missing, and the footer called it all. Keeping, copying and exporting took that over.
+- Ctrl+Enter, F5 and Alt+X from a variable's field ran with the value before the one the field showed.
+- A value changed while a run waited for the type of its column was written; the result's header and the history named values a statement of a script had not run with.
+- Ctrl+Enter behind a comment at the end of a line (`SELECT …; -- note`) ran the statement below.
+- `NOT IN`, `NOT LIKE` and `NOT BETWEEN` compared a variable with a `CHAR` column without its padding: a `DELETE … NOT IN (:k)` also deleted the row it should have kept.
+- A text variable in `INSERT … VALUES (…)`, behind `NOT` or in a PL/SQL block went into an `NVARCHAR2` column as `?` where the database has no Unicode character set; an empty number or date of an `INSERT` ran as NULL instead of being asked for.
+- `GRANT CREATE PROCEDURE …` and `GRANT CREATE TRIGGER …` could not be run, nor a block with a label in one line.
+- Closing a tab while its transaction was rolled back before DDL did not stop the DDL.
+- The LINQ console offered a command it had already written again after you looked at another one.
+- LINQ with a `;` inside its SQL (`FromSqlRaw("SELECT …;")`) made the tab unusable until a restart; it now says why it does not run.
+- *Changes already written stay in the transaction* also stood there when the transaction was gone.
+- Taking a statement from the SQL history emptied variables of the same name, on Prod always.
+- A query with an object type or a collection in its result failed as a whole; a `VECTOR` showed the name of a .NET type.
+- Rows read later stood under the wrong headers when a column had been dropped since; the result now asks you to run the query again.
+- Of a password typed without the quotes it needs (`IDENTIFIED BY 2024Winter`), only the first part was masked in log and history.
+- A failed block with tens of thousands of literals froze the window on Prod for many seconds.
+- Smaller ones in the SQL editor: a trigger that exists but could not be checked is reported as created, an error stays when its marker fails, *Load all rows* of another result can be cancelled, the known number of rows no longer goes back to *≥*, `DELETE` without `FROM` and keys of `JSON_OBJECT('id':name)` are understood, a ROWID sorts as in Oracle.
 - Rows were missing after a table was read again and had grown past 500, 1,000 … rows – after a script inserted some, after writing new rows, after a rollback: the grid ended where it had before until F5. A watched tab never showed another new row from then on.
 - The footer called a wrong number *all rows* after a filter when you went straight to the end (149,500 instead of 700, after 300 queries), and after a table had shrunk since the tab was saved.
 - The counted total stayed after writing, commit and rollback.

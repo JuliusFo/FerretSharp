@@ -68,7 +68,8 @@ public sealed class PlSqlExecutionTests(OracleContainerFixture oracle) : IAsyncL
         await using var a = await OpenAsync("PL/SQL A");
         var first = await a.Editor.ExecuteAsync(new QuerySpec("INSERT INTO PLE_TEST VALUES (1, 'sql')", []), Ct);
         var block = new QuerySpec("""
-            -- two rows
+            -- two rows, in a labelled block
+            <<two>>
             DECLARE
               n NUMBER;
             BEGIN

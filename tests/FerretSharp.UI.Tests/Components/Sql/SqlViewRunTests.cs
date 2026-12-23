@@ -209,14 +209,14 @@ public sealed class SqlViewRunTests : ComponentTest
     [Fact]
     public async Task The_question_counts_every_write_those_without_where_first()
     {
-        await OpenAsync("UPDATE kunden SET name = 'n1' WHERE id = 1;\nUPDATE kunden SET name = 'n2' WHERE id = 2;\nUPDATE kunden SET name = 'n3' WHERE id = 3;\nDELETE FROM kunden",
+        await OpenAsync("UPDATE kunden SET name = 'n1' WHERE id = 1;\nUPDATE kunden SET name = 'n2' WHERE id = 2;\nUPDATE kunden SET name = 'n3' WHERE id = 3;\nUPDATE kunden SET name = 'n4' WHERE id = 4;\nDELETE FROM kunden",
             kind: ConnectionKind.Prod);
 
         await RunScriptAsync();
 
         var dialog = _view.FindComponent<ConfirmDialog>();
         Assert.StartsWith("DELETE FROM kunden", dialog.FindComponents<SqlCode>()[0].Instance.Sql, StringComparison.Ordinal);
-        Assert.Equal(TextFormat.Format(SqlEditorText.SqlView_ConfirmMoreStatements, 1), dialog.Find(".hint.small").TextContent);
+        Assert.Equal(TextFormat.Format(SqlEditorText.SqlView_ConfirmMoreStatements, 2), dialog.Find(".hint.small").TextContent);
     }
 
     /// <summary>A script started from a cell only runs what reads – looked at again in the editor's text.</summary>

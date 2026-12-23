@@ -78,9 +78,18 @@ public sealed class DdlRunTests
         var editor = await scope.Workspaces.GetEditorAsync(workspace, Ct);
         await editor.ExecuteAsync(new FerretSharp.Core.Query.QuerySpec("UPDATE KUNDEN SET NAME = 'x'", []), Ct);
         using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync(); // the user cancelled before the rollback was through
+        var (rollingBack, release) = (new TaskCompletionSource(), new TaskCompletionSource());
+        app.Editors.Single(e => e.Actions.Count > 0).HoldRollback = () =>
+        {
+            rollingBack.SetResult();
+            return release.Task;
+        };
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, [First], app.WorkspaceOf(scope), null, _ => { }, cancelled.Token);
+        var running = app.Lifecycle.Statements.RunDdlAsync(workspace, [First], app.WorkspaceOf(scope), null, _ => { }, cancelled.Token);
+        await rollingBack.Task.WaitAsync(Wait.Limit, Ct);
+        await cancelled.CancelAsync();
+        release.SetResult();
+        var result = await running;
 
         Assert.True(result.Cancelled);
         Assert.Empty(result.Ran);

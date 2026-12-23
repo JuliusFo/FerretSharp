@@ -46,3 +46,5 @@ Gemessen (`PlSqlBehaviorTests.An_autonomous_anonymous_block_commits_past_disable
 - Die Vorprüfung (`SqlPlSql.ProblemOf`) lehnt `PRAGMA AUTONOMOUS_TRANSACTION` irgendwo im Blocktext ab, auch in einer im Block deklarierten Prozedur; eigene Meldung (`SqlRejectAutonomousBlock`). Gespeicherter Code mit der Pragma bleibt wie bisher (ORA-00034 bei Commit).
 - Die Hilfe nennt jetzt auch die Lücke `ROLLBACK TO SAVEPOINT` auf einen älteren Savepoint (`PlSql_Undo`).
 
+## Nachtrag (2026-12-23, Tiefen-Review 3.83.0 SQL-Lauf, A32): Labels
+Ein Block darf mit Labels beginnen (`<<name>> BEGIN …`, auch mehrere): Oracle nimmt ihn, der Editor zerschnitt ihn an seinen inneren `;`, und Ctrl+Enter führte ein Stück davon aus. `SqlClassifier.KindOf` sieht jetzt hinter die Labels; nur `BEGIN` und `DECLARE` dahinter sind PL/SQL, alles andere bleibt unbekannt. Die Vorprüfung des Texts gilt unverändert.

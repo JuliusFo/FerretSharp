@@ -377,12 +377,12 @@ public sealed class SqlScriptTests
     [Fact]
     public void A_selection_runs_as_written()
     {
-        const string text = "SELECT a, b FROM t WHERE x = 1;";
-        var start = text.IndexOf("SELECT a", StringComparison.Ordinal);
+        const string text = "SELECT 1 FROM dual;\nSELECT a, b FROM t WHERE x = 1;";
+        var start = text.IndexOf("SELECT a", StringComparison.Ordinal); // not at 0: an error is marked at this place
 
         var statement = SqlScript.StatementAt(text, start, text.IndexOf(" WHERE", StringComparison.Ordinal));
 
-        Assert.Equal(("SELECT a, b FROM t", 0), (statement?.Text, statement?.Start));
+        Assert.Equal(("SELECT a, b FROM t", start), (statement?.Text, statement?.Start));
         Assert.Equal(2, SqlScript.CountStatements("SELECT 1 FROM dual; SELECT 2 FROM dual"));
     }
 

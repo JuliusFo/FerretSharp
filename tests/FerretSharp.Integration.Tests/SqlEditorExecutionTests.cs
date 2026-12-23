@@ -40,6 +40,7 @@ public sealed class SqlEditorExecutionTests(OracleContainerFixture oracle) : IAs
                 "CREATE TABLE SX_LOB (ID NUMBER(10) PRIMARY KEY, TEXT CLOB, NTEXT NCLOB, DATA BLOB, NOTHING CLOB)",
                 "INSERT INTO SX_LOB SELECT LEVEL, TO_CLOB(RPAD('a', 4000, 'x')) || RPAD('y', 4000, 'y') || RPAD('z', 4000, 'z'), TO_NCLOB(N'Łódź'), HEXTORAW('0102030405'), NULL FROM DUAL CONNECT BY LEVEL <= 3",
                 "COMMIT",
+                "CREATE TYPE SX_PUNKT AS OBJECT (X NUMBER)",
             })
             {
                 await using var command = connection.CreateCommand();
@@ -117,6 +118,46 @@ public sealed class SqlEditorExecutionTests(OracleContainerFixture oracle) : IAs
         Assert.Equal(new LobValue("Łódź", 4), row[2]);
         Assert.Equal(new LobValue(null, 5), row[3]);
         Assert.Null(row[4]);
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 SQL run, A9: a value of an object type or a collection broke the whole query with a driver's exception
+    /// (ORA-50071), a VECTOR showed the name of a .NET type. A31: the driver calls a ROWID a VARCHAR2.
+    /// </summary>
+    [Fact]
+    public async Task Values_of_every_type_come_as_text_or_as_a_marker()
+    {
+        await using var connection = await OpenAsync("SQL types");
+        var page = await connection.Data.ReadSqlAsync(new QuerySpec("""
+            SELECT sx_punkt(id) AS o, SYS.ODCINUMBERLIST(1, 2) AS c, TO_VECTOR('[1,2.5]') AS v, XMLTYPE('<a/>') AS x, JSON('{"a":1}') AS j,
+                   CURSOR(SELECT 1 AS n FROM dual) AS r, ROWID AS z
+              FROM sx_kunde WHERE id <= 2 ORDER BY id
+            """, []), 0, 10, Ct);
+
+        Assert.Equal(2, page.Rows.Count);
+        Assert.All(page.Rows, row =>
+        {
+            Assert.IsType<NotNullMarker>(row[0]);
+            Assert.IsType<NotNullMarker>(row[1]);
+            Assert.Equal(["[1,2.5]", "<a/>", "{\"a\":1}"], row.Skip(2).Take(3));
+            Assert.IsType<string>(row[5]);
+        });
+        Assert.Equal("ROWID", page.Columns[6].Column.DataType);
+    }
+
+    /// <summary>A34: Oracle reads a name behind a literal and a colon as a column; a bind there needs its own colon. A35: every digit of a long number.</summary>
+    [Fact]
+    public async Task A_key_of_a_json_object_is_no_bind_and_a_long_number_binds_exactly()
+    {
+        await using var connection = await OpenAsync("SQL json");
+        const string script = "SELECT JSON_OBJECT('id':id, 'name' :name, 'b'::wert) AS j, TO_CHAR(:zahl) AS z FROM sx_kunde WHERE id = 2";
+
+        var query = Prepare(script, "SELECT", new SqlVariable("wert", SqlVariableType.Number, "7"), new SqlVariable("zahl", SqlVariableType.Number, "1234567890123456789012345678901.5"));
+        var row = Assert.Single((await connection.Data.ReadSqlAsync(query, 0, 10, Ct)).Rows);
+
+        Assert.Equal(["wert", "zahl"], query.Parameters.Select(p => p.Name));
+        Assert.Equal("{\"id\":2,\"name\":\"Kunde 2\",\"b\":7}", row[0]);
+        Assert.Equal("1234567890123456789012345678901.5", ((string)row[1]!).Replace(',', '.'));
     }
 
     [Fact]

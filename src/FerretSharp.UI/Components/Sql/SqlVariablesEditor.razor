@@ -1,6 +1,7 @@
 @* The bind variables of a SQL tab (R3b, out of SqlView): type and value per variable; variables the script no longer uses
    are dimmed and can be removed. Values are bound, never put into the SQL. A value counts with each key: Ctrl+Enter, F5 and
-   Alt+X run without leaving the field, and ran with the value before (review 3.83.0 SQL run, A2). *@
+   Alt+X run without leaving the field, and ran with the value before (review 3.83.0 SQL run, A2). Bound, not value and
+   @oninput: a key typed before the last one was rendered would be set back in the field. *@
 @using FerretSharp.Core.Query
 
 @if (Variables.Count > 0)
@@ -16,7 +17,7 @@
             var used = Binds.Contains(v.Name, StringComparer.OrdinalIgnoreCase);
             <div class="sql-variable @(used ? "" : "unused")" title="@(used ? null : SqlEditorText.SqlVariables_Unused)">
                 <code>:@v.Name</code>
-                <select class="field" value="@v.Type" @onchange="e => SetAsync(v, Enum.Parse<SqlVariableType>((string)e.Value!), v.Value)">
+                <select class="field" value="@v.Type" @onchange="e => SetAsync(v.Name, x => x with { Type = Enum.Parse<SqlVariableType>((string)e.Value!) })">
                     @foreach (var type in Enum.GetValues<SqlVariableType>())
                     {
                         <option value="@type">@TypeText(type)</option>
@@ -24,8 +25,8 @@
                 </select>
                 @if (v.Type != SqlVariableType.Null)
                 {
-                    <input class="field" value="@v.Value" placeholder="@Placeholder(v.Type)" spellcheck="false"
-                           @oninput="e => SetAsync(v, v.Type, (string?)e.Value ?? string.Empty)" />
+                    <input class="field" placeholder="@Placeholder(v.Type)" spellcheck="false" @bind:event="oninput"
+                           @bind:get="v.Value" @bind:set="(string? value) => SetAsync(v.Name, x => x with { Value = value ?? string.Empty })" />
                 }
                 @if (!used)
                 {
@@ -48,8 +49,9 @@
     [Parameter]
     public EventCallback<IReadOnlyList<SqlVariable>> OnChange { get; set; }
 
-    private Task SetAsync(SqlVariable variable, SqlVariableType type, string value) =>
-        OnChange.InvokeAsync(Variables.Select(v => ReferenceEquals(v, variable) ? v with { Type = type, Value = value } : v).ToList());
+    /// <summary>By name, not by instance: a key pressed before the last one was rendered still calls with the variable of before.</summary>
+    private Task SetAsync(string name, Func<SqlVariable, SqlVariable> change) =>
+        OnChange.InvokeAsync(Variables.Select(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase) ? change(v) : v).ToList());
 
     private Task RemoveAsync(SqlVariable variable) =>
         OnChange.InvokeAsync(Variables.Where(v => !ReferenceEquals(v, variable)).ToList());
