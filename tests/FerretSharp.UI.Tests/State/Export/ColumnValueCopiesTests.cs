@@ -67,7 +67,8 @@ public sealed class ColumnValueCopiesTests
     [Fact]
     public async Task A_table_reads_its_column_under_the_filters_applied_when_the_menu_opened()
     {
-        var tab = new TableTab(Guid.NewGuid(), Kunden.Table) { TotalCount = 234 };
+        var tab = new TableTab(Guid.NewGuid(), Kunden.Table);
+        tab.Loaded.Counted(234);
         IReadOnlyList<FilterCondition> filters = [FilterCondition.Of("NAME", FilterOperator.Contains, "GmbH")];
         IReadOnlyList<SortSpec> sorts = [new SortSpec("NAME", true)];
         tab.AppliedFilters = filters;

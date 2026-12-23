@@ -645,20 +645,8 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public bool ShowInvisible { get; set; }
 
-    public int RowsLoaded { get; set; }
-
-    public bool AllRowsLoaded { get; set; }
-
-    public TimeSpan? LastQueryTime { get; set; }
-
-    /// <summary>Snapshot the shown data comes from (read-only profiles): the one of the first page; null without one.</summary>
-    public DateTimeOffset? DataAsOf { get; set; }
-
-    /// <summary>
-    /// A later page came from another snapshot than the first: another tab of the workspace started a new one meanwhile
-    /// (the session has one snapshot for all its tabs). Rows may then repeat or be missing at the page border.
-    /// </summary>
-    public bool SnapshotMoved { get; set; }
+    /// <summary>What the tab knows of the rows its grid reads: number, end, count, snapshot. Not saved.</summary>
+    public LoadedRows Loaded { get; } = new();
 
     /// <summary>
     /// Edits of this tab (v2); null while the table cannot be edited (read-only connection, view, no row key) or
@@ -697,8 +685,6 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
 
     /// <summary>A row to focus once the grid has loaded it (change overview, WP-30); not saved.</summary>
     public RowChange? FocusRequest { get; set; }
-
-    public long? TotalCount { get; set; }
 
     public string? Error { get; set; }
 

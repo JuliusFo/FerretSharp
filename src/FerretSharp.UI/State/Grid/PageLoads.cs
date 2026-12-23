@@ -74,7 +74,7 @@ public sealed class PageLoads(TimeProvider? time = null)
         if (Running is { } load && load.Query != keep)
         {
             Running = null;
-            load.Cancel();
+            load.Supersede();
         }
     }
 
@@ -122,6 +122,21 @@ public sealed class PageLoad : IDisposable
 
     /// <summary>Stopped by "Cancel", not by a new query.</summary>
     public bool CancelledByUser { get; internal set; }
+
+    private readonly TaskCompletionSource _superseded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Ends when a new query supersedes the load: the grid answers grid.js at once instead of waiting for the database to
+    /// confirm the cancel – over a silent VPN the new query was not even asked for until then, and nothing said it was loading
+    /// (deep review 3.83.0 read path, A7).
+    /// </summary>
+    public Task Superseded => _superseded.Task;
+
+    internal void Supersede()
+    {
+        _superseded.TrySetResult();
+        Cancel();
+    }
 
     internal void Cancel()
     {

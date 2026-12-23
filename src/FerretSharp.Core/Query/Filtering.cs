@@ -247,7 +247,15 @@ public sealed record SortSpec(string Column, bool Descending)
         (sorts ?? []).Where(s => !string.IsNullOrEmpty(s?.Column)).Select(s => s!).ToList();
 }
 
-public sealed record PageSpec(int Offset, int Limit);
+/// <summary>Rows <paramref name="Offset"/> to <paramref name="Offset"/> + <paramref name="Limit"/> of a query.</summary>
+public sealed record PageSpec(int Offset, int Limit)
+{
+    /// <summary>
+    /// In a locked session: true starts a new snapshot, false stays in the one the session has – the first block read again
+    /// while the others stay on screen (deep review 3.83.0 read path, A6). Null: a page from row 0 starts one.
+    /// </summary>
+    public bool? NewSnapshot { get; init; }
+}
 
 /// <summary>Operator rules per column category; values are read by <see cref="ValueInput"/>.</summary>
 public static class FilterRules

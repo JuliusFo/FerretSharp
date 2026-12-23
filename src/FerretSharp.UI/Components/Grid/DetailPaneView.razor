@@ -98,7 +98,7 @@
             </div>
         }
     </div>
-    @if (Pane.Tab is { } shown && _grid is not null && (shown.Error is not null || shown.RowsLoaded > 0 || shown.AllRowsLoaded))
+    @if (Pane.Tab is { } shown && _grid is not null && (shown.Error is not null || shown.Loaded.Count > 0 || shown.Loaded.AllLoaded))
     {
         <div class="detail-foot">
             @if (shown.Error is { } failed)
@@ -107,7 +107,7 @@
             }
             else
             {
-                <span>@TextFormat.Format(!shown.AllRowsLoaded ? GridText.Detail_RowsMore : shown.RowsLoaded == 1 ? CommonText.RowsOne : CommonText.RowsOther, shown.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture))</span>
+                <span>@TextFormat.Format(!shown.Loaded.AllLoaded ? GridText.Detail_RowsMore : shown.Loaded.Count == 1 ? CommonText.RowsOne : CommonText.RowsOther, shown.Loaded.Count.ToString("N0", CultureInfo.CurrentCulture))</span>
             }
         </div>
     }

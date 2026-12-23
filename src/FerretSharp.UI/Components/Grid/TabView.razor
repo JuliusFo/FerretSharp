@@ -968,6 +968,7 @@ else if (_dockShown == DockPanel.Inspector)
                     await RefreshViewAsync();
                     break;
                 case TabCommand.Reload when _grid is not null:
+                    _footer?.Reset(); // a count under way is of the rows before
                     await _grid.ReloadAsync();
                     break;
                 case TabCommand.FindColumn when Tab.Mode == TabMode.Data:
@@ -992,7 +993,7 @@ else if (_dockShown == DockPanel.Inspector)
                     break;
                 case TabCommand.FocusRow:
                     SetMode(TabMode.Data);
-                    await FocusRequestedRowAsync(lastTry: Tab.RowsLoaded > 0 || Tab.AllRowsLoaded);
+                    await FocusRequestedRowAsync(lastTry: Tab.Loaded.Count > 0 || Tab.Loaded.AllLoaded);
                     break;
                 case TabCommand.ToggleCondition when _details is not null:
                     SetMode(TabMode.Data);

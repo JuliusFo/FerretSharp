@@ -538,9 +538,10 @@
         }
 
         Blocks.Keep(startRow, page.Rows.Select(values => new RowData(RowKey.None.Instance, values)).ToList());
+        var newQuery = startRow == 0 && _rowsLoaded == 0; // else the first block read again after scrolling far (review 3.83.0 read path, A6)
         _rowsLoaded = Math.Max(_rowsLoaded, startRow + page.Rows.Count);
         _allLoaded |= page.IsLastPage;
-        (_dataAsOf, _snapshotMoved) = Snapshots.Next(startRow, _dataAsOf, _snapshotMoved, page.DataAsOf);
+        (_dataAsOf, _snapshotMoved) = Snapshots.Next(newQuery, _dataAsOf, _snapshotMoved, page.DataAsOf);
         await ReportAsync(new SqlGridStatus(false, _rowsLoaded, page.IsLastPage, page.Elapsed, _dataAsOf, null, _snapshotMoved));
         var (presentation, names) = (_presentation, Names);
         var rows = page.Rows.Select(values => presentation.Row(values, names)).ToList();

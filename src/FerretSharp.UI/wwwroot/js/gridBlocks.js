@@ -1,0 +1,26 @@
+// The blocks of a grid (infinite row model), as rules without AG Grid (tests/js/gridBlocks.test.mjs). What the query has is
+// decided in .NET (LoadedRows); here only what AG Grid would otherwise get wrong.
+
+/**
+ * The number of rows to set after a block arrived, or null to leave AG Grid's. A refresh in place keeps "the end is known":
+ * with lastRow -1 AG Grid then stays at the old number, and rows beyond it are never asked for (deep review 3.83.0, A1).
+ * lastRow: what .NET said (-1: more may come); blockEnd: the row behind the block; known, rowCount: what AG Grid holds.
+ */
+export function rowCountAfter(lastRow, blockEnd, known, rowCount) {
+  return lastRow < 0 && known && rowCount <= blockEnd ? blockEnd + 1 : null;
+}
+
+/**
+ * Whether a block that failed is shown again and has to be asked for: AG Grid never does by itself (A5). Only once it was
+ * out of view – a block cancelled where the user is would start again with the next turn of the wheel.
+ * failed: Map of first row → whether the block was out of view since; updated here.
+ */
+export function failedShownAgain(failed, first, last, blockSize) {
+  let again = false;
+  for (const [start, left] of failed) {
+    const visible = start <= last && start + blockSize > first;
+    if (!visible) failed.set(start, true);
+    else if (left) again = true;
+  }
+  return again;
+}

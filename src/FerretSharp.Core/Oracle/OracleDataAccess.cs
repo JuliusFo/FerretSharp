@@ -38,14 +38,16 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         CancellationToken cancellationToken)
     {
         var query = QueryBuilder.BuildSelect(table, filters, sorts, page, asOf);
-        if (page.Offset == 0)
+        if (page.NewSnapshot ?? page.Offset == 0)
         {
             await session.RefreshSnapshotAsync(cancellationToken);
         }
 
         var stopwatch = Stopwatch.StartNew();
+        TransactionInfo? read = null;
         var rows = await ReadAsync(new QuerySpec(query.Sql, query.Parameters), async (reader, ct) =>
         {
+            read = session.Transaction; // while the session is held: another tab waiting for it starts a new snapshot right after (A24)
             var result = new List<RowData>(page.Limit);
             var oracle = OracleReading.Oracle(reader);
             // WP-86: the block in one fetch after the execute. With the default 256 KB, 500 rows of a table with 73 columns
@@ -60,7 +62,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         }, cancellationToken);
 
         // Read AS OF SCN, the rows are of that point, not of the snapshot (the time travel tab shows its own time).
-        var snapshot = asOf is null && session.Transaction is { Mode: TransactionMode.ReadOnly } transaction ? transaction.StartedAt : null;
+        var snapshot = asOf is null && read is { Mode: TransactionMode.ReadOnly } transaction ? transaction.StartedAt : null;
         return new RowPage(rows, rows.Count < page.Limit, stopwatch.Elapsed, snapshot);
     }
 

@@ -1,0 +1,236 @@
+using Bunit;
+using FerretSharp.Core.Data;
+using FerretSharp.Core.Query;
+using FerretSharp.Core.Settings;
+using FerretSharp.Core.Workspaces;
+using FerretSharp.Testing;
+using FerretSharp.UI.Components.Grid;
+using FerretSharp.UI.State;
+using FerretSharp.Core.Display;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+
+namespace FerretSharp.UI.Tests.Components.Grid;
+
+/// <summary>
+/// How the table grid reads its blocks (deep review 3.83.0 read path, C1: no test called <c>GetRows</c>, it could throw always).
+/// The rules are in <c>LoadedRowsTests</c>, AG Grid's side in <c>gridBlocks.test.mjs</c>.
+/// </summary>
+public sealed class FerretGridReadTests : ComponentTest
+{
+    private readonly TestFolder _folder = new();
+
+    public FerretGridReadTests()
+    {
+        Services.AddSingleton(Substitute.For<IClipboardService>());
+        Services.AddSingleton(new DisplayColumnSource(App.Settings, _folder.Combine("display-columns.json"), watch: false));
+    }
+
+    private static RowPage Page(int from, int count, bool last) =>
+        new([.. Enumerable.Range(from, count).Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i]))], last, TimeSpan.FromMilliseconds(3));
+
+    private async Task<(FerretGrid Grid, TableTab Tab, IDataAccess Data, IRenderedComponent<FerretGrid> View)> OpenAsync()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        var data = await scope.Workspaces.GetDataAsync(tab.WorkspaceId, Ct);
+        var view = Render<FerretGrid>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(g => g.Tab, tab).Add(g => g.Details, App.KundenDetails));
+        return (view.Instance, tab, data, view);
+    }
+
+    [Fact]
+    public async Task A_block_is_read_with_the_applied_condition_and_the_order_of_the_grid_and_says_where_the_table_ends()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        tab.StartCondition("");
+        tab.EditCondition("ID > 3");
+        tab.ApplyCondition();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Page(0, 500, false), Page(500, 20, true));
+
+        var first = await view.InvokeAsync(() => grid.GetRows(0, 500, [new GridSort("c0", "desc")]));
+        var second = await view.InvokeAsync(() => grid.GetRows(500, 1000, [new GridSort("c0", "desc")]));
+
+        await data.Received(1).ReadPageAsync(Arg.Any<Core.Schema.TableDetails>(), RowFilter.Where("ID > 3"),
+            Arg.Is<IReadOnlyList<SortSpec>>(s => s.SequenceEqual(new[] { new SortSpec("ID", true) })), new PageSpec(500, 500), Arg.Any<CancellationToken>());
+        Assert.Equal((-1, 520), (first.LastRow, second.LastRow));
+        Assert.Equal((520, true), (tab.Loaded.Count, tab.Loaded.AllLoaded));
+    }
+
+    [Fact]
+    public async Task A_block_of_a_query_before_changes_nothing()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        var late = new TaskCompletionSource<RowPage>();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(late.Task, Task.FromResult(Page(0, 2, true)));
+
+        var old = view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.RefreshAsync());
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        late.SetResult(Page(100, 400, false));
+
+        Assert.True((await old).Failed);
+        Assert.Equal((2, true), (tab.Loaded.Count, tab.Loaded.AllLoaded));
+        Assert.Equal(0m, grid.RowAt(0)!.Loaded!.Values[0]);
+    }
+
+    [Fact]
+    public async Task A_cancelled_block_says_so_and_a_new_query_forgets_the_count_and_the_rows()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            _ => Task.FromResult(Page(0, 500, false)), _ => Task.FromResult(Page(500, 100, true)),
+            async call => { await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>()); return null!; });
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+        tab.Loaded.Counted(600);
+        await view.InvokeAsync(() => grid.RefreshAsync());
+        Assert.Null(tab.Loaded.Total);
+
+        var block = view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        Assert.Null(grid.RowAt(501));
+        Assert.Equal((0, false), (tab.Loaded.Count, tab.Loaded.AllLoaded));
+        var cancel = await view.InvokeAsync(() => ((PageLoads)Loads(grid)).Running);
+        await view.InvokeAsync(() => ((PageLoads)Loads(grid)).Cancel());
+
+        Assert.NotNull(cancel);
+        Assert.True((await block.WaitAsync(TimeSpan.FromSeconds(5), Ct)).Failed);
+        Assert.False(string.IsNullOrEmpty(tab.Error));
+    }
+
+    [Fact]
+    public async Task An_empty_block_behind_the_end_is_counted_not_taken_for_the_end()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Page(0, 500, false), Page(2500, 0, true), Page(500, 200, true));
+        var counts = 0;
+        App.OnCount = () => Task.FromResult(++counts * 700L);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        Assert.Equal(700, (await view.InvokeAsync(() => grid.GetRows(2500, 3000, []))).LastRow);
+        Assert.Equal(700, (await view.InvokeAsync(() => grid.GetRows(500, 1000, []))).LastRow);
+        Assert.Equal((700, true), (tab.Loaded.Count, tab.Loaded.AllLoaded));
+        Assert.Equal(1, counts);
+    }
+
+    [Fact]
+    public async Task A_reload_after_a_commit_forgets_the_count()
+    {
+        var (grid, tab, _, view) = await OpenAsync();
+        tab.Loaded.Counted(10_000);
+        await view.InvokeAsync(() => grid.ReloadAsync());
+        Assert.Null(tab.Loaded.Total);
+    }
+
+    [Fact]
+    public async Task A_failed_block_stays_reported_while_another_loads()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            _ => Task.FromResult(Page(0, 500, false)), _ => Task.FromException<RowPage>(new Core.Connections.DatabaseException("ORA-00600")), _ => Task.FromResult(Page(1000, 500, false)));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+        Assert.NotNull(tab.Error);
+        await view.InvokeAsync(() => grid.GetRows(1000, 1500, []));
+        Assert.NotNull(tab.Error);
+    }
+
+    [Fact]
+    public async Task The_first_block_read_again_is_no_new_query()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        var then = DateTimeOffset.UtcNow;
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            Page(0, 500, false) with { DataAsOf = then }, Page(500, 100, true) with { DataAsOf = then }, Page(0, 500, false) with { DataAsOf = then.AddMinutes(5) });
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // evicted, scrolled back: AG Grid keeps the other blocks
+        Assert.Multiple(
+            () => Assert.NotNull(grid.RowAt(501)),
+            () => Assert.Equal((600, true), (tab.Loaded.Count, tab.Loaded.AllLoaded)),
+            () => Assert.True(tab.Loaded.SnapshotMoved)); // it came from another one all the same: the footer says so
+        await data.Received(1).ReadPageAsync(Arg.Any<Core.Schema.TableDetails>(), Arg.Any<RowFilter>(), Arg.Any<IReadOnlyList<SortSpec>>(),
+            new PageSpec(0, 500) { NewSnapshot = false }, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A7: over a silent VPN the old read never comes back; the new query was not even asked for until then.</summary>
+    [Fact]
+    public async Task A_new_query_does_not_wait_for_the_read_it_supersedes()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        var hang = new TaskCompletionSource<RowPage>();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Task.FromResult(Page(0, 500, false)), hang.Task);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var old = view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+
+        await view.InvokeAsync(() => grid.RefreshAsync());
+
+        Assert.True((await old.WaitAsync(TimeSpan.FromSeconds(5), Ct)).Failed);
+        Assert.True(tab.Loaded.Waiting); // no number of the old query
+        Assert.Null(tab.Error);
+        hang.SetResult(Page(500, 500, false));
+    }
+
+    /// <summary>A5: AG Grid can only refresh every block; those that are held cost no query.</summary>
+    [Fact]
+    public async Task A_failed_block_shown_again_is_the_only_one_read()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            _ => Task.FromResult(Page(0, 500, false)), _ => Task.FromException<RowPage>(new OperationCanceledException()), _ => Task.FromResult(Page(500, 30, true)));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+
+        await view.InvokeAsync(grid.OnFailedShown);
+        var first = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var second = await view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+
+        Assert.Equal((500, 30), (first.Rows.Count, second.Rows.Count));
+        Assert.Null(tab.Error);
+        await data.ReceivedWithAnyArgs(3).ReadPageAsync(default!, default!, default!, default!, Ct);
+    }
+
+    /// <summary>C1: pending changes lie over the rows read again, and the grid's markers say so.</summary>
+    [Fact]
+    public async Task Pending_changes_survive_a_reload()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(_ => Task.FromResult(Page(1, 2, true)));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var row = grid.RowAt(0)!.Loaded!;
+        tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!.Delete([row]);
+
+        await view.InvokeAsync(() => grid.ReloadAsync());
+        var page = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+
+        Assert.Equal("p", page.Rows[0]["__d"]);
+        Assert.False(page.Rows[1].ContainsKey("__d"));
+    }
+
+    [Fact]
+    public async Task A_block_before_the_first_row_is_answered_without_a_query()
+    {
+        var (grid, _, data, view) = await OpenAsync();
+        Assert.Equal(GridPage.BeforeFirstRow, await view.InvokeAsync(() => grid.GetRows(-500, 0, [])));
+        await data.DidNotReceiveWithAnyArgs().ReadPageAsync(default!, default!, default!, default!, Ct);
+    }
+
+    [Fact]
+    public async Task A_cancel_the_user_did_not_ask_for_says_so()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Task.FromException<RowPage>(new OperationCanceledException()));
+        Assert.True((await view.InvokeAsync(() => grid.GetRows(0, 500, []))).Failed);
+        Assert.False(string.IsNullOrEmpty(tab.Error));
+    }
+
+    private static object Loads(FerretGrid grid) =>
+        ((GridBridge)typeof(FerretGrid).BaseType!.GetProperty("Bridge", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(grid)!).Loads;
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        try { await base.DisposeAsyncCore(); }
+        finally { _folder.Dispose(); }
+    }
+}

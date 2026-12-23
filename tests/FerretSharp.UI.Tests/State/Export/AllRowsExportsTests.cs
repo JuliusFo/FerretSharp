@@ -39,7 +39,8 @@ public sealed class AllRowsExportsTests
     [Fact]
     public async Task A_table_reads_the_applied_filters_and_sort_order_as_they_were_when_the_menu_opened()
     {
-        var tab = new TableTab(Guid.NewGuid(), Kunden.Table) { TotalCount = 234 };
+        var tab = new TableTab(Guid.NewGuid(), Kunden.Table);
+        tab.Loaded.Counted(234);
         IReadOnlyList<FilterCondition> filters = [FilterCondition.Of("NAME", FilterOperator.Contains, "GmbH")];
         IReadOnlyList<SortSpec> sorts = [new SortSpec("NAME", true)];
         tab.AppliedFilters = filters;
@@ -58,10 +59,12 @@ public sealed class AllRowsExportsTests
     [Fact]
     public void Without_a_count_the_total_is_known_only_once_all_rows_are_loaded()
     {
-        var tab = new TableTab(Guid.NewGuid(), Kunden.Table) { RowsLoaded = 500 };
+        var tab = new TableTab(Guid.NewGuid(), Kunden.Table);
+        RowPage Rows(int count) => new([.. Enumerable.Repeat(new RowData(RowKey.None.Instance, []), count)], count < 500, TimeSpan.Zero);
+        tab.Loaded.Page(0, 500, Rows(500));
 
         var open = AllRowsExports.ForTable(tab, Kunden, TablePresentation.Plain(Kunden), DisplayNames.None, TablePresentation.Plain, DataOf);
-        tab.AllRowsLoaded = true;
+        tab.Loaded.Page(500, 500, Rows(0));
         var loaded = AllRowsExports.ForTable(tab, Kunden, TablePresentation.Plain(Kunden), DisplayNames.None, TablePresentation.Plain, DataOf);
 
         Assert.Null(open.Total);

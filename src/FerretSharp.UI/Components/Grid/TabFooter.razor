@@ -9,7 +9,7 @@
 @inject IJSRuntime JS
 
 <footer class="tab-footer">
-    @* RowsLoaded is the highest loaded position (blocks load where the user scrolls), so it is a lower bound. *@
+    @* Loaded.Count is the highest loaded position (blocks load where the user scrolls), so it is a lower bound. *@
     @if (Loading)
     {
         <span><span class="spinner small"></span> @GridText.Footer_Loading</span>
@@ -18,15 +18,19 @@
     {
         <span>@GridText.Footer_NotLoaded <button class="status-btn" title="@(GridText.Footer_LoadTitle + Shortcuts.Hint(ShortcutAction.Refresh))" @onclick="OnLoad">@GridText.Footer_Load</button></span>
     }
-    else if (Tab.AllRowsLoaded)
+    else if (Tab.Loaded.Waiting)
     {
-        <span><Fmt Text="@(Tab.RowsLoaded == 1 ? CommonText.RowsOne : CommonText.RowsOther)"><Arg0><strong>@Tab.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture)</strong></Arg0></Fmt></span>
+        @* A new query just started: no number, the last one is another query's (deep review 3.83.0 read path, A7). *@
     }
-    else if (Tab.TotalCount is null)
+    else if (Tab.Loaded.AllLoaded)
     {
-        <span><Fmt Text="@GridText.Footer_AtLeastRows"><Arg0><strong>@Tab.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture)</strong></Arg0></Fmt></span>
+        <span><Fmt Text="@(Tab.Loaded.Count == 1 ? CommonText.RowsOne : CommonText.RowsOther)"><Arg0><strong>@Tab.Loaded.Count.ToString("N0", CultureInfo.CurrentCulture)</strong></Arg0></Fmt></span>
     }
-    @if (Tab.TotalCount is { } total && !Tab.AllRowsLoaded)
+    else if (Tab.Loaded.Total is null)
+    {
+        <span><Fmt Text="@GridText.Footer_AtLeastRows"><Arg0><strong>@Tab.Loaded.Count.ToString("N0", CultureInfo.CurrentCulture)</strong></Arg0></Fmt></span>
+    }
+    @if (Tab.Loaded.Total is { } total && !Tab.Loaded.AllLoaded)
     {
         <span><Fmt Text="@GridText.Footer_Total"><Arg0><strong>@total.ToString("N0", CultureInfo.CurrentCulture)</strong></Arg0></Fmt></span>
     }
@@ -34,13 +38,13 @@
     {
         <span><span class="spinner small"></span> @GridText.Footer_Counting <button class="status-btn" @onclick="CancelCount">@CommonText.Cancel</button></span>
     }
-    else if (!Tab.AllRowsLoaded)
+    else if (!Tab.Loaded.AllLoaded)
     {
         <button class="status-btn" @onclick="CountAsync">@GridText.Footer_CountRows</button>
     }
-    <SelectionCount Grid="Grid" AllLoaded="Tab.AllRowsLoaded" />
+    <SelectionCount Grid="Grid" AllLoaded="Tab.Loaded.AllLoaded" />
     @* While loading, the time would be the query's before. *@
-    @if (Tab.LastQueryTime is { } time && !Loading)
+    @if (Tab.Loaded.QueryTime is { } time && !Loading)
     {
         <span>@TimeText.Duration(time)</span>
     }
@@ -48,13 +52,13 @@
     {
         <span class="time-travel" title="@TextFormat.Format(GridText.TimeTravel_FooterTitle, travel.Scn)">@Icons.TimeTravel @TextFormat.Format(GridText.TimeTravel_Footer, travel.At.LocalDateTime)</span>
     }
-    else if (Tab.DataAsOf is { } asOf && Tab.Watch is null)
+    else if (Tab.Loaded.AsOf is { } asOf && Tab.Watch is null)
     {
         @* A watched tab reads anew in every round, on Prod in a new snapshot each (review WP-109, 7): no time, no warning. *@
         <span title="@TextFormat.Format(GridText.Footer_SnapshotTitle, Shortcuts.Label(ShortcutAction.Refresh) ?? CommonText.Reload)">
             @TextFormat.Format(CommonText.AsOf, TimeText.TimeOfDay(asOf))
         </span>
-        @if (Tab.SnapshotMoved)
+        @if (Tab.Loaded.SnapshotMoved)
         {
             <span class="warn" title="@SnapshotTexts.Moved">@(Shortcuts.Label(ShortcutAction.Refresh) is { } key ? TextFormat.Format(GridText.Footer_SnapshotMovedKey, key) : GridText.Footer_SnapshotMoved)</span>
         }
@@ -161,13 +165,15 @@
         _countError = null;
         var details = Details;
         var filters = Tab.ReadFilter;
+        var version = Tab.Loaded.Version;
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
         {
             var data = await TabData.GetAsync(Tab, Workspaces, Active, cts.Token);
             return await data.CountAsync(details, filters, cts.Token);
         }, cts.Token);
         // Reset or a new count since: this result belongs to the query before (review 3.44.0, A20) – it set the old number again.
-        var current = ReferenceEquals(_countCts, cts) && !cts.IsCancellationRequested;
+        // So does one begun before the rows were read again after a write, commit or rollback (A4).
+        var current = ReferenceEquals(_countCts, cts) && !cts.IsCancellationRequested && Tab.Loaded.Version == version;
         if (ReferenceEquals(_countCts, cts))
         {
             _countCts = null;
@@ -182,7 +188,7 @@
         _countError = result.Error;
         if (result.Succeeded)
         {
-            Tab.TotalCount = result.Value;
+            Tab.Loaded.Counted(result.Value);
             if (Grid is not null)
             {
                 await Grid.SetRowCountAsync(result.Value);

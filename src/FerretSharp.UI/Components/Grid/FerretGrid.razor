@@ -472,6 +472,10 @@
         // GetRows never starts at row 0.
         DisplayNamesOf.Clear();
         _auditChanges?.Clear();
+        _queryVersion++;
+        _reloading = true;
+        _heldAnswers.Clear();
+        Tab.Loaded.Reload(Blocks.Starts, endHeld: Tab.Loaded.Count == 0 || Blocks.At(Tab.Loaded.Count - 1) is not null);
         if (await Bridge.ReloadAsync())
         {
             await SetNewRowsAsync();
@@ -481,7 +485,7 @@
     /// <summary>Reloads from the first row, e.g. after filters changed.</summary>
     public async Task RefreshAsync()
     {
-        Tab.TotalCount = null;
+        BeginQuery();
         await Bridge.RefreshAsync();
     }
 
@@ -491,8 +495,15 @@
     /// </summary>
     public async Task RefreshAsync(IReadOnlyList<SortSpec> sorts)
     {
-        Tab.TotalCount = null;
+        BeginQuery();
         await Bridge.SetSortsAsync(GridSorts(sorts));
+    }
+
+    /// <summary>The numbers of the old query go at once, not only when the new one's first block is asked for (A7).</summary>
+    private void BeginQuery()
+    {
+        _querySorts = null;
+        Tab.Loaded.Begin();
     }
 
     private List<GridSort> GridSorts(IReadOnlyList<SortSpec> sorts) => sorts
@@ -710,7 +721,7 @@
     public FormRow? RowAt(int rowIndex) => Blocks.At(rowIndex) is { } row ? new FormRow(row, Tab.Changes?.Find(row.Key)) : null;
 
     /// <summary>The loaded rows once the last block was read (the new rows at the top not counted); null before.</summary>
-    public int? RowCount => Tab.AllRowsLoaded ? Tab.RowsLoaded : null;
+    public int? RowCount => Tab.Loaded.AllLoaded ? Tab.Loaded.Count : null;
 
     /// <summary>Grid index of a loaded row by its key (the form finds its row again after writing or reloading).</summary>
     public int? IndexOf(RowKey key) => Blocks.IndexOf(key);
@@ -999,42 +1010,91 @@
         if (Tab.StillDeferred(startRow, sorted))
         {
             // The rows wait for the user (setting "Load rows"): none, the footer says so.
-            Tab.RowsLoaded = 0;
-            Tab.AllRowsLoaded = false;
+            Tab.Loaded.Begin();
             await OnPageLoaded.InvokeAsync();
             return new GridPage([], 0);
         }
 
-        Tab.Sorts = sorted;
-        if (startRow == 0)
+        var loaded = Tab.Loaded;
+        if (_heldAnswers.Remove(startRow) && Blocks.Block(startRow) is { } held)
         {
+            return new GridPage([.. held.Select(GridRow)], loaded.AllLoaded ? loaded.Count : -1); // only a failed block is read (OnFailedShown)
+        }
+
+        if (loaded.Skips(startRow))
+        {
+            return GridPage.Failure; // the user cancelled the reload it belongs to
+        }
+
+        // A new query is one the grid was told of, or another order (a click on a header) – not the first block read again after
+        // scrolling far: AG Grid keeps the others then, and they stay in their snapshot (A6).
+        var newQuery = _querySorts is null || !sorted.SequenceEqual(_querySorts);
+        var fresh = newQuery || _reloading;
+        _reloading = false;
+        if (newQuery)
+        {
+            _querySorts = Tab.Sorts = sorted;
             _queryVersion++; // a watch round read before is stale (WP-109)
-            Tab.RowsLoaded = 0;
-            Tab.AllRowsLoaded = false;
-            Blocks.Clear(); // new query: blocks from an older filter or sort order are stale
+            loaded.Begin();
+            Blocks.Clear(); // blocks from an older filter or sort order are stale
+            _heldAnswers.Clear();
             DisplayNamesOf.Clear(); // names too: after writing, commit, rollback or F5 they may read differently
-            await PlanAuditChangesAsync(); // and an audit table's versions, with the template and setting as they are now (WP-63)
             Shell.MarkDirty(); // sort order may have changed
+        }
+
+        if (fresh)
+        {
+            await PlanAuditChangesAsync(); // an audit table's versions, with the template and setting as they are now (WP-63)
         }
 
         var details = Details;
         var filters = Tab.ReadFilter;
         var sorts = Tab.Sorts;
-        var load = Bridge.Loads.Start(firstPage: startRow == 0, PageLoads.SortKey(sortModel));
+        var asked = endRow - startRow;
+        var needsCount = loaded.NeedsCount(startRow, asked);
+        var spec = new PageSpec(startRow, asked) { NewSnapshot = fresh == (startRow == 0) ? null : fresh };
+        var load = Bridge.Loads.Start(firstPage: loaded.Waiting, PageLoads.SortKey(sortModel));
         Fire(() => ShowLoadAsync(load));
         var token = load.Token;
         var started = Stopwatch.GetTimestamp();
         DbMeasure? measure = null;
-        var result = await Shell.RunDbAsync(Logger, Active, async () =>
+        var reading = Shell.RunDbAsync(Logger, Active, async () =>
         {
-            using var reading = measure = DbMeasure.Begin(DbAction.Rows); // WP-86: statements, round trips, rows, a session opened
+            using var running = measure = DbMeasure.Begin(DbAction.Rows); // WP-86: statements, round trips, rows, a session opened
             var data = await TabData.GetAsync(Tab, Workspaces, Active, token);
-            return await data.ReadPageAsync(details, filters, sorts, new PageSpec(startRow, endRow - startRow), token);
+            var read = await data.ReadPageAsync(details, filters, sorts, spec, token);
+            if (read.Rows.Count > 0 || !needsCount)
+            {
+                return new ReadBlock(read, null);
+            }
+
+            // Behind the end (a scroll position of before, the scrollbar of a longer result): counted once, instead of block by
+            // block back to the end – 300 queries after a filter (A2). Rows that came meanwhile are read.
+            var count = await data.CountAsync(details, filters, token);
+            return new ReadBlock(count > startRow ? await data.ReadPageAsync(details, filters, sorts, spec with { NewSnapshot = false }, token) : read, count);
         }, token);
+        if (await Task.WhenAny(reading, load.Superseded) != reading)
+        {
+            // A new query: grid.js has dropped the block, and asks for the new one only once this call is back.
+            Fire(async () =>
+            {
+                try
+                {
+                    await reading;
+                }
+                finally
+                {
+                    load.Dispose();
+                }
+            });
+            return GridPage.Failure;
+        }
+
+        var result = await reading;
         // With opening the session and waiting for it (a running FK count): the footer's time is the query's alone.
         Logger.LogDebug("Rows {Start}+ of {Table} ({Filters} filters{Condition}): {Elapsed} ms, query {Query} ms{Cancelled}; {Use}",
             startRow, details.Table.Ref, filters.Conditions.Count, filters.IsSql ? ", SQL condition" : "", (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-            (long?)result.Value?.Elapsed.TotalMilliseconds, result.Cancelled ? ", cancelled" : "", measure?.Use.Describe() ?? "not started");
+            (long?)result.Value?.Page.Elapsed.TotalMilliseconds, result.Cancelled ? ", cancelled" : "", measure?.Use.Describe() ?? "not started");
         var cancelledByUser = load.CancelledByUser;
         if (!Bridge.Loads.End(load))
         {
@@ -1042,11 +1102,13 @@
         }
 
         StateHasChanged(); // the loading panel goes
-        if (result.Value is not { } page)
+        if (result.Value is not { } block)
         {
             // The footer shows why ("Details" only for a statement that ran); grid.js fails the block. A time travel tab explains
-            // what the user can act on: no FLASHBACK right, undo too short, DDL since (WP-78).
-            Tab.Error = cancelledByUser ? CancelledText
+            // what the user can act on: no FLASHBACK right, undo too short, DDL since (WP-78). A cancel nobody asked for (the
+            // database, a session given up) says the same as one (A23).
+            loaded.Failed(startRow, cancelledByUser);
+            Tab.Error = cancelledByUser || result.Cancelled ? CancelledText
                 : Tab.TimeTravel is { } travel && result.Error is { } failure && !result.IsRefusal
                     && DataDiffErrors.Explain(failure, details.Table.Ref, travel.At, timeTravel: true) is { } explained ? explained
                 : result.Error?.Display;
@@ -1055,23 +1117,53 @@
             return GridPage.Failure;
         }
 
+        var page = block.Page;
         Tab.Changes?.Adopt(page.Rows); // written rows show what the database holds (review 3.75.0 write path, A1)
         Tab.Watch?.Rows.Saw(page.Rows); // not new when a watch round reads them (WP-109)
         var rows = page.Rows.Select(GridRow).ToList();
+        var lastRow = loaded.Page(startRow, asked, page, block.Counted, first: fresh);
         Blocks.Keep(startRow, page.Rows);
-        Tab.RowsLoaded = Math.Max(Tab.RowsLoaded, startRow + page.Rows.Count);
-        Tab.AllRowsLoaded |= page.IsLastPage;
-        Tab.LastQueryTime = page.Elapsed;
-        (Tab.DataAsOf, Tab.SnapshotMoved) = Snapshots.Next(startRow, Tab.DataAsOf, Tab.SnapshotMoved, page.DataAsOf);
-        Tab.Error = null;
-        Tab.Failure = null;
+        if (loaded.AllLoaded)
+        {
+            Blocks.Cut(loaded.Count);
+        }
+
+        if (!loaded.HasFailed)
+        {
+            Tab.Error = null; // else a block is still empty, or shows rows of before (A5)
+            Tab.Failure = null;
+        }
+
         await OnPageLoaded.InvokeAsync();
         RaiseRowsChanged();
         DisplayNamesOf.Queue(page.Rows.Select(ValuesOf)); // names come after the block, the rows are redrawn then
         _auditChanges?.Queue(page.Rows); // so do an audit table's changes against the version before (WP-63)
 
-        return new GridPage(rows, page.IsLastPage ? startRow + page.Rows.Count : -1);
+        return new GridPage(rows, lastRow);
     }
+
+    /// <param name="Counted">The number of rows, counted because the page was empty.</param>
+    private sealed record ReadBlock(RowPage Page, long? Counted);
+
+    /// <summary>The order of the query the grid shows; null before the first one and once a new one is asked for.</summary>
+    private IReadOnlyList<SortSpec>? _querySorts;
+
+    /// <summary>The held blocks are read again: the first that comes starts a new snapshot and a new plan, as a new query does.</summary>
+    private bool _reloading;
+
+    /// <summary>Blocks grid.js asks for again only because another one failed: answered from <see cref="GridBase.Blocks"/>.</summary>
+    private readonly HashSet<int> _heldAnswers = [];
+
+    /// <summary>
+    /// A block that failed is shown again: AG Grid never asks for it by itself, and can only refresh all blocks. grid.js does so
+    /// after this call; the others are answered from what is held, only the failed ones are read (A5).
+    /// </summary>
+    [JSInvokable]
+    public void OnFailedShown() => Guard(() =>
+    {
+        _heldAnswers.Clear();
+        _heldAnswers.UnionWith(Blocks.Starts.Where(start => !Tab.Loaded.IsFailed(start)));
+    });
 
     protected override Task LoadShownAsync() => OnLoadingShown.InvokeAsync();
 
@@ -1146,12 +1238,13 @@
     private async Task<IReadOnlyList<RowData>?> ReadRowsAsync(int start, int count, CancellationToken cancellationToken)
     {
         var (details, filters, sorts) = (Details, Tab.ReadFilter, Tab.Sorts);
+        var spec = new PageSpec(start, count) { NewSnapshot = start == 0 ? false : null }; // rows beside the shown ones: from their snapshot
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Closing.Token);
         var token = reading.Token;
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
         {
             var data = await TabData.GetAsync(Tab, Workspaces, Active, token);
-            return await data.ReadPageAsync(details, filters, sorts, new PageSpec(start, count), token);
+            return await data.ReadPageAsync(details, filters, sorts, spec, token);
         }, token);
         return Shell.ShowFailure(result) ? result.Value!.Rows : null;
     }
@@ -1237,7 +1330,7 @@
     [JSInvokable]
     public void OnScrolled(int firstVisibleRow) => Guard(() => // like the other synchronous calls from grid.js (A48)
     {
-        if (firstVisibleRow < Tab.RowsLoaded)
+        if (firstVisibleRow < Tab.Loaded.Count)
         {
             Tab.FirstVisibleRow = firstVisibleRow > 0 ? firstVisibleRow : null;
             Shell.MarkDirty();
@@ -1293,7 +1386,7 @@
 
     int IWatchedGrid.QueryVersion => _queryVersion;
 
-    int? IWatchedGrid.HeldEnd => Tab.AllRowsLoaded ? Tab.RowsLoaded : null;
+    int? IWatchedGrid.HeldEnd => RowCount;
 
     RowData? IWatchedGrid.RowAt(int index) => Blocks.At(index);
 

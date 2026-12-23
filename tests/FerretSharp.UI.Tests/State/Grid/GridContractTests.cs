@@ -24,6 +24,7 @@ public sealed partial class GridContractTests
         [nameof(GridOptions.Pinning)] = ["OnPinnedChanged"],
         [nameof(GridOptions.SortReport)] = ["OnSortChanged"],
         [nameof(GridOptions.ScrollReport)] = ["OnScrolled"],
+        [nameof(GridOptions.RetryFailed)] = ["OnFailedShown"],
         // Keys that change rows, and the cell editors – columns are editable only in a grid that edits.
         [nameof(GridOptions.Edit)] =
         [
