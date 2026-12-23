@@ -62,6 +62,13 @@ public class SqlRedactionTests
         "SELECT * FROM t WHERE UPPER(NAME) = UPPER(\"***\") OR NAME = (\"***\") OR NAME LIKE LOWER(\"***\")")]
     [InlineData("SELECT * FROM t WHERE x BETWEEN UPPER(\"a\") AND \"b\" AND ((\"Name\" = 1))", "SELECT * FROM t WHERE x BETWEEN UPPER(\"***\") AND \"***\" AND ((\"Name\" = 1))")]
     [InlineData("SELECT t.\"Name\" FROM t WHERE UPPER(\"Name\") = 1", "SELECT t.\"Name\" FROM t WHERE UPPER(\"Name\") = 1")]
+    // Which columns a refused write had is what the log is read for (review R16, N1); the statements of DmlBuilder.
+    [InlineData("INSERT INTO \"SHOP\".\"KUNDEN\" (\"ID\", \"NAME\")\nVALUES (:p0, \"Muster\")\nRETURNING ROWID INTO :rid",
+        "INSERT INTO \"SHOP\".\"KUNDEN\" (\"ID\", \"NAME\")\nVALUES (:p0, \"***\")\nRETURNING ROWID INTO :rid")]
+    [InlineData("INSERT INTO t (\"A\", UPPER(\"Muster\")) VALUES (1)", "INSERT INTO t (\"***\", UPPER(\"***\")) VALUES (1)")] // no list of columns
+    [InlineData("UPDATE \"S\".\"T\" SET \"A\" = \"Muster\", \"B\" = NVL(:p1, 'x'), \"C\" = 1 WHERE \"ID\" = :k0",
+        "UPDATE \"S\".\"T\" SET \"A\" = \"***\", \"B\" = NVL(:p1, '***'), \"C\" = 1 WHERE \"ID\" = :k0")]
+    [InlineData("SELECT * FROM t WHERE x IN (\"a\", \"b\" = 1)", "SELECT * FROM t WHERE x IN (\"***\", \"***\" = 1)")]
     public void Without_literals_masks_every_string_literal_and_keeps_the_rest(string sql, string expected) =>
         Assert.Equal(expected, SqlRedaction.WithoutLiterals(sql));
 

@@ -129,7 +129,8 @@ public static partial class SqlRedaction
     /// Comments go too, and quoted names that stand for a value: <c>NAME = "Miller"</c> with the wrong quotes is just what fails with
     /// ORA-00904 and is logged (decision of the user, deep review 3.83.0 read path, A27). A name counts as one where it is
     /// qualified, qualified elsewhere in the statement, or stands behind a word that takes a name, also with parentheses between:
-    /// <c>WHERE ("Name" …</c>, but not <c>= UPPER("Miller")</c>. When in doubt it is masked – this is only the log.
+    /// <c>WHERE ("Name" …</c>, but not <c>= UPPER("Miller")</c>. So does one in the columns of an INSERT or of SET: which ones a
+    /// refused write had is what the log is read for. When in doubt it is masked – this is only the log.
     /// </remarks>
     public static string WithoutLiterals(string sql)
     {
@@ -142,8 +143,14 @@ public static partial class SqlRedaction
         var significant = tokens.Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
         var names = new HashSet<string>(StringComparer.Ordinal);
         var unknown = new List<SqlToken>();
+        var columnsUntil = -1; // the end of the column list of INSERT INTO … (…)
         for (var i = 0; i < significant.Count; i++)
         {
+            if (significant[i].IsWord("INTO"))
+            {
+                columnsUntil = Math.Max(columnsUntil, EndOfInsertColumns(significant, i));
+            }
+
             if (significant[i].Kind != SqlTokenKind.QuotedIdentifier)
             {
                 continue;
@@ -157,7 +164,10 @@ public static partial class SqlRedaction
 
             var isName = i + 1 < significant.Count && significant[i + 1].IsSymbol(".")
                 || i > 0 && significant[i - 1].IsSymbol(".")
-                || before >= 0 && NameFollows.Any(word => significant[before].IsWord(word)) && !IsUpperBound(significant, before);
+                || before >= 0 && NameFollows.Any(word => significant[before].IsWord(word)) && !IsUpperBound(significant, before)
+                || i < columnsUntil
+                || i > 0 && significant[i - 1].IsSymbol(",") && i + 1 < significant.Count && significant[i + 1].IsSymbol("=")
+                    && ClauseBefore(significant, i - 1) == "SET";
             if (isName)
             {
                 names.Add(significant[i].Value);
@@ -189,15 +199,49 @@ public static partial class SqlRedaction
     }
 
     /// <summary>The <c>AND</c> at <paramref name="and"/> belongs to a <c>BETWEEN</c>: a value follows, no condition.</summary>
-    private static bool IsUpperBound(List<SqlToken> tokens, int and)
+    private static bool IsUpperBound(List<SqlToken> tokens, int and) =>
+        tokens[and].IsWord("AND") && ClauseBefore(tokens, and) == "BETWEEN";
+
+    /// <summary>
+    /// The closing parenthesis of the column list behind the table of an <c>INTO</c>; -1 if there is no list of nothing but names
+    /// (<c>INTO t (UPPER("Miller"))</c>).
+    /// </summary>
+    private static int EndOfInsertColumns(List<SqlToken> tokens, int into)
     {
-        if (!tokens[and].IsWord("AND"))
+        static bool IsIdentifier(SqlToken token) => token.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier;
+
+        var i = into + 1;
+        while (i + 1 < tokens.Count && IsIdentifier(tokens[i]) && tokens[i + 1].IsSymbol("."))
         {
-            return false;
+            i += 2;
         }
 
+        if (i + 1 >= tokens.Count || !IsIdentifier(tokens[i]) || !tokens[i + 1].IsSymbol("("))
+        {
+            return -1;
+        }
+
+        for (i += 2; i + 1 < tokens.Count && IsIdentifier(tokens[i]); i += 2)
+        {
+            if (tokens[i + 1].IsSymbol(")"))
+            {
+                return i + 1;
+            }
+
+            if (!tokens[i + 1].IsSymbol(","))
+            {
+                return -1;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>The nearest word of <see cref="NameFollows"/>, or <c>BETWEEN</c>, before a token within the same parentheses; null if there is none.</summary>
+    private static string? ClauseBefore(List<SqlToken> tokens, int token)
+    {
         var depth = 0;
-        for (var i = and - 1; i >= 0; i--)
+        for (var i = token - 1; i >= 0; i--)
         {
             if (tokens[i].IsSymbol(")"))
             {
@@ -205,19 +249,15 @@ public static partial class SqlRedaction
             }
             else if (tokens[i].IsSymbol("(") && --depth < 0)
             {
-                return false;
+                return null;
             }
-            else if (depth == 0 && tokens[i].IsWord("BETWEEN"))
+            else if (depth == 0 && (tokens[i].IsWord("BETWEEN") ? "BETWEEN" : NameFollows.FirstOrDefault(word => tokens[i].IsWord(word))) is { } clause)
             {
-                return true;
-            }
-            else if (depth == 0 && NameFollows.Any(word => tokens[i].IsWord(word)))
-            {
-                return false; // another condition
+                return clause;
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>Words a table, a column or an alias follows – not a value, as behind an operator, LIKE or in a list.</summary>
