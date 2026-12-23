@@ -264,6 +264,9 @@
   <data name="SqlRejectWithFunction" xml:space="preserve">
     <value>Eine Abfrage mit einer PL/SQL-Funktion darin (WITH FUNCTION, WITH PROCEDURE) führt der SQL-Editor nicht aus. Die Funktion im Schema anlegen oder den Wert in SQL berechnen.</value>
   </data>
+  <data name="BindBesideJsonKey" xml:space="preserve">
+    <value>Neben Variablen hält der Oracle-Treiber den Namen hinter 'schlüssel': für eine von ihnen. Stattdessen KEY 'schlüssel' VALUE name schreiben.</value>
+  </data>
   <data name="LinqRejectSemicolon" xml:space="preserve">
     <value>Im SQL steht ein „;“ mittendrin, es wären mehrere Anweisungen. In FromSqlRaw, SqlQueryRaw und ExecuteSqlRaw nur eine Anweisung ohne „;“ schreiben.</value>
   </data>

@@ -36,9 +36,14 @@ public sealed class SqlBindException(string message) : Connections.RefusedExcept
 public static class SqlBinds
 {
     /// <summary>The statement with a parameter for each of its binds.</summary>
-    /// <exception cref="SqlBindException">A bind has no variable, or its value does not fit the type.</exception>
+    /// <exception cref="SqlBindException">A bind has no variable, or its value does not fit the type; or the driver would not find the binds.</exception>
     public static QuerySpec Bind(string sql, IReadOnlyList<string> binds, IReadOnlyList<SqlVariable> variables)
     {
+        if (binds.Count > 0 && HasJsonKeyWithColon(sql))
+        {
+            throw new SqlBindException(QueryText.BindBesideJsonKey);
+        }
+
         var parameters = new List<QueryParameter>(binds.Count);
         foreach (var bind in binds)
         {
@@ -48,6 +53,16 @@ public static class SqlBinds
         }
 
         return new QuerySpec(sql, parameters);
+    }
+
+    /// <summary>
+    /// <c>'id':name</c>: Oracle reads a key and its value, but ODP.NET looks for the binds itself and takes <c>:name</c> for one, also
+    /// with a space between (ORA-50028, measured with 23.26) – only when there are parameters.
+    /// </summary>
+    private static bool HasJsonKeyWithColon(string sql)
+    {
+        var tokens = SqlTokenizer.Significant(sql);
+        return tokens.Skip(1).Where((t, i) => t.IsSymbol(":") && tokens[i].Kind == SqlTokenKind.Text).Any();
     }
 
     private static QueryParameter ToParameter(string name, SqlVariable variable)

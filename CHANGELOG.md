@@ -52,7 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Rows read later stood under the wrong headers when a column had been dropped since; the result now asks you to run the query again.
 - Of a password typed without the quotes it needs (`IDENTIFIED BY 2024Winter`), only the first part was masked in log and history.
 - A failed block with tens of thousands of literals froze the window on Prod for many seconds.
-- Smaller ones in the SQL editor: a trigger that exists but could not be checked is reported as created, an error stays when its marker fails, *Load all rows* of another result can be cancelled, the known number of rows no longer goes back to *≥*, `DELETE` without `FROM` and keys of `JSON_OBJECT('id':name)` are understood, a ROWID sorts as in Oracle.
+- Smaller ones in the SQL editor: a trigger that exists but could not be checked is reported as created, an error stays when its marker fails, *Load all rows* of another result can be cancelled, the known number of rows no longer goes back to *≥*, `DELETE` without `FROM` and keys of `JSON_OBJECT('id':name)` are understood (beside a variable, where the Oracle driver fails with them, the editor says how to write them), a ROWID sorts as in Oracle.
 - Rows were missing after a table was read again and had grown past 500, 1,000 … rows – after a script inserted some, after writing new rows, after a rollback: the grid ended where it had before until F5. A watched tab never showed another new row from then on.
 - The footer called a wrong number *all rows* after a filter when you went straight to the end (149,500 instead of 700, after 300 queries), and after a table had shrunk since the tab was saved.
 - The counted total stayed after writing, commit and rollback.

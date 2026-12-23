@@ -145,19 +145,40 @@ public sealed class SqlEditorExecutionTests(OracleContainerFixture oracle) : IAs
         Assert.Equal("ROWID", page.Columns[6].Column.DataType);
     }
 
-    /// <summary>A34: Oracle reads a name behind a literal and a colon as a column; a bind there needs its own colon. A35: every digit of a long number.</summary>
+    /// <summary>A34: Oracle reads a name behind a literal and a colon as a column. A35: every digit of a long number.</summary>
     [Fact]
     public async Task A_key_of_a_json_object_is_no_bind_and_a_long_number_binds_exactly()
     {
         await using var connection = await OpenAsync("SQL json");
-        const string script = "SELECT JSON_OBJECT('id':id, 'name' :name, 'b'::wert) AS j, TO_CHAR(:zahl) AS z FROM sx_kunde WHERE id = 2";
 
-        var query = Prepare(script, "SELECT", new SqlVariable("wert", SqlVariableType.Number, "7"), new SqlVariable("zahl", SqlVariableType.Number, "1234567890123456789012345678901.5"));
-        var row = Assert.Single((await connection.Data.ReadSqlAsync(query, 0, 10, Ct)).Rows);
+        var json = Prepare("SELECT JSON_OBJECT('id':id, 'name' :name, 'n' : 1) AS j FROM sx_kunde WHERE id = 2", "SELECT");
+        Assert.Empty(json.Parameters);
+        Assert.Equal("{\"id\":2,\"name\":\"Kunde 2\",\"n\":1}", Assert.Single((await connection.Data.ReadSqlAsync(json, 0, 10, Ct)).Rows)[0]);
 
-        Assert.Equal(["wert", "zahl"], query.Parameters.Select(p => p.Name));
-        Assert.Equal("{\"id\":2,\"name\":\"Kunde 2\",\"b\":7}", row[0]);
-        Assert.Equal("1234567890123456789012345678901.5", ((string)row[1]!).Replace(',', '.'));
+        var number = Prepare("SELECT TO_CHAR(:zahl) AS z FROM dual", "SELECT", new SqlVariable("zahl", SqlVariableType.Number, "1234567890123456789012345678901.5"));
+        Assert.Equal("1234567890123456789012345678901.5", ((string)Assert.Single((await connection.Data.ReadSqlAsync(number, 0, 10, Ct)).Rows)[0]!).Replace(',', '.'));
+    }
+
+    /// <summary>A34: beside a bind the driver takes the value of a key for another one – the editor refuses just what fails there, with the way to write it.</summary>
+    [Theory]
+    [InlineData("'id':id", false)]
+    [InlineData("'id' : id", false)]
+    [InlineData("'id': :p", false)]
+    [InlineData("'id': 1", false)]
+    [InlineData("'id': 'a'", false)]
+    [InlineData("KEY 'id' VALUE id", true)]
+    [InlineData("'id' VALUE :p", true)]
+    public async Task A_json_key_with_a_colon_beside_a_bind_is_refused_as_the_driver_fails_with_it(string entry, bool runs)
+    {
+        await using var connection = await OpenAsync("SQL json key");
+        var sql = $"SELECT JSON_OBJECT({entry}) AS j FROM sx_kunde WHERE id = :p";
+
+        var driver = await Record.ExceptionAsync(() => connection.Data.ReadSqlAsync(new QuerySpec(sql, [new QueryParameter("p", 2m, OracleTypeHint.Number)]), 0, 10, Ct));
+        var editor = Record.Exception(() => SqlBinds.Bind(sql, ["p"], [new SqlVariable("p", SqlVariableType.Number, "2")]));
+
+        TestContext.Current.TestOutputHelper!.WriteLine(driver?.Message ?? "runs");
+        Assert.Equal(runs, driver is null);
+        Assert.Equal(runs, editor is null);
     }
 
     [Fact]

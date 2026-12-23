@@ -5,14 +5,14 @@ Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-sql-run.md`) in **e
 Nachgestellt heißt: Der Test war vor dem Fix rot.
 
 **Was läuft (A2–A7, A10, A30, A32–A35; B1)**
-- **A2:** Das Variablenfeld meldet jede Eingabe (`oninput`).
+- **A2:** Das Variablenfeld meldet jede Eingabe, gebunden (`@bind:event="oninput"`). **Im E2E gefunden:** Mein erster Fix (`value` mit `@oninput`, Zuordnung über die Instanz der Variable) verlor schnell getippte Zeichen – aus „abc“ wurde „a“. bUnit merkt das nicht, dort rendert jede Eingabe sofort.
 - **A3, B1:** `SqlStart` hält Text, Auswahl und Variablen des Starts; `SqlRun.Variables` entsteht beim Planen, nicht beim Ausführen.
 - **A4, A5, A30:** `SqlAnalysis` überspringt `NOT`, ordnet Binds eines INSERT nach der Position zu (auch `INSERT ALL`, `MERGE`, in Blöcken) und merkt sich die Klammertiefe; `SqlBinds` nimmt die nächstgelegene Tabelle, und eine nationale Verwendung genügt. **Unterwegs gefunden:** `UPDATE t` in einem PL/SQL-Block nannte seine Tabelle nicht, Text-Binds darin blieben nie national; behoben. Ohne Spaltenliste (`INSERT INTO t VALUES (…)`) bleibt es wie bisher (Backlog).
 - **A6:** Ein Kommentar auf der Zeile des `;` gehört zu keinem Statement.
 - **A7:** `CREATE` hinter `GRANT`, `REVOKE`, `AUDIT`, `NOAUDIT`, `PRIVILEGES`, `ACTIONS` oder einem Komma darin beginnt nichts Neues. Ein vergessenes `;` vor `CREATE TRIGGER` trennt weiter.
 - **A10:** `SqlStart.WithValues`.
 - **A32:** Ein Label vor `BEGIN`/`DECLARE` macht den Block zu PL/SQL (Nachtrag in ADR 0053, gegen Oracle geprüft). `WITH FUNCTION` bleibt ganz und wird mit eigenem Grund abgelehnt.
-- **A33:** `DELETE t` nennt seine Tabelle. **A34:** `'id':name` ist kein Bind, mit und ohne Leerzeichen (gegen Oracle geprüft).
+- **A33:** `DELETE t` nennt seine Tabelle. **A34:** `'id':name` ist kein Bind, mit und ohne Leerzeichen. **Von den Integrationstests gefunden:** Steht daneben ein echter Bind, sucht ODP.NET selbst nach Platzhaltern und scheitert mit ORA-50028, in jeder Schreibweise mit Doppelpunkt. Der Editor lehnt das deshalb vorher ab und nennt `KEY 'id' VALUE name`; Ablehnung und Treiber gehen im Test gleich.
 - **A35:** Eine Zahl-Variable bindet wie der Filter jede Stelle einer NUMBER. **Abweichung:** Vorher lehnte sie über 28 Stellen ab; ohne das hülfe der richtige Typ nichts.
 
 **Ergebnis (A1, A8, A9, A24, A25, A31; B3)**
@@ -34,9 +34,28 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 - **A19, A23:** ein Durchgang statt quadratisch. SQL von Agenten: höchstens 1.048.576 Zeichen, wie die Grenze einer Skriptdatei (Vorschlag, nicht bestätigt).
 - **A21** wie entschieden; Nachtrag in ADR 0019.
 
-@@C@@
+## Teil C – Tests
+- Neu: `SqlViewRunTests` und `LinqViewTests` (ein Lauf vom Klick bis zum Ende), `RunSlotTests`, `ResultRowsTests`, `OutcomeTextTests`; Fälle in den vorhandenen Klassen, auch in Integration.Tests (Objekttypen, VECTOR, JSON-Schlüssel, ROWID, lange Zahlen, Block mit Label, `ExecuteNonQuery` in der LINQ-Konsole).
+- **C16:** Die Attrappen verhalten sich wie Oracle: `ReadSqlPage` mit Offset und Anzahl, `FakeDataEditor` beachtet das Token und öffnet die Transaktion vor dem Statement.
+- **C18** gestrichen.
+
+### Gegenproben
+47 Brüche in den Ansichten und im State, die meisten aus der Liste des Reviews, die dort niemand bemerkte, dazu neue an den neuen Stellen. UI.Tests fangen **44**, zwei davon, indem der Test hängt („Abbrechen“ ohne Wirkung; spätere Seiten unsortiert). Einen weiteren (Zahl der Statements in der Prod-Frage) fängt der Test seit dem Lauf mit einem Statement mehr. Die übrigen zwei ändern nichts Sichtbares:
+
+| Bruch | Warum kein Test ihn fängt |
+|---|---|
+| Prüfung auf Abbruch nach dem Rollback entfällt | Das DDL danach bekommt dasselbe abgebrochene Token und läuft ohnehin nicht |
+| Ein überholter Block wird nicht verworfen | Sein Token ist abgebrochen, er liefert keine Zeilen; `Loads.End` fängt nur den Fall, dass beides im selben Moment endet (wie FG1 in R16) |
 
 ## Teil D
-D1–D6 umgesetzt.
+D1–D6 umgesetzt. Offen gebliebenes steht in `docs/backlog/bugs.md` (INSERT ohne Spaltenliste, Eingabefelder mit `value` und `@oninput`).
 
-@@P@@
+## Prüfung
+- `dotnet build -warnaserror` ohne Warnung; Core.Tests 4774, UI.Tests 2083, Integration.Tests @@N3@@, alle grün (Core: 4 übersprungen, ohne Recht auf symbolische Links).
+- **E2E** (eigene Testinstanz, eigener Container, beide wieder entfernt; im Log nur die erwartete ORA-01031; Eingaben per CDP, nicht mit echter Tastatur):
+  - Variable tippen, Ctrl+Enter ohne Verlassen des Felds: läuft mit dem Getippten, auch bei 23 Zeichen ohne Pause.
+  - Cursor hinter `-- note` auf der Zeile des `;`: das Statement davor läuft.
+  - 1.200 Zeilen, absteigend sortiert, „Alle Zeilen laden“: 1.200 bis 1, keine doppelt.
+  - Collection, `VECTOR`, `JSON_OBJECT('id':dummy)`, ROWID in einem Ergebnis; `GRANT CREATE PROCEDURE` kommt ganz bei Oracle an; `NO FLASHBACK ARCHIVE` wird abgelehnt.
+  - LINQ-Konsole auf Prod: `ExecuteUpdate` ohne `Where` fragt mit dem Statement und dem Satz zu allen Zeilen; `FromSqlRaw("…;")` mit `Where` nennt den Grund, danach läuft der Tab weiter.
+  - Nicht im E2E, nur in Tests: Schließen während des Rollbacks (A13), Tab frei während des Schema-Ladens (A15), Start aus einer Zelle bei belegtem Tab (A11).
