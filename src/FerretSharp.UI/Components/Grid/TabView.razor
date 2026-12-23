@@ -88,6 +88,7 @@
         <div class="tab-error">
             <span>@_loadError.Display</span>
             <button class="link-btn" @onclick="() => Shell.ShowError(_loadError, Active.Profile?.MasksValues == true)">@CommonText.Details</button>
+            <button class="link-btn" @onclick="LoadStructureAsync">@GridText.Structure_Retry</button>
         </div>
     }
     else if (_details is null)
@@ -200,11 +201,11 @@ else if (_dockShown == DockPanel.Inspector)
     <GridContextMenu @key="menu" Request="menu" Tab="Tab" Details="_details" Names="@(_grid?.Names ?? Core.Display.DisplayNames.None)" OnClose="() => _menu = null"
                      CanEdit="@(_grid?.CanEdit == true && Tab.Changes is not null)"
                      Pinned="@(_grid?.IsPinned(menu.Column) == true)" OnTogglePin="TogglePinAsync" OnFilter="FilterByCellAsync"
-                     OnDeleteRows="rows => _grid?.ChangeRowsAsync(rows, delete: true) ?? Task.CompletedTask"
-                     OnRevertRows="rows => _grid?.ChangeRowsAsync(rows, delete: false) ?? Task.CompletedTask"
-                     OnOpenLob="() => _grid?.OpenLobAsync(menu.RowIndex, menu.Column) ?? Task.CompletedTask"
+                     OnDeleteRows="rows => OnHeldRowsAsync(menu, g => g.ChangeRowsAsync(rows, delete: true))"
+                     OnRevertRows="rows => OnHeldRowsAsync(menu, g => g.ChangeRowsAsync(rows, delete: false))"
+                     OnOpenLob="() => OnHeldRowsAsync(menu, g => g.OpenLobAsync(menu.RowIndex, menu.Column))"
                      OnOpenForm="() => FormActions.OpenAsync(menu.RowIndex, menu.Column)" OnCompare="FormActions.Compare"
-                     OnFillMarks="fill => _grid?.FillAsync(menu.Marks!.Marks, fill) ?? Task.CompletedTask" OnSetValue="r => _setValue = r"
+                     OnFillMarks="fill => OnHeldRowsAsync(menu, g => g.FillAsync(menu.Marks!.Marks, fill))" OnSetValue="r => _setValue = r"
                      CopyUnavailable="@CopyUnavailable" OnCopyToConnection="() => OpenCopy(menu)"
                      RecordsUnavailable="@RecordsUnavailable(menu)" OnShowRecords="() => ShowRecords(menu)"
                      OnRunScript="match => RunScriptAsync(menu, match)" />
@@ -404,12 +405,34 @@ else if (_dockShown == DockPanel.Inspector)
         }
     }
 
+    /// <summary>A command of the cell menu for rows it names by their position: only while those rows stand there (A3).</summary>
+    private Task OnHeldRowsAsync(GridContextMenuRequest menu, Func<FerretGrid, Task> command)
+    {
+        if (_grid is not { } grid)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (grid.Holds(menu.Places))
+        {
+            return command(grid);
+        }
+
+        Shell.Notify(GridText.Grid_RowsMoved, on: Shell.SourceOf(Tab.WorkspaceId));
+        return Task.CompletedTask;
+    }
+
     /// <summary>The value of "Set value…" for its cells; the dialog closes itself once it is set (its OnClose).</summary>
     private async Task<string?> ApplySetValueAsync(string text)
     {
         if (_setValue is not { } request || _grid is null)
         {
             return null;
+        }
+
+        if (!_grid.Holds(request.Places))
+        {
+            return GridText.Grid_RowsMoved;
         }
 
         return request.Marks is { } marks
@@ -478,11 +501,23 @@ else if (_dockShown == DockPanel.Inspector)
             Tab.Mode = shown; // the setting's or a link's view cannot show here ("Usage" without a linked project)
         }
 
-        if (Active.Schema is not { } schema)
+        await LoadStructureAsync();
+    }
+
+    /// <summary>
+    /// The table's structure, on which every view of the tab stands; again with F5 or "Try again" after it failed – over a silent
+    /// VPN only closing the tab helped (deep review 3.83.0 read path, A8).
+    /// </summary>
+    private async Task LoadStructureAsync()
+    {
+        if (Active.Schema is not { } schema || _structureLoading)
         {
             return;
         }
 
+        _structureLoading = true;
+        _loadError = null;
+        _structureRead = new CancellationTokenSource();
         var table = Tab.Table;
         var watching = WatchStructureWaitAsync(); // WP-86: says so while the C# model holds the explorer session
         DbMeasure? measure = null;
@@ -500,6 +535,7 @@ else if (_dockShown == DockPanel.Inspector)
             _structureRead.Cancel(); // also when the read throws: the watch would look until the tab closes (Review WP-86, 4)
             await watching;
             _behind = null;
+            _structureLoading = false;
         }
 
         if (measure is { } measured && (!measured.Use.IsEmpty || measured.Elapsed >= StructureWaitNoticeable))
@@ -511,9 +547,14 @@ else if (_dockShown == DockPanel.Inspector)
         if (result.Succeeded)
         {
             var fitting = Tab.FitToStructure;
-            _details = Tab.UseStructure(result.Value!);
+            _details = Tab.UseStructure(result.Value!, out var missing);
             if (fitting)
             {
+                if (missing.Count > 0)
+                {
+                    Shell.Notify(TextFormat.Format(GridText.Fit_MissingColumns, string.Join(", ", missing)), level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
+                }
+
                 // A link's rows were fitted (WP-37): the tab header counts the enabled ones, and the tab is saved so.
                 Shell.NotifyChanged();
                 Shell.MarkDirty();
@@ -774,6 +815,11 @@ else if (_dockShown == DockPanel.Inspector)
     /// <summary>F5 / reload button: the grid in the data view, the detail views otherwise (columns come with the schema).</summary>
     private Task RefreshViewAsync()
     {
+        if (_loadError is not null)
+        {
+            return LoadStructureAsync();
+        }
+
         if (Tab.Mode == TabMode.Data)
         {
             return RefreshAsync();
@@ -1019,7 +1065,10 @@ else if (_dockShown == DockPanel.Inspector)
     /// <summary>How often the tab looks whether its structure waits behind the C# model.</summary>
     private static readonly TimeSpan StructureWaitCheck = TimeSpan.FromMilliseconds(300);
 
-    private readonly CancellationTokenSource _structureRead = new();
+    /// <summary>Ends the watch below; one per load, never disposed.</summary>
+    private CancellationTokenSource _structureRead = new();
+
+    private bool _structureLoading;
 
     /// <summary>
     /// The structure waits because the C# model (WP-86) or the column search of the quick open box (WP-88) reads the columns

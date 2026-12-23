@@ -49,10 +49,11 @@ public interface IEditableGrid
     int? AllRows { get; }
 
     /// <summary>
-    /// Rows not loaded, read from a grid index on (start, count) as the database has them; null if the read failed (said why)
-    /// or was cancelled – the grid cancels when it goes away (review 3.54.0, A5).
+    /// The rows of a range as the database has them, those not loaded read in the background with "Cancel" in the status bar
+    /// (<c>CellCopies.RangeRowsAsync</c>) – over a silent VPN such a read held the workspace with no way out (deep review 3.83.0 read
+    /// path, A9). Null if a read failed or was cancelled (said), or the rows are not the marked ones any more (<paramref name="refused"/>).
     /// </summary>
-    Task<IReadOnlyList<RowData>?> ReadRowsAsync(int start, int count, CancellationToken cancellationToken);
+    Task<IReadOnlyList<RowData>?> RangeRowsAsync(int from, int to, Action<string> refused, bool all);
 }
 
 /// <summary>A command for many cells (WP-59): the loaded rows to redraw, or why nothing was set.</summary>
@@ -162,7 +163,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         {
             var (index, loadedRow) = row!.Value;
             result = changes.SetContent(loadedRow, column, loaded, value);
-            if (result.IsValid)
+            if (result.IsValid && grid.RowAt(index) is { } shown && shown.Key.Equals(loadedRow.Key)) // read again meanwhile: another row may stand there (A3)
             {
                 await grid.UpdateRowsAsync([new(index, Draw(changes, loadedRow))]);
             }
@@ -263,7 +264,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
         var changes = grid.Changes;
         string? why = null;
-        if (await CellCopies.RowsAsync(grid.RowAt, grid.ReadRowsAsync, from, to, refused => why = refused, CancellationToken.None, all: marks.Whole) is not { } rows)
+        if (await grid.RangeRowsAsync(from, to, refused => why = refused, marks.Whole) is not { } rows)
         {
             return GridFill.Refused(why ?? ""); // else the read said why
         }

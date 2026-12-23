@@ -8,6 +8,7 @@ import {
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
+import { blankEdges } from './cellText.js';
 import { failedShownAgain, rowCountAfter } from './gridBlocks.js';
 import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
@@ -585,7 +586,15 @@ function renderCell(params, texts) {
     span.textContent = 'NULL';
     return span;
   }
-  span.textContent = value;
+  span.className = 'fs-text';
+  const { lead, core, trail } = blankEdges(value);
+  for (const [text, blank] of [[lead, true], [core, false], [trail, true]]) {
+    if (!text) continue;
+    const part = document.createElement('span');
+    if (blank) part.className = 'fs-blank'; // the dots are drawn by the stylesheet: copied text keeps its blanks
+    part.textContent = text;
+    span.append(part);
+  }
   // A foreign key value with the display value of its target (WP-31), or a dangling reference: one element, so the
   // value keeps its own alignment rules.
   const colId = params.column.getColId();

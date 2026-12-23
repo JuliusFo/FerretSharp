@@ -366,14 +366,14 @@
     private async Task SetMarksValueAsync(GridMarks marks, int column)
     {
         await CloseAsync();
-        await OnSetValue.InvokeAsync(new SetValueRequest(Request.Row, column, marks, [], marks.Text));
+        await OnSetValue.InvokeAsync(new SetValueRequest(Request.Row, column, marks, [], Request.Places, marks.Text));
     }
 
     private async Task SetRowsValueAsync()
     {
         var rows = Request.SelectedIndexes ?? [];
         await CloseAsync();
-        await OnSetValue.InvokeAsync(new SetValueRequest(Request.Row, Request.Column, null, rows, $"{Column.Name} · {RowsText(rows.Count)}"));
+        await OnSetValue.InvokeAsync(new SetValueRequest(Request.Row, Request.Column, null, rows, Request.Places, $"{Column.Name} · {RowsText(rows.Count)}"));
     }
 
     /// <summary>For the first placement; dom.js menuKeys corrects it once rendered, and whenever the menu grows.</summary>

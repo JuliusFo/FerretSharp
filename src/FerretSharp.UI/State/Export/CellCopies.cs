@@ -125,13 +125,21 @@ public static class CellCopies
     /// cancelled (<paramref name="cancelled"/>); <c>Background</c> if it read, the window may be behind afterwards.
     /// </summary>
     internal static async Task<(IReadOnlyList<RowData>? Rows, bool Background)> RangeRowsAsync(
-        ShellState shell, ILogger logger, ActiveConnection? connection, MarkedCells grid, GridMarks marks, string label, string title, string cancelled)
+        ShellState shell, ILogger logger, ActiveConnection? connection, MarkedCells grid, GridMarks marks, string label, string title, string cancelled) =>
+        await RangeRowsAsync(shell, logger, connection, grid, marks.FromRow, marks.ToRow, why => shell.Notify(why, on: NoticeSource.Of(connection)),
+            label, title, cancelled);
+
+    /// <inheritdoc cref="RangeRowsAsync(ShellState, ILogger, ActiveConnection?, MarkedCells, GridMarks, string, string, string)"/>
+    /// <param name="refused">Takes why the rows are not the marked ones any more.</param>
+    /// <param name="all">The range is every row of the query (whole columns).</param>
+    internal static async Task<(IReadOnlyList<RowData>? Rows, bool Background)> RangeRowsAsync(
+        ShellState shell, ILogger logger, ActiveConnection? connection, MarkedCells grid, int from, int to, Action<string> refused,
+        string label, string title, string cancelled, bool all = false)
     {
-        void Refused(string why) => shell.Notify(why, on: NoticeSource.Of(connection));
-        var missing = Missing(grid.RowAt, marks.FromRow, marks.ToRow);
+        var missing = Missing(grid.RowAt, from, to);
         if (missing == 0)
         {
-            return (await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, CancellationToken.None), false);
+            return (await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, CancellationToken.None, all: all), false);
         }
 
         // On this thread: the loop reads the grid's loaded rows, each read leaves the thread itself. With the workspace,
@@ -139,7 +147,7 @@ public static class CellCopies
         var read = await shell.CallInBackgroundAsync(logger, connection, label, missing, title, grid.WorkspaceId,
             async (progress, token) =>
             {
-                var found = await RowsAsync(grid.RowAt, grid.ReadRows, marks.FromRow, marks.ToRow, Refused, token, progress);
+                var found = await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, token, progress, all);
                 token.ThrowIfCancellationRequested(); // a cancelled read says null, like a failed one
                 return found;
             }, grid.ResetSession);

@@ -966,6 +966,9 @@ code.condition { font: 12px var(--mono); white-space: pre-wrap; }
 
 /* ---------- grid ---------- */
 .fs-null { font-style: italic; color: var(--faint); }
+/* Blanks as they are, those at the ends as dots (deep review 3.83.0 read path, A15): one per character, so in a monospace font. */
+.fs-text { white-space: pre; }
+.fs-blank { font-family: var(--mono); background: radial-gradient(circle, var(--faint) 1px, transparent 1.5px) 0 50% / 1ch 1em repeat-x; }
 /* A foreign key value with the display value of its target beside it (WP-31): the name gives way when the column is narrow. */
 .fs-named { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
 .fs-named > span:first-child { flex: none; }

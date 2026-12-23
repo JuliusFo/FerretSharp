@@ -64,9 +64,12 @@ public sealed class FerretGridReadTests : ComponentTest
     {
         var (grid, tab, data, view) = await OpenAsync();
         var late = new TaskCompletionSource<RowPage>();
-        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(late.Task, Task.FromResult(Page(0, 2, true)));
+        var asked = new TaskCompletionSource();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            _ => { asked.SetResult(); return late.Task; }, _ => Task.FromResult(Page(0, 2, true)));
 
         var old = view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await asked.Task.WaitAsync(Ct); // else the new query may be the first to read, and wait for the old one's answer
         await view.InvokeAsync(() => grid.RefreshAsync());
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         late.SetResult(Page(100, 400, false));

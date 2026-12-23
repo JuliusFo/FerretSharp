@@ -37,7 +37,7 @@ public static class CellFormatter
         LobValue { Length: 0 } => DataText.LobEmpty,
         LobValue clob => SingleLine(clob.Preview!) + (clob.Length > clob.Preview!.Length ? " …" : ""),
         NotNullMarker marker => $"‹{marker.DataType}›",
-        string s => SingleLine(s.Length > MaxTextLength ? s[..MaxTextLength] + " …" : s),
+        string s when WithoutPadding(column, s) is var shown => SingleLine(shown.Length > MaxTextLength ? shown[..MaxTextLength] + " …" : shown),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture),
     };
 
@@ -166,8 +166,36 @@ public static class CellFormatter
         _ => (bytes / (1024.0 * 1024)).ToString("0.#", German) + " MB",
     };
 
-    private static string SingleLine(string text) =>
-        text.Contains('\n', StringComparison.Ordinal) || text.Contains('\r', StringComparison.Ordinal)
-            ? text.Replace("\r\n", " ⏎ ", StringComparison.Ordinal).Replace('\n', '⏎').Replace('\r', '⏎')
-            : text;
+    /// <summary>
+    /// One line with nothing hidden: a line break as ⏎, a tab as →, other control characters by their symbols (NUL as ␀) – a value
+    /// typed from the grid did not find its row, and nothing said why (deep review 3.83.0 read path, A15).
+    /// </summary>
+    private static string SingleLine(string text)
+    {
+        if (!text.AsSpan().ContainsAnyInRange('\0', '\u001f') && !text.Contains('\u007f', StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        var line = new StringBuilder(text.Length + 8);
+        foreach (var c in text.Replace("\r\n", " ⏎ ", StringComparison.Ordinal))
+        {
+            line.Append(c switch
+            {
+                '\n' or '\r' => '⏎',
+                '\t' => '→',
+                < ' ' => (char)('\u2400' + c),
+                '\u007f' => '\u2421',
+                _ => c,
+            });
+        }
+
+        return line.ToString();
+    }
+
+    /// <summary>A CHAR value without the padding every one of them has; one of blanks only keeps a single one, it is not empty.</summary>
+    private static string WithoutPadding(ColumnInfo column, string text) =>
+        !OracleTypes.IsFixedChar(column.DataType) || text.Length == 0 ? text
+        : text.TrimEnd(' ') is { Length: > 0 } trimmed ? trimmed
+        : " ";
 }

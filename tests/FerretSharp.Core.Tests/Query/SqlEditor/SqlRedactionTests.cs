@@ -48,11 +48,15 @@ public class SqlRedactionTests
     /// <summary>Review 3.40.0, SE-6: on Prod the log keeps no values written into the text – literals of every kind.</summary>
     [Theory]
     [InlineData("SELECT * FROM kunden WHERE name = 'Müller' AND ort = N'Łódź'", "SELECT * FROM kunden WHERE name = '***' AND ort = '***'")]
-    [InlineData("UPDATE t SET c = q'[it's]' WHERE \"Id\" = :id -- 'kommentar'", "UPDATE t SET c = '***' WHERE \"Id\" = :id -- 'kommentar'")]
+    [InlineData("UPDATE t SET c = q'[it's]' WHERE \"Id\" = :id -- 'kommentar'", "UPDATE t SET c = '***' WHERE \"Id\" = :id /* *** */")]
     [InlineData("SELECT 'a''b' FROM dual", "SELECT '***' FROM dual")]
     [InlineData("SELECT id FROM t WHERE x = 42", "SELECT id FROM t WHERE x = 42")]
     // Review 3.44.0, C10: a typo like this (ORA-01756) is just what lands in the log on Prod – the rest is the literal.
     [InlineData("SELECT * FROM kunden WHERE name = 'Müller AND id = 4711", "SELECT * FROM kunden WHERE name = '***'")]
+    // Decision of the user (deep review 3.83.0 read path, A27): the wrong quotes are just what fails, and is logged.
+    [InlineData("SELECT t.\"NAME\" FROM \"KUNDEN\" t WHERE (\nNAME = \"Muster\" -- Ticket Muster\n)", "SELECT t.\"NAME\" FROM \"KUNDEN\" t WHERE (\nNAME = \"***\" /* *** */\n)")]
+    [InlineData("SELECT * FROM t WHERE (\"Name\" IN (\"a\", \"b\") OR x BETWEEN \"a\" AND \"b\")", "SELECT * FROM t WHERE (\"Name\" IN (\"***\", \"***\") OR x BETWEEN \"***\" AND \"***\")")]
+    [InlineData("SELECT * FROM t WHERE x = \"Name\" AND t.\"Name\" > 1", "SELECT * FROM t WHERE x = \"Name\" AND t.\"Name\" > 1")]
     public void Without_literals_masks_every_string_literal_and_keeps_the_rest(string sql, string expected) =>
         Assert.Equal(expected, SqlRedaction.WithoutLiterals(sql));
 

@@ -18,6 +18,9 @@ public sealed record GridContextMenuRequest(
     double X, double Y, double ViewportWidth, double ViewportHeight, IReadOnlyList<int>? SelectedIndexes = null, int RowIndex = -1,
     MarksMenu? Marks = null)
 {
+    /// <summary>The rows the menu was opened for, at their positions: its commands take those (A3).</summary>
+    public HeldPlaces? Places { get; init; }
+
     /// <summary>
     /// FK jumps start from all selected rows (a right-click into a selection keeps it), else from the clicked row; rows no
     /// longer loaded are left out and mentioned below the jumps.

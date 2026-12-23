@@ -99,4 +99,16 @@ public class CellFormatterTests
     {
         Assert.Equal(expected, OracleDataAccess.NormalizeDecimalSeparator(text));
     }
+
+    /// <summary>Nothing in a text is hidden (deep review 3.83.0 read path, A15); blanks at the ends are drawn as dots by grid.js.</summary>
+    [Theory]
+    [InlineData("VARCHAR2", "A\tB", "A→B")]
+    [InlineData("VARCHAR2", "A\rB\nC", "A⏎B⏎C")]
+    [InlineData("VARCHAR2", "\0\u001b\u007f", "␀␛␡")]
+    [InlineData("VARCHAR2", " A  B ", " A  B ")]
+    [InlineData("CHAR", "AB   ", "AB")]
+    [InlineData("NCHAR", " A ", " A")]
+    [InlineData("CHAR", "     ", " ")]
+    public void Control_characters_are_shown_and_the_padding_of_CHAR_is_not(string type, string value, string shown) =>
+        Assert.Equal(shown, CellFormatter.Format(Col(type), value));
 }

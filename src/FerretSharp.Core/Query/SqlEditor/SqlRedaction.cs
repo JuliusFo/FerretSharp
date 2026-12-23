@@ -125,21 +125,66 @@ public static partial class SqlRedaction
     /// statement (decision of the user, review 3.40.0, SE-6) – a value written into the SQL text is a value as much as a
     /// bind. The SQL history keeps them; it stays on this machine like the workspace files.
     /// </summary>
+    /// <remarks>
+    /// Comments go too, and quoted names that stand for a value: <c>NAME = "Miller"</c> with the wrong quotes is just what fails with
+    /// ORA-00904 and is logged (decision of the user, deep review 3.83.0 read path, A27). A name counts as one where it is
+    /// qualified, qualified elsewhere in the statement, or stands behind a word that takes a name.
+    /// </remarks>
     public static string WithoutLiterals(string sql)
     {
-        if (!sql.Contains('\''))
+        if (sql.AsSpan().IndexOfAny('\'', '"') < 0 && !sql.Contains("--", StringComparison.Ordinal) && !sql.Contains("/*", StringComparison.Ordinal))
         {
             return sql;
         }
 
-        var text = new StringBuilder(sql);
-        foreach (var literal in SqlTokenizer.Tokenize(sql).Where(t => t.Kind == SqlTokenKind.Text).Reverse())
+        var tokens = SqlTokenizer.Tokenize(sql);
+        var significant = tokens.Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var unknown = new List<SqlToken>();
+        for (var i = 0; i < significant.Count; i++)
         {
-            text.Remove(literal.Start, literal.Length).Insert(literal.Start, $"'{Mask}'");
+            if (significant[i].Kind != SqlTokenKind.QuotedIdentifier)
+            {
+                continue;
+            }
+
+            var before = i > 0 ? significant[i - 1] : default;
+            var upperBound = i > 2 && before.IsWord("AND") && significant[i - 3].IsWord("BETWEEN");
+            var isName = i + 1 < significant.Count && significant[i + 1].IsSymbol(".") || before.IsSymbol(".")
+                || before.IsSymbol("(") && !(i > 1 && significant[i - 2].IsWord("IN"))
+                || !upperBound && NameFollows.Any(word => before.IsWord(word));
+            if (isName)
+            {
+                names.Add(significant[i].Value);
+            }
+            else
+            {
+                unknown.Add(significant[i]);
+            }
+        }
+
+        var masked = unknown.Where(t => !names.Contains(t.Value)).Select(t => t.Start).ToHashSet();
+        var text = new StringBuilder(sql);
+        foreach (var token in tokens.Reverse())
+        {
+            var mask = token.Kind switch
+            {
+                SqlTokenKind.Text => $"'{Mask}'",
+                SqlTokenKind.Comment => $"/* {Mask} */",
+                SqlTokenKind.QuotedIdentifier when masked.Contains(token.Start) => $"\"{Mask}\"",
+                _ => null,
+            };
+            if (mask is not null)
+            {
+                text.Remove(token.Start, token.Length).Insert(token.Start, mask);
+            }
         }
 
         return text.ToString();
     }
+
+    /// <summary>Words a table, a column or an alias follows – not a value, as behind an operator, LIKE or in a list.</summary>
+    private static readonly string[] NameFollows = ["WHERE", "AND", "OR", "NOT", "HAVING", "WHEN", "FROM", "JOIN", "INTO", "UPDATE", "TABLE", "VIEW", "INDEX", "SEQUENCE", "TRIGGER", "ON", "AS", "WITH", "SELECT", "BY", "SET"];
 
     /// <summary>
     /// The text for agents (WP-99 M4): every string literal as <c>'***'</c>, every comment as <c>/* *** */</c> – a comment

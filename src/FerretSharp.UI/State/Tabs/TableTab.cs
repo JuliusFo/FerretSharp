@@ -912,8 +912,13 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// position, so while there are any the tab keeps the structure they were made against. A tracker without changes made
     /// for another structure goes – the grid makes a new one.
     /// </summary>
-    public TableDetails UseStructure(TableDetails loaded)
+    public TableDetails UseStructure(TableDetails loaded) => UseStructure(loaded, out _);
+
+    /// <inheritdoc cref="UseStructure(TableDetails)"/>
+    /// <param name="missing">Columns a link's filters and sorts name that the table does not have (deep review 3.83.0 read path, A28).</param>
+    public TableDetails UseStructure(TableDetails loaded, out IReadOnlyList<string> missing)
     {
+        missing = [];
         if (Changes is { } changes && !ReferenceEquals(changes.Table, loaded))
         {
             if (changes.HasChanges)
@@ -930,6 +935,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         {
             FitToStructure = false;
             var fitted = FilterPresets.Fit(loaded, AppliedFilters, Sorts);
+            missing = fitted.MissingColumns;
             AppliedFilters = fitted.Filters;
             Sorts = fitted.Sorts ?? [];
             SetFilterRows(fitted.Filters);

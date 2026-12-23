@@ -138,4 +138,16 @@ public class ArchitectureTests
 
         FerretSharp.Testing.Findings.AssertNone(found);
     }
+
+    /// <summary>
+    /// What a table's grid and footer read, they read where the tab reads (<c>TabData</c>): time travel and a watched tab have a
+    /// session of their own (deep review 3.83.0 read path, A14).
+    /// </summary>
+    [Fact]
+    public void A_table_tab_reads_only_where_TabData_says()
+    {
+        var grid = Path.Combine(FerretSharp.Testing.Repository.Root, "src", "FerretSharp.UI", "Components", "Grid");
+        FerretSharp.Testing.Findings.AssertNone(
+            [.. new[] { "FerretGrid.razor", "TabFooter.razor" }.Where(f => File.ReadAllText(Path.Combine(grid, f)).Contains(".GetDataAsync(", StringComparison.Ordinal))]);
+    }
 }

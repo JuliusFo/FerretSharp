@@ -77,6 +77,38 @@ public sealed class GridEditingTests
         Assert.Equal("Neu", added.Row.ValueOf(2));
     }
 
+    /// <summary>
+    /// A menu or "Set value" open while the tab reads other rows: its positions mean rows nobody chose (deep review 3.83.0 read path, A3).
+    /// </summary>
+    [Fact]
+    public void Places_hold_only_while_the_same_rows_stand_there()
+    {
+        _grid.Rows[3] = Row(1, "Peter");
+        _grid.Rows[4] = Row(2, "Paul");
+        var places = HeldPlaces.Of([3, 4, 3, 99], _grid.RowAt); // 99 is not loaded
+
+        _grid.Rows[3] = Row(1, "Petra"); // read again, another value
+        Assert.True(places.Hold(_grid.RowAt));
+
+        _grid.Rows[4] = Row(7, "Other");
+        Assert.False(places.Hold(_grid.RowAt));
+        _grid.Rows.Remove(4);
+        Assert.False(places.Hold(_grid.RowAt));
+    }
+
+    /// <summary>The LOB editor saved by key but drew by position: row A stood over row B (A3).</summary>
+    [Fact]
+    public async Task A_lob_saved_after_the_rows_moved_draws_no_other_row()
+    {
+        var row = Row(1, "Peter");
+        _grid.Rows[0] = Row(2, "Paul");
+
+        Assert.Null(await Editing.SetContentAsync((0, row), null, 3, null, "Text"));
+
+        Assert.NotNull(_grid.Changes!.Find(row.Key));
+        Assert.Empty(_grid.Updated);
+    }
+
     [Fact]
     public async Task Del_marks_the_selected_loaded_rows()
     {
@@ -404,7 +436,10 @@ public sealed class GridEditingTests
         /// <summary>Runs while a read is on its way (a write starting, a reload).</summary>
         public Action? DuringRead { get; set; }
 
-        public Task<IReadOnlyList<RowData>?> ReadRowsAsync(int start, int count, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<RowData>?> RangeRowsAsync(int from, int to, Action<string> refused, bool all) =>
+            CellCopies.RowsAsync(RowAt, ReadRowsAsync, from, to, refused, CancellationToken.None, all: all);
+
+        private Task<IReadOnlyList<RowData>?> ReadRowsAsync(int start, int count, CancellationToken cancellationToken)
         {
             Reads.Add((start, count));
             DuringRead?.Invoke();

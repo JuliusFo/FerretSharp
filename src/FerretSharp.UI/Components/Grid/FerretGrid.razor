@@ -140,6 +140,11 @@
 
         // Closed while grid.js loaded or the grid was created (closing the tab, switching connections): nothing to show.
         await Bridge.CreateAsync(columns, GridOptions.ForTable(sorts, Tab.FirstVisibleRow ?? 0, _editable, HeaderHeight));
+        if (!Bridge.IsCreated)
+        {
+            return; // else the rounds of a watched tab started behind the dispose, and nobody stopped them (deep review 3.83.0 read path, A25)
+        }
+
         _followedWatch = Tab.Watch; // the grid was created reading where the tab reads now
         Watcher.Follow();
         if (Tab.Changes?.NewRows.Count > 0)
@@ -353,7 +358,9 @@
         var details = Details;
         return new GridAuditChanges(this, view, (versions, rows, started, token) => Shell.RunDbAsync(Logger, Active, async () =>
         {
-            var data = await Workspaces.GetDataAsync(Tab.WorkspaceId, token);
+            // Where the tab reads: a watched one compared the new versions with a snapshot that does not have them (deep review 3.83.0
+            // read path, A14).
+            var data = await TabData.GetAsync(Tab, Workspaces, Active, token);
             return await data.ReadAuditChangesAsync(details, versions, rows, started, token);
         }, token));
     }
@@ -558,8 +565,9 @@
 
     int? IEditableGrid.AllRows => RowCount;
 
-    Task<IReadOnlyList<RowData>?> IEditableGrid.ReadRowsAsync(int start, int count, CancellationToken cancellationToken) =>
-        ReadRowsAsync(start, count, cancellationToken);
+    async Task<IReadOnlyList<RowData>?> IEditableGrid.RangeRowsAsync(int from, int to, Action<string> refused, bool all) =>
+        (await CellCopies.RangeRowsAsync(Shell, Logger, Active, Marked with { RowAt = Blocks.At, ReadRows = ReadRowsAsync }, from, to, refused,
+            GridText.Fill_ReadLabel, GridText.Fill_ReadTitle, GridText.Fill_ReadCancelled, all)).Rows;
 
     /// <summary>When the connection's schema was loaded last (<see cref="OnShellChanged"/>).</summary>
     private DateTimeOffset? _schemaLoadedAt;
@@ -1195,8 +1203,14 @@
         await OnContextMenu.InvokeAsync(new GridContextMenuRequest(
             row, column, Presentation.Present(column, row.Values[column]).Text,
             selected.OfType<RowData>().ToList(), selected.Count(r => r is null), x, y, viewportWidth, viewportHeight, selectedRows.Order().ToList(), rowIndex,
-            marks is null ? null : MenuOf(marks)));
+            marks is null ? null : MenuOf(marks))
+        {
+            Places = HeldPlaces.Of([rowIndex, .. selectedRows, .. marks is { Whole: false } ? Enumerable.Range(marks.FromRow, marks.Rows) : []], Blocks.At),
+        });
     }
+
+    /// <summary>The rows a menu or dialog was opened for still stand where they did; else nothing may be done with their positions (A3).</summary>
+    public bool Holds(HeldPlaces? places) => places?.Hold(Blocks.At) != false;
 
     // ---------- marked cells and columns (WP-58) ----------
 

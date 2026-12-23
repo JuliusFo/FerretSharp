@@ -573,10 +573,18 @@ public static partial class QueryBuilder
                     yield return $"{alias}.ROWID";
                     break;
                 case RowKeyKind.None when keylessViewByAllColumns:
-                    // Views without a key: all sortable columns (fully deterministic unless rows are exact duplicates).
+                    // Views without a key: everything a row shows. Rows alike but for a LOB or an offset are ordered anew for every
+                    // page otherwise – some come twice, others never (3,500 of 20,000; deep review 3.83.0 read path, A16). What is
+                    // left are LOBs of one length that differ behind the preview. Costs a first page about four times its time.
                     foreach (var column in table.Columns.Where(c => ColumnCategories.IsSortable(ColumnCategories.Of(c)) && used.Add(c.Name)))
                     {
                         yield return Ref(column);
+                    }
+
+                    foreach (var hidden in table.Columns.SelectMany(NotSortedBy))
+                    {
+                        used.Add(hidden);
+                        yield return hidden;
                     }
 
                     if (used.Count == 0)
@@ -587,6 +595,15 @@ public static partial class QueryBuilder
                     break;
             }
         }
+
+        /// <summary>What a column shows but does not sort by: preview and length of a LOB, the zone of a time (it sorts by the instant).</summary>
+        private IEnumerable<string> NotSortedBy(ColumnInfo column) => ColumnCategories.Of(column) switch
+        {
+            ColumnCategory.Clob => [$"DBMS_LOB.GETLENGTH({Ref(column)})", $"DBMS_LOB.SUBSTR({Ref(column)}, {ClobPreviewLength}, 1)"],
+            ColumnCategory.Blob => [$"DBMS_LOB.GETLENGTH({Ref(column)})"],
+            ColumnCategory.TimestampWithTimeZone when OracleTypes.HasTimeZone(column.DataType) => [$"TO_CHAR({Ref(column)}, 'TZR')"],
+            _ => [],
+        };
 
         private string Condition(FilterCondition filter)
         {
