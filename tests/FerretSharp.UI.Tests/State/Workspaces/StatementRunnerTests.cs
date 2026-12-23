@@ -56,6 +56,72 @@ public sealed class StatementRunnerTests : IAsyncDisposable
 
         Assert.Equal("", Assert.Single(Assert.Single(logged.History!).Variables).Value);
         Assert.Single(await _app.History.LoadAsync(profile.Id, Ct));
+
+        // Oracle 23 writes the row's values into its message (C9): only the codes stay.
+        _app.ReadSql = (_, _) => throw new DatabaseException("ORA-01722: unable to convert string value containing 'Muster' to a number", "ORA-01722");
+        var failed = await Runner.ReadAsync(workspace, new QuerySpec("SELECT 1 FROM dual", []), 500, Log("SELECT 1 FROM dual"), Ct);
+        Assert.Equal("ORA-01722", failed.History![0].Error);
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 SQL run, C3: each way could lose the token – "Cancel" then did nothing. Nothing stays of a cancelled statement,
+    /// and the workspace is free again.
+    /// </summary>
+    [Theory]
+    [InlineData("query")]
+    [InlineData("dml")]
+    [InlineData("block")]
+    [InlineData("ddl")]
+    public async Task A_cancel_reaches_the_statement_at_the_database(string kind)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var sql = new SqlTab(workspace.WorkspaceId, "SQL 1");
+        workspace.Add(sql);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task HangAsync()
+        {
+            reached.TrySetResult();
+            return new TaskCompletionSource().Task;
+        }
+
+        _app.OnExecute = _app.OnDdl = HangAsync;
+        _app.ReadSql = async (_, ct) =>
+        {
+            await HangAsync().WaitAsync(ct);
+            throw new InvalidOperationException("not reached");
+        };
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var running = kind switch
+        {
+            "query" => Runner.ReadAsync(workspace.WorkspaceId, new QuerySpec("SELECT 1 FROM dual", []), 500, null, cancel.Token),
+            "dml" => Runner.WriteAsync(sql, new QuerySpec("DELETE FROM kunden", []), null, cancel.Token),
+            "block" => Runner.PlSqlAsync(sql, new QuerySpec("BEGIN p; END;", []), null, cancel.Token),
+            _ => Runner.DdlAsync(workspace.WorkspaceId, "DROP TABLE kunden", null, cancel.Token),
+        };
+        await reached.Task.WaitAsync(Wait.Limit, Ct);
+        await cancel.CancelAsync();
+        var outcome = await running.WaitAsync(Wait.Limit, Ct);
+
+        Assert.True(outcome.Cancelled);
+        Assert.Empty(_app.RanDdl);
+        Assert.Empty(scope.Workspaces.ActionsOf(workspace.WorkspaceId));
+        var (free, _) = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Ddl);
+        Assert.NotNull(free);
+        free.Dispose();
+    }
+
+    /// <summary>A27: a trigger that exists but could not be checked changed the schema like one that does not compile.</summary>
+    [Fact]
+    public async Task A_trigger_that_could_not_be_checked_changed_the_schema()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.FailDdl = _ => new TriggerNotCheckedException("APP_USER", "TRG", new DatabaseException("busy", "ORA-00054"));
+
+        var outcome = await Runner.DdlAsync(scope.Workspaces.Active!.Id, "CREATE TRIGGER trg BEFORE INSERT ON kunden BEGIN NULL; END;", null, Ct);
+
+        Assert.Equal((true, "ORA-00054"), (outcome.SchemaChanged, outcome.Error?.ErrorCode));
     }
 
     /// <summary>

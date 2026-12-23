@@ -151,6 +151,7 @@ public sealed class ResultShelfTests
         var held = HeldRows.Of(Columns, null, true, i => i < loaded ? Row(i) : null, rowsLoaded, allLoaded, Page(0, 500, false), null, false, max);
 
         Assert.Equal((Math.Min(loaded, max), complete), (held.Rows.Count, held.Complete));
+        Assert.Equal(Enumerable.Range(0, held.Rows.Count), held.Rows.Select(r => (int)r.Values[0]!));
     }
 
     /// <summary>
@@ -184,7 +185,8 @@ public sealed class ResultShelfTests
 
         Assert.True(HeldRows.Of(Columns, all, true, _ => null, 0, false, null, null, false, 12).Complete);
         Assert.False(HeldRows.Of(Columns, all, false, _ => null, 0, false, null, null, false, 12).Complete); // held rows that were not all
-        Assert.Equal(10, HeldRows.Of(Columns, all, true, _ => null, 0, false, null, null, false, 10).Rows.Count);
+        var cut = HeldRows.Of(Columns, all, true, _ => null, 0, false, null, null, false, 10);
+        Assert.Equal((10, false), (cut.Rows.Count, cut.Complete)); // cut at the limit is not the whole
     }
 
     /// <summary>Review WP-81: "Load all rows" in a locked workspace lost that its later rows came from another snapshot.</summary>
@@ -197,7 +199,8 @@ public sealed class ResultShelfTests
         var same = held.With(Page(1, 2, true, first));
         var moved = held.With(Page(1, 2, false, later));
 
-        Assert.Equal((3, true, first, false), (same.Rows.Count, same.Complete, same.DataAsOf, same.SnapshotMoved));
+        Assert.Equal((true, first, false), (same.Complete, same.DataAsOf, same.SnapshotMoved));
+        Assert.Equal([0, 1, 2], same.Rows.Select(r => r.Values[0]));
         Assert.Equal((false, first, true), (moved.Complete, moved.DataAsOf, moved.SnapshotMoved));
     }
 

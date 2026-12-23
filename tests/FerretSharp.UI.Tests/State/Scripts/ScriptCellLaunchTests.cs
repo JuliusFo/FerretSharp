@@ -40,9 +40,14 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
     [Fact]
     public async Task A_query_runs_at_once_in_a_tab_linked_to_its_file_in_the_tabs_workspace()
     {
-        await _app.OpenAsync(TestApp.Profile("Test"));
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.Shell.ActiveWorkspace!.WorkspaceId;
+        await scope.Workspaces.CreateAsync();
+        _app.Pump(); // the user switched while the file was read: not there (C7)
+        Assert.NotEqual(workspace, _app.Shell.ActiveWorkspace!.WorkspaceId);
         var match = Write("orders.sql", "-- @param id number\n-- @target id CUSTOMER.ID\n\nSELECT * FROM orders WHERE customer_id = :id");
+        var commands = new List<(WorkspaceTab, TabCommand)>();
+        _app.Shell.TabCommandRequested += (tab, command) => commands.Add((tab, command));
 
         var (start, refusal) = await ScriptCellLaunch.PrepareAsync(workspace, match, Id, [4711m], Usage, TestContext.Current.CancellationToken);
         Assert.Null(refusal);
@@ -50,6 +55,8 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
         var tab = await ScriptCellLaunch.StartAsync(_app.Shell, Usage, start, null, run: true, TestContext.Current.CancellationToken);
 
         Assert.NotNull(tab);
+        Assert.Equal(workspace, tab.WorkspaceId);
+        Assert.Contains((tab, TabCommand.RunFromCell), commands); // a view already there starts
         // The target shows above the SQL (fix-script-header-in-editor); the parameter is a variable.
         Assert.Equal(("orders", "-- @target id CUSTOMER.ID\n\nSELECT * FROM orders WHERE customer_id = :id"), (tab.Title, tab.Text));
         Assert.False(tab.ScriptChanged);
@@ -57,7 +64,7 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
         Assert.Equal("orders.sql", tab.Script?.Path);
         Assert.True(tab.RunOnOpen);
         Assert.Same(Id, tab.ValuesFrom?["id"]); // its bind follows the cell's column (R12 review, 2)
-        Assert.Same(tab, _app.Shell.ActiveTab);
+        Assert.Same(tab, _app.Shell.AllWorkspaces.Single(w => w.WorkspaceId == workspace).ActiveTab);
         Assert.Equal(match.Script, Usage.Ordered([Write("other.sql", "-- @param id number\n-- @target id CUSTOMER.ID\nSELECT :id FROM dual"), match])[0].Script);
     }
 
@@ -80,6 +87,17 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
         Assert.Equal([new SqlVariable("id", SqlVariableType.Number, "2"), new SqlVariable("x", SqlVariableType.Text, "kept")], tab.Variables);
         Assert.True(tab.RunOnOpen);
         Assert.Same(Id, tab.ValuesFrom?["id"]);
+
+        // Deep review 3.83.0 SQL run, A11 (decision of the user): busy, it took the values and did not start – the rows of the run before
+        // stood under them. Another tab runs then.
+        using var running = tab.Runs.TryStart();
+        var (third, _) = await ScriptCellLaunch.PrepareAsync(workspace, match, Id, [3m], Usage, TestContext.Current.CancellationToken);
+        var other = (await ScriptCellLaunch.StartAsync(_app.Shell, Usage, third!, null, run: true, TestContext.Current.CancellationToken))!;
+
+        Assert.NotSame(tab, other);
+        Assert.Equal(("2", "3"), (tab.Variables[0].Value, other.Variables[0].Value));
+        Assert.Null(other.Script);
+        Assert.True(other.RunOnOpen);
     }
 
     /// <summary>Review WP-84, S1: the linked tab ran its own edited text – an UPDATE added to it – because the file only reads.</summary>

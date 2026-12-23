@@ -349,6 +349,9 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>The SCN a data diff starts at (WP-44).</summary>
     public long CurrentScn { get; set; } = 4711;
 
+    /// <summary>As <see cref="ReadSql"/>, with the rows to skip and to take (later pages of a result); null leaves it to that one.</summary>
+    public Func<QuerySpec, int, int, CancellationToken, Task<SqlPage>>? ReadSqlPage { get; set; }
+
     /// <summary>Runs when the read session reads the SCN (WP-44): what has happened by then.</summary>
     public Action? ScnRead { get; set; }
 
@@ -385,6 +388,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     /// <summary>What a writing statement of any workspace session does before it is written; completes at once unless a test holds it.</summary>
     public Func<Task>? OnExecute { get; set; }
+
+    /// <summary>What a DDL statement of any workspace session does before it runs; completes at once unless a test holds it.</summary>
+    public Func<Task>? OnDdl { get; set; }
 
     private IDatabaseConnection NewConnection()
     {
@@ -449,7 +455,7 @@ internal sealed class TestApp : IAsyncDisposable
             }
 
             return failure;
-        }, () => OnExecute);
+        }, () => OnExecute, () => OnDdl);
         lock (_lock)
         {
             _editors.Add(editor);
@@ -458,7 +464,8 @@ internal sealed class TestApp : IAsyncDisposable
         var data = Substitute.For<IDataAccess>();
         data.ReadSqlAsync(Arg.Any<QuerySpec>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => StatementGuard.IsQuery(call.Arg<QuerySpec>().Sql)
-                ? ReadSql(call.Arg<QuerySpec>(), call.Arg<CancellationToken>())
+                ? ReadSqlPage?.Invoke(call.Arg<QuerySpec>(), call.ArgAt<int>(1), call.ArgAt<int>(2), call.Arg<CancellationToken>())
+                    ?? ReadSql(call.Arg<QuerySpec>(), call.Arg<CancellationToken>())
                 : throw new InvalidOperationException("Only plain queries are read (review 3.40.0, C1: as the session refuses them)."));
         data.CountAsync(Arg.Any<TableDetails>(), Arg.Any<RowFilter>(), Arg.Any<CancellationToken>())
             .Returns(call =>

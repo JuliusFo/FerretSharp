@@ -439,6 +439,50 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         Assert.Equal(LinqConsolePhase.Stopped, consoles.State.Phase);
     }
 
+    /// <summary>
+    /// Deep review 3.83.0 SQL run: a cancel reaches the host (C3), two runs go one after the other (C12), and a host the cancel ended is
+    /// not "ready" any more (A29).
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_run_ends_the_host_and_the_console_says_so()
+    {
+        await ConnectAsync();
+        await _models.LoadAsync();
+        var console = Substitute.For<ILinqConsole>();
+        var alive = true;
+        console.IsAlive.Returns(_ => alive);
+        var runs = 0;
+        console.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            Interlocked.Increment(ref runs);
+            try
+            {
+                await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            }
+            finally
+            {
+                alive = false;
+            }
+
+            return null!;
+        });
+        _runner.StartConsoleAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>()).Returns(console);
+        await using var consoles = new LinqConsoleService(_runner, _models);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        using var never = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var first = consoles.RunAsync("1", "", cancel.Token);
+        await Wait.UntilAsync(() => runs == 1, "the first run is at the host");
+        var second = consoles.RunAsync("2", "", never.Token);
+        Assert.Equal((1, LinqConsolePhase.Ready), (runs, consoles.State.Phase));
+        await never.CancelAsync(); // while it waits for its turn
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        Assert.Equal((1, LinqConsolePhase.Stopped), (runs, consoles.State.Phase));
+    }
+
     [Fact]
     public async Task A_new_build_reloads_the_model_and_the_old_one_stays_until_the_new_one_is_ready()
     {
