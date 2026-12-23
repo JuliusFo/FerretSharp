@@ -41,6 +41,13 @@ public sealed class FilterStatementTests
         Assert.StartsWith(QueryBuilder.StarSelect + "\n", shown.Sql);
     }
 
+    /// <summary>A time travel tab's statement reads what the tab shows (deep review 3.83.0 read path, C9).</summary>
+    [Theory]
+    [InlineData(FilterSqlColumns.Listed)]
+    [InlineData(FilterSqlColumns.Star)]
+    public void A_point_in_time_is_in_both_forms(FilterSqlColumns columns) =>
+        Assert.Contains("AS OF SCN", FilterStatement.Of(Kunden, RowFilter.Of(Filters), Sorts, columns, asOf: 4711).Sql, StringComparison.Ordinal);
+
     [Fact]
     public void An_invalid_filter_is_refused_in_both_forms()
     {

@@ -65,6 +65,11 @@ public class FilterRulesTests
         Assert.Equal((decimal)expected, value);
     }
 
+    /// <summary>A workspace edited by hand brings more values than the operator takes: refused, not cut to the first (C9).</summary>
+    [Fact]
+    public void Values_the_operator_does_not_take_are_refused() =>
+        Assert.NotNull(FilterRules.Validate(Number(10, 0), FilterCondition.Of("ID", FilterOperator.Equals, "1", "2")));
+
     [Fact]
     public void Validation_takes_thousands_separators_in_a_column_of_whole_numbers()
     {

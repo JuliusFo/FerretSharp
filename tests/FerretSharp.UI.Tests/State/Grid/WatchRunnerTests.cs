@@ -63,6 +63,23 @@ public sealed class WatchRunnerTests
     }
 
     /// <summary>
+    /// A row appended behind the last one while the tab is scrolled: the end counts from the first row read (deep review 3.83.0 read
+    /// path, C6 – the fake never had an end).
+    /// </summary>
+    [Fact]
+    public async Task An_appended_row_reloads_a_scrolled_grid_that_holds_all_rows()
+    {
+        _grid.Held = [.. Enumerable.Range(0, 120).Select(i => Row(i, "Offen"))];
+        _grid.Read = [.. Enumerable.Range(50, 71).Select(i => Row(i, "Offen"))]; // from row 50 on: 70 held ones and one more
+        _grid.HeldEnd = 120;
+        _grid.Visible = (100, 110);
+
+        await new WatchRunner(_tab, _grid, _time).RoundAsync(Start(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, _grid.Reloads);
+    }
+
+    /// <summary>
     /// On a read-only profile a round reads in a new snapshot – except from row 0, where the first page starts one itself (review
     /// WP-109, 11: twice per round over the VPN).
     /// </summary>
@@ -286,7 +303,7 @@ public sealed class WatchRunnerTests
 
         public int QueryVersion { get; set; }
 
-        public int? HeldEnd => null;
+        public int? HeldEnd { get; set; }
 
         public Task<(int First, int Last)?> VisibleRowsAsync() => Task.FromResult(Visible);
 

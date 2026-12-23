@@ -31,4 +31,12 @@ public sealed class FilterRowTests
         row.Op = FilterOperator.In;
         Assert.Equal(["A", "B"], row.ToCondition().Values);
     }
+
+    /// <summary>A missing upper bound stays missing – the row says so – and is not the lower one again (C9).</summary>
+    [Fact]
+    public void Between_without_an_upper_bound_is_refused()
+    {
+        var row = new FilterRow { Column = "ID", Op = FilterOperator.Between, Value = "1" };
+        Assert.Equal(["1", ""], row.ToCondition().Values);
+    }
 }

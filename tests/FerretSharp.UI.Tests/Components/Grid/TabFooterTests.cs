@@ -3,6 +3,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.State;
+using NSubstitute;
 
 namespace FerretSharp.UI.Tests.Components.Grid;
 
@@ -111,5 +112,35 @@ public sealed class TabFooterTests : ComponentTest
         hang.SetResult(12345);
         await Task.Delay(50, Ct);
         Assert.Null(tab.Loaded.Total);
+    }
+
+    /// <summary>The count is of what the grid reads – the SQL condition, not the filter rows behind it (deep review 3.83.0 read path, C4).</summary>
+    [Fact]
+    public async Task The_count_takes_the_filter_the_grid_reads()
+    {
+        var (footer, tab) = await RenderAsync(t =>
+        {
+            t.Loaded.Page(0, 500, Rows(500));
+            t.StartCondition("");
+            t.EditCondition("ID > 3");
+            t.ApplyCondition();
+        });
+
+        await ClickAsync(footer, GridText.Footer_CountRows);
+
+        var data = await App.Hub.ScopeOfWorkspace(tab.WorkspaceId).Workspaces.GetDataAsync(tab.WorkspaceId, Ct);
+        await data.Received(1).CountAsync(Arg.Any<Core.Schema.TableDetails>(), Core.Query.RowFilter.Where("ID > 3"), Arg.Any<CancellationToken>());
+        Assert.NotNull(tab.Loaded.Total);
+    }
+
+    /// <summary>A new query just began: the number is another one's, until its first block says its own (A7).</summary>
+    [Fact]
+    public async Task No_number_shows_before_the_first_block()
+    {
+        var (footer, tab) = await RenderAsync(t => t.Loaded.Page(0, 500, Rows(7)));
+        Assert.Contains("7", footer.Find("footer span strong").TextContent, StringComparison.Ordinal);
+        tab.Loaded.Begin();
+        footer.Render();
+        Assert.Empty(footer.FindAll("footer span strong"));
     }
 }
