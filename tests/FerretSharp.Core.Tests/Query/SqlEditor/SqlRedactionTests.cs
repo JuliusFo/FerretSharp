@@ -42,6 +42,7 @@ public class SqlRedactionTests
     [InlineData("ALTER USER app IDENTIFIED BY \"Neu#2026\"", "ALTER USER app IDENTIFIED BY ***")]
     [InlineData("create user x identified by geheim default tablespace users", "create user x identified by *** default tablespace users")]
     [InlineData("ALTER USER app IDENTIFIED BY \"neu\"REPLACE \"alt\" ACCOUNT UNLOCK", "ALTER USER app IDENTIFIED BY ***REPLACE *** ACCOUNT UNLOCK")] // code review R17, 3
+    [InlineData("ALTER USER app IDENTIFIED BY neu/**/REPLACE alt ACCOUNT UNLOCK", "ALTER USER app IDENTIFIED BY ***REPLACE *** ACCOUNT UNLOCK")]
     [InlineData("ALTER USER app IDENTIFIED BY \"neu\"REPLACE\"alt\" ACCOUNT UNLOCK", "ALTER USER app IDENTIFIED BY ***REPLACE*** ACCOUNT UNLOCK")]
     [InlineData("ALTER USER app IDENTIFIED BY neu REPLACE alt", "ALTER USER app IDENTIFIED BY *** REPLACE ***")]
     [InlineData("ALTER USER app IDENTIFIED BY VALUES 'S:ABCDEF'", "ALTER USER app IDENTIFIED BY VALUES ***")]

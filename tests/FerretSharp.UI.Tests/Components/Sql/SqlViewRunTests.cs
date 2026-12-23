@@ -344,6 +344,12 @@ public sealed class SqlViewRunTests : ComponentTest
         var token = await loading.Task.WaitAsync(Wait.Limit, Ct);
         Assert.DoesNotContain(SqlEditorText.Result_LoadingAllOther, _view.Markup, StringComparison.Ordinal);
 
+        _monaco.Setup<MonacoEditor.EditorRunContext?>("getRunContext", _ => true).SetResult(new MonacoEditor.EditorRunContext("TRUNCATE TABLE kunden", 0, 0));
+        await RunAsync(); // refused: the result is hidden with its footer, and goes on loading (N3)
+        Assert.NotEmpty(_view.FindAll(".tab-error"));
+        Assert.Contains(SqlEditorText.Result_LoadingAllOther, _view.Find(".linq-notice").TextContent, StringComparison.Ordinal);
+        Assert.False(token.IsCancellationRequested);
+
         await _view.InvokeAsync(() => _tab.Results.Show(write));
         _view.Render();
         Assert.Contains(SqlEditorText.Result_LoadingAllOther, _view.Find(".linq-notice").TextContent, StringComparison.Ordinal);

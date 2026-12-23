@@ -133,6 +133,22 @@ public sealed class SqlScriptPlanTests
         Assert.Equal(expected, Assert.Single(Assert.Single(followed.Statements).Query.Parameters).Type);
     }
 
+    /// <summary>Code review R17, N1: every bind looked at the tables of all statements – 4 seconds for this block, on the UI thread.</summary>
+    [Fact]
+    public async Task A_block_of_many_statements_finds_its_columns_in_no_time()
+    {
+        var (schema, _) = await KundenAsync();
+        var block = "BEGIN " + string.Concat(Enumerable.Repeat("UPDATE orte SET ort = :p WHERE kunde_id = '1'; ", 10_000)) + "END;";
+        var plan = SqlScriptPlan.Prepare(Script(block), [new SqlVariable("p", SqlVariableType.Text, "a")], writable: true, single: true);
+        await plan.FollowColumnsAsync(schema, Ct); // ORTE read
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await plan.FollowColumnsAsync(schema, Ct);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1.5), $"{watch.ElapsedMilliseconds} ms");
+        TestContext.Current.TestOutputHelper!.WriteLine($"{watch.ElapsedMilliseconds} ms");
+    }
+
     private static async Task<(SchemaCache Schema, ISchemaReader Reader)> KundenAsync()
     {
         var kunden = Kunden;

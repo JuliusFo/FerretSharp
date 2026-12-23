@@ -51,7 +51,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 D1–D6 umgesetzt. Offen gebliebenes steht in `docs/backlog/bugs.md` (INSERT ohne Spaltenliste, Eingabefelder mit `value` und `@oninput`).
 
 ## Prüfung
-- `dotnet build -warnaserror` ohne Warnung; Core.Tests 4774, UI.Tests 2083, Integration.Tests 496, alle grün (Core: 4 übersprungen, ohne Recht auf symbolische Links).
+- `dotnet build -warnaserror` ohne Warnung; Core.Tests 4794, UI.Tests 2084, Integration.Tests 496, alle grün (Core: 4 übersprungen, ohne Recht auf symbolische Links).
 - **E2E** (eigene Testinstanz, eigener Container, beide wieder entfernt; im Log nur die erwartete ORA-01031; Eingaben per CDP, nicht mit echter Tastatur):
   - Variable tippen, Ctrl+Enter ohne Verlassen des Felds: läuft mit dem Getippten, auch bei 23 Zeichen ohne Pause.
   - Cursor hinter `-- note` auf der Zeile des `;`: das Statement davor läuft.
@@ -72,4 +72,6 @@ Unabhängiger Reviewer auf `57295537`: zwei M, sechs K. Entscheidung des Nutzers
 7. **K:** Protokoll berichtigt.
 8. **K:** Der Rat „ohne `;`“ kommt nur noch, wenn das Kommando sonst liefe.
 
-Vorher schon da und offen: Zugangsdaten in einem `CREATE TRIGGER` und `UPDATE` hinter `FORALL` (`docs/backlog/bugs.md`).
+**Zweiter Durchgang** auf `8cf0890f`: alle acht bestätigt, vier Ränder (K), gleich mit behoben: Laufzeit bei Blöcken mit Tausenden Anweisungen (Tabellen einmal je Abfrage gruppiert, 10.000 Anweisungen vorher 4 s), `neu/**/REPLACE alt`, die Ladeanzeige bei einem abgelehnten Start, die Zahlen hier. Diese vier hat niemand mehr unabhängig geprüft.
+
+Vorher schon da und offen: `UNION` und `INSERT … SELECT` als eine Abfrage, Zugangsdaten in einem `CREATE TRIGGER` und `UPDATE` hinter `FORALL` (`docs/backlog/bugs.md`).

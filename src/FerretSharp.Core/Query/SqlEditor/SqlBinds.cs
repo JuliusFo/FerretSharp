@@ -187,8 +187,7 @@ public static class SqlBinds
     /// </summary>
     private static IEnumerable<SqlTableReference> Candidates(SqlStatementInfo info, SqlBindUse use) => use.Qualifier is { } qualifier
         ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
-        : info.Tables.Select((table, i) => (Table: table, Distance: info.Scopes.Distance(use.Scope, i)))
-            .Where(t => t.Distance is not null).OrderBy(t => t.Distance).Select(t => t.Table);
+        : info.Scopes.TablesFrom(use.Scope).Select(i => info.Tables[i]);
 
     /// <summary>
     /// <paramref name="query"/> with its text binds in the national character set where <paramref name="info"/> compares them

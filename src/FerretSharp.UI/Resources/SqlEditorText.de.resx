@@ -732,7 +732,7 @@ Doppelklick benennt das Ergebnis um.</value>
     <value>Die Abfrage hat jetzt andere Spalten – das Schema hat sich seit dem Lauf geändert. Bitte neu ausführen.</value>
   </data>
   <data name="Result_LoadingAllOther" xml:space="preserve">
-    <value>Ein anderes Ergebnis lädt alle Zeilen …</value>
+    <value>Ein Ergebnis lädt alle Zeilen …</value>
   </data>
   <data name="Result_LoadAllTitle" xml:space="preserve">
     <value>Liest die übrigen Zeilen jetzt, bis {0}. Danach sortieren sie im Speicher und bleiben, wie gelesen – „Ergebnis behalten“ behält sie alle.</value>

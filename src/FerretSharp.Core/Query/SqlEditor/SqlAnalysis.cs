@@ -20,41 +20,53 @@ internal sealed record SqlTableUse(SqlTableReference Reference, SqlToken Name, S
 /// The queries of a statement, as numbers: 0 for the statement itself, another for each subquery, and in a PL/SQL block for each of
 /// its statements. Not the depth of parentheses: <c>IN (:p)</c> and <c>UPPER(:p)</c> are in the query around them (code review R17, 1).
 /// </summary>
-/// <param name="Parents">Per number the query around it; -1 for a statement.</param>
-/// <param name="OfTables">Per table of <see cref="SqlStatementInfo.Tables"/> the query that names it.</param>
-public sealed record SqlScopes(IReadOnlyList<int> Parents, IReadOnlyList<int> OfTables)
+public sealed class SqlScopes
 {
     public static readonly SqlScopes None = new([-1], []);
 
-    /// <summary>
-    /// How far out of <paramref name="scope"/> the query of a table is: 0 for the same one; <see cref="int.MaxValue"/> for a subquery
-    /// elsewhere in the statement; null for another statement of the block, whose tables are none of its business.
-    /// </summary>
-    public int? Distance(int scope, int table)
+    private readonly IReadOnlyList<int> _parents;
+    private readonly int[] _statements;
+    private readonly ILookup<int, int> _tables;
+    private readonly ILookup<int, int> _tablesOfStatements;
+
+    /// <param name="parents">Per number the query around it, a smaller number; -1 for a statement.</param>
+    /// <param name="ofTables">Per table of <see cref="SqlStatementInfo.Tables"/> the query that names it.</param>
+    public SqlScopes(IReadOnlyList<int> parents, IReadOnlyList<int> ofTables)
     {
-        if (table >= OfTables.Count)
+        ArgumentNullException.ThrowIfNull(parents);
+        ArgumentNullException.ThrowIfNull(ofTables);
+        _parents = parents;
+        _statements = new int[parents.Count];
+        for (var i = 0; i < parents.Count; i++)
         {
-            return int.MaxValue;
+            _statements[i] = parents[i] < 0 ? i : _statements[parents[i]];
         }
 
-        var (distance, statement) = (0, scope);
-        for (var at = scope; at >= 0; at = Parents[at], distance++)
+        _tables = Enumerable.Range(0, ofTables.Count).ToLookup(t => ofTables[t]);
+        _tablesOfStatements = Enumerable.Range(0, ofTables.Count).ToLookup(t => _statements[ofTables[t]]);
+    }
+
+    /// <summary>
+    /// The tables a column in <paramref name="scope"/> may be of, nearest first: of that query, of the ones around it, then the rest
+    /// of its statement – not those of the block's other statements, which are none of its business. Grouped once: a look at every
+    /// table for each bind took seconds for a block of thousands of statements (code review R17, N1).
+    /// </summary>
+    public IEnumerable<int> TablesFrom(int scope)
+    {
+        var around = new HashSet<int>();
+        for (var at = scope; at >= 0; at = _parents[at])
         {
-            if (at == OfTables[table])
+            foreach (var table in _tables[at])
             {
-                return distance;
+                around.Add(table);
+                yield return table;
             }
-
-            statement = at;
         }
 
-        var other = OfTables[table];
-        while (Parents[other] >= 0)
+        foreach (var table in _tablesOfStatements[_statements[scope]].Where(t => !around.Contains(t)))
         {
-            other = Parents[other];
+            yield return table;
         }
-
-        return other == statement ? int.MaxValue : null;
     }
 }
 

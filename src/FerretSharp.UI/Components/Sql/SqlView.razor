@@ -107,9 +107,9 @@
             </div>
         }
 
-        @if (_loadingAllOf is { } loading && loading != Tab.ShownRun?.Id)
+        @if (_loadingAllOf is { } loading && (loading != Tab.ShownRun?.Id || _error is not null || _running || _rollingBack is not null))
         {
-            @* It holds the workspace's session, whatever is shown meanwhile – a write or an error has no footer (review 3.83.0 SQL run, A25). *@
+            @* It holds the workspace's session. Its own footer shows it only while that result is shown: not beside a write, a refused start or a run (review 3.83.0 SQL run, A25). *@
             <div class="linq-notice muted">
                 @SqlEditorText.Result_LoadingAllOther
                 <button class="link-btn" @onclick="() => _loadingAll?.Cancel()">@CommonText.Cancel</button>

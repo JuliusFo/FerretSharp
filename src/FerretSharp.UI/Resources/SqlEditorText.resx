@@ -869,7 +869,7 @@ Double-click to rename the result.</value>
     <value>The query has other columns now – the schema changed since it ran. Run it again.</value>
   </data>
   <data name="Result_LoadingAllOther" xml:space="preserve">
-    <value>Another result is loading all its rows …</value>
+    <value>A result is loading all its rows …</value>
   </data>
   <data name="Result_LoadAllTitle" xml:space="preserve">
     <value>Reads the remaining rows now, up to {0}. Then they sort in memory and stay as read – “Keep result” keeps them all.</value>
