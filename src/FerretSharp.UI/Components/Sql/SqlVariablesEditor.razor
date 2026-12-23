@@ -1,5 +1,6 @@
 @* The bind variables of a SQL tab (R3b, out of SqlView): type and value per variable; variables the script no longer uses
-   are dimmed and can be removed. Values are bound, never put into the SQL. *@
+   are dimmed and can be removed. Values are bound, never put into the SQL. A value counts with each key: Ctrl+Enter, F5 and
+   Alt+X run without leaving the field, and ran with the value before (review 3.83.0 SQL run, A2). *@
 @using FerretSharp.Core.Query
 
 @if (Variables.Count > 0)
@@ -24,7 +25,7 @@
                 @if (v.Type != SqlVariableType.Null)
                 {
                     <input class="field" value="@v.Value" placeholder="@Placeholder(v.Type)" spellcheck="false"
-                           @onchange="e => SetAsync(v, v.Type, (string?)e.Value ?? string.Empty)" />
+                           @oninput="e => SetAsync(v, v.Type, (string?)e.Value ?? string.Empty)" />
                 }
                 @if (!used)
                 {

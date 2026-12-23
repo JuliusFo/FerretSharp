@@ -456,7 +456,8 @@ public sealed partial class ShellState
     /// was read in between, the user may have switched. With <paramref name="spread"/> (the text with several values of a
     /// list parameter spread, <see cref="Core.Query.SqlBindLists"/>) a new tab with that text, not linked to the file – saving would write the spread binds into the shared script.
     /// Without, the tab linked to the file – an open one only if its text is the file's (review WP-84, S1: it ran its own
-    /// edited text, a DML too; another text gets a new tab, not linked: one tab per file) – or a new one. With
+    /// edited text, a DML too; another text gets a new tab, not linked: one tab per file) and nothing runs in it (decision of the
+    /// user, review 3.83.0 SQL run, A11: it took the new values, did not start, and showed the old run's rows under them) – or a new one. With
     /// <paramref name="run"/> it runs the whole script once it shows (<see cref="SqlTab.RunOnOpen"/>). Null if the
     /// workspace is gone.
     /// </summary>
@@ -479,7 +480,7 @@ public sealed partial class ShellState
         var linked = workspace.Tabs.OfType<SqlTab>().FirstOrDefault(t => t.Script is { } link && root.Is(link.Root, link.Group)
             && string.Equals(link.Path, path, StringComparison.OrdinalIgnoreCase));
         // The SQL counts, not the header lines above it: a tab of an older workspace shows none (fix-script-header-in-editor).
-        if (spread is null && linked is { } open
+        if (spread is null && linked is { } open && !open.Runs.IsBusy
             && Core.Scripts.ScriptLink.BodyHash(Core.Scripts.ScriptHeaders.Parse(open.Text).Body) == Core.Scripts.ScriptLink.BodyHash(script.Body))
         {
             tab = open;

@@ -168,6 +168,7 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
                 if (!console.IsAlive)
                 {
                     await StopAsync();
+                    Set(_models.State.Link is null ? LinqConsoleState.NotLinked : new LinqConsoleState(LinqConsolePhase.Stopped)); // a cancelled run ends the host: "ready" was no longer true (review 3.83.0 SQL run, A29)
                 }
             }
         }

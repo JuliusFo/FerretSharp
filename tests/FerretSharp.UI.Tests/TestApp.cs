@@ -304,6 +304,9 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>Reading the schema's tables (connect, "Reload schema", the check of a cached schema) fails with what this returns; reads when null.</summary>
     public Func<Exception?>? FailSchemaRead { get; set; }
 
+    /// <summary>The table list waits for this (a slow schema read after DDL); null answers at once.</summary>
+    public Func<Task>? HoldTables { get; set; }
+
     /// <summary>DDL of any session: the error it fails with, or null to run (WP-23).</summary>
     public Func<string, Exception?>? FailDdl { get; set; }
 
@@ -387,7 +390,8 @@ internal sealed class TestApp : IAsyncDisposable
     {
         var reader = FakeDatabase.Reader(Kunden);
         reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
-            FailSchemaRead?.Invoke() is { } failure ? Task.FromException<IReadOnlyList<TableSummary>>(failure) : Task.FromResult(Tables));
+            FailSchemaRead?.Invoke() is { } failure ? Task.FromException<IReadOnlyList<TableSummary>>(failure)
+            : HoldTables is { } holdTables ? holdTables().ContinueWith(_ => Tables, TaskScheduler.Default) : Task.FromResult(Tables));
         reader.GetPlSqlObjectsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => PlSqlObjects);
         reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(call =>
         {

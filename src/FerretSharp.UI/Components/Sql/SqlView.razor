@@ -94,16 +94,16 @@
     </div>
 
     <div class="linq-output">
-        @if (_notice is not null)
+        @if (NoticeText is { } noticed)
         {
-            <div class="linq-notice muted">@_notice</div>
+            <div class="linq-notice muted">@noticed</div>
         }
 
-        @if (_columns is not null)
+        @if (_readingColumns)
         {
             <div class="linq-notice muted">
                 @SqlEditorText.SqlView_ReadingColumns
-                <button class="link-btn" @onclick="() => _columns?.Cancel()">@CommonText.Cancel</button>
+                <button class="link-btn" @onclick="Cancel">@CommonText.Cancel</button>
             </div>
         }
 
@@ -167,7 +167,7 @@
         }
         else if (_rollingBack is { } since)
         {
-            <RunProgress WorkspaceId="Tab.WorkspaceId" Title="ROLLBACK" Detail="@SchemaViewText.Ddl_RollingBack" Started="since" OnCancel="() => _stopAfterRollback = true" />
+            <RunProgress WorkspaceId="Tab.WorkspaceId" Title="ROLLBACK" Detail="@SchemaViewText.Ddl_RollingBack" Started="since" OnCancel="Cancel" />
         }
         else if (Tab.ShownRun is { } run && _error is null)
         {
@@ -218,7 +218,8 @@
                 <ResultPane @ref="_result" GridKey="@($"{run.Id}-{run.Held?.Rows.Count}")" WorkspaceId="Tab.WorkspaceId" Query="run.Query" FirstPage="run.FirstPage"
                             Held="run.Held" HeldHeading="@HeldHeading(run, kept)" InsertTarget="InsertTarget(run.Info)" ExportName="@ExportName(run.Info)" ExportsAllRows="true"
                             FormTab="Tab" PinTab="Tab" OnFormChanged="StateHasChanged" OnToggleForm="ToggleForm"
-                            OnLoadAll="LoadAllCallback(run)" LoadingAll="_loadingAllOf == run.Id" OnCancelLoadAll="() => _loadingAll?.Cancel()" />
+                            OnLoadAll="LoadAllCallback(run)" LoadingAll="_loadingAllOf == run.Id" LoadingOther="_loadingAllOf is not null && _loadingAllOf != run.Id"
+                            OnCancelLoadAll="() => _loadingAll?.Cancel()" />
             }
             else if (run.SchemaChanged)
             {
@@ -233,15 +234,16 @@
                 </div>
             }
         }
-        else if (_error is null && _notice is null && Tab.Results.All.Count == 0)
+        else if (_error is null && NoticeText is null && Tab.Results.All.Count == 0)
         {
             <EmptyState Title="@SqlEditorText.SqlView_EmptyTitle" Text="@EmptyText" />
         }
     </div>
 </div>
 
-@if (_confirm is { } pending)
+@if (_confirm is { } question)
 {
+    var pending = question.Runs;
     var allRows = pending.Where(r => r.Info.AffectsAllRows).ToList();
     var writes = pending.Where(r => r.Info.Writes).ToList();
     var ddl = pending.Where(r => r.Info.IsDdl).ToList();
@@ -249,7 +251,7 @@
     var discard = ddl.Count > 0 ? Lifecycle.OpenTransactionOf(Tab.WorkspaceId) : null;
     <ConfirmDialog Title="@(ddl.Count > 0 ? SqlEditorText.SqlView_ConfirmDdlTitle : allRows.Count > 0 ? SqlEditorText.SqlView_ConfirmAllRowsTitle : SqlEditorText.SqlView_ConfirmProdTitle)"
                    ConfirmLabel="@(discard is null ? CommonText.Run : SqlEditorText.SqlView_DiscardAndRun)" Danger="true"
-                   OnConfirm="() => ConfirmAsync(pending, discard?.Item1)" OnCancel="() => _confirm = null">
+                   OnConfirm="() => ConfirmAsync(question, discard?.Item1)" OnCancel="() => Refuse(question)">
         @if (ddl.Count > 0)
         {
             <DdlStatementList Statements="@ddl.Select(r => r.Statement.Text).ToList()" InScript="@(pending.Count > 1)" />
@@ -303,7 +305,7 @@
         {
             <p>@SqlEditorText.SqlView_ConfirmDataInTransaction</p>
         }
-        @{ var shown = allRows.Count > 0 ? allRows : writes; }
+        @{ var shown = allRows.Concat(writes.Except(allRows)).ToList(); } @* those without WHERE first; the count is of all writes (review 3.83.0 SQL run, A22) *@
         @foreach (var r in shown.Take(3))
         {
             <SqlCode Sql="@r.Statement.Text" />
@@ -321,11 +323,11 @@
                       OnHelp="ShowHelpFromSave" />
 }
 
-@if (_scriptConfirm is { } question)
+@if (_scriptConfirm is { } scriptQuestion)
 {
-    <ConfirmDialog Title="@(question == ScriptConfirm.ReplaceExisting ? ScriptViewText.Confirm_ReplaceTitle : ScriptViewText.Confirm_ChangedTitle)"
+    <ConfirmDialog Title="@(scriptQuestion == ScriptConfirm.ReplaceExisting ? ScriptViewText.Confirm_ReplaceTitle : ScriptViewText.Confirm_ChangedTitle)"
                    ConfirmLabel="@ScriptViewText.Confirm_Replace" Danger="true" OnConfirm="ConfirmScriptAsync" OnCancel="() => _scriptConfirm = null">
-        <p>@ScriptConfirmText(question)</p>
+        <p>@ScriptConfirmText(scriptQuestion)</p>
     </ConfirmDialog>
 }
 
@@ -363,19 +365,21 @@
     /// <summary>sql-formatter for Shift+Alt+F (WP-111), its module imported on the first formatting.</summary>
     private SqlFormatting? _formatting;
     private bool _disposed;
-    private CancellationTokenSource? _cts;
-    private bool _running;
 
     /// <summary>
-    /// Set synchronously by Ctrl+Enter / Alt+X / the buttons until the statements ran (or were refused or await the
-    /// confirmation): preparing awaits the editor and the schema, and a second start in that window ran DML twice.
+    /// The run this view started, from Ctrl+Enter / Alt+X / the buttons until its last statement ended or it was refused; the tab
+    /// is busy meanwhile (<see cref="RunSlot"/>). Taken before the first <c>await</c>: preparing waits for the editor and the
+    /// schema, and a second start in that window ran DML twice.
     /// </summary>
-    private bool _starting;
+    private TabRun? _run;
 
-    private bool Busy => _starting || _running || _confirm is not null;
+    /// <summary>The statements of the run are at work.</summary>
+    private bool _running;
 
-    /// <summary>While a run waits for the column types of its text binds (R12 review, 9): cancels the wait, nothing runs.</summary>
-    private CancellationTokenSource? _columns;
+    private bool Busy => Tab.Runs.IsBusy;
+
+    /// <summary>The run waits for the column types of its text binds (R12 review, 9): shown with "Cancel", nothing runs then.</summary>
+    private bool _readingColumns;
 
     /// <summary>While running: the statement at work, since when, and of how many (a script).</summary>
     private SqlRun? _current;
@@ -388,7 +392,13 @@
     private string? _notice;
     private ResultPane? _result;
 
-    private IReadOnlyList<SqlRun>? _confirm;
+    /// <summary>What a stopped run had written: whether that is still in the transaction is said as it is now, not as it was at the end (review 3.83.0 SQL run, A12).</summary>
+    private IReadOnlyList<SqlRun> _stopped = [];
+
+    /// <summary>The run that waits for its answer, and what it would run.</summary>
+    private sealed record Question(TabRun Run, IReadOnlyList<SqlRun> Runs);
+
+    private Question? _confirm;
     private bool _historyOpen;
     private IReadOnlyList<SqlHistoryEntry> _history = [];
 
@@ -434,6 +444,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Tab.Runs.Abandon(); // of a view that is gone ("Reload" after an error): nobody would answer or end it
         (_focusOnCreate, Tab.FocusOnOpen) = (Tab.FocusOnOpen, false);
         // Started from a cell (WP-84): the command came before this view was there; it runs once the editor has the text.
         // Before the first await: the view renders there, and the editor may be created before the rest (review WP-84, K2).
@@ -469,14 +480,14 @@
     /// text that runs is a plain query – checked again here, on the editor's text (review WP-84, S1). Otherwise it stays
     /// open with its values, as a script with DML does.
     /// </summary>
-    private async Task RunFromCellCoreAsync()
+    private async Task RunFromCellCoreAsync(TabRun run)
     {
-        if (await PrepareAsync() is not { } context || !Core.Scripts.ScriptTargetRun.IsReadOnly(context.Text))
+        if (await PrepareAsync() is not { } start || !Core.Scripts.ScriptTargetRun.IsReadOnly(start.Text))
         {
             return;
         }
 
-        await StartAsync(SqlScript.StatementsIn(context.Text, 0, 0), single: false);
+        await StartAsync(run, start, SqlScript.StatementsIn(start.Text, 0, 0), single: false);
     }
 
     private void OnTabCommand(WorkspaceTab tab, TabCommand command)
@@ -785,12 +796,6 @@
     /// <summary>New variables taken as text because their column was not loaded yet, until <see cref="SuggestTypesAsync"/> read it.</summary>
     private readonly HashSet<string> _untyped = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// <see cref="_untyped"/> as the run began: it runs the text of then, so the types come from that one (<see cref="TypesKnownAsync"/>),
-    /// whatever is typed meanwhile.
-    /// </summary>
-    private HashSet<string> _untypedOfRun = new(StringComparer.OrdinalIgnoreCase);
-
     /// <summary>The statements of the newest <see cref="FollowBinds"/>.</summary>
     private IReadOnlyList<SqlStatementInfo> _bindStatements = [];
 
@@ -863,14 +868,7 @@
         }
     }
 
-    private void TakeType(string bind, SqlVariable? suggested)
-    {
-        if (suggested is not null)
-        {
-            TakeVariables([.. Tab.Variables.Select(v => v.Type == SqlVariableType.Text && string.Equals(v.Name, bind, StringComparison.OrdinalIgnoreCase)
-                ? v with { Type = suggested.Type } : v)]);
-        }
-    }
+    private void TakeType(string bind, SqlVariable? suggested) => TakeVariables(SqlStart.WithType(Tab.Variables, bind, suggested));
 
     private void TakeVariables(IReadOnlyList<SqlVariable> variables)
     {
@@ -887,7 +885,6 @@
         foreach (var chosen in variables.Where(v => v.Type != SqlVariableType.Text))
         {
             _untyped.Remove(chosen.Name); // the user's type; Text again afterwards is one too
-            _untypedOfRun.Remove(chosen.Name);
         }
 
         Tab.Variables = variables;
@@ -899,29 +896,33 @@
     private Task RunScriptAsync() => StartOnceAsync(RunScriptCoreAsync);
 
     /// <summary>One run at a time: a start while another one prepares, runs or waits for its confirmation is ignored.</summary>
-    private async Task StartOnceAsync(Func<Task> start)
+    private async Task StartOnceAsync(Func<TabRun, Task> start)
     {
-        if (Busy)
+        if (Tab.Runs.TryStart() is not { } run)
         {
             return;
         }
 
-        _starting = true;
+        _run = run;
         try
         {
-            await start();
+            await start(run);
         }
         finally
         {
             // Started from a shortcut, the last render happened while still starting: without this, everything that
             // follows Busy (Run, "Run without COMMIT") stayed disabled until something else rendered (E2E WP-94).
-            _starting = false;
+            if (!ReferenceEquals(_confirm?.Run, run))
+            {
+                run.Dispose();
+            }
+
             StateHasChanged();
         }
     }
 
     /// <summary>Ctrl+Enter: the statement at the cursor, or the first one of the selection.</summary>
-    private async Task RunCoreAsync()
+    private async Task RunCoreAsync(TabRun run)
     {
         if (await PrepareAsync() is not { } context)
         {
@@ -941,11 +942,11 @@
             _notice = TextFormat.Format(SqlEditorText.SqlView_SelectionHasStatements, count, ScriptKey);
         }
 
-        await StartAsync([statement], single: true);
+        await StartAsync(run, context, [statement], single: true);
     }
 
     /// <summary>Alt+X: all statements (of the selection, if there is one), one after the other.</summary>
-    private async Task RunScriptCoreAsync()
+    private async Task RunScriptCoreAsync(TabRun run)
     {
         if (await PrepareAsync() is not { } context)
         {
@@ -960,11 +961,11 @@
             return;
         }
 
-        await StartAsync(statements, single: false);
+        await StartAsync(run, context, statements, single: false);
     }
 
     /// <summary>Takes the editor's text and variables as they are right now and clears the last problems.</summary>
-    private async Task<MonacoEditor.EditorRunContext?> PrepareAsync()
+    private async Task<SqlStart?> PrepareAsync()
     {
         if (_editor is null || await _editor.GetRunContextAsync() is not { } context)
         {
@@ -974,32 +975,32 @@
         Tab.Text = context.Text;
         Shell.MarkDirty();
         FollowBinds(context.Text);
-        _untypedOfRun = new HashSet<string>(_untyped, _untyped.Comparer);
+        var start = new SqlStart(context.Text, context.Start, context.End, Tab.Variables, _untyped, Tab.ValuesFrom);
         Fire(SuggestTypesAsync); // waited for only where the run needs a type (TypesKnownAsync)
         _error = null;
         _needsUnlock = false;
         _withoutCommit = null;
         _plSqlRefused = false;
-        _notice = null;
+        (_notice, _stopped) = (null, []);
         await _editor.SetOffsetMarkersAsync([]);
-        return context;
+        return start;
     }
 
     /// <summary>
     /// Checks every statement before anything runs – allowed, writable workspace for DML, values for all binds – so a script
     /// never stops halfway over something that was clear beforehand. Then asks if needed (Prod, UPDATE/DELETE without WHERE).
     /// </summary>
-    private async Task StartAsync(IReadOnlyList<SqlStatement> statements, bool single)
+    private async Task StartAsync(TabRun run, SqlStart start, IReadOnlyList<SqlStatement> statements, bool single)
     {
         var waiting = System.Diagnostics.Stopwatch.StartNew(); // one limit for both waits
-        if (!await TypesKnownAsync(statements))
+        if (!await TypesKnownAsync(run, start, statements))
         {
             return;
         }
 
         var left = ColumnLookupLimit - waiting.Elapsed;
-        if (await NationalBindsAsync(
-            SqlScriptPlan.Prepare(statements, Tab.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single), left > TimeSpan.Zero ? left : TimeSpan.Zero) is not { } plan)
+        if (await NationalBindsAsync(run, start,
+            SqlScriptPlan.Prepare(statements, start.Variables, Workspaces.IsWritable(Tab.WorkspaceId), single), left > TimeSpan.Zero ? left : TimeSpan.Zero) is not { } plan)
         {
             return;
         }
@@ -1011,21 +1012,27 @@
                 ? ([.. statements.Select(s => s == problem.Statement ? s with { Text = without } : s)], single)
                 : null;
             _plSqlRefused = SqlAnalysis.Analyze(problem.Statement.Text).Kind is SqlStatementKind.PlSql or SqlStatementKind.Call;
-            var (start, length) = problem.Mark ?? (problem.Statement.Start, problem.Statement.Length);
-            await _editor!.SetOffsetMarkersAsync([new MonacoEditor.EditorMarker(start, length, "warning", problem.Message)]);
+            var (from, length) = problem.Mark ?? (problem.Statement.Start, problem.Statement.Length);
+            await _editor!.SetOffsetMarkersAsync([new MonacoEditor.EditorMarker(from, length, "warning", problem.Message)]);
             StateHasChanged();
             return;
         }
 
-        var runs = plan.Statements.Select(s => new SqlRun(s.Number, s.Statement, s.Info, s.Query, DateTimeOffset.Now)).ToList();
+        if (run.IsCancelled)
+        {
+            _error = SqlEditorText.SqlView_ColumnsCanceled; // just as the last column came
+            return;
+        }
+
+        var runs = plan.Statements.Select(s => new SqlRun(s.Number, s.Statement, s.Info, s.Query, DateTimeOffset.Now) { Variables = start.Of(s.Info) }).ToList();
         if (plan.NeedsConfirmation(IsProd))
         {
-            _confirm = runs;
+            _confirm = new Question(run, runs);
             StateHasChanged(); // started from a shortcut, not a UI event
             return;
         }
 
-        await ExecuteAsync(runs);
+        await ExecuteAsync(run, runs);
     }
 
     /// <summary>
@@ -1039,17 +1046,17 @@
     /// commented out –, it no longer knew the type, and an UPDATE wrote NULL (R15 review).
     /// </remarks>
     /// <returns>False: cancelled or not read, nothing runs.</returns>
-    private async Task<bool> TypesKnownAsync(IReadOnlyList<SqlStatement> statements)
+    private async Task<bool> TypesKnownAsync(TabRun run, SqlStart start, IReadOnlyList<SqlStatement> statements)
     {
         var infos = statements.Select(s => SqlAnalysis.Analyze(s.Text)).ToList();
-        var open = infos.SelectMany(i => i.Binds).Distinct(StringComparer.OrdinalIgnoreCase).Where(_untypedOfRun.Contains).ToList();
+        var open = infos.SelectMany(i => i.Binds).Distinct(StringComparer.OrdinalIgnoreCase).Where(start.Untyped.Contains).ToList();
         if (open.Count == 0 || Active.Schema is not { } schema)
         {
             return true;
         }
 
-        using var cts = _columns = new CancellationTokenSource();
-        var reading = Shell.CallDbAsync(Logger, Active, () => ReadTypesAsync(infos, open, schema, cts.Token));
+        _readingColumns = true;
+        var reading = Shell.CallDbAsync(Logger, Active, () => ReadTypesAsync(start, infos, open, schema, run.Token));
         if (!reading.IsCompleted)
         {
             StateHasChanged(); // the line with Cancel
@@ -1062,15 +1069,12 @@
         }
         finally
         {
-            if (ReferenceEquals(_columns, cts))
-            {
-                _columns = null;
-            }
+            _readingColumns = false;
         }
 
         if (result.Succeeded)
         {
-            var empty = Tab.Variables.Where(v => v is { Type: SqlVariableType.Text, Value: "" } && result.Value!.Contains(v.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+            var empty = start.Variables.Where(v => v is { Type: SqlVariableType.Text, Value: "" } && result.Value!.Contains(v.Name, StringComparer.OrdinalIgnoreCase)).ToList();
             if (empty.Count > 0)
             {
                 Notice(TextFormat.Format(SqlEditorText.SqlView_BindsWithoutValue, string.Join(", ", empty.Select(v => ":" + v.Name))));
@@ -1090,7 +1094,7 @@
     /// <returns>Those without: the script only reads, and the limit was over or their table could not be read.</returns>
     /// <exception cref="DatabaseException">The script writes, and a table could not be read.</exception>
     private async Task<IReadOnlyList<string>> ReadTypesAsync(
-        IReadOnlyList<SqlStatementInfo> infos, IReadOnlyList<string> open, SchemaCache schema, CancellationToken cancellationToken)
+        SqlStart start, IReadOnlyList<SqlStatementInfo> infos, IReadOnlyList<string> open, SchemaCache schema, CancellationToken cancellationToken)
     {
         var onlyReads = infos.All(i => i.IsQuery);
         using var limit = new CancellationTokenSource(onlyReads ? ColumnLookupLimit : Timeout.InfiniteTimeSpan);
@@ -1101,9 +1105,12 @@
             try
             {
                 var info = infos.FirstOrDefault(i => i.BindUses.Any(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)));
-                TakeType(bind, info is null ? null : await SqlBinds.SuggestAsync(info, bind, schema, either.Token, strict: true));
-                _untyped.Remove(bind);
-                _untypedOfRun.Remove(bind);
+                var suggested = info is null ? null : await SqlBinds.SuggestAsync(info, bind, schema, either.Token, strict: true);
+                start.TakeType(bind, suggested);
+                if (_untyped.Remove(bind))
+                {
+                    TakeType(bind, suggested); // for the field – unless the user chose a type meanwhile
+                }
             }
             catch (Exception ex) when (onlyReads
                 && (ex is DatabaseException || (ex is OperationCanceledException && limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)))
@@ -1122,10 +1129,10 @@
     /// cut off with the session or failed, nothing runs and the editor says so (R12 review, 9).
     /// </summary>
     /// <returns>The plan to run, null if nothing runs.</returns>
-    private async Task<SqlScriptPlan?> NationalBindsAsync(SqlScriptPlan plan, TimeSpan limit)
+    private async Task<SqlScriptPlan?> NationalBindsAsync(TabRun run, SqlStart start, SqlScriptPlan plan, TimeSpan limit)
     {
-        using var cts = _columns = new CancellationTokenSource();
-        var following = plan.FollowColumnsAsync(Active.Schema, Tab.ValuesFrom, limit, cts.Token);
+        _readingColumns = true;
+        var following = plan.FollowColumnsAsync(Active.Schema, start.ValuesFrom, limit, run.Token);
         if (!following.IsCompleted)
         {
             StateHasChanged(); // the line with Cancel; started from a shortcut, not a UI event
@@ -1138,10 +1145,7 @@
         }
         finally
         {
-            if (ReferenceEquals(_columns, cts))
-            {
-                _columns = null; // also when a bug throws past CallDbAsync: no Cancel on a disposed source
-            }
+            _readingColumns = false;
         }
 
         if (result.Value is ({ } followed, var asTyped) && result.Succeeded)
@@ -1171,49 +1175,62 @@
     /// DDL with an open write transaction in the workspace (WP-22): it is rolled back first, as the dialog said – DDL would
     /// commit it otherwise. Pending edits stay (R4a). If that does not happen, nothing runs.
     /// </param>
-    private async Task ConfirmAsync(IReadOnlyList<SqlRun> runs, WorkspaceTabs? discard)
+    /// <remarks>
+    /// The tab stays busy until the last statement ended: while the transaction was rolled back it counted as free, and what was
+    /// started then ran beside the confirmed statements, each clearing the other's results (review 3.83.0, A10).
+    /// </remarks>
+    private async Task ConfirmAsync(Question question, WorkspaceTabs? discard)
     {
-        if (!ReferenceEquals(_confirm, runs))
+        if (!ReferenceEquals(_confirm, question))
         {
             return; // answered already: a second click ran the script twice
         }
 
-        // Busy until the run ends: while the transaction was rolled back the tab counted as free, and what was started then ran
-        // beside the confirmed statements, each clearing the other's results (review 3.83.0, A10).
-        _starting = true;
         _confirm = null;
         try
         {
-            if (discard is not null && !await DiscardAsync(discard))
+            if (discard is not null && !await DiscardAsync(question.Run, discard))
             {
                 return;
             }
 
-            await ExecuteAsync(runs);
+            await ExecuteAsync(question.Run, question.Runs);
         }
         finally
         {
-            _starting = false;
+            question.Run.Dispose();
             StateHasChanged();
+        }
+    }
+
+    /// <summary>"Cancel" in the question: nothing runs, the tab is free.</summary>
+    private void Refuse(Question question)
+    {
+        if (ReferenceEquals(_confirm, question))
+        {
+            _confirm = null;
+            question.Run.Dispose();
         }
     }
 
     /// <summary>When the rollback before DDL began; null while none runs.</summary>
     private DateTimeOffset? _rollingBack;
 
-    /// <summary>"Cancel" during that rollback: it ends – half of one would leave the transaction unclear – but nothing runs after it.</summary>
-    private bool _stopAfterRollback;
-
+    /// <summary>
+    /// "Cancel" during that rollback, or the tab closed: it ends – half of one would leave the transaction unclear – but nothing runs
+    /// after it.
+    /// </summary>
     /// <returns>False: nothing runs, the editor says why.</returns>
-    private async Task<bool> DiscardAsync(WorkspaceTabs workspace)
+    private async Task<bool> DiscardAsync(TabRun run, WorkspaceTabs workspace)
     {
-        (_rollingBack, _stopAfterRollback) = (DateTimeOffset.Now, false);
+        _rollingBack = DateTimeOffset.Now;
         StateHasChanged();
         try
         {
             if (!await Lifecycle.Statements.DiscardTransactionAsync(workspace))
             {
-                _error = SqlEditorText.SqlView_DdlNotRun;
+                // "Disconnect session" ends the rollback with the session: the transaction is gone all the same.
+                _error = OpenTransactionStart is null ? SqlEditorText.SqlView_DdlNotRunSessionGone : SqlEditorText.SqlView_DdlNotRun;
                 return false;
             }
         }
@@ -1222,7 +1239,7 @@
             _rollingBack = null;
         }
 
-        if (_stopAfterRollback)
+        if (run.IsCancelled)
         {
             _error = SqlEditorText.Run_Canceled;
             return false;
@@ -1232,12 +1249,14 @@
     }
 
     /// <summary>Runs the statements one after the other in the workspace's session; the first failure stops the rest.</summary>
-    private async Task ExecuteAsync(IReadOnlyList<SqlRun> runs)
+    /// <remarks>
+    /// The tab is free once the last statement ended (decision of the user, review 3.83.0 SQL run, A15): reading the schema after DDL
+    /// took up to 20 seconds, with the buttons disabled, nothing to see and nothing to cancel.
+    /// </remarks>
+    private async Task ExecuteAsync(TabRun run, IReadOnlyList<SqlRun> runs)
     {
         _running = true;
-        using var run = Shell.Work.BeginRun(Tab.WorkspaceId);
-        using var cts = _cts = new CancellationTokenSource();
-        var token = cts.Token;
+        var known = Shell.Work.BeginRun(Tab.WorkspaceId);
         _loadingAll?.Cancel(); // its rows would belong to a result the run replaces
         Tab.Results.StartRun();
         (_total, _scriptStarted) = (runs.Count, DateTimeOffset.Now);
@@ -1255,13 +1274,18 @@
                 (_current, _currentStarted) = (next, DateTimeOffset.Now);
                 StateHasChanged();
                 running = next;
-                var result = await RunOneAsync(next, token);
+                var (result, marked) = await RunOneAsync(next, run.Token);
                 running = null;
                 results.Add(result);
                 Tab.Results.Add(result);
                 StateHasChanged();
                 if (result.Error is not null)
                 {
+                    if (marked is not null)
+                    {
+                        await MarkAsync(result, marked); // after it is in the list: a failed marker took Oracle's error with it (review 3.83.0 SQL run, A26)
+                    }
+
                     break;
                 }
             }
@@ -1274,16 +1298,19 @@
         {
             _running = false;
             _current = null;
-            if (ReferenceEquals(_cts, cts))
-            {
-                _cts = null;
-            }
+            known.Dispose();
+            run.Dispose();
         }
 
         if (escaped is not null)
         {
             // WP-100: an exception no outcome caught (a bug, the editor gone) – what ran is still followed, then the error
-            // goes on to the error dialog.
+            // goes on to the error dialog. The statement in flight stays in the list: it may have run.
+            if (running is not null)
+            {
+                Tab.Results.Add(running with { Error = new DatabaseException(SqlEditorText.Run_OutcomeUnknown) });
+            }
+
             await Lifecycle.Statements.FinishAfterErrorAsync(Tab.WorkspaceId, results, running?.Info);
             escaped.Throw();
         }
@@ -1293,8 +1320,8 @@
         {
             var rest = runs.Count - results.Count;
             Notice(TextFormat.Plural(rest, SqlEditorText.SqlView_ScriptStoppedOne, SqlEditorText.SqlView_ScriptStoppedOther, results[^1].Number)
-                   + (end.SchemaChanged ? " " + SqlEditorText.SqlView_DdlStays : "")
-                   + (end.Wrote ? " " + SqlEditorText.SqlView_WrittenStaysInTransaction : ""));
+                   + (end.SchemaChanged ? " " + SqlEditorText.SqlView_DdlStays : ""));
+            _stopped = results;
         }
 
         if (end.SchemaChanged)
@@ -1302,8 +1329,29 @@
             StateHasChanged(); // the results first; explorer, completion, open tabs and the C# model follow the new schema
         }
 
+        StateHasChanged(); // free again
         await Lifecycle.Statements.FinishAsync(Tab.WorkspaceId, end.Wrote, end.ReloadSchema);
         StateHasChanged();
+    }
+
+    /// <summary>
+    /// The notice of the last start, and for a script that stopped what became of its writes – also after a commit or a lost
+    /// session since. A block that ended the transaction says so itself.
+    /// </summary>
+    private string? NoticeText
+    {
+        get
+        {
+            var fates = _stopped.Any(r => r.TransactionEnded) ? [] : _stopped.Where(r => r.Action is not null).Select(FateOf).ToList();
+            var written = fates.Contains(WriteFate.Open) ? SqlEditorText.SqlView_WrittenStaysInTransaction
+                : fates.Contains(WriteFate.Ended) ? SqlEditorText.SqlView_WrittenTransactionEnded
+                : null;
+            return (_notice, written) switch
+            {
+                ({ } notice, { } fate) => $"{notice} {fate}",
+                _ => _notice ?? written,
+            };
+        }
     }
 
     /// <summary>
@@ -1312,11 +1360,11 @@
     /// of any transaction, committed by Oracle at once (WP-22). Failures come back in <see cref="SqlRun.Error"/>; one Oracle
     /// reported is marked in the editor.
     /// </summary>
-    private async Task<SqlRun> RunOneAsync(SqlRun run, CancellationToken token)
+    /// <returns>The run with its outcome, and the error to mark in the editor – one Oracle reported.</returns>
+    private async Task<(SqlRun Run, DatabaseException? Marked)> RunOneAsync(SqlRun run, CancellationToken token)
     {
         run = run with { At = DateTimeOffset.Now };
-        var log = new StatementLog(run.Statement.Text, Tab.Variables.Where(v => run.Info.Binds.Contains(v.Name, StringComparer.OrdinalIgnoreCase)).ToList());
-        run = run with { Variables = log.Variables };
+        var log = new StatementLog(run.Statement.Text, run.Variables);
         var outcome = run.Info.IsQuery ? await Lifecycle.Statements.ReadAsync(Tab.WorkspaceId, run.Query, SqlResultGrid.PageSize, log, token)
             : run.Info.IsDdl ? await Lifecycle.Statements.DdlAsync(Tab.WorkspaceId, run.Query.Sql, log, token)
             : run.Info.IsPlSql ? await Lifecycle.Statements.PlSqlAsync(Tab, run.Query, log, token)
@@ -1326,23 +1374,18 @@
         if (outcome.Cancelled)
         {
             // DDL is atomic: cancelled, it changed nothing – and there is no transaction to roll back.
-            return run with
+            return (run with
             {
                 Error = new DatabaseException(run.Info.IsQuery || run.Info.IsDdl ? SqlEditorText.Run_Canceled : SqlEditorText.Run_CanceledWriteUndone),
                 Cancelled = true,
-            };
+            }, null);
         }
 
         if (outcome.Error is { } error)
         {
-            if (!outcome.Refused)
-            {
-                await MarkAsync(run, error);
-            }
-
             // A trigger that does not compile exists all the same (WP-26): the schema is reloaded after the run. A PL/SQL
             // block brings its output up to the error (WP-94).
-            return run with
+            return (run with
             {
                 Error = error,
                 Lock = outcome.Lock,
@@ -1350,10 +1393,10 @@
                 Output = (error as PlSqlException)?.Output,
                 OutputCut = error is PlSqlException { OutputCut: true },
                 TransactionEnded = error is PlSqlException { TransactionEnded: true },
-            };
+            }, outcome.Refused ? null : error);
         }
 
-        return run with
+        return (run with
         {
             FirstPage = outcome.FirstPage,
 
@@ -1366,7 +1409,7 @@
             Output = outcome.PlSql?.Output,
             OutputCut = outcome.PlSql?.OutputCut == true,
             TransactionEnded = outcome.PlSql?.TransactionEnded == true,
-        };
+        }, null);
     }
 
     // ---------- kept results (WP-81) ----------
@@ -1484,6 +1527,11 @@
 
     private void CloseResult(SqlRun run)
     {
+        if (_loadingAllOf == run.Id)
+        {
+            _loadingAll?.Cancel(); // for nobody any more, and it holds the workspace's session (review 3.83.0 SQL run, A25)
+        }
+
         Tab.Results.Close(run);
     }
 
@@ -1660,8 +1708,7 @@
         // Only ";" and "/" separate (ADR 0014): both the script's last statement and the appended one get theirs.
         var (text, start) = SqlScript.Append(current, entry.Sql);
         Tab.Text = text;
-        Tab.Variables = [.. Tab.Variables.Where(v => !entry.Variables.Any(e => string.Equals(e.Name, v.Name, StringComparison.OrdinalIgnoreCase))),
-            .. entry.Variables.Where(v => v.Value.Length > 0 || !Tab.Variables.Any(t => string.Equals(t.Name, v.Name, StringComparison.OrdinalIgnoreCase)))];
+        Tab.Variables = SqlStart.WithValues(Tab.Variables, entry.Variables);
         await _editor.SetTextAsync(Tab.Text);
         await UpdateVariablesAsync(Tab.Text);
         Shell.MarkDirty();
@@ -1711,7 +1758,7 @@
     private WriteFate FateOf(SqlRun run) =>
         run.Action is { } action ? WorkspaceEditing.FateOf(Workspaces, Tab.WorkspaceId, action, run.Transaction) : WriteFate.Ended;
 
-    private void Cancel() => _cts?.Cancel();
+    private void Cancel() => _run?.Cancel();
 
     /// <summary>
     /// WP-94: the statements of the last start with the block's closing COMMIT left out – offered when that COMMIT was the only
@@ -1723,17 +1770,18 @@
     private bool _plSqlRefused;
 
     /// <summary>Runs the block without its closing COMMIT (the user's choice); committing stays a step of its own.</summary>
-    private Task RunWithoutCommitAsync() => StartOnceAsync(async () =>
+    private Task RunWithoutCommitAsync() => StartOnceAsync(async run =>
     {
-        if (_withoutCommit is not { } start)
+        if (_withoutCommit is not { } offer)
         {
             return;
         }
 
         _withoutCommit = null;
         (_error, _needsUnlock) = (null, false);
+        var start = new SqlStart(Tab.Text, 0, 0, Tab.Variables, _untyped, Tab.ValuesFrom);
         await _editor!.SetOffsetMarkersAsync([]);
-        await StartAsync(start.Statements, start.Single);
+        await StartAsync(run, start, offer.Statements, offer.Single);
     });
 
     /// <summary>
@@ -1761,8 +1809,12 @@
         Library.Changed -= OnLibraryChanged;
         Settings.Changed -= OnSchemaHintsChanged;
         Presentations.Changed -= OnSchemaHintsChanged;
-        _cts?.Cancel();
-        _columns?.Cancel();
+        if (_run is { } run)
+        {
+            run.Cancel(); // the view's run ends with it, whatever it waits for
+            run.Dispose();
+        }
+
         _loadingAll?.Cancel();
         if (_formatting is { } formatting)
         {

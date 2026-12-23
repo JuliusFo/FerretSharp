@@ -34,6 +34,9 @@
   <data name="Run_CanceledWriteUndone" xml:space="preserve">
     <value>Canceled – the statement was rolled back.</value>
   </data>
+  <data name="Run_OutcomeUnknown" xml:space="preserve">
+    <value>An unexpected error ended the run – whether this statement took effect is not known.</value>
+  </data>
   <data name="Run_QueryRunning" xml:space="preserve">
     <value>Query running</value>
   </data>
@@ -240,6 +243,9 @@
   <data name="SqlView_WrittenStaysInTransaction" xml:space="preserve">
     <value>Changes already written stay in the transaction (rollback in the status bar).</value>
     <comment>Follows SqlView_ScriptStopped… when earlier statements wrote</comment>
+  </data>
+  <data name="SqlView_WrittenTransactionEnded" xml:space="preserve">
+    <value>What it had written is no longer open: that transaction has ended since – committed, rolled back or gone with the session.</value>
   </data>
   <data name="Linq_CancelStartTitle" xml:space="preserve">
     <value>Cancel starting the helper process – “Run” starts it again</value>
@@ -706,6 +712,9 @@
   <data name="SqlView_DdlNotRun" xml:space="preserve">
     <value>The open transaction was not rolled back – nothing was run.</value>
   </data>
+  <data name="SqlView_DdlNotRunSessionGone" xml:space="preserve">
+    <value>The session is gone, and the open transaction with it – nothing was run.</value>
+  </data>
   <data name="SqlView_DdlOutcome" xml:space="preserve">
     <value>Schema changed ({0}) – committed at once.</value>
     <comment>Result of a DDL statement. {0} = first word and duration, e.g. "CREATE · 0.2 s"</comment>
@@ -855,6 +864,12 @@ Double-click to rename the result.</value>
   <data name="Result_LoadAll" xml:space="preserve">
     <value>Load all rows</value>
     <comment>Button in the footer of a SQL result (WP-81)</comment>
+  </data>
+  <data name="Result_ColumnsChanged" xml:space="preserve">
+    <value>The query has other columns now – the schema changed since it ran. Run it again.</value>
+  </data>
+  <data name="Result_LoadingAllOther" xml:space="preserve">
+    <value>Another result is loading all its rows …</value>
   </data>
   <data name="Result_LoadAllTitle" xml:space="preserve">
     <value>Reads the remaining rows now, up to {0}. Then they sort in memory and stay as read – “Keep result” keeps them all.</value>

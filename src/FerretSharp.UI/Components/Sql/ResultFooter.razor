@@ -34,6 +34,12 @@
                 <span><span class="spinner small"></span> @SqlEditorText.Result_LoadingAll</span>
                 <button class="btn ghost small" @onclick="OnCancelLoadAll">@CommonText.Cancel</button>
             }
+            else if (LoadingOther)
+            {
+                @* It holds the workspace's session, and there was nothing to see or cancel here (review 3.83.0 SQL run, A25). *@
+                <span><span class="spinner small"></span> @SqlEditorText.Result_LoadingAllOther</span>
+                <button class="btn ghost small" @onclick="OnCancelLoadAll">@CommonText.Cancel</button>
+            }
             else if (!grid.AllLoaded && OnLoadAll.HasDelegate)
             {
                 @* WP-81: the remaining rows now, held in memory as read – then they sort in memory and can be kept whole. *@
@@ -101,6 +107,10 @@
     /// <summary>The remaining rows are being read: progress and "Cancel" in place of the button.</summary>
     [Parameter]
     public bool LoadingAll { get; set; }
+
+    /// <summary>The same for another result of the tab.</summary>
+    [Parameter]
+    public bool LoadingOther { get; set; }
 
     [Parameter]
     public EventCallback OnCancelLoadAll { get; set; }
