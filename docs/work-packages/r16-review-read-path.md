@@ -51,7 +51,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 Wie vorgeschlagen. Offen gebliebenes steht in `docs/backlog/grid.md`.
 
 ## Prüfung
-- `dotnet build -warnaserror` ohne Warnung; Core.Tests 4704, UI.Tests 2016, `node --test` 41, alle grün. Integration.Tests: 486, alle grün, keiner übersprungen.
+- `dotnet build -warnaserror` ohne Warnung; Core.Tests 4714, UI.Tests 2024, `node --test` 41, alle grün. Integration.Tests: 486, alle grün, keiner übersprungen.
 - **E2E** (eigene Testinstanz, eigener Container, beide wieder entfernt; Log ohne Warnung und Fehler; Eingaben per CDP, nicht mit echter Maus):
   - 1.000 Zeilen per Skript in eine Tabelle mit 10: Der offene Tab zeigt 1.010 und scrollt bis ans Ende, nach dem Rollback wieder 10.
   - 30.000 Zeilen gezählt, dann auf 700 gefiltert, ans Ende: „700 Zeilen“ mit 2 Abfragen.
