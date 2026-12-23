@@ -117,9 +117,9 @@ public sealed class RowWatch
         return columns;
     }
 
-    /// <summary>Values as read: RAW (<c>byte[]</c>) by content, everything else (also LOB previews, records) by value.</summary>
+    /// <summary>Values as Oracle sees them: RAW by content, a time with another offset is another value (deep review 3.83.0 read path, A19).</summary>
     internal static bool SameValue(object? a, object? b) =>
-        a is byte[] x && b is byte[] y ? x.AsSpan().SequenceEqual(y) : Equals(a, b);
+        Oracle.OracleTypeMapper.ValuesEqual(a, b);
 }
 
 /// <summary>One round of a watched tab (<see cref="RowWatch.Compare"/>).</summary>

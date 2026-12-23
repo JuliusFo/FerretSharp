@@ -59,12 +59,20 @@
     <comment>{0} = the value as typed</comment>
   </data>
   <data name="NumberTooLongToFilter" xml:space="preserve">
-    <value>A number with more than 28 digits cannot be used in a filter: “{0}”</value>
+    <value>A number with more than 40 digits cannot be used in a filter: “{0}”</value>
     <comment>Error at a filter value; {0} = the text typed</comment>
   </data>
   <data name="NotADate" xml:space="preserve">
     <value>“{0}” is not a date (DD.MM.YYYY [hh:mm[:ss]]).</value>
     <comment>{0} = the value as typed. The format hint describes the input format the filter parses (day.month.year), only the letters are translated.</comment>
+  </data>
+  <data name="FilterTooManyValues" xml:space="preserve">
+    <value>{0:N0} filter values – at most {1:N0} possible.</value>
+    <comment>Error at the filter row that goes beyond the limit; {0} = values of all rows up to it, {1} = maximum</comment>
+  </data>
+  <data name="DateHasNoFractions" xml:space="preserve">
+    <value>A DATE has no fractions of a second: “{0}”</value>
+    <comment>Error at a filter value; {0} = the value as typed</comment>
   </data>
   <data name="NotAHexValue" xml:space="preserve">
     <value>“{0}” is not a hex value (e.g. CAFE01).</value>
@@ -125,6 +133,18 @@
   <data name="FkValueContainsSeparator" xml:space="preserve">
     <value>A value contains “{0}” – not possible with several values.</value>
     <comment>Why an FK jump is not possible. {0} = the list separator of the filter bar (;)</comment>
+  </data>
+  <data name="PasteValueWithBlanks" xml:space="preserve">
+    <value>A pasted value starts or ends with blanks, which the list would drop – nothing was pasted.</value>
+    <comment>Why text pasted into a list filter was refused</comment>
+  </data>
+  <data name="PasteValueWithSeparator" xml:space="preserve">
+    <value>A pasted value contains “{0}”, which separates the values of the list – nothing was pasted.</value>
+    <comment>Why text pasted into a list filter was refused; {0} = the list separator (;)</comment>
+  </data>
+  <data name="PasteSeveralColumns" xml:space="preserve">
+    <value>Several columns were copied – the list takes one.</value>
+    <comment>Why text pasted into a list filter was refused</comment>
   </data>
   <data name="SqlRejectForUpdate" xml:space="preserve">
     <value>SELECT … FOR UPDATE locks rows – FerretSharp only sets locks when editing.</value>

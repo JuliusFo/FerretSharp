@@ -50,7 +50,7 @@ export function clearOnEscape(input, keep = '') {
 
 /**
  * Text pasted into a list value (an input with `data-list` inside `root`) is turned into the list by .NET (`ListFromPaste`:
- * lines or an IN list become `A; B`, null leaves the text as it is) and inserted where the selection was. The input event
+ * lines or an IN list become `A; B`, null leaves the text as it is, "" refuses it) and inserted where the selection was. The input event
  * updates the binding.
  */
 export function listPaste(root, dotnet) {
@@ -66,6 +66,7 @@ export function listPaste(root, dotnet) {
     } catch (err) {
       console.debug('FerretSharp: list paste could not ask .NET', err);
     }
+    if (!value) return;
     input.setRangeText(value, start ?? input.value.length, end ?? input.value.length, 'end');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });

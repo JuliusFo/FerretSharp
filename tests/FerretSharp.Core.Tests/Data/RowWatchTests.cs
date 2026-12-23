@@ -119,4 +119,14 @@ public sealed class RowWatchTests
         Assert.True(round.Moved);
         Assert.Empty(round.NewKeys);
     }
+
+    /// <summary>The same instant with another offset is another value: the cell went on showing the old one (deep review 3.83.0 read path, A19).</summary>
+    [Fact]
+    public void Another_offset_is_a_change()
+    {
+        var key = new RowKey.PrimaryKey([1m]);
+        var at = new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.FromHours(2));
+        var round = new RowWatch().Compare([new RowData(key, [1m, at])], [new RowData(key, [1m, at.ToUniversalTime()])], ..1);
+        Assert.Equal([1], Assert.Single(round.Changed).Columns);
+    }
 }

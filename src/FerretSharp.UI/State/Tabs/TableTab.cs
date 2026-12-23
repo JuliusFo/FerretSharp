@@ -32,26 +32,46 @@ public sealed class FilterRow
 
     public string? Error { get; set; }
 
-    public FilterCondition ToCondition() => new(Column, Op, FilterRules.ValueCount(Op) switch
+    /// <summary>
+    /// The values the row was made of, with the texts they gave: a jump, a link or an agent brings a value with blanks at its end
+    /// or the list's separator inside, which typed text cannot say – the bar meant another filter than the grid read (deep review
+    /// 3.83.0 read path, A12). They hold until the user changes the text or the operator.
+    /// </summary>
+    private (FilterOperator Op, string Value, string Value2, IReadOnlyList<string> Exact)? _origin;
+
+    public FilterCondition ToCondition() => new(Column, Op, _origin is { } origin && (origin.Op, origin.Value, origin.Value2) == (Op, Value, Value2)
+        ? origin.Exact
+        : TypedValues(), Enabled) { Group = Group?.ToGroup() };
+
+    private IReadOnlyList<string> TypedValues() => FilterRules.ValueCount(Op) switch
     {
         0 => [],
         2 => [Value.Trim(), Value2.Trim()],
         -1 => Value.Split(ListSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
         _ => [Value.Trim()],
-    }, Enabled) { Group = Group?.ToGroup() };
+    };
 
     /// <param name="group">The edited group the condition's group stands for; null for a row without one.</param>
-    public static FilterRow From(FilterCondition condition, FilterRowGroup? group = null) => new()
+    public static FilterRow From(FilterCondition condition, FilterRowGroup? group = null)
     {
-        Column = condition.Column,
-        Op = condition.Op,
-        Enabled = condition.Enabled,
-        Group = group,
-        Value = condition.Op == FilterOperator.In
-            ? string.Join(ListSeparator + " ", condition.Values)
-            : condition.Values.ElementAtOrDefault(0) ?? "",
-        Value2 = condition.Values.ElementAtOrDefault(1) ?? "",
-    };
+        var row = new FilterRow
+        {
+            Column = condition.Column,
+            Op = condition.Op,
+            Enabled = condition.Enabled,
+            Group = group,
+            Value = condition.Op == FilterOperator.In
+                ? string.Join(ListSeparator + " ", condition.Values)
+                : condition.Values.ElementAtOrDefault(0) ?? "",
+            Value2 = condition.Values.ElementAtOrDefault(1) ?? "",
+        };
+        if (FilterRules.CountProblem(condition) is null)
+        {
+            row._origin = (row.Op, row.Value, row.Value2, condition.Values); // else what is there is all there is to say
+        }
+
+        return row;
+    }
 }
 
 /// <summary>A group of filter rows as edited in the filter bar (WP-50): OR or NOT, switched on or off as a whole.</summary>

@@ -1,4 +1,5 @@
 using System.Text;
+using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Query;
 
@@ -12,22 +13,35 @@ namespace FerretSharp.Core.Query;
 public static class PastedList
 {
     /// <summary>
-    /// The filter text for pasted text; null if it is neither several lines nor an IN list – a single value, or values
-    /// already separated by <see cref="FilterCondition.ListSeparator"/> – or a value holds the separator: then the text is
-    /// pasted as it is.
+    /// The filter text for pasted text. Neither several lines nor an IN list – a single value, or values already separated by
+    /// <see cref="FilterCondition.ListSeparator"/> –: pasted as it is. Several lines that are no list the filter could hold are
+    /// refused: the one-line field drops the line ends, <c>A;B</c> and <c>C</c> became "A" and "BC" (deep review 3.83.0 read path,
+    /// A13).
     /// </summary>
-    public static string? ToFilterValue(string text)
+    public static PasteResult Read(string text)
     {
-        var values = InList(text) ?? Lines(text);
-        return values is null || values.Any(v => v.Contains(FilterCondition.ListSeparator, StringComparison.Ordinal))
-            ? null
-            : string.Join(FilterCondition.ListSeparator + " ", values);
+        ArgumentNullException.ThrowIfNull(text);
+        var list = InList(text);
+        if (list is null && text.Trim().AsSpan().ContainsAny('\r', '\n') && text.Contains('\t', StringComparison.Ordinal))
+        {
+            return new(null, QueryText.PasteSeveralColumns);
+        }
+
+        if ((list ?? Lines(text)) is not { } values)
+        {
+            return new(null, null);
+        }
+
+        return values.Any(v => v.Contains(FilterCondition.ListSeparator, StringComparison.Ordinal))
+                ? new(null, TextFormat.Format(QueryText.PasteValueWithSeparator, FilterCondition.ListSeparator))
+            : values.Any(v => v.Trim().Length != v.Length) ? new(null, QueryText.PasteValueWithBlanks)
+            : new(string.Join(FilterCondition.ListSeparator + " ", values), null);
     }
 
     /// <summary>
     /// Oracle literals separated by commas, optionally in parentheses: <c>'A'</c> (quotes doubled inside), <c>N'A'</c>,
-    /// numbers, <c>TO_DATE('…', '…')</c> and the like (the first literal is the value), <c>HEXTORAW('…')</c>; NULL is left
-    /// out. Null if the text is anything else, or a single bare number (that is just a value). Without a quoted literal a
+    /// numbers, <c>TO_DATE('…', '…')</c>, <c>TO_TIMESTAMP(_TZ)</c>, <c>HEXTORAW('…')</c> (the first literal is the value, if the
+    /// filter reads it as the format does); NULL is left out. Null if the text is anything else, or a single bare number (that is just a value). Without a quoted literal a
     /// comma counts only with a space after it: <c>1,5</c> is a German decimal number, <c>1, 5</c> a list.
     /// </summary>
     private static List<string>? InList(string text)
@@ -156,7 +170,15 @@ public static class PastedList
         return null; // not closed
     }
 
-    /// <summary><c>NAME('…'[, '…'])</c>: the first literal; null if there is none at <paramref name="i"/>.</summary>
+    /// <summary>
+    /// The formats a filter's dates have (<see cref="ValueInput.TryParseDate"/>). Any other gives the text another meaning:
+    /// <c>TO_DATE('03.04.2026', 'MM.DD.YYYY')</c> is the 4th of March, not the 3rd of April (A13).
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex DateFormat = new(
+        @"^(YYYY-MM-DD|DD\.MM\.YYYY)([ T]HH24:MI(:SS([.,]FF[0-9]?)?)?)?( ?TZH:TZM)?$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary><c>NAME('…'[, '…'])</c> of a function whose text is the value: the first literal; null if there is none at <paramref name="i"/>.</summary>
     private static string? Function(string s, ref int i)
     {
         var at = i;
@@ -168,6 +190,12 @@ public static class PastedList
         if (at == i)
         {
             return null;
+        }
+
+        var date = s[i..at].ToUpperInvariant() is "TO_DATE" or "TO_TIMESTAMP" or "TO_TIMESTAMP_TZ";
+        if (!date && !s[i..at].Equals("HEXTORAW", StringComparison.OrdinalIgnoreCase))
+        {
+            return null; // UPPER('abc') is not abc
         }
 
         SkipSpace(s, ref at);
@@ -204,7 +232,7 @@ public static class PastedList
 
             at++;
             SkipSpace(s, ref at);
-            if (Literal(s, ref at) is null)
+            if (Literal(s, ref at) is not { } format || !date || !DateFormat.IsMatch(format))
             {
                 return null;
             }
@@ -254,3 +282,8 @@ public static class PastedList
         return value;
     }
 }
+
+/// <summary>What pasting into a list filter gives (<see cref="PastedList.Read"/>).</summary>
+/// <param name="Value">The filter's values; null: the text as it is, unless it is refused.</param>
+/// <param name="Refused">Why nothing is pasted.</param>
+public sealed record PasteResult(string? Value, string? Refused);

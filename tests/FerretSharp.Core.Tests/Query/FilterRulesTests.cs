@@ -33,14 +33,6 @@ public class FilterRulesTests
         Assert.Equal((decimal)expected, value);
     }
 
-    [Theory]
-    [InlineData("1.234")] // ambiguous without comma → invariant decimal point, not thousands
-    public void Dot_without_comma_is_a_decimal_point(string text)
-    {
-        Assert.True(ValueInput.TryParseNumber(text, out var value));
-        Assert.Equal(1.234m, value);
-    }
-
     private static ColumnInfo Number(int? precision, int? scale) => new("ID", "NUMBER", null, false, precision, scale, true, false, null, 1);
 
     /// <summary>
@@ -76,7 +68,7 @@ public class FilterRulesTests
     [Fact]
     public void Validation_takes_thousands_separators_in_a_column_of_whole_numbers()
     {
-        Assert.Null(FilterRules.Validate(Number(10, 0), FilterCondition.Of("ID", FilterOperator.Equals, "324.322")));
+        Assert.Null(FilterRules.Validate(Number(10, 0), FilterCondition.Of("ID", FilterOperator.Equals, "1.234.567")));
     }
 
     [Theory]

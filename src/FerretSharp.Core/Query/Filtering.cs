@@ -364,10 +364,12 @@ public static class FilterRules
 
             var error = category switch
             {
-                ColumnCategory.Number when !ValueInput.TryParseNumberFor(column, value, out _) =>
+                ColumnCategory.Number when !ValueInput.TryParseFilterNumber(column, value, out _) =>
                     TextFormat.Format(ValueInput.IsLongNumber(value) ? QueryText.NumberTooLongToFilter : QueryText.NotANumber, value),
                 ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone when !ValueInput.TryParseFilterDate(column, value, out _) =>
                     TextFormat.Format(QueryText.NotADate, value),
+                ColumnCategory.Date when ValueInput.TryParseFilterDate(column, value, out var date) && date.Value.Ticks % TimeSpan.TicksPerSecond != 0 =>
+                    TextFormat.Format(QueryText.DateHasNoFractions, value), // cut off by the bind, it found the whole second (deep review 3.83.0 read path, A20)
                 ColumnCategory.Raw when !ValueInput.TryParseHex(value, out _) => TextFormat.Format(QueryText.NotAHexValue, value),
                 _ => null,
             };

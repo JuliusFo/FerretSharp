@@ -69,12 +69,15 @@ public class CellFormatterTests
         Assert.Equal("‹leer›", CellFormatter.Format(Col("CLOB"), new LobValue("", 0)));
         Assert.Equal("‹BLOB 1,5 KB›", CellFormatter.Format(Col("BLOB"), new LobValue(null, 1536)));
         Assert.Equal("CAFE", CellFormatter.Format(Col("RAW"), new byte[] { 0xCA, 0xFE }));
+        Assert.EndsWith("00 …", CellFormatter.Format(Col("RAW"), new byte[CellFormatter.MaxRawBytes + 1]), StringComparison.Ordinal);
+        Assert.Equal("01.10.2026 14:30:05,1234567", CellFormatter.Format(Col("TIMESTAMP(7)", scale: 7), new DateTime(2026, 10, 1, 14, 30, 5).AddTicks(1234567)));
         Assert.Equal("‹XMLTYPE›", CellFormatter.Format(Col("XMLTYPE"), new NotNullMarker("XMLTYPE")));
     }
 
     [Theory]
     [InlineData("12.5", typeof(decimal))]
     [InlineData("1234567890123456789012345678", typeof(decimal))]
+    [InlineData("9.9999999999999999999999999999", typeof(BigNumber))] // 29 digits
     [InlineData("123456789012345678901234567890123456", typeof(BigNumber))]
     [InlineData("0.12345678901234567890123456789012", typeof(BigNumber))]
     [InlineData("0.0000000000000000000000000000001", typeof(BigNumber))] // one digit, but 31 places: decimal would round to 0
@@ -82,7 +85,9 @@ public class CellFormatterTests
     [InlineData("1E-130", typeof(BigNumber))]
     public void Numbers_beyond_decimal_precision_stay_exact(string invariant, Type expected)
     {
-        Assert.IsType(expected, OracleDataAccess.ToNumber(invariant));
+        var number = ExactNumber.Of(invariant);
+        Assert.IsType(expected, number);
+        Assert.Equal(invariant, Convert.ToString(number, System.Globalization.CultureInfo.InvariantCulture)); // rounded to 29 digits, the type was right (C7)
     }
 
     [Theory]

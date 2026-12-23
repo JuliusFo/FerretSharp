@@ -15,8 +15,6 @@ namespace FerretSharp.Core.Oracle;
 /// <param name="asOf">The SCN every table is read at (<see cref="IDataAccess.AsOf"/>, WP-78); null for now.</param>
 public sealed class OracleDataAccess(OracleSession session, long? asOf = null) : IDataAccess
 {
-    private const int MaxDecimalDigits = 28;
-
     public IDataAccess AsOf(long scn) => new OracleDataAccess(session, scn);
 
     /// <summary>
@@ -643,7 +641,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         switch (ColumnCategories.Of(column))
         {
             case ColumnCategory.Number when OracleTypes.IsDecimalNumber(column.DataType):
-                return ToNumber(NormalizeDecimalSeparator(reader.GetOracleDecimal(ordinal).ToString()));
+                return ExactNumber.Of(NormalizeDecimalSeparator(reader.GetOracleDecimal(ordinal).ToString()));
             case ColumnCategory.Timestamp:
                 return reader.GetOracleTimeStamp(ordinal).Value;
             case ColumnCategory.TimestampWithTimeZone when OracleTypeMapper.IsLocalTimeZone(column):
@@ -665,8 +663,9 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     /// </summary>
     private static object? ReadKeyValue(OracleDataReader reader, int ordinal, ColumnInfo column) =>
         reader.IsDBNull(ordinal) ? null
-        : ColumnCategories.LosesFractionsWhenRead(column) ? ReadPreciseTimestamp(reader, ordinal, column)
-        : ReadValue(reader, ordinal, column);
+        : ReadValue(reader, ordinal, column) is var value && value is DateTime && ColumnCategories.LosesFractionsWhenRead(column)
+            ? ReadPreciseTimestamp(reader, ordinal, column)
+        : value; // also a time beyond .NET's: it has no parts a DateTime could be made of (deep review 3.83.0 read path, A22)
 
     /// <summary>A TIMESTAMP(8/9) (also WITH LOCAL TIME ZONE) with all nine digits – for keys only (<see cref="PreciseTimestamp"/>).</summary>
     private static PreciseTimestamp ReadPreciseTimestamp(OracleDataReader reader, int ordinal, ColumnInfo column)
@@ -683,38 +682,6 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     /// </summary>
     internal static string NormalizeDecimalSeparator(string text) =>
         text.Contains(',', StringComparison.Ordinal) ? text.Replace(',', '.') : text;
-
-    /// <summary>
-    /// decimal when it holds the exact value, otherwise <see cref="BigNumber"/>: NUMBER has up to 38 significant digits, and
-    /// a tiny value may have more than the 28 decimal places of decimal (0.000…0001 would round to 0).
-    /// </summary>
-    internal static object ToNumber(string invariant)
-    {
-        var digits = invariant.Count(char.IsAsciiDigit) - LeadingZeros(invariant);
-        var places = invariant.IndexOf('.', StringComparison.Ordinal) is >= 0 and var dot ? invariant.Length - dot - 1 : 0;
-        return digits <= MaxDecimalDigits && places <= MaxDecimalDigits && !invariant.Contains('E', StringComparison.OrdinalIgnoreCase)
-               && decimal.TryParse(invariant, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
-            ? value
-            : new BigNumber(invariant);
-    }
-
-    private static int LeadingZeros(string invariant)
-    {
-        var count = 0;
-        foreach (var ch in invariant)
-        {
-            if (ch == '0')
-            {
-                count++;
-            }
-            else if (ch is not ('-' or '.'))
-            {
-                break;
-            }
-        }
-
-        return count;
-    }
 
     private static int IndexOf(TableDetails table, string column) =>
         table.IndexOf(column) is >= 0 and var index ? index : throw new InvalidOperationException($"Primary key column {column} not in column list.");

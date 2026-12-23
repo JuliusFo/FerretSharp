@@ -56,6 +56,13 @@ public static partial class QueryBuilder
 {
     public const int ClobPreviewLength = 200;
     public const int MaxInListSize = 1000; // ORA-01795
+
+    /// <summary>
+    /// Values of all rows of a filter together, each a bind: 10,000 take Oracle 3 s to parse, 20,000 10 s, 65,000 two minutes,
+    /// beyond 65,535 it refuses with ORA-16951 (measured, deep review 3.83.0 read path, A17).
+    /// </summary>
+    public const int MaxFilterValues = 10_000;
+
     private const string Alias = "t";
 
     /// <summary>The select list of <see cref="BuildSelectStar"/>, also for showing it (settings).</summary>
@@ -83,6 +90,7 @@ public static partial class QueryBuilder
     {
         var errors = new Dictionary<int, string>();
         var groups = FilterGroups.Of(filters);
+        var values = 0;
         for (var i = 0; i < filters.Count; i++)
         {
             if (!FilterGroups.IsActive(filters[i], groups))
@@ -94,6 +102,12 @@ public static partial class QueryBuilder
             var error = column is not null ? FilterRules.Validate(column, filters[i])
                 : filters[i].Column.Length == 0 ? QueryText.FilterColumnMissing
                 : TextFormat.Format(QueryText.ColumnDoesNotExist, filters[i].Column);
+            values += filters[i].Values.Count;
+            if (values > MaxFilterValues)
+            {
+                error ??= TextFormat.Format(QueryText.FilterTooManyValues, values, MaxFilterValues);
+            }
+
             if (error is not null)
             {
                 errors[i] = error;
@@ -683,7 +697,7 @@ public static partial class QueryBuilder
             var category = ColumnCategories.Of(column);
             if (category == ColumnCategory.Number)
             {
-                ValueInput.TryParseNumberFor(column, text, out var number);
+                ValueInput.TryParseFilterNumber(column, text, out var number);
                 return Add(new QueryParameter(NextName(), number, OracleTypeHint.Number));
             }
 
@@ -724,6 +738,7 @@ public static partial class QueryBuilder
         private static string Literal(QueryParameter parameter) => (parameter.Value, parameter.Type) switch
         {
             (decimal number, _) => number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            (Data.BigNumber big, _) => big.Invariant,
             (byte[] bytes, _) => $"HEXTORAW('{Convert.ToHexString(bytes)}')",
             (DateTime date, OracleTypeHint.Date) =>
                 $"TO_DATE('{date.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}', 'YYYY-MM-DD HH24:MI:SS')",

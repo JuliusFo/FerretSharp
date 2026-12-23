@@ -67,9 +67,34 @@ internal static class OracleParameters
     /// <summary>
     /// A NUMBER beyond decimal's 28 digits, read as <see cref="BigNumber"/> – bound when it is part of a row's key (update,
     /// delete, LOB, foreign key jump; review 3.31.0, A16). ODP.NET cannot convert the record itself;
-    /// <see cref="OracleDecimal.Parse"/> reads the invariant notation in every culture (unit test).
+    /// <see cref="OracleDecimal.Parse"/> reads the invariant notation in every culture (unit test), but fails with an
+    /// <c>IndexOutOfRangeException</c> beyond 39 digits, which Oracle stores for 1/3 (ODP.NET 23.26, deep review 3.83.0 read path,
+    /// A11): so the number goes in Oracle's own format – the length, the exponent, two digits a byte; a negative one inverted and
+    /// ended with 102.
     /// </summary>
-    internal static OracleDecimal ToOracle(BigNumber big) => OracleDecimal.Parse(big.Invariant);
+    internal static OracleDecimal ToOracle(BigNumber big)
+    {
+        if (big.Invariant.Contains('E', StringComparison.OrdinalIgnoreCase) || ExactNumber.Pairs(big.Invariant) is not var (negative, exponent, pairs) || pairs.Length == 0)
+        {
+            return OracleDecimal.Parse(big.Invariant);
+        }
+
+        var bytes = new byte[22];
+        var length = pairs.Length + 1;
+        bytes[1] = (byte)(negative ? 62 - exponent : 193 + exponent);
+        for (var i = 0; i < pairs.Length; i++)
+        {
+            bytes[i + 2] = (byte)(negative ? 101 - pairs[i] : pairs[i] + 1);
+        }
+
+        if (negative && length < 21)
+        {
+            bytes[++length] = 102;
+        }
+
+        bytes[0] = (byte)length;
+        return new OracleDecimal(bytes);
+    }
 
     /// <summary><c>+02:00</c>, <c>-05:30</c>: the time zone notation Oracle takes for an offset.</summary>
     internal static string OffsetText(TimeSpan offset) =>
