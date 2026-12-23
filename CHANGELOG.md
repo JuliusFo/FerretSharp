@@ -25,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The question before leaving always names the connection. On production it carries the mark, lists the writes and has a red button, as the confirmation of a commit does; before, it could say no more than *Workspace 1*. *Rollback* and *Disconnect session* name the connection too.
 - After a crash of the display the page loads anew without asking: changes not written yet stay. The question said they would be lost, and *discard* discarded nothing.
 - Connecting from a menu, the schema comparison or the app statements opens a connection in the window it was in last, as the connections page does.
-- Blanks at the start and end of a text show as dots in the grid, several blanks in a row stay, and tabs and control characters have a sign of their own: `AB  12` and `AB 12` looked the same. Copied text is as it was.
+- Blanks at the start and end of a text show as dots in the grid, several blanks in a row stay, and tabs and control characters have a sign of their own: `AB  12` and `AB 12` looked the same. Ctrl+C and the copy menus still give the text as it is stored; text marked with the mouse inside a cell comes with the signs shown.
 - A filter takes numbers with all 40 digits Oracle stores, so the value copied from `1/3` finds its row. A cell refuses a number it would have to round; before, it wrote the rounded one.
 - At most 10,000 values in the filter of a table; Oracle needs minutes for more and refuses 65,536.
 - On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
@@ -42,7 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Reading rows for *Set value*, Del and pasting into a large marked range can be cancelled in the status bar.
 - A filter on a time with digits of another script in its offset – from a link, for instance – broke the tab for good.
 - A filter from a foreign key, a link or an agent whose value ends with a blank or contains `;` meant another value as soon as you applied it again.
-- Pasting into *in list*: several columns, values with `;` and functions such as `UPPER('a')` or a date in another format became other values; they are refused with a reason.
+- Pasting into *in list*: several columns, values with `;` and functions such as `UPPER('a')` or a date in another format became other values, or one value that finds nothing; they are refused with a reason.
 - Jumps along a `TIMESTAMP(8)` or `(9)` found nothing without a word; they say that they cannot.
 - Numbers in a column such as `NUMBER(10,-3)` can be typed as the grid shows them; `12.34,5` is refused instead of read as 1234.5; so are fractions of a second on a `DATE`.
 - A watched tab missed a time whose offset alone changed, and marked the changes of an audit table against an older state on production.

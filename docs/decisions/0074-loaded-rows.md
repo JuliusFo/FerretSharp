@@ -17,11 +17,11 @@ Wie viele Zeilen eine Abfrage hat, wo sie endet und aus welchem Snapshot sie sta
 
 ### Vorschlag (nicht bestätigt) – so gebaut
 
-- **Drei Arten zu lesen:** neue Abfrage (`Begin`: Filter, Sortierung, F5, neue Ansicht), Neuladen an Ort und Stelle (`Reload`: nach Schreiben, Commit, Rollback), Nachlesen eines verdrängten Blocks (nichts davon). Nur die ersten beiden beginnen einen Snapshot; `PageSpec.NewSnapshot` sagt es der Session.
+- **Drei Arten zu lesen:** neue Abfrage (`Begin`: Filter, Sortierung, F5, neue Ansicht; ein Klick auf den Spaltenkopf behält die gezählte Zahl), Neuladen an Ort und Stelle (`Reload`: nach Schreiben, Commit, Rollback), Nachlesen eines verdrängten Blocks (nichts davon). Nur die ersten beiden beginnen einen Snapshot; `PageSpec.NewSnapshot` sagt es der Session.
 - **Ein leerer Block ist nur hinter einem vollen das Ende.** Sonst wird einmal gezählt, statt Block für Block zurückzulesen.
 - **Ein verdrängtes Laden antwortet sofort** (`PageLoad.Superseded`); die alte Abfrage läuft im Hintergrund aus. Die neue wartet sichtbar am Gate, mit „Abbrechen“ und „Session trennen“.
 - **„Abbrechen“ während eines Neuladens** beendet das ganze Neuladen. Ein gescheiterter Block wird erst wieder gelesen, wenn er aus dem Bild war und zurückkommt.
-- AG Grid kann nur alle Blöcke auffrischen: Für einen gescheiterten antwortet .NET bei den übrigen aus `RowBlocks`, ohne Abfrage (`OnFailedShown`).
+- AG Grid kann nur alle Blöcke auffrischen: Für einen gescheiterten antwortet .NET bei den übrigen aus `RowBlocks`, ohne Abfrage (`OnFailedShown`) – nur bei Blöcken, die seit dem letzten Neuladen kamen (`IsCurrent`).
 
 ## Verworfen
 
