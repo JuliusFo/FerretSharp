@@ -211,6 +211,81 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.False(page.Rows[1].ContainsKey("__d"));
     }
 
+    /// <summary>
+    /// A reload reads in a new snapshot whichever block comes first, the others stay in it; rows that are gone leave the held ones, and
+    /// rows read beside them come in the same order from the same snapshot (C1).
+    /// </summary>
+    [Fact]
+    public async Task A_reload_starts_one_snapshot_and_drops_the_rows_behind_the_new_end()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        tab.Sorts = [new SortSpec("ID", true)];
+        GridSort[] order = [new("c0", "desc")];
+        var pages = new List<(PageSpec Page, IReadOnlyList<SortSpec> Sorts)>();
+        RowPage[] answers = [Page(0, 500, false), Page(500, 500, false), Page(1000, 20, true), Page(500, 100, true), Page(0, 500, false), Page(600, 10, false)];
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(call =>
+        {
+            pages.Add((call.Arg<PageSpec>(), call.Arg<IReadOnlyList<SortSpec>>()));
+            return Task.FromResult(answers[pages.Count - 1]);
+        });
+        foreach (var start in new[] { 0, 500, 1000 })
+        {
+            await view.InvokeAsync(() => grid.GetRows(start, start + 500, order));
+        }
+
+        await view.InvokeAsync(() => grid.ReloadAsync());
+        Assert.Equal(600, (await view.InvokeAsync(() => grid.GetRows(500, 1000, order))).LastRow);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, order));
+        Assert.Null(grid.RowAt(1005)); // deleted meanwhile
+        await view.InvokeAsync(() => ((IEditableGrid)grid).RangeRowsAsync(590, 610, _ => { }, all: false));
+
+        Assert.Equal([null, null, null, true, false], pages.Take(5).Select(p => p.Page.NewSnapshot));
+        Assert.All(pages, p => Assert.Equal([new SortSpec("ID", true)], p.Sorts));
+        Assert.Equal(6, pages.Count);
+    }
+
+    /// <summary>A written row takes what the database holds (review 3.75.0 write path, A1): the grid hands its blocks to the tracker.</summary>
+    [Fact]
+    public async Task A_written_row_shows_what_the_reload_found()
+    {
+        App.KundenDetails = App.KundenDetails with
+        {
+            Columns = [.. App.KundenDetails.Columns, new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 20, true, null, null, true, false, null, 2)],
+        };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Named(string name) => new([new RowData(new RowKey.PrimaryKey([1m]), [1m, name])], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Named("alt"), Named("NEU"));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        tracker.SetValue(grid.RowAt(0)!.Loaded!, 1, "neu");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+
+        await view.InvokeAsync(() => grid.ReloadAsync());
+        var page = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+
+        Assert.Equal("NEU", page.Rows[0]["c1"]); // a trigger wrote it in capitals
+    }
+
+    /// <summary>A click on a header: the old order's block no longer holds the session, the new one would wait behind it (C1).</summary>
+    [Fact]
+    public async Task A_sort_click_lets_go_of_the_block_of_the_old_order()
+    {
+        var (grid, _, data, view) = await OpenAsync();
+        var asked = new TaskCompletionSource<CancellationToken>();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(call =>
+        {
+            asked.SetResult(call.Arg<CancellationToken>());
+            return new TaskCompletionSource<RowPage>().Task;
+        });
+        var old = view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var token = await asked.Task.WaitAsync(Ct);
+
+        await view.InvokeAsync(() => grid.OnSortChanged([new GridSort("c0", "desc")]));
+
+        Assert.True((await old.WaitAsync(TimeSpan.FromSeconds(5), Ct)).Failed);
+        Assert.True(token.IsCancellationRequested);
+    }
+
     [Fact]
     public async Task A_block_before_the_first_row_is_answered_without_a_query()
     {

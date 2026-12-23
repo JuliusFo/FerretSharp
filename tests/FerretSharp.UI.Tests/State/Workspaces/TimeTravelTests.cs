@@ -125,6 +125,28 @@ public sealed class TimeTravelTests : IAsyncDisposable
     /// notice, and the read session is given up once the cancel stays unanswered – the workspace's session and its transaction
     /// are not touched.
     /// </summary>
+    /// <summary>
+    /// The point takes a while over the VPN; a SQL condition applied meanwhile has no rows to take along, and the new tab showed the
+    /// whole table (deep review 3.83.0 read path, A26).
+    /// </summary>
+    [Fact]
+    public async Task Time_travel_takes_the_filter_of_the_moment_it_was_asked_for()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var source = ActiveKunden(scope);
+        _app.PointBack = _ =>
+        {
+            source.StartCondition("");
+            source.EditCondition("ID > 3");
+            source.ApplyCondition();
+            return new DatabasePoint(4000, "FREE/FREEPDB1");
+        };
+
+        await Lifecycle.TimeTravelAsync(source, _app.Time.GetLocalNow().AddMinutes(-15));
+
+        Assert.Equal([Open], Assert.IsType<TableTab>(_app.WorkspaceOf(scope).ActiveTab).AppliedFilters);
+    }
+
     [Fact]
     public async Task A_point_lookup_past_its_limit_gives_up_only_the_read_session()
     {

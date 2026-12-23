@@ -133,6 +133,24 @@ public sealed class TabFooterTests : ComponentTest
         Assert.NotNull(tab.Loaded.Total);
     }
 
+    /// <summary>Rows read again while counting – by a watch round, a new C# model – and nobody told the footer (A4).</summary>
+    [Fact]
+    public async Task A_count_of_the_rows_before_a_reload_is_dropped()
+    {
+        var count = new TaskCompletionSource<long>();
+        var asked = new TaskCompletionSource();
+        App.OnCount = () => { asked.TrySetResult(); return count.Task; };
+        var (footer, tab) = await RenderAsync(t => t.Loaded.Page(0, 500, Rows(500)));
+        var click = ClickAsync(footer, GridText.Footer_CountRows);
+        await asked.Task.WaitAsync(Ct);
+
+        tab.Loaded.Reload([0], endHeld: true);
+        count.SetResult(10_000);
+        await click;
+
+        Assert.Null(tab.Loaded.Total);
+    }
+
     /// <summary>A new query just began: the number is another one's, until its first block says its own (A7).</summary>
     [Fact]
     public async Task No_number_shows_before_the_first_block()

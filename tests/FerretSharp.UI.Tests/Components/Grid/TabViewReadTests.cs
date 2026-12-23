@@ -2,6 +2,7 @@ using Bunit;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Display;
+using FerretSharp.Core.Forms;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Scripts;
@@ -108,6 +109,36 @@ public sealed class TabViewReadTests : ComponentTest
 
         Assert.Equal(GridText.Grid_RowsMoved, App.Shell.Notice?.Text);
         Assert.False(tab.Changes is { HasChanges: true });
+    }
+
+    /// <summary>"Set value" open while other rows took their places: the dialog says so and sets nothing (A3).</summary>
+    [Fact]
+    public async Task Set_value_refuses_rows_that_moved()
+    {
+        var (view, tab) = await OpenAsync();
+        var row = new RowData(new RowKey.PrimaryKey([1m]), [1m]);
+        var menu = new GridContextMenuRequest(row, 0, "1", [], 0, 0, 0, 100, 100, [0], 0);
+        await view.InvokeAsync(() => view.FindComponent<FerretGrid>().Instance.OnContextMenu.InvokeAsync(menu));
+        await view.InvokeAsync(() => view.FindComponent<Bunit.TestDoubles.Stub<GridContextMenu>>().Instance.Parameters.Get(m => m.OnSetValue)
+            .InvokeAsync(new SetValueRequest(row, 0, null, [0], HeldPlaces.Of([0], _ => row), "ID")));
+
+        var apply = view.FindComponent<Bunit.TestDoubles.Stub<SetValueDialog>>().Instance.Parameters.Get(d => d.OnApply);
+        Assert.Equal(GridText.Grid_RowsMoved, await view.InvokeAsync(() => apply("5")));
+        Assert.False(tab.Changes is { HasChanges: true });
+    }
+
+    /// <summary>A shown linked tab reads the rows of the row its source moved to, once the focus rests (C2).</summary>
+    [Fact]
+    public async Task A_linked_tab_reads_when_its_source_moves_on()
+    {
+        var self = new ForeignKeyInfo("FK", TestApp.Kunden.Ref, ["ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared);
+        var source = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        var (_, tab) = await OpenAsync(t => t.LinkTo(new TabLink(source, new FkLink(self, JumpDirection.Outgoing), null, [FilterCondition.Of("ID", FilterOperator.Equals, "1")])));
+
+        source.Focus.Move(new FocusedTableRow(App.KundenDetails, new FormRow(new RowData(new RowKey.PrimaryKey([2m]), [2m]), null)), this, moved: true);
+
+        await Wait.UntilAsync(() => Calls("refresh") == 1, "the rows of the row it follows");
+        Assert.Equal(["2"], Assert.Single(tab.ReadFilter.Conditions).Values);
     }
 
     [Fact]
