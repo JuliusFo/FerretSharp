@@ -71,7 +71,20 @@ public sealed class SqlViewScriptFileTests : ComponentTest
 
     private async Task PullAsync()
     {
-        await System.IO.File.WriteAllTextAsync(File, Pulled + "\n", Ct); // another length: the stamp differs also within the clock's step
+        // The view may still read it from opening: under load the write found the file in use (deep review 3.83.0 read path, C11).
+        for (var tries = 0; ; tries++)
+        {
+            try
+            {
+                await System.IO.File.WriteAllTextAsync(File, Pulled + "\n", Ct); // another length: the stamp differs also within the clock's step
+                break;
+            }
+            catch (IOException) when (tries < 20)
+            {
+                await Task.Delay(50, Ct);
+            }
+        }
+
         await _library.RefreshAsync();
     }
 

@@ -160,4 +160,16 @@ public sealed class CellFiltersTests
         Assert.Equal([(2, 4)], reads); // the gap with the loaded row before it, which checks the read lines up
         Assert.Equal(expected is null ? GridText.CellFilter_PendingInMarks : null, shell.Notice?.Text);
     }
+
+    /// <summary>A time travel tab filters by what it was opened with, a SQL condition has no rows to add to (C9).</summary>
+    [Fact]
+    public void Only_a_tab_of_now_that_filters_by_rows_takes_them()
+    {
+        var table = new Core.Schema.TableSummary("APP", "T", Core.Schema.TableKind.Table);
+        var now = new TableTab(Guid.NewGuid(), table);
+        Assert.True(CellFilters.Accepts(now));
+        now.StartCondition("");
+        Assert.False(CellFilters.Accepts(now));
+        Assert.False(CellFilters.Accepts(new TableTab(Guid.NewGuid(), table) { TimeTravel = new Core.Workspaces.TimeTravelState(1, DateTimeOffset.UnixEpoch, "DB") }));
+    }
 }

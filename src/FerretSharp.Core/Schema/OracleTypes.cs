@@ -157,13 +157,13 @@ public static partial class OracleTypes
     public static bool IsNumber(string dataType) => dataType == "NUMBER";
 
     /// <summary>
-    /// A column of whole numbers: NUMBER with scale 0 (<c>NUMBER(10)</c>, the dictionary's INTEGER) or INTEGER as a query
+    /// A column of whole numbers: NUMBER with scale 0 (<c>NUMBER(10)</c>, the dictionary's INTEGER) or less (<c>NUMBER(10,-3)</c>, thousands) or INTEGER as a query
     /// reports it. Its input reads dots between groups of three as thousands separators (<c>ValueInput.TryParseNumberFor</c>).
     /// </summary>
     public static bool HoldsWholeNumbers(ColumnInfo column)
     {
         ArgumentNullException.ThrowIfNull(column);
-        return column.DataType == "INTEGER" || (IsNumber(column.DataType) && column.Scale is 0);
+        return column.DataType == "INTEGER" || (IsNumber(column.DataType) && column.Scale is <= 0);
     }
 
     /// <summary>Types a number may lose digits in: FLOAT (binary precision) and the IEEE types.</summary>

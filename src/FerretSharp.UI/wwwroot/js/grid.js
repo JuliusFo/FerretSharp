@@ -8,6 +8,8 @@ import {
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
+import { blankEdges } from './cellText.js';
+import { failedShownAgain, rowCountAfter } from './gridBlocks.js';
 import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
 const grids = new Map();
@@ -584,7 +586,15 @@ function renderCell(params, texts) {
     span.textContent = 'NULL';
     return span;
   }
-  span.textContent = value;
+  span.className = 'fs-text';
+  const { lead, core, trail } = blankEdges(value);
+  for (const [text, blank] of [[lead, true], [core, false], [trail, true]]) {
+    if (!text) continue;
+    const part = document.createElement('span');
+    if (blank) part.className = 'fs-blank'; // the dots are drawn by the stylesheet: copied text keeps its blanks
+    part.textContent = text;
+    span.append(part);
+  }
   // A foreign key value with the display value of its target (WP-31), or a dangling reference: one element, so the
   // value keeps its own alignment rules.
   const colId = params.column.getColId();
@@ -655,14 +665,26 @@ function reportPinned(api, dotnet) {
  *   form: the focus (OnFocused) and the form key (OnFormKey, WP-56).
  *   headerMenu: a right click on a column header (OnHeaderContextMenu, WP-57).
  *   pinning: pinning by dragging (OnPinnedChanged, WP-73).
+ *   retryFailed: a failed block shown again (OnFailedShown) – .NET then answers the others from what it holds.
  *   markColumns: whole columns can be marked (WP-58) – they mean all rows, read again.
  */
 export function create(elementId, dotnet, columns, options) {
   // texts: what the grid shows itself (header tooltips, the member list), in the UI language – JS holds no texts.
-  const { sorts, firstRow, editable, headerHeight, edit, scrollReport, sortReport, form, headerMenu, pinning, markColumns, texts } = options;
+  const { sorts, firstRow, editable, headerHeight, edit, scrollReport, sortReport, form, headerMenu, pinning, markColumns, retryFailed, texts } = options;
   registerModules();
   destroy(elementId);
   let restoreRow = firstRow > 0 ? firstRow : null;
+  const failed = new Map(); // first rows of failed blocks → out of view since (failedShownAgain)
+
+  // AG Grid never asks for a failed block again, and can only refresh all of them. Not while a cell is edited: the refresh draws it anew.
+  async function retryShownAgain() {
+    const top = firstVisibleRow(api);
+    const bottom = Math.floor(api.getVerticalPixelRange().bottom / ROW_HEIGHT);
+    if (!retryFailed || !failedShownAgain(failed, top, bottom, BLOCK_SIZE) || api.getEditingCells().length > 0) return;
+    failed.clear();
+    await dotnet.invokeMethodAsync('OnFailedShown');
+    if (!api.isDestroyed()) api.refreshInfiniteCache();
+  }
 
   // Scrolls to the saved row in two steps: after the first block, extend the (still unknown) row count so the grid
   // can scroll there and fetch that block; once that block has arrived (which resets the row count), scroll again.
@@ -895,6 +917,7 @@ export function create(elementId, dotnet, columns, options) {
     forgetKey: () => { keyMove = null; },
     // Other rows in the same places (filters changed, F5): neither the span nor marked cells mean them any longer.
     forgetSpan: () => {
+      failed.clear();
       span = null;
       clearCells();
     },
@@ -1437,7 +1460,10 @@ export function create(elementId, dotnet, columns, options) {
       pendingEdits.add(edit);
       edit.finally(() => pendingEdits.delete(edit));
     },
-    onBodyScrollEnd: () => { if (scrollReport) dotnet.invokeMethodAsync('OnScrolled', firstVisibleRow(api)).catch(callFailed); },
+    onBodyScrollEnd: () => {
+      if (scrollReport) dotnet.invokeMethodAsync('OnScrolled', firstVisibleRow(api)).catch(callFailed);
+      retryShownAgain().catch(callFailed);
+    },
     onCellFocused,
     // A click without Shift sets where a Shift+↑ ↓ range starts (the selection itself is AG Grid's).
     onCellClicked: e => { if (!e.event?.shiftKey && !e.node.rowPinned) anchor = e.rowIndex; },
@@ -1445,6 +1471,7 @@ export function create(elementId, dotnet, columns, options) {
     // maxConcurrentDatasourceRequests even after the grid dropped it, so .NET cancels it – the new order waited behind it.
     // The new order goes along: this event comes after the grid may already have asked for its first block.
     onSortChanged: e => {
+      failed.clear();
       span = null;
       clearCells();
       if (!sortReport) return;
@@ -1493,10 +1520,14 @@ export function create(elementId, dotnet, columns, options) {
           const sortModel = params.sortModel.map(s => ({ colId: s.colId, sort: s.sort }));
           const page = await dotnet.invokeMethodAsync('GetRows', params.startRow, params.endRow, sortModel);
           if (page.failed) {
+            if (!page.superseded) failed.set(params.startRow, false); // superseded: another query asks for it by itself
             params.failCallback(); // .NET shows why (footer, status)
             return;
           }
+          failed.delete(params.startRow);
           params.successCallback(page.rows, page.lastRow);
+          const more = rowCountAfter(page.lastRow, params.startRow + page.rows.length, api.isLastRowIndexKnown(), api.getDisplayedRowCount());
+          if (more !== null) api.setRowCount(more, false);
           selectArrived(api, params.startRow, params.startRow + page.rows.length);
           flashWatched(api, page.rows.map((_, i) => api.getDisplayedRowAtIndex(params.startRow + i)));
           if (restoreRow !== null) restoreScroll(params.startRow, params.startRow + page.rows.length, page.lastRow);
@@ -1616,6 +1647,7 @@ export function refresh(elementId) {
   focusControls.get(elementId)?.forgetSpan();
   api.ensureIndexVisible(0, 'top');
   api.purgeInfiniteCache();
+  api.setRowCount(1, false); // purging keeps the old number: the scrollbar led behind the end of a shorter result (A2)
 }
 
 /**

@@ -283,7 +283,28 @@ public partial class QueryBuilderTests
         Assert.False(query.HasRowId);
         Assert.DoesNotContain("ROWID", query.Sql);
         Assert.Equal(RowKeyKind.None, query.RowKey);
-        Assert.Contains("ORDER BY t.\"KUNDE_ID\", t.\"NAME\", t.\"KUERZEL\", t.\"ERSTELLT_AM\", t.\"GEAENDERT\", t.\"Mixed Case\"\n", query.Sql);
+        const string shown = "t.\"ERSTELLT_AM\", t.\"GEAENDERT\", t.\"Mixed Case\", DBMS_LOB.GETLENGTH(t.\"NOTIZ\"), DBMS_LOB.SUBSTR(t.\"NOTIZ\", 200, 1)";
+        Assert.Contains($"ORDER BY t.\"KUNDE_ID\", t.\"NAME\", t.\"KUERZEL\", {shown}", query.Sql, StringComparison.Ordinal);
+        // Behind the user's own order too: without the rest its ties overlap or leave gaps between the blocks (C3).
+        Assert.Contains($"ORDER BY t.\"NAME\" DESC, t.\"KUNDE_ID\", t.\"KUERZEL\", {shown}", Select(View, sorts: [new("NAME", true)]).Sql, StringComparison.Ordinal);
+    }
+
+    /// <summary>A time with a zone sorts by its instant: two offsets of one instant are two rows (deep review 3.83.0 read path, A16).</summary>
+    [Fact]
+    public void A_view_without_key_orders_by_the_zone_of_a_time_too()
+    {
+        ColumnInfo Col(string name, string type) => new(name, type, null, false, null, 6, true, false, null, 1);
+        var view = new TableDetails(View.Table, [Col("Z", "TIMESTAMP(6) WITH TIME ZONE"), Col("L", "TIMESTAMP(6) WITH LOCAL TIME ZONE"), Col("B", "BLOB")], [], [], false);
+        Assert.Contains("ORDER BY t.\"Z\", t.\"L\", TO_CHAR(t.\"Z\", 'TZR'), DBMS_LOB.GETLENGTH(t.\"B\")\n", Select(view).Sql, StringComparison.Ordinal);
+    }
+
+    /// <summary>An unknown among conditions that are never unknown is enough: the plain NOT would drop its rows (C3).</summary>
+    [Fact]
+    public void A_none_group_of_mixed_conditions_keeps_unknown_rows()
+    {
+        var group = new FilterGroup(1, FilterGroupKind.None);
+        var where = Where(FilterCondition.Of("KUERZEL", FilterOperator.IsNull) with { Group = group }, FilterCondition.Of("NAME", FilterOperator.Equals, "x") with { Group = group }).Where;
+        Assert.Contains("CASE WHEN t.\"KUERZEL\" IS NULL OR t.\"NAME\" = :p0 THEN 1 ELSE 0 END = 0", where, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -484,13 +505,13 @@ public partial class QueryBuilderTests
             FilterCondition.Of("NOPE", FilterOperator.IsNull),
             FilterCondition.Of("ERSTELLT_AM", FilterOperator.Between, "1.1.2026"),
             FilterCondition.Of("NAME", FilterOperator.Contains, "ok"),
-            FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "123456789012345678901234567890"),
+            FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "12345678901234567890123456789012345678901"),
         ];
 
         var ex = Assert.Throws<QueryValidationException>(() => QueryBuilder.BuildSelect(Kunden, filters, [], FirstPage));
 
         Assert.Equal([0, 1, 2, 3, 4, 6], ex.Errors.Keys.Order());
-        Assert.Contains("mehr als 28 Stellen", ex.Errors[6]); // what the grid shows is a number (review 3.83.0, A21)
+        Assert.Contains("mehr als 40 Stellen", ex.Errors[6]); // what the grid shows is a number (review 3.83.0, A21)
         Assert.Contains("NULL", ex.Errors[0]);
     }
 

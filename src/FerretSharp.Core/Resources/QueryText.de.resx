@@ -49,10 +49,16 @@
     <value>„{0}“ ist keine Zahl.</value>
   </data>
   <data name="NumberTooLongToFilter" xml:space="preserve">
-    <value>Eine Zahl mit mehr als 28 Stellen geht in einem Filter nicht: „{0}“</value>
+    <value>Eine Zahl mit mehr als 40 Stellen geht in einem Filter nicht: „{0}“</value>
   </data>
   <data name="NotADate" xml:space="preserve">
     <value>„{0}“ ist kein Datum (TT.MM.JJJJ [hh:mm[:ss]]).</value>
+  </data>
+  <data name="FilterTooManyValues" xml:space="preserve">
+    <value>{0:N0} Filterwerte – höchstens {1:N0} möglich.</value>
+  </data>
+  <data name="DateHasNoFractions" xml:space="preserve">
+    <value>DATE kennt keine Sekundenbruchteile: „{0}“</value>
   </data>
   <data name="NotAHexValue" xml:space="preserve">
     <value>„{0}“ ist kein Hex-Wert (z. B. CAFE01).</value>
@@ -98,6 +104,18 @@
   </data>
   <data name="FkValueContainsSeparator" xml:space="preserve">
     <value>Ein Wert enthält „{0}“ – bei mehreren Werten nicht möglich.</value>
+  </data>
+  <data name="PasteValueWithBlanks" xml:space="preserve">
+    <value>Ein eingefügter Wert beginnt oder endet mit Leerzeichen, die die Liste wegließe – nichts eingefügt.</value>
+  </data>
+  <data name="PasteValueWithSeparator" xml:space="preserve">
+    <value>Ein eingefügter Wert enthält „{0}“, das Trennzeichen der Liste – nichts eingefügt.</value>
+  </data>
+  <data name="PasteFunction" xml:space="preserve">
+    <value>Die eingefügte Liste enthält einen Funktionsaufruf oder ein Datumsformat, das die Liste nicht als Wert übernehmen kann – nichts eingefügt.</value>
+  </data>
+  <data name="PasteSeveralColumns" xml:space="preserve">
+    <value>Mehrere Spalten kopiert – die Liste nimmt eine.</value>
   </data>
   <data name="SqlRejectForUpdate" xml:space="preserve">
     <value>SELECT … FOR UPDATE sperrt Zeilen – Sperren setzt FerretSharp nur beim Editieren.</value>

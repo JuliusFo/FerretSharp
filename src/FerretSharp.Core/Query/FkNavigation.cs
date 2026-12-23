@@ -132,7 +132,8 @@ public static class FkNavigation
     /// <summary>
     /// Filter text that parses back to exactly <paramref name="value"/>: numbers with a decimal comma and without grouping,
     /// ISO dates, hex for RAW. Null if the type cannot be compared for equality (LOBs, intervals, floats, NUMBER beyond 28
-    /// digits …).
+    /// digits, TIMESTAMP(8/9), whose last two digits a row does not have – a jump found nothing, without a word; deep review 3.83.0
+    /// read path, A18).
     /// </summary>
     /// <remarks>
     /// The comma, not a dot: the text is read by the other column of the relationship, and a whole-number column reads
@@ -144,7 +145,7 @@ public static class FkNavigation
         (ColumnCategory.Number, decimal d) => d.ToString(German),
         (ColumnCategory.Number, int or long or short) => Convert.ToString(value, CultureInfo.InvariantCulture),
         (ColumnCategory.Date, DateTime dt) => dt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-        (ColumnCategory.Timestamp, DateTime dt) => dt.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+        (ColumnCategory.Timestamp, DateTime dt) when !ColumnCategories.LosesFractionsWhenRead(column) => dt.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
         // A TIMESTAMP(8/9) key (WP-85): a filter holds 7 digits – only a value without the last two parses back to it.
         (ColumnCategory.Timestamp, PreciseTimestamp p) when p.Nanosecond % 100 == 0 =>
             p.Value.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture),

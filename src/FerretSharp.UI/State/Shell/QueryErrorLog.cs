@@ -14,8 +14,10 @@ public static partial class QueryErrorLog
     public static void Log(ILogger logger, DatabaseException error, ConnectionProfile? profile)
     {
         var masks = profile?.MasksValues == true;
-        var statement = error.Statement is { } s ? SqlRedaction.Redact(BindValues.Describe(s, masks)) : "(no statement)";
-        statement = masks ? SqlRedaction.WithoutLiterals(statement) : statement;
+        // The text first: the masked binds follow it as comments, which would go with the statement's own.
+        var statement = error.Statement is { } s
+            ? BindValues.Describe(s with { Sql = masks ? SqlRedaction.WithoutLiterals(SqlRedaction.Redact(s.Sql)) : SqlRedaction.Redact(s.Sql) }, masks)
+            : "(no statement)";
         if (error.SessionHistory is { } history)
         {
             Lost(logger, error.LogText(masks), history, statement);

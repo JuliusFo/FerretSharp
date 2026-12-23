@@ -12,14 +12,14 @@ public class SnapshotsTests
     /// a later page – and without snapshots nothing moves (review 3.70.0, C17: three tests of one call).
     /// </summary>
     [Theory]
-    [InlineData(0, 500, true)]
-    [InlineData(1500, 1000, true)] // a restored scroll position
-    [InlineData(0, 500, false)]
-    public void Pages_of_one_snapshot_or_without_snapshots_move_nothing(int first, int second, bool snapshots)
+    [InlineData(true, true)]
+    [InlineData(false, true)] // a restored scroll position
+    [InlineData(true, false)]
+    public void Pages_of_one_snapshot_or_without_snapshots_move_nothing(bool first, bool snapshots)
     {
         DateTimeOffset? snapshot = snapshots ? S1 : null;
         var state = Snapshots.Next(first, null, false, snapshot);
-        state = Snapshots.Next(second, state.Shown, state.Moved, snapshot);
+        state = Snapshots.Next(false, state.Shown, state.Moved, snapshot);
 
         Assert.Equal((snapshot, false), state);
     }
@@ -27,14 +27,14 @@ public class SnapshotsTests
     [Fact]
     public void A_later_page_from_another_snapshot_is_noticed_until_the_next_query()
     {
-        var state = Snapshots.Next(0, null, false, S1);
-        state = Snapshots.Next(500, state.Shown, state.Moved, S2); // another tab started S2 meanwhile
+        var state = Snapshots.Next(true, null, false, S1);
+        state = Snapshots.Next(false, state.Shown, state.Moved, S2); // another tab started S2 meanwhile
         Assert.Equal((S1, true), state);
 
-        state = Snapshots.Next(1000, state.Shown, state.Moved, S2);
+        state = Snapshots.Next(false, state.Shown, state.Moved, null); // unlocked meanwhile: no snapshot to compare
         Assert.Equal((S1, true), state); // stays noticed
 
-        state = Snapshots.Next(0, state.Shown, state.Moved, S2); // F5, new filter: one snapshot again
+        state = Snapshots.Next(true, state.Shown, state.Moved, S2); // F5, new filter: one snapshot again
         Assert.Equal((S2, false), state);
     }
 }

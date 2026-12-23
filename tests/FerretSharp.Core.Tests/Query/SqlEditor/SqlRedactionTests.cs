@@ -48,11 +48,27 @@ public class SqlRedactionTests
     /// <summary>Review 3.40.0, SE-6: on Prod the log keeps no values written into the text – literals of every kind.</summary>
     [Theory]
     [InlineData("SELECT * FROM kunden WHERE name = 'Müller' AND ort = N'Łódź'", "SELECT * FROM kunden WHERE name = '***' AND ort = '***'")]
-    [InlineData("UPDATE t SET c = q'[it's]' WHERE \"Id\" = :id -- 'kommentar'", "UPDATE t SET c = '***' WHERE \"Id\" = :id -- 'kommentar'")]
+    [InlineData("UPDATE t SET c = q'[it's]' WHERE \"Id\" = :id -- 'kommentar'", "UPDATE t SET c = '***' WHERE \"Id\" = :id /* *** */")]
     [InlineData("SELECT 'a''b' FROM dual", "SELECT '***' FROM dual")]
     [InlineData("SELECT id FROM t WHERE x = 42", "SELECT id FROM t WHERE x = 42")]
     // Review 3.44.0, C10: a typo like this (ORA-01756) is just what lands in the log on Prod – the rest is the literal.
     [InlineData("SELECT * FROM kunden WHERE name = 'Müller AND id = 4711", "SELECT * FROM kunden WHERE name = '***'")]
+    // Decision of the user (deep review 3.83.0 read path, A27): the wrong quotes are just what fails, and is logged.
+    [InlineData("SELECT t.\"NAME\" FROM \"KUNDEN\" t WHERE (\nNAME = \"Muster\" -- Ticket Muster\n)", "SELECT t.\"NAME\" FROM \"KUNDEN\" t WHERE (\nNAME = \"***\" /* *** */\n)")]
+    [InlineData("SELECT * FROM t WHERE (\"Name\" IN (\"a\", \"b\") OR x BETWEEN \"a\" AND \"b\")", "SELECT * FROM t WHERE (\"Name\" IN (\"***\", \"***\") OR x BETWEEN \"***\" AND \"***\")")]
+    [InlineData("SELECT * FROM t WHERE x = \"Name\" AND t.\"Name\" > 1", "SELECT * FROM t WHERE x = \"Name\" AND t.\"Name\" > 1")]
+    // Review R16: in parentheses it was taken for a name.
+    [InlineData("SELECT * FROM t WHERE UPPER(NAME) = UPPER(\"Muster\") OR NAME = (\"Muster\") OR NAME LIKE LOWER(\"Mu%\")",
+        "SELECT * FROM t WHERE UPPER(NAME) = UPPER(\"***\") OR NAME = (\"***\") OR NAME LIKE LOWER(\"***\")")]
+    [InlineData("SELECT * FROM t WHERE x BETWEEN UPPER(\"a\") AND \"b\" AND ((\"Name\" = 1))", "SELECT * FROM t WHERE x BETWEEN UPPER(\"***\") AND \"***\" AND ((\"Name\" = 1))")]
+    [InlineData("SELECT t.\"Name\" FROM t WHERE UPPER(\"Name\") = 1", "SELECT t.\"Name\" FROM t WHERE UPPER(\"Name\") = 1")]
+    // Which columns a refused write had is what the log is read for (review R16, N1); the statements of DmlBuilder.
+    [InlineData("INSERT INTO \"SHOP\".\"KUNDEN\" (\"ID\", \"NAME\")\nVALUES (:p0, \"Muster\")\nRETURNING ROWID INTO :rid",
+        "INSERT INTO \"SHOP\".\"KUNDEN\" (\"ID\", \"NAME\")\nVALUES (:p0, \"***\")\nRETURNING ROWID INTO :rid")]
+    [InlineData("INSERT INTO t (\"A\", UPPER(\"Muster\")) VALUES (1)", "INSERT INTO t (\"***\", UPPER(\"***\")) VALUES (1)")] // no list of columns
+    [InlineData("UPDATE \"S\".\"T\" SET \"A\" = \"Muster\", \"B\" = NVL(:p1, 'x'), \"C\" = 1 WHERE \"ID\" = :k0",
+        "UPDATE \"S\".\"T\" SET \"A\" = \"***\", \"B\" = NVL(:p1, '***'), \"C\" = 1 WHERE \"ID\" = :k0")]
+    [InlineData("SELECT * FROM t WHERE x IN (\"a\", \"b\" = 1)", "SELECT * FROM t WHERE x IN (\"***\", \"***\" = 1)")]
     public void Without_literals_masks_every_string_literal_and_keeps_the_rest(string sql, string expected) =>
         Assert.Equal(expected, SqlRedaction.WithoutLiterals(sql));
 

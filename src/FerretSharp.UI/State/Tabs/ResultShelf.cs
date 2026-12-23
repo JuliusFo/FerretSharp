@@ -58,7 +58,7 @@ public sealed record HeldRows(
     public HeldRows With(SqlPage next)
     {
         ArgumentNullException.ThrowIfNull(next);
-        var (asOf, moved) = Snapshots.Next(Rows.Count, DataAsOf, SnapshotMoved, next.DataAsOf);
+        var (asOf, moved) = Snapshots.Next(Rows.Count == 0, DataAsOf, SnapshotMoved, next.DataAsOf);
         return this with
         {
             Rows = [.. Rows, .. next.Rows.Select(values => new RowData(RowKey.None.Instance, values))],

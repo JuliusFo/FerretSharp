@@ -10,5 +10,6 @@ namespace FerretSharp.UI.State;
 /// <param name="Column">The column whose editor the dialog shows: the clicked one, or the first marked one that can be edited.</param>
 /// <param name="Marks">The marked cells or columns; null for the selected rows.</param>
 /// <param name="Rows">The grid indexes of the selected rows (without <paramref name="Marks"/>).</param>
+/// <param name="Places">Which rows stood there when the menu opened: others may by the time the value is set.</param>
 /// <param name="Target">What the value goes to, for the dialog's header ("3 × 4 cells", "NAME · 12 rows").</param>
-public sealed record SetValueRequest(RowData Row, int Column, GridMarks? Marks, IReadOnlyList<int> Rows, string Target);
+public sealed record SetValueRequest(RowData Row, int Column, GridMarks? Marks, IReadOnlyList<int> Rows, HeldPlaces? Places, string Target);

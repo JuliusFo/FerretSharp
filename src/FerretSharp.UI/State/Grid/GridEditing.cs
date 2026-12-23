@@ -22,6 +22,9 @@ public interface IEditableGrid
     /// <summary>A loaded row by its grid index; null if its block is not (or no longer) loaded.</summary>
     RowData? RowAt(int rowIndex);
 
+    /// <summary>Grid index of a loaded row by its key; null if it is not (or no longer) loaded.</summary>
+    int? IndexOf(RowKey key);
+
     /// <summary>The grid row of a loaded or new row, with its pending and written values (<see cref="GridRows.Build"/>).</summary>
     Dictionary<string, object?> Draw(RowChange? change, IReadOnlyList<object?>? values);
 
@@ -49,10 +52,11 @@ public interface IEditableGrid
     int? AllRows { get; }
 
     /// <summary>
-    /// Rows not loaded, read from a grid index on (start, count) as the database has them; null if the read failed (said why)
-    /// or was cancelled – the grid cancels when it goes away (review 3.54.0, A5).
+    /// The rows of a range as the database has them, those not loaded read in the background with "Cancel" in the status bar
+    /// (<c>CellCopies.RangeRowsAsync</c>) – over a silent VPN such a read held the workspace with no way out (deep review 3.83.0 read
+    /// path, A9). Null if a read failed or was cancelled (said), or the rows are not the marked ones any more (<paramref name="refused"/>).
     /// </summary>
-    Task<IReadOnlyList<RowData>?> ReadRowsAsync(int start, int count, CancellationToken cancellationToken);
+    Task<IReadOnlyList<RowData>?> RangeRowsAsync(int from, int to, Action<string> refused, bool all);
 }
 
 /// <summary>A command for many cells (WP-59): the loaded rows to redraw, or why nothing was set.</summary>
@@ -135,9 +139,9 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     }
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
-    /// <param name="row">The loaded row and its grid index, or null for <paramref name="newRow"/>.</param>
+    /// <param name="row">The loaded row as the editor opened it, or null for <paramref name="newRow"/>.</param>
     /// <returns>Why the value was not taken; null if it was.</returns>
-    public async Task<string?> SetContentAsync((int Index, RowData Row)? row, RowChange? newRow, int column, object? loaded, object? value)
+    public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value)
     {
         if (grid.Changes is not { } changes)
         {
@@ -160,11 +164,13 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
         else
         {
-            var (index, loadedRow) = row!.Value;
-            result = changes.SetContent(loadedRow, column, loaded, value);
-            if (result.IsValid)
+            // Its primary key may have been written while the editor was open: the row is found under the new one, as in the form.
+            var key = changes.KeyNow(row!.Key);
+            var target = key.Equals(row.Key) ? row : grid.IndexOf(key) is { } at && grid.RowAt(at) is { } moved ? moved : row with { Key = key };
+            result = changes.SetContent(target, column, loaded, value);
+            if (result.IsValid && grid.IndexOf(key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
             {
-                await grid.UpdateRowsAsync([new(index, Draw(changes, loadedRow))]);
+                await grid.UpdateRowsAsync([new(index, Draw(changes, shown))]);
             }
         }
 
@@ -263,7 +269,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
         var changes = grid.Changes;
         string? why = null;
-        if (await CellCopies.RowsAsync(grid.RowAt, grid.ReadRowsAsync, from, to, refused => why = refused, CancellationToken.None, all: marks.Whole) is not { } rows)
+        if (await grid.RangeRowsAsync(from, to, refused => why = refused, marks.Whole) is not { } rows)
         {
             return GridFill.Refused(why ?? ""); // else the read said why
         }

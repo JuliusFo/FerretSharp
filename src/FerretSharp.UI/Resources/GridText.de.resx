@@ -30,6 +30,18 @@
   <data name="Grid_RowNotLoaded" xml:space="preserve">
     <value>Die Zeile ist nicht mehr geladen – bitte neu laden{0}.</value>
   </data>
+  <data name="Fill_ReadCancelled" xml:space="preserve">
+    <value>Abgebrochen – keine Zelle geändert.</value>
+  </data>
+  <data name="Fill_ReadTitle" xml:space="preserve">
+    <value>Liest die markierten Zeilen, die nicht geladen sind; die Zellen werden gesetzt, wenn alle da sind.</value>
+  </data>
+  <data name="Fill_ReadLabel" xml:space="preserve">
+    <value>Zeilen zum Ändern lesen</value>
+  </data>
+  <data name="Grid_RowsMoved" xml:space="preserve">
+    <value>Die Zeilen wurden inzwischen neu gelesen, dort stehen jetzt andere – bitte noch einmal auswählen.</value>
+  </data>
   <data name="Grid_RowGone" xml:space="preserve">
     <value>Die Zeile gibt es nicht mehr – bitte neu laden{0}.</value>
   </data>
@@ -917,6 +929,12 @@
   </data>
   <data name="Presets_MissingColumnsOther" xml:space="preserve">
     <value>Vorlage {1}: Diese Tabelle hat keine Spalten {2}.</value>
+  </data>
+  <data name="Structure_Retry" xml:space="preserve">
+    <value>Erneut versuchen</value>
+  </data>
+  <data name="Fit_MissingColumns" xml:space="preserve">
+    <value>Filter oder Sortierung nennt Spalten, die es in dieser Tabelle nicht gibt: {0}</value>
   </data>
   <data name="Presets_ColumnMissing" xml:space="preserve">
     <value>Gibt es in dieser Tabelle nicht</value>

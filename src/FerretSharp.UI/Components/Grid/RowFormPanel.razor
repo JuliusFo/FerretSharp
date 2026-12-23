@@ -255,9 +255,9 @@
             return GridText.Form_NewRow;
         }
 
-        var total = Tab.AllRowsLoaded ? Tab.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture)
-            : Tab.TotalCount is { } count ? count.ToString("N0", CultureInfo.CurrentCulture)
-            : "≥ " + Tab.RowsLoaded.ToString("N0", CultureInfo.CurrentCulture);
+        var total = Tab.Loaded.AllLoaded ? Tab.Loaded.Count.ToString("N0", CultureInfo.CurrentCulture)
+            : Tab.Loaded.Total is { } count ? count.ToString("N0", CultureInfo.CurrentCulture)
+            : "≥ " + Tab.Loaded.Count.ToString("N0", CultureInfo.CurrentCulture);
         return TextFormat.Format(GridText.Form_Position, (cell.RowIndex + 1).ToString("N0", CultureInfo.CurrentCulture), total);
     }
 
@@ -265,7 +265,7 @@
 
     /// <summary>Where ▲ ▼ lead: the new rows at the top first, then the loaded rows; null at either end.</summary>
     private GridCell? Target(int delta) => _cursor?.Target(delta, NewRows,
-        Tab.AllRowsLoaded ? Tab.RowsLoaded - 1 : Tab.TotalCount is { } total ? (int)Math.Min(total - 1, int.MaxValue) : int.MaxValue);
+        Tab.Loaded.AllLoaded ? Tab.Loaded.Count - 1 : Tab.Loaded.Total is { } total ? (int)Math.Min(total - 1, int.MaxValue) : int.MaxValue);
 
     private bool CanMove(int delta) => Target(delta) is not null;
 

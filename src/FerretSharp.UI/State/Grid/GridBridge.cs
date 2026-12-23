@@ -123,7 +123,7 @@ public sealed record GridOptions(IReadOnlyList<GridSort> Sorts, int FirstRow, bo
     public static GridOptions ForTable(IReadOnlyList<GridSort> sorts, int firstRow, bool editable, int? headerHeight) =>
         new(sorts, firstRow, editable, headerHeight)
         {
-            Edit = true, ScrollReport = true, SortReport = true, Form = true, HeaderMenu = true, Pinning = true, MarkColumns = true,
+            Edit = true, ScrollReport = true, SortReport = true, Form = true, HeaderMenu = true, Pinning = true, MarkColumns = true, RetryFailed = true,
         };
 
     /// <summary>
@@ -159,6 +159,9 @@ public sealed record GridOptions(IReadOnlyList<GridSort> Sorts, int FirstRow, bo
 
     /// <summary>Pinning by dragging is reported (OnPinnedChanged, WP-73).</summary>
     public bool Pinning { get; init; }
+
+    /// <summary>A failed block shown again is reported before it is asked for (OnFailedShown): the grid answers the others from what it holds.</summary>
+    public bool RetryFailed { get; init; }
 
     /// <summary>Whole columns can be marked (WP-58): they mean all rows, which the grid must be able to read again.</summary>
     public bool MarkColumns { get; init; }
@@ -208,9 +211,13 @@ public sealed record GridSort(string ColId, string Sort);
 
 /// <param name="Failed">The block could not be read (the footer says why): grid.js fails it instead of an exception
 /// crossing the interop boundary, which Blazor would leave unobserved.</param>
-public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, int LastRow, bool Failed = false)
+/// <param name="Superseded">Failed only because a new query took over: grid.js does not ask for the block again on its account.</param>
+public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, int LastRow, bool Failed = false, bool Superseded = false)
 {
     public static readonly GridPage Failure = new([], -1, true);
+
+    /// <summary>The answer to a block a new query superseded.</summary>
+    public static readonly GridPage Dropped = new([], -1, true, true);
 
     /// <summary>
     /// The answer to a block before the first row (fix/robustness): AG Grid asked once for rows from −500 (E2E 2026-11-05,

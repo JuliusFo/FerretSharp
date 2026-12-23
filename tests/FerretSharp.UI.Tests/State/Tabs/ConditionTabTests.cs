@@ -75,6 +75,15 @@ public class ConditionTabTests
         Assert.Equal(RowFilter.Of(ByName), tab.EditedFilter(Details));
     }
 
+    /// <summary>The same for filter rows: an invalid one shows the filter the grid reads (deep review 3.83.0 read path, C9).</summary>
+    [Fact]
+    public void The_statement_shown_is_of_the_applied_rows_while_one_is_invalid()
+    {
+        var tab = Tab();
+        tab.AddFilterRow(new FilterRow { Column = "ID", Op = FilterOperator.Equals, Value = "abc" });
+        Assert.Equal(RowFilter.Of(tab.AppliedFilters), tab.EditedFilter(Details));
+    }
+
     /// <summary>Saved with the workspace and back; a time travel tab never has SQL mode (decision of the user), nor gets it from a file.</summary>
     [Fact]
     public void The_condition_is_saved_and_a_time_travel_tab_has_none()

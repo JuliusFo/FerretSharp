@@ -1,7 +1,9 @@
 using Bunit;
+using FerretSharp.Core.Data;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.State;
+using NSubstitute;
 
 namespace FerretSharp.UI.Tests.Components.Grid;
 
@@ -25,6 +27,9 @@ public sealed class TabFooterTests : ComponentTest
         return (footer, tab);
     }
 
+    private static RowPage Rows(int count, DateTimeOffset? asOf = null) =>
+        new([.. Enumerable.Repeat(new RowData(RowKey.None.Instance, []), count)], count < 500, TimeSpan.Zero, asOf);
+
     private static Task ClickAsync(IRenderedComponent<TabFooter> footer, string text) =>
         footer.FindAll("button").Single(b => b.TextContent.Trim() == text).ClickAsync();
 
@@ -35,8 +40,13 @@ public sealed class TabFooterTests : ComponentTest
     [Fact]
     public async Task Watching_starts_shows_its_counts_and_stops_from_the_footer()
     {
-        var (footer, tab) = await RenderAsync(t => (t.DataAsOf, t.SnapshotMoved) = (DateTimeOffset.Now, true));
+        var (footer, tab) = await RenderAsync(t =>
+        {
+            t.Loaded.Page(0, 500, Rows(500, DateTimeOffset.Now), first: true);
+            t.Loaded.Page(500, 500, Rows(500, DateTimeOffset.Now.AddMinutes(1)));
+        });
         Assert.Contains("Stand ", footer.Markup);
+        Assert.Single(footer.FindAll(".warn")); // the second block came from another snapshot (C4)
 
         await ClickAsync(footer, "Beobachten");
 
@@ -91,7 +101,7 @@ public sealed class TabFooterTests : ComponentTest
     {
         var hang = new TaskCompletionSource<long>();
         App.OnCount = () => hang.Task;
-        var (footer, tab) = await RenderAsync(t => t.RowsLoaded = 500);
+        var (footer, tab) = await RenderAsync(t => t.Loaded.Page(0, 500, Rows(500)));
         _ = ClickAsync(footer, GridText.Footer_CountRows);
         await footer.WaitForAssertionAsync(() => Assert.Contains(GridText.Footer_Counting, footer.Markup, StringComparison.Ordinal));
 
@@ -101,6 +111,54 @@ public sealed class TabFooterTests : ComponentTest
         Assert.Contains(footer.FindAll("button"), b => b.TextContent.Trim() == GridText.Footer_CountRows);
         hang.SetResult(12345);
         await Task.Delay(50, Ct);
-        Assert.Null(tab.TotalCount);
+        Assert.Null(tab.Loaded.Total);
+    }
+
+    /// <summary>The count is of what the grid reads – the SQL condition, not the filter rows behind it (deep review 3.83.0 read path, C4).</summary>
+    [Fact]
+    public async Task The_count_takes_the_filter_the_grid_reads()
+    {
+        var (footer, tab) = await RenderAsync(t =>
+        {
+            t.Loaded.Page(0, 500, Rows(500));
+            t.StartCondition("");
+            t.EditCondition("ID > 3");
+            t.ApplyCondition();
+        });
+
+        await ClickAsync(footer, GridText.Footer_CountRows);
+
+        var data = await App.Hub.ScopeOfWorkspace(tab.WorkspaceId).Workspaces.GetDataAsync(tab.WorkspaceId, Ct);
+        await data.Received(1).CountAsync(Arg.Any<Core.Schema.TableDetails>(), Core.Query.RowFilter.Where("ID > 3"), Arg.Any<CancellationToken>());
+        Assert.NotNull(tab.Loaded.Total);
+    }
+
+    /// <summary>Rows read again while counting – by a watch round, a new C# model – and nobody told the footer (A4).</summary>
+    [Fact]
+    public async Task A_count_of_the_rows_before_a_reload_is_dropped()
+    {
+        var count = new TaskCompletionSource<long>();
+        var asked = new TaskCompletionSource();
+        App.OnCount = () => { asked.TrySetResult(); return count.Task; };
+        var (footer, tab) = await RenderAsync(t => t.Loaded.Page(0, 500, Rows(500)));
+        var click = ClickAsync(footer, GridText.Footer_CountRows);
+        await asked.Task.WaitAsync(Ct);
+
+        tab.Loaded.Reload([0], endHeld: true);
+        count.SetResult(10_000);
+        await click;
+
+        Assert.Null(tab.Loaded.Total);
+    }
+
+    /// <summary>A new query just began: the number is another one's, until its first block says its own (A7).</summary>
+    [Fact]
+    public async Task No_number_shows_before_the_first_block()
+    {
+        var (footer, tab) = await RenderAsync(t => t.Loaded.Page(0, 500, Rows(7)));
+        Assert.Contains("7", footer.Find("footer span strong").TextContent, StringComparison.Ordinal);
+        tab.Loaded.Begin();
+        footer.Render();
+        Assert.Empty(footer.FindAll("footer span strong"));
     }
 }

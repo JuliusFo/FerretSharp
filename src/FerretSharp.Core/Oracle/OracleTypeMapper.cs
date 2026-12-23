@@ -173,10 +173,10 @@ public static class OracleTypeMapper
     {
         if (!(typed ? ValueInput.TryParseNumberFor(column, text, out var value) : ValueInput.TryParseNumber(text, out value)))
         {
-            return ParsedValue.Fail(TextFormat.Format(OracleText.NotANumber, text));
+            return ParsedValue.Fail(ValueInput.IsLongNumber(text) ? DataText.NumberTooPreciseToEdit : TextFormat.Format(OracleText.NotANumber, text));
         }
 
-        var scale = OracleTypes.HoldsWholeNumbers(column) ? 0 : column.Scale;
+        var scale = OracleTypes.HoldsWholeNumbers(column) ? Math.Min(column.Scale ?? 0, 0) : column.Scale;
         if (scale is { } s and >= 0 && value.Scale > s && decimal.Round(value, s) != value)
         {
             return ParsedValue.Fail(s == 0

@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Agents see in `describe_table` which columns are invisible; `query_table` reads such a column when it is named. One an agent must not read belongs under *Hidden from agents* of the connection, like any other. (WP-119)
 - *Disconnect session …* in the status bar and in the grid also when a read you cancelled earlier still holds the session of a workspace – a count, a LOB, locking or unlocking over a VPN gone silent. Before, everything after it waited, and only cancelling was offered.
 - Signing out of Windows, shutting down or a restart for Windows updates no longer drops open work: FerretSharp holds it up and asks as when you close it. If Windows ends it all the same, the next start says what is gone.
+- *Try again* beside a table whose structure could not be read, and F5 there; before, only closing the tab helped.
 
 ### Changed
 - *Reconnect*, *Disconnect* and closing a workspace of a lost connection ask first if changes not written yet, table drafts or typed values would be dropped, and name them; the banner says so too. Before, they went without a word. If a commit was on its way, the question says that nobody knows whether it arrived.
@@ -24,8 +25,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The question before leaving always names the connection. On production it carries the mark, lists the writes and has a red button, as the confirmation of a commit does; before, it could say no more than *Workspace 1*. *Rollback* and *Disconnect session* name the connection too.
 - After a crash of the display the page loads anew without asking: changes not written yet stay. The question said they would be lost, and *discard* discarded nothing.
 - Connecting from a menu, the schema comparison or the app statements opens a connection in the window it was in last, as the connections page does.
+- Blanks at the start and end of a text show as dots in the grid, several blanks in a row stay, and tabs and control characters have a sign of their own: `AB  12` and `AB 12` looked the same. Ctrl+C and the copy menus still give the text as it is stored; text marked with the mouse inside a cell comes with the signs shown.
+- A filter takes numbers with all 40 digits Oracle stores, so the value copied from `1/3` finds its row. A cell refuses a number it would have to round; before, it wrote the rounded one.
+- At most 10,000 values in the filter of a table; Oracle needs minutes for more and refuses 65,536.
+- On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
 
 ### Fixed
+- Rows were missing after a table was read again and had grown past 500, 1,000 … rows – after a script inserted some, after writing new rows, after a rollback: the grid ended where it had before until F5. A watched tab never showed another new row from then on.
+- The footer called a wrong number *all rows* after a filter when you went straight to the end (149,500 instead of 700, after 300 queries), and after a table had shrunk since the tab was saved.
+- The counted total stayed after writing, commit and rollback.
+- A block of rows that failed or was cancelled stayed empty without a word once the next one arrived; the footer now goes on saying so, and the block is read when you come back to it. *Cancel* while the rows are read again ends all of it.
+- Back at the top after scrolling through more than 20,000 rows, copying and the cell menu did nothing for the rows below, and a read-only tab mixed two points in time without saying so.
+- F5 or a filter while rows were loading showed neither that it loads nor a way to cancel, and the numbers of the query before.
+- *Set value* and *Delete rows* hit other rows if the tab was read again while the dialog or menu was open.
+- A view without a key lost rows while scrolling, and showed others twice, if they differ only in a large text or a time zone.
+- Reading rows for *Set value*, Del and pasting into a large marked range can be cancelled in the status bar.
+- A filter on a time with digits of another script in its offset – from a link, for instance – broke the tab for good.
+- A filter from a foreign key, a link or an agent whose value ends with a blank or contains `;` meant another value as soon as you applied it again.
+- A text saved in the LOB editor after the primary key of its row had been written meanwhile went to a row that no longer exists.
+- Pasting into *in list*: several columns, values with `;` and functions such as `UPPER('a')` or a date in another format became other values, or one value that finds nothing; they are refused with a reason.
+- Jumps along a `TIMESTAMP(8)` or `(9)` found nothing without a word; they say that they cannot.
+- Numbers in a column such as `NUMBER(10,-3)` can be typed as the grid shows them; `12.34,5` is refused instead of read as 1234.5; so are fractions of a second on a `DATE`.
+- A watched tab missed a time whose offset alone changed, and marked the changes of an audit table against an older state on production.
+- A date before Christ in a `TIMESTAMP(9)` key made the table unreadable.
+- *Time travel* showed the whole table if you applied a SQL condition while its point in time was looked up. A link that sorts by a column this table does not have says so.
 - Generated C# (copied objects, filters as LINQ, the LINQ console) kept a value with a line break in a comment only up to the break; what followed was code. Text from the database could run as code when you ran the console.
 - Passwords stayed in the SQL history and the log in three cases: the second one of `GRANT … IDENTIFIED BY a, b`, one inside `EXECUTE IMMEDIATE '…'` in a PL/SQL block, and one in a commented-out line.
 - A filter on *31.12.9999* – valid without end, in many tables – broke its tab for good, also after a restart.

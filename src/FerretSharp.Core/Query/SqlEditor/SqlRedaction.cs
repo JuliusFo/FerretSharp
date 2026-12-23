@@ -125,21 +125,143 @@ public static partial class SqlRedaction
     /// statement (decision of the user, review 3.40.0, SE-6) – a value written into the SQL text is a value as much as a
     /// bind. The SQL history keeps them; it stays on this machine like the workspace files.
     /// </summary>
+    /// <remarks>
+    /// Comments go too, and quoted names that stand for a value: <c>NAME = "Miller"</c> with the wrong quotes is just what fails with
+    /// ORA-00904 and is logged (decision of the user, deep review 3.83.0 read path, A27). A name counts as one where it is
+    /// qualified, qualified elsewhere in the statement, or stands behind a word that takes a name, also with parentheses between:
+    /// <c>WHERE ("Name" …</c>, but not <c>= UPPER("Miller")</c>. So does one in the columns of an INSERT or of SET: which ones a
+    /// refused write had is what the log is read for. When in doubt it is masked – this is only the log.
+    /// </remarks>
     public static string WithoutLiterals(string sql)
     {
-        if (!sql.Contains('\''))
+        if (sql.AsSpan().IndexOfAny('\'', '"') < 0 && !sql.Contains("--", StringComparison.Ordinal) && !sql.Contains("/*", StringComparison.Ordinal))
         {
             return sql;
         }
 
-        var text = new StringBuilder(sql);
-        foreach (var literal in SqlTokenizer.Tokenize(sql).Where(t => t.Kind == SqlTokenKind.Text).Reverse())
+        var tokens = SqlTokenizer.Tokenize(sql);
+        var significant = tokens.Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var unknown = new List<SqlToken>();
+        var columnsUntil = -1; // the end of the column list of INSERT INTO … (…)
+        for (var i = 0; i < significant.Count; i++)
         {
-            text.Remove(literal.Start, literal.Length).Insert(literal.Start, $"'{Mask}'");
+            if (significant[i].IsWord("INTO"))
+            {
+                columnsUntil = Math.Max(columnsUntil, EndOfInsertColumns(significant, i));
+            }
+
+            if (significant[i].Kind != SqlTokenKind.QuotedIdentifier)
+            {
+                continue;
+            }
+
+            var before = i - 1;
+            while (before >= 0 && significant[before].IsSymbol("("))
+            {
+                before--;
+            }
+
+            var isName = i + 1 < significant.Count && significant[i + 1].IsSymbol(".")
+                || i > 0 && significant[i - 1].IsSymbol(".")
+                || before >= 0 && NameFollows.Any(word => significant[before].IsWord(word)) && !IsUpperBound(significant, before)
+                || i < columnsUntil
+                || i > 0 && significant[i - 1].IsSymbol(",") && i + 1 < significant.Count && significant[i + 1].IsSymbol("=")
+                    && ClauseBefore(significant, i - 1) == "SET";
+            if (isName)
+            {
+                names.Add(significant[i].Value);
+            }
+            else
+            {
+                unknown.Add(significant[i]);
+            }
+        }
+
+        var masked = unknown.Where(t => !names.Contains(t.Value)).Select(t => t.Start).ToHashSet();
+        var text = new StringBuilder(sql);
+        foreach (var token in tokens.Reverse())
+        {
+            var mask = token.Kind switch
+            {
+                SqlTokenKind.Text => $"'{Mask}'",
+                SqlTokenKind.Comment => $"/* {Mask} */",
+                SqlTokenKind.QuotedIdentifier when masked.Contains(token.Start) => $"\"{Mask}\"",
+                _ => null,
+            };
+            if (mask is not null)
+            {
+                text.Remove(token.Start, token.Length).Insert(token.Start, mask);
+            }
         }
 
         return text.ToString();
     }
+
+    /// <summary>The <c>AND</c> at <paramref name="and"/> belongs to a <c>BETWEEN</c>: a value follows, no condition.</summary>
+    private static bool IsUpperBound(List<SqlToken> tokens, int and) =>
+        tokens[and].IsWord("AND") && ClauseBefore(tokens, and) == "BETWEEN";
+
+    /// <summary>
+    /// The closing parenthesis of the column list behind the table of an <c>INTO</c>; -1 if there is no list of nothing but names
+    /// (<c>INTO t (UPPER("Miller"))</c>).
+    /// </summary>
+    private static int EndOfInsertColumns(List<SqlToken> tokens, int into)
+    {
+        static bool IsIdentifier(SqlToken token) => token.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier;
+
+        var i = into + 1;
+        while (i + 1 < tokens.Count && IsIdentifier(tokens[i]) && tokens[i + 1].IsSymbol("."))
+        {
+            i += 2;
+        }
+
+        if (i + 1 >= tokens.Count || !IsIdentifier(tokens[i]) || !tokens[i + 1].IsSymbol("("))
+        {
+            return -1;
+        }
+
+        for (i += 2; i + 1 < tokens.Count && IsIdentifier(tokens[i]); i += 2)
+        {
+            if (tokens[i + 1].IsSymbol(")"))
+            {
+                return i + 1;
+            }
+
+            if (!tokens[i + 1].IsSymbol(","))
+            {
+                return -1;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>The nearest word of <see cref="NameFollows"/>, or <c>BETWEEN</c>, before a token within the same parentheses; null if there is none.</summary>
+    private static string? ClauseBefore(List<SqlToken> tokens, int token)
+    {
+        var depth = 0;
+        for (var i = token - 1; i >= 0; i--)
+        {
+            if (tokens[i].IsSymbol(")"))
+            {
+                depth++;
+            }
+            else if (tokens[i].IsSymbol("(") && --depth < 0)
+            {
+                return null;
+            }
+            else if (depth == 0 && (tokens[i].IsWord("BETWEEN") ? "BETWEEN" : NameFollows.FirstOrDefault(word => tokens[i].IsWord(word))) is { } clause)
+            {
+                return clause;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Words a table, a column or an alias follows – not a value, as behind an operator, LIKE or in a list.</summary>
+    private static readonly string[] NameFollows = ["WHERE", "AND", "OR", "NOT", "HAVING", "WHEN", "FROM", "JOIN", "INTO", "UPDATE", "TABLE", "VIEW", "INDEX", "SEQUENCE", "TRIGGER", "ON", "AS", "WITH", "SELECT", "BY", "SET"];
 
     /// <summary>
     /// The text for agents (WP-99 M4): every string literal as <c>'***'</c>, every comment as <c>/* *** */</c> – a comment

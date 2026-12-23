@@ -55,7 +55,9 @@ public sealed class DetailPaneViewTests : ComponentTest
     private IRenderedComponent<DetailPaneView> RenderPane(ConnectionScope scope, DetailPane pane, bool shown) =>
         Render<DetailPaneView>(p => p
             .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Workspaces)
             .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
             .AddCascadingValue(scope.Presentations)
             .Add(v => v.Pane, pane)
             .Add(v => v.Shown, shown));
@@ -72,6 +74,24 @@ public sealed class DetailPaneViewTests : ComponentTest
 
     private void FocusKunde(TableTab host, decimal id) =>
         host.Focus.Move(new FocusedTableRow(App.KundenDetails, new FormRow(new RowData(new RowKey.PrimaryKey([id]), [id]), null)), this, moved: true);
+
+    /// <summary>The focus moved on in the host: the pane's grid reads the rows of the new one (deep review 3.83.0 read path, C9).</summary>
+    [Fact]
+    public async Task A_followed_row_is_read_by_the_pane_s_grid()
+    {
+        var (scope, host, pane) = await OpenAsync();
+        var view = RenderPane(scope, pane, shown: true);
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".detail-body .grid-host")));
+        await Wait.UntilAsync(async () => await ReloadsAsync("create") == 1, "the pane's grid created");
+        pane.Tab!.Error = "ORA-00942"; // of the rows before
+        var before = await ReloadsAsync("refresh");
+
+        FocusKunde(host, 2);
+
+        await Wait.UntilAsync(async () => await ReloadsAsync("refresh") == before + 1, "the rows of the followed one");
+        Assert.Equal(["2"], Assert.Single(pane.Tab.ReadFilter.Conditions).Values);
+        Assert.Null(pane.Tab.Error);
+    }
 
     /// <summary>The relationships of the C# model come after the schema, without reloading it: the head offers them then.</summary>
     [Fact]

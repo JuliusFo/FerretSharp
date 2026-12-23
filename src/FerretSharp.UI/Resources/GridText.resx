@@ -34,6 +34,22 @@
     <value>The row is no longer loaded – please reload{0}.</value>
     <comment>{0}: the reload shortcut as " (F5)", or empty</comment>
   </data>
+  <data name="Fill_ReadCancelled" xml:space="preserve">
+    <value>Cancelled – no cell was changed.</value>
+    <comment>After cancelling Fill_ReadLabel</comment>
+  </data>
+  <data name="Fill_ReadTitle" xml:space="preserve">
+    <value>Reads the marked rows that are not loaded; the cells are set once all of them are there.</value>
+    <comment>Tooltip of Fill_ReadLabel</comment>
+  </data>
+  <data name="Fill_ReadLabel" xml:space="preserve">
+    <value>Reading rows to change</value>
+    <comment>Status bar: rows of a marked range that are not loaded are read in the background before cells are set</comment>
+  </data>
+  <data name="Grid_RowsMoved" xml:space="preserve">
+    <value>The rows were read again meanwhile and others stand there now – please choose them again.</value>
+    <comment>A command of the cell menu or “Set value” that was opened before the rows were read again</comment>
+  </data>
   <data name="Grid_RowGone" xml:space="preserve">
     <value>The row no longer exists – please reload{0}.</value>
     <comment>{0}: the reload shortcut as " (F5)", or empty</comment>
@@ -1170,6 +1186,14 @@
   <data name="Presets_MissingColumnsOther" xml:space="preserve">
     <value>Preset {1}: this table has no columns {2}.</value>
     <comment>{0}: number of columns; {1}: preset name; {2}: column names</comment>
+  </data>
+  <data name="Structure_Retry" xml:space="preserve">
+    <value>Try again</value>
+    <comment>Button beside the error when the structure of a table could not be read</comment>
+  </data>
+  <data name="Fit_MissingColumns" xml:space="preserve">
+    <value>The filter or sort order names columns this table does not have: {0}</value>
+    <comment>After opening a link or a tab an agent asked for; {0} = column names</comment>
   </data>
   <data name="Presets_ColumnMissing" xml:space="preserve">
     <value>Not in this table</value>

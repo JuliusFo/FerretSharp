@@ -356,6 +356,23 @@ public class ReadOnlyTests
     }
 
     /// <summary>
+    /// The name alone says nothing: without the guard inside every unit test stayed green, only one with a database failed (deep
+    /// review 3.83.0 read path, C10). Every way of the session that opens a reader for a caller's text checks it first.
+    /// </summary>
+    [Fact]
+    public void Every_reader_of_the_session_checks_its_text_first()
+    {
+        var folder = Path.Combine(FerretSharp.Testing.Repository.Root, "src", "FerretSharp.Core", "Oracle");
+        var bodies = Directory.EnumerateFiles(folder, "OracleSession*.cs").SelectMany(f =>
+                System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f).ReplaceLineEndings("\n"),
+                    @"(?:Execute\w*Reader\w*)<T>\(\n(?<rest>.*?)\n    \}", System.Text.RegularExpressions.RegexOptions.Singleline))
+            .Select(m => m.Groups["rest"].Value).Where(b => b.Contains("\n    {", StringComparison.Ordinal)).ToList();
+
+        Assert.NotEmpty(bodies);
+        Assert.All(bodies, b => Assert.Matches(@"\A(GuardReadOnly\(|if \(!IsLockStatement\(sql\)\))", b[(b.IndexOf("\n    {", StringComparison.Ordinal) + 6)..].TrimStart())); // the locking SELECT has a check of its own
+    }
+
+    /// <summary>
     /// Every query text of the Oracle layer – constants and static fields of any type there that start with SELECT or WITH
     /// (data dictionary, plans, V$ views, the schema snapshot) – must pass the guard. Not only fields named …Sql of one
     /// class: before R3b the plan statements and the snapshot's built statement were not checked.

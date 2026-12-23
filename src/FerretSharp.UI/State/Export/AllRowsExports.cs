@@ -140,7 +140,7 @@ public static class AllRowsExports
         };
 
     /// <summary>The rows of a table tab's query, if known: counted, or all loaded.</summary>
-    internal static long? TotalOf(TableTab tab) => tab.TotalCount ?? (tab.AllRowsLoaded ? tab.RowsLoaded : null);
+    internal static long? TotalOf(TableTab tab) => tab.Loaded.Total ?? (tab.Loaded.AllLoaded ? tab.Loaded.Count : null);
 
     /// <summary>A heading of the menu group for all rows, with the number of rows if it is known.</summary>
     internal static string Heading(string format, long? total) =>

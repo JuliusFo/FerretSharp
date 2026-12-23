@@ -346,8 +346,8 @@
     /// a fill down of one row. Null if it can.
     /// </summary>
     private string? MarksRefusal(GridMarks marks, CellFill fill) =>
-        marks.Whole && !Tab.AllRowsLoaded ? GridText.Fill_ColumnsNotLoaded
-        : ChangeTracker.FillRefusal(marks.Whole ? Tab.RowsLoaded : marks.Rows, fill);
+        marks.Whole && !Tab.Loaded.AllLoaded ? GridText.Fill_ColumnsNotLoaded
+        : ChangeTracker.FillRefusal(marks.Whole ? Tab.Loaded.Count : marks.Rows, fill);
 
     /// <summary>The column whose editor "Set value…" shows: the clicked one if it can take a value, else the first marked one that can.</summary>
     private int? EditorColumn(GridMarks marks)
@@ -366,14 +366,14 @@
     private async Task SetMarksValueAsync(GridMarks marks, int column)
     {
         await CloseAsync();
-        await OnSetValue.InvokeAsync(new SetValueRequest(Request.Row, column, marks, [], marks.Text));
+        await OnSetValue.InvokeAsync(new SetValueRequest(Request.Row, column, marks, [], Request.Places, marks.Text));
     }
 
     private async Task SetRowsValueAsync()
     {
         var rows = Request.SelectedIndexes ?? [];
         await CloseAsync();
-        await OnSetValue.InvokeAsync(new SetValueRequest(Request.Row, Request.Column, null, rows, $"{Column.Name} · {RowsText(rows.Count)}"));
+        await OnSetValue.InvokeAsync(new SetValueRequest(Request.Row, Request.Column, null, rows, Request.Places, $"{Column.Name} · {RowsText(rows.Count)}"));
     }
 
     /// <summary>For the first placement; dom.js menuKeys corrects it once rendered, and whenever the menu grows.</summary>

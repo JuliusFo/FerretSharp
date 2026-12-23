@@ -32,26 +32,46 @@ public sealed class FilterRow
 
     public string? Error { get; set; }
 
-    public FilterCondition ToCondition() => new(Column, Op, FilterRules.ValueCount(Op) switch
+    /// <summary>
+    /// The values the row was made of, with the texts they gave: a jump, a link or an agent brings a value with blanks at its end
+    /// or the list's separator inside, which typed text cannot say – the bar meant another filter than the grid read (deep review
+    /// 3.83.0 read path, A12). They hold until the user changes the text or the operator.
+    /// </summary>
+    private (FilterOperator Op, string Value, string Value2, IReadOnlyList<string> Exact)? _origin;
+
+    public FilterCondition ToCondition() => new(Column, Op, _origin is { } origin && (origin.Op, origin.Value, origin.Value2) == (Op, Value, Value2)
+        ? origin.Exact
+        : TypedValues(), Enabled) { Group = Group?.ToGroup() };
+
+    private IReadOnlyList<string> TypedValues() => FilterRules.ValueCount(Op) switch
     {
         0 => [],
         2 => [Value.Trim(), Value2.Trim()],
         -1 => Value.Split(ListSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
         _ => [Value.Trim()],
-    }, Enabled) { Group = Group?.ToGroup() };
+    };
 
     /// <param name="group">The edited group the condition's group stands for; null for a row without one.</param>
-    public static FilterRow From(FilterCondition condition, FilterRowGroup? group = null) => new()
+    public static FilterRow From(FilterCondition condition, FilterRowGroup? group = null)
     {
-        Column = condition.Column,
-        Op = condition.Op,
-        Enabled = condition.Enabled,
-        Group = group,
-        Value = condition.Op == FilterOperator.In
-            ? string.Join(ListSeparator + " ", condition.Values)
-            : condition.Values.ElementAtOrDefault(0) ?? "",
-        Value2 = condition.Values.ElementAtOrDefault(1) ?? "",
-    };
+        var row = new FilterRow
+        {
+            Column = condition.Column,
+            Op = condition.Op,
+            Enabled = condition.Enabled,
+            Group = group,
+            Value = condition.Op == FilterOperator.In
+                ? string.Join(ListSeparator + " ", condition.Values)
+                : condition.Values.ElementAtOrDefault(0) ?? "",
+            Value2 = condition.Values.ElementAtOrDefault(1) ?? "",
+        };
+        if (FilterRules.CountProblem(condition) is null)
+        {
+            row._origin = (row.Op, row.Value, row.Value2, condition.Values); // else what is there is all there is to say
+        }
+
+        return row;
+    }
 }
 
 /// <summary>A group of filter rows as edited in the filter bar (WP-50): OR or NOT, switched on or off as a whole.</summary>
@@ -645,20 +665,8 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public bool ShowInvisible { get; set; }
 
-    public int RowsLoaded { get; set; }
-
-    public bool AllRowsLoaded { get; set; }
-
-    public TimeSpan? LastQueryTime { get; set; }
-
-    /// <summary>Snapshot the shown data comes from (read-only profiles): the one of the first page; null without one.</summary>
-    public DateTimeOffset? DataAsOf { get; set; }
-
-    /// <summary>
-    /// A later page came from another snapshot than the first: another tab of the workspace started a new one meanwhile
-    /// (the session has one snapshot for all its tabs). Rows may then repeat or be missing at the page border.
-    /// </summary>
-    public bool SnapshotMoved { get; set; }
+    /// <summary>What the tab knows of the rows its grid reads: number, end, count, snapshot. Not saved.</summary>
+    public LoadedRows Loaded { get; } = new();
 
     /// <summary>
     /// Edits of this tab (v2); null while the table cannot be edited (read-only connection, view, no row key) or
@@ -697,8 +705,6 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
 
     /// <summary>A row to focus once the grid has loaded it (change overview, WP-30); not saved.</summary>
     public RowChange? FocusRequest { get; set; }
-
-    public long? TotalCount { get; set; }
 
     public string? Error { get; set; }
 
@@ -906,8 +912,13 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// position, so while there are any the tab keeps the structure they were made against. A tracker without changes made
     /// for another structure goes – the grid makes a new one.
     /// </summary>
-    public TableDetails UseStructure(TableDetails loaded)
+    public TableDetails UseStructure(TableDetails loaded) => UseStructure(loaded, out _);
+
+    /// <inheritdoc cref="UseStructure(TableDetails)"/>
+    /// <param name="missing">Columns a link's filters and sorts name that the table does not have (deep review 3.83.0 read path, A28).</param>
+    public TableDetails UseStructure(TableDetails loaded, out IReadOnlyList<string> missing)
     {
+        missing = [];
         if (Changes is { } changes && !ReferenceEquals(changes.Table, loaded))
         {
             if (changes.HasChanges)
@@ -924,6 +935,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         {
             FitToStructure = false;
             var fitted = FilterPresets.Fit(loaded, AppliedFilters, Sorts);
+            missing = fitted.MissingColumns;
             AppliedFilters = fitted.Filters;
             Sorts = fitted.Sorts ?? [];
             SetFilterRows(fitted.Filters);

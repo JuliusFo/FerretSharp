@@ -24,17 +24,17 @@ public sealed class OracleTypesTests
         Assert.Equal(raw, OracleTypes.IsRaw(type));
     }
 
-    /// <summary>Whose input reads "324.322" as 324322 (feedback 2026-12-10): NUMBER with scale 0 and INTEGER only.</summary>
+    /// <summary>Whose input reads "324.322" as 324322 (feedback 2026-12-10): NUMBER with scale 0 or less and INTEGER only.</summary>
     [Theory]
     [InlineData("NUMBER", 10, 0, true)]
     [InlineData("NUMBER", null, 0, true)]
     [InlineData("INTEGER", null, null, true)]
     [InlineData("NUMBER", 10, 2, false)]
     [InlineData("NUMBER", null, null, false)]
-    [InlineData("NUMBER", 5, -2, false)]
+    [InlineData("NUMBER", 5, -2, true)] // hundreds, shown as "32.400" (deep review 3.83.0 read path, A21)
     [InlineData("FLOAT", 10, null, false)]
     [InlineData("BINARY_DOUBLE", null, 0, false)]
-    public void Whole_numbers_are_number_with_scale_0_or_integer(string type, int? precision, int? scale, bool whole) =>
+    public void Whole_numbers_are_number_without_decimals_or_integer(string type, int? precision, int? scale, bool whole) =>
         Assert.Equal(whole, OracleTypes.HoldsWholeNumbers(Column(type, precision: precision, scale: scale)));
 
     /// <summary>Display and DDL differ only in BYTE: shown it is the usual default, in DDL it is always stated.</summary>

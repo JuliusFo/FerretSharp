@@ -40,7 +40,7 @@ public sealed class LobEditorDialogTests : ComponentTest
         };
         var dialog = Render<LobEditorDialog>(p => p
             .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell)
-            .Add(d => d.Request, new FerretGrid.LobRequest(0, new RowData(new RowKey.RowId("AAA"), [new LobValue(null, 50_000_000)]), null, 0))
+            .Add(d => d.Request, new FerretGrid.LobRequest(new RowData(new RowKey.RowId("AAA"), [new LobValue(null, 50_000_000)]), null, 0))
             .Add(d => d.Details, details).Add(d => d.Tab, tab).Add(d => d.CanEdit, true));
         var read = await token.Task.WaitAsync(Wait.Limit, Ct);
 
@@ -60,7 +60,7 @@ public sealed class LobEditorDialogTests : ComponentTest
         Assert.True(App.Lifecycle.CanExit);
         var dialog = Render<LobEditorDialog>(p => p
             .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell)
-            .Add(d => d.Request, new FerretGrid.LobRequest(-1, null, added, 0)).Add(d => d.Details, details).Add(d => d.Tab, tab).Add(d => d.CanEdit, true));
+            .Add(d => d.Request, new FerretGrid.LobRequest(null, added, 0)).Add(d => d.Details, details).Add(d => d.Tab, tab).Add(d => d.CanEdit, true));
         Assert.False(App.Shell.HasTypedValues(tab));
 
         await dialog.Find(".lob-null .link-btn").ClickAsync(new()); // a text for the NULL value

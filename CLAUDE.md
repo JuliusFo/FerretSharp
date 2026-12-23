@@ -35,7 +35,7 @@ Der Nutzer ist erfahrener .NET-Entwickler (Visual Studio, Blazor, SignalR). Erkl
 - Agenten (WP-99, ADR 0058): Der MCP-Server liest nur über die bestehenden Lesewege – kein eigener Weg zur Datenbank (`ReadOnlyTests`, `.claude/rules/mcp.md`).
 - `ReadOnlyTests` halten das fest (Interfaces ohne Schreib-/Transaktionsmethoden, Schreib-, Schema- und PL/SQL-Weg `internal`, alle SELECT/WITH-Texte passieren die Lesesperre). **Die Lesesperre nie aufweichen** – ein neuer Weg bekommt eine eigene enge Methode, ein ADR und Tests.
 - Keine Garantie auf Datenbankseite (ODP.NET committet ohne Transaktion sofort; `SET TRANSACTION READ ONLY` hält weder DDL noch `PRAGMA AUTONOMOUS_TRANSACTION` auf) → Empfehlung an den Nutzer: für Prod einen User mit reinen SELECT-Grants.
-- Auf Prod enthält das Log weder Bind-Werte noch Text-Literale, der SQL-Verlauf keine Bind-Werte (Literale bleiben); Passwörter nirgends, auch nicht im Fehlerdialog (`SqlRedaction`). Die Workspace-Dateien halten den Arbeitsstand samt Werten (Entscheidungen des Nutzers, `docs/architecture.md` 1.2).
+- Auf Prod enthält das Log weder Bind-Werte noch Text-Literale, Kommentare oder gequotete Namen, die für einen Wert stehen, der SQL-Verlauf keine Bind-Werte (Literale bleiben); Passwörter nirgends, auch nicht im Fehlerdialog (`SqlRedaction`). Die Workspace-Dateien halten den Arbeitsstand samt Werten (Entscheidungen des Nutzers, `docs/architecture.md` 1.2).
 
 **C#-Modell als eigene Schicht:**
 - Schema-Records bleiben reine DB-Sicht. Entity-/Property-Namen, CLR-Typen, Enum-Mappings kommen über die nach (Owner, Tabelle, Spalte) adressierte **Annotation-Schicht** (`ClrModelMapping`) – nicht durch Aufbohren von `TableDetails`/`ColumnInfo`.

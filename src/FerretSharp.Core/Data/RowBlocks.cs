@@ -85,6 +85,21 @@ public sealed class RowBlocks
     public IEnumerable<(int Index, RowData Row)> All() =>
         _blocks.SelectMany(block => block.Value.Select((row, i) => (block.Key + i, row))).ToList();
 
+    /// <summary>The first rows of the kept blocks.</summary>
+    public IReadOnlyList<int> Starts => [.. _blocks.Keys];
+
+    /// <summary>The block starting at <paramref name="startRow"/>; null if it is not kept.</summary>
+    public IReadOnlyList<RowData>? Block(int startRow) => _blocks.GetValueOrDefault(startRow);
+
+    /// <summary>The query has only <paramref name="count"/> rows now (read again after a delete): blocks behind them hold rows that are gone.</summary>
+    public void Cut(int count)
+    {
+        foreach (var start in _blocks.Keys.Where(start => start >= count).ToList())
+        {
+            _blocks.Remove(start);
+        }
+    }
+
     /// <summary>A new query (filter, sort order): the kept blocks are stale.</summary>
     public void Clear() => _blocks.Clear();
 }

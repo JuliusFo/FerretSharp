@@ -80,7 +80,7 @@
 
     /// <summary>A link: the table, and the row count in parentheses once the tab knows it (<c>AUFTRAG (12)</c>).</summary>
     private static string TrailLabel(TableTab tab) =>
-        tab.TotalCount is { } count ? $"{tab.Table.DisplayName} ({count.ToString("N0", CultureInfo.CurrentCulture)})" : tab.Table.DisplayName;
+        tab.Loaded.Total is { } count ? $"{tab.Table.DisplayName} ({count.ToString("N0", CultureInfo.CurrentCulture)})" : tab.Table.DisplayName;
 
     private string TrailTitle(TableTab link, int step) => step switch
     {

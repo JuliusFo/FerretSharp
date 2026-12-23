@@ -242,9 +242,7 @@ public static class CellFilters
     /// </summary>
     private static string? TextOf(ColumnInfo column, object value, out string? refusal)
     {
-        // TIMESTAMP(8/9) outside a key reads as DateTime with 7 digits: a text of it misses a value with nanoseconds
-        // (second review WP-92; a key's PreciseTimestamp FilterValue checks itself).
-        if (value is DateTime && ColumnCategories.LosesFractionsWhenRead(column) || FkNavigation.FilterValue(column, value) is not { } text)
+        if (FkNavigation.FilterValue(column, value) is not { } text)
         {
             refusal = GridText.CellFilter_NotComparable;
             return null;

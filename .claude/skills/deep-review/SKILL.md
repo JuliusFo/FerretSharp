@@ -52,8 +52,10 @@ Every prompt contains:
 - "Known findings and backlog entries only if their implementation is missing or faulty";
 - the answer format of `complete-code-review` step 2, plus every entry point missing from the map.
 
-**The test agent** gets a detached worktree of its own in the scratchpad, the only place where it builds, runs tests and breaks code; it never touches the snapshot or this session's checkout. It samples mutations: for every invariant a few breaks at the places that enforce it (remove a check, swap an order, swallow an error).
+**The test agent** gets three to four detached worktrees of its own in the scratchpad (fewer on a machine with less than 16 cores or 32 GB), the only places where it builds, runs tests and breaks code; it never touches the snapshot or this session's checkout. It samples mutations: for every invariant a few breaks at the places that enforce it (remove a check, swap an order, swallow an error).
 - Per break: change, run Core.Tests and UI.Tests, note which test catches it, restore. `git diff --exit-code` must be clean before the next break, otherwise the next result counts two.
+- The worktrees work side by side, each on its own share of the breaks and with one break at a time (one worktree took 1 h 45 min for 143 runs and used 5 to 30 % of 24 cores, review 3.83.0-read-path). First the unbroken code in all of them at once: a test that fails there is flaky under load and does not count.
+- A break caught only by a test with a time limit or a file lock runs once more alone, with nothing beside it: under load such a test fails without the break.
 - Every run has a time limit (`--hangdump --hangdump-timeout 5m`, as in the CI, and a limit on the command). A run that hangs counts as caught ("hängt").
 - Never break `SafeDelete`, a path check before deleting or writing, anything that starts a process, or the Windows Credential Manager store in the App project. Read their tests instead.
 - Integration tests only by reading. A break no test catches is a finding.
@@ -64,7 +66,7 @@ Wait for all agents.
 
 Steps 3 to 5 of `complete-code-review/SKILL.md`, with these differences:
 
-- A finding of severity S or M is not only read but **reproduced or measured** where a test can do it – in the test agent's worktree, once that agent is done and `git status` is clean there. Copy the test files to the scratchpad outside the worktree, they go into the R package. Say which findings are only read.
+- A finding of severity S or M is not only read but **reproduced or measured** where a test can do it – in one of the test agent's worktrees, once that agent is done and `git status` is clean there. Copy the test files to the scratchpad outside the worktree, they go into the R package. Say which findings are only read.
 - Measure against Oracle only in a container of your own, by name (`docs/e2e-testing.md`), and remove it afterwards. Never `ferret-sample`, never a connection of the user.
 - Then remove the worktrees you created, each by its exact path in the scratchpad: `git worktree remove --force <path>`. If that fails, name the folder to the user; no recursive delete.
 - The document is `docs/reviews/review-X.Y.Z-<flow>.md`, titled "Tiefen-Review <Ablauf> X.Y.Z (date)". It also holds the invariants, the mutation table and, as an appendix, the map.
