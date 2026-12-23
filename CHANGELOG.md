@@ -42,6 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Reading rows for *Set value*, Del and pasting into a large marked range can be cancelled in the status bar.
 - A filter on a time with digits of another script in its offset – from a link, for instance – broke the tab for good.
 - A filter from a foreign key, a link or an agent whose value ends with a blank or contains `;` meant another value as soon as you applied it again.
+- A text saved in the LOB editor after the primary key of its row had been written meanwhile went to a row that no longer exists.
 - Pasting into *in list*: several columns, values with `;` and functions such as `UPPER('a')` or a date in another format became other values, or one value that finds nothing; they are refused with a reason.
 - Jumps along a `TIMESTAMP(8)` or `(9)` found nothing without a word; they say that they cannot.
 - Numbers in a column such as `NUMBER(10,-3)` can be typed as the grid shows them; `12.34,5` is refused instead of read as 1234.5; so are fractions of a second on a `DATE`.

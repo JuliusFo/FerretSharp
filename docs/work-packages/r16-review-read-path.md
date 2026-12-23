@@ -72,6 +72,12 @@ Neun Befunde, alle am Code bestätigt. Entscheidung des Nutzers: „Alle 9 beheb
 8. **K, behoben:** Der LOB-Editor zeichnet die Zeile dort, wo sie jetzt steht.
 9. **K, behoben:** Prod-Log-Regel in `CLAUDE.md` und `docs/architecture.md`, CHANGELOG zu kopiertem Text.
 
+**Zweite Durchsicht** (derselbe Reviewer, nur die Korrekturen): alle neun erledigt, vier kleine Punkte. Entscheidung des Nutzers: „Ja, beheben“ zu N1, N3 und N4, N2 bleibt.
+- **N1, behoben:** Das Prod-Log maskierte bei `INSERT` alle und bei `UPDATE` ab der zweiten die Spaltennamen; Spaltenliste und `SET`-Liste gelten jetzt als Namen.
+- **N2, bleibt so:** Ein einzelner Wert mit echtem Tab wird als mehrere Spalten abgelehnt; von zwei Excel-Zellen ist er nicht zu unterscheiden.
+- **N3, behoben:** veralteter Kommentar, `LoadedRows.IsFailed` entfernt.
+- **N4, behoben, vorher schon da:** Der Primärschlüssel wurde geschrieben, während der LOB-Editor offen war: Der Text hing am alten Schlüssel → `KeyNow` wie im Formular. Nachgestellt am Tracker, nicht in der App.
+
 **E2E dazu** (eigene Instanz und eigener Container, beide entfernt; View mit 1,5 s je Block; Log ohne Warnung):
 - Alle Werte per Skript geändert, Rollback, während des Neuladens zu Zeile 10.100 gesprungen (AG Grid ließ drei wartende Blöcke fallen), abgebrochen, zurück: Die drei Blöcke werden gelesen und zeigen die Werte nach dem Rollback; die Meldung bleibt, bis alle gescheiterten nachgelesen sind.
 - F5 zweimal während des Ladens: „Lädt …“ mit „Abbrechen“, danach die Zeilen ohne Fehler. Gezählt und sortiert: „Gesamt 30.000“ bleibt.
