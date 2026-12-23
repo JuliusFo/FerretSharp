@@ -113,6 +113,22 @@ public sealed class GridEditingTests
         Assert.Equal(1, Assert.Single(Assert.Single(_grid.Updated)).RowIndex);
     }
 
+    /// <summary>The key was changed and written while the LOB editor was open: the text went to a row that is gone (review R16, N4).</summary>
+    [Fact]
+    public async Task A_lob_saved_after_the_key_was_written_goes_to_the_row_under_its_new_key()
+    {
+        var row = Row(1, "Peter");
+        var changes = _grid.Changes!;
+        Assert.True(changes.SetValue(row, 1, "9").IsValid);
+        changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [changes.Find(row.Key)!.Id] = new RowKey.PrimaryKey([9m]) });
+        _grid.Rows[4] = Row(9, "Peter");
+
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text"));
+
+        Assert.Equal(new RowKey.PrimaryKey([9m]), Assert.Single(changes.PendingOperations()).Key);
+        Assert.Equal(4, Assert.Single(Assert.Single(_grid.Updated)).RowIndex);
+    }
+
     [Fact]
     public async Task Del_marks_the_selected_loaded_rows()
     {

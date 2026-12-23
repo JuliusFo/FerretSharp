@@ -54,9 +54,6 @@ public sealed class LoadedRows
     /// <summary>Blocks the grid shows empty, or with rows of before: the tab keeps saying so (A5).</summary>
     public bool HasFailed => _failed.Count > 0;
 
-    /// <summary>The block at <paramref name="start"/> failed: what the grid holds there is nothing, or from before.</summary>
-    public bool IsFailed(int start) => _failed.Contains(start);
-
     /// <summary>
     /// The rows held for the block at <paramref name="start"/> are of this query and reload. A held block may be of before a
     /// rollback: AG Grid drops blocks waiting for a reload when the user scrolls on, and never asks for them.

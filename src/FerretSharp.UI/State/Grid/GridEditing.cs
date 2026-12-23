@@ -139,7 +139,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     }
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
-    /// <param name="row">The loaded row and its grid index, or null for <paramref name="newRow"/>.</param>
+    /// <param name="row">The loaded row as the editor opened it, or null for <paramref name="newRow"/>.</param>
     /// <returns>Why the value was not taken; null if it was.</returns>
     public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value)
     {
@@ -164,8 +164,11 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
         else
         {
-            result = changes.SetContent(row!, column, loaded, value);
-            if (result.IsValid && grid.IndexOf(row!.Key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
+            // Its primary key may have been written while the editor was open: the row is found under the new one, as in the form.
+            var key = changes.KeyNow(row!.Key);
+            var target = key.Equals(row.Key) ? row : grid.IndexOf(key) is { } at && grid.RowAt(at) is { } moved ? moved : row with { Key = key };
+            result = changes.SetContent(target, column, loaded, value);
+            if (result.IsValid && grid.IndexOf(key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
             {
                 await grid.UpdateRowsAsync([new(index, Draw(changes, shown))]);
             }

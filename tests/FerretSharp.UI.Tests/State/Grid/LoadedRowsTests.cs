@@ -101,7 +101,6 @@ public sealed class LoadedRowsTests
         _loaded.Failed(500, byUser: false);
         Page(1000, Block);
         Assert.True(_loaded.HasFailed);
-        Assert.True(_loaded.IsFailed(500));
 
         Page(500, Block);
         Assert.False(_loaded.HasFailed);
@@ -122,7 +121,7 @@ public sealed class LoadedRowsTests
         _loaded.Failed(500, byUser: true);
 
         Assert.True(_loaded.Skips(1000));
-        Assert.True(_loaded.IsFailed(1000));
+        Assert.True(_loaded.HasFailed);
         Assert.False(_loaded.Skips(1000)); // shown again: read
         Assert.False(_loaded.Skips(0)); // it came
         Assert.False(_loaded.Skips(1500)); // scrolled to: no part of the reload
