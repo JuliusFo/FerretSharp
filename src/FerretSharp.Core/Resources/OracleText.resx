@@ -198,6 +198,10 @@
     <value>Trigger {0} was created, but checking it or switching it on failed – look at its status before you rely on it. ({1})</value>
     <comment>{0} = owner.trigger name; {1} = Oracle's message</comment>
   </data>
+  <data name="SessionDisconnected" xml:space="preserve">
+    <value>the session was disconnected</value>
+    <comment>Reason in TriggerNotChecked</comment>
+  </data>
   <data name="TriggerErrorsUnreadable" xml:space="preserve">
     <value>Its errors could not be read (ALL_ERRORS).</value>
     <comment>Appended to TriggerCompileErrors… when the dictionary shows no errors</comment>

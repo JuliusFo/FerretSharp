@@ -23,7 +23,10 @@ public sealed class LinqStatementsTests
     [InlineData(LinqProtocol.Reader, "SELECT k.ID FROM (\nSELECT * FROM KUNDEN;\n) k WHERE k.AKTIV = 1", LinqCommandKind.Unsupported)]
     [InlineData(LinqProtocol.NonQuery, "UPDATE t SET a = 1; DELETE FROM u", LinqCommandKind.Unsupported)]
     [InlineData(LinqProtocol.Reader, "SELECT 1 FROM DUAL;", LinqCommandKind.Query)]
-    public void Commands_are_queries_writes_or_unsupported(string kind, string sql, LinqCommandKind expected)
+    // Without the ";" they would not run either: no advice to leave it out (code review R17, 8).
+    [InlineData(LinqProtocol.NonQuery, "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)", LinqCommandKind.Unsupported, false)]
+    [InlineData(LinqProtocol.Reader, "WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM DUAL", LinqCommandKind.Unsupported, false)]
+    public void Commands_are_queries_writes_or_unsupported(string kind, string sql, LinqCommandKind expected, bool advice = true)
     {
         var command = Command(kind, sql);
 
@@ -36,7 +39,7 @@ public sealed class LinqStatementsTests
             LinqCommandKind.Write => Core.Oracle.OracleSession.IsWriteStatement(run),
             _ => true,
         });
-        Assert.Equal(expected == LinqCommandKind.Unsupported && sql.Contains(';') && !sql.StartsWith("BEGIN", StringComparison.Ordinal), LinqStatements.RefusalOf(command) is not null);
+        Assert.Equal(expected == LinqCommandKind.Unsupported && advice && sql.Contains(';') && !sql.StartsWith("BEGIN", StringComparison.Ordinal), LinqStatements.RefusalOf(command) is not null);
     }
 
     [Fact]

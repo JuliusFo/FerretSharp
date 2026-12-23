@@ -16,12 +16,54 @@ public sealed record SqlTableReference(string? Owner, string Name, string? Alias
 /// <summary>A table reference with the tokens of its name, owner and alias, as written (WP-108).</summary>
 internal sealed record SqlTableUse(SqlTableReference Reference, SqlToken Name, SqlToken? Owner, SqlToken? Alias);
 
+/// <summary>
+/// The queries of a statement, as numbers: 0 for the statement itself, another for each subquery, and in a PL/SQL block for each of
+/// its statements. Not the depth of parentheses: <c>IN (:p)</c> and <c>UPPER(:p)</c> are in the query around them (code review R17, 1).
+/// </summary>
+/// <param name="Parents">Per number the query around it; -1 for a statement.</param>
+/// <param name="OfTables">Per table of <see cref="SqlStatementInfo.Tables"/> the query that names it.</param>
+public sealed record SqlScopes(IReadOnlyList<int> Parents, IReadOnlyList<int> OfTables)
+{
+    public static readonly SqlScopes None = new([-1], []);
+
+    /// <summary>
+    /// How far out of <paramref name="scope"/> the query of a table is: 0 for the same one; <see cref="int.MaxValue"/> for a subquery
+    /// elsewhere in the statement; null for another statement of the block, whose tables are none of its business.
+    /// </summary>
+    public int? Distance(int scope, int table)
+    {
+        if (table >= OfTables.Count)
+        {
+            return int.MaxValue;
+        }
+
+        var (distance, statement) = (0, scope);
+        for (var at = scope; at >= 0; at = Parents[at], distance++)
+        {
+            if (at == OfTables[table])
+            {
+                return distance;
+            }
+
+            statement = at;
+        }
+
+        var other = OfTables[table];
+        while (Parents[other] >= 0)
+        {
+            other = Parents[other];
+        }
+
+        return other == statement ? int.MaxValue : null;
+    }
+}
+
 /// <summary>A bind variable compared with a column (<c>k.KUNDE_ID = :id</c>) or inserted into one: the column suggests its type.</summary>
 /// <param name="Qualifier">Alias or table before the column (<c>k</c>), in dictionary form; null without one.</param>
 public sealed record SqlBindUse(string Bind, string? Qualifier, string Column)
 {
-    /// <summary>How many parentheses the bind is in, as <see cref="SqlTableReference.Depth"/>: the nearest table that has the column is meant. 0 with a qualifier.</summary>
-    public int Depth { get; init; }
+    /// <summary>The query the bind is in (<see cref="SqlScopes"/>): the nearest table that has the column is meant. 0 with a qualifier.</summary>
+    public int Scope { get; init; }
 }
 
 /// <summary>What a statement is, as far as FerretSharp needs to know – not a SQL parser.</summary>
@@ -42,6 +84,9 @@ public sealed record SqlStatementInfo(
     /// form: row sources that are no table (WP-48).
     /// </summary>
     public IReadOnlyList<string> InlineViews { get; init; } = [];
+
+    /// <summary>Which query names each of <see cref="Tables"/>, for a column without a qualifier.</summary>
+    public SqlScopes Scopes { get; init; } = SqlScopes.None;
 
     /// <summary>
     /// A statement without <c>;</c> before a <c>BEGIN</c>/<c>DECLARE</c> block: the splitter keeps both up to the
@@ -201,14 +246,16 @@ public static class SqlAnalysis
         }
 
         // In a trigger ":new.x", ":old.x" (and the names of its REFERENCING clause) are its rows, not values to ask for.
-        var (tables, inlineViews, _) = TablesOf(tokens);
+        var (tables, inlineViews, uses) = TablesOf(tokens);
         var runsIntoBlock = kind is not (SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger or SqlStatementKind.PlSqlObject or SqlStatementKind.PlSql)
             && tokens.SkipLast(1).Any(t => t.IsSymbol(";"));
+        var (scopes, parents) = ScopesOf(tokens);
         return kind is SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger
             ? new SqlStatementInfo(kind, first, [], hasWhere, forUpdate, tables, []) { InlineViews = inlineViews }
-            : new SqlStatementInfo(kind, first, binds, hasWhere, forUpdate, tables, [.. BindUsesOf(tokens), .. InsertedBindsOf(tokens)])
+            : new SqlStatementInfo(kind, first, binds, hasWhere, forUpdate, tables, [.. BindUsesOf(tokens, scopes), .. InsertedBindsOf(tokens)])
             {
                 InlineViews = inlineViews,
+                Scopes = new SqlScopes(parents, ScopesAt(tokens, scopes, uses)),
                 DeclaresFunction = SqlClassifier.DeclaresFunction(tokens),
                 RunsIntoBlock = runsIntoBlock,
                 BlockProblem = kind == SqlStatementKind.PlSql ? SqlPlSql.ProblemOf(tokens) : null,
@@ -483,6 +530,54 @@ public static class SqlAnalysis
         return (tables, inlineViews, uses);
     }
 
+    /// <summary>Per token the number of its query (<see cref="SqlScopes"/>), and per query the one around it.</summary>
+    private static (int[] Scopes, List<int> Parents) ScopesOf(List<SqlToken> tokens)
+    {
+        var scopes = new int[tokens.Count];
+        var parents = new List<int> { -1 };
+        var around = new Stack<int>(); // per open parenthesis the query it stands in
+        var scope = 0;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            scopes[i] = scope;
+            if (tokens[i].IsSymbol("("))
+            {
+                around.Push(scope);
+                if (i + 1 < tokens.Count && (tokens[i + 1].IsWord("SELECT") || tokens[i + 1].IsWord("WITH")))
+                {
+                    parents.Add(scope);
+                    scope = parents.Count - 1;
+                }
+            }
+            else if (tokens[i].IsSymbol(")") && around.TryPop(out var outer))
+            {
+                scope = outer;
+            }
+            else if (tokens[i].IsSymbol(";") && around.Count == 0)
+            {
+                parents.Add(-1);
+                scope = parents.Count - 1;
+            }
+        }
+
+        return (scopes, parents);
+    }
+
+    /// <summary>The query of each table; the uses stand in the order of the tokens.</summary>
+    private static List<int> ScopesAt(List<SqlToken> tokens, int[] scopes, List<SqlTableUse> uses)
+    {
+        var found = new List<int>(uses.Count);
+        for (var i = 0; i < tokens.Count && found.Count < uses.Count; i++)
+        {
+            if (tokens[i].Start == uses[found.Count].Name.Start)
+            {
+                found.Add(scopes[i]);
+            }
+        }
+
+        return found;
+    }
+
     private static bool StartsStatement(List<SqlToken> tokens, int i) => i == 0 || tokens[i - 1].IsSymbol(";") || tokens[i - 1].IsSymbol(">")
         || tokens[i - 1].IsWord("BEGIN") || tokens[i - 1].IsWord("THEN") || tokens[i - 1].IsWord("ELSE") || tokens[i - 1].IsWord("LOOP");
 
@@ -563,16 +658,14 @@ public static class SqlAnalysis
     /// also inside text functions (<c>UPPER(RTRIM(col)) LIKE UPPER(:b)</c>) and with <c>NOT</c> before the operator (review 3.83.0
     /// SQL run, A4: it was taken for the column, and a CHAR column was compared without its padding).
     /// </summary>
-    private static List<SqlBindUse> BindUsesOf(List<SqlToken> tokens)
+    private static List<SqlBindUse> BindUsesOf(List<SqlToken> tokens, int[] scopes)
     {
         var uses = new List<SqlBindUse>();
         var lastInList = (Bind: -1, Column: ((string? Qualifier, string Column)?)null);
-        var depth = 0;
         for (var k = 0; k < tokens.Count; k++)
         {
             if (tokens[k].Kind != SqlTokenKind.Bind)
             {
-                depth = tokens[k].IsSymbol("(") ? depth + 1 : tokens[k].IsSymbol(")") ? Math.Max(0, depth - 1) : depth;
                 continue;
             }
 
@@ -607,7 +700,7 @@ public static class SqlAnalysis
 
             if (column is { } c)
             {
-                uses.Add(new SqlBindUse(bind, c.Qualifier, c.Column) { Depth = c.Qualifier is null ? depth : 0 });
+                uses.Add(new SqlBindUse(bind, c.Qualifier, c.Column) { Scope = c.Qualifier is null ? scopes[k] : 0 });
             }
         }
 

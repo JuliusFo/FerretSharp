@@ -314,6 +314,46 @@ public sealed class SqlViewRunTests : ComponentTest
         Assert.False(_tab.Runs.IsBusy);
     }
 
+    /// <summary>
+    /// A25: another result's "Load all rows" holds the session – shown and stoppable whatever result is shown; a write has no footer
+    /// for it (code review R17, 6).
+    /// </summary>
+    [Fact]
+    public async Task Loading_all_rows_can_be_cancelled_while_a_write_is_shown()
+    {
+        var loading = new TaskCompletionSource<CancellationToken>();
+        App.ReadSqlPage = async (_, skip, take, ct) =>
+        {
+            if (skip > 0)
+            {
+                loading.TrySetResult(ct);
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+
+            return new SqlPage([new SqlColumn("ID", new Core.Schema.ColumnInfo("ID", "NUMBER", null, false, null, null, false, false, null, 1))], [.. Enumerable.Range(0, take).Select(i => (IReadOnlyList<object?>)[(decimal)i])], false, TimeSpan.Zero);
+        };
+        await OpenAsync("SELECT id FROM kunden;\nUPDATE kunden SET name = 'a' WHERE id = 1");
+        await RunScriptAsync();
+        var (query, write) = (_tab.Results.All[0], _tab.Results.All[1]);
+        await _view.InvokeAsync(() => _tab.Results.Show(query));
+        _view.Render();
+        var pane = _view.FindComponent<ResultPane>();
+        await _view.WaitForAssertionAsync(() => Assert.NotNull(pane.Instance.Grid?.Status));
+        await _view.InvokeAsync(() => pane.Instance.Grid!.GetRows(0, SqlResultGrid.PageSize, []));
+        var all = _view.InvokeAsync(() => pane.Instance.OnLoadAll.InvokeAsync());
+        var token = await loading.Task.WaitAsync(Wait.Limit, Ct);
+        Assert.DoesNotContain(SqlEditorText.Result_LoadingAllOther, _view.Markup, StringComparison.Ordinal);
+
+        await _view.InvokeAsync(() => _tab.Results.Show(write));
+        _view.Render();
+        Assert.Contains(SqlEditorText.Result_LoadingAllOther, _view.Find(".linq-notice").TextContent, StringComparison.Ordinal);
+        await _view.Find(".linq-notice .link-btn").ClickAsync(new MouseEventArgs());
+
+        await all.WaitAsync(Wait.Limit, Ct);
+        Assert.True(token.IsCancellationRequested);
+        Assert.DoesNotContain(SqlEditorText.Result_LoadingAllOther, _view.Markup, StringComparison.Ordinal);
+    }
+
     // ---------- what follows ----------
 
     /// <summary>A15 (decision of the user): after DDL the tab waited up to 20 seconds for the schema, disabled, with nothing to see.</summary>

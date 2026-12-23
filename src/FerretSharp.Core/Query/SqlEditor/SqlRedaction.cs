@@ -34,13 +34,22 @@ public static partial class SqlRedaction
         var tokens = SqlTokenizer.Significant(sql);
         var secrets = new List<(int Start, int Length)>();
 
-        // Masks the password at a token, with all that follows it without a gap; the index of its last token.
+        // Masks the password at a token, with all that follows it without a gap – up to a REPLACE behind its closing quote, or the
+        // old password after that stayed (code review R17, 3); the index of its last token.
         int Hide(int at)
         {
             var end = tokens[at].End;
             while (end < sql.Length && !char.IsWhiteSpace(sql[end]) && sql[end] is not (',' or ';'))
             {
                 end++;
+            }
+
+            for (var next = at + 1; next < tokens.Count && tokens[next].Start < end; next++)
+            {
+                if (tokens[next].IsWord("REPLACE") && tokens[next - 1].Kind is SqlTokenKind.QuotedIdentifier or SqlTokenKind.Text)
+                {
+                    end = tokens[next].Start;
+                }
             }
 
             secrets.Add((tokens[at].Start, end - tokens[at].Start));

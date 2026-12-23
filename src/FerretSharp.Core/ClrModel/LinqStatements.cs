@@ -33,7 +33,10 @@ public static class LinqStatements
     /// the reason to show; null for any other.
     /// </summary>
     public static string? RefusalOf(CapturedCommand command) =>
-        KindOf(command) == LinqCommandKind.Unsupported && SqlScript.Analyze(command.Sql).RunsIntoBlock ? Resources.QueryText.LinqRejectSemicolon : null;
+        SqlScript.Analyze(command.Sql) is { RunsIntoBlock: true, DeclaresFunction: false } info && (command.Kind == LinqProtocol.NonQuery
+            ? info.Kind is SqlStatementKind.Update or SqlStatementKind.Delete
+            : info.IsQuery)
+            ? Resources.QueryText.LinqRejectSemicolon : null;
 
     public static QuerySpec ToQuery(CapturedCommand command) =>
         new(command.Sql.Trim(), command.Parameters.Select(ToParameter).ToList());

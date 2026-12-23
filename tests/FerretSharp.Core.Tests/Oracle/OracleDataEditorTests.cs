@@ -240,4 +240,17 @@ public sealed class OracleDataEditorTests
         Assert.Contains("APP.TRG", error.Message, StringComparison.Ordinal);
         Assert.Contains("DDL", _session.Calls);
     }
+
+    /// <summary>Code review R17, 5: "Disconnect session" while the check hangs said "cancelled", as if there were no trigger.</summary>
+    [Fact]
+    public async Task A_trigger_whose_check_ends_with_the_session_is_reported_as_created()
+    {
+        _session.ReadText = _ => throw new OperationCanceledException("closed");
+
+        var error = await Assert.ThrowsAsync<TriggerNotCheckedException>(() =>
+            Editor().ExecuteDdlAsync("CREATE TRIGGER app.trg BEFORE INSERT ON customers FOR EACH ROW BEGIN NULL; END;", Ct));
+
+        Assert.False(error.IsConnectionLost); // the user's own step
+        Assert.Contains("die Session wurde getrennt", error.Message, StringComparison.Ordinal);
+    }
 }

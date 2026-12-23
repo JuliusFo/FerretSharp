@@ -113,6 +113,16 @@ public sealed class SqlScriptPlanTests
     [InlineData("SELECT * FROM orte o, kunden k WHERE o.ort = :p OR k.ort = :p", OracleTypeHint.NVarchar2)]
     [InlineData("SELECT * FROM kunden WHERE kunde_id IN (SELECT kunde_id FROM orte WHERE ort = :p)", OracleTypeHint.Varchar2)]
     [InlineData("SELECT * FROM orte WHERE kunde_id IN (SELECT kuerzel FROM kunden WHERE ort = :p)", OracleTypeHint.NVarchar2)]
+    // Code review R17, 1: parentheses are no query of their own – the table of a subquery elsewhere won.
+    [InlineData("SELECT * FROM kunden WHERE kunde_id IN (SELECT kunde_id FROM orte) AND ort IN (:p)", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM kunden WHERE kunde_id IN (SELECT kunde_id FROM orte) AND (ort = :p OR kunde_id = 1)", OracleTypeHint.NVarchar2)]
+    [InlineData("UPDATE kunden SET ort = UPPER(:p) WHERE EXISTS (SELECT 1 FROM orte WHERE kunde_id = 1)", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM orte WHERE EXISTS (SELECT 1 FROM kunden) AND ((ort) = UPPER(:p) OR ort IN (:p))", OracleTypeHint.Varchar2)]
+    [InlineData("SELECT * FROM kunden WHERE kuerzel IN (SELECT 'a' FROM orte WHERE (ort = UPPER(:p)))", OracleTypeHint.Varchar2)]
+    [InlineData("SELECT * FROM orte WHERE EXISTS (SELECT 1 FROM kunden WHERE kunde_id IN (SELECT 1 FROM dual WHERE ort = :p))", OracleTypeHint.NVarchar2)]
+    [InlineData("BEGIN UPDATE kunden SET land = 'DE'; DELETE FROM orte WHERE ort = :p; END;", OracleTypeHint.Varchar2)]
+    [InlineData("BEGIN UPDATE orte SET ort = 'x'; DELETE FROM kunden WHERE (ort = :p); END;", OracleTypeHint.NVarchar2)]
+    [InlineData("BEGIN UPDATE kunden SET land = 'DE'; IF ort = :p THEN NULL; END IF; END;", OracleTypeHint.Varchar2)] // a variable of the block
     public async Task A_text_bind_is_national_as_the_column_it_is_meant_for(string sql, OracleTypeHint expected)
     {
         var (schema, _) = await KundenAsync();

@@ -381,6 +381,11 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
         {
             throw new TriggerNotCheckedException(owner, name, error) { Statement = run };
         }
+        catch (OperationCanceledException closed)
+        {
+            // "Disconnect session" while this hangs, the only way out as nothing here is cancelled: "cancelled" would say that nothing changed (code review R17, 5).
+            throw new TriggerNotCheckedException(owner, name, new DatabaseException(OracleText.SessionDisconnected, null, closed)) { Statement = run };
+        }
     }
 
     /// <summary>Where an unqualified name lands.</summary>

@@ -107,6 +107,15 @@
             </div>
         }
 
+        @if (_loadingAllOf is { } loading && loading != Tab.ShownRun?.Id)
+        {
+            @* It holds the workspace's session, whatever is shown meanwhile – a write or an error has no footer (review 3.83.0 SQL run, A25). *@
+            <div class="linq-notice muted">
+                @SqlEditorText.Result_LoadingAllOther
+                <button class="link-btn" @onclick="() => _loadingAll?.Cancel()">@CommonText.Cancel</button>
+            </div>
+        }
+
         @if (_error is not null)
         {
             <div class="tab-error">
@@ -218,7 +227,7 @@
                 <ResultPane @ref="_result" GridKey="@($"{run.Id}-{run.Held?.Rows.Count}")" WorkspaceId="Tab.WorkspaceId" Query="run.Query" FirstPage="run.FirstPage"
                             Held="run.Held" HeldHeading="@HeldHeading(run, kept)" InsertTarget="InsertTarget(run.Info)" ExportName="@ExportName(run.Info)" ExportsAllRows="true"
                             FormTab="Tab" PinTab="Tab" OnFormChanged="StateHasChanged" OnToggleForm="ToggleForm"
-                            OnLoadAll="LoadAllCallback(run)" LoadingAll="_loadingAllOf == run.Id" LoadingOther="_loadingAllOf is not null && _loadingAllOf != run.Id"
+                            OnLoadAll="LoadAllCallback(run)" LoadingAll="_loadingAllOf == run.Id"
                             OnCancelLoadAll="() => _loadingAll?.Cancel()" />
             }
             else if (run.SchemaChanged)

@@ -140,21 +140,16 @@ public sealed class ResultPaneTests : ComponentTest
         Assert.Null(grid.RowAt(500));
     }
 
-    /// <summary>Rows held of a result that had more (WP-81): "≥", and another result that loads all its rows can be stopped here (A25).</summary>
+    /// <summary>Rows held of a result that had more (WP-81): "≥".</summary>
     [Fact]
-    public async Task Held_rows_of_a_larger_result_say_so_and_another_ones_loading_can_be_cancelled()
+    public async Task Held_rows_of_a_larger_result_say_so()
     {
-        var cancelled = 0;
         var pane = await RenderAsync(FirstPage(last: true), p => p
-            .Add(c => c.Held, new HeldRows([Id], [new RowData(RowKey.None.Instance, [2m]), new RowData(RowKey.None.Instance, [1m])], Complete: false))
-            .Add(c => c.LoadingOther, true)
-            .Add(c => c.OnCancelLoadAll, () => cancelled++));
+            .Add(c => c.Held, new HeldRows([Id], [new RowData(RowKey.None.Instance, [2m]), new RowData(RowKey.None.Instance, [1m])], Complete: false)));
 
         await pane.InvokeAsync(() => pane.Instance.Grid!.GetRows(0, 500, []));
 
         await pane.WaitForAssertionAsync(() => Assert.Equal("≥ 2", pane.Find(".tab-footer strong").TextContent));
-        await pane.Find(".tab-footer .btn.ghost.small").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        Assert.Equal(1, cancelled);
     }
 
     private static SqlPage FirstPage(bool last) => new([Id], [.. Enumerable.Range(1, last ? 3 : 500).Select(i => (IReadOnlyList<object?>)[(decimal)i])], last, TimeSpan.FromMilliseconds(5));

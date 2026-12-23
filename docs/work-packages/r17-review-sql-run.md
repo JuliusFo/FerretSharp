@@ -7,7 +7,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 **Was läuft (A2–A7, A10, A30, A32–A35; B1)**
 - **A2:** Das Variablenfeld meldet jede Eingabe, gebunden (`@bind:event="oninput"`). **Im E2E gefunden:** Mein erster Fix (`value` mit `@oninput`, Zuordnung über die Instanz der Variable) verlor schnell getippte Zeichen – aus „abc“ wurde „a“. bUnit merkt das nicht, dort rendert jede Eingabe sofort.
 - **A3, B1:** `SqlStart` hält Text, Auswahl und Variablen des Starts; `SqlRun.Variables` entsteht beim Planen, nicht beim Ausführen.
-- **A4, A5, A30:** `SqlAnalysis` überspringt `NOT`, ordnet Binds eines INSERT nach der Position zu (auch `INSERT ALL`, `MERGE`, in Blöcken) und merkt sich die Klammertiefe; `SqlBinds` nimmt die nächstgelegene Tabelle, und eine nationale Verwendung genügt. **Unterwegs gefunden:** `UPDATE t` in einem PL/SQL-Block nannte seine Tabelle nicht, Text-Binds darin blieben nie national; behoben. Ohne Spaltenliste (`INSERT INTO t VALUES (…)`) bleibt es wie bisher (Backlog).
+- **A4, A5, A30:** `SqlAnalysis` überspringt `NOT`, ordnet Binds eines INSERT nach der Position zu (auch `INSERT ALL`, `MERGE`, in Blöcken) und merkt sich, in welcher Abfrage ein Bind steht (`SqlScopes`; Klammern wie `IN (:p)` zählen nicht, in einem Block jede Anweisung für sich); `SqlBinds` nimmt die nächstgelegene Tabelle, und eine nationale Verwendung genügt. **Unterwegs gefunden:** `UPDATE t` in einem PL/SQL-Block nannte seine Tabelle nicht, Text-Binds darin blieben nie national; behoben. Ohne Spaltenliste (`INSERT INTO t VALUES (…)`) bleibt es wie bisher (Backlog).
 - **A6:** Ein Kommentar auf der Zeile des `;` gehört zu keinem Statement.
 - **A7:** `CREATE` hinter `GRANT`, `REVOKE`, `AUDIT`, `NOAUDIT`, `PRIVILEGES`, `ACTIONS` oder einem Komma darin beginnt nichts Neues. Ein vergessenes `;` vor `CREATE TRIGGER` trennt weiter.
 - **A10:** `SqlStart.WithValues`.
@@ -18,7 +18,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 **Ergebnis (A1, A8, A9, A24, A25, A31; B3)**
 - **A1, A8, A24, B3:** `ResultRows`. „Alle Zeilen laden“ liest von vorn, wenn in der gezeigten Sortierung nichts geladen ist. „Behalten“ nimmt dann weiter die erste Seite in der Reihenfolge der Abfrage (WP-81).
 - **A9:** Objekttypen und Collections werden Marker, `VECTOR` wird Text. **A31:** Der Treiber nennt ROWID `VARCHAR2`; das Schema des Readers weiß es besser (`IsRowID`).
-- **A25:** Schließen bricht das Laden ab, bei anderen Ergebnissen steht es mit „Abbrechen“ in der Fußzeile.
+- **A25:** Schließen bricht das Laden ab, zeigt der Tab ein anderes Ergebnis, steht es mit „Abbrechen“ darüber, auch über einem UPDATE oder einem Fehler.
 
 **Lauf und Meldungen (A11–A15, A18, A20, A22, A26–A29; B2, B4)**
 - **A11, A13, A15, B2:** `RunSlot`/`TabRun`. **A15:** auch das Anmelden des Laufs (`AppWork.BeginRun`) endet mit dem letzten Statement.
@@ -31,7 +31,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 
 **Sperre, Maskierung, Laufzeit (A16, A17, A19, A21, A23)**
 - **A17:** Das Literal mit `IDENTIFIED BY` bleibt bis dorthin lesbar, alle anderen des Blocks verschwinden.
-- **A19, A23:** ein Durchgang statt quadratisch. SQL von Agenten: höchstens 1.048.576 Zeichen, wie die Grenze einer Skriptdatei (Vorschlag, nicht bestätigt).
+- **A19, A23:** ein Durchgang statt quadratisch. SQL, das ein Agent in den Editor legt: höchstens 1.048.576 Zeichen, wie die Grenze einer Skriptdatei (Vorschlag, nicht bestätigt). Freie Abfragen und Ausführungspläne von Agenten haben keine Grenze.
 - **A21** wie entschieden; Nachtrag in ADR 0019.
 
 ## Teil C – Tests
@@ -51,7 +51,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 D1–D6 umgesetzt. Offen gebliebenes steht in `docs/backlog/bugs.md` (INSERT ohne Spaltenliste, Eingabefelder mit `value` und `@oninput`).
 
 ## Prüfung
-- `dotnet build -warnaserror` ohne Warnung; Core.Tests 4774, UI.Tests 2083, Integration.Tests @@N3@@, alle grün (Core: 4 übersprungen, ohne Recht auf symbolische Links).
+- `dotnet build -warnaserror` ohne Warnung; Core.Tests 4774, UI.Tests 2083, Integration.Tests 496, alle grün (Core: 4 übersprungen, ohne Recht auf symbolische Links).
 - **E2E** (eigene Testinstanz, eigener Container, beide wieder entfernt; im Log nur die erwartete ORA-01031; Eingaben per CDP, nicht mit echter Tastatur):
   - Variable tippen, Ctrl+Enter ohne Verlassen des Felds: läuft mit dem Getippten, auch bei 23 Zeichen ohne Pause.
   - Cursor hinter `-- note` auf der Zeile des `;`: das Statement davor läuft.
@@ -59,3 +59,17 @@ D1–D6 umgesetzt. Offen gebliebenes steht in `docs/backlog/bugs.md` (INSERT ohn
   - Collection, `VECTOR`, `JSON_OBJECT('id':dummy)`, ROWID in einem Ergebnis; `GRANT CREATE PROCEDURE` kommt ganz bei Oracle an; `NO FLASHBACK ARCHIVE` wird abgelehnt.
   - LINQ-Konsole auf Prod: `ExecuteUpdate` ohne `Where` fragt mit dem Statement und dem Satz zu allen Zeilen; `FromSqlRaw("…;")` mit `Where` nennt den Grund, danach läuft der Tab weiter.
   - Nicht im E2E, nur in Tests: Schließen während des Rollbacks (A13), Tab frei während des Schema-Ladens (A15), Start aus einer Zelle bei belegtem Tab (A11).
+
+## Nachtrag: Code-Review (2026-12-23)
+Unabhängiger Reviewer auf `57295537`: zwei M, sechs K. Entscheidung des Nutzers: „Alle beheben“. Jeder Fix im Code mit Test.
+
+1. **M, neu durch A30:** Die „nächste Tabelle“ zählte Klammern statt Abfragen; hinter `IN (:p)` oder `UPPER(:p)` gewann die Tabelle einer fremden Unterabfrage. → `SqlScopes`. Tabellen anderer Anweisungen eines Blocks zählen nicht mehr.
+2. **M, neu durch A6:** „In den Editor übernehmen“ zerschnitt einen Kommentar hinter `;`. → dahinter einfügen.
+3. **K, neu durch A16:** Das alte Passwort blieb bei `"neu"REPLACE "alt"` lesbar. → behoben.
+4. **K, durch A7:** Eine Tabelle namens `ACTIONS` oder `PRIVILEGES` vor einem `CREATE TRIGGER` ohne `;`. → Das Statement muss selbst ein `GRANT`, `REVOKE`, `AUDIT` … sein.
+5. **K:** „Session trennen“ während der Trigger-Prüfung meldete „Abgebrochen“. → „angelegt, aber nicht geprüft“.
+6. **K:** „Alle Zeilen laden“ war über einem UPDATE, DDL oder Block nicht zu sehen. → Anzeige über dem Ergebnis statt in dessen Fußzeile.
+7. **K:** Protokoll berichtigt.
+8. **K:** Der Rat „ohne `;`“ kommt nur noch, wenn das Kommando sonst liefe.
+
+Vorher schon da und offen: Zugangsdaten in einem `CREATE TRIGGER` und `UPDATE` hinter `FORALL` (`docs/backlog/bugs.md`).

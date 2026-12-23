@@ -15,7 +15,7 @@
     </div>
 }
 <ResultFooter Status="Status" Grid="Grid" FormTab="FormTab" OnToggleForm="OnToggleForm" ErrorActions="ErrorActions"
-              OnLoadAll="OnLoadAll" LoadingAll="LoadingAll" LoadingOther="LoadingOther" OnCancelLoadAll="OnCancelLoadAll" />
+              OnLoadAll="OnLoadAll" LoadingAll="LoadingAll" OnCancelLoadAll="OnCancelLoadAll" />
 
 @code {
     private SqlResultGrid? _grid;
@@ -89,10 +89,6 @@
     /// <inheritdoc cref="ResultFooter.LoadingAll"/>
     [Parameter]
     public bool LoadingAll { get; set; }
-
-    /// <inheritdoc cref="ResultFooter.LoadingOther"/>
-    [Parameter]
-    public bool LoadingOther { get; set; }
 
     [Parameter]
     public EventCallback OnCancelLoadAll { get; set; }

@@ -182,12 +182,13 @@ public static class SqlBinds
 
     /// <summary>
     /// The tables the column may be of: those its qualifier names; without one the nearest first – of the query the bind is in, then of
-    /// the ones around it, then the rest. In the order of the text a column of the same name of the outer table won (review 3.83.0 SQL
-    /// run, A30).
+    /// the ones around it, then the rest of its statement. In the order of the text a column of the same name of the outer table won
+    /// (review 3.83.0 SQL run, A30).
     /// </summary>
     private static IEnumerable<SqlTableReference> Candidates(SqlStatementInfo info, SqlBindUse use) => use.Qualifier is { } qualifier
         ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
-        : info.Tables.OrderBy(t => t.Depth <= use.Depth ? use.Depth - t.Depth : int.MaxValue);
+        : info.Tables.Select((table, i) => (Table: table, Distance: info.Scopes.Distance(use.Scope, i)))
+            .Where(t => t.Distance is not null).OrderBy(t => t.Distance).Select(t => t.Table);
 
     /// <summary>
     /// <paramref name="query"/> with its text binds in the national character set where <paramref name="info"/> compares them
@@ -258,7 +259,7 @@ public static class SqlBinds
         ColumnInfo? first = null;
         foreach (var use in uses)
         {
-            var key = (use.Qualifier, use.Column, use.Depth);
+            var key = (use.Qualifier, use.Column, use.Scope);
             if (!known.TryGetValue(key, out var found))
             {
                 known[key] = found = await LookUpAsync(info, use, schema, strict, cancellationToken);

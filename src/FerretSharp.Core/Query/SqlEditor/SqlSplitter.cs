@@ -200,17 +200,17 @@ public static class SqlSplitter
             before--;
         }
 
-        return tokens[before].Kind == SqlTokenKind.Word
-            ? PrivilegeWords.Contains(tokens[before].Value)
-            : tokens[before].IsSymbol(",") && SignificantIn(tokens, first, i, most: 2) is [var word, var second]
-                && (PrivilegeWords.Contains(word.Value) || second.IsWord("AUDIT"));
+        // The statement counts too: a table may be called ACTIONS, and a trigger behind it without ";" fell apart (code review R17, 4).
+        return (tokens[before].IsSymbol(",") || (tokens[before].Kind == SqlTokenKind.Word && PrivilegeWords.Contains(tokens[before].Value)))
+            && SignificantIn(tokens, first, i, most: 2) is [var word, ..] start
+            && (GrantWords.Contains(word.Value) || ((word.IsWord("CREATE") || word.IsWord("ALTER")) && start.Count > 1 && start[1].IsWord("AUDIT")));
     }
 
+    /// <summary>Statements that name system privileges or audited actions, besides <c>CREATE</c> and <c>ALTER AUDIT POLICY</c>.</summary>
+    private static readonly HashSet<string> GrantWords = new(StringComparer.OrdinalIgnoreCase) { "GRANT", "REVOKE", "AUDIT", "NOAUDIT" };
+
     /// <summary>Words a system privilege or an audited action follows.</summary>
-    private static readonly HashSet<string> PrivilegeWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "GRANT", "REVOKE", "AUDIT", "NOAUDIT", "PRIVILEGES", "ACTIONS",
-    };
+    private static readonly HashSet<string> PrivilegeWords = new([.. GrantWords, "PRIVILEGES", "ACTIONS"], StringComparer.OrdinalIgnoreCase);
 
     private static bool StartsLine(IReadOnlyList<SqlToken> tokens, int i) =>
         i == 0 || (tokens[i - 1].Kind == SqlTokenKind.Space && tokens[i - 1].Value.Contains('\n', StringComparison.Ordinal));
@@ -345,7 +345,8 @@ public static class SqlSplitter
     /// Where a statement taken back into the editor goes (WP-81, review): at the cursor, but never inside a statement –
     /// <see cref="Insert"/> would end the text before the cursor and cut it in two. Inside one – also after its code with
     /// only blanks before the cursor, ahead of its <c>;</c> or <c>/</c> line (second review: that one was left on its own) –
-    /// behind it: where the next statement starts, else at the end of the script.
+    /// behind it: where the next statement starts, else at the end of the script. Inside a comment that belongs to no statement (on
+    /// the line of a <c>;</c>) behind that one: its rest became code (code review R17, 2).
     /// </summary>
     public static int InsertionPoint(string script, int cursor)
     {
@@ -354,7 +355,9 @@ public static class SqlSplitter
         // A span, not a substring: each statement before the cursor would copy the script up to it (third review).
         if (statements.FirstOrDefault(s => s.Start < cursor && (cursor <= s.End || script.AsSpan(s.End, cursor - s.End).IsWhiteSpace())) is not { } inside)
         {
-            return cursor;
+            return SqlTokenizer.Tokenize(script).FirstOrDefault(t => t.Kind == SqlTokenKind.Comment && t.Start < cursor && cursor < t.End) is { Length: > 0 } comment
+                ? comment.End
+                : cursor;
         }
 
         return statements.FirstOrDefault(s => s.Start >= inside.End)?.Start ?? script.Length;

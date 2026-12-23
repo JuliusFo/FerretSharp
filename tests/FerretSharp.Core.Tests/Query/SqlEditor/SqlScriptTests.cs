@@ -81,6 +81,8 @@ public sealed class SqlScriptTests
     [InlineData("AUDIT CREATE PROCEDURE", 1)]
     [InlineData("CREATE AUDIT POLICY p PRIVILEGES CREATE TABLE, CREATE TRIGGER ACTIONS CREATE FUNCTION", 1)]
     [InlineData("GRANT SELECT ON t TO dev\nCREATE TRIGGER x BEFORE INSERT ON t BEGIN NULL; END;\n/\n", 2)]
+    [InlineData("SELECT * FROM actions\nCREATE TRIGGER x BEFORE INSERT ON t BEGIN DELETE FROM log; UPDATE t SET y = 1; END;\n/\n", 2)] // a table of that name (code review R17, 4)
+    [InlineData("SELECT * FROM privileges\nCREATE TRIGGER x BEFORE INSERT ON t BEGIN DELETE FROM log; UPDATE t SET y = 1; END;\n/\n", 2)]
     public void A_system_privilege_is_part_of_its_statement(string sql, int statements)
     {
         var split = SqlScript.Split(sql + ";\nSELECT 1 FROM dual;");
@@ -239,6 +241,8 @@ public sealed class SqlScriptTests
     [InlineData("SELECT 1 FROM t WHERE x = 2;\n", 28, 28)] // behind its ";": at the cursor
     [InlineData("SELECT 1 FROM t;\n\nSELECT 2 FROM dual;", 17, 17)] // between statements: at the cursor
     [InlineData("SELECT 1 FROM t;", 0, 0)] // before a statement: at the cursor
+    [InlineData("SELECT 1 FROM t; -- no;te\nDELETE FROM t;", 22, 25)] // in the comment behind a ";": behind it, its rest became code (code review R17, 2)
+    [InlineData("SELECT 1 FROM t; /* a\nb */\nDELETE FROM t;", 20, 26)]
     public void A_statement_taken_back_never_goes_inside_another(string script, int cursor, int expected)
     {
         var at = SqlScript.InsertionPoint(script, cursor);
@@ -645,8 +649,8 @@ public sealed class SqlScriptTests
                 new SqlBindUse("ort", "K", "ORT"),
                 // Review 3.83.0 SQL run, A4: NOT was taken for the column.
                 new SqlBindUse("plz", "K", "PLZ"),
-                new SqlBindUse("l1", null, "LAND") { Depth = 1 },
-                new SqlBindUse("l2", null, "LAND") { Depth = 1 },
+                new SqlBindUse("l1", null, "LAND"),
+                new SqlBindUse("l2", null, "LAND"),
                 new SqlBindUse("r1", "K", "RANG"),
                 new SqlBindUse("r2", "K", "RANG"),
                 new SqlBindUse("mail", "K", "MAIL"),
