@@ -56,3 +56,22 @@ A new flow gets its section when it is first reviewed. What the user has not con
 3. Protection is never loosened on the way. Only the user unlocks a workspace; it stays unlocked until it is locked, closed, disconnected or reconnected, also across a move to another window (ADR 0008, 0065). An open connection whose environment is marked as production is protected at once; a change to another environment, or read-only set later, applies with the reconnect that is offered (ADR 0064, `connections.md`).
 
 **Angles:** WL lifetimes and resources (instead of data), WS state and races, WG ownership and guards (outside sources: links, agents, imported connections, workspace, settings and window files, texts from the database), WT tests.
+
+## read-path (Leseweg)
+
+**Bounds**: the rows of a table tab, from every way to set what is read (filter bar, SQL condition, preset, link, cell menu, foreign key jump, linked tab and detail pane, sort click, time travel, restored tab) through the statement and its binds to the shown cell, and back into row count, footer and tab header. Including loading further blocks, reload, count, cancel, errors, a watched tab, and pending changes laid over the read rows. Not part: results of the SQL editor and the LINQ console, copy and export (each a flow of its own later), display names, enum labels and counts at foreign keys, whole LOB values, data diff and restore, how a change is written or read back (write-path), opening and losing sessions (connection-sessions), what an agent may read (only that its filters take the same way).
+
+**Start at:** `RowFilter`, `FilterRules`/`FilterCondition`, `ValueInput`, `DateRange`, `PastedList`, `WhereCondition`, `FkNavigation`, `FkLink`, `QueryBuilder` (without `.Design`, `.Diff`), `IDataAccess`/`OracleDataAccess` (page, count, `ReadRow`, `ReadValue`, `AsOf`), `OracleTypeMapper`, `OracleParameters`, `CellFormatter`, `RowBlocks`, `RowWatch`, `Snapshots`; in the UI `TableTab` (filters, condition, link, sorts, load state), `TabView` (apply, refresh, condition), `FerretGrid` (`GetRowsCoreAsync`, refresh, columns, watch), `GridBase`, `GridBridge`, `PageLoads`, `GridRows`, `CellFilters`, `TabLink`, `DetailPane`, `WatchRunner`, `FilterBar`, `ConditionBar`, `ValuePicker`, `TabFooter`, `grid.js` (datasource, sort, `renderCell`).
+
+**Read first:** `docs/architecture.md` 1.4 and 1.5; rules `oracle.md`, `ui-grid.md`, `flashback.md`; ADRs 0006, 0048, 0049, 0062, 0063, 0069, 0072.
+
+**Size:** about 8,200 lines in full plus about 1,800 of named members of the shared files (estimate, 2026-12-23).
+
+**Invariants** (confirmed by the user on 2026-12-23):
+1. The grid holds exactly the rows the applied filter, sort order and point in time mean: none missing, none twice, none extra, also across blocks. Exception: without a read-only snapshot blocks can come from different moments, when others commit in between; when a snapshot was replaced while scrolling, the footer says so.
+2. A cell shows the value of the database, or it can be seen that it does not (NULL, preview, cut off, type only, pending change). Never silently another value, and no single value makes a row or table unreadable. Exception: TIMESTAMP(8/9) shows seven digits.
+3. What the tab says about its rows – filter, sort order, count, "all loaded", time – belongs to the rows that are shown. An input that cannot be applied is refused with a message, never read as something else.
+4. The last request wins: a late block, count or watch round of an older one changes nothing. After an error or a cancel the tab says so and can be loaded again; every read can be cancelled.
+5. Reading changes nothing: only through the read guard, with values as binds and names checked against the schema (exception: the SQL condition the user writes, ADR 0049), always in the session the tab belongs to (its workspace's; time travel in the read session, a watched tab in the watch session), and pending changes survive every reload. No value reaches the log on Prod.
+
+**Angles**: RD data (1, 2), RS state (3, 4), RG guards (5; outside sources: links, presets, clipboard, workspace files, agents' filters, the SQL condition, names and values from the database), RT tests.
