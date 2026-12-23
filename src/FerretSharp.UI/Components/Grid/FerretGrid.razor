@@ -616,7 +616,7 @@
     });
 
     /// <summary>A LOB cell to open in the LOB editor: a loaded row (with its grid index) or a new row.</summary>
-    public sealed record LobRequest(int RowIndex, RowData? Row, RowChange? NewRow, int Column);
+    public sealed record LobRequest(RowData? Row, RowChange? NewRow, int Column);
 
     /// <summary>Double click or Enter on a LOB cell (grid.js).</summary>
     [JSInvokable]
@@ -627,17 +627,17 @@
         var column = ColumnIndex(colId);
         if (NewRow(newId) is { } added)
         {
-            await OnLobOpen.InvokeAsync(new LobRequest(-1, null, added, column));
+            await OnLobOpen.InvokeAsync(new LobRequest(null, added, column));
         }
         else if (Blocks.At(rowIndex) is { } row)
         {
-            await OnLobOpen.InvokeAsync(new LobRequest(rowIndex, row, null, column));
+            await OnLobOpen.InvokeAsync(new LobRequest(row, null, column));
         }
     }
 
     /// <summary>Opens the LOB editor for a cell of a loaded row (context menu).</summary>
     public Task OpenLobAsync(int rowIndex, int column) =>
-        Blocks.At(rowIndex) is { } row ? OnLobOpen.InvokeAsync(new LobRequest(rowIndex, row, null, column)) : Task.CompletedTask;
+        Blocks.At(rowIndex) is { } row ? OnLobOpen.InvokeAsync(new LobRequest(row, null, column)) : Task.CompletedTask;
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     public Task<string?> SetLobAsync(LobRequest request, object? loaded, object? value) =>
@@ -832,7 +832,7 @@
     /// <summary>Opens the LOB editor for a cell of the form's row (loaded or new).</summary>
     public Task OpenLobAsync(GridCell cell, int column) =>
         cell.IsNew
-            ? NewRow(cell.NewId) is { } added ? OnLobOpen.InvokeAsync(new LobRequest(-1, null, added, column)) : Task.CompletedTask
+            ? NewRow(cell.NewId) is { } added ? OnLobOpen.InvokeAsync(new LobRequest(null, added, column)) : Task.CompletedTask
             : OpenLobAsync(cell.RowIndex, column);
 
     /// <summary>Copies the full value of a cell, like Ctrl+C (the form's "Copy value").</summary>
