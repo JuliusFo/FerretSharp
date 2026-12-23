@@ -57,7 +57,7 @@ Wie vorgeschlagen. Offen gebliebenes steht in `docs/backlog/grid.md`.
   - 30.000 Zeilen gezählt, dann auf 700 gefiltert, ans Ende: „700 Zeilen“ mit 2 Abfragen.
   - 46 Blöcke gescrollt, an den Anfang und zurück: Zellmenü und Zeilenzahl stimmen.
   - Leerraum: `·AB·`, `A→B`, zwei Leerzeichen bleiben zwei. `A;B` als Liste eingefügt wird mit Grund abgelehnt.
-  - Nicht im E2E: Struktur erneut laden (A8) und F5 während des Ladens; beides nur in Tests.
+  - Nicht im E2E: Struktur erneut laden (A8), nur in Tests.
 
 ## Nachtrag: Code-Review (2026-12-23)
 Neun Befunde, alle am Code bestätigt. Entscheidung des Nutzers: „Alle 9 beheben“. Jede Korrektur am Code einzeln zurückgenommen macht einen Test rot (elf Brüche); die Zeile in `grid.js` zu 7 hat keinen, nur ihr Signal aus .NET.
@@ -71,5 +71,10 @@ Neun Befunde, alle am Code bestätigt. Entscheidung des Nutzers: „Alle 9 beheb
 7. **K, behoben:** Ein überholter Block gilt in `grid.js` nicht mehr als gescheitert (`GridPage.Dropped`).
 8. **K, behoben:** Der LOB-Editor zeichnet die Zeile dort, wo sie jetzt steht.
 9. **K, behoben:** Prod-Log-Regel in `CLAUDE.md` und `docs/architecture.md`, CHANGELOG zu kopiertem Text.
+
+**E2E dazu** (eigene Instanz und eigener Container, beide entfernt; View mit 1,5 s je Block; Log ohne Warnung):
+- Alle Werte per Skript geändert, Rollback, während des Neuladens zu Zeile 10.100 gesprungen (AG Grid ließ drei wartende Blöcke fallen), abgebrochen, zurück: Die drei Blöcke werden gelesen und zeigen die Werte nach dem Rollback; die Meldung bleibt, bis alle gescheiterten nachgelesen sind.
+- F5 zweimal während des Ladens: „Lädt …“ mit „Abbrechen“, danach die Zeilen ohne Fehler. Gezählt und sortiert: „Gesamt 30.000“ bleibt.
+- `UPPER('a'), 'X'` und zwei Spalten in einer Zeile werden mit Grund abgelehnt, `'ALT', 'NEU'` wird zur Liste.
 
 Schon vorher da, im Backlog (`docs/backlog/grid.md`): Kopieren aus fallen gelassenen Blöcken, `TO_DATE` ohne Format, Zellmenü bei Leerzeichen am Rand.
