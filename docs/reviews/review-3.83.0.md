@@ -154,7 +154,7 @@ Der Nutzer hat die Entscheidungen an Claude übergeben („überlegen was die be
 2. **A20** – Ja: dieselbe Klasse wie die vom Nutzer entschiedene Liste (Zeilen unwiderruflich weg). In `ddl.md` als „Vorschlag (nicht bestätigt)“.
 3. **A8** – Fragen, mit demselben Dialog wie beim Beenden: Der Nutzer will ja weg, ein Ablehnen hielte ihn auf.
 4. **A11** – Ausblenden: ADR 0066 sagt „kein Formular“. Die Hilfe bleibt und holt das Fenster nach vorn.
-5. **D1** – Im Repo durch neutrale Namen ersetzen, das schadet auch dann nicht, wenn der Verdacht falsch ist. Der Release-Text auf GitHub und die Git-Historie bleiben unangetastet: **offene Frage an den Nutzer.**
+5. **D1** – Im Repo durch neutrale Namen ersetzen, das schadet auch dann nicht, wenn der Verdacht falsch ist. Der Release-Text auf GitHub und die Git-Historie bleiben unangetastet. **Antwort des Nutzers (2026-12-23):** Der Beispielname für vermutete Beziehungen war erfunden, es ist nichts zu bereinigen.
 6. **B4, B5** – ins Backlog (kein Fehler, nur bei Gelegenheit), ebenso **D11** (braucht neue Aufnahmen mit der App). **D4** – die Regeln, die R15 ohnehin anfasst; der Rest ins Backlog.
 
 Verdachtsfälle werden vor einer Änderung nachgestellt bzw. gemessen; was sich nicht bestätigt, kommt mit Begründung ins Protokoll.
