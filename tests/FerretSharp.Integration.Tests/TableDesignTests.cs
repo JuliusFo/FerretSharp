@@ -394,4 +394,110 @@ public sealed class TableDesignTests(OracleContainerFixture oracle) : IAsyncLife
             await connection.Editor.ExecuteDdlAsync($"DROP TABLE \"{temporary.Owner}\".\"TD_TEMP\"", Ct);
         }
     }
+
+    /// <summary>
+    /// Review 3.83.0 table-design, A3/A8/A9: a designer change run statement by statement, then held against the table as the
+    /// dictionary has it – nothing is left to do. Drafts and dictionary word much of it differently: an identity's sequence, a
+    /// default taken away as the text NULL, NOT NULL through a key, a condition written anew after a rename. Every statement is
+    /// a place the run may stop: planned anew against the dictionary there, exactly the ones after it are left (code review).
+    /// </summary>
+    [Fact]
+    public async Task What_a_change_did_is_recognised_as_done_in_the_dictionary()
+    {
+        await using var connection = await OpenAsync("Design done");
+        await connection.Editor.ExecuteDdlAsync("CREATE TABLE TD_DONE (ID NUMBER(10), ALT NUMBER(5), NAME VARCHAR2(50 CHAR) DEFAULT 'x', MENGE NUMBER, NEU VARCHAR2(20 CHAR), "
+            + "LAND NUMBER(10), K1 NUMBER(4), K2 VARCHAR2(4 CHAR), CONSTRAINT PK_TD_DONE PRIMARY KEY (ID), CONSTRAINT UK_TD_DONE UNIQUE (NAME), CHECK (\"MENGE\" > 0 -- positive\n))", Ct);
+        var table = Ref("TD_DONE");
+        async Task<(TableDetails Details, IReadOnlyList<ConstraintInfo> Constraints, IReadOnlyList<IndexInfo> Indexes)> NowAsync()
+        {
+            var (details, indexes) = await ReadAsync(connection, "TD_DONE");
+            return (details, await connection.Schema.GetConstraintsAsync(table, Ct), indexes);
+        }
+
+        var before = await NowAsync();
+        ColumnInfo Column(string name) => before.Details.Columns.Single(c => c.Name == name);
+        var check = before.Constraints.Single(c => c.Type == ConstraintType.Check && !c.IsColumnNotNull);
+        var changed = new Dictionary<string, ColumnDraft>
+        {
+            ["ALT"] = new("ALT", Column("ALT"), Dropped: true),
+            ["NAME"] = new("NAME", Column("NAME") with { Default = null }),
+            ["MENGE"] = new("MENGE", Column("MENGE") with { Name = "ANZAHL" }),
+            ["NEU"] = new("NEU", Column("NEU"), Dropped: true),
+            ["K1"] = new("K1", Column("K1") with { Name = "K2" }),
+            ["K2"] = new("K2", Column("K2") with { Name = "K3" }),
+        };
+        ColumnInfo New(string name, string type, int? precision = null) => new(name, type, null, false, precision, null, true, false, null, 0);
+        var draft = new TableDraft(
+        [
+            .. before.Details.Columns.Select(c => changed.GetValueOrDefault(c.Name) ?? new ColumnDraft(c.Name, c)),
+            new(null, New("NEU", "NUMBER", 7) with { Comment = "angelegt" }),
+            new(null, New("NR", "NUMBER") with { IsIdentity = true, Nullable = false }),
+            new(null, New("F", "FLOAT")),
+            new(null, New("K1", "DATE")),
+            new(null, New("D", "NUMBER") with { Default = "0", DefaultOnNull = true }),
+        ])
+        {
+            DroppedConstraints = ["PK_TD_DONE", "UK_TD_DONE"],
+            AddedConstraints =
+            [
+                new ConstraintDraft("UK_TD_DONE", ConstraintType.Unique, ["NAME", "ANZAHL"]),
+                new ConstraintDraft("FK_TD_DONE", ConstraintType.ForeignKey, ["LAND"], References: Ref("TD_KUNDE"), ReferencedColumns: ["ID"]),
+            ],
+            ChangedConstraints = [new ConstraintEdit(check.Name, check.Name, "ANZAHL > 1")],
+        };
+        var change = new TableChange(before.Details, before.Constraints, draft);
+        var parent = (await ReadAsync(connection, "TD_KUNDE")).Details;
+        DesignPlan Rest((TableDetails Details, IReadOnlyList<ConstraintInfo> Constraints, IReadOnlyList<IndexInfo> Indexes) now)
+        {
+            var laid = TableRollout.Onto(change, now.Details, now.Constraints, now.Indexes);
+            Assert.Empty(laid.Conflicts);
+            return TableDesign.Plan(new DesignContext(now.Details, now.Constraints, now.Indexes, [])
+            {
+                Referenced = new Dictionary<TableRef, TableDetails> { [Ref("TD_KUNDE")] = parent },
+            }, laid.Draft!, DataFacts.None);
+        }
+
+        var plan = Rest(before);
+        Assert.Empty(plan.Problems);
+        for (var left = plan.Steps.Count; left > 0; left--)
+        {
+            var rest = Rest(await NowAsync());
+            Assert.Empty(rest.Problems);
+            Assert.True(left == rest.Steps.Count, $"{left} left of\n{string.Join('\n', plan.Statements)}\nbut planned:\n{string.Join('\n', rest.Statements)}");
+            await connection.Editor.ExecuteDdlAsync(rest.Statements[0], Ct);
+        }
+
+        var after = await NowAsync();
+        Assert.False(after.Details.Columns.Single(c => c.Name == "ID").Nullable); // only the key kept it NOT NULL, the draft still does
+        Assert.Empty(Rest(after).Statements);
+        await connection.Editor.ExecuteDdlAsync("DROP TABLE TD_DONE", Ct);
+    }
+
+    /// <summary>What the plan calls a problem, Oracle refuses with the code named there (review 3.83.0 table-design, A24, A26, A28).</summary>
+    [Fact]
+    public async Task What_the_plan_refuses_oracle_refuses_too()
+    {
+        await using var connection = await OpenAsync("Design refusals");
+        await connection.Editor.ExecuteDdlAsync("CREATE TABLE TD_NO (ID NUMBER(10) CONSTRAINT PK_TD_NO PRIMARY KEY, NETTO NUMBER, BRUTTO AS (NETTO * 1.19), "
+            + "NAME VARCHAR2(20), VATER NUMBER(10) CONSTRAINT FK_TD_NO REFERENCES TD_NO, SEIT TIMESTAMP)", Ct);
+        await connection.Editor.ExecuteDdlAsync("CREATE INDEX IX_TD_NO ON TD_NO (UPPER(NAME))", Ct);
+        foreach (var (ddl, code) in new[]
+        {
+            ("DROP COLUMN NETTO", "ORA-54031"),
+            ("MODIFY (NETTO NUMBER(20,2))", "ORA-54031"),
+            ("MODIFY (NAME VARCHAR2(30))", "ORA-30556"),
+            ("DROP CONSTRAINT PK_TD_NO", "ORA-02273"),
+            ("ADD (NR VARCHAR2(50) GENERATED BY DEFAULT AS IDENTITY)", "ORA-30675"),
+            ("ADD (T TIMESTAMP(50))", "ORA-30088"),
+            ("ADD CONSTRAINT FK_TD_NO2 FOREIGN KEY (VATER) REFERENCES TD_NO (ID) ON DELETE CASCADE", "ORA-02275"),
+            ("ADD CONSTRAINT FK_TD_NO3 FOREIGN KEY (NAME) REFERENCES TD_NO (ID)", "ORA-02267"),
+            ("ADD CONSTRAINT IX_TD_NO UNIQUE (SEIT)", "ORA-00955"),
+        })
+        {
+            var error = await Assert.ThrowsAsync<DatabaseException>(() => connection.Editor.ExecuteDdlAsync($"ALTER TABLE TD_NO {ddl}", Ct));
+            Assert.Equal(code, error.ErrorCode);
+        }
+
+        await connection.Editor.ExecuteDdlAsync("DROP TABLE TD_NO", Ct);
+    }
 }

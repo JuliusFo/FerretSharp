@@ -2099,7 +2099,15 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
 .tab-dot.bad { background: var(--danger); }
 .tab-dot.warn { background: var(--warn); }
+/* A fieldset, so that one attribute locks all of it while the DDL runs (also the head of a new table). */
+.designer-body, .new-table-head fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .designer-body { display: flex; flex-direction: column; gap: 10px; }
+/* Texts that may have several lines (condition, default, comment): one line looks and scrolls like an input. */
+.designer textarea.field { height: auto; min-height: 26px; padding-top: 4px; padding-bottom: 4px; line-height: 16px; resize: none; white-space: pre; overflow: auto; vertical-align: middle; }
+.designer textarea.field[rows="1"] { overflow: hidden; }
+.ddl-losses { margin: 8px 0; color: var(--danger); font-size: 12.5px; }
+.ddl-losses p { margin: 0 0 4px; }
+.ddl-losses ul { margin: 0; padding-left: 20px; color: var(--text); overflow-wrap: anywhere; }
 /* 2px under the head (it lies above, z-index 3; the row's 7px padding takes it): at 125 %/150 % a head of fractional height
    and the head row snap to device pixels apart, and a row showed through between them (E2E, review). 2px, not 1px: zoomed
    out (Ctrl+wheel, 75 %) 1px is less than a device pixel. */

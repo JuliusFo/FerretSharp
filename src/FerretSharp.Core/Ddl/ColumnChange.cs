@@ -49,7 +49,7 @@ public static class ColumnChange
         {
             var drop = OracleDdl.DropColumn(table, before.Name);
             steps.Add(intent == ChangeIntent.Known
-                ? Step(table, DdlStepKind.DropColumn, drop, DdlRisk.DataLoss, CompareText.DropColumn)
+                ? Step(table, DdlStepKind.DropColumn, drop, DdlRisk.DataLoss, CompareText.DropColumn) with { Target = new(table, before.Name) }
                 : DdlStep.Hint(table.Name, drop, CompareText.DropColumn));
             return steps;
         }
@@ -60,7 +60,7 @@ public static class ColumnChange
         {
             var rename = OracleDdl.RenameColumn(table, before.Name, after.Name);
             steps.Add(intent == ChangeIntent.Known
-                ? Step(table, DdlStepKind.RenameColumn, rename)
+                ? Rename(table, before.Name, after.Name)
                 : DdlStep.Hint(table.Name, rename, TextFormat.Format(CompareText.RenameWarning, CompareText.RenameSubjectColumn)));
         }
 
@@ -123,12 +123,12 @@ public static class ColumnChange
             {
                 // Only cycles left: the first one steps aside.
                 var aside = Enumerable.Range(1, int.MaxValue).Select(n => $"FS_RENAME_{n}").First(taken.Add);
-                steps.Add(Step(table, DdlStepKind.RenameColumn, OracleDdl.RenameColumn(table, pending[0].From, aside)));
+                steps.Add(Rename(table, pending[0].From, aside));
                 pending[0] = (aside, pending[0].To);
                 continue;
             }
 
-            steps.Add(Step(table, DdlStepKind.RenameColumn, OracleDdl.RenameColumn(table, pending[index].From, pending[index].To)));
+            steps.Add(Rename(table, pending[index].From, pending[index].To));
             pending.RemoveAt(index);
         }
 
@@ -152,9 +152,9 @@ public static class ColumnChange
 
     private static void Add(List<DdlStep> steps, TableRef table, ColumnInfo column)
     {
-        steps.Add(NeedsEmptyTable(column)
+        steps.Add((NeedsEmptyTable(column)
             ? Step(table, DdlStepKind.AddColumn, OracleDdl.AddColumn(table, column), DdlRisk.MayFailOnValues, CompareText.AddNotNullColumnFails)
-            : Step(table, DdlStepKind.AddColumn, OracleDdl.AddColumn(table, column)));
+            : Step(table, DdlStepKind.AddColumn, OracleDdl.AddColumn(table, column))) with { Target = new(table, column.Name) });
         if (column.Comment is not null)
         {
             steps.Add(Step(table, DdlStepKind.Comment, OracleDdl.CommentOnColumn(table, column.Name, column.Comment)));
@@ -191,19 +191,19 @@ public static class ColumnChange
         steps.Add(change switch
         {
             // What fits is padded all the same (review 3.44.0, A13: the padding was not mentioned then).
-            ColumnTypeChange.MayFailOnValues => Step(table, DdlStepKind.ModifyType, sql, DdlRisk.MayFailOnValues,
+            ColumnTypeChange.MayFailOnValues => Modify(table, column, DdlStepKind.ModifyType, sql, DdlRisk.MayFailOnValues,
                 OracleTypes.ValueChangeOf(before, after) == ValueChange.PadsWithBlanks
                     ? CompareText.MayFailOnData + " " + CompareText.PadsWithBlanks
                     : CompareText.MayFailOnData),
-            ColumnTypeChange.ChangesValues => Step(table, DdlStepKind.ModifyType, sql, DdlRisk.DataLoss, OracleTypes.ValueChangeOf(before, after) switch
+            ColumnTypeChange.ChangesValues => Modify(table, column, DdlStepKind.ModifyType, sql, DdlRisk.DataLoss, OracleTypes.ValueChangeOf(before, after) switch
             {
                 ValueChange.CutsFractions => CompareText.CutsFractionalSeconds,
                 ValueChange.KeepsBlanks => CompareText.KeepsBlanks, // review 3.44.0, A7
                 _ => CompareText.PadsWithBlanks,
             }),
-            ColumnTypeChange.NeedsEmptyColumn => Step(table, DdlStepKind.ModifyType, sql, DdlRisk.NeedsEmptyColumn, CompareText.NeedsEmptyColumn),
-            ColumnTypeChange.NotPossible => Step(table, DdlStepKind.ModifyType, sql, DdlRisk.NotExecutable, TextFormat.Format(CompareText.TypeChangeWarning, from, to)),
-            _ => Step(table, DdlStepKind.ModifyType, sql),
+            ColumnTypeChange.NeedsEmptyColumn => Modify(table, column, DdlStepKind.ModifyType, sql, DdlRisk.NeedsEmptyColumn, CompareText.NeedsEmptyColumn),
+            ColumnTypeChange.NotPossible => Modify(table, column, DdlStepKind.ModifyType, sql, DdlRisk.NotExecutable, TextFormat.Format(CompareText.TypeChangeWarning, from, to)),
+            _ => Modify(table, column, DdlStepKind.ModifyType, sql),
         });
     }
 
@@ -224,8 +224,8 @@ public static class ColumnChange
         {
             var sql = OracleDdl.ModifyDefault(table, column, after.Default, after.DefaultOnNull);
             steps.Add(after.DefaultOnNull && before.Nullable
-                ? Step(table, DdlStepKind.ModifyDefault, sql, DdlRisk.MayFailOnValues, CompareText.DefaultOnNullMakesNotNull)
-                : Step(table, DdlStepKind.ModifyDefault, sql));
+                ? Modify(table, column, DdlStepKind.ModifyDefault, sql, DdlRisk.MayFailOnValues, CompareText.DefaultOnNullMakesNotNull)
+                : Modify(table, column, DdlStepKind.ModifyDefault, sql));
         }
 
         if (after.DefaultOnNull)
@@ -237,21 +237,27 @@ public static class ColumnChange
         {
             if (!after.Nullable)
             {
-                steps.Add(Step(table, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: false), DdlRisk.Safe, CompareText.NotNullAfterDefaultOnNull));
+                steps.Add(Modify(table, column, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: false), DdlRisk.Safe, CompareText.NotNullAfterDefaultOnNull));
             }
             else if (intent == ChangeIntent.Unknown)
             {
                 // A follow-up of the DEFAULT step: it stays next to it rather than among the hints at the end.
-                steps.Add(Step(table, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: true), DdlRisk.NotExecutable, CompareText.NullAfterDefaultOnNull));
+                steps.Add(Modify(table, column, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: true), DdlRisk.NotExecutable, CompareText.NullAfterDefaultOnNull));
             }
         }
         else if (before.Nullable != after.Nullable)
         {
             steps.Add(after.Nullable
-                ? Step(table, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: true))
-                : Step(table, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: false), DdlRisk.MayFailOnValues, CompareText.NotNullFails));
+                ? Modify(table, column, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: true))
+                : Modify(table, column, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: false), DdlRisk.MayFailOnValues, CompareText.NotNullFails));
         }
     }
+
+    private static DdlStep Rename(TableRef table, string from, string to) =>
+        Step(table, DdlStepKind.RenameColumn, OracleDdl.RenameColumn(table, from, to)) with { Target = new(table, from, to) };
+
+    private static DdlStep Modify(TableRef table, string column, DdlStepKind kind, string sql, DdlRisk risk = DdlRisk.Safe, string? warning = null) =>
+        Step(table, kind, sql, risk, warning) with { Target = new(table, column) };
 
     private static DdlStep Step(TableRef table, DdlStepKind kind, string sql, DdlRisk risk = DdlRisk.Safe, string? warning = null) =>
         new(table.Name, kind, sql, risk, warning);

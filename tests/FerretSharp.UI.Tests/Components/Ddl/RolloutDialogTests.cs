@@ -115,4 +115,46 @@ public sealed class RolloutDialogTests : ComponentTest
         Assert.NotEmpty(here.FindAll(".rollout-dialog"));
         Assert.Empty(there.FindAll(".rollout-dialog"));
     }
+
+    /// <summary>Escape in the confirmation is its "Cancel" (review 3.75.0, A21), and what is rolled back stands there by name.</summary>
+    [Fact]
+    public async Task The_confirmation_lists_what_is_rolled_back_and_escape_goes_back_to_the_list()
+    {
+        await OpenFromTheDesignerAsync();
+        var target = Assert.Single(App.Rollout.Current!.Targets);
+        await App.WriteAsync(App.Hub.Find(target.Profile.Id)!);
+        target.RollBack = true;
+        target.Choose(true);
+        App.Rollout.Confirm(App.Shell, App.Lifecycle);
+
+        var dialog = Render<RolloutDialog>(p => p.AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle));
+
+        var row = dialog.FindAll(".rollout-confirm li")[1];
+        Assert.Contains("rollt vorher die nicht committeten Änderungen", row.TextContent, StringComparison.Ordinal);
+        Assert.Contains("KUNDEN", row.TextContent.ToUpperInvariant(), StringComparison.Ordinal);
+        await dialog.InvokeAsync(() => dialog.Find(".rollout-dialog").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" }));
+        Assert.NotNull(App.Rollout.Current);
+        Assert.Null(App.Rollout.Current!.Confirmed);
+    }
+
+    /// <summary>Found end to end: the rest on a target was confirmed with "Dev runs first", which had run long before.</summary>
+    [Fact]
+    public async Task Only_a_confirmation_with_the_source_says_that_it_runs_first()
+    {
+        const string first = "läuft zuerst: Scheitert";
+        await OpenFromTheDesignerAsync();
+        App.Rollout.Confirm(App.Shell, App.Lifecycle);
+        var dialog = Render<RolloutDialog>(p => p.AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle));
+        Assert.Contains(first, dialog.Find(".rollout-confirm").TextContent, StringComparison.Ordinal);
+
+        await dialog.InvokeAsync(() => App.Rollout.RunAsync(App.Shell, App.Lifecycle));
+        var target = Assert.Single(App.Rollout.Current!.Targets);
+        await Wait.UntilAsync(() => target is { Checking: false, Check: not null }, "checked again after the run"); // KUNDEN here never changes: all is still to do
+        target.Choose(true);
+        await dialog.InvokeAsync(() => App.Rollout.Confirm(App.Shell, App.Lifecycle));
+        dialog.Render();
+
+        Assert.Single(dialog.FindAll(".rollout-confirm li"));
+        Assert.DoesNotContain(first, dialog.Find(".rollout-confirm").TextContent, StringComparison.Ordinal);
+    }
 }

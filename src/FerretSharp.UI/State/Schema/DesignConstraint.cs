@@ -45,6 +45,9 @@ public sealed class DesignConstraint
 
     public bool WithIndex { get; set; } = true;
 
+    /// <summary>The foreign key this one brings back after its drop (<see cref="ConstraintDraft.As"/>); null for a new one.</summary>
+    public ConstraintInfo? As { get; init; }
+
     /// <summary>The referenced column for the key column at <paramref name="at"/> (a foreign key); missing entries before it stay empty.</summary>
     public void SetReferenced(int at, string? column)
     {
@@ -59,5 +62,5 @@ public sealed class DesignConstraint
     public ConstraintDraft ToDraft() => new(
         OracleIdentifier.Normalize(Name), Type, [.. Columns], Type == ConstraintType.Check ? Condition : null,
         Type == ConstraintType.ForeignKey ? References : null, Type == ConstraintType.ForeignKey ? [.. ReferencedColumns] : null,
-        DeleteRule.Length > 0 ? DeleteRule : null, WithIndex);
+        DeleteRule.Length > 0 ? DeleteRule : null, WithIndex) { As = As };
 }

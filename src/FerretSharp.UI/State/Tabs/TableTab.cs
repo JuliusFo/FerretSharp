@@ -976,8 +976,22 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// <summary>
     /// A designer change that ran in one go (WP-105): the "Columns" view offers to bring it to other connections until that
     /// change ran on another connection or the offer is put away. Kept here because the DDL rebuilt the tab's views. Not saved.
+    /// Several runs are several offers: the second put the first away, and that change never came anywhere (review 3.83.0
+    /// table-design, A19).
     /// </summary>
-    public RolloutOffer? Rollout { get; set; }
+    public IReadOnlyList<RolloutOffer> Rollouts { get; private set; } = [];
+
+    /// <summary>One more change for other connections, after those not taken yet; null (none to offer) leaves them.</summary>
+    public void Offer(RolloutOffer? offer) => Rollouts = offer is null ? Rollouts : [.. Rollouts, offer];
+
+    /// <summary>The offer is taken or put away.</summary>
+    public void Withdraw(RolloutOffer offer) => Rollouts = [.. Rollouts.Where(o => !ReferenceEquals(o, offer))];
+
+    /// <summary>
+    /// The draft of a new index in the "Indexes" view (WP-23): kept here like <see cref="Designer"/> – the view is built again
+    /// when the structure changes, and closing the tab asks about it (review 3.83.0 table-design, A36). Not saved.
+    /// </summary>
+    public IndexDraftEditor? IndexDraft { get; set; }
 
     private readonly List<ForeignKeyInfo> _designerForeignKeys = [];
 

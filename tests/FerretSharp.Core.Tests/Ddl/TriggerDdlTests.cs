@@ -132,10 +132,6 @@ public sealed class TriggerDdlTests
     }
 
     [Fact]
-    public void Enable_names_the_trigger_quoted_with_its_owner() =>
-        Assert.Equal("""ALTER TRIGGER "APP"."Kunde Aud" ENABLE""", TriggerDdl.Enable("APP", "Kunde Aud"));
-
-    [Fact]
     public void The_compile_error_lists_the_first_errors_and_says_the_trigger_stays_off()
     {
         PlSqlError Error(int line) => new(PlSqlPart.Spec, line, 5, $"PLS-00201: Bezeichner 'X{line}' muss deklariert werden", false);

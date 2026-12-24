@@ -1,4 +1,5 @@
 using FerretSharp.Core.Audit;
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
@@ -143,5 +144,95 @@ public sealed class RolloutPlannerTests
         Assert.Contains("\"TEST\".\"PROJEKT\"", create.Sql, StringComparison.Ordinal);
         Assert.Contains("TEST_DATA", create.Sql, StringComparison.Ordinal);
         Assert.DoesNotContain("DEV", create.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_new_index_goes_where_the_schema_there_puts_its_indexes()
+    {
+        var change = new TableChange(Dev, [], Draft(Dev) with { AddedConstraints = [new ConstraintDraft("UK_NAME", ConstraintType.Unique, ["NAME"])], IndexTablespace = "DEV_IDX" });
+        var there = new Tablespaces(["TEST_IDX", "USERS"], "USERS", null, [new TablespaceUse("TEST_IDX", 3)], [], []);
+
+        var sql = Assert.Single(Check(change, Read(Table("TEST", Id, Name), there)).Steps).Sql;
+
+        Assert.EndsWith("USING INDEX TABLESPACE \"TEST_IDX\"", sql, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The column ran there, its audit table did not (locked): "there already" was all the dialog said, and with a renamed column
+    /// the old trigger failed every write on the table (review 3.83.0 table-design, A7, A30). An audit table out of step for
+    /// another reason stays the designer's there.
+    /// </summary>
+    [Theory]
+    [InlineData("add", true)]
+    [InlineData("rename", true)]
+    [InlineData("other", false)]
+    public void The_audit_part_a_run_did_not_get_to_still_comes(string kind, bool expected)
+    {
+        var renamed = Name with { Name = "TITEL" };
+        var change = kind == "rename"
+            ? new TableChange(Dev, [], Draft(Dev, new ColumnDraft("NAME", renamed)), Audit: true)
+            : AddBudget(audit: true);
+        var target = kind == "rename" ? Table("TEST", Id, renamed) : Table("TEST", Id, Name, Budget);
+        var names = Template.NamesFor(target.Table.Ref);
+        var before = kind == "other" ? Table("TEST", Id, Budget) : Table("TEST", Id, Name); // "other": the audit table lacks NAME
+        var state = new AuditState(
+            new TableDetails(new TableSummary("TEST", names.AuditTable.Name, TableKind.Table), Template.TableFor(target.Table.Ref, before.Columns).Columns, [], [], false),
+            new AuditTriggerState(target.Table.Ref, true, true, Template.TriggerFor(target.Table.Ref, before.Columns).Columns));
+
+        var check = Check(change, Read(target, audit: new RolloutAudit(Template, [], state)));
+
+        Assert.Equal(expected ? RolloutState.ToDo : RolloutState.Same, check.State);
+        if (kind == "rename")
+        {
+            Assert.Contains(check.Steps, s => s.Sql.Contains("RENAME COLUMN \"NAME\" TO \"TITEL\"", StringComparison.Ordinal)); // its history stays in one column
+        }
+    }
+
+    /// <summary>A7: CREATE TABLE ran there, its key did not.</summary>
+    [Fact]
+    public void A_new_table_there_with_its_columns_still_gets_its_key_and_comment()
+    {
+        var key = new ConstraintDraft("PK_PROJEKT", ConstraintType.PrimaryKey, ["ID"]);
+        var change = new TableChange(Table("DEV"), [], new TableDraft([new ColumnDraft(null, Id), new ColumnDraft(null, Name)]) { AddedConstraints = [key] },
+            new NewTable("DEV", "PROJEKT", "Projekte"));
+
+        var check = Check(change, Read(Table("TEST", Id, Name) with { PrimaryKey = [] }));
+
+        Assert.True(check.CanRun);
+        Assert.Equal(["ALTER TABLE \"TEST\".\"PROJEKT\" ADD CONSTRAINT \"PK_PROJEKT\" PRIMARY KEY (\"ID\")", "COMMENT ON TABLE \"TEST\".\"PROJEKT\" IS 'Projekte'"],
+            check.Steps.Select(s => s.Sql));
+        Assert.Equal(RolloutState.Different, Check(change, Read(Table("TEST", Id))).State);
+    }
+
+    /// <summary>A23: the parent table is not there – CREATE TABLE was committed, then ORA-00942.</summary>
+    [Fact]
+    public void A_foreign_key_to_a_table_missing_there_does_not_start()
+    {
+        var kunde = new TableRef("DEV", "KUNDE");
+        var change = new TableChange(Dev, [], Draft(Dev) with { AddedConstraints = [new ConstraintDraft("FK_K", ConstraintType.ForeignKey, ["ID"], References: kunde, ReferencedColumns: ["ID"])] });
+
+        var check = Check(change, Read(Table("TEST", Id, Name)) with { Missing = new HashSet<TableRef> { new("TEST", "KUNDE") } });
+
+        Assert.False(check.CanRun);
+        Assert.Contains("FK_K: Die Tabelle TEST.KUNDE gibt es hier nicht.", check.Problems);
+    }
+
+    /// <summary>Code review of R18: the base table ran, the audit table did not – every longer value then failed in its trigger.</summary>
+    [Fact]
+    public void An_audit_table_still_too_short_there_is_left_to_do()
+    {
+        var longer = Name with { Length = 100 };
+        var change = new TableChange(Dev, [], Draft(Dev, new ColumnDraft("NAME", longer)), Audit: true);
+        var target = Table("TEST", Id, longer);
+        var names = Template.NamesFor(target.Table.Ref);
+        var before = Table("TEST", Id, Name);
+        var state = new AuditState(
+            new TableDetails(new TableSummary("TEST", names.AuditTable.Name, TableKind.Table), Template.TableFor(target.Table.Ref, before.Columns).Columns, [], [], false),
+            new AuditTriggerState(target.Table.Ref, true, true, Template.TriggerFor(target.Table.Ref, before.Columns).Columns));
+
+        var check = Check(change, Read(target, audit: new RolloutAudit(Template, [], state)));
+
+        Assert.Equal(RolloutState.ToDo, check.State);
+        Assert.Contains(check.Steps, s => s.Kind == DdlStepKind.ModifyType && s.Object == names.AuditTable.Name);
     }
 }

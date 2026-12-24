@@ -393,6 +393,25 @@ public sealed partial class ShellState
 
     public void CloseUnlock() => Set(() => PendingUnlock = null);
 
+    /// <summary>Waits until <paramref name="holds"/>, looked at again with every change of the state (on the UI thread, like all of it).</summary>
+    internal async Task UntilAsync(Func<bool> holds)
+    {
+        while (!holds())
+        {
+            var changed = new TaskCompletionSource();
+            void OnChanged() => changed.TrySetResult();
+            Changed += OnChanged;
+            try
+            {
+                await changed.Task;
+            }
+            finally
+            {
+                Changed -= OnChanged;
+            }
+        }
+    }
+
     public void NotifyChanged()
     {
         // Edits of a tab changed (discard, undo, revert …): a stale tab without changes takes the new structure (A30).

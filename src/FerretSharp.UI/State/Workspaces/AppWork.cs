@@ -51,6 +51,37 @@ public sealed class AppWork(TimeProvider? time = null)
     /// <summary>A run of a view goes on in the workspace (<see cref="BeginRun"/>).</summary>
     public bool HasRun(Guid workspaceId) => _runs.ContainsKey(workspaceId);
 
+    /// <summary>Per workspace the DDL run whose statements go on (<see cref="BeginDdl"/>).</summary>
+    private readonly Dictionary<Guid, DdlRun> _ddl = [];
+
+    /// <summary>
+    /// Statements of a designer, or of any DDL panel, run one after the other in the workspace. Its tabs are not built anew
+    /// meanwhile when another workspace's DDL or "Reload schema" changed their table: the view owns the run – it was cancelled
+    /// – and the draft would be laid over the table before the run says how far it got (code review of R18).
+    /// </summary>
+    internal DdlRun BeginDdl(Guid workspaceId)
+    {
+        var run = new DdlRun(this, workspaceId);
+        _ddl.TryAdd(workspaceId, run); // a second one is refused with its first statement: the first keeps its tabs
+        return run;
+    }
+
+    internal DdlRun? DdlIn(Guid workspaceId) => _ddl.GetValueOrDefault(workspaceId);
+
+    internal sealed class DdlRun(AppWork work, Guid workspaceId) : IDisposable
+    {
+        /// <summary>A tab kept its old structure for the run: the schema is read once more after it.</summary>
+        public bool Postponed { get; set; }
+
+        public void Dispose()
+        {
+            if (work.DdlIn(workspaceId) == this)
+            {
+                work._ddl.Remove(workspaceId);
+            }
+        }
+    }
+
     private sealed class Run(AppWork work, Guid workspaceId) : IDisposable
     {
         private bool _ended;

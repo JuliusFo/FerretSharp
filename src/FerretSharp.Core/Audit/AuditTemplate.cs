@@ -255,7 +255,13 @@ public sealed record AuditTemplate
         return new AuditTrigger(
             table.Owner, names.Trigger, sql, usable.Where(c => used.Contains(c.Name)).Select(c => c.Name).ToList(), warnings.Distinct().ToList())
         {
-            Problems = [.. names.Problems, .. SourceProblems(sql, table.Owner, names.Trigger)],
+            Problems =
+            [
+                .. names.Problems,
+                // In a "--" comment of the template the rest of such a name would be PL/SQL of the trigger (review 3.83.0 table-design, A41).
+                .. usable.Where(c => c.Name.Any(char.IsControl)).Select(c => TextFormat.Format(AuditText.ColumnNameControl, c.Name.ReplaceLineEndings(" "))),
+                .. SourceProblems(sql, table.Owner, names.Trigger),
+            ],
         };
     }
 

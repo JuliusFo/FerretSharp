@@ -2830,4 +2830,74 @@
   <data name="Rollout_SourceTableRan" xml:space="preserve">
     <value>same table as the source – ran there already</value>
   </data>
+  <data name="Ddl_NothingToRun" xml:space="preserve">
+    <value>There is no statement to run.</value>
+  </data>
+  <data name="Ddl_PlanChanged" xml:space="preserve">
+    <value>The script changed while the confirmation was open, so nothing ran. Look at it again and run it then.</value>
+  </data>
+  <data name="Ddl_ReadingSchema" xml:space="preserve">
+    <value>The statements ran; the schema is being read again …</value>
+  </data>
+  <data name="Ddl_StoppedClosed" xml:space="preserve">
+    <value>{0}: the tab was closed while its DDL ran. {1}</value>
+    <comment>{0}: table, {1}: how the run ended</comment>
+  </data>
+  <data name="Ddl_Uncertain" xml:space="preserve">
+    <value>The session ended during statement {0}; whether Oracle still ran it, only the table shows.</value>
+    <comment>{0}: number of the statement</comment>
+  </data>
+  <data name="Ddl_LosesData" xml:space="preserve">
+    <value>These statements delete data for good:</value>
+  </data>
+  <data name="Designer_ColumnGone" xml:space="preserve">
+    <value>{0} is no longer in the table: someone dropped or renamed it, and the changes to it are left out.</value>
+    <comment>{0}: column</comment>
+  </data>
+  <data name="Designer_NotReread" xml:space="preserve">
+    <value>The table could not be read again after the run: {0}</value>
+    <comment>{0}: error</comment>
+  </data>
+  <data name="Designer_NotRereadProblem" xml:space="preserve">
+    <value>What is left of the draft is known only once the table was read again.</value>
+  </data>
+  <data name="Designer_CreatedUnread" xml:space="preserve">
+    <value>{0} is created, but the schema could not be read again and does not show it. Reload the schema; the rest of the draft then goes on in the table’s own tab.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Designer_IndexLeft" xml:space="preserve">
+    <value>Index still to create: {0} ({1})</value>
+    <comment>{0}: index, {1}: columns</comment>
+  </data>
+  <data name="Rollout_BarWhat" xml:space="preserve">
+    <value>({0})</value>
+    <comment>{0}: columns and constraints of the change, when several changes are offered</comment>
+  </data>
+  <data name="Rollout_StillUnlocked" xml:space="preserve">
+    <value>{0}, {1} is still unlocked. Lock it in the status bar when you are done.</value>
+    <comment>{0}: connection, {1}: workspace</comment>
+  </data>
+  <data name="Rollout_SkippedCancelled" xml:space="preserve">
+    <value>not started: the run was cancelled</value>
+  </data>
+  <data name="Rollout_SkippedChanged" xml:space="preserve">
+    <value>not started: its plan changed since the confirmation</value>
+  </data>
+  <data name="Rollout_SkippedTransaction" xml:space="preserve">
+    <value>not started: its workspace has uncommitted changes the confirmation did not show</value>
+  </data>
+  <data name="Rollout_SkippedLocked" xml:space="preserve">
+    <value>not started: its workspace is locked</value>
+  </data>
+  <data name="Rollout_SameAs" xml:space="preserve">
+    <value>the same table as {0}</value>
+    <comment>{0}: connection above</comment>
+  </data>
+  <data name="Rollout_SameAsTitle" xml:space="preserve">
+    <value>Same database and same table as that connection: the change runs there once.</value>
+  </data>
+  <data name="Rollout_ConfirmWorkspace" xml:space="preserve">
+    <value>in {0}</value>
+    <comment>{0}: workspace the DDL runs in</comment>
+  </data>
 </root>

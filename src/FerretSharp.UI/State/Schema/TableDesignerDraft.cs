@@ -12,6 +12,12 @@ namespace FerretSharp.UI.State;
 public sealed record DesignerSession(TableDesignerDraft Draft, DdlRunResult? Failure = null)
 {
     /// <summary>
+    /// A run whose steps the draft was not laid over the table with yet (<see cref="TableDesignerDraft.Rebase"/>): the view that
+    /// reads the table next does it, once.
+    /// </summary>
+    public DdlRunResult? ToLay { get; init; }
+
+    /// <summary>
     /// The change as the first run started it, after that run stopped halfway: what other connections get once the rest
     /// ran through (WP-118) – the draft holds only the rest. Null when nothing ran yet.
     /// </summary>
@@ -87,7 +93,28 @@ public sealed class TableDesignerDraft
 
     public bool ColumnsChanged => Columns.Any(c => c.IsChanged);
 
-    public bool ConstraintsChanged => DroppedConstraints.Count > 0 || AddedConstraints.Count > 0 || Existing.Any(c => c.IsChanged);
+    public bool ConstraintsChanged => DroppedConstraints.Count > 0 || AddedConstraints.Count > 0 || AddedIndexes.Count > 0 || Existing.Any(c => c.IsChanged);
+
+    /// <summary>Indexes a run did not get to, for foreign keys that are in (<see cref="TableDraft.AddedIndexes"/>).</summary>
+    public List<IndexDraft> AddedIndexes { get; } = [];
+
+    /// <summary>Renames that ran: a column's name before the first run and now (<see cref="TableDraft.EarlierRenames"/>).</summary>
+    public Dictionary<string, string> EarlierRenames { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Changed columns the table no longer has, though no run of this draft dropped them (<see cref="Rebase"/>): said, not
+    /// created anew – as a new column, someone else's drop came back empty (review 3.83.0 table-design, A5).
+    /// </summary>
+    public List<string> Gone { get; } = [];
+
+    /// <summary>
+    /// A run stopped at the audit trigger: it is written again whatever the dictionary says of it – valid but left disabled, the
+    /// rest had no statement for it (review 3.83.0 table-design, A34).
+    /// </summary>
+    public bool RewriteTrigger { get; set; }
+
+    /// <summary>Tables new foreign keys reference that the schema does not have (<see cref="DesignContext.Missing"/>).</summary>
+    public HashSet<TableRef> MissingReferences { get; } = [];
 
     /// <summary>
     /// Audit table and trigger go into the plan (WP-26): created, or brought up to date with the draft. Null until the view
@@ -188,7 +215,7 @@ public sealed class TableDesignerDraft
     /// </summary>
     public IReadOnlyList<TableRef> UnknownReferences() =>
         AddedConstraints.Where(c => c.Type == ConstraintType.ForeignKey).Select(c => c.References).OfType<TableRef>()
-            .Where(r => r != Table.Table.Ref && !Referenced.ContainsKey(r)).Distinct().ToList();
+            .Where(r => r != Table.Table.Ref && !Referenced.ContainsKey(r) && !MissingReferences.Contains(r)).Distinct().ToList();
 
     /// <summary>The suggested name for its type and columns, unless the user typed one.</summary>
     public void SuggestName(DesignConstraint constraint)
@@ -328,6 +355,7 @@ public sealed class TableDesignerDraft
     {
         ArgumentNullException.ThrowIfNull(table);
         Referenced[table.Table.Ref] = table;
+        MissingReferences.Remove(table.Table.Ref);
         foreach (var constraint in AddedConstraints.Where(c => c.References == table.Table.Ref))
         {
             FillReferenced(constraint);
@@ -372,100 +400,212 @@ public sealed class TableDesignerDraft
         table.PrimaryKey.FirstOrDefault(k => !used.Contains(k)) ?? table.Columns.FirstOrDefault()?.Name ?? "";
 
     /// <summary>
-    /// The same draft laid over the table as it is now – after DDL that stopped halfway (WP-23): the draft says how the table
-    /// should be, so what already ran drops out by itself. A column is found by the name it should have (renamed, added),
-    /// otherwise by its old name (not renamed yet); a dropped column that is gone and a constraint already added or dropped
-    /// are done. An existing constraint is found the same way; one replaced halfway goes on from where the run stopped
-    /// (<see cref="TakeOverReplacements"/>).
+    /// The same draft laid over the table as it is now – after DDL that stopped halfway (WP-23), or for a view built again:
+    /// what <paramref name="progress"/> says ran drops out, the rest goes on. Without it nothing of the draft ran, and a column
+    /// or constraint is the one of its name in the table; only where that name is gone and the drafted one is there, someone
+    /// else did it. The names alone do not tell: with "drop B, rename A to B" the rest dropped the B that A had become (review
+    /// 3.83.0 table-design, A1). Taken over is what the user changed, not the row: a column another tab made longer meanwhile
+    /// would be cut back (A5).
     /// </summary>
-    public TableDesignerDraft Rebase(TableDetails table, IReadOnlyList<ConstraintInfo> constraints)
+    public TableDesignerDraft Rebase(TableDetails table, IReadOnlyList<ConstraintInfo> constraints, DesignProgress? progress = null)
     {
+        progress ??= DesignProgress.None;
         var next = new TableDesignerDraft(table, constraints);
-        var added = new List<DesignColumn>();
-        foreach (var row in Columns)
-        {
-            var target = next.Columns.FirstOrDefault(c => c.Before!.Name == row.DictionaryName && !row.Dropped)
-                         ?? (row.Before is { } before ? next.Columns.FirstOrDefault(c => c.Before!.Name == before.Name) : null);
-            if (target is not null)
-            {
-                target.CopyFrom(row);
-            }
-            else if (!row.Dropped)
-            {
-                added.Add(row.AsNew());
-            }
-        }
-
-        next.Columns.AddRange(added);
-        foreach (var row in Existing)
-        {
-            var target = next.Existing.FirstOrDefault(c => c.Before.Name == OracleIdentifier.Normalize(row.Name))
-                         ?? next.Existing.FirstOrDefault(c => c.Before.Name == row.Before.Name);
-            target?.CopyFrom(row);
-        }
-
-        TakeOverReplacements(next);
-        var existing = next.Existing.Select(c => c.Before.Name).ToHashSet(StringComparer.Ordinal);
-        next.DroppedConstraints.UnionWith(DroppedConstraints.Where(existing.Contains));
-        next.AddedConstraints.AddRange(AddedConstraints.Where(c => c.Name.Length == 0 || !existing.Contains(OracleIdentifier.Normalize(c.Name))));
+        LayColumns(next, progress);
+        LayConstraints(next, progress);
         foreach (var (reference, details) in Referenced)
         {
             next.Referenced[reference] = details;
         }
 
+        next.MissingReferences.UnionWith(MissingReferences);
+        next.RewriteTrigger = RewriteTrigger;
         (next.WithAudit, next.Section, next.IndexTablespace, next.Tablespaces, next.TargetsFor) = (WithAudit, Section, IndexTablespace, Tablespaces, TargetsFor);
         return next;
     }
 
-    /// <summary>
-    /// Changed constraints whose replacement stopped halfway (a lock, a lost session), so the rest of it is still to do:
-    /// <list type="bullet">
-    /// <item>A check whose new one is in already (a check the table did not have, with the new condition – under
-    /// <see cref="TableDesign.ReplacementPrefix"/>, its new name or one Oracle gave): the old one, if still there, is dropped
-    /// and the new one gets the name it should have.</item>
-    /// <item>A foreign key that was dropped but not added again: it is added as a new constraint, with its new rule, on the
-    /// columns' drafted names; its index is there already.</item>
-    /// </list>
-    /// </summary>
-    private void TakeOverReplacements(TableDesignerDraft next)
+    private void LayColumns(TableDesignerDraft next, DesignProgress progress)
     {
-        var had = Existing.Select(c => c.Before.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var row in Existing.Where(r => !DroppedConstraints.Contains(r.Before.Name) && TableDesign.Rechecks(r.Before, r.ToEdit())))
-        {
-            var old = next.Existing.FirstOrDefault(c => c.Before.Name == row.Before.Name);
-            if (row.Before.Type == ConstraintType.Check)
-            {
-                if (next.Existing.FirstOrDefault(c => c.Before.Type == ConstraintType.Check && !had.Contains(c.Before.Name)
-                        && (c.Before.Condition ?? "").Trim() == row.Condition.Trim()) is not { } replacement)
-                {
-                    continue;
-                }
+        var rows = next.Columns.ToDictionary(c => c.Before!.Name, StringComparer.Ordinal);
 
-                // An Oracle-generated name stays the one Oracle gave the new check, unless the user typed one.
-                replacement.Name = row.Before.GeneratedName && !row.IsRenamed ? OracleIdentifier.AsTyped(replacement.Before.Name) : row.Name;
-                if (old is not null)
-                {
-                    old.CopyFrom(new ExistingConstraint(old.Before));
-                    next.DroppedConstraints.Add(old.Before.Name);
-                }
-            }
-            else if (old is null && next.Existing.All(c => c.Before.Name != OracleIdentifier.Normalize(row.Name)))
+        // Where each existing row's column is now; the rows that found theirs first, so that a name taken is not found twice.
+        var now = Columns.Where(c => !c.IsNew).ToDictionary(c => c, c => progress.ColumnNow(c.Before!.Name) is { } name && rows.ContainsKey(name) ? name : null);
+        foreach (var row in Columns.Where(c => c is { IsNew: false, Dropped: false } && now[c] is null && progress.ColumnNow(c.Before!.Name) is not null))
+        {
+            if (rows.ContainsKey(row.DictionaryName) && !now.Any(n => n.Value == row.DictionaryName && !n.Key.Dropped))
             {
-                string Drafted(string column) => Columns.FirstOrDefault(c => c.Before?.Name == column)?.DictionaryName ?? column;
-                var foreignKey = new DesignConstraint
+                now[row] = row.DictionaryName; // renamed by someone else: a dropped row of that name is done as well
+                foreach (var dropped in Columns.Where(c => c is { IsNew: false, Dropped: true } && now[c] == row.DictionaryName))
                 {
-                    Type = ConstraintType.ForeignKey,
-                    Name = row.Name,
-                    References = row.Before.References,
-                    ReferenceChosen = true, // the table's own foreign key: never replaced by a suggestion (code review)
-                    DeleteRule = row.DeleteRule,
-                    WithIndex = false,
-                };
-                foreignKey.Columns.AddRange(row.Before.Columns.Select(Drafted));
-                foreignKey.ReferencedColumns.AddRange(row.Before.References == Table.Table.Ref ? row.Before.ReferencedColumns.Select(Drafted) : row.Before.ReferencedColumns);
-                next.AddedConstraints.Add(foreignKey);
+                    now[dropped] = null;
+                }
             }
         }
+
+        var added = new List<DesignColumn>();
+        var moved = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var row in Columns)
+        {
+            if (row.IsNew)
+            {
+                // Added by the run – or by someone else meanwhile: then its definition may differ, and the draft's counts.
+                var ran = progress.HasAdded(row.DictionaryName);
+                if ((ran || !now.ContainsValue(row.DictionaryName)) && rows.TryGetValue(row.DictionaryName, out var there))
+                {
+                    there.TakeAdded(row, ran);
+                }
+                else
+                {
+                    added.Add(row.AsNew());
+                }
+
+                continue;
+            }
+
+            if (now[row] is { } name)
+            {
+                rows[name].TakeChanges(row);
+                rows[name].NotNull |= row.NotNull && LostNotNull(row, progress);
+                if (name != row.Before!.Name)
+                {
+                    moved[row.Before.Name] = name;
+                }
+            }
+            else if (row is { Dropped: false, IsChanged: true })
+            {
+                next.Gone.Add(row.Before!.Name);
+            }
+        }
+
+        // Renames of earlier runs go on: A → FS_RENAME_1 then, FS_RENAME_1 → B now. Only this run's are looked up: with swapped
+        // names an earlier one was taken for one of them, and the audit table got the history of the wrong column (code review).
+        foreach (var (before, then) in EarlierRenames)
+        {
+            next.EarlierRenames[before] = moved.Remove(then, out var later) ? later : then;
+        }
+
+        foreach (var (before, name) in moved)
+        {
+            next.EarlierRenames.TryAdd(before, name);
+        }
+
+        next.Columns.AddRange(added);
+    }
+
+    /// <summary>
+    /// The run took NOT NULL away on its way – with the key or named check that gave it, or with <c>DEFAULT ON NULL</c> – and may
+    /// have stopped before the statement that brings it back: the draft still says NOT NULL.
+    /// </summary>
+    private bool LostNotNull(DesignColumn row, DesignProgress progress) => progress.Any && row.Before is { } before
+        && ((before.DefaultOnNull && !row.DefaultOnNull)
+            || Existing.Any(c => progress.ConstraintNow(c.Before.Name) is null && (c.Before.NotNullColumn == before.Name
+                || (c.Before.Type == ConstraintType.PrimaryKey && c.Before.Columns.Contains(before.Name, StringComparer.Ordinal)))));
+
+    private void LayConstraints(TableDesignerDraft next, DesignProgress progress)
+    {
+        var there = next.Existing.ToDictionary(c => c.Before.Name, StringComparer.Ordinal);
+        foreach (var row in Existing)
+        {
+            var name = row.Before.Name;
+            var target = progress.ConstraintNow(name) is { } now
+                ? there.GetValueOrDefault(now) ?? (row.IsRenamed && !Existing.Any(o => o.Before.Name == OracleIdentifier.Normalize(row.Name)) ? there.GetValueOrDefault(OracleIdentifier.Normalize(row.Name)) : null)
+                : null;
+            if (DroppedConstraints.Contains(name))
+            {
+                if (target is not null)
+                {
+                    next.DroppedConstraints.Add(target.Before.Name);
+                }
+
+                continue;
+            }
+
+            if (!TakeOverReplacement(next, there, row, target, progress))
+            {
+                target?.TakeChanges(row);
+            }
+        }
+
+        for (var i = 0; i < AddedConstraints.Count; i++)
+        {
+            var added = AddedConstraints[i];
+            var name = OracleIdentifier.Normalize(added.Name);
+            var known = Existing.Any(c => c.Before.Name == name); // of before the run: the draft drops it to take its name
+            if (!progress.HasAdded(i) && (name.Length == 0 || known || !there.ContainsKey(name)))
+            {
+                next.AddedConstraints.Add(added);
+            }
+        }
+
+        // The foreign key is in, its index is not (A31); an index left over from an earlier run stays until it is made.
+        next.AddedIndexes.AddRange(AddedIndexes.Where(i => !progress.PendingIndexes.Any(p => p.Name == i.Name)));
+        next.AddedIndexes.AddRange(progress.PendingIndexes.Select(p => p.Added is { } at
+            ? new IndexDraft(p.Name, [.. AddedConstraints[at].Columns])
+            : AddedIndexes.First(i => i.Name == p.Name)));
+    }
+
+    /// <summary>
+    /// A changed constraint whose replacement stopped halfway (a lock, a lost session), so the rest of it is still to do:
+    /// <list type="bullet">
+    /// <item>A check whose new one is in already (by what the run did, else a check the table did not have, with the new
+    /// condition): the old one, if still there, is dropped and the new one gets the name it should have.</item>
+    /// <item>A foreign key that was dropped but not added again: it is added as a new constraint, with its new rule, on the
+    /// columns' drafted names and with the state it had (deferrable, disabled: A32); its index is there already.</item>
+    /// </list>
+    /// </summary>
+    /// <returns>False if nothing of the replacement ran: the edit is taken over as it is.</returns>
+    private bool TakeOverReplacement(TableDesignerDraft next, Dictionary<string, ExistingConstraint> there, ExistingConstraint row, ExistingConstraint? old, DesignProgress progress)
+    {
+        if (!TableDesign.Rechecks(row.Before, row.ToEdit()))
+        {
+            return false;
+        }
+
+        if (row.Before.Type == ConstraintType.Check)
+        {
+            var had = Existing.Select(c => c.Before.Name).ToHashSet(StringComparer.Ordinal);
+            var replacement = (progress.ReplacementOf(row.Before.Name) is { Length: > 0 } name ? there.GetValueOrDefault(name) : null)
+                ?? next.Existing.FirstOrDefault(c => c.Before.Type == ConstraintType.Check && !had.Contains(c.Before.Name)
+                    && (c.Before.Condition ?? "").Trim() == row.Condition.Trim());
+            if (replacement is null)
+            {
+                return false;
+            }
+
+            // An Oracle-generated name stays the one Oracle gave the new check, unless the user typed one.
+            replacement.Name = row.Before.GeneratedName && !row.IsRenamed ? OracleIdentifier.AsTyped(replacement.Before.Name) : row.Name;
+            if (old is not null && old != replacement)
+            {
+                next.DroppedConstraints.Add(old.Before.Name);
+            }
+
+            return true;
+        }
+
+        if (old is not null)
+        {
+            return false;
+        }
+
+        if (progress.ReplacementOf(row.Before.Name) is null && !there.ContainsKey(OracleIdentifier.Normalize(row.Name)))
+        {
+            string Drafted(string column) => Columns.FirstOrDefault(c => c.Before?.Name == column)?.DictionaryName ?? column;
+            var foreignKey = new DesignConstraint
+            {
+                Type = ConstraintType.ForeignKey,
+                Name = row.Before.GeneratedName && !row.IsRenamed ? "" : row.Name,
+                References = row.Before.References,
+                ReferenceChosen = true, // the table's own foreign key: never replaced by a suggestion (code review)
+                DeleteRule = row.DeleteRule,
+                WithIndex = false,
+                As = row.Before,
+            };
+            foreignKey.Columns.AddRange(row.Before.Columns.Select(Drafted));
+            foreignKey.ReferencedColumns.AddRange(row.Before.References == Table.Table.Ref ? row.Before.ReferencedColumns.Select(Drafted) : row.Before.ReferencedColumns);
+            next.AddedConstraints.Add(foreignKey);
+        }
+
+        return true;
     }
 
     /// <summary>The draft, and what is wrong with the fields before the designer can check it (numbers that are none).</summary>
@@ -491,6 +631,8 @@ public sealed class TableDesignerDraft
             AddedConstraints = AddedConstraints.Select(c => c.ToDraft()).ToList(),
             ChangedConstraints = Existing.Where(c => c.IsChanged && !DroppedConstraints.Contains(c.Before.Name)).Select(c => c.ToEdit()).ToList(),
             IndexTablespace = IndexTablespace.Length > 0 ? IndexTablespace : null,
+            AddedIndexes = [.. AddedIndexes],
+            EarlierRenames = new Dictionary<string, string>(EarlierRenames, StringComparer.Ordinal),
         };
         return (draft, problems);
     }

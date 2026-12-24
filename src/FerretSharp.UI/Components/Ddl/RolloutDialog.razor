@@ -21,7 +21,7 @@
 {
     Watch(session);
     var runnable = Rollout.Runnable(Shell, Lifecycle);
-    var confirmed = session.Confirmed?.Where(c => ReferenceEquals(c.Target.Check, c.Check) && Rollout.BlockOf(Shell, Lifecycle, c.Target) is null).ToList();
+    var confirmed = session.Confirmed?.Where(c => Rollout.WhyNot(Shell, Lifecycle, c) is null).ToList();
     var change = session.Change;
     var tableName = change.Table.Name;
     var sourceLabel = ConnectionLabel.Of(session.Source, Settings.Current);
@@ -49,13 +49,16 @@
                     <p><strong>@SchemaViewText.Rollout_ConfirmHeading</strong></p>
                     <ul>
                         @* Only what will still run: one blocked or checked anew meanwhile drops out (review WP-105). *@
-                        @foreach (var (target, _) in listed)
+                        @foreach (var run in listed)
                         {
-                            var ws = Rollout.Ready(target) is { } scope ? RolloutService.WorkspaceOf(Shell, target, scope) : null;
-                            var discard = ws is not null && target.RollBack ? Lifecycle.WorkspaceName(ws.WorkspaceId) : null;
-                            <li>
+                            var target = run.Target;
+                            <li @key="target">
                                 @Name(target.Profile)
-                                <span class="hint">@Statements(target.Check!)</span>
+                                <span class="hint">@TextFormat.Format(SchemaViewText.Rollout_ConfirmWorkspace, Lifecycle.WorkspaceName(run.Workspace)) · @Statements(run.Check)</span>
+                                <button type="button" class="icon-btn ghost small" title="@(target.Expanded ? SchemaViewText.Rollout_HideDdl : SchemaViewText.Rollout_ShowDdl)"
+                                        aria-expanded="@(target.Expanded ? "true" : "false")" @onclick="() => target.Expanded = !target.Expanded">
+                                    <span class="chev @(target.Expanded ? "" : "closed")">@Icons.ChevronDown</span>
+                                </button>
                                 @if (target.IsSource)
                                 {
                                     <span class="summary-chip">@SchemaViewText.Rollout_Source</span>
@@ -64,19 +67,26 @@
                                 {
                                     @ReachChip(ChangeReach.Changing)
                                 }
-                                @if (discard is not null)
+                                @if (run.Discards is { } discards)
                                 {
-                                    <span class="rollout-warn">@Icons.Warning @TextFormat.Format(SchemaViewText.Rollout_ConfirmRollBack, discard)</span>
-                                }
-                                @if (ws is not null)
-                                {
-                                    @* As the designer's and the SQL editor's confirmations: their locks make the DDL fail (review WP-118). *@
-                                    @foreach (var other in Lifecycle.OtherWriters(ws.WorkspaceId))
+                                    <span class="rollout-warn">@Icons.Warning @TextFormat.Format(SchemaViewText.Rollout_ConfirmRollBack, Lifecycle.WorkspaceName(run.Workspace))</span>
+                                    @if (Shell.FindWorkspace(run.Workspace) is { } discarded)
                                     {
-                                        <div class="rollout-detail warn">@Icons.Warning @(other.Tables.Count > 0
-                                            ? TextFormat.Format(SqlEditorText.SqlView_ConfirmDdlOtherWriterTables, other.Workspace, string.Join(", ", other.Tables))
-                                            : TextFormat.Format(SqlEditorText.SqlView_ConfirmDdlOtherWriter, other.Workspace))</div>
+                                        <OpenChangesList Workspace="discarded" Summary="discards" Heading="@SqlEditorText.SqlView_ConfirmDdlDiscardList" ShowPending="false" />
                                     }
+                                }
+                                @* What it takes away is named, also on production: "1 statement" said nothing of a DROP COLUMN (review 3.83.0 table-design, A22). *@
+                                <DdlLosses Steps="run.Check.Steps" />
+                                @if (target.Expanded)
+                                {
+                                    <SqlCode Sql="@DdlScript.Render(run.Check.Steps)" Class="rollout-ddl" />
+                                }
+                                @* As the designer's and the SQL editor's confirmations: their locks make the DDL fail (review WP-118). *@
+                                @foreach (var other in Lifecycle.OtherWriters(run.Workspace))
+                                {
+                                    <div class="rollout-detail warn">@Icons.Warning @(other.Tables.Count > 0
+                                        ? TextFormat.Format(SqlEditorText.SqlView_ConfirmDdlOtherWriterTables, other.Workspace, string.Join(", ", other.Tables))
+                                        : TextFormat.Format(SqlEditorText.SqlView_ConfirmDdlOtherWriter, other.Workspace))</div>
                                 }
                                 @if (target.IsSource)
                                 {
@@ -90,7 +100,7 @@
                         }
                     </ul>
                     <p class="hint">@Icons.Warning @SchemaViewText.Rollout_ConfirmNote</p>
-                    @if (session.Upfront is not null)
+                    @if (listed.Any(r => r.Target.IsSource)) @* not for the rest on a target once the source ran *@
                     {
                         <p class="hint">@Icons.Info @TextFormat.Format(SchemaViewText.Rollout_ConfirmSourceFirst, sourceLabel)</p>
                     }
@@ -197,7 +207,7 @@
     protected override void OnAfterRender(bool firstRender)
     {
         if (Rollout.Current is { Running: false } session && IsHere(session)
-            && session.Targets.Any(t => t.Check is null && t.CheckError is null && !t.Checking && Rollout.Ready(t) is not null))
+            && session.Targets.Any(Rollout.IsDue))
         {
             Fire(() => Rollout.CheckAllAsync(Shell));
         }
@@ -242,7 +252,7 @@
         var check = target.Check;
         var block = Rollout.BlockOf(Shell, Lifecycle, target);
         var workspace = scope is null ? null : RolloutService.WorkspaceOf(Shell, target, scope);
-        var canTick = !session.Running && !target.IsSource && !target.SourceTable && (check is null || check.CanRun);
+        var canTick = !session.Running && !target.IsSource && !target.SourceTable && target.SameAs is null && (check is null || check.CanRun);
         <div class="rollout-row @(target.Chosen ? "chosen" : "") @(target.IsSource ? "source" : "")">
             <div class="rollout-line">
                 <input type="checkbox" checked="@target.Chosen" disabled="@(!canTick)" aria-label="@target.Profile.Name"
@@ -275,11 +285,19 @@
                     </CascadingValue>
                 </CascadingValue>
             }
+            @if (target.Reading)
+            {
+                <div class="rollout-detail hint"><span class="spinner small"></span> @SchemaViewText.Ddl_ReadingSchema</div>
+            }
             @if (target.Result is { } result)
             {
                 <div class="rollout-detail @(result.Succeeded ? "ok" : "error")">@Outcome(result)</div>
             }
-            @if (check is not null)
+            @if (target.Skipped is { } skipped)
+            {
+                <div class="rollout-detail warn">@Icons.Warning @skipped</div>
+            }
+            @if (check is not null && !(target.IsSource && target.Result is not null)) @* the source's plan is not made anew: once run, it warns of nothing *@
             {
                 @foreach (var line in check.Conflicts.Concat(check.Problems))
                 {
@@ -308,9 +326,20 @@
     /// <summary>What the row says about the target: how far connecting is, what the check found.</summary>
     private RenderFragment State(RolloutTarget target, ConnectionScope? scope, RolloutCheck? check) => __builder =>
     {
-        if (target.Running is not null || target.Result is not null)
+        if (target.Running is not null || target.Reading)
         {
             return; // the run's line says it
+        }
+
+        if (target.SameAs is { } same)
+        {
+            <span class="muted" title="@SchemaViewText.Rollout_SameAsTitle">@TextFormat.Format(SchemaViewText.Rollout_SameAs, ConnectionLabel.Of(same, Settings.Current))</span>
+            return;
+        }
+
+        if (target.IsSource && target.Result is not null)
+        {
+            return;
         }
 
         if (target.SourceTable)
@@ -373,7 +402,7 @@
     /// <summary>What the row offers: connecting, checking again, unlocking, rolling back first.</summary>
     private RenderFragment Actions(RolloutSession session, RolloutTarget target, ConnectionScope? scope, WorkspaceTabs? workspace, RolloutBlock? block) => __builder =>
     {
-        if (session.Running || target.SourceTable)
+        if (session.Running || target.SourceTable || target.SameAs is not null)
         {
             return;
         }
@@ -449,19 +478,21 @@
 
     private static string Outcome(DdlRunResult result) => result switch
     {
+        { NotDiscarded: true, SessionGone: true } => SqlEditorText.SqlView_DdlNotRunSessionGone,
         { NotDiscarded: true } => SchemaViewText.Rollout_NotDiscarded,
+        { Uncertain: true, SessionGone: true } => TextFormat.Format(SchemaViewText.Ddl_Uncertain, result.Ran.Count + 1),
         { Cancelled: true } => TextFormat.Format(SchemaViewText.Rollout_Cancelled, result.Ran.Count, result.Total),
-        { Failed: not null } => TextFormat.Format(SchemaViewText.Rollout_Failed, result.Ran.Count + 1, result.Total, result.Error?.Display),
+        { Succeeded: false } => TextFormat.Format(SchemaViewText.Rollout_Failed, result.Ran.Count + 1, result.Total, result.Error?.Display),
         _ => TextFormat.Plural(result.Ran.Count, SchemaViewText.Rollout_RanOne, SchemaViewText.Rollout_RanOther),
     };
 
     /// <summary>Not open, or open and not connected (or the last attempt failed): "Connect" starts it in the background.</summary>
-    private bool NeedsConnect(RolloutTarget target) => !target.SourceTable && (
+    private bool NeedsConnect(RolloutTarget target) => !target.SourceTable && target.SameAs is null && (
         Hub.Find(target.Profile.Id) is not { } scope || (scope.Lost is null && ConnectionHub.NeedsConnect(scope)));
 
     private async Task ConnectAsync(RolloutTarget target)
     {
-        (target.Check, target.CheckError) = (null, null);
+        target.CheckError = null;
         await Lifecycle.ConnectInBackgroundAsync(target.Profile);
     }
 
@@ -499,11 +530,12 @@
     /// <summary>Runs the ticked ones; the shell says how it went (the dialog stays with each one's line).</summary>
     private async Task RunAsync()
     {
+        var asked = Rollout.Current?.Confirmed?.Count ?? 0; // also those that did not start: "2 of 2" of three confirmed said nothing (A37)
         var ran = await Rollout.RunAsync(Shell, Lifecycle);
-        if (ran.Count > 0)
+        if (asked > 0)
         {
-            Shell.Notify(TextFormat.Format(SchemaViewText.Rollout_RanNotice, ran.Count(t => t.Result?.Succeeded == true), ran.Count),
-                level: ran.All(t => t.Result?.Succeeded == true) ? null : NoticeLevel.Warning, on: NoticeSource.App);
+            var succeeded = ran.Count(t => t.Result?.Succeeded == true);
+            Shell.Notify(TextFormat.Format(SchemaViewText.Rollout_RanNotice, succeeded, asked), level: succeeded == asked ? null : NoticeLevel.Warning, on: NoticeSource.App);
         }
     }
 

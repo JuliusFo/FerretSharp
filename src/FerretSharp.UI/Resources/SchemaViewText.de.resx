@@ -2362,4 +2362,64 @@
   <data name="Rollout_SourceTableRan" xml:space="preserve">
     <value>dieselbe Tabelle wie die Quelle – dort schon gelaufen</value>
   </data>
+  <data name="Ddl_NothingToRun" xml:space="preserve">
+    <value>Es gibt kein Statement auszuführen.</value>
+  </data>
+  <data name="Ddl_PlanChanged" xml:space="preserve">
+    <value>Das Skript hat sich geändert, während die Bestätigung offen war; es lief nichts. Bitte noch einmal ansehen und dann ausführen.</value>
+  </data>
+  <data name="Ddl_ReadingSchema" xml:space="preserve">
+    <value>Die Statements sind durch; das Schema wird neu gelesen …</value>
+  </data>
+  <data name="Ddl_StoppedClosed" xml:space="preserve">
+    <value>{0}: Der Tab wurde geschlossen, während sein DDL lief. {1}</value>
+  </data>
+  <data name="Ddl_Uncertain" xml:space="preserve">
+    <value>Die Session endete während Statement {0}; ob Oracle es noch ausgeführt hat, zeigt nur die Tabelle.</value>
+  </data>
+  <data name="Ddl_LosesData" xml:space="preserve">
+    <value>Diese Statements löschen Daten endgültig:</value>
+  </data>
+  <data name="Designer_ColumnGone" xml:space="preserve">
+    <value>{0} ist nicht mehr in der Tabelle: Jemand hat die Spalte gelöscht oder umbenannt, ihre Änderungen entfallen.</value>
+  </data>
+  <data name="Designer_NotReread" xml:space="preserve">
+    <value>Die Tabelle ließ sich nach dem Lauf nicht neu lesen: {0}</value>
+  </data>
+  <data name="Designer_NotRereadProblem" xml:space="preserve">
+    <value>Was vom Entwurf noch fehlt, steht erst fest, wenn die Tabelle neu gelesen ist.</value>
+  </data>
+  <data name="Designer_CreatedUnread" xml:space="preserve">
+    <value>{0} ist angelegt, das Schema ließ sich aber nicht neu lesen und zeigt die Tabelle nicht. Das Schema neu laden; der Rest des Entwurfs geht dann im Tab der Tabelle weiter.</value>
+  </data>
+  <data name="Designer_IndexLeft" xml:space="preserve">
+    <value>Noch anzulegender Index: {0} ({1})</value>
+  </data>
+  <data name="Rollout_BarWhat" xml:space="preserve">
+    <value>({0})</value>
+  </data>
+  <data name="Rollout_StillUnlocked" xml:space="preserve">
+    <value>{0}, {1} ist noch entsperrt. In der Statusleiste sperren, wenn alles erledigt ist.</value>
+  </data>
+  <data name="Rollout_SkippedCancelled" xml:space="preserve">
+    <value>nicht gestartet: Der Lauf wurde abgebrochen</value>
+  </data>
+  <data name="Rollout_SkippedChanged" xml:space="preserve">
+    <value>nicht gestartet: Der Plan hat sich seit der Bestätigung geändert</value>
+  </data>
+  <data name="Rollout_SkippedTransaction" xml:space="preserve">
+    <value>nicht gestartet: Der Workspace hat nicht committete Änderungen, die die Bestätigung nicht gezeigt hat</value>
+  </data>
+  <data name="Rollout_SkippedLocked" xml:space="preserve">
+    <value>nicht gestartet: Der Workspace ist gesperrt</value>
+  </data>
+  <data name="Rollout_SameAs" xml:space="preserve">
+    <value>dieselbe Tabelle wie {0}</value>
+  </data>
+  <data name="Rollout_SameAsTitle" xml:space="preserve">
+    <value>Dieselbe Datenbank und dieselbe Tabelle wie diese Verbindung: Die Änderung läuft dort einmal.</value>
+  </data>
+  <data name="Rollout_ConfirmWorkspace" xml:space="preserve">
+    <value>in {0}</value>
+  </data>
 </root>

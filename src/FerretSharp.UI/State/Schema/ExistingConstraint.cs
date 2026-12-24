@@ -46,10 +46,24 @@ public sealed class ExistingConstraint
         Before.Name, OracleIdentifier.Normalize(Name), Before.Type == ConstraintType.Check ? Condition : null,
         Before.Type == ConstraintType.ForeignKey && DeleteRule.Length > 0 ? DeleteRule : null, RenameIndex);
 
-    /// <summary>Takes over what the user entered in <paramref name="other"/>, keeping <see cref="Before"/>.</summary>
-    public void CopyFrom(ExistingConstraint other)
+    /// <summary>
+    /// Takes over what the user changed in <paramref name="other"/>, keeping <see cref="Before"/> – not what only differs since:
+    /// Oracle writes a check's condition anew when it renames a column in it, and the condition of before named a column that
+    /// is gone (ORA-00904; review 3.83.0 table-design, A5).
+    /// </summary>
+    public void TakeChanges(ExistingConstraint other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        (Name, Condition, DeleteRule, RenameIndex) = (other.Name, other.Condition, other.DeleteRule, other.RenameIndex);
+        if (other.IsRenamed)
+        {
+            Name = other.Name;
+        }
+
+        if (TableDesign.Rechecks(other.Before, other.ToEdit()))
+        {
+            (Condition, DeleteRule) = (other.Condition, other.DeleteRule);
+        }
+
+        RenameIndex = other.RenameIndex;
     }
 }

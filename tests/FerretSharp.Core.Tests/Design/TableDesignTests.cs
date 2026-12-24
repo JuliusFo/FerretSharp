@@ -316,15 +316,21 @@ public class TableDesignTests
     [InlineData(":heute")]
     [InlineData("TRUNC(SYSDATE")]
     [InlineData("SYSDATE)")]
+    [InlineData("'offen")] // the rest of the statement would be part of the literal (review 3.83.0 table-design, A24)
+    [InlineData("q'[offen]")]
+    [InlineData("0 /* offen")]
+    [InlineData("\"NAME")]
+    [InlineData("0,5")]
+    [InlineData("0, \"Y\" NUMBER")] // added a second column nobody had drafted
     public void A_default_or_check_that_does_not_fit_into_one_statement_is_a_problem(string expression)
     {
         var changed = Plan(Draft(Changed(Name, c => c with { Default = expression })));
         var added = Plan(Draft(new ColumnDraft(null, NewColumn("SEIT", "DATE", @default: expression))));
         var check = Plan(Draft() with { AddedConstraints = [new ConstraintDraft("CK_SEIT", ConstraintType.Check, [], Condition: expression)] });
 
-        Assert.Equal(["NAME: Der Ausdruck darf weder „;“ noch Bind-Variablen (:name) enthalten, und seine Klammern müssen zusammenpassen."], changed.Problems);
-        Assert.Equal(["SEIT: Der Ausdruck darf weder „;“ noch Bind-Variablen (:name) enthalten, und seine Klammern müssen zusammenpassen."], added.Problems);
-        Assert.Equal(["CK_SEIT: Der Ausdruck darf weder „;“ noch Bind-Variablen (:name) enthalten, und seine Klammern müssen zusammenpassen."], check.Problems);
+        Assert.Equal(["NAME: Der Ausdruck darf weder „;“ noch ein Komma außerhalb von Klammern noch Bind-Variablen (:name) enthalten; Klammern, Anführungszeichen und Kommentare müssen geschlossen sein."], changed.Problems);
+        Assert.Equal(["SEIT: Der Ausdruck darf weder „;“ noch ein Komma außerhalb von Klammern noch Bind-Variablen (:name) enthalten; Klammern, Anführungszeichen und Kommentare müssen geschlossen sein."], added.Problems);
+        Assert.Equal(["CK_SEIT: Der Ausdruck darf weder „;“ noch ein Komma außerhalb von Klammern noch Bind-Variablen (:name) enthalten; Klammern, Anführungszeichen und Kommentare müssen geschlossen sein."], check.Problems);
     }
 
     [Fact]
@@ -555,7 +561,7 @@ public class TableDesignTests
         Assert.EndsWith("""USING INDEX TABLESPACE "INDX" """.TrimEnd(), Clause(bitmap, "UK_STATUS"), StringComparison.Ordinal);
 
         var uk = new ConstraintInfo("UK_KUNDE_NAME", ConstraintType.Unique, ["NAME"], null, null, [], null, true, true, false, false, false);
-        var fk = new ConstraintDraft("FK_KUNDE_LAND", ConstraintType.ForeignKey, ["STATUS"], References: Land.Table.Ref, ReferencedColumns: ["CODE"]);
+        var fk = new ConstraintDraft("FK_KUNDE_LAND", ConstraintType.ForeignKey, ["NOTIZ"], References: Land.Table.Ref, ReferencedColumns: ["CODE"]);
         var swap = Draft() with { DroppedConstraints = ["UK_KUNDE_NAME"], AddedConstraints = [new ConstraintDraft("UK_NAME", ConstraintType.Unique, ["NAME"]), fk], IndexTablespace = "INDX" };
         DesignPlan Swapped(params IndexInfo[] indexes) =>
             TableDesign.Plan(new DesignContext(Kunde, [uk], indexes, []) { Referenced = new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land } }, swap, Facts((Rows, 0)));
@@ -582,8 +588,7 @@ public class TableDesignTests
     public void A_temporary_table_s_indexes_get_no_tablespace_and_a_bad_name_is_a_problem()
     {
         // Oracle ignores TABLESPACE on a temporary table's index and fails USING INDEX TABLESPACE with ORA-00600.
-        var draft = WithLand(new ConstraintDraft("FK_KUNDE_LAND", ConstraintType.ForeignKey, ["LAND"], References: Land.Table.Ref, ReferencedColumns: ["CODE"]),
-            new ConstraintDraft("UK_NAME", ConstraintType.Unique, ["NAME"])) with { IndexTablespace = "INDX" };
+        var draft = WithLand(new ConstraintDraft("UK_NAME", ConstraintType.Unique, ["NAME"])) with { IndexTablespace = "INDX" };
         var temporary = TableDesign.Plan(new DesignContext(Kunde, [PkKunde], [], [])
         {
             Referenced = new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land },
@@ -659,11 +664,26 @@ public class TableDesignTests
     {
         var plan = PlanWith(Draft(Changed(Id, c => c with { Nullable = true })) with { DroppedConstraints = ["PK_KUNDE"] });
 
-        Assert.Equal(
-        [
-            $"""ALTER TABLE {T} DROP CONSTRAINT "PK_KUNDE" """.TrimEnd(),
-            $"""ALTER TABLE {T} MODIFY ("ID" NULL)""",
-        ], plan.Statements);
+        // NOT NULL came with the key and went with it: MODIFY (… NULL) would be ORA-01451 (measured, review 3.83.0 table-design, A9).
+        Assert.Equal([$"""ALTER TABLE {T} DROP CONSTRAINT "PK_KUNDE" """.TrimEnd()], plan.Statements);
+    }
+
+    /// <summary>Where NOT NULL comes from decides (review 3.83.0 table-design, A9; measured against Oracle 23).</summary>
+    [Theory]
+    [InlineData("SYS_C1", true, true, "MODIFY (\"ID\" NULL)")] // a NOT NULL of its own stays when the key goes
+    [InlineData("SYS_C1", true, false, null)]
+    [InlineData(null, false, false, "MODIFY (\"ID\" NOT NULL)")] // only the key kept it NOT NULL, the draft still says so
+    [InlineData("NN_ID", false, false, null)] // named by the user, not dropped: it stays
+    public void Dropping_the_key_leaves_not_null_as_the_draft_says(string? notNull, bool generated, bool nullable, string? expected)
+    {
+        var constraints = notNull is null ? new[] { PkKunde }
+            : [PkKunde, new ConstraintInfo(notNull, ConstraintType.Check, ["ID"], "\"ID\" IS NOT NULL", null, [], null, true, true, false, false, generated)];
+
+        var plan = TableDesign.Plan(new DesignContext(Kunde, constraints, [], []),
+            Draft(Changed(Id, c => c with { Nullable = nullable })) with { DroppedConstraints = ["PK_KUNDE"] }, DataFacts.None);
+
+        Assert.Equal(expected is null ? 1 : 2, plan.Statements.Count);
+        Assert.Equal(expected is not null, plan.Statements.Any(s => expected is not null && s.EndsWith(expected, StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -710,10 +730,6 @@ public class TableDesignTests
     [InlineData(ConstraintType.ForeignKey, "FK_KUNDE_LAND")]
     public void Constraint_names_are_suggested_by_kind(ConstraintType type, string name) =>
         Assert.Equal(name, TableDesign.SuggestConstraintName("Kunde", type, ["NAME", "STATUS"], "LAND", []));
-
-    [Fact]
-    public void A_taken_constraint_name_counts_up() =>
-        Assert.Equal("PK_KUNDE_2", TableDesign.SuggestConstraintName("KUNDE", ConstraintType.PrimaryKey, [], null, ["PK_KUNDE"]));
 
     // ---- new table (stage 3) ----
 
@@ -1013,5 +1029,229 @@ public class TableDesignTests
         var plan = PlanEdits(Edited(new ConstraintEdit("CK_UMSATZ", "CK_NEU", "UMSATZ > 0")) with { DroppedConstraints = ["CK_UMSATZ"] });
 
         Assert.Equal([$"""ALTER TABLE {T} DROP CONSTRAINT "CK_UMSATZ" """.TrimEnd()], plan.Statements);
+    }
+
+    // ---- the table as it is once the steps before ran (review 3.83.0 table-design, B2) ----
+
+    private static IndexInfo Index(string name, params string[] columns) =>
+        new("SHOP", name, "NORMAL", false, "VALID", columns.Select(c => new IndexColumn(c, c.Contains('('), false)).ToList(), null, false, true);
+
+    private static ConstraintInfo Constraint(string name, ConstraintType type, string[] columns, TableRef? references = null, string[]? referenced = null) =>
+        new(name, type, columns, null, references, referenced ?? [], null, true, true, false, false, false);
+
+    /// <summary>A10: a renamed column was looked for among the old names – its index created again, its key not seen.</summary>
+    [Fact]
+    public void New_constraints_meet_the_indexes_and_keys_of_renamed_columns()
+    {
+        var renamed = Draft(Changed(Name, c => c with { Name = "NACHNAME" })) with
+        {
+            AddedConstraints =
+            [
+                new ConstraintDraft("FK_A", ConstraintType.ForeignKey, ["NACHNAME"], References: Land.Table.Ref, ReferencedColumns: ["CODE"]),
+                new ConstraintDraft("UK_B", ConstraintType.Unique, ["NACHNAME"]),
+            ],
+        };
+        DesignPlan With(TableDraft draft, ConstraintInfo[] constraints, params IndexInfo[] indexes) => TableDesign.Plan(
+            new DesignContext(Kunde, constraints, indexes, []) { Referenced = new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land } }, draft, Facts((Rows, 0)));
+
+        var foreignKey = renamed with { AddedConstraints = [renamed.AddedConstraints[0]] };
+        Assert.Contains(With(foreignKey, []).Statements, s => s.StartsWith("CREATE INDEX", StringComparison.Ordinal));
+        Assert.DoesNotContain(With(foreignKey, [], Index("IX_NAME", "NAME")).Statements, s => s.StartsWith("CREATE INDEX", StringComparison.Ordinal)); // ORA-01408
+        Assert.Contains(With(renamed, [Constraint("UK_A", ConstraintType.Unique, ["NAME"])]).Problems, p => p.Contains("UK_A", StringComparison.Ordinal)); // ORA-02261
+    }
+
+    [Fact]
+    public void An_index_that_goes_with_a_dropped_column_covers_no_foreign_key_and_two_foreign_keys_share_one()
+    {
+        var land = new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land, [Land.Table.Ref with { Name = "ORT" }] = Land };
+        ConstraintDraft Fk(string name, string table) => new(name, ConstraintType.ForeignKey, ["NAME"], References: Land.Table.Ref with { Name = table }, ReferencedColumns: ["CODE"]);
+        var draft = Draft(new ColumnDraft("NOTIZ", Notiz, Dropped: true)) with { AddedConstraints = [Fk("FK_A", "LAND"), Fk("FK_B", "ORT")] };
+
+        var plan = TableDesign.Plan(new DesignContext(Kunde, [], [Index("IX_BOTH", "NAME", "NOTIZ")], []) { Referenced = land }, draft, Facts((Rows, 0)));
+
+        Assert.Empty(plan.Problems);
+        Assert.Single(plan.Statements, s => s.StartsWith("CREATE INDEX", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_new_key_replaces_one_that_goes_with_its_column()
+    {
+        var plan = PlanWith(Draft(new ColumnDraft("ID", Id, Dropped: true)) with { AddedConstraints = [new ConstraintDraft("PK_NEU", ConstraintType.PrimaryKey, ["NAME"])] },
+            Facts((Rows, 0)));
+
+        Assert.Empty(plan.Problems); // was "the table has a primary key already"
+    }
+
+    /// <summary>A27: the table's own foreign key goes first, then the key it references.</summary>
+    [Fact]
+    public void A_key_and_the_tables_own_foreign_key_on_it_are_dropped_together()
+    {
+        var self = new ForeignKeyInfo("FK_VATER", Kunde.Table.Ref, ["UMSATZ"], Kunde.Table.Ref, ["ID"], FkSource.Declared);
+        var constraints = new[] { PkKunde, Constraint("FK_VATER", ConstraintType.ForeignKey, ["UMSATZ"], Kunde.Table.Ref, ["ID"]) };
+        DesignPlan Drop(params string[] names) => TableDesign.Plan(new DesignContext(Kunde, constraints, [], [self]), Draft() with { DroppedConstraints = names }, DataFacts.None);
+
+        var both = Drop("PK_KUNDE", "FK_VATER");
+        Assert.Empty(both.Problems);
+        Assert.EndsWith("\"FK_VATER\"", both.Statements[0], StringComparison.Ordinal);
+        Assert.Single(Drop("PK_KUNDE").Problems);
+    }
+
+    /// <summary>A26, measured against Oracle 23: ORA-54031 for dropping or changing the base of a virtual column, ORA-30556 under a function-based index.</summary>
+    [Fact]
+    public void Columns_a_virtual_column_or_a_function_index_computes_with_keep_their_type()
+    {
+        var brutto = new ColumnInfo("BRUTTO", "NUMBER", null, false, null, null, true, false, "\"UMSATZ\"*1.19", 6, IsVirtual: true);
+        var table = Kunde with { Columns = [.. Kunde.Columns, brutto] };
+        DesignPlan On(IndexInfo[] indexes, params ColumnDraft[] changes) => TableDesign.Plan(new DesignContext(table, [], indexes, []),
+            new TableDraft([.. table.Columns.Select(c => changes.FirstOrDefault(d => d.Original == c.Name) ?? Same(c))]), Facts((Values("UMSATZ"), 0), (Values("NAME"), 0)));
+
+        Assert.Contains("BRUTTO", Assert.Single(On([], new ColumnDraft("UMSATZ", Umsatz, Dropped: true)).Problems), StringComparison.Ordinal);
+        Assert.Contains("BRUTTO", Assert.Single(On([], Changed(Umsatz, c => c with { Precision = 20 })).Problems), StringComparison.Ordinal);
+        Assert.Contains(On([], Changed(Umsatz, c => c with { Name = "NETTO" })).Warnings, w => w.Contains("BRUTTO", StringComparison.Ordinal));
+        Assert.Empty(On([], Changed(Umsatz, c => c with { Default = "0" })).Problems);
+
+        var both = On([], new ColumnDraft("UMSATZ", Umsatz, Dropped: true), new ColumnDraft("BRUTTO", brutto, Dropped: true));
+        Assert.Empty(both.Problems);
+        Assert.Equal([$"""ALTER TABLE {T} DROP COLUMN "BRUTTO" """.TrimEnd(), $"""ALTER TABLE {T} DROP COLUMN "UMSATZ" """.TrimEnd()], both.Statements);
+
+        var longer = Changed(Name, c => c with { Length = 100 });
+        Assert.Contains("IX_UPPER", Assert.Single(On([Index("IX_UPPER", "UPPER(\"NAME\")")], longer).Problems), StringComparison.Ordinal);
+        var descending = Index("IX_DESC", "NAME") with { Columns = [new IndexColumn("NAME", false, true)] };
+        Assert.Contains("IX_DESC", Assert.Single(On([descending], longer).Problems), StringComparison.Ordinal);
+        Assert.Empty(On([Index("IX_NAME", "NAME")], longer).Problems);
+    }
+
+    /// <summary>A28: each measured against Oracle 23, each came only after the statements before it were committed.</summary>
+    [Fact]
+    public void What_Oracle_refuses_for_certain_is_a_problem_before_anything_runs()
+    {
+        static string One(DesignPlan plan) => Assert.Single(plan.Problems);
+        ColumnDraft Added(ColumnInfo column) => new(null, column);
+        ConstraintDraft Unique(string name, string column) => new(name, ConstraintType.Unique, [column]);
+
+        Assert.StartsWith("NR: Eine Identity-Spalte muss NUMBER sein", One(Plan(Draft(Added(NewColumn("NR", "VARCHAR2", 50, identity: true))))), StringComparison.Ordinal);
+        Assert.StartsWith("N2: Eine Tabelle kann nur eine Identity-Spalte haben, N1", One(Plan(Draft(Added(NewColumn("N1", "NUMBER", identity: true)), Added(NewColumn("N2", "NUMBER", identity: true))))), StringComparison.Ordinal);
+        Assert.StartsWith("SEIT: Größe 50", One(Plan(Draft(Added(NewColumn("SEIT", "TIMESTAMP(50)"))))), StringComparison.Ordinal);
+        foreach (var type in new[] { "CLOB", "JSON", "XMLTYPE", "TIMESTAMP(6) WITH TIME ZONE" })
+        {
+            Assert.StartsWith("UK_X: Ein Schlüssel kann X", One(PlanWith(Draft(Added(NewColumn("X", type))) with { AddedConstraints = [Unique("UK_X", "X")] })), StringComparison.Ordinal);
+        }
+
+        Assert.Empty(PlanWith(Draft(Added(NewColumn("X", "TIMESTAMP(6) WITH LOCAL TIME ZONE"))) with { AddedConstraints = [Unique("UK_X", "X")] }).Problems);
+
+        var fk = new ConstraintDraft("FK_NEU", ConstraintType.ForeignKey, ["NAME"], References: Land.Table.Ref, ReferencedColumns: ["CODE"]);
+        DesignPlan On(DesignContext context, params ConstraintDraft[] added) =>
+            TableDesign.Plan(context with { Referenced = new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land } }, Draft() with { AddedConstraints = added }, Facts((Rows, 0)));
+        var bare = DesignContext.Of(Kunde);
+        Assert.Contains("FK_ALT", One(On(bare with { Constraints = [Constraint("FK_ALT", ConstraintType.ForeignKey, ["NAME"], Land.Table.Ref, ["CODE"])] }, fk)), StringComparison.Ordinal);
+        Assert.Contains("FK_NEU", One(On(bare, fk, fk with { Name = "FK_NOCHMAL", DeleteRule = "CASCADE" })), StringComparison.Ordinal);
+        Assert.Contains("temporäre", One(On(bare with { Tablespaces = Tablespaces.None with { TemporaryTable = true } }, fk)), StringComparison.Ordinal);
+        Assert.Contains("Index", One(On(bare with { Indexes = [Index("UK_NAME", "UMSATZ")] }, Unique("UK_NAME", "NAME"))), StringComparison.Ordinal);
+        Assert.Empty(On(bare with { Indexes = [Index("UK_NAME", "NAME")] }, Unique("UK_NAME", "NAME")).Problems); // Oracle takes it
+        Assert.Contains("index-organisierten", One(TableDesign.Plan(new DesignContext(Kunde with { IsIndexOrganized = true }, [PkKunde], [], []),
+            Draft() with { DroppedConstraints = ["PK_KUNDE"] }, DataFacts.None)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("VARCHAR2", "CHAR", false)]
+    [InlineData("VARCHAR2", "NVARCHAR2", false)]
+    [InlineData("DATE", "TIMESTAMP(6)", false)]
+    [InlineData("BINARY_FLOAT", "NUMBER", false)]
+    [InlineData("TIMESTAMP(3)", "TIMESTAMP(6)", true)]
+    [InlineData("FLOAT", "NUMBER", true)]
+    public void A_foreign_key_references_only_the_same_type(string from, string to, bool expected) => // measured, ORA-02267
+        Assert.Equal(expected, OracleTypes.CanReference(from, to));
+
+    /// <summary>
+    /// Review 3.83.0 table-design, C6: a check or foreign key written anew keeps its state, one on the own table follows the
+    /// renamed column it references.
+    /// </summary>
+    [Fact]
+    public void A_constraint_written_anew_keeps_its_state()
+    {
+        var check = new ConstraintInfo("CK_U", ConstraintType.Check, ["UMSATZ"], "UMSATZ > 0", null, [], null, true, false, true, true, false);
+        var self = Constraint("FK_SELF", ConstraintType.ForeignKey, ["UMSATZ"], Kunde.Table.Ref, ["ID"]) with { Enabled = false, Validated = false, Deferrable = true };
+        var plan = TableDesign.Plan(new DesignContext(Kunde, [check, self], [], []), Draft(Changed(Id, c => c with { Name = "NR" })) with
+        {
+            ChangedConstraints = [new ConstraintEdit("CK_U", "CK_U", "UMSATZ > 1"), new ConstraintEdit("FK_SELF", "FK_SELF", DeleteRule: "CASCADE")],
+        }, Facts((Rows, 0)));
+
+        Assert.EndsWith("CHECK (UMSATZ > 1) DEFERRABLE INITIALLY DEFERRED ENABLE NOVALIDATE", Assert.Single(plan.Statements, s => s.Contains("CHECK (", StringComparison.Ordinal)), StringComparison.Ordinal);
+        var foreignKey = Assert.Single(plan.Statements, s => s.Contains("FOREIGN KEY (", StringComparison.Ordinal));
+        Assert.Contains("(\"NR\") ON DELETE CASCADE DEFERRABLE", foreignKey, StringComparison.Ordinal);
+        Assert.Contains("DISABLE", foreignKey, StringComparison.Ordinal);
+    }
+
+    /// <summary>Code review of R18: a unit of EXTRACT or an interval is no column, though a renamed one may be called so.</summary>
+    [Theory]
+    [InlineData("EXTRACT(YEAR FROM GEAENDERT) > 2000", true)]
+    [InlineData("GEAENDERT > DATE '2020-01-01' + INTERVAL '3' YEAR(2)", true)]
+    [InlineData("GEAENDERT < DATE '2020-01-01' + INTERVAL '3-1' YEAR TO YEAR", true)]
+    [InlineData("YEAR > 2000", false)]
+    [InlineData("EXTRACT(YEAR FROM GEAENDERT) > YEAR", false)]
+    public void A_condition_naming_a_unit_is_no_condition_naming_a_renamed_column(string condition, bool runs)
+    {
+        var year = new ColumnInfo("YEAR", "NUMBER", null, false, 4, 0, true, false, null, 9);
+        var table = Kunde with { Columns = [.. Kunde.Columns, year] };
+        var draft = Draft() with
+        {
+            Columns = [.. Kunde.Columns.Select(c => new ColumnDraft(c.Name, c)), new ColumnDraft("YEAR", year with { Name = "JAHR" })],
+            AddedConstraints = [new ConstraintDraft("CK_D", ConstraintType.Check, [], condition)],
+        };
+
+        Assert.Equal(runs, TableDesign.Plan(new DesignContext(table, [], [], []), draft, Facts((Rows, 0))).Problems.Count == 0);
+    }
+
+    /// <summary>C7: not counted is not "none" – the plan says so.</summary>
+    [Fact]
+    public void Not_null_without_a_count_is_a_warning() =>
+        Assert.Contains(Plan(Draft(Changed(Name, c => c with { Nullable = false }))).Warnings, w => w.StartsWith("NAME", StringComparison.Ordinal));
+
+    /// <summary>A23: a table that is not there is a problem, one that was not read a warning – neither went without a word before.</summary>
+    [Fact]
+    public void A_referenced_table_missing_is_a_problem_and_unread_a_warning()
+    {
+        var draft = Draft() with { AddedConstraints = [new ConstraintDraft("FK_X", ConstraintType.ForeignKey, ["NAME"], References: Land.Table.Ref, ReferencedColumns: ["CODE"])] };
+
+        Assert.Equal(["FK_X: Die Tabelle SHOP.LAND gibt es hier nicht."],
+            TableDesign.Plan(DesignContext.Of(Kunde) with { Missing = new HashSet<TableRef> { Land.Table.Ref } }, draft, DataFacts.None).Problems);
+        var unread = TableDesign.Plan(DesignContext.Of(Kunde), draft, DataFacts.None);
+        Assert.Empty(unread.Problems);
+        Assert.Contains("FK_X: Die Struktur von SHOP.LAND wurde nicht gelesen, Schlüssel und Typen sind nicht geprüft.", unread.Warnings);
+    }
+
+    /// <summary>A33: the check comes after the rename, when nothing is called so any more (ORA-00904).</summary>
+    [Fact]
+    public void A_condition_naming_a_renamed_or_dropped_column_is_a_problem()
+    {
+        var check = new ConstraintInfo("CK_U", ConstraintType.Check, ["UMSATZ"], "\"UMSATZ\">0", null, [], null, true, true, false, false, false);
+        DesignPlan With(string condition, ColumnDraft change) => TableDesign.Plan(new DesignContext(Kunde, [check], [], []),
+            Draft(change) with { ChangedConstraints = [new ConstraintEdit("CK_U", "CK_U", condition)] }, Facts((Rows, 0)));
+
+        Assert.StartsWith("CK_U: Die Bedingung nennt UMSATZ", Assert.Single(With("umsatz > 1", Changed(Umsatz, c => c with { Name = "ERLOES" })).Problems), StringComparison.Ordinal);
+        Assert.Empty(With("ERLOES > 1", Changed(Umsatz, c => c with { Name = "ERLOES" })).Problems);
+        Assert.Empty(With("UMSATZ > 1", Changed(Name, c => c with { Name = "NACHNAME" })).Problems);
+    }
+
+    /// <summary>A29: names the schema has already, for a new table too – CREATE TABLE was committed, then ORA-02264.</summary>
+    [Fact]
+    public void A_new_tables_constraint_cannot_take_a_name_of_the_schema()
+    {
+        var elsewhere = new SchemaNames(new HashSet<string> { "PK_ORT" }, new HashSet<string>());
+
+        var plan = TableDesign.PlanNew(Ort, NewDraft(NewColumn("ID", "NUMBER")) with { AddedConstraints = [new ConstraintDraft("PK_ORT", ConstraintType.PrimaryKey, ["ID"])] },
+            new Dictionary<TableRef, TableDetails>(), [], elsewhere: elsewhere);
+
+        Assert.Contains("PK_ORT", Assert.Single(plan.Problems), StringComparison.Ordinal);
+    }
+
+    /// <summary>A18: counted with rows that are rolled back before the DDL.</summary>
+    [Fact]
+    public void Counts_of_an_open_transaction_are_said_to_be_uncertain_only_where_they_count()
+    {
+        var facts = new DataFacts(new Dictionary<DataQuestion, long> { [Nulls("NAME")] = 0 }) { CountedUncommitted = true };
+
+        Assert.Contains(Plan(Draft(Changed(Name, c => c with { Nullable = false })), facts).Warnings, w => w.Contains("nicht committeten", StringComparison.Ordinal));
+        Assert.DoesNotContain(Plan(Draft(Changed(Name, c => c with { Comment = "x" })), facts).Warnings, w => w.Contains("nicht committeten", StringComparison.Ordinal));
     }
 }

@@ -215,7 +215,7 @@
     <comment>{0}: table name</comment>
   </data>
   <data name="ExpressionNotInStatement" xml:space="preserve">
-    <value>{0}: the expression must not contain “;” or bind variables (:name), and its brackets must match.</value>
+    <value>{0}: the expression must not contain “;”, a comma outside brackets or bind variables (:name), and its brackets, quotes and comments must be closed.</value>
     <comment>Default or check condition typed in the designer. {0}: column or constraint</comment>
   </data>
   <data name="StatementNotDdl" xml:space="preserve">
@@ -314,5 +314,60 @@
   <data name="RolloutConstraintNotFound" xml:space="preserve">
     <value>{0} is not found there by what it checks, but {1} stands on the same columns – if it is the same, drop it in the schema comparison.</value>
     <comment>{0}: constraint named by Oracle on this connection, {1}: constraint on the other connection</comment>
+  </data>
+  <data name="CountedUncommitted" xml:space="preserve">
+    <value>The data was counted with the uncommitted changes of this workspace, which are rolled back before the DDL runs. Commit them first, or a statement may fail on the rows as they were.</value>
+  </data>
+  <data name="IdentityNeedsNumber" xml:space="preserve">
+    <value>{0}: an identity column must be a NUMBER, not {1}.</value>
+    <comment>ORA-30675. {0}: column, {1}: type</comment>
+  </data>
+  <data name="IdentityOnlyOne" xml:space="preserve">
+    <value>{0}: a table can have only one identity column, and {1} is one.</value>
+    <comment>ORA-30669. {0}, {1}: columns</comment>
+  </data>
+  <data name="ColumnOfVirtual" xml:space="preserve">
+    <value>{0} cannot be dropped or get another type: the virtual column {1} is computed from it. Drop {1} first.</value>
+    <comment>ORA-54031. {0}: column, {1}: virtual column</comment>
+  </data>
+  <data name="RenameOfVirtual" xml:space="preserve">
+    <value>{0} is used by the virtual column {1}: Oracle before version 23 refuses to rename it.</value>
+    <comment>ORA-54032. {0}: column, {1}: virtual column</comment>
+  </data>
+  <data name="TypeChangeIndexed" xml:space="preserve">
+    <value>{0} cannot get another type while the index {1} computes with it or has it descending. Drop the index first.</value>
+    <comment>ORA-30556. {0}: column, {1}: index</comment>
+  </data>
+  <data name="DropKeyOfIndexTable" xml:space="preserve">
+    <value>{0} is the primary key of an index-organized table and cannot be dropped.</value>
+    <comment>ORA-25188. {0}: constraint</comment>
+  </data>
+  <data name="CheckFormerColumn" xml:space="preserve">
+    <value>{0}: the condition names {1}, which this draft renames or drops. Use the new name.</value>
+    <comment>ORA-00904. {0}: constraint, {1}: column</comment>
+  </data>
+  <data name="KeyColumnType" xml:space="preserve">
+    <value>{0}: a key cannot contain {1} ({2}).</value>
+    <comment>ORA-02329. {0}: constraint, {1}: column, {2}: type</comment>
+  </data>
+  <data name="ForeignKeyTemporary" xml:space="preserve">
+    <value>{0}: a temporary table cannot have a foreign key.</value>
+    <comment>ORA-14455. {0}: constraint</comment>
+  </data>
+  <data name="ForeignKeyExists" xml:space="preserve">
+    <value>{0}: the foreign key {1} connects the same columns already.</value>
+    <comment>ORA-02275. {0}, {1}: constraints</comment>
+  </data>
+  <data name="ForeignKeyTableMissing" xml:space="preserve">
+    <value>{0}: the table {1} does not exist here.</value>
+    <comment>ORA-00942. {0}: constraint, {1}: table</comment>
+  </data>
+  <data name="ForeignKeyUnchecked" xml:space="preserve">
+    <value>{0}: the structure of {1} was not read, so its key and column types are not checked.</value>
+    <comment>{0}: constraint, {1}: table</comment>
+  </data>
+  <data name="RolloutColumnReplaced" xml:space="preserve">
+    <value>{0} is one column before the change and another one after it, and here it cannot be told which of them it is. Compare the tables, or change this one by hand.</value>
+    <comment>{0}: column</comment>
   </data>
 </root>

@@ -1,9 +1,12 @@
 using FerretSharp.Core.Audit;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Design;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
+using FerretSharp.UI.Resources;
 using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
@@ -42,11 +45,32 @@ public sealed class RolloutTarget(ConnectionProfile profile, bool suggested, Cha
     /// run (a changing one comes with the release, decision of the user 2026-12-06). Not checked yet, the change itself decides.
     /// Nothing to run there (done, a conflict): never ticked – also not after a run made it so (E2E).
     /// </summary>
-    public bool Chosen => IsSource || !SourceTable && Check is null or { CanRun: true }
+    public bool Chosen => IsSource || !SourceTable && !HasRun && Check is null or { CanRun: true }
                           && (_chosen ?? (Suggested && (Check is null ? changeReach == ChangeReach.Extending : Check.Reach == ChangeReach.Extending)));
 
-    /// <summary>The user ticked or unticked it; the suggestion no longer decides.</summary>
-    public void Choose(bool chosen) => _chosen = chosen;
+    /// <summary>The user ticked or unticked it; the suggestion no longer decides, nor that it ran already.</summary>
+    public void Choose(bool chosen) => (_chosen, HasRun) = (chosen, false);
+
+    /// <summary>
+    /// The change ran through there from this dialog: no longer ticked, whatever a check finds now – a second run beside other
+    /// targets would do it again where "done" cannot be told (names swapped; review 3.83.0 table-design, A3).
+    /// </summary>
+    public bool HasRun { get; internal set; }
+
+    /// <summary>
+    /// Another target above that is the same table (same database, the change's table of the same schema): it runs there once
+    /// (review 3.83.0 table-design, A21).
+    /// </summary>
+    public ConnectionProfile? SameAs { get; internal set; }
+
+    /// <summary>The schema <see cref="Check"/> was made on: a connection made anew has another one, and the plan is checked again.</summary>
+    internal SchemaCache? CheckedOn { get; set; }
+
+    /// <summary>Confirmed, but not started, and why (review 3.83.0 table-design, A37: it was left out without a word).</summary>
+    public string? Skipped { get; internal set; }
+
+    /// <summary>The statements there are through, its schema is being read again.</summary>
+    public bool Reading { get; internal set; }
 
     /// <summary>The user unticked it: it is forgotten for the group after a run (decision of the user, review WP-105).</summary>
     public bool Unticked => _chosen == false;
@@ -122,7 +146,7 @@ public sealed class RolloutSession(TableChange change, ConnectionProfile source,
     /// The workspaces "Unlock …" of the dialog asked for: what is unlocked of them after a run, or when the dialog closes, is
     /// locked again – one unlocked before stays so (WP-118, decision of the user).
     /// </summary>
-    internal HashSet<Guid> Unlocking { get; } = [];
+    internal HashSet<Guid> Unlocking { get; init; } = [];
 
     public TableChange Change { get; } = change;
 
@@ -140,8 +164,17 @@ public sealed class RolloutSession(TableChange change, ConnectionProfile source,
     /// The targets the confirmation lists, each with the plan it showed; null while not confirming. Only these run, and only
     /// with that plan (review WP-105: a target connected and checked while the user read the list ran unread).
     /// </summary>
-    public IReadOnlyList<(RolloutTarget Target, RolloutCheck Check)>? Confirmed { get; internal set; }
+    public IReadOnlyList<RolloutRun>? Confirmed { get; internal set; }
 }
+
+/// <summary>
+/// What the confirmation showed for one target, all of it: a target runs with this or not at all. The workspace and its open
+/// transaction were looked up when its turn came – another workspace shown there meanwhile lost its work to a rollback nobody
+/// had confirmed (review 3.83.0 table-design, A4).
+/// </summary>
+/// <param name="Workspace">The workspace it runs in.</param>
+/// <param name="Discards">The open write transaction that is rolled back first, as it was shown; null for none.</param>
+public sealed record RolloutRun(RolloutTarget Target, RolloutCheck Check, Guid Workspace, EditSummary? Discards);
 
 /// <summary>
 /// Brings a change of the table designer to other connections (WP-105, ADR 0061): it opens with the change after it ran,
@@ -195,9 +228,14 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         var targets = own.Concat(rest)
             .Select(p => new RolloutTarget(p, remembered?.Contains(p.Id) ?? ConnectionSearch.SameGroup(p.Group, source.Group), reach)
             {
-                SourceTable = SameTable(p, source),
+                SourceTable = SameTable(change, sourceSchema, p, source),
             })
             .ToList();
+        foreach (var (target, at) in targets.Select((t, i) => (t, i)).Where(t => !t.t.SourceTable))
+        {
+            target.SameAs = targets.Take(at).FirstOrDefault(o => o is { SourceTable: false, SameAs: null } && SameTable(change, sourceSchema, o.Profile, target.Profile))?.Profile;
+        }
+
         var first = upfront is null
             ? null
             : new RolloutTarget(source, suggested: true, reach)
@@ -207,17 +245,24 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
                 Check = new RolloutCheck(RolloutState.ToDo, upfront.Steps, [], upfront.Warnings, [], [], reach),
             };
         var replaced = Current;
-        Current = new RolloutSession(change, source, sourceSchema, targets) { Upfront = first, SourceRun = upfront, Origin = origin };
-        // Opened anew over an open dialog (from a tab in a window of its own): what that one unlocked is still to be locked
-        // again (review WP-118).
-        Current.Unlocking.UnionWith(replaced?.Unlocking ?? []);
+        Current = new RolloutSession(change, source, sourceSchema, targets) 
+        {
+            Upfront = first, SourceRun = upfront, Origin = origin,
+            // Opened anew over an open dialog (from a tab in a window of its own): what that one unlocked is still to be locked
+            // again (review WP-118). The same set: a question refused later takes its workspace out of it (code review).
+            Unlocking = replaced?.Unlocking ?? [],
+        };
         Changed?.Invoke();
         return true;
     }
 
-    /// <summary>The same table as the source's: same database address and shown schema (review WP-118).</summary>
-    private static bool SameTable(ConnectionProfile profile, ConnectionProfile source) =>
-        profile.Address == source.Address && string.Equals(profile.EffectiveSchema, source.EffectiveSchema, StringComparison.Ordinal);
+    /// <summary>
+    /// The change means the same table on both: same database address (review WP-118), and the table it maps to there – not only
+    /// the shown schema: a table reached through a synonym keeps its owner, and that owner's own connection has the same one
+    /// (review 3.83.0 table-design, A21).
+    /// </summary>
+    private static bool SameTable(TableChange change, string sourceSchema, ConnectionProfile a, ConnectionProfile b) =>
+        a.Address == b.Address && RolloutPlanner.TargetOf(change, sourceSchema, a.EffectiveSchema) == RolloutPlanner.TargetOf(change, sourceSchema, b.EffectiveSchema);
 
     /// <summary>
     /// Closes the dialog; not while it runs. Checks still going on are dropped; what its "Unlock …" unlocked is locked
@@ -247,21 +292,43 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         if (Current is { Running: false } session && hub.OwnerOf(workspaceId) is { } scope && !scope.Workspaces.IsWritable(workspaceId))
         {
             session.Unlocking.Add(workspaceId);
+            _ = AskUnlockAsync(session, lifecycle, workspaceId);
+            return;
         }
 
         lifecycle.RequestUnlock(workspaceId);
     }
 
-    /// <summary>Locks again what the dialog unlocked and is unlocked still (<see cref="RolloutSession.Unlocking"/>).</summary>
+    /// <summary>Refused, the workspace is no longer the dialog's to lock: unlocked by the user later, it was locked again (A20).</summary>
+    private async Task AskUnlockAsync(RolloutSession session, WorkspaceLifecycle lifecycle, Guid workspaceId)
+    {
+        try
+        {
+            if (!await lifecycle.AskUnlockAsync(workspaceId))
+            {
+                session.Unlocking.Remove(workspaceId);
+            }
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Waiting for a workspace to be unlocked failed");
+        }
+    }
+
+    /// <summary>
+    /// Locks again what the dialog unlocked (<see cref="RolloutSession.Unlocking"/>), one after the other, each until it is
+    /// locked: one still being unlocked, or with changes to ask about, stayed open – production too – and was forgotten (review
+    /// 3.83.0 table-design, A20). What stays unlocked is said.
+    /// </summary>
     private async Task LockAgainAsync(RolloutSession session, WorkspaceLifecycle lifecycle)
     {
-        var unlocked = session.Unlocking.ToList();
-        session.Unlocking.Clear();
-        foreach (var id in unlocked)
+        while (session.Unlocking.FirstOrDefault() is var id && id != Guid.Empty)
         {
-            if (hub.OwnerOf(id) is { } scope && scope.Workspaces.IsUnlocked(id))
+            session.Unlocking.Remove(id);
+            if (!await lifecycle.LockAgainAsync(id) && hub.OwnerOf(id) is { } scope)
             {
-                await lifecycle.LockAsync(id);
+                lifecycle.ShellOf(scope).Notify(TextFormat.Format(SchemaViewText.Rollout_StillUnlocked, scope.Profile?.Name, lifecycle.WorkspaceName(id)),
+                    level: NoticeLevel.Warning, on: new(scope.Id));
             }
         }
     }
@@ -307,7 +374,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             return; // while the confirmation is read, the list stays as it is
         }
 
-        foreach (var target in session.Targets.Where(t => t.Check is null && t.CheckError is null && !t.Checking && Ready(t) is not null).ToList())
+        foreach (var target in session.Targets.Where(IsDue).ToList())
         {
             if (!ReferenceEquals(session, Current) || session.Running || session.Confirmed is not null)
             {
@@ -315,12 +382,22 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             }
 
             // Another call may have checked it meanwhile – one per render of the dialog (review 3.75.0, A4).
-            if (target.Check is null && target.CheckError is null)
+            if (IsDue(target))
             {
                 await CheckAsync(shell, target);
             }
         }
     }
+
+    /// <summary>The target can be checked and is not: connected (again), or what its last check found is of another schema or gone.</summary>
+    public bool IsDue(RolloutTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return target is { CheckError: null, Checking: false, IsSource: false, SourceTable: false, SameAs: null } && Ready(target) is { Active.Schema: { } schema }
+            && (target.Check is null || IsStale(target, schema));
+    }
+
+    private static bool IsStale(RolloutTarget target, SchemaCache schema) => target.CheckedOn is { } on && !ReferenceEquals(on, schema);
 
     /// <summary>
     /// Reads the table there and plans the change for it (<see cref="RolloutPlanner"/>): the explorer session reads the
@@ -330,7 +407,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(target);
-        if (Current is not { } session || target.IsSource || target.SourceTable || Ready(target) is not { Active.Schema: { } schema } scope || target.Checking)
+        if (Current is not { } session || target.IsSource || target.SourceTable || target.SameAs is not null || Ready(target) is not { Active.Schema: { } schema } scope || target.Checking)
         {
             return;
         }
@@ -367,8 +444,31 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     private async Task CheckWithAsync(ShellState shell, RolloutSession session, RolloutTarget target, ConnectionScope scope, SchemaCache schema,
         CancellationToken token)
     {
-        (target.Checking, target.CheckError) = (true, null);
+        // The old plan is no longer one: a check that failed left it, and it ran a second time (review 3.83.0 table-design, A6).
+        (target.Checking, target.CheckError, target.Check, target.CheckedOn) = (true, null, null, null);
         Changed?.Invoke();
+        try
+        {
+            await PlanAsync(shell, session, target, scope, schema, token);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // One target's: it says so in its row, the others go on.
+            logger.LogError(e, "Checking {Table} on {Target} failed", session.Change.Table, target.Profile.Name);
+            target.CheckError = e.Message;
+        }
+        finally
+        {
+            target.Checking = false;
+            if (ReferenceEquals(session, Current))
+            {
+                Changed?.Invoke();
+            }
+        }
+    }
+
+    private async Task PlanAsync(ShellState shell, RolloutSession session, RolloutTarget target, ConnectionScope scope, SchemaCache schema, CancellationToken token)
+    {
         var table = RolloutPlanner.TargetOf(session.Change, session.SourceSchema, schema.Owner);
         var audit = session.Change.Audit ? audits.For(target.Profile) : null;
         var read = await shell.RunDbAsync(logger, scope.Active, () => ReadAsync(schema, session.Change, table, audit, token), token);
@@ -382,17 +482,13 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             var auditFacts = found.Audit?.State.AuditTable is { } auditTable
                 ? await CountAsync(shell, scope, workspace, auditTable, RolloutPlanner.AuditQuestions(session.Change, found, createAudit), token)
                 : DataFacts.None;
-            target.Check = RolloutPlanner.Check(session.Change, found, facts, auditFacts, createAudit);
+            // Stopped at the audit trigger, it is written again whatever the dictionary says of it.
+            var rewriteTrigger = target.Result is { Failed: not null } ran && ran.Steps.ElementAtOrDefault(ran.Ran.Count)?.Kind == DdlStepKind.PlSqlObject;
+            (target.Check, target.CheckedOn) = (RolloutPlanner.Check(session.Change, found, facts, auditFacts, createAudit, rewriteTrigger), schema);
         }
         else if (read.Error is { } error)
         {
             target.CheckError = error.Display;
-        }
-
-        target.Checking = false;
-        if (ReferenceEquals(session, Current))
-        {
-            Changed?.Invoke();
         }
     }
 
@@ -404,12 +500,22 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         await schema.WhenCheckedAsync(token);
         var taken = schema.Tables.Select(t => t.Synonym?.Name ?? t.Name).Concat(schema.PlSqlObjects.Select(u => u.Name)).ToList();
         var referenced = new Dictionary<TableRef, TableDetails>();
+        var missing = new HashSet<TableRef>();
         foreach (var foreignKey in change.Draft.AddedConstraints.Where(c => c.References is not null))
         {
             var reference = foreignKey.References!.Owner == change.Table.Owner ? foreignKey.References with { Owner = table.Owner } : foreignKey.References;
-            if (!referenced.ContainsKey(reference) && schema.Find(reference) is { } summary)
+            if (reference == table || referenced.ContainsKey(reference))
+            {
+                continue;
+            }
+
+            if (schema.Find(reference) is { } summary)
             {
                 referenced[reference] = await schema.GetDetailsAsync(summary, token);
+            }
+            else if (reference.Owner == schema.Owner)
+            {
+                missing.Add(reference); // of this schema the list is whole (review 3.83.0 table-design, A23)
             }
         }
 
@@ -423,16 +529,17 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         {
             // A new table goes where its schema puts tables (WP-67): the suggestion comes from the schema.
             var tablespaces = change.Created is null ? Tablespaces.None : await schema.GetTablespacesAsync(table with { Name = "" }, token);
-            return new RolloutRead(table, null, [], [], [], SchemaNames.None, tablespaces, referenced, taken) { Audit = auditRead };
+            var names = change.Created is null ? null : await schema.GetNamesElsewhereAsync(table with { Name = "" }, token); // A29
+            return new RolloutRead(table, null, [], [], [], names ?? SchemaNames.None, tablespaces, referenced, taken) { Audit = auditRead, Missing = missing };
         }
 
-        var details = await schema.GetDetailsAsync(found, token);
+        var details = await schema.RereadDetailsAsync(found, token); // as it is now, not as it was when the schema was read (A12)
         var constraints = await schema.GetConstraintsAsync(table, token);
         var indexes = await schema.GetIndexesAsync(table, token);
         var elsewhere = await schema.GetNamesElsewhereAsync(table, token) ?? SchemaNames.None;
         var spaces = await schema.GetTablespacesAsync(table, token);
         var incoming = schema.IncomingOf(table).Where(f => f.Source == FkSource.Declared).ToList();
-        return new RolloutRead(table, details, constraints, indexes, incoming, elsewhere, spaces, referenced, taken) { Audit = auditRead };
+        return new RolloutRead(table, details, constraints, indexes, incoming, elsewhere, spaces, referenced, taken) { Audit = auditRead, Missing = missing };
     }
 
     /// <summary>Counts in the active workspace there, through the read path; what cannot be counted stays unknown (the plan warns).</summary>
@@ -444,29 +551,31 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             return DataFacts.None;
         }
 
+        var uncommitted = scope.Workspaces.TransactionOf(id)?.Mode == TransactionMode.ReadWrite; // rolled back before the DDL (A18)
         var counted = await shell.RunDbAsync(logger, scope.Active, async () =>
         {
             var data = await scope.Workspaces.GetDataAsync(id, token);
             return await TableDesign.CountAsync(data, table, questions, token);
         }, token);
-        return counted.Value ?? DataFacts.None;
+        return counted.Value is { } facts ? uncommitted ? facts.Uncommitted() : facts : DataFacts.None;
     }
 
     /// <summary>
     /// Why the target cannot run now, or null if it can: not connected, nothing to run, its active workspace locked (Prod
     /// not unlocked), an open write transaction not to be rolled back.
     /// </summary>
-    public RolloutBlock? BlockOf(ShellState shell, WorkspaceLifecycle lifecycle, RolloutTarget target)
+    /// <param name="confirmed">The workspace the confirmation named; null for the one it would run in now (<see cref="WorkspaceOf"/>).</param>
+    public RolloutBlock? BlockOf(ShellState shell, WorkspaceLifecycle lifecycle, RolloutTarget target, Guid? confirmed = null)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(lifecycle);
         ArgumentNullException.ThrowIfNull(target);
-        if (target.SourceTable)
+        if (target.SourceTable || target.SameAs is not null)
         {
-            return RolloutBlock.NothingToRun; // the source runs it there
+            return RolloutBlock.NothingToRun; // the source, or the target above, runs it there
         }
 
-        if (Ready(target) is not { } scope)
+        if (Ready(target) is not { Active.Schema: { } schema } scope)
         {
             return RolloutBlock.NotConnected;
         }
@@ -481,17 +590,17 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
             return RolloutBlock.Stale;
         }
 
-        if (target.Checking)
+        if (target.Checking || (!target.IsSource && IsStale(target, schema)))
         {
             return RolloutBlock.Checking; // its plan is about to change: neither confirmed nor run with the old one (review WP-105)
         }
 
-        if (target.Check is not { CanRun: true })
+        if (target.CheckError is not null || target.Check is not { CanRun: true })
         {
             return RolloutBlock.NothingToRun;
         }
 
-        if (WorkspaceOf(shell, target, scope) is not { } workspace)
+        if ((confirmed is { } id ? shell.FindWorkspace(id) : WorkspaceOf(shell, target, scope)) is not { } workspace)
         {
             return RolloutBlock.NotConnected; // its workspaces are not there yet, a moment after connecting – or the source's closed
         }
@@ -538,7 +647,12 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         }
 
         var runnable = Runnable(shell, lifecycle);
-        session.Confirmed = runnable.Count == 0 ? null : [.. runnable.Select(t => (t, t.Check!))];
+        session.Confirmed = runnable.Count == 0 ? null : [.. runnable.Select(t =>
+        {
+            t.Skipped = null;
+            var workspace = WorkspaceOf(shell, t, Ready(t)!)!.WorkspaceId;
+            return new RolloutRun(t, t.Check!, workspace, t.RollBack ? lifecycle.OpenTransactionOf(workspace)?.Summary : null);
+        })];
         Changed?.Invoke();
     }
 
@@ -560,7 +674,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     private static IReadOnlyList<Guid>? ToRemember(RolloutSession session) =>
         session.Change.Reach != ChangeReach.Extending
             ? null
-            : [.. session.Targets.Where(t => t.Chosen || (t.Suggested && !t.Unticked && t.Check is not { CanRun: true })).Select(t => t.Profile.Id)];
+            : [.. session.Targets.Where(t => t.Chosen || t.HasRun || (t.Suggested && !t.Unticked && t.Check is not { CanRun: true })).Select(t => t.Profile.Id)];
 
     /// <summary>
     /// Runs the change on the ticked targets that can run, one after the other – each in its active workspace through the
@@ -597,37 +711,61 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
                 await groups.SetRolloutTargetsAsync(session.Source.Group, remember);
             }
 
-            foreach (var (target, plan) in runnable)
+            foreach (var confirmedRun in runnable)
             {
+                var target = confirmedRun.Target;
+
                 // The source is the reference: failed, cancelled or not run, no other target starts (WP-118).
                 if (session.Upfront is { } source && !target.IsSource && source.Result is not { Succeeded: true })
                 {
                     break;
                 }
 
-                // The plan the confirmation showed, checked before each target: another one may have been checked meanwhile.
-                if (run.IsCancellationRequested || !ReferenceEquals(target.Check, plan) || Ready(target) is not { } scope
-                    || WorkspaceOf(shell, target, scope) is not { } workspace || BlockOf(shell, lifecycle, target) is not null)
+                // Checked before each target: it runs as confirmed – this plan, in this workspace, rolling back no more than was
+                // shown – or not at all, and its row says why.
+                if (WhyNot(shell, lifecycle, confirmedRun, run.Token) is { } why)
+                {
+                    target.Skipped = why;
+                    continue;
+                }
+
+                var discard = lifecycle.OpenTransactionOf(confirmedRun.Workspace)?.Workspace;
+                var steps = confirmedRun.Check.Steps.Where(s => s.IsExecutable).ToList();
+                (target.Result, target.RunningIn, target.RollingBack) = (null, confirmedRun.Workspace, discard is not null);
+                (target.Running, target.Started) = (discard is null ? steps[0].Sql : "ROLLBACK", DateTimeOffset.Now);
+                Changed?.Invoke();
+                try
+                {
+                    target.Result = await lifecycle.Statements.RunDdlAsync(confirmedRun.Workspace, steps, discard, statement =>
+                    {
+                        (target.Running, target.Started, target.RollingBack) = (statement, DateTimeOffset.Now, false);
+                        Changed?.Invoke();
+                    }, result =>
+                    {
+                        (target.Running, target.RollingBack, target.Reading) = (null, false, true); // nothing to cancel any more (A16)
+                        Told(target.IsSource ? session.SourceRun?.Ended : null)?.Invoke(result);
+                        Changed?.Invoke();
+                    }, run.Token);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    logger.LogError(e, "The change of {Table} failed on {Target}", session.Change.Table, target.Profile.Name);
+                    target.Skipped = e.Message; // only this one's: the others go on
+                }
+
+                (target.Running, target.RollBack, target.RollingBack, target.Reading) = (null, false, false, false);
+                if (target.Result is null)
                 {
                     continue;
                 }
 
-                var discard = target.RollBack ? lifecycle.OpenTransactionOf(workspace.WorkspaceId)?.Workspace : null;
-                var statements = plan.Steps.Where(s => s.IsExecutable).Select(s => s.Sql).ToList();
-                (target.Result, target.RunningIn, target.RollingBack) = (null, workspace.WorkspaceId, discard is not null);
-                (target.Running, target.Started) = (discard is null ? statements[0] : "ROLLBACK", DateTimeOffset.Now);
-                Changed?.Invoke();
-                target.Result = await lifecycle.Statements.RunDdlAsync(workspace.WorkspaceId, statements, discard, statement =>
-                {
-                    (target.Running, target.Started, target.RollingBack) = (statement, DateTimeOffset.Now, false);
-                    Changed?.Invoke();
-                }, target.IsSource ? Told(session.SourceRun?.Ended) : null, run.Token);
-                (target.Running, target.RollBack, target.RollingBack) = (null, false, false);
                 ran.Add(target);
                 Changed?.Invoke();
                 if (!target.IsSource)
                 {
-                    await CheckAsync(shell, target);
+                    // The plan is used up. Checked again once the run is over (the dialog does it): in between, a silent line held
+                    // up the other targets with nothing to cancel it (review 3.83.0 table-design, A6).
+                    (target.Check, target.CheckedOn, target.HasRun) = (null, null, target.Result.Succeeded);
                     continue;
                 }
 
@@ -651,9 +789,9 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         }
         finally
         {
-            foreach (var (target, _) in runnable)
+            foreach (var target in runnable.Select(r => r.Target))
             {
-                target.Running = null;
+                (target.Running, target.Reading) = (null, false);
             }
 
             // Taken only once a statement ran somewhere – not after a rollback that failed, a refusal or a cancel before
@@ -672,6 +810,37 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         }
 
         return ran;
+    }
+
+    /// <summary>Why a confirmed target does not start after all; null if it is still as confirmed.</summary>
+    public string? WhyNot(ShellState shell, WorkspaceLifecycle lifecycle, RolloutRun run, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(lifecycle);
+        ArgumentNullException.ThrowIfNull(run);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return SchemaViewText.Rollout_SkippedCancelled;
+        }
+
+        if (!ReferenceEquals(run.Target.Check, run.Check))
+        {
+            return SchemaViewText.Rollout_SkippedChanged;
+        }
+
+        // The transaction as the confirmation showed it: one begun since, or more written in it, was in no list.
+        var now = lifecycle.OpenTransactionOf(run.Workspace)?.Summary;
+        if (now is not null && (run.Discards is not { } shown || !now.Actions.All(a => shown.Actions.Any(s => s.Id == a.Id))))
+        {
+            return SchemaViewText.Rollout_SkippedTransaction;
+        }
+
+        return BlockOf(shell, lifecycle, run.Target, run.Workspace) switch
+        {
+            null => null,
+            RolloutBlock.Locked => SchemaViewText.Rollout_SkippedLocked,
+            RolloutBlock.NotConnected => SchemaViewText.Rollout_NotConnected,
+            _ => SchemaViewText.Rollout_SkippedChanged,
+        };
     }
 
     /// <summary>The designer's <see cref="RolloutSource.Ended"/>, logged instead of breaking off the run when it throws.</summary>

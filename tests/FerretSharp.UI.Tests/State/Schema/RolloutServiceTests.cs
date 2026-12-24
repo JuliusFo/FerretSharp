@@ -549,7 +549,7 @@ public sealed class RolloutServiceTests : IAsyncDisposable
     {
         var source = await SaveAsync("Dev", "Kunde");
         var prod = TestApp.Profile("Prod", ConnectionKind.Prod) with { Group = "Kunde" };
-        var other = TestApp.Profile("Prod 2", ConnectionKind.Prod) with { Group = "Kunde" };
+        var other = TestApp.Profile("Prod 2", ConnectionKind.Prod) with { Group = "Kunde", Address = new HostPortAddress("prod2.example.com", 1521, "ORCLPDB", null) };
         await _app.Connections.SaveAsync(prod, null, Ct);
         await _app.Connections.SaveAsync(other, null, Ct);
         await _app.OpenAsync(source);
@@ -603,6 +603,245 @@ public sealed class RolloutServiceTests : IAsyncDisposable
 
         Assert.Same(sourceScope, _app.Window.Current);
         Assert.Same(tab, _app.Shell.ActiveTab);
+    }
+
+    /// <summary>Everything the plan needs of the target reaches it (review 3.83.0 table-design, C4): rows, names, foreign keys, tablespaces.</summary>
+    [Theory]
+    [InlineData("rows", "BUDGET")]
+    [InlineData("names", "UK_NEU")]
+    [InlineData("incoming", "FK_AUFTRAG")]
+    public async Task What_the_target_has_against_the_change_stops_it_there(string what, string named)
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        await _app.OpenAsync(source);
+        var before = _app.KundenDetails;
+        var columns = before.Columns.Select(c => new ColumnDraft(c.Name, c)).ToList();
+        var draft = what switch
+        {
+            "rows" => new TableDraft([.. columns, new ColumnDraft(null, Fax with { Name = "BUDGET", Nullable = false })]),
+            "names" => new TableDraft([.. columns, new ColumnDraft(null, Fax)]) { AddedConstraints = [new ConstraintDraft("UK_NEU", ConstraintType.Unique, ["FAX"])] },
+            _ => new TableDraft([columns[0] with { Dropped = true }, new ColumnDraft(null, Fax)]),
+        };
+        _app.CountRows = _ => 5;
+        _app.NamesElsewhere = new SchemaNames(new HashSet<string> { "UK_NEU" }, new HashSet<string>());
+        _app.ForeignKeys = [new ForeignKeyInfo("FK_AUFTRAG", new TableRef("APP_USER", "AUFTRAG"), ["KUNDE_ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared)];
+        await _app.OpenAsync(await SaveAsync("Test", "Kunde"));
+
+        _app.Rollout.Open(new TableChange(before, [], draft), source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+
+        var check = Assert.Single(_app.Rollout.Current!.Targets).Check!;
+        Assert.False(check.CanRun);
+        Assert.Contains(check.Problems, p => p.Contains(named, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Another_schema_of_the_same_database_is_a_target_like_any_other()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        await _app.Connections.SaveAsync(source with { Id = Guid.NewGuid(), Name = "Werk 2", User = "werk2" }, null, Ct);
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+
+        Assert.True(Assert.Single(_app.Rollout.Current!.Targets) is { SourceTable: false, SameAs: null, Chosen: true });
+    }
+
+    // ---- the confirmation holds, a plan is used once (review 3.83.0 table-design) ----
+
+    /// <summary>A target with an open write transaction, ticked to be rolled back, and a second workspace beside it.</summary>
+    private async Task<(ConnectionScope Scope, Guid Confirmed, Guid Second)> ConfirmedWithTransactionAsync()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var test = await SaveAsync("Test", "Kunde");
+        await _app.OpenAsync(source);
+        var scope = await _app.OpenAsync(test);
+        var confirmed = scope.Workspaces.Active!.Id;
+        await _app.WriteAsync(scope);
+        var second = (await scope.Workspaces.CreateAsync("Zweiter")).Id;
+        scope.Workspaces.Activate(confirmed);
+        Sync(scope);
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        var target = Assert.Single(_app.Rollout.Current!.Targets);
+        Assert.Equal(RolloutBlock.OpenTransaction, _app.Rollout.BlockOf(_app.Shell, _app.Lifecycle, target));
+        target.RollBack = true;
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        Assert.Equal(confirmed, Assert.Single(_app.Rollout.Current.Confirmed!).Workspace);
+        return (scope, confirmed, second);
+    }
+
+    private void Sync(ConnectionScope scope) =>
+        _app.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active!.Id, scope.Active.Schema!);
+
+    /// <summary>A4: the workspace was looked up when the target's turn came – shown another one meanwhile, that one's work went.</summary>
+    [Fact]
+    public async Task A_target_runs_in_the_workspace_confirmed_whichever_is_shown_by_then()
+    {
+        var (scope, confirmed, second) = await ConfirmedWithTransactionAsync();
+        scope.Workspaces.Activate(second);
+        await _app.WriteAsync(scope);
+        Sync(scope);
+
+        Assert.Single(await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle));
+
+        Assert.Null(_app.Lifecycle.OpenTransactionOf(confirmed));
+        Assert.NotNull(_app.Lifecycle.OpenTransactionOf(second)); // untouched
+        Assert.Single(_app.RanDdl);
+    }
+
+    [Fact]
+    public async Task More_written_there_since_the_confirmation_keeps_the_target_from_running()
+    {
+        var (scope, confirmed, _) = await ConfirmedWithTransactionAsync();
+        await _app.WriteAsync(scope); // in no list the user read
+
+        Assert.Empty(await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle));
+
+        Assert.Empty(_app.RanDdl);
+        Assert.NotNull(_app.Lifecycle.OpenTransactionOf(confirmed));
+        Assert.StartsWith("nicht gestartet", Assert.Single(_app.Rollout.Current!.Targets).Skipped, StringComparison.Ordinal);
+    }
+
+    /// <summary>A3, A6: the plan is gone with the run, the target no longer ticked – until the user ticks it again.</summary>
+    [Fact]
+    public async Task A_target_that_ran_through_is_neither_ticked_nor_runnable_with_its_old_plan()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var test = await SaveAsync("Test", "Kunde");
+        await _app.OpenAsync(source);
+        var scope = await _app.OpenAsync(test);
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle);
+        var target = Assert.Single(_app.Rollout.Current!.Targets);
+
+        Assert.True(target is { Check: null, HasRun: true, Chosen: false });
+        await _app.Rollout.CheckAllAsync(_app.Shell); // the table there is unchanged in this test: statements again
+        Assert.True(target.Check!.CanRun);
+        Assert.False(target.Chosen);
+        Assert.Empty(_app.Rollout.Runnable(_app.Shell, _app.Lifecycle));
+        target.Choose(true);
+        Assert.Single(_app.Rollout.Runnable(_app.Shell, _app.Lifecycle));
+
+        _app.FailDetails = _ => new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
+        await _app.Rollout.CheckAsync(_app.Shell, target);
+        Assert.NotNull(target.CheckError);
+        Assert.Empty(_app.Rollout.Runnable(_app.Shell, _app.Lifecycle)); // the plan from before the failed check does not run
+        Assert.NotNull(scope);
+    }
+
+    [Fact]
+    public async Task Cancelling_starts_no_further_target_and_says_so()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        await _app.OpenAsync(source);
+        await _app.OpenAsync(await SaveAsync("Abnahme", "Kunde"));
+        await _app.OpenAsync(await SaveAsync("Test", "Kunde"));
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+        _app.Rollout.Confirm(_app.Shell, _app.Lifecycle);
+        _app.OnDdl = () =>
+        {
+            _app.Rollout.Cancel();
+            return Task.CompletedTask;
+        };
+
+        Assert.Single(await _app.Rollout.RunAsync(_app.Shell, _app.Lifecycle));
+
+        Assert.Equal("nicht gestartet: Der Lauf wurde abgebrochen", _app.Rollout.Current!.Targets[1].Skipped);
+    }
+
+    /// <summary>A21: two profiles on one schema got the change twice – and one that reaches the source's table by a synonym too.</summary>
+    [Fact]
+    public async Task Connections_to_the_same_table_get_the_change_once()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var test = await SaveAsync("Test", "Kunde");
+        await _app.Connections.SaveAsync(test with { Id = Guid.NewGuid(), Name = "Test (Admin)" }, null, Ct);
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        var targets = _app.Rollout.Current!.Targets;
+        Assert.Null(targets[0].SameAs);
+        Assert.Equal(targets[0].Profile, targets[1].SameAs);
+        await _app.Rollout.CloseAsync(_app.Lifecycle);
+
+        // The designer stood on DATA.KUNDEN through a synonym: DATA's own connection has that very table.
+        var owner = source with { Id = Guid.NewGuid(), Name = "Dev DATA", User = "data", DefaultSchema = null };
+        await _app.Connections.SaveAsync(owner, null, Ct);
+        var change = AddFax();
+        change = change with { Before = change.Before with { Table = change.Before.Table with { Owner = "DATA" } } };
+        _app.Rollout.Open(change, source, "APP_USER");
+        Assert.True(_app.Rollout.Current!.Targets.Single(t => t.Profile.Id == owner.Id).SourceTable);
+    }
+
+    /// <summary>A20: closed while the unlocking was still on its way, production stayed unlocked and nobody knew.</summary>
+    [Fact]
+    public async Task Closed_while_a_workspace_is_being_unlocked_it_is_locked_once_that_is_done()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var prod = TestApp.Profile("Prod", ConnectionKind.Prod) with { Group = "Kunde", Address = new HostPortAddress("prod.example.com", 1521, "ORCLPDB", null) };
+        await _app.Connections.SaveAsync(prod, null, Ct);
+        await _app.OpenAsync(source);
+        var scope = await _app.OpenAsync(prod);
+        var workspace = scope.Workspaces.Active!.Id;
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        var held = new TaskCompletionSource();
+        _app.HangUnlock = held.Task;
+        _app.Rollout.RequestUnlock(_app.Lifecycle, workspace);
+        var unlocking = _app.Lifecycle.UnlockAsync(workspace);
+
+        var closing = _app.Rollout.CloseAsync(_app.Lifecycle);
+        Assert.Null(_app.Rollout.Current); // the dialog is gone at once
+        held.SetResult();
+        await unlocking;
+        await closing.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+        Assert.False(scope.Workspaces.IsWritable(workspace));
+    }
+
+    [Fact]
+    public async Task A_question_still_open_goes_with_the_dialog_and_a_refused_one_locks_nothing_later()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var prod = TestApp.Profile("Prod", ConnectionKind.Prod) with { Group = "Kunde", Address = new HostPortAddress("prod.example.com", 1521, "ORCLPDB", null) };
+        await _app.Connections.SaveAsync(prod, null, Ct);
+        await _app.OpenAsync(source);
+        var scope = await _app.OpenAsync(prod);
+        var workspace = scope.Workspaces.Active!.Id;
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        _app.Rollout.RequestUnlock(_app.Lifecycle, workspace);
+        await _app.Rollout.CloseAsync(_app.Lifecycle);
+        Assert.Null(_app.Shell.PendingUnlock); // answered after the close, nobody would lock again
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        _app.Rollout.RequestUnlock(_app.Lifecycle, workspace);
+        _app.Shell.CloseUnlock(); // refused
+        await _app.Lifecycle.UnlockAsync(workspace); // later, by the user's own choice
+        await _app.Rollout.CloseAsync(_app.Lifecycle);
+        Assert.True(scope.Workspaces.IsWritable(workspace));
+    }
+
+    /// <summary>Code review of R18: the dialog opened anew had a copy – the refusal reached only the one before.</summary>
+    [Fact]
+    public async Task Refused_after_the_dialog_was_opened_anew_the_workspace_stays_the_users()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var prod = TestApp.Profile("Prod", ConnectionKind.Prod) with { Group = "Kunde", Address = new HostPortAddress("prod.example.com", 1521, "ORCLPDB", null) };
+        await _app.Connections.SaveAsync(prod, null, Ct);
+        await _app.OpenAsync(source);
+        var scope = await _app.OpenAsync(prod);
+        var workspace = scope.Workspaces.Active!.Id;
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        _app.Rollout.RequestUnlock(_app.Lifecycle, workspace);
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        _app.Shell.CloseUnlock(); // refused
+        await _app.Lifecycle.UnlockAsync(workspace); // later, by the user's own choice
+        await _app.Rollout.CloseAsync(_app.Lifecycle);
+
+        Assert.True(scope.Workspaces.IsWritable(workspace));
     }
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();

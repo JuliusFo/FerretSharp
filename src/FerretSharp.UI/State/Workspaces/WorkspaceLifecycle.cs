@@ -72,8 +72,8 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>Unlocks the workspace (WP-10) and reloads its tabs: they showed the read-only snapshot.</summary>
     public async Task UnlockAsync(Guid workspaceId)
     {
+        using var run = BeginLock(workspaceId); // before the question goes: who waits for the answer sees it given (AskUnlockAsync)
         shell.CloseUnlock();
-        using var run = BeginLock(workspaceId);
         if (run is null || !shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.UnlockAsync(workspaceId, CancellationToken.None))))
         {
             return;
@@ -195,6 +195,45 @@ public sealed partial class WorkspaceLifecycle(
 
         shell.RequestUnlock(workspaceId);
     }
+
+    /// <summary>
+    /// Asks as <see cref="RequestUnlock"/> does and waits for the answer and the unlocking itself: true once the workspace is
+    /// unlocked. For the rollout dialog, which locks again what it had unlocked – and only that (review 3.83.0 table-design, A20).
+    /// </summary>
+    internal async Task<bool> AskUnlockAsync(Guid workspaceId)
+    {
+        RequestUnlock(workspaceId);
+        var asked = AskingShell(workspaceId);
+        await asked.UntilAsync(() => asked.PendingUnlock != workspaceId && !editing.IsBusy(workspaceId));
+        return hub.OwnerOf(workspaceId)?.Workspaces.IsUnlocked(workspaceId) == true;
+    }
+
+    /// <summary>
+    /// Locks a workspace the rollout dialog had unlocked: a question still open is withdrawn – answered later, nobody would lock
+    /// it again –, an unlocking on its way over a slow line is waited for, and so is the answer about uncommitted changes, one
+    /// workspace after the other. False if it stays unlocked (the user kept it so, locking failed).
+    /// </summary>
+    internal async Task<bool> LockAgainAsync(Guid workspaceId)
+    {
+        var asked = AskingShell(workspaceId);
+        if (asked.PendingUnlock == workspaceId)
+        {
+            asked.CloseUnlock();
+        }
+
+        bool Unlocked() => hub.OwnerOf(workspaceId)?.Workspaces.IsUnlocked(workspaceId) == true;
+        await shell.UntilAsync(() => !editing.IsBusy(workspaceId) && PendingLeave is null);
+        if (Unlocked())
+        {
+            await LockAsync(workspaceId);
+            await shell.UntilAsync(() => !editing.IsBusy(workspaceId) && PendingLeave is null);
+        }
+
+        return !Unlocked();
+    }
+
+    /// <summary>The state of the window that asks about the workspace: its connection's.</summary>
+    private ShellState AskingShell(Guid workspaceId) => hub.OwnerOf(workspaceId) is { } scope ? ShellOf(scope) : shell;
 
     /// <summary>Asks before deleting a closed workspace for good (<see cref="ConfirmDeleteWorkspace"/>); an open one stays.</summary>
     public void RequestDeleteWorkspace(Guid workspaceId)

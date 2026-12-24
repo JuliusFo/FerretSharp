@@ -54,3 +54,14 @@ Der Nutzer pflegt dieselbe Tabelle auf vielen Systemen (DEV, TEST, Abnahme, Prod
 - **Die Quelle läuft nur mit dem Plan, den ihr Designer noch zeigt** (`RolloutSource.Valid`, sonst `RolloutBlock.Stale`): Über einem Tab in eigenem Fenster ist der Dialog nicht modal (Review WP-118).
 - **Dieselbe Tabelle wie die Quelle** (gleiche Adresse, gleiches gezeigtes Schema, auch über die Leiste) ist nie ein Ziel: vor dem Lauf geplant oder gegen Details aus dem Cache von vorher geprüft, liefe die Änderung dort zweimal (Review WP-118, Entscheidung des Nutzers).
 - **Erste Änderung nach einem Teil-Lauf:** `DesignerSession.First` (`FirstRun`) hält die Änderung des ersten Laufs und den Rest, wie er nach dem Lauf über die Tabelle gelegt wurde – einmal; `TableDraft.SameAs` vergleicht Stück für Stück. Ein bearbeiteter Rest ist weder die erste Änderung noch der Rest: Dann wird nichts angeboten (Vorschlag, nicht bestätigt).
+
+## Nachtrag R18 (2026-12-24, Tiefen-Review 3.83.0 Tabellen-Designer)
+
+Vom Nutzer vorab freigegeben („setze die beste Lösung direkt selbstständig um“), im Einzelnen nicht bestätigt:
+
+- **Die Bestätigung hält auch Workspace und Transaktion fest** (`RolloutRun`). Das Ziel läuft im bestätigten Workspace, auch wenn dort inzwischen ein anderer gezeigt wird. Kamen Schreibvorgänge dazu, läuft es nicht und sagt es.
+- **Ein Ziel, das durchlief, ist nicht mehr angehakt.** „Schon erledigt“ erkennt der Plan an der Definition; vertauschte Namen gleichen Typs lassen sich so nicht unterscheiden.
+- **Wie weit ein Ziel ist, sagt der durchgespielte Lauf** (`TableRollout.Stand`, Code-Review): Für Spalten, die über ihre Namen zusammenhängen (löschen, umbenennen, neu), wird jeder Haltepunkt gebildet; das Ziel steht an dem einen, dessen Namen es hat und dessen Definitionen nicht widersprechen. Keiner oder mehrere: Konflikt, nie raten. Eine Abweichung am Ziel (Default, Länge, NULL) stört nicht, solange die Typfamilie die Spalte erkennen lässt. Bei lauter gleichen Definitionen („`X_ALT` löschen, `X` → `X_ALT`, `X` neu“) ist deshalb auch ein unberührtes Ziel ein Konflikt; Ausnahme bleibt der Tausch (gilt als zu tun). Nicht zu unterscheiden ist auch „`B` löschen, `A` → `B`“ gleicher Typen auf einem Ziel, das `A` nie hatte: Es sieht aus wie fertig und gilt so; gelöscht wird dort nichts.
+- **Ein halb fertiges Ziel bekommt den Rest**, an jedem Haltepunkt: Spalten, Schlüssel, ersetzte Checks, NOT NULL, FK-Indizes und Kommentare, der Audit-Teil nur, wenn ihm etwas von dieser Änderung fehlt. Nicht erkennbar ist ein Fremdschlüssel, der für eine neue Löschregel gelöscht, aber nicht wieder angelegt wurde: Konflikt „fehlt dort“.
+- **Dieselbe Tabelle** ist gleiche Adresse und gleiche Zieltabelle (nicht nur gleiches Schema), auch unter den Zielen: Sie läuft dort einmal.
+- **Mehrere Änderungen** einer Tabelle stehen als je eine Leiste da, bis sie auf einer Verbindung liefen oder ihr ✕ geklickt wird.

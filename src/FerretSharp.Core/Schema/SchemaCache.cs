@@ -275,6 +275,18 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     }
 
     /// <summary>
+    /// The details as the database has them now: a designer or a rollout check plans DDL on them, and one that cannot be taken
+    /// back is not planned on columns read when the schema was (review 3.83.0 table-design, A12 – "check again" went on asking
+    /// for a column someone had added meanwhile).
+    /// </summary>
+    public Task<TableDetails> RereadDetailsAsync(TableSummary table, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        _details.TryRemove(table.Ref, out _);
+        return GetDetailsAsync(table, cancellationToken);
+    }
+
+    /// <summary>
     /// The details of a table if they are already loaded; null if they were never asked for, are still loading or failed.
     /// Never starts a load: the SQL editor's markers (WP-108) use only what is there.
     /// </summary>

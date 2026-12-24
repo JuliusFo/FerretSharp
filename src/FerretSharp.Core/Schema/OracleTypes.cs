@@ -90,6 +90,11 @@ public static partial class OracleTypes
         _ => null,
     };
 
+    /// <summary>The digits of a TIMESTAMP's fractional seconds as its type name has them; null for another type or without them.</summary>
+    public static int? FractionOf(string dataType) =>
+        IsTimestamp(dataType) && Facets().Match(dataType) is { Success: true } facet
+        && int.TryParse(facet.ValueSpan[1..^1], NumberStyles.None, CultureInfo.InvariantCulture, out var digits) ? digits : null;
+
     /// <summary>What the scale of a NUMBER may be.</summary>
     public static readonly (int Min, int Max) ScaleRange = (-84, 127);
 
@@ -387,6 +392,55 @@ public static partial class OracleTypes
     }
 
     /// <summary>
+    /// The column as the dictionary shows it once it exists – the one form two columns are compared in (review 3.83.0
+    /// table-design, A8; measured against Oracle 23): an identity column's "default" is its sequence and no default, one taken
+    /// away stays as the text <c>NULL</c>, an empty comment is none, and a key column, an identity and <c>DEFAULT ON NULL</c> are
+    /// NOT NULL whether that was asked for or not.
+    /// </summary>
+    /// <param name="inPrimaryKey">The column is part of the table's primary key.</param>
+    public static ColumnInfo Stored(ColumnInfo column, bool inPrimaryKey = false)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return column with
+        {
+            Default = StoredDefault(column),
+            Comment = string.IsNullOrEmpty(column.Comment) ? null : column.Comment,
+            Nullable = column.Nullable && !inPrimaryKey && !column.IsIdentity && !column.DefaultOnNull,
+        };
+    }
+
+    /// <summary>The default, trimmed (the dictionary keeps what was typed, often with a trailing blank); null for none.</summary>
+    public static string? StoredDefault(ColumnInfo column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return column.IsIdentity || string.IsNullOrWhiteSpace(column.Default)
+               || (!column.IsVirtual && column.Default.Trim().Equals("NULL", StringComparison.OrdinalIgnoreCase))
+            ? null
+            : column.Default.Trim();
+    }
+
+    /// <summary>
+    /// A foreign key column of type <paramref name="from"/> may reference one of <paramref name="to"/> (ORA-02267 otherwise,
+    /// measured against Oracle 23): the very same type, whatever its length, precision or fractional digits; NUMBER and FLOAT
+    /// are one. VARCHAR2 and CHAR, VARCHAR2 and NVARCHAR2, DATE and TIMESTAMP are not.
+    /// </summary>
+    public static bool CanReference(string from, string to)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        return (IsDecimalNumber(from) && IsDecimalNumber(to)) || Facets().Replace(from, "") == Facets().Replace(to, "");
+    }
+
+    /// <summary>
+    /// A primary or unique key takes the type (ORA-02329 otherwise): one that can be compared, without a time zone of its own –
+    /// an index on it would work, a key does not.
+    /// </summary>
+    public static bool CanBeKey(string dataType) => IsComparable(dataType) && !HasTimeZone(dataType);
+
+    [GeneratedRegex(@"\(\d+\)")]
+    private static partial Regex Facets();
+
+    /// <summary>
     /// The column only gets longer (WP-105, decision of the user: "longer" extends, it does not change what is there): the
     /// same type with the same length semantics and scale, a greater length or precision, and <c>MODIFY</c> takes it with
     /// any data. <c>NUMBER(10)</c> → <c>NUMBER(12,2)</c> is not – it gets decimals –, nor is <c>NUMBER(10)</c> → an
@@ -554,8 +608,16 @@ public static partial class OracleTypes
     {
         "VARCHAR2" or "CHAR" when column.Length is { } length => $"{column.DataType}({N(length)} {(column.CharSemantics ? "CHAR" : "BYTE")})",
         "NVARCHAR2" or "NCHAR" or "RAW" when column.Length is { } length => $"{column.DataType}({N(length)})",
-        _ => NumericType(column) ?? column.DataType,
+        _ => NumericType(column) ?? (IsBuiltIn(column.DataType) ? column.DataType : Oracle.OracleIdentifier.QuoteIfNeeded(column.DataType)),
     };
+
+    /// <summary>
+    /// A type of Oracle's own, written as the dictionary has it. Anything else is an object type, whose name may need quotes
+    /// (<c>"AdrTyp"</c> was read as ADRTYP, ORA-00902; review 3.83.0 table-design, A41) – its owner is not known here.
+    /// </summary>
+    private static bool IsBuiltIn(string dataType) => dataType.StartsWith("TIMESTAMP", StringComparison.Ordinal) || dataType.StartsWith("INTERVAL", StringComparison.Ordinal)
+        ? TimestampType().IsMatch(dataType) || IntervalType().IsMatch(dataType) // TIMESTAMP_T is a type of the user (code review)
+        : IsComparable(dataType) || IsLobOrLong(dataType) || TryParse(dataType, out _);
 
     /// <summary>NUMBER and FLOAT with their facets; null for other types.</summary>
     private static string? NumericType(ColumnInfo column) => column.DataType switch
@@ -564,7 +626,7 @@ public static partial class OracleTypes
         "NUMBER" when column.Precision is { } p => $"NUMBER({N(p)})",
         "NUMBER" when column.Scale is 0 => "INTEGER",
         "NUMBER" when column.Scale is { } s => $"NUMBER(*,{N(s)})", // a scale without precision is a type of its own
-        "FLOAT" when column.Precision is { } p => $"FLOAT({N(p)})",
+        "FLOAT" => $"FLOAT({N(column.Precision ?? MaxFloatPrecision)})", // without one the dictionary says 126 (review 3.83.0 table-design, A8)
         _ => null,
     };
 

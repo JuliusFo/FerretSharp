@@ -172,7 +172,7 @@
     <value>Das Schema hat schon ein Objekt {0} (ORA-00955).</value>
   </data>
   <data name="ExpressionNotInStatement" xml:space="preserve">
-    <value>{0}: Der Ausdruck darf weder „;“ noch Bind-Variablen (:name) enthalten, und seine Klammern müssen zusammenpassen.</value>
+    <value>{0}: Der Ausdruck darf weder „;“ noch ein Komma außerhalb von Klammern noch Bind-Variablen (:name) enthalten; Klammern, Anführungszeichen und Kommentare müssen geschlossen sein.</value>
   </data>
   <data name="StatementNotDdl" xml:space="preserve">
     <value>Diese Anweisung ist keine einzelne DDL-Anweisung und würde abgewiesen: {0}</value>
@@ -248,5 +248,47 @@
   </data>
   <data name="RolloutConstraintNotFound" xml:space="preserve">
     <value>{0} ist dort nach seinem Inhalt nicht zu finden, auf denselben Spalten steht aber {1} – ist es derselbe, im Schema-Vergleich löschen.</value>
+  </data>
+  <data name="CountedUncommitted" xml:space="preserve">
+    <value>Die Daten wurden mit den nicht committeten Änderungen dieses Workspaces gezählt; vor dem DDL werden sie zurückgerollt. Vorher committen, sonst kann ein Statement an den alten Zeilen scheitern.</value>
+  </data>
+  <data name="IdentityNeedsNumber" xml:space="preserve">
+    <value>{0}: Eine Identity-Spalte muss NUMBER sein, nicht {1}.</value>
+  </data>
+  <data name="IdentityOnlyOne" xml:space="preserve">
+    <value>{0}: Eine Tabelle kann nur eine Identity-Spalte haben, {1} ist schon eine.</value>
+  </data>
+  <data name="ColumnOfVirtual" xml:space="preserve">
+    <value>{0} lässt sich weder löschen noch auf einen anderen Typ ändern: Die virtuelle Spalte {1} wird daraus berechnet. {1} vorher löschen.</value>
+  </data>
+  <data name="RenameOfVirtual" xml:space="preserve">
+    <value>{0} wird von der virtuellen Spalte {1} verwendet: Oracle vor Version 23 lehnt das Umbenennen ab.</value>
+  </data>
+  <data name="TypeChangeIndexed" xml:space="preserve">
+    <value>{0} kann keinen anderen Typ bekommen, solange der Index {1} damit rechnet oder die Spalte absteigend enthält. Den Index vorher löschen.</value>
+  </data>
+  <data name="DropKeyOfIndexTable" xml:space="preserve">
+    <value>{0} ist der Primärschlüssel einer index-organisierten Tabelle und lässt sich nicht löschen.</value>
+  </data>
+  <data name="CheckFormerColumn" xml:space="preserve">
+    <value>{0}: Die Bedingung nennt {1}, das dieser Entwurf umbenennt oder löscht. Den neuen Namen verwenden.</value>
+  </data>
+  <data name="KeyColumnType" xml:space="preserve">
+    <value>{0}: Ein Schlüssel kann {1} ({2}) nicht enthalten.</value>
+  </data>
+  <data name="ForeignKeyTemporary" xml:space="preserve">
+    <value>{0}: Eine temporäre Tabelle kann keinen Fremdschlüssel haben.</value>
+  </data>
+  <data name="ForeignKeyExists" xml:space="preserve">
+    <value>{0}: Der Fremdschlüssel {1} verbindet schon dieselben Spalten.</value>
+  </data>
+  <data name="ForeignKeyTableMissing" xml:space="preserve">
+    <value>{0}: Die Tabelle {1} gibt es hier nicht.</value>
+  </data>
+  <data name="ForeignKeyUnchecked" xml:space="preserve">
+    <value>{0}: Die Struktur von {1} wurde nicht gelesen, Schlüssel und Typen sind nicht geprüft.</value>
+  </data>
+  <data name="RolloutColumnReplaced" xml:space="preserve">
+    <value>{0} ist vor der Änderung eine andere Spalte als danach, und hier ist nicht zu erkennen, welche von beiden es ist. Die Tabellen vergleichen oder diese von Hand ändern.</value>
   </data>
 </root>

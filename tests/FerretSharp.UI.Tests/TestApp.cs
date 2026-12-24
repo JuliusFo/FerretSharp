@@ -281,6 +281,16 @@ internal sealed class TestApp : IAsyncDisposable
     public TableDetails KundenDetails { get; set; } = new(
         Kunden, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false);
 
+    /// <summary>What the database has of a table besides its columns; the plan of a designer change reads it (review 3.83.0 table-design, C4).</summary>
+    public IReadOnlyList<ConstraintInfo> Constraints { get; set; } = [];
+
+    public IReadOnlyList<IndexInfo> Indexes { get; set; } = [];
+
+    /// <summary>Names of the schema's other constraints and indexes.</summary>
+    public SchemaNames NamesElsewhere { get; set; } = SchemaNames.None;
+
+    public Tablespaces SchemaTablespaces { get; set; } = Tablespaces.None;
+
     /// <summary>A cancelled call holds the sessions since then (a VPN gone silent); null: every cancel is answered.</summary>
     public DateTimeOffset? SilentSince { get; set; }
 
@@ -420,10 +430,10 @@ internal sealed class TestApp : IAsyncDisposable
         reader.GetDdlAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(_ =>
             FailDdlRead is { } ddlFailure ? Task.FromException<string>(ddlFailure) : Task.FromResult(Ddl));
         // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.
-        reader.GetConstraintsAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns([]);
-        reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns([]);
-        reader.GetNamesElsewhereAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(SchemaNames.None);
-        reader.GetTablespacesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(Tablespaces.None);
+        reader.GetConstraintsAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => Constraints);
+        reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => Indexes);
+        reader.GetNamesElsewhereAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => NamesElsewhere);
+        reader.GetTablespacesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => SchemaTablespaces);
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(_ => ForeignKeys);
         // The columns of a schema, as a C# model maps them (WP-98): the structures its tables report – a table named twice
         // (a test that copies KundenDetails) takes the last, not a failure apart from the test.

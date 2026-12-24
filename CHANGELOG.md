@@ -14,6 +14,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Try again* beside a table whose structure could not be read, and F5 there; before, only closing the tab helped.
 
 ### Changed
+- The table designer names what Oracle would refuse before the first statement runs, not after half of them were committed: a second identity column or one that is no number, a foreign key that exists already or connects different types (`VARCHAR2` and `CHAR`, `DATE` and `TIMESTAMP`), a key on a LOB, JSON or `TIMESTAMP WITH TIME ZONE`, the base of a virtual column, a type change under a function-based index, a check that names a renamed column, names another table of the schema has, a default with an open quote or a comma.
+- The confirmations of the designer and of *Run on …* name every statement that deletes data; *Run on …* also names the workspace, shows the DDL and lists the changes it rolls back. A connection that did not start says why.
+- Conditions, defaults and comments of several lines keep their lines in the table designer.
+- While its DDL runs, the draft in the table designer is locked. Afterwards the designer says that the schema is being read, instead of showing the last statement as still running.
+- After several runs of the table designer, each change stays offered for the other connections until it ran there or you put it away; before, the second replaced the first.
 - After DDL in the SQL editor the tab is free at once; before, it stayed disabled for as long as the schema was read again, without saying why.
 - A script started from a cell whose tab is still running opens another tab with the new values.
 - On Prod, the LINQ console asks with the statement it is going to run, and says when an `ExecuteUpdate` or `ExecuteDelete` hits every row; the SQL editor's question counts every write of a script.
@@ -36,6 +41,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
 
 ### Fixed
+- After a run of the table designer that stopped halfway, what was left could delete data. With *drop B, rename A to B*, the rest dropped B – by then the data of A. A key dropped and added anew was dropped again, swapped names stayed half swapped, and a column someone else had made longer was cut back.
+- *Run on …* a second time dropped a column the change had replaced – with the rows filled since. A change is now recognised as done there; one that went through is no longer ticked.
+- *Run on …* rolled back the open transaction of another workspace if you had switched to it in a second window meanwhile, and ran there. It now runs in the workspace the confirmation named, or not at all.
+- The table designer ran the script as it was when you clicked, not as you had read it. If a count had taken the last statement out, nothing ran, the run counted as successful and the draft was gone.
+- A connection where a run had stopped after `CREATE TABLE` or before the audit table counted as *there already*; it now gets the rest. Identity columns, keys and a default taken away are recognised as done.
+- *Run on …* gave two connections to the same schema the change twice.
+- A workspace unlocked from *Run on …* could stay unlocked, on production too: when the dialog closed while the unlocking was on its way, or when two workspaces had changes to ask about.
+- Dropping a primary key and its *NOT NULL* failed with ORA-01451 after the key was gone; dropping only the key left the column nullable although the designer showed *NOT NULL*.
+- A DDL statement whose session was given up or lost counted as not run. The designer now reads the table again and offers only what is missing.
+- *Check again* and the rest of a draft used the columns as they were when the schema was read.
+- A new table whose `CREATE TABLE` ran but whose schema could not be read again closed its tab, with the rest of the draft and the error.
+- Counting NULLs in the table designer saw changes that were rolled back before the DDL, and never counted again.
+- An index left over when only its foreign key had been created, and the renaming of a column in the audit table, were missing from the rest of a draft.
+- Closing a table tab while its DDL runs ends the run and says what stayed; before, it went on and nobody heard of an error. The draft of a new index is asked about like that of a table.
 - *Load all rows* after a click on a column header mixed two orders: rows came twice, others were missing, and the footer called it all. Keeping, copying and exporting took that over.
 - Ctrl+Enter, F5 and Alt+X from a variable's field ran with the value before the one the field showed.
 - A value changed while a run waited for the type of its column was written; the result's header and the history named values a statement of a script had not run with.

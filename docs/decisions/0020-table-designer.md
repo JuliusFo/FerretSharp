@@ -31,6 +31,13 @@ Ein Experiment gegen Oracle 23 (Integrationstest, danach entfernt) hat geklärt,
 - Vergleich und Designer teilen den DDL-Schreiber `Core/Ddl`: `OracleDdl` für jeden Text, `DdlStep` mit Art und Risiko, die Reihenfolge aus der Art (`DdlScript.Stage`) und ein Renderer (`DdlScript.Render`). Der Vergleich übernimmt die Reihenfolge des Designers (Constraints löschen zuerst, Kommentare zuletzt); der Satz oben, `DdlWriter` bleibe unverändert, gilt damit nicht mehr.
 - Spaltenänderungen schreibt `ColumnChange.Steps` auf `OracleTypes.ChangeOf` für beide: mit bekannter Absicht (Designer) echtes DDL, ohne (Vergleich) Hinweise. Damit nennt auch der Vergleich Typwechsel, die eine leere Spalte brauchen, so (A4).
 
+## Nachtrag R18 (2026-12-24, Tiefen-Review 3.83.0 Tabellen-Designer)
+
+- **Der Rest nach einem Abbruch entsteht aus dem, was lief.** Bisher fand `Rebase` eine Spalte „über den Soll-Namen, sonst den alten Namen“. Bei „`B` löschen, `A` → `B`“ hielt es danach die umbenannte Spalte für die zu löschende. Jeder Schritt nennt jetzt sein Objekt (`DdlStep.Target`), `DesignProgress` führt die Namen durch die gelaufenen Schritte mit. Ist offen, ob das letzte Statement lief (Session getrennt oder verloren), entscheidet das Dictionary: Die Namen davor sind sicher. Ohne Lauf (Ansicht neu gebaut) zählt nur der Name in der Tabelle.
+- **Übernommen wird, was der Nutzer änderte**, nicht die ganze Zeile: Was andere inzwischen geändert haben, bleibt.
+- **Geprüft wird gegen den Zustand nach den Schritten davor** (`Writer.Project`), verglichen in der Schreibweise des Dictionarys (`OracleTypes.Stored`).
+- Verworfen: den Rest als Liste der übrigen Statements zu führen. Er wäre nicht mehr bearbeitbar, und die Prüfungen gegen Daten und Namen gälten nicht mehr.
+
 ## Nachtrag Stufe 3 (2026-10-11)
 
 - **Neue Tabelle** über denselben Entwurf: `TableDesign.PlanNew` schreibt die Spalten als ein `CREATE TABLE`, danach wie bei bestehenden Tabellen Constraints, FK-Indizes und Kommentare. Der Entwurf lebt in einem eigenen, **nicht gespeicherten** Tab (`NewTableTab`, `WorkspaceTab.IsSaved`): ein eigenes Dateiformat für Entwürfe wäre mehr als der Nutzen; Schließen fragt. Sobald `CREATE TABLE` gelaufen ist, gehört der Rest des Entwurfs zur echten Tabelle – er wird über `Rebase` zum Bearbeitungsmodus ihres Tabellen-Tabs.

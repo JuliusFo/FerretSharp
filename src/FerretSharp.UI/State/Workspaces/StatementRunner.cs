@@ -1,4 +1,7 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Schema;
+using FerretSharp.Core.Design;
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -61,7 +64,7 @@ public sealed record StatementLog(string Sql, IReadOnlyList<SqlVariable> Variabl
 /// <param name="Failed">The statement that failed or was cancelled; the ones after it did not run.</param>
 /// <param name="Error">Why it failed; null if all ran or nothing was started.</param>
 /// <param name="Lock">The table another session holds, if that is why it failed.</param>
-/// <param name="Cancelled">The user cancelled it (the DDL changed nothing).</param>
+/// <param name="Cancelled">It was cancelled, or its session given up.</param>
 /// <param name="NotDiscarded">The open transaction could not be rolled back first: nothing ran.</param>
 public sealed record DdlRunResult(
     IReadOnlyList<string> Ran,
@@ -71,10 +74,30 @@ public sealed record DdlRunResult(
     bool Cancelled = false,
     bool NotDiscarded = false)
 {
-    public bool Succeeded => Failed is null && !NotDiscarded;
+    public bool Succeeded => Failed is null && Error is null && !NotDiscarded;
+
+    /// <summary>All steps of the run in its order, also those that did not run (<see cref="Ran"/> are the first of them).</summary>
+    public IReadOnlyList<DdlStep> Steps { get; init; } = [];
 
     /// <summary>All statements of the run, also those that did not run.</summary>
-    public int Total { get; init; }
+    public int Total => Steps.Count;
+
+    /// <summary>
+    /// Whether <see cref="Failed"/> ran is not known: it was on its way when it was cancelled, its session given up or the
+    /// connection lost. Oracle commits DDL at once, so the dictionary has to say (review 3.83.0 table-design, A11: "cancelled"
+    /// was taken for "did not run", and the draft offered all of it again).
+    /// </summary>
+    public bool Uncertain { get; init; }
+
+    /// <summary>The session went with the statement – "Disconnect session", a lost connection –, not only the wait for it.</summary>
+    public bool SessionGone { get; init; }
+
+    /// <summary>What of the table's plan is done, for the rest of a draft (<see cref="DesignProgress"/>).</summary>
+    public DesignProgress ProgressOf(TableDetails now, IReadOnlyList<ConstraintInfo> constraints)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        return DesignProgress.Of(now.Table.Ref, Steps, Ran.Count, Uncertain, now, constraints);
+    }
 }
 
 /// <summary>
@@ -284,35 +307,57 @@ public sealed class StatementRunner(
     }
 
     /// <summary>
-    /// Runs <paramref name="statements"/> one after the other through the schema path of the workspace (the designer,
+    /// Runs <paramref name="steps"/> one after the other through the schema path of the workspace (the designer,
     /// WP-23); the first failure stops the rest (DDL is not atomic: what ran stays). Afterwards the schema is reloaded and
     /// the result shown as a notice, as after DDL in the SQL editor.
     /// </summary>
     /// <param name="discard">
     /// The workspace whose open transaction the confirmation said is rolled back first (<see cref="DiscardTransactionAsync"/>).
-    /// If the rollback does not happen, nothing runs.
+    /// If the rollback does not happen, nothing runs. An empty list does not even start one.
     /// </param>
     /// <param name="starting">Called before each statement, for the progress display.</param>
     /// <param name="ended">
-    /// Called with the result once the statements ran, failed or were cancelled – before the schema is reloaded, which may
+    /// Called with every result once the statements ran, failed, were cancelled or never started – before the schema is reloaded, which may
     /// rebuild the caller's views (WP-23: the designer keeps its draft and the failure in the tab while it still exists;
     /// R4a: after a run that succeeded it drops them, or the rebuilt view reopened with the old failure).
     /// </param>
-    public async Task<DdlRunResult> RunDdlAsync(Guid workspaceId, IReadOnlyList<string> statements, WorkspaceTabs? discard,
+    public async Task<DdlRunResult> RunDdlAsync(Guid workspaceId, IReadOnlyList<DdlStep> steps, WorkspaceTabs? discard,
         Action<string>? starting, Action<DdlRunResult>? ended, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(steps);
+        using var run = shell.Work.BeginDdl(workspaceId);
+        DdlRunResult Ended(DdlRunResult result)
+        {
+            run.Dispose(); // from here on the tabs may be built anew: the caller keeps in them what ran
+            result = result with { Steps = steps };
+            ended?.Invoke(result);
+            return result;
+        }
+
+        // Nothing to run is no success: the designer dropped its draft for it (review 3.83.0 table-design, A2).
+        if (steps.Count == 0)
+        {
+            return Ended(new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_NothingToRun), null));
+        }
+
+        var statements = steps.Select(s => s.Sql).ToList();
         // All statements first (R4a): one the schema path refuses would otherwise stop the run after the ones before it
         // were committed – and as a programming error, not as a failure the caller shows.
         if (statements.Select(s => (Statement: s, Rejection: SqlScript.DdlRejection(s))).FirstOrDefault(s => s.Rejection is not null) is ({ } refused, { } why))
         {
-            var refusal = new DdlRunResult([], refused, new DatabaseException(why), null) { Total = statements.Count };
-            ended?.Invoke(refusal);
-            return refusal;
+            return Ended(new DdlRunResult([], refused, new DatabaseException(why), null));
         }
 
         if (discard is not null && !await DiscardTransactionAsync(discard))
         {
-            return new DdlRunResult([], null, null, null, NotDiscarded: true);
+            // Given up during the rollback, the session took the transaction with it (A35).
+            var stayed = Ended(new DdlRunResult([], null, null, null, NotDiscarded: true) { SessionGone = lifecycle.OpenTransactionOf(workspaceId) is null });
+            if (run.Postponed)
+            {
+                await FinishAsync(workspaceId, wrote: false, changedSchema: true);
+            }
+
+            return stayed;
         }
 
         var ran = new List<string>();
@@ -320,6 +365,12 @@ public sealed class StatementRunner(
         var changedSchema = false;
         foreach (var statement in statements)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                failure = new DdlRunResult(ran, statement, null, null, Cancelled: true); // before it started: it did not run
+                break;
+            }
+
             starting?.Invoke(statement);
             var outcome = await DdlAsync(workspaceId, statement, StatementLog.Of(statement), cancellationToken);
             changedSchema |= outcome.SchemaChanged;
@@ -329,15 +380,16 @@ public sealed class StatementRunner(
                 continue;
             }
 
+            var lost = hub.ScopeOfWorkspace(workspaceId).Lost is not null || DatabaseException.IsConnectionLostCode(outcome.Error?.ErrorCode);
             failure = outcome.Error is { } error
-                ? new DdlRunResult(ran, statement, error, outcome.Lock)
-                : new DdlRunResult(ran, statement, null, null, Cancelled: true);
+                ? new DdlRunResult(ran, statement, error, outcome.Lock) { Uncertain = lost, SessionGone = lost }
+                : new DdlRunResult(ran, statement, null, null, Cancelled: true) { Uncertain = true, SessionGone = !cancellationToken.IsCancellationRequested };
+            changedSchema |= failure.Uncertain; // the dictionary has to say what became of it
             break;
         }
 
-        var result = (failure ?? new DdlRunResult(ran, null, null, null)) with { Total = statements.Count };
-        ended?.Invoke(result);
-        await FinishAsync(workspaceId, wrote: false, changedSchema);
+        var result = Ended(failure ?? new DdlRunResult(ran, null, null, null));
+        await FinishAsync(workspaceId, wrote: false, changedSchema || run.Postponed);
         shell.NotifyChanged(); // status bar: the transaction is gone after a rollback or DDL
         return result;
     }

@@ -1,3 +1,4 @@
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Schema;
@@ -28,7 +29,7 @@ public sealed class DdlRunTests
         var started = new List<string>();
         (DdlRunResult Result, Notice? Notice)? ended = null;
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, [First, Second], null, started.Add, r => ended = (r, app.Shell.Notice), Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First, Second), null, started.Add, r => ended = (r, app.Shell.Notice), Ct);
 
         // R4a: also a run that succeeded is told before the schema is reloaded – the designer drops its session then.
         Assert.Equal((result, (Notice?)null), ended);
@@ -59,7 +60,7 @@ public sealed class DdlRunTests
         Assert.StartsWith("DDL läuft nur ohne offene Transaktion", refused.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<InvalidOperationException>(() => editor.ExecuteDdlAsync("TRUNCATE TABLE KUNDEN", Ct));
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, [First], app.WorkspaceOf(scope), null, _ => { }, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.WorkspaceOf(scope), null, _ => { }, Ct);
 
         Assert.True(result.Succeeded);
         Assert.Equal([First], app.RanDdl);
@@ -85,7 +86,7 @@ public sealed class DdlRunTests
             return release.Task;
         };
 
-        var running = app.Lifecycle.Statements.RunDdlAsync(workspace, [First], app.WorkspaceOf(scope), null, _ => { }, cancelled.Token);
+        var running = app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.WorkspaceOf(scope), null, _ => { }, cancelled.Token);
         await rollingBack.Task.WaitAsync(Wait.Limit, Ct);
         await cancelled.CancelAsync();
         release.SetResult();
@@ -110,7 +111,7 @@ public sealed class DdlRunTests
         const string twoStatements = """ALTER TABLE "APP_USER"."KUNDEN" ADD CHECK (STATUS IN ('A','B');)""";
         DdlRunResult? stopped = null;
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [First, twoStatements], app.WorkspaceOf(scope), null, r => stopped = r, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First, twoStatements), app.WorkspaceOf(scope), null, r => stopped = r, Ct);
 
         Assert.Same(result, stopped);
         Assert.Empty(result.Ran);
@@ -131,7 +132,7 @@ public sealed class DdlRunTests
         app.FailDdl = sql => sql == Second ? new DatabaseException("Sperre …", "ORA-00054") : null;
 
         (DdlRunResult Result, Notice? Notice)? stopped = null;
-        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [First, Second, Third], null, null, r => stopped = (r, app.Shell.Notice), Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First, Second, Third), null, null, r => stopped = (r, app.Shell.Notice), Ct);
 
         // Told before the schema is reloaded (which may rebuild the designer's tab), with the same result.
         Assert.Equal((result, (Notice?)null), stopped);
@@ -162,7 +163,7 @@ public sealed class DdlRunTests
             [new PlSqlError(PlSqlPart.Spec, 1, 99, "PLS-00201: Bezeichner 'X' muss deklariert werden", false)], isEnabled: false, statement: null);
         app.FailDdl = sql => sql == trigger ? compileError : null;
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [trigger, Second], null, null, null, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(trigger, Second), null, null, null, Ct);
 
         Assert.Empty(result.Ran);
         Assert.Equal(trigger, result.Failed);
@@ -173,18 +174,65 @@ public sealed class DdlRunTests
     }
 
     [Fact]
-    public async Task Nothing_that_ran_reloads_nothing_and_a_cancel_is_no_error()
+    public async Task A_cancelled_statement_is_no_error_and_the_schema_says_what_became_of_it()
     {
         await using var app = new TestApp();
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
         app.FailDdl = _ => new OperationCanceledException();
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [First, Second], null, null, null, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First, Second), null, null, null, Ct);
 
         Assert.True(result.Cancelled);
         Assert.Null(result.Error);
         Assert.Equal(First, result.Failed);
         Assert.Empty(result.Ran);
+        Assert.True(result.Uncertain); // Oracle commits DDL at once: it may have run (review 3.83.0 table-design, A11)
+        Assert.NotNull(app.Shell.Notice);
+    }
+
+    [Fact]
+    public async Task Cancelled_before_a_statement_starts_it_did_not_run()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First), null, null, null, cts.Token);
+
+        Assert.True(result is { Cancelled: true, Uncertain: false });
+        Assert.Null(app.Shell.Notice);
+    }
+
+    /// <summary>The rollback the confirmation promised fails: nothing runs, and the caller hears of it like of any end.</summary>
+    [Fact]
+    public async Task A_rollback_that_fails_runs_no_ddl()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        await app.WriteAsync(scope);
+        app.Editors.Single(e => e.Actions.Count > 0).HoldRollback = () => throw TestApp.LostError();
+        DdlRunResult? ended = null;
+
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First), app.WorkspaceOf(scope), null, r => ended = r, Ct);
+
+        Assert.True(result.NotDiscarded);
+        Assert.Equal(result, ended);
+        Assert.Empty(app.RanDdl);
+    }
+
+    /// <summary>Review 3.83.0 table-design, A2: it counted as a run that succeeded, and rolled the transaction back for nothing.</summary>
+    [Fact]
+    public async Task Nothing_to_run_is_no_success_and_leaves_the_transaction()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        DdlRunResult? ended = null;
+
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [], app.WorkspaceOf(scope), null, r => ended = r, Ct);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(result, ended);
         Assert.Null(app.Shell.Notice);
     }
 
@@ -204,7 +252,7 @@ public sealed class DdlRunTests
         var (workspace, summary) = app.Lifecycle.OpenTransactionOf(workspaceId)!.Value;
         Assert.Equal((1, 1), (summary.Pending, summary.Flushed));
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(workspaceId, [First], workspace, null, null, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(workspaceId, Steps(First), workspace, null, null, Ct);
 
         Assert.True(result.Succeeded);
         Assert.Equal((2, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
@@ -222,7 +270,7 @@ public sealed class DdlRunTests
         var tab = app.AddPendingWork(scope);
 
         Assert.Null(app.Lifecycle.OpenTransactionOf(workspaceId));
-        Assert.True((await app.Lifecycle.Statements.RunDdlAsync(workspaceId, [First], null, null, null, Ct)).Succeeded);
+        Assert.True((await app.Lifecycle.Statements.RunDdlAsync(workspaceId, Steps(First), null, null, null, Ct)).Succeeded);
         Assert.Equal(1, tab.Changes!.PendingCount);
     }
 
@@ -244,7 +292,7 @@ public sealed class DdlRunTests
             return null;
         };
 
-        var running = app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [Second], null, null, _ => { }, Ct);
+        var running = app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(Second), null, null, _ => { }, Ct);
         await Task.Delay(100, Ct); // room for the DDL to run too early – it must not
         Assert.Null(checkingAtDdl);
         Assert.False(running.IsCompleted);
@@ -287,4 +335,6 @@ public sealed class DdlRunTests
             Assert.Equal([First], app.RanDdl);
         }
     }
+
+    private static IReadOnlyList<DdlStep> Steps(params string[] statements) => [.. statements.Select(s => new DdlStep("KUNDEN", DdlStepKind.AddColumn, s))];
 }

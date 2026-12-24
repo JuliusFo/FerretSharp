@@ -48,18 +48,34 @@ else
 }
 </CascadingValue>
 
-@if (_confirm)
+@if (_confirming is { } confirming)
 {
-    <DdlConfirmDialog WorkspaceId="WorkspaceId" Statements="Statements" Notes="ConfirmNotes" OnConfirm="RunAsync" OnCancel="() => _confirm = false" />
+    <DdlConfirmDialog WorkspaceId="WorkspaceId" Steps="confirming.Steps" Notes="confirming.Notes" OnConfirm="RunAsync" OnCancel="() => _confirming = null" />
 }
 
 @code {
-    private bool _confirm;
+    /// <summary>
+    /// The confirmation, with the steps it was opened with: they run, or nothing does (review 3.83.0 table-design, A2). A count
+    /// or a referenced table that arrives while it is read changes the plan – what ran then was not what had been read.
+    /// </summary>
+    private Confirmation? _confirming;
+
+    private sealed record Confirmation(IReadOnlyList<DdlStep> Steps, IReadOnlyList<string> Notes);
+
     private string? _running;
 
+    /// <summary>The statements are through, the schema is being read again: nothing to cancel any more (A16).</summary>
+    private bool _reading;
+
+    /// <summary>The panel went away while statements ran – its tab was closed; not when the reload afterwards builds the tab anew.</summary>
+    private bool _closedMeanwhile;
+
+    private bool _disposed;
+
     /// <summary>
-    /// From the confirmation until the run is over – also while the open write transaction is rolled back first, before
-    /// any statement (<see cref="_running"/> is set only then; review WP-83: Close was free during the rollback).
+    /// From the confirmation until the caller has followed the run – also while the open write transaction is rolled back first,
+    /// before any statement (<see cref="_running"/> is set only then; review WP-83: Close was free during the rollback), and
+    /// while the caller works out what is left: "Run" was free with the whole old plan (review 3.83.0 table-design, A2).
     /// </summary>
     private bool _busy;
 
@@ -94,8 +110,6 @@ else
     /// <summary>The DDL, one step each, in the order it runs; empty while the draft has none (problems).</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<DdlStep> Steps { get; set; } = [];
-
-    private IReadOnlyList<string> Statements => Steps.Select(s => s.Sql).ToList();
 
     /// <summary>Reasons the draft cannot run; Run stays disabled.</summary>
     [Parameter]
@@ -141,7 +155,15 @@ else
     [Parameter]
     public bool ConfirmAtOnce { get; set; }
 
-    protected override void OnInitialized() => _confirm = ConfirmAtOnce && CanRun;
+    protected override void OnInitialized()
+    {
+        if (ConfirmAtOnce)
+        {
+            Confirm();
+        }
+    }
+
+    private void Confirm() => _confirming = CanRun ? new Confirmation([.. Steps], [.. ConfirmNotes]) : null;
 
     /// <summary>
     /// "Run on …" beside "Run" (WP-118): the table designer's change goes to other connections before its first run, this
@@ -170,6 +192,13 @@ else
     /// </summary>
     [Parameter]
     public bool OfferSqlEditor { get; set; } = true;
+
+    /// <summary>
+    /// The panel goes with its tab: closing that ends the run. Not for the schema comparison, whose run goes on while its page is
+    /// built again (review 3.75.0, A7).
+    /// </summary>
+    [Parameter]
+    public bool StopsWhenClosed { get; set; }
 
     /// <summary>
     /// The statements start (true) and are over (false) – also after an exception, unlike <see cref="Ended"/>. For a caller
@@ -210,7 +239,7 @@ else
 
     /// <summary>Run, SQL editor, save – and, in the head, close (in the panel it stands apart on the right).</summary>
     private RenderFragment Actions(bool close) => @<span class="ddl-buttons">
-        <button class="btn primary" disabled="@(!CanRun)" title="@(CanRun ? null : RunBlocked)" @onclick="() => _confirm = true">
+        <button class="btn primary" disabled="@(!CanRun)" title="@(CanRun ? null : RunBlocked)" @onclick="Confirm">
             @if (!Workspaces.IsWritable(WorkspaceId))
             {
                 @Icons.Locked
@@ -241,7 +270,11 @@ else
 
     /// <summary>The statement running, or how the last run failed.</summary>
     private RenderFragment RunState() => @<text>
-        @if (_running is { } running)
+        @if (_reading)
+        {
+            <p class="hint"><span class="spinner"></span> @SchemaViewText.Ddl_ReadingSchema</p>
+        }
+        else if (_running is { } running)
         {
             @* Cancelling the rollback lets it finish – half a rollback would leave the transaction unclear – and runs no DDL
                after it; a rollback that hangs offers "Disconnect session" like any statement. *@
@@ -276,11 +309,28 @@ else
 
     private string? RunBlocked => Problems.Count > 0 ? Problems[0] : !Workspaces.IsWritable(WorkspaceId) ? SchemaViewText.Ddl_WorkspaceLocked : null;
 
+    /// <summary>The same statements with the same risk: the plan is still the one shown.</summary>
+    internal static bool SameSteps(IReadOnlyList<DdlStep> a, IReadOnlyList<DdlStep> b) =>
+        a.Count == b.Count && a.Zip(b).All(p => p.First.Sql == p.Second.Sql && p.First.Risk == p.Second.Risk);
+
     private async Task RunAsync(WorkspaceTabs? discard)
     {
-        _confirm = false;
+        // A second click before the dialog is gone (A15): it was refused, but took the progress and "Cancel" of the first run with it.
+        if (_confirming is not { } confirmed || _busy)
+        {
+            return;
+        }
+
+        _confirming = null;
+        if (!CanRun || !SameSteps(confirmed.Steps, Steps))
+        {
+            Shell.Notify(SchemaViewText.Ddl_PlanChanged, level: NoticeLevel.Warning, on: Shell.SourceOf(WorkspaceId));
+            return;
+        }
+
         _result = null;
         using var cts = _cts = new CancellationTokenSource();
+        using var run = Shell.Work.BeginRun(WorkspaceId); // moving the tab or its connection would build the panel anew
         _busy = true;
         if (discard is not null)
         {
@@ -290,26 +340,43 @@ else
         Running?.Invoke(true);
         try
         {
-            _result = await Lifecycle.Statements.RunDdlAsync(WorkspaceId, Statements, discard, statement =>
+            _result = await Lifecycle.Statements.RunDdlAsync(WorkspaceId, confirmed.Steps, discard, statement =>
             {
                 (_running, _started, _rollingBack) = (statement, DateTimeOffset.Now, false); // the progress shows the statement at hand
                 StateHasChanged();
-            }, Ended, cts.Token);
+            }, OnEnded, cts.Token);
+            if (_closedMeanwhile && !_result.Succeeded)
+            {
+                // Nobody sees the panel any more: what stayed and what did not run is said all the same (A17).
+                Shell.Notify(TextFormat.Format(SchemaViewText.Ddl_StoppedClosed, confirmed.Steps[0].Object, Failure(_result)), level: NoticeLevel.Warning,
+                    on: Shell.SourceOf(WorkspaceId), error: _result.Error);
+            }
+
+            if (_result.Succeeded)
+            {
+                await OnRan.InvokeAsync(_result);
+            }
+            else
+            {
+                await OnFailed.InvokeAsync(_result);
+            }
         }
         finally
         {
-            (_running, _rollingBack, _busy) = (null, false, false);
+            (_running, _rollingBack, _reading, _busy) = (null, false, false, false);
             _cts = null;
             Running?.Invoke(false);
         }
+    }
 
-        if (_result.Succeeded)
+    private void OnEnded(DdlRunResult result)
+    {
+        (_running, _rollingBack, _reading) = (null, false, true);
+        _closedMeanwhile = _disposed && StopsWhenClosed;
+        Ended?.Invoke(result);
+        if (!_disposed)
         {
-            await OnRan.InvokeAsync(_result);
-        }
-        else
-        {
-            await OnFailed.InvokeAsync(_result);
+            StateHasChanged();
         }
     }
 
@@ -330,13 +397,25 @@ else
         await Dom.InvokeVoidAsync("shareHeight", _head, "--designer-head-h");
     }
 
-    public async ValueTask DisposeAsync() => await Dom.DisposeAsync();
+    /// <summary>Closing the tab ends the run after the statement at hand, as in the SQL editor (review 3.83.0 table-design, A17).</summary>
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (StopsWhenClosed)
+        {
+            Cancel();
+        }
 
-    private string Failure(DdlRunResult result)
+        await Dom.DisposeAsync();
+    }
+
+    internal static string Failure(DdlRunResult result)
     {
         var what = result switch
         {
+            { NotDiscarded: true, SessionGone: true } => SqlEditorText.SqlView_DdlNotRunSessionGone,
             { NotDiscarded: true } => SqlEditorText.SqlView_DdlNotRun,
+            { Uncertain: true, SessionGone: true } => TextFormat.Format(SchemaViewText.Ddl_Uncertain, result.Ran.Count + 1),
             { Cancelled: true } => SqlEditorText.Run_Canceled,
             { Error: { } error } => error.Display,
             _ => "",

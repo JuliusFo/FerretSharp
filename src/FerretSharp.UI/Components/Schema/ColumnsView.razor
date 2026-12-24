@@ -70,7 +70,7 @@
     </div>
     @if (_editing)
     {
-        <TableDesigner Details="Details" WorkspaceId="WorkspaceId" Tab="Tab" StartWithAudit="_startWithAudit" StartAt="_startAt" OnRan="OnDesignRanAsync"
+        <TableDesigner @key="_designerRuns" Details="Details" WorkspaceId="WorkspaceId" Tab="Tab" StartWithAudit="_startWithAudit" StartAt="_startAt" OnRan="OnDesignRanAsync"
                        OnClose="() => (_editing, _startWithAudit, _startAt) = (false, false, null)" />
     }
     else
@@ -106,17 +106,17 @@
         @* WP-41: the designer changes that ran, against the table as it is now, for the C# project *@
         <ProjectCodeChangeView Request="codeChange" OnDismiss="() => Tab.CodeChange = null" OnWritten="() => Tab.CodeChange = pending with { Written = true }" />
     }
-    @if (Tab?.Rollout is { } offer && !Rollout.HasRun(offer.Change) && Connections.Profiles.Count > 1 && Active.Profile is not null)
+    @foreach (var offer in Connections.Profiles.Count > 1 && Active.Profile is not null ? Tab?.Rollouts.Where(o => !Rollout.HasRun(o.Change)) ?? [] : [])
     {
         @* WP-105: the change that just ran, offered for the other connections – the reach says whether it goes there now.
            It stays until it ran somewhere or its ✕ (decision of the user after the review: closing the dialog without a
            run – Esc, an open transaction to commit first – keeps the way back). *@
         var ran = offer.Change;
-        <div class="model-drift-bar rollout-bar @(ran.Reach == FerretSharp.Core.Design.ChangeReach.Extending ? "extending" : "")">
+        <div @key="offer" class="model-drift-bar rollout-bar @(ran.Reach == FerretSharp.Core.Design.ChangeReach.Extending ? "extending" : "")">
             @Icons.Transfer
-            <span>@TextFormat.Format(ran.Reach == FerretSharp.Core.Design.ChangeReach.Extending ? SchemaViewText.Rollout_BarExtending : SchemaViewText.Rollout_BarChanging, ran.Table.Name)</span>
+            <span>@TextFormat.Format(ran.Reach == FerretSharp.Core.Design.ChangeReach.Extending ? SchemaViewText.Rollout_BarExtending : SchemaViewText.Rollout_BarChanging, ran.Table.Name)@(Tab!.Rollouts.Count > 1 ? " " + TextFormat.Format(SchemaViewText.Rollout_BarWhat, WhatOf(ran)) : "")</span>
             <button type="button" class="link-btn" title="@SchemaViewText.Rollout_BarTitle" @onclick="() => OpenRollout(offer)">@SchemaViewText.Rollout_BarAction</button>
-            <button type="button" class="icon-btn ghost small" title="@CommonText.Close" @onclick="() => Tab.Rollout = null">@Icons.Close</button>
+            <button type="button" class="icon-btn ghost small" title="@CommonText.Close" @onclick="() => Tab.Withdraw(offer)">@Icons.Close</button>
         </div>
     }
     <table class="columns @(pickable ? "pickable" : "")">
@@ -369,6 +369,9 @@
     /// <summary>The edit mode is open (WP-23, stage 2).</summary>
     private bool _editing;
 
+    /// <summary>Runs that went through: the designer opened again right after one is a new one, not the one with the draft that ran.</summary>
+    private int _designerRuns;
+
     /// <summary>The column without property whose C# is shown below the table.</summary>
     private string? _csharpFor;
 
@@ -397,9 +400,22 @@
         }
     }
 
+    /// <summary>The columns and constraints a change touches, to tell several offers of one table apart.</summary>
+    private static string WhatOf(FerretSharp.Core.Design.TableChange change) => string.Join(", ",
+        change.Draft.Columns.Where(c => c.IsNew ? !c.Dropped : c.Dropped || !change.Before.Columns.Contains(c.Column)).Select(c => c.Column.Name)
+            .Concat(change.Draft.AddedConstraints.Select(c => c.Name)).Concat(change.Draft.DroppedConstraints).Concat(change.Draft.ChangedConstraints.Select(c => c.Name))
+            .Where(n => n.Length > 0).Distinct().Take(5));
+
     private async Task OnDesignRanAsync()
     {
+        if (_disposed)
+        {
+            return; // built anew with the changed structure: that view takes what was asked for meanwhile
+        }
+
         (_editing, _startWithAudit, _startAt) = (false, false, null);
+        _designerRuns++;
+        TakeDesignerRequest();
         await OnSchemaChanged.InvokeAsync();
     }
 
@@ -429,7 +445,20 @@
             _entityName ??= EntityCode.SuggestName(model.Model, Details.Table.Name);
         }
 
-        if (Tab?.OpenDesignerAt is { } at)
+        TakeDesignerRequest();
+    }
+
+    /// <summary>
+    /// The designer was asked for at a tab, maybe with a foreign key. While its DDL runs that waits in the tab: added to the
+    /// draft now, it would count as run (code review) – and so while the schema is read after a run that went through, when
+    /// the draft is gone but the designer still shows; its end takes it (<see cref="OnDesignRanAsync"/>). After a run that
+    /// stopped halfway the draft is laid over the table first: added before, the foreign key passed for part of the rest.
+    /// </summary>
+    private void TakeDesignerRequest()
+    {
+        if (Tab?.OpenDesignerAt is { } at && Shell.Work.DdlIn(Tab.WorkspaceId) is null
+            && Tab.Designer is not { ToLay: not null }
+            && !(_editing && Tab.Designer is null && (Shell.Work.HasRun(Tab.WorkspaceId) || Rollout.Current is { Running: true })))
         {
             Tab.OpenDesignerAt = null;
             if (Tab.Designer is { } open)
@@ -450,9 +479,9 @@
     /// <summary>The offered change ran somewhere: the bar goes (only a tab with an offer renders).</summary>
     private void OnRolloutChanged()
     {
-        if (Tab?.Rollout is { } offer && Rollout.HasRun(offer.Change))
+        if (Tab?.Rollouts.Where(o => Rollout.HasRun(o.Change)).ToList() is { Count: > 0 } taken)
         {
-            Tab.Rollout = null;
+            taken.ForEach(Tab.Withdraw);
             _ = InvokeAsync(StateHasChanged);
         }
     }

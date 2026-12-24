@@ -78,10 +78,13 @@ public sealed record ConstraintInfo(
     bool InitiallyDeferred,
     bool GeneratedName)
 {
-    private static readonly Regex NotNullCondition = new("""\A\s*"[^"]+"\s+IS\s+NOT\s+NULL\s*\z""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex NotNullCondition = new("""\A\s*"([^"]+)"\s+IS\s+NOT\s+NULL\s*\z""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>The check Oracle creates for a <c>NOT NULL</c> column; shown with the columns, not as a constraint.</summary>
     public bool IsColumnNotNull => Type == ConstraintType.Check && GeneratedName && Condition is { } c && NotNullCondition.IsMatch(c);
+
+    /// <summary>The column a check keeps NOT NULL, also one the user named (<c>CONSTRAINT NN_X NOT NULL</c>); null for any other constraint.</summary>
+    public string? NotNullColumn => Type == ConstraintType.Check && Condition is { } c && NotNullCondition.Match(c) is { Success: true } match ? match.Groups[1].Value : null;
 
     /// <summary>A foreign key's <c>ON DELETE</c> rule (<c>CASCADE</c>, <c>SET NULL</c>); null for none.</summary>
     public string? OnDelete => RuleOf(DeleteRule);
