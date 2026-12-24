@@ -1896,4 +1896,61 @@
   <data name="Marks_FewerRows" xml:space="preserve">
     <value>Nur {0:N0} von {1:N0} Zeilen: Mehr gibt es inzwischen nicht.</value>
   </data>
+  <data name="Relation_Add" xml:space="preserve">
+    <value>Beziehung</value>
+  </data>
+  <data name="Relation_AddTitle" xml:space="preserve">
+    <value>Nach Zeilen einer verbundenen Tabelle filtern: „hat einen Auftrag mit …“, „hat keinen Auftrag“</value>
+  </data>
+  <data name="Relation_AddStep" xml:space="preserve">
+    <value>Tabelle</value>
+  </data>
+  <data name="Relation_AddStepTitle" xml:space="preserve">
+    <value>Eine Tabelle weiter gehen. Die Bedingungen gelten für die letzte Tabelle: Schon eingetragene werden entfernt.</value>
+  </data>
+  <data name="Relation_RemoveStep" xml:space="preserve">
+    <value>Letzte Tabelle aus dem Pfad nehmen, mit ihren Bedingungen</value>
+  </data>
+  <data name="Relation_Remove" xml:space="preserve">
+    <value>Beziehungsfilter entfernen</value>
+  </data>
+  <data name="Relation_MatchTitle" xml:space="preserve">
+    <value>hat: Mindestens eine Zeile am Ende des Pfads erfüllt die Bedingungen. hat keine: Keine erfüllt sie – auch wenn es unterwegs gar keine Zeile gibt oder der Fremdschlüssel NULL ist.</value>
+  </data>
+  <data name="Relation_Any" xml:space="preserve">
+    <value>mindestens eine Zeile, egal welche</value>
+  </data>
+  <data name="Relation_NoneAtAll" xml:space="preserve">
+    <value>keine einzige Zeile</value>
+  </data>
+  <data name="Relation_AddRowTitle" xml:space="preserve">
+    <value>Bedingung auf {0} hinzufügen</value>
+  </data>
+  <data name="Relation_NoIndex" xml:space="preserve">
+    <value>{0} hat keinen Index, der mit {1} beginnt – bei einer großen Tabelle kann der Filter lange dauern.</value>
+  </data>
+  <data name="Relation_LoadFailed" xml:space="preserve">
+    <value>Die Struktur von {0} ließ sich nicht laden: {1}</value>
+  </data>
+  <data name="Relation_FindTable" xml:space="preserve">
+    <value>Tabelle oder Spalte suchen</value>
+  </data>
+  <data name="Relation_PointsTo" xml:space="preserve">
+    <value>Verweist auf</value>
+  </data>
+  <data name="Relation_ReferencedBy" xml:space="preserve">
+    <value>Referenziert von</value>
+  </data>
+  <data name="Relation_Inferred" xml:space="preserve">
+    <value>Aus dem Spaltennamen abgeleitet</value>
+  </data>
+  <data name="Relation_None" xml:space="preserve">
+    <value>Diese Tabelle hat keine bekannte Beziehung.</value>
+  </data>
+  <data name="Relation_UnknownInPreset" xml:space="preserve">
+    <value>Die Vorlage „{0}“ filtert über Beziehungen, die diese Verbindung nicht kennt – ausgeschaltet: {1}</value>
+  </data>
+  <data name="Relation_UnknownInLink" xml:space="preserve">
+    <value>Der Link filtert über Beziehungen, die diese Verbindung nicht kennt – ausgeschaltet: {0}</value>
+  </data>
 </root>

@@ -2,6 +2,7 @@ using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Components;
@@ -9,82 +10,6 @@ using FerretSharp.UI.Resources;
 using Microsoft.AspNetCore.Components;
 
 namespace FerretSharp.UI.State;
-
-/// <summary>One editable row of the filter bar.</summary>
-public sealed class FilterRow
-{
-    /// <summary>Separator for IN lists; a comma would clash with German decimal commas.</summary>
-    public const char ListSeparator = FilterCondition.ListSeparator;
-
-    public string Column { get; set; } = "";
-
-    public FilterOperator Op { get; set; }
-
-    public string Value { get; set; } = "";
-
-    /// <summary>Upper bound for BETWEEN.</summary>
-    public string Value2 { get; set; } = "";
-
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>The group the row is in (WP-50); null for a row combined with AND.</summary>
-    public FilterRowGroup? Group { get; set; }
-
-    public string? Error { get; set; }
-
-    /// <summary>
-    /// The values the row was made of, with the texts they gave: a jump, a link or an agent brings a value with blanks at its end
-    /// or the list's separator inside, which typed text cannot say – the bar meant another filter than the grid read (deep review
-    /// 3.83.0 read path, A12). They hold until the user changes the text or the operator.
-    /// </summary>
-    private (FilterOperator Op, string Value, string Value2, IReadOnlyList<string> Exact)? _origin;
-
-    public FilterCondition ToCondition() => new(Column, Op, _origin is { } origin && (origin.Op, origin.Value, origin.Value2) == (Op, Value, Value2)
-        ? origin.Exact
-        : TypedValues(), Enabled) { Group = Group?.ToGroup() };
-
-    private IReadOnlyList<string> TypedValues() => FilterRules.ValueCount(Op) switch
-    {
-        0 => [],
-        2 => [Value.Trim(), Value2.Trim()],
-        -1 => Value.Split(ListSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
-        _ => [Value.Trim()],
-    };
-
-    /// <param name="group">The edited group the condition's group stands for; null for a row without one.</param>
-    public static FilterRow From(FilterCondition condition, FilterRowGroup? group = null)
-    {
-        var row = new FilterRow
-        {
-            Column = condition.Column,
-            Op = condition.Op,
-            Enabled = condition.Enabled,
-            Group = group,
-            Value = condition.Op == FilterOperator.In
-                ? string.Join(ListSeparator + " ", condition.Values)
-                : condition.Values.ElementAtOrDefault(0) ?? "",
-            Value2 = condition.Values.ElementAtOrDefault(1) ?? "",
-        };
-        if (FilterRules.CountProblem(condition) is null)
-        {
-            row._origin = (row.Op, row.Value, row.Value2, condition.Values); // else what is there is all there is to say
-        }
-
-        return row;
-    }
-}
-
-/// <summary>A group of filter rows as edited in the filter bar (WP-50): OR or NOT, switched on or off as a whole.</summary>
-public sealed class FilterRowGroup
-{
-    public int Id { get; init; }
-
-    public FilterGroupKind Kind { get; set; }
-
-    public bool Enabled { get; set; } = true;
-
-    public FilterGroup ToGroup() => new(Id, Kind, Enabled);
-}
 
 /// <summary>An open table in the content area of a workspace.</summary>
 public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTab(workspaceId, "grid-"), IFormTab, ISynonymTab
@@ -250,61 +175,52 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// <summary>Rough scroll position: first visible row, only if it was loaded.</summary>
     public int? FirstVisibleRow { get; set; }
 
-    /// <summary>
-    /// Rows as edited in the filter bar (may be invalid or not yet applied): the rows without a group first, then the
-    /// rows of each group in the order of <see cref="FilterGroups"/> – as the filter bar shows them, so the index of a
-    /// row is that of its condition (errors). Change them through the methods below, which keep that order.
-    /// </summary>
-    public List<FilterRow> FilterRows { get; } = [];
+    /// <summary>The rows, groups and relation filters as edited in the filter bar (may be invalid or not yet applied).</summary>
+    public FilterRowSet Filter { get; } = new();
 
-    /// <summary>The groups of the filter bar in their order (WP-50), also those without a row yet.</summary>
-    public List<FilterRowGroup> FilterGroups { get; } = [];
+    /// <inheritdoc cref="FilterRowSet.Rows"/>
+    public List<FilterRow> FilterRows => Filter.Rows;
 
-    /// <summary>The rows of a group, or those without one.</summary>
-    public IEnumerable<FilterRow> RowsOf(FilterRowGroup? group) => FilterRows.Where(r => r.Group == group);
+    /// <inheritdoc cref="FilterRowSet.Groups"/>
+    public List<FilterRowGroup> FilterGroups => Filter.Groups;
+
+    /// <inheritdoc cref="FilterRowSet.RowsOf"/>
+    public IEnumerable<FilterRow> RowsOf(FilterRowGroup? group) => Filter.RowsOf(group);
 
     /// <summary>The filter rows as edited, as conditions (with their groups).</summary>
-    public IReadOnlyList<FilterCondition> EditedFilters() => FilterRows.Select(r => r.ToCondition()).ToList();
+    public IReadOnlyList<FilterCondition> EditedFilters() => Filter.ToConditions();
+
+    /// <inheritdoc cref="FilterRowSet.Set"/>
+    public void SetFilterRows(IEnumerable<FilterCondition> filters) => Filter.Set(filters);
+
+    public void ClearFilterRows() => Filter.Clear();
+
+    /// <inheritdoc cref="FilterRowSet.Add"/>
+    public void AddFilterRow(FilterRow row, FilterRowGroup? group = null) => Filter.Add(row, group);
+
+    public void RemoveFilterRow(FilterRow row) => Filter.Remove(row);
+
+    /// <inheritdoc cref="FilterRowSet.AddGroup"/>
+    public FilterRowGroup AddFilterGroup(FilterGroupKind kind) => Filter.AddGroup(kind);
+
+    /// <inheritdoc cref="FilterRowSet.Move"/>
+    public void MoveFilterRow(FilterRow row, FilterRowGroup? group) => Filter.Move(row, group);
+
+    /// <inheritdoc cref="FilterRowSet.Dissolve"/>
+    public void DissolveFilterGroup(FilterRowGroup group) => Filter.Dissolve(group);
+
+    private readonly Dictionary<TableRef, TableDetails> _related = [];
 
     /// <summary>
-    /// Replaces the rows and groups of the filter bar (a preset, a link, a restored tab). The groups are numbered 1, 2, …
-    /// anew: ids from outside can be anything (<see cref="Core.Query.FilterGroups.Normalize"/>).
+    /// The structure of the tables the tab's relation filters go over (WP-80), as <see cref="RelatedTableLoader"/> loaded them: every
+    /// statement of the tab binds their values by it. Kept here and not asked of the schema's cache – that forgets them on a refresh.
     /// </summary>
-    public void SetFilterRows(IEnumerable<FilterCondition> filters)
-    {
-        FilterRows.Clear();
-        FilterGroups.Clear();
-        var groups = new Dictionary<int, FilterRowGroup>();
-        foreach (var filter in Core.Query.FilterGroups.Normalize(filters.ToList()))
-        {
-            FilterRowGroup? group = null;
-            if (filter.Group is { } g && !groups.TryGetValue(g.Id, out group))
-            {
-                groups[g.Id] = group = new FilterRowGroup { Id = g.Id, Kind = g.Kind, Enabled = g.Enabled };
-                FilterGroups.Add(group);
-            }
+    public RelatedTables Related => field ??= new(table => _related.GetValueOrDefault(table));
 
-            FilterRows.Add(FilterRow.From(filter, group));
-        }
+    public void UseRelated(TableDetails details) => _related[details.Table.Ref] = details;
 
-        OrderFilterRows();
-    }
-
-    public void ClearFilterRows()
-    {
-        FilterRows.Clear();
-        FilterGroups.Clear();
-    }
-
-    /// <summary>Adds a row at the end of a group, or of the rows without one.</summary>
-    public void AddFilterRow(FilterRow row, FilterRowGroup? group = null)
-    {
-        row.Group = group;
-        FilterRows.Add(row);
-        OrderFilterRows();
-    }
-
-    public void RemoveFilterRow(FilterRow row) => FilterRows.Remove(row);
+    /// <summary>The indexes of child tables a relation filter goes to, read once per tab and structure for the hint on a missing one (WP-80).</summary>
+    public Dictionary<TableRef, IReadOnlyList<IndexInfo>> RelatedIndexes { get; } = [];
 
     /// <summary>
     /// Rows from the cell menu (WP-106), added like typed ones; several – marked values and NULL – in an OR group of their
@@ -358,52 +274,6 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         public bool Unchanged => _added == (Row.Column, Row.Op, Row.Value, Row.Value2, Row.Enabled, Row.Group);
     }
 
-    /// <summary>A new, empty group at the end, with the smallest free id.</summary>
-    public FilterRowGroup AddFilterGroup(FilterGroupKind kind)
-    {
-        var group = new FilterRowGroup { Id = Core.Query.FilterGroups.FreeId(FilterGroups.Select(g => g.Id).ToHashSet()), Kind = kind };
-        FilterGroups.Add(group);
-        return group;
-    }
-
-    /// <summary>Moves a row to the end of a group, or out of its group (null); a row no longer in the bar stays out.</summary>
-    public void MoveFilterRow(FilterRow row, FilterRowGroup? group)
-    {
-        if (FilterRows.Remove(row))
-        {
-            AddFilterRow(row, group);
-        }
-    }
-
-    /// <summary>
-    /// Ends a group: its rows stay, without a group (decision of the user, WP-50). The rows of a disabled group come
-    /// disabled: they filtered nothing before.
-    /// </summary>
-    public void DissolveFilterGroup(FilterRowGroup group)
-    {
-        foreach (var row in RowsOf(group))
-        {
-            row.Group = null;
-            row.Enabled &= group.Enabled;
-        }
-
-        FilterGroups.Remove(group);
-        OrderFilterRows();
-    }
-
-    /// <summary>Rows without a group first, then group by group; a group only a row knows is added at the end.</summary>
-    private void OrderFilterRows()
-    {
-        foreach (var group in FilterRows.Select(r => r.Group).OfType<FilterRowGroup>().Distinct().Where(g => !FilterGroups.Contains(g)).ToList())
-        {
-            FilterGroups.Add(group);
-        }
-
-        var ordered = RowsOf(null).Concat(FilterGroups.SelectMany(RowsOf)).ToList();
-        FilterRows.Clear();
-        FilterRows.AddRange(ordered);
-    }
-
     /// <summary>
     /// The filter rows the grid currently shows – unless a SQL condition is applied. In SQL mode they wait for the way back;
     /// what the grid reads is <see cref="ReadFilter"/>, and a link, LINQ, time travel and the data diff take its filter rows.
@@ -435,7 +305,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public RowFilter ReadFilter => SqlCondition?.Applied switch
     {
-        null => RowFilter.Of(ShownFilters),
+        null => RowFilter.Of(ShownFilters).With(Related),
         { } sql when sql.Trim().Length == 0 => RowFilter.None,
         { } sql => RowFilter.Where(sql),
     };
@@ -498,7 +368,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         }
 
         var edited = EditedFilters();
-        return RowFilter.Of(WithLink(QueryBuilder.Validate(table, edited).Count == 0 ? edited : AppliedFilters));
+        return RowFilter.Of(WithLink(QueryBuilder.Validate(table, edited, Related).Count == 0 ? edited : AppliedFilters)).With(Related);
     }
 
     /// <summary>The filter rows the grid shows, followed by the conditions of the link (WP-113) in a linked tab.</summary>
@@ -638,13 +508,34 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// The filter rows as edited, if all enabled ones are valid for <paramref name="table"/>; null otherwise. Each row gets
     /// its error (or none), so the filter bar shows what is wrong – applying, saving and updating a preset all check so.
     /// </summary>
-    public IReadOnlyList<FilterCondition>? ValidFilters(TableDetails table)
+    /// <param name="relations">
+    /// The relationships of the connection: a relation filter over one it does not know (a preset's or link's that came disabled,
+    /// switched on by the user) is an error. One the grid already shows was known – a restored tab's, before the C# model is loaded.
+    /// </param>
+    public IReadOnlyList<FilterCondition>? ValidFilters(TableDetails table, RelationLookup? relations = null)
     {
         var conditions = EditedFilters();
-        var errors = QueryBuilder.Validate(table, conditions);
+        var errors = new Dictionary<int, string>(QueryBuilder.Validate(table, conditions, Related));
         for (var i = 0; i < FilterRows.Count; i++)
         {
-            FilterRows[i].Error = errors.GetValueOrDefault(i);
+            var row = FilterRows[i];
+            var problem = row.Relation is not null && errors.ContainsKey(i) ? QueryBuilder.RelationProblem(table, conditions[i].Relation!, Related) : null;
+            if (row.Relation is { } edited)
+            {
+                for (var c = 0; c < edited.Filter.Rows.Count; c++)
+                {
+                    edited.Filter.Rows[c].Error = problem?.Conditions.GetValueOrDefault(c);
+                }
+
+                if (!errors.ContainsKey(i) && conditions[i] is { Enabled: true, Relation: { } relation } && relations?.Unknown(relation, table.Table.Ref) is { } step
+                    && !AppliedFilters.Any(f => f is { Enabled: true, Relation: { } shown } && shown.SamePath(relation)))
+                {
+                    errors[i] = TextFormat.Format(QueryText.RelationUnknown, step.Table, string.Join(", ", step.ToColumns));
+                }
+            }
+
+            // An error of a condition stands at that condition, not at the relation filter as well.
+            row.Error = problem is { Path: null } ? null : errors.GetValueOrDefault(i);
         }
 
         return errors.Count == 0 ? conditions : null;
@@ -918,13 +809,15 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// position, so while there are any the tab keeps the structure they were made against. A tracker without changes made
     /// for another structure goes – the grid makes a new one.
     /// </summary>
-    public TableDetails UseStructure(TableDetails loaded) => UseStructure(loaded, out _);
+    public TableDetails UseStructure(TableDetails loaded) => UseStructure(loaded, out _, out _);
 
     /// <inheritdoc cref="UseStructure(TableDetails)"/>
     /// <param name="missing">Columns a link's filters and sorts name that the table does not have (deep review 3.83.0 read path, A28).</param>
-    public TableDetails UseStructure(TableDetails loaded, out IReadOnlyList<string> missing)
+    /// <param name="unknown">Tables of a link's relation filters the connection knows no relationship to (WP-80).</param>
+    /// <param name="relations">The relationships of the connection.</param>
+    public TableDetails UseStructure(TableDetails loaded, out IReadOnlyList<string> missing, out IReadOnlyList<string> unknown, RelationLookup? relations = null)
     {
-        missing = [];
+        missing = unknown = [];
         if (Changes is { } changes && !ReferenceEquals(changes.Table, loaded))
         {
             if (changes.HasChanges)
@@ -936,12 +829,14 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         }
 
         StructureStale = false;
+        RelatedIndexes.Clear();
         Inspection = null; // indexes and statistics of the old structure (review WP-92: an index made in the designer stayed unknown)
         if (FitToStructure)
         {
             FitToStructure = false;
-            var fitted = FilterPresets.Fit(loaded, AppliedFilters, Sorts);
+            var fitted = FilterPresets.Fit(loaded, AppliedFilters, Sorts, relations);
             missing = fitted.MissingColumns;
+            unknown = fitted.UnknownRelations;
             AppliedFilters = fitted.Filters;
             Sorts = fitted.Sorts ?? [];
             SetFilterRows(fitted.Filters);
@@ -1020,40 +915,18 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// Short form of the active filters ("KUNDE_ID = 4711"), to tell several tabs of one table apart. With a C# model
     /// enum and bool values read as their members ("KUNDENART = Gewerbe").
     /// </summary>
-    public string? FilterSummary(int maxLength = 40, TablePresentation? presentation = null)
+    public string? FilterSummary(int maxLength = 40, TablePresentation? presentation = null, Func<TableDetails, TablePresentation>? presentationOf = null)
     {
-        var text = string.Join(", ", FilterTexts(presentation));
+        var text = string.Join(", ", FilterTexts(presentation, presentationOf));
         return text.Length == 0 ? null : text.Length <= maxLength ? text : text[..(maxLength - 1)].TrimEnd() + "…";
     }
 
-    /// <summary>The active filters, one text each; a group (WP-50) as one: <c>(A | B)</c>, <c>¬(A | B)</c>.</summary>
-    public IEnumerable<string> FilterTexts(TablePresentation? presentation = null)
-    {
-        if (SqlCondition?.Applied is not null)
-        {
-            if (ConditionSummary is { } condition)
-            {
-                yield return condition;
-            }
-
-            yield break;
-        }
-
-        var filters = ShownFilters;
-        foreach (var term in Core.Query.FilterGroups.Terms(filters))
-        {
-            var texts = term.Indexes.Select(i => Text(filters[i])).ToList();
-            yield return term.Group switch
-            {
-                null => texts[0],
-                { Kind: FilterGroupKind.None } => $"¬({string.Join(" | ", texts)})",
-                _ when texts.Count == 1 => texts[0],
-                _ => $"({string.Join(" | ", texts)})",
-            };
-        }
-
-        string Text(FilterCondition f) => FilterText.Row(f, presentation);
-    }
+    /// <summary>The active filters, one text each (<see cref="FilterText.Terms"/>), or the applied SQL condition.</summary>
+    /// <param name="presentationOf">The C# model of the tables of relation filters: their enum values read as members too (WP-80).</param>
+    public IEnumerable<string> FilterTexts(TablePresentation? presentation = null, Func<TableDetails, TablePresentation>? presentationOf = null) =>
+        SqlCondition?.Applied is not null
+            ? ConditionSummary is { } condition ? [condition] : []
+            : FilterText.Terms(ShownFilters, presentation, table => _related.GetValueOrDefault(table) is { } details ? presentationOf?.Invoke(details) : null);
 
     /// <param name="workspaceTabs">The tabs of the workspace in order, to save the origin and a link's source as an index.</param>
     public override TabState ToState(IReadOnlyList<WorkspaceTab> workspaceTabs)

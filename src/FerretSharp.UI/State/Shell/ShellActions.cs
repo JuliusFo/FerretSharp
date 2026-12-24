@@ -97,7 +97,7 @@ public static class ShellActions
                 (shell, _, _) => shell.State.ReopenClosedTab()),
             [ShortcutAction.TimeTravel] = OnTab(
                 context => WithTab(context)
-                    ?? (context.ActiveTab is TableTab table ? WorkspaceLifecycle.DataDiffUnavailable(table) : ShellText.Palette_NotInThisTab),
+                    ?? (context.ActiveTab is TableTab table ? WorkspaceLifecycle.TimeTravelUnavailable(table) : ShellText.Palette_NotInThisTab),
                 (shell, tab, _) => shell.State.AskTimeTravel((TableTab)tab)),
             [ShortcutAction.RevealInExplorer] = OnTab(
                 context => WithTab(context) ?? (context.ActiveTab is TableTab or PlSqlTab ? null : ShellText.Palette_NotInThisTab),

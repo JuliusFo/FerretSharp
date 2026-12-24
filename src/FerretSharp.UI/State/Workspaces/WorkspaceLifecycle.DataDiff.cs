@@ -17,6 +17,12 @@ public sealed partial class WorkspaceLifecycle
 
     /// <summary>Why a tab cannot be compared with an earlier state; null if it can (a table or materialized view).</summary>
     public static string? DataDiffUnavailable(TableTab tab) =>
+        TimeTravelUnavailable(tab)
+        // A row nobody touched would show as new because a row of another table changed (decision of the user, WP-80).
+        ?? (FilterGroups.Active(tab.ShownFilters).Any(f => f.Relation is not null) ? QueryText.RelationNotInDiff : null);
+
+    /// <summary>Why a tab cannot show its table as it was at another time; null if it can. A relation filter goes along (WP-80).</summary>
+    public static string? TimeTravelUnavailable(TableTab tab) =>
         tab.Table.Kind == TableKind.View ? ShellText.DataDiff_NoViews
         // A SQL condition (WP-79) may read other tables, which a start point or time travel would read as now (decision of the user).
         : tab.ConditionApplied ? GridText.Condition_NotWithCondition

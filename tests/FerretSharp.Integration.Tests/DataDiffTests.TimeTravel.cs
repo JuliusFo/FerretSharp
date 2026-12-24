@@ -40,6 +40,22 @@ public sealed partial class DataDiffTests
         Assert.Equal([1m, 2m], lockedPage.Rows.Select(r => r.Values[0]));
     }
 
+    /// <summary>A relation filter reads every table of its path at the tab's point (WP-80): the order was open then, whatever it is now.</summary>
+    [Fact]
+    public async Task A_relation_filter_reads_the_other_tables_as_of_the_same_scn()
+    {
+        await CreateAsync("TT_ITEMS", "ORDER_ID NUMBER(10), STATE VARCHAR2(20)");
+        await CreateAsync("TT_HEADS", "ID NUMBER(10) PRIMARY KEY", "INSERT INTO TT_HEADS VALUES (1)", "INSERT INTO TT_HEADS VALUES (2)", "INSERT INTO TT_ITEMS VALUES (1, 'open')");
+        var (heads, items) = (await DetailsAsync("TT_HEADS"), await DetailsAsync("TT_ITEMS"));
+        var scn = Math.Max(await StartAfterAsync("TT_ITEMS"), await StartAfterAsync("TT_HEADS"));
+        await RunAsync("UPDATE TT_ITEMS SET STATE = 'done'", "INSERT INTO TT_ITEMS VALUES (2, 'open')");
+        var filter = RowFilter.Of([FilterCondition.Over(new(RelationMatch.Has, [new(null, "TT_ITEMS", true, ["ID"], ["ORDER_ID"])],
+            [new FilterCondition("STATE", FilterOperator.Equals, ["open"])]))]).With(new(t => t == items.Table.Ref ? items : null));
+
+        Assert.Equal([1m], (await _data.AsOf(scn).ReadPageAsync(heads, filter, [], new PageSpec(0, 10), Ct)).Rows.Select(r => r.Values[0]));
+        Assert.Equal([2m], (await _data.ReadPageAsync(heads, filter, [], new PageSpec(0, 10), Ct)).Rows.Select(r => r.Values[0]));
+    }
+
     [Fact]
     public async Task A_time_before_now_becomes_an_scn_of_the_same_database_and_the_rights_decide_how_exact_now_is()
     {

@@ -26,7 +26,7 @@ namespace FerretSharp.UI.Tests.Components.Grid;
 public sealed class TabViewReadTests : ComponentTest
 {
     private static readonly HashSet<Type> Referenced =
-        [typeof(TabView), typeof(FerretGrid), typeof(TabFooter), typeof(ColumnJump), typeof(ConditionBar), typeof(ColumnsView), typeof(RowFormPanel), typeof(FilterBar), typeof(FerretSharp.UI.Components.Sql.MonacoEditor)];
+        [typeof(TabView), typeof(FerretGrid), typeof(TabFooter), typeof(ColumnJump), typeof(ConditionBar), typeof(ColumnsView), typeof(RowFormPanel), typeof(FilterBar), typeof(FilterRowsEditor), typeof(FerretSharp.UI.Components.Sql.MonacoEditor)];
 
     private readonly TestFolder _folder = new();
     private readonly BunitJSModuleInterop _grid;

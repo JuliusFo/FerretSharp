@@ -32,6 +32,10 @@
     [Parameter, EditorRequired]
     public Func<IReadOnlyList<FilterCondition>> Filters { get; set; } = null!;
 
+    /// <summary>The tables of the tab's relation filters (WP-80).</summary>
+    [Parameter, EditorRequired]
+    public RelatedTables Related { get; set; } = null!;
+
     private IReadOnlyList<MoreMenuItem> Items =>
     [
         new(SqlEditorText.LinqMenu_Copy, CopyAsync) { Title = SqlEditorText.LinqMenu_CopyTitle },
@@ -46,7 +50,7 @@
     private ExportText Build(string? source = null)
     {
         var presentation = Presentations.For(Details);
-        return LinqFilter.Build(presentation, Filters(), source is null ? null : LinqFilter.Source(presentation));
+        return LinqFilter.Build(presentation, Filters(), source is null ? null : LinqFilter.Source(presentation), Presentations.LinqRelationsOf(Related));
     }
 
     private async Task CopyAsync()

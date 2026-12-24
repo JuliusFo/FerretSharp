@@ -2409,4 +2409,74 @@
     <value>Only {0:N0} of {1:N0} rows: there are no more of them now.</value>
     <comment>Warning below the notice of a copy; {0}: rows copied, {1}: rows marked</comment>
   </data>
+  <data name="Relation_Add" xml:space="preserve">
+    <value>Relationship</value>
+    <comment>Button behind a plus: + Relationship ▾, a filter over a relationship to another table</comment>
+  </data>
+  <data name="Relation_AddTitle" xml:space="preserve">
+    <value>Filter by rows of a related table: “has an order with …”, “has no order”</value>
+  </data>
+  <data name="Relation_AddStep" xml:space="preserve">
+    <value>Table</value>
+    <comment>Button behind a plus in a relationship filter: one table further along the path</comment>
+  </data>
+  <data name="Relation_AddStepTitle" xml:space="preserve">
+    <value>Go one table further. The conditions apply to the last table: those entered so far are removed.</value>
+  </data>
+  <data name="Relation_RemoveStep" xml:space="preserve">
+    <value>Remove the last table from the path, with its conditions</value>
+  </data>
+  <data name="Relation_Remove" xml:space="preserve">
+    <value>Remove the relationship filter</value>
+  </data>
+  <data name="Relation_MatchTitle" xml:space="preserve">
+    <value>has: at least one row at the end of the path meets the conditions. has no: none does – also where there is no row at all on the way, or the foreign key is NULL.</value>
+  </data>
+  <data name="Relation_Any" xml:space="preserve">
+    <value>at least one row, whatever it holds</value>
+    <comment>Beside a relationship filter without conditions, choice “has”</comment>
+  </data>
+  <data name="Relation_NoneAtAll" xml:space="preserve">
+    <value>not a single row</value>
+    <comment>Beside a relationship filter without conditions, choice “has no”</comment>
+  </data>
+  <data name="Relation_AddRowTitle" xml:space="preserve">
+    <value>Add a condition on {0}</value>
+    <comment>{0} = table at the end of the path</comment>
+  </data>
+  <data name="Relation_NoIndex" xml:space="preserve">
+    <value>{0} has no index starting with {1} – on a large table the filter can take long.</value>
+    <comment>{0} = table, {1} = foreign key columns</comment>
+  </data>
+  <data name="Relation_LoadFailed" xml:space="preserve">
+    <value>The structure of {0} could not be loaded: {1}</value>
+    <comment>{0} = table, {1} = error of the database</comment>
+  </data>
+  <data name="Relation_FindTable" xml:space="preserve">
+    <value>Find table or column</value>
+    <comment>Placeholder of the filter field in the menu of relationships</comment>
+  </data>
+  <data name="Relation_PointsTo" xml:space="preserve">
+    <value>Points to</value>
+    <comment>Heading in the menu of relationships: tables this table references</comment>
+  </data>
+  <data name="Relation_ReferencedBy" xml:space="preserve">
+    <value>Referenced by</value>
+    <comment>Heading in the menu of relationships: tables that reference this table</comment>
+  </data>
+  <data name="Relation_Inferred" xml:space="preserve">
+    <value>Inferred from the column name</value>
+    <comment>Heading in the menu of relationships: neither a constraint nor the C# model knows them</comment>
+  </data>
+  <data name="Relation_None" xml:space="preserve">
+    <value>This table has no known relationship.</value>
+  </data>
+  <data name="Relation_UnknownInPreset" xml:space="preserve">
+    <value>The preset “{0}” filters over relationships this connection does not know – switched off: {1}</value>
+    <comment>{0} = name of the preset, {1} = tables</comment>
+  </data>
+  <data name="Relation_UnknownInLink" xml:space="preserve">
+    <value>The link filters over relationships this connection does not know – switched off: {0}</value>
+    <comment>{0} = tables</comment>
+  </data>
 </root>

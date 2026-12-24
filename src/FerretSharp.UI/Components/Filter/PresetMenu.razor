@@ -137,6 +137,12 @@
 
     private TablePresentation Presentation => Presentations.For(Details);
 
+    [CascadingParameter]
+    public FerretSharp.Core.Connections.ActiveConnection Connection { get; set; } = null!;
+
+    /// <summary>The relationships of the connection: a preset's relation filter over an unknown one comes disabled (WP-80).</summary>
+    private RelationLookup? Relations => Connection.Schema is { } schema ? RelationLookup.Of(schema) : null;
+
     [Parameter, EditorRequired]
     public TableTab Tab { get; set; } = null!;
 
@@ -152,7 +158,7 @@
     /// <summary>The preset applied last, if it still exists (renamed: its new name; deleted: none).</summary>
     private FilterPreset? Active => Tab.Preset is { } id ? Presets.For(Details.Table).FirstOrDefault(p => p.Id == id) : null;
 
-    private bool Changed(FilterPreset preset) => FilterPresets.Differs(preset, Details, Tab.EditedFilters(), Tab.Sorts);
+    private bool Changed(FilterPreset preset) => FilterPresets.Differs(preset, Details, Tab.EditedFilters(), Tab.Sorts, Relations);
 
     protected override async Task OnInitializedAsync()
     {
@@ -181,7 +187,7 @@
     {
         _button?.Close();
         // Saved as edited, but only when valid – like applying; the rows show what is wrong.
-        if (Tab.ValidFilters(Details) is not { } filters)
+        if (Tab.ValidFilters(Details, Relations) is not { } filters)
         {
             Shell.Notify(GridText.Presets_FixFilters);
             return;
@@ -195,7 +201,7 @@
     private async Task UpdateAsync(FilterPreset preset)
     {
         _button?.Close();
-        if (Tab.ValidFilters(Details) is not { } filters)
+        if (Tab.ValidFilters(Details, Relations) is not { } filters)
         {
             Shell.Notify(GridText.Presets_FixFilters);
             return;

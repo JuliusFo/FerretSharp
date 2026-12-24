@@ -951,11 +951,23 @@ code.condition { font: 12px var(--mono); white-space: pre-wrap; }
 .group-kind { height: 26px; font-weight: 600; }
 /* "Without a group": a drop target only while a row is dragged, so it takes no line otherwise. */
 .filter-more { grid-column: 1 / -1; display: none; align-items: center; justify-content: center; height: 30px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); font-size: 12px; }
-.filterbar.dragging .filter-more { display: flex; }
+.filter-rows.dragging > .filter-more { display: flex; }
 .filterbar .btn.small { height: 26px; padding: 0 8px; }
 .filter-grip { display: grid; place-items: center; height: 30px; color: var(--faint); cursor: grab; user-select: none; touch-action: none; }
 .filter-grip:hover { color: var(--text); }
-.filterbar.dragging, .filterbar.dragging * { cursor: grabbing !important; }
+.filter-rows.dragging, .filter-rows.dragging * { cursor: grabbing !important; }
+/* Relation filters (WP-80): a box like a group's; its rows are those of another table, a grid of their own. */
+.relation-filter { border-style: solid; }
+.relation-filter.invalid { border-color: var(--danger); }
+.relation-filter.disabled .relation-rows .field, .relation-filter.disabled .relation-path { opacity: .5; }
+.relation-path { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; flex-wrap: wrap; }
+.relation-path .icon-btn { width: 22px; height: 22px; }
+.relation-rows { grid-column: 1 / -1; padding: 0 6px 0 34px; }
+.relation-note { grid-column: 3 / -1; white-space: normal; padding-right: 6px; }
+.relation-note svg { width: 13px; height: 13px; vertical-align: -2px; color: var(--warn); }
+.relation-steps { max-height: 320px; overflow-y: auto; }
+.menu-item.relation-step { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.menu-item.relation-step .muted { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter-rows .drop-over { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--accent-weak); }
 /* SQL condition (WP-79): a Monaco field like a .field, growing with its lines (monaco.js makeField sets its height). */
 .condition-bar { align-items: flex-start; }

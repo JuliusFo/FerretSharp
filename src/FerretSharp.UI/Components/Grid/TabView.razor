@@ -529,7 +529,9 @@ else if (_dockShown == DockPanel.Inspector)
             result = await Shell.RunDbAsync(Logger, Active, async () =>
             {
                 using var reading = measure = DbMeasure.Begin(DbAction.TableStructure);
-                return await schema.GetDetailsAsync(table, CancellationToken.None);
+                var structure = await schema.GetDetailsAsync(table, CancellationToken.None);
+                await LoadRelatedAsync(); // before the grid mounts and reads
+                return structure;
             });
         }
         finally
@@ -549,12 +551,17 @@ else if (_dockShown == DockPanel.Inspector)
         if (result.Succeeded)
         {
             var fitting = Tab.FitToStructure;
-            _details = Tab.UseStructure(result.Value!, out var missing);
+            _details = Tab.UseStructure(result.Value!, out var missing, out var unknown, RelationLookup.Of(schema));
             if (fitting)
             {
                 if (missing.Count > 0)
                 {
                     Shell.Notify(TextFormat.Format(GridText.Fit_MissingColumns, string.Join(", ", missing)), level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
+                }
+
+                if (unknown.Count > 0)
+                {
+                    Shell.Notify(TextFormat.Format(GridText.Relation_UnknownInLink, string.Join(", ", unknown)), level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
                 }
 
                 // A link's rows were fitted (WP-37): the tab header counts the enabled ones, and the tab is saved so.
@@ -564,6 +571,17 @@ else if (_dockShown == DockPanel.Inspector)
 
             _dockShown = DockShown; // the structure is there: the dock's panel may show now
         }
+    }
+
+    /// <summary>The tables the tab's relation filters go over (WP-80). One that cannot be read is named at its filter; the tab opens all the same.</summary>
+    private async Task<bool> LoadRelatedAsync()
+    {
+        if (await RelatedTableLoader.LoadAsync(Active, Tab) is { } failure)
+        {
+            Logger.LogWarning("Structure of a table a relation filter of {Table} goes over could not be read: {Error}", Tab.Table.Ref, failure.ErrorCode);
+        }
+
+        return true;
     }
 
     /// <summary>The mode may also change from outside (a table link opens the structure of an open tab).</summary>
@@ -671,8 +689,14 @@ else if (_dockShown == DockPanel.Inspector)
             return;
         }
 
-        if (Tab.ValidFilters(_details) is not { } conditions)
+        if (RelatedTableLoader.Needed(Tab))
         {
+            await Shell.RunDbAsync(Logger, Active, LoadRelatedAsync); // a preset's tables; those the box loaded are cached
+        }
+
+        if (Tab.ValidFilters(_details, Active.Schema is { } schema ? RelationLookup.Of(schema) : null) is not { } conditions)
+        {
+            StateHasChanged(); // after the wait: the rows show their errors
             return;
         }
 
@@ -723,7 +747,7 @@ else if (_dockShown == DockPanel.Inspector)
         string origin;
         try
         {
-            origin = QueryBuilder.ConditionText(_details, Tab.EditedFilter(_details).Conditions);
+            origin = QueryBuilder.ConditionText(_details, Tab.EditedFilter(_details));
         }
         catch (QueryValidationException)
         {
@@ -834,6 +858,11 @@ else if (_dockShown == DockPanel.Inspector)
     /// <param name="sorts">A new sort order; the grid then reloads by sorting (one query).</param>
     private async Task RefreshAsync(IReadOnlyList<SortSpec>? sorts = null)
     {
+        if (RelatedTableLoader.Needed(Tab))
+        {
+            await Shell.RunDbAsync(Logger, Active, LoadRelatedAsync); // F5 after a failure or a change of a related table; else from the cache
+        }
+
         Tab.RowsDeferred = false; // "Load", F5 and applying the filters ask for the rows
         _footer?.Reset();
         Tab.Error = null;

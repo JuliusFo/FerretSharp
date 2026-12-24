@@ -1,0 +1,88 @@
+@* The relationships a relation filter can take from a table (WP-80): the tables it points to, those that reference it, the inferred
+   ones last and marked (decision of the user), with a filter field – a customer table has dozens. *@
+@using FerretSharp.Core.Connections
+@using FerretSharp.Core.Query
+@using FerretSharp.Core.Schema
+
+<MenuButton Class="@Class" Title="@Title" Label="@Label" Width="360" EstimatedHeight="320" ShiftX="40" ShiftY="14" KeyNavigation="true" OnOpening="ReadChoices">
+    <ChildContent Context="menu">
+        <SearchBox Class="popover-search ctx-filter" Value="@_filter.Text" ValueChanged="text => _filter.Set(text)" Placeholder="@GridText.Relation_FindTable" />
+        <div class="relation-steps">
+            @foreach (var (heading, choices) in Sections())
+            {
+                <div class="group-head-btn static">@heading</div>
+                @foreach (var choice in choices)
+                {
+                    <button type="button" class="menu-item relation-step" title="@ColumnFacts.Title(choice.Relation)" @onclick="() => PickAsync(menu, choice.Step)">
+                        <span class="mono">@NameOf(choice.Step)</span>
+                        <span class="muted mono">@string.Join(", ", choice.Step.ToChild ? choice.Step.ToColumns : choice.Step.FromColumns)</span>
+                    </button>
+                }
+            }
+            @if (_choices.Count == 0)
+            {
+                <div class="ctx-empty">@GridText.Relation_None</div>
+            }
+        </div>
+    </ChildContent>
+</MenuButton>
+
+@code {
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
+
+    [Parameter]
+    public string Class { get; set; } = "btn ghost";
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public RenderFragment? Label { get; set; }
+
+    /// <summary>The table the step starts from.</summary>
+    [Parameter, EditorRequired]
+    public TableRef From { get; set; } = null!;
+
+    /// <summary>The filtered table: its schema is not written into the step.</summary>
+    [Parameter, EditorRequired]
+    public TableRef Root { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public EventCallback<RelationFilterStep> OnPick { get; set; }
+
+    private readonly MenuFilter _filter = new();
+
+    private IReadOnlyList<RelationStepChoice> _choices = [];
+
+    /// <summary>Read when the menu opens: the C# model may have brought its relationships since.</summary>
+    private Task ReadChoices()
+    {
+        _filter.Set("");
+        _choices = Active.Schema is { } schema ? RelationLookup.Of(schema).StepsFrom(From, Root) : [];
+        return Task.CompletedTask;
+    }
+
+    private IEnumerable<(string Heading, IReadOnlyList<RelationStepChoice> Choices)> Sections()
+    {
+        var shown = _choices.Where(Shown).ToList();
+        return new (string, IReadOnlyList<RelationStepChoice>)[]
+        {
+            (GridText.Relation_PointsTo, [.. shown.Where(c => c is { Relation.IsInferred: false, Step.ToChild: false })]),
+            (GridText.Relation_ReferencedBy, [.. shown.Where(c => c is { Relation.IsInferred: false, Step.ToChild: true })]),
+            (GridText.Relation_Inferred, [.. shown.Where(c => c.Relation.IsInferred)]),
+        }.Where(s => s.Item2.Count > 0);
+    }
+
+    private bool Shown(RelationStepChoice choice) =>
+        _filter.Matches(NameOf(choice.Step), string.Join(" ", choice.Step.FromColumns.Concat(choice.Step.ToColumns)), choice.Relation.Name)
+        || _filter.MatchesName(choice.Step.Table);
+
+    private string NameOf(RelationFilterStep step) => FkTargets.Label(Active, step.TableFor(Root));
+
+    private Task PickAsync(MenuButton menu, RelationFilterStep step)
+    {
+        menu.Close();
+        return OnPick.InvokeAsync(step);
+    }
+}

@@ -335,7 +335,12 @@
         _details = null;
         _loadError = null;
         var table = tab.Table;
-        var result = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(table, CancellationToken.None));
+        var result = await Shell.RunDbAsync(Logger, Active, async () =>
+        {
+            var structure = await schema.GetDetailsAsync(table, CancellationToken.None);
+            await RelatedTableLoader.LoadAsync(Active, tab); // the pane's own relation filters (WP-80), before its grid reads
+            return structure;
+        });
         if (!ReferenceEquals(Pane.Tab, tab))
         {
             return; // another relationship meanwhile: its own load follows
@@ -435,8 +440,18 @@
             return;
         }
 
-        if (tab.ValidFilters(_details) is not { } conditions)
+        if (RelatedTableLoader.Needed(tab))
         {
+            await Shell.RunDbAsync(Logger, Active, () => RelatedTableLoader.LoadAsync(Active, tab));
+            if (_details is null || !ReferenceEquals(Pane.Tab, tab))
+            {
+                return; // another relationship meanwhile
+            }
+        }
+
+        if (tab.ValidFilters(_details, Active.Schema is { } schema ? RelationLookup.Of(schema) : null) is not { } conditions)
+        {
+            StateHasChanged();
             return; // the bar shows each row's error
         }
 

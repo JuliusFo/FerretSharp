@@ -90,7 +90,7 @@
     };
 
     private string NavLabel(TableTab tab) =>
-        tab.FilterSummary(maxLength: 80, tab.Details is { } details ? Presentations.For(details) : null) is { } filters
+        tab.FilterSummary(maxLength: 80, tab.Details is { } details ? Presentations.For(details) : null, Presentations.For) is { } filters
             ? $"{tab.Table.DisplayName} ({filters})"
             : tab.Table.DisplayName;
 

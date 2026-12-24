@@ -15,7 +15,7 @@ public static class LinkCopy
     /// <param name="rowsOnly">A link to selected rows: its only values are their key.</param>
     public static (string Text, IReadOnlyList<string> Values) Notice(ConnectionProfile profile, TableLink link, bool rowsOnly)
     {
-        var withValues = link.Filters.Where(f => f.Values.Count > 0).ToList();
+        var withValues = link.Filters.Where(f => f.Values.Count > 0 || f.Relation?.Conditions.Any(c => c.Values.Count > 0) == true).ToList();
         return profile.MasksValues && !rowsOnly && withValues.Count > 0
             ? (TextFormat.Format(ShellText.Link_CopiedWithProdValues, profile.Name), FilterPresetText.FilterLines(withValues).ToList())
             : (ShellText.Link_Copied, []);
