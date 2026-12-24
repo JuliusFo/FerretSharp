@@ -44,7 +44,7 @@ D1–D5 umgesetzt. Invariante 2 des Ablaufs in `flows.md` nennt jetzt die Ausnah
 - A50: Dass `AUDIT_ID` auf RAC gegen die Zeit laufen kann, bleibt ein Verdacht und steht so in `docs/audit-templates.md`.
 
 ## Prüfung
-- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4965, UI.Tests 2189 (nach dem Code-Review), Integration.Tests 502 gegen Oracle 23.26 (voller Lauf davor, danach die vier betroffenen Klassen), alle grün. Unter Linux nur in der CI.
+- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4977, UI.Tests 2191, Integration.Tests 502 gegen Oracle 23.26, alle grün (nach dem zweiten Code-Review). Unter Linux nur in der CI.
 - **E2E** (eigene Testinstanz, eigener Container mit zwei Schemas, echte Windows-Klicks; das Log ohne Warnung und Fehler):
   - Schlüssel um eine Spalte erweitert, FK darauf, geänderter Check, andere Länge, andere View: neun Statements laufen durch, danach bleibt nur das auskommentierte `DROP TABLE`. Die Bestätigung nennt alle Folgen.
   - Audit angelegt; eine Änderung nur der Zeitzone schreibt eine Zeile, ein Update ohne Änderung keine. `ALTER TRIGGER … DISABLE` von außen steht nach F5 in der Audit-Zeile.
@@ -69,3 +69,16 @@ Eigener Reviewer, 12 Befunde (5 mittel, 7 klein), alle am Code nachgeprüft. Ent
 12. **Behoben:** Zwei schwache Tests geschärft, die fehlenden ergänzt.
 
 Gegenprobe: Zehn Brüche an den neuen Stellen, alle gefangen. Vorher schon da und im Backlog: fehlender Index erst im zweiten Lauf, geänderter Fremdschlüssel bei verletzenden Zeilen (`compare-designer-audit.md`), `Directory.Exists` ohne Zeitgrenze (`grid.md`).
+
+### Zweiter Durchgang
+Derselbe Reviewer über die Fixes: neun der zwölf ganz abgedeckt, 1, 2 und 5 nur teilweise; sieben Punkte (4 mittel, 3 klein). Entscheidung des Nutzers: „Alle sieben beheben, mit Tests; dann alle Suiten, auch Oracle, und eine dritte Prüfung“.
+
+1. **Behoben:** Ein FK oder Schlüssel wurde gelöscht, obwohl sein Ersatz scheitern musste (Tabelle nicht gewählt, kein Schlüssel, Spalte nicht angelegt, gleicher Schlüssel bleibt stehen). `WhyNot` prüft jetzt für jede Gruppe, was sie braucht. Gemessen: ORA-02270 auch bei deaktiviertem Schlüssel, nicht bei anderer Spaltenreihenfolge; ORA-02261.
+2. **Behoben:** War `CREATE` nur ein Hinweis, liefen Kommentare, Constraints und Indizes des Objekts trotzdem und hielten den Rest auf (ORA-00942). Ebenso Views, die daraus lesen.
+3. **Behoben (durch den Fix zu 5 entstanden):** Fällt während eines Laufs eine Seite des Dialogs aus, bleiben Matrix und Dialog bis zum Ende stehen. Solange die Referenz neu gelesen wird, ist „Ausführen“ aus.
+4. **Behoben:** Die Anzeigespalten werden außerhalb jeder Sperre gelesen; eine andere Einstellung fragt die Datei gar nicht, und höchstens ein Poll wartet auf sie.
+5. **Behoben:** Ein `UNIQUE` anstelle des Primärschlüssels wird nicht mehr zum Umbenennen vorgeschlagen.
+6. **Behoben:** Der Verbindungsdialog hört eine späte Antwort; beim Verbinden geht sie nicht mehr verloren.
+7. **Behoben:** Tests für die Nutzer von `CachedFileRead` aus dem UI-Thread heraus (`UiThread`, `CachedFileRead.Looking` spielt die langsame Freigabe) und für den Hinweis in der Bestätigung. Ohne Test bleiben der Verbindungsdialog und „Seit deinem letzten Besuch“.
+
+Gegenprobe: 15 Brüche an den neuen Stellen; zwei fing zuerst niemand (Bericht-Ausnahmen, Rollout), die Tests dazu sind geschärft.
