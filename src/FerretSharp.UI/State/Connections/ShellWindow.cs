@@ -110,8 +110,10 @@ public sealed class ShellWindow
             return;
         }
 
-        Show(scope);
+        // First the workspace: the active tab of the one shown before in that connection counted as visited, was mounted and read
+        // its rows, though nobody asked for it (review WP-121).
         scope.Workspaces.Activate(workspaceId);
+        Show(scope);
     }
 
     /// <summary>Back to the connection shown before (Alt+O); false if there is none.</summary>

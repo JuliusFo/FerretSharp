@@ -698,6 +698,10 @@ export function workspaceBar(element) {
     e.preventDefault();
     element.scrollLeft += delta;
   }, { passive: false });
+  // The middle button closes a chip: Chromium would also start its autoscroll, and the bar ran after the mouse (review WP-121).
+  element.addEventListener('mousedown', e => {
+    if (e.button === 1) e.preventDefault();
+  });
 
   let shown = null;
   const fit = resized => {

@@ -85,6 +85,10 @@
     [Parameter]
     public bool AmongConnections { get; set; }
 
+    /// <summary>What the first click of a double click met; the bar's, shared by its parts.</summary>
+    [Parameter, EditorRequired]
+    public WorkspaceBarClicks Clicks { get; set; } = null!;
+
     [Parameter]
     public bool Renaming { get; set; }
 
@@ -127,7 +131,7 @@
     private RenderFragment ActionsMenu(MenuButton menu) => __builder =>
     {
         var target = Workspace;
-    <button class="menu-item" @onclick="() => RunActionAsync(menu, () => OnRename.InvokeAsync(target.Id))">@ShellText.Rename</button>
+    <button class="menu-item" @onclick="() => RunActionAsync(menu, RenameAsync)">@ShellText.Rename</button>
     <button class="menu-item" title="@ShellText.Workspaces_PinTitle" @onclick="() => RunAction(menu, () => Workspaces.SetPinned(target.Id, !target.IsPinned))">@(target.IsPinned ? ShellText.Workspaces_Unpin : ShellText.Workspaces_Pin)</button>
     @if (Disconnects)
     {
@@ -222,17 +226,27 @@
     }
 
     /// <summary>
-    /// Double click renames. Read from the click's detail instead of @ondblclick (see .claude/rules/ui.md).
+    /// "Rename" in the menu. Shown first: the field makes the bar wider, and a group in the background may fold up with it.
+    /// </summary>
+    private Task RenameAsync()
+    {
+        ShowIfInBackground();
+        return OnRename.InvokeAsync(Workspace.Id);
+    }
+
+    /// <summary>
+    /// Double click renames, if both clicks met this chip. Read from the click's detail instead of @ondblclick (see .claude/rules/ui.md).
     /// </summary>
     private async Task OnChipClickAsync(MouseEventArgs e)
     {
-        if (e.Detail >= 2)
+        if (e.Detail < 2)
+        {
+            Clicks.First(Connection, Workspace.Id);
+            Show();
+        }
+        else if (Clicks.IsDoubleClickOn(Workspace.Id))
         {
             await OnRename.InvokeAsync(Workspace.Id);
-        }
-        else
-        {
-            Show();
         }
     }
 
@@ -247,10 +261,21 @@
     }
 
     /// <summary>
-    /// The × or a middle click. After closing one, the next chip moves under the mouse: the second click of a double click
-    /// closes a workspace as before, but never disconnects a connection.
+    /// The × or a middle click; the second click of a double click only where <see cref="WorkspaceBarClicks.MayCloseAgain"/>.
     /// </summary>
-    private Task CloseAsync(MouseEventArgs e) => Disconnects && e.Detail >= 2 ? Task.CompletedTask : RequestCloseAsync();
+    private Task CloseAsync(MouseEventArgs e)
+    {
+        if (e.Detail < 2)
+        {
+            Clicks.First(Connection);
+        }
+        else if (!Clicks.MayCloseAgain(Connection, AmongConnections))
+        {
+            return Task.CompletedTask;
+        }
+
+        return RequestCloseAsync();
+    }
 
     private async Task CloseOnMiddleClickAsync(MouseEventArgs e)
     {

@@ -115,5 +115,51 @@ public sealed class WorkspacePlacesTests : IAsyncDisposable
         Assert.Equal([a], _app.Window.Open);
     }
 
+    [Fact]
+    public async Task A_value_typed_in_a_tab_window_holds_its_workspace_and_its_connection_only()
+    {
+        var a = await _app.OpenAsync(TestApp.Profile("A"));
+        var (first, second) = (a.Workspaces.Open[0], await a.Workspaces.CreateAsync());
+        _app.Pump();
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        Assert.Equal(second.Id, tab.WorkspaceId);
+        var satellite = _app.Shell.ShowInOwnWindow(tab)!;
+        satellite.Typing = () => Task.FromResult(true);
+
+        await _app.Lifecycle.RequestCloseWorkspaceAsync(second.Id);
+        Assert.True(a.Workspaces.Find(second.Id)!.IsOpen);
+        Assert.Contains(tab.Caption, _app.Shell.Notice?.Text, StringComparison.Ordinal);
+
+        await _app.Lifecycle.RequestCloseWorkspaceAsync(first.Id);
+        Assert.False(a.Workspaces.Find(first.Id)!.IsOpen);
+
+        await _app.Lifecycle.RequestCloseWorkspaceAsync(second.Id, lastDisconnects: true);
+        Assert.Equal([a], _app.Window.Open);
+    }
+
+    /// <summary>Review WP-121: over a VPN that was a read nobody asked for, on a session of its own.</summary>
+    [Fact]
+    public async Task Showing_a_workspace_in_the_background_leaves_the_tab_of_the_one_active_there_alone()
+    {
+        var b = await _app.OpenAsync(TestApp.Profile("B"));
+        var (first, second) = (b.Workspaces.Open[0], await b.Workspaces.CreateAsync());
+        b.Workspaces.Activate(first.Id);
+        _app.Pump();
+        await _app.OpenAsync(TestApp.Profile("A"));
+        var restored = new SqlTab(first.Id, "SQL 1"); // as after connecting in the background: active, never shown
+        var tabs = _app.Shell.FindWorkspace(first.Id)!;
+        tabs.Add(restored);
+        tabs.Activate(restored);
+        restored.Visited = false;
+        _app.Hub.Changed += _app.Pump; // the shell follows each event at once, as on the UI thread
+        b.Workspaces.Changed += _app.Pump;
+
+        _app.Window.ShowWorkspace(b, second.Id);
+
+        Assert.Same(b, _app.Window.Current);
+        Assert.Equal(second.Id, _app.Shell.ActiveWorkspace?.WorkspaceId);
+        Assert.False(restored.Visited);
+    }
+
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 }

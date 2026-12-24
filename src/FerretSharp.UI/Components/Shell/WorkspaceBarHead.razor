@@ -52,6 +52,10 @@
     [Parameter, EditorRequired]
     public ConnectionScope Connection { get; set; } = null!;
 
+    /// <inheritdoc cref="WorkspaceChip.Clicks"/>
+    [Parameter, EditorRequired]
+    public WorkspaceBarClicks Clicks { get; set; } = null!;
+
     /// <summary>A right-click: the bar opens the connection's menu.</summary>
     [Parameter]
     public EventCallback<MouseEventArgs> OnMenu { get; set; }
@@ -76,6 +80,7 @@
 
     private void Show()
     {
+        Clicks.First(Connection);
         Window.Show(Connection);
         Shell.ShowExplorer();
     }

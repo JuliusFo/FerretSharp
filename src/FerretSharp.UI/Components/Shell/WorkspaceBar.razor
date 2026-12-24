@@ -24,12 +24,12 @@
                 <div class="ws-group @(shown ? "shown" : "")" @key="scope">
                     @if (among)
                     {
-                        <WorkspaceBarHead Connection="scope" Lifecycle="Lifecycle" OnMenu="e => OpenMenuAsync(e, scope)" />
+                        <WorkspaceBarHead Connection="scope" Lifecycle="Lifecycle" Clicks="_clicks" OnMenu="e => OpenMenuAsync(e, scope)" />
                     }
                     @foreach (var workspace in WorkspacePlaces.WorkspacesOf(scope))
                     {
                         <WorkspaceChip @key="workspace.Id" Lifecycle="Lifecycle" Connection="scope" Workspace="workspace" Position="@(++position)"
-                                       Active="@(shown && workspace.Id == scope.Workspaces.Active?.Id)" AmongConnections="among"
+                                       Active="@(shown && workspace.Id == scope.Workspaces.Active?.Id)" AmongConnections="among" Clicks="_clicks"
                                        Renaming="@(_renaming == workspace.Id)" OnRename="id => _renaming = id" OnCreate="() => CreateAsync(scope)" />
                     }
                 </div>
@@ -93,7 +93,8 @@
     private Guid? _renaming;
     private ContextMenuHost<ConnectionProfile>? _menu;
     private ElementReference _chips;
-    private bool _installed;
+    private string? _installed;
+    private readonly WorkspaceBarClicks _clicks = new();
     private DomModule? _dom;
     private Timer? _ticker;
 
@@ -118,16 +119,11 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Once per element: the bar goes and comes with the connections, and renders with every cell edit in between.
-        var there = WorkspacePlaces.Connections(Window, Settings.Current).Count > 0;
-        if (there == _installed)
+        // Once per element: the bar goes and comes with the connections, and renders with every cell edit in between. By the
+        // element, not by the state now: that may be ahead of what was rendered, and there was none yet (review WP-121).
+        if (_chips.Id is { } id && id != _installed)
         {
-            return;
-        }
-
-        _installed = there;
-        if (there)
-        {
+            _installed = id;
             await Dom.InvokeVoidAsync("workspaceBar", _chips);
         }
     }

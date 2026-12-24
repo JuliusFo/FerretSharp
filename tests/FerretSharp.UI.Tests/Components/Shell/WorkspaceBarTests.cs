@@ -158,6 +158,77 @@ public sealed class WorkspaceBarTests : ComponentTest
         Assert.Equal(2, bar.FindAll(".ws").Count);
     }
 
+    /// <summary>
+    /// Review WP-121: the first click on a folded name unfolds its group, and the second one landed on a × or a chip there.
+    /// </summary>
+    [Fact]
+    public async Task The_second_click_of_a_double_click_on_a_connections_name_closes_and_renames_nothing()
+    {
+        var (_, dev, bar) = await RenderConnectionsAsync();
+        var chip = Chip(dev.Workspaces.Open[0].Id);
+        await bar.Find(chip).ClickAsync(new MouseEventArgs { Detail = 1 }); // some time before
+
+        await bar.FindAll(".ws-head")[1].ClickAsync(new MouseEventArgs { Detail = 1 });
+        await bar.Find($"{chip} .ws-close").ClickAsync(new MouseEventArgs { Detail = 2 });
+        await bar.Find(chip).ClickAsync(new MouseEventArgs { Detail = 2 });
+
+        Assert.Equal(2, dev.Workspaces.Open.Count);
+        Assert.Empty(bar.FindAll(".ws-rename"));
+    }
+
+    /// <summary>With one connection left the bar is that of its workspaces again: there the second click closes – but not one of another connection.</summary>
+    [Fact]
+    public async Task The_second_click_after_disconnecting_does_not_close_a_workspace_of_the_next_connection()
+    {
+        var (prod, dev, bar) = await RenderConnectionsAsync();
+        await bar.Find($"{Chip(prod.Workspaces.Open[0].Id)} .ws-close").ClickAsync(new MouseEventArgs { Detail = 1 });
+        Assert.Equal([dev], App.Window.Open);
+        bar.Render();
+        var close = $"{Chip(dev.Workspaces.Open[0].Id)} .ws-close";
+
+        await bar.Find(close).ClickAsync(new MouseEventArgs { Detail = 2 });
+        Assert.Equal(2, dev.Workspaces.Open.Count);
+
+        await dev.Workspaces.CreateAsync();
+        bar.Render();
+        await bar.Find(close).ClickAsync(new MouseEventArgs { Detail = 1 });
+        bar.Render();
+        await bar.Find($"{Chip(dev.Workspaces.Open[0].Id)} .ws-close").ClickAsync(new MouseEventArgs { Detail = 2 });
+        Assert.Single(dev.Workspaces.Open);
+    }
+
+    [Fact]
+    public async Task Renaming_from_the_menu_of_a_chip_in_the_background_shows_its_connection_first()
+    {
+        var (prod, _, bar) = await RenderConnectionsAsync();
+        var chip = Chip(prod.Workspaces.Open[0].Id);
+
+        await bar.Find($"{chip} .ws-more").ClickAsync(new MouseEventArgs());
+        await bar.FindAll($"{chip} .menu-item").First(b => b.TextContent.Trim() == "Umbenennen").ClickAsync(new MouseEventArgs());
+
+        Assert.Same(prod, App.Window.Current);
+        Assert.NotNull(bar.Find(chip).QuerySelector("input.ws-rename"));
+    }
+
+    /// <summary>The bar goes with the last connection and comes back as a new element: dom.js knows nothing of it yet.</summary>
+    [Fact]
+    public async Task The_script_is_installed_once_for_every_new_bar()
+    {
+        var (scope, bar) = await RenderBarAsync(1);
+        int Installed() => JSInterop.Invocations.Count(i => i.Identifier == "workspaceBar");
+        await bar.WaitForAssertionAsync(() => Assert.Equal(1, Installed()));
+        bar.Render();
+        Assert.Equal(1, Installed());
+
+        await App.Lifecycle.DisconnectAsync(scope);
+        bar.Render();
+        Assert.Empty(bar.FindAll(".workspaces"));
+        await App.OpenAsync(TestApp.Profile("Kasse"));
+        bar.Render();
+
+        await bar.WaitForAssertionAsync(() => Assert.Equal(2, Installed()));
+    }
+
     [Fact]
     public async Task Disconnecting_from_the_bar_asks_about_uncommitted_work_first()
     {
