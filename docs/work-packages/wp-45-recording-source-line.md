@@ -1,4 +1,4 @@
-# WP-45 Mitschnitt mit Quellzeile (geplant)
+# WP-45 Mitschnitt mit Quellzeile
 
 Branch `wp/45-recording-source-line`. Fortsetzung von WP-33 (ADR 0023), braucht WP-40 (released). Die Datenänderungen eines Mitschnitts, bis 2026-12-24 Teil dieses Pakets, sind [WP-122](wp-122-recording-data-changes.md). Ausgewählt mit dem Nutzer am 2026-10-14 aus einer Ideensammlung. Zuschnitt und Inhalt sind Vorschlag, soweit nicht „Entschieden“ dabeisteht; „Offen“ wird beim Start mit dem Nutzer entschieden.
 
@@ -15,7 +15,35 @@ Branch `wp/45-recording-source-line`. Fortsetzung von WP-33 (ADR 0023), braucht 
   - Zeitlimit wie beim Anhängen (10 s). Klappt er nicht, läuft der Mitschnitt mit einem Hinweis weiter, ohne die Zeilen für schon kompilierten Code.
   - Die Pause bei sehr großen .NET-8-Apps (Spike: rund 0,5 s) steht nur in der Hilfe.
 - Entschieden (Nutzer, 2026-12-24), VS-Debugger: Ein automatischer Test deckt den angehaltenen Prozess ab. Vor dem Release prüft der Nutzer einen Test-Build an seiner App (unter F5 anhängen, am Breakpoint anhängen, weiterlaufen lassen), dabei auch die Dauer des Rundowns.
-- Offen: nichts, was den Start aufhält. Die Anzeige in „Herkunft im Code“ (oben) ist weiter ein Vorschlag.
+- Mit dem Plan freigegeben (Nutzer, 2026-12-24, „Alles umsetzen, mit der Abweichung und den Stellen in der Serverlast“):
+  - **Abweichung:** Code des Nutzers sind die Projekte aus der `deps.json` der laufenden App, nicht die der verknüpften Solution; Zeile und Sprung gibt es damit auch ohne verknüpftes Projekt. Geöffnet wird die Datei, die die PDB nennt: Der Nutzer debuggt aus einem Entwicklungs-Klon, verknüpft sind die Branch-Klone.
+  - Eine Überschreibung von `SaveChanges` im eigenen DbContext wird übersprungen, wenn darunter noch ein Aufrufer steht.
+  - Die Serverlast zeigt die gemessenen Stellen des laufenden Mitschnitts vor den geschätzten Kandidaten, gespeichert wird nichts.
+
+## Gebaut
+- **Core (`AppTrace`):**
+  - `CallStack`/`StackCode`/`CodeFrame`: ein Stapel, der sofort mitkommt und später aufgelöst wird; höchstens drei Methoden. `CallSite`: der eigene Stapel eines Commands oder, wenn der nur etwas fortsetzt, der letzte bekannte seines DbContext. `CallerCounts`: Stellen je Statement mit Anzahl, nach der ganzen Kette, höchstens 100.
+  - `StatementRecording`: `StatementTotals.Callers`/`UnknownCallers`, `RecordingSnapshot.CallerReading` (wird gelesen, fertig, unvollständig).
+  - `JitMethods` (Adresse → Methode und IL-Offset), `AppCode` (eigener Code, Bibliothek oder Plattform; Stapel → Stelle), `BridgePayload` (Felder der EF-Events von Hand gelesen).
+  - `ClrModel/Usage`: `AssemblyMethods` (Name und Zeile zu einem Metadaten-Token), dazu `Callers` und `SourcePoints` aus dem `IlUsageScanner` in `MethodSource.cs` herausgelöst.
+- **AppTrace:** `EventPipeTraceSource` liest über `TraceLog`, dazu drei EF-Events und die Methoden der Runtime; `StackReader` löst auf, jeden Stapel einmal; `MethodRundown` liest die vorher kompilierten Methoden in einer zweiten, kurzen Session.
+- **UI:** `StatementCallers` (Liste der Stellen, aufklappbar) in den Details auf „Statements der App“ und in `CodeOrigins` der Serverlast; häufigste Stelle in der Liste unter dem SQL; `CodeUsageOpener.OpenBuiltAsync`; Hilfethema `AppStatementsHelp`.
+- **Test-App:** `FakeEfApp --scenario callers` schickt Statements aus markierten Zeilen, der Integrationstest vergleicht sie auf SQLite und Oracle.
+
+## Beim Bauen gefunden
+- Wird eine `async`-Methode fortgesetzt, stehen unter ihr im Stapel Methoden, die sie nur aufgeweckt haben. Ohne Schnitt an der `AsyncStateMachineBox` nannte die Kette falsche Aufrufer – der Spike hatte nur die innerste Methode geprüft.
+- Eine Bibliothek, die selbst abfragt (ASP.NET Core Identity), bekäme mit der Regel des Spikes die letzte Stelle des Contexts. Ihr Stapel ist erkennbar, sie bekommt keine.
+- Ein `async`-Override, das `base.SaveChangesAsync()` aufruft, geht über eine vom Compiler erzeugte Methode (`<>n__0`), die als innerste Stelle erschien.
+- Dynamische Assemblies (Lazy-Loading-Proxies) melden als Modul nur einen Namen; die Ausnahme daraus beendete den ganzen Mitschnitt.
+
+## E2E (2026-12-24)
+Testinstanz, eigener Oracle-Container, Kopie der Test-App im Scratchpad in einer Schleife; Auswahl, Aufklappen und Klick auf eine Stelle mit echter Windows-Eingabe.
+- Gefunden und behoben: fehlendes Leerzeichen vor „· 1 weitere“ in der Liste.
+- Nicht geprüft: das Öffnen in Visual Studio (die Quelldatei war absichtlich weg, damit kein Editor des Nutzers aufgeht; geprüft ist der Hinweis dazu, den Aufruf prüfen Unit-Tests), gemessene Stellen und Kandidaten zusammen in der Serverlast (die Testverbindung hatte kein verknüpftes Projekt).
+- Offen, vor dem Release beim Nutzer: seine App unter F5 anhängen, am Breakpoint anhängen, weiterlaufen lassen; Dauer des Rundowns bei 425 Entities.
+
+## Offen / Fragen an den Nutzer
+- Schicken mehrere Aufrufer dasselbe Repository, stehen in der Liste gleich aussehende Zeilen („52× Repository.LoadAsync“, „26× Repository.LoadAsync“), die sich erst aufgeklappt unterscheiden. Soll der erste Aufrufer dann gleich daneben stehen?
 
 ## Spike: Quellzeile je Statement (2026-12-24)
 Ergebnis: **geht**, in Echtzeit, für alle Statements und ohne Änderung an der App. Geprüft mit einer Wegwerf-App (EF Core 8 auf .NET 8 und .NET 10, Debug und Release, SQLite und Oracle 23, Oracle auch mit 15 ms Verzögerung je Paket) in 18 Aufrufmustern: synchron, `async` (auch nach einem früheren `await`), Lazy Loading in Schleife und Lambda, generisches Repository, lokale Funktion, `await foreach`, `SaveChanges`, `ExecuteUpdate`, Raw SQL, `Task.Run`, Transaktion, Split-Query. Vergleich gegen markierte Quellzeilen: Methode bei 1.252 von 1.252 Commands richtig, Zeile bei 1.247. Die 5 übrigen sind ein Muster im Release-Build (`var q = …; return q.Select(…).Count();`): Der Compiler fasst dort zusammen, die Zeile liegt am Anfang der Abfrage.

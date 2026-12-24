@@ -7,7 +7,6 @@
 | Paket | Thema | Stand |
 |---|---|---|
 | [WP-43](work-packages/wp-43-relationship-check.md) | Datenqualität der Beziehungen: verwaiste Werte, unbekannte Enum-Werte, verletzte Constraints | teils entschieden |
-| [WP-45](work-packages/wp-45-recording-source-line.md) | Mitschnitt mit Quellzeile | Spike erledigt, entschieden |
 | [WP-93](work-packages/wp-93-record-file.md) | Datensatz-Akte im Formular: „Verweist auf“ und „Referenziert von“ | Mockup bestätigt |
 | [WP-94, Stufe 2](work-packages/wp-94-plsql-execute.md#stufe-2--prozedur-aufrufen-geplant) | Prozedur mit Parameter-Dialog aufrufen | Vorschlag |
 | [WP-117](work-packages/wp-117-template-propagation.md) | Änderungen einer Verbindungsvorlage an ihre Verbindungen geben | Kern entschieden |

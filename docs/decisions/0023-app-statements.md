@@ -38,3 +38,15 @@ Entscheidungen des Nutzers (2026-10-13, `docs/roadmap.md`): eigene Seite wie Ein
 - EF Core vor 7 hat kein `CommandSource`: Herkunft „Unbekannt“, Lazy Loading und Zeiten funktionieren. .NET Framework (kein EventPipe) geht nicht.
 - Ein Projekt mehr in der Solution; CI baut es auf Linux mit, Coverage zählt es.
 - Nicht geprüft: Anhängen an eine App unter dem echten VS-Debugger (im Spike nur `NtSuspendProcess`, strenger als ein Breakpoint), zwei Sessions auf denselben Prozess.
+
+## Nachtrag WP-45 (2026-12-24): die Stelle im Code
+
+Zu jedem Statement zeigt der Mitschnitt die Stellen im Code der App, die es geschickt haben, mit Anzahl, Datei und Zeile. Spike, Messwerte und Entscheidungen des Nutzers: `docs/work-packages/wp-45-recording-source-line.md`.
+
+- **Der Aufrufstapel kommt mit den Events** (EventPipe schickt ihn ohnehin mit, als Adressen). Gelesen wird er an `CommandExecuting`, `ConnectionOpening` und `SaveChangesStarting`, die dafür mit ContextId und CommandId zur festen Feldliste kommen: An `CommandExecuted` fehlt der Aufrufer, sobald der Treiber wirklich wartet.
+- **Aus dem Stapel gehen nur Typ, Methode, Datei und Zeile weiter,** und nur von Projekten der App, nie Werte.
+- **Methoden der Runtime:** Die Session verlangt zusätzlich die Ereignisse zu kompilierten Methoden, eine zweite, kurze Session beim Anhängen die schon kompilierten (Rundown). Er läuft immer, im Hintergrund und mit dem Zeitlimit des Anhängens.
+- **Eigener Code** sind die Projekte aus der `deps.json` neben der App, Zeilen kommen aus ihren PDB-Dateien. FerretSharp liest dafür Dateien aus dem Ordner der App, lädt aber keine.
+- **`TraceLog` statt `EventPipeEventSource`:** Nur darüber gibt TraceEvent den Stapel öffentlich heraus. Verworfen: der interne Zeiger auf das Rohereignis (bricht mit jeder Version) und ein eigener Leser des Formats.
+- **Kosten:** rund 10 µs je Abfrage; beim Anhängen 0,2 s bei 13.000 Methoden, gut 1 s bei 70.000. Unter .NET 8 stand eine App dieser Größe dabei einmal rund 0,5 s, unter .NET 10 nicht auffällig.
+- **Grenzen:** Nach einem echten `await` ist der Aufrufer der Methode nicht mehr bekannt. Native AOT, Single-File-Apps und Code ohne PDB liefern keine Zeilen.
