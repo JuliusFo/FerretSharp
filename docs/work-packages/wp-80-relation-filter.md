@@ -42,3 +42,19 @@ Eigene Instanz und eigener Container; Menü und Ziehen mit echter Windows-Eingab
 
 ## Offen
 - Bedingungen auf Zwischentabellen, Pfadvorschläge zur gewählten Zieltabelle, Beziehungsfilter für Agenten: `docs/backlog/grid.md`.
+
+## Nachtrag: Code-Review (2026-12-24)
+Eigener Reviewer-Agent über `58f5ff6e..a6475d22`, elf Befunde (vier M, sieben K), alle am Code bestätigt. Entscheidung des Nutzers: „Alle beheben – Alle elf mit Tests, bei Nr. 8 kommen EF-Query-Filter nur in Doku und Backlog“.
+1. M – Auch ein ausgeschalteter Beziehungsfilter ließ den Daten-Diff scheitern: behoben, `BuildDiff` lehnt nur einen wirkenden ab.
+2. M – Eine Zieltabelle, die es nicht (mehr) gibt oder auf die die Rechte fehlen, liefert eine Struktur ohne Spalten; „+ Bedingung“ warf: behoben, sie zählt als nicht lesbar und wird genannt.
+3. M – `RelatedTableLoader` schrieb im `RunDbAsync`-Aufruf, also auf dem Threadpool, in den Tab: behoben, gelesen wird dort, übernommen (`Use`) auf dem UI-Thread. Das Auftreten im Alltag war nicht nachgestellt.
+4. M – Regression der Auslagerung: Der Vorlagenknopf zeigte „geändert“ nicht mehr sofort: behoben, `FilterRowsEditor.OnChanged` lässt die Filterleiste neu zeichnen.
+5. K – Bedingungen aus Vorlage oder Link auf einer fehlenden Spalte der Zieltabelle gaben einen Grid-Fehler: behoben, `FilterPresets.Fit` passt sie ein und nennt `TABELLE.SPALTE`; eine Vorlage lädt ihre Tabellen vorher.
+6. K – Lade- und Index-Hinweis blieben nach F5 stehen, der Fehler nannte immer die letzte Tabelle: behoben; Indizes gelten je Stand des Schemas, F5 liest sie neu.
+7. K – „Neu laden“ holte im Detailbereich die Tabellen nicht nach: behoben.
+8. K – LINQ über einen abgeleiteten Typ (TPH) fände nur dessen Zeilen: behoben, bleibt als Kommentar draußen. `HasQueryFilter` kennt der Modell-Export nicht: Grenze in ADR 0076, Backlog (`clr-model.md`).
+9. K – Fehlererklärung der Zeitreise nannte nur die eigene Tabelle: behoben, sie nennt alle gelesenen.
+10. K – Ein Beziehungsfilter in einer Gruppe oder in einem anderen (Datei von Hand bearbeitet) wurde still mit UND verknüpft bzw. weggelassen: behoben, Fehler am Grid, in der Filterleiste ausgeschaltet.
+11. K – F5 und „Anwenden“ warteten ohne Anzeige, auch für ausgeschaltete Filter: behoben, geladen wird nur, was wirkenden Filtern fehlt oder älter als das Schema ist, mit Anzeige und „Abbrechen“.
+- Vorher schon da, in den Backlog (`grid.md`): Ein Link über den Grenzen wird erst beim Öffnen abgelehnt.
+

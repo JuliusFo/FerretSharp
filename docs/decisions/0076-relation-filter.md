@@ -27,6 +27,7 @@
 
 ## Folgen
 
-- Ohne Navigation bleibt der ganze Beziehungsfilter als Kommentar draußen. Ebenso „hat keine“ über eine **Pflicht**-Navigation, die kein aktiver, geprüfter Constraint garantiert: EF verbindet mit `INNER JOIN`, verwaiste Zeilen fehlten.
+- Ohne Navigation bleibt der ganze Beziehungsfilter als Kommentar draußen. Ebenso „hat keine“ über eine **Pflicht**-Navigation, die kein aktiver, geprüfter Constraint garantiert: EF verbindet mit `INNER JOIN`, verwaiste Zeilen fehlten. Und ein Schritt zu einem abgeleiteten Typ (TPH): EF läse nur dessen Zeilen.
+- Bekannte Grenze: Einen globalen Abfragefilter (`HasQueryFilter`) hängt EF an jede Entität, auch hinter einer Navigation; der Modell-Export kennt ihn nicht. Dort kann die LINQ-Form andere Zeilen finden als das Grid – das galt für die Wurzel schon vorher.
 - Wer Filterzeilen einzeln verarbeitet, muss mit `Relation` rechnen: `Column` ist leer, die Werte stehen in den inneren Bedingungen (z. B. der Hinweis auf Prod-Werte beim Kopieren eines Links).
 - Agenten (MCP) können keinen Beziehungsfilter setzen; das wäre ein Feld im Werkzeugschema und eine eigene Entscheidung (ausgeblendete Spalten der anderen Tabelle).
