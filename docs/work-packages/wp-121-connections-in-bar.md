@@ -71,7 +71,7 @@ Plan über `/ship-wp wp-121`, freigegeben mit „Ja, umsetzen“, dabei die fün
 
 ### Unterwegs gefunden
 - **Getippter Zellwert ging verloren** (vorher schon so): Das ✕ eines Workspaces fragte nicht nach einer offenen Zelleingabe. Behoben für Leiste, Menü, Mittelklick und Übersicht.
-- **Doppelklick auf ✕:** Nach dem ersten Klick rückt der nächste Chip unter die Maus; der zweite hätte eine Verbindung getrennt. Der zweite Klick (`Detail >= 2`) trennt nie.
+- **Doppelklick auf ✕:** Nach dem ersten Klick rückt der nächste Chip unter die Maus; der zweite hätte eine Verbindung getrennt. Der zweite Klick (`Detail >= 2`) trennt nie (nach dem Review weiter gefasst, siehe Nachtrag).
 - **Überlauf** (vorher schon so): Viele Workspaces liefen im schmalen Fenster über die Knöpfe rechts. Die Leiste scrollt jetzt mit dem Mausrad und hält den aktiven Chip im Blick.
 - **Menü des „+“** hatte unten eine Scrollleiste (vorher schon so): `.ws-pop` war so breit wie das Menü samt Rand. Behoben.
 
@@ -80,3 +80,14 @@ Testinstanz mit eigener Test-DB (`ferret-wp121`), drei Verbindungen darauf, Maus
 - **Gefunden und behoben:** „+“ mit `position: sticky` legte sein Menü unter die Tab-Leiste; mit gleichmäßig schrumpfenden Namen stand mehrfach „Workspa…“ in der Leiste; nach dem Verkleinern des Fensters lag der aktive Chip außerhalb des Sichtbaren.
 - Drei Verbindungen mit Gruppennamen und je einem Workspace passen ab etwa 1650 px Fensterbreite ganz, darunter klappen die im Hintergrund ein.
 - Nicht geprüft: Anzeige über das Kunden-VPN (Neuverbinden mit Wartezeit am Gruppenkopf) und mehrere Monitore mit verschiedener Skalierung.
+
+## Nachtrag: Code-Review (2026-12-24)
+Unabhängiger Reviewer über den Branch, nichts Schweres. Entscheidung des Nutzers: „Alle sechs“, der letzte Punkt nur, wenn er sich mit echtem Mittelklick zeigt.
+1. M – Klick oder Ctrl+Ziffer auf einen Workspace im Hintergrund zählte auch den aktiven Tab des dort zuletzt aktiven Workspaces als gezeigt, er wurde aufgebaut und las: **behoben**, `ShellWindow.ShowWorkspace` aktiviert erst den Workspace und zeigt dann die Verbindung (gilt auch für die übrigen Aufrufer).
+2. M – Doppelklick auf einen eingeklappten Verbindungsnamen: Der zweite Klick konnte ein ✕ treffen und einen Workspace schließen, oder das Umbenennen starten: **behoben**, `WorkspaceBarClicks` merkt sich, was der erste Klick traf. Bei mehreren Verbindungen schließt der zweite Klick nie, auch nicht direkt nach dem Trennen in der nächsten Verbindung; umbenannt wird nur, wenn beide Klicks denselben Chip treffen. In der Testinstanz mit echtem Doppelklick geprüft.
+3. K – „Umbenennen“ im Menü eines Chips im Hintergrund konnte die Gruppe samt Eingabefeld einklappen: **behoben**, die Verbindung wird vorher gezeigt.
+4. K – `workspaceBar` wurde bei einem Wettlauf mit dem Verbinden nie installiert: **behoben**, am Element festgemacht statt am aktuellen Zustand.
+5. K – Offene Eingabe in einem Tab mit eigenem Fenster ohne Test: **Test ergänzt**.
+6. K – Mittelklick in der überlaufenden Leiste startete zusätzlich Chromiums Autoscroll, die Leiste lief der Maus nach: **nachgestellt** (echte Windows-Eingabe) **und behoben**, `mousedown` der mittleren Taste mit `preventDefault`.
+- Alle Tests scheitern ohne ihren Fix (Gegenprobe); Punkt 6 hat keinen, das zeigt nur der Browser.
+- Vorher schon da, in den Backlog (`docs/backlog/bugs.md`): Trennen im Umschalter, in der Statusleiste und im Verbindungsmenü fragt nicht nach einer offenen Zelleingabe; die Tab-Leiste hat vermutlich denselben Autoscroll wie Punkt 6.
