@@ -6,6 +6,8 @@
 //   --rounds <n>               rounds of the workload (default 3)
 //   --loop <ms>                no protocol: a round every <ms> until the process is ended (for trying the page by hand)
 //   --scenario shapes          instead of the rounds: one query of each shape, and a lazy load that runs no query
+//   --scenario callers         instead of the rounds: statements from known lines (Callers.cs), run once before "ready" too, so
+//                              most of their methods are compiled before a trace attaches
 //   anything else              ignored (e.g. -environment=…, which the trace reads)
 //
 // Protocol on stdin/stdout: prints "ready" once the tables are there; "warm" runs a marker query (text with 'warm-up')
@@ -50,6 +52,12 @@ using (var setup = new ShopContext(configure))
     setup.SaveChanges();
 }
 
+var callers = Option("--scenario") == "callers" ? new Callers(configure) : null;
+if (callers is not null)
+{
+    await callers.RunAsync(compiledBefore: true);
+}
+
 Console.WriteLine("ready");
 var loop = Option("--loop") is { } every ? TimeSpan.FromMilliseconds(int.Parse(every, System.Globalization.CultureInfo.InvariantCulture)) : (TimeSpan?)null;
 if (loop is null)
@@ -78,6 +86,23 @@ if (loop is null)
     {
         return;
     }
+}
+
+if (callers is not null)
+{
+    await callers.RunAsync(compiledBefore: false);
+    while (loop is { } wait)
+    {
+        await Task.Delay(wait);
+        await callers.RunAsync(compiledBefore: true);
+    }
+
+    Console.WriteLine("done");
+    while (Console.ReadLine() is { } callersLine && callersLine != "exit")
+    {
+    }
+
+    return;
 }
 
 if (Option("--scenario") == "shapes")
@@ -157,7 +182,7 @@ while (Console.ReadLine() is { } line && line != "exit")
 
 string? Option(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
 
-internal sealed class ShopContext(Action<DbContextOptionsBuilder> provider) : DbContext
+internal class ShopContext(Action<DbContextOptionsBuilder> provider) : DbContext
 {
     public DbSet<Auftrag> Auftraege => Set<Auftrag>();
 

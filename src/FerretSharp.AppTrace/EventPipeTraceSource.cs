@@ -7,6 +7,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Resources;
 using Microsoft.Diagnostics.NETCore.Client;
 using Microsoft.Diagnostics.Tracing;
+using Microsoft.Diagnostics.Tracing.Etlx;
 using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.AppTrace;
@@ -15,11 +16,19 @@ namespace FerretSharp.AppTrace;
 /// Reads the EF Core events of a running app from outside (WP-33, ADR 0023): an EventPipe session on the app's
 /// diagnostics port with the <c>DiagnosticSource</c> bridge, which serializes exactly the fields of
 /// <see cref="EfEvents.PayloadSpecs"/>. The app needs no change; the diagnostics port only serves processes of the same
-/// user. A session costs the app little (spike: 9,000 queries, no measurable difference) and ends with it.
+/// user. A session costs the app little (spike: 9,000 queries, no measurable difference) and ends with it. Since WP-45 the
+/// events carry their call stack, resolved to the app's code: <see cref="TraceLog"/> hands out the addresses, <see cref="StackReader"/>
+/// names them; about 10 µs more per query (spike).
 /// </summary>
 public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) : IAppTraceSource
 {
     private const string Provider = "Microsoft-Diagnostics-DiagnosticSource";
+
+    /// <summary>The provider's id: the events of a live <see cref="TraceLog"/> do not carry its name.</summary>
+    private static readonly Guid ProviderId = new("adb401e1-5296-51f8-c125-5fda75826144");
+
+    private const string RuntimeProvider = "Microsoft-Windows-DotNETRuntime";
+    private const long MethodKeywords = 0x8 | 0x10 | 0x20 | 0x20000; // loader, JIT, precompiled code, IL maps
     private const long EventsKeyword = 0x2;
     private const long IgnoreShortCutKeywords = 0x800; // the built-in EF shortcut would add fields of its own
 
@@ -34,6 +43,9 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
 
     /// <summary>How long attaching waits for the app's answer (a running app answers within milliseconds).</summary>
     internal static readonly TimeSpan AttachTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long the app may take to list its compiled methods (decided with the user: as long as attaching); shorter in a test.</summary>
+    internal TimeSpan MethodsTimeout { get; init; } = AttachTimeout;
 
     public IReadOnlyList<TraceableProcess> ListProcesses()
     {
@@ -66,7 +78,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         // answer while the app is halted at a breakpoint: off the caller's thread, given up after a while and on cancel
         // (review 3.31.0, A24 – a detach or switch waited for the app to run again). What it answers later is stopped then.
         var opening = Task.Run(() => Open(processId), CancellationToken.None);
-        (EventPipeSession Session, EventPipeEventSource Source) opened;
+        (EventPipeSession Session, TraceLogEventSource Source) opened;
         try
         {
             opened = await opening.WaitAsync(AttachTimeout, ct);
@@ -91,15 +103,27 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
 
         var (session, source) = opened;
-        var events = Channel.CreateUnbounded<EfEvent>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        var events = Channel.CreateUnbounded<EfEvent>(new UnboundedChannelOptions { SingleReader = true });
 
-        source.Dynamic.All += e =>
+        var stacks = new StackReader(logger);
+        stacks.Follow(source);
+        source.AllEvents += e =>
         {
-            if (ToEfEvent(e) is { } efEvent)
+            if (e.ProviderGuid == ProviderId && BridgePayload.Read(e.EventData(), new DateTimeOffset(e.TimeStamp), name => HasCaller(name) ? stacks.StackOf(e, source.TraceLog) : null) is { } efEvent)
             {
                 events.Writer.TryWrite(efEvent);
             }
         };
+
+        // In the background: statements show at once, their places as soon as the app has listed its methods (decided with
+        // the user). Started after the trace, so no method compiled in between is missed.
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var methods = Task.Run(async () =>
+        {
+            var read = await MethodRundown.ReadAsync(processId, stacks, MethodsTimeout, logger, ending.Token);
+            stacks.Ready();
+            events.Writer.TryWrite(new EfEvent(read ? EfEvents.MethodsRead : EfEvents.MethodsMissing, NoFields, DateTimeOffset.Now));
+        }, CancellationToken.None);
 
         // TraceEvent reads on its own thread until the stream ends: the app ended, or the session was stopped.
         var reading = Task.Run(() =>
@@ -107,7 +131,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
             try
             {
                 source.Process();
-                events.Writer.TryComplete();
+                Complete(null);
             }
             catch (Exception ex)
             {
@@ -119,7 +143,14 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
                     logger.LogDebug(ex, "Trace of process {ProcessId} ended with the app", processId);
                 }
 
-                events.Writer.TryComplete(ended ? null : ex);
+                Complete(ended ? null : ex);
+            }
+
+            // The listing of the methods ends with the app too: what it says still belongs to the recording.
+            void Complete(Exception? error)
+            {
+                methods.Wait(StopAfter);
+                events.Writer.TryComplete(error);
             }
         }, CancellationToken.None);
         // Stopping is a command to the app's diagnostics server: started once, on the cancellation or in the cleanup below.
@@ -159,7 +190,10 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
         finally
         {
+            await ending.CancelAsync();
             await CleanUpAsync(StopOnce(), reading, source, session, processId);
+            await methods; // given up on by the cancellation
+            stacks.Dispose();
         }
     }
 
@@ -168,7 +202,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
     /// does not answer until it runs again), closes the stream itself, so the reading thread ends and no events pile up.
     /// The session is disposed once the stop has come back – in the background, nothing waits for it.
     /// </summary>
-    private async Task CleanUpAsync(Task stopping, Task reading, EventPipeEventSource source, EventPipeSession session, int processId)
+    private async Task CleanUpAsync(Task stopping, Task reading, TraceLogEventSource source, EventPipeSession session, int processId)
     {
         if (await Task.WhenAny(stopping, Task.Delay(StopAfter)) != stopping)
         {
@@ -213,12 +247,14 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
     }
 
     /// <summary>The session and its event source (which reads the stream header).</summary>
-    private (EventPipeSession Session, EventPipeEventSource Source) Open(int processId)
+    private (EventPipeSession Session, TraceLogEventSource Source) Open(int processId)
     {
         var session = Start(processId);
         try
         {
-            return (session, new EventPipeEventSource(session.EventStream));
+            // Without TraceLog's own listing of the methods: it waits for a first event without a limit, and it keeps the IL
+            // maps to itself (spike of WP-45).
+            return (session, TraceLog.CreateFromEventPipeSession(session, TraceLog.EventPipeRundownConfiguration.None()));
         }
         catch (Exception ex)
         {
@@ -239,6 +275,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         {
             new EventPipeProvider(Provider, EventLevel.Verbose, EventsKeyword | IgnoreShortCutKeywords,
                 new Dictionary<string, string> { ["FilterAndPayloadSpecs"] = EfEvents.PayloadSpecs }),
+            new EventPipeProvider(RuntimeProvider, EventLevel.Verbose, MethodKeywords),
         };
         try
         {
@@ -268,31 +305,10 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
     }
 
-    /// <summary>
-    /// An event of the <c>DiagnosticSource</c> bridge: its name and the requested fields, as text. The bridge also sends
-    /// its own messages (another event name), which are skipped.
-    /// </summary>
-    internal static EfEvent? ToEfEvent(TraceEvent e)
-    {
-        if (e.ProviderName != Provider || e.EventName != "Event" || e.PayloadByName("EventName") is not string name)
-        {
-            return null;
-        }
+    /// <summary>The events whose stack says who sent a command (<see cref="StatementRecording"/>); the others' is not read.</summary>
+    private static bool HasCaller(string eventName) => eventName is EfEvents.CommandExecuting or EfEvents.ConnectionOpening or EfEvents.SaveChangesStarting;
 
-        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (e.PayloadByName("Arguments") is IEnumerable<object> arguments)
-        {
-            foreach (var argument in arguments.OfType<IDictionary<string, object>>())
-            {
-                if (argument.TryGetValue("Key", out var key) && key is string k && argument.TryGetValue("Value", out var value))
-                {
-                    fields[k] = value as string ?? "";
-                }
-            }
-        }
-
-        return new EfEvent(name, fields, new DateTimeOffset(e.TimeStamp));
-    }
+    private static readonly Dictionary<string, string> NoFields = [];
 
     private static string AppName(int processId)
     {

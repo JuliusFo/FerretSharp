@@ -68,6 +68,80 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         Assert.Equal(1, save.Rows);
     }
 
+    /// <summary>
+    /// WP-45: the place in the app's code each statement was sent from, by the lines marked in Callers.cs. Most of the methods
+    /// ran before the trace attached (their code comes from the rundown), "late" only after it. Oracle awaits for real:
+    /// there CommandExecuted has no caller on its stack (SQLite hides that, spike).
+    /// </summary>
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("oracle")]
+    public async Task Statements_name_the_lines_of_the_app_that_sent_them(string provider)
+    {
+        var connectionString = provider == "oracle" ? oracle.RequireConnectionString() : null;
+        await using var app = await FakeApp.StartAsync(FakeAppPath, provider, connectionString, "--scenario", "callers");
+
+        var snapshot = await RecordAsync(app);
+
+        Assert.Equal(CallerReading.Ready, snapshot.CallerReading);
+        var lines = File.ReadAllLines(Path.Combine(ModelHostTests.RepositoryRoot, "tests", "FerretSharp.FakeEfApp", "Callers.cs"));
+        string At(string mark) => $"Callers.cs:{Array.FindIndex(lines, l => l.EndsWith("// @" + mark, StringComparison.Ordinal)) + 1}";
+        string[] Places(IEnumerable<StatementTotals> statements) => [.. statements.SelectMany(s => s.Callers)
+            .Select(c => $"{c.Count}x " + string.Join(" < ", c.Frames.Select(f => $"{f.Type}.{f.Method} {Path.GetFileName(f.Document?.Replace('\\', '/'))}:{f.Line}")))];
+        string[] Tagged(string tag) => Places(snapshot.Statements.Where(s => s.Text.StartsWith($"-- {tag}", StringComparison.Ordinal)));
+
+        void StartsWith(string expected, string[] places) => Assert.StartsWith(expected, Assert.Single(places));
+        StartsWith($"1x Callers.Late {At("late")} < Callers.RunAsync ", Tagged("late"));
+        StartsWith($"1x Callers.Sync {At("sync")} < Callers.RunAsync ", Tagged("sync"));
+        StartsWith($"1x Callers.LazyInLambda {At("orders")}", Tagged("orders"));
+        StartsWith($"12x Callers.LazyInLambda {At("lazy")}", Places(snapshot.Statements.Where(s => s.Origin == StatementOrigin.LazyLoading)));
+        // Resumed: who woke the method up is not its caller.
+        Assert.Equal([$"1x Callers.AfterAwaitAsync {At("await1")}"], Tagged("await1"));
+        Assert.Equal([$"1x Callers.AfterAwaitAsync {At("await2")}"], Tagged("await2"));
+        // One statement, two callers of the same repository.
+        var repository = Tagged("repository");
+        Assert.Equal(2, repository.Length);
+        Assert.StartsWith($"2x Repository`1.LoadAsync {At("repository")} < Callers.PrintAsync {At("print")}", repository[0]);
+        Assert.StartsWith($"1x Repository`1.LoadAsync {At("repository")} < Callers.ExportAsync {At("export")}", repository[1]);
+        var split = snapshot.Statements.Where(s => s.Text.StartsWith("-- split", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, split.Count);
+        Assert.All(split, s => StartsWith($"1x Callers.SplitInTransactionAsync {At("split")}", Places([s])));
+        StartsWith($"1x Callers.SaveAsync {At("save")}", Places(snapshot.Statements.Where(s => s.Origin == StatementOrigin.SaveChanges)));
+        StartsWith($"1x Callers.OnThePoolAsync {At("pool")}", Tagged("pool"));
+        Assert.All(snapshot.Statements, s => Assert.Equal(0, s.UnknownCallers));
+    }
+
+    /// <summary>
+    /// WP-45: an app halted right after attaching never lists its methods. The trace gives up on them, says so and goes on;
+    /// ending it does not hang either.
+    /// </summary>
+    [Fact]
+    public async Task Methods_that_do_not_come_are_reported_and_the_trace_goes_on()
+    {
+        await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        // No time at all: the same as an app that does not answer, but it goes on running.
+        var source = new EventPipeTraceSource(NullLogger<EventPipeTraceSource>.Instance) { MethodsTimeout = TimeSpan.Zero, StopAfter = TimeSpan.FromMilliseconds(500) };
+        var seen = new List<string>();
+        await foreach (var e in source.AttachAsync(app.Id, cts.Token))
+        {
+            if (seen.Count == 0)
+            {
+                Assert.Equal(EfEvents.MethodsMissing, e.Name);
+                await app.SendAsync("warm");
+            }
+
+            seen.Add(e.Name);
+            if (e.Name == EfEvents.CommandExecuted)
+            {
+                app.Suspend();
+                await cts.CancelAsync();
+            }
+        }
+
+        Assert.Contains(EfEvents.CommandExecuted, seen);
+    }
+
     [Fact]
     public async Task Canceling_ends_the_trace_quietly_and_leaves_the_app_running()
     {
@@ -207,7 +281,10 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         }
     }
 
-    /// <summary>Attaches, waits until the app's warm-up query shows up (the session is live), runs the app to its end.</summary>
+    /// <summary>
+    /// Attaches, waits until the app's warm-up query shows up (the session is live) and its methods are read, runs the app to
+    /// its end.
+    /// </summary>
     /// <param name="beforeExit">
     /// Gets the recording so far after each event until it returns true; the app is told to exit only then (at most a minute
     /// after it is done) – for what has to be read while the app still holds its session.
@@ -225,13 +302,19 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         var next = events.MoveNextAsync(); // attaching happens here, before the first event
         await app.SendAsync("warm");
         Task? done = null;
+        var methods = false;
         while (await next)
         {
             var e = events.Current;
             next = events.MoveNextAsync();
+            methods |= e.Name is EfEvents.MethodsRead or EfEvents.MethodsMissing;
             if (e.Field(EfEvents.Text)?.Contains("warm-up", StringComparison.Ordinal) == true)
             {
-                done ??= app.GoAndExitWhenDoneAsync(ready.Task);
+                if (methods)
+                {
+                    done ??= app.GoAndExitWhenDoneAsync(ready.Task);
+                }
+
                 continue;
             }
 
