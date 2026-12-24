@@ -313,11 +313,24 @@ public sealed class CellCopiesTests
     [Fact]
     public async Task A_read_that_failed_copies_nothing()
     {
+        Load(0, 2); // else the range is refused before anything is read
         var grid = Grid() with { ReadRows = (_, _, _) => Task.FromResult<IReadOnlyList<RowData>?>(null) };
 
         await CopyAsync(grid, new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
 
         Assert.Empty(_copied);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A32: rows deleted since the range was marked – the notice still named every marked cell.</summary>
+    [Fact]
+    public async Task A_range_that_reaches_past_the_last_row_says_how_many_rows_came()
+    {
+        Load(0, 2);
+        var grid = Grid() with { ReadRows = (start, _, _) => Task.FromResult<IReadOnlyList<RowData>?>([.. Enumerable.Range(start, 3).Select(Row)]) };
+
+        await CopyAsync(grid, new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Equal([TextFormat.Format(GridText.Marks_FewerRows, 5, 10)], _shell.Notice!.Warnings);
     }
 
     [Fact]

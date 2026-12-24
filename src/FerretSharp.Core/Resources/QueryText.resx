@@ -558,4 +558,24 @@
   <data name="LinkNameInvisible" xml:space="preserve">
     <value>The link names a table or connection with invisible characters and is not opened.</value>
   </data>
+  <data name="InsertExportUtf8" xml:space="preserve">
+    <value>This file is UTF-8: before running it in SQL*Plus set NLS_LANG=.AL32UTF8, or letters beyond ASCII arrive wrong.</value>
+    <comment>Comment in an INSERT script saved as a file</comment>
+  </data>
+  <data name="InsertExportNoColumn" xml:space="preserve">
+    <value>{0} left out: {1} has no column of that name.</value>
+    <comment>Comment in an INSERT script and notice. {0}: column of the query result, {1}: table</comment>
+  </data>
+  <data name="InsertExportTwice" xml:space="preserve">
+    <value>{0} left out: a column of that name comes before it.</value>
+    <comment>Comment in an INSERT script and notice. {0}: column of the query result</comment>
+  </data>
+  <data name="InsertExportOtherColumn" xml:space="preserve">
+    <value>{0} gets the values of {1}, as the query names them.</value>
+    <comment>Comment in an INSERT script. {0}: alias and target column, {1}: column the values were read from</comment>
+  </data>
+  <data name="InsertExportLocalTime" xml:space="preserve">
+    <value>{0} is TIMESTAMP WITH LOCAL TIME ZONE: the times are those of the session that read them; run the script with the same time zone (ALTER SESSION SET TIME_ZONE).</value>
+    <comment>Comment in an INSERT script. {0}: column</comment>
+  </data>
 </root>

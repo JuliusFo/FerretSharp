@@ -18,8 +18,9 @@ public sealed class BackgroundRead
     private bool _ended;
     private DateTimeOffset? _cancelledAt;
 
-    internal BackgroundRead(string label, long? total, string title, Guid? workspaceId, Action? resetSession, TimeProvider time, Action cancelled)
+    internal BackgroundRead(string label, long? total, string title, Guid? workspaceId, Action? resetSession, TimeProvider time, Action cancelled, string? path = null)
     {
+        Path = path;
         ResetSession = resetSession;
         Label = label;
         Total = total;
@@ -41,6 +42,9 @@ public sealed class BackgroundRead
     /// session reads (<see cref="WorkspaceId"/>).
     /// </summary>
     public Action? ResetSession { get; }
+
+    /// <summary>The file being written; null for a read into the clipboard.</summary>
+    public string? Path { get; }
 
     /// <summary>What the status bar shows: the file's name (without folder), or the column whose values are copied.</summary>
     public string Label { get; }
@@ -142,14 +146,18 @@ public sealed class BackgroundReads(TimeProvider? time = null)
     /// <summary>A running export of a tab of the workspace, whichever session it reads on: it ends with the connection, or if the workspace goes; null if none.</summary>
     public BackgroundRead? ReadingFor(Guid workspaceId) => _running.FirstOrDefault(e => e.WorkspaceId == workspaceId);
 
+    /// <summary>An export writes this file already.</summary>
+    public bool IsWriting(string path) => _running.Any(e => string.Equals(e.Path, path, StringComparison.OrdinalIgnoreCase));
+
+    /// <param name="path">The file being written; null for a read into the clipboard.</param>
     /// <param name="label">The file's name (without folder), or what else is read.</param>
     /// <param name="title">The tooltip; null for an export to the file <paramref name="label"/>.</param>
     /// <param name="workspaceId">The workspace whose session reads the rows; null if none is read.</param>
     /// <param name="resetSession">Gives up the session that reads if it is not the workspace's (<see cref="BackgroundRead.ResetSession"/>).</param>
-    public BackgroundRead Start(string label, long? total, string? title = null, Guid? workspaceId = null, Action? resetSession = null)
+    public BackgroundRead Start(string label, long? total, string? title = null, Guid? workspaceId = null, Action? resetSession = null, string? path = null)
     {
         var export = new BackgroundRead(label, total, title ?? TextFormat.Format(ShellText.Status_ExportTitle, label), workspaceId, resetSession, _time,
-            () => Changed?.Invoke());
+            () => Changed?.Invoke(), path);
         _running.Add(export);
         Changed?.Invoke();
         return export;

@@ -29,6 +29,9 @@ internal static class ExportNotation
         byte[] bytes => Convert.ToHexString(bytes),
         LobValue { Preview: { } preview } clob when preview.Length == clob.Length => preview,
         LobValue lob => warnings.Skip(column, lob.Preview is null ? DataText.ExportReasonOnlyLength : DataText.ExportReasonOnlyPreview),
+        // Of some times the driver gives not even the parts: what stands there then is the type, not a value.
+        OutOfRangeTime { Text: ['‹', ..] } => warnings.Skip(column, DataText.ExportReasonTimeOutOfRange),
+        OutOfRangeTime time => warnings.WithoutFractions(column, time.Text),
         NotNullMarker => warnings.Skip(column, DataText.ExportReasonTypeNotExported),
         string s => s,
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
@@ -44,6 +47,7 @@ internal sealed class ExportWarnings
     private readonly Dictionary<(string Column, string Type, string Reason), int> _skipped = [];
     private readonly Dictionary<(string Column, string Type), int> _truncated = [];
     private readonly HashSet<(string Column, string Type)> _fractions = [];
+    private readonly HashSet<(string Column, string Type)> _wholeSeconds = [];
     private readonly List<string> _notes = [];
 
     /// <returns>Null: the value is not exported.</returns>
@@ -68,6 +72,17 @@ internal sealed class ExportWarnings
         return text;
     }
 
+    /// <summary>A time outside .NET's years is written to the second (<see cref="OutOfRangeTime"/>). Returns <paramref name="text"/>.</summary>
+    public string WithoutFractions(ColumnInfo column, string text)
+    {
+        if (ColumnCategories.Of(column) != ColumnCategory.Date)
+        {
+            _wholeSeconds.Add((column.Name, column.DataType));
+        }
+
+        return text;
+    }
+
     /// <summary>A value was cut to what an Excel cell holds.</summary>
     public void Truncate(ColumnInfo column)
     {
@@ -84,6 +99,7 @@ internal sealed class ExportWarnings
         .. _skipped.Select(kv => TextFormat.Plural(kv.Value, DataText.ExportSkippedOne, DataText.ExportSkippedOther, kv.Key.Column, kv.Key.Type, kv.Key.Reason)),
         .. _truncated.Select(kv => TextFormat.Plural(kv.Value, DataText.ExportTruncatedOne, DataText.ExportTruncatedOther, kv.Key.Column, kv.Key.Type)),
         .. _fractions.Where(_ => fractions).Select(f => TextFormat.Format(DataText.ExportFractionsCut, f.Column, f.Type, ColumnCategories.ReadFractionalDigits)),
+        .. _wholeSeconds.Select(f => TextFormat.Format(DataText.ExportWholeSeconds, f.Column, f.Type)),
         .. _notes,
     ];
 }

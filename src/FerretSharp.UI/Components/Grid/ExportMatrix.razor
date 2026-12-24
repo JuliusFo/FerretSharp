@@ -100,7 +100,7 @@
     /// and virtual columns (SQL editor); null stops the copy (the failure is reported). Without it the table is taken as it is.
     /// </summary>
     [Parameter]
-    public Func<TableDetails, Task<TableDetails?>>? CompleteInsertTable { get; set; }
+    public Func<TableDetails, Task<InsertTarget?>>? CompleteInsertTable { get; set; }
 
     [Parameter]
     public string InsertTitle { get; set; } = GridText.GridMenu_CopyInsertTitle;
@@ -184,12 +184,19 @@
         var (rows, name) = (Rows, FileName);
         if (await InsertTargetAsync() is { } target)
         {
-            await Export.SaveAsync(InsertExport.Build(target, rows), name + ".sql", GridText.Export_SqlScriptFilter, utf8Bom: false);
+            // Built while it is written, off the UI thread: thousands of rows held the window before the dialog came up.
+            await Export.SaveRowsAsync(name + ".sql", GridText.Export_SqlScriptFilter, rows.Count, async (stream, progress, ct) =>
+            {
+                var script = InsertExport.Build(target, rows, file: true);
+                await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(script.Text), ct);
+                progress.Report(script.Rows);
+                return new ExportSummary(script.Rows, script.Warnings);
+            });
         }
     }
 
     /// <summary>Null while <see cref="CompleteInsertTable"/> still runs for an earlier click: that click copies, this one not.</summary>
-    private async Task<TableDetails?> InsertTargetAsync()
+    private async Task<InsertTarget?> InsertTargetAsync()
     {
         if (InsertTable is not { } table || _completing)
         {
@@ -198,7 +205,7 @@
 
         if (CompleteInsertTable is not { } complete)
         {
-            return table;
+            return new InsertTarget(table);
         }
 
         _completing = true;
@@ -230,7 +237,7 @@
     {
         var (table, shown) = (Table, Shown);
         return Export.SaveAllRowsAsync(FileName + ".csv", GridText.Export_CsvFilter, all.Total, all.WorkspaceId, (stream, progress, ct) =>
-            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table, shown), null, progress, ct), all.ResetSession);
+            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table, shown), null, progress, ct), all.ResetSession, all.Pending?.Invoke() ?? 0);
     }
 
     /// <param name="excel">The columns and the names they write, looked up while reading.</param>
@@ -238,6 +245,6 @@
     {
         var name = FileName;
         return Export.SaveAllRowsAsync(name + ".xlsx", GridText.Export_XlsxFilter, all.Total, all.WorkspaceId, async (stream, progress, ct) =>
-            await RowExport.WriteAsync(all.Read, await XlsxExport.CreateWriterAsync(stream, excel.Columns, name, null, ct), excel.Names, progress, ct), all.ResetSession);
+            await RowExport.WriteAsync(all.Read, await XlsxExport.CreateWriterAsync(stream, excel.Columns, name, null, ct), excel.Names, progress, ct), all.ResetSession, all.Pending?.Invoke() ?? 0);
     }
 }

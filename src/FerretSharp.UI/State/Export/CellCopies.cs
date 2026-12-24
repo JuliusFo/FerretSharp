@@ -115,7 +115,9 @@ public static class CellCopies
 
         var cells = new CellValues([.. columns.Select(grid.ColumnOf)], kind == MarksCopy.Table);
         cells.AddRows(rows.Select(r => r.Values));
-        await FinishAsync(shell, copy, clipboard, cells, marks, kind, [], NoticeSource.Of(connection));
+        // Marked down to the last row, and rows were deleted since: the notice named the marked cells, not the copied ones.
+        IReadOnlyList<string> fewer = rows.Count < marks.Rows ? [TextFormat.Format(GridText.Marks_FewerRows, rows.Count, marks.Rows)] : [];
+        await FinishAsync(shell, copy, clipboard, cells, marks, kind, fewer, NoticeSource.Of(connection));
     }
 
     /// <summary>

@@ -41,7 +41,8 @@ public static partial class QueryBuilder
     /// marked with their side. Over the line come only rows that changed; a key on one side only is a new (or deleted) row,
     /// on both a changed one – the cells are compared by the caller. With a filter, a row that moved into or out of it counts
     /// as new or deleted. Compared like the grid shows them: a CLOB by its first <see cref="ClobPreviewLength"/> characters and
-    /// its length, a BLOB by its length; LONG, XMLTYPE and object types cannot be compared by a set operation and are left out.
+    /// its length, a BLOB by its length, a TIMESTAMP WITH TIME ZONE by instant and zone; LONG, XMLTYPE and object types cannot be
+    /// compared by a set operation and are left out.
     /// Ordered by the row key, then the side, at most <paramref name="limit"/> rows.
     /// </summary>
     /// <param name="limit">Rows of the result at most (two for a changed row); the caller reads one more to know it was cut.</param>
@@ -89,6 +90,17 @@ public static partial class QueryBuilder
                 default:
                     items.Add((reference, alias));
                     break;
+            }
+        }
+
+        // A set operation compares TIMESTAMP WITH TIME ZONE by its instant (measured, Oracle 23): 12:00 +02:00 and 10:00 +00:00 were
+        // the same to it, a column whose zone was changed "unchanged" (deep review 3.83.0 copy-export-restore, A16). The zone goes along, behind the
+        // columns: nobody reads it.
+        for (var i = 0; i < columns.Count; i++)
+        {
+            if (!omitted.Contains(i) && ColumnCategories.Of(columns[i].Column) == ColumnCategory.TimestampWithTimeZone && !OracleTypeMapper.IsLocalTimeZone(columns[i].Column))
+            {
+                items.Add(($"TO_CHAR({Alias}.{OracleIdentifier.Quote(columns[i].Column.Name)}, 'TZR')", "C" + i.ToString(invariant) + "_Z"));
             }
         }
 

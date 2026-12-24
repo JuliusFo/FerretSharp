@@ -1276,6 +1276,11 @@
             var data = await TabData.GetAsync(Tab, Workspaces, Active, token);
             return await data.ReadPageAsync(details, filters, sorts, spec, token);
         }, token);
+        if (result.Cancelled && !cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(); // the tab closed: said as cancelled, not left at an old clipboard
+        }
+
         return Shell.ShowFailure(result) ? result.Value!.Rows : null;
     }
 

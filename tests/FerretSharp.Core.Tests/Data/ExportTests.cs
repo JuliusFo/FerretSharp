@@ -37,6 +37,20 @@ public class ExportTests
         Assert.Equal(2, export.Rows);
     }
 
+    /// <summary>Deep review 3.83.0 copy-export-restore, A35: a time the driver gives no parts of stood as its type name in the file, without a word.</summary>
+    [Fact]
+    public void Times_dotnet_cannot_hold_are_written_to_the_second_or_left_out_and_said()
+    {
+        var table = Table with { Columns = [Col("TS", "TIMESTAMP(6)"), Col("D", "DATE"), Col("A", "VARCHAR2")] };
+
+        var export = DelimitedExport.Build(table, [Row(new OutOfRangeTime("‹TIMESTAMP(6)›"), null, "a\rb"), Row(new OutOfRangeTime("01.01.0001 00:00:00"), new OutOfRangeTime("01.01.0044 00:00:00"), null)],
+            DelimitedExport.CsvSeparator);
+
+        Assert.Equal(["TS;D;A", ";;\"a\rb\"", "01.01.0001 00:00:00;01.01.0044 00:00:00;", ""], export.Text.Split("\r\n"));
+        Assert.Equal(2, export.Warnings.Count);
+        Assert.All(export.Warnings, w => Assert.StartsWith("TS (TIMESTAMP(6))", w));
+    }
+
     [Fact]
     public void Clipboard_text_is_tab_separated()
     {
@@ -169,15 +183,86 @@ public class ExportTests
 
         var target = InsertExport.ForTable(result, table);
 
-        Assert.Equal(table.Table, target.Table);
-        Assert.Equal(["ID"], target.PrimaryKey);
-        Assert.Equal(["ID", "NAME_GROSS", "KURZ"], target.Columns.Select(c => c.Name));
-        Assert.True(target.Columns[0] is { IsIdentity: true, IdentityAlways: true });
-        Assert.True(target.Columns[1].IsVirtual);
-        Assert.Equal(result.Columns[2], target.Columns[2]);
+        Assert.Equal(table.Table, target.Table.Table);
+        Assert.Equal(["ID"], target.Table.PrimaryKey);
+        Assert.True(target.Table.Columns[0] is { IsIdentity: true, IdentityAlways: true });
+        Assert.True(target.Table.Columns[1].IsVirtual);
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A7: <c>SELECT ROWID, NAME, NETTO AS PREIS, COUNT("ID"), NAME FROM LAGER</c> gave a script
+    /// that did not run (ORA-01733, ORA-00904, ORA-00957), or threw on the quotes; NETTO went into PREIS without a word.
+    /// </summary>
+    [Fact]
+    public void A_query_result_writes_only_what_the_table_has_once_and_names_the_rest()
+    {
+        var table = new TableDetails(
+            new TableSummary("APP", "LAGER", TableKind.Table), [Col("NAME", "VARCHAR2"), Col("PREIS", "NUMBER"), Col("NETTO", "NUMBER")], [], [], false);
+        var result = new TableDetails(new TableSummary("APP", "X", TableKind.View),
+            [Col("ROWID", "ROWID"), Col("NAME", "VARCHAR2"), Col("PREIS", "NUMBER"), Col("COUNT(\"ID\")", "NUMBER"), Col("NAME", "VARCHAR2")], [], [], false);
+        SqlColumnOrigin?[] origins = [null, new(null, "LAGER", "NAME"), new(null, "LAGER", "NETTO"), null, new(null, "LAGER", "NAME")];
+
+        var export = InsertExport.Build(InsertExport.ForTable(result, table, origins), [Row("AAA", "Regal", 5m, 1m, "Regal")]);
+
         Assert.Equal(
-            "INSERT INTO \"APP\".\"LAGER\" (\"KURZ\") VALUES ('k');",
-            InsertExport.Build(target, [Row(5m, "N", "k")]).Text.Split("\r\n").Single(l => l.StartsWith("INSERT", StringComparison.Ordinal)));
+            [
+                "-- 1 Zeile aus \"APP\".\"LAGER\" (FerretSharp-Export)",
+                "-- ROWID weggelassen: LAGER hat keine Spalte dieses Namens.",
+                "-- COUNT(\"ID\") weggelassen: LAGER hat keine Spalte dieses Namens.",
+                "-- NAME weggelassen: Eine Spalte dieses Namens steht schon davor.",
+                "-- PREIS bekommt die Werte von NETTO, so wie die Abfrage sie benennt.",
+                "INSERT INTO \"APP\".\"LAGER\" (\"NAME\", \"PREIS\") VALUES ('Regal', 5);",
+                "",
+            ],
+            export.Text.Split("\r\n"));
+        Assert.Equal(3, export.Warnings.Count); // the notice says it too
+        Assert.Contains("COUNT", InsertExport.Build(InsertExport.ForTable(result, result), []).Text, StringComparison.Ordinal); // without the table's structure
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A1, A5, A6: SQL*Plus ended the statement at the <c>;</c> before the line break and ran
+    /// the next line of the value (measured: it emptied another table), left out lines over 4,999 characters and refused text
+    /// over 4,000 bytes.
+    /// </summary>
+    [Fact]
+    public void No_value_reaches_into_the_lines_of_the_script()
+    {
+        var table = new TableDetails(new TableSummary("APP", "TEXTE", TableKind.Table), [Col("A", "VARCHAR2"), Col("B", "NVARCHAR2"), Col("J", "JSON"), Col("X", "XMLTYPE"),
+            Col("L", "LONG"), Col("R", "RAW"), Col("LR", "LONG RAW")], [], [], false);
+        var emoji = string.Concat(Enumerable.Repeat("x\U0001F600", 700)); // a piece of 1,000 characters would end inside one
+
+        var export = InsertExport.Build(table, [Row("erledigt;\nDELETE FROM KUNDEN;\r\n\n/\n", "a\0b", new string('j', 9000), new string('<', 5000), new string('l', 4001),
+            new byte[2000], new byte[2001]), Row(emoji, null, null, null, null, null, null)]);
+
+        var lines = export.Text.Split("\r\n");
+        Assert.All(lines, line => Assert.InRange(line.Length, 0, 3500));
+        Assert.All(lines, line => Assert.DoesNotContain(line, c => c is '\n' or '\r' or '\0'));
+        Assert.DoesNotContain(lines.SkipLast(1), string.IsNullOrWhiteSpace);
+        Assert.Contains("'erledigt;'||CHR(10)||'DELETE FROM KUNDEN;'||CHR(13)||CHR(10)||CHR(10)||'/'||CHR(10), N'a'||NCHR(0)||N'b'", export.Text, StringComparison.Ordinal);
+        Assert.Contains("TO_CLOB('jjj", export.Text, StringComparison.Ordinal);
+        Assert.Contains("XMLTYPE(TO_CLOB('<<<", export.Text, StringComparison.Ordinal);
+        Assert.Contains("NULL /* LONG (4.001 Zeichen) nicht exportiert */", export.Text, StringComparison.Ordinal);
+        Assert.Contains("NULL /* LONG RAW (2.001 Bytes) nicht exportiert */", export.Text, StringComparison.Ordinal);
+        Assert.Equal(2, export.Warnings.Count);
+        Assert.Equal(2, lines.Count(l => l.StartsWith("INSERT", StringComparison.Ordinal)));
+        Assert.DoesNotContain("\uD83D'", export.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A8, A11, A37: what the header has to say so the rows arrive as they were.</summary>
+    [Fact]
+    public void The_header_names_what_the_script_needs()
+    {
+        var table = new TableDetails(new TableSummary("APP", "R&D", TableKind.Table), [Col("NAME", "VARCHAR2"), Col("AT", "TIMESTAMP(6) WITH LOCAL TIME ZONE"),
+            Col("O", "X*/);DELETE FROM KUNDEN;--")], [], [], false);
+        var rows = new[] { Row("Müller", new DateTime(2026, 1, 1), new NotNullMarker("X*/);DELETE FROM KUNDEN;--")) };
+
+        var file = InsertExport.Build(table, rows, file: true).Text;
+
+        Assert.Contains("SET DEFINE OFF", file, StringComparison.Ordinal); // an & in the name asks for a variable as well
+        Assert.Contains("NLS_LANG=.AL32UTF8", file, StringComparison.Ordinal);
+        Assert.Contains("ALTER SESSION SET TIME_ZONE", file, StringComparison.Ordinal);
+        Assert.Contains("NULL /* X* /);DELETE FROM KUNDEN;-- (", file, StringComparison.Ordinal); // the name does not end the comment
+        Assert.DoesNotContain("NLS_LANG", InsertExport.Build(table, rows).Text, StringComparison.Ordinal); // the clipboard holds characters
     }
 
     /// <summary>Review of R8: a quoted name with a line break left the rest of the header as an executable line.</summary>
@@ -225,6 +310,7 @@ public class ExportTests
         var warnings = new ExportWarnings();
 
         Assert.Equal("BINARY_DOUBLE_NAN", InsertExport.Literal(Col("D", "BINARY_DOUBLE"), double.NaN, warnings));
+        Assert.Equal("BINARY_DOUBLE_INFINITY", InsertExport.Literal(Col("D", "BINARY_DOUBLE"), double.PositiveInfinity, warnings));
         Assert.Equal("-BINARY_FLOAT_INFINITY", InsertExport.Literal(Col("F", "BINARY_FLOAT"), float.NegativeInfinity, warnings));
         Assert.Equal("1.5d", InsertExport.Literal(Col("D", "BINARY_DOUBLE"), 1.5d, warnings));
         Assert.Equal("12345678901234567890123456789012345678", InsertExport.Literal(Col("N", "NUMBER"), new BigNumber("12345678901234567890123456789012345678"), warnings));

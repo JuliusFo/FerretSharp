@@ -85,6 +85,85 @@ public sealed class ExportActionsTests : IDisposable
         Assert.Equal([path], Directory.GetFiles(_folder.Path)); // no temporary file left
     }
 
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A26: the second export into a file not there yet replaced the first without a question,
+    /// both said "saved".
+    /// </summary>
+    [Fact]
+    public async Task A_second_export_into_the_file_being_written_is_refused()
+    {
+        var path = Target("KUNDEN.csv");
+
+        await Actions().SaveAllRowsAsync("KUNDEN.csv", "CSV", null, Guid.NewGuid(), async (stream, _, ct) =>
+        {
+            await Actions().SaveAllRowsAsync("KUNDEN.csv", "CSV", null, Guid.NewGuid(), (_, _, _) => throw new InvalidOperationException("written"));
+            Assert.StartsWith("KUNDEN.csv wird gerade", _shell.Notice!.Text, StringComparison.Ordinal);
+            return await WriteAsync(stream, "erster", ct);
+        });
+
+        Assert.Equal("erster", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A12, A25: what the read does not have is said, and only a read on the workspace's session holds it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task All_rows_name_pending_changes_and_hold_the_workspace_only_on_its_own_session(bool ownSession)
+    {
+        Target("KUNDEN.csv");
+        var workspace = Guid.NewGuid();
+        (bool In, bool For) reading = default;
+
+        await Actions().SaveAllRowsAsync("KUNDEN.csv", "CSV", null, workspace, (stream, _, ct) =>
+        {
+            reading = (_shell.BackgroundReads.ReadingIn(workspace) is not null, _shell.BackgroundReads.ReadingFor(workspace) is not null);
+            return WriteAsync(stream, "a;b", ct);
+        }, ownSession ? () => { } : null, pending: 2);
+
+        Assert.Equal((!ownSession, true), reading);
+        Assert.Equal(ColumnValueCopies.PendingLeftOut(2), _shell.Notice!.Warnings);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, C6: remembered, Ctrl+V would have set the next cell to NULL.</summary>
+    [Fact]
+    public async Task A_lob_preview_that_was_not_copied_is_not_remembered_as_a_copied_value()
+    {
+        var js = Substitute.For<IJSRuntime>();
+        var module = Substitute.For<IJSObjectReference>();
+        js.InvokeAsync<IJSObjectReference>(default!, default(object?[])).ReturnsForAnyArgs(module);
+        module.InvokeAsync<bool>("copyText", Arg.Any<object?[]>()).Returns(true);
+        var actions = new ExportActions(_shell, new DomModule(js), _clipboard, _files, 0, () => Task.CompletedTask, new ListLogger(), null);
+        var note = new ColumnInfo("NOTIZ", "CLOB", null, false, null, null, true, false, null, 1);
+
+        await actions.CopyValueAsync(note, "kurz");
+        Assert.Equal("kurz", _shell.CopiedCell);
+        await actions.CopyValueAsync(note, new LobValue("Anf", 5000));
+
+        Assert.Null(_shell.CopiedCell);
+        Assert.Single(_shell.Notice!.Warnings);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, C11: names of an export of Prod that failed went to the log with their binds.</summary>
+    [Fact]
+    public async Task A_failed_lookup_of_names_is_logged_without_values_on_prod()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        var log = new ListLogger();
+        var actions = new ExportActions(app.Shell, new DomModule(Substitute.For<IJSRuntime>()), _clipboard, _files, 0, () => Task.CompletedTask, log, scope.Active);
+        Target("KUNDEN.csv");
+        var failure = new DatabaseException("no such table", "ORA-00942")
+        {
+            Statement = new Core.Query.QuerySpec("SELECT :k0 FROM dual", [new Core.Query.QueryParameter("k0", "geheim", Core.Query.OracleTypeHint.Varchar2)]),
+        };
+
+        await actions.SaveAllRowsAsync("KUNDEN.csv", "CSV", null, scope.Workspaces.Active!.Id, async (stream, _, ct) =>
+            await WriteAsync(stream, "a", ct) with { Failures = [failure] });
+
+        Assert.Contains("ORA-00942", string.Join("\n", log.Lines), StringComparison.Ordinal);
+        Assert.DoesNotContain("geheim", string.Join("\n", log.Lines), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task All_rows_do_not_mention_selected_rows_no_longer_loaded()
     {

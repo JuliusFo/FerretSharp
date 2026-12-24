@@ -28,6 +28,12 @@ public sealed record AllRowsExport(string Heading, RowReader Read, long? Total, 
     /// <summary>Gives up the session that reads if it is not the workspace's (<see cref="BackgroundRead.ResetSession"/>).</summary>
     public Action? ResetSession { get; init; }
 
+    /// <summary>
+    /// Rows of the tab with changes not written yet, asked when the export starts: the read has the database's values, and the file
+    /// said nothing of it (deep review 3.83.0 copy-export-restore, A12). Null for a result, which has none.
+    /// </summary>
+    public Func<int>? Pending { get; init; }
+
     /// <summary>What the export does, under heading and format in its tooltip: read again, or write the rows held (WP-81).</summary>
     public string Note { get; init; } = GridText.GridMenu_AllRowsTitle;
 }
@@ -58,7 +64,11 @@ public static class AllRowsExports
                 var names = FreshNames(gridNames, presentationOf);
                 return new AllRowsExcel(PresentedExport.Columns(presentation, names ?? DisplayNames.None, shown), names);
             },
-            workspaceId) { ResetSession = resetSession };
+            workspaceId)
+        {
+            ResetSession = resetSession,
+            Pending = () => tab.Changes?.PendingIn(shown ?? [.. Enumerable.Range(0, details.Columns.Count)]) ?? 0,
+        };
     }
 
     /// <summary>

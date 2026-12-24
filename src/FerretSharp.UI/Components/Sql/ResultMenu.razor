@@ -93,6 +93,10 @@
     [Parameter]
     public TableSummary? InsertTarget { get; set; }
 
+    /// <summary>Where the driver says each column was read from, null for an expression: an INSERT names an alias that is another column.</summary>
+    [Parameter]
+    public IReadOnlyList<SqlColumnOrigin?>? Origins { get; set; }
+
     /// <summary>The columns of the Excel export as the result presents them (WP-53); null exports them as the driver reports them.</summary>
     [Parameter]
     public IReadOnlyList<ExportColumn>? ExportColumns { get; set; }
@@ -169,11 +173,11 @@
     /// per table), so the INSERT leaves out what Oracle fills itself. Null stops the copy: the read failed (the menu closes,
     /// the error dialog shows why) or the menu was closed meanwhile – dom.js is gone then, and nothing is copied.
     /// </summary>
-    private async Task<TableDetails?> WithTableColumnsAsync(TableDetails target)
+    private async Task<InsertTarget?> WithTableColumnsAsync(TableDetails target)
     {
         if (Active.Schema is not { } schema)
         {
-            return target;
+            return InsertExport.ForTable(target, target, Origins);
         }
 
         var read = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(target.Table, CancellationToken.None));
@@ -184,7 +188,7 @@
 
         if (read.Succeeded)
         {
-            return InsertExport.ForTable(target, read.Value!);
+            return InsertExport.ForTable(target, read.Value!, Origins);
         }
 
         await CloseAsync();

@@ -7,6 +7,13 @@ namespace FerretSharp.Core.Query;
 /// </summary>
 public static class SqlComment
 {
+    /// <summary>
+    /// A comment inside a statement: <c>*/</c> in a quoted name of the database would end it, and the rest of the name run
+    /// (deep review 3.83.0 copy-export-restore, A11).
+    /// </summary>
+    public static string Block(string text) =>
+        "/* " + text.ReplaceLineEndings(" ").Replace("*/", "* /", StringComparison.Ordinal) + " */";
+
     public static string Of(string text, string newLine) =>
         "-- " + string.Join(newLine + "-- ", text.ReplaceLineEndings("\n").Split('\n'));
 }

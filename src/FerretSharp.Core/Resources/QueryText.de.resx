@@ -435,4 +435,19 @@
   <data name="LinkNameInvisible" xml:space="preserve">
     <value>Der Link nennt eine Tabelle oder Verbindung mit unsichtbaren Zeichen und wird nicht geöffnet.</value>
   </data>
+  <data name="InsertExportUtf8" xml:space="preserve">
+    <value>Diese Datei ist UTF-8: Vor dem Ausführen in SQL*Plus NLS_LANG=.AL32UTF8 setzen, sonst kommen Umlaute falsch an.</value>
+  </data>
+  <data name="InsertExportNoColumn" xml:space="preserve">
+    <value>{0} weggelassen: {1} hat keine Spalte dieses Namens.</value>
+  </data>
+  <data name="InsertExportTwice" xml:space="preserve">
+    <value>{0} weggelassen: Eine Spalte dieses Namens steht schon davor.</value>
+  </data>
+  <data name="InsertExportOtherColumn" xml:space="preserve">
+    <value>{0} bekommt die Werte von {1}, so wie die Abfrage sie benennt.</value>
+  </data>
+  <data name="InsertExportLocalTime" xml:space="preserve">
+    <value>{0} ist TIMESTAMP WITH LOCAL TIME ZONE: Die Zeiten sind die der Session, die sie gelesen hat; das Skript in derselben Zeitzone ausführen (ALTER SESSION SET TIME_ZONE).</value>
+  </data>
 </root>

@@ -17,10 +17,11 @@ public static class BackgroundRuns
     /// <param name="work">The read, reporting its rows (on the UI thread) and stopping at the token.</param>
     /// <param name="stopAt">Cancels the read like the status bar's button (a time limit), so it shows as cancelled there too.</param>
     /// <param name="resetSession">Gives up the session that reads if it is not the workspace's (<see cref="BackgroundRead.ResetSession"/>).</param>
+    /// <param name="path">The file being written; null for a read into the clipboard.</param>
     public static Task<DbResult<T>> RunInBackgroundAsync<T>(
         this ShellState shell, ILogger logger, ActiveConnection? connection, string label, long? total, string? title, Guid? workspaceId,
-        Func<IProgress<long>, CancellationToken, Task<T>> work, CancellationToken stopAt = default, Action? resetSession = null) =>
-        shell.TrackAsync(label, total, title, workspaceId, resetSession,
+        Func<IProgress<long>, CancellationToken, Task<T>> work, CancellationToken stopAt = default, Action? resetSession = null, string? path = null) =>
+        shell.TrackAsync(label, total, title, workspaceId, resetSession, path,
             (progress, token) => shell.RunDbAsync(logger, connection, () => work(progress, token), token), stopAt);
 
     /// <summary>
@@ -31,15 +32,15 @@ public static class BackgroundRuns
     public static Task<DbResult<T>> CallInBackgroundAsync<T>(
         this ShellState shell, ILogger logger, ActiveConnection? connection, string label, long? total, string? title, Guid? workspaceId,
         Func<IProgress<long>, CancellationToken, Task<T>> work, Action? resetSession = null) =>
-        shell.TrackAsync(label, total, title, workspaceId, resetSession, (progress, token) => shell.CallDbAsync(logger, connection, () => work(progress, token)), default);
+        shell.TrackAsync(label, total, title, workspaceId, resetSession, null, (progress, token) => shell.CallDbAsync(logger, connection, () => work(progress, token)), default);
 
     /// <summary>Shows <paramref name="call"/> in the status bar while it runs, with its rows and "Cancel".</summary>
     private static async Task<DbResult<T>> TrackAsync<T>(
-        this ShellState shell, string label, long? total, string? title, Guid? workspaceId, Action? resetSession,
+        this ShellState shell, string label, long? total, string? title, Guid? workspaceId, Action? resetSession, string? path,
         Func<IProgress<long>, CancellationToken, Task<DbResult<T>>> call, CancellationToken stopAt)
     {
         var reads = shell.BackgroundReads;
-        var job = reads.Start(label, total, title, workspaceId, resetSession);
+        var job = reads.Start(label, total, title, workspaceId, resetSession, path);
         var progress = new Progress<long>(rows => reads.Report(job, rows)); // reports on the UI thread
         try
         {
