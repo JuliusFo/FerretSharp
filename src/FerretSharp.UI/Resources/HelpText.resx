@@ -276,4 +276,54 @@
     <value>Show the agents’ calls</value>
     <comment>Link in the help</comment>
   </data>
+  <data name="AppStatements_Title" xml:space="preserve">
+    <value>App statements</value>
+    <comment>Topic of the help panel</comment>
+  </data>
+  <data name="AppStatements_Link" xml:space="preserve">
+    <value>Help on app statements</value>
+    <comment>Link that opens the topic</comment>
+  </data>
+  <data name="AppStatements_Intro" xml:space="preserve">
+    <value>Attach to a .NET app running on this computer and see every statement it sends through EF Core – without a change in the app. Values of parameters are never read.</value>
+  </data>
+  <data name="AppStatements_CodeTitle" xml:space="preserve">
+    <value>The place in your code</value>
+  </data>
+  <data name="AppStatements_Code" xml:space="preserve">
+    <value>Each statement shows the methods that sent it and how often, with file and line. Unfold a place for up to two methods that called it; a click opens the line in your editor – in the very file the running app was built from.</value>
+  </data>
+  <data name="AppStatements_CodeOwn" xml:space="preserve">
+    <value>Your code is every project of the app; packages and .NET are skipped, and so is an override of SaveChanges in your DbContext. The lines need the PDB files next to the app, as every build writes them. A linked C# project is not needed.</value>
+  </data>
+  <data name="AppStatements_LimitsTitle" xml:space="preserve">
+    <value>What it can’t tell</value>
+  </data>
+  <data name="AppStatements_LimitAwait" xml:space="preserve">
+    <value>After a real await only the method itself is known, not who called it. If the query is in a shared repository, you then see only the repository.</value>
+  </data>
+  <data name="AppStatements_LimitLibrary" xml:space="preserve">
+    <value>A statement that a library sends by itself, such as ASP.NET Core Identity, has no place in your code.</value>
+  </data>
+  <data name="AppStatements_LimitRelease" xml:space="preserve">
+    <value>In a Release build the line can be the start of the query instead of the line that runs it.</value>
+  </data>
+  <data name="AppStatements_LimitHotReload" xml:space="preserve">
+    <value>After Hot Reload or Edit and Continue the lines of the methods you changed can be wrong until you restart the app: they come from the last build.</value>
+  </data>
+  <data name="AppStatements_CostTitle" xml:space="preserve">
+    <value>What it costs the app</value>
+  </data>
+  <data name="AppStatements_Cost" xml:space="preserve">
+    <value>About 10 µs per statement, far less than a round trip to the database.</value>
+  </data>
+  <data name="AppStatements_CostAttach" xml:space="preserve">
+    <value>When you attach, the app once lists the methods it has compiled: 0.2 s for a small app, about a second for a very large one. A very large app on .NET 8 can stand still for about half a second meanwhile. Statements show at once, their places follow.</value>
+  </data>
+  <data name="AppStatements_DebuggerTitle" xml:space="preserve">
+    <value>While debugging</value>
+  </data>
+  <data name="AppStatements_Debugger" xml:space="preserve">
+    <value>An app halted at a breakpoint answers nothing. Attach while it runs; if it halts right after, most places stay unknown – attach again once it runs on.</value>
+  </data>
 </root>

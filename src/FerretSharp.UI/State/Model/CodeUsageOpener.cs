@@ -1,4 +1,6 @@
+using FerretSharp.Core.AppTrace;
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Settings;
 using FerretSharp.UI.Resources;
@@ -37,11 +39,39 @@ public sealed class CodeUsageOpener(ICodeEditorLauncher launcher, WorkClones wor
         }
 
         var result = await launcher.OpenAsync(settings.Current.CodeEditor, location.Path, location.ByType ? null : use.Line, vsSolution, cancellationToken);
-        return result.Outcome switch
-        {
-            CodeOpenOutcome.Failed => result.Message ?? ModelViewText.Usage_OpenFailed,
-            CodeOpenOutcome.OpenedElsewhere => ModelViewText.Usage_OpenedElsewhere,
-            _ => location.ByType ? ModelViewText.Usage_OpenedByType : null,
-        };
+        return Notice(result) ?? (location.ByType ? ModelViewText.Usage_OpenedByType : null);
     }
+
+    /// <summary>
+    /// Opens a place in a running app's code (WP-45): the file its PDB names – the clone the app was built from, which need
+    /// not be the linked one. Only if that is not on this computer (a deterministic build, moved since) through the project
+    /// linked to the app's connection.
+    /// </summary>
+    /// <returns>A notice for the user; null if it opened as planned.</returns>
+    public async Task<string?> OpenBuiltAsync(CodeFrame frame, ConnectionProfile? profile, CancellationToken cancellationToken)
+    {
+        if (frame.Document is not { } document)
+        {
+            return ModelViewText.Usage_NoSourceFile;
+        }
+
+        // Never a share: File.Exists would sign in there (review 3.54.0, A9).
+        var here = Path.IsPathFullyQualified(document) && !GitFolder.IsShare(document)
+            && await Task.Run(() => File.Exists(document), cancellationToken);
+        if (here)
+        {
+            return Notice(await launcher.OpenAsync(settings.Current.CodeEditor, document, frame.Line, null, cancellationToken));
+        }
+
+        return profile?.ClrProject is { } link
+            ? await OpenAsync(new CodeUse(frame.Type, "", CodeUseKind.Query, frame.Type, frame.Method, document, frame.Line), link, profile.CodeSolution, profile.Group, cancellationToken)
+            : TextFormat.Format(ModelViewText.Usage_FileMissing, document);
+    }
+
+    private static string? Notice(CodeOpenResult result) => result.Outcome switch
+    {
+        CodeOpenOutcome.Failed => result.Message ?? ModelViewText.Usage_OpenFailed,
+        CodeOpenOutcome.OpenedElsewhere => ModelViewText.Usage_OpenedElsewhere,
+        _ => null,
+    };
 }

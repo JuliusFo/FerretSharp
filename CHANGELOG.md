@@ -9,8 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Settings › Appearance › Open connections in the bar* shows every open connection of the window side by side in the workspace bar, each with its environment and its workspaces; one click switches to a workspace of another connection. Ctrl+1 … 9 count over the whole bar, the × of a connection's last workspace disconnects it (asking about uncommitted work first), and a right-click on a connection's name opens its menu. Off by default. (WP-121)
 - A filter over relationships: "customers that have an order with *STATUS = Open*", "customers that have no order". *+ Relationship* in the filter bar follows foreign keys, the relationships of the C# model and those inferred from column names, table by table; the last table gets conditions like any filter, with OR and NOT groups. It works in presets, links, time travel, as SQL condition and as LINQ, and says when a foreign key on the way has no index. A link with such a filter needs this version or newer. The data diff is not available while one applies. (WP-80)
 
+- *App statements* names the places in your code that sent each statement, with how often, file and line – also for `async` queries, lazy loading and `SaveChanges`. Unfold a place for the methods that called it, click it to open the line in your editor. No change in the app and no linked project needed. The server load shows these places for the statements of the attached app before its estimated candidates. Attaching reads the app's compiled methods once: about a second for a very large app. (WP-45)
+
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
+- An app halted at a breakpoint when you attached to it answered no later attach until you restarted it or FerretSharp, and a trace begun right after detaching from a halted app stayed silent. (WP-45)
+- *Usage* and *Origin in code* named the wrong method for code in async lambdas and in lambdas of top-level statements. (WP-45)
 - In a narrow window, many workspaces ran over the buttons at the right of the top bar. The bar now scrolls with the mouse wheel, and the chip in view stays in sight. (WP-121)
 
 ## [3.84.0] - 2026-12-24

@@ -5,42 +5,55 @@
    built are marked in its head and noted in the list, with "Build projects" right there. The text
    comes from any session on the server: it is parsed off the render thread (review WP-76). The candidates are worked out
    on the render thread: the code usage index fills a cache while it is read, and the other views read it there too (second
-   pass of the review). *@
+   pass of the review). The places an attached app was seen sending it from (WP-45) come first and need no linked project. *@
+@using FerretSharp.Core.AppTrace
 @using FerretSharp.Core.ClrModel
 @using FerretSharp.Core.Connections
 @inherits FerretComponent
 @implements IDisposable
 @inject CodeUsageOpener Opener
 
-@if (_tables is { Count: > 0 } && Models.State.Link is not null)
+@{ var estimated = _tables is { Count: > 0 } && Models.State.Link is not null; }
+@if (Measured.Count > 0 || estimated)
 {
     var state = Usage.State;
-    var result = Origins(state.Result);
+    var result = estimated ? Origins(state.Result) : null;
     var qualify = result?.Tables.Count > 1;
     <FoldSection Title="@ModelViewText.CodeOrigin_Heading" Open="Open" OnToggle="OnToggle" Class="code-origins">
         <Summary>
-            @if (result is not null)
+            @if (Measured.Count > 0)
             {
-                <span class="count">@result.Candidates.Count</span>
-                @if (state.Result?.Missing.Count is > 0 and var missing)
+                <span class="count">@Measured.Count</span>
+                @if (!Open)
                 {
-                    // Projects not built: their methods are missing, so "0" or a weak best may be wrong (decision of the user, 2026-11-09).
-                    var note = TextFormat.Format(ModelViewText.CodeOrigin_MissingNote, missing);
-                    <span class="code-origin-missing" title="@note" aria-label="@note">@Icons.Warning</span>
+                    <span class="code-origin-best"><span class="mono ellipsis">@CallerRows.Name(Measured[0].Frames[0])</span></span>
                 }
-            }
-            else if (state.Error is { } headError)
-            {
-                @* review: folded, a failed index showed nothing at all *@
-                var failed = TextFormat.Format(ModelViewText.Usage_Failed, headError);
-                <span class="hint ellipsis" title="@failed" aria-label="@failed">@Icons.Warning</span>
             }
             else
             {
-                <span class="spinner small"></span>
+                @if (result is not null)
+                {
+                    <span class="count">@result.Candidates.Count</span>
+                    @if (state.Result?.Missing.Count is > 0 and var missing)
+                    {
+                        // Projects not built: their methods are missing, so "0" or a weak best may be wrong (decision of the user, 2026-11-09).
+                        var note = TextFormat.Format(ModelViewText.CodeOrigin_MissingNote, missing);
+                        <span class="code-origin-missing" title="@note" aria-label="@note">@Icons.Warning</span>
+                    }
+                }
+                else if (state.Error is { } headError)
+                {
+                    @* review: folded, a failed index showed nothing at all *@
+                    var failed = TextFormat.Format(ModelViewText.Usage_Failed, headError);
+                    <span class="hint ellipsis" title="@failed" aria-label="@failed">@Icons.Warning</span>
+                }
+                else
+                {
+                    <span class="spinner small"></span>
+                }
+                <span class="usage-limits" title="@ModelViewText.CodeOrigin_Limits" aria-label="@ModelViewText.CodeOrigin_Limits">@Icons.Info</span>
             }
-            <span class="usage-limits" title="@ModelViewText.CodeOrigin_Limits" aria-label="@ModelViewText.CodeOrigin_Limits">@Icons.Info</span>
-            @if (!Open && result is { Candidates: [var best, ..] })
+            @if (!Open && Measured.Count == 0 && result is { Candidates: [var best, ..] })
             {
                 // Review: the first of several level ones is no better than the others – its rank says so, as in the list.
                 var (bestRank, bestLevel) = CodeOriginRows.Ranks(result.Candidates)[0];
@@ -54,47 +67,18 @@
             }
         </Summary>
         <ChildContent>
-            <UsageBuildNote MissingNote="@ModelViewText.CodeOrigin_MissingNote" />
-            @if (state.Error is { } error)
+            @if (Measured.Count > 0)
             {
-                <p class="hint">@TextFormat.Format(ModelViewText.Usage_Failed, error)</p>
+                <h4 class="code-origin-part" title="@AppStatementsText.AppStatements_CallersInfo">@AppStatementsText.AppStatements_CallersMeasured</h4>
+                <StatementCallers @key="Sql" Callers="Measured" Profile="Active.Profile" />
             }
-            else if (result is null)
+            @if (estimated)
             {
-                <p class="hint"><span class="spinner small"></span> @ModelViewText.Usage_Building</p>
-            }
-            else if (result.Candidates.Count == 0)
-            {
-                <p class="hint">@ModelViewText.CodeOrigin_None</p>
-            }
-            else
-            {
-                var ranks = CodeOriginRows.Ranks(result.Candidates);
-                var shown = CodeOriginRows.Shown(result.Candidates, _expanded);
-                <ul class="code-origin-list">
-                    @for (var i = 0; i < shown.Count; i++)
-                    {
-                        var candidate = shown[i];
-                        var (rank, level) = ranks[i];
-                        var use = candidate.Use.Use;
-                        var reasons = CodeOriginRows.Reasons(candidate, qualify == true);
-                        <li class="code-origin-item">
-                            <span class="code-origin-rank @(level ? "level" : "")"
-                                  title="@TextFormat.Format(level ? ModelViewText.CodeOrigin_RankLevel : ModelViewText.CodeOrigin_Rank, rank)">@(level ? "=" : "")@rank</span>
-                            @Meter(candidate.Fit, qualify == true)
-                            <button class="link-btn mono" disabled="@(use.Document is null)" title="@(use.Document ?? ModelViewText.Usage_NoSourceFile)"
-                                    @onclick="() => OpenAsync(use)">@CodeUsageRows.Caller(use)</button>
-                            <span class="muted mono">@CodeUsageRows.Location(use)</span>
-                            <span class="muted code-origin-reasons" title="@reasons">@reasons</span>
-                        </li>
-                    }
-                </ul>
-                @if (result.Candidates.Count > CodeOriginRows.Initial)
+                @if (Measured.Count > 0)
                 {
-                    <button class="link-btn code-origin-more" @onclick="() => _expanded = !_expanded">
-                        @(_expanded ? ModelViewText.CodeOrigin_Fewer : TextFormat.Format(ModelViewText.CodeOrigin_More, result.Candidates.Count - CodeOriginRows.Initial))
-                    </button>
+                    <h4 class="code-origin-part">@AppStatementsText.AppStatements_CallersEstimated</h4>
                 }
+                @Estimated(state, result, qualify == true)
             }
         </ChildContent>
     </FoldSection>
@@ -121,12 +105,63 @@
     [Parameter]
     public string? Schema { get; set; }
 
+    /// <summary>The places an attached app sent it from (WP-45), the most frequent first; empty if none was seen.</summary>
+    [Parameter]
+    public IReadOnlyList<StatementCaller> Measured { get; set; } = [];
+
     /// <summary>Whether the list is unfolded; folded, the head still shows the count and the best candidate.</summary>
     [Parameter]
     public bool Open { get; set; }
 
     [Parameter]
     public EventCallback OnToggle { get; set; }
+
+    /// <summary>The candidates by the statement's text (WP-76), or why there are none.</summary>
+    private RenderFragment Estimated(CodeUsageState state, CodeOriginResult? result, bool qualify) =>
+        @<text>
+            <UsageBuildNote MissingNote="@ModelViewText.CodeOrigin_MissingNote" />
+            @if (state.Error is { } error)
+            {
+                <p class="hint">@TextFormat.Format(ModelViewText.Usage_Failed, error)</p>
+            }
+            else if (result is null)
+            {
+                <p class="hint"><span class="spinner small"></span> @ModelViewText.Usage_Building</p>
+            }
+            else if (result.Candidates.Count == 0)
+            {
+                <p class="hint">@ModelViewText.CodeOrigin_None</p>
+            }
+            else
+            {
+                var ranks = CodeOriginRows.Ranks(result.Candidates);
+                var shown = CodeOriginRows.Shown(result.Candidates, _expanded);
+                <ul class="code-origin-list">
+                    @for (var i = 0; i < shown.Count; i++)
+                    {
+                        var candidate = shown[i];
+                        var (rank, level) = ranks[i];
+                        var use = candidate.Use.Use;
+                        var reasons = CodeOriginRows.Reasons(candidate, qualify);
+                        <li class="code-origin-item">
+                            <span class="code-origin-rank @(level ? "level" : "")"
+                                  title="@TextFormat.Format(level ? ModelViewText.CodeOrigin_RankLevel : ModelViewText.CodeOrigin_Rank, rank)">@(level ? "=" : "")@rank</span>
+                            @Meter(candidate.Fit, qualify)
+                            <button class="link-btn mono" disabled="@(use.Document is null)" title="@(use.Document ?? ModelViewText.Usage_NoSourceFile)"
+                                    @onclick="() => OpenAsync(use)">@CodeUsageRows.Caller(use)</button>
+                            <span class="muted mono">@CodeUsageRows.Location(use)</span>
+                            <span class="muted code-origin-reasons" title="@reasons">@reasons</span>
+                        </li>
+                    }
+                </ul>
+                @if (result.Candidates.Count > CodeOriginRows.Initial)
+                {
+                    <button class="link-btn code-origin-more" @onclick="() => _expanded = !_expanded">
+                        @(_expanded ? ModelViewText.CodeOrigin_Fewer : TextFormat.Format(ModelViewText.CodeOrigin_More, result.Candidates.Count - CodeOriginRows.Initial))
+                    </button>
+                }
+            }
+        </text>;
 
     /// <summary>How much of the statement a candidate covers, as a meter of <see cref="CodeOriginRows.Segments"/> segments.</summary>
     private static RenderFragment Meter(CodeOriginFit fit, bool qualify)

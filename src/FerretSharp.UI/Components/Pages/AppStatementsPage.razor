@@ -18,6 +18,7 @@
     <div class="page-head">
         <h1>@AppStatementsText.AppStatements_Title</h1>
         <span class="grow"></span>
+        <button class="link-btn script-help-link" @onclick="Shell.ShowAppStatementsHelp">@Icons.Help @HelpText.AppStatements_Link</button>
         <button class="btn ghost" @onclick="OnBack">@CommonText.Back</button>
     </div>
 
@@ -219,6 +220,10 @@
                 {
                     <p class="hint">@TextFormat.Format(AppStatementsText.AppStatements_Truncated, StatementRecording.MaxStatements)</p>
                 }
+                @if (snapshot.CallerReading == CallerReading.Partial)
+                {
+                    <p class="hint">@AppStatementsText.AppStatements_CallersPartial</p>
+                }
                 <table class="app-trace-table app-trace-statements">
                     <thead>
                         <tr>
@@ -246,6 +251,10 @@
                                         <span class="plan-badge" title="@s.LastError">@TextFormat.Format(AppStatementsText.AppStatements_ErrorsBadge, s.Errors)</span>
                                     }
                                     @SqlScript.OneLine(s.Text)
+                                    @if (s.Callers is [var place, ..])
+                                    {
+                                        <div class="app-trace-place">@PlaceText(place, s.Callers.Count - 1)</div>
+                                    }
                                 </td>
                                 <td class="num">@PlanTable.Count(s.Count)</td>
                                 <td class="num">@PlanTable.Time(s.Time)</td>
@@ -278,6 +287,7 @@
                         <div class="test-result error"><span>@lastError</span></div>
                     }
                     <SqlCode Sql="@selected.Text" Formattable="true" />
+                    @Origin(selected, snapshot.CallerReading)
                     <div class="app-trace-actions">
                         <span class="muted">SQL_ID <code>@Plans.SqlId(selected.Text)</code></span>
                         <span class="grow"></span>
@@ -516,6 +526,37 @@
         StatementOrigin.Other => AppStatementsText.AppStatements_OriginOther,
         _ => AppStatementsText.AppStatements_OriginUnknown,
     };
+
+    /// <summary>The most frequent place under the statement: <c>OrderService.GetOpen · OrderService.cs:142 · 2 more</c>.</summary>
+    private static string PlaceText(StatementCaller place, int others) => string.Join(" · ", new[]
+    {
+        CallerRows.Name(place.Frames[0]), CallerRows.Location(place.Frames[0]), others > 0 ? TextFormat.Format(ModelViewText.CodeOrigin_More, others) : "",
+    }.Where(t => t.Length > 0));
+
+    /// <summary>Where in the app's code the statement was sent from (WP-45).</summary>
+    private RenderFragment Origin(StatementTotals statement, CallerReading reading) =>
+        @<div class="app-trace-callers">
+            <h3>
+                @ModelViewText.CodeOrigin_Heading
+                <span class="usage-limits" title="@AppStatementsText.AppStatements_CallersInfo" aria-label="@AppStatementsText.AppStatements_CallersInfo">@Icons.Info</span>
+            </h3>
+            @if (statement.Callers.Count > 0)
+            {
+                <StatementCallers @key="(statement.Origin, statement.Text)" Callers="statement.Callers" Profile="Trace.Match.Profile" />
+            }
+            @if (reading == CallerReading.Reading)
+            {
+                <p class="hint"><span class="spinner small"></span> @AppStatementsText.AppStatements_CallersReading</p>
+            }
+            else if (statement.Callers.Count == 0)
+            {
+                <p class="hint">@(reading == CallerReading.Partial ? AppStatementsText.AppStatements_CallersPartial : AppStatementsText.AppStatements_CallersNone)</p>
+            }
+            else if (statement.UnknownCallers is > 0 and var unknown)
+            {
+                <p class="hint">@TextFormat.Plural(unknown, AppStatementsText.AppStatements_CallersUnknownOne, AppStatementsText.AppStatements_CallersUnknownOther)</p>
+            }
+        </div>;
 
     private string RepeatedTitle(StatementTotals s) => TextFormat.Format(AppStatementsText.AppStatements_RepeatedTitle, s.Burst, RepeatRule.Default.Window.TotalSeconds);
 

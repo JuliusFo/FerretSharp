@@ -210,4 +210,52 @@
   <data name="Agents_OpenDock" xml:space="preserve">
     <value>Anfragen der Agenten zeigen</value>
   </data>
+  <data name="AppStatements_Title" xml:space="preserve">
+    <value>Statements der App</value>
+  </data>
+  <data name="AppStatements_Link" xml:space="preserve">
+    <value>Hilfe zu Statements der App</value>
+  </data>
+  <data name="AppStatements_Intro" xml:space="preserve">
+    <value>Hänge dich an eine .NET-App an, die auf diesem Rechner läuft, und sieh jedes Statement, das sie über EF Core schickt – ohne Änderung an der App. Werte von Parametern werden nie gelesen.</value>
+  </data>
+  <data name="AppStatements_CodeTitle" xml:space="preserve">
+    <value>Die Stelle in deinem Code</value>
+  </data>
+  <data name="AppStatements_Code" xml:space="preserve">
+    <value>Zu jedem Statement stehen die Methoden, die es geschickt haben, und wie oft, mit Datei und Zeile. Klappe eine Stelle auf, um bis zu zwei aufrufende Methoden zu sehen; ein Klick öffnet die Zeile in deinem Editor – in genau der Datei, aus der die laufende App gebaut ist.</value>
+  </data>
+  <data name="AppStatements_CodeOwn" xml:space="preserve">
+    <value>Dein Code sind alle Projekte der App; Pakete und .NET werden übersprungen, ebenso eine Überschreibung von SaveChanges in deinem DbContext. Für die Zeilen müssen die PDB-Dateien neben der App liegen, wie sie jeder Build schreibt. Ein verknüpftes C#-Projekt ist nicht nötig.</value>
+  </data>
+  <data name="AppStatements_LimitsTitle" xml:space="preserve">
+    <value>Was sich nicht sagen lässt</value>
+  </data>
+  <data name="AppStatements_LimitAwait" xml:space="preserve">
+    <value>Nach einem echten await ist nur noch die Methode selbst bekannt, nicht mehr ihr Aufrufer. Steht die Abfrage in einem gemeinsamen Repository, siehst du dann nur das Repository.</value>
+  </data>
+  <data name="AppStatements_LimitLibrary" xml:space="preserve">
+    <value>Ein Statement, das eine Bibliothek von sich aus schickt, etwa ASP.NET Core Identity, hat keine Stelle in deinem Code.</value>
+  </data>
+  <data name="AppStatements_LimitRelease" xml:space="preserve">
+    <value>In einem Release-Build kann die Zeile der Anfang der Abfrage sein statt der Zeile, die sie ausführt.</value>
+  </data>
+  <data name="AppStatements_LimitHotReload" xml:space="preserve">
+    <value>Nach Hot Reload oder „Bearbeiten und Fortfahren“ können die Zeilen der geänderten Methoden falsch sein, bis du die App neu startest: Sie kommen aus dem letzten Build.</value>
+  </data>
+  <data name="AppStatements_CostTitle" xml:space="preserve">
+    <value>Was es die App kostet</value>
+  </data>
+  <data name="AppStatements_Cost" xml:space="preserve">
+    <value>Rund 10 µs je Statement, weit weniger als ein Roundtrip zur Datenbank.</value>
+  </data>
+  <data name="AppStatements_CostAttach" xml:space="preserve">
+    <value>Beim Anhängen nennt die App einmal die Methoden, die sie kompiliert hat: 0,2 s bei einer kleinen App, etwa eine Sekunde bei einer sehr großen. Eine sehr große App unter .NET 8 kann dabei etwa eine halbe Sekunde stehen. Statements erscheinen sofort, ihre Stellen folgen.</value>
+  </data>
+  <data name="AppStatements_DebuggerTitle" xml:space="preserve">
+    <value>Beim Debuggen</value>
+  </data>
+  <data name="AppStatements_Debugger" xml:space="preserve">
+    <value>Eine App, die an einem Breakpoint hält, antwortet nicht. Hänge dich an, während sie läuft; hält sie direkt danach, bleiben die meisten Stellen unbekannt – dann neu anhängen, sobald sie weiterläuft.</value>
+  </data>
 </root>

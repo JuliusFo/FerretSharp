@@ -254,6 +254,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R20](r20-review-copy-export-restore.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review von Kopieren, Export und Datenvergleich | Core `OracleLiteral.Script`, `DataRestore`, `GraphLobs`; UI `SubgraphCopyDraft`, `DataDiffTab` | 3.84.0 | 0032, 0047, 0048 |
 | [WP-121](wp-121-connections-in-bar.md) | Offene Verbindungen nebeneinander in der Workspace-Leiste (optional) | UI `WorkspacePlaces`, `WorkspaceBar`, `WorkspaceBarHead`, `WorkspaceChip`, `dom.js workspaceBar` | – | – |
 | [WP-80](wp-80-relation-filter.md) | Beziehungsfilter „hat … / hat keine …“ in der Filterleiste | Core `RelationFilter`, `QueryBuilder.Relations`, `LinqFilter.Relations`; UI `FilterRowSet`, `RelationFilterBox`, `RelatedTableLoader` | – | 0076 |
+| [WP-45](wp-45-recording-source-line.md) | Mitschnitt mit Quellzeile: welche Stellen im Code ein Statement schicken | Core `AppCode`, `CallSite`, `JitMethods`, `AssemblyMethods`; `StackResolver`; AppTrace `MethodRundown`; UI `StatementCallers` | – | 0023 |
 
 ## Neues Protokoll
 

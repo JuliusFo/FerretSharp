@@ -530,6 +530,9 @@ public sealed partial class ShellState
     /// <summary>The help on agents over MCP (WP-99) in the dock.</summary>
     public void ShowAgentHelp() => ShowHelp(HelpTopic.Agents);
 
+    /// <summary>The help on the statements of an attached app (WP-45) in the dock, beside its page.</summary>
+    public void ShowAppStatementsHelp() => ShowHelp(HelpTopic.AppStatements);
+
     /// <summary>
     /// The help on <paramref name="topic"/>, opened on the shown page (<see cref="HelpBesidePage"/>); renders also when the
     /// help is open already (review WP-92).

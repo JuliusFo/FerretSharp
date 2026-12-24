@@ -27,6 +27,17 @@ public sealed class WorkCloneTests : IDisposable
         return _folder.Combine(name);
     }
 
+    /// <summary>A path on another machine in every spelling Windows takes: touching it signs in there (code review of WP-45).</summary>
+    [Theory]
+    [InlineData(@"\\host\share\x.cs", true)]
+    [InlineData("//host/share/x.cs", true)]
+    [InlineData(@"/\host\share\x.cs", true)]
+    [InlineData(@"\/host/share/x.cs", true)]
+    [InlineData(@"C:\src\x.cs", false)]
+    [InlineData("/_/src/x.cs", false)]
+    [InlineData("/", false)]
+    public void A_share_is_seen_in_every_spelling(string path, bool share) => Assert.Equal(share, GitFolder.IsShare(path));
+
     [Fact]
     public void The_branch_comes_from_head_also_in_a_worktree_or_detached()
     {

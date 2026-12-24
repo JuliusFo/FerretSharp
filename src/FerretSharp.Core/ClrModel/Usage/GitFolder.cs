@@ -145,5 +145,5 @@ public static class GitFolder
         !IsShare(folder) || string.Equals(Path.GetPathRoot(folder), Path.GetPathRoot(Path.GetFullPath(root)), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A path on another machine (UNC, also with forward slashes): touching it signs in there over SMB (NTLM).</summary>
-    public static bool IsShare(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal);
+    public static bool IsShare(string path) => path is ['/' or '\\', '/' or '\\', ..]; // Windows takes /\host too (code review of WP-45)
 }

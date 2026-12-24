@@ -143,7 +143,10 @@ public sealed class RelationFilterBoxTests : ComponentTest
         await bar.InvokeAsync(() => bar.Render());
         await bar.WaitForAssertionAsync(() => Assert.Contains(bar.FindAll("button"), b => b.TextContent.Trim() == "Offen"));
 
-        await bar.Find(inRelation ? ".relation-rows input.value" : ".filterbar > .filter-rows > .filter-row input.value").InputAsync("2");
+        // The rows of a relationship come with its table, read in the background (red in the CI of WP-45).
+        var input = inRelation ? ".relation-rows input.value" : ".filterbar > .filter-rows > .filter-row input.value";
+        await bar.WaitForElementAsync(input);
+        await FireAsync(bar, input, e => e.InputAsync("2"));
 
         Assert.DoesNotContain(bar.FindAll("button"), b => b.TextContent.Trim() == "Offen");
         Assert.Equal(0, _applied);

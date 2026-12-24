@@ -232,7 +232,7 @@ public sealed class AgentDiagnosticsToolsTests
         var profile = await OpenAsync(access);
         var at = DateTimeOffset.UnixEpoch;
         StatementTotals Totals(string text, int count, int ms, string? error = null) =>
-            new(StatementOrigin.Linq, text, count, TimeSpan.FromMilliseconds(ms), TimeSpan.FromMilliseconds(ms), 1, error is null ? 0 : 1, error, null, 1, false, at, at);
+            new(StatementOrigin.Linq, text, count, TimeSpan.FromMilliseconds(ms), TimeSpan.FromMilliseconds(ms), 1, error is null ? 0 : 1, error, null, 1, false, at, at, []);
         var snapshot = RecordingSnapshot.Empty with
         {
             Count = 12,
@@ -268,7 +268,7 @@ public sealed class AgentDiagnosticsToolsTests
         var at = DateTimeOffset.UnixEpoch;
         var snapshot = RecordingSnapshot.Empty with
         {
-            Statements = [new(StatementOrigin.Linq, "SELECT * FROM kunden WHERE id = 4711", 1, TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(5), 1, 0, null, null, 1, false, at, at)],
+            Statements = [new(StatementOrigin.Linq, "SELECT * FROM kunden WHERE id = 4711", 1, TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(5), 1, 0, null, null, 1, false, at, at, [])],
         };
         _app.Released.Returns(true);
         var closed = connection.Contains("not open", StringComparison.Ordinal);

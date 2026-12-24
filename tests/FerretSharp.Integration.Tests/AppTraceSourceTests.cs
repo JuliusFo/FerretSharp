@@ -68,16 +68,104 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         Assert.Equal(1, save.Rows);
     }
 
+    /// <summary>
+    /// WP-45: the place in the app's code each statement was sent from, by the lines marked in Callers.cs. Most of the methods
+    /// ran before the trace attached (their code comes from the rundown), "late" only after it. Oracle awaits for real:
+    /// there CommandExecuted has no caller on its stack (SQLite hides that, spike).
+    /// </summary>
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("oracle")]
+    public async Task Statements_name_the_lines_of_the_app_that_sent_them(string provider)
+    {
+        var connectionString = provider == "oracle" ? oracle.RequireConnectionString() : null;
+        await using var app = await FakeApp.StartAsync(FakeAppPath, provider, connectionString, "--scenario", "callers");
+
+        // So few stacks kept that the trace starts them over in the middle of the statements.
+        var snapshot = await RecordAsync(app, source: new EventPipeTraceSource(NullLogger<EventPipeTraceSource>.Instance) { MaxStacks = 3 });
+
+        Assert.Equal(CallerReading.Ready, snapshot.CallerReading);
+        var lines = File.ReadAllLines(Path.Combine(ModelHostTests.RepositoryRoot, "tests", "FerretSharp.FakeEfApp", "Callers.cs"));
+        string At(string mark) => $"Callers.cs:{Array.FindIndex(lines, l => l.EndsWith("// @" + mark, StringComparison.Ordinal)) + 1}";
+        string[] Places(IEnumerable<StatementTotals> statements) => [.. statements.SelectMany(s => s.Callers)
+            .Select(c => $"{c.Count}x " + string.Join(" < ", c.Frames.Select(f => $"{f.Type}.{f.Method} {Path.GetFileName(f.Document?.Replace('\\', '/'))}:{f.Line}")))];
+        string[] Tagged(string tag) => Places(snapshot.Statements.Where(s => s.Text.StartsWith($"-- {tag}", StringComparison.Ordinal)));
+
+        void StartsWith(string expected, string[] places) => Assert.StartsWith(expected, Assert.Single(places));
+        StartsWith($"1x Callers.Late {At("late")} < Callers.RunAsync ", Tagged("late"));
+        StartsWith($"1x Callers.Sync {At("sync")} < Callers.RunAsync ", Tagged("sync"));
+        StartsWith($"1x Callers.LazyInLambda {At("orders")}", Tagged("orders"));
+        StartsWith($"12x Callers.LazyInLambda {At("lazy")}", Places(snapshot.Statements.Where(s => s.Origin == StatementOrigin.LazyLoading)));
+        // Resumed: who woke the method up is not its caller.
+        Assert.Equal([$"1x Callers.AfterAwaitAsync {At("await1")}"], Tagged("await1"));
+        Assert.Equal([$"1x Callers.AfterAwaitAsync {At("await2")}"], Tagged("await2"));
+        // One statement, two callers of the same repository.
+        var repository = Tagged("repository");
+        Assert.Equal(2, repository.Length);
+        Assert.StartsWith($"2x Repository`1.LoadAsync {At("repository")} < Callers.PrintAsync {At("print")}", repository[0]);
+        Assert.StartsWith($"1x Repository`1.LoadAsync {At("repository")} < Callers.ExportAsync {At("export")}", repository[1]);
+        var split = snapshot.Statements.Where(s => s.Text.StartsWith("-- split", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, split.Count);
+        Assert.All(split, s => StartsWith($"1x Callers.SplitInTransactionAsync {At("split")}", Places([s])));
+        StartsWith($"1x Callers.SaveAsync {At("save")}", Places(snapshot.Statements.Where(s => s.Origin == StatementOrigin.SaveChanges)));
+        StartsWith($"1x Callers.OnThePoolAsync {At("pool")}", Tagged("pool"));
+        Assert.All(snapshot.Statements, s => Assert.Equal(0, s.UnknownCallers));
+    }
+
+    /// <summary>
+    /// WP-45: an app that halts at a breakpoint right after attaching does not list its methods. The trace gives up on them and
+    /// says so; once the app runs on, its statements come – without a place, as nobody can say which – and it can be attached to
+    /// again, then with places.
+    /// </summary>
+    [Fact]
+    public async Task An_app_halted_while_it_lists_its_methods_goes_on_without_places()
+    {
+        await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
+        var source = new EventPipeTraceSource(NullLogger<EventPipeTraceSource>.Instance) { MethodsTimeout = TimeSpan.FromSeconds(1), AskingForMethods = app.Suspend };
+        var recording = new StatementRecording();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(30)); // the trace ends then, and the asserts say what is missing
+        await foreach (var e in source.AttachAsync(app.Id, limit.Token))
+        {
+            recording.Apply(e);
+            if (e.Name == EfEvents.MethodsMissing)
+            {
+                app.Resume();
+                await app.SendAsync("warm");
+            }
+            else if (e.Name == EfEvents.CommandExecuted)
+            {
+                break;
+            }
+        }
+
+        var statement = Assert.Single(recording.Snapshot().Statements);
+        Assert.Equal(CallerReading.Partial, recording.Snapshot().CallerReading);
+        Assert.Empty(statement.Callers);
+
+        var again = new StatementRecording();
+        await foreach (var e in _source.AttachAsync(app.Id, limit.Token))
+        {
+            again.Apply(e);
+            if (again.Snapshot() is { CallerReading: CallerReading.Ready, Statements: [{ Callers.Count: > 0 }] })
+            {
+                break;
+            }
+        }
+
+        Assert.Equal("Program", Assert.Single(Assert.Single(again.Snapshot().Statements).Callers).Frames[0].Type);
+    }
+
     [Fact]
     public async Task Canceling_ends_the_trace_quietly_and_leaves_the_app_running()
     {
         await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         await using var events = _source.AttachAsync(app.Id, cts.Token).GetAsyncEnumerator(cts.Token);
-        var first = events.MoveNextAsync(); // attaches
+        var first = FirstEfEventAsync(events); // attaches
 
         await app.SendAsync("warm");
-        Assert.True(await first);
+        await first;
         await cts.CancelAsync();
         while (await events.MoveNextAsync())
         {
@@ -94,9 +182,9 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var source = new EventPipeTraceSource(NullLogger<EventPipeTraceSource>.Instance) { StopAfter = TimeSpan.FromMilliseconds(500) };
         await using var events = source.AttachAsync(app.Id, cts.Token).GetAsyncEnumerator(cts.Token);
-        var first = events.MoveNextAsync();
+        var first = FirstEfEventAsync(events);
         await app.SendAsync("warm");
-        Assert.True(await first);
+        await first;
 
         app.Suspend();
         var watch = Stopwatch.StartNew();
@@ -106,6 +194,11 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         }
 
         Assert.True(watch.Elapsed < source.StopAfter * 3 + TimeSpan.FromSeconds(1), $"Detaching took {watch.Elapsed}");
+
+        // The stop is answered only now: a new trace waits for it, else that stop silences it (code review of WP-45).
+        app.Resume();
+        await using var again = source.AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
+        await FirstEfEventAsync(again);
     }
 
     /// <summary>
@@ -130,6 +223,23 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         });
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"Cancelling took {watch.Elapsed}");
+
+        // Once it runs on, the app answers the attach given up on: nobody read that stream, and the app answered no later
+        // attach either (code review of WP-45).
+        app.Resume();
+        await app.SendAsync("warm");
+        await using var events = _source.AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
+        await FirstEfEventAsync(events);
+    }
+
+    /// <summary>Reads up to the first event of EF: the session is live. The end of the methods' listing may come before it.</summary>
+    private static async Task FirstEfEventAsync(IAsyncEnumerator<EfEvent> events)
+    {
+        do
+        {
+            Assert.True(await events.MoveNextAsync(), "the trace ended before the first event of EF");
+        }
+        while (!events.Current.Name.StartsWith(EfEvents.Listener, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -138,9 +248,9 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         // Stopping the debugger kills the app: the stream breaks off in the middle of a block.
         await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
         await using var events = _source.AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
-        var first = events.MoveNextAsync();
+        var first = FirstEfEventAsync(events);
         await app.SendAsync("warm");
-        Assert.True(await first);
+        await first;
 
         await app.DisposeAsync(); // kills it
 
@@ -207,12 +317,15 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         }
     }
 
-    /// <summary>Attaches, waits until the app's warm-up query shows up (the session is live), runs the app to its end.</summary>
+    /// <summary>
+    /// Attaches, waits until the app's warm-up query shows up (the session is live) and its methods are read, runs the app to
+    /// its end.
+    /// </summary>
     /// <param name="beforeExit">
     /// Gets the recording so far after each event until it returns true; the app is told to exit only then (at most a minute
     /// after it is done) – for what has to be read while the app still holds its session.
     /// </param>
-    private async Task<RecordingSnapshot> RecordAsync(FakeApp app, Func<RecordingSnapshot, Task<bool>>? beforeExit = null)
+    private async Task<RecordingSnapshot> RecordAsync(FakeApp app, Func<RecordingSnapshot, Task<bool>>? beforeExit = null, EventPipeTraceSource? source = null)
     {
         var recording = new StatementRecording();
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -221,17 +334,23 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
             ready.SetResult();
         }
 
-        await using var events = _source.AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
+        await using var events = (source ?? _source).AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
         var next = events.MoveNextAsync(); // attaching happens here, before the first event
         await app.SendAsync("warm");
         Task? done = null;
+        var methods = false;
         while (await next)
         {
             var e = events.Current;
             next = events.MoveNextAsync();
+            methods |= e.Name is EfEvents.MethodsRead or EfEvents.MethodsMissing;
             if (e.Field(EfEvents.Text)?.Contains("warm-up", StringComparison.Ordinal) == true)
             {
-                done ??= app.GoAndExitWhenDoneAsync(ready.Task);
+                if (methods)
+                {
+                    done ??= app.GoAndExitWhenDoneAsync(ready.Task);
+                }
+
                 continue;
             }
 
@@ -260,6 +379,9 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
 
     [LibraryImport("ntdll.dll")]
     private static partial int NtSuspendProcess(IntPtr process);
+
+    [LibraryImport("ntdll.dll")]
+    private static partial int NtResumeProcess(IntPtr process);
 
     /// <summary>
     /// tests/FerretSharp.FakeEfApp as a process: "ready" once its tables are there, "warm" runs a marker query until "go",
@@ -332,15 +454,19 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         }
 
         /// <summary>Halts every thread of the app, as a debugger does at a breakpoint (more: the diagnostics server too).</summary>
-        public void Suspend()
+        public void Suspend() => Signal(NtSuspendProcess, "-STOP");
+
+        public void Resume() => Signal(NtResumeProcess, "-CONT");
+
+        private void Signal(Func<IntPtr, int> windows, string signal)
         {
             if (OperatingSystem.IsWindows())
             {
-                Assert.Equal(0, NtSuspendProcess(_process.Handle));
+                Assert.Equal(0, windows(_process.Handle));
             }
             else
             {
-                using var kill = Process.Start("kill", ["-STOP", Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+                using var kill = Process.Start("kill", [signal, Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
                 kill.WaitForExit();
             }
         }

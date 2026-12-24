@@ -14,4 +14,7 @@ public enum HelpTopic
 
     /// <summary>Agents over MCP (WP-99): setting up, the release per connection, the tools of each level, what agents never do.</summary>
     Agents,
+
+    /// <summary>The statements of an attached app (WP-45): the place in the code, its limits, what attaching costs the app.</summary>
+    AppStatements,
 }

@@ -1,0 +1,98 @@
+@* The places in the attached app's code that sent a statement (WP-45, ADR 0023): each with how often, the most frequent
+   first; unfolded, the methods that called it. A click opens the very file the running app was built from. On the App
+   statements page and, for its statements, in the server load. *@
+@using FerretSharp.Core.AppTrace
+@using FerretSharp.Core.Connections
+@implements IDisposable
+@inject CodeUsageOpener Opener
+
+<ul class="caller-list">
+    @foreach (var caller in _all ? Callers : Callers.Take(CallerRows.Initial))
+    {
+        var open = _open.Contains(caller.Frames);
+        <li>
+            @if (caller.Frames.Count > 1)
+            {
+                <button class="icon-btn ghost" aria-expanded="@(open ? "true" : "false")" title="@AppStatementsText.AppStatements_CallersExpand"
+                        @onclick="() => Toggle(caller.Frames)"><span class="chev @(open ? "" : "closed")">@Icons.ChevronDown</span></button>
+            }
+            else
+            {
+                <span></span>
+            }
+            <span class="num">@PlanTable.Count(caller.Count)×</span>
+            @Place(caller.Frames[0], open ? "" : CallerRows.Distinguishing(caller, Callers))
+        </li>
+        @if (open)
+        {
+            @foreach (var frame in caller.Frames.Skip(1))
+            {
+                <li class="caller-by">
+                    <span></span>
+                    <span class="num muted">@AppStatementsText.AppStatements_CallersBy</span>
+                    @Place(frame)
+                </li>
+            }
+        }
+    }
+</ul>
+@if (Callers.Count > CallerRows.Initial)
+{
+    <button class="link-btn code-origin-more" @onclick="() => _all = !_all">
+        @(_all ? ModelViewText.CodeOrigin_Fewer : TextFormat.Format(ModelViewText.CodeOrigin_More, Callers.Count - CallerRows.Initial))
+    </button>
+}
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<StatementCaller> Callers { get; set; } = [];
+
+    /// <summary>The app's connection: its linked project helps if the file is not where the app was built.</summary>
+    [Parameter]
+    public ConnectionProfile? Profile { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+
+    /// <summary>The places unfolded, by their chain: the recording keeps the instance while it counts on.</summary>
+    private readonly HashSet<IReadOnlyList<CodeFrame>> _open = new(ReferenceEqualityComparer.Instance);
+    private bool _all;
+
+    private RenderFragment Place(CodeFrame frame, string callers = "") =>
+        @<span class="caller-place">
+            <button class="link-btn mono" disabled="@(frame.Document is null)" title="@(frame.Document ?? ModelViewText.Usage_NoSourceFile)"
+                    @onclick="() => OpenAsync(frame)">@CallerRows.Name(frame)</button>
+            <span class="muted mono">@CallerRows.Location(frame)</span>
+            @if (callers.Length > 0)
+            {
+                <span class="muted mono caller-from">@callers</span>
+            }
+        </span>;
+
+    private void Toggle(IReadOnlyList<CodeFrame> frames)
+    {
+        if (!_open.Remove(frames))
+        {
+            _open.Add(frames);
+        }
+    }
+
+    private async Task OpenAsync(CodeFrame frame)
+    {
+        try
+        {
+            if (await Opener.OpenBuiltAsync(frame, Profile, _lifetime.Token) is { } notice)
+            {
+                Shell.Notify(notice, level: NoticeLevel.Warning, on: NoticeSource.App);
+            }
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // the page was left meanwhile
+        }
+    }
+
+    public void Dispose() => _lifetime.Cancel(); // not disposed: a click still running may ask for its token
+}
