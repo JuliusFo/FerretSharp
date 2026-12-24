@@ -95,7 +95,8 @@ public static class ColumnChange
                 after.IsInvisible ? CompareText.BecomesInvisible : CompareText.BecomesVisible));
         }
 
-        if (!string.Equals(before.Comment, after.Comment, StringComparison.Ordinal))
+        // The comparison does not show comments: one only the target has went without a word (review 3.83.0 schema-compare-audit, A16).
+        if (intent == ChangeIntent.Known && !string.Equals(before.Comment, after.Comment, StringComparison.Ordinal))
         {
             steps.Add(Step(table, DdlStepKind.Comment, OracleDdl.CommentOnColumn(table, column, after.Comment)));
         }

@@ -21,6 +21,9 @@ public enum DdlStepKind
     MakeInvisible,
     RenameColumn,
     DropColumn,
+
+    /// <summary>Drops a foreign key: before any key it may point to (ORA-02273, review 3.83.0 schema-compare-audit, A7).</summary>
+    DropForeignKey,
     DropConstraint,
 
     /// <summary>ALTER TABLE … RENAME CONSTRAINT: the name of a constraint the designer renames.</summary>

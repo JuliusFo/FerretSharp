@@ -108,7 +108,12 @@ internal static class OracleDdl
 
     public static string AddConstraint(TableRef table, string clause) => $"ALTER TABLE {T(table)} ADD {clause}";
 
-    public static string DropConstraint(TableRef table, string name) => $"ALTER TABLE {T(table)} DROP CONSTRAINT {Q(name)}";
+    /// <param name="keepIndex">
+    /// Whether the index of a key stays or goes with it; null leaves that to Oracle, which keeps an index created before the key
+    /// (measured against Oracle 23).
+    /// </param>
+    public static string DropConstraint(TableRef table, string name, bool? keepIndex = null) =>
+        $"ALTER TABLE {T(table)} DROP CONSTRAINT {Q(name)}" + keepIndex switch { true => " KEEP INDEX", false => " DROP INDEX", _ => "" };
 
     public static string RenameConstraint(TableRef table, string from, string to) => $"ALTER TABLE {T(table)} RENAME CONSTRAINT {Q(from)} TO {Q(to)}";
 
@@ -219,6 +224,9 @@ internal static class OracleDdl
     public static string DropIndex(string owner, string name) => $"DROP INDEX {OracleIdentifier.Qualify(owner, name)}";
 
     public static string RenameIndex(string owner, string from, string to) => $"ALTER INDEX {OracleIdentifier.Qualify(owner, from)} RENAME TO {Q(to)}";
+
+    /// <summary>Also for the index of a key, which cannot be dropped and created again (ORA-02429).</summary>
+    public static string IndexVisibility(string owner, string name, bool visible) => $"ALTER INDEX {OracleIdentifier.Qualify(owner, name)} {(visible ? "VISIBLE" : "INVISIBLE")}";
 
     public static string IndexColumns(IEnumerable<IndexColumn> columns) =>
         string.Join(", ", columns.Select(c => (c.IsExpression ? c.Name : Q(c.Name)) + (c.Descending ? " DESC" : "")));

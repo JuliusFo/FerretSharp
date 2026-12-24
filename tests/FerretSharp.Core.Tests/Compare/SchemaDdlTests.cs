@@ -401,14 +401,12 @@ public class SchemaDdlTests
     }
 
     [Fact]
-    public void Column_comment_is_set_or_cleared()
+    public void Comments_of_existing_columns_stay()
     {
-        var proposal = Align(Kunde(Column("A", "NUMBER", comment: "Menge in 'Stück'"), Column("B", "NUMBER")),
-            Kunde(Column("A", "NUMBER"), Column("B", "NUMBER", comment: "alt")));
+        // The matrix does not show comments: one only the target has went with the change of its length (A16).
+        var proposal = Align(Kunde(Column("A", "VARCHAR2", 20, comment: "neu"), Column("B", "VARCHAR2", 20)), Kunde(Column("A", "VARCHAR2", 10), Column("B", "VARCHAR2", 10, comment: "alt")));
 
-        Assert.Equal(
-            ["COMMENT ON COLUMN \"TEST\".\"KUNDE\".\"A\" IS 'Menge in ''Stück'''", "COMMENT ON COLUMN \"TEST\".\"KUNDE\".\"B\" IS ''"],
-            Sql(proposal));
+        Assert.Equal(["ALTER TABLE \"TEST\".\"KUNDE\" MODIFY (\"A\" VARCHAR2(20 BYTE))", "ALTER TABLE \"TEST\".\"KUNDE\" MODIFY (\"B\" VARCHAR2(20 BYTE))"], Sql(proposal));
     }
 
     [Fact]
@@ -433,11 +431,12 @@ public class SchemaDdlTests
     }
 
     [Fact]
-    public void Expression_naming_the_reference_schema_warns()
+    public void An_expression_naming_the_reference_schema_gets_the_targets()
     {
-        var step = Single(Align(Kunde(Column("NR", "NUMBER", @default: "\"DEV\".\"SEQ_NR\".nextval")), Kunde()));
+        var step = Single(Align(Kunde(Column("NR", "NUMBER", @default: "\"DEV\".\"SEQ_NR\".\"NEXTVAL\"")), Kunde()));
 
-        Assert.Equal("Der Ausdruck nennt das Schema der Referenz (DEV) – im Ziel anpassen.", step.Warning);
+        Assert.Equal("ALTER TABLE \"TEST\".\"KUNDE\" ADD (\"NR\" NUMBER DEFAULT \"TEST\".\"SEQ_NR\".\"NEXTVAL\")", step.Sql);
+        Assert.Contains("nannte das Schema der Referenz (DEV)", step.Warning, StringComparison.Ordinal);
     }
 
     // ---- constraints ----
@@ -476,14 +475,21 @@ public class SchemaDdlTests
     }
 
     [Fact]
-    public void Different_constraint_is_dropped_and_added()
+    public void A_different_check_goes_once_the_new_one_is_in()
     {
         var proposal = Align(
             Table("KUNDE", [Id], [PrimaryKey("PK_KUNDE", "ID"), Check("CK_ID", "ID > 0")]),
             Table("KUNDE", [Id], [PrimaryKey("PK_KUNDE", "ID"), Check("CK_ID", "ID >= 0")]));
 
-        Assert.Equal(["ALTER TABLE \"TEST\".\"KUNDE\" DROP CONSTRAINT \"CK_ID\"", "ALTER TABLE \"TEST\".\"KUNDE\" ADD CONSTRAINT \"CK_ID\" CHECK (ID > 0)"], Sql(proposal));
-        Assert.Contains("gelöscht und neu angelegt", proposal.Steps[0].Warning);
+        Assert.Equal(
+            [
+                "ALTER TABLE \"TEST\".\"KUNDE\" ADD CONSTRAINT \"FS_CHECK_1\" CHECK (ID > 0)",
+                "ALTER TABLE \"TEST\".\"KUNDE\" DROP CONSTRAINT \"CK_ID\"",
+                "ALTER TABLE \"TEST\".\"KUNDE\" RENAME CONSTRAINT \"FS_CHECK_1\" TO \"CK_ID\"",
+            ],
+            Sql(proposal));
+        Assert.Equal((DdlRisk.MayFailOnValues, "Prüft die vorhandenen Zeilen und scheitert bei Verstößen."), (proposal.Steps[0].Risk, proposal.Steps[0].Warning));
+        Assert.Contains("bleibt die alte", proposal.Steps[1].Warning, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -589,9 +595,8 @@ public class SchemaDdlTests
             Table("KUNDE", [Id, Column("NR", "NUMBER")], [], [Index(Tgt, "KUNDE_NR_IDX", On("NR"))])).Steps;
 
         Assert.Equal(
-            ["-- ALTER INDEX \"TEST\".\"KUNDE_NR_IDX\" RENAME TO \"IX_NR\"", "-- DROP INDEX \"TEST\".\"KUNDE_NR_IDX\""],
-            step.Select(DdlScript.Text).Order(StringComparer.Ordinal));
-        Assert.All(step, s => Assert.False(s.IsExecutable));
+            ["-- ALTER INDEX \"TEST\".\"KUNDE_NR_IDX\" RENAME TO \"IX_NR\""], step.Select(DdlScript.Text));
+        Assert.Contains("bei gleichem Inhalt einen anderen Namen", step[0].Warning, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -608,7 +613,6 @@ public class SchemaDdlTests
                 "-- DROP INDEX \"TEST\".\"IX_ALT\"",
             ],
             Sql(proposal));
-        Assert.Contains("ORA-02429", proposal.Steps[0].Warning);
         Assert.Equal("Löscht den Index. Stützt er einen Schlüssel, lehnt Oracle das ab (ORA-02429).", proposal.Steps[2].Warning);
     }
 

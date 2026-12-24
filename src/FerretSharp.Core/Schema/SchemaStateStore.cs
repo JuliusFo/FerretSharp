@@ -36,10 +36,11 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     public const int CurrentVersion = 1;
 
     /// <summary>
-    /// The version of <see cref="SeenFile"/>: 2 since the structure holds INVISIBLE columns (WP-119). An older one counts as
-    /// nothing seen – every invisible column would be reported as new.
+    /// The version of <see cref="SeenFile"/>: 2 since the structure holds INVISIBLE columns (WP-119), 3 since it holds NOT NULL
+    /// rules the column does not show and leaves out materialized view logs (review 3.83.0 schema-compare-audit). An older one
+    /// counts as nothing seen – all of these would be reported as changes.
     /// </summary>
-    public const int CurrentSeenVersion = 2;
+    public const int CurrentSeenVersion = 3;
 
     public string Directory { get; } = directory;
 

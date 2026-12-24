@@ -1,6 +1,7 @@
 using System.Text;
 
 using FerretSharp.Core.Ddl;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Compare;
@@ -28,6 +29,11 @@ internal static class CompareDefinitions
             flags.Add("PARTITIONED");
         }
 
+        if (o.External)
+        {
+            flags.Add("EXTERNAL");
+        }
+
         var text = o.Temporary ? "GLOBAL TEMPORARY " + kind : kind;
         return flags.Count == 0 ? text : $"{text} ({string.Join(", ", flags)})";
     }
@@ -39,14 +45,15 @@ internal static class CompareDefinitions
     /// <paramref name="position"/> (column order counts) <c> · #3</c> is appended.
     /// </summary>
     /// <param name="position">1-based place in the side's visible columns, null for an invisible one (not <see cref="ColumnInfo.Position"/>, which may have gaps).</param>
-    public static string Column(ColumnInfo c, TableKind kind, int? position)
+    /// <param name="owner">The side's schema: its prefix in an expression does not count, so sequence defaults of <c>ERP</c> and <c>ERP_TEST</c> agree.</param>
+    public static string Column(ColumnInfo c, TableKind kind, int? position, string owner)
     {
         var text = new StringBuilder(c.DisplayType).Append(c.Nullable ? " NULL" : " NOT NULL");
         if (kind == TableKind.Table)
         {
             if (c.IsVirtual)
             {
-                text.Append(" VIRTUAL AS (").Append(Normalize(c.Default ?? "")).Append(')');
+                text.Append(" VIRTUAL AS (").Append(Normalize(c.Default ?? "", owner)).Append(')');
             }
             else if (c.IsIdentity)
             {
@@ -55,7 +62,7 @@ internal static class CompareDefinitions
                 // the comparison did not tell them apart).
                 text.Append(c.IdentityAlways ? " IDENTITY ALWAYS" : c.DefaultOnNull ? " IDENTITY ON NULL" : " IDENTITY");
             }
-            else if (Default(c.Default) is { } expression)
+            else if (Default(c.Default, owner) is { } expression)
             {
                 text.Append(c.DefaultOnNull ? " DEFAULT ON NULL " : " DEFAULT ").Append(expression);
             }
@@ -115,9 +122,9 @@ internal static class CompareDefinitions
     /// The default expression normalized; null without one. <c>DEFAULT NULL</c> is no default: Oracle keeps the text
     /// <c>NULL</c> after <c>MODIFY … DEFAULT NULL</c>, the usual way to remove a default.
     /// </summary>
-    private static string? Default(string? text)
+    public static string? Default(string? text, string owner)
     {
-        var expression = text is null ? "" : Normalize(text);
+        var expression = text is null ? "" : Normalize(text, owner);
         return expression.Length == 0 || expression.Equals("NULL", StringComparison.OrdinalIgnoreCase) ? null : expression;
     }
 
@@ -131,7 +138,7 @@ internal static class CompareDefinitions
         ConstraintType.PrimaryKey => $"PRIMARY KEY ({List(c.Columns)})",
         ConstraintType.Unique => $"UNIQUE ({List(c.Columns)})",
         ConstraintType.ForeignKey => $"FOREIGN KEY ({List(c.Columns)}) REFERENCES {Referenced(c.References, owner)} ({List(c.ReferencedColumns)})",
-        ConstraintType.Check => $"CHECK ({Normalize(c.Condition ?? "")})",
+        ConstraintType.Check => $"CHECK ({Normalize(c.Condition ?? "", owner)})",
         _ => c.Type.ToString().ToUpperInvariant(),
     };
 
@@ -166,72 +173,37 @@ internal static class CompareDefinitions
     /// What identifies an index whose name Oracle generated: its columns, <c>(A, B DESC, UPPER("NAME"))</c>. Uniqueness
     /// and type stay out, so an index that became unique shows as a difference, not as two rows.
     /// </summary>
-    public static string IndexSignature(IndexInfo index) =>
-        "(" + string.Join(", ", index.Columns.Select(c => (c.IsExpression ? Normalize(c.Name) : c.Name) + (c.Descending ? " DESC" : ""))) + ")";
+    public static string IndexSignature(IndexInfo index, string owner) =>
+        "(" + string.Join(", ", index.Columns.Select(c => (c.IsExpression ? Normalize(c.Name, owner) : c.Name) + (c.Descending ? " DESC" : ""))) + ")";
 
     /// <summary><c>UNIQUE INDEX (A)</c>, <c>BITMAP INDEX (A)</c>, <c>INDEX (A) REVERSE</c> – without <c>INVISIBLE</c>; also the shown name of a generated one.</summary>
-    public static string IndexDescription(IndexInfo index)
+    public static string IndexDescription(IndexInfo index, string owner)
     {
         var kind = index.IndexType.StartsWith("DOMAIN", StringComparison.Ordinal) ? "DOMAIN INDEX"
             : index.Unique ? "UNIQUE INDEX"
             : index.IndexType.Contains("BITMAP", StringComparison.Ordinal) ? "BITMAP INDEX"
             : "INDEX";
         var reverse = index.IndexType.EndsWith("/REV", StringComparison.Ordinal) ? " REVERSE" : "";
-        return $"{kind} {IndexSignature(index)}{reverse}";
+        return $"{kind} {IndexSignature(index, owner)}{reverse}";
     }
 
     /// <summary>The description plus <c>INVISIBLE</c>. Tablespace, status (UNUSABLE is a state) and partitioning do not count.</summary>
-    public static string Index(IndexInfo index) => index.Visible ? IndexDescription(index) : IndexDescription(index) + " INVISIBLE";
+    public static string Index(IndexInfo index, string owner) => index.Visible ? IndexDescription(index, owner) : IndexDescription(index, owner) + " INVISIBLE";
 
     /// <summary>
-    /// An expression as Oracle stored it (default, virtual column, check condition, index expression), trimmed and with
-    /// runs of whitespace outside string literals and quoted identifiers collapsed to one space: <c>DATA_DEFAULT</c>
-    /// keeps whatever spaces and line breaks the DDL had. Outside literals and quoted identifiers the text is upper case
-    /// (decision of the user, 2026-10-07): Oracle treats <c>sysdate</c> and <c>SYSDATE</c> alike but stores the
-    /// expression as typed. Only for comparing and showing – the DDL proposal copies the original text.
+    /// An expression as Oracle stored it (default, virtual column, check condition, index expression), as <see cref="ViewText.Normalize"/>
+    /// writes a view's query: spaces, comments and the letter case outside literals and quoted names do not count (decision of the
+    /// user, 2026-10-07: <c>sysdate</c> = <c>SYSDATE</c>), nor does the own schema. Only for comparing and showing – the DDL
+    /// proposal copies the original text. A scanner of its own took <c>q'[it's A]'</c> for <c>q'[it's a]'</c> (review 3.83.0
+    /// schema-compare-audit, A39).
     /// </summary>
-    public static string Normalize(string expression)
-    {
-        var text = new StringBuilder(expression.Length);
-        char? quote = null;
-        var space = false;
-        foreach (var ch in expression.AsSpan().Trim())
-        {
-            if (quote is { } open)
-            {
-                text.Append(ch);
-                if (ch == open)
-                {
-                    quote = null; // 'it''s' closes and opens again: still right
-                }
+    public static string Normalize(string expression, string owner) => ViewText.Normalize(expression, owner);
 
-                continue;
-            }
+    /// <summary>The column's default was not read, or is as long as a LONG is read: not compared (review 3.83.0 schema-compare-audit, A43).</summary>
+    public static bool IsUnknown(ColumnInfo? column) => column is { DefaultNotRead: true } or { Default.Length: >= OracleSession.LongFetchSize };
 
-            if (char.IsWhiteSpace(ch))
-            {
-                space = true;
-                continue;
-            }
-
-            if (space)
-            {
-                text.Append(' ');
-                space = false;
-            }
-
-            if (ch is '\'' or '"')
-            {
-                quote = ch;
-                text.Append(ch);
-                continue;
-            }
-
-            text.Append(char.ToUpperInvariant(ch));
-        }
-
-        return text.ToString();
-    }
+    /// <summary>A foreign key into a table the reader may not see, or a condition as long as a LONG is read (A12, A43).</summary>
+    public static bool IsUnknown(ConstraintInfo constraint) => constraint.IsUnresolved || constraint.Condition is { Length: >= OracleSession.LongFetchSize };
 
     private static string List(IReadOnlyList<string> names) => string.Join(", ", names);
 

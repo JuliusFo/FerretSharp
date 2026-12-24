@@ -10,14 +10,21 @@ namespace FerretSharp.Core.Compare;
 /// <param name="Owner">The schema, exactly as in the dictionary (<c>ERP</c>).</param>
 /// <param name="ReadAt">When the dictionary was read.</param>
 /// <param name="Objects">Tables, views and materialized views of the schema, by name (ordinal).</param>
-public sealed record SchemaSnapshot(string Owner, DateTimeOffset ReadAt, IReadOnlyList<ObjectSnapshot> Objects);
+public sealed record SchemaSnapshot(string Owner, DateTimeOffset ReadAt, IReadOnlyList<ObjectSnapshot> Objects)
+{
+    /// <summary>
+    /// Read by a user who is not the owner and may not read every table: an object that is not here may exist all the same
+    /// (review 3.83.0 schema-compare-audit, A13).
+    /// </summary>
+    public bool Partial { get; init; }
+}
 
 /// <summary>A table, view or materialized view of a <see cref="SchemaSnapshot"/>.</summary>
 /// <param name="Name">Exact name as in the dictionary.</param>
 /// <param name="Columns">The columns with the <c>INVISIBLE</c> ones (WP-119), in the order <see cref="ISchemaReader.GetDetailsAsync"/> reads them.</param>
 /// <param name="Constraints">
 /// Primary key, unique, foreign key and check constraints as <see cref="ISchemaReader.GetConstraintsAsync"/> reads them,
-/// without the generated NOT NULL checks (<see cref="ConstraintInfo.IsColumnNotNull"/>: they are <see cref="ColumnInfo.Nullable"/>).
+/// without the generated NOT NULL checks their column says already (<see cref="IsColumnNotNull"/>).
 /// Views: only <c>WITH READ ONLY</c> and <c>WITH CHECK OPTION</c> (<see cref="ConstraintType.ViewReadOnly"/>,
 /// <see cref="ConstraintType.ViewCheckOption"/>; WP-82), which are not in the view's text.
 /// </param>
@@ -53,6 +60,17 @@ public sealed record ObjectSnapshot(
     MViewOptions? MView = null,
     IReadOnlyList<string>? DependsOn = null)
 {
+    /// <summary>An external table (<c>ORGANIZATION EXTERNAL</c>): its rows are files of the server.</summary>
+    public bool External { get; init; }
+
+    /// <summary>
+    /// The check only says what the column says already. Not so for <c>NOT NULL ENABLE NOVALIDATE</c> and an unnamed
+    /// <c>CHECK (X IS NOT NULL)</c>: the dictionary calls the column nullable, and the rule was nowhere to be seen (measured
+    /// against Oracle 23; review 3.83.0 schema-compare-audit, A14).
+    /// </summary>
+    public bool IsColumnNotNull(ConstraintInfo constraint) =>
+        constraint.IsColumnNotNull && !Columns.Any(c => c.Nullable && c.Name == constraint.NotNullColumn);
+
     /// <summary><c>WITH READ ONLY</c> or <c>WITH CHECK OPTION</c> of a view; <see cref="ViewOption.None"/> otherwise.</summary>
     public ViewOption ViewOption =>
         Kind != TableKind.View ? ViewOption.None

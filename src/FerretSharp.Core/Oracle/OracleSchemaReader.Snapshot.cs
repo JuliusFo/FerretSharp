@@ -16,7 +16,17 @@ public sealed partial class OracleSchemaReader
     // ALL_TABLES, but its constraints stay in ALL_CONSTRAINTS under the BIN$… name (Oracle 23); IOT overflow segments
     // and nested tables are in ALL_TABLES. Constraint names are unique per owner (index names per index owner), so the
     // column lists are keyed by them as in the per-table statements.
-    private const string SnapshotTablesSql = "SELECT table_name, iot_type, temporary, partitioned FROM all_tables WHERE owner = :owner";
+    private const string SnapshotTablesSql = "SELECT table_name, iot_type, temporary, partitioned, external FROM all_tables WHERE owner = :owner";
+
+    // The log tables of materialized views (MLOG$_…, and RUPD$_… next to one): made by CREATE MATERIALIZED VIEW LOG, no tables to
+    // create on another side (review 3.83.0 schema-compare-audit, A17).
+    private const string SnapshotMViewLogsSql = "SELECT log_table FROM all_mview_logs WHERE log_owner = :owner";
+
+    // Whether the reader sees every object of the schema: it is its own, or it may read any table (A13).
+    private const string SnapshotSeesAllSql = """
+        SELECT CASE WHEN USER = :owner OR EXISTS (SELECT 1 FROM session_privs WHERE privilege IN ('SELECT ANY TABLE', 'READ ANY TABLE')) THEN 1 ELSE 0 END
+          FROM dual
+        """;
 
     // As GetObjectInfoAsync: a materialized view's comment lives in ALL_MVIEW_COMMENTS and wins over its container table's.
     private const string SnapshotCommentsSql = """
@@ -100,11 +110,14 @@ public sealed partial class OracleSchemaReader
         QueryParameter[] parameters = [new("owner", owner)];
 
         progress?.Report(OracleText.SnapshotStepObjects);
-        var objects = await GetTablesAsync(owner, cancellationToken);
+        var logs = (await session.ReadListAsync(SnapshotMViewLogsSql, parameters, reader => reader.GetString(0), cancellationToken, many: true)).ToHashSet(StringComparer.Ordinal);
+        logs.UnionWith(logs.Where(l => l.StartsWith("MLOG$", StringComparison.Ordinal)).Select(l => "RUPD$" + l[5..]).ToList());
+        var seesAll = (await session.ReadListAsync(SnapshotSeesAllSql, parameters, reader => Int(reader, 0) == 1, cancellationToken)).FirstOrDefault();
+        var objects = (await GetTablesAsync(owner, cancellationToken)).Where(o => o.Kind != TableKind.Table || !logs.Contains(o.Name)).ToList();
         var storage = (await session.ReadListAsync(SnapshotTablesSql, parameters, reader =>
-                (Name: reader.GetString(0), Iot: Text(reader, 1) == "IOT", Temporary: Text(reader, 2) == "Y", Partitioned: Text(reader, 3) == "YES"),
+                (Name: reader.GetString(0), Iot: Text(reader, 1) == "IOT", Temporary: Text(reader, 2) == "Y", Partitioned: Text(reader, 3) == "YES", External: Text(reader, 4) == "YES"),
                 cancellationToken, many: true))
-            .ToDictionary(t => t.Name, t => (t.Iot, t.Temporary, t.Partitioned), StringComparer.Ordinal);
+            .ToDictionary(t => t.Name, t => (t.Iot, t.Temporary, t.Partitioned, t.External), StringComparer.Ordinal);
         var comments = (await session.ReadListAsync(SnapshotCommentsSql, parameters, reader =>
                 (MView: Text(reader, 0) == "M", Name: reader.GetString(1), Comment: reader.GetString(2)),
                 cancellationToken, many: true))
@@ -119,7 +132,7 @@ public sealed partial class OracleSchemaReader
         var constraints = (await session.ReadListAsync(SnapshotConstraintsSql, parameters, reader =>
                 (Table: Text(reader, ConstraintsTableOrdinal), Constraint: ReadConstraint(reader, constraintColumns, referenced)),
                 cancellationToken, many: true))
-            .Where(c => c.Table is not null && !c.Constraint.IsColumnNotNull) // the NOT NULL checks are the columns' Nullable
+            .Where(c => c.Table is not null && !SaidByColumn(c.Table, c.Constraint)) // most NOT NULL checks are the columns' Nullable
             .GroupBy(c => c.Table!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Select(c => c.Constraint).ToList(), StringComparer.Ordinal);
 
@@ -145,7 +158,7 @@ public sealed partial class OracleSchemaReader
             .Select(o =>
             {
                 var isView = o.Kind == TableKind.View;
-                var (iot, temporary, partitioned) = isView ? default : storage.GetValueOrDefault(o.Name);
+                var (iot, temporary, partitioned, external) = isView ? default : storage.GetValueOrDefault(o.Name);
                 var definition = o.Kind == TableKind.Table ? default : definitions.GetValueOrDefault(o.Name);
                 var dependsOn = dependencies is not null && dependencies.Contains(o.Name)
                     ? dependencies[o.Name].Order(StringComparer.Ordinal).ToList()
@@ -164,10 +177,14 @@ public sealed partial class OracleSchemaReader
                     DefinitionTruncated: definition.Truncated,
                     Invalid: o.IsInvalid,
                     MView: definition.MView,
-                    DependsOn: dependsOn);
+                    DependsOn: dependsOn) { External = external };
             })
             .ToList();
-        return new SchemaSnapshot(owner, readAt, snapshots);
+        return new SchemaSnapshot(owner, readAt, snapshots) { Partial = !seesAll };
+
+        // As ObjectSnapshot.IsColumnNotNull: NOT NULL … NOVALIDATE leaves the column nullable (A14).
+        bool SaidByColumn(string table, ConstraintInfo c) =>
+            c.IsColumnNotNull && !(columns.TryGetValue(table, out var of) && of.Any(column => column.Nullable && column.Name == c.NotNullColumn));
 
         string? Comment(string name, bool mview) => comments[name].FirstOrDefault(c => c.MView == mview).Comment;
 

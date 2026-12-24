@@ -47,6 +47,45 @@ public static class DdlOwner
     }
 
     /// <summary>
+    /// An expression of the dictionary (default, check, index, virtual column) for another schema: <paramref name="owner"/> as
+    /// the first part of a name, quoted or not, becomes <paramref name="to"/> – <c>"ERP"."SEQ"."NEXTVAL"</c> as Oracle keeps a
+    /// sequence default. <c>SHOP.NEXTVAL</c> is a sequence called like the schema and stays. Literals and comments stay.
+    /// </summary>
+    public static string Replace(string expression, string owner, string to)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentException.ThrowIfNullOrEmpty(owner);
+        if (string.Equals(owner, to, StringComparison.Ordinal) || !expression.Contains('.', StringComparison.Ordinal))
+        {
+            return expression;
+        }
+
+        var tokens = SqlTokenizer.Significant(expression);
+        var text = new StringBuilder(expression.Length);
+        var copied = 0;
+        for (var i = 0; i + 1 < tokens.Count; i++)
+        {
+            if (IsSchema(tokens, i, owner))
+            {
+                text.Append(expression, copied, tokens[i].Start - copied).Append(OracleDdl.Q(to));
+                copied = tokens[i].End;
+            }
+        }
+
+        return copied == 0 ? expression : text.Append(expression, copied, expression.Length - copied).ToString();
+    }
+
+    /// <summary>The token at <paramref name="i"/> is <paramref name="owner"/> as the schema of a name: its first part, and what follows is no pseudo column of a sequence.</summary>
+    internal static bool IsSchema(IReadOnlyList<SqlToken> tokens, int i, string owner)
+    {
+        var token = tokens[i];
+        var names = token.Kind == SqlTokenKind.QuotedIdentifier && string.Equals(token.Value, owner, StringComparison.Ordinal)
+            || token.Kind == SqlTokenKind.Word && string.Equals(token.Value.ToUpperInvariant(), owner, StringComparison.Ordinal);
+        return names && i + 2 < tokens.Count && tokens[i + 1].IsSymbol(".") && (i == 0 || !tokens[i - 1].IsSymbol("."))
+            && !(tokens[i + 2].Value.ToUpperInvariant() is "NEXTVAL" or "CURRVAL" && !(i + 3 < tokens.Count && tokens[i + 3].IsSymbol(".")));
+    }
+
+    /// <summary>
     /// <paramref name="ddl"/> still names <paramref name="owner"/> without quotes before a name (<c>SHOP.KUNDE</c>), as the
     /// first part of it – what <see cref="Omit"/> leaves in the source of a trigger or view, an audit trigger from its
     /// template among them. A script without owner warns of it: it does not yet run under another owner as it stands.

@@ -6,8 +6,8 @@ using static FerretSharp.Core.Tests.Compare.TestComparison;
 namespace FerretSharp.Core.Tests.Ddl;
 
 /// <summary>
-/// The whole output of the DDL proposal and the designer for a few rich cases, pinned before R4b moved both onto one DDL
-/// writer (<c>Core/Ddl</c>): what they write must stay what they wrote.
+/// The whole output of the DDL proposal and the designer for a few rich cases, both written by <c>Core/Ddl</c>: a change of it
+/// is a decision, not a side effect.
 /// </summary>
 public class DdlOutputTests
 {
@@ -134,112 +134,15 @@ public class DdlOutputTests
         return TableDesign.PlanNew(new NewTable("SHOP", "ORT", "Orte"), draft, new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land }, ["KUNDE"]);
     }
 
-    /// <summary>
-    /// The script before R4b. The comparison had an order of its own (a constraint it recreates dropped among the keys,
-    /// comments with their columns, new columns between the changed ones); since then the order is the designer's
-    /// (<see cref="DdlScript.Stage"/>), the steps are the same.
-    /// </summary>
-    private const string Before =
-    """
-    -- DDL-Vorschlag: TEST (Seite 2) an die Referenz DEV (Seite 1) angleichen.
-    -- Von FerretSharp erzeugt, nicht ausgeführt: vor dem Ausführen prüfen. Auskommentiertes bewusst entscheiden.
-
-    CREATE TABLE "TEST"."AUFTRAG" (
-        "ID" NUMBER(10) NOT NULL,
-        "KUNDE_ID" NUMBER(10),
-        "NR" VARCHAR2(20 BYTE),
-        "MENGE" NUMBER);
-
-    COMMENT ON COLUMN "TEST"."AUFTRAG"."NR" IS 'Auftragsnummer';
-
-    ALTER TABLE "TEST"."KUNDE" MODIFY ("NAME" VARCHAR2(100 CHAR));
-
-    -- ⚠ Schlägt fehl, wenn die Tabelle Zeilen mit NULL in dieser Spalte hat.
-    ALTER TABLE "TEST"."KUNDE" MODIFY ("NAME" NOT NULL);
-
-    -- ⚠ Kann an vorhandenen Daten scheitern (Länge, Genauigkeit oder BYTE/CHAR).
-    ALTER TABLE "TEST"."KUNDE" MODIFY ("BETRAG" NUMBER(10,2));
-
-    -- ⚠ Kann an vorhandenen Daten scheitern (Länge, Genauigkeit oder BYTE/CHAR).
-    ALTER TABLE "TEST"."KUNDE" MODIFY ("TEXT" VARCHAR2(50 BYTE));
-
-    ALTER TABLE "TEST"."KUNDE" MODIFY ("STATUS" DEFAULT 'A');
-
-    ALTER TABLE "TEST"."KUNDE" MODIFY ("LAND" DEFAULT 'DE');
-
-    -- ⚠ Nur nötig, wenn die Spalte nach dem Entfernen von DEFAULT ON NULL noch NOT NULL ist (Oracle 23 hebt beides zusammen auf).
-    -- ALTER TABLE "TEST"."KUNDE" MODIFY ("LAND" NULL)
-
-    COMMENT ON COLUMN "TEST"."KUNDE"."NOTIZ" IS 'neu';
-
-    -- ⚠ Schlägt fehl, wenn die Tabelle Zeilen hat (NOT NULL ohne Default).
-    ALTER TABLE "TEST"."KUNDE" ADD ("NEU" NUMBER NOT NULL);
-
-    COMMENT ON COLUMN "TEST"."KUNDE"."NEU" IS 'Neue Spalte';
-
-    ALTER TABLE "TEST"."AUFTRAG" ADD CONSTRAINT "PK_AUFTRAG" PRIMARY KEY ("ID");
-
-    -- ⚠ Prüft die vorhandenen Zeilen und scheitert bei Verstößen.
-    ALTER TABLE "TEST"."KUNDE" ADD CONSTRAINT "UQ_KUNDE_NAME" UNIQUE ("NAME");
-
-    ALTER TABLE "TEST"."AUFTRAG" ADD CHECK (MENGE > 0);
-
-    -- ⚠ Wird gelöscht und neu angelegt; das Anlegen prüft die vorhandenen Zeilen.
-    ALTER TABLE "TEST"."KUNDE" DROP CONSTRAINT "CK_KUNDE_STATUS";
-
-    ALTER TABLE "TEST"."KUNDE" ADD CONSTRAINT "CK_KUNDE_STATUS" CHECK (STATUS IN ('A', 'B'));
-
-    ALTER TABLE "TEST"."AUFTRAG" ADD CONSTRAINT "FK_AUFTRAG_KUNDE" FOREIGN KEY ("KUNDE_ID") REFERENCES "TEST"."KUNDE" ("ID") ON DELETE CASCADE;
-
-    CREATE INDEX "TEST"."IX_AUFTRAG_KUNDE" ON "TEST"."AUFTRAG" ("KUNDE_ID");
-
-    -- ⚠ Wird gelöscht und neu aufgebaut. Stützt er einen Schlüssel, scheitert das Löschen (ORA-02429).
-    DROP INDEX "TEST"."IX_KUNDE_LAND";
-
-    CREATE INDEX "TEST"."IX_KUNDE_LAND" ON "TEST"."KUNDE" ("LAND", "ID");
-
-    -- ⚠ Spalte nur in anderer Schreibweise. Code und EF Core (quotet Namen) verweisen auf den genauen Namen – erst klären, welcher richtig ist.
-    -- ALTER TABLE "TEST"."KUNDE" RENAME COLUMN "EMAIL" TO "eMail"
-
-    -- ⚠ Identity- und virtuelle Spalten lassen sich nicht per MODIFY umstellen: neue Spalte anlegen und Daten umkopieren.
-    -- "TEST"."KUNDE"."BRUTTO": Referenz virtuell AS (BETRAG*2), Ziel virtuell AS (BETRAG*3)
-
-    -- ⚠ Löscht die Spalte mit ihren Daten.
-    -- ALTER TABLE "TEST"."KUNDE" DROP COLUMN "ALT"
-
-    -- ⚠ Löscht die Prüfung.
-    -- ALTER TABLE "TEST"."KUNDE" DROP CONSTRAINT "CK_KUNDE_ALT"
-
-    -- ⚠ Löscht den Index. Stützt er einen Schlüssel, lehnt Oracle das ab (ORA-02429).
-    -- DROP INDEX "TEST"."IX_KUNDE_ALT"
-
-    -- ⚠ Die Definition der View ließ sich nicht vollständig lesen (länger als 32.767 Zeichen oder nicht sichtbar): aus der DDL-Ansicht der Referenz übernehmen.
-    -- CREATE VIEW "TEST"."V_KUNDE" AS …
-
-    -- ⚠ Löscht die Tabelle mit allen Daten.
-    -- DROP TABLE "TEST"."ZOMBIE"
-
-    """;
-
     [Fact]
-    public void The_comparison_writes_the_same_steps_as_before_in_the_shared_order()
+    public void The_comparison_writes_these_steps_in_the_shared_order()
     {
         var script = Comparison().Script.ReplaceLineEndings("\n");
-
-        // A4: NUMBER(10) → NUMBER(10,2) and NVARCHAR2 → VARCHAR2 "may fail on data" – they need an empty column.
-        const string mayFail = "-- ⚠ Kann an vorhandenen Daten scheitern (Länge, Genauigkeit oder BYTE/CHAR).";
-        const string needsEmpty = "-- ⚠ Geht nur bei leerer Spalte (weniger Stellen, NVARCHAR2 → VARCHAR2, Zeitzone …). Mit Daten: neue Spalte anlegen, Daten umkopieren, alte löschen, umbenennen.";
-        var before = Before.ReplaceLineEndings("\n").Replace(mayFail, needsEmpty, StringComparison.Ordinal)
-            + "\nCOMMENT ON TABLE \"TEST\".\"AUFTRAG\" IS 'Aufträge der Kunden';\n"; // a created table's comment came later
-        Assert.Equal(Blocks(before), Blocks(script));
 
         Assert.Equal(
             """
             -- DDL-Vorschlag: TEST (Seite 2) an die Referenz DEV (Seite 1) angleichen.
             -- Von FerretSharp erzeugt, nicht ausgeführt: vor dem Ausführen prüfen. Auskommentiertes bewusst entscheiden.
-
-            -- ⚠ Wird gelöscht und neu angelegt; das Anlegen prüft die vorhandenen Zeilen.
-            ALTER TABLE "TEST"."KUNDE" DROP CONSTRAINT "CK_KUNDE_STATUS";
 
             CREATE TABLE "TEST"."AUFTRAG" (
                 "ID" NUMBER(10) NOT NULL,
@@ -275,13 +178,19 @@ public class DdlOutputTests
 
             ALTER TABLE "TEST"."AUFTRAG" ADD CHECK (MENGE > 0);
 
-            ALTER TABLE "TEST"."KUNDE" ADD CONSTRAINT "CK_KUNDE_STATUS" CHECK (STATUS IN ('A', 'B'));
+            -- ⚠ Prüft die vorhandenen Zeilen und scheitert bei Verstößen.
+            ALTER TABLE "TEST"."KUNDE" ADD CONSTRAINT "FS_CHECK_1" CHECK (STATUS IN ('A', 'B'));
 
             ALTER TABLE "TEST"."AUFTRAG" ADD CONSTRAINT "FK_AUFTRAG_KUNDE" FOREIGN KEY ("KUNDE_ID") REFERENCES "TEST"."KUNDE" ("ID") ON DELETE CASCADE;
 
+            -- ⚠ Ersetzt die Prüfung, sobald die neue steht: Verstößt eine Zeile gegen die neue, bleibt die alte.
+            ALTER TABLE "TEST"."KUNDE" DROP CONSTRAINT "CK_KUNDE_STATUS";
+
+            ALTER TABLE "TEST"."KUNDE" RENAME CONSTRAINT "FS_CHECK_1" TO "CK_KUNDE_STATUS";
+
             CREATE INDEX "TEST"."IX_AUFTRAG_KUNDE" ON "TEST"."AUFTRAG" ("KUNDE_ID");
 
-            -- ⚠ Wird gelöscht und neu aufgebaut. Stützt er einen Schlüssel, scheitert das Löschen (ORA-02429).
+            -- ⚠ Wird gelöscht und neu aufgebaut.
             DROP INDEX "TEST"."IX_KUNDE_LAND";
 
             CREATE INDEX "TEST"."IX_KUNDE_LAND" ON "TEST"."KUNDE" ("LAND", "ID");
@@ -289,8 +198,6 @@ public class DdlOutputTests
             COMMENT ON TABLE "TEST"."AUFTRAG" IS 'Aufträge der Kunden';
 
             COMMENT ON COLUMN "TEST"."AUFTRAG"."NR" IS 'Auftragsnummer';
-
-            COMMENT ON COLUMN "TEST"."KUNDE"."NOTIZ" IS 'neu';
 
             COMMENT ON COLUMN "TEST"."KUNDE"."NEU" IS 'Neue Spalte';
 
@@ -352,9 +259,6 @@ public class DdlOutputTests
             """.ReplaceLineEndings("\n"),
             Comparison("AUFTRAG", "ZOMBIE").Script.ReplaceLineEndings("\n"));
     }
-
-    /// <summary>The script's steps (blocks between blank lines), in ordinal order.</summary>
-    private static IEnumerable<string> Blocks(string script) => script.Split("\n\n").Select(b => b.Trim('\n')).Order(StringComparer.Ordinal);
 
     [Fact]
     public void The_designer_writes_its_statements_as_before()

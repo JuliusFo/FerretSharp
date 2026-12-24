@@ -1,4 +1,5 @@
 using System.Text;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 
 namespace FerretSharp.Core.Ddl;
@@ -25,16 +26,15 @@ internal static class ViewText
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
-            if (previous != "." && IsName(token, owner) && i + 1 < tokens.Count && tokens[i + 1].IsSymbol("."))
+            if (DdlOwner.IsSchema(tokens, i, owner))
             {
-                i++; // the schema and its dot
-                continue;
+                token = tokens[i += 2]; // the schema and its dot; the name behind it is taken as it is, also one called like the schema
             }
 
             var value = token.Kind switch
             {
                 SqlTokenKind.Word => token.Value.ToUpperInvariant(),
-                SqlTokenKind.QuotedIdentifier => NeedsQuotes(token.Value) ? "\"" + token.Value + "\"" : token.Value,
+                SqlTokenKind.QuotedIdentifier => OracleIdentifier.NeedsQuotes(token.Value) ? "\"" + token.Value + "\"" : token.Value,
                 _ => text.Substring(token.Start, token.Length),
             };
             // One space between tokens, none around a dot, before , ) or after ( – readable in the matrix: COUNT (A.ID), B.
@@ -93,6 +93,14 @@ internal static class ViewText
     public static bool HasSlashLine(string text) =>
         Significant(text).Any(t => t.IsSymbol("/") && SqlSplitter.AloneOnLine(text, t));
 
+    /// <summary>
+    /// A <c>--</c> comment holds a line break that ends it for an editor but not for Oracle: CR, NEL, FF, VT, LS or PS. What
+    /// follows would be a statement of its own there (review 3.83.0 schema-compare-audit, A18; measured against Oracle 23).
+    /// </summary>
+    public static bool HasOddLineEnd(string text) =>
+        SqlTokenizer.Tokenize(text).Any(t => t.Kind == SqlTokenKind.Comment && text.AsSpan(t.Start, t.Length) is var comment
+            && comment.StartsWith("--", StringComparison.Ordinal) && comment.TrimEnd("\r\n").IndexOfAny("\r\u000B\f\u0085\u2028\u2029") >= 0);
+
     private static List<SqlToken> Significant(string text) =>
         SqlTokenizer.Tokenize(text).Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
 
@@ -100,8 +108,4 @@ internal static class ViewText
     private static bool IsName(SqlToken token, string owner) =>
         token.Kind == SqlTokenKind.Word && string.Equals(token.Value.ToUpperInvariant(), owner, StringComparison.Ordinal)
         || token.Kind == SqlTokenKind.QuotedIdentifier && string.Equals(token.Value, owner, StringComparison.Ordinal);
-
-    /// <summary>A quoted name means the same without quotes only if it is upper case letters, digits, _ $ # and starts with a letter.</summary>
-    private static bool NeedsQuotes(string name) =>
-        name.Length == 0 || !char.IsAsciiLetterUpper(name[0]) || name.Any(c => !(char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c is '_' or '$' or '#'));
 }

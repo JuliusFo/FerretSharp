@@ -177,7 +177,7 @@ public class SchemaDiffTests
         ["identity always"] = (Col("C", nullable: false, identity: true, always: true), Col("C", nullable: false, identity: true),
             "NUMBER NOT NULL IDENTITY ALWAYS", "NUMBER NOT NULL IDENTITY"), // review of R8
         ["virtual"] = (Col("C", isVirtual: true, defaultValue: "\"A\"+\"B\""), Col("C", isVirtual: true, defaultValue: "\"A\"-\"B\""),
-            "NUMBER NULL VIRTUAL AS (\"A\"+\"B\")", "NUMBER NULL VIRTUAL AS (\"A\"-\"B\")"),
+            "NUMBER NULL VIRTUAL AS (A + B)", "NUMBER NULL VIRTUAL AS (A - B)"),
         ["virtual vs real"] = (Col("C", isVirtual: true, defaultValue: "1"), Col("C", defaultValue: "1"), "NUMBER NULL VIRTUAL AS (1)", "NUMBER NULL DEFAULT 1"),
     };
 
@@ -375,16 +375,21 @@ public class SchemaDiffTests
     }
 
     [Fact]
-    public void Named_constraints_with_different_names_are_different_rows()
+    public void Constraints_and_indexes_of_other_names_with_the_same_content_are_one_row()
     {
-        var left = Table("POS", [Col("MENGE")], [Check("CK_A", "MENGE > 0")]);
-        var right = Table("POS", [Col("MENGE")], [Check("CK_B", "MENGE > 0")]);
+        // Decision of the user (WP-20, again 2026-12-24): other names are no difference; the cell shows the name.
+        var left = Table("POS", [Col("MENGE")], [Check("CK_A", "MENGE > 0")], [Index("IX_A", On("MENGE"))]);
+        var right = Table("POS", [Col("MENGE")], [Check("CK_B", "MENGE>0")], [Index("IX_B", On("MENGE"))]);
+        var third = Table("POS", [Col("MENGE")], [Check("CK_B", "MENGE > 0"), Check("CK_C", "MENGE < 9")]);
 
-        var checks = Compare(Schema(left), Schema(right)).Objects[0].Children.Where(c => c.Kind == CompareKind.Check).ToList();
+        var pos = Compare(Schema(left), Schema(right)).Objects[0];
+        Assert.False(pos.HasDifferences);
+        Assert.Equal([("CK_A", (string?)null, "CK_B"), ("IX_A", null, "IX_B")], pos.Children.Skip(1).Select(c => (c.Name, c.Cells[0].Name, c.Cells[1].Name!)));
 
-        Assert.Equal(["CK_A", "CK_B"], checks.Select(c => c.Name));
-        Assert.Equal([Same, Missing], States(checks[0]));
-        Assert.Equal([Missing, Same], States(checks[1]));
+        var checks = Compare(Schema(left), Schema(third), Schema(right)).Objects[0].Children.Where(c => c.Kind == CompareKind.Check).ToList();
+        Assert.Equal(["CK_A", "CK_C"], checks.Select(c => c.Name));
+        Assert.Equal([Same, Same, Same], States(checks[0]));
+        Assert.Equal([Missing, Same, Missing], States(checks[1]));
     }
 
     [Fact]
@@ -485,7 +490,7 @@ public class SchemaDiffTests
         Assert.Equal(CompareKind.Index, name.Kind);
         Assert.Equal(["INDEX (NAME)", "INDEX (NAME DESC)"], name.Cells.Select(c => c.Definition));
         Assert.Equal([Different, Different], States(name));
-        Assert.Equal(["INDEX (UPPER(\"NAME\"))", "INDEX (LOWER(\"NAME\"))"], Row(result, "T/idx/IX_UPPER").Cells.Select(c => c.Definition));
+        Assert.Equal(["INDEX (UPPER (NAME))", "INDEX (LOWER (NAME))"], Row(result, "T/idx/IX_UPPER").Cells.Select(c => c.Definition));
     }
 
     [Fact]
