@@ -1,5 +1,5 @@
 # R20 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von Kopieren, Export, Datenvergleich und Wiederherstellen
-Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-copy-export-restore.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-24): `/deep-review Auto Thema "Kopieren, Export, Datenvergleich und Wiederherstellen"`, also ohne Rückfragen bis zum offenen PR. Branch `wp/r20-review-copy-export-restore` mit dem Review vorne. Was Geschmackssache war, steht im Review unter „Ohne den Nutzer entschieden“.
+Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-copy-export-restore.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-24): `/deep-review Auto Thema "Kopieren, Export, Datenvergleich und Wiederherstellen"`, also ohne Rückfragen bis zum offenen PR. Branch `wp/r20-review-copy-export-restore` mit dem Review vorne. Was Geschmackssache war, hat der Nutzer danach bestätigt (2026-12-24, im Review unter „Entscheidungen des Nutzers“).
 
 ## Teil A und B
 **Zurücksetzen ergibt den Stand von damals (A2–A4, A18, A19, A24, A46, A47; B1)**

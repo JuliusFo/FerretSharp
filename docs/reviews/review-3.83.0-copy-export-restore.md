@@ -1,6 +1,6 @@
 # Tiefen-Review Kopieren, Export, Datenvergleich und Wiederherstellen 3.83.0 (2026-12-24)
 
-Auftrag des Nutzers (2026-12-24): `/deep-review Auto Thema "Kopieren, Export, Datenvergleich und Wiederherstellen"`. Der Ablauf wurde noch nie vollständig gelesen; Leseweg- und SQL-Review hatten ihn ausdrücklich ausgelassen. Er hat drei Teile: Zeilen, die FerretSharp verlassen (Zwischenablage, Dateien), Zeilen in eine andere Verbindung und Zeilen zurück aus der Vergangenheit. Grenzen, Invarianten und Blickwinkel sind ein Entwurf, den der Nutzer noch nicht bestätigt hat (`flows.md`).
+Auftrag des Nutzers (2026-12-24): `/deep-review Auto Thema "Kopieren, Export, Datenvergleich und Wiederherstellen"`. Der Ablauf wurde noch nie vollständig gelesen; Leseweg- und SQL-Review hatten ihn ausdrücklich ausgelassen. Er hat drei Teile: Zeilen, die FerretSharp verlassen (Zwischenablage, Dateien), Zeilen in eine andere Verbindung und Zeilen zurück aus der Vergangenheit. Grenzen, Invarianten und Blickwinkel (`flows.md`) hat der Nutzer nach der Umsetzung bestätigt (2026-12-24).
 
 Zuerst entstand eine **Landkarte** (Anhang): 30 Eintrittspunkte, rund 7.800 Zeilen vollständig, dazu etwa 1.800 aus geteilten Dateien. Dann lasen fünf parallele Agenten nach Blickwinkel, nur lesend, auf `33073a16` (3.83.0 plus Unreleased mit R13 bis R19):
 - **ED** – Daten hinaus (Zwischenablage, CSV, Excel, INSERT)
@@ -11,13 +11,13 @@ Zuerst entstand eine **Landkarte** (Anhang): 30 Eintrittspunkte, rund 7.800 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Gemessen** = gegen Oracle 23 Free und SQL*Plus 23.26 in einem eigenen Container (19c und ältere Clients nicht geprüft). **Nachgestellt** = ein Test zeigt das falsche Verhalten; diese Tests werden Teil von R20 und sind vor dem Fix rot. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten. Excel ließ sich auf diesem Rechner nicht fernsteuern; was Excel, Word und Teams aus einer Datei oder der Zwischenablage machen, ist nirgends gemessen.
 
-**Stand:** umgesetzt als R20 (Branch `wp/r20-review-copy-export-restore`, Protokoll `docs/work-packages/r20-review-copy-export-restore.md`) im Auto-Modus; was dabei Geschmackssache war, steht unter „Ohne den Nutzer entschieden“.
+**Stand:** umgesetzt als R20 (Branch `wp/r20-review-copy-export-restore`, Protokoll `docs/work-packages/r20-review-copy-export-restore.md`) im Auto-Modus; was dabei Geschmackssache war, hat der Nutzer danach bestätigt („Entscheidungen des Nutzers“ unten).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
 ## Invarianten
 
-| # | Invariante (Entwurf, nicht bestätigt) | Ergebnis |
+| # | Invariante (bestätigt am 2026-12-24) | Ergebnis |
 |---|---|---|
 | 1 | Hinaus gehen genau die Zeilen und Spalten des Befehls | Auswahl, Reihenfolge und Nachlesen halten. Nicht: A12, A30; Rand A33 |
 | 2 | Jeder Wert kommt an, wie er ist, oder eine Warnung nennt den Verlust; nichts wird Formel, Markup oder Code | hält nicht: **A1**, A5, A7, A8, A9, A10, A11, A17; Rand A34–A36, A38 |
@@ -344,9 +344,9 @@ Mutations-Stichprobe (ET): 157 Brüche, je gegen Core.Tests (4986) und UI.Tests 
 | D3 | ADR 0032: worauf ein Plan geprüft ist, Größengrenze für LOBs, Maskierung nach Quelle und Ziel. |
 | D4 | `ui-menus.md`, `oracle.md`: Literale in Skripten (Zeilenumbruch, Länge), jede Datei über `AtomicFile`. |
 
-## Ohne den Nutzer entschieden
+## Entscheidungen des Nutzers (2026-12-24)
 
-Der Auto-Modus fragt nicht nach. Das hier war Geschmackssache oder eine Festlegung – **Vorschlag, nicht bestätigt**:
+Der Auto-Modus fragt nicht nach; das hier war Geschmackssache oder eine Festlegung und stand als Vorschlag im PR. Der Nutzer hat alle zehn Punkte bestätigt, wie sie gebaut sind („Alle bestätigen“). Die Alternativen sind damit verworfen:
 
 1. **Ablauf:** Grenzen, Invarianten und Blickwinkel in `flows.md`.
 2. **A4:** Eine Zeile, die sich seit dem Vergleich geändert hat, bleibt liegen und wird gezählt. Alternative: nur die Spalten zurücksetzen, die der Vergleich zeigte.

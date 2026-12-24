@@ -12,7 +12,7 @@ namespace FerretSharp.Core.Relations;
 /// </summary>
 public static class GraphLobs
 {
-    /// <summary>LOBs of one copy at most, in characters and bytes (proposal, not confirmed); one alone at most <see cref="LobLimits.MaxLoadLength"/>.</summary>
+    /// <summary>LOBs of one copy at most, in characters and bytes (decision of the user, 2026-12-24, ADR 0032); one alone at most <see cref="LobLimits.MaxLoadLength"/>.</summary>
     public const long MaxLength = 200L * 1024 * 1024;
 
     /// <summary>Rows per statement: each brings its LOBs with it.</summary>
