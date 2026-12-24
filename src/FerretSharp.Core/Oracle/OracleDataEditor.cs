@@ -364,15 +364,27 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
             compileError = error;
         }
 
-        if (compileError is not null || await TriggerStatusAsync(owner, name) != "VALID")
+        try
         {
-            var enabled = disabled is null && TriggerDdl.StatedEnabled(statement) != false;
-            throw new TriggerCompileException(owner, name, await TriggerErrorsAsync(owner, name), enabled, run, compileError, source: statement);
-        }
+            if (compileError is not null || await TriggerStatusAsync(owner, name) != "VALID")
+            {
+                var enabled = disabled is null && TriggerDdl.StatedEnabled(statement) != false;
+                throw new TriggerCompileException(owner, name, await TriggerErrorsAsync(owner, name), enabled, run, compileError, source: statement);
+            }
 
-        if (disabled is not null)
+            if (disabled is not null)
+            {
+                await session.ExecuteDdlAsync(TriggerDdl.Enable(owner, name), CancellationToken.None);
+            }
+        }
+        catch (DatabaseException error) when (error is not TriggerCompileException)
         {
-            await session.ExecuteDdlAsync(TriggerDdl.Enable(owner, name), CancellationToken.None);
+            throw new TriggerNotCheckedException(owner, name, error) { Statement = run };
+        }
+        catch (OperationCanceledException closed)
+        {
+            // "Disconnect session" while this hangs, the only way out as nothing here is cancelled: "cancelled" would say that nothing changed (code review R17, 5).
+            throw new TriggerNotCheckedException(owner, name, new DatabaseException(OracleText.SessionDisconnected, null, closed)) { Statement = run };
         }
     }
 

@@ -209,5 +209,7 @@ public sealed class AgentUiToolsTests
 
         Assert.Contains("5 tabs", refused.Message, StringComparison.Ordinal);
         await _ui.Received(1).OpenSqlAsync(Arg.Is<AgentSqlRequest>(r => r.Sql == "UPDATE kunden SET name = 'x'"), Arg.Any<CancellationToken>());
+        await Assert.ThrowsAsync<AgentException>(() => Box.PutSqlInEditorAsync("erp-dev", new string('x', 1024 * 1024 + 1), Ct));
+        await _ui.ReceivedWithAnyArgs(1).OpenSqlAsync(default!, Ct);
     }
 }

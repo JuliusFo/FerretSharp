@@ -69,6 +69,8 @@ public sealed class RowOrderTests
     public void Equal_rows_keep_their_order_and_later_keys_break_ties()
     {
         var rows = new[] { Row("B", 1m), Row("A", 2m), Row("B", 3m), Row("A", 4m) };
+        var many = Enumerable.Range(0, 100).Select(i => Row(i % 2 == 0 ? "B" : "A", (decimal)i)).ToList(); // List.Sort keeps the order of a few by itself
+        Assert.Equal(many.OrderBy(r => (string)r.Values[0]!, StringComparer.Ordinal), RowOrder.Sort(many, [new ResultSort(0, false)]));
 
         Assert.Equal([rows[1], rows[3], rows[0], rows[2]], RowOrder.Sort(rows, [new ResultSort(0, false)]));
         Assert.Equal([rows[3], rows[1], rows[2], rows[0]], RowOrder.Sort(rows, [new ResultSort(0, false), new ResultSort(1, true)]));
@@ -83,6 +85,7 @@ public sealed class RowOrderTests
     [InlineData("INTERVAL DAY(2) TO SECOND(6)", false)]
     [InlineData("CLOB", false)]
     [InlineData("XMLTYPE", false)]
+    [InlineData("ROWID", false)] // review 3.83.0 SQL run, A31: Oracle sorts what it stands for, not its characters
     public void Only_values_that_compare_like_in_oracle_sort_in_memory(string type, bool sorts)
     {
         Assert.Equal(sorts, RowOrder.CanSort(new ColumnInfo("C", type, null, true, null, null, false, false, null, 1)));

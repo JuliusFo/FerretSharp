@@ -36,9 +36,14 @@ public sealed class SqlBindException(string message) : Connections.RefusedExcept
 public static class SqlBinds
 {
     /// <summary>The statement with a parameter for each of its binds.</summary>
-    /// <exception cref="SqlBindException">A bind has no variable, or its value does not fit the type.</exception>
+    /// <exception cref="SqlBindException">A bind has no variable, or its value does not fit the type; or the driver would not find the binds.</exception>
     public static QuerySpec Bind(string sql, IReadOnlyList<string> binds, IReadOnlyList<SqlVariable> variables)
     {
+        if (binds.Count > 0 && HasJsonKeyWithColon(sql))
+        {
+            throw new SqlBindException(QueryText.BindBesideJsonKey);
+        }
+
         var parameters = new List<QueryParameter>(binds.Count);
         foreach (var bind in binds)
         {
@@ -48,6 +53,16 @@ public static class SqlBinds
         }
 
         return new QuerySpec(sql, parameters);
+    }
+
+    /// <summary>
+    /// <c>'id':name</c>: Oracle reads a key and its value, but ODP.NET looks for the binds itself and takes <c>:name</c> for one, also
+    /// with a space between (ORA-50028, measured with 23.26) – only when there are parameters.
+    /// </summary>
+    private static bool HasJsonKeyWithColon(string sql)
+    {
+        var tokens = SqlTokenizer.Significant(sql);
+        return tokens.Skip(1).Where((t, i) => t.IsSymbol(":") && tokens[i].Kind == SqlTokenKind.Text).Any();
     }
 
     private static QueryParameter ToParameter(string name, SqlVariable variable)
@@ -61,7 +76,7 @@ public static class SqlBinds
                 return new QueryParameter(name, variable.Value, OracleTypeHint.Varchar2);
             case SqlVariableType.Char:
                 return new QueryParameter(name, variable.Value, OracleTypeHint.Char);
-            case SqlVariableType.Number when ValueInput.TryParseNumber(text, out var number):
+            case SqlVariableType.Number when ValueInput.TryParseVariableNumber(text, out var number):
                 return new QueryParameter(name, number, OracleTypeHint.Number);
             case SqlVariableType.Number:
                 throw new SqlBindException(text.Length == 0 ? TextFormat.Format(QueryText.BindNumberMissing, name) : TextFormat.Format(QueryText.BindNotANumber, name, text));
@@ -124,19 +139,34 @@ public static class SqlBinds
     /// <exception cref="Connections.DatabaseException"><paramref name="strict"/>, and the table could not be read.</exception>
     public static async Task<SqlVariable?> SuggestAsync(
         SqlStatementInfo info, string bind, SchemaCache schema, CancellationToken cancellationToken, bool strict = false) =>
-        await ColumnOfAsync(info, bind, schema, [], strict, cancellationToken) is { } column ? For(bind, column) : null;
+        await ColumnOfAsync(info, UsesOf(info, bind), schema, [], strict, national: false, cancellationToken) is { } column ? For(bind, column) : null;
 
     /// <summary><see cref="SuggestAsync"/> from the table structures already loaded; null without them. Reads nothing (review 3.83.0, A9).</summary>
     public static SqlVariable? SuggestLoaded(SqlStatementInfo info, string bind, SchemaCache schema)
     {
         ArgumentNullException.ThrowIfNull(info);
         ArgumentNullException.ThrowIfNull(schema);
-        return info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is { } use
-            && Candidates(info, use).Select(t => SqlCompletion.Resolve(schema, t)).OfType<TableSummary>()
-                .Select(t => schema.TryGetLoadedDetails(t.Ref)?.Columns.FirstOrDefault(c => c.Name == use.Column)).FirstOrDefault(c => c is not null) is { } column
-            ? For(bind, column)
-            : null;
+        foreach (var use in UsesOf(info, bind))
+        {
+            foreach (var table in Candidates(info, use).Select(t => SqlCompletion.Resolve(schema, t)).OfType<TableSummary>())
+            {
+                if (schema.TryGetLoadedDetails(table.Ref) is not { } details)
+                {
+                    return null; // it may have the column: what is read later must not say otherwise
+                }
+
+                if (details.Columns.FirstOrDefault(c => c.Name == use.Column) is { } column)
+                {
+                    return For(bind, column);
+                }
+            }
+        }
+
+        return null;
     }
+
+    private static IEnumerable<SqlBindUse> UsesOf(SqlStatementInfo info, string bind) =>
+        info.BindUses.Where(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The last read of a table <see cref="SuggestAsync"/> would ask failed: what the editor asks by itself leaves it alone until one
@@ -146,13 +176,18 @@ public static class SqlBinds
     {
         ArgumentNullException.ThrowIfNull(info);
         ArgumentNullException.ThrowIfNull(schema);
-        return info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is { } use
-            && Candidates(info, use).Select(t => SqlCompletion.Resolve(schema, t)).OfType<TableSummary>().Any(t => schema.DetailsFailed(t.Ref));
+        return UsesOf(info, bind).Any(use =>
+            Candidates(info, use).Select(t => SqlCompletion.Resolve(schema, t)).OfType<TableSummary>().Any(t => schema.DetailsFailed(t.Ref)));
     }
 
+    /// <summary>
+    /// The tables the column may be of: those its qualifier names; without one the nearest first – of the query the bind is in, then of
+    /// the ones around it, then the rest of its statement. In the order of the text a column of the same name of the outer table won
+    /// (review 3.83.0 SQL run, A30).
+    /// </summary>
     private static IEnumerable<SqlTableReference> Candidates(SqlStatementInfo info, SqlBindUse use) => use.Qualifier is { } qualifier
         ? info.Tables.Where(t => t.Alias == qualifier || (t.Alias is null && t.Name == qualifier))
-        : info.Tables;
+        : info.Scopes.TablesFrom(use.Scope).Select(i => info.Tables[i]);
 
     /// <summary>
     /// <paramref name="query"/> with its text binds in the national character set where <paramref name="info"/> compares them
@@ -189,12 +224,13 @@ public static class SqlBinds
             return query;
         }
 
-        var columns = new Dictionary<(string?, string), ColumnInfo?>();
+        var uses = info.BindUses.ToLookup(u => u.Bind, StringComparer.OrdinalIgnoreCase);
+        var columns = new Dictionary<(string?, string, int), ColumnInfo?>();
         var parameters = new List<QueryParameter>(query.Parameters.Count);
         foreach (var parameter in query.Parameters)
         {
             parameters.Add(IsText(parameter)
-                           && ((schema is null ? null : await ColumnOfAsync(info, parameter.Name, schema, columns, strict, cancellationToken))
+                           && ((schema is null ? null : await ColumnOfAsync(info, uses[parameter.Name], schema, columns, strict, national: true, cancellationToken))
                                ?? ValueFrom(valuesFrom, parameter.Name)) is { } column
                            && OracleTypes.IsNational(column.DataType)
                 ? parameter with { Type = parameter.Type == OracleTypeHint.Char ? OracleTypeHint.NChar : OracleTypeHint.NVarchar2 }
@@ -210,27 +246,32 @@ public static class SqlBinds
     private static bool IsText(QueryParameter parameter) => parameter is { Value: string, Type: OracleTypeHint.Varchar2 or OracleTypeHint.Char };
 
     /// <summary>
-    /// The column <paramref name="bind"/> is compared with in <paramref name="info"/>, if the schema knows it; null if unknown
-    /// or its table could not be read – unless <paramref name="strict"/>, which throws then. <paramref name="known"/> keeps what
-    /// was looked up (a list of 1,000 binds, one column).
+    /// The column of the first of <paramref name="uses"/> (all of one bind) that the schema knows; null if it knows none or a table
+    /// could not be read – unless <paramref name="strict"/>, which throws then. <paramref name="known"/> keeps what was looked up (a
+    /// list of 1,000 binds, one column).
     /// </summary>
+    /// <param name="national">A national column among them comes first: <c>vc = :p OR nvc = :p</c> loses nothing bound nationally.</param>
     private static async Task<ColumnInfo?> ColumnOfAsync(
-        SqlStatementInfo info, string bind, SchemaCache schema, Dictionary<(string?, string), ColumnInfo?> known, bool strict,
-        CancellationToken cancellationToken)
+        SqlStatementInfo info, IEnumerable<SqlBindUse> uses, SchemaCache schema, Dictionary<(string?, string, int), ColumnInfo?> known, bool strict,
+        bool national, CancellationToken cancellationToken)
     {
-        if (info.BindUses.FirstOrDefault(u => string.Equals(u.Bind, bind, StringComparison.OrdinalIgnoreCase)) is not { } use)
+        ColumnInfo? first = null;
+        foreach (var use in uses)
         {
-            return null;
+            var key = (use.Qualifier, use.Column, use.Scope);
+            if (!known.TryGetValue(key, out var found))
+            {
+                known[key] = found = await LookUpAsync(info, use, schema, strict, cancellationToken);
+            }
+
+            first ??= found;
+            if (found is not null && (!national || OracleTypes.IsNational(found.DataType)))
+            {
+                return found;
+            }
         }
 
-        if (known.TryGetValue((use.Qualifier, use.Column), out var found))
-        {
-            return found;
-        }
-
-        found = await LookUpAsync(info, use, schema, strict, cancellationToken);
-        known[(use.Qualifier, use.Column)] = found;
-        return found;
+        return first;
     }
 
     private static async Task<ColumnInfo?> LookUpAsync(
@@ -264,7 +305,7 @@ public static class SqlBinds
     public static SqlVariable FromParameter(QueryParameter parameter) => parameter.Value switch
     {
         null => new SqlVariable(parameter.Name, SqlVariableType.Null, ""),
-        decimal or int or long or short => new SqlVariable(parameter.Name, SqlVariableType.Number,
+        decimal or int or long or short or Data.BigNumber => new SqlVariable(parameter.Name, SqlVariableType.Number,
             Convert.ToString(parameter.Value, CultureInfo.InvariantCulture)!),
         DateTime date => new SqlVariable(parameter.Name, SqlVariableType.Date,
             date.ToString(date.Ticks % TimeSpan.TicksPerSecond == 0 ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture)),

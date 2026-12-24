@@ -165,6 +165,12 @@
   <data name="TriggerCompileErrorsEnabled" xml:space="preserve">
     <value>Trigger {0} hat Kompilierfehler und ist eingeschaltet – jedes INSERT, UPDATE und DELETE auf seiner Tabelle scheitert (ORA-04098), bis du ihn korrigierst oder ausschaltest. {1}</value>
   </data>
+  <data name="TriggerNotChecked" xml:space="preserve">
+    <value>Trigger {0} wurde angelegt, das Prüfen oder Einschalten ist aber gescheitert – sieh dir seinen Status an, bevor du dich auf ihn verlässt. ({1})</value>
+  </data>
+  <data name="SessionDisconnected" xml:space="preserve">
+    <value>die Session wurde getrennt</value>
+  </data>
   <data name="TriggerErrorsUnreadable" xml:space="preserve">
     <value>Seine Fehler ließen sich nicht lesen (ALL_ERRORS).</value>
   </data>

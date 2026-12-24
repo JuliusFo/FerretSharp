@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.83.0-sql-run](review-3.83.0-sql-run.md) | 2026-12-23 | Tiefen-Review SQL-Editor und LINQ-Konsole, vier Agenten nach Blickwinkel | [R17](../work-packages/r17-review-sql-run.md) | – |
 | [3.83.0-read-path](review-3.83.0-read-path.md) | 2026-12-23 | Tiefen-Review Leseweg, vier Agenten nach Blickwinkel | [R16](../work-packages/r16-review-read-path.md) | – |
 | [3.83.0](review-3.83.0.md) | 2026-12-22 | Gesamt | [R15](../work-packages/r15-review-3.83.md) | – |
 | [3.83.0-connection-windows](review-3.83.0-connection-windows.md) | 2026-12-22 | Tiefen-Review Fenster und Beenden, vier Agenten nach Blickwinkel | [R14](../work-packages/r14-review-connection-windows.md) | – |
@@ -29,3 +30,4 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | `connection-sessions` – Verbindung: Sessions und stilles VPN | 2026-12-22 | [3.83.0-connection-sessions](review-3.83.0-connection-sessions.md) |
 | `connection-windows` – Verbindung: Fenster und Beenden | 2026-12-22 | [3.83.0-connection-windows](review-3.83.0-connection-windows.md) |
 | `read-path` – Leseweg | 2026-12-23 | [3.83.0-read-path](review-3.83.0-read-path.md) |
+| `sql-run` – SQL-Editor und LINQ-Konsole | 2026-12-23 | [3.83.0-sql-run](review-3.83.0-sql-run.md) |

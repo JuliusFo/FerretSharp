@@ -194,6 +194,14 @@
     <value>Trigger {0} has compile errors and is enabled – every INSERT, UPDATE and DELETE on its table fails (ORA-04098) until you fix or disable it. {1}</value>
     <comment>CREATE TRIGGER … ENABLE (written by the user) compiled with errors. {0} = owner.trigger name; {1} = the first errors as "line:column text" (or TriggerErrorsUnreadable)</comment>
   </data>
+  <data name="TriggerNotChecked" xml:space="preserve">
+    <value>Trigger {0} was created, but checking it or switching it on failed – look at its status before you rely on it. ({1})</value>
+    <comment>{0} = owner.trigger name; {1} = Oracle's message</comment>
+  </data>
+  <data name="SessionDisconnected" xml:space="preserve">
+    <value>the session was disconnected</value>
+    <comment>Reason in TriggerNotChecked</comment>
+  </data>
   <data name="TriggerErrorsUnreadable" xml:space="preserve">
     <value>Its errors could not be read (ALL_ERRORS).</value>
     <comment>Appended to TriggerCompileErrors… when the dictionary shows no errors</comment>

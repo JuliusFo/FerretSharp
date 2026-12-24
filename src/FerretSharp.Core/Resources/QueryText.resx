@@ -335,6 +335,16 @@
   <data name="SqlRejectRunsIntoBlock" xml:space="preserve">
     <value>A “;” is missing before the PL/SQL block (BEGIN/DECLARE) – without it, the statement before it and the block run as one. End that statement with “;” and the block with a line with only “/”.</value>
   </data>
+  <data name="SqlRejectWithFunction" xml:space="preserve">
+    <value>A query with a PL/SQL function in it (WITH FUNCTION, WITH PROCEDURE) does not run in the SQL editor. Create the function in the schema, or compute the value in SQL.</value>
+  </data>
+  <data name="BindBesideJsonKey" xml:space="preserve">
+    <value>With variables in the statement, the Oracle driver takes the name behind 'key': for one of them. Write KEY 'key' VALUE name instead.</value>
+  </data>
+  <data name="LinqRejectSemicolon" xml:space="preserve">
+    <value>The SQL holds a “;” inside it, so it would be more than one statement. In FromSqlRaw, SqlQueryRaw and ExecuteSqlRaw write a single statement without “;”.</value>
+    <comment>A command captured from the LINQ console is shown but not run</comment>
+  </data>
   <data name="SqlRejectNotDdl" xml:space="preserve">
     <value>“{0}” is not a DDL statement.</value>
     <comment>{0}: first word of the statement</comment>

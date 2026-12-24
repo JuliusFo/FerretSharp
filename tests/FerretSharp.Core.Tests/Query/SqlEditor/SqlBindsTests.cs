@@ -57,6 +57,20 @@ public sealed class SqlBindsTests
     public void Values_that_do_not_fit_say_so(SqlVariableType type, string value, string message) =>
         Assert.Equal(message, Assert.Throws<SqlBindException>(() => SqlBinds.Bind("x", ["id"], [new SqlVariable("id", type, value)])).Message);
 
+    /// <summary>Review 3.83.0 SQL run, A34: ODP.NET fails with ORA-50028 there, which names a variable nobody wrote.</summary>
+    [Theory]
+    [InlineData("SELECT JSON_OBJECT('id':id) FROM t WHERE x = :p", true)]
+    [InlineData("SELECT JSON_OBJECT('id' /* key */ : id) FROM t WHERE x = :p", true)]
+    [InlineData("SELECT JSON_OBJECT(KEY 'id' VALUE id) FROM t WHERE x = :p AND y = '''a'':b'", false)]
+    [InlineData("SELECT JSON_OBJECT('id':id) FROM t", false)]
+    public void A_json_key_with_a_colon_beside_a_bind_says_how_to_write_it(string sql, bool refused)
+    {
+        var binds = SqlScript.Analyze(sql).Binds;
+        var failure = Record.Exception(() => SqlBinds.Bind(sql, binds, [new SqlVariable("p", SqlVariableType.Number, "2")]));
+
+        Assert.Equal(refused ? "Neben Variablen hält der Oracle-Treiber den Namen hinter 'schlüssel': für eine von ihnen. Stattdessen KEY 'schlüssel' VALUE name schreiben." : null, failure?.Message);
+    }
+
     [Fact]
     public void A_bind_without_variable_is_an_error() =>
         Assert.Equal("Für :id fehlt ein Wert.", Assert.Throws<SqlBindException>(() => SqlBinds.Bind("x", ["id"], [])).Message);
@@ -92,6 +106,7 @@ public sealed class SqlBindsTests
             new("p_7", new DateTimeOffset(2026, 10, 8, 12, 0, 0, 250, TimeSpan.FromHours(-5.5)), OracleTypeHint.TimeStampTZ),
             new("p_8", "Łódź", OracleTypeHint.NVarchar2), // national again from the column at the run (R12 A3)
             new("p_9", "ŁD", OracleTypeHint.NChar),
+            new("p_10", FerretSharp.Core.Data.ExactNumber.Of("1234567890123456789012345678901.5"), OracleTypeHint.Number), // review 3.83.0 SQL run, A35: became a text
         ];
 
         var variables = parameters.Select(SqlBinds.FromParameter).ToList();

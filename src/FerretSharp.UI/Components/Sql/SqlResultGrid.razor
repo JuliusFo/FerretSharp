@@ -49,9 +49,9 @@
                 OffersPin="@(PinTab is not null)" Pinned="IsPinned(menu.Column)" OnTogglePin="TogglePinAsync" />
 }
 
-@if (_columnMenu is { } columnMenu && columnMenu.Column < _columns.Count)
+@if (_columnMenu is { } columnMenu && columnMenu.Column < _rows.Columns.Count)
 {
-    <ResultColumnMenu @key="columnMenu" Request="columnMenu" Column="_columns[columnMenu.Column].Column" Presented="PresentedColumn(columnMenu.Column)"
+    <ResultColumnMenu @key="columnMenu" Request="columnMenu" Column="_rows.Columns[columnMenu.Column].Column" Presented="PresentedColumn(columnMenu.Column)"
                       All="@AllValuesOf([columnMenu.Column])" OnClose="() => _columnMenu = null"
                       OnMarkColumn="() => MarkColumnAsync(columnMenu.Column)" OffersPin="@(PinTab is not null)" Pinned="IsPinned(columnMenu.Column)"
                       OnTogglePin="TogglePinAsync" Sorts="Sorts" SortUnavailable="@SortUnavailable(columnMenu.Column)" OnSort="SortAsync" />
@@ -86,11 +86,9 @@
     public const int PageSize = 500;
 
     private readonly string _id = "sqlgrid-" + Guid.NewGuid().ToString("N");
-    private IReadOnlyList<SqlColumn> _columns = [];
-    private SqlPage? _firstPage;
 
-    /// <summary>The order the headers ask for, and whether the rows for it are known in memory.</summary>
-    private ResultOrder _order = new(new QuerySpec("", []), []);
+    /// <summary>The result's columns, the order and number of its rows (review 3.83.0 SQL run, B3); empty until the first page is there.</summary>
+    private ResultRows _rows = new(new QuerySpec("", []), [], null);
 
     [Parameter, EditorRequired]
     public Guid WorkspaceId { get; set; }
@@ -182,18 +180,9 @@
     public SqlResultPresentation Presentation => _presentation;
 
     /// <summary>Rows read so far; with <see cref="AllLoaded"/> the result's size.</summary>
-    public int RowsLoaded => _rowsLoaded;
+    public int RowsLoaded => _rows.Count;
 
-    public bool AllLoaded => _allLoaded;
-
-    private int _rowsLoaded;
-
-    /// <summary>The last page was read: <see cref="_rowsLoaded"/> is the result's size.</summary>
-    private bool _allLoaded;
-
-    /// <summary>Snapshot of the first page (locked workspaces) and whether a later page came from another one.</summary>
-    private DateTimeOffset? _dataAsOf;
-    private bool _snapshotMoved;
+    public bool AllLoaded => _rows.AllLoaded;
 
     /// <summary>Set first thing in <see cref="DisposeAsync"/>: a start still awaiting must not report its status.</summary>
     private bool _disposed;
@@ -226,7 +215,7 @@
     });
 
     /// <summary>The columns for grid.js, with the headers that sort now and the columns with names.</summary>
-    private IReadOnlyList<GridColumn> GridColumns(SqlResultPresentation presentation) => presentation.Columns(_header, _order, Names);
+    private IReadOnlyList<GridColumn> GridColumns(SqlResultPresentation presentation) => presentation.Columns(_header, _rows.Order, Names);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -244,22 +233,14 @@
         _menu = null;
         _columnMenu = null;
         Blocks.Clear();
-        _rowsLoaded = 0;
-        _allLoaded = false;
         await ReportAsync(new SqlGridStatus(true, 0, false, null, null, null));
         if (Held is { } held)
         {
-            _columns = held.Columns;
-            _order = new ResultOrder(Query, _columns, held.Rows);
-            (_dataAsOf, _snapshotMoved) = (held.DataAsOf, held.SnapshotMoved);
+            _rows = new ResultRows(Query, held.Columns, null, held);
         }
         else
         {
-            if (FirstPage is { } preloaded)
-            {
-                _firstPage = preloaded;
-            }
-            else
+            if (FirstPage is not { } page)
             {
                 var query = Query;
                 var token = _cts.Token; // closing the result stops the query (review 3.76.0 structure, B2)
@@ -271,16 +252,15 @@
                     return;
                 }
 
-                _firstPage = first;
+                page = first;
             }
 
-            _columns = _firstPage.Columns;
-            _order = new ResultOrder(Query, _columns);
+            _rows = new ResultRows(Query, page.Columns, page);
         }
 
-        _presentation = SqlResultPresentation.Plain(_columns);
+        _presentation = SqlResultPresentation.Plain(_rows.Columns);
         _traced = false;
-        var traced = TraceAsync(Query.Sql, _columns);
+        var traced = TraceAsync(Query.Sql, _rows.Columns);
         await Task.WhenAny(traced, Task.Delay(SourcesWait));
         if (traced.IsCompletedSuccessfully)
         {
@@ -364,7 +344,7 @@
             var data = await Workspaces.GetDataAsync(WorkspaceId, token);
             return await DisplayNames.LookupAsync(data, lookup, DisplayNames.LookupTimeout, token);
         }, token),
-        Presentations.NameFormatter, i => _columns[i].Name);
+        Presentations.NameFormatter, i => _rows.Columns[i].Name);
 
     /// <summary>The display columns file or the setting changed: which columns get names.</summary>
     private void OnDisplayColumnsChanged() => Fire(async () =>
@@ -434,17 +414,17 @@
     private IReadOnlyList<ResultColumnPin> Pins => PinTab?.ResultPins ?? [];
 
     /// <summary>The result's column names, which the pins go by.</summary>
-    private IReadOnlyList<string> ColumnNames() => [.. _columns.Select(c => c.Name)];
+    private IReadOnlyList<string> ColumnNames() => [.. _rows.Columns.Select(c => c.Name)];
 
     /// <summary>Result columns in the grid's order: the pinned ones first (form and comparison show them so too).</summary>
     public IReadOnlyList<int> DisplayOrder => ResultPinning.DisplayOrder(Pins, ColumnNames());
 
-    private bool IsPinned(int column) => column < _columns.Count && ResultPinning.IsPinned(Pins, ColumnNames(), column);
+    private bool IsPinned(int column) => column < _rows.Columns.Count && ResultPinning.IsPinned(Pins, ColumnNames(), column);
 
     /// <summary>Pins or releases a column (column or cell menu); saved with the tab, for every result it shows.</summary>
     private async Task TogglePinAsync(int column)
     {
-        if (PinTab is not { } tab || column >= _columns.Count)
+        if (PinTab is not { } tab || column >= _rows.Columns.Count)
         {
             return;
         }
@@ -464,7 +444,7 @@
     {
         if (PinTab is { } tab)
         {
-            tab.ResultPins = ResultPinning.FromGrid(tab.ResultPins, ColumnNames(), colIds.Select(GridColumn.IndexOf).Where(i => i < _columns.Count));
+            tab.ResultPins = ResultPinning.FromGrid(tab.ResultPins, ColumnNames(), colIds.Select(GridColumn.IndexOf).Where(i => i < _rows.Columns.Count));
             Shell.MarkDirty();
             RaiseRowsChanged();
             var kept = ResultPinning.Pinned(tab.ResultPins, ColumnNames());
@@ -491,36 +471,26 @@
     {
         var sorts = ResultOrder.Of(sortModel);
 
-        if (_order.Apply(sorts))
+        if (_rows.Apply(sorts))
         {
-            // Another order: the kept blocks hold other rows at these indexes, and the first page is the query's own.
-            Blocks.Clear();
-            _firstPage = null;
-            _rowsLoaded = 0;
-            _allLoaded = false;
+            Blocks.Clear(); // another order: the kept blocks hold other rows at these indexes
         }
 
-        if (_order.Ordered is { } ordered)
+        if (_rows.Order.Ordered is { } ordered)
         {
             return await FromMemoryAsync(ordered, startRow, endRow);
         }
 
-        SqlPage page;
-        if (startRow == 0 && _firstPage is { } first)
-        {
-            page = first;
-            _firstPage = null;
-        }
-        else
+        if (_rows.TakeFirst(startRow) is not { } page)
         {
             // Read like a table's block (review 3.76.0 structure, B2): shown with "Cancel" when slow, superseded by another
             // order and by closing – it holds the workspace's session, a table's F5 there waited behind it.
-            var query = _order.Query;
+            var query = _rows.Order.Query;
             var load = Bridge.Loads.Start(firstPage: startRow == 0, PageLoads.SortKey(sortModel));
             Fire(() => ShowLoadAsync(load));
             var token = load.Token;
             var result = await Shell.RunDbAsync(Logger, Active, async () =>
-                await Workspaces.ReadSqlAsync(WorkspaceId, query, startRow, endRow - startRow, token), token);
+                _rows.Fitting(await Workspaces.ReadSqlAsync(WorkspaceId, query, startRow, endRow - startRow, token)), token);
             var cancelledByUser = load.CancelledByUser;
             if (!Bridge.Loads.End(load))
             {
@@ -530,7 +500,7 @@
             StateHasChanged(); // the loading panel goes
             if (result.Value is not { } read)
             {
-                await ReportAsync(new SqlGridStatus(false, _rowsLoaded, false, null, null, result.Error) { Cancelled = cancelledByUser });
+                await ReportAsync(_rows.Status(null, result.Error) with { Cancelled = cancelledByUser });
                 return GridPage.Failure;
             }
 
@@ -538,21 +508,18 @@
         }
 
         Blocks.Keep(startRow, page.Rows.Select(values => new RowData(RowKey.None.Instance, values)).ToList());
-        var newQuery = startRow == 0 && _rowsLoaded == 0; // else the first block read again after scrolling far (review 3.83.0 read path, A6)
-        _rowsLoaded = Math.Max(_rowsLoaded, startRow + page.Rows.Count);
-        _allLoaded |= page.IsLastPage;
-        (_dataAsOf, _snapshotMoved) = Snapshots.Next(newQuery, _dataAsOf, _snapshotMoved, page.DataAsOf);
-        await ReportAsync(new SqlGridStatus(false, _rowsLoaded, page.IsLastPage, page.Elapsed, _dataAsOf, null, _snapshotMoved));
+        _rows.Arrived(startRow, page);
+        await ReportAsync(_rows.Status(page.Elapsed));
         var (presentation, names) = (_presentation, Names);
         var rows = page.Rows.Select(values => presentation.Row(values, names)).ToList();
         DisplayNamesOf.Queue(page.Rows); // names come after the block, the rows are redrawn then
         RaiseRowsChanged();
-        if (_allLoaded && _order.Sorts.Count == 0 && LoadedRows() is { } all && _order.Loaded(all))
+        if (_rows.AllLoaded && _rows.Order.Sorts.Count == 0 && LoadedRows() is { } all && _rows.Order.Loaded(all))
         {
             Fire(() => Bridge.CallAsync("updateColumns", GridColumns(_presentation), _presentation.HeaderHeight(_header), true));
         }
 
-        return new GridPage(rows, page.IsLastPage ? startRow + page.Rows.Count : -1);
+        return new GridPage(rows, page.IsLastPage ? startRow + page.Rows.Count : _rows.AllLoaded ? _rows.Count : -1);
     }
 
     /// <summary>A block of the rows sorted in memory: no read, the result's size is known (and the snapshot stays).</summary>
@@ -560,11 +527,8 @@
     {
         var block = ordered.Skip(startRow).Take(endRow - startRow).ToList();
         Blocks.Keep(startRow, block);
-        _rowsLoaded = ordered.Count;
-        _allLoaded = true;
-
-        // Held rows that are not the whole result (WP-81): the footer says "≥", the rows say no more.
-        await ReportAsync(new SqlGridStatus(false, _rowsLoaded, Held?.Complete ?? true, null, _dataAsOf, null, _snapshotMoved));
+        _rows.InMemory(ordered.Count);
+        await ReportAsync(_rows.Status(null));
         var (presentation, names) = (_presentation, Names);
         var rows = block.Select(r => presentation.Row(r.Values, names)).ToList();
         if (Held is not null)
@@ -579,18 +543,18 @@
     /// <summary>Every row of the result in grid order if they are all loaded and still kept; null otherwise.</summary>
     private IReadOnlyList<RowData>? LoadedRows()
     {
-        if (_order.Ordered is { } ordered)
+        if (_rows.Order.Ordered is { } ordered)
         {
             return ordered;
         }
 
-        if (!_allLoaded)
+        if (!_rows.AllLoaded)
         {
             return null;
         }
 
         var kept = Blocks.All();
-        return kept.Count() == _rowsLoaded ? [.. kept.OrderBy(r => r.Index).Select(r => r.Row)] : null;
+        return kept.Count() == _rows.Count ? [.. kept.OrderBy(r => r.Index).Select(r => r.Row)] : null;
     }
 
     /// <summary>
@@ -607,7 +571,7 @@
         else if (Blocks.At(rowIndex) is { } row)
         {
             var column = GridColumn.IndexOf(colId);
-            await ExportActions.CopyCellAsync(Shell, Bridge, _columns[column].Column, row.Values[column]);
+            await ExportActions.CopyCellAsync(Shell, Bridge, _rows.Columns[column].Column, row.Values[column]);
         }
     });
 
@@ -621,13 +585,13 @@
     public Task OnCopyColumn(int rowIndex, string colId, int[] selectedRows) => GuardAsync(async () =>
     {
         var column = GridColumn.IndexOf(colId);
-        if (column >= _columns.Count || !ColumnValues.CanCopy(_columns[column].Column))
+        if (column >= _rows.Columns.Count || !ColumnValues.CanCopy(_rows.Columns[column].Column))
         {
             return;
         }
 
         var rows = (selectedRows.Length > 0 ? selectedRows.Order().ToArray() : [rowIndex]).Select(Blocks.At).ToList();
-        await ColumnValueCopies.CopyRowsAsync(Shell, text => Bridge.CopyTextAsync(Shell, text), PresentedColumn(column), _columns[column].Name,
+        await ColumnValueCopies.CopyRowsAsync(Shell, text => Bridge.CopyTextAsync(Shell, text), PresentedColumn(column), _rows.Columns[column].Name,
             ColumnValuesFormat.Lines, rows.OfType<RowData>().ToList(), rows.Count(r => r is null));
     });
 
@@ -646,10 +610,10 @@
     /// </summary>
     private AllColumnValues AllValuesOf(IReadOnlyList<int> columns) => LoadedRows() is { } rows
         ? ColumnValueCopies.ForLoaded(rows, columns, WorkspaceId, Held is null ? null : HeldHeading ?? GridText.GridMenu_AllResultRowsGroup)
-        : ColumnValueCopies.ForResult(_order.Query, _columns, columns, _allLoaded ? _rowsLoaded : null, WorkspaceId, Workspaces.GetDataAsync);
+        : ColumnValueCopies.ForResult(_rows.Order.Query, _rows.Columns, columns, _rows.AllLoaded ? _rows.Count : null, WorkspaceId, Workspaces.GetDataAsync);
 
     /// <summary>Why the menu cannot sort by this column, as its header says (<see cref="ResultOrder.HintOf"/>); null if it can.</summary>
-    private string? SortUnavailable(int column) => _order.Sortable(column) ? null : _order.HintOf(column) ?? GridText.Grid_NotSortable;
+    private string? SortUnavailable(int column) => _rows.Order.Sortable(column) ? null : _rows.Order.HintOf(column) ?? GridText.Grid_NotSortable;
 
     /// <summary>A column as the result presents it; the names of a traced foreign key follow it with the same source.</summary>
     private ExportColumn PresentedColumn(int column) => _presentation.ExportColumns().First(c => c.Source == column);
@@ -661,10 +625,10 @@
     private AllRowsExport AllRowsOf()
     {
         var presentation = _presentation;
-        return Held is not null && _order.Ordered is { } held
+        return Held is not null && _rows.Order.Ordered is { } held
             ? AllRowsExports.ForHeld(held, HeldHeading ?? GridText.GridMenu_AllResultRowsGroup, presentation.ExportColumns, Names, Presentations.For,
                 WorkspaceId, Workspaces.GetDataAsync)
-            : AllRowsExports.ForResult(_order.Query, _columns, _allLoaded ? _rowsLoaded : null, presentation.ExportColumns, Names, Presentations.For,
+            : AllRowsExports.ForResult(_rows.Order.Query, _rows.Columns, _rows.AllLoaded ? _rows.Count : null, presentation.ExportColumns, Names, Presentations.For,
                 WorkspaceId, Workspaces.GetDataAsync);
     }
 
@@ -675,16 +639,7 @@
     /// loaded from the first one on without a gap (in the order the database sorted them) – at most <paramref name="max"/>.
     /// Null before the grid has its columns.
     /// </summary>
-    public HeldRows? Hold(int max)
-    {
-        if (_columns.Count == 0)
-        {
-            return null;
-        }
-
-        return HeldRows.Of(_columns, _order.All, Held?.Complete ?? true, Blocks.At, _rowsLoaded, _allLoaded, _firstPage ?? FirstPage,
-            _dataAsOf, _snapshotMoved, max);
-    }
+    public HeldRows? Hold(int max) => _rows.Columns.Count == 0 ? null : _rows.Hold(Blocks.At, max);
 
     /// <summary>
     /// The rows to keep after reading the ones not loaded yet, up to <paramref name="max"/>, in the order the grid shows (WP-81:
@@ -692,19 +647,25 @@
     /// </summary>
     public async Task<HeldRows?> LoadAllAsync(int max, CancellationToken cancellationToken)
     {
-        if (Hold(max) is not { } held || held.Complete || held.Rows.Count >= max)
+        if (_rows.Columns.Count == 0)
         {
-            return Hold(max);
+            return null;
         }
 
-        var (query, start) = (_order.Query, held.Rows.Count);
+        var (held, query) = _rows.ToLoadAll(Blocks.At, max);
+        if (held.Complete || held.Rows.Count >= max)
+        {
+            return held;
+        }
+
+        var (rows, start) = (_rows, held.Rows.Count);
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
-            await Workspaces.ReadSqlAsync(WorkspaceId, query, start, max - start, cancellationToken), cancellationToken);
+            rows.Fitting(await Workspaces.ReadSqlAsync(WorkspaceId, query, start, max - start, cancellationToken)), cancellationToken);
         return Shell.ShowFailure(result) && result.Value is { } page ? held.With(page) : null;
     }
 
     /// <summary>The result as a table for the export helpers (columns only; it has no key).</summary>
-    private TableDetails AsTable() => new(new TableSummary("", ExportName, TableKind.View), _columns.Select(c => c.Column).ToList(), [], [], false);
+    private TableDetails AsTable() => new(new TableSummary("", ExportName, TableKind.View), _rows.Columns.Select(c => c.Column).ToList(), [], [], false);
 
     /// <summary>
     /// Right click: the export menu for the clicked row, or for the selection if the row is part of it; inside marked cells or
@@ -738,7 +699,7 @@
     {
         var columns = marks.ColumnIndexes;
         var inList = columns.Count != 1 ? GridText.GridMenu_CopyInListOneColumn
-            : ColumnValues.CanCopy(_columns[columns[0]].Column) ? null : GridText.GridMenu_CopyColumnUnavailable;
+            : ColumnValues.CanCopy(_rows.Columns[columns[0]].Column) ? null : GridText.GridMenu_CopyColumnUnavailable;
         return new MarksMenu(marks, kind => CopyMarksAsync(marks, kind), inList, marks.Whole ? AllValuesOf(columns).Tooltip : null);
     }
 
@@ -761,16 +722,16 @@
     /// </summary>
     private async Task<IReadOnlyList<RowData>?> ReadRowsAsync(int start, int count, CancellationToken cancellationToken)
     {
-        if (_order.Ordered is { } ordered)
+        if (_rows.Order.Ordered is { } ordered)
         {
             return ordered.Skip(start).Take(count).ToList();
         }
 
-        var query = _order.Query;
+        var query = _rows.Order.Query;
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Closing.Token);
         var token = reading.Token;
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
-            await Workspaces.ReadSqlAsync(WorkspaceId, query, start, count, token), token);
+            _rows.Fitting(await Workspaces.ReadSqlAsync(WorkspaceId, query, start, count, token)), token);
         return Shell.ShowFailure(result) ? result.Value!.Rows.Select(values => new RowData(RowKey.None.Instance, values)).ToList() : null;
     }
 
@@ -792,7 +753,7 @@
 
     public FormRow? RowAt(int rowIndex) => Blocks.At(rowIndex) is { } row ? new FormRow(row, null) : null;
 
-    public int? RowCount => _allLoaded ? _rowsLoaded : null;
+    public int? RowCount => _rows.AllLoaded ? _rows.Count : null;
 
     /// <summary>Result rows have no key: the form follows the grid index.</summary>
     public int? IndexOf(RowKey key) => null;

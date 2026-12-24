@@ -71,12 +71,18 @@ public sealed class SqlViewScriptFileTests : ComponentTest
 
     private async Task PullAsync()
     {
+        await OverwriteAsync("\n"); // another length: the stamp differs also within the clock's step
+        await _library.RefreshAsync();
+    }
+
+    private async Task OverwriteAsync(string end = "")
+    {
         // The view may still read it from opening: under load the write found the file in use (deep review 3.83.0 read path, C11).
         for (var tries = 0; ; tries++)
         {
             try
             {
-                await System.IO.File.WriteAllTextAsync(File, Pulled + "\n", Ct); // another length: the stamp differs also within the clock's step
+                await System.IO.File.WriteAllTextAsync(File, Pulled + end, Ct);
                 break;
             }
             catch (IOException) when (tries < 20)
@@ -84,8 +90,6 @@ public sealed class SqlViewScriptFileTests : ComponentTest
                 await Task.Delay(50, Ct);
             }
         }
-
-        await _library.RefreshAsync();
     }
 
     [Theory]
@@ -115,7 +119,7 @@ public sealed class SqlViewScriptFileTests : ComponentTest
     {
         const string typed = "SELECT 42 FROM dual";
         var (_, view) = await OpenAsync(typed);
-        await System.IO.File.WriteAllTextAsync(File, Pulled, Ct); // not noticed yet
+        await OverwriteAsync(); // not noticed yet
 
         await view.Find("button[title^='" + TextFormat.Format(ScriptViewText.SqlView_SaveTitle, Path) + "']").ClickAsync(new MouseEventArgs());
 

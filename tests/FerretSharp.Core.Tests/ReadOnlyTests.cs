@@ -136,6 +136,8 @@ public class ReadOnlyTests
     [InlineData("ALTER TYPE at DROP ATTRIBUTE b CASCADE")]
     [InlineData("ALTER FLASHBACK ARCHIVE fa PURGE ALL")] // review 3.83.0, A20
     [InlineData("DROP FLASHBACK ARCHIVE fa")]
+    [InlineData("ALTER TABLE t NO FLASHBACK ARCHIVE")] // review 3.83.0 SQL run, A21
+    [InlineData("<<l>> DROP TABLE t")]
     [InlineData("ALTER DATABASE CLOSE")]
     [InlineData("ALTER SESSION SET CURRENT_SCHEMA = X")]
     [InlineData("ALTER SYSTEM KILL SESSION '1,2'")]
@@ -166,6 +168,7 @@ public class ReadOnlyTests
     [InlineData("BEGIN p_commit_log; x.commit; END;")] // a call named so, a method of a package
     [InlineData("BEGIN EXECUTE IMMEDIATE 'COMMIT'; END;")] // dynamic SQL: the transaction ID tells afterwards
     [InlineData("call pkg.proc(:a, 2)")]
+    [InlineData("<<l>> BEGIN NULL; END;")] // review 3.83.0 SQL run, A32
     public void PlSql_path_accepts_a_block_or_a_call(string sql) => Assert.True(OracleSession.IsPlSqlStatement(sql), sql);
 
     [Theory]

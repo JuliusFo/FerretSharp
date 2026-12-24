@@ -29,7 +29,7 @@ public sealed record StatementOutcome(DateTimeOffset At, TimeSpan Elapsed)
 
     /// <summary>
     /// DDL ran: committed by Oracle at once, nothing to undo. Also with <see cref="Error"/> for a trigger that was created
-    /// but does not compile (<see cref="TriggerCompileException"/>, WP-26): it exists, disabled.
+    /// but does not compile (<see cref="TriggerCompileException"/>, WP-26) or could not be checked: it exists, disabled.
     /// </summary>
     public bool SchemaChanged { get; init; }
 
@@ -214,8 +214,9 @@ public sealed class StatementRunner(
         {
             var failed = await FailedAsync(scope, at, ran, log, ddl: statement);
 
-            // WP-26: a trigger that does not compile was created all the same (disabled) – the schema changed.
-            return ran.Error is TriggerCompileException ? failed with { SchemaChanged = true } : failed;
+            // WP-26: a trigger that does not compile was created all the same (disabled) – the schema changed. So did it with one
+            // whose status could not be read.
+            return ran.Error is TriggerCompileException or TriggerNotCheckedException ? failed with { SchemaChanged = true } : failed;
         }
 
         var logged = await LogAsync(scope, log, at, DateTimeOffset.Now - at, ddl: true);

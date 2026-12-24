@@ -29,6 +29,9 @@ public sealed class SqlScriptTests
         Assert.Equal([(SqlTokenKind.Word, "x"), (SqlTokenKind.Symbol, ":="), (SqlTokenKind.Number, "1")], Tokens("x := 1"));
         Assert.Equal([(SqlTokenKind.Word, "WHEN"), (SqlTokenKind.Text, "'a'")], Tokens("WHEN'a'"));
         Assert.Equal([(SqlTokenKind.Text, "nq'{x}'")], Tokens("nq'{x}'"));
+        // Review 3.83.0 SQL run, A34: a key of JSON_OBJECT and its value, as Oracle reads it; the bind of "'id'::name" stays one.
+        Assert.Equal([(SqlTokenKind.Text, "'id'"), (SqlTokenKind.Symbol, ":"), (SqlTokenKind.Word, "name")], Tokens("'id':name"));
+        Assert.Equal([(SqlTokenKind.Text, "'id'"), (SqlTokenKind.Symbol, ":"), (SqlTokenKind.Bind, "name")], Tokens("'id'::name"));
     }
 
     [Fact]
@@ -48,6 +51,10 @@ public sealed class SqlScriptTests
 
              WHERE id = 1;
 
+            UPDATE t SET x = x / 2, y = y
+            / 2 WHERE id = 1; -- the half
+            SELECT 3 FROM dual;
+
             -- only a comment
             """;
 
@@ -57,8 +64,62 @@ public sealed class SqlScriptTests
                 "SELECT 2 FROM dual",
                 "-- the next one\nUPDATE t\n   SET x = 1 /* stays\n\nin here */",
                 "DELETE FROM t\n\n-- still the DELETE\n\n WHERE id = 1",
+                "UPDATE t SET x = x / 2, y = y\n/ 2 WHERE id = 1", // cut at a division it would be an UPDATE without WHERE (C5)
+                "SELECT 3 FROM dual", // the comment on the line of the ";" before belongs to neither
             ],
             SqlScript.Split(script.ReplaceLineEndings("\n")).Select(s => s.Text));
+    }
+
+    /// <summary>
+    /// Review 3.83.0 SQL run, A7: the CREATE of a system privilege was taken for that of an object – GRANT stood alone, the rest
+    /// swallowed the script up to the next "/" line. A GRANT whose ";" was forgotten still ends before a trigger.
+    /// </summary>
+    [Theory]
+    [InlineData("GRANT CREATE PROCEDURE TO dev", 1)]
+    [InlineData("GRANT CREATE SESSION, CREATE /* ddl */ TRIGGER, CREATE TYPE TO dev", 1)]
+    [InlineData("REVOKE CREATE PROCEDURE FROM dev", 1)]
+    [InlineData("AUDIT CREATE PROCEDURE", 1)]
+    [InlineData("CREATE AUDIT POLICY p PRIVILEGES CREATE TABLE, CREATE TRIGGER ACTIONS CREATE FUNCTION", 1)]
+    [InlineData("GRANT SELECT ON t TO dev\nCREATE TRIGGER x BEFORE INSERT ON t BEGIN NULL; END;\n/\n", 2)]
+    [InlineData("SELECT * FROM actions\nCREATE TRIGGER x BEFORE INSERT ON t BEGIN DELETE FROM log; UPDATE t SET y = 1; END;\n/\n", 2)] // a table of that name (code review R17, 4)
+    [InlineData("SELECT * FROM privileges\nCREATE TRIGGER x BEFORE INSERT ON t BEGIN DELETE FROM log; UPDATE t SET y = 1; END;\n/\n", 2)]
+    public void A_system_privilege_is_part_of_its_statement(string sql, int statements)
+    {
+        var split = SqlScript.Split(sql + ";\nSELECT 1 FROM dual;");
+
+        Assert.Equal(statements + 1, split.Count);
+        Assert.Equal("SELECT 1 FROM dual", split[^1].Text);
+    }
+
+    /// <summary>Review 3.83.0 SQL run, A32: each fell apart at its inner ";", and Ctrl+Enter ran the piece at the cursor.</summary>
+    [Theory]
+    [InlineData("<<l>> BEGIN UPDATE a SET x = 1; DELETE FROM b WHERE id = 2; END;", null)]
+    [InlineData("<<l>>\n<<m>>\nDECLARE\n  n NUMBER;\nBEGIN\n  NULL;\nEND;", null)]
+    [InlineData("WITH FUNCTION f(x NUMBER) RETURN NUMBER IS BEGIN RETURN x; END; SELECT f(1) FROM dual", "Eine Abfrage mit einer PL/SQL-Funktion darin")]
+    public void A_labelled_block_and_a_query_with_a_function_stay_whole(string sql, string? refusal)
+    {
+        var statement = Assert.Single(SqlScript.Split(sql));
+
+        Assert.Equal(sql, statement.Text);
+        var info = SqlScript.Analyze(sql);
+        Assert.Equal(refusal is null, info.IsPlSql);
+        Assert.StartsWith(refusal ?? "", info.Rejection ?? "", StringComparison.Ordinal);
+        Assert.Equal(refusal is null, info.Rejection is null);
+        Assert.Null(SqlScript.Analyze("WITH function AS (SELECT 1 a FROM dual) SELECT * FROM function").Rejection); // a subquery of that name
+    }
+
+    /// <summary>Review 3.83.0 SQL run, A23: a line of 100,000 characters took 2.6 s with every pause in typing, one of 200,000 four times that.</summary>
+    [Fact]
+    public void A_long_line_of_divisions_and_a_script_of_many_blocks_are_split_in_one_pass()
+    {
+        var line = "SELECT 1" + string.Concat(Enumerable.Repeat("/1", 200_000)) + " FROM dual";
+        var blocks = "SELECT x FROM t" + string.Concat(Enumerable.Repeat("\nBEGIN\n,", 40_000));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Single(SqlScript.Split(line));
+        SqlScript.Split(blocks + ";");
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), watch.Elapsed.ToString());
     }
 
     /// <summary>
@@ -180,6 +241,8 @@ public sealed class SqlScriptTests
     [InlineData("SELECT 1 FROM t WHERE x = 2;\n", 28, 28)] // behind its ";": at the cursor
     [InlineData("SELECT 1 FROM t;\n\nSELECT 2 FROM dual;", 17, 17)] // between statements: at the cursor
     [InlineData("SELECT 1 FROM t;", 0, 0)] // before a statement: at the cursor
+    [InlineData("SELECT 1 FROM t; -- no;te\nDELETE FROM t;", 22, 25)] // in the comment behind a ";": behind it, its rest became code (code review R17, 2)
+    [InlineData("SELECT 1 FROM t; /* a\nb */\nDELETE FROM t;", 20, 26)]
     public void A_statement_taken_back_never_goes_inside_another(string script, int cursor, int expected)
     {
         var at = SqlScript.InsertionPoint(script, cursor);
@@ -298,6 +361,9 @@ public sealed class SqlScriptTests
     [Theory]
     [InlineData("SELECT 1 FROM dual;|\nSELECT 2 FROM dual;", "SELECT 1 FROM dual")]
     [InlineData("SELECT 1 FROM dual;\n|", "SELECT 1 FROM dual")]
+    [InlineData("SELECT 1 FROM dual; -- note|\nDELETE FROM t WHERE id = 1;", "SELECT 1 FROM dual")] // review 3.83.0 SQL run, A6: ran the DELETE
+    [InlineData("SELECT 1 FROM dual; /* a */ -- b|\nDELETE FROM t WHERE id = 1;", "SELECT 1 FROM dual")]
+    [InlineData("SELECT 1 FROM dual;\n-- the |old one\nDELETE FROM t WHERE id = 1;", "-- the old one\nDELETE FROM t WHERE id = 1")]
     [InlineData("SELECT 1\n  FROM du|al;\nSELECT 2 FROM dual;", "SELECT 1\n  FROM dual")]
     [InlineData("SELECT 1 FROM dual;\nSEL|ECT 2 FROM dual;", "SELECT 2 FROM dual")]
     [InlineData("SELECT 1 FROM dual;\n\n|\n\nSELECT 2 FROM dual", null)]
@@ -315,12 +381,12 @@ public sealed class SqlScriptTests
     [Fact]
     public void A_selection_runs_as_written()
     {
-        const string text = "SELECT a, b FROM t WHERE x = 1;";
-        var start = text.IndexOf("SELECT a", StringComparison.Ordinal);
+        const string text = "SELECT 1 FROM dual;\nSELECT a, b FROM t WHERE x = 1;";
+        var start = text.IndexOf("SELECT a", StringComparison.Ordinal); // not at 0: an error is marked at this place
 
         var statement = SqlScript.StatementAt(text, start, text.IndexOf(" WHERE", StringComparison.Ordinal));
 
-        Assert.Equal(("SELECT a, b FROM t", 0), (statement?.Text, statement?.Start));
+        Assert.Equal(("SELECT a, b FROM t", start), (statement?.Text, statement?.Start));
         Assert.Equal(2, SqlScript.CountStatements("SELECT 1 FROM dual; SELECT 2 FROM dual"));
     }
 
@@ -564,6 +630,7 @@ public sealed class SqlScriptTests
                AND upper(name) LIKE :muster
                AND UPPER(RTRIM(k."KUERZEL")) LIKE UPPER(:p0) ESCAPE ''
                AND :ort = lower(k.ort)
+               AND k.plz NOT LIKE :plz AND land NOT IN (:l1, :l2) AND k.rang NOT BETWEEN :r1 AND :r2 AND :mail NOT LIKE k.mail
                AND nvl(k.land, 'x') = :land
                AND (a + b) = :summe
             """);
@@ -580,9 +647,35 @@ public sealed class SqlScriptTests
                 new SqlBindUse("muster", null, "NAME"), // review 3.76.0 structure, A3: inside text functions, as the filter writes it
                 new SqlBindUse("p0", "K", "KUERZEL"),
                 new SqlBindUse("ort", "K", "ORT"),
+                // Review 3.83.0 SQL run, A4: NOT was taken for the column.
+                new SqlBindUse("plz", "K", "PLZ"),
+                new SqlBindUse("l1", null, "LAND"),
+                new SqlBindUse("l2", null, "LAND"),
+                new SqlBindUse("r1", "K", "RANG"),
+                new SqlBindUse("r2", "K", "RANG"),
+                new SqlBindUse("mail", "K", "MAIL"),
             ],
             info.BindUses);
     }
+
+    /// <summary>Review 3.83.0 SQL run, A5: a bind that stands alone at its place of an INSERT belongs to the column there.</summary>
+    [Theory]
+    [InlineData("INSERT INTO kunden (id, \"Name\", ort) VALUES (:id, UPPER(TRIM(:name)), :a || :b)", "id=KUNDEN.ID name=KUNDEN.Name")]
+    [InlineData("INSERT INTO app.kunden k (k.id, k.name) VALUES (seq.NEXTVAL, :name) RETURNING id INTO :neu", "name=K.NAME")]
+    [InlineData("INSERT ALL INTO a (x) VALUES (:x) INTO b (y, z) VALUES (NVL(:n, 1), :z) SELECT 1 FROM dual", "x=A.X z=B.Z")]
+    [InlineData("MERGE INTO kunden k USING dual ON (k.id = :id) WHEN NOT MATCHED THEN INSERT (id, name) VALUES (:id, :name)", "id=K.ID id=K.ID name=K.NAME")]
+    [InlineData("BEGIN INSERT INTO kunden (id) VALUES (:id); INSERT INTO orte (ort) VALUES (:ort); END;", "id=KUNDEN.ID ort=ORTE.ORT")]
+    [InlineData("INSERT INTO kunden VALUES (:id, :name)", "")] // the columns are not in the text
+    [InlineData("INSERT INTO kunden (id) SELECT :id FROM dual", "")]
+    public void Binds_of_an_insert_belong_to_the_column_at_their_place(string sql, string expected) =>
+        Assert.Equal(expected, string.Join(' ', SqlScript.Analyze(sql).BindUses.Select(u => $"{u.Bind}={u.Qualifier}.{u.Column}")));
+
+    /// <summary>Review 3.83.0 SQL run, A33: Oracle takes DELETE without FROM; the table was unknown, and with it the type of the bind.</summary>
+    [Theory]
+    [InlineData("DELETE kunden k WHERE k.id = :id")]
+    [InlineData("DELETE FROM kunden k WHERE k.id = :id")]
+    public void A_delete_names_its_table_with_and_without_from(string sql) =>
+        Assert.Equal(new SqlTableReference(null, "KUNDEN", "K", 0), Assert.Single(SqlScript.Analyze(sql).Tables));
 
     /// <summary>R4a: callers with several statements check all of them before the first runs (each DDL commits at once).</summary>
     [Fact]
@@ -609,6 +702,7 @@ public sealed class SqlScriptTests
     [InlineData("ALTER TABLE t TRUNCATE PARTITION p2025", SqlStatementKind.Truncate)]
     [InlineData("alter table t drop subpartition sp1 update indexes", SqlStatementKind.Truncate)]
     [InlineData("ALTER TABLE t DROP PARTITIONS p1, p2", SqlStatementKind.Truncate)]
+    [InlineData("ALTER TABLE t TRUNCATE SUBPARTITIONS sp1, sp2", SqlStatementKind.Truncate)]
     [InlineData("FLASHBACK TABLE t TO TIMESTAMP SYSTIMESTAMP - INTERVAL '1' HOUR", SqlStatementKind.Truncate)]
     [InlineData("FLASHBACK TABLE t TO SCN 12345", SqlStatementKind.Truncate)]
     [InlineData("PURGE RECYCLEBIN", SqlStatementKind.Truncate)]
@@ -647,7 +741,10 @@ public sealed class SqlScriptTests
     [InlineData("FLASHBACK TABLE t TO BEFORE DROP", SqlStatementKind.Ddl)]
     [InlineData("ALTER TABLE t DROP COLUMN partition_key", SqlStatementKind.Ddl)]
     [InlineData("ALTER TABLE t ADD PARTITION p2026 VALUES LESS THAN (2027)", SqlStatementKind.Ddl)]
-    [InlineData("TRUNCATE TABLE t", SqlStatementKind.Truncate)]
+    // Review 3.83.0 SQL run, A21 (decision of the user, measured on Oracle 23): the history of the table is dropped at once.
+    [InlineData("ALTER TABLE t NO FLASHBACK ARCHIVE", SqlStatementKind.Truncate)]
+    [InlineData("ALTER TABLE t FLASHBACK ARCHIVE fa", SqlStatementKind.Ddl)]
+    [InlineData("<<l>> SELECT 1 FROM dual", SqlStatementKind.Unknown)] // only a block takes a label
     public void The_classifier_tells_the_kind_from_the_first_words(string statement, SqlStatementKind kind) =>
         Assert.Equal(kind, SqlClassifier.KindOf(statement));
 

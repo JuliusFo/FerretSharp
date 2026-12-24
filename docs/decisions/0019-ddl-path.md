@@ -63,3 +63,6 @@ Gemessen außerdem: `CREATE INDEX … ONLINE` und `ALTER INDEX … REBUILD ONLIN
 
 ## Nachtrag WP-83 (2026-11-10)
 Entscheidung des Nutzers: Der DDL-Vorschlag des Schema-Vergleichs lässt sich **auch direkt im Vergleich** ausführen; „Im SQL-Editor öffnen“ bleibt (beim Start von WP-22 hieß es noch „im SQL-Editor öffnen statt direkt im Vergleich ausführen“). Der Weg ist derselbe wie im Designer: `DdlDraftPanel` → `StatementRunner.RunDdlAsync` → Schemaweg, mit der Bestätigung aus `DdlConfirmDialog` (Prod mit Namen, offene Schreib-Transaktion nur nach Rückfrage verworfen), gesperrte Workspaces nie. Es läuft im aktiven Workspace der Zielverbindung, ein Ziel je Lauf, und nur Schritte mit `IsExecutable` – Hinweise (Drops, Umbenennungen, Entscheidungen) bleiben dem SQL-Editor.
+
+## Nachtrag (2026-12-23, Tiefen-Review 3.83.0 SQL-Lauf, A21)
+Entscheidung des Nutzers: Auch `ALTER TABLE … NO FLASHBACK ARCHIVE` wird nie ausgeführt. Gemessen (Oracle 23.26): Die Historientabellen (`SYS_FBA_HIST_…`) sind sofort weg, wie bei `ALTER FLASHBACK ARCHIVE … PURGE`.

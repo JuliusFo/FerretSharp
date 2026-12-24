@@ -5,7 +5,7 @@ namespace FerretSharp.Core.Query;
 
 /// <summary>
 /// Passwords in a statement's text – <c>CREATE/ALTER USER … IDENTIFIED BY</c>, a database link's
-/// <c>CONNECT TO … IDENTIFIED BY</c> – masked before the text goes into the log or the SQL history (review 3.31.0, A10).
+/// <c>CONNECT TO … IDENTIFIED BY</c>, credentials a block hands over – masked before the text goes into the log or the SQL history (review 3.31.0, A10).
 /// Bind values are masked elsewhere (<see cref="BindValues"/>); this is about the text itself.
 /// </summary>
 public static partial class SqlRedaction
@@ -20,17 +20,48 @@ public static partial class SqlRedaction
     /// Review 3.83.0, A2: also inside a comment and inside the literals of anything but a query (<c>EXECUTE IMMEDIATE 'ALTER USER
     /// … IDENTIFIED BY x'</c>), there to its end, with the literals joined to it up to the next <c>;</c>. A query keeps its
     /// literals: it looks for such a text (<c>LIKE '%IDENTIFIED BY%'</c>), and the history runs it again.
+    /// Review 3.83.0 SQL run: a password typed without the quotes it needs (<c>2024Winter</c>, <c>a!b</c>) is masked up to the next
+    /// blank, comma or <c>;</c> – just such a statement fails and is logged (A16). A block or CALL that hands over credentials loses
+    /// its other literals too (A17, decision of the user): the history no longer runs it as it was.
     /// </remarks>
     public static string Redact(string sql)
     {
-        if (sql.IndexOf("IDENTIFIED", StringComparison.OrdinalIgnoreCase) < 0)
+        if (!SecretWords().IsMatch(sql))
         {
             return sql;
         }
 
         var tokens = SqlTokenizer.Significant(sql);
         var secrets = new List<(int Start, int Length)>();
-        void Add(SqlToken token) => secrets.Add((token.Start, token.Length));
+
+        // Masks the password at a token, with all that follows it without a gap – up to a REPLACE behind its closing quote or a comment, or
+        // the old password after that stayed (code review R17, 3); the index of its last token.
+        int Hide(int at)
+        {
+            var end = tokens[at].End;
+            while (end < sql.Length && !char.IsWhiteSpace(sql[end]) && sql[end] is not (',' or ';'))
+            {
+                end++;
+            }
+
+            for (var next = at + 1; next < tokens.Count && tokens[next].Start < end; next++)
+            {
+                if (tokens[next].IsWord("REPLACE")
+                    && (tokens[next - 1].Kind is SqlTokenKind.QuotedIdentifier or SqlTokenKind.Text || tokens[next - 1].End < tokens[next].Start))
+                {
+                    end = tokens[next].Start;
+                }
+            }
+
+            secrets.Add((tokens[at].Start, end - tokens[at].Start));
+            while (at + 1 < tokens.Count && tokens[at + 1].Start < end)
+            {
+                at++;
+            }
+
+            return at;
+        }
+
         for (var i = 0; i + 2 < tokens.Count; i++)
         {
             if (!tokens[i].IsWord("IDENTIFIED") || !tokens[i + 1].IsWord("BY"))
@@ -42,14 +73,19 @@ public static partial class SqlRedaction
             do
             {
                 at += at + 2 < tokens.Count && tokens[at + 1].IsWord("VALUES") ? 2 : 1;
-                Add(tokens[at]);
+                at = Hide(at);
             }
             while (at + 2 < tokens.Count && tokens[++at].IsSymbol(","));
 
             if (at + 1 < tokens.Count && tokens[at].IsWord("REPLACE"))
             {
-                Add(tokens[at + 1]);
+                Hide(at + 1);
             }
+        }
+
+        if (HandsOverCredentials(sql, tokens))
+        {
+            secrets.AddRange(tokens.Where(t => t.Kind == SqlTokenKind.Text && !HasIdentifiedBy(sql, t)).Select(t => (t.Start, t.Length)));
         }
 
         secrets.AddRange(InsideTexts(sql, isQuery: tokens.Count > 0 && (tokens[0].IsWord("SELECT") || tokens[0].IsWord("WITH"))));
@@ -69,6 +105,26 @@ public static partial class SqlRedaction
         text.Append(sql, copied, sql.Length - copied);
         return text.ToString();
     }
+
+    /// <summary>
+    /// A block or a <c>CALL</c> with a name for credentials in it (<c>DBMS_CREDENTIAL.CREATE_CREDENTIAL('C1', 'app', 'x')</c>,
+    /// <c>UTL_HTTP.SET_AUTHENTICATION</c>, a variable <c>v_password</c>) or an <c>IDENTIFIED BY</c> in a literal, whose password may
+    /// be in any other one.
+    /// </summary>
+    private static bool HandsOverCredentials(string sql, List<SqlToken> tokens) =>
+        tokens.Count > 0 && SqlClassifier.KindOf(tokens) is SqlStatementKind.PlSql or SqlStatementKind.Call
+        && tokens.Any(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier ? CredentialNames().IsMatch(t.Value)
+            : t.Kind == SqlTokenKind.Text && HasIdentifiedBy(sql, t));
+
+    private static bool HasIdentifiedBy(string sql, SqlToken token) => IdentifiedBy().Match(sql, token.Start, token.Length).Success;
+
+    [GeneratedRegex("IDENTIFIED|" + CredentialPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SecretWords();
+
+    [GeneratedRegex(CredentialPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CredentialNames();
+
+    private const string CredentialPattern = "CREDENTIAL|PASSWORD|PASSWD|SET_AUTHENTICATION";
 
     /// <summary>What follows <c>IDENTIFIED BY</c> inside comments and, unless it is a query, inside literals.</summary>
     private static IEnumerable<(int Start, int Length)> InsideTexts(string sql, bool isQuery)
@@ -179,23 +235,33 @@ public static partial class SqlRedaction
         }
 
         var masked = unknown.Where(t => !names.Contains(t.Value)).Select(t => t.Start).ToHashSet();
-        var text = new StringBuilder(sql);
-        foreach (var token in tokens.Reverse())
+        return Masked(sql, tokens, token => token.Kind switch
         {
-            var mask = token.Kind switch
+            SqlTokenKind.Text => $"'{Mask}'",
+            SqlTokenKind.Comment => $"/* {Mask} */",
+            SqlTokenKind.QuotedIdentifier when masked.Contains(token.Start) => $"\"{Mask}\"",
+            _ => null,
+        });
+    }
+
+    /// <summary>
+    /// The text with the tokens <paramref name="maskOf"/> gives a mask for replaced by it. Built from front to back: replacing them in
+    /// place moved the rest for each one (a block of 40,000 literals took 21 s, on the UI thread – review 3.83.0 SQL run, A19).
+    /// </summary>
+    private static string Masked(string sql, IReadOnlyList<SqlToken> tokens, Func<SqlToken, string?> maskOf)
+    {
+        var text = new StringBuilder(sql.Length);
+        var copied = 0;
+        foreach (var token in tokens)
+        {
+            if (maskOf(token) is { } mask)
             {
-                SqlTokenKind.Text => $"'{Mask}'",
-                SqlTokenKind.Comment => $"/* {Mask} */",
-                SqlTokenKind.QuotedIdentifier when masked.Contains(token.Start) => $"\"{Mask}\"",
-                _ => null,
-            };
-            if (mask is not null)
-            {
-                text.Remove(token.Start, token.Length).Insert(token.Start, mask);
+                text.Append(sql, copied, token.Start - copied).Append(mask);
+                copied = token.End;
             }
         }
 
-        return text.ToString();
+        return text.Append(sql, copied, sql.Length - copied).ToString();
     }
 
     /// <summary>The <c>AND</c> at <paramref name="and"/> belongs to a <c>BETWEEN</c>: a value follows, no condition.</summary>
@@ -277,22 +343,12 @@ public static partial class SqlRedaction
             return sql;
         }
 
-        var text = new StringBuilder(sql);
-        foreach (var token in SqlTokenizer.Tokenize(sql).Reverse())
+        return Masked(sql, SqlTokenizer.Tokenize(sql), token => token.Kind switch
         {
-            var mask = token.Kind switch
-            {
-                SqlTokenKind.Text => $"'{Mask}'",
-                SqlTokenKind.Comment => $"/* {Mask} */",
-                SqlTokenKind.Number when numbers => Mask,
-                _ => null,
-            };
-            if (mask is not null)
-            {
-                text.Remove(token.Start, token.Length).Insert(token.Start, mask);
-            }
-        }
-
-        return text.ToString();
+            SqlTokenKind.Text => $"'{Mask}'",
+            SqlTokenKind.Comment => $"/* {Mask} */",
+            SqlTokenKind.Number when numbers => Mask,
+            _ => null,
+        });
     }
 }

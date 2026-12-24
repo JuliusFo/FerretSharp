@@ -56,6 +56,9 @@ public sealed partial class AgentToolbox
         return new AgentDone(await bridge.OpenTableAsync(new AgentTableRequest(c.Profile.Id, query.Summary.Ref, query.Conditions, query.Sorts), cancellationToken));
     }
 
+    /// <summary>SQL an agent may put into the editor, in characters: what a script file may have in bytes (review 3.83.0 SQL run, A23; proposal, not confirmed).</summary>
+    private const int MaxEditorSql = (int)Scripts.ScriptFiles.MaxBytes;
+
     /// <summary>Puts SQL into a new editor tab of the connection's active workspace; nothing runs – the user reads and runs it.</summary>
     public async Task<AgentDone> PutSqlInEditorAsync(string? connection, string? sql, CancellationToken cancellationToken)
     {
@@ -63,6 +66,11 @@ public sealed partial class AgentToolbox
         if (string.IsNullOrWhiteSpace(sql))
         {
             throw new AgentException("Give the SQL to put into the editor.");
+        }
+
+        if (sql.Length > MaxEditorSql)
+        {
+            throw new AgentException($"The SQL is longer than {MaxEditorSql} characters.");
         }
 
         return new AgentDone(await bridge.OpenSqlAsync(new AgentSqlRequest(c.Profile.Id, sql.Trim()), cancellationToken));

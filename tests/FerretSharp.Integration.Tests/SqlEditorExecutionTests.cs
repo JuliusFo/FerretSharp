@@ -40,6 +40,7 @@ public sealed class SqlEditorExecutionTests(OracleContainerFixture oracle) : IAs
                 "CREATE TABLE SX_LOB (ID NUMBER(10) PRIMARY KEY, TEXT CLOB, NTEXT NCLOB, DATA BLOB, NOTHING CLOB)",
                 "INSERT INTO SX_LOB SELECT LEVEL, TO_CLOB(RPAD('a', 4000, 'x')) || RPAD('y', 4000, 'y') || RPAD('z', 4000, 'z'), TO_NCLOB(N'Łódź'), HEXTORAW('0102030405'), NULL FROM DUAL CONNECT BY LEVEL <= 3",
                 "COMMIT",
+                "CREATE TYPE SX_PUNKT AS OBJECT (X NUMBER)",
             })
             {
                 await using var command = connection.CreateCommand();
@@ -117,6 +118,67 @@ public sealed class SqlEditorExecutionTests(OracleContainerFixture oracle) : IAs
         Assert.Equal(new LobValue("Łódź", 4), row[2]);
         Assert.Equal(new LobValue(null, 5), row[3]);
         Assert.Null(row[4]);
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 SQL run, A9: a value of an object type or a collection broke the whole query with a driver's exception
+    /// (ORA-50071), a VECTOR showed the name of a .NET type. A31: the driver calls a ROWID a VARCHAR2.
+    /// </summary>
+    [Fact]
+    public async Task Values_of_every_type_come_as_text_or_as_a_marker()
+    {
+        await using var connection = await OpenAsync("SQL types");
+        var page = await connection.Data.ReadSqlAsync(new QuerySpec("""
+            SELECT sx_punkt(id) AS o, SYS.ODCINUMBERLIST(1, 2) AS c, TO_VECTOR('[1,2.5]') AS v, XMLTYPE('<a/>') AS x, JSON('{"a":1}') AS j,
+                   CURSOR(SELECT 1 AS n FROM dual) AS r, ROWID AS z
+              FROM sx_kunde WHERE id <= 2 ORDER BY id
+            """, []), 0, 10, Ct);
+
+        Assert.Equal(2, page.Rows.Count);
+        Assert.All(page.Rows, row =>
+        {
+            Assert.IsType<NotNullMarker>(row[0]);
+            Assert.IsType<NotNullMarker>(row[1]);
+            Assert.Equal(["[1,2.5]", "<a/>", "{\"a\":1}"], row.Skip(2).Take(3));
+            Assert.IsType<string>(row[5]);
+        });
+        Assert.Equal("ROWID", page.Columns[6].Column.DataType);
+    }
+
+    /// <summary>A34: Oracle reads a name behind a literal and a colon as a column. A35: every digit of a long number.</summary>
+    [Fact]
+    public async Task A_key_of_a_json_object_is_no_bind_and_a_long_number_binds_exactly()
+    {
+        await using var connection = await OpenAsync("SQL json");
+
+        var json = Prepare("SELECT JSON_OBJECT('id':id, 'name' :name, 'n' : 1) AS j FROM sx_kunde WHERE id = 2", "SELECT");
+        Assert.Empty(json.Parameters);
+        Assert.Equal("{\"id\":2,\"name\":\"Kunde 2\",\"n\":1}", Assert.Single((await connection.Data.ReadSqlAsync(json, 0, 10, Ct)).Rows)[0]);
+
+        var number = Prepare("SELECT TO_CHAR(:zahl) AS z FROM dual", "SELECT", new SqlVariable("zahl", SqlVariableType.Number, "1234567890123456789012345678901.5"));
+        Assert.Equal("1234567890123456789012345678901.5", ((string)Assert.Single((await connection.Data.ReadSqlAsync(number, 0, 10, Ct)).Rows)[0]!).Replace(',', '.'));
+    }
+
+    /// <summary>A34: beside a bind the driver takes the value of a key for another one – the editor refuses just what fails there, with the way to write it.</summary>
+    [Theory]
+    [InlineData("'id':id", false)]
+    [InlineData("'id' : id", false)]
+    [InlineData("'id': :p", false)]
+    [InlineData("'id': 1", false)]
+    [InlineData("'id': 'a'", false)]
+    [InlineData("KEY 'id' VALUE id", true)]
+    [InlineData("'id' VALUE :p", true)]
+    public async Task A_json_key_with_a_colon_beside_a_bind_is_refused_as_the_driver_fails_with_it(string entry, bool runs)
+    {
+        await using var connection = await OpenAsync("SQL json key");
+        var sql = $"SELECT JSON_OBJECT({entry}) AS j FROM sx_kunde WHERE id = :p";
+
+        var driver = await Record.ExceptionAsync(() => connection.Data.ReadSqlAsync(new QuerySpec(sql, [new QueryParameter("p", 2m, OracleTypeHint.Number)]), 0, 10, Ct));
+        var editor = Record.Exception(() => SqlBinds.Bind(sql, ["p"], [new SqlVariable("p", SqlVariableType.Number, "2")]));
+
+        TestContext.Current.TestOutputHelper!.WriteLine(driver?.Message ?? "runs");
+        Assert.Equal(runs, driver is null);
+        Assert.Equal(runs, editor is null);
     }
 
     [Fact]

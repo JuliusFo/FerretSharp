@@ -28,6 +28,7 @@ UI-Konzept und Tastenkürzel: `docs/architecture.md` 2–3. Eigene Regeln: Zusta
   - Teures aus geladenen Daten je Daten und Schalterstand halten, nicht im Markup rechnen (`DdlView.Shown`).
 - Das C#-Modell rendert nie die ganze Shell: Statusleiste und Modellseite folgen dem `ClrModelManager` selbst, `PresentationService` meldet tabellengenau (`ChangedSince(version, table)`, `NamesChangedSince`).
 - Was durch Tippen öffnet, öffnet sofort und misst danach – wartet der Handler erst auf JS, geht ein Tab oder Enter direkt nach dem Tippen ins Leere.
+- Ein Eingabefeld, das je Taste etwas ändert, bindet mit `@bind:event="oninput"` (`@bind:get`/`@bind:set`), nicht mit `value` und `@oninput`: Eine Taste vor dem Rendern der letzten setzt das Feld sonst zurück. Der Handler sucht seinen Eintrag über den Namen, nie über die Instanz aus dem letzten Rendern (R17, im E2E gefunden; bUnit zeigt es nicht).
 - Ein `string`-Parameter ohne `@` ist Text: `Unavailable="Unavailable"` übergibt das Wort. Strings aus Code immer mit `@`.
 
 ## Bausteine

@@ -31,5 +31,5 @@ Wie viele Zeilen eine Abfrage hat, wo sie endet und aus welchem Snapshot sie sta
 ## Folgen
 
 - Ein neuer Weg, der Zeilen eines Tabellen-Tabs liest, meldet sich bei `LoadedRows` und entscheidet nicht selbst, was „alle“ heißt.
-- Das Ergebnis-Grid (SQL, LINQ) hält seinen Stand weiter selbst; dort blättert die Abfrage anders.
+- Das Ergebnis-Grid (SQL, LINQ) hält seinen Stand selbst, seit R17 in `ResultRows` (ADR 0075); dort blättert die Abfrage anders.
 - Die erste Seite einer View ohne Schlüssel mit CLOB dauert etwa viermal so lang (100.000 Zeilen: 0,15 s → 0,65 s, Oracle 23).

@@ -164,7 +164,30 @@ public sealed class LinqTab(Guid workspaceId, string title) : WorkspaceTab(works
     public string Variables { get; set; } = "";
 
     /// <summary>The last run: diagnostics, suggestions, the captured commands. Not saved.</summary>
-    public LinqRunResult? LastRun { get; set; }
+    public LinqRunResult? LastRun
+    {
+        get;
+        set
+        {
+            if (!ReferenceEquals(field?.Commands, value?.Commands))
+            {
+                Written.Clear();
+            }
+
+            field = value;
+        }
+    }
+
+    /// <summary>
+    /// The commands of <see cref="LastRun"/> that were written, until another run has replaced them. The view knew only the one
+    /// shown: after a look at another command the first was offered again, as if nothing had happened (review 3.83.0 SQL run, A14).
+    /// </summary>
+    public Dictionary<Core.ClrModel.CapturedCommand, LinqWrite> Written { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The run of the tab: translating, reading or writing (review 3.83.0 SQL run, B2).</summary>
+    public RunSlot Runs { get; } = new();
+
+    public override void StopWork() => Runs.Abandon();
 
     /// <summary>Index into <c>LastRun.Commands</c> of the command shown.</summary>
     public int SelectedCommand { get; set; }
@@ -182,6 +205,10 @@ public sealed class LinqTab(Guid workspaceId, string title) : WorkspaceTab(works
     public static LinqTab Restore(Guid workspaceId, LinqTabState state, FormTabState? form = null, IReadOnlyList<ResultColumnPin>? pins = null) =>
         new LinqTab(workspaceId, state.Title) { Code = state.Code, Variables = state.Variables, EditorHeight = state.EditorHeight, ResultPins = pins ?? [] }.WithForm(form);
 }
+
+/// <summary>A command of the LINQ console written in the workspace's transaction.</summary>
+/// <param name="Transaction">Start of that transaction (tells undo from commit or rollback, <see cref="WorkspaceEditing.FateOf"/>).</param>
+public sealed record LinqWrite(Core.Data.WriteAction Action, DateTimeOffset? Transaction, TimeSpan Elapsed);
 
 /// <summary>A SQL editor tab (WP-17, ADR 0014): a script whose statement at the cursor runs in the workspace's session.</summary>
 public sealed class SqlTab(Guid workspaceId, string title) : WorkspaceTab(workspaceId, "sql-"), ITitledTab, IFormTab, IResultPinTab
@@ -209,6 +236,11 @@ public sealed class SqlTab(Guid workspaceId, string title) : WorkspaceTab(worksp
     public ResultShelf Results { get; } = new();
 
     public SqlRun? ShownRun => Results.Shown;
+
+    /// <summary>The run of the tab, from the click to its last statement (review 3.83.0 SQL run, B2).</summary>
+    public RunSlot Runs { get; } = new();
+
+    public override void StopWork() => Runs.Abandon();
 
     /// <summary>The header above the result shows the whole statement and its variables (WP-81); not saved.</summary>
     public bool ResultHeaderOpen { get; set; }

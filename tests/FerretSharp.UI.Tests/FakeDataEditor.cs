@@ -16,9 +16,10 @@ namespace FerretSharp.UI.Tests;
 /// One call at a time, like <c>OracleDataEditor</c>: the calls come from pool threads (no UI dispatcher in the tests).
 /// Review 3.40.0, C1: statements go through the session's own guards (<see cref="StatementGuard"/>), and DDL is refused
 /// while something is written and neither committed nor rolled back – as the session does (<c>DdlOnlyWithoutTransaction</c>),
-/// so a forgotten rollback before DDL no longer stays green.
+/// so a forgotten rollback before DDL no longer stays green. Review 3.83.0 SQL run, C16: a statement ends with its token, and it opens
+/// the transaction before it runs, as the session does – one that fails or is cancelled leaves an open one without a write.
 /// </summary>
-internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Exception?>? onDdl = null, Func<Func<Task>?>? onExecute = null) : IDataEditor
+internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Exception?>? onDdl = null, Func<Func<Task>?>? onExecute = null, Func<Func<Task>?>? onDdlRun = null) : IDataEditor
 {
     private readonly Lock _gate = new();
     private readonly WriteLog _log = new();
@@ -223,8 +224,20 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
             throw new RefusedException(OracleText.WorkspaceReadOnly);
         }
 
-        await (onExecute?.Invoke()?.Invoke() ?? Task.CompletedTask);
+        await BeganAsync(cancellationToken);
         return Locked(() => Execute(statement, null));
+    }
+
+    /// <summary>The transaction is open, the statement at the database: it ends with its token.</summary>
+    private async Task BeganAsync(CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            Begin();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await (onExecute?.Invoke()?.Invoke() ?? Task.CompletedTask).WaitAsync(cancellationToken);
     }
 
     /// <summary>What the next PL/SQL block writes to DBMS_OUTPUT (WP-94).</summary>
@@ -248,7 +261,7 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
             throw new RefusedException(OracleText.WorkspaceReadOnly);
         }
 
-        await (onExecute?.Invoke()?.Invoke() ?? Task.CompletedTask);
+        await BeganAsync(cancellationToken);
         if (FailPlSql?.Invoke(statement.Sql) is { } failure)
         {
             if (failure is PlSqlException { TransactionEnded: true })
@@ -282,7 +295,7 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         });
     }
 
-    public Task ExecuteDdlAsync(string statement, CancellationToken cancellationToken)
+    public async Task ExecuteDdlAsync(string statement, CancellationToken cancellationToken)
     {
         if (!StatementGuard.IsDdl(statement))
         {
@@ -291,17 +304,19 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
 
         if (ReadOnly)
         {
-            return Task.FromException(new RefusedException(OracleText.WorkspaceReadOnly));
+            throw new RefusedException(OracleText.WorkspaceReadOnly);
         }
 
         if (Locked(() => _started is not null))
         {
-            return Task.FromException(new RefusedException(OracleText.DdlOnlyWithoutTransaction));
+            throw new RefusedException(OracleText.DdlOnlyWithoutTransaction);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        await (onDdlRun?.Invoke()?.Invoke() ?? Task.CompletedTask).WaitAsync(cancellationToken);
         if (onDdl?.Invoke(statement) is { } failure)
         {
-            return Task.FromException(failure);
+            throw failure;
         }
 
         lock (_gate)
@@ -309,8 +324,6 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
             _ddl.Add(statement);
             _log.Clear();
         }
-
-        return Task.CompletedTask;
     }
 
     private T Locked<T>(Func<T> body)

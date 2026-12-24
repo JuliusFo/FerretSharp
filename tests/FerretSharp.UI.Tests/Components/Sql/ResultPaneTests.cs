@@ -29,6 +29,129 @@ public sealed class ResultPaneTests : ComponentTest
         Services.AddSingleton(new DisplayColumnSource(App.Settings, _folder.Combine("display-columns.json"), watch: false));
     }
 
+    /// <summary>Rows <paramref name="skip"/> … of a query with 1,010 numbers, up or (sorted by the header) down.</summary>
+    private static SqlPage Numbers(QuerySpec query, int skip, int take, int all = 1010)
+    {
+        var down = query.Sql.Contains("DESC", StringComparison.OrdinalIgnoreCase);
+        var rows = Enumerable.Range(skip, Math.Max(0, Math.Min(take, all - skip))).Select(i => (IReadOnlyList<object?>)[(decimal)(down ? all - i : i + 1)]).ToList();
+        return new SqlPage([Id], rows, skip + take >= all, TimeSpan.FromMilliseconds(5));
+    }
+
+    private static readonly GridSort[] Down = [new("c0", "desc")];
+
+    private static IEnumerable<decimal> Values(HeldRows? held) => held!.Rows.Select(r => (decimal)r.Values[0]!);
+
+    /// <summary>
+    /// Deep review 3.83.0 SQL run, A1: the rest of the sorted query was put behind the first page of the unsorted one – rows twice,
+    /// others missing, and said to be all.
+    /// </summary>
+    [Theory]
+    [InlineData("still loading")]
+    [InlineData("failed")]
+    [InlineData("loaded")]
+    [InlineData("not sorted")]
+    public async Task Loading_all_rows_keeps_one_order(string sortedBlock)
+    {
+        var release = new TaskCompletionSource();
+        var reads = 0;
+        App.ReadSqlPage = async (query, skip, take, ct) =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+            {
+                await (sortedBlock switch
+                {
+                    "still loading" => release.Task,
+                    "failed" => Task.FromException(new DatabaseException("cancelled", "ORA-01013")),
+                    _ => Task.CompletedTask,
+                });
+            }
+
+            return Numbers(query, skip, take);
+        };
+        var pane = await RenderAsync(FirstPage(last: false));
+        var grid = pane.Instance.Grid!;
+        await pane.InvokeAsync(() => grid.GetRows(0, SqlResultGrid.PageSize, []));
+        var block = sortedBlock == "not sorted" ? Task.CompletedTask : pane.InvokeAsync(() => grid.GetRows(0, SqlResultGrid.PageSize, Down));
+        await Wait.UntilAsync(() => block.IsCompleted || reads == 1, "the sorted block is asked for");
+
+        var held = await pane.InvokeAsync(() => grid.LoadAllAsync(10_000, Ct));
+        release.TrySetResult();
+        await block.WaitAsync(Wait.Limit, Ct);
+
+        var all = Enumerable.Range(1, 1010).Select(i => (decimal)i);
+        Assert.True(held!.Complete);
+        Assert.Equal(sortedBlock == "not sorted" ? all : all.Reverse(), Values(held));
+    }
+
+    /// <summary>
+    /// Later pages come from the query as it is sorted, from where they start; the end stays known when an earlier block is read again
+    /// (A24), and one of other columns is refused (A8: the values stood under the headers of columns dropped meanwhile).
+    /// </summary>
+    [Fact]
+    public async Task Later_pages_are_of_the_sorted_query_and_of_the_same_columns()
+    {
+        App.ReadSqlPage = (query, skip, take, _) => Task.FromResult(Numbers(query, skip, take, all: 21_010));
+        var pane = await RenderAsync(FirstPage(last: false));
+        var grid = pane.Instance.Grid!;
+        async Task<GridPage> BlockAsync(int block) => await pane.InvokeAsync(() => grid.GetRows(block * 500, (block + 1) * 500, Down));
+
+        await BlockAsync(0);
+        Assert.Equal(21_010m, grid.RowAt(0)!.Loaded!.Values[0]);
+        for (var block = 1; block <= 42; block++) // more than the 40 kept
+        {
+            await BlockAsync(block);
+        }
+
+        Assert.Equal((21_010, true), (grid.RowsLoaded, grid.Status!.AllLoaded));
+        Assert.Equal(21_010, (await BlockAsync(0)).LastRow);
+        Assert.Equal((21_010, true), (grid.RowsLoaded, grid.Status!.AllLoaded));
+
+        App.ReadSqlPage = (_, _, _, _) => Task.FromResult(new SqlPage([new SqlColumn("OTHER", Id.Column)], [[1m]], true, TimeSpan.Zero));
+        Assert.True((await BlockAsync(1)).Failed);
+        Assert.Equal(Resources.SqlEditorText.Result_ColumnsChanged, grid.Status!.Error?.Message);
+        Assert.Null(await pane.InvokeAsync(() => grid.LoadAllAsync(30_000, Ct)));
+    }
+
+    /// <summary>A block of the old order that arrives after a click on the header is no block of the new one.</summary>
+    [Fact]
+    public async Task A_block_overtaken_by_another_order_is_dropped()
+    {
+        var release = new TaskCompletionSource();
+        App.ReadSqlPage = async (query, skip, take, _) =>
+        {
+            if (!query.Sql.Contains("DESC", StringComparison.OrdinalIgnoreCase))
+            {
+                await release.Task; // does not heed the cancel
+            }
+
+            return Numbers(query, skip, take);
+        };
+        var pane = await RenderAsync(FirstPage(last: false));
+        var grid = pane.Instance.Grid!;
+        await pane.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var old = pane.InvokeAsync(() => grid.GetRows(500, 1000, []));
+
+        await pane.InvokeAsync(() => grid.GetRows(0, 500, Down));
+        release.SetResult();
+        await old.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(500, grid.RowsLoaded);
+        Assert.Equal(1010m, grid.RowAt(0)!.Loaded!.Values[0]);
+        Assert.Null(grid.RowAt(500));
+    }
+
+    /// <summary>Rows held of a result that had more (WP-81): "≥".</summary>
+    [Fact]
+    public async Task Held_rows_of_a_larger_result_say_so()
+    {
+        var pane = await RenderAsync(FirstPage(last: true), p => p
+            .Add(c => c.Held, new HeldRows([Id], [new RowData(RowKey.None.Instance, [2m]), new RowData(RowKey.None.Instance, [1m])], Complete: false)));
+
+        await pane.InvokeAsync(() => pane.Instance.Grid!.GetRows(0, 500, []));
+
+        await pane.WaitForAssertionAsync(() => Assert.Equal("≥ 2", pane.Find(".tab-footer strong").TextContent));
+    }
+
     private static SqlPage FirstPage(bool last) => new([Id], [.. Enumerable.Range(1, last ? 3 : 500).Select(i => (IReadOnlyList<object?>)[(decimal)i])], last, TimeSpan.FromMilliseconds(5));
 
     private async Task<IRenderedComponent<ResultPane>> RenderAsync(SqlPage first, Action<ComponentParameterCollectionBuilder<ResultPane>>? more = null)
