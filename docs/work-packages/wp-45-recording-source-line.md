@@ -26,7 +26,7 @@ Branch `wp/45-recording-source-line`. Fortsetzung von WP-33 (ADR 0023), braucht 
   - `StatementRecording`: `StatementTotals.Callers`/`UnknownCallers`, `RecordingSnapshot.CallerReading` (wird gelesen, fertig, unvollständig).
   - `JitMethods` (Adresse → Methode und IL-Offset), `AppCode` (eigener Code, Bibliothek oder Plattform; Stapel → Stelle), `BridgePayload` (Felder der EF-Events von Hand gelesen).
   - `ClrModel/Usage`: `AssemblyMethods` (Name und Zeile zu einem Metadaten-Token), dazu `Callers` und `SourcePoints` aus dem `IlUsageScanner` in `MethodSource.cs` herausgelöst.
-- **AppTrace:** `EventPipeTraceSource` liest über `TraceLog`, dazu drei EF-Events und die Methoden der Runtime; `StackReader` löst auf, jeden Stapel einmal; `MethodRundown` liest die vorher kompilierten Methoden in einer zweiten, kurzen Session.
+- **AppTrace:** `EventPipeTraceSource` liest über `TraceLog`, dazu drei EF-Events und die Methoden der Runtime; `StackReader` reicht jeden Stapel einmal an `StackResolver` (Core); `MethodRundown` liest die vorher kompilierten Methoden in einer zweiten, kurzen Session.
 - **UI:** `StatementCallers` (Liste der Stellen, aufklappbar) in den Details auf „Statements der App“ und in `CodeOrigins` der Serverlast; häufigste Stelle in der Liste unter dem SQL; `CodeUsageOpener.OpenBuiltAsync`; Hilfethema `AppStatementsHelp`.
 - **Test-App:** `FakeEfApp --scenario callers` schickt Statements aus markierten Zeilen, der Integrationstest vergleicht sie auf SQLite und Oracle.
 
@@ -42,8 +42,26 @@ Testinstanz, eigener Oracle-Container, Kopie der Test-App im Scratchpad in einer
 - Nicht geprüft: das Öffnen in Visual Studio (die Quelldatei war absichtlich weg, damit kein Editor des Nutzers aufgeht; geprüft ist der Hinweis dazu, den Aufruf prüfen Unit-Tests), gemessene Stellen und Kandidaten zusammen in der Serverlast (die Testverbindung hatte kein verknüpftes Projekt).
 - Offen, vor dem Release beim Nutzer: seine App unter F5 anhängen, am Breakpoint anhängen, weiterlaufen lassen; Dauer des Rundowns bei 425 Entities.
 
-## Offen / Fragen an den Nutzer
-- Schicken mehrere Aufrufer dasselbe Repository, stehen in der Liste gleich aussehende Zeilen („52× Repository.LoadAsync“, „26× Repository.LoadAsync“), die sich erst aufgeklappt unterscheiden. Soll der erste Aufrufer dann gleich daneben stehen?
+## Nachtrag: Code-Review (2026-12-24/25)
+Review per `/branch-code-review` (eigener Reviewer-Agent, Befunde nachgeprüft). Entscheidung des Nutzers (2026-12-25): „Alle 14 Punkte beheben und den ersten Aufrufer neben gleiche Stellen schreiben“.
+1. M Nach dem Trennen konnte der Lesethread freigegebene Metadaten lesen; das beendet den Prozess. **Behoben:** `StackResolver` liefert nach dem Ende keine Stelle mehr, `AssemblyMethods` wirft nach `Dispose`; Test.
+2. M Ohne die Methodenliste der App bekam ein Statement die letzte Stelle seines DbContext. **Behoben:** `StackCode.Unknown`; hinter einer unbekannten Methode wird nichts mehr behauptet. Damit bleiben nach einem gescheiterten Rundown fast alle Stellen leer, auch die in später kompiliertem Code: Einige Methoden von .NET stehen in keiner Liste, sicher ist dann keine. Der Hinweis sagt das; Test.
+3. M Trennen während des Rundowns ließ „folgen gleich“ stehen. **Behoben:** `StatementRecording.End` am Ende jedes Mitschnitts; Test.
+4. M Der Test der angehaltenen App hielt sie nicht beim Rundown an. **Behoben:** `An_app_halted_while_it_lists_its_methods_goes_on_without_places` hält sie dort an und lässt sie weiterlaufen; drei Tests warten auf das erste EF-Event.
+5. M (vorher schon da) Ein Anhängen, das die App erst nach dem Aufgeben beantwortete, blockierte ihren Diagnose-Port: Niemand las den Strom. **Behoben:** erst den Strom schließen, dann stoppen. Der Test dazu fand mehr: Das späte Ende der alten Session nimmt einer neueren die Event-Auswahl weg, sie blieb stumm. Ein neues Anhängen wartet jetzt darauf (`_givenUp`), ebenso nach einem späten Trennen.
+6. K Ab der neunten wartenden Fortsetzung ging der Aufrufer verloren. **Behoben:** keine Grenze mehr, die Kette besteht nur bis zum Rundown; Test.
+7. K Dieselbe Stelle stand in der Serverlast doppelt (LINQ und Lazy Loading). **Behoben:** `CallerRows.Merged` fasst zusammen; Test.
+8. K Nach neuem Anhängen konnte die Serverlast Stellen des vorigen Mitschnitts zeigen. **Behoben:** Zwischenspeicher je Snapshot statt je Version, auch für die Liste; Test.
+9. K „N weitere“ blieb beim Blättern offen. **Behoben:** `@key` je Statement; Test.
+10. K `/\host\share` umging den Schutz vor fremden Freigaben. **Behoben** in `GitFolder.IsShare`, gilt für alle Aufrufer; Test.
+11. K Der Name einer referenzierten Assembly ging ungeprüft in einen Pfad. **Behoben:** Namen mit Pfadzeichen werden nicht verfolgt (ohne eigenen Test).
+12. K (Verdacht) Falsche Zeilen nach Hot Reload. **Nicht nachgestellt,** als Grenze in Hilfe und ADR genannt.
+13. K Kein Komponententest für gemessene Stellen. **Behoben:** `CodeOriginsTests`.
+14. K Kein Test für das Auflösen. **Behoben:** `StackResolver` im Core, `StackResolverTests`; der Integrationstest der Stellen läuft mit `MaxStacks = 3`, also über das Leeren hinweg.
+
+Dazu beim Beheben gefunden: Aufrufe aus `async`-Lambdas und aus Lambdas in Top-Level-Statements hatten keine Stelle, weil der Name im Namen steckt (`<<Main>$>b__0`). Behoben in `Callers`, damit auch in „Verwendung“ (WP-40; Cache-Format 5).
+
+**Gleiche Stellen:** Liest sich eine Stelle wie eine andere (ein Repository, mehrere Aufrufer), stehen so viele Aufrufer daneben, wie sie zu unterscheiden braucht („`Repository.LoadAsync` ← `Reports.Print`“), aufgeklappt nicht mehr (`CallerRows.Distinguishing`).
 
 ## Spike: Quellzeile je Statement (2026-12-24)
 Ergebnis: **geht**, in Echtzeit, für alle Statements und ohne Änderung an der App. Geprüft mit einer Wegwerf-App (EF Core 8 auf .NET 8 und .NET 10, Debug und Release, SQLite und Oracle 23, Oracle auch mit 15 ms Verzögerung je Paket) in 18 Aufrufmustern: synchron, `async` (auch nach einem früheren `await`), Lazy Loading in Schleife und Lambda, generisches Repository, lokale Funktion, `await foreach`, `SaveChanges`, `ExecuteUpdate`, Raw SQL, `Task.Run`, Transaktion, Split-Query. Vergleich gegen markierte Quellzeilen: Methode bei 1.252 von 1.252 Commands richtig, Zeile bei 1.247. Die 5 übrigen sind ein Muster im Release-Build (`var q = …; return q.Select(…).Count();`): Der Compiler fasst dort zusammen, die Zeile liegt am Anfang der Abfrage.

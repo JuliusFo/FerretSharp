@@ -49,4 +49,6 @@ Zu jedem Statement zeigt der Mitschnitt die Stellen im Code der App, die es gesc
 - **Eigener Code** sind die Projekte aus der `deps.json` neben der App, Zeilen kommen aus ihren PDB-Dateien. FerretSharp liest dafür Dateien aus dem Ordner der App, lädt aber keine.
 - **`TraceLog` statt `EventPipeEventSource`:** Nur darüber gibt TraceEvent den Stapel öffentlich heraus. Verworfen: der interne Zeiger auf das Rohereignis (bricht mit jeder Version) und ein eigener Leser des Formats.
 - **Kosten:** rund 10 µs je Abfrage; beim Anhängen 0,2 s bei 13.000 Methoden, gut 1 s bei 70.000. Unter .NET 8 stand eine App dieser Größe dabei einmal rund 0,5 s, unter .NET 10 nicht auffällig.
-- **Grenzen:** Nach einem echten `await` ist der Aufrufer der Methode nicht mehr bekannt. Native AOT, Single-File-Apps und Code ohne PDB liefern keine Zeilen.
+- **Lieber keine Stelle als eine falsche:** Nennt die App ihre Methoden nicht (angehalten am Breakpoint), bekommt ein Statement mit einer unbekannten Methode auf dem Stapel keine Stelle.
+- **Dateien der App** liest FerretSharp dort, wo die App läuft, auch von einer Netzwerkfreigabe: Von da hat der Nutzer sie gestartet. Pfade aus der PDB und Namen aus Metadaten führen dagegen nie auf eine Freigabe.
+- **Grenzen:** Nach einem echten `await` ist der Aufrufer der Methode nicht mehr bekannt. Nach Hot Reload oder „Bearbeiten und Fortfahren“ können Zeilen geänderter Methoden falsch sein (nicht nachgestellt). Native AOT, Single-File-Apps und Code ohne PDB liefern keine Zeilen.
