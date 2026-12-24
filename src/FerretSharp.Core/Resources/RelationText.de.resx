@@ -132,4 +132,28 @@
   <data name="QueryColumnGone" xml:space="preserve">
     <value>{0}: Die Spalte {1} fehlt – vorerst nicht in der Abfrage.</value>
   </data>
+  <data name="CopyLobsTooLarge" xml:space="preserve">
+    <value>{0}: Die Dokumente zum Kopieren sind zu groß – höchstens {1} zusammen und {2} je Wert. Wähle weniger Zeilen oder Kinder.</value>
+  </data>
+  <data name="CopySourceChanged" xml:space="preserve">
+    <value>{0}: Eine eben gefundene Zeile gibt es nicht mehr – lies die Zeilen neu.</value>
+  </data>
+  <data name="CopyValueRoundedOne" xml:space="preserve">
+    <value>{1}: {0:N0} Wert der Spalte {2} wird durch {3} im Ziel gerundet oder gekürzt.</value>
+  </data>
+  <data name="CopyValueRoundedOther" xml:space="preserve">
+    <value>{1}: {0:N0} Werte der Spalte {2} werden durch {3} im Ziel gerundet oder gekürzt.</value>
+  </data>
+  <data name="CopyKeyRoundedOne" xml:space="preserve">
+    <value>{1}: {0:N0} Wert der Schlüsselspalte {2} würde durch {3} im Ziel gerundet oder gekürzt – die Zeile bekäme einen anderen Schlüssel.</value>
+  </data>
+  <data name="CopyKeyRoundedOther" xml:space="preserve">
+    <value>{1}: {0:N0} Werte der Schlüsselspalte {2} würden durch {3} im Ziel gerundet oder gekürzt – die Zeilen bekämen andere Schlüssel.</value>
+  </data>
+  <data name="CopyKeyShared" xml:space="preserve">
+    <value>{1}: {0:N0} Zeilen zum Kopieren haben gleiche Werte in {2}, im Ziel muss das eindeutig sein.</value>
+  </data>
+  <data name="CopyKeyNotChecked" xml:space="preserve">
+    <value>{0}: Ob es im Ziel schon Zeilen mit gleichem {1} gibt, ist nur zum Teil geprüft, es sind zu viele – das Einfügen kann scheitern (ORA-00001).</value>
+  </data>
 </root>

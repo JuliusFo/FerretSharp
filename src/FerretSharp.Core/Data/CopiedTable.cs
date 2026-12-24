@@ -100,7 +100,9 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
         var html = new StringBuilder("<table style=\"border-collapse:collapse\"><thead><tr>");
         foreach (var header in headers)
         {
-            html.Append("<th style=\"").Append(CellStyle).Append(";font-weight:bold;text-align:left\">");
+            // As a text cell: "1/2", the name of an expression without alias, became a date in Excel, "-BETRAG" a formula (deep
+            // review 3.83.0 copy-export-restore, A36).
+            html.Append("<th style=\"").Append(KeepsTextFormat(header) ? TextStyle : CellStyle).Append(";font-weight:bold;text-align:left\">");
             AppendHtml(html, header);
             html.Append("</th>");
         }
@@ -227,7 +229,39 @@ public sealed class CopiedTable(IReadOnlyList<string> headers, IReadOnlyList<IRe
                 line = new string([.. line.Where(c => !char.IsControl(c) || c == '\t')]);
             }
 
-            html.Append(WebUtility.HtmlEncode(line));
+            AppendSpaced(html, line);
+        }
+    }
+
+    /// <summary>
+    /// A line with its blanks kept: HTML runs several together and drops those at the ends, <c>AB  12</c> arrived as another article
+    /// number (deep review 3.83.0 copy-export-restore, A9). Written the way Office does, which reads them back as plain blanks.
+    /// </summary>
+    private static void AppendSpaced(StringBuilder html, string line)
+    {
+        for (var i = 0; i < line.Length;)
+        {
+            var end = i;
+            while (end < line.Length && line[end] is ' ' or '\t')
+            {
+                end++;
+            }
+
+            if (end - i > 1 || (end > i && (i == 0 || end == line.Length || line[i] == '\t')))
+            {
+                html.Append("<span style=\"mso-spacerun:yes;white-space:pre\">").Append(line[i..end].Replace(" ", "&#160;", StringComparison.Ordinal)).Append("</span>");
+                i = end;
+                continue;
+            }
+
+            end = Math.Max(end, i + 1);
+            while (end < line.Length && line[end] is not (' ' or '\t'))
+            {
+                end++;
+            }
+
+            html.Append(WebUtility.HtmlEncode(line[i..end]));
+            i = end;
         }
     }
 }

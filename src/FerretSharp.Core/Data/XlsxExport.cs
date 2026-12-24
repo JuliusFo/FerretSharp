@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using SpreadCheetah;
@@ -107,14 +108,80 @@ public static class XlsxExport
     /// <summary>A text cell; longer than a cell holds is shortened with a warning. Its width is that of the first line.</summary>
     private static (Cell, double) Text(ColumnInfo column, string text, ExportWarnings warnings)
     {
-        if (text.Length > MaxCellText)
+        var written = Escaped(text);
+        if (written.Length > MaxCellText)
         {
             warnings.Truncate(column);
-            text = text[..MaxCellText];
+            var (fits, tooLong) = (0, Math.Min(text.Length, MaxCellText) + 1); // escapes take seven characters each
+            while (tooLong - fits > 1)
+            {
+                var middle = (fits + tooLong) / 2;
+                (fits, tooLong) = Escaped(Cut(text, middle)).Length <= MaxCellText ? (middle, tooLong) : (fits, middle);
+            }
+
+            text = Cut(text, fits);
+            written = Escaped(text);
         }
 
         var end = text.AsSpan().IndexOfAny('\r', '\n');
-        return (new Cell(text), end >= 0 ? end : text.Length);
+        return (new Cell(written), end >= 0 ? end : text.Length);
+    }
+
+    /// <summary>
+    /// Text as Excel reads it back unchanged (deep review 3.83.0 copy-export-restore, A10): <c>_x0041_</c> in a file means a character
+    /// by its code, so a value holding that text gets its underscore written that way; so are the characters XML does not take –
+    /// the library drops them without a word, and U+FFFF made the file unreadable – and a carriage return on its own, which XML
+    /// turns into a line feed. One before a line feed goes: Excel's line break is the line feed, and seven characters for each
+    /// cut long texts early.
+    /// </summary>
+    /// <remarks>SpreadCheetah after 1.29.0 escapes <c>_xHHHH_</c> itself: with an update this goes, or it is escaped twice (the test shows it).</remarks>
+    internal static string Escaped(string text)
+    {
+        StringBuilder? escaped = null;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            var pair = char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]);
+            if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
+            {
+                escaped ??= new StringBuilder(text.Length + 16).Append(text, 0, i);
+                continue;
+            }
+
+            if (NeedsCode(text, i, pair) || (c == '_' && IsCode(text, i)))
+            {
+                escaped ??= new StringBuilder(text.Length + 16).Append(text, 0, i);
+                escaped.Append(CultureInfo.InvariantCulture, $"_x{(int)c:X4}_");
+                continue;
+            }
+
+            escaped?.Append(c);
+            if (pair)
+            {
+                escaped?.Append(text[++i]);
+                i += escaped is null ? 1 : 0;
+            }
+        }
+
+        return escaped?.ToString() ?? text;
+
+        static bool NeedsCode(string text, int i, bool pair) =>
+            (text[i] < ' ' && text[i] is not ('\t' or '\n')) || text[i] is '\uFFFE' or '\uFFFF' || (char.IsSurrogate(text[i]) && !pair);
+
+        // The underscore at its end may be the first of a character written by its code.
+        static bool IsCode(string text, int i) =>
+            i + 6 < text.Length && text[i + 1] == 'x' && text.AsSpan(i + 2, 4).IndexOfAnyExcept(s_hex) < 0
+            && (text[i + 6] == '_' || (text[i + 6] == '\r' && i + 7 < text.Length && text[i + 7] == '\n' ? false
+                : NeedsCode(text, i + 6, i + 7 < text.Length && char.IsSurrogatePair(text[i + 6], text[i + 7]))));
+    }
+
+    private static readonly System.Buffers.SearchValues<char> s_hex = System.Buffers.SearchValues.Create("0123456789abcdefABCDEF");
+
+    /// <summary>At most <paramref name="length"/> characters, never half of a surrogate pair.</summary>
+    private static string Cut(string text, int length)
+    {
+        length = Math.Clamp(length, 0, text.Length);
+        return text[..(length > 0 && length < text.Length && char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
     }
 
     /// <summary>
@@ -170,16 +237,17 @@ public static class XlsxExport
         return letters;
     }
 
-    /// <summary>A valid sheet name: at most 31 characters, none of <c>[ ] : * ? / \</c>, no quote at either end.</summary>
+    /// <summary>A valid sheet name: at most 31 characters, none of <c>[ ] : * ? / \</c>, no quote at either end, not <c>History</c>.</summary>
     internal static string SheetName(string name)
     {
         var cleaned = new string([.. name.Select(c => c is '[' or ']' or ':' or '*' or '?' or '/' or '\\' ? '_' : c)]).Trim().Trim('\'');
         if (cleaned.Length > 31)
         {
-            cleaned = cleaned[..31].TrimEnd('\'', ' ');
+            cleaned = Cut(cleaned, 31).TrimEnd('\'', ' ');
         }
 
-        return cleaned.Length == 0 ? "Export" : cleaned;
+        // Excel keeps "History" for itself (its change history) and repairs a file that uses it.
+        return cleaned.Length == 0 ? "Export" : cleaned.Equals("History", StringComparison.OrdinalIgnoreCase) ? cleaned + "_" : cleaned;
     }
 
     private sealed class Writer : IExportWriter
@@ -276,7 +344,7 @@ public static class XlsxExport
             }
 
             await _spreadsheet.StartWorksheetAsync(_sheetName, options, cancellationToken);
-            await _spreadsheet.AddRowAsync([.. _columns.Select(c => new Cell(c.Header, _styles.Header))], cancellationToken);
+            await _spreadsheet.AddRowAsync([.. _columns.Select(c => new Cell(Escaped(c.Header), _styles.Header))], cancellationToken);
             foreach (var line in sample)
             {
                 await _spreadsheet.AddRowAsync(line, cancellationToken);

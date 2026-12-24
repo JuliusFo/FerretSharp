@@ -2401,4 +2401,12 @@
     <value>The value of {0} is open in the editor and changed: apply or discard it first.</value>
     <comment>{0}: column</comment>
   </data>
+  <data name="Export_SameFile" xml:space="preserve">
+    <value>{0} is being written by another export – wait for it or choose another name.</value>
+    <comment>Notice; {0}: file name</comment>
+  </data>
+  <data name="Marks_FewerRows" xml:space="preserve">
+    <value>Only {0:N0} of {1:N0} rows: there are no more of them now.</value>
+    <comment>Warning below the notice of a copy; {0}: rows copied, {1}: rows marked</comment>
+  </data>
 </root>

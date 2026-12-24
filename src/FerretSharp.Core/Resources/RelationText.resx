@@ -172,4 +172,36 @@
     <value>{0}: column {1} is missing – left out of the query for now.</value>
     <comment>{0}: the tables along the path, e.g. AUFTRAG → KUNDE; {1}: column name. A note when a saved query is restored</comment>
   </data>
+  <data name="CopyLobsTooLarge" xml:space="preserve">
+    <value>{0}: the documents to copy are too large – at most {1} altogether and {2} for one. Choose fewer rows or children.</value>
+    <comment>{0}: table, {1}: limit for all LOBs, {2}: limit for one (sizes with unit)</comment>
+  </data>
+  <data name="CopySourceChanged" xml:space="preserve">
+    <value>{0}: a row found before is gone now – read the rows again.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="CopyValueRoundedOne" xml:space="preserve">
+    <value>{1}: {0:N0} value of column {2} is rounded or cut by {3} of the target.</value>
+    <comment>{0}: number of values, {1}: table, {2}: column, {3}: data type in the target</comment>
+  </data>
+  <data name="CopyValueRoundedOther" xml:space="preserve">
+    <value>{1}: {0:N0} values of column {2} are rounded or cut by {3} of the target.</value>
+    <comment>{0}: number of values, {1}: table, {2}: column, {3}: data type in the target</comment>
+  </data>
+  <data name="CopyKeyRoundedOne" xml:space="preserve">
+    <value>{1}: {0:N0} value of the key column {2} would be rounded or cut by {3} of the target – the row would get another key.</value>
+    <comment>{0}: number of values, {1}: table, {2}: column, {3}: data type in the target</comment>
+  </data>
+  <data name="CopyKeyRoundedOther" xml:space="preserve">
+    <value>{1}: {0:N0} values of the key column {2} would be rounded or cut by {3} of the target – the rows would get other keys.</value>
+    <comment>{0}: number of values, {1}: table, {2}: column, {3}: data type in the target</comment>
+  </data>
+  <data name="CopyKeyShared" xml:space="preserve">
+    <value>{1}: {0:N0} rows to copy share a value in {2}, which must be unique in the target.</value>
+    <comment>{0}: number of rows, {1}: table, {2}: columns of the key</comment>
+  </data>
+  <data name="CopyKeyNotChecked" xml:space="preserve">
+    <value>{0}: whether the target already has rows with the same {1} was checked only in part, there are too many – inserting may fail (ORA-00001).</value>
+    <comment>{0}: table, {1}: columns of the key</comment>
+  </data>
 </root>

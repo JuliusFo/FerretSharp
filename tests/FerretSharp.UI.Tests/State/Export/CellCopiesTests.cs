@@ -313,11 +313,40 @@ public sealed class CellCopiesTests
     [Fact]
     public async Task A_read_that_failed_copies_nothing()
     {
+        Load(0, 2); // else the range is refused before anything is read
         var grid = Grid() with { ReadRows = (_, _, _) => Task.FromResult<IReadOnlyList<RowData>?>(null) };
 
         await CopyAsync(grid, new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
 
         Assert.Empty(_copied);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A33: the tab closed while the rest was read – nothing was copied, and nothing said so.</summary>
+    [Fact]
+    public async Task A_read_that_ends_with_its_tab_is_said_as_cancelled()
+    {
+        Load(0, 2);
+
+        await CopyAsync(Grid() with { ReadRows = (_, _, _) => throw new OperationCanceledException() }, new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Empty(_copied);
+        Assert.NotNull(_shell.Notice);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A32: rows deleted since the range was marked – the notice still named every marked cell.</summary>
+    [Fact]
+    public async Task A_range_that_reaches_past_the_last_row_says_how_many_rows_came()
+    {
+        Load(0, 2);
+        var grid = Grid() with { ReadRows = (start, _, _) => Task.FromResult<IReadOnlyList<RowData>?>([.. Enumerable.Range(start, 3).Select(Row)]) };
+
+        await CopyAsync(grid, new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Equal([TextFormat.Format(GridText.Marks_FewerRows, 5, 10)], _shell.Notice!.Warnings);
+
+        // One cell left is copied as a cell, and says so too (code review R20, K9).
+        await CopyAsync(grid with { ReadRows = (_, _, _) => Task.FromResult<IReadOnlyList<RowData>?>([Row(2)]) }, new GridMarks(2, 9, ["c0"], false), MarksCopy.Cells);
+        Assert.Equal([TextFormat.Format(GridText.Marks_FewerRows, 1, 8)], _shell.Notice!.Warnings);
     }
 
     [Fact]
@@ -355,7 +384,12 @@ public sealed class CellCopiesTests
         var grid = Grid(columns =>
         {
             asked = columns;
-            return All(columns, Row(1), Row(2));
+            var all = All(columns, Row(1), Row(2));
+            return all with { Read = distinct => async (onBlock, ct) =>
+            {
+                Assert.NotNull(_shell.BackgroundReads.ReadingIn(all.WorkspaceId)); // no write or commit slips into it
+                await all.Read(distinct)(onBlock, ct);
+            } };
         }, pending: 2);
 
         await CopyAsync(grid, new GridMarks(-1, -1, ["c2", "c1"], true), MarksCopy.Table);

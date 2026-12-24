@@ -15,7 +15,8 @@ public sealed class FileSaveService : IFileSaveService
         var path = await AskAsync(fileName, filter, folder);
         if (path is not null)
         {
-            await File.WriteAllTextAsync(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: utf8Bom));
+            var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: utf8Bom);
+            await WriteAsync(path, [.. encoding.GetPreamble(), .. encoding.GetBytes(text)]);
         }
 
         return path;
@@ -26,11 +27,18 @@ public sealed class FileSaveService : IFileSaveService
         var path = await AskAsync(fileName, filter);
         if (path is not null)
         {
-            await File.WriteAllBytesAsync(path, content);
+            await WriteAsync(path, content);
         }
 
         return path;
     }
+
+    /// <summary>Whole or not at all, like an export: a share that breaks off left half a file where the old one had been.</summary>
+    private static Task WriteAsync(string path, byte[] content) => AtomicFile.WriteExportAsync(path, async (stream, ct) =>
+    {
+        await stream.WriteAsync(content, ct);
+        return true;
+    }, CancellationToken.None);
 
     public Task<string?> AskPathAsync(string fileName, string filter) => AskAsync(fileName, filter);
 

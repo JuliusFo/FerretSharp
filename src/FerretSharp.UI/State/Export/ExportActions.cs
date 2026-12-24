@@ -217,25 +217,7 @@ public sealed class ExportActions(
         await close();
     }
 
-    /// <param name="fileName">Offered file name with extension.</param>
-    /// <param name="filter">Label of the file type in the dialog, e.g. <c>CSV (semicolon)</c>.</param>
-    public async Task SaveAsync(ExportText export, string fileName, string filter, bool utf8Bom)
-    {
-        await close();
-        try
-        {
-            if (await files.SaveTextAsync(fileName, filter, export.Text, utf8Bom) is { } path)
-            {
-                shell.Notify(TextFormat.Plural(export.Rows, GridText.Export_SavedOne, GridText.Export_SavedOther, path), Warnings(export.Warnings), on: NoticeSource.Of(connection));
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), on: NoticeSource.Of(connection), error: ex);
-        }
-    }
-
-    /// <summary>The selected rows as a file (CSV, Excel): <see cref="SaveFileAsync"/>; rows no longer loaded are named as not exported.</summary>
+    /// <summary>The selected rows as a file (CSV, Excel, INSERT script): <see cref="SaveFileAsync"/>; rows no longer loaded are named as not exported.</summary>
     /// <param name="fileName">Offered file name with extension.</param>
     /// <param name="filter">Label of the file type in the dialog, e.g. <c>Excel workbook</c>.</param>
     public Task SaveRowsAsync(string fileName, string filter, int rows, Func<Stream, IProgress<long>, CancellationToken, Task<ExportSummary>> write) =>
@@ -244,10 +226,11 @@ public sealed class ExportActions(
     /// <summary>All rows of a grid's query as a file (WP-54): <see cref="SaveFileAsync"/>.</summary>
     /// <param name="workspaceId">The workspace whose session reads the rows.</param>
     /// <param name="resetSession">Gives up the session that reads if it is not the workspace's (<see cref="BackgroundRead.ResetSession"/>).</param>
+    /// <param name="pending">Rows with pending changes the read does not have (<see cref="AllRowsExport.Pending"/>): the notice says so.</param>
     public Task SaveAllRowsAsync(
         string fileName, string filter, long? total, Guid workspaceId, Func<Stream, IProgress<long>, CancellationToken, Task<ExportSummary>> write,
-        Action? resetSession = null) =>
-        SaveFileAsync(fileName, filter, total, write, warnings => warnings, workspaceId, resetSession);
+        Action? resetSession = null, int pending = 0) =>
+        SaveFileAsync(fileName, filter, total, write, warnings => [.. warnings, .. ColumnValueCopies.PendingLeftOut(pending)], workspaceId, resetSession);
 
     /// <summary>
     /// An export to a file (review 3.40.0 A13, WP-54): the native dialog first, then the file is written in the background,
@@ -268,10 +251,17 @@ public sealed class ExportActions(
         }
 
         var label = Path.GetFileName(path);
+        if (shell.BackgroundReads.IsWriting(path))
+        {
+            // The dialog asks before it replaces a file, but this one is not there yet: the export done last won, both said "saved".
+            shell.Notify(TextFormat.Format(GridText.Export_SameFile, label), level: NoticeLevel.Warning, on: NoticeSource.Of(connection));
+            return;
+        }
+
         try
         {
             var result = await shell.RunInBackgroundAsync(logger, connection, label, total, null, workspaceId,
-                (progress, token) => AtomicFile.WriteExportAsync(path, (stream, ct) => write(stream, progress, ct), token), resetSession: resetSession);
+                (progress, token) => AtomicFile.WriteExportAsync(path, (stream, ct) => write(stream, progress, ct), token), resetSession: resetSession, path: path);
             if (result.Value is { } summary)
             {
                 foreach (var failure in summary.Failures)

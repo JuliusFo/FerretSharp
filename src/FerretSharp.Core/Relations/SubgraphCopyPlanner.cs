@@ -92,7 +92,7 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
                 continue;
             }
 
-            object[] values = [.. from.Select(i => trim && row.Values[i] is string s ? s.TrimEnd(' ') : row.Values[i]!)];
+            object[] values = [.. from.Select(i => trim ? KeyGroups.WithoutPadding(row.Values[i]!) : row.Values[i]!)];
             var text = RowTraversal.KeyText(values, true);
             if (copied.Contains(text))
             {
@@ -148,7 +148,7 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
         TableCopy Without(string message)
         {
             issues.Add(new CopyIssue(CopySeverity.Error, source.Table, message));
-            return new TableCopy(source, null, [], rows, new HashSet<RowKey>(), new HashSet<RowKey>(), null, []);
+            return new TableCopy(source, null, [], rows, new Dictionary<RowKey, RowData>(), new HashSet<RowKey>(), null, []);
         }
 
         if (source.Details.Table.Kind != TableKind.Table)
@@ -170,13 +170,13 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
         var details = await target.GetDetailsAsync(summary, cancellationToken);
         var columns = Conversions(source, details, MapColumns(source, details, issues), issues);
         var conflictKey = ConflictKeyOf(details, columns);
-        if (conflictKey is null && !(details.PrimaryKeyEnforced && details.PrimaryKey.Count > 0) && details.UniqueKeys.Count == 0)
+        if (conflictKey is null && !(details.PrimaryKeyEnforced && details.PrimaryKey.Count > 0) && details.EnabledUniqueKeys.Count == 0)
         {
             // A key whose columns get no value (an identity GENERATED ALWAYS) has its own issue.
             issues.Add(new CopyIssue(CopySeverity.Warning, source.Table, TextFormat.Format(RelationText.CopyNoConflictKey, name)));
         }
 
-        var matched = conflictKey is null ? [] : await MatchAsync(source, rows, details, columns, conflictKey, cancellationToken);
+        var matched = conflictKey is null ? [] : await MatchAsync(source, rows, details, columns, conflictKey, issues, cancellationToken);
         var existing = matched.Keys.ToHashSet();
 
         // Same key, other values: with keys from sequences, ID 4711 in the source may be another record in the target – the
@@ -202,7 +202,7 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
                 continue;
             }
 
-            var taken = await MatchAsync(source, fresh, details, columns, key, cancellationToken);
+            var taken = await MatchAsync(source, fresh, details, columns, key, issues, cancellationToken);
             if (taken.Count > 0)
             {
                 issues.Add(new CopyIssue(CopySeverity.Error, source.Table, TextFormat.Plural(taken.Count, RelationText.CopyUniqueTakenOne,
@@ -217,7 +217,7 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
                 TextFormat.Format(RelationText.CopyTriggers, name, string.Join(", ", triggers.Select(t => t.Owner == details.Table.Owner ? t.Name : t.ToString())))));
         }
 
-        return new TableCopy(source, details, columns, rows, existing, differing, conflictKey, triggers);
+        return new TableCopy(source, details, columns, rows, matched.ToDictionary(m => m.Key, m => m.Value.Target), differing, conflictKey, triggers);
     }
 
     /// <summary>
@@ -234,17 +234,13 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
 
         for (var s = 0; s < source.Details.Columns.Count; s++)
         {
+            // A virtual column of the source has values like any other: they go into a real one of the target.
             var column = source.Details.Columns[s];
-            if (column.IsVirtual)
-            {
-                continue;
-            }
-
             var hasValues = source.Rows.Any(r => r.Values[s] is not null);
             var t = target.IndexOf(column.Name);
             if (t < 0)
             {
-                if (hasValues)
+                if (hasValues && !column.IsVirtual)
                 {
                     Issue(CopySeverity.Warning, RelationText.CopyColumnMissing, column.Name);
                 }
@@ -309,6 +305,16 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
         .. columns.Select(c =>
         {
             var (from, to) = (source.Details.Columns[c.Source], target.Columns[c.Target]);
+            var cut = source.Rows.Count(r => r.Values[c.Source] is { } v && ColumnMapping.Fits(to, v) && ColumnMapping.IsCut(to, v));
+            if (cut > 0)
+            {
+                // Rounded in a key, the row gets another one: its children point past it, or it meets a row it was not checked against.
+                var key = target.PrimaryKey.Contains(to.Name) || target.EnabledUniqueKeys.Any(k => k.Contains(to.Name));
+                issues.Add(new CopyIssue(key ? CopySeverity.Error : CopySeverity.Warning, source.Table, TextFormat.Plural(cut,
+                    key ? RelationText.CopyKeyRoundedOne : RelationText.CopyValueRoundedOne,
+                    key ? RelationText.CopyKeyRoundedOther : RelationText.CopyValueRoundedOther, source.Table.Name, to.Name, to.DisplayType)));
+            }
+
             var foreign = source.Rows.Select(r => r.Values[c.Source]).Where(v => v is not null && !ColumnMapping.Fits(to, v)).ToList();
             if (foreign.Count == 0)
             {
@@ -339,7 +345,7 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
     /// <summary>The target's keys as column indexes: the enforced primary key first, then the unique keys.</summary>
     private static IEnumerable<IReadOnlyList<int>> KeysOf(TableDetails target)
     {
-        IEnumerable<IReadOnlyList<string>> keys = target.PrimaryKeyEnforced && target.PrimaryKey.Count > 0 ? [target.PrimaryKey, .. target.UniqueKeys] : target.UniqueKeys;
+        IEnumerable<IReadOnlyList<string>> keys = target.PrimaryKeyEnforced && target.PrimaryKey.Count > 0 ? [target.PrimaryKey, .. target.EnabledUniqueKeys] : target.EnabledUniqueKeys;
         return keys.Where(k => k.Count > 0 && k.All(c => target.IndexOf(c) >= 0)).Select(k => (IReadOnlyList<int>)[.. k.Select(target.IndexOf)]);
     }
 
@@ -365,38 +371,65 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
     /// <summary>Source rows whose key (in the target's key columns <paramref name="key"/>) the target table holds, with the target's row.</summary>
     private async Task<Dictionary<RowKey, (RowData Source, RowData Target)>> MatchAsync(
         TableRows source, IReadOnlyList<RowData> rows, TableDetails target, IReadOnlyList<ColumnMapping> columns, IReadOnlyList<int> key,
-        CancellationToken cancellationToken)
+        List<CopyIssue> issues, CancellationToken cancellationToken)
     {
         var mappings = key.Select(t => columns.First(c => c.Target == t)).ToArray();
         var trim = key.Select(i => target.Columns[i]).Concat(mappings.Select(m => source.Details.Columns[m.Source])).Any(c => OracleTypes.IsFixedChar(c.DataType));
-        var byKey = new KeyGroups(trim);
+
+        // By which columns of the key are filled: Oracle lets only an entirely empty one in twice – ('A', NULL) conflicts with
+        // ('A', NULL) (measured; deep review 3.83.0 copy-export-restore, A20), and an equality finds no NULL.
+        var byFilled = new Dictionary<string, (int[] Filled, KeyGroups Groups)>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             var written = mappings.Select(m => m.ValueOf(source.Details, target, row)).ToArray();
-            if (written.Any(v => v is null))
+            int[] filled = [.. Enumerable.Range(0, written.Length).Where(i => written[i] is not null)];
+            if (filled.Length == 0)
             {
-                continue; // a NULL in a unique key never conflicts
+                continue;
             }
 
-            byKey.Add(written!, row);
+            var pattern = string.Join(',', filled);
+            if (!byFilled.TryGetValue(pattern, out var group))
+            {
+                byFilled[pattern] = group = (filled, new KeyGroups(trim));
+            }
+
+            group.Groups.Add(filled.Select(i => written[i]!), row);
         }
 
         var matched = new Dictionary<RowKey, (RowData Source, RowData Target)>();
-        if (byKey.Keys.Count == 0)
+        var shared = byFilled.Values.Sum(g => g.Groups.Shared);
+        if (shared > 0)
         {
-            return matched;
+            // The source does not enforce the key: the last of them would win an update without a word, new ones end in ORA-00001.
+            issues.Add(new CopyIssue(CopySeverity.Error, source.Table, TextFormat.Format(RelationText.CopyKeyShared, shared, source.Table.Name, KeyText(target, key))));
         }
 
-        foreach (var found in await targetData.ReadByKeysAsync(target, key, byKey.Keys, wholeLobs: false, maxRows: null, cancellationToken))
+        foreach (var (filled, groups) in byFilled.Values)
         {
-            foreach (var row in byKey.RowsOf(key.Select(i => found.Values[i])))
+            // The filled part alone may match many rows (a tenant): read no more of them than a copy may hold.
+            var whole = filled.Length == key.Count;
+            int[] read = [.. filled.Select(i => key[i])];
+            int? limit = whole ? null : RowTraversal.DefaultMaxRows;
+            var found = await targetData.ReadByKeysAsync(target, read, groups.Keys, wholeLobs: false, limit, cancellationToken);
+            if (found.Count >= limit)
             {
-                matched.TryAdd(row.Key, (row, found));
+                issues.Add(new CopyIssue(CopySeverity.Warning, source.Table, TextFormat.Format(RelationText.CopyKeyNotChecked, source.Table.Name, KeyText(target, key))));
+            }
+
+            foreach (var row in found.Where(f => whole || key.Except(read).All(i => f.Values[i] is null)))
+            {
+                foreach (var copied in groups.RowsOf(read.Select(i => row.Values[i])))
+                {
+                    matched.TryAdd(copied.Key, (copied, row));
+                }
             }
         }
 
         return matched;
     }
+
+    private static string KeyText(TableDetails target, IReadOnlyList<int> key) => string.Join(", ", key.Select(i => target.Columns[i].Name));
 
     /// <summary>
     /// The rows of a table, each after the rows of the same table it references (a manager before the staff); otherwise in

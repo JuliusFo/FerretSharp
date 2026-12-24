@@ -267,7 +267,7 @@ public sealed class AutoReconnect(
 
     /// <summary>Reconnecting closes every session of the connection: a write, commit or export on one that still works would end.</summary>
     private bool Busy(ConnectionScope scope) =>
-        WorkspacesOf(scope).Any(w => editing.HoldsSession(w.WorkspaceId) || shell.BackgroundReads.ReadingIn(w.WorkspaceId) is not null);
+        WorkspacesOf(scope).Any(w => editing.HoldsSession(w.WorkspaceId) || shell.BackgroundReads.ReadingFor(w.WorkspaceId) is not null);
 
     /// <summary>The log of a Prod connection names only the error's code (R11 A17).</summary>
     private static bool MasksValues(ConnectionScope scope) => scope.Profile?.MasksValues == true;

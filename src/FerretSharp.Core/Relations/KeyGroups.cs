@@ -18,7 +18,11 @@ internal sealed class KeyGroups(bool trim)
     public IReadOnlyList<IReadOnlyList<object>> Keys => _keys;
 
     /// <summary>A value as bound and compared.</summary>
-    public object Bound(object value) => trim && value is string text ? text.TrimEnd(' ') : value;
+    /// <remarks>Blanks alone stay: without them the value would be NULL to Oracle and match nothing.</remarks>
+    public object Bound(object value) => trim ? WithoutPadding(value) : value;
+
+    /// <inheritdoc cref="Bound"/>
+    public static object WithoutPadding(object value) => value is string text && text.TrimEnd(' ') is { Length: > 0 } trimmed ? trimmed : value;
 
     /// <summary>Adds <paramref name="row"/> under its key (no NULL in it).</summary>
     public void Add(IEnumerable<object> key, RowData row)
@@ -33,6 +37,9 @@ internal sealed class KeyGroups(bool trim)
 
         list.Add(row);
     }
+
+    /// <summary>Rows that share their key with another one added.</summary>
+    public int Shared => _rows.Values.Where(r => r.Count > 1).Sum(r => r.Count);
 
     /// <summary>The rows added under the key <paramref name="key"/> (a key as given to <see cref="Keys"/> or read back); none if unknown.</summary>
     public IReadOnlyList<RowData> RowsOf(IEnumerable<object?> key) =>

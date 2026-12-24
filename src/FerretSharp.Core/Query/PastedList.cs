@@ -39,12 +39,14 @@ public static class PastedList
 
         return values.Any(v => v.Contains(FilterCondition.ListSeparator, StringComparison.Ordinal))
                 ? new(null, TextFormat.Format(QueryText.PasteValueWithSeparator, FilterCondition.ListSeparator))
+            : list is not null && values.Any(v => v.AsSpan().IndexOfAny('\r', '\n') >= 0) ? new(null, QueryText.PasteValueWithBreak)
             : values.Any(v => v.Trim().Length != v.Length) ? new(null, QueryText.PasteValueWithBlanks)
             : new(string.Join(FilterCondition.ListSeparator + " ", values), null);
     }
 
     /// <summary>
-    /// Oracle literals separated by commas, optionally in parentheses: <c>'A'</c> (quotes doubled inside), <c>N'A'</c>,
+    /// Oracle literals separated by commas, optionally in parentheses: <c>'A'</c> (quotes doubled inside), <c>N'A'</c>, pieces as
+    /// <see cref="Oracle.OracleLiteral.Script"/> writes them (<c>'A'||CHR(10)||'B'</c>),
     /// numbers, <c>TO_DATE('…', '…')</c>, <c>TO_TIMESTAMP(_TZ)</c>, <c>HEXTORAW('…')</c> (the first literal is the value, if the
     /// filter reads it as the format does); NULL is left out. Null if the text is anything else, or a single bare number (that is just a value). Without a quoted literal a
     /// comma counts only with a space after it: <c>1,5</c> is a German decimal number, <c>1, 5</c> a list.
@@ -75,7 +77,7 @@ public static class PastedList
             {
                 i += 4;
             }
-            else if (Literal(s, ref i) is { } literal)
+            else if (Pieces(s, ref i) is { } literal)
             {
                 values.Add(literal);
                 quoted = true;
@@ -141,6 +143,46 @@ public static class PastedList
     private static bool Word(string s, int i, string word) =>
         string.Compare(s, i, word, 0, word.Length, StringComparison.OrdinalIgnoreCase) == 0
         && (i + word.Length >= s.Length || !char.IsLetterOrDigit(s[i + word.Length]) && s[i + word.Length] != '_');
+
+    /// <summary>One literal, or several and <c>CHR(n)</c> joined by <c>||</c>, at <paramref name="i"/>; null if there is none, or something else among them.</summary>
+    private static string? Pieces(string s, ref int i)
+    {
+        var at = i;
+        var value = new StringBuilder();
+        while ((Literal(s, ref at) ?? Code(s, ref at)) is { } piece)
+        {
+            value.Append(piece);
+            var end = at;
+            SkipSpace(s, ref at);
+            if (string.CompareOrdinal(s, at, "||", 0, 2) != 0)
+            {
+                i = end;
+                return value.ToString();
+            }
+
+            at += 2;
+            SkipSpace(s, ref at);
+        }
+
+        return null;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex CharacterCode = new(
+        @"\GN?CHR\(([0-9]{1,5})\)",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary><c>CHR(10)</c> or <c>NCHR(10)</c> at <paramref name="i"/>: ASCII only, beyond it the number depends on the database's character set.</summary>
+    private static string? Code(string s, ref int i)
+    {
+        if (CharacterCode.Match(s, i) is not { Success: true } match
+            || int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is not (< 128 and var code))
+        {
+            return null;
+        }
+
+        i += match.Length;
+        return ((char)code).ToString();
+    }
 
     /// <summary><c>'…'</c> or <c>N'…'</c> at <paramref name="i"/>, quotes doubled inside; null if there is none.</summary>
     private static string? Literal(string s, ref int i)
@@ -219,7 +261,7 @@ public static class PastedList
 
         at++;
         SkipSpace(s, ref at);
-        if (Literal(s, ref at) is not { } value)
+        if (Pieces(s, ref at) is not { } value)
         {
             return null;
         }

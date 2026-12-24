@@ -31,3 +31,17 @@ internal sealed class ListLogger : ILogger
         }
     }
 }
+
+/// <summary>Every category writes into one list: what the app logs, whichever class does.</summary>
+internal sealed class ListLoggerFactory(ListLogger log) : ILoggerFactory
+{
+    public ILogger CreateLogger(string categoryName) => log;
+
+    public void AddProvider(ILoggerProvider provider)
+    {
+    }
+
+    public void Dispose()
+    {
+    }
+}

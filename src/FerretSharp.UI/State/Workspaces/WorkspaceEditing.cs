@@ -555,11 +555,13 @@ public sealed partial class WorkspaceEditing(
                 // the changes are pending again (RestorePending) and in the database. Finish would also clear what was edited
                 // since – say so instead, as an error that stays until read (R12 review, 3: a notice can go by unseen, and
                 // writing the changes again would insert the rows twice).
+                // A comparison of before takes the rows it brought back for missing: set back once more, they were there twice (R20).
+                workspace.Tabs.OfType<DataDiffTab>().FirstOrDefault()?.ForgetAll();
                 throw new DatabaseException(GridText.Editing_CommitAfterReset);
             }
         }
 
-        Finish(workspace);
+        Finish(workspace, committed: true);
         shell.Notify(GridText.Editing_Committed, on: shell.SourceOf(workspace.WorkspaceId));
         return true;
     });
@@ -934,8 +936,13 @@ public sealed partial class WorkspaceEditing(
     /// After commit or rollback: clears the trackers and reloads their tabs; <paramref name="reloadAll"/> (a rollback in the
     /// database) every other table tab of the workspace as well, each once.
     /// </summary>
-    private void Finish(WorkspaceTabs workspace, bool reloadAll = false)
+    private void Finish(WorkspaceTabs workspace, bool reloadAll = false, bool committed = false)
     {
+        if (!committed)
+        {
+            History.RolledBack(workspace.WorkspaceId);
+        }
+
         var reloaded = new HashSet<TableTab>();
         foreach (var tab in workspace.TableTabs.Where(t => t.Changes is not null))
         {
@@ -955,7 +962,8 @@ public sealed partial class WorkspaceEditing(
         Forget(workspace.WorkspaceId);
     }
 
-    private async Task<bool> RunAsync(WorkspaceTabs workspace, Func<WriteRun, Task<bool>> action)
+    /// <param name="mask">The write carries values of a connection that masks them (<see cref="CopyWrite.MasksValues"/>).</param>
+    private async Task<bool> RunAsync(WorkspaceTabs workspace, Func<WriteRun, Task<bool>> action, bool mask = false)
     {
         var (begun, refused) = TryBegin(workspace.WorkspaceId, WorkKind.Write);
         if (begun is not { } run)
@@ -967,7 +975,7 @@ public sealed partial class WorkspaceEditing(
 
         using (run)
         {
-            var result = await shell.CallDbAsync(logger, ScopeOf(workspace.WorkspaceId).Active, () => action(run));
+            var result = await shell.CallDbAsync(logger, ScopeOf(workspace.WorkspaceId).Active, () => action(run), mask);
             return shell.ShowFailure(result) && result.Value;
         }
     }

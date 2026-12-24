@@ -243,7 +243,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         // about, and a confirmation that reaches the redo anyway runs nothing.
         await _app.Lifecycle.RequestRedo(workspace, written);
         Assert.Null(_app.Lifecycle.ConfirmRedo);
-        Assert.Null(await _app.Editing.RedoStatementAsync(workspace, written.Id));
+        Assert.Null(await _app.Editing.RedoStatementAsync(workspace, written.Id, TestContext.Current.CancellationToken));
         Assert.Equal("Ein PL/SQL-Block wird nicht wiederholt – im SQL-Editor neu ausführen.", _app.Shell.Notice?.Text);
         Assert.Equal(WriteFate.Undone, WorkspaceEditing.FateOf(scope.Workspaces, workspace.WorkspaceId, written.Id, outcome.Transaction));
     }

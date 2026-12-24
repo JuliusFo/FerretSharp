@@ -406,7 +406,7 @@ public sealed class DisplayNames
         }
 
         text = text.ReplaceLineEndings(" ");
-        return text.Length > MaxTextLength ? text[..(MaxTextLength - 1)] + "…" : text;
+        return text.Length > MaxTextLength ? text[..(char.IsHighSurrogate(text[MaxTextLength - 2]) ? MaxTextLength - 2 : MaxTextLength - 1)] + "…" : text;
     }
 
     /// <summary>A link: its own keys, the keys of its parts one level deeper, and the names composed so far.</summary>

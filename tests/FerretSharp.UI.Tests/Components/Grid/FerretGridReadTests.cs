@@ -60,6 +60,38 @@ public sealed class FerretGridReadTests : ComponentTest
     }
 
     /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, C5: Ctrl+C takes the rows in the grid's order and as shown, pending values included (A21),
+    /// and names those no longer loaded; so do marked cells and the values of a column.
+    /// </summary>
+    [Fact]
+    public async Task What_is_copied_is_what_the_grid_shows()
+    {
+        Dom.Setup<bool>("copyText", _ => true).SetResult(true);
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        var details = App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowData Row(int i) => new(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i, $"n{i}"]);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(new RowPage([.. Enumerable.Range(0, 3).Select(Row)], true, TimeSpan.Zero));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        tab.TrackerFor(details, App.Editing.GateOf(tab.WorkspaceId))!.SetValue(Row(1), 1, "getippt");
+        string Copied() => (string)Dom.Invocations["copyText"][^1].Arguments[0]!;
+
+        await view.InvokeAsync(() => grid.OnCopy(0, "c0", [2, 1, 9]));
+        Assert.Equal("ID\tNAME\r\n1\tgetippt\r\n2\tn2\r\n", Copied());
+        Assert.Single(App.Shell.Notice!.Warnings); // row 9
+
+        await view.InvokeAsync(() => grid.OnCopyCells(new GridMarks(1, 2, ["c1"], false), false));
+        Assert.Equal("getippt\r\nn2", Copied());
+
+        await view.InvokeAsync(() => grid.OnCopyColumn(0, "c1", [2, 1, 9]));
+        Assert.Equal("getippt\r\nn2", Copied());
+        Assert.Single(App.Shell.Notice!.Warnings);
+
+        await view.InvokeAsync(() => grid.OnCopyMarkedNumber("1.234.567"));
+        Assert.Equal("1234567", Copied());
+    }
+
+    /// <summary>
     /// The versions of an audit table (review 3.83.0 schema-compare-audit, C8, A37): asked again after a commit, off for the tab once
     /// it failed – planned anew with every filter it held the session again each time –, never on a time travel.
     /// </summary>

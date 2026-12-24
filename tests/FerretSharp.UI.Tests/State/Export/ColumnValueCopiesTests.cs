@@ -149,6 +149,7 @@ public sealed class ColumnValueCopiesTests
         {
             distinct = d;
             running = Assert.Single(_shell.BackgroundReads.Running);
+            Assert.Same(running, _shell.BackgroundReads.ReadingIn(running.WorkspaceId!.Value)); // no write or commit slips into it
             Assert.Empty(_copied);
         }, [Row(2m), Row(7m)], [Row(2m)]);
 

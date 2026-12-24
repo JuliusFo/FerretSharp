@@ -150,4 +150,16 @@
   <data name="Copying" xml:space="preserve">
     <value>Kopiere nach {0}</value>
   </data>
+  <data name="PendingRowsOne" xml:space="preserve">
+    <value>{0} markierte Zeile hat Änderungen, die noch nicht geschrieben sind: Die Kopie nimmt die Werte der Datenbank.</value>
+  </data>
+  <data name="PendingRowsOther" xml:space="preserve">
+    <value>{0} markierte Zeilen haben Änderungen, die noch nicht geschrieben sind: Die Kopie nimmt die Werte der Datenbank.</value>
+  </data>
+  <data name="TargetChanged" xml:space="preserve">
+    <value>Das Ziel hat sich seitdem geändert (neu verbunden, dort geschrieben oder zurückgerollt) – lies die Zeilen neu.</value>
+  </data>
+  <data name="ReadingStarts" xml:space="preserve">
+    <value>Liest …</value>
+  </data>
 </root>

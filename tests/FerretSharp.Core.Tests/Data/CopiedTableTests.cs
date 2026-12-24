@@ -34,6 +34,18 @@ public sealed partial class CopiedTableTests
         Assert.EndsWith("</tr></tbody></table>", html);
     }
 
+    /// <summary>Deep review 3.83.0 copy-export-restore, A9, A36: HTML drops blanks; a header like "1/2" became a date in Excel.</summary>
+    [Theory]
+    [InlineData("AB  12", "AB<span style=\"mso-spacerun:yes;white-space:pre\">&#160;&#160;</span>12")]
+    [InlineData(" <a> ", "<span style=\"mso-spacerun:yes;white-space:pre\">&#160;</span>&lt;a&gt;<span style=\"mso-spacerun:yes;white-space:pre\">&#160;</span>")]
+    [InlineData("a\tb", "a<span style=\"mso-spacerun:yes;white-space:pre\">\t</span>b")]
+    [InlineData("a b c", "a b c")]
+    public void Blanks_of_a_value_stay_and_headers_stay_text(string text, string html)
+    {
+        Assert.Contains($">{html}</td>", Table([Text(text), Number("1")]).Html(), StringComparison.Ordinal);
+        Assert.Matches("<th style=\"[^\"]*mso-number-format:'\\\\@'[^\"]*\">Name</th>", Table([Text(text), Number("1")]).Html());
+    }
+
     /// <summary>Review WP-107: Excel shows text over 255 characters formatted as text as #####.</summary>
     [Theory]
     [InlineData("", 255, 'x', true)]
@@ -47,14 +59,16 @@ public sealed partial class CopiedTableTests
     [InlineData("+HYPERLINK(", 300, 'x', true)]
     [InlineData(" =HYPERLINK(", 300, 'x', true)]
     [InlineData(" - ", 300, 'x', false)]
+    [InlineData("@", 300, 'x', true)]
     public void Long_text_goes_without_excel_s_text_format_unless_excel_could_read_a_number_or_formula(string start, int length, char c, bool textFormat)
     {
         var value = start + new string(c, length);
 
         var html = Table([Text(value), Number("1")]).Html();
 
-        Assert.Equal(textFormat, html.Contains($"mso-number-format:'\\@'\">{value}</td>", StringComparison.Ordinal));
-        Assert.Contains($">{value}</td>", html, StringComparison.Ordinal);
+        var cell = Regex.Match(html, "<tbody><tr><td style=\"([^\"]*)\">(.*?)</td>");
+        Assert.Equal(textFormat, cell.Groups[1].Value.EndsWith("mso-number-format:'\\@'", StringComparison.Ordinal));
+        Assert.Equal(value, Regex.Replace(cell.Groups[2].Value, "<[^>]*>", "").Replace("&#160;", " ", StringComparison.Ordinal));
     }
 
     /// <summary>Review 3.83.0, A23: the control character is left out of the HTML, and "=" stood first in the cell.</summary>

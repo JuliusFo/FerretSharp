@@ -41,6 +41,12 @@ public sealed record TableDiff(
     TableDetails Table, IReadOnlyList<FilterCondition> Filters, IReadOnlyList<DiffRow> Rows, bool Truncated, IReadOnlySet<int> Omitted,
     RowKeyKind RowKey, bool RowMovement)
 {
+    /// <summary>
+    /// The point the rows were compared at, taken just before; only with a filter: what a row that left it holds now is not among
+    /// the rows, setting it back reads it as of here (<see cref="DataRestore.ReadAsync"/>).
+    /// </summary>
+    public long? ComparedScn { get; init; }
+
     public int Count(DiffStatus status) => Rows.Count(r => r.Status == status);
 }
 

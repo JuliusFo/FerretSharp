@@ -136,6 +136,19 @@ public sealed class RowChange
         : IsNew ? ChangeStage.Pending
         : null;
 
+    /// <summary>
+    /// The row of a data diff a new row brings back (<see cref="ChangeTracker.Restore"/>): by ROWID nothing else tells that it is
+    /// here again – it gets another one.
+    /// </summary>
+    public RowKey? BringsBack { get; init; }
+
+    /// <summary>The row is in the table, for this workspace at least: inserted, neither undone nor deleted nor rolled back since.</summary>
+    public bool IsThere => IsInserted && Deleted != ChangeStage.Flushed && !_rolledBack;
+
+    private bool _rolledBack;
+
+    internal void NoteRolledBack() => _rolledBack = true;
+
     // Columns whose NULL an INSERT writes, instead of leaving them out for the default (R11 A5): a deleted row set back to its
     // start point. A new row of the grid leaves NULLs out (decision of the user).
     private HashSet<int>? _writesNull;
@@ -272,6 +285,15 @@ public sealed class FlushBatch
 
     /// <summary>The rows written, in the order written (jump to a row from the change overview, WP-30).</summary>
     public IReadOnlyList<RowChange> Rows => Items.Select(i => i.Change).ToList();
+
+    /// <summary>The transaction was rolled back and its changes dropped: a row it inserted is not there (<see cref="RowChange.IsThere"/>).</summary>
+    public void NoteRolledBack()
+    {
+        foreach (var item in Items)
+        {
+            item.Change.NoteRolledBack();
+        }
+    }
 }
 
 /// <summary>A pending change as it will be written: the input for the DML.</summary>
@@ -726,7 +748,21 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
         Remember([before]);
     }
 
-    /// <summary>Everything pending, in an order Oracle accepts: deletes, updates, then inserts.</summary>
+    private IReadOnlyList<(IReadOnlyList<int> From, IReadOnlyList<int> To)> _selfReferences = [];
+
+    /// <summary>
+    /// The table's foreign keys to itself (constraints): the writes then wait for the rows they point to
+    /// (<see cref="SelfReferenceOrder"/>). Keys over columns the tracker does not know are left out.
+    /// </summary>
+    public void UseSelfReferences(IEnumerable<ForeignKeyInfo> foreignKeys) =>
+        _selfReferences =
+        [
+            .. foreignKeys.Where(fk => fk.Source == FkSource.Declared && fk.From == fk.To)
+                .Select(fk => ((IReadOnlyList<int>)[.. fk.FromColumns.Select(Table.IndexOf)], (IReadOnlyList<int>)[.. fk.ToColumns.Select(Table.IndexOf)]))
+                .Where(fk => fk.Item1.Concat(fk.Item2).All(i => i >= 0)),
+        ];
+
+    /// <summary>Everything pending, in an order Oracle accepts: deletes, updates, then inserts – a table that references itself by its rows.</summary>
     public IReadOnlyList<PendingOperation> PendingOperations()
     {
         var operations = new List<PendingOperation>();
@@ -745,7 +781,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             operations.Add(InsertOf(change));
         }
 
-        return operations;
+        return SelfReferenceOrder.Of(operations, _selfReferences);
     }
 
     /// <summary>
@@ -821,7 +857,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             operations.Add(InsertOf(change));
         }
 
-        return operations;
+        return SelfReferenceOrder.Of(operations, _selfReferences);
     }
 
     /// <summary>

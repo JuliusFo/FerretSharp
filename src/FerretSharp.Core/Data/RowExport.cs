@@ -61,14 +61,14 @@ public static class RowExport
         await using (writer)
         {
             var failures = new List<NameLookupFailure>();
-            await read(async (block, lookup, ct) =>
+            await ReadAsync(read, async (block, lookup, write, ct) =>
             {
                 if (names is { IsEmpty: false })
                 {
                     failures.AddRange(await names.FillAsync(lookup, block.Select(r => r.Values), ct));
                 }
 
-                var more = await writer.WriteAsync(block, ct);
+                var more = await write(() => writer.WriteAsync(block, ct).AsTask());
                 progress?.Report(writer.Rows);
                 return more;
             }, cancellationToken);
@@ -77,6 +77,41 @@ public static class RowExport
             return failures.Count == 0
                 ? summary
                 : summary with { Warnings = [.. summary.Warnings, .. failures.Select(f => f.Warning)], Failures = [.. failures.Select(f => f.Error)] };
+        }
+    }
+
+    /// <summary>
+    /// Reads, and comes back only once no block is being written any more: a read is let go at once when it is cancelled or its
+    /// session given up, while its thread may still write – the file was then closed under it, and that error took the place of
+    /// the cancel (deep review 3.83.0 copy-export-restore, A30). Waits for the file only, never for the database.
+    /// </summary>
+    private static async Task ReadAsync(
+        RowReader read, Func<IReadOnlyList<RowData>, IRowLookup, Func<Func<Task<bool>>, Task<bool>>, CancellationToken, Task<bool>> onBlock,
+        CancellationToken cancellationToken)
+    {
+        var gate = new Lock();
+        Task<bool> writing = Task.FromResult(true);
+        var over = false;
+        Task<bool> Write(Func<Task<bool>> write)
+        {
+            lock (gate)
+            {
+                return over ? Task.FromCanceled<bool>(new CancellationToken(canceled: true)) : writing = write();
+            }
+        }
+
+        try
+        {
+            await read((block, lookup, ct) => onBlock(block, lookup, Write, ct), cancellationToken);
+        }
+        finally
+        {
+            lock (gate)
+            {
+                over = true;
+            }
+
+            await writing.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }
 

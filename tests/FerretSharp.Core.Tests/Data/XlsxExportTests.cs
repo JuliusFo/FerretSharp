@@ -190,7 +190,55 @@ public class XlsxExportTests
     [InlineData("'quoted'", "quoted")]
     [InlineData("SEHR_LANGER_TABELLENNAME_MIT_UEBERLAENGE", "SEHR_LANGER_TABELLENNAME_MIT_UE")]
     [InlineData("   ", "Export")]
+    [InlineData("HISTORY", "HISTORY_")] // Excel keeps the name for itself (review 3.83.0 copy-export-restore, A38)
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZABCD\U0001F600", "ABCDEFGHIJKLMNOPQRSTUVWXYZABCD")] // not half of a character
     public void Sheet_names_are_made_valid(string name, string expected) => Assert.Equal(expected, XlsxExport.SheetName(name));
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A10: Excel reads <c>_x0041_</c> as A, the library drops control characters without a
+    /// word, and U+FFFF made the sheet unreadable while the export said "saved". The raw text of the file: with a SpreadCheetah that
+    /// escapes itself this shows two <c>x005F</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("a_x0041_b", "a_x005F_x0041_b")]
+    [InlineData("_x_x00G1_ a_b", "_x_x00G1_ a_b")]
+    [InlineData("a\r\nb\tc\r", "a\nb\tc_x000D_")] // a line break as Excel has it; one on its own by its code
+    [InlineData("_x0041\r", "_x005F_x0041_x000D_")] // the code after it closes _x0041_
+    [InlineData("_x0041\r\n", "_x0041\n")]
+    [InlineData("a\u0001b\uFFFFc", "a_x0001_b_xFFFF_c")]
+    [InlineData("a_x0041_ \U0001F600 b", "a_x005F_x0041_ \U0001F600 b")]
+    [InlineData("  a ", "  a ")]
+    public async Task Text_arrives_in_excel_as_it_is(string value, string written)
+    {
+        var (file, sheet) = await ExportAsync([new ExportColumn(value, 0, Col("T", "VARCHAR2"))], Row(value));
+
+        Assert.Equal((written, written), (sheet["A1"].Value, sheet["A2"].Value));
+        Assert.Empty(file.Warnings);
+    }
+
+    [Fact]
+    public async Task Text_cut_to_what_a_cell_holds_does_not_end_in_half_a_character()
+    {
+        var (file, sheet) = await ExportAsync([new ExportColumn("T", 0, Col("T", "VARCHAR2"))],
+            Row(new string('x', XlsxExport.MaxCellText - 1) + "\U0001F600"), Row(new string('\u0001', XlsxExport.MaxCellText)));
+
+        Assert.Equal("a_xD83D_ b\U0001F600", XlsxExport.Escaped("a\uD83D b\U0001F600")); // half of one in the value itself
+        Assert.Equal(XlsxExport.MaxCellText - 1, sheet["A2"].Value!.Length);
+        Assert.InRange(sheet["A3"].Value!.Length, 1, XlsxExport.MaxCellText);
+        Assert.Single(file.Warnings);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, C13: Excel's 1900 has a 29 February, days before it would show one off; nine digits are said to be cut.</summary>
+    [Fact]
+    public async Task January_1900_is_text_and_a_timestamp_with_nine_digits_is_named_also_without_fractions()
+    {
+        var (file, sheet) = await ExportAsync([new ExportColumn("TS", 0, Col("TS", "TIMESTAMP(9)", 9)), new ExportColumn("D", 1, Col("D", "DATE"))],
+            Row(new DateTime(2026, 1, 1, 10, 0, 0), new DateTime(1900, 1, 15)));
+
+        Assert.False(sheet["A2"].IsText);
+        Assert.Equal((true, "15.01.1900 00:00:00"), (sheet["B2"].IsText, sheet["B2"].Value));
+        Assert.StartsWith("TS (TIMESTAMP(9))", Assert.Single(file.Warnings));
+    }
 
     [Theory]
     [InlineData(1, "A")]

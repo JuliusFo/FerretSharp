@@ -188,4 +188,20 @@
     <value>Copying into {0}</value>
     <comment>{0}: the target workspace (connection · workspace)</comment>
   </data>
+  <data name="PendingRowsOne" xml:space="preserve">
+    <value>{0} selected row has changes that are not written yet: the copy takes the values of the database.</value>
+    <comment>{0}: number of rows</comment>
+  </data>
+  <data name="PendingRowsOther" xml:space="preserve">
+    <value>{0} selected rows have changes that are not written yet: the copy takes the values of the database.</value>
+    <comment>{0}: number of rows</comment>
+  </data>
+  <data name="TargetChanged" xml:space="preserve">
+    <value>The target has changed since (connected again, written or rolled back there) – read the rows again.</value>
+    <comment>Hint beside "Read again"</comment>
+  </data>
+  <data name="ReadingStarts" xml:space="preserve">
+    <value>Reading …</value>
+    <comment>While the first table is not known yet</comment>
+  </data>
 </root>

@@ -93,6 +93,7 @@ public sealed class TableRows(TableDetails details)
 {
     private readonly Dictionary<RowKey, RowData> _byKey = [];
     private readonly List<RowData> _rows = [];
+    private readonly Dictionary<RowKey, int> _places = [];
 
     public TableDetails Details { get; } = details;
 
@@ -112,8 +113,16 @@ public sealed class TableRows(TableDetails details)
             return false;
         }
 
+        _places[row.Key] = _rows.Count;
         _rows.Add(row);
         return true;
+    }
+
+    /// <summary>The row of the same key with other values (its LOBs read whole, <see cref="GraphLobs"/>).</summary>
+    internal void Replace(RowData row)
+    {
+        _rows[_places[row.Key]] = row;
+        _byKey[row.Key] = row;
     }
 }
 

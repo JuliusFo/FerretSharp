@@ -233,4 +233,12 @@
     <value>PL/SQL block</value>
     <comment>A PL/SQL block run in the SQL editor, as a write in the change overview</comment>
   </data>
+  <data name="ExportReasonTooLong" xml:space="preserve">
+    <value>too long for a literal</value>
+    <comment>Reason in an export warning</comment>
+  </data>
+  <data name="ExportWholeSeconds" xml:space="preserve">
+    <value>{0} ({1}): times outside the years .NET knows are written without fractions of a second.</value>
+    <comment>Export warning. {0} = column name, {1} = data type</comment>
+  </data>
 </root>

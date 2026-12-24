@@ -55,6 +55,9 @@ public sealed class InsertExportTests(OracleContainerFixture oracle) : IAsyncLif
         """,
         "INSERT INTO EXPORT_GEN (NAME) VALUES ('shelf')",
         "INSERT INTO EXPORT_GEN (NAME) VALUES (NULL)",
+        "CREATE TABLE EXPORT_TEXT (ID NUMBER PRIMARY KEY, TEXT VARCHAR2(4000), NTEXT NVARCHAR2(2000), DOC JSON, X XMLTYPE, BIN RAW(2000))",
+        "CREATE TABLE EXPORT_VICTIM (ID NUMBER)",
+        "INSERT INTO EXPORT_VICTIM VALUES (1)",
         "CREATE TABLE EXPORT_ID_ONLY (ID NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY)",
         "INSERT INTO EXPORT_ID_ONLY VALUES (DEFAULT)",
         "INSERT INTO EXPORT_ID_ONLY VALUES (DEFAULT)",
@@ -143,6 +146,38 @@ public sealed class InsertExportTests(OracleContainerFixture oracle) : IAsyncLif
                     $"Row {r + 1}, {details.Columns[c].Name}: {Show(expected)} ≠ {Show(copied[r].Values[c])}");
             }
         }
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A1, A5, A6: the script as SQL*Plus runs it. A value with <c>;</c> before a line break ended
+    /// the statement and the rest of the value ran (it emptied EXPORT_VICTIM), an empty line did too, lines over 4,999 characters
+    /// were left out, text over 4,000 bytes refused.
+    /// </summary>
+    [Fact]
+    public async Task The_script_runs_in_sql_plus_and_no_part_of_a_value_does()
+    {
+        ColumnInfo Col(string name, string type) => new(name, type, null, false, null, null, true, false, null, 0);
+        var table = new TableDetails(new TableSummary(_owner, "EXPORT_TEXT", TableKind.Table),
+            [Col("ID", "NUMBER"), Col("TEXT", "VARCHAR2"), Col("NTEXT", "NVARCHAR2"), Col("DOC", "JSON"), Col("X", "XMLTYPE"), Col("BIN", "RAW")], ["ID"], [], false);
+        const string evil = "erledigt;\nDELETE FROM EXPORT_VICTIM;\n\n/\r\n#HOST echo\n-\n";
+        var json = "{\"a\":\"" + new string('j', 9000) + "\"}";
+        var xml = "<a>" + new string('x', 5000) + "</a>";
+        var bytes = Enumerable.Range(0, 2000).Select(i => (byte)i).ToArray();
+        RowData Row(params object?[] values) => new(RowKey.None.Instance, values);
+
+        var printed = await oracle.RunSqlPlusAsync("SET DEFINE OFF\r\n" + InsertExport.Build(table,
+            [Row(1m, evil, evil, null, null, null), Row(2m, new string('ü', 2000), new string('ß', 2000), json, xml, bytes)], file: true).Text, Ct);
+
+        Assert.DoesNotContain("SP2-", printed, StringComparison.Ordinal);
+        Assert.DoesNotContain("ORA-", printed, StringComparison.Ordinal);
+        var read = await _data.ReadSqlAsync(new QuerySpec(
+            "SELECT TEXT, NTEXT, JSON_SERIALIZE(DOC RETURNING CLOB) D, LENGTH(XMLCAST(XMLQUERY('/a/text()' PASSING X RETURNING CONTENT) AS CLOB)) X, BIN, (SELECT COUNT(*) FROM EXPORT_VICTIM) V FROM EXPORT_TEXT ORDER BY ID", []), 0, 10, Ct);
+        Assert.Equal([evil, evil], read.Rows[0].Take(2));
+        Assert.Equal([new string('ü', 2000), new string('ß', 2000)], read.Rows[1].Take(2));
+        Assert.Equal(json.Length, Assert.IsType<LobValue>(read.Rows[1][2]).Length);
+        Assert.Equal(5000m, read.Rows[1][3]);
+        Assert.Equal(bytes, read.Rows[1][4]);
+        Assert.Equal(1m, read.Rows[0][5]);
     }
 
     /// <summary>

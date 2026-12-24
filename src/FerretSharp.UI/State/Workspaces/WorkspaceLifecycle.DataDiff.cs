@@ -31,6 +31,11 @@ public sealed partial class WorkspaceLifecycle
     {
         var scope = ScopeOf(workspaceId);
 
+        // The tab the user started from: another one may be shown once the point is there, up to half a minute later.
+        var first = shell.FindWorkspace(workspaceId)?.ActiveTab is TableTab active && DataDiffUnavailable(active) is null
+            ? new DataDiffEntry(active.Table.Ref, active.ReadFilter.Conditions)
+            : null;
+
         // A comparison running on the read session first: the SCN is read on the same session and would wait behind it, the
         // start point then lay long after the click (second review of WP-44).
         DiffTabOf(workspaceId)?.Cancel();
@@ -42,9 +47,9 @@ public sealed partial class WorkspaceLifecycle
 
         var before = DataDiffOf(workspaceId);
         var state = new DataDiffState(point.Scn, at ?? _time.GetLocalNow(), before?.Entries ?? []) { Database = point.Database };
-        if (state.Entries.Count == 0 && shell.FindWorkspace(workspaceId)?.ActiveTab is TableTab active && DataDiffUnavailable(active) is null)
+        if (state.Entries.Count == 0 && first is not null)
         {
-            state = state.WithEntry(active.Table.Ref, active.ReadFilter.Conditions);
+            state = state.WithEntry(first.Table, first.Filters);
         }
 
         scope.Workspaces.SetDataDiff(workspaceId, state);
@@ -54,7 +59,7 @@ public sealed partial class WorkspaceLifecycle
             tab.Clear();
         }
 
-        shell.Notify(state.Entries.Count == 0
+        ShellOf(scope).Notify(state.Entries.Count == 0
             ? TextFormat.Format(ShellText.DataDiff_StartedEmpty, state.StartedAt.LocalDateTime)
             : TextFormat.Format(ShellText.DataDiff_Started, state.StartedAt.LocalDateTime, string.Join(", ", state.Entries.Select(e => e.Table.Name))), on: new(scope.Id));
     }
@@ -101,6 +106,13 @@ public sealed partial class WorkspaceLifecycle
         if (DataDiffOf(workspaceId) is not { } state)
         {
             shell.Notify(ShellText.DataDiff_NoStartPoint, on: shell.SourceOf(workspaceId));
+            return Task.CompletedTask;
+        }
+
+        if (DiffTabOf(workspaceId) is { IsBusy: true })
+        {
+            // Refused before the entry takes the new filter: the running comparison reads it with the old one.
+            shell.Notify(ShellText.DataDiff_AlreadyRunning, on: shell.SourceOf(workspaceId));
             return Task.CompletedTask;
         }
 
@@ -164,12 +176,24 @@ public sealed partial class WorkspaceLifecycle
                 return;
             }
 
+            // All of them now: cancelled halfway, the rest does not stand there with what an earlier comparison found.
             foreach (var entry in entries)
             {
                 tab.Set(DataDiffResult.Pending(entry), state.Scn);
+            }
+
+            foreach (var entry in entries)
+            {
+                if (DataDiffOf(workspaceId)?.Entries.Any(e => e.Table == entry.Table) != true)
+                {
+                    tab.Forget(entry.Table); // taken out meanwhile: not read for nobody
+                    continue;
+                }
+
                 tab.Selected ??= entry.Table;
-                shell.NotifyChanged();
-                tab.Set(await CompareOneAsync(scope.Active, state, entry, token), state.Scn);
+                ShellOf(scope).NotifyChanged();
+                var found = await CompareOneAsync(scope.Active, state, entry, token);
+                tab.Set(found with { At = _time.GetLocalNow() }, state.Scn);
                 if (token.IsCancellationRequested)
                 {
                     break;
@@ -183,8 +207,8 @@ public sealed partial class WorkspaceLifecycle
                 tab.Set(new DataDiffResult(entry, null, ShellText.DataDiff_Cancelled), state.Scn);
             }
 
-            tab.End(_time.GetLocalNow());
-            shell.NotifyChanged();
+            tab.End();
+            ShellOf(scope).NotifyChanged();
         }
     }
 
@@ -209,8 +233,10 @@ public sealed partial class WorkspaceLifecycle
         var read = await shell.RunDbAsync(logger, active, async () =>
         {
             var details = await schema.GetDetailsAsync(summary, token);
+            // Before the rows: what changes in between counts as changed since the comparison and is left alone, never overwritten.
+            long? comparedAt = FilterGroups.Active(entry.Filters).Any() ? (await active.Reads.CurrentPointAsync(token)).Scn : null;
             var rows = await active.Reads.ReadAsync((data, ct) => data.ReadDiffAsync(details, entry.Filters, state.Scn, ct), token);
-            return DataDiff.Pair(details, entry.Filters, rows);
+            return DataDiff.Pair(details, entry.Filters, rows) with { ComparedScn = comparedAt };
         }, token);
         if (read.Cancelled)
         {

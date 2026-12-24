@@ -83,6 +83,15 @@ public sealed class GridWriteHistory
     public IReadOnlyList<GridWrite> TakeAll(Guid workspaceId) =>
         _written.Remove(workspaceId, out var written) ? Enumerable.Reverse(written).ToList() : [];
 
+    /// <summary>The transaction was rolled back for good: the rows it inserted are not there, also those of tabs closed since.</summary>
+    public void RolledBack(Guid workspaceId)
+    {
+        foreach (var write in _written.GetValueOrDefault(workspaceId) ?? [])
+        {
+            write.Batch.NoteRolledBack();
+        }
+    }
+
     /// <summary>A statement of the SQL editor or the LINQ console was written in <paramref name="tab"/>.</summary>
     public void NoteStatement(WorkspaceTab tab, WriteAction action)
     {

@@ -43,7 +43,7 @@
 @if (_menu is { } menu)
 {
     <ResultMenu Request="menu" Result="AsTable()" Sources="_presentation.Sources" ExportColumns="_presentation.ExportColumns(Names)"
-                ExportColumnsToSave="() => _presentation.ExportColumns(Names.Copy())" WorkspaceId="WorkspaceId" InsertTarget="InsertTarget" LinkSource="@(FormTab as WorkspaceTab)"
+                ExportColumnsToSave="() => _presentation.ExportColumns(Names.Copy())" WorkspaceId="WorkspaceId" InsertTarget="InsertTarget" Origins="_rows.Columns.Select(c => c.Origin).ToList()" LinkSource="@(FormTab as WorkspaceTab)"
                 ExportName="@ExportName" AllRows="@(ExportsAllRows ? AllRowsOf() : null)" OnClose="() => _menu = null"
                 OffersForm="@(FormTab is { InBar: true })" OnOpenForm="() => FormActions.OpenAsync(menu.RowIndex, menu.Column)" OnCompare="FormActions.Compare"
                 OffersPin="@(PinTab is not null)" Pinned="IsPinned(menu.Column)" OnTogglePin="TogglePinAsync" />
@@ -732,6 +732,11 @@
         var token = reading.Token;
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
             _rows.Fitting(await Workspaces.ReadSqlAsync(WorkspaceId, query, start, count, token)), token);
+        if (result.Cancelled && !cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(); // the tab closed: said as cancelled, not left at an old clipboard
+        }
+
         return Shell.ShowFailure(result) ? result.Value!.Rows.Select(values => new RowData(RowKey.None.Instance, values)).ToList() : null;
     }
 

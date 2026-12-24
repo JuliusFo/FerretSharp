@@ -1021,7 +1021,7 @@
     <value>Kein Startpunkt gesetzt</value>
   </data>
   <data name="DataDiff_AlreadyRunning" xml:space="preserve">
-    <value>Ein Vergleich läuft schon – warte ihn ab oder brich ihn im Tab „Daten-Diff“ ab.</value>
+    <value>Ein Vergleich oder das Lesen zum Zurücksetzen läuft schon – warte es ab oder brich es im Tab „Daten-Diff“ ab.</value>
   </data>
   <data name="DataDiff_Cancelled" xml:space="preserve">
     <value>Abgebrochen.</value>
@@ -1195,7 +1195,7 @@
     <value>Auf Stand {0} zurücksetzen ({1})</value>
   </data>
   <data name="DataDiff_RestoreTitle" xml:space="preserve">
-    <value>Die angehakten Zeilen werden ausstehende Änderungen im Tab der Tabelle: eine gelöschte Zeile wird wieder eingefügt, eine geänderte bekommt ihre alten Werte, eine neue wird gelöscht. Geschrieben wird erst, wenn du schreibst.</value>
+    <value>Die angehakten Zeilen werden ausstehende Änderungen im Tab der Tabelle: Eine gelöschte Zeile wird wieder eingefügt, eine geänderte bekommt ihre alten Werte, eine neue wird gelöscht – oder bekommt ihre alten Werte, wenn sie nur in den Filter gewandert ist. Geschrieben wird erst, wenn du schreibst.</value>
   </data>
   <data name="DataDiff_PickRows" xml:space="preserve">
     <value>Hake zuerst die Zeilen an, die zurückgesetzt werden sollen.</value>
@@ -1225,10 +1225,10 @@
     <value>{0} Zeilen nicht angefasst: ein Wert lässt sich nicht genau so zurückschreiben (ein LONG oder XMLTYPE, ein Typ, den das Grid nicht schreibt, etwa INTERVAL oder BINARY_DOUBLE, eine Zeitzonen-Region, Sekundenbruchteile über 7 Stellen, eine Zahl mit mehr als 28 Stellen).</value>
   </data>
   <data name="Restore_GoneOne" xml:space="preserve">
-    <value>{0} Zeile ist nicht mehr so, wie der Vergleich sie sah (seitdem gelöscht oder wieder eingefügt) – vergleiche neu.</value>
+    <value>{0} Zeile nicht angefasst: Sie ist nicht mehr so, wie der Vergleich sie sah (seitdem geändert, gelöscht oder wieder eingefügt) – vergleiche neu.</value>
   </data>
   <data name="Restore_GoneOther" xml:space="preserve">
-    <value>{0} Zeilen sind nicht mehr so, wie der Vergleich sie sah (seitdem gelöscht oder wieder eingefügt) – vergleiche neu.</value>
+    <value>{0} Zeilen nicht angefasst: Sie sind nicht mehr so, wie der Vergleich sie sah (seitdem geändert, gelöscht oder wieder eingefügt) – vergleiche neu.</value>
   </data>
   <data name="Restore_StructureChanged" xml:space="preserve">
     <value>Der Tab der Tabelle arbeitet mit einem anderen Stand ihrer Spalten. Schreibe oder verwirf zuerst seine Änderungen und lade ihn neu.</value>
@@ -1276,7 +1276,7 @@
     <value>Startpunkt setzen</value>
   </data>
   <data name="Restore_RowMovement" xml:space="preserve">
-    <value>Diese Tabelle erlaubt Row Movement und wird über die ROWID verglichen: eine verschobene Zeile erscheint als gelöscht und neu, sie zurückzuholen verdoppelte sie. Nimm die Haken bei den gelöschten Zeilen heraus.</value>
+    <value>Diese Tabelle erlaubt Row Movement und wird über die ROWID verglichen: Eine verschobene Zeile erscheint als gelöscht und neu. Sie zurückzuholen verdoppelte sie, die neue zu löschen verlöre sie. Zurücksetzen lassen sich hier nur geänderte Zeilen – nimm die Haken bei den gelöschten und den neuen heraus.</value>
   </data>
   <data name="Restore_TooLargeOne" xml:space="preserve">
     <value>{0} Zeile nicht angefasst: ein LOB ist länger als {1}.</value>
@@ -1766,5 +1766,17 @@
   </data>
   <data name="Schema_DraftGone" xml:space="preserve">
     <value>{0} ist nicht mehr im Schema; der Tab ist geschlossen und sein Entwurf verloren.</value>
+  </data>
+  <data name="Restore_BroughtBackOne" xml:space="preserve">
+    <value>{0} Zeile nicht angefasst: Sie wurde aus diesem Vergleich schon zurückgeholt – vergleiche neu.</value>
+  </data>
+  <data name="Restore_BroughtBackOther" xml:space="preserve">
+    <value>{0} Zeilen nicht angefasst: Sie wurden aus diesem Vergleich schon zurückgeholt – vergleiche neu.</value>
+  </data>
+  <data name="Restore_NotCompared" xml:space="preserve">
+    <value>Nicht zurückgesetzt, weil der Vergleich sie nicht sieht: {0}.</value>
+  </data>
+  <data name="Status_Redoing" xml:space="preserve">
+    <value>Wird wiederholt: {0}</value>
   </data>
 </root>

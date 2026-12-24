@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -174,7 +175,11 @@ public static class CSharpCode
     }
 
     /// <summary>The value as an Oracle literal, for comments (<c>'J'</c>, <c>12</c>).</summary>
-    internal static string Shown(ColumnInfo column, object? raw) => InsertExport.Literal(column, raw, new ExportWarnings());
+    /// <remarks>Text as one literal: no script runs it, the pieces of <see cref="OracleLiteral.Script"/> would only hide the value.</remarks>
+    internal static string Shown(ColumnInfo column, object? raw) =>
+        raw is string text && ColumnCategories.Of(column) == ColumnCategory.Text
+            ? OracleLiteral.Text(text, OracleTypes.IsNational(column.DataType))
+            : InsertExport.Literal(column, raw, new ExportWarnings());
 
     private static decimal? Number(object raw) => raw switch
     {

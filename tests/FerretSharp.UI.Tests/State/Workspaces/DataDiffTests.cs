@@ -212,6 +212,92 @@ public sealed class DataDiffTests : IAsyncDisposable
         Assert.Equal(["KUNDEN"], read);
     }
 
+    /// <summary>
+    /// Review 3.83.0 copy-export-restore, A23: "Compare this tab" with a filter while a comparison ran changed the entry, the
+    /// comparison went on with the old one – the rows of the whole table stood under "1 filter". And each table has its own time.
+    /// </summary>
+    [Fact]
+    public async Task A_result_belongs_to_the_filter_and_the_time_it_was_compared_with()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var id = scope.Workspaces.Active!.Id;
+        var orders = new TableSummary("APP_USER", "AUFTRAG", TableKind.Table);
+        _app.Tables = [TestApp.Kunden, orders];
+        await scope.Active.Schema!.RefreshAsync(TestContext.Current.CancellationToken);
+        var kunden = ActiveKunden(scope);
+        await Lifecycle.StartDataDiffAsync(id);
+        scope.Workspaces.SetDataDiff(id, Lifecycle.DataDiffOf(id)!.WithEntry(orders.Ref, []));
+        await Lifecycle.CompareDataDiffAsync(id);
+        var tab = _app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single();
+        var before = Lifecycle.DataDiffOf(id)!.Entries[0];
+        var first = tab.ResultOf(before)!.At;
+        Assert.NotNull(first);
+
+        _app.Time.Advance(TimeSpan.FromHours(1));
+        await Lifecycle.AddToDataDiffAsync(id, orders.Ref, []);
+        Assert.Equal(first, tab.ResultOf(before)!.At); // not compared again
+        Assert.NotEqual(first, tab.ResultOf(orders.Ref)!.At);
+
+        var (release, arrived, _) = HoldReads();
+        var comparing = Lifecycle.CompareDataDiffAsync(id);
+        await arrived.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+        Assert.True(tab.ResultOf(orders.Ref)!.Reading); // no longer the result of an hour ago
+        kunden.AppliedFilters = [];
+        await Lifecycle.CompareTabAsync(kunden);
+        Assert.Equal(ShellText.DataDiff_AlreadyRunning, _app.Shell.Notice?.Text);
+        Assert.Equal([Open], Lifecycle.DataDiffOf(id)!.Entries[0].Filters); // the entry stays with the comparison that reads it
+
+        tab.Cancel();
+        release.TrySetCanceled(TestContext.Current.CancellationToken);
+        await comparing;
+        Assert.Equal([ShellText.DataDiff_Cancelled, ShellText.DataDiff_Cancelled], Lifecycle.DataDiffOf(id)!.Entries.Select(e => tab.ResultOf(e)!.Error));
+        Assert.Null(tab.ResultOf(before with { Filters = [] })); // compared with another filter
+    }
+
+    /// <summary>
+    /// Review 3.83.0 copy-export-restore, A31, C14: comparing and setting back exclude each other, and while one runs the connection does
+    /// not move to another window – progress and end were told to the window it had left.
+    /// </summary>
+    [Fact]
+    public async Task While_the_tab_compares_nothing_is_set_back_and_the_connection_stays_in_its_window()
+    {
+        var other = _app.OpenWindow();
+        var scope = await _app.OpenInAsync(other.Window, TestApp.Profile("ERP Test"));
+        var id = scope.Workspaces.Active!.Id;
+        ActiveKunden(scope);
+        await other.Lifecycle.StartDataDiffAsync(id);
+        var (release, arrived, _) = HoldReads();
+
+        var comparing = other.Lifecycle.CompareDataDiffAsync(id);
+        await arrived.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+        var tab = _app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single();
+        Assert.Null(tab.BeginRestore());
+        Assert.Null(tab.Begin(4711));
+        Assert.True(await other.Lifecycle.CloseRefusedAsync()); // closing the window would move the connection
+
+        release.SetResult(OneNew);
+        await comparing;
+        Assert.NotNull(tab.BeginRestore());
+        Assert.Null(tab.Begin(4711));
+        tab.EndRestore();
+    }
+
+    /// <summary>Review 3.83.0 copy-export-restore, A48: the first table came from the tab shown when the point was there, not from the one at the click.</summary>
+    [Fact]
+    public async Task The_first_table_is_the_tab_shown_at_the_click()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var id = scope.Workspaces.Active!.Id;
+        ActiveKunden(scope);
+        var other = new TableTab(id, new TableSummary("APP_USER", "AUFTRAG", TableKind.Table));
+        _app.WorkspaceOf(scope).Add(other);
+        _app.ScnRead = () => _app.WorkspaceOf(scope).Activate(other); // the user went on while the session opened
+
+        await Lifecycle.StartDataDiffAsync(id);
+
+        Assert.Equal([TestApp.Kunden.Ref], Lifecycle.DataDiffOf(id)!.Entries.Select(e => e.Table));
+    }
+
     /// <summary>Second review of WP-44: closing the workspace went on comparing as well.</summary>
     [Fact]
     public async Task Closing_the_workspace_stops_its_comparison()

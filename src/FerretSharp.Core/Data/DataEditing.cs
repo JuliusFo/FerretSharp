@@ -75,13 +75,26 @@ public sealed record CopyInsert(TableDetails Table, BatchSpec Batch) : CopyStep(
 
 /// <summary>A row the target has already, overwritten with the source's values (conflict mode "update"): locked first, like a grid write.</summary>
 /// <param name="Values">New values by column index; the key columns are not among them.</param>
-public sealed record CopyUpdate(TableDetails Table, RowKey Key, IReadOnlyDictionary<int, object?> Values) : CopyStep(Table);
+public sealed record CopyUpdate(TableDetails Table, RowKey Key, IReadOnlyDictionary<int, object?> Values) : CopyStep(Table)
+{
+    /// <summary>
+    /// What the check before the copy read in these columns: changed since, the row is not overwritten (deep review 3.83.0
+    /// copy-export-restore, A45). LOBs and types only shown are not among them.
+    /// </summary>
+    public IReadOnlyDictionary<int, object?> Expected { get; init; } = new Dictionary<int, object?>();
+}
 
 /// <summary>A copy into a workspace's transaction (WP-42), the steps in the order they run (parents first).</summary>
 /// <param name="Description">"Copy from DEV: 57 rows" – the action's description.</param>
 /// <param name="LockWaitSeconds">How long an update waits for a row another session has locked (also when redone).</param>
 public sealed record CopyWrite(string Description, IReadOnlyList<CopyStep> Steps, int LockWaitSeconds = DmlBuilder.DefaultLockWaitSeconds)
 {
+    /// <summary>
+    /// The rows come from a connection that masks values (Prod): what fails in the target is logged without them, whatever the target
+    /// is (deep review 3.83.0 copy-export-restore, A14).
+    /// </summary>
+    public bool MasksValues { get; init; }
+
     /// <summary>Rows written: inserted and updated.</summary>
     public int Rows => Steps.Sum(s => s switch
     {

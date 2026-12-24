@@ -5,6 +5,8 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
+using NSubstitute;
 
 namespace FerretSharp.Core.Tests.Data;
 
@@ -41,6 +43,46 @@ public class RowExportTests
         Assert.Equal(3, summary.Rows);
         Assert.Equal([0xEF, 0xBB, 0xBF], stream.ToArray()[..3]);
         Assert.Equal(DelimitedExport.Build(Kunden, rows, DelimitedExport.CsvSeparator).Text, Encoding.UTF8.GetString(stream.ToArray()[3..]));
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A30: a read on the read session is let go at once on a cancel, its thread still wrote:
+    /// closing the file under it threw "in use by a previous operation" in place of the cancel, and the tab showed an error page.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_read_that_still_writes_ends_as_cancelled_after_the_write()
+    {
+        using var stream = new HeldStream();
+        using var cancel = new CancellationTokenSource();
+        RowReader leftBehind = async (onBlock, ct) =>
+        {
+            _ = Task.Run(() => onBlock(Rows(20_000), Substitute.For<IRowLookup>(), CancellationToken.None), CancellationToken.None);
+            await stream.Reached.Task.WaitAsync(Wait.Limit, Ct);
+            await cancel.CancelAsync();
+            ct.ThrowIfCancellationRequested();
+        };
+
+        var export = RowExport.WriteAsync(leftBehind, DelimitedExport.CreateWriter(stream, Kunden), null, null, cancel.Token);
+        await stream.Reached.Task.WaitAsync(Wait.Limit, Ct);
+        await Assert.ThrowsAsync<TimeoutException>(() => export.WaitAsync(TimeSpan.FromMilliseconds(100), Ct)); // the file is still written
+        stream.Release.SetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => export);
+    }
+
+    /// <summary>A slow share: the first write waits until <see cref="Release"/>.</summary>
+    private sealed class HeldStream : MemoryStream
+    {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Reached.TrySetResult();
+            await Release.Task;
+            await base.WriteAsync(buffer, CancellationToken.None);
+        }
     }
 
     [Fact]

@@ -29,6 +29,22 @@
     </span>
 }
 
+@foreach (var write in Shell.BackgroundReads.Writes)
+{
+    <span class="item shrink" title="@write.Title">
+        <span class="spinner small"></span> @write.Label
+        @if (write.CancelledAt is null)
+        {
+            <button class="status-btn" @onclick="write.Cancel">@CommonText.Cancel</button>
+        }
+        else
+        {
+            @* One the session does not answer: the write buttons beside it offer to disconnect. *@
+            <span class="muted">@SqlEditorText.Run_Canceling</span>
+        }
+    </span>
+}
+
 @code {
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;

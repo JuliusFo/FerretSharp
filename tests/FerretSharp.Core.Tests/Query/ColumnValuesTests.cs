@@ -127,6 +127,19 @@ public class ColumnValuesTests
         Assert.Equal(warns, text.Warnings.Any(w => w.Contains(type, StringComparison.Ordinal)));
     }
 
+    /// <summary>Deep review 3.83.0 copy-export-restore, A34: <c>NULL /* … */</c> in the list – <c>NOT IN</c> found nothing.</summary>
+    [Fact]
+    public void A_value_that_is_not_exported_stays_out_of_an_in_list()
+    {
+        var values = new ColumnValues(new ExportColumn("D", 0, new ColumnInfo("D", "DATE", null, false, null, null, true, false, null, 0)), ColumnValuesFormat.InList);
+
+        values.AddRange([new OutOfRangeTime("01.01.0044 v. Chr."), new DateTime(2026, 1, 1)]);
+        var list = values.Finish();
+
+        Assert.Equal((1, 1), (list.Values, list.Warnings.Count));
+        Assert.DoesNotContain("NULL", list.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void An_in_list_longer_than_oracle_takes_says_so()
     {

@@ -189,4 +189,10 @@
   <data name="PlSqlBlockAction" xml:space="preserve">
     <value>PL/SQL-Block</value>
   </data>
+  <data name="ExportReasonTooLong" xml:space="preserve">
+    <value>zu lang für ein Literal</value>
+  </data>
+  <data name="ExportWholeSeconds" xml:space="preserve">
+    <value>{0} ({1}): Zeiten außerhalb der Jahre, die .NET kennt, stehen ohne Sekundenbruchteile.</value>
+  </data>
 </root>

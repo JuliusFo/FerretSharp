@@ -119,5 +119,6 @@ public class CellValuesTests
 
         Assert.Equal("", text.Text);
         Assert.NotEmpty(text.Warnings);
+        Assert.NotEmpty(Copy([new("TS", 0, Col("TS", "TIMESTAMP(9)") with { Scale = 9 })], header: false, [new DateTime(2026, 1, 1)]).Warnings); // two digits lost
     }
 }

@@ -2,6 +2,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Schema;
 using Oracle.ManagedDataAccess.Client;
 
 namespace FerretSharp.Integration.Tests;
@@ -88,7 +89,7 @@ public sealed partial class DataDiffTests
 
         var (profile, password) = oracle.RequireProfile();
         await using var workspace = await new OracleDatabaseConnector().OpenAsync(profile, password, "Restore", Ct);
-        var read = await DataRestore.ReadAsync(_data.AsOf(scn), workspace.Data, table, diff.Rows, Ct);
+        var read = await DataRestore.ReadAsync(_data.AsOf(scn), workspace.Data, table, compared: null, diff.Rows, Ct);
         var tracker = new ChangeTracker(table);
         Assert.Equal(3, tracker.Restore(read.Rows).Restored);
         var operations = tracker.PendingOperations();
@@ -99,5 +100,56 @@ public sealed partial class DataDiffTests
         Assert.Empty(now.Rows); // as it was – the 5000 characters of the CLOB too, not its preview
         var note = await _data.ReadLobAsync(table, new RowKey.PrimaryKey([2m]), 2, Ct);
         Assert.True(note.Value is string { Length: 5000 } text && text == new string('x', 4000) + new string('y', 1000), "The CLOB came back cut.");
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A2, A19, A39: with a filter, rows that moved into it are set back and not deleted; staff
+    /// whose manager is gone get it back in one write, the manager first; an empty LOB stays empty, it is not NULL.
+    /// </summary>
+    [Fact]
+    public async Task Rows_of_a_filter_and_of_a_table_that_references_itself_are_set_back_in_one_write()
+    {
+        await CreateAsync("TT_STAFF",
+            "ID NUMBER(10) PRIMARY KEY, STATUS VARCHAR2(20), MANAGER_ID NUMBER(10) REFERENCES TT_STAFF (ID), CV CLOB DEFAULT EMPTY_CLOB() NOT NULL, PHOTO BLOB DEFAULT EMPTY_BLOB() NOT NULL",
+            "INSERT INTO TT_STAFF (ID, STATUS) VALUES (10, 'active')",
+            "INSERT INTO TT_STAFF (ID, STATUS, MANAGER_ID) VALUES (1, 'active', 10)",
+            "INSERT INTO TT_STAFF (ID, STATUS, MANAGER_ID) VALUES (2, 'active', 10)",
+            "INSERT INTO TT_STAFF (ID, STATUS) VALUES (3, 'left')", "INSERT INTO TT_STAFF (ID, STATUS) VALUES (4, 'active')");
+        var table = await DetailsAsync("TT_STAFF");
+        var scn = await StartAfterAsync("TT_STAFF");
+        await RunAsync("UPDATE TT_STAFF SET MANAGER_ID = NULL WHERE ID = 1", "DELETE FROM TT_STAFF WHERE ID = 2", "DELETE FROM TT_STAFF WHERE ID = 10",
+            "UPDATE TT_STAFF SET STATUS = 'active' WHERE ID = 3", "UPDATE TT_STAFF SET STATUS = 'left' WHERE ID = 4",
+            "INSERT INTO TT_STAFF (ID, STATUS) VALUES (20, 'active')", "INSERT INTO TT_STAFF (ID, STATUS, MANAGER_ID) VALUES (21, 'active', 20)");
+        IReadOnlyList<FilterCondition> active = [FilterCondition.Of("STATUS", FilterOperator.Equals, "active")];
+        var diff = DataDiff.Pair(table, active, await _data.ReadDiffAsync(table, active, scn, Ct));
+        Assert.Equal([(1m, DiffStatus.Changed), (2m, DiffStatus.Deleted), (3m, DiffStatus.Added), (4m, DiffStatus.Deleted), (10m, DiffStatus.Deleted), (20m, DiffStatus.Added), (21m, DiffStatus.Added)],
+            diff.Rows.Select(r => (Id(r), r.Status)));
+
+        var (profile, password) = oracle.RequireProfile();
+        await using var workspace = await new OracleDatabaseConnector().OpenAsync(profile, password, "Restore", Ct);
+        var read = await DataRestore.ReadAsync(_data.AsOf(scn), workspace.Data, table, _data.AsOf(await StartAfterAsync("TT_STAFF")), diff.Rows, Ct);
+        var tracker = new ChangeTracker(table);
+        tracker.UseSelfReferences([new ForeignKeyInfo("FK", table.Table.Ref, ["MANAGER_ID"], table.Table.Ref, ["ID"], FkSource.Declared)]);
+        Assert.Equal(7, tracker.Restore(read.Rows).Restored);
+        await workspace.Editor.FlushAsync(table, tracker.PendingOperations(), new FlushOptions(), Ct);
+        await workspace.Editor.CommitAsync(Ct);
+
+        Assert.Empty(DataDiff.Pair(table, [], await _data.ReadDiffAsync(table, [], scn, Ct)).Rows); // the whole table as it was
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A16: <c>MINUS</c> compares the instant, a job that changed only the zone left no trace.</summary>
+    [Fact]
+    public async Task A_change_of_the_time_zone_alone_is_a_change()
+    {
+        await CreateAsync("TT_ZONE", "ID NUMBER(10) PRIMARY KEY, AT TIMESTAMP(0) WITH TIME ZONE", "INSERT INTO TT_ZONE VALUES (1, TIMESTAMP '2026-01-01 12:00:00 +02:00')",
+            "INSERT INTO TT_ZONE VALUES (2, TIMESTAMP '2026-01-01 12:00:00 +02:00')");
+        var table = await DetailsAsync("TT_ZONE");
+        var scn = await StartAfterAsync("TT_ZONE");
+        await RunAsync("UPDATE TT_ZONE SET AT = TIMESTAMP '2026-01-01 10:00:00 +00:00' WHERE ID = 1");
+
+        var row = Assert.Single(DataDiff.Pair(table, [], await _data.ReadDiffAsync(table, [], scn, Ct)).Rows);
+
+        Assert.Equal((1m, DiffStatus.Changed), (Id(row), row.Status));
+        Assert.Equal([1], row.Changed);
     }
 }

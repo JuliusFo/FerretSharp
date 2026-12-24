@@ -88,6 +88,11 @@ public sealed class ColumnValues(ExportColumn column, ColumnValuesFormat format)
             }
 
             var literal = InsertExport.Literal(column.Column, value, _warnings);
+            if (literal.StartsWith("NULL", StringComparison.Ordinal))
+            {
+                return true; // not exported, the warning says so: with a NULL in it, NOT IN finds nothing at all
+            }
+
             if (!_seen.Add(literal))
             {
                 return true;

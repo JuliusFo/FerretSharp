@@ -134,6 +134,12 @@ public sealed record TableDetails(
     public bool PrimaryKeyEnforced { get; init; } = true;
 
     /// <summary>
+    /// The unique keys Oracle checks for every row written; a disabled one refuses nothing (deep review 3.83.0 copy-export-restore, A44).
+    /// All of <see cref="UniqueKeys"/> unless said otherwise.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<string>> EnabledUniqueKeys { get => field ?? UniqueKeys; init; }
+
+    /// <summary>
     /// Whether a column is shown without being asked for (WP-119, decision of the user): every visible one, an invisible one
     /// only if the row makes no sense without it – it is part of the primary key, or a new row needs a value in it.
     /// </summary>

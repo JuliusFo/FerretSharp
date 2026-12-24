@@ -150,6 +150,21 @@ public sealed class OracleContainerFixture : IAsyncLifetime
         return new Restore(() => EditSqlNetAsync("s/^#DISABLE_OOB=ON/DISABLE_OOB=ON/", "^DISABLE_OOB=ON"));
     }
 
+    /// <summary>
+    /// Runs a script in the container's SQL*Plus as the test user, as someone who got it as a file would: its rules for line breaks,
+    /// long lines and <c>;</c> are not the server's. Returns what it printed.
+    /// </summary>
+    public async Task<string> RunSqlPlusAsync(string script, CancellationToken cancellationToken)
+    {
+        var (profile, password) = RequireProfile();
+        var file = $"/tmp/fs_{Guid.NewGuid():N}.sql";
+        await _container!.CopyAsync(System.Text.Encoding.UTF8.GetBytes(script + "\r\nCOMMIT;\r\nEXIT\r\n"), file, ct: cancellationToken);
+        var service = ((HostPortAddress)profile.Address).ServiceName;
+        var result = await _container.ExecAsync(
+            ["bash", "-c", $"NLS_LANG=.AL32UTF8 sqlplus -s {profile.User}/{password}@//localhost:1521/{service} @{file}"], cancellationToken);
+        return result.Stdout + result.Stderr;
+    }
+
     /// <summary>The server reads its sqlnet.ora for every new session.</summary>
     private async Task EditSqlNetAsync(string sed, string expected)
     {

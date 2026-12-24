@@ -62,6 +62,11 @@ public partial class QueryBuilderTests
         Assert.Equal([4], query.Omitted); // XMLTYPE: a set operation cannot compare it
         Assert.Equal(RowKeyKind.PrimaryKey, query.RowKey);
         Assert.False(query.HasRowId);
+
+        // The zone of a time beside its instant, behind the columns (deep review 3.83.0 copy-export-restore, A16).
+        var zoned = Diff(Notes with { Columns = [.. Notes.Columns, Col("AT", "TIMESTAMP(6) WITH TIME ZONE"), Col("LOCAL", "TIMESTAMP(6) WITH LOCAL TIME ZONE")] });
+        Assert.StartsWith("SELECT FS_SIDE, C0, C1, C2, C3_P, C3_L, C5, C6, C5_Z\n", zoned.Sql, StringComparison.Ordinal);
+        Assert.Contains("TO_CHAR(t.\"AT\", 'TZR') AS C5_Z", zoned.Sql, StringComparison.Ordinal);
     }
 
     [Fact]

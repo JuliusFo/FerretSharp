@@ -1890,4 +1890,10 @@
   <data name="Lob_OpenWithChanges" xml:space="preserve">
     <value>Der Wert von {0} ist im Editor offen und geändert: erst übernehmen oder verwerfen.</value>
   </data>
+  <data name="Export_SameFile" xml:space="preserve">
+    <value>{0} wird gerade von einem anderen Export geschrieben – warte ihn ab oder wähle einen anderen Namen.</value>
+  </data>
+  <data name="Marks_FewerRows" xml:space="preserve">
+    <value>Nur {0:N0} von {1:N0} Zeilen: Mehr gibt es inzwischen nicht.</value>
+  </data>
 </root>
