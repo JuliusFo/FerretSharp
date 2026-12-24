@@ -110,13 +110,16 @@ public static class IlUsageScanner
     private static FileStream OpenExisting(string path) =>
         OpenShared(path) ?? throw new FileNotFoundException(null, path);
 
-    private static FileStream? OpenShared(string path) =>
+    internal static FileStream? OpenShared(string path) =>
         File.Exists(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete) : null;
 
     private static bool IsTest(MetadataReader reader) =>
         reader.AssemblyReferences
             .Select(h => reader.GetString(reader.GetAssemblyReference(h).Name))
             .Any(TestFrameworks.IsTestAssembly);
+
+    /// <summary>A called or named method: <c>get_Email</c> of <c>Shop.Customer</c>; <see cref="IsGeneric"/> for a generic instantiation (<c>Set&lt;Customer&gt;</c>).</summary>
+    private readonly record struct MethodName(TypeName Declaring, string Name, bool IsGeneric);
 
     private sealed class Scanner(MetadataReader reader, MetadataReader? pdb, string assemblyName, HashSet<string> solution)
     {
@@ -380,85 +383,9 @@ public static class IlUsageScanner
                 : null;
         }
 
-        private ImmutableArray<SequencePoint> SequencePoints(MethodDefinitionHandle method)
-        {
-            if (pdb is null)
-            {
-                return [];
-            }
+        private ImmutableArray<SequencePoint> SequencePoints(MethodDefinitionHandle method) => SourcePoints.Of(pdb, method);
 
-            try
-            {
-                return [.. pdb.GetMethodDebugInformation(method.ToDebugInformationHandle()).GetSequencePoints()];
-            }
-            catch (BadImageFormatException)
-            {
-                return [];
-            }
-        }
-
-        /// <summary>The last visible sequence point at or before the instruction.</summary>
-        private (string? Document, int? Line) Locate(ImmutableArray<SequencePoint> points, int offset)
-        {
-            SequencePoint? found = null;
-            foreach (var point in points)
-            {
-                if (point.Offset > offset)
-                {
-                    break;
-                }
-
-                if (!point.IsHidden)
-                {
-                    found = point;
-                }
-            }
-
-            return found is { } p ? (pdb!.GetString(pdb.GetDocument(p.Document).Name), p.StartLine) : (null, null);
-        }
-    }
-
-    /// <summary>Where a method is written, as the developer sees it: lambdas, local functions and async/iterator state machines resolved.</summary>
-    private sealed record Caller(string Type, string Method);
-
-    /// <summary>A called or named method: <c>get_Email</c> of <c>Shop.Customer</c>; <see cref="IsGeneric"/> for a generic instantiation (<c>Set&lt;Customer&gt;</c>).</summary>
-    private readonly record struct MethodName(TypeName Declaring, string Name, bool IsGeneric);
-
-    private static class Callers
-    {
-        public static Caller Of(MetadataReader reader, TypeDefinitionHandle typeHandle, MethodDefinitionHandle methodHandle, TypeNames names)
-        {
-            var method = reader.GetString(reader.GetMethodDefinition(methodHandle).Name);
-            var written = Written(method);
-            var type = typeHandle;
-            while (true)
-            {
-                var definition = reader.GetTypeDefinition(type);
-                var name = reader.GetString(definition.Name);
-                if (!name.StartsWith('<') || !definition.IsNested)
-                {
-                    break;
-                }
-
-                // <GetOffene>d__5 (async/iterator state machine) names the method; <>c and <>c__DisplayClass0_0 do not.
-                written ??= Written(name);
-                type = definition.GetDeclaringType();
-            }
-
-            return new Caller(names.Of(type).Name, written ?? method);
-        }
-
-        /// <summary><c>&lt;GetOffene&gt;b__0_0</c>, <c>&lt;GetOffene&gt;g__Local|0_0</c>, <c>&lt;GetOffene&gt;d__5</c> → GetOffene.</summary>
-        private static string? Written(string name)
-        {
-            if (!name.StartsWith('<'))
-            {
-                return null;
-            }
-
-            var end = name.IndexOf('>', StringComparison.Ordinal);
-            return end > 1 ? name[1..end] : null;
-        }
+        private (string? Document, int? Line) Locate(ImmutableArray<SequencePoint> points, int offset) => SourcePoints.Locate(pdb, points, offset);
     }
 }
 

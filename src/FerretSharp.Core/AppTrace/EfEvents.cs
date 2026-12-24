@@ -7,7 +7,8 @@ namespace FerretSharp.Core.AppTrace;
 /// <see cref="EfEvents.PayloadSpecs"/>, all as text.
 /// </summary>
 /// <param name="Time">When the app raised the event (its clock, not when it arrived).</param>
-public sealed record EfEvent(string Name, IReadOnlyDictionary<string, string> Fields, DateTimeOffset Time)
+/// <param name="Stack">The call stack the event was raised on (WP-45); null if the source does not read it.</param>
+public sealed record EfEvent(string Name, IReadOnlyDictionary<string, string> Fields, DateTimeOffset Time, CallStack? Stack = null)
 {
     public string? Field(string key) => Fields.TryGetValue(key, out var value) && value.Length > 0 ? value : null;
 
@@ -34,6 +35,20 @@ public static class EfEvents
     public const string DataReaderDisposing = Listener + ".Database.Command.DataReaderDisposing";
     public const string NavigationLazyLoading = Listener + ".Infrastructure.NavigationLazyLoading";
 
+    // For the call stack only (WP-45): with an async driver, CommandExecuted comes after a real await and has no caller left.
+    public const string CommandExecuting = Listener + ".Database.Command.CommandExecuting";
+    public const string ConnectionOpening = Listener + ".Database.Connection.ConnectionOpening";
+    public const string SaveChangesStarting = Listener + ".Update.SaveChangesStarting";
+
+    /// <summary>
+    /// Raised by the source itself, not by EF: the methods compiled before attaching are read, every <see cref="CallStack"/>
+    /// delivered so far is resolved (WP-45).
+    /// </summary>
+    public const string MethodsRead = "FerretSharp.MethodsRead";
+
+    /// <summary>Raised by the source itself: reading those methods failed or took too long; places in them stay unknown.</summary>
+    public const string MethodsMissing = "FerretSharp.MethodsMissing";
+
     // Field names as they arrive (the left side of each transform below).
     public const string Text = "Text";
     public const string Source = "Source";
@@ -57,5 +72,8 @@ public static class EfEvents
         $"{Listener}/{CommandExecuted}:-{Text}=Command.CommandText;{Source}=CommandSource;{Method}=ExecuteMethod;{Result}=Result;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource",
         $"{Listener}/{CommandError}:-{Text}=Command.CommandText;{Source}=CommandSource;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource;{Error}=Exception.Message",
         $"{Listener}/{DataReaderDisposing}:-{ReadCount}=ReadCount;{Duration}=Duration;{CommandId}=CommandId",
-        $"{Listener}/{NavigationLazyLoading}:-{Navigation}=NavigationPropertyName;{Context}=Context.ContextId");
+        $"{Listener}/{NavigationLazyLoading}:-{Navigation}=NavigationPropertyName;{Context}=Context.ContextId",
+        $"{Listener}/{CommandExecuting}:-{Context}=Context.ContextId;{CommandId}=CommandId",
+        $"{Listener}/{ConnectionOpening}:-{Context}=Context.ContextId",
+        $"{Listener}/{SaveChangesStarting}:-{Context}=Context.ContextId");
 }
