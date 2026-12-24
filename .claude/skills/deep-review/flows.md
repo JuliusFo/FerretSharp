@@ -126,6 +126,8 @@ Entry points easily missed (review 3.83.0): commit or rollback in a tab with an 
 
 **Read first:** `docs/audit-templates.md`, `docs/architecture.md` 1.6; rules `ddl.md`, `oracle.md`, `oracle-transactions.md`, `ui-statements.md`; ADRs 0019, 0021, 0036; protocols WP-20, 26, 51, 63, 82, 83.
 
+Entry points easily missed (review 3.83.0): a profile edited while its connection stays open ("Later"), a user who is not the owner of the schema, a second target while the first is read again, a second window on the comparison page, F5 or DDL from another tab while the audit line stands, the template file asked for while rendering.
+
 **Size:** about 8,600 lines in full plus about 1,000 of named members of the shared files (estimate, 2026-12-24).
 
 **Invariants** (confirmed by the user on 2026-12-24):
