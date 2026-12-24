@@ -1,4 +1,5 @@
 using FerretSharp.Core.Audit;
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
@@ -214,5 +215,24 @@ public sealed class RolloutPlannerTests
 
         Assert.False(check.CanRun);
         Assert.Contains("FK_K: Die Tabelle TEST.KUNDE gibt es hier nicht.", check.Problems);
+    }
+
+    /// <summary>Code review of R18: the base table ran, the audit table did not – every longer value then failed in its trigger.</summary>
+    [Fact]
+    public void An_audit_table_still_too_short_there_is_left_to_do()
+    {
+        var longer = Name with { Length = 100 };
+        var change = new TableChange(Dev, [], Draft(Dev, new ColumnDraft("NAME", longer)), Audit: true);
+        var target = Table("TEST", Id, longer);
+        var names = Template.NamesFor(target.Table.Ref);
+        var before = Table("TEST", Id, Name);
+        var state = new AuditState(
+            new TableDetails(new TableSummary("TEST", names.AuditTable.Name, TableKind.Table), Template.TableFor(target.Table.Ref, before.Columns).Columns, [], [], false),
+            new AuditTriggerState(target.Table.Ref, true, true, Template.TriggerFor(target.Table.Ref, before.Columns).Columns));
+
+        var check = Check(change, Read(target, audit: new RolloutAudit(Template, [], state)));
+
+        Assert.Equal(RolloutState.ToDo, check.State);
+        Assert.Contains(check.Steps, s => s.Kind == DdlStepKind.ModifyType && s.Object == names.AuditTable.Name);
     }
 }

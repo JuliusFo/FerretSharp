@@ -367,7 +367,7 @@
     <comment>{0}: constraint, {1}: table</comment>
   </data>
   <data name="RolloutColumnReplaced" xml:space="preserve">
-    <value>{0} is dropped and created anew by the change, and here it cannot be told whether that was done already. Compare the tables, or change this one by hand.</value>
+    <value>{0} is one column before the change and another one after it, and here it cannot be told which of them it is. Compare the tables, or change this one by hand.</value>
     <comment>{0}: column</comment>
   </data>
 </root>

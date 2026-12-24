@@ -1,4 +1,5 @@
 using FerretSharp.Core.Oracle;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
@@ -46,7 +47,7 @@ public sealed record RolloutDraft(TableDraft? Draft, IReadOnlyList<string> Confl
 /// (<see cref="TableDesign.Plan"/>) checks it against that table and its data like on the first connection. Only what the
 /// change touched is carried over: a column whose comment changed keeps its own type there. Pure logic.
 /// </summary>
-public static class TableRollout
+public static partial class TableRollout
 {
     /// <summary>
     /// What the draft does to <paramref name="table"/>: extending if every column is new with NULL or a default (or an
@@ -119,54 +120,21 @@ public static class TableRollout
             return OntoExisting(change, target, targetConstraints, targetIndexes ?? []);
         }
 
-        var conflicts = new List<string>();
         var differences = new List<string>();
         var columns = target.Columns.Select(c => new ColumnDraft(c.Name, c)).ToList();
         var earlier = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stand = Stand.Of(change, target);
+        var conflicts = stand.Conflicts;
 
-        // A name the change gives up and takes again (a column dropped and added anew, "drop B, rename A to B"): the column of
-        // that name there is the old one or already the new one, and only its definition tells (review 3.83.0 table-design, A3 –
-        // the second run dropped the new column with the rows filled meanwhile).
-        var dropped = change.Draft.Columns.Where(c => c is { IsNew: false, Dropped: true }).Select(c => c.Original!).ToHashSet(StringComparer.Ordinal);
-        var renamedOnto = change.Draft.Columns.Where(c => c is { IsNew: false, Dropped: false } && c.Original != c.Column.Name && dropped.Contains(c.Column.Name))
-            .ToDictionary(c => c.Column.Name, c => c.Original!, StringComparer.Ordinal);
-        var done = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var name in dropped)
-        {
-            if (Find(target, name) is not { } there)
-            {
-                continue;
-            }
-
-            if (renamedOnto.TryGetValue(name, out var from))
-            {
-                if (IsRenamed(change.Draft, change.Before, target, from) == true)
-                {
-                    done.Add(name); // the renamed column is there under its new name: what is called so now is not the one to drop
-                }
-            }
-            else if (change.Draft.Columns.FirstOrDefault(c => c is { IsNew: true, Dropped: false } && c.Column.Name == name) is { Column: { } anew })
-            {
-                var old = Find(change.Before, name);
-                var isNew = SameDefinition(there, Comment(anew) is null ? anew with { Comment = there.Comment } : anew, target);
-                var isOld = old is not null && OracleTypes.ChangeOf(there, old) == ColumnTypeChange.Same;
-                if (isNew && !(old is not null && SameDefinition(old, anew with { Comment = old.Comment }, target)))
-                {
-                    done.Add(name);
-                }
-                else if (!isOld || isNew)
-                {
-                    conflicts.Add(TextFormat.Format(DesignText.RolloutColumnReplaced, name));
-                    return new RolloutDraft(TableDraft.Of(target), conflicts, differences);
-                }
-            }
-        }
-
-        int At(string name) => columns.FindIndex(c => c.Column.Name == name && !c.Dropped);
         int AtOriginal(string name) => columns.FindIndex(c => c.Original == name);
 
         foreach (var source in change.Draft.Columns)
         {
+            if (stand.IsUnknown(source.Original ?? source.Column.Name))
+            {
+                continue;
+            }
+
             if (source.IsNew)
             {
                 if (!source.Dropped)
@@ -184,12 +152,13 @@ public static class TableRollout
 
             if (source.Dropped)
             {
-                if (AtOriginal(before.Name) is var gone and >= 0 && !done.Contains(before.Name))
+                if (stand.Now(before.Name) is { } there) // else gone there already
                 {
-                    columns[gone] = columns[gone] with { Dropped = true };
+                    var at = AtOriginal(there);
+                    columns[at] = columns[at] with { Dropped = true };
                 }
 
-                continue; // gone there already
+                continue;
             }
 
             ChangeColumn(before, source.Column);
@@ -200,7 +169,7 @@ public static class TableRollout
             IndexTablespace = change.Draft.IndexTablespace,
             EarlierRenames = earlier,
         };
-        var constraints = Constraints(change, target, targetConstraints, targetIndexes ?? [], conflicts, differences);
+        var constraints = Constraints(change, target, stand, targetConstraints, targetIndexes ?? [], conflicts, differences);
         draft = draft with
         {
             DroppedConstraints = constraints.Dropped, AddedConstraints = constraints.Added, ChangedConstraints = constraints.Changed, AddedIndexes = constraints.Indexes,
@@ -209,13 +178,13 @@ public static class TableRollout
 
         void AddColumn(ColumnInfo added)
         {
-            var at = At(added.Name);
-            if (at < 0)
+            if (!stand.HasAdded(added.Name))
             {
                 columns.Add(new ColumnDraft(null, added));
                 return;
             }
 
+            var at = AtOriginal(added.Name);
             var there = columns[at].Column;
             // A comment there stays unless the change gave the column one (review WP-105: it was dropped silently).
             var comment = Comment(added) is not null;
@@ -229,19 +198,11 @@ public static class TableRollout
 
         void ChangeColumn(ColumnInfo before, ColumnInfo after)
         {
-            var at = AtOriginal(before.Name);
-            if (after.Name != before.Name)
+            var name = stand.Now(before.Name);
+            var at = name is null ? -1 : AtOriginal(name);
+            if (name is not null && name != before.Name)
             {
-                switch (IsRenamed(change.Draft, change.Before, target, before.Name))
-                {
-                    case true:
-                        at = AtOriginal(after.Name); // renamed there already – the audit table maybe not (A30)
-                        earlier[before.Name] = after.Name;
-                        break;
-                    case null when at >= 0 && AtOriginal(after.Name) >= 0:
-                        conflicts.Add(TextFormat.Format(DesignText.RolloutColumnsBoth, before.Name, after.Name));
-                        return;
-                }
+                earlier[before.Name] = name; // renamed there already – the audit table maybe not (A30)
             }
 
             var type = OracleTypes.ChangeOf(before, after) != ColumnTypeChange.Same;
@@ -251,7 +212,7 @@ public static class TableRollout
             var comment = Comment(before) != Comment(after);
             if (at < 0)
             {
-                if (after.Name != before.Name || type || nulls || defaults || visibility || comment)
+                if (type || nulls || defaults || visibility || comment)
                 {
                     conflicts.Add(TextFormat.Format(DesignText.RolloutColumnMissing, before.Name));
                 }
@@ -260,6 +221,12 @@ public static class TableRollout
             }
 
             var there = columns[at].Column;
+
+            // NOT NULL goes with the key or named check that gave it, or with DEFAULT ON NULL, and the change brings it back: a run
+            // that stopped in between left the column nullable (found against Oracle 23).
+            nulls |= there.Nullable && !after.Nullable && ((before.DefaultOnNull && !after.DefaultOnNull)
+                || change.Constraints.Any(c => change.Draft.DroppedConstraints.Contains(c.Name)
+                    && (c.NotNullColumn == before.Name || (c.Type == ConstraintType.PrimaryKey && c.Columns.Contains(before.Name, StringComparer.Ordinal)))));
             if (type && OracleTypes.ChangeOf(there, before) != ColumnTypeChange.Same && OracleTypes.ChangeOf(there, after) != ColumnTypeChange.Same)
             {
                 differences.Add(TextFormat.Format(DesignText.RolloutColumnDiffers, before.Name, there.DisplayType, before.DisplayType));
@@ -280,54 +247,6 @@ public static class TableRollout
                 }
             }
         }
-    }
-
-    /// <summary>
-    /// Whether the change's rename of <paramref name="column"/> is done on the target: false – still to do, null – neither (both
-    /// names there, or none). Renames that hang together (A → B with B → C) are done or not as a whole, or the B left by the
-    /// first would look like the old one. Swapped names look the same before and after: the types tell, and where they do not,
-    /// it is still to do – a target that ran through is not ticked again (review 3.83.0 table-design, A3).
-    /// </summary>
-    private static bool? IsRenamed(TableDraft draft, TableDetails before, TableDetails target, string column)
-    {
-        var renames = draft.Columns.Where(c => c is { IsNew: false, Dropped: false } && c.Original != c.Column.Name)
-            .ToDictionary(c => c.Original!, c => c.Column.Name, StringComparer.Ordinal);
-        bool There(string name) => target.IndexOf(name) >= 0;
-
-        var head = column;
-        while (renames.FirstOrDefault(r => r.Value == head) is { Key: { } earlier })
-        {
-            head = earlier;
-            if (head == column)
-            {
-                return renames.Where(r => Cycle(renames, column).Contains(r.Key)).All(r =>
-                    Find(target, r.Value) is { } there && Find(before, r.Key) is { } moved && Find(before, r.Value) is { } old
-                    && OracleTypes.ChangeOf(there, moved) == ColumnTypeChange.Same && OracleTypes.ChangeOf(there, old) != ColumnTypeChange.Same);
-            }
-        }
-
-        var tail = renames[column];
-        while (renames.TryGetValue(tail, out var next))
-        {
-            tail = next;
-        }
-
-        var freed = draft.Columns.Any(c => c is { IsNew: false, Dropped: true } && c.Original == tail);
-        var taken = draft.Columns.Any(c => c is { IsNew: true, Dropped: false } && c.Column.Name == head);
-        return There(head) && (!There(tail) || (freed && !taken)) ? false
-            : There(tail) && (!There(head) || taken) ? true
-            : null;
-    }
-
-    /// <summary>The columns whose names go round in a circle with <paramref name="column"/>.</summary>
-    private static HashSet<string> Cycle(Dictionary<string, string> renames, string column)
-    {
-        var cycle = new HashSet<string>(StringComparer.Ordinal);
-        for (var name = column; cycle.Add(name); name = renames[name])
-        {
-        }
-
-        return cycle;
     }
 
     /// <summary>
@@ -368,8 +287,8 @@ public static class TableRollout
         }
 
         var conflicts = new List<string>();
-        var from = change with { Before = new TableDetails(new TableSummary(created.Owner, created.Name, TableKind.Table), [], [], [], false), Constraints = [] };
-        var rest = Constraints(from, target, targetConstraints, targetIndexes, conflicts, []);
+        var made = change with { Before = new TableDetails(new TableSummary(created.Owner, created.Name, TableKind.Table), [], [], [], false), Constraints = [] };
+        var rest = Constraints(made, target, Stand.Of(made with { Draft = new TableDraft([]) }, target), targetConstraints, targetIndexes, conflicts, []);
         var columns = target.Columns.Select(c => new ColumnDraft(c.Name,
             wanted.First(w => w.Name == c.Name) is { } w && Comment(w) is { } comment ? c with { Comment = comment } : c)).ToList();
         return new RolloutDraft(new TableDraft(columns)
@@ -384,14 +303,24 @@ public static class TableRollout
     /// refers to the target's owner there.
     /// </summary>
     private static (IReadOnlyList<string> Dropped, IReadOnlyList<ConstraintDraft> Added, IReadOnlyList<ConstraintEdit> Changed, IReadOnlyList<IndexDraft> Indexes) Constraints(
-        TableChange change, TableDetails target, IReadOnlyList<ConstraintInfo> targetConstraints, IReadOnlyList<IndexInfo> targetIndexes,
+        TableChange change, TableDetails target, Stand stand, IReadOnlyList<ConstraintInfo> targetConstraints, IReadOnlyList<IndexInfo> targetIndexes,
         List<string> conflicts, List<string> differences)
     {
         var source = change.Before.Table.Ref;
         var dropped = new List<string>();
         ConstraintDraft Mapped(ConstraintDraft constraint) => OntoOwner(constraint, source.Owner, target.Table.Owner);
-        IReadOnlyList<string> Now(IReadOnlyList<string> columns) =>
-            [.. columns.Select(name => change.Draft.Columns.FirstOrDefault(d => d.Original == name && !d.Dropped)?.Column.Name ?? name)];
+
+        // A constraint of before as it is there now: renamed columns are renamed in it too, in its condition Oracle rewrites the
+        // text (quoted names, no spaces).
+        string Name(string column) => stand.Now(column) ?? column;
+        IReadOnlyList<string> Now(IReadOnlyList<string> columns) => [.. columns.Select(Name)];
+        ConstraintInfo? Match(ConstraintInfo before) => before.GeneratedName
+            ? targetConstraints.FirstOrDefault(c => c.Type == before.Type && c.Columns.SequenceEqual(Now(before.Columns), StringComparer.Ordinal)
+                && SameCondition(c.Condition, before.Condition, before.Columns.Any(n => Name(n) != n) ? Name : null)
+                && c.References?.Name == before.References?.Name
+                && c.ReferencedColumns.SequenceEqual(before.References == source ? Now(before.ReferencedColumns) : before.ReferencedColumns, StringComparer.Ordinal))
+            : targetConstraints.FirstOrDefault(c => c.Name == before.Name);
+
         foreach (var name in change.Draft.DroppedConstraints)
         {
             if (change.Constraints.FirstOrDefault(c => c.Name == name) is not { } before)
@@ -399,7 +328,7 @@ public static class TableRollout
                 continue;
             }
 
-            if (Match(before, targetConstraints) is { } there)
+            if (Match(before) is { } there)
             {
                 // Dropped and added anew under its name (a key on other columns): what is there may be the new one (A3).
                 if (!change.Draft.AddedConstraints.Any(a => OracleIdentifier.Normalize(a.Name) == there.Name && SameContent(there, Mapped(a), target.Table.Ref)))
@@ -408,7 +337,7 @@ public static class TableRollout
                 }
             }
             else if (before.GeneratedName && targetConstraints.FirstOrDefault(c => c.Type == before.Type
-                         && c.Columns.SequenceEqual(before.Columns, StringComparer.Ordinal)) is { } alike)
+                         && c.Columns.SequenceEqual(Now(before.Columns), StringComparer.Ordinal)) is { } alike)
             {
                 // Oracle named it and its text differs there (spaces, case): gone or not, the user decides (review WP-105:
                 // "done there" while it stood).
@@ -425,9 +354,25 @@ public static class TableRollout
             }
 
             var renamed = edit.Name != edit.Original;
-            var there = Match(before, targetConstraints)
-                        ?? (renamed ? targetConstraints.FirstOrDefault(c => c.Name == edit.Name && c.Type == before.Type) : null)
-                        ?? (before.GeneratedName ? targetConstraints.FirstOrDefault(c => IsEdited(c, before, Now(before.Columns), edit)) : null); // done there: its text is the new one (A8)
+            var there = Match(before) ?? (renamed ? targetConstraints.FirstOrDefault(c => c.Name == edit.Name && c.Type == before.Type) : null);
+            if (before.Type == ConstraintType.Check && TableDesign.Rechecks(before, edit)
+                && targetConstraints.FirstOrDefault(c => c.Type == ConstraintType.Check && !TableDesign.Rechecks(c, edit)
+                    && (renamed ? c.Name == edit.Name : before.GeneratedName ? c.GeneratedName : c.Name.StartsWith(TableDesign.ReplacementPrefix, StringComparison.Ordinal))) is { } replacement)
+            {
+                // The new check is in, under its own name or the one in between; the old one may still stand (code review).
+                if (there is not null && there != replacement)
+                {
+                    dropped.Add(there.Name);
+                }
+
+                if (!renamed && !before.GeneratedName)
+                {
+                    changed.Add(new ConstraintEdit(replacement.Name, edit.Name));
+                }
+
+                continue;
+            }
+
             if (there is null)
             {
                 conflicts.Add(TextFormat.Format(DesignText.RolloutConstraintMissing, before.Name));
@@ -480,25 +425,32 @@ public static class TableRollout
         return (dropped, added, changed, indexes);
     }
 
-    /// <summary>A constraint Oracle named that is as the edit wants it: a check with the new condition, a foreign key with the new rule.</summary>
-    /// <param name="columns">Its columns by the names the change gives them: the edit is written after the renames.</param>
-    private static bool IsEdited(ConstraintInfo there, ConstraintInfo before, IReadOnlyList<string> columns, ConstraintEdit edit) =>
-        there.Type == before.Type && there.Columns.SequenceEqual(columns, StringComparer.Ordinal) && !TableDesign.Rechecks(there, edit)
-        && (before.Type != ConstraintType.ForeignKey || there.References?.Name == before.References?.Name);
+    /// <param name="named">The names the columns have there, if other than in <paramref name="before"/>: then the texts are compared as Oracle reads them.</param>
+    private static bool SameCondition(string? there, string? before, Func<string, string>? named)
+    {
+        if (named is null)
+        {
+            return (there ?? "").Trim() == (before ?? "").Trim();
+        }
 
-    /// <summary>The target's constraint that is <paramref name="before"/>: by name, one Oracle named by what it checks.</summary>
-    private static ConstraintInfo? Match(ConstraintInfo before, IReadOnlyList<ConstraintInfo> there) =>
-        before.GeneratedName
-            ? there.FirstOrDefault(c => c.Type == before.Type && c.Columns.SequenceEqual(before.Columns, StringComparer.Ordinal)
-                                        && (c.Condition ?? "").Trim() == (before.Condition ?? "").Trim()
-                                        && c.References?.Name == before.References?.Name
-                                        && c.ReferencedColumns.SequenceEqual(before.ReferencedColumns, StringComparer.Ordinal))
-            : there.FirstOrDefault(c => c.Name == before.Name);
+        static IEnumerable<string> Read(string? condition, Func<string, string> name) => SqlTokenizer.Significant(condition ?? "").Select(t => t.Kind switch
+        {
+            SqlTokenKind.QuotedIdentifier => name(t.Value),
+            SqlTokenKind.Word => name(t.Value.ToUpperInvariant()),
+            _ => t.Value,
+        });
+        return Read(there, n => n).SequenceEqual(Read(before, named), StringComparer.Ordinal);
+    }
 
-    /// <summary>The target's constraint checks what the drafted one would.</summary>
+    /// <summary>
+    /// The target's constraint checks what the drafted one would. A check's columns do not count: the dictionary has those of its
+    /// condition, a draft mostly none – such a check was never in there already (code review).
+    /// </summary>
     private static bool SameContent(ConstraintInfo there, ConstraintDraft draft, TableRef table) =>
-        there.Type == draft.Type && there.Columns.SequenceEqual(draft.Columns, StringComparer.Ordinal)
-        && (draft.Type != ConstraintType.Check || (there.Condition ?? "").Trim() == (draft.Condition ?? "").Trim())
+        there.Type == draft.Type
+        && (draft.Type == ConstraintType.Check
+            ? (there.Condition ?? "").Trim() == (draft.Condition ?? "").Trim()
+            : there.Columns.SequenceEqual(draft.Columns, StringComparer.Ordinal))
         && (draft.Type != ConstraintType.ForeignKey
             || ((there.References ?? table) == (draft.References ?? table)
                 && there.ReferencedColumns.SequenceEqual(draft.ReferencedColumns ?? [], StringComparer.Ordinal)

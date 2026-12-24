@@ -439,6 +439,11 @@ else
         var loaded = await Shell.RunDbAsync(Logger, Active, async () =>
             (await schema.RereadDetailsAsync(Details.Table, token), await schema.GetConstraintsAsync(Details.Table.Ref, token),
              await schema.GetIndexesAsync(Details.Table.Ref, token), await schema.GetNamesElsewhereAsync(Details.Table.Ref, token)), token);
+        if (_disposed)
+        {
+            return; // the view that replaced this one takes the draft and what ran from the tab
+        }
+
         if (!loaded.Succeeded)
         {
             _loadError = loaded.Error ?? new DatabaseException(SqlEditorText.Run_Canceled);
@@ -810,6 +815,13 @@ else
             return;
         }
 
+        // Created since it was missed: loaded like one just chosen (code review: the problem stayed for as long as the draft).
+        foreach (var found in _designer.MissingReferences.Where(t => Active.Schema?.Find(t) is not null).ToList())
+        {
+            _designer.MissingReferences.Remove(found);
+            _loads.Again(found);
+        }
+
         var started = false;
         foreach (var table in _loads.Due(_designer.UnknownReferences()))
         {
@@ -817,7 +829,8 @@ else
             Fire(() => LearnAsync(table));
         }
 
-        if (NewTab is not null || _loadError is not null) // a new table has no rows to count
+        // A new table has no rows to count; during a run a count would go between its statements, on the same session.
+        if (NewTab is not null || _loadError is not null || Locked)
         {
             if (started)
             {

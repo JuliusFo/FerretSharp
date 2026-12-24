@@ -254,6 +254,12 @@ public sealed partial class WorkspaceLifecycle
                 continue;
             }
 
+            if (shell.Work.DdlIn(tab.WorkspaceId) is { } running)
+            {
+                running.Postponed = true; // StatementRunner.RunDdlAsync reads the schema again
+                continue;
+            }
+
             if (tab.Changes is { HasChanges: true })
             {
                 tab.StructureStale = true;

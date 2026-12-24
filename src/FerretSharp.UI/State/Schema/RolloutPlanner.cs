@@ -225,7 +225,12 @@ public static class RolloutPlanner
 
         var gone = change.Draft.Columns.Where(c => c.Original is { } name && (c.Dropped || name != c.Column.Name)).Select(c => c.Original!).ToHashSet(StringComparer.Ordinal);
         var come = change.Draft.Columns.Where(c => !c.Dropped && c.Original != c.Column.Name).Select(c => c.Column.Name).ToHashSet(StringComparer.Ordinal);
-        return audit.Steps.Any(s => s.Target is { } target && (come.Contains(target.Name) || (target.To is { } to && come.Contains(to))))
+        // A longer value, or a NULL, the audit table does not take: its trigger fails the write (code review).
+        var wider = change.Draft.Columns.Where(c => c is { IsNew: false, Dropped: false } && change.Before.IndexOf(c.Original!) is var at and >= 0
+                && (OracleTypes.ChangeOf(change.Before.Columns[at], c.Column) != ColumnTypeChange.Same || change.Before.Columns[at].Nullable != c.Column.Nullable))
+            .Select(c => c.Column.Name).ToHashSet(StringComparer.Ordinal);
+        return audit.Steps.Any(s => s.Target is { } target && (come.Contains(target.Name) || (target.To is { } to && come.Contains(to))
+                || (s.Kind is DdlStepKind.ModifyType or DdlStepKind.ModifyNull && wider.Contains(target.Name))))
             || (audit.Steps.Any(s => s.Kind == DdlStepKind.PlSqlObject)
                 && (state.Trigger is not { Valid: true } trigger || trigger.Columns.Any(c => gone.Contains(c) && !come.Contains(c)) || come.Any(c => !trigger.Columns.Contains(c))));
     }

@@ -146,7 +146,7 @@ public sealed class RolloutSession(TableChange change, ConnectionProfile source,
     /// The workspaces "Unlock …" of the dialog asked for: what is unlocked of them after a run, or when the dialog closes, is
     /// locked again – one unlocked before stays so (WP-118, decision of the user).
     /// </summary>
-    internal HashSet<Guid> Unlocking { get; } = [];
+    internal HashSet<Guid> Unlocking { get; init; } = [];
 
     public TableChange Change { get; } = change;
 
@@ -245,10 +245,13 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
                 Check = new RolloutCheck(RolloutState.ToDo, upfront.Steps, [], upfront.Warnings, [], [], reach),
             };
         var replaced = Current;
-        Current = new RolloutSession(change, source, sourceSchema, targets) { Upfront = first, SourceRun = upfront, Origin = origin };
-        // Opened anew over an open dialog (from a tab in a window of its own): what that one unlocked is still to be locked
-        // again (review WP-118).
-        Current.Unlocking.UnionWith(replaced?.Unlocking ?? []);
+        Current = new RolloutSession(change, source, sourceSchema, targets) 
+        {
+            Upfront = first, SourceRun = upfront, Origin = origin,
+            // Opened anew over an open dialog (from a tab in a window of its own): what that one unlocked is still to be locked
+            // again (review WP-118). The same set: a question refused later takes its workspace out of it (code review).
+            Unlocking = replaced?.Unlocking ?? [],
+        };
         Changed?.Invoke();
         return true;
     }

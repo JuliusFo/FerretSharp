@@ -325,8 +325,10 @@ public sealed class StatementRunner(
         Action<string>? starting, Action<DdlRunResult>? ended, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(steps);
+        using var run = shell.Work.BeginDdl(workspaceId);
         DdlRunResult Ended(DdlRunResult result)
         {
+            run.Dispose(); // from here on the tabs may be built anew: the caller keeps in them what ran
             result = result with { Steps = steps };
             ended?.Invoke(result);
             return result;
@@ -349,7 +351,13 @@ public sealed class StatementRunner(
         if (discard is not null && !await DiscardTransactionAsync(discard))
         {
             // Given up during the rollback, the session took the transaction with it (A35).
-            return Ended(new DdlRunResult([], null, null, null, NotDiscarded: true) { SessionGone = lifecycle.OpenTransactionOf(workspaceId) is null });
+            var stayed = Ended(new DdlRunResult([], null, null, null, NotDiscarded: true) { SessionGone = lifecycle.OpenTransactionOf(workspaceId) is null });
+            if (run.Postponed)
+            {
+                await FinishAsync(workspaceId, wrote: false, changedSchema: true);
+            }
+
+            return stayed;
         }
 
         var ran = new List<string>();
@@ -381,7 +389,7 @@ public sealed class StatementRunner(
         }
 
         var result = Ended(failure ?? new DdlRunResult(ran, null, null, null));
-        await FinishAsync(workspaceId, wrote: false, changedSchema);
+        await FinishAsync(workspaceId, wrote: false, changedSchema || run.Postponed);
         shell.NotifyChanged(); // status bar: the transaction is gone after a rollback or DDL
         return result;
     }

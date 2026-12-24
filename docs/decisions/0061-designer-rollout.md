@@ -61,7 +61,7 @@ Vom Nutzer vorab freigegeben („setze die beste Lösung direkt selbstständig u
 
 - **Die Bestätigung hält auch Workspace und Transaktion fest** (`RolloutRun`). Das Ziel läuft im bestätigten Workspace, auch wenn dort inzwischen ein anderer gezeigt wird. Kamen Schreibvorgänge dazu, läuft es nicht und sagt es.
 - **Ein Ziel, das durchlief, ist nicht mehr angehakt.** „Schon erledigt“ erkennt der Plan an der Definition; vertauschte Namen gleichen Typs lassen sich so nicht unterscheiden.
-- **Löschen und gleichnamig neu:** Entspricht die Spalte dort der neuen Definition, ist es erledigt, entspricht sie der alten, ist es zu tun, sonst ein Konflikt.
-- **Ein halb fertiges Ziel bekommt den Rest:** Schlüssel, FK-Indizes und Kommentare einer neuen Tabelle, der Audit-Teil nur, wenn ihm etwas von dieser Änderung fehlt.
+- **Wie weit ein Ziel ist, sagt der durchgespielte Lauf** (`TableRollout.Stand`, Code-Review): Für Spalten, die über ihre Namen zusammenhängen (löschen, umbenennen, neu), wird jeder Haltepunkt gebildet; das Ziel steht an dem einen, dessen Namen es hat und dessen Definitionen nicht widersprechen. Keiner oder mehrere: Konflikt, nie raten. Ausnahme bleibt der Tausch gleicher Typen (gilt als zu tun).
+- **Ein halb fertiges Ziel bekommt den Rest**, an jedem Haltepunkt: Spalten, Schlüssel, ersetzte Checks, NOT NULL, FK-Indizes und Kommentare, der Audit-Teil nur, wenn ihm etwas von dieser Änderung fehlt. Nicht erkennbar ist ein Fremdschlüssel, der für eine neue Löschregel gelöscht, aber nicht wieder angelegt wurde: Konflikt „fehlt dort“.
 - **Dieselbe Tabelle** ist gleiche Adresse und gleiche Zieltabelle (nicht nur gleiches Schema), auch unter den Zielen: Sie läuft dort einmal.
 - **Mehrere Änderungen** einer Tabelle stehen als je eine Leiste da, bis sie auf einer Verbindung liefen oder ihr ✕ geklickt wird.

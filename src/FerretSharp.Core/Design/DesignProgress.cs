@@ -143,7 +143,11 @@ public sealed class DesignProgress
             DdlStepKind.RenameColumn => !Column(target.Name) && Column(target.To!),
             DdlStepKind.DropConstraint or DdlStepKind.ReplaceConstraint when target.To is null => !Constraint(target.Name),
             DdlStepKind.RenameConstraint or DdlStepKind.ReplaceConstraint => !Constraint(target.Name) && Constraint(target.To!),
-            DdlStepKind.AddKey or DdlStepKind.AddCheck or DdlStepKind.AddForeignKey => target.Name.Length > 0 && Constraint(target.Name),
+            DdlStepKind.AddKey or DdlStepKind.AddCheck or DdlStepKind.AddForeignKey => target.Name.Length > 0
+                ? Constraint(target.Name)
+                : constraints.Any(c => c.GeneratedName && c.Type is ConstraintType.PrimaryKey or ConstraintType.Unique or ConstraintType.Check or ConstraintType.ForeignKey
+                    && step.Sql.StartsWith(OracleDdl.AddConstraint(target.Table,
+                    OracleDdl.ConstraintClause(c with { Condition = c.Condition?.Trim(), References = c.References ?? target.Table }, table => table)), StringComparison.Ordinal)), // by its text
             _ => false,
         };
     }

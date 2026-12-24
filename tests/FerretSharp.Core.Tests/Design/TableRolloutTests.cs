@@ -1,3 +1,4 @@
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 using FerretSharp.Testing;
@@ -279,14 +280,16 @@ public class TableRolloutTests
         new(name, type, columns, condition, references, references is null ? [] : ["ID"], null, true, true, false, false, generated);
 
     private static readonly ConstraintInfo[] DevConstraints =
-        [Info("PK_PROJEKT", ConstraintType.PrimaryKey, ["ID"]), Info("UK_PROJEKT", ConstraintType.Unique, ["NAME"]), Info("SYS_C1", ConstraintType.Check, ["KUNDE_ID"], generated: true, condition: "KUNDE_ID > 0")];
+        [Info("PK_PROJEKT", ConstraintType.PrimaryKey, ["ID"]), Info("UK_PROJEKT", ConstraintType.Unique, ["NAME"]), Info("SYS_C1", ConstraintType.Check, ["KUNDE_ID"], generated: true, condition: "KUNDE_ID > 0"),
+            Info("CK_NAME", ConstraintType.Check, ["NAME"], condition: "NAME <> 'x'"), Info("FK_LAND", ConstraintType.ForeignKey, ["ID"], new TableRef("DEV", "LAND"))];
 
     public static TheoryData<string> Kinds => ["replaced column", "drop and rename onto it", "swap", "chain", "identity", "default taken away", "float", "default on null",
-        "key moved", "generated check edited", "generated check edited, column renamed", "foreign key with index", "constraint and column renamed"];
+        "key moved", "generated check edited", "generated check edited, column renamed", "foreign key with index", "constraint and column renamed",
+        "check edited", "generated check edited and named", "same type anew, with comment and check", "drop, rename onto it and a new one", "longer chain", "foreign key edited",
+        "primary key dropped", "not on null any more"];
 
     private static TableChange Made(string kind)
     {
-        var name = new ColumnDraft("NAME", Name);
         ColumnDraft Renamed(ColumnInfo c, string to) => new(c.Name, c with { Name = to });
         var draft = kind switch
         {
@@ -301,10 +304,26 @@ public class TableRolloutTests
             "key moved" => Draft(Dev) with { DroppedConstraints = ["UK_PROJEKT"], AddedConstraints = [new ConstraintDraft("UK_PROJEKT", ConstraintType.Unique, ["NAME", "KUNDE_ID"])] },
             "generated check edited" => Draft(Dev) with { ChangedConstraints = [new ConstraintEdit("SYS_C1", "SYS_C1", "KUNDE_ID > 1")] },
             "generated check edited, column renamed" => Draft(Dev, Renamed(Kunde, "KUNDE_NR")) with { ChangedConstraints = [new ConstraintEdit("SYS_C1", "SYS_C1", "KUNDE_NR > 1")] },
+            "check edited" => Draft(Dev) with { ChangedConstraints = [new ConstraintEdit("CK_NAME", "CK_NAME", "NAME <> 'y'")] },
+            "generated check edited and named" => Draft(Dev) with { ChangedConstraints = [new ConstraintEdit("SYS_C1", "CK_K", "KUNDE_ID > 1")] },
+            "same type anew, with comment and check" => Draft(Dev, new ColumnDraft("KUNDE_ID", Kunde, Dropped: true), new ColumnDraft(null, Kunde with { Default = "0", Nullable = false, Comment = "neu" })) with
+            {
+                AddedConstraints = [new ConstraintDraft("CK_K", ConstraintType.Check, [], "KUNDE_ID < 5"), new ConstraintDraft("", ConstraintType.Check, [], "KUNDE_ID > 1")],
+            },
+            "drop, rename onto it and a new one" => Draft(Dev, new ColumnDraft("KUNDE_ID", Kunde, Dropped: true), Renamed(Name, "KUNDE_ID"), new ColumnDraft(null, Name with { Length = 20 })),
+            "longer chain" => Draft(Dev, Renamed(Id, "NAME"), Renamed(Name, "KUNDE_ID"), Renamed(Kunde, "KUNDE_NR"), new ColumnDraft(null, Id with { DataType = "DATE", Precision = null, Scale = null, Nullable = true })),
+            "primary key dropped" => Draft(Dev) with { DroppedConstraints = ["PK_PROJEKT"] },
+            "not on null any more" => Draft(Dev, new ColumnDraft("NAME", Name with { Default = "'x'", Nullable = false })),
+            "foreign key edited" => Draft(Dev) with { ChangedConstraints = [new ConstraintEdit("FK_LAND", "FK_LAND", DeleteRule: "CASCADE")] },
             "foreign key with index" => Draft(Dev) with { AddedConstraints = [new ConstraintDraft("FK_K", ConstraintType.ForeignKey, ["KUNDE_ID"], References: KundeRef, ReferencedColumns: ["ID"])] },
             _ => Draft(Dev, Renamed(Name, "TITEL")) with { ChangedConstraints = [new ConstraintEdit("UK_PROJEKT", "UK_TITEL")] },
         };
-        var before = kind == "default taken away" ? Dev with { Columns = [Id, name.Column with { Default = "'x'" }, Kunde] } : Dev;
+        var before = kind switch
+        {
+            "default taken away" => Dev with { Columns = [Id, Name with { Default = "'x'" }, Kunde] },
+            "not on null any more" => Dev with { Columns = [Id, Name with { Default = "'x'", DefaultOnNull = true, Nullable = false }, Kunde] },
+            _ => Dev,
+        };
         return new TableChange(before, DevConstraints, draft);
     }
 
@@ -339,16 +358,12 @@ public class TableRolloutTests
 
     /// <summary>
     /// Stopped after any step, the rest is worked out against what is there: it runs through, and the table is what the whole
-    /// change makes of it. Not for a circle of names stopped in its middle, which only the run itself can tell.
+    /// change makes of it – no column is dropped twice. Not for a foreign key dropped and not added again: that it was there
+    /// only the run itself knows, a conflict says it is missing.
     /// </summary>
-    [Theory]
-    [InlineData("replaced column")]
-    [InlineData("identity")]
-    [InlineData("default on null")]
-    [InlineData("key moved")]
-    [InlineData("generated check edited")]
-    [InlineData("foreign key with index")]
-    [InlineData("constraint and column renamed")]
+    public static TheoryData<string> Stoppable => [.. Kinds.Select(k => k.Data).Where(k => k != "foreign key edited")];
+
+    [Theory, MemberData(nameof(Stoppable))]
     public void A_change_that_stopped_there_goes_on_with_the_rest(string kind)
     {
         var change = Made(kind);
@@ -364,6 +379,7 @@ public class TableRolloutTests
 
             var (rest, left) = Laid(change, there);
             Assert.Empty(rest.Problems);
+            Assert.Equal(whole.Steps.Skip(stop).Count(s => s.Kind == DdlStepKind.DropColumn), rest.Steps.Count(s => s.Kind == DdlStepKind.DropColumn));
             foreach (var step in rest.Steps)
             {
                 there.Run(step, left);
@@ -400,8 +416,45 @@ public class TableRolloutTests
 
         var laid = TableRollout.Onto(Made("replaced column"), there, []);
 
-        Assert.StartsWith("NAME wird von der Änderung gelöscht und neu angelegt", Assert.Single(laid.Conflicts), StringComparison.Ordinal);
+        Assert.StartsWith("NAME ist vor der Änderung eine andere Spalte als danach", Assert.Single(laid.Conflicts), StringComparison.Ordinal);
         Assert.DoesNotContain(laid.Draft!.Columns, c => c.Dropped);
+    }
+
+    /// <summary>Code review: each was taken as done, or as to do, where neither could be told – a column with its data was dropped or kept.</summary>
+    [Fact]
+    public void Where_the_names_do_not_tell_how_far_the_target_is_nothing_is_planned_for_them()
+    {
+        RolloutDraft On(TableDraft draft, params ColumnInfo[] there) => TableRollout.Onto(new TableChange(Dev, [], draft), Table("TEST", there), []);
+        var onto = Draft(Dev, new ColumnDraft("KUNDE_ID", Kunde, Dropped: true), new ColumnDraft("NAME", Name with { Name = "KUNDE_ID" }));
+
+        Assert.StartsWith("KUNDE_ID ist vor", Assert.Single(On(onto, Id, Kunde).Conflicts), StringComparison.Ordinal); // never had NAME: this is the old one
+        Assert.Empty(On(onto, Id, Name with { Name = "KUNDE_ID" }).Conflicts); // ran
+
+        var alike = Kunde with { Name = "NAME" };
+        var both = new TableChange(Dev with { Columns = [Id, alike, Kunde] }, [],
+            new TableDraft([new ColumnDraft("ID", Id), new ColumnDraft("KUNDE_ID", Kunde, Dropped: true), new ColumnDraft("NAME", Kunde), new ColumnDraft(null, alike)]));
+        var laid = TableRollout.Onto(both, Table("TEST", Id, alike, Kunde), []);
+        Assert.Single(laid.Conflicts);
+        Assert.DoesNotContain(laid.Draft!.Columns, c => c.Dropped || c.IsNew);
+
+        var chain = Draft(Dev, new ColumnDraft("NAME", Name with { Name = "KUNDE_ID" }), new ColumnDraft("KUNDE_ID", Kunde with { Name = "KUNDE_NR" }));
+        Assert.Equal(["Dort gibt es KUNDE_ID und KUNDE_NR – welche ist gemeint?"], On(chain, Id, Name, Kunde, Kunde with { Name = "KUNDE_NR" }).Conflicts);
+    }
+
+    /// <summary>Code review: the dictionary names a check's columns, the draft mostly none – a whole table was a conflict, an unnamed check came twice.</summary>
+    [Theory]
+    [InlineData("CK_X")]
+    [InlineData("")]
+    public void A_new_table_there_with_its_check_is_done(string name)
+    {
+        var change = new TableChange(Table("DEV"), [], new TableDraft([new ColumnDraft(null, Id), new ColumnDraft(null, Kunde)])
+        {
+            AddedConstraints = [new ConstraintDraft("PK_PROJEKT", ConstraintType.PrimaryKey, ["ID"]), new ConstraintDraft(name, ConstraintType.Check, [], "KUNDE_ID > 0")],
+        }, new NewTable("DEV", "PROJEKT"));
+        var there = new SimulatedTable(Table("TEST", Id, Kunde),
+            [Info("PK_PROJEKT", ConstraintType.PrimaryKey, ["ID"]), Info(name.Length > 0 ? name : "SYS_C9", ConstraintType.Check, ["KUNDE_ID"], generated: name.Length == 0, condition: "KUNDE_ID > 0")], []);
+
+        Assert.Empty(Laid(change, there).Plan.Statements);
     }
 
     [Fact]

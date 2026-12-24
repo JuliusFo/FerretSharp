@@ -7,7 +7,7 @@ internal static class ColumnReferences
 {
     /// <summary>
     /// Those of <paramref name="columns"/> (dictionary names) the expression names: quoted ones exactly, plain ones upper-cased
-    /// as Oracle reads them; a word before a bracket is a function.
+    /// as Oracle reads them; a word before a bracket is a function, <c>YEAR</c> in <c>EXTRACT(YEAR FROM …)</c> no column.
     /// </summary>
     public static IReadOnlySet<string> In(string? expression, IEnumerable<string> columns)
     {
@@ -19,7 +19,7 @@ internal static class ColumnReferences
             var name = tokens[i].Kind switch
             {
                 SqlTokenKind.QuotedIdentifier => tokens[i].Value,
-                SqlTokenKind.Word when i + 1 >= tokens.Count || !tokens[i + 1].IsSymbol("(") => tokens[i].Value.ToUpperInvariant(),
+                SqlTokenKind.Word when !IsKeyword(tokens, i) => tokens[i].Value.ToUpperInvariant(),
                 _ => null,
             };
             if (name is not null && names.Contains(name))
@@ -29,5 +29,22 @@ internal static class ColumnReferences
         }
 
         return found;
+    }
+
+    /// <summary>A function, the type of a literal (<c>TIMESTAMP '…'</c>), or the unit of EXTRACT or an interval – all of them may be column names too.</summary>
+    private static bool IsKeyword(IReadOnlyList<SqlToken> tokens, int at)
+    {
+        bool Is(int i, string word) => i >= 0 && i < tokens.Count && tokens[i].Kind == SqlTokenKind.Word && tokens[i].Value.Equals(word, StringComparison.OrdinalIgnoreCase);
+        if (at + 1 < tokens.Count && (tokens[at + 1].Kind == SqlTokenKind.Text || (tokens[at + 1].IsSymbol("(") && !IsUnit())))
+        {
+            return true;
+        }
+
+        return IsUnit();
+
+        bool IsUnit() => tokens[at].Value.ToUpperInvariant() is "YEAR" or "MONTH" or "DAY" or "HOUR" or "MINUTE" or "SECOND"
+            && ((at >= 2 && tokens[at - 1].IsSymbol("(") && Is(at - 2, "EXTRACT"))
+                || (at >= 2 && tokens[at - 1].Kind == SqlTokenKind.Text && Is(at - 2, "INTERVAL"))
+                || Is(at - 1, "TO"));
     }
 }

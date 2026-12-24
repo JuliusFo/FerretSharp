@@ -1182,6 +1182,26 @@ public class TableDesignTests
         Assert.Contains("DISABLE", foreignKey, StringComparison.Ordinal);
     }
 
+    /// <summary>Code review of R18: a unit of EXTRACT or an interval is no column, though a renamed one may be called so.</summary>
+    [Theory]
+    [InlineData("EXTRACT(YEAR FROM GEAENDERT) > 2000", true)]
+    [InlineData("GEAENDERT > DATE '2020-01-01' + INTERVAL '3' YEAR(2)", true)]
+    [InlineData("GEAENDERT < DATE '2020-01-01' + INTERVAL '3-1' YEAR TO YEAR", true)]
+    [InlineData("YEAR > 2000", false)]
+    [InlineData("EXTRACT(YEAR FROM GEAENDERT) > YEAR", false)]
+    public void A_condition_naming_a_unit_is_no_condition_naming_a_renamed_column(string condition, bool runs)
+    {
+        var year = new ColumnInfo("YEAR", "NUMBER", null, false, 4, 0, true, false, null, 9);
+        var table = Kunde with { Columns = [.. Kunde.Columns, year] };
+        var draft = Draft() with
+        {
+            Columns = [.. Kunde.Columns.Select(c => new ColumnDraft(c.Name, c)), new ColumnDraft("YEAR", year with { Name = "JAHR" })],
+            AddedConstraints = [new ConstraintDraft("CK_D", ConstraintType.Check, [], condition)],
+        };
+
+        Assert.Equal(runs, TableDesign.Plan(new DesignContext(table, [], [], []), draft, Facts((Rows, 0))).Problems.Count == 0);
+    }
+
     /// <summary>C7: not counted is not "none" – the plan says so.</summary>
     [Fact]
     public void Not_null_without_a_count_is_a_warning() =>

@@ -13,7 +13,7 @@ public enum CloseTabLoss
     /// </summary>
     TypedValue,
 
-    /// <summary>The draft of the table designer (WP-23): a table tab in edit mode, a new table.</summary>
+    /// <summary>The draft of the table designer (WP-23): a table tab in edit mode, a new table, a new index (<see cref="LostWork.IsDraft"/>).</summary>
     TableDraft,
 
     /// <summary>
@@ -33,7 +33,7 @@ public sealed record CloseTabQuestion(WorkspaceTab Tab, CloseTabLoss Loss)
     public static CloseTabQuestion? For(WorkspaceTab tab, bool typedValue) => tab switch
     {
         TableTab { Changes.PendingCount: > 0 } => new(tab, CloseTabLoss.PendingChanges),
-        TableTab { Designer.Draft.HasChanges: true } or NewTableTab { Designer.HasChanges: true } => new(tab, CloseTabLoss.TableDraft),
+        _ when LostWork.IsDraft(tab) => new(tab, CloseTabLoss.TableDraft),
         TableTab when typedValue => new(tab, CloseTabLoss.TypedValue),
         // The text of a SQL or LINQ tab comes back with "Reopen closed tab" (WP-90, decision of the user 2026-12-03): asked
         // only for keys its editor has not reported yet (review WP-77), which reopening would not bring back.

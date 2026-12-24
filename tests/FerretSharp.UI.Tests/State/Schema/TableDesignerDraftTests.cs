@@ -959,4 +959,52 @@ public sealed class TableDesignerDraftTests
 
         Assert.Contains(PlanOf(rest, there).Statements, s => s.Contains("ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED", StringComparison.Ordinal));
     }
+
+    /// <summary>Code review of R18: laid over once more without a run, the chain NAME → BETRAG → SUMME had NAME end in SUMME.</summary>
+    [Fact]
+    public void Earlier_renames_of_a_chain_stay_as_they_are_when_the_draft_is_laid_over_again()
+    {
+        var table = Kunde with { Columns = [Kunde.Columns[0], Kunde.Columns[3], Kunde.Columns[1]] }; // BETRAG before NAME
+        var draft = new TableDesignerDraft(table, KundeConstraints);
+        draft.Columns[1].Name = "SUMME";
+        draft.Columns[2].Name = "BETRAG";
+        var there = new SimulatedTable(table, KundeConstraints, []);
+        var whole = PlanOf(draft, there);
+        foreach (var step in whole.Steps)
+        {
+            there.Run(step, draft.ToDraft().Draft);
+        }
+
+        var once = draft.Rebase(there.Table, there.Constraints, DesignProgress.Of(table.Table.Ref, whole.Steps, whole.Steps.Count, false, there.Table, there.Constraints));
+        var twice = once.Rebase(there.Table, there.Constraints);
+
+        Dictionary<string, string> expected = new() { ["BETRAG"] = "SUMME", ["NAME"] = "BETRAG" };
+        Assert.Equivalent(expected, once.EarlierRenames, strict: true);
+        Assert.Equivalent(expected, twice.EarlierRenames, strict: true);
+    }
+
+    /// <summary>Code review of R18: an unnamed check that went through as the session was lost was added a second time.</summary>
+    [Fact]
+    public void An_unnamed_check_whose_end_is_not_known_is_looked_up_by_its_text()
+    {
+        var draft = new TableDesignerDraft(Kunde, KundeConstraints);
+        var check = draft.AddConstraint(ConstraintType.Check);
+        (check.Name, check.Condition) = ("", "BETRAG < 9");
+        var there = new SimulatedTable(Kunde, KundeConstraints, []);
+        var step = Assert.Single(PlanOf(draft, there).Steps);
+
+        Assert.False(DesignProgress.Of(Kunde.Table.Ref, [step], 0, true, there.Table, there.Constraints).HasAdded(0));
+        there.Run(step, draft.ToDraft().Draft);
+        Assert.True(DesignProgress.Of(Kunde.Table.Ref, [step], 0, true, there.Table, there.Constraints).HasAdded(0));
+    }
+
+    [Fact]
+    public void Closing_a_tab_with_a_new_index_drafted_asks()
+    {
+        var tab = new TableTab(Guid.NewGuid(), Kunde.Table) { IndexDraft = IndexDraftEditor.Start(Kunde.Table.Ref, [IxName], null) };
+        Assert.Null(CloseTabQuestion.For(tab, typedValue: false)); // nothing chosen yet
+
+        tab.IndexDraft = IndexDraftEditor.Start(Kunde.Table.Ref, [IxName], new IndexDraft("", ["NAME"]));
+        Assert.Equal(CloseTabLoss.TableDraft, CloseTabQuestion.For(tab, typedValue: false)?.Loss);
+    }
 }

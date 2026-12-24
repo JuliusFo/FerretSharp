@@ -443,6 +443,7 @@ public sealed class TableDesignerDraft
         }
 
         var added = new List<DesignColumn>();
+        var moved = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var row in Columns)
         {
             if (row.IsNew)
@@ -467,7 +468,7 @@ public sealed class TableDesignerDraft
                 rows[name].NotNull |= row.NotNull && LostNotNull(row, progress);
                 if (name != row.Before!.Name)
                 {
-                    next.EarlierRenames[row.Before.Name] = name;
+                    moved[row.Before.Name] = name;
                 }
             }
             else if (row is { Dropped: false, IsChanged: true })
@@ -476,10 +477,16 @@ public sealed class TableDesignerDraft
             }
         }
 
-        // Renames of earlier runs go on: A → FS_RENAME_1 then, FS_RENAME_1 → B now.
+        // Renames of earlier runs go on: A → FS_RENAME_1 then, FS_RENAME_1 → B now. Only this run's are looked up: with swapped
+        // names an earlier one was taken for one of them, and the audit table got the history of the wrong column (code review).
         foreach (var (before, then) in EarlierRenames)
         {
-            next.EarlierRenames[before] = next.EarlierRenames.Remove(then, out var later) ? later : then;
+            next.EarlierRenames[before] = moved.Remove(then, out var later) ? later : then;
+        }
+
+        foreach (var (before, name) in moved)
+        {
+            next.EarlierRenames.TryAdd(before, name);
         }
 
         next.Columns.AddRange(added);

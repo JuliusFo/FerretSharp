@@ -17,7 +17,7 @@ Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-table-design.md`) i
 - **Abweichung vom Vorschlag:** kein eigenes Lauf-Objekt am Tab. Die Felder liegen in einem `fieldset`, das während des Laufs gesperrt ist; den Lauf hält weiter das Panel. Der Schema-Vergleich nutzt dasselbe Panel und darf beim Neuaufbau seiner Seite nicht abbrechen (`StopsWhenClosed`).
 
 **Rollout (A3, A6, A7, A20–A22, A37, A42)**
-- `TableRollout.IsRenamed` entscheidet zusammenhängende Umbenennungen als Ganzes; „löschen und neu“ erkennt es an der Definition.
+- `TableRollout.Stand` sagt, an welchem Haltepunkt des Laufs ein Ziel steht (erste Fassung mit Sonderfällen je Name, nach dem Code-Review ersetzt, siehe unten).
 - Geprüft wird nach dem ganzen Lauf. Wiedergesperrt wird nacheinander und so lange, bis es gesperrt ist (`WorkspaceLifecycle.LockAgainAsync`).
 - **Vom Integrationstest gefunden:** Ein geänderter, von Oracle benannter Check, dessen Spalte dieselbe Änderung umbenennt, galt am Ziel als fehlend. Behoben.
 
@@ -36,6 +36,15 @@ Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-table-design.md`) i
 
 ## Teil D
 D1–D3 umgesetzt.
+
+## Nachtrag: Code-Review
+Erster Durchgang durch einen eigenen Reviewer (16 Befunde, 12 davon mit Test nachgestellt), alle behoben:
+- **1, 2, 9, 10 – der Stand eines Ziels war geraten.** „Löschen und neu“ mit gleichem Typ löschte die neue Spalte nach einem halben Lauf ein zweites Mal; „`B` löschen, `A` → `B`, neues `A`“ galt auf einem frischen Ziel als erledigt; Ketten und ersetzte Checks ließen sich nach einem Abbruch nicht fertigstellen. Eine gemeinsame Ursache, eine Lösung: `TableRollout.Stand` statt der Sonderfälle. Alle 21 Änderungen im Test laufen jetzt über jeden Haltepunkt, außer dem gelöschten FK.
+- **3:** Checks werden ohne ihre Spalten verglichen (das Dictionary nennt sie, der Entwurf meist nicht).
+- **4:** Ein Audit-Rest aus einer Typ- oder NULL-Änderung wird erkannt.
+- **5, 13, 14, 15 – während des Laufs:** Ein Tab mit laufendem DDL wird nicht neu gebaut (`AppWork.DdlIn`), nicht gezählt, und ein FK aus „Als Constraint anlegen“ wartet.
+- **6, 7, 8, 11, 12, 16:** frühere Umbenennungen einer Kette, eine inzwischen angelegte Referenztabelle, die Frage beim Schließen eines Index-Entwurfs, `EXTRACT(YEAR FROM …)`, ein ungewisser unbenannter Check, ein abgelehntes Entsperren. Dazu: Ein Objekttyp namens `TIMESTAMP_…` wird gequotet.
+- **Dabei gegen Oracle gefunden:** Stoppt ein Ziel nach dem Löschen des Primärschlüssels, fehlte im Rest das NOT NULL, das mit ihm ging. Der Integrationstest plant jetzt nach jedem Statement neu.
 
 ## Prüfung
 @@CHECK@@

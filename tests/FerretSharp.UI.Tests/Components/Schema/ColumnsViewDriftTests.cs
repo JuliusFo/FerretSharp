@@ -63,6 +63,24 @@ public sealed class ColumnsViewDriftTests : ComponentTest
         return (view, tab);
     }
 
+    /// <summary>Code review of R18: a foreign key asked for during the run counted as run, and was gone with the draft.</summary>
+    [Fact]
+    public async Task A_foreign_key_asked_for_while_ddl_runs_waits_for_its_end()
+    {
+        var (view, tab) = await RenderAsync(project: false);
+        tab.Designer = new DesignerSession(new TableDesignerDraft(App.KundenDetails, []));
+        var run = App.Shell.Work.BeginDdl(tab.WorkspaceId);
+        tab.RequestForeignKey(new ForeignKeyInfo("FK", TestApp.Kunden.Ref, ["ID"], new TableRef("APP_USER", "LAND"), ["ID"], FkSource.ClrModel));
+        tab.OpenDesignerAt = DesignerSection.Constraints;
+
+        view.Render(p => p.Add(v => v.Shown, true));
+        Assert.Empty(tab.Designer.Draft.AddedConstraints);
+
+        run.Dispose();
+        view.Render(p => p.Add(v => v.Shown, true));
+        Assert.Single(tab.Designer.Draft.AddedConstraints);
+    }
+
     [Fact]
     public async Task With_a_linked_project_the_bar_names_the_differences_and_opens_the_preview()
     {

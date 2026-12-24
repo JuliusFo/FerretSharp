@@ -287,4 +287,55 @@ public sealed class TableDesignerTests : ComponentTest
         await designer.WaitForAssertionAsync(() => Assert.Equal(RolloutBlock.Stale, App.Rollout.BlockOf(App.Shell, App.Lifecycle, source)));
         Assert.Same(tab, App.Rollout.Current.Origin);
     }
+
+    /// <summary>Code review of R18: a referenced table created since kept the problem, and the run locked, for as long as the draft.</summary>
+    [Fact]
+    public async Task A_referenced_table_created_meanwhile_is_no_longer_missing()
+    {
+        var (designer, tab, scope) = await RenderInTabAsync();
+        var land = new TableRef("APP_USER", "LAND");
+        await designer.InvokeAsync(() => tab.Designer!.Draft.AddForeignKey(new ForeignKeyInfo("FK", TestApp.Kunden.Ref, ["ID"], land, ["ID"], FkSource.ClrModel)));
+        designer.Render();
+        await designer.WaitForAssertionAsync(() => Assert.Contains("APP_USER.LAND gibt es hier nicht", Summary(designer), StringComparison.Ordinal));
+        var summary = new TableSummary("APP_USER", "LAND", TableKind.Table);
+        App.Tables = [TestApp.Kunden, summary];
+        App.OtherDetails["LAND"] = new TableDetails(summary, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], ["ID"], [], false);
+
+        await designer.InvokeAsync(() => App.Lifecycle.ReloadSchemaAsync(scope));
+        designer.Render();
+
+        await designer.WaitForAssertionAsync(() => Assert.DoesNotContain("LAND gibt es hier nicht", Summary(designer), StringComparison.Ordinal));
+        Assert.Empty(tab.Designer!.Draft.MissingReferences);
+    }
+
+    /// <summary>
+    /// Code review of R18: the view built anew in the middle of the run cancelled it and laid the draft over the table before
+    /// the run said how far it got. The tab waits, and a count does not go between the statements.
+    /// </summary>
+    [Fact]
+    public async Task A_table_changed_elsewhere_during_the_run_neither_ends_it_nor_is_forgotten()
+    {
+        var (designer, tab, scope) = await RenderInTabAsync();
+        tab.UseStructure(App.KundenDetails);
+        await App.WriteAsync(scope);
+        await TickNotNullAsync(designer);
+        await designer.WaitForAssertionAsync(() => Assert.True(RunEnabled(designer)));
+        var counted = 0;
+        App.CountRows = _ => Interlocked.Increment(ref counted) * 0;
+        var ddl = new TaskCompletionSource();
+        App.OnDdl = () => ddl.Task;
+        App.FailDdl = _ => new DatabaseException("ORA-00054: resource busy", "ORA-00054");
+        var run = RunAsync(designer);
+        await designer.WaitForElementAsync(".run-progress");
+        var before = tab.StructureVersion;
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0] with { Comment = "neu" }, .. App.KundenDetails.Columns.Skip(1)] };
+
+        await designer.InvokeAsync(() => App.Lifecycle.RefreshSchemaAsync(scope));
+        designer.Render();
+        Assert.Equal((before, 0), (tab.StructureVersion, counted));
+
+        ddl.SetResult();
+        await run;
+        await Wait.UntilAsync(() => tab.StructureVersion > before, "the tab takes the new structure once nothing runs");
+    }
 }

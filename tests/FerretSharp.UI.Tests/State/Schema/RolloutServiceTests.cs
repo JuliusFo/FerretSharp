@@ -823,5 +823,26 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         Assert.True(scope.Workspaces.IsWritable(workspace));
     }
 
+    /// <summary>Code review of R18: the dialog opened anew had a copy – the refusal reached only the one before.</summary>
+    [Fact]
+    public async Task Refused_after_the_dialog_was_opened_anew_the_workspace_stays_the_users()
+    {
+        var source = await SaveAsync("Dev", "Kunde");
+        var prod = TestApp.Profile("Prod", ConnectionKind.Prod) with { Group = "Kunde", Address = new HostPortAddress("prod.example.com", 1521, "ORCLPDB", null) };
+        await _app.Connections.SaveAsync(prod, null, Ct);
+        await _app.OpenAsync(source);
+        var scope = await _app.OpenAsync(prod);
+        var workspace = scope.Workspaces.Active!.Id;
+
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        _app.Rollout.RequestUnlock(_app.Lifecycle, workspace);
+        _app.Rollout.Open(AddFax(), source, "APP_USER");
+        _app.Shell.CloseUnlock(); // refused
+        await _app.Lifecycle.UnlockAsync(workspace); // later, by the user's own choice
+        await _app.Rollout.CloseAsync(_app.Lifecycle);
+
+        Assert.True(scope.Workspaces.IsWritable(workspace));
+    }
+
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 }

@@ -435,7 +435,8 @@
             _entityName ??= EntityCode.SuggestName(model.Model, Details.Table.Name);
         }
 
-        if (Tab?.OpenDesignerAt is { } at)
+        // While DDL of the designer runs the request waits in the tab: added to the draft now, it would count as run (code review).
+        if (Tab?.OpenDesignerAt is { } at && Shell.Work.DdlIn(Tab.WorkspaceId) is null)
         {
             Tab.OpenDesignerAt = null;
             if (Tab.Designer is { } open)

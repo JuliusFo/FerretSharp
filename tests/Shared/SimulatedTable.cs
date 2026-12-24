@@ -44,7 +44,7 @@ internal sealed partial class SimulatedTable(TableDetails table, IReadOnlyList<C
             case DdlStepKind.RenameColumn:
                 Free(target!.To!);
                 Change(target.Name, c => c with { Name = target.To! });
-                Constraints = [.. Constraints.Select(c => c with { Columns = [.. c.Columns.Select(n => n == target.Name ? target.To! : n)], Condition = c.Condition?.Replace($"\"{target.Name}\"", $"\"{target.To}\"", StringComparison.Ordinal) })];
+                Constraints = [.. Constraints.Select(c => c with { Columns = [.. c.Columns.Select(n => n == target.Name ? target.To! : n)], Condition = Rewritten(c, target) })];
                 break;
             case DdlStepKind.ModifyType or DdlStepKind.ModifyDefault or DdlStepKind.ModifyNull or DdlStepKind.Comment when ColumnOf().Match(step.Sql) is { Success: true } match:
                 var name = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
@@ -84,6 +84,11 @@ internal sealed partial class SimulatedTable(TableDetails table, IReadOnlyList<C
         }
     }
 
+    /// <summary>A condition that names the renamed column is written anew: names quoted, no spaces (measured against Oracle 23).</summary>
+    private static string? Rewritten(ConstraintInfo constraint, DdlTarget rename) => constraint.Condition is { } condition && constraint.Columns.Contains(rename.Name)
+        ? Regex.Replace(condition, $"\"?\\b{Regex.Escape(rename.Name)}\\b\"?", $"\"{rename.To}\"").Replace(" ", "", StringComparison.Ordinal)
+        : constraint.Condition;
+
     private ConstraintInfo Added(DdlTarget target, TableDraft draft)
     {
         var generated = target.Name.Length == 0;
@@ -91,8 +96,8 @@ internal sealed partial class SimulatedTable(TableDetails table, IReadOnlyList<C
         if (target.Edited is { } edited)
         {
             var edit = draft.ChangedConstraints.Single(e => e.Original == edited);
-            var before = _before.TryGetValue(edited, out var was) ? was : Named(edited);
-            var columns = before.Columns.Select(c => draft.Columns.Single(d => d.Original == c || (d.Original is null && d.Column.Name == c)).Column.Name).ToList();
+            var before = Constraints.FirstOrDefault(c => c.Name == edited) is { } still ? still : _before[edited]; // a foreign key is dropped by now
+            var columns = before.Columns.Select(c => (draft.Columns.FirstOrDefault(d => d.Column.Name == c && Constraints.Contains(before)) ?? draft.Columns.Single(d => d.Original == c)).Column.Name).ToList();
             return before with { Name = name, GeneratedName = generated, Columns = columns, Condition = edit.Condition ?? before.Condition, DeleteRule = edit.DeleteRule };
         }
 

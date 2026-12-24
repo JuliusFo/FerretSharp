@@ -398,14 +398,15 @@ public sealed class TableDesignTests(OracleContainerFixture oracle) : IAsyncLife
     /// <summary>
     /// Review 3.83.0 table-design, A3/A8/A9: a designer change run statement by statement, then held against the table as the
     /// dictionary has it – nothing is left to do. Drafts and dictionary word much of it differently: an identity's sequence, a
-    /// default taken away as the text NULL, NOT NULL through a key, a condition written anew after a rename.
+    /// default taken away as the text NULL, NOT NULL through a key, a condition written anew after a rename. Every statement is
+    /// a place the run may stop: planned anew against the dictionary there, exactly the ones after it are left (code review).
     /// </summary>
     [Fact]
     public async Task What_a_change_did_is_recognised_as_done_in_the_dictionary()
     {
         await using var connection = await OpenAsync("Design done");
         await connection.Editor.ExecuteDdlAsync("CREATE TABLE TD_DONE (ID NUMBER(10), ALT NUMBER(5), NAME VARCHAR2(50 CHAR) DEFAULT 'x', MENGE NUMBER, NEU VARCHAR2(20 CHAR), "
-            + "LAND NUMBER(10), CONSTRAINT PK_TD_DONE PRIMARY KEY (ID), CONSTRAINT UK_TD_DONE UNIQUE (NAME), CHECK (\"MENGE\" > 0 -- positive\n))", Ct);
+            + "LAND NUMBER(10), K1 NUMBER(4), K2 VARCHAR2(4 CHAR), CONSTRAINT PK_TD_DONE PRIMARY KEY (ID), CONSTRAINT UK_TD_DONE UNIQUE (NAME), CHECK (\"MENGE\" > 0 -- positive\n))", Ct);
         var table = Ref("TD_DONE");
         async Task<(TableDetails Details, IReadOnlyList<ConstraintInfo> Constraints, IReadOnlyList<IndexInfo> Indexes)> NowAsync()
         {
@@ -422,6 +423,8 @@ public sealed class TableDesignTests(OracleContainerFixture oracle) : IAsyncLife
             ["NAME"] = new("NAME", Column("NAME") with { Default = null }),
             ["MENGE"] = new("MENGE", Column("MENGE") with { Name = "ANZAHL" }),
             ["NEU"] = new("NEU", Column("NEU"), Dropped: true),
+            ["K1"] = new("K1", Column("K1") with { Name = "K2" }),
+            ["K2"] = new("K2", Column("K2") with { Name = "K3" }),
         };
         ColumnInfo New(string name, string type, int? precision = null) => new(name, type, null, false, precision, null, true, false, null, 0);
         var draft = new TableDraft(
@@ -430,6 +433,7 @@ public sealed class TableDesignTests(OracleContainerFixture oracle) : IAsyncLife
             new(null, New("NEU", "NUMBER", 7) with { Comment = "angelegt" }),
             new(null, New("NR", "NUMBER") with { IsIdentity = true, Nullable = false }),
             new(null, New("F", "FLOAT")),
+            new(null, New("K1", "DATE")),
             new(null, New("D", "NUMBER") with { Default = "0", DefaultOnNull = true }),
         ])
         {
@@ -455,9 +459,12 @@ public sealed class TableDesignTests(OracleContainerFixture oracle) : IAsyncLife
 
         var plan = Rest(before);
         Assert.Empty(plan.Problems);
-        foreach (var statement in plan.Statements)
+        for (var left = plan.Steps.Count; left > 0; left--)
         {
-            await connection.Editor.ExecuteDdlAsync(statement, Ct);
+            var rest = Rest(await NowAsync());
+            Assert.Empty(rest.Problems);
+            Assert.True(left == rest.Steps.Count, $"{left} left of\n{string.Join('\n', plan.Statements)}\nbut planned:\n{string.Join('\n', rest.Statements)}");
+            await connection.Editor.ExecuteDdlAsync(rest.Statements[0], Ct);
         }
 
         var after = await NowAsync();

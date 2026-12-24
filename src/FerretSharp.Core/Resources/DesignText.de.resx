@@ -289,6 +289,6 @@
     <value>{0}: Die Struktur von {1} wurde nicht gelesen, Schlüssel und Typen sind nicht geprüft.</value>
   </data>
   <data name="RolloutColumnReplaced" xml:space="preserve">
-    <value>{0} wird von der Änderung gelöscht und neu angelegt, und hier ist nicht zu erkennen, ob das schon geschehen ist. Die Tabellen vergleichen oder diese von Hand ändern.</value>
+    <value>{0} ist vor der Änderung eine andere Spalte als danach, und hier ist nicht zu erkennen, welche von beiden es ist. Die Tabellen vergleichen oder diese von Hand ändern.</value>
   </data>
 </root>
