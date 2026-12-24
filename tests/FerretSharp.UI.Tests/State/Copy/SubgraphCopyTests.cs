@@ -218,6 +218,8 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
         Assert.Equal(["PROD · Prod · Workspace 1", "DEV · Dev · Workspace 1"], targets.Select(t => t.Label)); // Prod can be told by more than its name
         Assert.Equal([false, true], targets.Select(t => t.Writable));
         Assert.DoesNotContain(targets, t => t.ConnectionId == test.Id);
+        await _app.Hub.Open.Single(s => s.Profile!.Name == "Dev").Active.DisconnectAsync();
+        Assert.Single(CopyTargets.Targets(_app.Hub, test.Active, _app.Settings.Current)); // connected ones only
         Assert.All(targets, t => Assert.Same(_app.Hub.Open.Single(s => s.Id == t.ConnectionId).Active, t.Connection));
     }
 

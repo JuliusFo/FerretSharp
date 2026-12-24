@@ -6,7 +6,7 @@
 
 @{
     var now = DateTimeOffset.Now;
-    var chosen = TimeChoice.FromInput(_text);
+    var chosen = Chosen;
     var earliest = TimeChoice.Earliest(_reach, now);
 }
 <ModalFrame Label="@Title" Class="confirm" OnCancel="Close">
@@ -25,7 +25,7 @@
                         @onclick="() => Choose(m)">@TextFormat.Format(ShellText.TimePoint_MinutesAgo, m)</button>
             }
         </div>
-        <input @ref="_input" type="datetime-local" step="1" class="field mono" value="@_text" @oninput="e => (_text, _preset) = ((string?)e.Value, null)"
+        <input @ref="_input" type="datetime-local" step="1" class="field mono" value="@_text" @oninput="e => (_text, _preset, _at) = ((string?)e.Value, null, null)"
                @onkeydown="OnKeyDown" max="@TimeChoice.ToInput(now)" min="@(earliest is { } min ? TimeChoice.ToInput(min) : null)"
                aria-label="@ShellText.TimePoint_Time" />
         @if (earliest is { } reach)
@@ -69,7 +69,19 @@
     /// </summary>
     private int? _preset;
 
-    private void Choose(int minutes) => (_text, _preset) = (TimeChoice.ToInput(TimeChoice.Preset(minutes, DateTimeOffset.Now)), minutes);
+    /// <summary>
+    /// The time of the preset itself: read back from the field it lost its offset – in the hour the clock runs twice "60 minutes ago" became
+    /// now, or lay in the future (deep review 3.83.0 copy-export-restore, A46). Null once a time was typed.
+    /// </summary>
+    private DateTimeOffset? _at;
+
+    private DateTimeOffset? Chosen => _at ?? TimeChoice.FromInput(_text);
+
+    private void Choose(int minutes)
+    {
+        _at = TimeChoice.Preset(minutes, DateTimeOffset.Now);
+        (_text, _preset) = (TimeChoice.ToInput(_at.Value), minutes);
+    }
 
     protected override void OnInitialized()
     {
@@ -100,7 +112,7 @@
 
     private async Task ChooseAsync()
     {
-        if (TimeChoice.FromInput(_text) is not { } at || at > DateTimeOffset.Now)
+        if (Chosen is not { } at || at > DateTimeOffset.Now)
         {
             return;
         }

@@ -37,6 +37,18 @@ public sealed class DataDiffTests
         Assert.Equal((1, 1, 1), (diff.Count(DiffStatus.Added), diff.Count(DiffStatus.Changed), diff.Count(DiffStatus.Deleted)));
     }
 
+    /// <summary>Deep review 3.83.0 copy-export-restore, C9: more rows than shown looked like all of them to every test.</summary>
+    [Fact]
+    public void More_rows_than_the_limit_are_cut_and_said()
+    {
+        var sides = Enumerable.Range(0, DataDiff.MaxRows + 1).Select(i => new DiffSideRow(true, new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i]))).ToList();
+        var table = new TableDetails(new TableSummary("APP", "T", TableKind.Table), [new ColumnInfo("ID", "NUMBER", null, false, null, null, false, false, null, 1)], ["ID"], [], false);
+
+        var diff = DataDiff.Pair(table, [], new DiffRead(sides, false, new HashSet<int>(), RowKeyKind.PrimaryKey, false));
+
+        Assert.Equal((DataDiff.MaxRows, true), (diff.Rows.Count, diff.Truncated));
+    }
+
     [Fact]
     public void A_cut_read_leaves_out_its_last_key_which_may_miss_its_other_half()
     {

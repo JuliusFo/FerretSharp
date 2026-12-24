@@ -248,6 +248,7 @@ public sealed class ExportActionsTests : IDisposable
         exports.Report(export, 500); // nothing new
         exports.End(export);
         exports.Report(export, 1000); // a report posted before the end, arriving after it
+        export.Cancel(); // and the button, before the status bar drew again
 
         Assert.Equal(500, export.Rows);
         Assert.Equal(3, changes);

@@ -183,12 +183,20 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         Assert.Equal(["ORA-01017: invalid username/password; logon denied"], _app.Shell.Notice!.Warnings);
     }
 
-    [Fact]
-    public async Task Waits_while_a_write_holds_a_session()
+    /// <summary>Also an export, on the workspace's session or that of a time travel tab: both go with the connection (review 3.83.0 copy-export-restore, C8).</summary>
+    [Theory]
+    [InlineData("write")]
+    [InlineData("export")]
+    [InlineData("export of a time travel tab")]
+    public async Task Waits_while_a_write_or_an_export_holds_a_session(string what)
     {
         await SwitchOnAsync();
         var test = await _app.OpenAsync(TestApp.Profile("Test"));
-        var running = _app.Editing.TryBegin(test.Workspaces.Active!.Id, WorkKind.Statement).Run!;
+        var id = test.Workspaces.Active!.Id;
+        var reads = _app.Shell.BackgroundReads;
+        var export = what == "write" ? null : reads.Start("KUNDEN.csv", null, workspaceId: id, resetSession: what == "export" ? null : () => { });
+        Assert.Equal(what == "write", _app.Lifecycle.CanExit);
+        using var running = export is null ? _app.Editing.TryBegin(id, WorkKind.Statement).Run! : (IDisposable)new Ending(() => reads.End(export));
         var before = _app.OpenAttempts;
 
         await LoseAsync(test);
@@ -204,6 +212,11 @@ public sealed class AutoReconnectTests : IAsyncDisposable
 
         Assert.True(test.Active.IsConnected);
         Assert.Null(_reconnect.RunOf(test));
+    }
+
+    private sealed class Ending(Action end) : IDisposable
+    {
+        public void Dispose() => end();
     }
 
     /// <summary>R11 A14: changes typed while a write held the session were dropped by the reconnect after it, unasked.</summary>

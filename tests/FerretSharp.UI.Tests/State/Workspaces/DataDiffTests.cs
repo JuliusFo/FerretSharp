@@ -254,6 +254,34 @@ public sealed class DataDiffTests : IAsyncDisposable
         Assert.Null(tab.ResultOf(before with { Filters = [] })); // compared with another filter
     }
 
+    /// <summary>
+    /// Review 3.83.0 copy-export-restore, A31, C14: comparing and setting back exclude each other, and while one runs the connection does
+    /// not move to another window – progress and end were told to the window it had left.
+    /// </summary>
+    [Fact]
+    public async Task While_the_tab_compares_nothing_is_set_back_and_the_connection_stays_in_its_window()
+    {
+        var other = _app.OpenWindow();
+        var scope = await _app.OpenInAsync(other.Window, TestApp.Profile("ERP Test"));
+        var id = scope.Workspaces.Active!.Id;
+        ActiveKunden(scope);
+        await other.Lifecycle.StartDataDiffAsync(id);
+        var (release, arrived, _) = HoldReads();
+
+        var comparing = other.Lifecycle.CompareDataDiffAsync(id);
+        await arrived.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+        var tab = _app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single();
+        Assert.Null(tab.BeginRestore());
+        Assert.Null(tab.Begin(4711));
+        Assert.True(await other.Lifecycle.CloseRefusedAsync()); // closing the window would move the connection
+
+        release.SetResult(OneNew);
+        await comparing;
+        Assert.NotNull(tab.BeginRestore());
+        Assert.Null(tab.Begin(4711));
+        tab.EndRestore();
+    }
+
     /// <summary>Review 3.83.0 copy-export-restore, A48: the first table came from the tab shown when the point was there, not from the one at the click.</summary>
     [Fact]
     public async Task The_first_table_is_the_tab_shown_at_the_click()
