@@ -58,3 +58,17 @@ Eigener Reviewer-Agent über `58f5ff6e..a6475d22`, elf Befunde (vier M, sieben K
 11. K – F5 und „Anwenden“ warteten ohne Anzeige, auch für ausgeschaltete Filter: behoben, geladen wird nur, was wirkenden Filtern fehlt oder älter als das Schema ist, mit Anzeige und „Abbrechen“.
 - Vorher schon da, in den Backlog (`grid.md`): Ein Link über den Grenzen wird erst beim Öffnen abgelehnt.
 
+### Zweiter Durchgang (über die Fixes, sieben Befunde)
+Entscheidung des Nutzers: „Alle beheben – Alle sieben mit Tests, dann dritter Review-Durchgang, alle Suiten und Push“. Alle am Code bestätigt.
+- N1 (M) – Wurde das Warten auf eine verbundene Tabelle abgebrochen, standen bei verknüpften Tabs und beim Wechsel von oder zur SQL-Bedingung alte Zeilen unter dem neuen Filter: behoben. Es warten nur noch „Anwenden“, F5/„Zeilen laden“ und der Rückweg zur Filterleiste (`TabView.EnsureRelatedAsync`), jeweils bevor sich am Tab etwas ändert.
+- N2 (M) – Eine Vorlage lud unsichtbar und überschrieb eine später gewählte: behoben, ihre Zeilen stehen sofort da, eingepasst wird nach dem Laden (`TableTab.FitRelated`, `FilterPresets.FitConditions`), das neuere „Anwenden“ gewinnt.
+- N3 (K) – Der Rest von Nr. 3, Lesen vom Threadpool: behoben, `TableTab.Related` ist eine Momentaufnahme.
+- N4 (K) – F5 während eines wartenden „Anwenden“ verwarf den Filter: behoben, F5 schließt sich an.
+- N5, N6 (K) – Index-Hinweis im Detailbereich und „gibt es hier nicht“ blieben nach F5: behoben (`TableTab.AskRelatedAnew`; eine leere Struktur aus dem Cache wird neu gelesen).
+- N7 (K) – „Abbrechen“ auf einer entsorgten Quelle: behoben, sie wird nicht mehr entsorgt; ohne Test (Zeitfenster nicht nachstellbar).
+
+### Dritter Durchgang (über N1–N7, zwei Befunde)
+Beides Folgen dieser Fixes, deshalb ohne neue Rückfrage behoben.
+- D1 (M) – Das LINQ-Menü hielt die Momentaufnahme vom letzten Zeichnen der Leiste; eine danach geladene Tabelle fehlte, und der Filter blieb aus der LINQ: behoben, es fragt sie beim Klick.
+- D2 (K) – Die Sortierung einer Vorlage ging verloren, wenn während des Wartens noch einmal angewendet wurde: behoben, sie wartet mit den Zeilen (`TableTab.PresetSorts`); eine inzwischen gewählte Sortierung geht vor.
+
