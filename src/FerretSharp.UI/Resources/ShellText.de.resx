@@ -204,6 +204,15 @@
   <data name="Workspaces_ChipTitle" xml:space="preserve">
     <value>Doppelklick oder ⋯: umbenennen · Mittelklick: schließen</value>
   </data>
+  <data name="Workspaces_DisconnectTitle" xml:space="preserve">
+    <value>Verbindung trennen: Das ist ihr letzter offener Workspace. Er ist beim nächsten Verbinden wieder da.</value>
+  </data>
+  <data name="Workspaces_ChipTitleDisconnects" xml:space="preserve">
+    <value>Doppelklick oder ⋯: umbenennen · Mittelklick: Verbindung trennen</value>
+  </data>
+  <data name="Workspaces_ConnectionTitle" xml:space="preserve">
+    <value>Diese Verbindung zeigen · Rechtsklick: weitere Aktionen</value>
+  </data>
   <data name="Workspaces_CloseTitle" xml:space="preserve">
     <value>Workspace schließen (Zustand bleibt gespeichert)</value>
   </data>

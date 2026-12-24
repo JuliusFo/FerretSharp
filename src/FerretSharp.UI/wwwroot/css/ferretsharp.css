@@ -151,9 +151,15 @@ button:disabled { cursor: default; opacity: .5; }
 .brand { font-weight: 600; font-size: 14px; letter-spacing: .01em; white-space: nowrap; }
 .brand span { color: var(--accent); }
 
-.workspaces { display: flex; gap: 4px; align-items: center; min-width: 0; }
+/* Takes the room between the switcher and the buttons at the right; the chips give way (their names), then the bar scrolls with
+   the wheel (dom.js workspaceBar). The menus in it are position: fixed, so it does not cut them off. */
+.workspaces {
+  display: flex; gap: 4px; align-items: center; flex: 1 1 0; min-width: 0; height: 100%;
+  overflow: auto hidden; scrollbar-width: none;
+}
+.ws-group { display: contents; }
 .ws {
-  display: flex; align-items: center; gap: 6px; flex: none;
+  display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 76px;
   height: 30px; padding: 0 6px 0 10px; max-width: 240px;
   border: 1px solid transparent; border-radius: 7px; background: transparent; white-space: nowrap; cursor: pointer;
 }
@@ -170,7 +176,28 @@ button:disabled { cursor: default; opacity: .5; }
 .ws-more-anchor { display: contents; white-space: normal; cursor: auto; }
 .ws-close:hover { background: var(--hover); color: var(--text); }
 .title-edit.ws-rename { width: 150px; height: 22px; }
-.ws-menu-anchor { position: relative; flex: none; }
+/* The open connections side by side (WP-121): one frame per connection, its name in front. */
+.workspaces.among { gap: 8px; }
+.among .ws-group {
+  display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; height: 34px; padding: 0 2px;
+  border: 1px solid var(--border); border-radius: 9px;
+}
+.among .ws-group.shown { border-color: var(--border-strong); }
+.ws-head {
+  display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 64px; height: 28px; padding: 0 8px;
+  border: 0; border-radius: 7px; background: transparent; color: var(--muted); white-space: nowrap; cursor: pointer;
+}
+.ws-head:hover { background: var(--hover); color: var(--text); }
+.ws-group.shown .ws-head { color: var(--text); }
+.ws-head-name { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.ws-head-group { font-weight: 400; color: var(--muted); }
+.ws-head .connected-tag { flex: none; }
+.ws-head .ws-tx { display: none; } /* stands on the chips; here only while they are folded up */
+.workspaces[data-tight] .ws-group:not(.shown) > .ws { display: none; }
+.workspaces[data-tight] .ws-group:not(.shown) .ws-head .ws-tx { display: inline-flex; }
+.workspaces[data-measure] .ws-group, .workspaces[data-measure] .ws, .workspaces[data-measure] .ws-head { flex: none; }
+/* "+" stays in reach while the bar scrolls. */
+.ws-menu-anchor { position: sticky; right: 0; flex: none; border-radius: 7px; background: var(--surface); }
 .ws-add { width: 30px; height: 30px; border: 1px dashed var(--border-strong); border-radius: 7px; background: transparent; color: var(--muted); }
 .ws-add:hover:not(:disabled), .ws-add.open { color: var(--text); border-color: var(--muted); }
 .ws-pop { width: 320px; max-height: min(420px, 70vh); padding: 4px 0; }
@@ -182,7 +209,7 @@ button:disabled { cursor: default; opacity: .5; }
 .ws-delete { flex: none; color: var(--faint); font-size: 11px; }
 .ws-delete:hover { color: var(--danger); }
 
-.topbar-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.topbar-right { margin-left: auto; flex: none; display: flex; gap: 8px; align-items: center; }
 
 .body { flex: 1; display: flex; min-height: 0; }
 

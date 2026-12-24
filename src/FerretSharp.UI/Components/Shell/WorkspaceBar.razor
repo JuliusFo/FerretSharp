@@ -1,199 +1,136 @@
-@* Workspaces of the active connection: click activates, double-click or "⋯" renames, × or middle-click closes (a pinned
-   one asks first, WP-39). Pinned workspaces stand first and keep their Ctrl+1 … 9; a dot with the age shows an open
-   transaction. *@
+@* The workspaces as chips in the top bar (WorkspaceChip) and "+" for a new or closed one. Pinned workspaces stand first and
+   keep their Ctrl+1 … 9. Of the shown connection, or with the setting "Open connections in the bar" of every open connection
+   of the window, one group each with the connection's name in front (WP-121). Outside the ConnectionScopeView of the shown
+   connection: the bar stays while another one is shown, so a double click on a chip there still meets it. *@
+@using FerretSharp.Core.Connections
 @using FerretSharp.Core.Workspaces
 @implements IAsyncDisposable
 @inject IJSRuntime JS
-@inject ShortcutService Shortcuts
+@inject AppSettingsService Settings
 
-<div class="workspaces">
-    @{ var open = Workspaces.Open; var activeId = Workspaces.Active?.Id; }
-    @for (var i = 0; i < open.Count; i++)
-    {
-        var w = open[i];
-        var unlocked = Workspaces.IsUnlocked(w.Id);
-        var chipTitle = ShellText.Workspaces_ChipTitle + (ShortcutMap.SwitchWorkspace(i + 1) is { } switchAction ? Shortcuts.Hint(switchAction) : "");
-        <div class="ws @(w.Id == activeId ? "active" : "") @(unlocked ? "unlocked" : "") @(w.IsPinned ? "pinned" : "")" data-workspace="@w.Id"
-             title="@(_renaming == w.Id ? null : unlocked ? $"{ShellText.Workspaces_UnlockedForWriting} · {chipTitle}" : chipTitle)"
-             @onclick="e => OnChipClick(e, w)" @onmouseup="e => CloseOnMiddleClick(e, w)">
-            @if (_renaming == w.Id)
-            {
-                <TitleEditor Value="@w.Name" Class="ws-rename" OnCommit="name => CommitRename(w, name)" OnCancel="() => _renaming = null" />
-            }
-            else
-            {
-                @if (w.IsPinned)
+@{
+    var among = WorkspacePlaces.ShowsConnections(Window, Settings.Current);
+    var connections = WorkspacePlaces.Connections(Window, Settings.Current);
+    var position = 0;
+}
+@if (connections.Count > 0)
+{
+    <div class="workspaces @(among ? "among" : "")" @ref="_bar">
+        @foreach (var connection in connections)
+        {
+            var scope = connection;
+            var shown = scope == Window.Current;
+            <div class="ws-group @(shown ? "shown" : "")" @key="scope">
+                @if (among)
                 {
-                    <span class="ws-pin" aria-label="@ShellText.Workspaces_Pinned">@Icons.Pin</span>
+                    <WorkspaceBarHead Connection="scope" Lifecycle="Lifecycle" OnMenu="e => OpenMenuAsync(e, scope)" />
                 }
-                @if (unlocked)
+                @foreach (var workspace in WorkspacePlaces.WorkspacesOf(scope))
                 {
-                    <span class="ws-unlocked" aria-label="@ShellText.Workspace_Unlocked">@Icons.Unlocked</span>
+                    <WorkspaceChip @key="workspace.Id" Lifecycle="Lifecycle" Connection="scope" Workspace="workspace" Position="@(++position)"
+                                   Active="@(shown && workspace.Id == scope.Workspaces.Active?.Id)" AmongConnections="among"
+                                   Renaming="@(_renaming == workspace.Id)" OnRename="id => _renaming = id" OnCreate="() => CreateAsync(scope)" />
                 }
-                <span class="ws-name">@w.Name</span>
-                @TransactionDot(w)
-                @if (w.DataDiff is { } diff)
-                {
-                    @* WP-44: the start point of the data diff; a click compares. *@
-                    <button class="ws-diff" title="@TextFormat.Format(ShellText.DataDiff_ChipTitle, diff.StartedAt.LocalDateTime)"
-                            @onclick:stopPropagation="true" @onmouseup:stopPropagation="true" @onclick="() => Lifecycle.CompareDataDiffAsync(w.Id)">
-                        @Icons.DataDiff<span>@DataDiffRows.StartText(diff.StartedAt, DateTimeOffset.Now)</span>
-                    </button>
-                }
-                @* The menu sits in the chip: its clicks must not reach the chip (activate, middle-click closes). *@
-                <span class="ws-more-anchor" @onclick:stopPropagation="true" @onmouseup:stopPropagation="true">
-                    <MenuButton Class="ws-more" Title="@ShellText.Actions" Label="Dots" Width="ActionsMenuWidth"
-                                EstimatedHeight="@((Workspaces.Profile?.ReadOnly == true ? 210 : 170) + (w.DataDiff is null ? 70 : 100))" ShiftX="@(ActionsMenuWidth - 16)" ShiftY="12">
-                        <ChildContent Context="menu">@ActionsMenu(menu, w)</ChildContent>
-                    </MenuButton>
-                </span>
-            }
-            @if (open.Count > 1 && _renaming != w.Id)
-            {
-                <button class="ws-close" title="@ShellText.Workspaces_CloseTitle"
-                        @onclick:stopPropagation="true" @onmouseup:stopPropagation="true" @onclick="() => CloseAsync(w)">@Icons.Close</button>
-            }
-        </div>
-    }
+            </div>
+        }
 
-    <div class="ws-menu-anchor">
-        @* Review 3.40.0, A16: a menu like every menu – focused (Escape closes at once) and kept inside the window. *@
-        <MenuButton Class="ws-add" OpenClass="open" Title="@ShellText.Workspaces_AddTitle" Label="Plus" Width="AddMenuWidth"
-                    EstimatedHeight="@(48 + (Workspaces.Closed.Count > 0 ? 30 + 44 * Workspaces.Closed.Count : 0))" ShiftX="@(AddMenuWidth - 16)" ShiftY="18">
-            <ChildContent Context="menu">
-                <div class="ws-pop">
-                    <button class="menu-item" @onclick="() => RunActionAsync(menu, CreateAsync)"><span class="plus">+</span> @ShellText.Workspaces_New</button>
-                    @{ var closed = Workspaces.Closed; }
-                    @if (closed.Count > 0)
-                    {
-                        <div class="group-head-btn static">@ShellText.Workspaces_Closed</div>
-                        @foreach (var workspace in closed)
-                        {
-                            var w = workspace;
-                            <div class="ws-closed">
-                                <button class="menu-item" title="@ShellText.Workspaces_Reopen" @onclick="() => RunActionAsync(menu, () => ReopenAsync(w))">
-                                    <span class="ws-name">@w.Name</span>
-                                    <span class="ws-meta">@TabCount(w) · @TimeText.DateAndTime(w.LastActive)</span>
-                                </button>
-                                <button class="icon-btn ghost ws-delete" title="@ShellText.Workspaces_DeletePermanently" @onclick="() => RunAction(menu, () => Lifecycle.RequestDeleteWorkspace(w.Id))">@Icons.Close</button>
-                            </div>
-                        }
-                    }
-                </div>
-            </ChildContent>
-        </MenuButton>
+        @if (Window.Shown is { Active.IsConnected: true } target)
+        {
+            var closed = target.Workspaces.Closed;
+            <div class="ws-menu-anchor">
+                @* Review 3.40.0, A16: a menu like every menu – focused (Escape closes at once) and kept inside the window. *@
+                <MenuButton Class="ws-add" OpenClass="open" Title="@ShellText.Workspaces_AddTitle" Label="Plus" Width="AddMenuWidth"
+                            EstimatedHeight="@(48 + (closed.Count > 0 ? 30 + 44 * closed.Count : 0))" ShiftX="@(AddMenuWidth - 16)" ShiftY="18">
+                    <ChildContent Context="menu">
+                        <div class="ws-pop">
+                            <button class="menu-item" @onclick="() => RunActionAsync(menu, () => CreateAsync(target))"><span class="plus">+</span> @ShellText.Workspaces_New</button>
+                            @if (closed.Count > 0)
+                            {
+                                <div class="group-head-btn static">@ShellText.Workspaces_Closed</div>
+                                @foreach (var workspace in closed)
+                                {
+                                    var w = workspace;
+                                    <div class="ws-closed">
+                                        <button class="menu-item" title="@ShellText.Workspaces_Reopen" @onclick="() => RunActionAsync(menu, () => ReopenAsync(target, w))">
+                                            <span class="ws-name">@w.Name</span>
+                                            <span class="ws-meta">@TabCount(w) · @TimeText.DateAndTime(w.LastActive)</span>
+                                        </button>
+                                        <button class="icon-btn ghost ws-delete" title="@ShellText.Workspaces_DeletePermanently" @onclick="() => RequestDelete(menu, w)">@Icons.Close</button>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </ChildContent>
+                </MenuButton>
+            </div>
+        }
     </div>
-</div>
+    <ContextMenuHost @ref="_menu" TItem="ConnectionProfile" Width="ConnectionActionsMenu.MenuWidth" EstimatedHeight="260">
+        <ConnectionMenuBody Profile="context" OnClose="() => _menu?.Close()" />
+    </ContextMenuHost>
+}
 
 @code {
-    [CascadingParameter]
-    public WorkspaceManager Workspaces { get; set; } = null!;
-
-    private Guid? _renaming;
-    private DomModule? _dom;
-
-    /// <summary>dom.js, imported on first use; does nothing once disposed (<see cref="DomModule"/>).</summary>
-    private DomModule Dom => _dom ??= new(JS);
-
     private const double AddMenuWidth = 320;
-    private const double ActionsMenuWidth = 240;
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
+    /// <summary>The window the bar is in (WP-112): its open connections, and which one it shows.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
     /// <summary>
     /// Closing and locking a workspace ask about its uncommitted changes first. A parameter (not only cascaded), so the bar
-    /// renders again whenever the shell does: the transaction dots follow edits, writes and commits (WP-39).
+    /// renders again whenever the shell does: the shell follows the connections of its window and their workspaces, and the
+    /// transaction dots follow edits, writes and commits (WP-39).
     /// </summary>
     [Parameter, EditorRequired]
     public WorkspaceLifecycle Lifecycle { get; set; } = null!;
 
+    private Guid? _renaming;
+    private ContextMenuHost<ConnectionProfile>? _menu;
+    private ElementReference _bar;
+    private bool _installed;
+    private DomModule? _dom;
     private Timer? _ticker;
+
+    /// <summary>dom.js, imported on first use; does nothing once disposed (<see cref="DomModule"/>).</summary>
+    private DomModule Dom => _dom ??= new(JS);
+
+    private static readonly RenderFragment Plus = @<text>+</text>;
 
     protected override void OnInitialized()
     {
-        Workspaces.Changed += OnChanged;
+        Settings.Changed += OnSettingsChanged;
 
         // The age of an open transaction counts up (WP-39), as in the status bar.
         _ticker = new Timer(_ => InvokeAsync(() =>
         {
-            if (Workspaces.Open.Any(w => Shell.FindWorkspace(w.Id) is { } tabs && Lifecycle.Editing.SummaryOf(tabs).HasWork))
+            if (WorkspacePlaces.Of(Window, Settings.Current).Any(p => Shell.FindWorkspace(p.Workspace.Id) is { } tabs && Lifecycle.Editing.SummaryOf(tabs).HasWork))
             {
                 StateHasChanged();
             }
         }), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
-    /// <summary>
-    /// WP-39: "● 12 min" while the workspace has uncommitted work – the dot coloured like the one in the status bar (pending or
-    /// written), the age of its write transaction, a warning after <see cref="TransactionAge.Long"/>.
-    /// </summary>
-    private RenderFragment TransactionDot(Workspace workspace) => __builder =>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (Shell.FindWorkspace(workspace.Id) is not { } tabs || Lifecycle.Editing.SummaryOf(tabs) is not { HasWork: true } summary)
+        // Once per element: the bar goes and comes with the connections, and renders with every cell edit in between.
+        var there = WorkspacePlaces.Connections(Window, Settings.Current).Count > 0;
+        if (there == _installed)
         {
             return;
         }
 
-        var age = TransactionAge.Of(summary.Transaction, DateTimeOffset.Now);
-        <span class="ws-tx @(TransactionAge.IsLong(age) ? "warn" : "")" title="@TransactionAge.Line(summary, DateTimeOffset.Now)">
-            <span class="dot @(summary.Pending > 0 ? "pending" : "flushed")"></span>
-            @if (age is { } shown)
-            {
-                <span>@TransactionAge.Text(shown)</span>
-            }
-        </span>
-    };
+        _installed = there;
+        if (there)
+        {
+            await Dom.InvokeVoidAsync("workspaceBar", _bar);
+        }
+    }
 
     private static string TabCount(Workspace workspace) => TextFormat.Plural(workspace.Tabs.Count, ShellText.Workspaces_TabsOne, ShellText.Workspaces_TabsOther);
-
-    /// <summary>"⋯" on a chip: rename, close, lock or unlock, new – like the "⋯" menu of the connections.</summary>
-    private RenderFragment ActionsMenu(MenuButton menu, Workspace target) => __builder =>
-    {
-        var lockItems = Workspaces.Profile?.ReadOnly == true;
-    <button class="menu-item" @onclick="() => RunAction(menu, () => StartRename(target))">@ShellText.Rename</button>
-    <button class="menu-item" title="@ShellText.Workspaces_PinTitle" @onclick="() => RunAction(menu, () => Workspaces.SetPinned(target.Id, !target.IsPinned))">@(target.IsPinned ? ShellText.Workspaces_Unpin : ShellText.Workspaces_Pin)</button>
-    <button class="menu-item" disabled="@(Workspaces.Open.Count <= 1)"
-            title="@(Workspaces.Open.Count <= 1 ? ShellText.Workspaces_LastStaysOpen : ShellText.Workspaces_CloseHint)"
-            @onclick="() => RunActionAsync(menu, () => CloseAsync(target))">@CommonText.Close</button>
-    <div class="menu-sep"></div>
-    @if (target.DataDiff is { } diff)
-    {
-        <button class="menu-item" title="@ShellText.DataDiff_CompareTitle" @onclick="() => RunActionAsync(menu, () => Lifecycle.CompareDataDiffAsync(target.Id))">
-            @TextFormat.Format(ShellText.DataDiff_CompareSince, DataDiffRows.StartText(diff.StartedAt, DateTimeOffset.Now))
-        </button>
-        <button class="menu-item" title="@ShellText.DataDiff_RestartTitle" @onclick="() => RunActionAsync(menu, () => Lifecycle.StartDataDiffAsync(target.Id))">@ShellText.DataDiff_Restart</button>
-        <button class="menu-item" title="@ShellText.DataDiff_StartAtTitle" @onclick="() => RunAction(menu, () => Shell.AskDiffStart(target.Id))">@ShellText.DataDiff_RestartAt</button>
-        <button class="menu-item" title="@ShellText.DataDiff_DiscardTitle" @onclick="() => RunAction(menu, () => Lifecycle.DiscardDataDiff(target.Id))">@ShellText.DataDiff_Discard</button>
-    }
-    else
-    {
-        <button class="menu-item" title="@ShellText.DataDiff_StartTitle" @onclick="() => RunActionAsync(menu, () => Lifecycle.StartDataDiffAsync(target.Id))">@ShellText.DataDiff_Start</button>
-        <button class="menu-item" title="@ShellText.DataDiff_StartAtTitle" @onclick="() => RunAction(menu, () => Shell.AskDiffStart(target.Id))">@ShellText.DataDiff_StartAt</button>
-    }
-    @if (lockItems)
-    {
-        <div class="menu-sep"></div>
-        @if (Workspaces.IsUnlocked(target.Id))
-        {
-            <button class="menu-item" title="@ShellText.Workspaces_LockTitle" @onclick="() => RunActionAsync(menu, () => Lifecycle.LockAsync(target.Id))">@ShellText.Workspaces_LockAgain</button>
-        }
-        else
-        {
-            <button class="menu-item danger" @onclick="() => RunAction(menu, () => Lifecycle.RequestUnlock(target.Id))">@ShellText.Workspaces_Unlock</button>
-        }
-    }
-    <div class="menu-sep"></div>
-    <button class="menu-item" title="@(ShellText.WorkspaceOverview_Title + Shortcuts.Hint(ShortcutAction.ToggleWorkspaces))"
-            @onclick="() => RunAction(menu, () => Shell.ShowDock(DockPanel.Workspaces))">@ShellText.WorkspaceOverview_Open</button>
-    <button class="menu-item" @onclick="() => RunActionAsync(menu, CreateAsync)"><span class="plus">+</span> @ShellText.Workspaces_New</button>
-    };
-
-    private static void RunAction(MenuButton menu, Action action)
-    {
-        menu.Close();
-        action();
-    }
 
     private static async Task RunActionAsync(MenuButton menu, Func<Task> action)
     {
@@ -201,76 +138,35 @@
         await action();
     }
 
-    private static readonly RenderFragment Dots = @<text>@Icons.More</text>;
-
-    private static readonly RenderFragment Plus = @<text>+</text>;
-
-    private void Activate(Workspace workspace)
+    private void RequestDelete(MenuButton menu, Workspace workspace)
     {
-        Workspaces.Activate(workspace.Id);
+        menu.Close();
+        Lifecycle.RequestDeleteWorkspace(workspace.Id);
+    }
+
+    private Task OpenMenuAsync(MouseEventArgs e, ConnectionScope scope) =>
+        _menu is { } menu && scope.Profile is { } profile ? menu.OpenAsync(e, profile) : Task.CompletedTask;
+
+    /// <summary>A new workspace of the connection, shown with it; its chip starts with the name to type.</summary>
+    private async Task CreateAsync(ConnectionScope scope)
+    {
+        var workspace = await scope.Workspaces.CreateAsync();
+        Window.ShowWorkspace(scope, workspace.Id);
+        Shell.ShowExplorer();
+        _renaming = workspace.Id;
+    }
+
+    private async Task ReopenAsync(ConnectionScope scope, Workspace workspace)
+    {
+        await scope.Workspaces.ReopenAsync(workspace.Id);
         Shell.ShowExplorer();
     }
 
-    /// <summary>
-    /// Double click renames. Read from the click's detail instead of @ondblclick (see .claude/rules/ui.md).
-    /// </summary>
-    private void OnChipClick(MouseEventArgs e, Workspace workspace)
-    {
-        if (e.Detail >= 2)
-        {
-            StartRename(workspace);
-        }
-        else
-        {
-            Activate(workspace);
-        }
-    }
-
-    /// <summary>The chip shows a <see cref="TitleEditor"/> (R5b: had a copy of it), which focuses and selects the name itself.</summary>
-    private void StartRename(Workspace workspace) => _renaming = workspace.Id;
-
-    private void CommitRename(Workspace workspace, string typed)
-    {
-        if (Workspace.NormalizeName(typed) is { } name)
-        {
-            Workspaces.Rename(workspace.Id, name);
-        }
-
-        _renaming = null;
-    }
-
-    /// <summary>
-    /// Closing ends the workspace's session: a pinned workspace asks first (WP-39), uncommitted changes are committed or
-    /// discarded first.
-    /// </summary>
-    private Task CloseAsync(Workspace workspace) => Lifecycle.RequestCloseWorkspaceAsync(workspace.Id);
-
-    private async Task CloseOnMiddleClick(MouseEventArgs e, Workspace workspace)
-    {
-        if (e.Button == 1)
-        {
-            await CloseAsync(workspace);
-        }
-    }
-
-    private async Task CreateAsync()
-    {
-        var workspace = await Workspaces.CreateAsync();
-        Shell.ShowExplorer();
-        StartRename(workspace);
-    }
-
-    private async Task ReopenAsync(Workspace workspace)
-    {
-        await Workspaces.ReopenAsync(workspace.Id);
-        Shell.ShowExplorer();
-    }
-
-    private void OnChanged() => InvokeAsync(StateHasChanged);
+    private void OnSettingsChanged() => InvokeAsync(StateHasChanged);
 
     public async ValueTask DisposeAsync()
     {
-        Workspaces.Changed -= OnChanged;
+        Settings.Changed -= OnSettingsChanged;
         if (_ticker is not null)
         {
             await _ticker.DisposeAsync();
@@ -278,5 +174,4 @@
 
         await Dom.DisposeAsync();
     }
-
 }

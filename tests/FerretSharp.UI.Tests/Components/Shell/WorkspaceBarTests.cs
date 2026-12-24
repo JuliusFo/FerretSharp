@@ -1,4 +1,5 @@
 using Bunit;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Settings;
 using FerretSharp.UI.Components.Shell;
 using FerretSharp.UI.State;
@@ -23,7 +24,7 @@ public sealed class WorkspaceBarTests : ComponentTest
 
         App.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, scope.Active.Schema!);
         var bar = Render<WorkspaceBar>(p => p
-            .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Window)
             .AddCascadingValue(App.Shell)
             .Add(b => b.Lifecycle, App.Lifecycle));
         return (scope, bar);
@@ -38,6 +39,7 @@ public sealed class WorkspaceBarTests : ComponentTest
         var third = scope.Workspaces.Open[2];
 
         scope.Workspaces.SetPinned(third.Id, true);
+        bar.Render(); // as the shell does, which follows the workspaces of its window
 
         await bar.WaitForAssertionAsync(() => Assert.Equal(["Workspace 3", "Workspace 1", "Workspace 2"], Names(bar)));
         var chip = bar.Find($".ws[data-workspace='{third.Id}']");
@@ -77,6 +79,139 @@ public sealed class WorkspaceBarTests : ComponentTest
         var dot = bar.Find($".ws[data-workspace='{tab.WorkspaceId}'] .ws-tx .dot");
         Assert.True(dot.ClassList.Contains("pending"));
         Assert.Single(bar.FindAll(".ws-tx"));
+    }
+
+    private async Task<(ConnectionScope Prod, ConnectionScope Dev, IRenderedComponent<WorkspaceBar> Bar)> RenderConnectionsAsync()
+    {
+        await App.Settings.UpdateAsync(s => s with { ConnectionsInBar = true }, Ct);
+        var prod = await App.OpenAsync(TestApp.Profile("ERP", ConnectionKind.Prod));
+        var dev = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Dev));
+        await dev.Workspaces.CreateAsync();
+        App.Pump();
+        var bar = Render<WorkspaceBar>(p => p
+            .AddCascadingValue(App.Window)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(App.Lifecycle)
+            .Add(b => b.Lifecycle, App.Lifecycle));
+        return (prod, dev, bar);
+    }
+
+    private static string Chip(Guid workspaceId) => $".ws[data-workspace='{workspaceId}']";
+
+    [Fact]
+    public async Task The_open_connections_stand_side_by_side_with_their_environment_and_workspaces()
+    {
+        var (prod, dev, bar) = await RenderConnectionsAsync();
+
+        var groups = bar.FindAll(".ws-group");
+        Assert.Equal(["ERP", "Kasse"], groups.Select(g => g.QuerySelector(".ws-head-name")!.TextContent.Trim()));
+        Assert.Equal([1, 2], groups.Select(g => g.QuerySelectorAll(".ws").Length));
+        Assert.True(groups[0].QuerySelector(".ws-head")!.ClassList.Contains("env-prod"));
+        Assert.False(groups[1].QuerySelector(".ws-head")!.ClassList.Contains("env-prod"));
+        Assert.True(groups[1].ClassList.Contains("shown"));
+        Assert.Equal(dev.Workspaces.Active!.Id.ToString(), Assert.Single(bar.FindAll(".ws.active")).GetAttribute("data-workspace"));
+
+        // The keys count over the whole bar.
+        Assert.Contains(Shortcuts.Label(ShortcutAction.SwitchWorkspace1)!, bar.Find(Chip(prod.Workspaces.Open[0].Id)).GetAttribute("title"), StringComparison.Ordinal);
+        Assert.Contains(Shortcuts.Label(ShortcutAction.SwitchWorkspace3)!, bar.Find(Chip(dev.Workspaces.Open[1].Id)).GetAttribute("title"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_click_on_a_workspace_of_another_connection_shows_it_and_the_second_one_renames_it()
+    {
+        var (_, dev, bar) = await RenderConnectionsAsync();
+        var first = App.Window.Open[0];
+        App.Shell.ShowConnections();
+        var chip = Chip(first.Workspaces.Open[0].Id);
+
+        await bar.Find(chip).ClickAsync(new MouseEventArgs { Detail = 1 });
+
+        Assert.Same(first, App.Window.Current);
+        Assert.Equal(ShellPage.Explorer, App.Shell.Page);
+
+        await bar.Find(chip).ClickAsync(new MouseEventArgs { Detail = 2 });
+
+        Assert.NotNull(bar.Find(chip).QuerySelector("input.ws-rename"));
+
+        await bar.FindAll(".ws-head")[1].ClickAsync(new MouseEventArgs());
+
+        Assert.Same(dev, App.Window.Current);
+    }
+
+    [Fact]
+    public async Task The_x_of_a_connections_last_workspace_disconnects_it_but_not_as_the_second_click()
+    {
+        var (prod, dev, bar) = await RenderConnectionsAsync();
+        var last = prod.Workspaces.Open[0].Id;
+
+        await bar.Find($"{Chip(last)} .ws-close").ClickAsync(new MouseEventArgs { Detail = 2 });
+        await bar.Find(Chip(last)).MouseUpAsync(new MouseEventArgs { Button = 1, Detail = 2 });
+        Assert.Contains(prod, App.Window.Open);
+
+        await bar.Find($"{Chip(last)} .ws-close").ClickAsync(new MouseEventArgs { Detail = 1 });
+
+        Assert.Equal([dev], App.Window.Open);
+
+        // One left: the bar of its workspaces, as without the setting.
+        bar.Render();
+        Assert.Empty(bar.FindAll(".ws-head"));
+        Assert.Equal(2, bar.FindAll(".ws").Count);
+    }
+
+    [Fact]
+    public async Task Disconnecting_from_the_bar_asks_about_uncommitted_work_first()
+    {
+        var (prod, dev, bar) = await RenderConnectionsAsync();
+        await dev.Workspaces.CloseAsync(dev.Workspaces.Open[0].Id);
+        App.Pump();
+        App.AddPendingWork(dev);
+        bar.Render();
+
+        await bar.Find($"{Chip(dev.Workspaces.Open[0].Id)} .ws-close").ClickAsync(new MouseEventArgs { Detail = 1 });
+
+        Assert.NotNull(App.Lifecycle.PendingLeave);
+        Assert.Equal([prod, dev], App.Window.Open);
+    }
+
+    /// <summary>The dialog serves the shown connection only: asked in the background, it came up later, unasked.</summary>
+    [Fact]
+    public async Task What_a_chip_in_the_background_asks_shows_its_workspace_first()
+    {
+        var (prod, dev, bar) = await RenderConnectionsAsync();
+        var second = dev.Workspaces.Open[1].Id;
+        dev.Workspaces.SetPinned(second, true);
+        App.Window.Show(prod);
+        bar.Render();
+
+        await bar.Find($"{Chip(second)} .ws-close").ClickAsync(new MouseEventArgs { Detail = 1 });
+
+        Assert.Equal(second, App.Lifecycle.ConfirmClosePinned);
+        Assert.Same(dev, App.Window.Current);
+        Assert.Equal(second, dev.Workspaces.Active!.Id);
+    }
+
+    [Fact]
+    public async Task A_lost_connection_in_the_background_says_so_at_its_name()
+    {
+        var (prod, _, bar) = await RenderConnectionsAsync();
+        Assert.Empty(bar.FindAll(".ws-head .lost"));
+
+        prod.Active.ReportLost(TestApp.LostError());
+        bar.Render();
+
+        Assert.NotNull(bar.FindAll(".ws-head")[0].QuerySelector(".connected-tag.lost"));
+        Assert.NotNull(bar.FindAll(".ws-head")[0].QuerySelector(".dot.err"));
+    }
+
+    [Fact]
+    public async Task Switching_the_setting_changes_the_bar_at_once()
+    {
+        var (_, _, bar) = await RenderConnectionsAsync();
+
+        await App.Settings.UpdateAsync(s => s with { ConnectionsInBar = false }, Ct);
+
+        await bar.WaitForAssertionAsync(() => Assert.Empty(bar.FindAll(".ws-head")));
+        Assert.Equal(2, bar.FindAll(".ws").Count);
     }
 
     private ShortcutService Shortcuts => Services.GetRequiredService<ShortcutService>();

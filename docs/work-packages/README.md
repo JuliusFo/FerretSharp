@@ -11,7 +11,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v1 – Read-only Browser** (bis 1.7) | Connections, Schema, Grid, Filter, Workspaces, FK-Navigation, Export | WP-01 … WP-07 |
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
-| **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-119 |
+| **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-121 |
 | **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R20 beides in einem Release) | R1 … R20 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
@@ -252,6 +252,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R18](r18-review-table-design.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review von Tabellen-Designer und Rollout | Core `DesignProgress`, `DdlTarget`, `TableDesign.Projection`; UI `RolloutRun`, `DdlLosses` | 3.84.0 | 0020, 0061 |
 | [R19](r19-review-schema-compare-audit.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review von Schema-Vergleich und Audit | Core `DdlWriter`, `SchemaDiff`, `AuditPlanner`, `TriggerDdl`, `CachedFileRead`; UI `DdlRunState`, `SchemaCompareService` | 3.84.0 | 0019, 0036 |
 | [R20](r20-review-copy-export-restore.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review von Kopieren, Export und Datenvergleich | Core `OracleLiteral.Script`, `DataRestore`, `GraphLobs`; UI `SubgraphCopyDraft`, `DataDiffTab` | 3.84.0 | 0032, 0047, 0048 |
+| [WP-121](wp-121-connections-in-bar.md) | Offene Verbindungen nebeneinander in der Workspace-Leiste (optional) | UI `WorkspacePlaces`, `WorkspaceBar`, `WorkspaceBarHead`, `WorkspaceChip`, `dom.js workspaceBar` | – | – |
 
 ## Neues Protokoll
 

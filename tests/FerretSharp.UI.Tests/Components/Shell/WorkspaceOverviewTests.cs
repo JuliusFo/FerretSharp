@@ -23,6 +23,7 @@ public sealed class WorkspaceOverviewTests : ComponentTest
         App.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active?.Id, scope.Active.Schema!);
         var overview = Render<WorkspaceOverview>(p => p
             .AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(App.Window)
             .AddCascadingValue(App.Shell)
             .Add(o => o.Lifecycle, App.Lifecycle));
         return (scope, overview);

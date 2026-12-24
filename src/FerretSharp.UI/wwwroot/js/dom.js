@@ -680,6 +680,50 @@ export function scrollableTabs(element) {
   reveal();
 }
 
+/**
+ * The workspace bar (WP-121). With several connections in it (.among), the groups in the background fold up to their name when
+ * the bar gets too narrow (data-tight; the attribute is not Blazor's, so a render leaves it alone). What still does not fit
+ * scrolls with the wheel; the shown chip comes into view.
+ */
+export function workspaceBar(element) {
+  if (!element || element._workspaceBar) {
+    return;
+  }
+
+  element.addEventListener('wheel', e => {
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (e.ctrlKey || delta === 0 || element.scrollWidth <= element.clientWidth) {
+      return;
+    }
+    e.preventDefault();
+    element.scrollLeft += delta;
+  }, { passive: false });
+
+  let shown = null;
+  const fit = () => {
+    // Measured unfolded and with the names at full length; all before the next paint.
+    const scrolled = element.scrollLeft;
+    element.removeAttribute('data-tight');
+    if (element.classList.contains('among')) {
+      element.setAttribute('data-measure', '');
+      const tight = element.scrollWidth > element.clientWidth;
+      element.removeAttribute('data-measure');
+      element.toggleAttribute('data-tight', tight);
+    }
+    element.scrollLeft = scrolled;
+
+    const chip = element.querySelector('.ws.active');
+    if (chip && chip !== shown) {
+      chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    shown = chip;
+  };
+  new MutationObserver(fit).observe(element, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  new ResizeObserver(fit).observe(element);
+  element._workspaceBar = true;
+  fit();
+}
+
 /** Returns false if the clipboard refused the write. */
 export async function copyText(text) {
   try {

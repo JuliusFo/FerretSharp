@@ -13,7 +13,7 @@ namespace FerretSharp.UI.State;
 /// <param name="CanGoBack">An FK jump to go back from (<see cref="ShellState.BackTarget"/>).</param>
 /// <param name="CanGoForward">A tab to go forward to (<see cref="ShellState.ForwardTarget"/>).</param>
 /// <param name="PreviousConnection">The connection shown before is still open.</param>
-/// <param name="OpenWorkspaces">How many workspaces of the shown connection are open (Ctrl+1 … 9, WP-39).</param>
+/// <param name="WorkspacePlaces">How many workspaces stand in the bar (Ctrl+1 … 9, <see cref="State.WorkspacePlaces"/>) – with the open connections side by side also those of others than the shown one.</param>
 public sealed record ShellActionContext(
     bool InExplorer,
     bool Connected,
@@ -23,7 +23,7 @@ public sealed record ShellActionContext(
     bool CanGoBack,
     bool CanGoForward,
     bool PreviousConnection,
-    int OpenWorkspaces = 0,
+    int WorkspacePlaces = 0,
     bool CanReopenClosedTab = false);
 
 /// <summary>
@@ -133,15 +133,18 @@ public static class ShellActions
         {
             var position = ShortcutMap.WorkspacePosition(action)!.Value;
             commands[action] = new(
-                context => !context.Connected ? WorkspaceText.NoActiveConnection
-                    : position > context.OpenWorkspaces ? TextFormat.Format(ShellText.Palette_NoWorkspaceAt, position)
-                    : null,
+                // Not "connected" first: with the connections side by side (WP-121) the key leads away from one that is not.
+                context => position <= context.WorkspacePlaces ? null
+                    : !context.Connected ? WorkspaceText.NoActiveConnection
+                    : TextFormat.Format(ShellText.Palette_NoWorkspaceAt, position),
                 (shell, _, _) =>
                 {
                     // WP-39: the workspace at that place in the bar – the pinned ones first, so they keep their keys.
-                    var workspaces = shell.Window.Shown.Workspaces;
-                    workspaces.Activate(workspaces.Open[position - 1].Id);
-                    shell.State.ShowExplorer();
+                    if (shell.Places.ElementAtOrDefault(position - 1) is { } place)
+                    {
+                        shell.Window.ShowWorkspace(place.Connection, place.Workspace.Id);
+                        shell.State.ShowExplorer();
+                    }
                 });
         }
 

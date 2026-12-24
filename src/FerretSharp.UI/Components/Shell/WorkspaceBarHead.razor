@@ -1,0 +1,81 @@
+@* The name of a connection in front of its workspaces in the bar (WP-121): environment, "connecting", "lost" as in the
+   switcher; a click shows the connection with the workspace used there last, a right-click opens its menu. While the group is
+   folded up for lack of room (dom.js workspaceBar), the oldest open transaction of its workspaces stands here. *@
+@using FerretSharp.Core.Connections
+@inject AppSettingsService Settings
+
+@if (Connection.Profile is { } profile)
+{
+    <button type="button" class="ws-head @ConnectionKindInfo.CssClass(profile)" title="@Title" @onclick="Show"
+            @oncontextmenu="OnMenu" @oncontextmenu:preventDefault="true">
+        @if (Connection.Active.Status == ConnectionStatus.Connecting)
+        {
+            <span class="spinner small"></span>
+        }
+        else
+        {
+            <span class="dot @(Connection.Active.Status == ConnectionStatus.Failed || Connection.Lost is not null ? "err" : "")"></span>
+        }
+        <span class="ws-head-name">
+            @if (ConnectionLabel.GroupOf(profile, Settings.Current) is { } group)
+            {
+                <span class="ws-head-group">@group@(ConnectionLabel.Separator)</span>
+            }
+            @profile.Name
+        </span>
+        <span class="kind-badge">@ConnectionKindInfo.Short(profile)</span>
+        <ConnectionStateTag Scope="Connection" OnlyTrouble="true" />
+        @if (HasWork)
+        {
+            var age = OldestTransaction;
+            <span class="ws-tx @(TransactionAge.IsLong(age) ? "warn" : "")">
+                <span class="dot @(HasPending ? "pending" : "flushed")"></span>
+                @if (age is { } oldest)
+                {
+                    <span>@TransactionAge.Text(oldest)</span>
+                }
+            </span>
+        }
+    </button>
+}
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ConnectionScope Connection { get; set; } = null!;
+
+    /// <summary>A right-click: the bar opens the connection's menu.</summary>
+    [Parameter]
+    public EventCallback<MouseEventArgs> OnMenu { get; set; }
+
+    /// <summary>With the names of the workspaces: folded up, they are not to be seen otherwise.</summary>
+    private string Title => string.Join(
+        Environment.NewLine,
+        [
+            ShellText.Workspaces_ConnectionTitle,
+            .. WorkspacePlaces.WorkspacesOf(Connection) is { Count: > 0 } open ? [string.Join(" · ", open.Select(w => w.Name))] : Array.Empty<string>(),
+            .. Connection.Active is { Status: ConnectionStatus.Failed, Error.Message: { } error } ? [error] : Array.Empty<string>(),
+        ]);
+
+    private IEnumerable<EditSummary> Summaries => Shell.AllWorkspaces.Where(w => w.ConnectionId == Connection.Id).Select(Lifecycle.Editing.SummaryOf);
+
+    private bool HasWork => Summaries.Any(s => s.HasWork);
+
+    private bool HasPending => Summaries.Any(s => s.Pending > 0);
+
+    private TimeSpan? OldestTransaction => TransactionAge.Oldest(Summaries.Select(s => s.Transaction), DateTimeOffset.Now);
+
+    private void Show()
+    {
+        Window.Show(Connection);
+        Shell.ShowExplorer();
+    }
+}

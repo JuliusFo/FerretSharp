@@ -120,6 +120,18 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
+    /// As above, for the views of one connection, or of one of its workspaces: a value typed in another one stays where it is.
+    /// </summary>
+    private Task<bool> RefusedByTypingAsync(ConnectionScope scope, Guid? workspaceId)
+    {
+        var home = hub.WindowOf(scope);
+        var seen = home.Current == scope && (workspaceId is null || scope.Workspaces.Active?.Id == workspaceId);
+        return RefusedByTypingAsync(
+            seen ? [home] : [],
+            shell.Work.Satellites.Open.Where(s => s.ScopeIn(hub) == scope && (workspaceId is null || s.Tab.WorkspaceId == workspaceId)));
+    }
+
+    /// <summary>
     /// Whether a value of the connection is being typed – in its window, showing it, or in a window of one of its tabs: before
     /// it reconnects by itself, which builds the tabs anew (review 3.83.0 windows, A7).
     /// </summary>

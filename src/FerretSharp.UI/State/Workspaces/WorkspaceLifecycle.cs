@@ -152,24 +152,49 @@ public sealed partial class WorkspaceLifecycle(
 
     /// <summary>
     /// Closing a workspace from the bar or the workspace overview (×, middle click, menu): a pinned one asks first (WP-39, a
-    /// question, no lock), then <see cref="CloseWorkspaceAsync"/> asks about its uncommitted changes.
+    /// question, no lock), then <see cref="CloseWorkspaceAsync"/> asks about its uncommitted changes. Not while a value is typed
+    /// in one of its cells: the grid takes it only after the click, and it was gone without a word (WP-121).
     /// </summary>
-    public Task RequestCloseWorkspaceAsync(Guid workspaceId)
+    /// <param name="lastDisconnects">
+    /// The last open workspace disconnects its connection instead of staying (WP-121, decision of the user 2026-12-22: the ×
+    /// with the open connections side by side). Without the question about a pinned one: it stays saved as open and is there
+    /// again when connected (decision of the user 2026-12-24).
+    /// </param>
+    public async Task RequestCloseWorkspaceAsync(Guid workspaceId, bool lastDisconnects = false)
     {
-        var workspaces = ScopeOf(workspaceId).Workspaces;
-        if (workspaces.Open.Count <= 1 || workspaces.Find(workspaceId) is not { IsOpen: true } workspace)
+        var scope = ScopeOf(workspaceId);
+        bool IsOpen() => scope.Workspaces.Find(workspaceId) is { IsOpen: true };
+        bool IsLast() => scope.Workspaces.Open.Count <= 1;
+
+        var last = IsLast();
+        if (!IsOpen() || (last && !lastDisconnects) || await RefusedByTypingAsync(scope, last ? null : workspaceId))
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        if (!workspace.IsPinned)
+        if (!IsOpen() || IsLast() != last)
         {
-            return CloseWorkspaceAsync(workspaceId);
+            return; // another click closed one meanwhile: this one was about something else
         }
 
-        ConfirmClosePinned = workspaceId;
-        shell.NotifyChanged();
-        return Task.CompletedTask;
+        if (last)
+        {
+            await DisconnectAsync(scope);
+        }
+        else if (scope.Workspaces.Find(workspaceId) is { IsPinned: true })
+        {
+            if (window.Current != scope)
+            {
+                window.ShowWorkspace(scope, workspaceId); // the question names the workspace only: seen, it is clear whose it is
+            }
+
+            ConfirmClosePinned = workspaceId;
+            shell.NotifyChanged();
+        }
+        else
+        {
+            await CloseWorkspaceAsync(workspaceId);
+        }
     }
 
     /// <summary>

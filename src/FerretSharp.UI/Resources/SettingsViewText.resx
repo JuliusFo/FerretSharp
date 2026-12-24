@@ -50,6 +50,12 @@
     <value>Shows a connection’s group in front of its name in the connection switcher, the open and recent connections, the schema comparison and the confirmations, e.g. {0} – helpful when several groups have a DEV, TEST or PROD.</value>
     <comment>{0}: an example, "Kunde A › DEV"</comment>
   </data>
+  <data name="Settings_ConnectionsInBar" xml:space="preserve">
+    <value>Open connections in the bar</value>
+  </data>
+  <data name="Settings_ConnectionsInBarHint" xml:space="preserve">
+    <value>With several connections open, the workspace bar at the top shows all of them side by side, each with its workspaces – a click on a workspace switches to its connection. Off, it shows the workspaces of the connection in view only.</value>
+  </data>
   <data name="Settings_ExplorerViews" xml:space="preserve">
     <value>Views as a section of their own</value>
   </data>

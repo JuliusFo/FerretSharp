@@ -1,4 +1,4 @@
-# WP-121 Offene Verbindungen nebeneinander in der Workspace-Leiste (geplant)
+# WP-121 Offene Verbindungen nebeneinander in der Workspace-Leiste
 
 Branch `wp/121-connections-in-bar`. Größe: klein bis mittel (Schätzung von Claude). Baut auf WP-24 (mehrere offene Verbindungen), WP-39 (Workspace-Leiste, ADR 0056) und WP-112 (Fenster, ADR 0065) auf.
 
@@ -52,3 +52,24 @@ Alles Weitere ist Vorschlag (nicht bestätigt).
 ### Abgrenzung
 - **Geteilte Ansicht im selben Fenster** (zwei Verbindungen links und rechts, `docs/backlog/connections.md`) bleibt eine eigene Idee: Hier ist weiter immer nur eine Verbindung zu sehen.
 - **Workspaces über Verbindungen hinweg** (derselbe Workspace auf Test und Prod) ebenso.
+
+## Entschieden mit dem Plan (Nutzer, 2026-12-24)
+Plan über `/ship-wp wp-121`, freigegeben mit „Ja, umsetzen“, dabei die fünf Vorschläge:
+- Verbindungsname **einmal je Gruppe**, nicht an jedem Chip (weicht von der Skizze ab).
+- Mit **nur einer offenen Verbindung** bleibt die Leiste wie heute, der letzte Workspace hat dann kein ×.
+- Das × an einem **angehefteten** letzten Workspace trennt ohne die Anheft-Rückfrage: Er bleibt offen und angeheftet gespeichert. Bei offener Arbeit wird immer gefragt.
+- Wird es eng, **klappen die Gruppen im Hintergrund ein** (Name und Transaktion); ihre Ctrl-Nummern bleiben.
+- Der **Umschalter** links bleibt, auch wenn er die angezeigte Verbindung ein zweites Mal nennt.
+
+## Gebaut
+- **Einstellung** `AppSettings.ConnectionsInBar` (*Darstellung › Offene Verbindungen in der Leiste*, aus), `SettingKey.ConnectionsInBar`.
+- **`WorkspacePlaces`** (State/Workspaces): welche Verbindungen und Workspaces in welcher Reihenfolge in der Leiste stehen. Leiste, `ShellActions` (Ctrl+1 … 9 über `ShellController.Places`) und Workspace-Übersicht fragen nur sie. Workspaces einer Verbindung, die gerade verbindet oder gescheitert ist, haben keinen Platz; die Taste zu einer anderen geht trotzdem.
+- **`WorkspaceBar`** liegt in `Shell.razor` jetzt zwischen zwei `ConnectionScopeView` statt darin: Sie bleibt beim Wechsel der Verbindung stehen, der zweite Klick eines Doppelklicks trifft denselben Chip. Eine Komponente für beide Ansichten; Chip samt Menü, Punkt und Umbenennen in `WorkspaceChip`, der Kopf einer Gruppe in `WorkspaceBarHead` (Umgebung, „verbindet“, „verloren“ über `ConnectionStateTag.OnlyTrouble`; Klick zeigt die Verbindung, Rechtsklick öffnet `ConnectionMenuBody`).
+- **Schließen** (`WorkspaceLifecycle.RequestCloseWorkspaceAsync`, Parameter `lastDisconnects`): am letzten Workspace trennen über `DisconnectAsync`. Vorher fragt es die Seite nach einer offenen Zelleingabe – nur wenn sie in dem Workspace (bzw. beim Trennen in der Verbindung) liegt, auch in einem Tab-Fenster.
+- **Dialoge**, die nur die angezeigte Verbindung bedienen (angehefteten schließen, Startpunkt des Datenvergleichs, Übersicht), zeigen den Workspace vorher. Der Verlassen-Dialog nennt die Verbindung selbst und braucht das nicht.
+- **`dom.js workspaceBar`**: misst die Leiste ausgeklappt und setzt `data-tight`; das Attribut kennt Blazor nicht, ein Rendern lässt es stehen. Das Mausrad scrollt, was auch eingeklappt nicht passt; „+“ bleibt am rechten Rand stehen. Gilt (ohne Einklappen) auch für die Leiste einer Verbindung.
+
+### Unterwegs gefunden
+- **Getippter Zellwert ging verloren** (vorher schon so): Das ✕ eines Workspaces fragte nicht nach einer offenen Zelleingabe. Behoben für Leiste, Menü, Mittelklick und Übersicht.
+- **Doppelklick auf ✕:** Nach dem ersten Klick rückt der nächste Chip unter die Maus; der zweite hätte eine Verbindung getrennt. Der zweite Klick (`Detail >= 2`) trennt nie.
+- **Überlauf** (vorher schon so): Viele Workspaces liefen im schmalen Fenster über die Knöpfe rechts. Die Namen geben jetzt nach (mindestens 76 px je Chip), dann scrollt die Leiste.

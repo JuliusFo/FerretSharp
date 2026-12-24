@@ -150,6 +150,12 @@ public sealed record AppSettings
     public bool ShowConnectionGroup { get; init; } = true;
 
     /// <summary>
+    /// The workspace bar shows every open connection of the window with its workspaces side by side, instead of only the shown
+    /// one's (WP-121): for few workspaces and frequent switching between two or three connections. Off by default.
+    /// </summary>
+    public bool ConnectionsInBar { get; init; }
+
+    /// <summary>
     /// The explorer lists views and materialized views in a section of their own (Tables | Views | PL/SQL) instead of with
     /// the tables. Off by default.
     /// </summary>
