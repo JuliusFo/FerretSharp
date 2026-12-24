@@ -2479,4 +2479,12 @@
     <value>The link filters over relationships this connection does not know – switched off: {0}</value>
     <comment>{0} = tables</comment>
   </data>
+  <data name="Relation_Loading" xml:space="preserve">
+    <value>Loading the tables of the relationship filter …</value>
+    <comment>Below the filter bar while the tab waits for their structure, with Cancel beside it</comment>
+  </data>
+  <data name="Relation_NotReadable" xml:space="preserve">
+    <value>{0} does not exist here, or you have no rights on it.</value>
+    <comment>At a relationship filter whose path goes over a table without columns; {0} = table</comment>
+  </data>
 </root>

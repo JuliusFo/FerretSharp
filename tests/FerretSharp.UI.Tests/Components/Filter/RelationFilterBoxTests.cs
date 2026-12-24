@@ -2,10 +2,13 @@ using Bunit;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
 using FerretSharp.UI.Components.Filter;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 using FerretSharp.UI.Tests.State;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FerretSharp.UI.Tests.Components.Filter;
 
@@ -14,14 +17,26 @@ public sealed class RelationFilterBoxTests : ComponentTest
 {
     private static readonly TableSummary Auftrag = RelationFilterRowsTests.AuftragDetails.Table;
 
+    private readonly TestFolder _folder = new();
     private int _applied;
 
-    private async Task<(IRenderedComponent<FilterBar> Bar, TableTab Tab)> RenderAsync(params FilterRow[] rows)
+    public RelationFilterBoxTests() =>
+        Services.AddSingleton(new FilterPresetService(new FilterPresetStore(_folder.Combine("filter-presets.json")), NullLogger<FilterPresetService>.Instance));
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        await base.DisposeAsyncCore();
+        _folder.Dispose();
+    }
+
+    private Task<(IRenderedComponent<FilterBar> Bar, TableTab Tab)> RenderAsync(params FilterRow[] rows) => RenderAsync(presets: false, rows);
+
+    private async Task<(IRenderedComponent<FilterBar> Bar, TableTab Tab)> RenderAsync(bool presets, params FilterRow[] rows)
     {
         App.Tables = [TestApp.Kunden, Auftrag];
-        App.OtherDetails["AUFTRAG"] = RelationFilterRowsTests.AuftragDetails;
+        App.OtherDetails.TryAdd("AUFTRAG", RelationFilterRowsTests.AuftragDetails);
         App.ForeignKeys = [RelationFilterRowsTests.AuftragKunde, new("GUESS", TestApp.Kunden.Ref, ["ID"], Auftrag.Ref, ["ID"], FkSource.Convention)];
-        ComponentFactories.AddStub(type => type == typeof(PresetMenu) || type == typeof(LinqMenu) || type == typeof(ColumnPicker));
+        ComponentFactories.AddStub(type => !presets && type == typeof(PresetMenu) || type == typeof(LinqMenu) || type == typeof(ColumnPicker));
         var scope = await App.OpenAsync(TestApp.Profile("Test"));
         var tab = App.Shell.OpenTable(TestApp.Kunden)!;
         foreach (var row in rows)
@@ -71,5 +86,66 @@ public sealed class RelationFilterBoxTests : ComponentTest
         await bar.WaitForAssertionAsync(() => Assert.True(tab.RelatedIndexes.ContainsKey(Auftrag.Ref)));
         await bar.WaitForAssertionAsync(() => Assert.Equal(hint, bar.Markup.Contains(
             TextFormat.Format(GridText.Relation_NoIndex, "AUFTRAG", "KUNDE_ID"), StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Code review, 2 and 6: a table without columns (gone, no rights) is named, with nothing to add a condition to – that threw. Read
+    /// after all, by "Apply" or F5, the error goes.
+    /// </summary>
+    [Fact]
+    public async Task A_table_that_cannot_be_read_is_named_until_it_is_there()
+    {
+        App.OtherDetails["AUFTRAG"] = RelationFilterRowsTests.AuftragDetails with { Columns = [] };
+        var (bar, tab) = await RenderAsync(new FilterRow { Relation = new RelationRow([RelationFilterRowsTests.Orders]) });
+
+        await bar.WaitForAssertionAsync(() => Assert.Contains(TextFormat.Format(GridText.Relation_NotReadable, "AUFTRAG"), bar.Markup, StringComparison.Ordinal));
+        Assert.DoesNotContain(bar.FindAll("button"), b => b.GetAttribute("title") == TextFormat.Format(GridText.Relation_AddRowTitle, "AUFTRAG"));
+
+        tab.UseRelated(RelationFilterRowsTests.AuftragDetails);
+        await bar.InvokeAsync(() => bar.Render());
+        await bar.WaitForAssertionAsync(() => Assert.Empty(bar.FindAll(".filter-error")));
+        Assert.Contains(bar.FindAll("button"), b => b.GetAttribute("title") == TextFormat.Format(GridText.Relation_AddRowTitle, "AUFTRAG"));
+    }
+
+    /// <summary>Code review, 6: the user makes the index the hint asks for; the schema is read again then, F5 forgets the indexes.</summary>
+    [Fact]
+    public async Task The_hint_on_an_index_goes_once_the_index_is_there()
+    {
+        var (bar, tab) = await RenderAsync(new FilterRow { Relation = new RelationRow([RelationFilterRowsTests.Orders]) });
+        var hint = TextFormat.Format(GridText.Relation_NoIndex, "AUFTRAG", "KUNDE_ID");
+        await bar.WaitForAssertionAsync(() => Assert.Contains(hint, bar.Markup, StringComparison.Ordinal));
+
+        App.Indexes = [new IndexInfo("APP_USER", "IX", "NORMAL", false, "VALID", [new IndexColumn("KUNDE_ID", false, false)], null, false, true)];
+        tab.RelatedIndexes.Clear();
+        await bar.InvokeAsync(() => bar.Render());
+
+        await bar.WaitForAssertionAsync(() => Assert.DoesNotContain(hint, bar.Markup, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Code review, 4: the rows are a component of their own since WP-80, and the bar beside them has to hear of a change – the preset
+    /// button says "changed" at once, also for a condition of a relation filter.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_changed_row_shows_at_the_preset_at_once(bool inRelation)
+    {
+        var relation = new RelationRow([RelationFilterRowsTests.Orders]);
+        relation.Filter.Add(new FilterRow { Column = "STATUS", Op = FilterOperator.Equals, Value = "A" });
+        FilterRow[] rows = [new FilterRow { Column = "ID", Op = FilterOperator.Gt, Value = "1" }, new FilterRow { Relation = relation }];
+        var presets = Services.GetRequiredService<FilterPresetService>();
+        await presets.EnsureLoadedAsync();
+        var (saved, error) = await presets.SaveAsync(TestApp.Kunden, "Offen", [.. rows.Select(r => r.ToCondition())], []);
+        Assert.Null(error);
+        var (bar, tab) = await RenderAsync(presets: true, rows);
+        tab.Preset = saved!.Id;
+        await bar.InvokeAsync(() => bar.Render());
+        await bar.WaitForAssertionAsync(() => Assert.Contains(bar.FindAll("button"), b => b.TextContent.Trim() == "Offen"));
+
+        await bar.Find(inRelation ? ".relation-rows input.value" : ".filterbar > .filter-rows > .filter-row input.value").InputAsync("2");
+
+        Assert.DoesNotContain(bar.FindAll("button"), b => b.TextContent.Trim() == "Offen");
+        Assert.Equal(0, _applied);
     }
 }

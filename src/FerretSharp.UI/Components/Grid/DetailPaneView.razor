@@ -286,6 +286,12 @@
             return; // no row followed yet, or the structure still loading: the grid reads when it mounts
         }
 
+        // As in the tab: a table of the pane's relation filters that failed or changed is read again (code review WP-80, 7).
+        if (!await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, tab, CancellationToken.None) || _grid is null || !ReferenceEquals(Pane.Tab, tab))
+        {
+            return;
+        }
+
         tab.Error = null;
         tab.Failure = null;
         await (full ? _grid.RefreshAsync() : _grid.ReloadAsync());
@@ -335,10 +341,12 @@
         _details = null;
         _loadError = null;
         var table = tab.Table;
+        var relatedTables = RelatedTableLoader.Outdated(Active, tab); // the pane's own relation filters (WP-80), before its grid reads
+        var related = RelatedRead.Nothing;
         var result = await Shell.RunDbAsync(Logger, Active, async () =>
         {
             var structure = await schema.GetDetailsAsync(table, CancellationToken.None);
-            await RelatedTableLoader.LoadAsync(Active, tab); // the pane's own relation filters (WP-80), before its grid reads
+            related = await RelatedTableLoader.ReadAsync(Active, relatedTables, CancellationToken.None);
             return structure;
         });
         if (!ReferenceEquals(Pane.Tab, tab))
@@ -349,6 +357,8 @@
         _loadError = result.Error;
         if (result.Succeeded)
         {
+            RelatedTableLoader.Use(tab, related);
+            RelatedTableLoader.Log(Logger, tab, related);
             _details = tab.UseStructure(result.Value!);
             _detailsVersion = tab.StructureVersion;
             _presentation = Presentations.For(_details);
@@ -440,13 +450,9 @@
             return;
         }
 
-        if (RelatedTableLoader.Needed(tab))
+        if (!await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, tab, CancellationToken.None) || _details is null || !ReferenceEquals(Pane.Tab, tab))
         {
-            await Shell.RunDbAsync(Logger, Active, () => RelatedTableLoader.LoadAsync(Active, tab));
-            if (_details is null || !ReferenceEquals(Pane.Tab, tab))
-            {
-                return; // another relationship meanwhile
-            }
+            return; // the connection is gone, or another relationship meanwhile
         }
 
         if (tab.ValidFilters(_details, Active.Schema is { } schema ? RelationLookup.Of(schema) : null) is not { } conditions)

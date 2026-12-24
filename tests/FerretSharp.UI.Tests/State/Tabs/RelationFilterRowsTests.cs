@@ -139,22 +139,65 @@ public sealed class RelationFilterRowsTests : IAsyncDisposable
         Assert.Empty(LinkCopy.Notice(prod, link with { Filters = [Relation().ToCondition()] }, rowsOnly: false).Values);
     }
 
-    /// <summary>A table that cannot be read leaves the tab usable; the filter over it names it.</summary>
+    private async Task<ConnectionScope> OpenAsync()
+    {
+        _app.Tables = [TestApp.Kunden, Auftrag, new("APP_USER", "WEG", TableKind.Table), new("APP_USER", "LEER", TableKind.Table)];
+        _app.ForeignKeys = [AuftragKunde];
+        _app.OtherDetails["AUFTRAG"] = AuftragDetails;
+        _app.OtherDetails["LEER"] = AuftragDetails with { Table = new("APP_USER", "LEER", TableKind.Table), Columns = [] };
+        _app.FailDetails = name => name == "WEG" ? new DatabaseException("ORA-00942", "ORA-00942") : null;
+        return await _app.OpenAsync(TestApp.Profile("Test"));
+    }
+
+    private static FilterCondition Over(string table) => FilterCondition.Over(new(RelationMatch.Has, [Orders with { Table = table }], []));
+
+    /// <summary>
+    /// A table that cannot be read leaves the tab usable; the filter over it names it. One without columns is one the user has no
+    /// rights on, or that is gone: no structure to add conditions to (code review, 2).
+    /// </summary>
     [Fact]
     public async Task A_table_that_cannot_be_read_does_not_keep_the_others_out()
     {
-        _app.Tables = [TestApp.Kunden, Auftrag, new("APP_USER", "WEG", TableKind.Table)];
-        _app.OtherDetails["AUFTRAG"] = AuftragDetails;
-        _app.FailDetails = name => name == "WEG" ? new DatabaseException("ORA-00942", "ORA-00942") : null;
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden)
-        {
-            AppliedFilters = [FilterCondition.Over(new(RelationMatch.Has, [Orders with { Table = "WEG" }], [])), Relation().ToCondition()],
-        };
+        var scope = await OpenAsync();
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden) { AppliedFilters = [Over("WEG"), Over("LEER"), Relation().ToCondition()] };
+        tab.UseRelated(_app.OtherDetails["LEER"]); // there once, dropped since
 
-        var failure = await RelatedTableLoader.LoadAsync(scope.Active, tab);
+        var read = await RelatedTableLoader.ReadAsync(scope.Active, RelatedTableLoader.Outdated(scope.Active, tab), TestContext.Current.CancellationToken);
+        Assert.Equal(["LEER"], new[] { "WEG", "LEER", "AUFTRAG" }.Where(t => tab.Related.DetailsOf(new("APP_USER", t)) is not null)); // reading touches nothing of the tab (3)
+        RelatedTableLoader.Use(tab, read);
 
-        Assert.NotNull(failure);
-        Assert.Equal([0], QueryBuilder.Validate(_app.KundenDetails, tab.AppliedFilters, tab.Related).Keys);
+        Assert.Equal([("WEG", "ORA-00942"), ("LEER", null)], read.Failures.Select(f => (f.Table.Name, f.Error?.ErrorCode)));
+        Assert.Equal([0, 1], QueryBuilder.Validate(_app.KundenDetails, tab.AppliedFilters, tab.Related).Keys);
+    }
+
+    /// <summary>Code review, 11: "Apply" and F5 wait only for what is missing or older than the schema, and never for a filter switched off.</summary>
+    [Fact]
+    public async Task Only_what_a_working_filter_lacks_is_loaded()
+    {
+        var scope = await OpenAsync();
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden) { AppliedFilters = [Over("WEG") with { Enabled = false }] };
+        tab.AddFilterRow(Relation());
+        Assert.Equal([Auftrag.Ref], RelatedTableLoader.Outdated(scope.Active, tab));
+
+        RelatedTableLoader.Use(tab, await RelatedTableLoader.ReadAsync(scope.Active, [Auftrag.Ref], TestContext.Current.CancellationToken));
+        Assert.Empty(RelatedTableLoader.Outdated(scope.Active, tab));
+
+        await scope.Active.Schema!.RefreshAsync(TestContext.Current.CancellationToken); // DDL, "Reload schema"
+        Assert.Equal([Auftrag.Ref], RelatedTableLoader.Outdated(scope.Active, tab));
+    }
+
+    /// <summary>Code review, 10: what a file has in a group or inside another filter shows, but switched off.</summary>
+    [Fact]
+    public void One_that_cannot_filter_as_written_comes_switched_off()
+    {
+        var tab = Tab();
+        var inGroup = Relation().ToCondition() with { Group = new(1, FilterGroupKind.Any) };
+        var nested = FilterCondition.Over(new(RelationMatch.Has, [Orders], [Relation().ToCondition()]));
+
+        tab.SetFilterRows([inGroup, nested]);
+
+        Assert.Equal([false, false], tab.FilterRows.Select(r => r.Enabled));
+        Assert.Empty(tab.FilterGroups);
+        Assert.Empty(tab.FilterRows[1].Relation!.Filter.Rows);
     }
 }

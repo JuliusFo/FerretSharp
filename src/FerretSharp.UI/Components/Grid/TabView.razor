@@ -111,6 +111,13 @@
                     <FilterBar Tab="Tab" Details="_details" OnApply="() => ApplyFiltersAsync()" OnApplyPreset="ApplyFiltersAsync" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
                                OnSwitchToCondition="StartCondition" />
                 }
+                @if (_relatedWait is { } wait)
+                {
+                    <div class="structure-loading related-loading" role="status">
+                        <span class="spinner"></span> @GridText.Relation_Loading
+                        <button class="link-btn" @onclick="wait.Cancel">@CommonText.Cancel</button>
+                    </div>
+                }
                 @if (Tab.Error is not null)
                 {
                     <div class="tab-error">
@@ -521,6 +528,8 @@ else if (_dockShown == DockPanel.Inspector)
         _loadError = null;
         _structureRead = new CancellationTokenSource();
         var table = Tab.Table;
+        var relatedTables = RelatedTableLoader.Outdated(Active, Tab); // the tab's rows are the UI thread's: asked before the call
+        var related = RelatedRead.Nothing;
         var watching = WatchStructureWaitAsync(); // WP-86: says so while the C# model holds the explorer session
         DbMeasure? measure = null;
         DbResult<TableDetails> result;
@@ -530,7 +539,7 @@ else if (_dockShown == DockPanel.Inspector)
             {
                 using var reading = measure = DbMeasure.Begin(DbAction.TableStructure);
                 var structure = await schema.GetDetailsAsync(table, CancellationToken.None);
-                await LoadRelatedAsync(); // before the grid mounts and reads
+                related = await RelatedTableLoader.ReadAsync(Active, relatedTables, CancellationToken.None); // before the grid mounts and reads
                 return structure;
             });
         }
@@ -550,6 +559,8 @@ else if (_dockShown == DockPanel.Inspector)
         _loadError = result.Error;
         if (result.Succeeded)
         {
+            RelatedTableLoader.Use(Tab, related);
+            RelatedTableLoader.Log(Logger, Tab, related);
             var fitting = Tab.FitToStructure;
             _details = Tab.UseStructure(result.Value!, out var missing, out var unknown, RelationLookup.Of(schema));
             if (fitting)
@@ -573,15 +584,39 @@ else if (_dockShown == DockPanel.Inspector)
         }
     }
 
-    /// <summary>The tables the tab's relation filters go over (WP-80). One that cannot be read is named at its filter; the tab opens all the same.</summary>
-    private async Task<bool> LoadRelatedAsync()
+    /// <summary>The tab waits for the structure of tables its relation filters go over; null otherwise. Cancelling ends the wait.</summary>
+    private CancellationTokenSource? _relatedWait;
+
+    /// <summary>
+    /// Loads the tables of the tab's relation filters (WP-80) before it reads – only what is missing, or was read before the schema
+    /// was. False if the user cancelled, the connection is gone, or another "Apply" came meanwhile: that one reads. One that cannot
+    /// be read is named at its filter.
+    /// </summary>
+    private async Task<bool> EnsureRelatedAsync()
     {
-        if (await RelatedTableLoader.LoadAsync(Active, Tab) is { } failure)
+        var tables = RelatedTableLoader.Outdated(Active, Tab);
+        if (tables.Count == 0)
         {
-            Logger.LogWarning("Structure of a table a relation filter of {Table} goes over could not be read: {Error}", Tab.Table.Ref, failure.ErrorCode);
+            return true;
         }
 
-        return true;
+        _relatedWait?.Cancel();
+        using var wait = new CancellationTokenSource();
+        _relatedWait = wait;
+        StateHasChanged();
+        try
+        {
+            return await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, Tab, tables, wait.Token) && ReferenceEquals(_relatedWait, wait);
+        }
+        finally
+        {
+            if (ReferenceEquals(_relatedWait, wait))
+            {
+                _relatedWait = null;
+            }
+
+            StateHasChanged();
+        }
     }
 
     /// <summary>The mode may also change from outside (a table link opens the structure of an open tab).</summary>
@@ -689,9 +724,9 @@ else if (_dockShown == DockPanel.Inspector)
             return;
         }
 
-        if (RelatedTableLoader.Needed(Tab))
+        if (!await EnsureRelatedAsync())
         {
-            await Shell.RunDbAsync(Logger, Active, LoadRelatedAsync); // a preset's tables; those the box loaded are cached
+            return;
         }
 
         if (Tab.ValidFilters(_details, Active.Schema is { } schema ? RelationLookup.Of(schema) : null) is not { } conditions)
@@ -848,6 +883,8 @@ else if (_dockShown == DockPanel.Inspector)
 
         if (Tab.Mode == TabMode.Data)
         {
+            Tab.RelatedIndexes.Clear(); // the index a relation filter asked for may be there now
+            StateHasChanged();
             return RefreshAsync();
         }
 
@@ -858,9 +895,9 @@ else if (_dockShown == DockPanel.Inspector)
     /// <param name="sorts">A new sort order; the grid then reloads by sorting (one query).</param>
     private async Task RefreshAsync(IReadOnlyList<SortSpec>? sorts = null)
     {
-        if (RelatedTableLoader.Needed(Tab))
+        if (!await EnsureRelatedAsync())
         {
-            await Shell.RunDbAsync(Logger, Active, LoadRelatedAsync); // F5 after a failure or a change of a related table; else from the cache
+            return;
         }
 
         Tab.RowsDeferred = false; // "Load", F5 and applying the filters ask for the rows
@@ -1134,6 +1171,7 @@ else if (_dockShown == DockPanel.Inspector)
 
     public void Dispose()
     {
+        _relatedWait?.Cancel();
         _structureRead.Cancel(); // never disposed: the structure read may still cancel it after the tab closed
         Shell.TabCommandRequested -= OnTabCommand;
         Tab.LinkChanged -= OnLinkChanged;

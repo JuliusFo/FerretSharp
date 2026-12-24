@@ -219,8 +219,14 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
 
     public void UseRelated(TableDetails details) => _related[details.Table.Ref] = details;
 
-    /// <summary>The indexes of child tables a relation filter goes to, read once per tab and structure for the hint on a missing one (WP-80).</summary>
-    public Dictionary<TableRef, IReadOnlyList<IndexInfo>> RelatedIndexes { get; } = [];
+    internal void ForgetRelated(TableRef table) => _related.Remove(table);
+
+    /// <summary>
+    /// The indexes of child tables a relation filter goes to, for the hint on a missing one (WP-80), with the reading of the schema
+    /// they belong to; null where they could not be read. Read again after the schema was (DDL, "Reload schema") and with F5: the
+    /// user may have made the index the hint asked for (code review WP-80, 6).
+    /// </summary>
+    public Dictionary<TableRef, (DateTimeOffset? Schema, IReadOnlyList<IndexInfo>? Indexes)> RelatedIndexes { get; } = [];
 
     /// <summary>
     /// Rows from the cell menu (WP-106), added like typed ones; several – marked values and NULL – in an OR group of their
@@ -834,7 +840,7 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         if (FitToStructure)
         {
             FitToStructure = false;
-            var fitted = FilterPresets.Fit(loaded, AppliedFilters, Sorts, relations);
+            var fitted = FilterPresets.Fit(loaded, AppliedFilters, Sorts, relations, Related);
             missing = fitted.MissingColumns;
             unknown = fitted.UnknownRelations;
             AppliedFilters = fitted.Filters;

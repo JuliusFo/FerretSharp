@@ -75,6 +75,27 @@ public sealed class DetailPaneViewTests : ComponentTest
     private void FocusKunde(TableTab host, decimal id) =>
         host.Focus.Move(new FocusedTableRow(App.KundenDetails, new FormRow(new RowData(new RowKey.PrimaryKey([id]), [id]), null)), this, moved: true);
 
+    /// <summary>Code review WP-80, 7: a table of the pane's relation filter that could not be read is asked for again by a reload, not only by "Apply".</summary>
+    [Fact]
+    public async Task A_reload_reads_the_table_of_the_pane_s_relation_filter_again()
+    {
+        App.Tables = [TestApp.Kunden, AuftragTable, new("APP_USER", "POSITION", TableKind.Table)];
+        App.OtherDetails["POSITION"] = App.KundenDetails with { Table = new("APP_USER", "POSITION", TableKind.Table) };
+        var fail = true;
+        App.FailDetails = name => fail && name == "POSITION" ? new DatabaseException("no answer", "ORA-00942") : null;
+        var (scope, host, pane) = await OpenAsync();
+        pane.Tab!.AppliedFilters = [FilterCondition.Over(new(RelationMatch.Has, [new(null, "POSITION", true, ["ID"], ["ID"])], []))];
+        var view = RenderPane(scope, pane, shown: true);
+        await Wait.UntilAsync(async () => await ReloadsAsync("create") == 1, "the pane's grid created");
+        Assert.Null(pane.Tab.Related.DetailsOf(new("APP_USER", "POSITION")));
+
+        fail = false;
+        await view.InvokeAsync(() => App.Shell.RequestTabCommand(host, TabCommand.Refresh));
+
+        await Wait.UntilAsync(async () => await ReloadsAsync("refresh") > 0, "the pane's rows");
+        Assert.NotNull(pane.Tab.Related.DetailsOf(new("APP_USER", "POSITION")));
+    }
+
     /// <summary>The focus moved on in the host: the pane's grid reads the rows of the new one (deep review 3.83.0 read path, C9).</summary>
     [Fact]
     public async Task A_followed_row_is_read_by_the_pane_s_grid()

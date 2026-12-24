@@ -1953,4 +1953,10 @@
   <data name="Relation_UnknownInLink" xml:space="preserve">
     <value>Der Link filtert über Beziehungen, die diese Verbindung nicht kennt – ausgeschaltet: {0}</value>
   </data>
+  <data name="Relation_Loading" xml:space="preserve">
+    <value>Lade die Tabellen des Beziehungsfilters …</value>
+  </data>
+  <data name="Relation_NotReadable" xml:space="preserve">
+    <value>{0} gibt es hier nicht, oder dir fehlen die Rechte darauf.</value>
+  </data>
 </root>

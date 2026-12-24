@@ -158,7 +158,7 @@
     /// <summary>The preset applied last, if it still exists (renamed: its new name; deleted: none).</summary>
     private FilterPreset? Active => Tab.Preset is { } id ? Presets.For(Details.Table).FirstOrDefault(p => p.Id == id) : null;
 
-    private bool Changed(FilterPreset preset) => FilterPresets.Differs(preset, Details, Tab.EditedFilters(), Tab.Sorts, Relations);
+    private bool Changed(FilterPreset preset) => FilterPresets.Differs(preset, Details, Tab.EditedFilters(), Tab.Sorts, Relations, Tab.Related);
 
     protected override async Task OnInitializedAsync()
     {

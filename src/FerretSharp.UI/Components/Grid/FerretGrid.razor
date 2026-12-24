@@ -1134,7 +1134,7 @@
             loaded.Failed(startRow, cancelledByUser);
             Tab.Error = cancelledByUser || result.Cancelled ? CancelledText
                 : Tab.TimeTravel is { } travel && result.Error is { } failure && !result.IsRefusal
-                    && DataDiffErrors.Explain(failure, details.Table.Ref, travel.At, timeTravel: true) is { } explained ? explained
+                    && DataDiffErrors.Explain(failure, details.Table.Ref, travel.At, timeTravel: true, RelatedTableLoader.TablesOf(details.Table.Ref, filters.Conditions)) is { } explained ? explained
                 : result.Error?.Display;
             Tab.Failure = result.IsRefusal ? null : result.Error;
             await OnPageLoaded.InvokeAsync();

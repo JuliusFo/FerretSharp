@@ -52,7 +52,10 @@ public sealed class FilterRow
     {
         if (condition.Relation is { } relation)
         {
-            return new FilterRow { Relation = RelationRow.From(relation), Enabled = condition.Enabled };
+            // In a group or with another one inside (a file edited by hand) it comes switched off: it cannot filter as written (code
+            // review WP-80, 10).
+            var plain = condition.Group is null && relation.Conditions.All(c => c.Relation is null);
+            return new FilterRow { Relation = RelationRow.From(relation), Enabled = condition.Enabled && plain };
         }
 
         var row = new FilterRow
@@ -128,7 +131,7 @@ public sealed class RelationRow(IReadOnlyList<RelationFilterStep> steps)
     public static RelationRow From(RelationFilter filter)
     {
         var row = new RelationRow(filter.Steps) { Match = filter.Match };
-        row.Filter.Set(filter.Conditions);
+        row.Filter.Set(filter.Conditions.Where(c => c.Relation is null));
         return row;
     }
 }
@@ -180,7 +183,7 @@ public sealed class FilterRowSet
         foreach (var filter in FilterGroups.Normalize(filters.ToList()))
         {
             FilterRowGroup? group = null;
-            if (filter.Group is { } g && !groups.TryGetValue(g.Id, out group))
+            if (filter is { Relation: null, Group: { } g } && !groups.TryGetValue(g.Id, out group))
             {
                 groups[g.Id] = group = new FilterRowGroup { Id = g.Id, Kind = g.Kind, Enabled = g.Enabled };
                 Groups.Add(group);

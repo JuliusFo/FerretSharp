@@ -14,6 +14,7 @@ using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.Components.Schema;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
+using FerretSharp.UI.Tests.State;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -215,6 +216,34 @@ public sealed class TabViewReadTests : ComponentTest
         await view.InvokeAsync(() => view.FindAll(".filter-row button").First(b => b.GetAttribute("title") == GridText.Filter_Remove).ClickAsync(new()));
         Assert.Equal(["ID", "WEG"], tab.AppliedFilters.Select(f => f.Column));
         await Wait.UntilAsync(() => Calls("refresh") == 1, "the grid without it");
+    }
+
+    /// <summary>
+    /// Code review WP-80, 11: a relation filter waits for the structure of its table – visibly, and the user can end the wait. Applied
+    /// again once the table is there, the grid reads.
+    /// </summary>
+    [Fact]
+    public async Task Applying_a_relation_filter_says_that_it_waits_for_its_table()
+    {
+        App.Tables = [TestApp.Kunden, RelationFilterRowsTests.AuftragDetails.Table];
+        App.ForeignKeys = [RelationFilterRowsTests.AuftragKunde];
+        App.OtherDetails["AUFTRAG"] = RelationFilterRowsTests.AuftragDetails;
+        var (view, tab) = await OpenAsync();
+        var there = new TaskCompletionSource();
+        App.OnDetails = () => there.Task;
+        tab.AddFilterRow(new FilterRow { Relation = new RelationRow([RelationFilterRowsTests.Orders]) });
+
+        await CommandAsync(view, tab, TabCommand.ApplyFilters);
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".related-loading")));
+        await view.Find(".related-loading button").ClickAsync(new());
+        await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".related-loading")));
+        Assert.Empty(tab.AppliedFilters);
+        Assert.Equal(0, Calls("refresh"));
+
+        there.SetResult();
+        await CommandAsync(view, tab, TabCommand.ApplyFilters);
+        await Wait.UntilAsync(() => Calls("refresh") == 1, "the grid to read");
+        Assert.NotNull(Assert.Single(tab.AppliedFilters).Relation);
     }
 
     /// <summary>A8: over a silent VPN the structure failed, and only closing the tab helped.</summary>

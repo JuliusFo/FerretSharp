@@ -22,10 +22,10 @@
             <div class="filter-group-head">
                 <span></span>
                 <input type="checkbox" class="row-toggle" checked="@group.Enabled" title="@GridText.Filter_GroupEnabled"
-                       @onchange="e => { group.Enabled = e.Value is true; Shell.MarkDirty(); }" />
+                       @onchange="e => { group.Enabled = e.Value is true; return Changed(); }" />
                 <div class="filter-group-title">
                     <select class="field group-kind" value="@group.Kind" title="@GridText.Filter_GroupKindTitle"
-                            @onchange="e => { group.Kind = Enum.Parse<FilterGroupKind>((string)e.Value!); Shell.MarkDirty(); }">
+                            @onchange="e => { group.Kind = Enum.Parse<FilterGroupKind>((string)e.Value!); return Changed(); }">
                         <option value="@FilterGroupKind.Any">@FilterGroupLabels.Label(FilterGroupKind.Any)</option>
                         <option value="@FilterGroupKind.None">@FilterGroupLabels.Label(FilterGroupKind.None)</option>
                     </select>
@@ -70,6 +70,10 @@
     [Parameter]
     public EventCallback OnApply { get; set; }
 
+    /// <summary>A row or group changed, without being applied.</summary>
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
     /// <summary>The filter bar of a detail pane, which applies its rows by the shortcut itself (<see cref="FilterBar.InDetail"/>).</summary>
     [Parameter]
     public bool InDetail { get; set; }
@@ -96,11 +100,11 @@
         <div @key="r" class="filter-row @(r.Error is null ? "" : "invalid") @(r.Enabled ? "" : "disabled")" data-drop="@(r.Group is null ? DropOf(null) : null)">
             <span class="filter-grip" title="@GridText.Filter_DragTitle" @onpointerdown="e => DragAsync(r, e)" @onpointerdown:preventDefault="true">@Icons.Grip</span>
             <input type="checkbox" class="row-toggle" checked="@r.Enabled" title="@GridText.Filter_Enabled"
-                   @onchange="e => { r.Enabled = e.Value is true; Shell.MarkDirty(); }" />
+                   @onchange="e => { r.Enabled = e.Value is true; return Changed(); }" />
             <ColumnPicker Details="Details" Value="@r.Column" OnChange="name => ChangeColumn(r, name)" AutoFocus="r == NewRow" />
             @* Keyed by category: with other options the browser would show the first one while the kept operator
                (e.g. "=" from DATE to VARCHAR2) did not change, so Blazor would not set the value again. *@
-            <select @key="(category, values is null)" class="field op" value="@r.Op" @onchange="e => { r.Op = Enum.Parse<FilterOperator>((string)e.Value!); Shell.MarkDirty(); }">
+            <select @key="(category, values is null)" class="field op" value="@r.Op" @onchange="e => { r.Op = Enum.Parse<FilterOperator>((string)e.Value!); return Changed(); }">
                 @* A column the table does not have (a preset's, WP-37) keeps showing its operator. *@
                 @foreach (var op in column is null ? [r.Op] : Operators(category, values, r.Op))
                 {
@@ -115,18 +119,18 @@
                 else if (values is not null && r.Op is FilterOperator.Equals or FilterOperator.NotEquals or FilterOperator.In)
                 {
                     <ValuePicker Values="values" Value="@r.Value" Multiple="r.Op == FilterOperator.In"
-                                 OnChange="v => { r.Value = v; r.Error = null; Shell.MarkDirty(); }" />
+                                 OnChange="v => { r.Value = v; r.Error = null; return Changed(); }" />
                 }
                 else if (valueCount == 2)
                 {
-                    <input class="field value" placeholder="@TextFormat.Format(GridText.Filter_From, Placeholder(column, category))" @bind="r.Value" @bind:event="oninput" @bind:after="Shell.MarkDirty" @onkeydown="OnKeyDown" />
-                    <input class="field value" placeholder="@TextFormat.Format(GridText.Filter_To, Placeholder(column, category))" @bind="r.Value2" @bind:event="oninput" @bind:after="Shell.MarkDirty" @onkeydown="OnKeyDown" />
+                    <input class="field value" placeholder="@TextFormat.Format(GridText.Filter_From, Placeholder(column, category))" @bind="r.Value" @bind:event="oninput" @bind:after="Changed" @onkeydown="OnKeyDown" />
+                    <input class="field value" placeholder="@TextFormat.Format(GridText.Filter_To, Placeholder(column, category))" @bind="r.Value2" @bind:event="oninput" @bind:after="Changed" @onkeydown="OnKeyDown" />
                 }
                 else
                 {
                     <input class="field value" placeholder="@(valueCount < 0 ? GridText.Filter_ListPlaceholder : Placeholder(column, category))" data-list="@(valueCount < 0)"
                            title="@(valueCount < 0 ? GridText.Filter_ListPasteTitle : null)"
-                           @bind="r.Value" @bind:event="oninput" @bind:after="Shell.MarkDirty" @onkeydown="OnKeyDown" />
+                           @bind="r.Value" @bind:event="oninput" @bind:after="Changed" @onkeydown="OnKeyDown" />
                 }
             </div>
             <MenuButton Class="icon-btn" Title="@GridText.Filter_RowMenu" Width="MenuWidth" EstimatedHeight="@(40 + 30 * Rows.Groups.Count)" ShiftX="40" ShiftY="14">
@@ -137,14 +141,14 @@
                         var group = Rows.Groups[i];
                         if (group != r.Group)
                         {
-                            <button class="menu-item" @onclick="() => { menu.Close(); Move(r, group); }">@TextFormat.Format(GridText.Filter_MoveToGroup, FilterGroupLabels.Label(group.Kind), i + 1)</button>
+                            <button class="menu-item" @onclick="() => { menu.Close(); return Move(r, group); }">@TextFormat.Format(GridText.Filter_MoveToGroup, FilterGroupLabels.Label(group.Kind), i + 1)</button>
                         }
                     }
-                    <button class="menu-item" @onclick="() => { menu.Close(); MoveToNewGroup(r, FilterGroupKind.Any); }">@TextFormat.Format(GridText.Filter_MoveToNewGroup, FilterGroupLabels.Label(FilterGroupKind.Any))</button>
-                    <button class="menu-item" @onclick="() => { menu.Close(); MoveToNewGroup(r, FilterGroupKind.None); }">@TextFormat.Format(GridText.Filter_MoveToNewGroup, FilterGroupLabels.Label(FilterGroupKind.None))</button>
+                    <button class="menu-item" @onclick="() => { menu.Close(); return MoveToNewGroup(r, FilterGroupKind.Any); }">@TextFormat.Format(GridText.Filter_MoveToNewGroup, FilterGroupLabels.Label(FilterGroupKind.Any))</button>
+                    <button class="menu-item" @onclick="() => { menu.Close(); return MoveToNewGroup(r, FilterGroupKind.None); }">@TextFormat.Format(GridText.Filter_MoveToNewGroup, FilterGroupLabels.Label(FilterGroupKind.None))</button>
                     @if (r.Group is not null)
                     {
-                        <button class="menu-item" @onclick="() => { menu.Close(); Move(r, null); }">@GridText.Filter_MoveOutOfGroup</button>
+                        <button class="menu-item" @onclick="() => { menu.Close(); return Move(r, null); }">@GridText.Filter_MoveOutOfGroup</button>
                     }
                 </ChildContent>
             </MenuButton>
@@ -162,30 +166,35 @@
         </div>
     };
 
-    private void AddRow(FilterRowGroup? group)
+    private Task AddRow(FilterRowGroup? group)
     {
         NewFilterRow.Add(Rows, Presentations.For(Details), group);
-        Shell.MarkDirty();
+        return Changed();
     }
 
-    private void Move(FilterRow row, FilterRowGroup? group)
+    /// <summary>
+    /// The rows changed: saved with the tab, and the filter bar draws anew – its presets say "changed" and offer to update, the
+    /// buttons depend on what rows there are (code review WP-80, 4). Every way that changes a row ends here.
+    /// </summary>
+    private Task Changed()
+    {
+        Shell.MarkDirty();
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task Move(FilterRow row, FilterRowGroup? group)
     {
         if (group is not null && !Rows.Groups.Contains(group))
         {
-            return; // ended meanwhile
+            return Task.CompletedTask; // ended meanwhile
         }
 
         Rows.Move(row, group);
-        Shell.MarkDirty();
+        return Changed();
     }
 
-    private void MoveToNewGroup(FilterRow row, FilterGroupKind kind)
-    {
-        if (Rows.Rows.Contains(row))
-        {
-            Move(row, Rows.AddGroup(kind));
-        }
-    }
+    private Task MoveToNewGroup(FilterRow row, FilterGroupKind kind) =>
+        Rows.Rows.Contains(row) ? Move(row, Rows.AddGroup(kind)) : Task.CompletedTask;
 
     /// <summary>✕ of a group: its rows stay, combined with AND (decision of the user).</summary>
     private async Task DissolveAsync(FilterRowGroup group)
@@ -212,7 +221,7 @@
         var group = none ? null : Rows.Groups.FirstOrDefault(g => DropOf(g) == drop);
         if ((none || group is not null) && group != row.Group)
         {
-            Move(row, group);
+            await Move(row, group);
             StateHasChanged();
         }
     }
@@ -245,7 +254,7 @@
         await OnApply.InvokeAsync();
     }
 
-    private void ChangeColumn(FilterRow row, string name)
+    private Task ChangeColumn(FilterRow row, string name)
     {
         var values = ValuesOf(row.Column);
         row.Column = name;
@@ -265,7 +274,7 @@
             row.Value2 = "";
         }
 
-        Shell.MarkDirty();
+        return Changed();
     }
 
     /// <summary>Operators of an enum or bool column: equality, "in" and the NULL checks (as far as the type allows them).</summary>

@@ -5,6 +5,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject ShortcutService Shortcuts
+@inject ILogger<FilterBar> Logger
 
 @* In the detail pane the shortcut for "apply filters" applies the pane's own rows (shortcuts.js lets it through there). *@
 <div class="filterbar" @ref="_bar" @attributes="BarKeys">
@@ -19,10 +20,10 @@
     }
     else
     {
-        <FilterRowsEditor Rows="Tab.Filter" Details="Details" OnApply="OnApply" InDetail="InDetail">
+        <FilterRowsEditor Rows="Tab.Filter" Details="Details" OnApply="OnApply" OnChanged="RowsChanged" InDetail="InDetail">
             @foreach (var row in Tab.Filter.Relations)
             {
-                <RelationFilterBox @key="row" Tab="Tab" Row="row" OnApply="OnApply" OnRemove="() => RemoveRelationAsync(row)" InDetail="InDetail" />
+                <RelationFilterBox @key="row" Tab="Tab" Row="row" OnApply="OnApply" OnChanged="RowsChanged" OnRemove="() => RemoveRelationAsync(row)" InDetail="InDetail" />
             }
         </FilterRowsEditor>
         <div class="filter-actions">
@@ -146,6 +147,11 @@
         return Tab.WithLink(QueryBuilder.Validate(Details, edited, Tab.Related).Count == 0 ? edited : Tab.AppliedFilters); // a linked tab's rows (WP-113)
     }
 
+    /// <summary>A row changed in the editor below: as its receiver the bar draws anew – the presets say "changed" (code review WP-80, 4).</summary>
+    private void RowsChanged()
+    {
+    }
+
     /// <summary>A new row beside the others, combined by AND.</summary>
     private void AddRow()
     {
@@ -197,7 +203,11 @@
 
     private async Task ApplyPresetAsync(PresetChoice choice)
     {
-        var applied = FilterPresets.Apply(choice.Preset, Details, Tab.EditedFilters(), choice.Append, Active.Schema is { } schema ? RelationLookup.Of(schema) : null);
+        // The tables its relation filters lead to first: their conditions are fitted like the rows (WP-80).
+        var relations = Active.Schema is { } schema ? RelationLookup.Of(schema) : null;
+        var tables = RelatedTableLoader.TablesOf(Tab.Table.Ref, choice.Preset.Filters, relations).Where(t => Tab.Related.DetailsOf(t) is null).ToList();
+        await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, Tab, tables, CancellationToken.None);
+        var applied = FilterPresets.Apply(choice.Preset, Details, Tab.EditedFilters(), choice.Append, relations, Tab.Related);
         Tab.SetFilterRows(applied.Filters);
         if (!choice.Append)
         {
