@@ -119,19 +119,24 @@
     /// <summary>Steps to children whose foreign key no index starts with: each row of the grid may read the whole child table.</summary>
     private IReadOnlyList<(TableRef Table, string Columns)> _unindexed = [];
 
-    /// <summary>The path the box last read for: it asks once per path, and a load that is no longer the newest sets nothing.</summary>
+    /// <summary>The path the box last read for: it asks once per path and F5, and a load that is no longer the newest sets nothing.</summary>
     private IReadOnlyList<RelationFilterStep>? _readFor;
+
+    /// <summary><see cref="TableTab.RelatedAsked"/> as the box last read.</summary>
+    private int _asked;
 
     protected override Task OnParametersSetAsync() => ReadAsync();
 
     private async Task ReadAsync()
     {
         var steps = Relation.Steps;
-        var anew = !ReferenceEquals(steps, _readFor);
-        if (anew)
+        if (!ReferenceEquals(steps, _readFor))
         {
-            (_readFor, _failure, _unindexed) = (steps, null, []);
+            (_failure, _unindexed) = (null, []);
         }
+
+        var anew = !ReferenceEquals(steps, _readFor) || _asked != Tab.RelatedAsked;
+        (_readFor, _asked) = (steps, Tab.RelatedAsked);
 
         var missing = Relation.ToFilter().TablesFor(Root).Distinct().Where(t => Tab.Related.DetailsOf(t) is null).ToList();
         if (missing.Count > 0 && anew)

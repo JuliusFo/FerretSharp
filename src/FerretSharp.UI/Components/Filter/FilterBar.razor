@@ -5,7 +5,6 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject ShortcutService Shortcuts
-@inject ILogger<FilterBar> Logger
 
 @* In the detail pane the shortcut for "apply filters" applies the pane's own rows (shortcuts.js lets it through there). *@
 <div class="filterbar" @ref="_bar" @attributes="BarKeys">
@@ -203,11 +202,9 @@
 
     private async Task ApplyPresetAsync(PresetChoice choice)
     {
-        // The tables its relation filters lead to first: their conditions are fitted like the rows (WP-80).
-        var relations = Active.Schema is { } schema ? RelationLookup.Of(schema) : null;
-        var tables = RelatedTableLoader.TablesOf(Tab.Table.Ref, choice.Preset.Filters, relations).Where(t => Tab.Related.DetailsOf(t) is null).ToList();
-        await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, Tab, tables, CancellationToken.None);
-        var applied = FilterPresets.Apply(choice.Preset, Details, Tab.EditedFilters(), choice.Append, relations, Tab.Related);
+        var applied = FilterPresets.Apply(choice.Preset, Details, Tab.EditedFilters(), choice.Append,
+            Active.Schema is { } schema ? RelationLookup.Of(schema) : null, Tab.Related);
+        Tab.FitRelated = applied.Filters.Any(f => f.Relation is not null); // tables not loaded yet: fitted when they are, on applying
         Tab.SetFilterRows(applied.Filters);
         if (!choice.Append)
         {

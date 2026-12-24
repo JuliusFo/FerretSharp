@@ -168,6 +168,23 @@ public sealed class RelationFilterRowsTests : IAsyncDisposable
 
         Assert.Equal([("WEG", "ORA-00942"), ("LEER", null)], read.Failures.Select(f => (f.Table.Name, f.Error?.ErrorCode)));
         Assert.Equal([0, 1], QueryBuilder.Validate(_app.KundenDetails, tab.AppliedFilters, tab.Related).Keys);
+
+        // The right granted meanwhile: the schema's cache holds the empty answer, which is asked again (second review, N6).
+        _app.OtherDetails["LEER"] = AuftragDetails with { Table = _app.OtherDetails["LEER"].Table };
+        Assert.Single((await RelatedTableLoader.ReadAsync(scope.Active, [new("APP_USER", "LEER")], TestContext.Current.CancellationToken)).Tables);
+    }
+
+    /// <summary>Second review, N3: a statement under way reads the tables on the pool while the tab gets another – it keeps those it started with.</summary>
+    [Fact]
+    public void A_filter_keeps_the_tables_it_was_handed_out_with()
+    {
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        var before = tab.ReadFilter.With(tab.Related);
+
+        tab.UseRelated(AuftragDetails);
+
+        Assert.Null(before.Related.DetailsOf(Auftrag.Ref));
+        Assert.NotNull(tab.Related.DetailsOf(Auftrag.Ref));
     }
 
     /// <summary>Code review, 11: "Apply" and F5 wait only for what is missing or older than the schema, and never for a filter switched off.</summary>
@@ -184,6 +201,13 @@ public sealed class RelationFilterRowsTests : IAsyncDisposable
 
         await scope.Active.Schema!.RefreshAsync(TestContext.Current.CancellationToken); // DDL, "Reload schema"
         Assert.Equal([Auftrag.Ref], RelatedTableLoader.Outdated(scope.Active, tab));
+
+        // A SQL condition needs none of them (second review, N1); the way back to the filter bar does.
+        tab.StartCondition("ID > 1");
+        Assert.NotEmpty(RelatedTableLoader.Outdated(scope.Active, tab)); // not applied yet: the grid shows the filter rows
+        tab.ApplyCondition();
+        Assert.Empty(RelatedTableLoader.Outdated(scope.Active, tab));
+        Assert.Equal([Auftrag.Ref], RelatedTableLoader.Outdated(scope.Active, tab, filterRows: true));
     }
 
     /// <summary>Code review, 10: what a file has in a group or inside another filter shows, but switched off.</summary>

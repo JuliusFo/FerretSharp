@@ -94,6 +94,7 @@ public sealed class DetailPaneViewTests : ComponentTest
 
         await Wait.UntilAsync(async () => await ReloadsAsync("refresh") > 0, "the pane's rows");
         Assert.NotNull(pane.Tab.Related.DetailsOf(new("APP_USER", "POSITION")));
+        Assert.Equal(1, pane.Tab.RelatedAsked); // the hint on a missing index is asked anew here, too (second review, N5)
     }
 
     /// <summary>The focus moved on in the host: the pane's grid reads the rows of the new one (deep review 3.83.0 read path, C9).</summary>

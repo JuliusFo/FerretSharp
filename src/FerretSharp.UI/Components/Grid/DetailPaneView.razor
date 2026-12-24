@@ -57,7 +57,7 @@
         <span class="spacer"></span>
         @if (Pane.Tab is not null)
         {
-            <button class="icon-btn ghost" title="@GridText.Detail_Reload" @onclick="() => ReloadAsync(full: true)">@Icons.Refresh</button>
+            <button class="icon-btn ghost" title="@GridText.Detail_Reload" @onclick="() => ReloadAsync(full: true, asked: true)">@Icons.Refresh</button>
         }
         @if (Pane.Tab?.Link is { Confirmed: true })
         {
@@ -68,6 +68,10 @@
     @if (Pane.FiltersShown && HasStructure && Pane.Tab is { } filtered)
     {
         <FilterBar @key="filtered" Tab="filtered" Details="_details!" InDetail="true" OnApply="ApplyFiltersAsync" />
+    }
+    @if (_relatedLoading)
+    {
+        <div class="structure-loading related-loading" role="status"><span class="spinner"></span> @GridText.Relation_Loading</div>
     }
     <div class="detail-body">
         @if (Pane.Tab is not { } tab)
@@ -249,7 +253,7 @@
             await Task.Yield(); // after the other tabs of the same reload
             var full = _reload == true;
             _reload = null;
-            await ReloadAsync(full);
+            await ReloadAsync(full, asked: full);
         });
     }
 
@@ -257,11 +261,18 @@
     /// Reads the pane's rows again (<paramref name="full"/>: from the first row, else the loaded ones where they are). Out of
     /// view it only marks them stale, it reads once it is shown; a structure that failed to load is tried again.
     /// </summary>
-    private async Task ReloadAsync(bool full)
+    /// <param name="asked">F5 or "Reload": what the pane's relation filters say beside them is asked anew, too (<see cref="TableTab.AskRelatedAnew"/>).</param>
+    private async Task ReloadAsync(bool full, bool asked = false)
     {
         if (Pane.Tab is not { } tab)
         {
             return;
+        }
+
+        if (asked)
+        {
+            tab.AskRelatedAnew();
+            StateHasChanged();
         }
 
         if (!Shown)
@@ -287,7 +298,7 @@
         }
 
         // As in the tab: a table of the pane's relation filters that failed or changed is read again (code review WP-80, 7).
-        if (!await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, tab, CancellationToken.None) || _grid is null || !ReferenceEquals(Pane.Tab, tab))
+        if (!await EnsureRelatedAsync(tab) || _grid is null || !ReferenceEquals(Pane.Tab, tab))
         {
             return;
         }
@@ -408,6 +419,29 @@
         }
     }
 
+    /// <summary>The pane waits for tables its relation filters go over.</summary>
+    private bool _relatedLoading;
+
+    private async Task<bool> EnsureRelatedAsync(TableTab tab)
+    {
+        if (RelatedTableLoader.Outdated(Active, tab) is not { Count: > 0 } tables)
+        {
+            return true;
+        }
+
+        _relatedLoading = true;
+        StateHasChanged();
+        try
+        {
+            return await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, tab, tables, CancellationToken.None);
+        }
+        finally
+        {
+            _relatedLoading = false;
+            StateHasChanged();
+        }
+    }
+
     private void Choose(ChangeEventArgs e)
     {
         if (!int.TryParse(e.Value as string, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) || index < 0 || index >= _choices.Count)
@@ -450,7 +484,7 @@
             return;
         }
 
-        if (!await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, tab, CancellationToken.None) || _details is null || !ReferenceEquals(Pane.Tab, tab))
+        if (!await EnsureRelatedAsync(tab) || _details is null || !ReferenceEquals(Pane.Tab, tab))
         {
             return; // the connection is gone, or another relationship meanwhile
         }

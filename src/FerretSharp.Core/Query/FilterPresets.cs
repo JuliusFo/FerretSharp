@@ -101,7 +101,7 @@ public static class FilterPresets
                     unknown.Add(step.Table);
                 }
 
-                filters.Add(step is null ? FitConditions(filter, relation) : filter with { Enabled = false });
+                filters.Add(step is null ? FitConditions(table, filter, related, missing) : filter with { Enabled = false });
                 continue;
             }
 
@@ -129,24 +129,36 @@ public static class FilterPresets
         }
 
         return new(filters, sorts.Count == 0 ? null : sorts, missing) { UnknownRelations = unknown };
+    }
 
-        FilterCondition FitConditions(FilterCondition filter, RelationFilter relation)
+    /// <summary>
+    /// The relation filters of a preset once the tables they lead to are loaded: conditions on a column such a table does not have
+    /// come disabled and are named, <c>AUFTRAG.STATUS</c>. The preset's rows show at once, the tables may take a while (second code
+    /// review WP-80, N2).
+    /// </summary>
+    public static (IReadOnlyList<FilterCondition> Filters, IReadOnlyList<string> Missing) FitConditions(
+        TableDetails table, IReadOnlyList<FilterCondition> filters, RelatedTables related)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+        var missing = new List<string>();
+        return ([.. filters.Select(f => FitConditions(table, f, related, missing))], missing);
+    }
+
+    private static FilterCondition FitConditions(TableDetails table, FilterCondition filter, RelatedTables? related, List<string> missing)
+    {
+        if (filter.Relation is not { } relation || related?.DetailsOf(relation.Steps[^1].TableFor(table.Table.Ref)) is not { } end)
         {
-            if (related?.DetailsOf(relation.Steps[^1].TableFor(table.Table.Ref)) is not { } end || relation.Conditions.All(c => end.IndexOf(c.Column) >= 0))
-            {
-                return filter; // not loaded: applying names it
-            }
-
-            foreach (var name in relation.Conditions.Where(c => c.Column.Length > 0 && end.IndexOf(c.Column) < 0).Select(c => $"{end.Table.Name}.{c.Column}"))
-            {
-                if (!missing.Contains(name))
-                {
-                    missing.Add(name);
-                }
-            }
-
-            return filter with { Relation = relation with { Conditions = [.. relation.Conditions.Select(c => end.IndexOf(c.Column) >= 0 ? c : c with { Enabled = false })] } };
+            return filter; // not loaded: applying names it
         }
+
+        bool Gone(FilterCondition condition) => condition is { Enabled: true, Relation: null } && end.IndexOf(condition.Column) < 0;
+        if (!relation.Conditions.Any(Gone))
+        {
+            return filter;
+        }
+
+        missing.AddRange(relation.Conditions.Where(c => Gone(c) && c.Column.Length > 0).Select(c => $"{end.Table.Name}.{c.Column}").Distinct().Where(n => !missing.Contains(n)).ToList());
+        return filter with { Relation = relation with { Conditions = [.. relation.Conditions.Select(c => Gone(c) ? c with { Enabled = false } : c)] } };
     }
 }
 

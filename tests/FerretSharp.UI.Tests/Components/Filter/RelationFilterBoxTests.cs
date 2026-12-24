@@ -116,7 +116,7 @@ public sealed class RelationFilterBoxTests : ComponentTest
         await bar.WaitForAssertionAsync(() => Assert.Contains(hint, bar.Markup, StringComparison.Ordinal));
 
         App.Indexes = [new IndexInfo("APP_USER", "IX", "NORMAL", false, "VALID", [new IndexColumn("KUNDE_ID", false, false)], null, false, true)];
-        tab.RelatedIndexes.Clear();
+        tab.AskRelatedAnew();
         await bar.InvokeAsync(() => bar.Render());
 
         await bar.WaitForAssertionAsync(() => Assert.DoesNotContain(hint, bar.Markup, StringComparison.Ordinal));

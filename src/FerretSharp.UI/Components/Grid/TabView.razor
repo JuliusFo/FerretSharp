@@ -111,11 +111,11 @@
                     <FilterBar Tab="Tab" Details="_details" OnApply="() => ApplyFiltersAsync()" OnApplyPreset="ApplyFiltersAsync" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
                                OnSwitchToCondition="StartCondition" />
                 }
-                @if (_relatedWait is { } wait)
+                @if (_relatedLoad is { Task.IsCompleted: false })
                 {
                     <div class="structure-loading related-loading" role="status">
                         <span class="spinner"></span> @GridText.Relation_Loading
-                        <button class="link-btn" @onclick="wait.Cancel">@CommonText.Cancel</button>
+                        <button class="link-btn" @onclick="() => _relatedLoad?.Wait.Cancel()">@CommonText.Cancel</button>
                     </div>
                 }
                 @if (Tab.Error is not null)
@@ -135,7 +135,7 @@
                                     OnLobOpen="r => _lob = r" OnEditableChanged="StateHasChanged" OnFormRequested="OnFormRequested" />
                     </div>
                 </div>
-                <TabFooter @ref="_footer" Tab="Tab" Details="_details" Grid="_grid" Loading="_grid?.LoadingFirstPage == true" OnLoad="() => RefreshAsync()" />
+                <TabFooter @ref="_footer" Tab="Tab" Details="_details" Grid="_grid" Loading="_grid?.LoadingFirstPage == true" OnLoad="LoadRowsAsync" />
                 @if (Tab.Detail is { Open: true } detail)
                 {
                     <DetailPaneView Pane="detail" Shown="@(IsActive && Tab.Mode == TabMode.Data)" />
@@ -584,38 +584,45 @@ else if (_dockShown == DockPanel.Inspector)
         }
     }
 
-    /// <summary>The tab waits for the structure of tables its relation filters go over; null otherwise. Cancelling ends the wait.</summary>
-    private CancellationTokenSource? _relatedWait;
+    /// <summary>The load of tables the tab's relation filters go over, for the note with "Cancel"; the last one, also when it is done.</summary>
+    /// <param name="Wait">Cancelling ends the wait; never disposed – the button may be clicked as the load ends (second code review WP-80, N7).</param>
+    private sealed record RelatedLoad(Task<bool> Task, IReadOnlyList<TableRef> Tables, CancellationTokenSource Wait);
+
+    private RelatedLoad? _relatedLoad;
 
     /// <summary>
-    /// Loads the tables of the tab's relation filters (WP-80) before it reads – only what is missing, or was read before the schema
-    /// was. False if the user cancelled, the connection is gone, or another "Apply" came meanwhile: that one reads. One that cannot
-    /// be read is named at its filter.
+    /// Loads the tables of the tab's relation filters (WP-80) – only what is missing, or was read before the schema was; joins a load
+    /// under way. False if the user cancelled or the connection is gone. Asked before anything of the tab changes ("Apply", F5, "Load
+    /// rows", back to the filter bar), so the rows shown stay those of the filter named. Whoever changed the filter already (a linked
+    /// tab, a SQL condition) reads without waiting, with the tables the tab has (N1). One that cannot be read is named at its filter.
     /// </summary>
-    private async Task<bool> EnsureRelatedAsync()
+    /// <param name="filterRows">The filter rows are what counts, although a SQL condition is applied still.</param>
+    private async Task<bool> EnsureRelatedAsync(bool filterRows = false)
     {
-        var tables = RelatedTableLoader.Outdated(Active, Tab);
-        if (tables.Count == 0)
+        var tried = new HashSet<TableRef>(); // a table that cannot be read stays outdated
+        while (true)
         {
-            return true;
-        }
-
-        _relatedWait?.Cancel();
-        using var wait = new CancellationTokenSource();
-        _relatedWait = wait;
-        StateHasChanged();
-        try
-        {
-            return await RelatedTableLoader.EnsureAsync(Shell, Logger, Active, Tab, tables, wait.Token) && ReferenceEquals(_relatedWait, wait);
-        }
-        finally
-        {
-            if (ReferenceEquals(_relatedWait, wait))
+            var tables = RelatedTableLoader.Outdated(Active, Tab, filterRows).Where(t => !tried.Contains(t)).ToList();
+            if (tables.Count == 0)
             {
-                _relatedWait = null;
+                return true;
             }
 
-            StateHasChanged();
+            var load = _relatedLoad;
+            if (load is not { Task.IsCompleted: false })
+            {
+                var wait = new CancellationTokenSource();
+                _relatedLoad = load = new(RelatedTableLoader.EnsureAsync(Shell, Logger, Active, Tab, tables, wait.Token), tables, wait);
+                StateHasChanged();
+            }
+
+            tried.UnionWith(load.Tables);
+            var loaded = await load.Task;
+            StateHasChanged(); // the note goes
+            if (!loaded)
+            {
+                return false;
+            }
         }
     }
 
@@ -710,6 +717,27 @@ else if (_dockShown == DockPanel.Inspector)
         }
     }
 
+    /// <summary>Counts "Apply": while one waits for tables, the next one takes its place.</summary>
+    private int _applies;
+
+    /// <summary>The tables of a preset's relation filters are there: conditions on columns they do not have go off, and are named.</summary>
+    private void FitPreset(TableDetails details)
+    {
+        if (!Tab.FitRelated)
+        {
+            return;
+        }
+
+        Tab.FitRelated = false;
+        var (filters, missing) = FilterPresets.FitConditions(details, Tab.EditedFilters(), Tab.Related);
+        if (missing.Count > 0)
+        {
+            Tab.SetFilterRows(filters);
+            Shell.MarkDirty();
+            Shell.Notify(TextFormat.Format(GridText.Fit_MissingColumns, string.Join(", ", missing)), level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
+        }
+    }
+
     /// <param name="sorts">A filter preset's sort order (WP-37); null keeps the grid's.</param>
     private async Task ApplyFiltersAsync(IReadOnlyList<SortSpec>? sorts = null)
     {
@@ -724,11 +752,13 @@ else if (_dockShown == DockPanel.Inspector)
             return;
         }
 
-        if (!await EnsureRelatedAsync())
+        var apply = ++_applies;
+        if (!await EnsureRelatedAsync() || apply != _applies)
         {
-            return;
+            return; // cancelled, or applied again meanwhile (another preset): that one reads
         }
 
+        FitPreset(_details);
         if (Tab.ValidFilters(_details, Active.Schema is { } schema ? RelationLookup.Of(schema) : null) is not { } conditions)
         {
             StateHasChanged(); // after the wait: the rows show their errors
@@ -836,6 +866,11 @@ else if (_dockShown == DockPanel.Inspector)
         _confirmDiscardCondition = false;
         _conditionToRecord = null;
         var reload = Tab.SqlCondition?.Applied is not null; // also an empty one: the grid showed every row
+        if (reload && (!await EnsureRelatedAsync(filterRows: true) || !Tab.SqlMode))
+        {
+            return; // cancelled: the condition stays, with its rows
+        }
+
         Tab.EndCondition();
         Shell.NotifyChanged();
         if (reload)
@@ -883,23 +918,27 @@ else if (_dockShown == DockPanel.Inspector)
 
         if (Tab.Mode == TabMode.Data)
         {
-            Tab.RelatedIndexes.Clear(); // the index a relation filter asked for may be there now
+            Tab.AskRelatedAnew();
             StateHasChanged();
-            return RefreshAsync();
+            return LoadRowsAsync();
         }
 
         _version++;
         return Task.CompletedTask;
     }
 
+    /// <summary>F5 and "Load rows": the rows of the filter as it is applied, once the tables of its relation filters are there.</summary>
+    private async Task LoadRowsAsync()
+    {
+        if (await EnsureRelatedAsync())
+        {
+            await RefreshAsync();
+        }
+    }
+
     /// <param name="sorts">A new sort order; the grid then reloads by sorting (one query).</param>
     private async Task RefreshAsync(IReadOnlyList<SortSpec>? sorts = null)
     {
-        if (!await EnsureRelatedAsync())
-        {
-            return;
-        }
-
         Tab.RowsDeferred = false; // "Load", F5 and applying the filters ask for the rows
         _footer?.Reset();
         Tab.Error = null;
@@ -1171,7 +1210,7 @@ else if (_dockShown == DockPanel.Inspector)
 
     public void Dispose()
     {
-        _relatedWait?.Cancel();
+        _relatedLoad?.Wait.Cancel();
         _structureRead.Cancel(); // never disposed: the structure read may still cancel it after the tab closed
         Shell.TabCommandRequested -= OnTabCommand;
         Tab.LinkChanged -= OnLinkChanged;

@@ -32,13 +32,14 @@ public static class RelatedTableLoader
 
     /// <summary>
     /// The tables of what the tab shows and of what is edited in its filter bar that it does not hold as the schema has them now:
-    /// never loaded, or the schema was read again since.
+    /// never loaded, or the schema was read again since. None while a SQL condition filters the grid, which needs no structure –
+    /// except with <paramref name="filterRows"/>, on the way back to the filter bar.
     /// </summary>
-    public static IReadOnlyList<TableRef> Outdated(ActiveConnection active, TableTab tab)
+    public static IReadOnlyList<TableRef> Outdated(ActiveConnection active, TableTab tab, bool filterRows = false)
     {
         ArgumentNullException.ThrowIfNull(active);
         ArgumentNullException.ThrowIfNull(tab);
-        if (active.Schema is not { } schema)
+        if (active.Schema is not { } schema || !filterRows && tab.SqlCondition?.Applied is not null)
         {
             return [];
         }
@@ -68,7 +69,14 @@ public static class RelatedTableLoader
 
             try
             {
-                var details = await schema.GetDetailsAsync(FkTargets.SummaryOf(active, table), cancellationToken);
+                var summary = FkTargets.SummaryOf(active, table);
+                var held = schema.TryGetLoadedDetails(table) is not null;
+                var details = await schema.GetDetailsAsync(summary, cancellationToken);
+                if (held && details.Columns.Count == 0)
+                {
+                    details = await schema.RereadDetailsAsync(summary, cancellationToken); // the right may have been granted since (N6)
+                }
+
                 if (details.Columns.Count > 0)
                 {
                     read.Add(details);

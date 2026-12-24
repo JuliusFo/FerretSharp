@@ -209,17 +209,45 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// <inheritdoc cref="FilterRowSet.Dissolve"/>
     public void DissolveFilterGroup(FilterRowGroup group) => Filter.Dissolve(group);
 
-    private readonly Dictionary<TableRef, TableDetails> _related = [];
+    /// <summary>Never changed, only replaced: a statement under way reads it on the pool (second code review WP-80, N3).</summary>
+    private IReadOnlyDictionary<TableRef, TableDetails> _related = new Dictionary<TableRef, TableDetails>();
 
     /// <summary>
     /// The structure of the tables the tab's relation filters go over (WP-80), as <see cref="RelatedTableLoader"/> loaded them: every
     /// statement of the tab binds their values by it. Kept here and not asked of the schema's cache – that forgets them on a refresh.
+    /// What is handed out stays as it is now.
     /// </summary>
-    public RelatedTables Related => field ??= new(table => _related.GetValueOrDefault(table));
+    public RelatedTables Related { get; private set; } = RelatedTables.None;
 
-    public void UseRelated(TableDetails details) => _related[details.Table.Ref] = details;
+    public void UseRelated(TableDetails details) => SetRelated(_related.Where(t => t.Key != details.Table.Ref).Append(new(details.Table.Ref, details)));
 
-    internal void ForgetRelated(TableRef table) => _related.Remove(table);
+    internal void ForgetRelated(TableRef table) => SetRelated(_related.Where(t => t.Key != table));
+
+    private void SetRelated(IEnumerable<KeyValuePair<TableRef, TableDetails>> tables)
+    {
+        var related = tables.ToDictionary();
+        _related = related;
+        Related = new(table => related.GetValueOrDefault(table));
+    }
+
+    /// <summary>
+    /// A preset brought relation filters whose tables may not be loaded yet: their conditions are fitted once they are, on applying
+    /// (<see cref="FilterPresets.FitConditions(TableDetails, IReadOnlyList{FilterCondition}, RelatedTables)"/>).
+    /// </summary>
+    public bool FitRelated { get; set; }
+
+    /// <summary>
+    /// F5: what the boxes of the relation filters say beside them – a table that could not be read, a missing index – is asked anew.
+    /// The user may have got the right or made the index meanwhile, also outside of FerretSharp.
+    /// </summary>
+    public void AskRelatedAnew()
+    {
+        RelatedIndexes.Clear();
+        RelatedAsked++;
+    }
+
+    /// <summary>Counts <see cref="AskRelatedAnew"/>: a box that sees another number asks again.</summary>
+    public int RelatedAsked { get; private set; }
 
     /// <summary>
     /// The indexes of child tables a relation filter goes to, for the hint on a missing one (WP-80), with the reading of the schema
