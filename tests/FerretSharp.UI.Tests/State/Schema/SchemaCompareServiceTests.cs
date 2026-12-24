@@ -696,6 +696,40 @@ public sealed class SchemaCompareServiceTests : IDisposable
         Assert.Equal([0, 2], service.ResultSides);
     }
 
+    /// <summary>
+    /// Code review of R19, 4: from another window, comparing anew closed the dialog of a run, and other sides ended "running" while it
+    /// went on – no "Cancel", no question before quitting, the target not read again.
+    /// </summary>
+    [Fact]
+    public async Task While_ddl_runs_no_window_compares_or_changes_the_sides()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev, ["A"]);
+        Opens(_test, []);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        service.OpenDdl();
+        service.SetRunning(true);
+        var (sides, ddl, current) = (service.Sides, service.Ddl, service.Current);
+
+        await service.CompareAsync();
+        service.RemoveSide(0);
+        service.SetSides([new CompareSide(_test.Id)], null);
+        service.New();
+        service.Open(new SavedComparison(Guid.NewGuid(), "Anderer", [new CompareSide(_test.Id)]));
+        await service.SetOptionsAsync(1, columnOrder: true, onlyDifferences: current.OnlyDifferences, kinds: current.Kinds);
+
+        Assert.True(service.DdlRunning);
+        Assert.Same(sides, service.Sides);
+        Assert.Same(ddl, service.Ddl);
+        Assert.Equal((current.Id, current.Reference, false), (service.Current.Id, service.Current.Reference, service.Current.ColumnOrder));
+        service.SetRunning(false);
+        service.RemoveSide(0);
+        Assert.Single(service.Sides);
+    }
+
     [Fact]
     public async Task The_label_names_the_schema_that_was_read()
     {

@@ -180,6 +180,62 @@ public sealed class SchemaComparePageTests : ComponentTest
         Assert.False(_compare.Run.Busy);
     }
 
+    /// <summary>
+    /// Code review of R19, 5: until the first target was read again, a run asked for on another one gave no confirmation and said its
+    /// statements were through.
+    /// </summary>
+    [Fact]
+    public async Task A_second_target_need_not_wait_for_the_first_to_be_read_again()
+    {
+        Reads(_dev, Table("A", "ID"));
+        Reads(_test, Table("B", "ID"));
+        var (page, _) = await ComparedAsync();
+        await App.OpenAsync(_dev);
+        await page.InvokeAsync(() => _compare.OpenDdl(App.Window));
+        await ClickAsync(page, "Ausführen …");
+        var reread = new TaskCompletionSource<SchemaSnapshot>();
+        _snapshots[_test.Id] = () => reread.Task;
+        var first = ConfirmAsync(page);
+        await Wait.UntilAsync(() => _compare.Sides[2].Loading, "the first target read again");
+
+        await page.InvokeAsync(() => _compare.SetDdlColumns(1, 0)); // Dev like Test
+        await ClickAsync(page, "Ausführen …");
+
+        Assert.False(_compare.Run.Busy);
+        await page.WaitForElementAsync(".btn.danger-solid, .btn.danger");
+        var held = new TaskCompletionSource();
+        App.OnDdl = () => held.Task;
+        var second = ConfirmAsync(page);
+        await Wait.UntilAsync(() => _compare.DdlRunning, "the second run");
+        reread.SetResult(new SchemaSnapshot("APP_USER", DateTimeOffset.Now, [Table("A", "ID"), Table("B", "ID")]));
+        await first;
+
+        Assert.True(_compare is { DdlRunning: true, Run.Busy: true }); // the end of the first is not the end of the second
+        held.SetResult();
+        await second;
+        Assert.False(_compare.DdlRunning);
+        Assert.Equal(2, App.RanDdl.Count);
+    }
+
+    /// <summary>Code review of R19, 4: the page in another window says so and is locked.</summary>
+    [Fact]
+    public async Task The_page_is_locked_in_another_window_while_ddl_runs()
+    {
+        Reads(_dev, Table("A", "ID"));
+        Reads(_test);
+        var (_, scope) = await ComparedAsync();
+        _compare.OpenDdl(App.Window);
+        _compare.SetRunning(true);
+
+        var other = Render<SchemaComparePage>(p => p.AddCascadingValue(App.OpenWindow()).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces));
+
+        Assert.Contains("Läuft auf Test · APP_USER", other.Markup, StringComparison.Ordinal);
+        Assert.Empty(other.FindAll(".compare-ddl-dialog"));
+        Assert.True(Button(other, "Vergleichen").HasAttribute("disabled"));
+        Assert.All(other.FindAll(".compare-side select, .compare-side input, .compare-side button, select.compare-saved"), e => Assert.True(e.HasAttribute("disabled"), e.OuterHtml));
+    }
+
     /// <summary>C1: the script goes to the connection of the target, not to the column's number among all sides.</summary>
     [Fact]
     public async Task The_sql_editor_opens_on_the_target()

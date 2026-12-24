@@ -322,7 +322,11 @@ public sealed class SchemaCompareService(
     /// <summary>The side a run started on; read again when it ends, also if the dialog is gone by then.</summary>
     private int? _runTarget;
 
-    /// <summary>The dialog's DDL is running on its target: the dialog stays open, its sides and other ways out are locked.</summary>
+    /// <summary>
+    /// The dialog's DDL is running on its target: the dialog stays open, its sides and other ways out are locked. So is the page in
+    /// every other window: comparing anew there took progress and "Cancel" from the run, other sides also its place in the
+    /// question before quitting (code review of R19, 4).
+    /// </summary>
     public bool DdlRunning { get; private set; }
 
     /// <summary>The run panel started (true) or ended (false) its statements, however it ended.</summary>
@@ -394,6 +398,7 @@ public sealed class SchemaCompareService(
     public async Task RanAsync(DdlRunResult result)
     {
         var target = _runTarget ?? Ddl?.Target;
+        Run.End(); // the statements are through: another target need not wait until this one is read again (code review of R19, 5)
         (_runTarget, DdlRunning) = (null, false);
         if (Ddl is { } ddl && ddl.Target == target)
         {
@@ -479,6 +484,11 @@ public sealed class SchemaCompareService(
 
     public void New()
     {
+        if (DdlRunning)
+        {
+            return;
+        }
+
         Cancel();
         Current = NewComparison();
         Search = "";
@@ -487,6 +497,11 @@ public sealed class SchemaCompareService(
 
     public void Open(SavedComparison saved)
     {
+        if (DdlRunning)
+        {
+            return;
+        }
+
         Cancel();
         Current = saved;
         Search = "";
@@ -496,6 +511,11 @@ public sealed class SchemaCompareService(
     /// <summary>Changes the sides (connection, schema, added, removed): the snapshots no longer fit.</summary>
     public void SetSides(IReadOnlyList<CompareSide> sides, int? reference)
     {
+        if (DdlRunning)
+        {
+            return;
+        }
+
         Cancel();
         Current = Current with { Sides = sides, Reference = reference is { } r && r < sides.Count ? r : null };
         ResetSides();
@@ -514,6 +534,11 @@ public sealed class SchemaCompareService(
     /// </summary>
     public async Task SetOptionsAsync(int? reference, bool columnOrder, bool onlyDifferences, IReadOnlyList<CompareKind>? kinds)
     {
+        if (DdlRunning)
+        {
+            (reference, columnOrder) = (Current.Reference, Current.ColumnOrder);
+        }
+
         var recompute = reference != Current.Reference || columnOrder != Current.ColumnOrder;
         Current = Current with { Reference = reference, ColumnOrder = columnOrder, OnlyDifferences = onlyDifferences, Kinds = kinds };
         Changed?.Invoke();
@@ -531,7 +556,7 @@ public sealed class SchemaCompareService(
     public void SetPassword(Guid connectionId, string password) => connections.SetPassword(connectionId, password, remember: false);
 
     /// <summary>Reads all sides (or only those that failed for want of a password) and builds the matrix.</summary>
-    public Task CompareAsync(bool onlyMissing = false) => ReadSidesAsync((state, _) => !onlyMissing || state.Snapshot is null, keepMatrix: false);
+    public Task CompareAsync(bool onlyMissing = false) => DdlRunning ? Task.CompletedTask : ReadSidesAsync((state, _) => !onlyMissing || state.Snapshot is null, keepMatrix: false);
 
     /// <summary>
     /// Reads one side again (WP-83: the target after running DDL on it). The matrix, its snapshot and the DDL dialog stay
@@ -715,7 +740,6 @@ public sealed class SchemaCompareService(
         _chosen.Clear(); // other sides, other objects
         _open.Clear();
         _trim = false;
-        (_runTarget, DdlRunning) = (null, false); // a run still going belongs to sides that are gone
         Changed?.Invoke();
     }
 

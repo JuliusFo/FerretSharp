@@ -354,8 +354,11 @@ else
         }
         finally
         {
-            state.End();
-            Running?.Invoke(false);
+            // The caller may have ended it and another run begun, while this one was still followed up (code review of R19, 5).
+            if (state.End(token))
+            {
+                Running?.Invoke(false);
+            }
         }
     }
 

@@ -51,6 +51,18 @@ public sealed class DdlRunState
         Changed?.Invoke();
     }
 
+    /// <summary>The run of <see cref="Begin"/> is over, unless another one began since: false, and that one goes on.</summary>
+    public bool End(CancellationToken run)
+    {
+        if (_cts is null || _cts.Token != run)
+        {
+            return false;
+        }
+
+        End();
+        return true;
+    }
+
     public void End()
     {
         (Running, RollingBack, Reading, Busy) = (null, false, false, false);

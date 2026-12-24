@@ -14,7 +14,7 @@
     <div class="page-head">
         <h1>@CompareViewText.Compare_Title</h1>
         @* value, not selected=: after the user picked an option the browser ignores the attribute (.claude/rules/ui.md). *@
-        <select class="field compare-saved" title="@CompareViewText.Compare_SavedTitle" value="@(Compare.IsSaved ? Compare.Current.Id.ToString() : "")" @onchange="OpenSaved">
+        <select class="field compare-saved" title="@CompareViewText.Compare_SavedTitle" disabled="@Compare.DdlRunning" value="@(Compare.IsSaved ? Compare.Current.Id.ToString() : "")" @onchange="OpenSaved">
             <option value="">@(Compare.IsSaved ? CompareViewText.Compare_New : CompareViewText.Compare_NotSaved)</option>
             @foreach (var saved in Compare.Saved)
             {
@@ -25,7 +25,7 @@
         @if (Compare.IsSaved)
         {
             <button class="btn ghost" @onclick="() => StartSaving(asNew: true)">@CompareViewText.Compare_SaveCopyEllipsis</button>
-            <button class="btn ghost" @onclick="() => _confirmDelete = true">@CommonText.Delete</button>
+            <button class="btn ghost" disabled="@Compare.DdlRunning" @onclick="() => _confirmDelete = true">@CommonText.Delete</button>
         }
         <span class="grow"></span>
         <button class="btn ghost" @onclick="OnBack">@CommonText.Back</button>
@@ -46,7 +46,7 @@
                 var profile = Connections.Profiles.FirstOrDefault(p => p.Id == state.Side.ConnectionId);
                 <div class="compare-side">
                     <span class="compare-side-no">@(index + 1)</span>
-                    <select class="field" title="@CompareViewText.Compare_Connection" disabled="@Compare.Loading" value="@(profile?.Id.ToString() ?? "")" @onchange="e => SetConnection(index, e.Value as string)">
+                    <select class="field" title="@CompareViewText.Compare_Connection" disabled="@Locked" value="@(profile?.Id.ToString() ?? "")" @onchange="e => SetConnection(index, e.Value as string)">
                         <option value="">@CompareViewText.Compare_ChooseConnection</option>
                         @foreach (var p in Compare.ChoicesIn(Groups.Order))
                         {
@@ -54,9 +54,9 @@
                         }
                     </select>
                     <input class="field mono compare-schema" placeholder="@(profile?.EffectiveSchema ?? CompareViewText.Compare_SchemaPlaceholder)" title="@CompareViewText.Compare_SchemaTitle"
-                           value="@state.Side.Schema" disabled="@Compare.Loading" @onchange="e => SetSchema(index, e.Value as string)" />
+                           value="@state.Side.Schema" disabled="@Locked" @onchange="e => SetSchema(index, e.Value as string)" />
                     <label class="compare-ref" title="@CompareViewText.Compare_ReferenceTitle">
-                        <input type="checkbox" checked="@(Compare.Current.Reference == index)" @onchange="e => SetReference(index, e.Value is true)" />
+                        <input type="checkbox" checked="@(Compare.Current.Reference == index)" disabled="@Compare.DdlRunning" @onchange="e => SetReference(index, e.Value is true)" />
                         @CompareViewText.Compare_Reference
                     </label>
                     <span class="compare-side-status">
@@ -95,24 +95,29 @@
                             <span class="error">@TextFormat.Format(CompareViewText.Compare_LastRun, FerretSharp.UI.Components.Ddl.DdlDraftPanel.Failure(stopped))</span>
                         }
                     </span>
-                    <button class="icon-btn ghost" title="@CompareViewText.Compare_RemoveSide" disabled="@(Compare.Sides.Count <= 1 || Compare.Loading)"
+                    <button class="icon-btn ghost" title="@CompareViewText.Compare_RemoveSide" disabled="@(Compare.Sides.Count <= 1 || Locked)"
                             @onclick="() => Compare.RemoveSide(index)">@Icons.Close</button>
                 </div>
             }
             <div class="compare-actions">
-                <button class="btn ghost" disabled="@Compare.Loading" @onclick="AddSide">@CompareViewText.Compare_AddSide</button>
+                <button class="btn ghost" disabled="@Locked" @onclick="AddSide">@CompareViewText.Compare_AddSide</button>
                 <label class="check" title="@CompareViewText.Compare_ColumnOrderTitle">
-                    <input type="checkbox" checked="@Compare.Current.ColumnOrder" @onchange="e => SetColumnOrder(e.Value is true)" />
+                    <input type="checkbox" checked="@Compare.Current.ColumnOrder" disabled="@Compare.DdlRunning" @onchange="e => SetColumnOrder(e.Value is true)" />
                     @CompareViewText.Compare_ColumnOrder
                 </label>
                 <span class="grow"></span>
+                @if (Compare.DdlRunning)
+                {
+                    @* Another window's dialog: there it can be followed and cancelled. *@
+                    <span class="muted"><span class="spinner small"></span> @TextFormat.Format(CompareViewText.CompareDdl_RunningOn, Compare.RunLabel)</span>
+                }
                 @if (Compare.Loading)
                 {
                     <button class="btn" @onclick="Compare.Cancel">@CommonText.Cancel</button>
                 }
                 else
                 {
-                    <button class="btn primary" disabled="@(!CanCompare)" @onclick="() => Compare.CompareAsync()">@CompareViewText.Compare_Run</button>
+                    <button class="btn primary" disabled="@(!CanCompare || Compare.DdlRunning)" @onclick="() => Compare.CompareAsync()">@CompareViewText.Compare_Run</button>
                 }
             </div>
         </div>
@@ -310,6 +315,9 @@
     /// <summary>The window this page is in: the DDL dialog shows where it was opened, unless that window is gone.</summary>
     [CascadingParameter]
     public ShellWindow Window { get; set; } = null!;
+
+    /// <summary>Sides are read, or DDL runs on one – possibly from another window.</summary>
+    private bool Locked => Compare.Loading || Compare.DdlRunning;
 
     private bool ShowsDdl => Compare.Ddl is { } ddl && (ddl.Window is not ShellWindow owner || ReferenceEquals(owner, Window) || !Hub.Windows.Contains(owner));
 
