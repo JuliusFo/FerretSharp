@@ -52,7 +52,11 @@ public class RelationFilterTests
 
     private static QuerySpec Count(params FilterCondition[] filters) => QueryBuilder.BuildCount(Kunden, RowFilter.Of(filters).With(Tables));
 
-    private static string WhereOf(string sql) => sql[(sql.IndexOf("WHERE ", StringComparison.Ordinal) + 6)..];
+    /// <summary>What follows the statement's WHERE, the lines of a subquery joined.</summary>
+    private static string WhereOf(string sql) => OneLine(sql[(sql.IndexOf("WHERE ", StringComparison.Ordinal) + 6)..]);
+
+    private static string OneLine(string sql) =>
+        System.Text.RegularExpressions.Regex.Replace(sql.Replace("(\n          ", "(", StringComparison.Ordinal), "\n {10,}", " ");
 
     [Fact]
     public void A_path_is_one_exists_with_joins_and_its_conditions_beside_the_other_rows()
@@ -113,7 +117,7 @@ public class RelationFilterTests
             FilterCondition.Of("NAME", FilterOperator.Equals, "Meier"),
             Filter(RelationMatch.HasNone, [Orders], FilterCondition.Of("STATUS", FilterOperator.Equals, "OFFEN"))]).With(Tables));
 
-        Assert.Equal("NAME = 'Meier'\nAND NOT EXISTS (SELECT 1 FROM APP.AUFTRAG r1 WHERE r1.KUNDE_ID = t.ID AND r1.STATUS = 'OFFEN')", text);
+        Assert.Equal("NAME = 'Meier'\nAND NOT EXISTS (SELECT 1 FROM APP.AUFTRAG r1 WHERE r1.KUNDE_ID = t.ID AND r1.STATUS = 'OFFEN')", OneLine(text));
         Assert.Null(WhereCondition.Problem(text));
         Assert.Contains("\" t\n", QueryBuilder.BuildCount(Kunden, RowFilter.Where(text)).Sql, StringComparison.Ordinal);
     }

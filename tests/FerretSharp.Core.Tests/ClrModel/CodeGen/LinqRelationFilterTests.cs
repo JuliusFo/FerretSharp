@@ -30,9 +30,9 @@ public class LinqRelationFilterTests
     public static TheoryData<string, RelationMatch, string, FilterCondition[]> Cases => new()
     {
         { "positions", RelationMatch.Has, "x.Positionen.Any()", [] },
-        { "positions", RelationMatch.HasNone, "!x.Positionen.Any(a => a.Menge > 5m)", [Of("MENGE", FilterOperator.Gt, "5")] },
-        { "positions/article", RelationMatch.Has, "x.Positionen.Any(a => a.Artikel != null && a.Artikel.Name == \"Schraube\")", [Of("NAME", FilterOperator.Equals, "Schraube")] },
-        { "positions/article", RelationMatch.HasNone, "!x.Positionen.Any(a => a.Artikel != null)", [] },
+        { "positions", RelationMatch.HasNone, "!x.Positionen.Any(p => p.Menge > 5m)", [Of("MENGE", FilterOperator.Gt, "5")] },
+        { "positions/article", RelationMatch.Has, "x.Positionen.Any(p => p.Artikel != null && p.Artikel.Name == \"Schraube\")", [Of("NAME", FilterOperator.Equals, "Schraube")] },
+        { "positions/article", RelationMatch.HasNone, "!x.Positionen.Any(p => p.Artikel != null)", [] },
         // A required parent is there: no question for it; without conditions there is nothing else to ask.
         { "customer", RelationMatch.Has, "x.Kunde.Name == \"Meier\"", [Of("NAME", FilterOperator.Equals, "Meier")] },
         { "customer", RelationMatch.Has, "x.Kunde != null", [] },

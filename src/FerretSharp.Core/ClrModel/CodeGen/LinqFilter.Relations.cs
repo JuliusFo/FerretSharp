@@ -131,16 +131,11 @@ public static partial class LinqFilter
             return new CSharpValue(string.Join(" && ", conditions));
         }
 
-        /// <summary>The first letter of the entity (<c>a</c> for Auftrag), numbered if a lambda around it has it already.</summary>
+        /// <summary>Named after the entity's last word (<c>p</c> for AuftragPosition), numbered if a lambda around it has the name already.</summary>
         private string LambdaOf(NavigationStep step)
         {
-            var letter = CSharpCode.LocalName(ClrModelMapping.ShortName(step.To.Entity.ClrType)[..1]);
-            var name = letter;
-            for (var n = 2; !_lambdas.Add(name); n++)
-            {
-                name = letter + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            }
-
+            var name = CSharpCode.LambdaName(CSharpCode.LastWord(ClrModelMapping.ShortName(step.To.Entity.ClrType)), _lambdas);
+            _lambdas.Add(name);
             return name;
         }
     }

@@ -147,7 +147,7 @@ public static class QueryCodeBuilder
                 DtoName = Checked(options.DtoName, QueryCodeOptions.For(EntityName(design.Nodes[0])).DtoName),
             };
             _root = EntityName(design.Nodes[0]);
-            _rootParameter = LambdaName(_root, []);
+            _rootParameter = CSharpCode.LambdaName(_root, []);
 
             // A member named as its class does not compile (CS0542), a parameter named as the lambda's neither (CS0136); the
             // usage and the console always have the context as db, a member taking it a second parameter so (CS0100).
@@ -369,7 +369,7 @@ public static class QueryCodeBuilder
             }
 
             var source = LinqFilter.Source(entity.Entity, Context);
-            var lambda = LambdaName(LastWord(EntityName(node)), [_rootParameter, "x", .. _lambdas]); // "x": the range of the query that reads each child once
+            var lambda = CSharpCode.LambdaName(CSharpCode.LastWord(EntityName(node)), [_rootParameter, "x", .. _lambdas]); // "x": the range of the query that reads each child once
             if (!node.IsChosenChild)
             {
                 _lambdas.Add(lambda);
@@ -481,7 +481,7 @@ public static class QueryCodeBuilder
         {
             var (from, nullable) = MemberOf(child.From!, anchor);
             var code = _nodes[child];
-            var lambda = LambdaName(code.Navigation ?? LastWord(EntityName(child)), [_rootParameter, .. taken ?? [], .. _lambdas]);
+            var lambda = CSharpCode.LambdaName(code.Navigation ?? CSharpCode.LastWord(EntityName(child)), [_rootParameter, .. taken ?? [], .. _lambdas]);
             var target = nullable ? from + "!" : from;
             var text = code.Join is null ? new StringBuilder(target).Append('.').Append(CSharpCode.Identifier(code.Navigation!)) : new StringBuilder(code.Join.Source);
 
@@ -781,7 +781,7 @@ public static class QueryCodeBuilder
             List<string> taken = [_rootParameter, "x", .. _lambdas];
             foreach (var child in children)
             {
-                var name = LambdaName(_nodes[child].Navigation ?? LastWord(EntityName(child)), taken);
+                var name = CSharpCode.LambdaName(_nodes[child].Navigation ?? CSharpCode.LastWord(EntityName(child)), taken);
                 var current = ranges.ToList();
                 string Range(string n) => current.Count == 1 ? n : $"x.{n}";
                 var path = ChildPath(child, n => current.FirstOrDefault(r => ReferenceEquals(r.Node, n)) is { Name: { } r } ? (Range(r), !ReferenceEquals(n, _design.Nodes[0])) : null, taken);
@@ -821,31 +821,6 @@ public static class QueryCodeBuilder
             }
 
             return unique;
-        }
-
-        /// <summary>The lambda parameter of an entity: its first letter in lower case, a digit added if it is taken.</summary>
-        private static string LambdaName(string entity, IReadOnlyCollection<string> taken)
-        {
-            var name = CSharpCode.LocalName(entity.Length > 0 ? entity[..1] : "x");
-            var unique = name;
-            for (var n = 2; taken.Contains(unique); n++)
-            {
-                unique = name + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            }
-
-            return unique;
-        }
-
-        /// <summary>The last word of an entity name (<c>Position</c> of <c>AuftragPosition</c>): its lambda reads like the navigation's would.</summary>
-        private static string LastWord(string entity)
-        {
-            var start = Math.Max(entity.Length - 1, 0);
-            while (start > 0 && !char.IsUpper(entity[start]))
-            {
-                start--;
-            }
-
-            return entity[start..];
         }
 
         private static bool IsNamespace(string name) => name.Split('.').All(IsName);

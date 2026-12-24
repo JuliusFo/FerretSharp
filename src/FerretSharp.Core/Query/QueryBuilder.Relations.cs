@@ -58,6 +58,9 @@ public static partial class QueryBuilder
 
     private sealed partial class Builder
     {
+        /// <summary>A line of the subquery, indented below the condition it stands in: the user reads this SQL.</summary>
+        private const string Line = "\n          ";
+
         /// <summary>
         /// <c>EXISTS (SELECT 1 FROM "ORDERS" r1 JOIN "ITEMS" r2 ON … WHERE r1."CUSTOMER_ID" = t."ID" AND …)</c>. One subquery with
         /// joins instead of one per step: "has none" negates the whole path that way (decision of the user). EXISTS is never
@@ -66,7 +69,7 @@ public static partial class QueryBuilder
         private string RelationCondition(RelationFilter relation, RelatedTables related, string asOf)
         {
             var root = table.Table.Ref;
-            var sql = new StringBuilder(relation.Match == RelationMatch.HasNone ? "NOT EXISTS (SELECT 1 FROM " : "EXISTS (SELECT 1 FROM ");
+            var sql = new StringBuilder(relation.Match == RelationMatch.HasNone ? "NOT EXISTS (" : "EXISTS (").Append(Line).Append("SELECT 1").Append(Line).Append("  FROM ");
             var plain = alias is null || plainNames;
             // The statement's own table: in a condition shown to the user (no alias) it is the alias every statement of the grid gives it.
             var from = alias ?? Alias;
@@ -77,7 +80,7 @@ public static partial class QueryBuilder
                 var target = step.TableFor(root);
                 var to = "r" + (i + 1).ToString(CultureInfo.InvariantCulture);
                 var match = string.Join(" AND ", step.ToColumns.Zip(step.FromColumns).Select(p => $"{to}.{Named(p.First)} = {from}.{Named(p.Second)}"));
-                sql.Append(i == 0 ? "" : " JOIN ")
+                sql.Append(i == 0 ? "" : Line + "  JOIN ")
                     .Append(plain ? OracleIdentifier.QualifyIfNeeded(target.Owner, target.Name) : OracleIdentifier.Qualify(target.Owner, target.Name))
                     .Append(asOf).Append(' ').Append(to);
                 if (i == 0)
@@ -94,7 +97,7 @@ public static partial class QueryBuilder
 
             var end = related.DetailsOf(relation.Steps[^1].TableFor(root))!; // checked by RelationProblem
             var conditions = new Builder(end, from, Parameters, literals, plain).Conditions(relation.Conditions);
-            return sql.Append(" WHERE ").AppendJoin(" AND ", conditions.Prepend(where)).Append(')').ToString();
+            return sql.Append(Line).Append(" WHERE ").AppendJoin(Line + "   AND ", conditions.Prepend(where)).Append(')').ToString();
         }
     }
 }
