@@ -1,4 +1,4 @@
-# R13 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review der Sessions
+# R13 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review der Sessions → Release 3.84.0
 Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-connection-sessions.md`) in **einem** Paket, Release zusammen mit WP-119 (Entscheidung 5 des Nutzers, 2026-12-22: „Vorschläge übernehmen“). Branch `wp/r13-review-connection-sessions` mit dem Review vorne, 2026-12-22. Gebaut in einer Session ohne weitere Agenten.
 
 ## Teil A – Fehler und Sicherheit

@@ -1,4 +1,4 @@
-# R19 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von Schema-Vergleich und Audit
+# R19 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von Schema-Vergleich und Audit → Release 3.84.0
 Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-schema-compare-audit.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-24): „Alles wie vorgeschlagen — Teile A bis D in einem Paket, Fragen 1 bis 5 nach meinen Vorschlägen; nichts gepusht“. Branch `wp/r19-review-schema-compare-audit` mit dem Review vorne. Die Entscheidungen zu den Fragen stehen im Review.
 
 ## Teil A und B

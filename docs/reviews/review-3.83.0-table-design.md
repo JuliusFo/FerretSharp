@@ -10,7 +10,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 23 Eintrittspunkte, rund 9.200 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Gemessen** = gegen Oracle 23.26 in einem eigenen Container. **Nachgeprüft** = von Hand im Code bestätigt. **Nachgestellt** = ein Test zeigt das falsche Verhalten; diese Tests sind Teil von R18 und vor dem Fix rot. In der laufenden App wurde für das Review nichts geprüft.
 
-**Stand:** Der Nutzer hat die Umsetzung vorab freigegeben („setze die beste Lösung direkt selbstständig um“). Umgesetzt als R18 (Branch `wp/r18-review-table-design`, Protokoll `docs/work-packages/r18-review-table-design.md`). Was dabei Geschmackssache war, steht am Ende unter „Ohne den Nutzer entschieden“ – dort gilt: Vorschlag, nicht bestätigt.
+**Stand:** Der Nutzer hat die Umsetzung vorab freigegeben („setze die beste Lösung direkt selbstständig um“). Umgesetzt als R18 (Branch `wp/r18-review-table-design`, Protokoll `docs/work-packages/r18-review-table-design.md`, Release 3.84.0). Was dabei Geschmackssache war, steht am Ende unter „Ohne den Nutzer entschieden“ – dort gilt: Vorschlag, nicht bestätigt.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 

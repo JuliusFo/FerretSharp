@@ -5,6 +5,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.84.0] - 2026-12-24
+
+### Security
+- Generated C# (copied objects, filters as LINQ, the LINQ console) kept a value with a line break in a comment only up to the break; what followed was code. Text from the database could run as code when you ran the console.
+- An `INSERT` script with a line break in a value ran parts of the value as commands in SQL*Plus. Line breaks are written as `CHR(10)`, long lines are wrapped (SQL*Plus left them out), text over 4,000 bytes as a CLOB, and a saved script says how to run it with letters beyond ASCII.
+- A line break other than LF in a comment of a view could turn the rest of the comment into a statement in the proposed script.
+- A table name with a line break or an apostrophe could end up as code in the trigger of an audit table.
+- Passwords stayed in the SQL history and the log in three cases: the second one of `GRANT … IDENTIFIED BY a, b`, one inside `EXECUTE IMMEDIATE '…'` in a PL/SQL block, and one in a commented-out line.
+- Of a password typed without the quotes it needs (`IDENTIFIED BY 2024Winter`), only the first part was masked in log and history.
+- A PL/SQL block or `CALL` that hands over credentials (`DBMS_CREDENTIAL`, `UTL_HTTP.SET_AUTHENTICATION`, a variable for a password) goes into the SQL history and the log without its literals.
+- On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
+- Copying from production into another connection could write values into the log if the target failed.
+- Error texts of the database no longer reach the log of a production connection when connecting, reconnecting and comparing; only their codes do.
+- Hidden and reversing characters in an error text of the database are shown to agents as escapes, as in their answers.
+- Names of imported connections lose invisible characters, and a link with such a name is refused.
+
 ### Added
 - Columns that are `INVISIBLE` in Oracle. The data view hides them like `SELECT *` does; *N invisible* above the grid shows them, per tab and without reading again. A column of the primary key and one a new row needs always show. The form, the comparison of rows, the columns view, filters and the column search have them with a badge. Copying as a table, CSV and Excel take what the grid shows, INSERT takes all. (WP-119)
 - The table designer makes a column invisible or visible, also an identity or virtual one, and warns that a column made visible goes to the end of the column order. (WP-119)
@@ -12,7 +28,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Disconnect session …* in the status bar and in the grid also when a read you cancelled earlier still holds the session of a workspace – a count, a LOB, locking or unlocking over a VPN gone silent. Before, everything after it waited, and only cancelling was offered.
 - Signing out of Windows, shutting down or a restart for Windows updates no longer drops open work: FerretSharp holds it up and asks as when you close it. If Windows ends it all the same, the next start says what is gone.
 - *Try again* beside a table whose structure could not be read, and F5 there; before, only closing the tab helped.
-
 - An audit template can compare text byte by byte (`{each text}`) and write the table's name into a literal (`{table_name}`).
 
 ### Changed
@@ -35,7 +50,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A script started from a cell whose tab is still running opens another tab with the new values.
 - On Prod, the LINQ console asks with the statement it is going to run, and says when an `ExecuteUpdate` or `ExecuteDelete` hits every row; the SQL editor's question counts every write of a script.
 - `ALTER TABLE … NO FLASHBACK ARCHIVE` is refused like `TRUNCATE`: Oracle drops the table's history at once.
-- A PL/SQL block or `CALL` that hands over credentials (`DBMS_CREDENTIAL`, `UTL_HTTP.SET_AUTHENTICATION`, a variable for a password) goes into the SQL history and the log without its literals.
 - *Reconnect*, *Disconnect* and closing a workspace of a lost connection ask first if changes not written yet, table drafts or typed values would be dropped, and name them; the banner says so too. Before, they went without a word. If a commit was on its way, the question says that nobody knows whether it arrived.
 - Once the database has refused a login (wrong password, locked or expired account), no session of that connection logs in again by itself until you enter another password or connect again.
 - After sleep and every two minutes, all open connections are checked at the same time instead of one after another; with twelve connections over a silent VPN the last one was looked at after six minutes.
@@ -50,16 +64,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Blanks at the start and end of a text show as dots in the grid, several blanks in a row stay, and tabs and control characters have a sign of their own: `AB  12` and `AB 12` looked the same. Ctrl+C and the copy menus still give the text as it is stored; text marked with the mouse inside a cell comes with the signs shown.
 - A filter takes numbers with all 40 digits Oracle stores, so the value copied from `1/3` finds its row. A cell refuses a number it would have to round; before, it wrote the rounded one.
 - At most 10,000 values in the filter of a table; Oracle needs minutes for more and refuses 65,536.
-- On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
 
 ### Fixed
 - After a new filter or F5 the grid had other rows selected – those at the same position – and copied, exported or deleted them. The selection is now dropped.
-- An `INSERT` script with a line break in a value ran parts of the value as commands in SQL*Plus. Line breaks are written as `CHR(10)`, long lines are wrapped (SQL*Plus left them out), text over 4,000 bytes as a CLOB, and a saved script says how to run it with letters beyond ASCII.
 - *Set back* in a data diff deleted a row that had only moved into the filter since the start. Now such rows get their old values, and those that left the filter can be set back too.
 - Rows of a table that references itself could not be set back in one write, and a deleted row of a table without primary key came back twice if set back twice.
 - The data diff did not see a change of the time zone alone. A result stood under another filter or the time of another table's comparison.
 - A comparison or time travel from a chosen time started later than chosen, by as long as opening the session took.
-- Copying from production into another connection could write values into the log if the target failed.
 - *Copy to another connection* missed a conflict in a unique key that is partly empty, and failed for keys padded with blanks.
 - An export or copy from a time travel or watched tab blocked commit and rollback of the workspace.
 - A copied `IN` list with long values can be pasted into a list filter again.
@@ -72,14 +83,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The schema comparison compared a default with a sequence of the own schema as different, and its DDL then drew numbers from the sequence of the other schema.
 - The schema comparison said *the same* for `NOT NULL … NOVALIDATE`, for quoted texts and names that differ only in case, and for foreign keys to tables you may not see; it took tables you may not read as missing, logs of materialized views and external tables as ordinary tables, and deleted column comments without showing them. What it cannot compare it now says.
 - One foreign key, view or statement FerretSharp does not run no longer stops the whole DDL proposal: it is a note with the reason, the rest runs.
-- A line break other than LF in a comment of a view could turn the rest of the comment into a statement in the proposed script.
 - What ran on the target of a comparison stays readable when the connection breaks off, the target is read again also after a cancelled first statement, a run on a second target no longer drops the first from the matrix, and a run can be cancelled after the page was built anew.
 - A saved comparison with damaged sides no longer blocks the comparison page, and saving twice at once no longer loses one of them.
 - Typing a column name another column has took the table designer down for a table with an audit table; a column named like one of the audit template took down its columns view.
 - *Audit up to date* where the trigger would have failed: an audit table made by another template whose number nobody fills, or an audit column that takes no values. Both now are a problem of the plan, before anything runs.
 - The audit line above the columns kept its first answer after `ALTER TRIGGER … DISABLE`, F5 or a new template, vanished when reading failed, said *trigger missing* to a user who may not see it, and hid that values arrive cut.
 - Renaming a column of a table could rename a column of the audit template itself.
-- A trigger of a template with `REFERENCING NEW AS …` was always outdated; a table name with a line break or an apostrophe could end up as code in the trigger.
+- A trigger of an audit template with `REFERENCING NEW AS …` was always outdated.
 - With the audit template on a network share and the VPN silent, opening, filtering or sorting any table froze FerretSharp.
 - After a run of the table designer that stopped halfway, what was left could delete data. With *drop B, rename A to B*, the rest dropped B – by then the data of A. A key dropped and added anew was dropped again, swapped names stayed half swapped, and a column someone else had made longer was cut back.
 - *Run on …* a second time dropped a column the change had replaced – with the rows filled since. A change is now recognised as done there; one that went through is no longer ticked.
@@ -109,7 +119,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Taking a statement from the SQL history emptied variables of the same name, on Prod always.
 - A query with an object type or a collection in its result failed as a whole; a `VECTOR` showed the name of a .NET type.
 - Rows read later stood under the wrong headers when a column had been dropped since; the result now asks you to run the query again.
-- Of a password typed without the quotes it needs (`IDENTIFIED BY 2024Winter`), only the first part was masked in log and history.
 - A failed block with tens of thousands of literals froze the window on Prod for many seconds.
 - Smaller ones in the SQL editor: a trigger that exists but could not be checked is reported as created, an error stays when its marker fails, *Load all rows* of another result can be cancelled, the known number of rows no longer goes back to *≥*, `DELETE` without `FROM` and keys of `JSON_OBJECT('id':name)` are understood (beside a variable, where the Oracle driver fails with them, the editor says how to write them), a ROWID sorts as in Oracle.
 - Rows were missing after a table was read again and had grown past 500, 1,000 … rows – after a script inserted some, after writing new rows, after a rollback: the grid ended where it had before until F5. A watched tab never showed another new row from then on.
@@ -130,8 +139,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A watched tab missed a time whose offset alone changed, and marked the changes of an audit table against an older state on production.
 - A date before Christ in a `TIMESTAMP(9)` key made the table unreadable.
 - *Time travel* showed the whole table if you applied a SQL condition while its point in time was looked up. A link that sorts by a column this table does not have says so.
-- Generated C# (copied objects, filters as LINQ, the LINQ console) kept a value with a line break in a comment only up to the break; what followed was code. Text from the database could run as code when you ran the console.
-- Passwords stayed in the SQL history and the log in three cases: the second one of `GRANT … IDENTIFIED BY a, b`, one inside `EXECUTE IMMEDIATE '…'` in a PL/SQL block, and one in a commented-out line.
 - A filter on *31.12.9999* – valid without end, in many tables – broke its tab for good, also after a restart.
 - One `TIMESTAMP WITH TIME ZONE` value that .NET cannot hold (`0001-01-01 00:00 +01:00`, an unset time saved by a .NET app), or a date before Christ, made the whole table unreadable. Such a value shows as text now and is not editable.
 - After writing, columns with a time zone, nanoseconds, a LOB, an interval or more than 28 digits went on showing the value from before a default or trigger filled them – a new row NULL. Editing such a time next was called a conflict with someone else.
@@ -151,7 +158,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Copying rows to another connection and *Reset* read wide rows in a few round trips instead of dozens.
 - `ALTER FLASHBACK ARCHIVE … PURGE` and `DROP FLASHBACK ARCHIVE` are refused like `TRUNCATE`.
 - A number with more than 28 digits in a filter is no longer called "not a number".
-- Hidden and reversing characters in an error text of the database are shown to agents as escapes, as in their answers.
 - Copying as a table: a long text that starts with `+`, `-` or a blank and could be a formula keeps Excel's text format.
 - Formatting SQL with unclosed or very deeply nested parentheses no longer freezes the window.
 - *Helper process crashed* in the LINQ console now always says why.
@@ -171,7 +177,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An import that made an open connection production or read-only left its sessions unprotected without a word; it now offers to reconnect.
 - *Unlock* that failed while the session was being replaced could leave a session without Oracle's own read-only protection, although the workspace was shown as locked.
 - An environment marked as production while a connection was connecting did not apply until the next connect.
-- Error texts of the database no longer reach the log of a production connection when connecting, reconnecting and comparing; only their codes do.
 - *Cancel* in the question before quitting or disconnecting now cancels while a commit hangs. Before, FerretSharp committed the next workspace and quit once the commit came back.
 - What you change in another window while the question before quitting or disconnecting is open is asked about too, instead of going without a word. An answer counts only for what the question showed; if other or more changes have come up, it asks again (a table draft you agreed to drop may go on growing). An export or a schema rollout started meanwhile holds up quitting as well.
 - A commit or rollback started from another window – by quitting or disconnecting there – takes the values typed in the forms along and reloads the tabs.
@@ -184,7 +189,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A second window whose display crashed while such a question was open stayed white.
 - A workspace file copied by hand with the id of the original could make a tab write into the other connection's database, and *connections.json* with one id twice opened the wrong connection. Both are refused with a reason now.
 - A link or script no longer opens by itself after you cancelled connecting; a window that cannot be opened is said, and its connection connects in the main window.
-- Names of imported connections lose invisible characters, and a link with such a name is refused.
 
 ## [3.83.0] - 2026-12-22
 

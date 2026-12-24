@@ -1,4 +1,4 @@
-# R14 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review der Fenster
+# R14 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review der Fenster → Release 3.84.0
 Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-connection-windows.md`) in **einem** Paket, Release zusammen mit WP-119 und R13 (Entscheidung 5 des Nutzers, 2026-12-22: „Vorschläge übernehmen“). Branch `wp/r14-review-connection-windows` mit dem Review vorne, 2026-12-22. Gebaut in einer Session ohne weitere Agenten. Entscheidungen und Begründung: ADR 0073.
 
 ## Teil A – Fehler und Sicherheit

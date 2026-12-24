@@ -1,4 +1,4 @@
-# Fix: Pakete aktualisieren (Dezember 2026) → Unreleased
+# Fix: Pakete aktualisieren (Dezember 2026) → Release 3.84.0
 
 Branch `fix/package-updates` (von `main`), 2026-12-22. Anstoß: Frage des Nutzers nach Paket-Updates, .NET 11 und der WebView; danach „Updates umsetzen“ für die kleinen Updates.
 

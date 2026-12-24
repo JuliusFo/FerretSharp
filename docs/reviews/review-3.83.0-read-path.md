@@ -10,7 +10,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 27 Eintrittspunkte, rund 7.000 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgestellt** = ein Test, der nur für das Review existiert, zeigt das falsche Verhalten (rot auf dem heutigen Code; liegt für R16 im Scratchpad). **Im Grid nachgestellt** = das echte `grid.js` mit AG Grid 36.2 in Edge ohne Fenster, die .NET-Seite nachgebaut; nicht in der laufenden App. **Gemessen** = gegen Oracle 23 in einem eigenen Container. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten.
 
-**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R16 (Branch `wp/r16-review-read-path`, Protokoll `docs/work-packages/r16-review-read-path.md`).
+**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R16 (Branch `wp/r16-review-read-path`, Protokoll `docs/work-packages/r16-review-read-path.md`, Release 3.84.0).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 

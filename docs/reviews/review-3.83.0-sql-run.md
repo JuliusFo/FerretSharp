@@ -10,7 +10,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 27 Eintrittspunkte, rund 8.750 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgestellt** = ein Test, der nur für das Review existiert, zeigt das falsche Verhalten (rot auf dem heutigen Code; liegt für R17 im Scratchpad). **Gemessen** = gegen Oracle 23.26 in einem eigenen Container. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten. In der laufenden App wurde nichts geprüft.
 
-**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R17 (Branch `wp/r17-review-sql-run`, Protokoll `docs/work-packages/r17-review-sql-run.md`).
+**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R17 (Branch `wp/r17-review-sql-run`, Protokoll `docs/work-packages/r17-review-sql-run.md`, Release 3.84.0).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
