@@ -75,3 +75,8 @@ Auto-Modus: ein unabhängiger Reviewer über den ganzen Branch, jeder Befund am 
 **Durchgang 2** (c9aa7215..90f8b131): kein S, 1 M, 1 K.
 - M1 behoben, durch den Fix zu K4 entstanden: Tab nach dem Schreiben geschlossen, und die Zeile kam doppelt zurück. Es zählt jetzt „eingefügt und nicht zurückgerollt“; der Rollback geht über `GridWriteHistory`, die auch geschlossene Tabs kennt.
 - K1 behoben: Test für `TableDiff.ComparedScn` von der Oberfläche bis zum Lesen, im Integrationstest verlässt eine Zeile den Filter.
+
+**Durchgang 3** (90f8b131..dbbaf667): kein S, kein M, 1 K – damit fertig.
+- K1 behoben: Kommt ein Commit nach dem Aufgeben der Session doch an, verfallen die Ergebnisse des Vergleichs; sonst kam eine zurückgeholte Zeile ein zweites Mal.
+- Verdacht bestätigt: Der Integrationstest mit Filter nahm einen Zeitpunkt, der vor der Änderung liegen konnte. Er wartet jetzt (`StartAfterAsync`).
+- Diese letzten beiden Änderungen hat niemand unabhängig geprüft.

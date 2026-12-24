@@ -356,6 +356,8 @@ Der Auto-Modus fragt nicht nach. Das hier war Geschmackssache oder eine Festlegu
 6. **A26:** Ein zweiter Export auf eine Datei, die gerade geschrieben wird, wird abgelehnt. Alternative: hinten anstellen.
 7. **A27:** Während die Kopie schreibt, brechen „Abbrechen“, × und Esc sie ab und der Dialog bleibt offen. Alternative: Knöpfe sperren.
 8. **A7:** Spalten, die die Zieltabelle nicht hat, fehlen im INSERT und stehen im Kopf. Alternative: das Kopieren ablehnen.
+9. **A51:** Auch F5 hebt die Auswahl auf, nicht nur ein neuer Filter. Alternative: nach F5 dieselben Zeilen über ihren Schlüssel wieder markieren.
+10. **IN-Liste einfügen (Code-Review):** Steckt in einem Wert ein Zeilenumbruch, wird die ganze Liste mit Hinweis abgelehnt. Alternative: den einen Wert auslassen.
 
 ## Anhang – Landkarte (Snapshot `33073a16`)
 ### Kern: Typen und Zustände

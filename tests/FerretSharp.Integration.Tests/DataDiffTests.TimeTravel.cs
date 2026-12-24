@@ -127,7 +127,7 @@ public sealed partial class DataDiffTests
 
         var (profile, password) = oracle.RequireProfile();
         await using var workspace = await new OracleDatabaseConnector().OpenAsync(profile, password, "Restore", Ct);
-        var read = await DataRestore.ReadAsync(_data.AsOf(scn), workspace.Data, table, _data.AsOf((await _data.CurrentPointAsync(exact: false, Ct)).Scn), diff.Rows, Ct);
+        var read = await DataRestore.ReadAsync(_data.AsOf(scn), workspace.Data, table, _data.AsOf(await StartAfterAsync("TT_STAFF")), diff.Rows, Ct);
         var tracker = new ChangeTracker(table);
         tracker.UseSelfReferences([new ForeignKeyInfo("FK", table.Table.Ref, ["MANAGER_ID"], table.Table.Ref, ["ID"], FkSource.Declared)]);
         Assert.Equal(7, tracker.Restore(read.Rows).Restored);

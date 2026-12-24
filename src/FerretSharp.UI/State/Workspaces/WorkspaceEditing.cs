@@ -555,6 +555,8 @@ public sealed partial class WorkspaceEditing(
                 // the changes are pending again (RestorePending) and in the database. Finish would also clear what was edited
                 // since – say so instead, as an error that stays until read (R12 review, 3: a notice can go by unseen, and
                 // writing the changes again would insert the rows twice).
+                // A comparison of before takes the rows it brought back for missing: set back once more, they were there twice (R20).
+                workspace.Tabs.OfType<DataDiffTab>().FirstOrDefault()?.ForgetAll();
                 throw new DatabaseException(GridText.Editing_CommitAfterReset);
             }
         }

@@ -164,4 +164,7 @@ public sealed class DataDiffTab(Guid workspaceId) : WorkspaceTab(workspaceId, "d
     }
 
     internal void Forget(TableRef table) => _results.Remove(table);
+
+    /// <summary>What the table holds now is not known any more: compare again.</summary>
+    internal void ForgetAll() => _results.Clear();
 }

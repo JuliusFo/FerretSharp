@@ -996,9 +996,14 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         _app.Editing.SessionReset(workspace); // the written change is pending again
         tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz"); // edited on the new session
+        var diff = _app.Shell.OpenDataDiff(workspace);
+        diff.Begin(1);
+        diff.Set(DataDiffResult.Pending(new DataDiffEntry(TestApp.Kunden.Ref, [])), 1);
+        diff.End();
         held.SetResult();
 
         Assert.False(await hanging);
+        Assert.Null(diff.ResultOf(TestApp.Kunden.Ref)); // compared before the commit was known: rows brought back would come twice (R20)
         Assert.Equal((2, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
         Assert.Equal(FerretSharp.UI.Resources.GridText.Editing_CommitAfterReset, _app.Shell.ErrorDetails?.Message);
     }
