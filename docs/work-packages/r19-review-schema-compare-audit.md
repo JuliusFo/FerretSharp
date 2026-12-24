@@ -44,7 +44,7 @@ D1–D5 umgesetzt. Invariante 2 des Ablaufs in `flows.md` nennt jetzt die Ausnah
 - A50: Dass `AUDIT_ID` auf RAC gegen die Zeit laufen kann, bleibt ein Verdacht und steht so in `docs/audit-templates.md`.
 
 ## Prüfung
-- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4977, UI.Tests 2191, Integration.Tests 502 gegen Oracle 23.26, alle grün (nach dem zweiten Code-Review). Unter Linux nur in der CI.
+- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4985, UI.Tests 2192 (nach dem dritten Code-Review), Integration.Tests 502 gegen Oracle 23.26, alle grün. Unter Linux nur in der CI.
 - **E2E** (eigene Testinstanz, eigener Container mit zwei Schemas, echte Windows-Klicks; das Log ohne Warnung und Fehler):
   - Schlüssel um eine Spalte erweitert, FK darauf, geänderter Check, andere Länge, andere View: neun Statements laufen durch, danach bleibt nur das auskommentierte `DROP TABLE`. Die Bestätigung nennt alle Folgen.
   - Audit angelegt; eine Änderung nur der Zeitzone schreibt eine Zeile, ein Update ohne Änderung keine. `ALTER TRIGGER … DISABLE` von außen steht nach F5 in der Audit-Zeile.
@@ -82,3 +82,15 @@ Derselbe Reviewer über die Fixes: neun der zwölf ganz abgedeckt, 1, 2 und 5 nu
 7. **Behoben:** Tests für die Nutzer von `CachedFileRead` aus dem UI-Thread heraus (`UiThread`, `CachedFileRead.Looking` spielt die langsame Freigabe) und für den Hinweis in der Bestätigung. Ohne Test bleiben der Verbindungsdialog und „Seit deinem letzten Besuch“.
 
 Gegenprobe: 15 Brüche an den neuen Stellen; zwei fing zuerst niemand (Bericht-Ausnahmen, Rollout), die Tests dazu sind geschärft.
+
+### Dritter Durchgang
+Fünf der sieben Punkte ganz abgedeckt, 1 und 2 bis auf eine gemeinsame Lücke; sechs Punkte (1 mittel, 5 klein). Entscheidung des Nutzers: „Alle beheben, mit Tests und allen Suiten, danach prüft derselbe Reviewer noch einmal“.
+
+1. **Behoben:** Ein Objekt, das von Anfang an nur ein Hinweis war (extern, nicht lesbar, MView auf einer Tabelle), galt als vorhanden, ebenso eines, das es im Ziel nur in anderer Schreibweise gibt. Fremdschlüssel darauf wurden gelöscht und Views darüber angelegt.
+2. **Behoben:** Index- und virtuelle Ausdrücke warten auf die Spalten, die sie nennen (`ViewText.NamesIn`).
+3. **Behoben:** Der Vorschlag war quadratisch: 1000 Tabellen mit je 40 kommentierten Spalten brauchen 0,24 s statt 3,9 s.
+4. **Behoben:** Ein deaktivierter Fremdschlüssel nimmt einen deaktivierten Schlüssel (gemessen).
+5. **Behoben:** Die zurückgehaltene Matrix kommt nach jedem Ende des Laufs.
+6. **Behoben:** Ein Check auf ein Attribut eines Objekttyps blieb ein Hinweis: `ALL_CONS_COLUMNS` nennt `"ADR"."ORT"` (gemessen).
+
+Gegenprobe: neun Brüche, alle gefangen. Vorher schon da und im Backlog: neue Fremdschlüssel und Views auf eine nicht gewählte, fehlende Tabelle.
