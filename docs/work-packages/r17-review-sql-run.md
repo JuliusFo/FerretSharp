@@ -1,4 +1,4 @@
-# R17 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von SQL-Editor und LINQ-Konsole
+# R17 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von SQL-Editor und LINQ-Konsole → Release 3.84.0
 Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-sql-run.md`) in **einem** Paket (Entscheidung 1 des Nutzers, 2026-12-23: „Vorschläge übernehmen und als R17 umsetzen“). Branch `wp/r17-review-sql-run` mit dem Review vorne, 2026-12-23. Gebaut in einer Session ohne weitere Agenten. Begründung zum Lauf am Tab: ADR 0075.
 
 ## Teil A – Fehler

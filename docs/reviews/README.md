@@ -6,14 +6,14 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
-| [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) | 2026-12-24 | Tiefen-Review Kopieren, Export, Datenvergleich und Wiederherstellen, fünf Agenten nach Blickwinkel | [R20](../work-packages/r20-review-copy-export-restore.md) | – |
-| [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) | 2026-12-24 | Tiefen-Review Schema-Vergleich und Audit, fünf Agenten nach Blickwinkel | [R19](../work-packages/r19-review-schema-compare-audit.md) | – |
-| [3.83.0-table-design](review-3.83.0-table-design.md) | 2026-12-24 | Tiefen-Review Tabellen-Designer und Rollout, vier Agenten nach Blickwinkel | [R18](../work-packages/r18-review-table-design.md) | – |
-| [3.83.0-sql-run](review-3.83.0-sql-run.md) | 2026-12-23 | Tiefen-Review SQL-Editor und LINQ-Konsole, vier Agenten nach Blickwinkel | [R17](../work-packages/r17-review-sql-run.md) | – |
-| [3.83.0-read-path](review-3.83.0-read-path.md) | 2026-12-23 | Tiefen-Review Leseweg, vier Agenten nach Blickwinkel | [R16](../work-packages/r16-review-read-path.md) | – |
-| [3.83.0](review-3.83.0.md) | 2026-12-22 | Gesamt | [R15](../work-packages/r15-review-3.83.md) | – |
-| [3.83.0-connection-windows](review-3.83.0-connection-windows.md) | 2026-12-22 | Tiefen-Review Fenster und Beenden, vier Agenten nach Blickwinkel | [R14](../work-packages/r14-review-connection-windows.md) | – |
-| [3.83.0-connection-sessions](review-3.83.0-connection-sessions.md) | 2026-12-22 | Tiefen-Review Sessions und stilles VPN, vier Agenten nach Blickwinkel | [R13](../work-packages/r13-review-connection-sessions.md) | – |
+| [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) | 2026-12-24 | Tiefen-Review Kopieren, Export, Datenvergleich und Wiederherstellen, fünf Agenten nach Blickwinkel | [R20](../work-packages/r20-review-copy-export-restore.md) | 3.84.0 |
+| [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) | 2026-12-24 | Tiefen-Review Schema-Vergleich und Audit, fünf Agenten nach Blickwinkel | [R19](../work-packages/r19-review-schema-compare-audit.md) | 3.84.0 |
+| [3.83.0-table-design](review-3.83.0-table-design.md) | 2026-12-24 | Tiefen-Review Tabellen-Designer und Rollout, vier Agenten nach Blickwinkel | [R18](../work-packages/r18-review-table-design.md) | 3.84.0 |
+| [3.83.0-sql-run](review-3.83.0-sql-run.md) | 2026-12-23 | Tiefen-Review SQL-Editor und LINQ-Konsole, vier Agenten nach Blickwinkel | [R17](../work-packages/r17-review-sql-run.md) | 3.84.0 |
+| [3.83.0-read-path](review-3.83.0-read-path.md) | 2026-12-23 | Tiefen-Review Leseweg, vier Agenten nach Blickwinkel | [R16](../work-packages/r16-review-read-path.md) | 3.84.0 |
+| [3.83.0](review-3.83.0.md) | 2026-12-22 | Gesamt | [R15](../work-packages/r15-review-3.83.md) | 3.84.0 |
+| [3.83.0-connection-windows](review-3.83.0-connection-windows.md) | 2026-12-22 | Tiefen-Review Fenster und Beenden, vier Agenten nach Blickwinkel | [R14](../work-packages/r14-review-connection-windows.md) | 3.84.0 |
+| [3.83.0-connection-sessions](review-3.83.0-connection-sessions.md) | 2026-12-22 | Tiefen-Review Sessions und stilles VPN, vier Agenten nach Blickwinkel | [R13](../work-packages/r13-review-connection-sessions.md) | 3.84.0 |
 | [3.76.0-structure](review-3.76.0-structure.md) | 2026-12-08 | Tiefen-Review Struktur, vier Agenten nach Bereich | [R12](../work-packages/r12-review-structure.md) | 3.76.0 |
 | [3.75.0-write-path](review-3.75.0-write-path.md) | 2026-12-08 | Tiefen-Review Schreibweg, vier Agenten nach Blickwinkel | [R11](../work-packages/r11-review-write-path.md) | 3.76.0 |
 | [3.75.0](review-3.75.0.md) | 2026-12-07 | Gesamt | [R10](../work-packages/r10-review-3.75.md) | 3.76.0 |

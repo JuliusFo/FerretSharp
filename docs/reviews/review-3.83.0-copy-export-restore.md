@@ -11,7 +11,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 30 Eintrittspunkte, rund 7.800 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Gemessen** = gegen Oracle 23 Free und SQL*Plus 23.26 in einem eigenen Container (19c und ältere Clients nicht geprüft). **Nachgestellt** = ein Test zeigt das falsche Verhalten; diese Tests werden Teil von R20 und sind vor dem Fix rot. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten. Excel ließ sich auf diesem Rechner nicht fernsteuern; was Excel, Word und Teams aus einer Datei oder der Zwischenablage machen, ist nirgends gemessen.
 
-**Stand:** umgesetzt als R20 (Branch `wp/r20-review-copy-export-restore`, Protokoll `docs/work-packages/r20-review-copy-export-restore.md`) im Auto-Modus; was dabei Geschmackssache war, hat der Nutzer danach bestätigt („Entscheidungen des Nutzers“ unten).
+**Stand:** umgesetzt als R20 (Branch `wp/r20-review-copy-export-restore`, Protokoll `docs/work-packages/r20-review-copy-export-restore.md`, Release 3.84.0) im Auto-Modus; was dabei Geschmackssache war, hat der Nutzer danach bestätigt („Entscheidungen des Nutzers“ unten).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 

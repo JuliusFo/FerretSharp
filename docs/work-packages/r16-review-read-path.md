@@ -1,4 +1,4 @@
-# R16 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review des Lesewegs
+# R16 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review des Lesewegs → Release 3.84.0
 Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-read-path.md`) in **einem** Paket (Entscheidung 1 des Nutzers, 2026-12-23: „Vorschläge übernehmen“). Branch `wp/r16-review-read-path` mit dem Review vorne, 2026-12-23. Gebaut in einer Session ohne weitere Agenten. Begründung zum Ladestand: ADR 0074.
 
 ## Teil A – Fehler

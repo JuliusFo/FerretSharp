@@ -11,7 +11,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 23 Eintrittspunkte, rund 8.600 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Gemessen** = gegen Oracle 23 Free in einem eigenen Container (19c nicht geprüft). **Nachgestellt** = ein Test zeigt das falsche Verhalten; diese Tests werden Teil von R19 und sind vor dem Fix rot. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten. In der laufenden App wurde für das Review nichts geprüft.
 
-**Stand:** Entscheidungen des Nutzers unten; umgesetzt als R19 (Branch `wp/r19-review-schema-compare-audit`, Protokoll `docs/work-packages/r19-review-schema-compare-audit.md`).
+**Stand:** Entscheidungen des Nutzers unten; umgesetzt als R19 (Branch `wp/r19-review-schema-compare-audit`, Protokoll `docs/work-packages/r19-review-schema-compare-audit.md`, Release 3.84.0).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 

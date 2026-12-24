@@ -1,4 +1,4 @@
-# R18 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von Tabellen-Designer und Rollout
+# R18 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von Tabellen-Designer und Rollout → Release 3.84.0
 Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-table-design.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-24): „Nachdem du die Befunde geprüft hast, setze die beste Lösung direkt selbstständig um. Das ganze auch (iterativ) bei den anschließenden Code-Reviews.“ Branch `wp/r18-review-table-design` mit dem Review vorne. Entscheidungen, die Geschmackssache waren, stehen im Review unter „Ohne den Nutzer entschieden“.
 
 ## Teil A und B

@@ -1,4 +1,4 @@
-# WP-119 INVISIBLE-Spalten
+# WP-119 INVISIBLE-Spalten → Release 3.84.0
 
 Branch `wp/119-invisible-columns`. Größe: groß (Schätzung von Claude): Der Kern ist klein, die neue Eigenschaft berührt aber fast jeden Verbraucher der Spaltenliste. Eigenes Paket (Entscheidung des Nutzers, 2026-11-12, beim Start von WP-85). Braucht kein anderes Paket. Befund A17 aus dem Gesamt-Review 3.31.0.
 

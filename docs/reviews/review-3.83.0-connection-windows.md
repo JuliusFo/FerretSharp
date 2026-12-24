@@ -10,7 +10,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 30 Eintrittspunkte, rund 9.000 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgestellt** = ein Test, der nur für das Review existiert, zeigt das falsche Verhalten (rot auf dem heutigen Code; liegt für R14 im Scratchpad). **Gemessen** = mit einer kleinen WPF-App, die nur dafür gebaut wurde. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten.
 
-**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R14 (Branch `wp/r14-review-connection-windows`, Protokoll `docs/work-packages/r14-review-connection-windows.md`).
+**Stand:** Entscheidungen des Nutzers am Ende; umgesetzt als R14 (Branch `wp/r14-review-connection-windows`, Protokoll `docs/work-packages/r14-review-connection-windows.md`, Release 3.84.0).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 

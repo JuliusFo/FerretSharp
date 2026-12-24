@@ -7,7 +7,7 @@ Auftrag des Nutzers (2026-12-22): `/complete-code-review`, danach „die Punkte 
 
 Acht parallele Agenten nach Themen, nur lesend, auf `ddff6c48` (3.83.0 plus Unreleased): DB-Zugriff (DB), Zustand/Nebenläufigkeit (ST), UI/JS/CSS (UI), Host/Prozesse/Build (PH), Sicherheit (SE), Wiederverwendung/toter Code (RE), Tests (TE), Doku (DO). Befunde aus `docs/reviews/review-3.75.0.md`, den Tiefen-Reviews seither und dem Backlog wurden nur gemeldet, wenn ihre Umsetzung fehlt oder fehlerhaft ist. Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = zusätzlich von Hand im Code bestätigt; sonst die Einschätzung des Agenten.
 
-**Stand:** umgesetzt mit R15 (Protokoll `docs/work-packages/r15-review-3.83.md`, noch ohne Release); B4, B5, D4, D11 und der Rest von C4 stehen in `docs/backlog/tests-tools.md`.
+**Stand:** umgesetzt mit R15 (Protokoll `docs/work-packages/r15-review-3.83.md`, Release 3.84.0); B4, B5, D4, D11 und der Rest von C4 stehen in `docs/backlog/tests-tools.md`.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 

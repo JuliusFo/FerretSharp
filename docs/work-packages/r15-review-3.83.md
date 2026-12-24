@@ -1,4 +1,4 @@
-# R15 Fehler, Struktur, Tests und Doku nach dem Gesamt-Review 3.83.0
+# R15 Fehler, Struktur, Tests und Doku nach dem Gesamt-Review 3.83.0 → Release 3.84.0
 Teil A bis D des Gesamt-Reviews (`docs/reviews/review-3.83.0.md`) in **einem** Paket. Der Nutzer hat Auswahl und Lösungen an Claude übergeben (2026-12-22: „überlegen was die beste Lösung wäre und diese dann umsetzen“, ohne Aufsicht bis zum Merge). Was unten als Entscheidung steht, ist deshalb **von Claude im Auftrag entschieden** und nicht im Einzelnen vom Nutzer bestätigt. Branch `wp/r15-review-3.83` mit dem Review vorne, 2026-12-22/23, gebaut in einer Session.
 
 ## Antworten des Nutzers (2026-12-23)
