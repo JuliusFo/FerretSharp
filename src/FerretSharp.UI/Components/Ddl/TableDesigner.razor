@@ -27,11 +27,11 @@ else
     var (draft, inputProblems) = designer.ToDraft();
     var context = new DesignContext(designer.Table, _constraints, _indexes, _incoming)
     {
-        Referenced = designer.Referenced, Elsewhere = _elsewhere, Tablespaces = designer.Tablespaces,
+        Referenced = designer.Referenced, Elsewhere = _elsewhere, Tablespaces = designer.Tablespaces, Missing = designer.MissingReferences,
     };
     var plan = NewTab is { } created
-        ? TableDesign.PlanNew(created.Table, draft, designer.Referenced, TakenNames, designer.Tablespaces)
-        : TableDesign.Plan(context, draft, new DataFacts(_facts));
+        ? TableDesign.PlanNew(created.Table, draft, designer.Referenced, TakenNames, designer.Tablespaces, _elsewhere, designer.MissingReferences)
+        : TableDesign.Plan(context, draft, Facts(_facts));
     var audit = AuditTemplates.For(Active.Profile);
     var tablePlan = plan;
     plan = WithAudit(designer, draft, plan, audit);
@@ -43,11 +43,14 @@ else
     // while the audit objects are read, there is no script to run without them (code review 2026-10-28)
     var reading = NewTab is null && (_auditRead.Reading || WaitsForTablespace(designer, audit));
     var columnProblems = inputProblems.Count > 0 || tablePlan.Problems.Except(tablePlan.ConstraintProblems).Any();
-    var counting = _counting.Count > 0 || _auditCounting.Count > 0 || reading;
+    // A referenced table on its way counts too: the plan would be checked without its key and types (review 3.83.0 table-design, A2/A23).
+    var counting = _counting.Count > 0 || _auditCounting.Count > 0 || reading || _learning.Count > 0;
     var usageNotes = UsageNotes(designer);
-    var problems = inputProblems.Concat(plan.Problems).ToList();
-    var warnings = plan.Warnings.Concat(usageNotes).Concat(auditWarning is null ? [] : [auditWarning]).ToList();
+    var problems = Unread().Concat(inputProblems).Concat(plan.Problems).ToList();
+    var warnings = plan.Warnings.Concat(designer.Gone.Select(g => TextFormat.Format(SchemaViewText.Designer_ColumnGone, g)))
+        .Concat(usageNotes).Concat(auditWarning is null ? [] : [auditWarning]).ToList();
     IReadOnlyList<DdlStep> steps = counting ? [] : plan.Steps;
+    _problems = problems.Count > 0;
     _shown = steps; // what "Run on …" took is checked against it (review WP-118)
     // "Without owner" beside "Save …" leaves the table's schema out of the script shown, copied and saved (small-designer-script-without-owner);
     // the panel cascades it to the script tab's DdlDraftMessages. An owner left unquoted (audit trigger) is a warning of the
@@ -65,7 +68,14 @@ else
         {
             <p class="designer-note">@Icons.Warning @SchemaViewText.Designer_TabHasChanges</p>
         }
-        <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="steps" Problems="problems" Warnings="warnings" ConfirmNotes="usageNotes" Owner="@owner" OwnerSwitched="StateHasChanged"
+        @if (_loadError is { } unread)
+        {
+            <div class="tab-error">
+                <span>@TextFormat.Format(SchemaViewText.Designer_NotReread, unread.Display)</span>
+                <button type="button" class="link-btn" disabled="@_loading" @onclick="RereadAsync">@CommonText.Reload</button>
+            </div>
+        }
+        <DdlDraftPanel WorkspaceId="WorkspaceId" StopsWhenClosed="true" Running="OnPanelRunning" Steps="steps" Problems="problems" Warnings="warnings" ConfirmNotes="usageNotes" Owner="@owner" OwnerSwitched="StateHasChanged"
                        FileName="@($"{DateTime.Now:yyyy-MM-dd}_{(NewTab?.Table.Name ?? Details.Table.Name)}.sql")" OnRan="OnRanAsync" OnFailed="OnFailedAsync" Ended="OnEnded" Earlier="_failure" OnClose="CloseAsync"
                        OfferRunOn="@(Connections.Profiles.Count > 1 && Change() is not null)" OnRunOn="() => RunOn(steps, warnings, usageNotes)">
             <Head>
@@ -106,7 +116,8 @@ else
                     }
                     @TabButton(designer, shown, DesignerSection.Script, SchemaViewText.Designer_TabScript, steps.Count, problem: problems.Count > 0)
                 </div>
-                <div class="designer-body" role="tabpanel">
+                @* While its DDL runs the draft stays what runs: an entry made meanwhile counted as having run (review 3.83.0 table-design, A14). *@
+                <fieldset class="designer-body" role="tabpanel" disabled="@Locked">
                     @switch (shown)
                     {
                         case DesignerSection.Columns:
@@ -135,7 +146,7 @@ else
                             </DdlDraftMessages>
                             break;
                     }
-                </div>
+                </fieldset>
             </Body>
         </DdlDraftPanel>
     </section>
@@ -143,6 +154,9 @@ else
 
 @code {
     private TableDesignerDraft? _designer;
+
+    /// <summary>A text of several lines keeps them: an input took the breaks out, and what followed a "--" became part of the comment (A25).</summary>
+    private static int LinesOf(string text) => Math.Clamp(text.AsSpan().Count('\n') + 1, 1, 8);
 
     /// <summary>The script without owner, kept per script: whether its owner stays unquoted is a warning of the head (review R1).</summary>
     private readonly ScriptWithoutOwner _withoutOwner = new();
@@ -159,17 +173,88 @@ else
     private IReadOnlyList<ForeignKeyInfo> _incoming = [];
     private SchemaNames _elsewhere = SchemaNames.None;
 
-    private readonly Dictionary<DataQuestion, long> _facts = [];
-    private readonly HashSet<DataQuestion> _counting = [];
-    private readonly HashSet<DataQuestion> _failed = [];
+    // New ones with every load: a count that began before writes into the old ones (review 3.83.0 table-design, A39).
+    private Dictionary<DataQuestion, long> _facts = [];
+    private HashSet<DataQuestion> _counting = [];
+    private HashSet<DataQuestion> _failed = [];
+
+    /// <summary>
+    /// What the counts were taken in: the workspace's open write transaction, by its start and how much it had written. With
+    /// another one, or none, they are counted again (A18: the user filled the NULLs and committed, and the plan went on refusing).
+    /// </summary>
+    private (DateTimeOffset? Started, int Actions) _countedIn;
+
+    private bool _wasShown = true;
+
+    private (DateTimeOffset? Started, int Actions) TransactionNow =>
+        Lifecycle.OpenTransactionOf(WorkspaceId) is { Summary: var summary } ? (summary.Transaction?.StartedAt, summary.Actions.Count) : (null, 0);
+
+    private DataFacts Facts(Dictionary<DataQuestion, long> counts) => new(counts) { CountedUncommitted = _countedIn.Started is not null };
+
+    /// <summary>Referenced tables being read (<see cref="LearnAsync"/>).</summary>
+    private readonly HashSet<TableRef> _learning = [];
+
+    /// <summary>The table is being read (again) for the draft.</summary>
+    private bool _loading;
+
+    /// <summary>The panel runs the DDL.</summary>
+    private bool _running;
+
+    /// <summary>What the rollout dialog took from this designer (<see cref="RunOn"/>).</summary>
+    private RolloutSource? _source;
+
+    private bool Locked => _running || _loading || (Rollout.Current is { Running: true, SourceRun: { } source } && ReferenceEquals(source, _source));
+
+    [CascadingParameter]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
+
+    private void OnPanelRunning(bool running)
+    {
+        _running = running;
+        if (NewTab is { } tab)
+        {
+            tab.IsRunning = running;
+            Shell.NotifyChanged(); // the head with the table's name is the view's
+        }
+
+        if (!_disposed)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private void OnRolloutChanged()
+    {
+        if (_source is not null)
+        {
+            Fire(StateHasChanged);
+        }
+    }
+
+    /// <summary>
+    /// Why the draft cannot run although its fields are fine: the table was not read after a run, or a new one is created and
+    /// the schema does not show it yet – what is left was worked out against a state that is gone (review 3.83.0 table-design, A12/A13).
+    /// </summary>
+    private IEnumerable<string> Unread()
+    {
+        if (_loadError is not null)
+        {
+            yield return SchemaViewText.Designer_NotRereadProblem;
+        }
+
+        if (NewTab?.Rest is not null)
+        {
+            yield return TextFormat.Format(SchemaViewText.Designer_CreatedUnread, NewTab.Table.Name);
+        }
+    }
 
     /// <summary>The read of the table's audit objects (WP-26, <see cref="AuditRead"/>); never read for a new table.</summary>
     private readonly AuditRead _auditRead = new();
 
     // Counts about the existing audit table (its rows: may a new column be NOT NULL?), apart from the table's own.
-    private readonly Dictionary<DataQuestion, long> _auditFacts = [];
-    private readonly HashSet<DataQuestion> _auditCounting = [];
-    private readonly HashSet<DataQuestion> _auditFailed = [];
+    private Dictionary<DataQuestion, long> _auditFacts = [];
+    private HashSet<DataQuestion> _auditCounting = [];
+    private HashSet<DataQuestion> _auditFailed = [];
 
     /// <summary>Opened for the audit table (WP-26: "Create audit…"/"Bring audit up to date" in the columns view or explorer).</summary>
     [Parameter]
@@ -274,11 +359,13 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        Rollout.Changed += OnRolloutChanged;
         if (NewTab is { } created)
         {
             (_designer, _failure) = (created.Designer, created.Failure);
             _designer.TargetsFor = TargetsFor;
             Fire(() => LoadTablespacesAsync(new TableRef(created.Owner, "")));
+            Fire(LoadNamesAsync);
             return;
         }
 
@@ -318,9 +405,39 @@ else
             return;
         }
 
+        _loading = true;
+        try
+        {
+            await LoadAsync(previous, schema);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>"Reload" after the table could not be read once a run was over.</summary>
+    private Task RereadAsync() => LoadAsync(_designer);
+
+    /// <summary>The names a new table's keys and indexes cannot take (review 3.83.0 table-design, A29): the schema's, one round trip.</summary>
+    private async Task LoadNamesAsync()
+    {
+        if (Active.Schema is { } schema && NewTab is { } created)
+        {
+            var read = await Shell.RunDbAsync(Logger, Active, () => schema.GetNamesElsewhereAsync(new TableRef(created.Owner, ""), _cts.Token), _cts.Token);
+            if (!_disposed)
+            {
+                _elsewhere = read.Value ?? SchemaNames.None;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task LoadAsync(TableDesignerDraft? previous, SchemaCache schema)
+    {
         var token = _cts.Token;
         var loaded = await Shell.RunDbAsync(Logger, Active, async () =>
-            (await schema.GetDetailsAsync(Details.Table, token), await schema.GetConstraintsAsync(Details.Table.Ref, token),
+            (await schema.RereadDetailsAsync(Details.Table, token), await schema.GetConstraintsAsync(Details.Table.Ref, token),
              await schema.GetIndexesAsync(Details.Table.Ref, token), await schema.GetNamesElsewhereAsync(Details.Table.Ref, token)), token);
         if (!loaded.Succeeded)
         {
@@ -332,10 +449,13 @@ else
         var (table, constraints, indexes, elsewhere) = loaded.Value;
         (_constraints, _indexes, _elsewhere) = (constraints, indexes, elsewhere ?? SchemaNames.None);
         _incoming = schema.IncomingOf(Details.Table.Ref).Where(f => f.Source == FkSource.Declared).ToList();
-        _designer = previous?.Rebase(table, constraints) ?? new TableDesignerDraft(table, constraints);
+        _loadError = null;
+        // What ran since the draft was last laid over the table – taken once: the next time it is laid over what it became.
+        var ran = Tab?.Designer?.ToLay;
+        _designer = previous?.Rebase(table, constraints, ran?.ProgressOf(table, constraints)) ?? new TableDesignerDraft(table, constraints);
         _designer.TargetsFor = TargetsFor; // this view's schema – a rebase brought the one of the view before
-        _facts.Clear(); // the data may have changed with the DDL
-        _failed.Clear();
+        _designer.RewriteTrigger |= ran is { Failed: not null } && ran.Steps.ElementAtOrDefault(ran.Ran.Count)?.Kind == DdlStepKind.PlSqlObject;
+        Recount(); // the data may have changed with the DDL
         if (Tab is not null)
         {
             // The first run's change stays; the rest is taken as it is now, once – an edit later sets it apart (WP-118).
@@ -401,8 +521,7 @@ else
     /// </summary>
     private async Task LoadAuditAsync(SchemaCache schema, CancellationToken token)
     {
-        _auditFacts.Clear();
-        _auditFailed.Clear();
+        (_auditFacts, _auditCounting, _auditFailed) = ([], [], []);
         var audit = AuditTemplates.For(Active.Profile);
         if (audit.Template is not { } template)
         {
@@ -482,8 +601,8 @@ else
         var taken = NewTab is null ? TakenNames : TakenNames.Append(table.Name);
         // A new audit table goes where its table lies (WP-67, decision of the user).
         var tablespace = NewTab is { } created ? created.Table.Tablespace : designer.Tablespaces.TableTablespace;
-        var auditPlan = AuditPlanner.Plan(template, table, columns, _auditRead.State ?? AuditState.None, new DataFacts(_auditFacts), renamed, taken,
-            tablespace: tablespace);
+        var auditPlan = AuditPlanner.Plan(template, table, columns, _auditRead.State ?? AuditState.None, Facts(_auditFacts), renamed, taken,
+            rewriteTrigger: designer.RewriteTrigger, tablespace: tablespace);
         if (NewTab is null && _tablespacesRead == false && HasAuditTable(audit) == false)
         {
             auditPlan = auditPlan with { Warnings = [.. auditPlan.Warnings, SchemaViewText.Audit_TablespaceUnknown] };
@@ -508,15 +627,15 @@ else
         if (NewTab is { } created)
         {
             // The table exists once CREATE TABLE ran: the rest of the draft goes on as an edit of it, in its own tab.
-            if (result.Ran.Count > 0)
+            if (result.Ran.Count > 0 || result.Uncertain)
             {
-                OpenCreated(created, new DesignerSession(created.Designer, result) { First = _firstOfNew is { } first ? new FirstRun(first) : null });
+                OpenCreated(created, new DesignerSession(created.Designer, result) { First = _firstOfNew is { } first ? new FirstRun(first) : null, ToLay = result });
             }
 
             return;
         }
 
-        if (result.Ran.Count > 0 && _designer is { } designer)
+        if ((result.Ran.Count > 0 || result.Uncertain) && _designer is { } designer)
         {
             await LoadAsync(designer);
         }
@@ -539,7 +658,7 @@ else
             _ran = change;
             if (NewTab is null && Tab is not null)
             {
-                Tab.Rollout = _ran; // the "Columns" view offers it for other connections (WP-105)
+                Tab.Offer(_ran); // the "Columns" view offers it for other connections (WP-105)
                 Tab.Designer = null;
                 if (_designer is { } designer)
                 {
@@ -562,7 +681,7 @@ else
             // Something ran: the change goes on as this run's (or the first's), its rest is taken once laid over the table.
             // Nothing ran: the draft is what it was, so is the first run's change (WP-118).
             var first = result.Ran.Count > 0 ? change is null ? null : new FirstRun(change) : Tab.Designer?.First;
-            Tab.Designer = new DesignerSession(_designer, result) { First = first };
+            Tab.Designer = new DesignerSession(_designer, result) { First = first, ToLay = result.Ran.Count > 0 || result.Uncertain ? result : null };
         }
     }
 
@@ -584,7 +703,7 @@ else
             return _designer is { } designer ? first.OfferFor(designer.ToDraft().Draft, designer.WithAudit) : null;
         }
 
-        return _failure is { Ran.Count: > 0 } ? null : Current();
+        return _failure is { Ran.Count: > 0 } or { Uncertain: true } ? null : Current();
     }
 
     /// <summary>
@@ -623,9 +742,11 @@ else
         // makes the plan taken here stale – the source then does not run (review WP-118).
         var source = new RolloutSource(WorkspaceId, steps, warnings, notes, result => Ended(result, offer),
             result => result.Succeeded ? OnRanAsync() : OnFailedAsync(result),
-            () => !_disposed && ReferenceEquals(_designer, designer) && Same(_shown, steps));
+            () => !_disposed && ReferenceEquals(_designer, designer) && DdlDraftPanel.SameSteps(_shown, steps) && !_problems);
+        _source = source;
         if (!Rollout.Open(offer.Change, profile, offer.SourceSchema, (WorkspaceTab?)NewTab ?? Tab, source))
         {
+            _source = null;
             Shell.Notify(SchemaViewText.Rollout_StillRunning);
         }
     }
@@ -633,20 +754,34 @@ else
     /// <summary>The steps last shown (rendered); what "Run on …" took must still be them.</summary>
     private IReadOnlyList<DdlStep> _shown = [];
 
-    private static bool Same(IReadOnlyList<DdlStep> shown, IReadOnlyList<DdlStep> taken) =>
-        shown.Count == taken.Count && shown.Zip(taken).All(p => p.First.Sql == p.Second.Sql && p.First.Risk == p.Second.Risk);
+    /// <summary>The plan shown has problems: it does not run, also not from the rollout dialog.</summary>
+    private bool _problems;
 
-    /// <summary>The new table as a table tab on its columns – with what is left of the draft, if a statement after CREATE failed.</summary>
+    /// <summary>
+    /// The new table as a table tab on its columns – with what is left of the draft, if a statement after CREATE failed. While
+    /// the schema does not show the table (reading it again failed with the connection), this tab stays with the rest and goes
+    /// on once it does (<see cref="OnAfterRender"/>): closed, the draft and its failure were gone (review 3.83.0 table-design, A13).
+    /// </summary>
     private void OpenCreated(NewTableTab created, DesignerSession? rest)
     {
-        if (Active.Schema?.Find(created.Table.Ref) is { } summary && Shell.OpenTableIn(created.WorkspaceId, summary, TabMode.Structure) is { } tab)
+        created.Rest = null;
+        if (Active.Schema?.Find(created.Table.Ref) is not { } summary || Shell.OpenTableIn(created.WorkspaceId, summary, TabMode.Structure) is not { } tab)
         {
-            tab.Designer = rest;
-            // WP-41, second stage: with a C# model the new table's entity opens, with "Write to project"
-            tab.OpenEntityCode = rest is null && Models.Mapping is not null;
-            tab.Rollout = rest is null ? _ran : null;
+            if (rest is { Failure: { Uncertain: true, Ran.Count: 0 } })
+            {
+                return; // the CREATE itself was lost, and the table is not there: the draft is still the whole one
+            }
+
+            created.Rest = rest ?? new DesignerSession(created.Designer);
+            created.Offer = rest is null ? _ran : null;
+            return;
         }
 
+        var done = rest is null || rest.Failure is null;
+        tab.Designer = done ? null : rest;
+        // WP-41, second stage: with a C# model the new table's entity opens, with "Write to project"
+        tab.OpenEntityCode = done && Models.Mapping is not null;
+        tab.Offer(done ? _ran ?? created.Offer : null);
         Shell.CloseTab(created);
     }
 
@@ -669,23 +804,48 @@ else
             return;
         }
 
+        if (NewTab is { Rest: { } rest } waiting && Active.Schema?.Find(waiting.Table.Ref) is not null)
+        {
+            Fire(() => OpenCreated(waiting, rest)); // the schema shows it by now
+            return;
+        }
+
+        var started = false;
         foreach (var table in _loads.Due(_designer.UnknownReferences()))
         {
+            started |= _learning.Add(table);
             Fire(() => LearnAsync(table));
         }
 
-        if (NewTab is not null) // a new table has no rows to count
+        if (NewTab is not null || _loadError is not null) // a new table has no rows to count
         {
+            if (started)
+            {
+                StateHasChanged();
+            }
+
             return;
         }
+
+        // Counted again when the tab comes back into view – NULLs may have been filled elsewhere – and with the transaction.
+        var shows = Tab is null || Shell.Shows(Tab);
+        if (shows && (!_wasShown || _countedIn != TransactionNow) && _counting.Count == 0 && _auditCounting.Count == 0 && _facts.Count + _failed.Count + _auditFacts.Count + _auditFailed.Count > 0)
+        {
+            Recount();
+        }
+
+        _wasShown = shows;
 
         var draft = _designer.ToDraft().Draft;
         var missing = TableDesign.Questions(_designer.Table, draft, _constraints)
             .Where(q => !_facts.ContainsKey(q) && !_counting.Contains(q) && !_failed.Contains(q)).ToList();
         if (missing.Count > 0)
         {
+            started = true;
+            _countedIn = TransactionNow;
             _counting.UnionWith(missing);
-            Fire(() => CountAsync(_designer.Table, missing, _facts, _counting, _failed));
+            var (facts, asked, failed) = (_facts, _counting, _failed);
+            Fire(() => CountAsync(_designer.Table, missing, facts, asked, failed));
         }
 
         // The existing audit table: its rows decide whether a new column may be NOT NULL (WP-26).
@@ -696,10 +856,26 @@ else
                 .Where(q => !_auditFacts.ContainsKey(q) && !_auditCounting.Contains(q) && !_auditFailed.Contains(q)).ToList();
             if (auditMissing.Count > 0)
             {
+                started = true;
+                _countedIn = TransactionNow;
                 _auditCounting.UnionWith(auditMissing);
-                Fire(() => CountAsync(auditTable, auditMissing, _auditFacts, _auditCounting, _auditFailed));
+                var (facts, asked, failed) = (_auditFacts, _auditCounting, _auditFailed);
+                Fire(() => CountAsync(auditTable, auditMissing, facts, asked, failed));
             }
         }
+
+        if (started)
+        {
+            StateHasChanged(); // "Run" waits from now on: it was free until the count came back (review 3.83.0 table-design, A2)
+        }
+    }
+
+    /// <summary>The counts are gone, the next render asks for them again.</summary>
+    private void Recount()
+    {
+        (_facts, _counting, _failed) = ([], [], []);
+        (_auditFacts, _auditCounting, _auditFailed) = ([], [], []);
+        _countedIn = TransactionNow;
     }
 
     private async Task CountAsync(TableDetails table, IReadOnlyList<DataQuestion> questions, Dictionary<DataQuestion, long> facts,
@@ -766,19 +942,41 @@ else
     /// <summary>A table new foreign keys reference: its structure is loaded once, for its keys and column types.</summary>
     private async Task LearnAsync(TableRef table)
     {
-        if (_disposed || Active.Schema is not { } schema || schema.Find(table) is not { } summary)
+        try
         {
-            _loads.Again(table); // not started: asked for again after the next render
-            return;
-        }
+            if (_disposed || Active.Schema is not { } schema)
+            {
+                _loads.Again(table); // not started: asked for again after the next render
+                return;
+            }
 
-        var loaded = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(summary, _cts.Token), _cts.Token);
-        if (loaded.Value is { } details && !_disposed && _designer is { } designer) // the draft as it is now (a rebase keeps what it learned)
+            if (schema.Find(table) is not { } summary)
+            {
+                // Of the schema shown the list is whole: the table is not there. One of another schema is only not known here.
+                if (table.Owner == schema.Owner && _designer is { } lacks)
+                {
+                    lacks.MissingReferences.Add(table);
+                }
+
+                return;
+            }
+
+            var loaded = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(summary, _cts.Token), _cts.Token);
+            if (loaded.Value is { } details && !_disposed && _designer is { } designer) // the draft as it is now (a rebase keeps what it learned)
+            {
+                designer.Learn(details);
+            }
+        }
+        finally
         {
-            designer.Learn(details);
-            StateHasChanged();
+            _learning.Remove(table);
+            if (!_disposed)
+            {
+                StateHasChanged();
+            }
         }
     }
+
     /// <summary>
     /// The draft for the C# project (WP-41): for an existing table the C# model of a linked project maps (a model file has
     /// nothing to write into, review WP-104), if a column change touches it; null otherwise (a new table gets its entity in
@@ -887,11 +1085,11 @@ else
                         <td><input class="field mono narrow" disabled="@(locked || !c.HasScale)" @bind="c.Scale" @bind:event="oninput" aria-label="@SchemaViewText.Designer_Scale" /></td>
                         <td class="check-cell"><input type="checkbox" disabled="@(locked || !c.HasSemantics)" checked="@c.ShowsCharSemantics" @onchange="e => c.CharSemantics = e.Value is true" title="@SchemaViewText.Designer_CharSemantics" /></td>
                         <td class="check-cell"><input type="checkbox" disabled="@(locked || c.Identity)" @bind="c.NotNull" title="NOT NULL" /></td>
-                        <td class="default-cell"><input class="field mono" spellcheck="false" disabled="@(locked || c.Identity)" @bind="c.Default" @bind:event="oninput" aria-label="@SchemaViewText.Head_Default" /></td>
+                        <td class="default-cell"><textarea class="field mono" rows="@LinesOf(c.Default)" spellcheck="false" disabled="@(locked || c.Identity)" @bind="c.Default" @bind:event="oninput" aria-label="@SchemaViewText.Head_Default"></textarea></td>
                         <td class="check-cell"><input type="checkbox" disabled="@(locked || c.Identity)" @bind="c.DefaultOnNull" title="@SchemaViewText.Designer_DefaultOnNull" /></td>
                         <td class="check-cell"><input type="checkbox" disabled="@(c.Dropped || (designer.Tablespaces.TemporaryTable && !c.Invisible))" @bind="c.Invisible"
                                                       title="@(designer.Tablespaces.TemporaryTable ? SchemaViewText.Designer_InvisibleTemporary : SchemaViewText.Designer_Invisible)" /></td>
-                        <td class="comment-cell"><input class="field" disabled="@c.Dropped" @bind="c.Comment" @bind:event="oninput" aria-label="@SchemaViewText.Columns_Comment" /></td>
+                        <td class="comment-cell"><textarea class="field" rows="@LinesOf(c.Comment)" disabled="@c.Dropped" @bind="c.Comment" @bind:event="oninput" aria-label="@SchemaViewText.Columns_Comment"></textarea></td>
                         <td class="row-actions"><span>
                             @if (c.IsNew)
                             {
@@ -939,8 +1137,8 @@ else
                                 @switch (c.Type)
                                 {
                                     case ConstraintType.Check:
-                                        <input class="field mono" spellcheck="false" disabled="@dropped" @bind="r.Condition" @bind:event="oninput"
-                                               title="@SchemaViewText.Designer_ConditionTitle" aria-label="CHECK" />
+                                        <textarea class="field mono" rows="@LinesOf(r.Condition)" spellcheck="false" disabled="@dropped" @bind="r.Condition" @bind:event="oninput"
+                                                  title="@SchemaViewText.Designer_ConditionTitle" aria-label="CHECK"></textarea>
                                         break;
                                     case ConstraintType.ForeignKey:
                                         <span class="designer-fk">
@@ -1006,7 +1204,7 @@ else
                 </span>
                 @if (a.Type == ConstraintType.Check)
                 {
-                    <input class="field mono grow" spellcheck="false" placeholder="@SchemaViewText.Designer_CheckPlaceholder" @bind="a.Condition" @bind:event="oninput" aria-label="CHECK" />
+                    <textarea class="field mono grow" rows="@LinesOf(a.Condition)" spellcheck="false" placeholder="@SchemaViewText.Designer_CheckPlaceholder" @bind="a.Condition" @bind:event="oninput" aria-label="CHECK"></textarea>
                 }
                 else if (a.Type == ConstraintType.ForeignKey)
                 {
@@ -1039,6 +1237,13 @@ else
                     </span>
                 }
                 <button class="icon-btn" title="@SchemaViewText.Designer_Drop" @onclick="() => designer.AddedConstraints.Remove(a)">@Icons.Close</button>
+            </div>
+        }
+        @foreach (var left in designer.AddedIndexes)
+        {
+            <div class="designer-constraint" @key="left">
+                <span class="mono">@TextFormat.Format(SchemaViewText.Designer_IndexLeft, left.Name, string.Join(", ", left.Columns))</span>
+                <button class="icon-btn" title="@SchemaViewText.Designer_Drop" @onclick="() => designer.AddedIndexes.Remove(left)">@Icons.Close</button>
             </div>
         }
         @* WP-67: only where the draft creates indexes – a key's own (no index of the table backs it) and a foreign key's "with index". *@
@@ -1085,6 +1290,7 @@ else
     public void Dispose()
     {
         _disposed = true;
+        Rollout.Changed -= OnRolloutChanged;
         _cts.Cancel();
         _cts.Dispose();
     }

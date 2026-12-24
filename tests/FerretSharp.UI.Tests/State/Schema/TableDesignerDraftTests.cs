@@ -1,3 +1,5 @@
+using FerretSharp.Testing;
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Audit;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
@@ -778,5 +780,183 @@ public sealed class TableDesignerDraftTests
         var check = new ConstraintInfo("CK_BETRAG", ConstraintType.Check, ["BETRAG"], "BETRAG >= 0", null, [], null, true, true, false, false, false);
 
         Assert.Equal(["CK_BETRAG"], new TableDesignerDraft(Kunde, [notNull, check]).Existing.Select(c => c.Name));
+    }
+
+    // ---- what is left of a draft at every stop of its run (review 3.83.0 table-design, A1, A5, A30, A31) ----
+
+    private static readonly ConstraintInfo[] KundeConstraints =
+    [
+        new("PK_KUNDE", ConstraintType.PrimaryKey, ["ID"], null, null, [], null, true, true, false, false, false),
+        new("UK_KUNDE", ConstraintType.Unique, ["KUERZEL"], null, null, [], null, true, true, false, false, false),
+        CkBetrag with { Columns = ["BETRAG"] },
+        FkLand with { Deferrable = true, InitiallyDeferred = true },
+    ];
+
+    public static TheoryData<string> Drafts => ["drop, rename onto it", "swap", "chain", "column anew", "key moved", "key dropped, not null kept", "default on null gone", "check and foreign key", "foreign keys with index"];
+
+    private static TableDesignerDraft Drafted(string kind)
+    {
+        var draft = new TableDesignerDraft(Kunde with { PrimaryKey = ["ID"] }, KundeConstraints);
+        var (id, name, kuerzel, betrag) = (draft.Columns[0], draft.Columns[1], draft.Columns[2], draft.Columns[3]);
+        draft.AddColumn().Name = "NEU"; // a statement after the renames, one the run can stop at
+        switch (kind)
+        {
+            case "drop, rename onto it":
+                draft.ToggleDrop(betrag);
+                draft.ToggleDropConstraint("CK_BETRAG");
+                name.Name = "BETRAG";
+                name.Comment = "war NAME";
+                break;
+            case "swap":
+                (name.Name, betrag.Name) = ("BETRAG", "NAME");
+                break;
+            case "chain":
+                (name.Name, betrag.Name) = ("BETRAG", "SUMME");
+                break;
+            case "column anew":
+                draft.ToggleDrop(name);
+                var anew = draft.AddColumn();
+                (anew.Name, anew.Type, anew.Size, anew.Comment) = ("NAME", "NUMBER", "5", "neu");
+                break;
+            case "key moved":
+                draft.ToggleDropConstraint("UK_KUNDE");
+                var key = draft.AddConstraint(ConstraintType.Unique);
+                draft.AddColumn(key, "NAME");
+                key.Name = "UK_KUNDE";
+                break;
+            case "key dropped, not null kept":
+                draft.ToggleDropConstraint("PK_KUNDE");
+                break;
+            case "default on null gone":
+                draft = new TableDesignerDraft(Kunde with { Columns = [Kunde.Columns[0], Kunde.Columns[1] with { Default = "'x'", DefaultOnNull = true, Nullable = false }, .. Kunde.Columns.Skip(2)] }, KundeConstraints);
+                draft.Columns[1].DefaultOnNull = false;
+                draft.Columns[2].Comment = "danach";
+                break;
+            case "check and foreign key":
+                betrag.Name = "SUMME";
+                draft.Existing.Single(c => c.Before.Name == "CK_BETRAG").Condition = "SUMME > 5";
+                draft.Existing.Single(c => c.Before.Name == "FK_KUNDE_LAND").DeleteRule = "CASCADE";
+                break;
+            default:
+                foreach (var column in new[] { "NAME", "BETRAG" })
+                {
+                    var foreignKey = draft.AddConstraint(ConstraintType.ForeignKey);
+                    draft.AddColumn(foreignKey, column);
+                    draft.Reference(foreignKey, new TableRef("SHOP", column));
+                    foreignKey.SetReferenced(0, "ID");
+                }
+
+                break;
+        }
+
+        return draft;
+    }
+
+    private static DesignPlan PlanOf(TableDesignerDraft draft, SimulatedTable there) => TableDesign.Plan(there.Context, draft.ToDraft().Draft, DataFacts.None);
+
+    /// <summary>
+    /// The run stopped after k statements: the rest is exactly the others, in the same order – whichever names were given up and
+    /// taken again. "Drop BETRAG, rename NAME to it" left a DROP COLUMN "BETRAG", which held the data of NAME by then.
+    /// </summary>
+    [Theory, MemberData(nameof(Drafts))]
+    public void Stopped_at_any_statement_the_rest_is_exactly_what_did_not_run(string kind)
+    {
+        var draft = Drafted(kind);
+        SimulatedTable There() => new(draft.Table, KundeConstraints, []);
+        var whole = PlanOf(draft, There());
+        Assert.Empty(whole.Problems);
+        for (var ran = 0; ran <= whole.Steps.Count; ran++)
+        {
+            var there = There();
+            foreach (var step in whole.Steps.Take(ran))
+            {
+                there.Run(step, draft.ToDraft().Draft);
+            }
+
+            foreach (var uncertain in new[] { false, true }) // the statement lost with the session did run: the table says so
+            {
+                if (uncertain && ran == 0)
+                {
+                    continue;
+                }
+
+                var known = uncertain ? ran - 1 : ran;
+                var progress = DesignProgress.Of(Kunde.Table.Ref, whole.Steps, known, uncertain, there.Table, there.Constraints);
+                var rest = PlanOf(draft.Rebase(there.Table, there.Constraints, progress), there);
+
+                Assert.Empty(rest.Problems);
+                if (!uncertain || whole.Steps[ran - 1].Kind is not (DdlStepKind.Comment or DdlStepKind.CreateIndex))
+                {
+                    // A check's replacement and an index left over come in another place than in the whole run: neither waits for the other.
+                    var anyOrder = kind is "check and foreign key" or "foreign keys with index";
+                    Assert.Equal(anyOrder ? whole.Statements.Skip(ran).Order(StringComparer.Ordinal) : whole.Statements.Skip(ran),
+                        anyOrder ? rest.Statements.Order(StringComparer.Ordinal) : rest.Statements);
+                }
+            }
+        }
+    }
+
+    /// <summary>The view is built again without a run (a window of its own, another tab's DDL): the draft stays what it was.</summary>
+    [Theory, MemberData(nameof(Drafts))]
+    public void Without_a_run_the_draft_stays_whole_whatever_its_names(string kind)
+    {
+        var draft = Drafted(kind);
+        var there = new SimulatedTable(draft.Table, KundeConstraints, []);
+
+        Assert.Equal(PlanOf(draft, there).Statements, PlanOf(draft.Rebase(draft.Table, KundeConstraints), there).Statements);
+    }
+
+    [Fact]
+    public void What_others_changed_meanwhile_is_no_part_of_the_draft()
+    {
+        var draft = new TableDesignerDraft(Kunde, KundeConstraints);
+        draft.Columns[0].Comment = "Schlüssel";
+        draft.Columns[3].Comment = "weg";
+        var now = Kunde with { Columns = [Kunde.Columns[0], Kunde.Columns[1] with { Length = 100, Comment = "von anderen" }, Kunde.Columns[2]] };
+
+        var again = draft.Rebase(now, KundeConstraints);
+
+        Assert.Equal(["""COMMENT ON COLUMN "SHOP"."KUNDE"."ID" IS 'Schlüssel'"""], TableDesign.Plan(DesignContext.Of(now), again.ToDraft().Draft, DataFacts.None).Statements);
+        Assert.Equal(["BETRAG"], again.Gone); // said, not created anew
+    }
+
+    [Fact]
+    public void A_condition_Oracle_wrote_anew_after_a_rename_is_no_edit()
+    {
+        var draft = new TableDesignerDraft(Kunde, [CkBetrag with { Condition = "\"BETRAG\" > 0 -- nur positiv" }]);
+        draft.Columns[3].Name = "SUMME";
+        var now = Kunde with { Columns = [.. Kunde.Columns.Take(3), Kunde.Columns[3] with { Name = "SUMME" }] };
+
+        var rest = draft.Rebase(now, [CkBetrag with { Condition = "\"SUMME\">0" }]);
+
+        Assert.False(rest.HasChanges);
+        Assert.Equal("SUMME", rest.EarlierRenames["BETRAG"]); // the audit table follows it still
+    }
+
+    /// <summary>Stopped after the new check, before the old one goes: one Oracle named keeps the name Oracle gave the new one (C6).</summary>
+    [Fact]
+    public void A_replaced_check_with_a_generated_name_is_not_renamed_to_the_old_one()
+    {
+        var check = CkBetrag with { Name = "SYS_C1", GeneratedName = true };
+        var draft = new TableDesignerDraft(Kunde, [check]);
+        draft.Existing[0].Condition = "BETRAG > 5";
+
+        var rest = draft.Rebase(Kunde, [check, check with { Name = "SYS_C2", Condition = "BETRAG > 5" }]).ToDraft().Draft;
+
+        Assert.Equal(["SYS_C1"], rest.DroppedConstraints);
+        Assert.Empty(rest.ChangedConstraints);
+    }
+
+    [Fact]
+    public void A_foreign_key_recreated_after_a_stop_keeps_its_state()
+    {
+        var draft = Drafted("check and foreign key");
+        var there = new SimulatedTable(Kunde, KundeConstraints, []);
+        var whole = PlanOf(draft, there);
+        there.Run(whole.Steps[0], draft.ToDraft().Draft);
+
+        var rest = draft.Rebase(there.Table, there.Constraints, DesignProgress.Of(Kunde.Table.Ref, whole.Steps, 1, false, there.Table, there.Constraints));
+
+        Assert.Contains(PlanOf(rest, there).Statements, s => s.Contains("ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED", StringComparison.Ordinal));
     }
 }

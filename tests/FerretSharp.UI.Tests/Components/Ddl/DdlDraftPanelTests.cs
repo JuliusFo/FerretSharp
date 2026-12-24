@@ -1,4 +1,6 @@
+using FerretSharp.Testing;
 using Bunit;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Ddl;
 using FerretSharp.UI.Components.Ddl;
 using FerretSharp.UI.State;
@@ -67,5 +69,129 @@ public sealed class DdlDraftPanelTests : ComponentTest
 
         await ClickAsync(panel, "Im SQL-Editor öffnen");
         Assert.Equal("""ALTER TABLE "APP"."KUNDEN" ADD ("NOTIZ" VARCHAR2(200 BYTE));""", Assert.IsType<SqlTab>(App.Shell.ActiveTab).Text);
+    }
+
+    // ---- what is confirmed runs, once, or nothing does (review 3.83.0 table-design, A2, A15–A17) ----
+
+    private static readonly DdlStep DropOld = new("KUNDEN", DdlStepKind.DropColumn, """ALTER TABLE "APP"."KUNDEN" DROP COLUMN "ALT" """, DdlRisk.DataLoss);
+
+    private static readonly DdlStep[] Five = [.. Enumerable.Range(1, 5).Select(i => new DdlStep("KUNDEN", DdlStepKind.AddColumn, $"ALTER TABLE KUNDEN ADD (C{i} NUMBER)"))];
+
+    private async Task<(IRenderedComponent<DdlDraftPanel> Panel, List<DdlRunResult> Ended)> OpenConfirmationAsync(params DdlStep[] steps)
+    {
+        var panel = await RenderAsync(steps);
+        var ended = new List<DdlRunResult>();
+        panel.Render(p => p.Add(c => c.Ended, ended.Add).Add(c => c.StopsWhenClosed, true));
+        await ClickAsync(panel, "Ausführen");
+        return (panel, ended);
+    }
+
+    private static Task ConfirmAsync(IRenderedComponent<DdlDraftPanel> panel) => FireAsync(panel, ".modal .danger-solid, .modal .btn.danger", b => b.ClickAsync());
+
+    [Fact]
+    public async Task A_plan_that_changed_while_it_was_read_does_not_run()
+    {
+        var (panel, ended) = await OpenConfirmationAsync(AddColumn, DropOld);
+        panel.Render(p => p.Add(c => c.Steps, [DropOld])); // a count came back: the other statement became a problem
+
+        Assert.Contains("NOTIZ", panel.Find(".modal").TextContent); // still what the user reads
+        await ConfirmAsync(panel);
+
+        Assert.Empty(App.RanDdl);
+        Assert.Empty(ended);
+        Assert.StartsWith("Das Skript hat sich geändert", App.Shell.Notice?.Text);
+    }
+
+    [Fact]
+    public async Task The_confirmation_names_what_deletes_data_behind_the_statements_it_does_not_list()
+    {
+        var (panel, _) = await OpenConfirmationAsync([.. Five, DropOld]);
+
+        Assert.Contains("DROP COLUMN \"ALT\"", panel.Find(".modal .ddl-losses").TextContent);
+    }
+
+    [Fact]
+    public async Task A_second_click_leaves_the_first_run_its_progress_and_after_the_last_statement_there_is_nothing_to_cancel()
+    {
+        var (panel, ended) = await OpenConfirmationAsync(AddColumn);
+        var ddl = new TaskCompletionSource();
+        var schema = new TaskCompletionSource();
+        App.OnDdl = () => ddl.Task;
+        var button = panel.Find(".modal .danger-solid, .modal .btn.danger");
+        var first = panel.InvokeAsync(() => button.ClickAsync());
+        await panel.WaitForElementAsync(".run-progress");
+        await panel.InvokeAsync(() => panel.FindComponents<DdlConfirmDialog>().Count == 0 ? Task.CompletedTask : button.ClickAsync());
+        Assert.NotEmpty(panel.FindAll(".run-progress"));
+
+        App.HoldTables = () => schema.Task; // the schema is read again, slowly
+        ddl.SetResult();
+        await panel.WaitForAssertionAsync(() => Assert.Contains("das Schema wird neu gelesen", panel.Markup));
+        Assert.Empty(panel.FindAll(".run-progress"));
+        Assert.True(panel.FindAll("button").Single(b => b.TextContent.Trim() == "Ausführen").HasAttribute("disabled"));
+        schema.SetResult();
+        await first;
+
+        Assert.True(Assert.Single(ended).Succeeded);
+        Assert.Single(App.RanDdl);
+    }
+
+    [Fact]
+    public async Task Closing_the_tab_ends_the_run_after_the_statement_at_hand_and_says_what_stayed()
+    {
+        var (panel, _) = await OpenConfirmationAsync(Five);
+        var held = new TaskCompletionSource();
+        App.OnDdl = () => App.RanDdl.Count == 1 ? held.Task : Task.CompletedTask;
+        var run = ConfirmAsync(panel);
+        await Wait.UntilAsync(() => App.RanDdl.Count == 1, "the first statement");
+
+        await panel.InvokeAsync(() => panel.Instance.DisposeAsync().AsTask());
+        held.SetResult();
+        await run;
+
+        Assert.True(App.RanDdl.Count <= 2); // the one at hand may still get through
+        await Wait.UntilAsync(() => App.Shell.Work.Notices.Entries.Any(n => n.Text.StartsWith("KUNDEN: Der Tab wurde geschlossen", StringComparison.Ordinal)), "the notice");
+    }
+
+    /// <summary>The transaction the confirmation listed is rolled back, then the DDL runs; DDL with it open is refused.</summary>
+    [Fact]
+    public async Task The_confirmed_rollback_comes_before_the_ddl()
+    {
+        var panel = await RenderAsync(AddColumn);
+        var scope = App.Hub.Open.Single();
+        await App.WriteAsync(scope);
+        var ran = new List<DdlRunResult>();
+        panel.Render(p => p.Add(c => c.OnRan, ran.Add));
+
+        await ClickAsync(panel, "Ausführen");
+        await ConfirmAsync(panel);
+
+        Assert.True(Assert.Single(ran).Succeeded, ran[0].Error?.Message);
+        Assert.Null(App.Lifecycle.OpenTransactionOf(scope.Workspaces.Active!.Id));
+    }
+
+    [Fact]
+    public async Task A_failure_halfway_says_what_ran_and_reaches_the_caller()
+    {
+        App.FailDdl = sql => sql == DropOld.Sql ? new DatabaseException("ORA-00054: resource busy", "ORA-00054") : null;
+        var (panel, _) = await OpenConfirmationAsync(AddColumn, DropOld);
+        var failed = new List<DdlRunResult>();
+        panel.Render(p => p.Add(c => c.OnFailed, failed.Add));
+
+        await ConfirmAsync(panel);
+
+        Assert.Equal([AddColumn.Sql], Assert.Single(failed).Ran);
+        Assert.Contains("1 von 2 Statements", panel.Find(".tab-error").TextContent);
+    }
+
+    [Fact]
+    public async Task A_locked_workspace_offers_no_run()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+
+        var panel = Render<DdlDraftPanel>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(c => c.WorkspaceId, scope.Workspaces.Active!.Id).Add(c => c.Steps, [AddColumn]).Add(c => c.FileName, "x.sql"));
+
+        Assert.True(panel.Find(".ddl-actions .btn.primary").HasAttribute("disabled"));
     }
 }

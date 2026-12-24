@@ -108,7 +108,7 @@ public sealed class DesignColumn
             Before = column,
             Name = OracleIdentifier.AsTyped(column.Name),
             NotNull = !column.Nullable,
-            Default = column.Default?.Trim() ?? "",
+            Default = column.IsIdentity ? column.Default?.Trim() ?? "" : OracleTypes.StoredDefault(column) ?? "", // one taken away stays as the text NULL
             DefaultOnNull = column.DefaultOnNull,
             Identity = column.IsIdentity,
             Invisible = column.IsInvisible,
@@ -140,6 +140,56 @@ public sealed class DesignColumn
         (Name, Type, Size, Scale, CharSemantics, NotNull) = (other.Name, other.Type, other.Size, other.Scale, other.CharSemantics, other.NotNull);
         (Default, DefaultOnNull, Identity, Invisible) = (other.Default, other.DefaultOnNull, other.Identity, other.Invisible);
         (Comment, Dropped) = (other.Comment, other.Dropped);
+    }
+
+    /// <summary>
+    /// Takes over what the user changed in <paramref name="other"/> – each field that differs from its own <see cref="Before"/>;
+    /// the type with its numbers as one. What the user left alone stays as the table has it now (review 3.83.0 table-design, A5).
+    /// </summary>
+    public void TakeChanges(DesignColumn other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (other.Before is not { } before)
+        {
+            CopyFrom(other);
+            return;
+        }
+
+        var was = Of(before);
+        if (other.DictionaryName != was.DictionaryName)
+        {
+            Name = other.Name;
+        }
+
+        if ((other.Type, other.Size, other.Scale, other.CharSemantics) != (was.Type, was.Size, was.Scale, was.CharSemantics))
+        {
+            (Type, Size, Scale, CharSemantics) = (other.Type, other.Size, other.Scale, other.CharSemantics);
+        }
+
+        NotNull = other.NotNull != was.NotNull ? other.NotNull : NotNull;
+        Default = other.Default != was.Default ? other.Default : Default;
+        DefaultOnNull = other.DefaultOnNull != was.DefaultOnNull ? other.DefaultOnNull : DefaultOnNull;
+        Invisible = other.Invisible != was.Invisible ? other.Invisible : Invisible;
+        Comment = other.Comment != was.Comment ? other.Comment : Comment;
+        Dropped = other.Dropped;
+    }
+
+    /// <summary>
+    /// The column a new row asked for is in the table. Added by the run it is as drafted, however the dictionary words it (an
+    /// identity's sequence, NOT NULL with a key): only its comment comes as a statement of its own. Otherwise the draft's
+    /// entries count, as for a change.
+    /// </summary>
+    public void TakeAdded(DesignColumn other, bool byRun)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (byRun)
+        {
+            Comment = other.Comment;
+        }
+        else
+        {
+            CopyFrom(other);
+        }
     }
 
     /// <summary>The same entries as a new column (it is not in the table yet).</summary>
@@ -190,9 +240,12 @@ public sealed class DesignColumn
     /// <summary>The draft differs from the table in this column (for marking the row).</summary>
     public bool IsChanged => Dropped || Before is null || ToColumn() is not ({ } column, null) || !Same(Before, column);
 
-    private static bool Same(ColumnInfo a, ColumnInfo b) =>
-        a.Name == b.Name && OracleTypes.DdlType(a) == OracleTypes.DdlType(b) && a.Nullable == b.Nullable && a.DefaultOnNull == b.DefaultOnNull && a.IsInvisible == b.IsInvisible
-        && (a.Default?.Trim() ?? "") == (b.Default?.Trim() ?? "") && (a.Comment ?? "") == (b.Comment ?? "");
+    private static bool Same(ColumnInfo before, ColumnInfo after)
+    {
+        var (a, b) = (OracleTypes.Stored(before), OracleTypes.Stored(after));
+        return a.Name == b.Name && OracleTypes.DdlType(a) == OracleTypes.DdlType(b) && a.Nullable == b.Nullable && a.DefaultOnNull == b.DefaultOnNull && a.IsInvisible == b.IsInvisible
+            && a.Default == b.Default && a.Comment == b.Comment;
+    }
 
     /// <summary>A size or scale the type uses but cannot take goes; one the type does not use stays (it is ignored, and back again it fits).</summary>
     private void DropWhatDoesNotFit()

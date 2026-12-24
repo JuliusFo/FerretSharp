@@ -58,7 +58,7 @@ else
                                 <button class="icon-btn" title="@SchemaViewText.Indexes_ColumnRemove" @onclick="() => editor.Remove(at)">@Icons.Close</button>
                             </span>
                         }
-                        @{ var free = Details.Columns.Where(c => !editor.Columns.Contains(c.Name) && !OracleTypes.IsLobOrLong(c.DataType)).ToList(); /* LOBs cannot be indexed */ }
+                        @{ var free = Details.Columns.Where(c => !editor.Columns.Contains(c.Name) && OracleTypes.IsComparable(c.DataType)).ToList(); /* LOBs, JSON … cannot be indexed */ }
                         @if (free.Count > 0)
                         {
                             @* Keyed on the choice: after adding, the select shows its placeholder again. *@
@@ -86,7 +86,7 @@ else
                     }
                 </div>
                 <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="editor.Steps()" Problems="check.Problems" Warnings="check.Warnings"
-                               FileName="@($"{DateTime.Now:yyyy-MM-dd}_{draft.Name}.sql")" OnRan="OnRanAsync" OnClose="() => _draft = null" />
+                               StopsWhenClosed="true" FileName="@($"{DateTime.Now:yyyy-MM-dd}_{draft.Name}.sql")" OnRan="OnRanAsync" OnClose="() => Keep(null)" />
             </section>
         }
         <section>
@@ -149,6 +149,23 @@ else
     /// <summary>The open draft of a new index (WP-23); null while none is open.</summary>
     private IndexDraftEditor? _draft;
 
+    /// <summary>The tab, which keeps the draft while the view is built again (review 3.83.0 table-design, A36).</summary>
+    [Parameter]
+    public TableTab? Tab { get; set; }
+
+    private void Keep(IndexDraftEditor? draft)
+    {
+        _draft = draft;
+        if (Tab is not null)
+        {
+            Tab.IndexDraft = draft;
+        }
+    }
+
+    protected override void OnInitialized() => _draft = Tab?.IndexDraft;
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender && _draft is not null ? ReadNamesAsync() : Task.CompletedTask;
+
     /// <summary>The tab's workspace: DDL runs in its session.</summary>
     [Parameter, EditorRequired]
     public Guid WorkspaceId { get; set; }
@@ -179,7 +196,12 @@ else
     /// <summary>Opens a draft at once – empty, or one prepared for a foreign key – and reads the names it must avoid and the tablespaces.</summary>
     private async Task StartDraftAsync(IndexDraft? prepared)
     {
-        _draft = Data is { } indexes ? IndexDraftEditor.Start(Table.Ref, indexes, prepared) : null;
+        Keep(Data is { } indexes ? IndexDraftEditor.Start(Table.Ref, indexes, prepared) : null);
+        await ReadNamesAsync();
+    }
+
+    private async Task ReadNamesAsync()
+    {
         if (_draft is not null && _elsewhere is null && Active.Schema is { } schema)
         {
             var table = Table.Ref;
@@ -188,12 +210,13 @@ else
             _elsewhere = names.Value?.Indexes;
             var tablespaces = await Shell.RunDbAsync(Logger, Active, () => schema.GetTablespacesAsync(table, CancellationToken.None));
             _tablespaces = tablespaces.Value ?? Tablespaces.None;
+            StateHasChanged();
         }
     }
 
     private async Task OnRanAsync()
     {
-        _draft = null;
+        Keep(null);
         await OnSchemaChanged.InvokeAsync();
     }
 }

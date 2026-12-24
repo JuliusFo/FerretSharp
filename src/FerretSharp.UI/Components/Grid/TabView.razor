@@ -155,7 +155,7 @@
                                                      OnCreateConstraint="CreateConstraint" />
                                     break;
                                 case TabMode.Indexes:
-                                    <IndexesView Details="_details" Version="_version" WorkspaceId="Tab.WorkspaceId" OnSchemaChanged="() => _version++" />
+                                    <IndexesView Tab="Tab" Details="_details" Version="_version" WorkspaceId="Tab.WorkspaceId" OnSchemaChanged="() => _version++" />
                                     break;
                                 case TabMode.Dependencies:
                                     <DependenciesView Details="_details" Version="_version" />

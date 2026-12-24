@@ -1,3 +1,4 @@
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Compare;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
@@ -269,7 +270,7 @@ public sealed class SchemaCompareServiceTests : IDisposable
         Assert.Equal(new DdlChoice(0, 1), service.Ddl);
 
         service.RequestRun(true);
-        var failed = new DdlRunResult(["CREATE TABLE A"], "CREATE TABLE B", new DatabaseException("ORA-01031"), null) { Total = 2 };
+        var failed = new DdlRunResult(["CREATE TABLE A"], "CREATE TABLE B", new DatabaseException("ORA-01031"), null) { Steps = [.. Enumerable.Repeat(new DdlStep("KUNDEN", DdlStepKind.AddColumn, "x"), 2)] };
         var reading = service.RanAsync(failed);
         Assert.NotNull(service.Result); // the old matrix stays while the target is read
         await reading;
@@ -282,7 +283,7 @@ public sealed class SchemaCompareServiceTests : IDisposable
         await service.RanAsync(new DdlRunResult([], null, null, null, NotDiscarded: true)); // nothing ran: nothing to read
         await _connector.Received(2).OpenAsync(_test, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
 
-        await service.RanAsync(new DdlRunResult(["CREATE TABLE B"], null, null, null) { Total = 1 });
+        await service.RanAsync(new DdlRunResult(["CREATE TABLE B"], null, null, null) { Steps = [.. Enumerable.Repeat(new DdlStep("KUNDEN", DdlStepKind.AddColumn, "x"), 1)] });
         Assert.Equal(new DdlChoice(0, 1), service.Ddl); // success: back to the proposal
     }
 
@@ -312,7 +313,7 @@ public sealed class SchemaCompareServiceTests : IDisposable
         service.SetRunning(false); // the panel's statements are over; its result comes next
         service.CloseDdl();
         Assert.Null(service.Ddl);
-        await service.RanAsync(new DdlRunResult(["CREATE TABLE A"], null, null, null) { Total = 1 });
+        await service.RanAsync(new DdlRunResult(["CREATE TABLE A"], null, null, null) { Steps = [.. Enumerable.Repeat(new DdlStep("KUNDEN", DdlStepKind.AddColumn, "x"), 1)] });
 
         await _connector.Received(2).OpenAsync(_test, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         Assert.False(service.Result!.Objects.Single().HasDifferences);

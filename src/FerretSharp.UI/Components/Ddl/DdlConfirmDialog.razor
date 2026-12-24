@@ -1,6 +1,7 @@
 @* Confirmation before DDL of the table designer (WP-23) – what the SQL editor asks before DDL (WP-22): the statements, Prod,
    other writers, and the uncommitted changes that are discarded first. *@
 @using FerretSharp.Core.Connections
+@using FerretSharp.Core.Ddl
 @using FerretSharp.Core.Query
 @inject AppSettingsService Settings
 
@@ -8,7 +9,8 @@
 <ConfirmDialog Title="@SqlEditorText.SqlView_ConfirmDdlTitle"
                ConfirmLabel="@(discard is null ? CommonText.Run : SqlEditorText.SqlView_DiscardAndRun)" Danger="true"
                OnConfirm="() => OnConfirm.InvokeAsync(discard?.Workspace)" OnCancel="OnCancel">
-    <DdlStatementList Statements="Statements" />
+    <DdlStatementList Statements="@([.. Steps.Select(s => s.Sql)])" />
+    <DdlLosses Steps="Steps" />
     @foreach (var note in Notes)
     {
         <p class="hint">@Icons.Warning @note</p>
@@ -31,7 +33,7 @@
     public Guid WorkspaceId { get; set; }
 
     [Parameter, EditorRequired]
-    public IReadOnlyList<string> Statements { get; set; } = [];
+    public IReadOnlyList<DdlStep> Steps { get; set; } = [];
 
     /// <summary>What to know before running, e.g. code using a dropped column (WP-40).</summary>
     [Parameter]

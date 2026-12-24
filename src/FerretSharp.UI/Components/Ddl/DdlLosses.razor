@@ -1,0 +1,21 @@
+@* The steps of a confirmation that take data away, each by its statement (review 3.83.0 table-design, A22): the list above shows
+   the first few, and the rollout only counted them – a DROP COLUMN on production was "1 statement". *@
+@using FerretSharp.Core.Ddl
+
+@if (Steps.Where(s => s.IsExecutable && s.Risk == DdlRisk.DataLoss).Select(s => s.Sql).ToList() is { Count: > 0 } losses)
+{
+    <div class="ddl-losses">
+        <p><strong>@Icons.Warning @SchemaViewText.Ddl_LosesData</strong></p>
+        <ul>
+            @foreach (var sql in losses)
+            {
+                <li class="mono">@sql</li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<DdlStep> Steps { get; set; } = [];
+}

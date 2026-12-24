@@ -2145,4 +2145,8 @@
     <value>Connection lost – reconnects after the value being typed</value>
     <comment>Status bar</comment>
   </data>
+  <data name="Schema_DraftGone" xml:space="preserve">
+    <value>{0} is no longer in the schema; the tab closed, and the draft in it is gone.</value>
+    <comment>{0}: tables</comment>
+  </data>
 </root>

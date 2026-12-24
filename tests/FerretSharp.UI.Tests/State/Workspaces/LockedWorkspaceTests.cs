@@ -1,3 +1,4 @@
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.UI.State;
@@ -76,7 +77,7 @@ public sealed class LockedWorkspaceTests : IAsyncDisposable
         var (scope, _) = await OpenProdAsync();
         DdlRunResult? ended = null;
 
-        var result = await Runner.RunDdlAsync(scope.Workspaces.Active!.Id, [AddColumn, "COMMENT ON TABLE kunden IS 'x'"], null, null, r => ended = r, Ct);
+        var result = await Runner.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(AddColumn, "COMMENT ON TABLE kunden IS 'x'"), null, null, r => ended = r, Ct);
 
         Assert.Same(result, ended);
         Assert.Equal((AddColumn, 0), (result.Failed, result.Ran.Count));
@@ -141,4 +142,6 @@ public sealed class LockedWorkspaceTests : IAsyncDisposable
 
         Assert.Null(_app.Shell.PendingUnlock);
     }
+
+    private static IReadOnlyList<DdlStep> Steps(params string[] statements) => [.. statements.Select(s => new DdlStep("KUNDEN", DdlStepKind.AddColumn, s))];
 }

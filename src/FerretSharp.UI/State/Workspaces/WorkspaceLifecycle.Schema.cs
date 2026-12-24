@@ -91,7 +91,15 @@ public sealed partial class WorkspaceLifecycle
             return refreshed.Error is { } error ? new SchemaRefreshResult(error, [], []) : SchemaRefreshResult.None;
         }
 
+        // The table of a draft was dropped elsewhere: its tab goes, and that a draft went with it is said (review 3.83.0 table-design, A43).
+        var gone = shell.AllWorkspaces.Where(w => w.ConnectionId == scope.Id).SelectMany(w => w.Tabs)
+            .Where(t => LostWork.IsDraft(t) && t.IsVanished(schema)).Select(t => t.Caption).Distinct().ToList();
         ShellOf(scope).RemoveVanishedTabs(scope.Id, schema);
+        if (gone.Count > 0)
+        {
+            ShellOf(scope).Notify(TextFormat.Format(ShellText.Schema_DraftGone, string.Join(", ", gone)), level: NoticeLevel.Warning, on: new(scope.Id));
+        }
+
         steps?.Start("Comparing the structure of open tabs"); // log only, never shown
         var stale = await RebuildChangedTabsAsync(scope, schema);
 

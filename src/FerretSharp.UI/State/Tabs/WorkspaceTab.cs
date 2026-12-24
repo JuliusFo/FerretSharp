@@ -519,6 +519,18 @@ public sealed class NewTableTab : WorkspaceTab
     /// <summary>How the last run failed, while the table does not exist yet.</summary>
     public DdlRunResult? Failure { get; set; }
 
+    /// <summary>The DDL runs: name, comment and tablespace stay what runs.</summary>
+    public bool IsRunning { get; set; }
+
+    /// <summary>
+    /// The table is created, but the schema could not be read again and does not show it: what goes on in its table tab once it
+    /// does (review 3.83.0 table-design, A13). Null before, and when it could be opened at once.
+    /// </summary>
+    public DesignerSession? Rest { get; set; }
+
+    /// <summary>The change for other connections that waits with <see cref="Rest"/>.</summary>
+    public RolloutOffer? Offer { get; set; }
+
     /// <summary>The table to create, as the designer needs it.</summary>
     public NewTable Table => new(Owner, Core.Oracle.OracleIdentifier.Normalize(Name), Comment.Length > 0 ? Comment : null, Tablespace.Length > 0 ? Tablespace : null);
 

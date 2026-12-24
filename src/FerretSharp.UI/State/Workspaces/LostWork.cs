@@ -76,5 +76,5 @@ public static class LostWork
     }
 
     /// <summary>A table draft: also of a tab with pending changes, which closing names first.</summary>
-    private static bool IsDraft(WorkspaceTab tab) => tab is TableTab { Designer.Draft.HasChanges: true } or NewTableTab { Designer.HasChanges: true };
+    internal static bool IsDraft(WorkspaceTab tab) => tab is TableTab { Designer.Draft.HasChanges: true } or TableTab { IndexDraft.Columns.Count: > 0 } or NewTableTab { Designer.HasChanges: true };
 }

@@ -1764,4 +1764,7 @@
   <data name="Status_ReconnectHoldingTyping" xml:space="preserve">
     <value>Verbindung verloren – verbindet nach der offenen Eingabe neu</value>
   </data>
+  <data name="Schema_DraftGone" xml:space="preserve">
+    <value>{0} ist nicht mehr im Schema; der Tab ist geschlossen und sein Entwurf verloren.</value>
+  </data>
 </root>
