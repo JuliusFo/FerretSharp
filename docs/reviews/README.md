@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) | 2026-12-24 | Tiefen-Review Kopieren, Export, Datenvergleich und Wiederherstellen, fünf Agenten nach Blickwinkel | [R20](../work-packages/r20-review-copy-export-restore.md) | – |
 | [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) | 2026-12-24 | Tiefen-Review Schema-Vergleich und Audit, fünf Agenten nach Blickwinkel | [R19](../work-packages/r19-review-schema-compare-audit.md) | – |
 | [3.83.0-table-design](review-3.83.0-table-design.md) | 2026-12-24 | Tiefen-Review Tabellen-Designer und Rollout, vier Agenten nach Blickwinkel | [R18](../work-packages/r18-review-table-design.md) | – |
 | [3.83.0-sql-run](review-3.83.0-sql-run.md) | 2026-12-23 | Tiefen-Review SQL-Editor und LINQ-Konsole, vier Agenten nach Blickwinkel | [R17](../work-packages/r17-review-sql-run.md) | – |
@@ -35,3 +36,4 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | `sql-run` – SQL-Editor und LINQ-Konsole | 2026-12-23 | [3.83.0-sql-run](review-3.83.0-sql-run.md) |
 | `table-design` – Tabellen-Designer und Rollout | 2026-12-24 | [3.83.0-table-design](review-3.83.0-table-design.md) |
 | `schema-compare-audit` – Schema-Vergleich und Audit | 2026-12-24 | [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) |
+| `copy-export-restore` – Kopieren, Export, Datenvergleich und Wiederherstellen | 2026-12-24 | [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) |
