@@ -25,20 +25,21 @@ public static class AuditLoader
 
         AuditTriggerState? trigger = null;
         var unit = schema.FindPlSql(new PlSqlRef(names.AuditTable.Owner, names.Trigger, PlSqlKind.Trigger));
-        if (unit is null && audit is not null)
+        if (unit is not null || audit is not null)
         {
-            // Not in the list: ALL_OBJECTS hides a trigger from a user with SELECT grants alone, ALL_TRIGGERS does not (measured, A30).
-            var hidden = new PlSqlObjectSummary(names.AuditTable.Owner, names.Trigger, PlSqlKind.Trigger, "", null);
-            if ((await schema.GetPlSqlInfoAsync(hidden, cancellationToken)).Trigger is { } seen)
+            // Not in the list: made since the schema was read, or hidden – ALL_OBJECTS hides a trigger from a user with SELECT grants
+            // alone, ALL_TRIGGERS does not (measured, A30). Hidden it is only without a status (code review of R19, 10).
+            unit ??= new PlSqlObjectSummary(names.AuditTable.Owner, names.Trigger, PlSqlKind.Trigger, "", null);
+            var info = await schema.GetPlSqlInfoAsync(unit, cancellationToken);
+            if (info is { Status: "N/A", Trigger: { } seen })
             {
                 trigger = new AuditTriggerState(seen.Table, Valid: true, seen.Enabled, []) { StateHidden = true };
             }
-        }
-        else if (unit is not null)
-        {
-            var info = await schema.GetPlSqlInfoAsync(unit, cancellationToken);
-            var columns = await schema.GetTriggerColumnsAsync(unit.Owner, unit.Name, cancellationToken);
-            trigger = new AuditTriggerState(info.Trigger?.Table, info.Status == "VALID", info.Trigger?.Enabled ?? false, columns);
+            else if (info.Status != "N/A")
+            {
+                var columns = await schema.GetTriggerColumnsAsync(unit.Owner, unit.Name, cancellationToken);
+                trigger = new AuditTriggerState(info.Trigger?.Table, info.Status == "VALID", info.Trigger?.Enabled ?? false, columns);
+            }
         }
 
         return new AuditState(audit, trigger, comment);

@@ -35,6 +35,13 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
     private readonly CachedFileRead<ReportExceptionLoad> _file = new(Read, Unreadable, clock);
     private readonly SemaphoreSlim _writing = new(1, 1);
 
+    /// <summary>A file answered late (<see cref="CachedFileRead{T}.Changed"/>): ask again. Raised on a pool thread.</summary>
+    public event Action? Changed
+    {
+        add => _file.Changed += value;
+        remove => _file.Changed -= value;
+    }
+
     /// <summary>The exceptions for <paramref name="profile"/>; null for no connection (the global or default file).</summary>
     public ReportExceptionLoad For(ConnectionProfile? profile)
     {
@@ -104,6 +111,7 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
         }
 
         _file.Forget();
+        await Task.Run(() => For(profile), CancellationToken.None); // the page asks while it renders, and does not wait for a slow share
     }
 
     /// <summary>The file, parsed; only a successful read is reused while the file is unchanged.</summary>

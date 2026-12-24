@@ -308,6 +308,7 @@
         Models.Changed += OnChanged;
         Active.Changed += OnChanged;
         Usage.Changed += OnChanged;
+        ExceptionSource.Changed += OnChanged;
         if (State.Link?.ProjectFile is { } project)
         {
             // The branch of the clone the project lives in (each database has its own clone, .claude/rules/clr-model.md).
@@ -611,6 +612,7 @@
         Models.Changed -= OnChanged;
         Active.Changed -= OnChanged;
         Usage.Changed -= OnChanged;
+        ExceptionSource.Changed -= OnChanged;
         if (_dom is not null)
         {
             await _dom.DisposeAsync();

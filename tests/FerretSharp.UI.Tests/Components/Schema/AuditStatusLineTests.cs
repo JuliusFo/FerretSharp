@@ -4,6 +4,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Components.Schema;
 using FerretSharp.UI.State;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FerretSharp.UI.Tests.Components.Schema;
 
@@ -85,6 +86,23 @@ public sealed class AuditStatusLineTests : ComponentTest
         await broken.WaitForAssertionAsync(() => Assert.Contains("fehlt.sql", broken.Markup));
     }
 
+    /// <summary>Code review of R19, 6: a file on a share answered late, and the line stood until something else drew it.</summary>
+    [Fact]
+    public async Task It_shows_a_template_that_answers_late()
+    {
+        using var folder = new FerretSharp.Testing.TestFolder();
+        var file = folder.Combine("spaet.sql");
+        await File.WriteAllTextAsync(file, AuditTemplates.DefaultText.Replace("AUDIT_{table}", "HISTO_{table}", StringComparison.Ordinal), Ct);
+        Audited(AuditTemplates.Parse(await File.ReadAllTextAsync(file, Ct)));
+        var (line, _) = await RenderAsync();
+        await line.WaitForAssertionAsync(() => Assert.DoesNotContain("HISTO_KUNDEN", line.Markup));
+
+        await App.Settings.UpdateAsync(s => s with { AuditTemplatePath = file }, Ct); // what the source says now, without a render
+        Services.GetRequiredService<AuditTemplateSource>().Answered();
+
+        await line.WaitForAssertionAsync(() => Assert.Contains("HISTO_KUNDEN", line.Markup));
+    }
+
     /// <summary>A26, A30.</summary>
     [Fact]
     public async Task It_names_values_that_arrive_cut_and_a_state_it_may_not_see()
@@ -95,6 +113,8 @@ public sealed class AuditStatusLineTests : ComponentTest
         var audit = App.OtherDetails[Audit.Name];
         App.OtherDetails[Audit.Name] = audit with { Columns = [.. audit.Columns.Select(c => c.Name == "ZEIT" ? c with { DataType = "DATE", Scale = null } : c)] };
         App.PlSqlObjects = []; // ALL_OBJECTS hides it
+        var info = App.PlSqlInfo;
+        App.PlSqlInfo = unit => info(unit) with { Status = "N/A" };
 
         var (line, _) = await RenderAsync();
 

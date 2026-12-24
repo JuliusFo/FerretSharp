@@ -61,6 +61,9 @@ public sealed class AuditTemplateSource(AppSettingsService settings, TimeProvide
         remove => _file.Changed -= value;
     }
 
+    /// <summary>Raises <see cref="Changed"/>; tests play a file that answered late.</summary>
+    internal void Answered() => _file.Answered();
+
     /// <summary>The template for tables of <paramref name="profile"/>; null for no connection (the global or built-in one).</summary>
     public AuditTemplateLoad For(ConnectionProfile? profile)
     {

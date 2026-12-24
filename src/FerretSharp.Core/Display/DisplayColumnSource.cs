@@ -66,7 +66,12 @@ public sealed class DisplayColumnSource : IDisposable
         _clock = clock ?? TimeProvider.System;
         _file = new(Read, Unreadable, _clock);
         _quiet = new QuietTimer(Quiet, Reload, _clock);
-        _reported = (PathOf(settings.Current), settings.Current.ShowDisplayNames, Load(PathOf(settings.Current)));
+        lock (_reporting) // a late answer reports after this
+        {
+            _file.Changed += Report;
+            _reported = (PathOf(settings.Current), settings.Current.ShowDisplayNames, Load(PathOf(settings.Current)));
+        }
+
         Watching = watch;
         if (watch)
         {
@@ -176,7 +181,7 @@ public sealed class DisplayColumnSource : IDisposable
             _writing.Release();
         }
 
-        Reload();
+        await Task.Run(Reload, CancellationToken.None); // waits for the file, which the UI thread would not
     }
 
     /// <summary>Reads the file again and reports a change (the watcher calls it; tests too).</summary>

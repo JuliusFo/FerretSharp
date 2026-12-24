@@ -127,6 +127,48 @@ public sealed class CachedFileReadTests : IDisposable
         Assert.Equal("zwei", cache.Get(File1));
     }
 
+    /// <summary>
+    /// Code review of R19, 2: after writing the file nothing was known any more, and a slow share left the UI thread without display
+    /// columns until the next poll. And a look begun before the write does not bring back the old text.
+    /// </summary>
+    [Fact]
+    public async Task What_was_known_stays_after_a_write_until_the_file_answers()
+    {
+        using var answers = new ManualResetEventSlim(true);
+        using var asked = new SemaphoreSlim(0);
+        var text = "eins";
+        var cache = new CachedFileRead<string>((_, _) =>
+        {
+            var now = text;
+            asked.Release();
+            answers.Wait(TestContext.Current.CancellationToken);
+            return new FileRead<string>(now);
+        }, (_, ex) => "error: " + ex.Message, _clock);
+        Assert.Equal("eins", cache.Get(File1));
+        await asked.WaitAsync(TestContext.Current.CancellationToken);
+
+        answers.Reset();
+        cache.Forget();
+        var old = Task.Run(() => cache.Get(File1), TestContext.Current.CancellationToken); // reads "eins" and hangs
+        await asked.WaitAsync(TestContext.Current.CancellationToken);
+        text = "zwei";
+        cache.Forget(); // written meanwhile
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new SynchronizationContext());
+        try
+        {
+            Assert.Equal("eins", cache.Get(File1)); // not "does not answer"
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+
+        answers.Set();
+        await old;
+        Assert.Equal("zwei", await Task.Run(() => cache.Get(File1), TestContext.Current.CancellationToken));
+    }
+
     /// <summary>The audit template kept a failed read until the file changed: a file locked for a moment stayed "unreadable".</summary>
     [Fact]
     public void A_failed_read_is_tried_again_at_the_next_look()

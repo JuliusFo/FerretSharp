@@ -171,6 +171,22 @@ public sealed class AuditRulesTests
         Assert.Equal([DdlStepKind.AddColumn, DdlStepKind.PlSqlObject], plan.Steps.Select(s => s.Kind));
     }
 
+    /// <summary>
+    /// Code review of R19, 3: NOT NULL stayed on every column mandatory in the table, and the line said "up to date" – a trigger that
+    /// writes only the key for a delete then made every DELETE fail (ORA-01400, measured).
+    /// </summary>
+    [Fact]
+    public void Not_null_goes_from_a_column_that_is_no_key_of_the_audit_table()
+    {
+        IReadOnlyList<ColumnInfo> columns = [Column("ID", nullable: false), Column("NAME", "VARCHAR2", 80, nullable: false, position: 2)];
+        var state = StateOf(AuditTemplates.Default, Kunde, columns, c => c.Name is "ID" or "NAME" ? c with { Nullable = false } : c);
+        state = state with { AuditTable = state.AuditTable! with { PrimaryKey = ["ID", "AUDIT_ID"] } };
+
+        Assert.Equal(AuditHealth.Outdated, AuditStatus.Of(AuditTemplates.Default, Kunde, columns, state).Health);
+        var step = Assert.Single(AuditPlanner.Plan(AuditTemplates.Default, Kunde, columns, state, DataFacts.None).Steps);
+        Assert.Equal((DdlStepKind.ModifyNull, true), (step.Kind, step.Sql.Contains("\"NAME\" NULL", StringComparison.Ordinal)));
+    }
+
     /// <summary>A29: equal to &lt;&gt;, but another value: two zones of an instant, letters under NLS_COMP=LINGUISTIC.</summary>
     [Fact]
     public void The_built_in_trigger_looks_at_zones_and_letters_apart()

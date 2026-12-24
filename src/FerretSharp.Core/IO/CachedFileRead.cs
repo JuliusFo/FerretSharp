@@ -32,8 +32,13 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
     /// <summary>A look the UI thread did not wait for has ended: ask again. Raised on a pool thread.</summary>
     public event Action? Changed;
 
+    internal void Answered() => Changed?.Invoke();
+
     /// <summary>Looks on the pool that have not ended, by path.</summary>
     private readonly Dictionary<string, Task<T>> _looking = new(StringComparer.Ordinal);
+
+    /// <summary>Counted up by <see cref="Forget"/>: a look begun before does not count as the file of now.</summary>
+    private int _written;
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly Lock _lock = new();
@@ -79,7 +84,7 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
         // Waited for once: while it hangs, the others take what is known.
         if (look.IsCompleted || started && look.Wait(Patience))
         {
-            Forget(look);
+            Ended(look);
             return look.Result;
         }
 
@@ -87,8 +92,8 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
         {
             _ = look.ContinueWith(_ =>
             {
-                Forget(look);
-                Changed?.Invoke();
+                Ended(look);
+                Answered();
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }
 
@@ -97,7 +102,7 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
             return _cached.TryGetValue(path, out var last) ? last.Value : unreadable(path, new IOException(CoreText.FileNotAnswering));
         }
 
-        void Forget(Task<T> ended)
+        void Ended(Task<T> ended)
         {
             lock (_lock)
             {
@@ -112,6 +117,7 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
     private T Look(string path)
     {
         var (written, length) = (default(DateTime), -1L);
+        var begun = Volatile.Read(ref _written);
         FileRead<T> result;
         try
         {
@@ -123,7 +129,7 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
 
             lock (_lock)
             {
-                if (_cached.TryGetValue(path, out var cached) && cached.Reuse && (cached.Written, cached.Length) == (written, length))
+                if (begun == _written && _cached.TryGetValue(path, out var cached) && cached.Reuse && (cached.Written, cached.Length) == (written, length))
                 {
                     _cached[path] = cached with { Checked = _clock.GetUtcNow() };
                     return cached.Value;
@@ -148,18 +154,35 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
                 _cached.Remove(_cached.MinBy(e => e.Value.Checked).Key);
             }
 
-            _cached[path] = (written, length, result.Value, result.Reuse, _clock.GetUtcNow());
+            // Read before the file was written: no answer for now, only something to show if nothing else is known.
+            if (begun == _written)
+            {
+                _cached[path] = (written, length, result.Value, result.Reuse, _clock.GetUtcNow());
+            }
+            else
+            {
+                _cached.TryAdd(path, (written, length, result.Value, false, default));
+            }
         }
 
         return result.Value;
     }
 
-    /// <summary>The next <see cref="Get"/> reads the files (after writing one).</summary>
+    /// <summary>
+    /// The next <see cref="Get"/> reads the files (after writing one). What was known stays for the UI thread, should that take
+    /// longer than <see cref="Patience"/>: with nothing left, the display columns of a file on a slow share were gone after each
+    /// change (code review of R19, 2).
+    /// </summary>
     public void Forget()
     {
         lock (_lock)
         {
-            _cached.Clear();
+            _written++;
+            _looking.Clear();
+            foreach (var path in _cached.Keys.ToList())
+            {
+                _cached[path] = _cached[path] with { Reuse = false, Checked = default };
+            }
         }
     }
 }

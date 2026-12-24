@@ -157,6 +157,7 @@
     /// </summary>
     private (TableDetails Details, int Version, DateTimeOffset? Schema, AuditTemplate? Template, string? Error)? _loadedFor;
     private readonly CancellationTokenSource _cts = new();
+    private bool _disposed;
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
@@ -182,7 +183,14 @@
     protected override void OnInitialized() => AuditTemplates.Changed += OnTemplateAnswered;
 
     /// <summary>The template file, on a share, answered late.</summary>
-    private void OnTemplateAnswered() => Fire(LoadAsync);
+    private void OnTemplateAnswered() => Fire(async () =>
+    {
+        if (!_disposed)
+        {
+            await LoadAsync();
+            StateHasChanged(); // no event of the component: nothing else draws it (code review of R19, 6)
+        }
+    });
 
     protected override Task OnParametersSetAsync() => LoadAsync();
 
@@ -249,6 +257,7 @@
 
     public void Dispose()
     {
+        _disposed = true;
         AuditTemplates.Changed -= OnTemplateAnswered;
         _cts.Cancel();
         _cts.Dispose();

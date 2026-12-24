@@ -177,7 +177,6 @@ public static class AuditPlanner
         var own = template.ColumnsBefore.Concat(template.ColumnsAfter).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var has = audit.Columns.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var trigger = template.TriggerFor(table, baseColumns).Sql;
-        var baseNullable = baseColumns.Where(c => c.Nullable).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var drafts = new List<ColumnDraft>();
         var matched = new HashSet<string>(StringComparer.Ordinal);
         foreach (var existing in audit.Columns)
@@ -218,10 +217,11 @@ public static class AuditPlanner
                 target = target with { Comment = existing.Comment };
             }
 
-            // NOT NULL stays while the table's column has it too: taking it from a key of the audit table is refused (ORA-01451), and
-            // nothing else could be brought up to date any more (review 3.83.0 schema-compare-audit, A48).
+            // NOT NULL stays on a key of the audit table: taking it away is refused (ORA-01451), and nothing else could be brought up
+            // to date any more (review 3.83.0 schema-compare-audit, A48). On any other column the template decides: a trigger that
+            // leaves it out for a delete made every DELETE fail (ORA-01400, code review of R19, 3).
             var ofTemplate = own.Contains(name);
-            var kept = Kept(existing, ofTemplate || baseNullable.Contains(name) ? target : target with { Nullable = existing.Nullable }, ofTemplate,
+            var kept = Kept(existing, audit.PrimaryKey.Contains(existing.Name, StringComparer.Ordinal) ? target with { Nullable = existing.Nullable } : target, ofTemplate,
                 TriggerDdl.Names(trigger, name), audit.Table.Name, warnings, problems, issues);
             Changed(existing, kept, changes);
             drafts.Add(new ColumnDraft(existing.Name, kept with { Name = name }));

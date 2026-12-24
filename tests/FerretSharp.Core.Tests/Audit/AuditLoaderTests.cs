@@ -24,7 +24,7 @@ public sealed class AuditLoaderTests
     }
 
     private void Info(string? status, bool enabled = true) =>
-        _reader.GetPlSqlInfoAsync(Arg.Any<PlSqlObjectSummary>(), Arg.Any<CancellationToken>()).Returns(new PlSqlObjectInfo(status ?? "?", null, null, null, null, null,
+        _reader.GetPlSqlInfoAsync(Arg.Any<PlSqlObjectSummary>(), Arg.Any<CancellationToken>()).Returns(new PlSqlObjectInfo(status ?? "N/A", null, null, null, null, null,
             new TriggerInfo("AFTER EACH ROW", "INSERT", new TableRef("APP", "KUNDE"), "TABLE", null, enabled)));
 
     private async Task<SchemaCache> CacheAsync(params PlSqlObjectSummary[] units)
@@ -75,10 +75,22 @@ public sealed class AuditLoaderTests
         Assert.Equal(new TableRef("APP", "KUNDE"), state.Trigger.Table);
     }
 
+    /// <summary>Code review of R19, 10: made since the schema was read, it is not in the list either – but the dictionary says all of it.</summary>
+    [Fact]
+    public async Task A_trigger_made_since_the_schema_was_read_is_known_in_full()
+    {
+        Info("INVALID");
+
+        var state = await AuditLoader.LoadAsync(await CacheAsync(), Names, Ct);
+
+        Assert.Equal((false, false), (state.Trigger!.StateHidden, state.Trigger.Valid));
+        Assert.Equal(["ID"], state.Trigger.Columns);
+    }
+
     [Fact]
     public async Task A_trigger_no_view_has_is_missing()
     {
-        _reader.GetPlSqlInfoAsync(Arg.Any<PlSqlObjectSummary>(), Arg.Any<CancellationToken>()).Returns(new PlSqlObjectInfo("?", null, null, null, null, null, null));
+        _reader.GetPlSqlInfoAsync(Arg.Any<PlSqlObjectSummary>(), Arg.Any<CancellationToken>()).Returns(new PlSqlObjectInfo("N/A", null, null, null, null, null, null));
 
         Assert.Null((await AuditLoader.LoadAsync(await CacheAsync(), Names, Ct)).Trigger);
     }
