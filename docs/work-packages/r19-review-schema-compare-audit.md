@@ -44,10 +44,28 @@ D1–D5 umgesetzt. Invariante 2 des Ablaufs in `flows.md` nennt jetzt die Ausnah
 - A50: Dass `AUDIT_ID` auf RAC gegen die Zeit laufen kann, bleibt ein Verdacht und steht so in `docs/audit-templates.md`.
 
 ## Prüfung
-- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4957, UI.Tests 2185, Integration.Tests 502 gegen Oracle 23.26, alle grün. Unter Linux nur in der CI.
+- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4965, UI.Tests 2189 (nach dem Code-Review), Integration.Tests 502 gegen Oracle 23.26 (voller Lauf davor, danach die vier betroffenen Klassen), alle grün. Unter Linux nur in der CI.
 - **E2E** (eigene Testinstanz, eigener Container mit zwei Schemas, echte Windows-Klicks; das Log ohne Warnung und Fehler):
   - Schlüssel um eine Spalte erweitert, FK darauf, geänderter Check, andere Länge, andere View: neun Statements laufen durch, danach bleibt nur das auskommentierte `DROP TABLE`. Die Bestätigung nennt alle Folgen.
   - Audit angelegt; eine Änderung nur der Zeitzone schreibt eine Zeile, ein Update ohne Änderung keine. `ALTER TRIGGER … DISABLE` von außen steht nach F5 in der Audit-Zeile.
   - Im Designer `STATUS`, dann `STATUS_ALT` getippt: Zwischendurch stehen Probleme da, der Tab bleibt.
   - Adresse der Zielverbindung geändert und „Später“ gewählt: Matrix und Dialog sagen es, „Ausführen“ und „Im SQL-Editor öffnen“ sind aus.
   - Nicht im E2E: Verbindungsverlust während des Laufs, drei Seiten, zweites Fenster, Vorlage auf einer stillen Freigabe, Hervorhebung nach der Zeitgrenze (Unit-Tests).
+
+## Nachtrag: Code-Review (2026-12-24)
+Eigener Reviewer, 12 Befunde (5 mittel, 7 klein), alle am Code nachgeprüft. Entscheidung des Nutzers: „Alle zwölf beheben und die drei älteren Funde in den Backlog schreiben“. Die fünf mittleren waren erst durch dieses Paket entstanden.
+
+1. **Behoben:** Ein Check oder Index wurde gelöscht, obwohl sein Ersatz nur ein Hinweis war. Zusammengehörige Schritte (`StepGroup`) laufen gemeinsam oder gar nicht, auch ein Schlüssel und die FKs darauf.
+2. **Behoben:** Nach dem Schreiben auf eine langsame Freigabe verschwanden die Anzeigespalten. `CachedFileRead.Forget` behält den letzten Stand, geschrieben und gelesen wird im Pool, `Changed` erreicht jetzt auch Anzeigespalten, Bericht und Designer. Beim Verbinden und beim Rollout wird die Vorlage im Pool gelesen. Der Verdacht zu „Seit deinem letzten Besuch“ ist nicht nachgestellt; dort wird jetzt ebenfalls im Pool gelesen.
+3. **Behoben:** NOT NULL bleibt nur auf Schlüsselspalten der Audit-Tabelle. Gemessen: ORA-01400 bei jedem DELETE.
+4. **Behoben:** Während DDL läuft, ist die Vergleichsseite in jedem Fenster gesperrt, und der Dienst lehnt andere Seiten und einen neuen Vergleich ab.
+5. **Behoben:** Der Lauf endet nach dem letzten Statement, nicht erst nach dem Neulesen; das Ende des ersten beendet keinen zweiten.
+6. **Behoben:** Die Audit-Zeile zeichnet sich neu, wenn die Vorlage spät antwortet.
+7. **Behoben:** Heißt im Ziel schon ein anderer Index wie der des Schlüssels, wird erst dieser ersetzt; den Schlüssel bringt der nächste Lauf. Gemessen: vorher ORA-01408.
+8. **Behoben:** Ein nicht gelesener Default steht als Warnung an der neuen Tabelle, ein abgeschnittener Check ist nur ein Hinweis.
+9. **Behoben:** Hat das Ziel den Inhalt schon unter anderem Namen, gibt es nur Hinweise. Gemessen: vorher ORA-02275 nach dem Löschen.
+10. **Behoben:** Ein eben erst angelegter Trigger ist ganz bekannt, „nicht sichtbar“ nur ohne Status.
+11. **Behoben:** Die Regel in `ddl.md` ist berichtigt; dass das Ziel unvollständig gelesen wurde, steht auch in der Bestätigung.
+12. **Behoben:** Zwei schwache Tests geschärft, die fehlenden ergänzt.
+
+Gegenprobe: Zehn Brüche an den neuen Stellen, alle gefangen. Vorher schon da und im Backlog: fehlender Index erst im zweiten Lauf, geänderter Fremdschlüssel bei verletzenden Zeilen (`compare-designer-audit.md`), `Directory.Exists` ohne Zeitgrenze (`grid.md`).

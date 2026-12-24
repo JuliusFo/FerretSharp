@@ -22,6 +22,7 @@ paths:
 # Fenster, Satelliten und Tabs
 
 ## Mehrere Fenster (WP-112, ADR 0065)
+- Ein modaler Dialog sperrt nur sein Fenster. Was ein Singleton während eines Laufs nicht ändern darf (Seiten des Vergleichs bei laufendem DDL), lehnt der Dienst selbst ab, und die Seite zeigt es in jedem Fenster (Code-Review R19).
 - Was für die ganze App gilt (Workspaces, Tabs, Schreibvorgänge, Gates, Halte), liegt in `AppWork`; was einem Fenster gehört (Seite, angezeigte Verbindung, Dock, Dialoge), in dessen `ShellState`. Jede offene Verbindung gehört genau einem Fenster (`Hub.WindowOf`).
 - Eine Aktion für eine Verbindung eines anderen Fensters geht an dessen Shell (`ShellState.OtherWindowOf`, `ShellController.HandleAgentRequest`), nie in die eigene. Vorschlag (nicht bestätigt): neue Wege, die eine Verbindung von außen öffnen (Links, Agenten), ebenso weiterleiten.
 - Was über ein `await` hinweg läuft, fragt danach neu, in welchem Fenster die Verbindung jetzt ist (`WorkspaceLifecycle.ShellOf(scope)`), und rendert und meldet dort.

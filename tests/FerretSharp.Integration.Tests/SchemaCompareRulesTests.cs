@@ -61,6 +61,10 @@ public sealed class SchemaCompareRulesTests(OracleContainerFixture oracle) : IAs
             "CREATE TABLE REGEL (A NUMBER, B NUMBER NOT NULL, C NUMBER)",
             .. reference ? ["ALTER TABLE REGEL MODIFY (A NOT NULL ENABLE NOVALIDATE)"] : Array.Empty<string>(),
             $"ALTER TABLE REGEL ADD CONSTRAINT PK_REGEL PRIMARY KEY (B) {If("USING INDEX (CREATE UNIQUE INDEX PK_REGEL ON REGEL (B) INVISIBLE)", "")}",
+            // The name of the key's index is another index in the target: that one first, the key with the next run (code review R19, 7).
+            "CREATE TABLE NAMEN (A NUMBER NOT NULL, B NUMBER NOT NULL, C NUMBER)",
+            $"CREATE {If("UNIQUE INDEX IX_NAMEN ON NAMEN (A, B)", "INDEX IX_NAMEN ON NAMEN (C)")}",
+            .. reference ? ["ALTER TABLE NAMEN ADD CONSTRAINT PK_NAMEN PRIMARY KEY (A, B)"] : Array.Empty<string>(),
             // A log of a materialized view is no table to create elsewhere.
             .. reference ? ["CREATE MATERIALIZED VIEW LOG ON REGEL"] : Array.Empty<string>(),
         ];
@@ -134,20 +138,27 @@ public sealed class SchemaCompareRulesTests(OracleContainerFixture oracle) : IAs
         Assert.DoesNotContain(before.Objects.Single(o => o.Name == "MENGE").Children, c => c.Name.StartsWith("CK_M_", StringComparison.Ordinal) && c.Differs); // A10
         Assert.All(before.Sides, s => Assert.False(s.Partial));
 
-        var proposal = SchemaDdl.Align(before, 0, 1, before.Objects.Where(o => o.HasDifferences).ToList());
-        foreach (var step in proposal.Steps.Where(s => s.IsExecutable))
+        async Task<SchemaComparison> RunAsync(SchemaComparison comparison)
         {
-            try
+            var proposal = SchemaDdl.Align(comparison, 0, 1, comparison.Objects.Where(o => o.HasDifferences).ToList());
+            foreach (var step in proposal.Steps.Where(s => s.IsExecutable))
             {
-                await target.ExecuteDdlAsync(step.Sql, Ct); // the schema path, as "Run" takes it
+                try
+                {
+                    await target.ExecuteDdlAsync(step.Sql, Ct); // the schema path, as "Run" takes it
+                }
+                catch (DatabaseException ex)
+                {
+                    Assert.Fail($"{ex.Message}\n{step.Sql}\n\n{proposal.Script}");
+                }
             }
-            catch (DatabaseException ex)
-            {
-                Assert.Fail($"{ex.Message}\n{step.Sql}\n\n{proposal.Script}");
-            }
+
+            return await CompareAsync();
         }
 
-        var after = await CompareAsync();
+        var once = await RunAsync(before);
+        Assert.Equal(["NAMEN"], once.Objects.Where(o => o.HasDifferences).Select(o => o.Name)); // its index is there now, the key takes it
+        var after = await RunAsync(once);
         var left = SchemaDdl.Align(after, 0, 1, after.Objects.Where(o => o.HasDifferences).ToList());
         Assert.True(left.Steps.All(s => !s.IsExecutable), left.Script);
         Assert.DoesNotContain(after.Objects, o => o.HasDifferences);
