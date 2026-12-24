@@ -357,4 +357,19 @@
   <data name="ObjectNotCompared" xml:space="preserve">
     <value>{0}: nicht verglichen</value>
   </data>
+  <data name="BelongsToHint" xml:space="preserve">
+    <value>Gehört zu einer Anweisung, die nicht läuft: Allein würde sie nur etwas wegnehmen oder scheitern. Beide zusammen von Hand ausführen.</value>
+  </data>
+  <data name="ContentUnderOtherName" xml:space="preserve">
+    <value>Das Ziel hat denselben Inhalt schon als {0}: entscheiden, was bleibt, dann umbenennen oder löschen.</value>
+  </data>
+  <data name="KeyIndexNameTaken" xml:space="preserve">
+    <value>Der Index des Schlüssels heißt {0}, und so heißt im Ziel schon ein anderer. Erst diesen ersetzen, dann neu vergleichen.</value>
+  </data>
+  <data name="DefaultNotRead" xml:space="preserve">
+    <value>Der Default von {0} ließ sich nicht ganz lesen und fehlt hier: von Hand ergänzen.</value>
+  </data>
+  <data name="ExpressionNotRead" xml:space="preserve">
+    <value>Der Ausdruck der virtuellen Spalte {0} ließ sich nicht ganz lesen: die Tabelle aus dem DDL der Referenz anlegen.</value>
+  </data>
 </root>

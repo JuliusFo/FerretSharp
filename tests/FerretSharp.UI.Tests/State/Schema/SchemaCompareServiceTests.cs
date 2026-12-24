@@ -865,7 +865,7 @@ public sealed class SchemaCompareServiceTests : IDisposable
         DdlStep Step(string? warning, DdlRisk risk = DdlRisk.Safe) => new("V", DdlStepKind.CreateView, "x", risk, warning);
 
         Assert.Equal(["Trigger weg (2-mal)", "Schema", "Zeilen"],
-            SchemaCompareService.RunNotes([Step("Trigger weg"), Step("Trigger weg\nSchema"), Step(null), Step("Zeilen", DdlRisk.MayFailOnValues), Step("läuft nie", DdlRisk.NotExecutable)]));
+            SchemaCompareService.RunNotes(new DdlProposal(0, 1, []) { TargetOwner = "ERP", Partial = [0] }, [Step("Trigger weg"), Step("Trigger weg\nSchema"), Step(null), Step("Zeilen", DdlRisk.MayFailOnValues), Step("läuft nie", DdlRisk.NotExecutable)]));
     }
 
     /// <summary>A56: one window's dialog; another one cannot take it over while it runs.</summary>

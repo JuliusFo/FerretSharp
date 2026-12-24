@@ -317,7 +317,7 @@
                     <p class="hint small">@Icons.Warning @TextFormat.Plural(proposal.Steps.Count - _runnable.Count, CompareViewText.CompareDdl_HintsNotRunOne, CompareViewText.CompareDdl_HintsNotRunOther)</p>
                 }
                 <ConnectionScopeView @key="scope" Scope="scope">
-                    <DdlDraftPanel @key="workspace.WorkspaceId" WorkspaceId="workspace.WorkspaceId" Steps="_runnable" ConfirmNotes="@SchemaCompareService.RunNotes(_runnable)"
+                    <DdlDraftPanel @key="workspace.WorkspaceId" WorkspaceId="workspace.WorkspaceId" Steps="_runnable" ConfirmNotes="@SchemaCompareService.RunNotes(proposal, _runnable)"
                                    Problems="@(Compare.DdlRunning ? [TextFormat.Format(CompareViewText.CompareDdl_RunningOn, label)] : TargetReading ? [TextFormat.Format(CompareViewText.CompareDdl_Reading, label)] : Mismatch is { } other ? [other] : [])"
                                    State="Compare.Run" Running="Compare.SetRunning" SaveText="@proposal.Script"
                                    FileName="@($"{DateTime.Now:yyyy-MM-dd}_ALIGN_{proposal.TargetOwner ?? "TARGET"}.sql")"

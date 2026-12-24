@@ -291,9 +291,9 @@ public sealed class SchemaCompareService(
     /// were there: that a replaced view loses its INSTEAD OF triggers stood in the script alone (review 3.83.0
     /// schema-compare-audit, A9).
     /// </summary>
-    public static IReadOnlyList<string> RunNotes(IEnumerable<FerretSharp.Core.Ddl.DdlStep> steps) =>
-        steps.Where(s => s.IsExecutable && s.Warning is not null).SelectMany(s => s.Warning!.Split('\n')).GroupBy(w => w, StringComparer.Ordinal)
-            .Select(g => g.Count() == 1 ? g.Key : TextFormat.Format(CompareViewText.CompareDdl_NoteTimes, g.Key, g.Count())).ToList();
+    public static IReadOnlyList<string> RunNotes(DdlProposal proposal, IEnumerable<FerretSharp.Core.Ddl.DdlStep> steps) =>
+        [.. proposal.TargetNote is { } partial ? [partial] : Array.Empty<string>(), .. steps.Where(s => s.IsExecutable && s.Warning is not null).SelectMany(s => s.Warning!.Split('\n')).GroupBy(w => w, StringComparer.Ordinal)
+            .Select(g => g.Count() == 1 ? g.Key : TextFormat.Format(CompareViewText.CompareDdl_NoteTimes, g.Key, g.Count()))];
 
     /// <summary>The comparison's reference (or the first side) and the first other side; null below two columns.</summary>
     private DdlChoice? DefaultDdl()

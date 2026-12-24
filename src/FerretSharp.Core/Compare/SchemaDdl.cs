@@ -35,7 +35,7 @@ public sealed record DdlProposal(int Reference, int Target, IReadOnlyList<DdlSte
                 "-- " + TextFormat.Format(CompareText.ScriptHeader, Side(TargetOwner, Target), Side(ReferenceOwner, Reference)),
                 "-- " + CompareText.ScriptGenerated,
             ];
-            header.AddRange(Partial.Select(side => "-- " + TextFormat.Format(CompareText.ScriptPartial, Side(side == Reference ? ReferenceOwner : TargetOwner, side))));
+            header.AddRange(Partial.Select(side => "-- " + PartialNote(side)));
             if (Selected is { } selected)
             {
                 header.Add("-- " + TextFormat.Plural(selected, CompareText.ScriptSelectedOne, CompareText.ScriptSelectedOther));
@@ -51,6 +51,11 @@ public sealed record DdlProposal(int Reference, int Target, IReadOnlyList<DdlSte
             return (DdlScript.Render(Steps, header) + "\n").Replace("\n", Environment.NewLine, StringComparison.Ordinal);
         }
     }
+
+    /// <summary>For the confirmation of a run: what the target seems to lack may be there (code review of R19, 11); null if everything was seen.</summary>
+    public string? TargetNote => Partial.Contains(Target) ? PartialNote(Target) : null;
+
+    private string PartialNote(int side) => TextFormat.Format(CompareText.ScriptPartial, Side(side == Reference ? ReferenceOwner : TargetOwner, side));
 
     private static string Side(string? owner, int index) =>
         owner is null ? TextFormat.Format(CompareText.Side, index + 1) : TextFormat.Format(CompareText.SideWithOwner, owner, index + 1);

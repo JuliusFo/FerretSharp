@@ -71,10 +71,75 @@ public sealed class SchemaDdlRulesTests
     }
 
     [Fact]
-    public void A_check_that_may_fail_on_values_says_so()
+    public void A_check_that_may_fail_on_values_goes_in_before_the_old_one_goes()
     {
         var steps = Align([Table("T", [Id("A")], [Check("CK_A", "A > 0")])], [Table("T", [Id("A")], [Check("CK_A", "A >= 0")])]).Steps;
-        Assert.Contains(steps, s => s.Kind is DdlStepKind.AddCheck or DdlStepKind.ReplaceConstraint && s.Risk == DdlRisk.MayFailOnValues);
+        Assert.Collection(steps,
+            s => Assert.True(s is { Kind: DdlStepKind.AddCheck, Risk: DdlRisk.MayFailOnValues, IsExecutable: true } && s.Sql.Contains("A > 0", StringComparison.Ordinal)),
+            s => Assert.EndsWith("DROP CONSTRAINT \"CK_A\"", s.Sql, StringComparison.Ordinal),
+            s => Assert.EndsWith("TO \"CK_A\"", s.Sql, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Code review of R19, 1: the new one was only a hint (a line with only a slash, a comment with an odd line end), the drop of the
+    /// old one ran all the same – and the confirmation said the old one stays.
+    /// </summary>
+    [Theory]
+    [InlineData("A\n/\n2 > 0")]
+    [InlineData("A > 0 -- alt\rneu")]
+    public void Nothing_is_dropped_whose_successor_is_only_a_hint(string text)
+    {
+        Assert.Empty(Runs(Align([Table("T", [Id("A")], [Check("CK_A", text)])], [Table("T", [Id("A")], [Check("CK_A", "A >= 0")])])));
+
+        ObjectSnapshot Indexed(string expression) => Table("T", [Id("A")], [], [Index("ERP", "IX_A", Expression(expression))]);
+        Assert.Empty(Runs(Align([Indexed(text)], [Indexed("ABS(\"A\")")], targetOwner: "ERP")));
+    }
+
+    /// <summary>A key that has to stay keeps the foreign keys to it: dropped, they could not come back.</summary>
+    [Fact]
+    public void Foreign_keys_wait_for_the_key_they_point_to()
+    {
+        // The key's index is called like another one of the target, so the key is a hint – and with it the foreign key made anew.
+        ObjectSnapshot[] Side(string owner, string[] key, params IndexInfo[] indexes) =>
+        [
+            Table("P", [Id("A"), Id("B"), Id("C")], [PrimaryKey("PK_P", key)], indexes),
+            Table("K", [Id("A"), Id("B")], [ForeignKey("FK_K", key, new TableRef(owner, "P"), key)]),
+        ];
+        var proposal = Align(
+            Side("ERP", ["A", "B"], UniqueIndex("ERP", "IX_P", On("A"), On("B"))),
+            Side("ERP_TEST", ["A"], UniqueIndex("ERP_TEST", "PK_P", On("A")), Index("ERP_TEST", "IX_P", On("C"))));
+        Assert.DoesNotContain(Runs(proposal), s => s.Contains("CONSTRAINT", StringComparison.Ordinal));
+        Assert.Contains(proposal.Steps, s => !s.IsExecutable && s.Warning!.Contains("IX_P", StringComparison.Ordinal));
+        Assert.Contains(Runs(proposal), s => s.StartsWith("CREATE UNIQUE INDEX", StringComparison.Ordinal)); // the next comparison finds it, and the key takes it
+    }
+
+    /// <summary>Code review of R19, 9: FK_A points elsewhere, and what it should be is there as FK_B (ORA-02275 after the drop, measured).</summary>
+    [Fact]
+    public void What_the_target_has_under_another_name_is_not_created_a_second_time()
+    {
+        var parents = new[] { "P", "Q" }.Select(n => Table(n, [Id("A")], [PrimaryKey("PK_" + n, "A")], [UniqueIndex("ERP", "PK_" + n, On("A"))])).ToArray();
+        ConstraintInfo To(string name, string parent) => ForeignKey(name, ["X"], new TableRef("ERP", parent), ["A"]);
+        var proposal = Align([.. parents, Table("K", [Id("X")], [To("FK_A", "P")])], [.. parents, Table("K", [Id("X")], [To("FK_A", "Q"), To("FK_B", "P")])], targetOwner: "ERP");
+        Assert.Empty(Runs(proposal));
+        Assert.Contains(proposal.Steps, s => s.Sql.EndsWith("RENAME CONSTRAINT \"FK_B\" TO \"FK_A\"", StringComparison.Ordinal));
+
+        // Two names changed places: both go before either is added.
+        var swapped = Runs(Align([.. parents, Table("K", [Id("X")], [To("FK_A", "P"), To("FK_B", "Q")])], [.. parents, Table("K", [Id("X")], [To("FK_A", "Q"), To("FK_B", "P")])], targetOwner: "ERP"));
+        Assert.Equal(["DROP", "DROP", "ADD", "ADD"], swapped.Select(s => s.Contains(" DROP ", StringComparison.Ordinal) ? "DROP" : "ADD"));
+    }
+
+    /// <summary>Code review of R19, 8.</summary>
+    [Fact]
+    public void A_new_table_says_which_default_it_lacks_and_adds_no_check_cut_off()
+    {
+        var cut = Check("CK_LANG", "A IN (" + new string('1', 32767));
+        var proposal = Align([Table("T", [Id("A"), Id("B") with { DefaultNotRead = true }], [cut])], []);
+        var create = Assert.Single(proposal.Steps, s => s.IsExecutable);
+        Assert.Contains("B", create.Warning, StringComparison.Ordinal);
+        Assert.Contains("Default", create.Warning, StringComparison.Ordinal);
+        Assert.Contains(proposal.Steps, s => !s.IsExecutable && s.Sql.Contains("CK_LANG", StringComparison.Ordinal));
+
+        Assert.Empty(Runs(Align([Table("V", [Id("A"), Id("B") with { IsVirtual = true, DefaultNotRead = true }], [cut])], [])));
     }
 
     [Fact]
@@ -135,7 +200,10 @@ public sealed class SchemaDdlRulesTests
     public void A_view_with_a_function_does_not_block_the_run()
     {
         var view = Table("V", [Id("A")], kind: TableKind.View) with { Definition = "WITH FUNCTION F(X NUMBER) RETURN NUMBER IS BEGIN RETURN X; END; SELECT F(ID) A FROM T" };
-        Assert.All(Runs(Align([view], [])), sql => Assert.Null(SqlScript.DdlRejection(sql)));
+        var table = Table("T", [Id("A")]);
+        var proposal = Align([view, table], []);
+        Assert.Single(Runs(proposal), sql => sql.StartsWith("CREATE TABLE", StringComparison.Ordinal));
+        Assert.Contains(proposal.Steps, s => s is { Object: "V", IsExecutable: false });
     }
 
     [Fact]

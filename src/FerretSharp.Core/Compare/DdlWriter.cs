@@ -28,11 +28,17 @@ internal sealed class DdlWriter(
 {
     private readonly List<DdlStep> _steps = [];
 
-    /// <summary>Foreign keys of the target this proposal drops, by table and name.</summary>
-    private readonly HashSet<(string Table, string Name)> _droppedForeignKeys = [];
+    /// <summary>
+    /// Steps that only make sense together – what replaces something and the drop of it –, as positions in <see cref="_steps"/>.
+    /// One of them that cannot run turns all into hints: a check whose new text the schema path refuses was dropped all the same,
+    /// and nothing came in its place (code review of R19, 1).
+    /// </summary>
+    private sealed record StepGroup(string Table, ConstraintInfo? Old = null, ConstraintInfo? New = null)
+    {
+        public List<int> Steps { get; } = [];
+    }
 
-    /// <summary>Keys dropped and created again, with their steps: hints if a foreign key that stays points to the key (ORA-02273).</summary>
-    private readonly List<(string Table, ConstraintInfo Key, DdlStep[] Steps)> _recreatedKeys = [];
+    private readonly List<StepGroup> _groups = [];
 
     private HashSet<string>? _takenConstraints;
 
@@ -41,21 +47,71 @@ internal sealed class DdlWriter(
 
     public IReadOnlyList<DdlStep> Steps()
     {
-        var steps = _steps.ToList();
-        foreach (var (table, key, own) in _recreatedKeys)
+        var steps = _steps.Select(Checked).ToList();
+        bool changed;
+        do
         {
-            var staying = targetObjects.SelectMany(o => o.Constraints.Select(c => (Table: o.Name, Constraint: c)))
-                .Where(c => c.Constraint is { Type: ConstraintType.ForeignKey, References: { } to } && to.Name == table && to.Owner == targetOwner
-                    && c.Constraint.ReferencedColumns.SequenceEqual(key.Columns, StringComparer.Ordinal) && !_droppedForeignKeys.Contains((c.Table, c.Constraint.Name)))
-                .Select(c => $"{c.Table}.{c.Constraint.Name}").ToList();
-            if (staying.Count > 0)
+            changed = false;
+            foreach (var group in _groups.Where(g => g.Steps.Any(i => steps[i].IsExecutable)))
             {
-                var why = TextFormat.Format(CompareText.KeyReferenced, string.Join(", ", staying));
-                steps = steps.Select(s => own.Any(o => ReferenceEquals(o, s)) ? s with { Risk = DdlRisk.NotExecutable, Warning = why } : s).ToList();
+                if (WhyNot(group, steps) is not { } why)
+                {
+                    continue;
+                }
+
+                foreach (var i in group.Steps.Where(i => steps[i].IsExecutable))
+                {
+                    steps[i] = steps[i] with { Risk = DdlRisk.NotExecutable, Warning = why };
+                }
+
+                changed = true; // a key and the foreign keys to it wait for each other
             }
         }
+        while (changed);
 
-        return DdlScript.Order(steps.Select(Checked), step => step.Kind is DdlStepKind.CreateView or DdlStepKind.ViewComment ? viewRanks.GetValueOrDefault(step.Object) : 0);
+        return DdlScript.Order(steps, step => step.Kind is DdlStepKind.CreateView or DdlStepKind.ViewComment ? viewRanks.GetValueOrDefault(step.Object) : 0);
+    }
+
+    /// <summary>Why the steps of a group must not run; null if they may.</summary>
+    private string? WhyNot(StepGroup group, List<DdlStep> steps)
+    {
+        if (group.Steps.Any(i => !steps[i].IsExecutable))
+        {
+            return CompareText.BelongsToHint;
+        }
+
+        bool Runs(StepGroup other) => other.Steps.All(i => steps[i].IsExecutable);
+        if (group.Old is { Type: ConstraintType.PrimaryKey or ConstraintType.Unique } key)
+        {
+            // Oracle drops no key a foreign key points to (ORA-02273).
+            var dropped = _groups.Where(g => g.Old is { Type: ConstraintType.ForeignKey } && Runs(g)).Select(g => (g.Table, g.Old!.Name)).ToHashSet();
+            var staying = targetObjects.SelectMany(o => o.Constraints.Select(c => (Table: o.Name, Constraint: c)))
+                .Where(c => PointsTo(c.Constraint, targetOwner, group.Table, key) && !dropped.Contains((c.Table, c.Constraint.Name)))
+                .Select(c => $"{c.Table}.{c.Constraint.Name}").ToList();
+            return staying.Count > 0 ? TextFormat.Format(CompareText.KeyReferenced, string.Join(", ", staying)) : null;
+        }
+
+        // A foreign key made anew needs the key it points to as the reference has it.
+        return group.New is { Type: ConstraintType.ForeignKey } foreignKey
+            && _groups.Any(g => g.New is { Type: ConstraintType.PrimaryKey or ConstraintType.Unique } to && PointsTo(foreignKey, referenceOwner, g.Table, to) && !Runs(g))
+            ? CompareText.BelongsToHint
+            : null;
+    }
+
+    private static bool PointsTo(ConstraintInfo foreignKey, string owner, string table, ConstraintInfo key) =>
+        foreignKey is { Type: ConstraintType.ForeignKey, References: { } to } && to.Name == table && to.Owner == owner
+        && foreignKey.ReferencedColumns.SequenceEqual(key.Columns, StringComparer.Ordinal);
+
+    /// <summary>What <paramref name="write"/> adds belongs together.</summary>
+    private void Together(StepGroup group, Action write)
+    {
+        var from = _steps.Count;
+        write();
+        group.Steps.AddRange(Enumerable.Range(from, _steps.Count - from));
+        if (!_groups.Contains(group))
+        {
+            _groups.Add(group);
+        }
     }
 
     /// <summary>
@@ -132,11 +188,17 @@ internal sealed class DdlWriter(
             return;
         }
 
+        if (table.Columns.FirstOrDefault(c => c.IsVirtual && CompareDefinitions.IsUnknown(c)) is { } unread)
+        {
+            Hint(table.Name, TextFormat.Format(CompareText.ObjectNotAligned, Qualified(table.Name)), TextFormat.Format(CompareText.ExpressionNotRead, unread.Name));
+            return;
+        }
+
         var warnings = new List<string>();
-        var entries = table.Columns.Select(c => ColumnDefinition(Local(c))).ToList();
+        var entries = table.Columns.Select(c => ColumnDefinition(Local(CompareDefinitions.IsUnknown(c) ? c with { Default = null, DefaultOnNull = false } : c))).ToList();
         foreach (var column in table.Columns)
         {
-            warnings.AddRange(ColumnWarnings(column));
+            warnings.AddRange(CompareDefinitions.IsUnknown(column) ? [TextFormat.Format(CompareText.DefaultNotRead, column.Name)] : ColumnWarnings(column));
         }
 
         // An index-organized table needs its primary key in the CREATE TABLE itself.
@@ -241,8 +303,8 @@ internal sealed class DdlWriter(
         /// <summary>The target's indexes that are there when a key is added.</summary>
         public List<IndexInfo> There { get; } = there.ToList();
 
-        /// <summary>The target's indexes that go with their key.</summary>
-        public HashSet<string> Gone { get; } = new(StringComparer.Ordinal);
+        /// <summary>The target's indexes that go with their key, with the steps of the key.</summary>
+        public Dictionary<string, StepGroup> Gone { get; } = new(StringComparer.Ordinal);
 
         /// <summary>The reference's indexes that come with a key added in this proposal.</summary>
         public HashSet<string> WithKey { get; } = new(StringComparer.Ordinal);
@@ -339,7 +401,7 @@ internal sealed class DdlWriter(
 
         if (target is null)
         {
-            if (reference is not null)
+            if (reference is not null && !UnderOtherName(table, children, reference, null))
             {
                 AddConstraint(referenceTable, table, reference, existingTable: true, indexes);
             }
@@ -349,6 +411,11 @@ internal sealed class DdlWriter(
 
         if (reference is null)
         {
+            if (children.Any(c => Present(c.Reference) && c.Reference.Constraint is { } r && !(Present(c.Target) && c.Reference.Definition == c.Target.Definition) && SameContent(r, target)))
+            {
+                return; // its row says what to do with the two
+            }
+
             Hint(table, DropConstraint(Target(table), target.Name), DropConstraintWarning(target));
             return;
         }
@@ -363,40 +430,80 @@ internal sealed class DdlWriter(
             return;
         }
 
-        if (reference.IsUnresolved || target.IsUnresolved)
+        if (CompareDefinitions.IsUnknown(reference) || CompareDefinitions.IsUnknown(target))
         {
-            Unreadable(table, reference.IsUnresolved ? reference : target);
+            Unreadable(table, CompareDefinitions.IsUnknown(reference) ? reference : target);
+            return;
+        }
+
+        if (UnderOtherName(table, children, reference, target))
+        {
             return;
         }
 
         switch (reference.Type)
         {
             case ConstraintType.Check:
-                ReplaceCheck(referenceTable, table, reference, target, indexes);
+                Together(new StepGroup(table), () => ReplaceCheck(referenceTable, table, reference, target, indexes));
                 break;
             case ConstraintType.ForeignKey:
-                _droppedForeignKeys.Add((table, target.Name));
-                Add(table, DdlStepKind.DropForeignKey, DropConstraint(Target(table), target.Name), CompareText.RecreateConstraint);
-                AddConstraint(referenceTable, table, reference, existingTable: true, indexes);
+                Together(new StepGroup(table, target, reference), () =>
+                {
+                    Add(table, DdlStepKind.DropForeignKey, DropConstraint(Target(table), target.Name), CompareText.RecreateConstraint);
+                    AddConstraint(referenceTable, table, reference, existingTable: true, indexes);
+                });
                 break;
             case ConstraintType.PrimaryKey when targetTable.IsIndexOrganized:
                 Hint(table, DropConstraint(Target(table), target.Name), CompareText.KeyOfIndexTable); // ORA-25188
                 break;
             default:
-                var before = _steps.Count;
-                DropKey(targetTable, children, target, indexes);
-                AddConstraint(referenceTable, table, reference, existingTable: true, indexes);
-                _recreatedKeys.Add((table, target, _steps.Skip(before).ToArray()));
+                var group = new StepGroup(table, target, reference);
+                Together(group, () =>
+                {
+                    DropKey(targetTable, children, target, indexes, group);
+                    AddConstraint(referenceTable, table, reference, existingTable: true, indexes);
+                });
                 break;
         }
     }
+
+    /// <summary>
+    /// The target holds what <paramref name="reference"/> says already, under a name only it has: a second one is refused
+    /// (ORA-02275, ORA-02261; a check goes in twice without a word) – after <paramref name="target"/>, the other one of the
+    /// reference's name, was dropped (code review of R19, 9). Which one to keep is the user's choice: hints.
+    /// </summary>
+    private bool UnderOtherName(string table, IReadOnlyList<(CompareRow Row, CompareCell Reference, CompareCell Target)> children, ConstraintInfo reference, ConstraintInfo? target)
+    {
+        var twin = children.Where(c => !Present(c.Reference) && Present(c.Target)).Select(c => c.Target.Constraint)
+            .FirstOrDefault(c => c is not null && c != target && SameContent(reference, c));
+        if (twin is null)
+        {
+            return false;
+        }
+
+        if (target is not null)
+        {
+            Hint(table, DropConstraint(Target(table), target.Name), TextFormat.Format(CompareText.ContentUnderOtherName, twin.Name));
+        }
+
+        Hint(table, reference.GeneratedName ? $"{Qualified(table)}: {twin.Name}" : RenameConstraint(Target(table), twin.Name, reference.Name),
+            TextFormat.Format(CompareText.ContentUnderOtherName, twin.Name));
+        return true;
+    }
+
+    /// <summary>Oracle takes only one of the two on a table (a key: primary or unique on the same columns).</summary>
+    private bool SameContent(ConstraintInfo reference, ConstraintInfo target) =>
+        reference.Type is ConstraintType.PrimaryKey or ConstraintType.Unique && target.Type is ConstraintType.PrimaryKey or ConstraintType.Unique
+            ? reference.Columns.SequenceEqual(target.Columns, StringComparer.Ordinal)
+            : reference.Type == target.Type && !CompareDefinitions.IsUnknown(reference) && !CompareDefinitions.IsUnknown(target)
+                && CompareDefinitions.ConstraintSignature(reference, referenceOwner) == CompareDefinitions.ConstraintSignature(target, targetOwner);
 
     /// <summary>
     /// Drops a key to create it again, and says what becomes of its index: one the reference has too stays, the key's own goes
     /// with it. Left to Oracle, an index created before the key stayed, and the new key failed on its name (ORA-00955) – with
     /// the old one gone (review 3.83.0 schema-compare-audit, A4, A5).
     /// </summary>
-    private void DropKey(ObjectSnapshot targetTable, IReadOnlyList<(CompareRow Row, CompareCell Reference, CompareCell Target)> children, ConstraintInfo key, IndexesOf indexes)
+    private void DropKey(ObjectSnapshot targetTable, IReadOnlyList<(CompareRow Row, CompareCell Reference, CompareCell Target)> children, ConstraintInfo key, IndexesOf indexes, StepGroup group)
     {
         bool? keep = null;
         if (BackingIndex(targetTable, key) is { } index)
@@ -408,7 +515,7 @@ internal sealed class DdlWriter(
             if (keep == false)
             {
                 indexes.There.RemoveAll(i => i.Name == index.Name);
-                indexes.Gone.Add(index.Name);
+                indexes.Gone[index.Name] = group;
             }
         }
 
@@ -437,7 +544,7 @@ internal sealed class DdlWriter(
 
     private void AddConstraint(ObjectSnapshot referenceTable, string table, ConstraintInfo constraint, bool existingTable, IndexesOf indexes)
     {
-        if (constraint.IsUnresolved)
+        if (CompareDefinitions.IsUnknown(constraint))
         {
             Unreadable(table, constraint);
             return;
@@ -455,16 +562,28 @@ internal sealed class DdlWriter(
             warnings.Add(TextFormat.Format(CompareText.ReferencedTableNotChosen, parent.Name));
         }
 
-        Add(table, AddKind(constraint.Type), OracleDdl.AddConstraint(Target(table), ConstraintClause(Local(constraint), MapTable, IndexFor(referenceTable, table, constraint, indexes))),
-            Join(warnings), existingTable && constraint.Enabled && constraint.Validated ? DdlRisk.MayFailOnValues : DdlRisk.Safe);
+        var index = IndexFor(referenceTable, table, constraint, indexes, out var nameTaken);
+        var sql = OracleDdl.AddConstraint(Target(table), ConstraintClause(Local(constraint), MapTable, index));
+        if (nameTaken is not null)
+        {
+            Add(table, AddKind(constraint.Type), sql, TextFormat.Format(CompareText.KeyIndexNameTaken, nameTaken), DdlRisk.NotExecutable);
+            return;
+        }
+
+        Add(table, AddKind(constraint.Type), sql, Join(warnings), existingTable && constraint.Enabled && constraint.Validated ? DdlRisk.MayFailOnValues : DdlRisk.Safe);
     }
 
     /// <summary>
     /// The <c>CREATE INDEX</c> a new key brings along; null if the target has an index the key takes, or Oracle makes the
     /// reference's by itself (unique, plain, called like the key).
     /// </summary>
-    private string? IndexFor(ObjectSnapshot referenceTable, string table, ConstraintInfo key, IndexesOf indexes)
+    /// <param name="nameTaken">
+    /// The index's name if the target has another index of that name. The key waits for it to be replaced: added before, with an
+    /// index of its own, it made Oracle refuse the reference's (ORA-01408, measured) – with the old one gone (code review of R19, 7).
+    /// </param>
+    private string? IndexFor(ObjectSnapshot referenceTable, string table, ConstraintInfo key, IndexesOf indexes, out string? nameTaken)
     {
+        nameTaken = null;
         if (key.Enabled && key.Type is ConstraintType.PrimaryKey or ConstraintType.Unique && indexes.There.FirstOrDefault(i => Enforces(i, key)) is { } there)
         {
             indexes.Taken[there.Name] = key.Name;
@@ -479,9 +598,10 @@ internal sealed class DdlWriter(
         var byItself = (index.Name == key.Name || IsGeneratedName(index.Name)) && index.Unique != key.Deferrable && index.Visible
             && index.IndexType == "NORMAL" && index.Columns.Select(c => c.Name).SequenceEqual(key.Columns, StringComparer.Ordinal);
         var name = IndexName(referenceTable, index);
-        if (!byItself && indexes.There.Any(i => i.Name == name))
+        if (!byItself && indexes.There.Any(i => i.Name == name) || byItself && !key.GeneratedName && indexes.There.Any(i => i.Name == key.Name))
         {
-            return null; // the name is taken: the key gets an index of its own, the other one has its own step
+            nameTaken = byItself ? key.Name : name;
+            return null;
         }
 
         indexes.WithKey.Add(index.Name);
@@ -492,10 +612,15 @@ internal sealed class DdlWriter(
     {
         var table = targetTable.Name;
         var reference = Present(referenceCell) ? referenceCell.Index : null;
-        var target = Present(targetCell) && !indexes.Gone.Contains(targetCell.Index?.Name ?? "") ? targetCell.Index : null;
+        var gone = indexes.Gone.GetValueOrDefault(targetCell.Index?.Name ?? "");
+        var target = Present(targetCell) && gone is null ? targetCell.Index : null;
         if (target is null)
         {
-            if (reference is not null)
+            if (reference is not null && gone is not null)
+            {
+                Together(gone, () => AddIndex(referenceTable, table, reference, indexes)); // its name is free only once the key is dropped
+            }
+            else if (reference is not null)
             {
                 AddIndex(referenceTable, table, reference, indexes);
             }
@@ -541,10 +666,21 @@ internal sealed class DdlWriter(
             return;
         }
 
-        Add(table, DdlStepKind.DropIndex, drop, CompareText.RebuildIndex);
+        var local = Local(reference);
+        if (indexes.There.FirstOrDefault(i => i.Name != target.Name && SameColumns(i, local)) is { } twin)
+        {
+            Hint(table, drop, TextFormat.Format(CompareText.ColumnsAlreadyIndexed, twin.Name)); // the new one is refused, with this one gone
+            Hint(table, create, null);
+            return;
+        }
+
         var fails = reference.Unique && !target.Unique;
-        Add(table, DdlStepKind.CreateIndex, create, Join([.. IndexWarnings(reference), .. fails ? [CompareText.UniqueIndexFails] : Array.Empty<string>()]),
-            fails ? DdlRisk.MayFailOnValues : DdlRisk.Safe);
+        Together(new StepGroup(table), () =>
+        {
+            Add(table, DdlStepKind.DropIndex, drop, CompareText.RebuildIndex);
+            Add(table, DdlStepKind.CreateIndex, create, Join([.. IndexWarnings(reference), .. fails ? [CompareText.UniqueIndexFails] : Array.Empty<string>()]),
+                fails ? DdlRisk.MayFailOnValues : DdlRisk.Safe);
+        });
     }
 
     private void AddIndex(ObjectSnapshot referenceTable, string table, IndexInfo index, IndexesOf indexes)
@@ -574,9 +710,18 @@ internal sealed class DdlWriter(
         Add(table, DdlStepKind.CreateIndex, create, Join(IndexWarnings(index)));
     }
 
-    /// <summary>A foreign key whose table or columns the reader may not see (review 3.83.0 schema-compare-audit, A12).</summary>
-    private void Unreadable(string table, ConstraintInfo foreignKey) =>
-        Hint(table, $"{Qualified(table)}: FOREIGN KEY ({Columns(foreignKey.Columns)})", TextFormat.Format(CompareText.AddColumnsForeignKeyUnreadable, foreignKey.Name));
+    /// <summary>A foreign key whose table or columns the reader may not see, or a check cut off where a LONG ends (review 3.83.0 schema-compare-audit, A12, A43).</summary>
+    private void Unreadable(string table, ConstraintInfo constraint)
+    {
+        if (constraint.Type == ConstraintType.ForeignKey)
+        {
+            Hint(table, $"{Qualified(table)}: FOREIGN KEY ({Columns(constraint.Columns)})", TextFormat.Format(CompareText.AddColumnsForeignKeyUnreadable, constraint.Name));
+        }
+        else
+        {
+            Hint(table, $"{Qualified(table)}: CHECK {constraint.Name}", CompareText.NotCompared);
+        }
+    }
 
     /// <summary>
     /// Indexes need a name. An index whose name Oracle generated in the reference (<c>SYS_…</c>, e.g. left behind by a
