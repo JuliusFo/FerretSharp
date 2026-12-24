@@ -50,6 +50,12 @@ internal sealed class DdlWriter(
 
         public bool Listed { get; set; }
 
+        /// <summary>The index the steps make; null for none, or one Oracle names.</summary>
+        public string? NewIndex { get; set; }
+
+        /// <summary>The target's indexes the steps drop.</summary>
+        public HashSet<string> OldIndexes { get; } = new(StringComparer.Ordinal);
+
         /// <summary>Objects of the reference a view selects from.</summary>
         public IReadOnlyList<string> Reads { get; init; } = [];
     }
@@ -60,6 +66,12 @@ internal sealed class DdlWriter(
     private readonly Dictionary<string, List<StepGroup>> _constraintGroups = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, ObjectSnapshot> _there = targetObjects.GroupBy(o => o.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+    /// <summary>The target's constraints and the tables of its indexes, by name.</summary>
+    private readonly ILookup<string, (string Table, ConstraintInfo Constraint)> _constraintNames =
+        targetObjects.SelectMany(o => o.Constraints.Select(c => (Table: o.Name, Constraint: c))).ToLookup(c => c.Constraint.Name, StringComparer.Ordinal);
+
+    private readonly ILookup<string, string> _indexNames = targetObjects.SelectMany(o => o.Indexes.Select(i => (i.Name, Table: o.Name))).ToLookup(i => i.Name, i => i.Table, StringComparer.Ordinal);
 
     /// <summary>The target's names in any letter case: <c>p</c> is there and is not <c>P</c>.</summary>
     private readonly HashSet<string> _thereInAnyCase = targetObjects.Select(o => o.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -136,6 +148,19 @@ internal sealed class DdlWriter(
             {
                 return TextFormat.Format(CompareText.KeyReferenced, string.Join(", ", staying));
             }
+        }
+
+        // Names are the schema's, and one another table has is refused – after the old constraint or index was dropped (ORA-02264,
+        // ORA-00955, measured; code review of R19, fourth pass).
+        if (group.New is { GeneratedName: false } named && _constraintNames[named.Name].FirstOrDefault(c => c.Constraint != group.Old
+            && (c.Constraint.Type == ConstraintType.Check || Stays(c.Table, c.Constraint))) is { Constraint: not null } holder) // a check goes only after the adds
+        {
+            return TextFormat.Format(CompareText.NameTaken, named.Name, holder.Table);
+        }
+
+        if (group.NewIndex is { } index && !group.OldIndexes.Contains(index) && (_indexNames[index].FirstOrDefault() ?? (_there.ContainsKey(index) ? index : null)) is { } other)
+        {
+            return TextFormat.Format(CompareText.NameTaken, index, other);
         }
 
         if (group.New is not { } wanted)
@@ -637,6 +662,7 @@ internal sealed class DdlWriter(
             {
                 indexes.There.RemoveAll(i => i.Name == index.Name);
                 indexes.Gone[index.Name] = group;
+                group.OldIndexes.Add(index.Name);
             }
         }
 
@@ -691,7 +717,8 @@ internal sealed class DdlWriter(
             warnings.Add(TextFormat.Format(CompareText.ReferencedTableNotChosen, parent.Name));
         }
 
-        var index = IndexFor(referenceTable, table, constraint, indexes, out var nameTaken);
+        var index = IndexFor(referenceTable, table, constraint, indexes, out var nameTaken, out var newIndex);
+        group.NewIndex = newIndex;
         var sql = OracleDdl.AddConstraint(Target(table), ConstraintClause(Local(constraint), MapTable, index));
         if (nameTaken is not null)
         {
@@ -710,15 +737,16 @@ internal sealed class DdlWriter(
     /// The index's name if the target has another index of that name. The key waits for it to be replaced: added before, with an
     /// index of its own, it made Oracle refuse the reference's (ORA-01408, measured) – with the old one gone (code review of R19, 7).
     /// </param>
-    private string? IndexFor(ObjectSnapshot referenceTable, string table, ConstraintInfo key, IndexesOf indexes, out string? nameTaken)
+    private string? IndexFor(ObjectSnapshot referenceTable, string table, ConstraintInfo key, IndexesOf indexes, out string? nameTaken, out string? newIndex)
     {
-        nameTaken = null;
+        (nameTaken, newIndex) = (null, null);
         if (key.Enabled && key.Type is ConstraintType.PrimaryKey or ConstraintType.Unique && indexes.There.FirstOrDefault(i => Enforces(i, key)) is { } there)
         {
             indexes.Taken[there.Name] = key.Name;
             return null;
         }
 
+        newIndex = key.Type is ConstraintType.PrimaryKey or ConstraintType.Unique && key.Enabled && !key.GeneratedName ? key.Name : null; // Oracle's own has the key's name
         if (BackingIndex(referenceTable, key) is not { } index)
         {
             return null;
@@ -733,6 +761,7 @@ internal sealed class DdlWriter(
             return null;
         }
 
+        newIndex = byItself ? newIndex : name;
         indexes.WithKey.Add(index.Name);
         return byItself ? null : CreateIndex(Local(index), name, targetOwner, table);
     }
@@ -747,7 +776,7 @@ internal sealed class DdlWriter(
         {
             if (reference is not null && gone is not null)
             {
-                Together(gone, () => AddIndex(referenceTable, table, reference, indexes)); // its name is free only once the key is dropped
+                Together(gone, () => AddIndex(referenceTable, table, reference, indexes, gone)); // its name is free only once the key is dropped
             }
             else if (reference is not null)
             {
@@ -804,7 +833,9 @@ internal sealed class DdlWriter(
         }
 
         var fails = reference.Unique && !target.Unique;
-        Together(new StepGroup(table) { Columns = ColumnsOf(reference, referenceTable) }, () =>
+        var rebuilt = new StepGroup(table) { Columns = ColumnsOf(reference, referenceTable), NewIndex = IndexName(referenceTable, reference) };
+        rebuilt.OldIndexes.Add(target.Name);
+        Together(rebuilt, () =>
         {
             Add(table, DdlStepKind.DropIndex, drop, CompareText.RebuildIndex);
             Add(table, DdlStepKind.CreateIndex, create, Join([.. IndexWarnings(reference), .. fails ? [CompareText.UniqueIndexFails] : Array.Empty<string>()]),
@@ -812,7 +843,7 @@ internal sealed class DdlWriter(
         });
     }
 
-    private void AddIndex(ObjectSnapshot referenceTable, string table, IndexInfo index, IndexesOf indexes)
+    private void AddIndex(ObjectSnapshot referenceTable, string table, IndexInfo index, IndexesOf indexes, StepGroup? after = null)
     {
         // The primary key of an index-organized table, or an index a key added in this proposal brings along.
         if (index.IndexType == "IOT - TOP" || indexes.WithKey.Contains(index.Name))
@@ -836,7 +867,9 @@ internal sealed class DdlWriter(
             return;
         }
 
-        Together(new StepGroup(table) { Columns = ColumnsOf(index, referenceTable) }, () => Add(table, DdlStepKind.CreateIndex, create, Join(IndexWarnings(index))));
+        var made = new StepGroup(table) { Columns = ColumnsOf(index, referenceTable), NewIndex = IndexName(referenceTable, index) };
+        made.OldIndexes.UnionWith(after?.OldIndexes ?? []); // went with the key
+        Together(made, () => Add(table, DdlStepKind.CreateIndex, create, Join(IndexWarnings(index))));
     }
 
     /// <summary>The columns of the reference's table an index, a constraint or an expression names.</summary>

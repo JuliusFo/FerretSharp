@@ -449,4 +449,8 @@
     <value>{0} takes the place in the target: it is {1}, the reference has {2}. Drop it first, then add the other one.</value>
     <comment>{0} = name of the constraint, {1} and {2} = definitions</comment>
   </data>
+  <data name="NameTaken" xml:space="preserve">
+    <value>The name {0} is taken in the target, on {1}: rename or drop that one first, then compare again.</value>
+    <comment>{0} = name of a constraint or index, {1} = its table</comment>
+  </data>
 </root>

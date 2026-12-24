@@ -44,7 +44,7 @@ D1–D5 umgesetzt. Invariante 2 des Ablaufs in `flows.md` nennt jetzt die Ausnah
 - A50: Dass `AUDIT_ID` auf RAC gegen die Zeit laufen kann, bleibt ein Verdacht und steht so in `docs/audit-templates.md`.
 
 ## Prüfung
-- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4985, UI.Tests 2192 (nach dem dritten Code-Review), Integration.Tests 502 gegen Oracle 23.26, alle grün. Unter Linux nur in der CI.
+- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4986, UI.Tests 2192 (nach dem vierten Code-Review), Integration.Tests 502 gegen Oracle 23.26, alle grün. Unter Linux nur in der CI.
 - **E2E** (eigene Testinstanz, eigener Container mit zwei Schemas, echte Windows-Klicks; das Log ohne Warnung und Fehler):
   - Schlüssel um eine Spalte erweitert, FK darauf, geänderter Check, andere Länge, andere View: neun Statements laufen durch, danach bleibt nur das auskommentierte `DROP TABLE`. Die Bestätigung nennt alle Folgen.
   - Audit angelegt; eine Änderung nur der Zeitzone schreibt eine Zeile, ein Update ohne Änderung keine. `ALTER TRIGGER … DISABLE` von außen steht nach F5 in der Audit-Zeile.
@@ -94,3 +94,10 @@ Fünf der sieben Punkte ganz abgedeckt, 1 und 2 bis auf eine gemeinsame Lücke; 
 6. **Behoben:** Ein Check auf ein Attribut eines Objekttyps blieb ein Hinweis: `ALL_CONS_COLUMNS` nennt `"ADR"."ORT"` (gemessen).
 
 Gegenprobe: neun Brüche, alle gefangen. Vorher schon da und im Backlog: neue Fremdschlüssel und Views auf eine nicht gewählte, fehlende Tabelle.
+
+### Vierter Durchgang
+Alle sechs Punkte abgedeckt, ein kleiner Befund. Entscheidung des Nutzers: „Punkt samt Tests beheben, alle Suiten, aufräumen, dann pushen und den PR öffnen“.
+
+1. **Behoben:** Constraint- und Indexnamen gelten im ganzen Schema. War der neue Name im Ziel an eine andere Tabelle vergeben, wurde das Alte gelöscht und das Neue abgelehnt (gemessen: ORA-02264, ORA-00955). Beides ist dann ein Hinweis, auch bei ganz neuen Constraints und Indizes.
+
+Im Backlog: eine View über einer Tabelle, die nur ein Hinweis ist, und das Ziel nach einer unerwarteten Ausnahme im Lauf.

@@ -287,6 +287,36 @@ public sealed class SchemaDdlRulesTests
         Assert.Equal(runs, Runs(Align(Side(foreignKey), [], targetOwner: "ERP")).Count(s => s.Contains("FK_T", StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// Fourth code review of R19: matched by content, the target's constraint goes for one whose name another table has there – and the
+    /// new one is refused (ORA-02264, for an index ORA-00955, measured).
+    /// </summary>
+    [Fact]
+    public void Nothing_goes_for_a_name_another_table_has()
+    {
+        var p = Parent("P", PrimaryKey("PK_P", "A"));
+        ConstraintInfo To(string name, string delete = "NO ACTION") => ForeignKey(name, ["X"], new TableRef("ERP", "P"), ["A"], delete);
+        ObjectSnapshot Child(string table, params ConstraintInfo[] keys) => Table(table, [Id("X")], keys);
+
+        List<string> Of(ObjectSnapshot[] reference, ObjectSnapshot[] target)
+        {
+            var comparison = SchemaDiff.Compare([Snapshot("ERP", reference), Snapshot("ERP", target)], new CompareOptions(0));
+            return Runs(SchemaDdl.Align(comparison, 0, 1, comparison.Objects.Where(o => o.Name == "T").ToList()));
+        }
+
+        Assert.Empty(Of([p, Child("T", To("FK_X", "CASCADE")), Child("U")], [p, Child("T", To("FK_OLD")), Child("U", To("FK_X"))]));
+        Assert.Equal(2, Of([p, Child("T", To("FK_X", "CASCADE")), Child("U")], [p, Child("T", To("FK_OLD")), Child("U")]).Count);
+        Assert.Empty(Of([Child("T", Unique("UK_X", "X")), Child("U")], [Child("T", Unique("UK_OLD", "X") with { Validated = false }), Child("U", Unique("UK_X", "X"))]));
+        Assert.Empty(Of([Child("T", Check("CK_X", "X > 0")), Child("U")], [Child("T"), Child("U", Check("CK_X", "X > 1"))])); // a new one stops the rest
+
+        ObjectSnapshot Indexed(string table, params IndexInfo[] indexes) => Table(table, [Id("X")], [], indexes);
+        Assert.Empty(Of([Indexed("T", UniqueIndex("ERP", "IX_X", On("X"))), Indexed("U")], [Indexed("T", Index("ERP", "IX_OLD", On("X"))), Indexed("U", Index("ERP", "IX_X", On("X")))]));
+        Assert.Equal(2, Of([Indexed("T", UniqueIndex("ERP", "IX_X", On("X"))), Indexed("U")], [Indexed("T", Index("ERP", "IX_OLD", On("X"))), Indexed("U")]).Count);
+
+        // The index a key makes has the key's name.
+        Assert.Empty(Of([Child("T", PrimaryKey("PK_X", "X")), Child("U")], [Child("T"), Indexed("U", Index("ERP", "PK_X", On("X")))]));
+    }
+
     /// <summary>Second code review of R19, 5: a UNIQUE renamed is no primary key.</summary>
     [Fact]
     public void A_unique_in_the_place_of_the_primary_key_is_not_just_renamed()

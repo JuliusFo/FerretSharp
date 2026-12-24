@@ -381,4 +381,7 @@
   <data name="PlaceTaken" xml:space="preserve">
     <value>{0} belegt im Ziel den Platz: dort {1}, in der Referenz {2}. Erst löschen, dann das andere anlegen.</value>
   </data>
+  <data name="NameTaken" xml:space="preserve">
+    <value>Der Name {0} ist im Ziel schon vergeben, an {1}: erst den dort umbenennen oder löschen, dann neu vergleichen.</value>
+  </data>
 </root>
