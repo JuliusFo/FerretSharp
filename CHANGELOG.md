@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 - *Settings › Appearance › Open connections in the bar* shows every open connection of the window side by side in the workspace bar, each with its environment and its workspaces; one click switches to a workspace of another connection. Ctrl+1 … 9 count over the whole bar, the × of a connection's last workspace disconnects it (asking about uncommitted work first), and a right-click on a connection's name opens its menu. Off by default. (WP-121)
+- A filter over relationships: "customers that have an order with *STATUS = Open*", "customers that have no order". *+ Relationship* in the filter bar follows foreign keys, the relationships of the C# model and those inferred from column names, table by table; the last table gets conditions like any filter, with OR and NOT groups. It works in presets, links, time travel, as SQL condition and as LINQ, and says when a foreign key on the way has no index. A link with such a filter needs this version or newer. The data diff is not available while one applies. (WP-80)
 
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)

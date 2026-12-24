@@ -153,6 +153,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   AND, so each click hides one more value. In the detail pane it goes into the pane's own filter bar. Not for a value
   not saved yet, for LOBs, for a type without an exact value (floats, INTERVAL, with time zone), or for a value with
   blanks at either end.
+- **Relationship filter**: "customers that have an order with *STATUS = Open*", "customers that have no order" – pick a
+  relationship under *+ Relationship*, go on table by table (up to five), and set conditions on the last one with the usual
+  filter rows and groups. *has no* is about the whole path, so a customer without any order counts. It knows foreign keys,
+  the relationships of the C# model and those inferred from column names, says when a foreign key on the way has no index,
+  and works in presets, links, time travel and as LINQ (`x.Orders.Any(…)`). The data diff does not take it.
 - **SQL condition**: filter a table tab by a condition you write, as in the WHERE field of SQL Developer –
   `ID IN (SELECT …)` on other tables, nested as deep as you like – with completion of the columns and tables, the
   conditions last applied to the table, and the filter bar's filter as a start. The tab stays a table tab: edit, jump

@@ -1,10 +1,10 @@
-# WP-80 Beziehungsfilter („hat … / hat keine …“) (geplant)
+# WP-80 Beziehungsfilter („hat … / hat keine …“)
 
-(Braucht WP-87 nicht mehr: Manuelle Beziehungen entfallen, Entscheidung des Nutzers 2026-12-15, siehe WP-87. Die vermuteten Beziehungen aus WP-87 (gebaut, `docs/work-packages/wp-87-inferred-relations.md`) nimmt der Filter als Quelle mit.) Branch `wp/80-relation-filter`. Die geklickte Form desselben Falls wie WP-79 (`IN` auf eine andere Tabelle, verschachtelt; SQL-Bedingung, `docs/work-packages/wp-79-sql-where-filter.md`), aber im Filtermodell – also mit Link, Vorlage und LINQ. Braucht WP-79 nicht. Zuschnitt und Inhalt sind Vorschlag, soweit nicht „Entschieden“ dabeisteht; „Offen“ wird beim Start mit dem Nutzer entschieden.
+(Braucht WP-87 nicht mehr: Manuelle Beziehungen entfallen, Entscheidung des Nutzers 2026-12-15, siehe WP-87. Die vermuteten Beziehungen aus WP-87 (gebaut, `docs/work-packages/wp-87-inferred-relations.md`) nimmt der Filter als Quelle mit.) Branch `wp/80-relation-filter`. Die geklickte Form desselben Falls wie WP-79 (`IN` auf eine andere Tabelle, verschachtelt; SQL-Bedingung, `docs/work-packages/wp-79-sql-where-filter.md`), aber im Filtermodell – also mit Link, Vorlage und LINQ. Braucht WP-79 nicht. ADR 0076. Den Bauplan hat der Nutzer am 2026-12-24 freigegeben.
 
 ## Planung
 - Filter über einen **Beziehungspfad** wie bei der FK-Navigation (A → B → C), Quellen wie überall (`Declared`, `ClrModel`, Audit-Basiszeile, vermutete aus WP-87); Bedingungen mit der gewohnten Filterleiste auf der Zieltabelle, inklusive ODER-/NICHT-Gruppen (WP-50). Die Tiefe kommt über den Pfad, nicht über verschachtelte Gruppen (die bleiben eine Ebene, Entscheidung WP-50).
-- SQL: `IN`/`EXISTS` je Stufe; Art „hat keine …“ als `NOT EXISTS` mit derselben NULL-Sorgfalt wie die NICHT-Gruppen. LINQ: Referenz `x.B.C.Status == …`, Collection `x.Bs.Any(b => b.Cs.Any(c => …))`; ohne Navigation im C#-Modell der ganze Beziehungsfilter als Kommentar (wie eine Gruppe ohne C#-Form).
+- SQL: `IN`/`EXISTS` je Stufe (gebaut als ein `EXISTS` für den ganzen Pfad, ADR 0076); Art „hat keine …“ als `NOT EXISTS` mit derselben NULL-Sorgfalt wie die NICHT-Gruppen. LINQ: Referenz `x.B.C.Status == …`, Collection `x.Bs.Any(b => b.Cs.Any(c => …))`; ohne Navigation im C#-Modell der ganze Beziehungsfilter als Kommentar (wie eine Gruppe ohne C#-Form).
 - Links: neues Format (`v=3`), ältere FerretSharp lehnen ab.
 - Erledigt nebenbei den Punkt „das Filtermodell kennt kein `NOT EXISTS`“ aus WP-43 („Zeilen zeigen“ ohne Grenze für verwaiste Werte).
 - Entschieden (Nutzer, 2026-11-12, zu den Fragen vom 2026-11-09):
@@ -17,3 +17,28 @@
   - **Zeitreise-Tab:** Der Filter gilt auch dort, jede Tabelle im Pfad wird auf denselben Zeitpunkt gelesen (anders als die SQL-Bedingung, die es dort nicht gibt, WP-79).
   - **Pfad wählen:** Stufe für Stufe aus einer Liste der ein- und ausgehenden Beziehungen, vermutete am Ende und gekennzeichnet. Zieltabelle wählen und Pfade vorschlagen lassen: später möglich, nicht in der ersten Version.
   - **Fehlender Index:** nur ein Hinweis am Filter, wenn der FK-Spalte ein Index fehlt, keine Sperre.
+- Entschieden (Nutzer, 2026-12-24, zum Bauplan: „Plan umsetzen“):
+  - **Daten-Diff gesperrt**, solange ein Beziehungsfilter wirkt, mit Begründung am Eintrag: Eine unveränderte Zeile erschiene als „neu“, weil sich eine Zeile einer anderen Tabelle geändert hat.
+  - Höchstens 5 Stufen; ein Pfad, den die Verbindung nicht kennt (Vorlage, Link), kommt ausgeschaltet mit Hinweis.
+
+## Gebaut
+- **Core/Query:** `RelationFilter`, `RelationFilterStep`, `RelationMatch`, `RelatedTables`, `RelationLookup` (`StepsFrom`, `Find`, `Unknown`), `RelationStepChoice`, `RelationFilterProblem`; `FilterCondition.Relation`/`Over`, `RowFilter.Related`/`With`; `QueryBuilder.Relations.cs` (`RelationProblem`, `RelationCondition`). `Validate` und `Where` nehmen die Strukturen der anderen Tabellen und `AS OF` mit, `ConditionText` schreibt den Filter als Unterabfrage – die Spalten der eigenen Tabelle dort mit Alias `t`, ein nackter Name meinte die Spalte der Unterabfrage. `BuildDiff` lehnt ihn ab. Die inneren Werte zählen zur Grenze `MaxFilterValues`.
+- **LINQ:** `LinqFilter.Relations.cs`, `LinqRelations`; `LambdaName` und `LastWord` aus `QueryCode` nach `CSharpCode`.
+- **Links:** `v=3` mit `r` (Id, Art, Schritte), `h` und `i` (Id, Stufe, dann wie `f` bzw. `g`). Die Stufe hat Platz für Bedingungen auf Zwischentabellen; heute lehnt `TableLink.Parse` jede andere als die letzte ab. Einbuchstabige Schlüssel, damit die Weiterleitungsseite bleibt, wie sie ist (Nachtrag in ADR 0026).
+- **Vorlagen und Links von außen:** `FilterPresets.Fit` mit `RelationLookup` → `AppliedPreset.UnknownRelations`.
+- **UI-Zustand:** Zeilen und Gruppen aus `TableTab` und `FilterBar` herausgezogen: `FilterRowSet` (die Zeilen eines Tabs oder eines Beziehungsfilters), `RelationRow`, `NewFilterRow`. `RelatedTableLoader` lädt die Strukturen vor dem ersten Lesen, bei „Anwenden“ und F5; eine nicht lesbare Tabelle hält den Tab nicht auf, der Filter nennt sie. `TableTab.ValidFilters` stellt Fehler an die innere Zeile. `FilterText.Terms` schreibt die Kurzform für Tab-Titel und Vorlagen.
+- **Komponenten:** `FilterRowsEditor` (Zeilen und Gruppen, Ziehen nur innerhalb des eigenen Satzes), `RelationFilterBox`, `RelationStepMenu`, `AddFilterGroupButton`. „+ Filter“ steht jetzt auch neben „+ Gruppe“, wenn es nur Gruppen oder Beziehungen gibt.
+- **Zeitreise und Daten-Diff** teilten sich eine Prüfung; jetzt `WorkspaceLifecycle.TimeTravelUnavailable` und `DataDiffUnavailable`.
+- **Prod:** Der Hinweis beim Kopieren eines Links nennt auch die Werte innerhalb eines Beziehungsfilters (`LinkCopy.Notice`).
+- Kommt eine Tabelle zum Pfad dazu oder weg, gehen die eingetragenen Bedingungen: Eine Spalte gleichen Namens hieße dort etwas anderes. Der Tooltip sagt es vorher.
+
+## Tests
+- Core `RelationFilterTests`, `LinqRelationFilterTests`; UI `RelationFilterRowsTests`, `RelationFilterBoxTests`; Integration `LinqRelationFilterTests` („hat“ und „hat keine“ teilen die Tabelle ohne Verlust – NULL-FK, verwaiste Zeile, mehrspaltiger Schlüssel –, und EF Core 8 findet mit der LINQ-Form dieselben Zeilen) und `DataDiffTests.A_relation_filter_reads_the_other_tables_as_of_the_same_scn`.
+
+## E2E (2026-12-24)
+Eigene Instanz und eigener Container; Menü und Ziehen mit echter Windows-Eingabe.
+- Geändert nach dem Ansehen: Die Unterabfrage steht umbrochen und eingerückt im SQL-Dialog, Lambdas heißen wie bei der Abfrage aus dem Diagramm (`p` für `AuftragPosition` statt `a2`).
+- Nicht in der App geprüft: Beziehungen über ein fremdes Schema, Prod-Verbindung, Vorlage auf einer zweiten Verbindung (Unit-Tests).
+
+## Offen
+- Bedingungen auf Zwischentabellen, Pfadvorschläge zur gewählten Zieltabelle, Beziehungsfilter für Agenten: `docs/backlog/grid.md`.
