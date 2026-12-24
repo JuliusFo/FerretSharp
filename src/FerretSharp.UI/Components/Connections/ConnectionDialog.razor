@@ -350,8 +350,12 @@
         return errors;
     }
 
+    /// <summary>The template that would apply, on a share, answered after the dialog was drawn.</summary>
+    private void OnTemplateAnswered() => _ = InvokeAsync(StateHasChanged);
+
     protected override void OnInitialized()
     {
+        AuditTemplates.Changed += OnTemplateAnswered;
         Form = Request switch
         {
             { Mode: ConnectionDialogMode.Edit, Profile: { } p } => ConnectionForm.FromProfile(p, Connections.Environments),
@@ -594,5 +598,9 @@
 
     private static string Milliseconds(TimeSpan elapsed) => elapsed.TotalMilliseconds.ToString("N0", CultureInfo.CurrentCulture);
 
-    public void Dispose() => _test.Cancel();
+    public void Dispose()
+    {
+        AuditTemplates.Changed -= OnTemplateAnswered;
+        _test.Cancel();
+    }
 }

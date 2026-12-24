@@ -57,7 +57,7 @@
         @if (TargetReading && !Choice.Run)
         {
             @* With the run panel open it says so itself, as the reason Run is off. *@
-            <div class="settings-note compare-ddl-note"><span class="spinner small"></span> @TextFormat.Format(CompareViewText.CompareDdl_Reading, Labels[_target])</div>
+            <div class="settings-note compare-ddl-note"><span class="spinner small"></span> @TextFormat.Format(CompareViewText.CompareDdl_Reading, ReadingLabel)</div>
         }
         @if (Mismatch is { } wrongTarget && !Choice.Run)
         {
@@ -169,8 +169,14 @@
         _ => null,
     };
 
-    /// <summary>The target is being read again after a run: the proposal is about to change.</summary>
-    private bool TargetReading => Compare.Sides[TargetSide].Loading;
+    /// <summary>
+    /// A side of the proposal is being read again after a run on it: the proposal is about to change. The reference too – one target
+    /// aligned, the next one after it got what the first had before (second code review of R19, 3).
+    /// </summary>
+    private bool TargetReading => ReadingLabel is not null;
+
+    /// <summary>The side of the proposal that is being read again; null if none is.</summary>
+    private string? ReadingLabel => new[] { _target, _reference }.Where(c => c < Compare.ResultSides.Count && Compare.Sides[Compare.ResultSides[c]].Loading).Select(c => Labels[c]).FirstOrDefault();
 
     protected override void OnInitialized()
     {
@@ -318,7 +324,7 @@
                 }
                 <ConnectionScopeView @key="scope" Scope="scope">
                     <DdlDraftPanel @key="workspace.WorkspaceId" WorkspaceId="workspace.WorkspaceId" Steps="_runnable" ConfirmNotes="@SchemaCompareService.RunNotes(proposal, _runnable)"
-                                   Problems="@(Compare.DdlRunning ? [TextFormat.Format(CompareViewText.CompareDdl_RunningOn, label)] : TargetReading ? [TextFormat.Format(CompareViewText.CompareDdl_Reading, label)] : Mismatch is { } other ? [other] : [])"
+                                   Problems="@(Compare.DdlRunning ? [TextFormat.Format(CompareViewText.CompareDdl_RunningOn, label)] : TargetReading ? [TextFormat.Format(CompareViewText.CompareDdl_Reading, ReadingLabel)] : Mismatch is { } other ? [other] : [])"
                                    State="Compare.Run" Running="Compare.SetRunning" SaveText="@proposal.Script"
                                    FileName="@($"{DateTime.Now:yyyy-MM-dd}_ALIGN_{proposal.TargetOwner ?? "TARGET"}.sql")"
                                    ConfirmAtOnce="@(Choice.Failed is null && !Compare.DdlRunning)" Earlier="Choice.Failed" OfferSqlEditor="false"

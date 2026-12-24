@@ -61,6 +61,12 @@ public sealed class AuditTemplateSource(AppSettingsService settings, TimeProvide
         remove => _file.Changed -= value;
     }
 
+    /// <inheritdoc cref="CachedFileRead{T}.Looking"/>
+    internal Action? Looking
+    {
+        set => _file.Looking = value;
+    }
+
     /// <summary>Raises <see cref="Changed"/>; tests play a file that answered late.</summary>
     internal void Answered() => _file.Answered();
 

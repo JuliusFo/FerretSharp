@@ -5,6 +5,7 @@ using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FerretSharp.UI.Tests.State;
 
@@ -355,7 +356,10 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         await _app.OpenAsync(target);
 
         _app.Rollout.Open(AddFax() with { Audit = true, AuditCreated = true }, source, "APP_USER");
-        await _app.Rollout.CheckAllAsync(_app.Shell);
+        // On a share slower than the UI thread waits: the plan waits for it (code review of R19, 2).
+        _app.Services.GetRequiredService<FerretSharp.Core.Audit.AuditTemplateSource>().Looking = () => Thread.Sleep(200);
+        using var ui = new FerretSharp.Testing.UiThread();
+        await ui.RunAsync(() => _app.Rollout.CheckAllAsync(_app.Shell));
 
         var check = Assert.Single(_app.Rollout.Current!.Targets).Check!;
         Assert.Contains(check.Steps, s => s.Sql.Contains("\"HISTO_KUNDEN\"", StringComparison.Ordinal));

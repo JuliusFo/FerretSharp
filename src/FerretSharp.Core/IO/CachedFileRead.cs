@@ -34,6 +34,9 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
 
     internal void Answered() => Changed?.Invoke();
 
+    /// <summary>Called on the reading thread before a file is looked at: tests play a slow share.</summary>
+    internal Action? Looking { get; set; }
+
     /// <summary>Looks on the pool that have not ended, by path.</summary>
     private readonly Dictionary<string, Task<T>> _looking = new(StringComparer.Ordinal);
 
@@ -121,6 +124,7 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
         FileRead<T> result;
         try
         {
+            Looking?.Invoke();
             var file = new FileInfo(path);
             if (file.Exists)
             {

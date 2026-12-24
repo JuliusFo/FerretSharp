@@ -372,4 +372,13 @@
   <data name="ExpressionNotRead" xml:space="preserve">
     <value>Der Ausdruck der virtuellen Spalte {0} ließ sich nicht ganz lesen: die Tabelle aus dem DDL der Referenz anlegen.</value>
   </data>
+  <data name="ColumnNotThere" xml:space="preserve">
+    <value>Das Ziel hat keine Spalte {0}, und keine Anweisung dieses Skripts legt sie an.</value>
+  </data>
+  <data name="ParentKeyMissing" xml:space="preserve">
+    <value>{0} hat im Ziel keinen aktiven Schlüssel auf ({1}), und keine Anweisung dieses Skripts legt ihn an: Oracle lehnt den Fremdschlüssel ab (ORA-02270).</value>
+  </data>
+  <data name="PlaceTaken" xml:space="preserve">
+    <value>{0} belegt im Ziel den Platz: dort {1}, in der Referenz {2}. Erst löschen, dann das andere anlegen.</value>
+  </data>
 </root>

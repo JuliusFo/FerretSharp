@@ -19,7 +19,7 @@ namespace FerretSharp.UI.Tests.Components.Pages;
 public sealed class SchemaComparePageTests : ComponentTest
 {
     private readonly TestFolder _folder = new();
-    private readonly ConnectionProfile _gone = TestApp.Profile("Weg");
+    private readonly ConnectionProfile _gone = TestApp.Profile("Weg") with { DefaultSchema = "WEG" };
     private readonly ConnectionProfile _dev = TestApp.Profile("Dev") with { DefaultSchema = "DEV" };
     private readonly ConnectionProfile _test = TestApp.Profile("Test");
     private readonly Dictionary<Guid, Func<Task<SchemaSnapshot>>> _snapshots = [];
@@ -187,18 +187,23 @@ public sealed class SchemaComparePageTests : ComponentTest
     [Fact]
     public async Task A_second_target_need_not_wait_for_the_first_to_be_read_again()
     {
+        Reads(_gone);
         Reads(_dev, Table("A", "ID"));
-        Reads(_test, Table("B", "ID"));
+        Reads(_test);
         var (page, _) = await ComparedAsync();
-        await App.OpenAsync(_dev);
-        await page.InvokeAsync(() => _compare.OpenDdl(App.Window));
+        await App.OpenAsync(_gone);
+        await page.InvokeAsync(() =>
+        {
+            _compare.OpenDdl(App.Window);
+            _compare.SetDdlColumns(1, 2); // Test like Dev
+        });
         await ClickAsync(page, "Ausführen …");
         var reread = new TaskCompletionSource<SchemaSnapshot>();
         _snapshots[_test.Id] = () => reread.Task;
         var first = ConfirmAsync(page);
         await Wait.UntilAsync(() => _compare.Sides[2].Loading, "the first target read again");
 
-        await page.InvokeAsync(() => _compare.SetDdlColumns(1, 0)); // Dev like Test
+        await page.InvokeAsync(() => _compare.SetDdlColumns(1, 0)); // the third like Dev
         await ClickAsync(page, "Ausführen …");
 
         Assert.False(_compare.Run.Busy);
@@ -207,7 +212,7 @@ public sealed class SchemaComparePageTests : ComponentTest
         App.OnDdl = () => held.Task;
         var second = ConfirmAsync(page);
         await Wait.UntilAsync(() => _compare.DdlRunning, "the second run");
-        reread.SetResult(new SchemaSnapshot("APP_USER", DateTimeOffset.Now, [Table("A", "ID"), Table("B", "ID")]));
+        reread.SetResult(new SchemaSnapshot("APP_USER", DateTimeOffset.Now, [Table("A", "ID")]));
         await first;
 
         Assert.True(_compare is { DdlRunning: true, Run.Busy: true }); // the end of the first is not the end of the second
@@ -215,6 +220,48 @@ public sealed class SchemaComparePageTests : ComponentTest
         await second;
         Assert.False(_compare.DdlRunning);
         Assert.Equal(2, App.RanDdl.Count);
+    }
+
+    /// <summary>
+    /// Second code review of R19, 3: Test aligned, then the next one to Test. What Test had before is no reference; and if a side of the
+    /// dialog drops out while the DDL runs, its progress and "Cancel" stay.
+    /// </summary>
+    [Fact]
+    public async Task The_reference_is_read_before_it_counts_and_a_run_keeps_its_dialog()
+    {
+        Reads(_gone);
+        Reads(_dev, Table("A", "ID"));
+        Reads(_test, Table("B", "ID"));
+        var (page, _) = await ComparedAsync();
+        await App.OpenAsync(_gone);
+        await page.InvokeAsync(() =>
+        {
+            _compare.OpenDdl(App.Window);
+            _compare.SetDdlColumns(2, 0); // the first like Test
+        });
+        var reading = new TaskCompletionSource<SchemaSnapshot>();
+        _snapshots[_test.Id] = () => reading.Task;
+        Task again = null!;
+        await page.InvokeAsync(() => { again = _compare.CompareSideAsync(2); });
+        await page.WaitForAssertionAsync(() => Assert.True(Button(page, "Ausführen …").HasAttribute("disabled")));
+        Assert.Contains("Lese Test · APP_USER neu", page.Markup, StringComparison.Ordinal);
+        reading.SetResult(new SchemaSnapshot("APP_USER", DateTimeOffset.Now, [Table("B", "ID")]));
+        await again;
+
+        await ClickAsync(page, "Ausführen …");
+        var held = new TaskCompletionSource();
+        App.OnDdl = () => held.Task;
+        var run = ConfirmAsync(page);
+        await Wait.UntilAsync(() => _compare.Run.Running is not null, "the statement");
+        _snapshots.Remove(_test.Id); // the VPN is gone
+        await page.InvokeAsync(() => _compare.CompareSideAsync(2));
+
+        Assert.NotNull(_compare.Sides[2].Error);
+        Assert.NotEmpty(page.FindAll(".run-progress"));
+        held.SetResult();
+        await run;
+        Assert.Equal([0, 1], _compare.ResultSides); // now it is gone from the matrix too
+        Assert.False(_compare.DdlRunning);
     }
 
     /// <summary>Code review of R19, 4: the page in another window says so and is locked.</summary>

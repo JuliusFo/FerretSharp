@@ -265,8 +265,9 @@ public sealed class ActiveConnection(
                 await Task.WhenAny(template, Task.Delay(Audit.AuditTemplateSource.Fresh, cts.Token));
             }
 
+            var late = !template.IsCompleted; // asked before: it may answer while the schema loads, after that asked for it
             await FillOrLoadAsync(schema, profile.Id, cts.Token);
-            if (!template.IsCompleted)
+            if (late)
             {
                 _ = template.ContinueWith(_ => schema.RefreshAuditTemplate(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
             }

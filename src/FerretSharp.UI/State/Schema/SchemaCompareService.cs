@@ -319,6 +319,9 @@ public sealed class SchemaCompareService(
         Changed?.Invoke();
     }
 
+    /// <summary>A new matrix waits for the end of the run.</summary>
+    private bool _held;
+
     /// <summary>The side a run started on; read again when it ends, also if the dialog is gone by then.</summary>
     private int? _runTarget;
 
@@ -414,6 +417,11 @@ public sealed class SchemaCompareService(
         if (target is { } side && side < Sides.Count && (result.Ran.Count > 0 || result.Uncertain))
         {
             await Task.WhenAll(Enumerable.Range(0, Sides.Count).Where(other => other == side || SameSchema(Sides[other], Sides[side])).Select(CompareSideAsync).ToList());
+        }
+        else if (_held)
+        {
+            await RecomputeAsync(afterRead: true);
+            Changed?.Invoke();
         }
     }
 
@@ -757,6 +765,11 @@ public sealed class SchemaCompareService(
         _trim |= afterRead; // kept over a computation another one overtakes (review 3.83.0 schema-compare-audit, A56)
         var version = Interlocked.Increment(ref _matrix);
         var loaded = Sides.Select((state, index) => (state, index)).Where(s => s.state.Snapshot is not null).ToList();
+        if (Held())
+        {
+            return;
+        }
+
         if (loaded.Count == 0)
         {
             (Result, ResultSides) = (null, []);
@@ -767,7 +780,7 @@ public sealed class SchemaCompareService(
         var snapshots = loaded.Select(s => s.state.Snapshot!).ToList();
         var options = new CompareOptions(reference >= 0 ? reference : null, Current.ColumnOrder);
         var result = await Task.Run(() => SchemaDiff.Compare(snapshots, options));
-        if (version == Volatile.Read(ref _matrix))
+        if (version == Volatile.Read(ref _matrix) && !Held())
         {
             (Result, ResultSides) = (result, loaded.Select(s => s.index).ToList());
             if (Ddl is { } ddl && (!ResultSides.Contains(ddl.Reference) || !ResultSides.Contains(ddl.Target)))
@@ -784,5 +797,9 @@ public sealed class SchemaCompareService(
                 _chosen.IntersectWith(result.Objects.Where(CanChoose).Select(o => o.Key));
             }
         }
+
+        // A side of the dialog dropped out while its DDL runs: the matrix stays until the run is over. With the side went the dialog,
+        // and the run went on without progress and "Cancel" (second code review of R19, 3).
+        bool Held() => _held = DdlRunning && Ddl is { } running && !(loaded.Any(s => s.index == running.Reference) && loaded.Any(s => s.index == running.Target));
     }
 }

@@ -128,6 +128,108 @@ public sealed class SchemaDdlRulesTests
         Assert.Equal(["DROP", "DROP", "ADD", "ADD"], swapped.Select(s => s.Contains(" DROP ", StringComparison.Ordinal) ? "DROP" : "ADD"));
     }
 
+    private static ObjectSnapshot Parent(string name, params ConstraintInfo[] keys) => Table(name, [Id("A"), Id("B")], keys);
+
+    /// <summary>
+    /// Second code review of R19, 1: the old foreign key went although the new one had to fail – its table is not chosen and missing,
+    /// or is there without the key (ORA-00942, ORA-02270).
+    /// </summary>
+    [Fact]
+    public void A_foreign_key_stays_while_what_the_new_one_points_to_is_missing()
+    {
+        ConstraintInfo To(string parent, string column = "A") => ForeignKey("FK_T", ["X"], new TableRef("ERP", parent), [column]);
+        ObjectSnapshot Child(ConstraintInfo key) => Table("T", [Id("X")], [key]);
+        var (p, q) = (Parent("P", PrimaryKey("PK_P", "A")), Parent("Q", PrimaryKey("PK_Q", "A")));
+
+        List<string> Of(ObjectSnapshot[] reference, ObjectSnapshot[] target, params string[] chosen)
+        {
+            var comparison = SchemaDiff.Compare([Snapshot("ERP", reference), Snapshot("ERP", target)], new CompareOptions(0));
+            return Runs(SchemaDdl.Align(comparison, 0, 1, comparison.Objects.Where(o => chosen.Contains(o.Name)).ToList()));
+        }
+
+        Assert.Empty(Of([p, q, Child(To("P"))], [q, Child(To("Q"))], "T"));
+        Assert.Equal(4, Of([p, q, Child(To("P"))], [q, Child(To("Q"))], "T", "P").Count); // the table, its key, the old foreign key, the new one
+        Assert.Empty(Of([p, q, Child(To("P"))], [Parent("P"), q, Child(To("Q"))], "T"));
+        Assert.Empty(Of([p, q, Child(To("P"))], [Parent("P", PrimaryKey("PK_P", "A") with { Enabled = false }), q, Child(To("Q"))], "T"));
+        Assert.Equal(2, Of([p, q, Child(To("P"))], [p, q, Child(To("Q"))], "T").Count);
+    }
+
+    /// <summary>The columns of a foreign key may name the key's in another order (measured).</summary>
+    [Fact]
+    public void A_foreign_key_may_name_the_key_in_another_order()
+    {
+        ObjectSnapshot[] Side(params ConstraintInfo[] keys) => [Parent("P", PrimaryKey("PK_P", "A", "B")), Table("T", [Id("X"), Id("Y")], keys)];
+        Assert.Single(Runs(Align(Side(ForeignKey("FK_T", ["X", "Y"], new TableRef("ERP", "P"), ["B", "A"])), Side(), targetOwner: "ERP")));
+    }
+
+    /// <summary>Second code review of R19, 1: a new key that is only a hint takes the foreign keys to it along.</summary>
+    [Fact]
+    public void A_foreign_key_waits_for_a_new_key_that_does_not_run()
+    {
+        ObjectSnapshot Child(string parent) => Table("T", [Id("X")], [ForeignKey("FK_T", ["X"], new TableRef("ERP", parent), ["A"])]);
+        var q = Parent("Q", PrimaryKey("PK_Q", "A"));
+        var reference = Table("P", [Id("A"), Id("B")], [PrimaryKey("PK_P", "A")], [UniqueIndex("ERP", "IX_P", On("A"))]);
+        var target = Table("P", [Id("A"), Id("B")], [], [Index("ERP", "IX_P", On("B"))]); // the name of the key's index is taken
+        Assert.DoesNotContain(Runs(Align([reference, q, Child("P")], [target, q, Child("Q")], targetOwner: "ERP")), s => s.Contains("CONSTRAINT", StringComparison.Ordinal));
+    }
+
+    /// <summary>Second code review of R19, 1: the key went, and the new one names a column no statement adds.</summary>
+    [Fact]
+    public void A_key_stays_while_a_column_of_the_new_one_is_missing()
+    {
+        var unread = Id("V") with { DefaultNotRead = true, Comment = "neu" };
+        Assert.Empty(Runs(Align([Table("T", [Id("A"), unread], [PrimaryKey("PK_T", "A", "V")])], [Table("T", [Id("A")], [PrimaryKey("PK_T", "A")])])));
+        Assert.Empty(Runs(Align([Table("T", [Id("A"), unread], [], [Index("ERP", "IX_T", On("A"), On("V"))])], [Table("T", [Id("A")], [], [Index("ERP", "IX_T", On("A"))])], targetOwner: "ERP")));
+        Assert.Equal(4, Runs(Align([Table("T", [Id("A"), Id("V") with { Comment = "neu" }], [PrimaryKey("PK_T", "A", "V")])], [Table("T", [Id("A")], [PrimaryKey("PK_T", "A")])])).Count);
+    }
+
+    /// <summary>Second code review of R19, 1: two keys change columns, and a foreign key holds one of them (ORA-02261, measured).</summary>
+    [Fact]
+    public void Two_keys_that_change_places_wait_for_each_other()
+    {
+        ObjectSnapshot[] Side(string primary, string unique, string held) =>
+        [
+            Parent("P", PrimaryKey("PK_P", primary), Unique("UK_P", unique)),
+            Table("K", [Id("X")], [ForeignKey("FK_K", ["X"], new TableRef("ERP", "P"), [held])]),
+        ];
+        var stays = SchemaDiff.Compare([Snapshot("ERP", Side("B", "A", "B")), Snapshot("ERP", Side("A", "B", "B"))], new CompareOptions(0));
+        Assert.Empty(Runs(SchemaDdl.Align(stays, 0, 1, stays.Objects.Where(o => o.Name == "P").ToList())));
+
+        var free = SchemaDiff.Compare([Snapshot("ERP", Side("B", "A", "B")[0]), Snapshot("ERP", Side("A", "B", "B")[0])], new CompareOptions(0));
+        Assert.Equal(4, Runs(SchemaDdl.Align(free, 0, 1)).Count);
+    }
+
+    /// <summary>
+    /// Second code review of R19, 2: the comment on a view that is not created failed (ORA-00942), and everything after it was missing.
+    /// </summary>
+    [Fact]
+    public void What_belongs_to_an_object_that_is_not_created_does_not_run_either()
+    {
+        const string function = "WITH FUNCTION F(X NUMBER) RETURN NUMBER IS BEGIN RETURN X; END; SELECT F(ID) A FROM T";
+        var view = Table("V", [Id("A") with { Comment = "Spalte" }], kind: TableKind.View) with { Definition = function, Comment = "Sicht" };
+        var above = Table("W", [Id("A")], kind: TableKind.View) with { Definition = "SELECT A FROM V", DependsOn = ["V"] };
+        var free = Table("X", [Id("A")], kind: TableKind.View) with { Definition = "SELECT 1 A FROM DUAL", Comment = "frei" };
+        Assert.Equal(["X", "X"], Align([view, above, free], []).Steps.Where(s => s.IsExecutable).Select(s => s.Object));
+
+        var table = Table("T", [Id("A"), Column("B", "NUMBER", @default: "1 -- alt\rneu")], [PrimaryKey("PK_T", "A")], [Index("ERP", "IX_T", On("B"))]) with { Comment = "Tabelle" };
+        Assert.Empty(Runs(Align([table, Table("K", [Id("X")], [ForeignKey("FK_K", ["X"], new TableRef("ERP", "T"), ["A"])])], [Table("K", [Id("X")])])));
+
+        // One constraint or comment that does not run keeps the table and the rest.
+        var partly = table with { Columns = [Id("A"), Id("B")], Constraints = [.. table.Constraints, Check("CK_T", "A\n/\n2 > 0")] };
+        Assert.Equal(4, Runs(Align([partly], [])).Count);
+    }
+
+    /// <summary>Second code review of R19, 5: a UNIQUE renamed is no primary key.</summary>
+    [Fact]
+    public void A_unique_in_the_place_of_the_primary_key_is_not_just_renamed()
+    {
+        var steps = Align([Table("T", [Id("A")], [PrimaryKey("PK_T", "A")])], [Table("T", [Id("A")], [Unique("UK_T", "A")])]).Steps;
+        Assert.All(steps, s => Assert.False(s.IsExecutable));
+        Assert.DoesNotContain(steps, s => s.Sql.Contains("RENAME", StringComparison.Ordinal));
+        Assert.Contains("DROP CONSTRAINT \"UK_T\"", steps[0].Sql, StringComparison.Ordinal);
+        Assert.Contains("ADD CONSTRAINT \"PK_T\" PRIMARY KEY", steps[1].Sql, StringComparison.Ordinal);
+    }
+
     /// <summary>Code review of R19, 8.</summary>
     [Fact]
     public void A_new_table_says_which_default_it_lacks_and_adds_no_check_cut_off()

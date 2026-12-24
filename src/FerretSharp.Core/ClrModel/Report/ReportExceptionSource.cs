@@ -35,6 +35,12 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
     private readonly CachedFileRead<ReportExceptionLoad> _file = new(Read, Unreadable, clock);
     private readonly SemaphoreSlim _writing = new(1, 1);
 
+    /// <inheritdoc cref="CachedFileRead{T}.Looking"/>
+    internal Action? Looking
+    {
+        set => _file.Looking = value;
+    }
+
     /// <summary>A file answered late (<see cref="CachedFileRead{T}.Changed"/>): ask again. Raised on a pool thread.</summary>
     public event Action? Changed
     {

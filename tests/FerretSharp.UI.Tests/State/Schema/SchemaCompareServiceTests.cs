@@ -899,7 +899,17 @@ public sealed class SchemaCompareServiceTests : IDisposable
         DdlStep Step(string? warning, DdlRisk risk = DdlRisk.Safe) => new("V", DdlStepKind.CreateView, "x", risk, warning);
 
         Assert.Equal(["Trigger weg (2-mal)", "Schema", "Zeilen"],
-            SchemaCompareService.RunNotes(new DdlProposal(0, 1, []) { TargetOwner = "ERP", Partial = [0] }, [Step("Trigger weg"), Step("Trigger weg\nSchema"), Step(null), Step("Zeilen", DdlRisk.MayFailOnValues), Step("läuft nie", DdlRisk.NotExecutable)]));
+            SchemaCompareService.RunNotes(new DdlProposal(0, 1, []) { TargetOwner = "ERP", Partial = [0] }, // the reference's gaps change nothing that runs
+                [Step("Trigger weg"), Step("Trigger weg\nSchema"), Step(null), Step("Zeilen", DdlRisk.MayFailOnValues), Step("läuft nie", DdlRisk.NotExecutable)]));
+    }
+
+    /// <summary>Code review of R19, 11: CREATE TABLE for one the reader cannot see.</summary>
+    [Fact]
+    public void The_confirmation_says_that_the_target_may_have_more()
+    {
+        var note = Assert.Single(SchemaCompareService.RunNotes(new DdlProposal(0, 1, []) { TargetOwner = "ERP", Partial = [1] }, [new("T", DdlStepKind.CreateTable, "x")]));
+        Assert.StartsWith("ERP", note, StringComparison.Ordinal);
+        Assert.Contains("nicht jedes Objekt", note, StringComparison.Ordinal);
     }
 
     /// <summary>A56: one window's dialog; another one cannot take it over while it runs.</summary>

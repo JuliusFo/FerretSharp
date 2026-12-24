@@ -437,4 +437,16 @@
     <value>The expression of the virtual column {0} could not be read in full: create the table from the reference’s DDL.</value>
     <comment>{0} = column</comment>
   </data>
+  <data name="ColumnNotThere" xml:space="preserve">
+    <value>The target has no column {0}, and no statement of this script adds it.</value>
+    <comment>{0} = column</comment>
+  </data>
+  <data name="ParentKeyMissing" xml:space="preserve">
+    <value>{0} has no enabled key on ({1}) in the target, and no statement of this script adds one: Oracle refuses the foreign key (ORA-02270).</value>
+    <comment>{0} = table, {1} = columns</comment>
+  </data>
+  <data name="PlaceTaken" xml:space="preserve">
+    <value>{0} takes the place in the target: it is {1}, the reference has {2}. Drop it first, then add the other one.</value>
+    <comment>{0} = name of the constraint, {1} and {2} = definitions</comment>
+  </data>
 </root>
