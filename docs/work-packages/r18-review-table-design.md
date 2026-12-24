@@ -31,7 +31,8 @@ Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-table-design.md`) i
 - Zwei Integrationstests: Eine Änderung aus vielen Teilen (Spalten gelöscht, ersetzt, umbenannt, Identity, Schlüssel, FK, Check) gilt nach dem Lauf im echten Dictionary als erledigt; was der Plan ablehnt, lehnt Oracle mit dem genannten Code ab.
 - Drei alte Tests hielten widerlegte Annahmen fest (FK auf einer temporären Tabelle, FK von `CHAR` auf `VARCHAR2`, `MODIFY … NULL` nach dem Löschen des PK) und sind berichtigt. Gestrichen: die zwei überflüssigen aus dem Review.
 
-@@GP@@
+### Gegenproben
+30 Brüche an den neuen Stellen (Rest aus Namen geraten, ganze Zeile übernommen, Plan beim Klick nicht verglichen, zweiter Lauf, falscher Workspace, Wiedersperren ohne Warten …), je gegen die passende Testsuite: **29 gefangen.** Der letzte ändert nichts Sichtbares: Bleibt der alte Plan nach einer gescheiterten Prüfung stehen, sperrt ihn schon der Prüffehler. Zwei Brüche fing zuerst niemand – ein Unique-Schlüssel verdeckte den fehlenden Index, und ein Eigenschaftstest prüfte nur Statements, nicht Probleme. Beide Tests sind geschärft.
 
 ## Teil D
 D1–D3 umgesetzt.

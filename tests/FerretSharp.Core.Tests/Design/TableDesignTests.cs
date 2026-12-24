@@ -1051,11 +1051,13 @@ public class TableDesignTests
                 new ConstraintDraft("UK_B", ConstraintType.Unique, ["NACHNAME"]),
             ],
         };
-        DesignPlan With(ConstraintInfo[] constraints, params IndexInfo[] indexes) => TableDesign.Plan(
-            new DesignContext(Kunde, constraints, indexes, []) { Referenced = new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land } }, renamed, Facts((Rows, 0)));
+        DesignPlan With(TableDraft draft, ConstraintInfo[] constraints, params IndexInfo[] indexes) => TableDesign.Plan(
+            new DesignContext(Kunde, constraints, indexes, []) { Referenced = new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land } }, draft, Facts((Rows, 0)));
 
-        Assert.DoesNotContain(With([], Index("IX_NAME", "NAME")).Statements, s => s.StartsWith("CREATE INDEX", StringComparison.Ordinal)); // ORA-01408
-        Assert.Contains(With([Constraint("UK_A", ConstraintType.Unique, ["NAME"])]).Problems, p => p.Contains("UK_A", StringComparison.Ordinal)); // ORA-02261
+        var foreignKey = renamed with { AddedConstraints = [renamed.AddedConstraints[0]] };
+        Assert.Contains(With(foreignKey, []).Statements, s => s.StartsWith("CREATE INDEX", StringComparison.Ordinal));
+        Assert.DoesNotContain(With(foreignKey, [], Index("IX_NAME", "NAME")).Statements, s => s.StartsWith("CREATE INDEX", StringComparison.Ordinal)); // ORA-01408
+        Assert.Contains(With(renamed, [Constraint("UK_A", ConstraintType.Unique, ["NAME"])]).Problems, p => p.Contains("UK_A", StringComparison.Ordinal)); // ORA-02261
     }
 
     [Fact]

@@ -332,7 +332,9 @@ public class TableRolloutTests
             test.Run(step, draft);
         }
 
-        Assert.Empty(Laid(change, test).Plan.Statements);
+        var after = Laid(change, test).Plan;
+        Assert.Empty(after.Statements);
+        Assert.Empty(after.Problems); // an identity column there was "only created new"
     }
 
     /// <summary>
