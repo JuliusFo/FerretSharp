@@ -308,6 +308,9 @@
   <data name="AppStatements_LimitRelease" xml:space="preserve">
     <value>In a Release build the line can be the start of the query instead of the line that runs it.</value>
   </data>
+  <data name="AppStatements_LimitHotReload" xml:space="preserve">
+    <value>After Hot Reload or Edit and Continue the lines of the methods you changed can be wrong until you restart the app: they come from the last build.</value>
+  </data>
   <data name="AppStatements_CostTitle" xml:space="preserve">
     <value>What it costs the app</value>
   </data>
@@ -321,6 +324,6 @@
     <value>While debugging</value>
   </data>
   <data name="AppStatements_Debugger" xml:space="preserve">
-    <value>An app halted at a breakpoint answers nothing. Attach while it runs; if it halts right after, the places of code compiled before stay unknown – attach again once it runs on.</value>
+    <value>An app halted at a breakpoint answers nothing. Attach while it runs; if it halts right after, most places stay unknown – attach again once it runs on.</value>
   </data>
 </root>

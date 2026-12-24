@@ -370,6 +370,31 @@ public sealed class CodeUsageRowsTests : IDisposable
     public void A_place_reads_as_the_developer_wrote_it(string type, string method, string name) =>
         Assert.Equal((name, "Orders.cs:5"), (CallerRows.Name(new CodeFrame(type, method, @"C:\src\Orders.cs", 5)), CallerRows.Location(new CodeFrame(type, method, "/src/Orders.cs", 5))));
 
+    private static StatementTotals Sent(StatementOrigin origin, params StatementCaller[] callers) =>
+        new(origin, "SELECT 1", callers.Sum(c => c.Count), default, default, 0, 0, null, null, 0, false, default, default, callers);
+
+    private static StatementCaller Place(int count, params string[] methods) =>
+        new([.. methods.Select(m => new CodeFrame("Shop.Orders", m, "Orders.cs", 5))], count);
+
+    /// <summary>Code review: a place that sent the text by LINQ and by lazy loading was listed twice.</summary>
+    [Fact]
+    public void A_place_that_sent_a_statement_in_two_ways_is_listed_once()
+    {
+        var merged = CallerRows.Merged([
+            Sent(StatementOrigin.LazyLoading, Place(4, "Load", "Print")),
+            Sent(StatementOrigin.Linq, Place(5, "Load", "Export"), Place(3, "Load", "Print"))]);
+
+        Assert.Equal([("Print", 7), ("Export", 5)], merged.Select(c => (c.Frames[1].Method, c.Count)));
+    }
+
+    [Fact]
+    public void Places_that_read_the_same_name_as_many_callers_as_tell_them_apart()
+    {
+        StatementCaller[] all = [Place(9, "Load", "Print", "Run"), Place(5, "Load", "Print", "Preview"), Place(2, "Load", "Export"), Place(1, "Save", "Import"), Place(1, "Load")];
+
+        Assert.Equal([" ← Orders.Print ← Orders.Run", " ← Orders.Print ← Orders.Preview", " ← Orders.Export", "", ""], all.Select(c => CallerRows.Distinguishing(c, all)));
+    }
+
     private string Clone(string name)
     {
         var root = Directory.CreateDirectory(_folder.Combine(name)).FullName;

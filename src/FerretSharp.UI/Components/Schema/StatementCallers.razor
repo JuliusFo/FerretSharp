@@ -21,7 +21,7 @@
                 <span></span>
             }
             <span class="num">@PlanTable.Count(caller.Count)×</span>
-            @Place(caller.Frames[0])
+            @Place(caller.Frames[0], open ? "" : CallerRows.Distinguishing(caller, Callers))
         </li>
         @if (open)
         {
@@ -60,11 +60,15 @@
     private readonly HashSet<IReadOnlyList<CodeFrame>> _open = new(ReferenceEqualityComparer.Instance);
     private bool _all;
 
-    private RenderFragment Place(CodeFrame frame) =>
+    private RenderFragment Place(CodeFrame frame, string callers = "") =>
         @<span class="caller-place">
             <button class="link-btn mono" disabled="@(frame.Document is null)" title="@(frame.Document ?? ModelViewText.Usage_NoSourceFile)"
                     @onclick="() => OpenAsync(frame)">@CallerRows.Name(frame)</button>
             <span class="muted mono">@CallerRows.Location(frame)</span>
+            @if (callers.Length > 0)
+            {
+                <span class="muted mono caller-from">@callers</span>
+            }
         </span>;
 
     private void Toggle(IReadOnlyList<CodeFrame> frames)

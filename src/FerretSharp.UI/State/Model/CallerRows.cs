@@ -23,7 +23,25 @@ public static class CallerRows
         frame.Document is not { } document ? ""
         : document[(document.LastIndexOfAny(['/', '\\']) + 1)..] + (frame.Line is { } line ? $":{line}" : "");
 
-    /// <summary>The places of the same statement text sent in several ways (LINQ and lazy loading), together.</summary>
+    /// <summary>The places of the same statement text sent in several ways (LINQ and lazy loading), together: a place once.</summary>
     public static IReadOnlyList<StatementCaller> Merged(IEnumerable<StatementTotals> statements) =>
-        [.. statements.SelectMany(s => s.Callers).OrderByDescending(c => c.Count)];
+        [.. statements.SelectMany(s => s.Callers).GroupBy(c => c.Key, StringComparer.Ordinal)
+            .Select(g => g.First() with { Count = g.Sum(c => c.Count) }).OrderByDescending(c => c.Count)];
+
+    /// <summary>
+    /// The callers to name beside a place that reads like another one – a repository several methods use –, as many as tell
+    /// them apart: <c>← Reports.Print</c>. Empty for a place that is the only one of its kind (decision of the user).
+    /// </summary>
+    public static string Distinguishing(StatementCaller place, IReadOnlyList<StatementCaller> all)
+    {
+        static string Start(StatementCaller caller, int length) => StatementCaller.KeyOf([.. caller.Frames.Take(length)]);
+
+        var length = 1;
+        while (length < place.Frames.Count && all.Any(other => !ReferenceEquals(other, place) && Start(other, length) == Start(place, length)))
+        {
+            length++;
+        }
+
+        return string.Concat(place.Frames.Take(length).Skip(1).Select(f => $" ← {Name(f)}"));
+    }
 }

@@ -2298,6 +2298,7 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .caller-place { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
 .caller-place .link-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .caller-place .muted { flex: none; }
+.caller-place .caller-from { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .caller-by .caller-place { padding-left: 14px; }
 .app-trace-origins th.share, .app-trace-origins td.share { width: 35%; white-space: nowrap; }
 .app-trace-bar { display: inline-block; width: calc(100% - 52px); height: 8px; border-radius: 4px; background: var(--surface-2); vertical-align: middle; overflow: hidden; }

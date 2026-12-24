@@ -42,6 +42,17 @@ public sealed class StatementCallersTests : ComponentTest
     }
 
     [Fact]
+    public async Task Equal_places_name_their_caller_until_unfolded()
+    {
+        var view = Show([Caller(3, "Load", "GetOpen"), Caller(1, "Load", "Export"), Caller(1, "Save", "Import")]);
+        Assert.Equal(["← Orders.GetOpen", "← Orders.Export"], view.FindAll(".caller-from").Select(e => e.TextContent.Trim()));
+
+        await view.Find("button[aria-expanded]").ClickAsync(new());
+
+        Assert.Equal(["← Orders.Export"], view.FindAll(".caller-from").Select(e => e.TextContent.Trim()));
+    }
+
+    [Fact]
     public async Task Many_places_are_cut_until_asked_for()
     {
         var view = Show([.. Enumerable.Range(0, CallerRows.Initial + 2).Select(i => Caller(1, $"M{i}"))]);

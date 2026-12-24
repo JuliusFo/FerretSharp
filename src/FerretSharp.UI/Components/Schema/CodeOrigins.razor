@@ -70,7 +70,7 @@
             @if (Measured.Count > 0)
             {
                 <h4 class="code-origin-part" title="@AppStatementsText.AppStatements_CallersInfo">@AppStatementsText.AppStatements_CallersMeasured</h4>
-                <StatementCallers Callers="Measured" Profile="Active.Profile" />
+                <StatementCallers @key="Sql" Callers="Measured" Profile="Active.Profile" />
             }
             @if (estimated)
             {

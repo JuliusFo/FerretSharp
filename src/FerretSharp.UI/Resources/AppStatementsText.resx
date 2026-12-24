@@ -299,7 +299,7 @@
     <value>Reading the app’s methods – the places in the code follow in a moment.</value>
   </data>
   <data name="AppStatements_CallersPartial" xml:space="preserve">
-    <value>The app did not list the methods it had compiled before you attached: places in that code are missing, or the method calling it is shown instead. Attach again to retry.</value>
+    <value>The app did not list the methods it had compiled before you attached, so the places in your code are mostly unknown. Attach again while it runs.</value>
   </data>
   <data name="AppStatements_CallersNone" xml:space="preserve">
     <value>No place in the app’s own code is known: a library or the framework sent it, or it was running already when you attached.</value>

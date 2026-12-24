@@ -91,7 +91,9 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
         }
     }
 
-    private (long Version, StatementOrigin? Filter, StatementSort Sort, IReadOnlyList<StatementTotals> Statements)? _shown;
+    // Kept by snapshot, not by version: each recording counts its versions from 0, and the places of the last one showed in
+    // the server load (code review of WP-45).
+    private (RecordingSnapshot Of, StatementOrigin? Filter, StatementSort Sort, IReadOnlyList<StatementTotals> Statements)? _shown;
 
     /// <summary>
     /// The statements the page lists: those of <see cref="OriginFilter"/>, ordered by <see cref="Sort"/> – computed once
@@ -106,7 +108,7 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
             var (filter, sort) = (OriginFilter, Sort);
             lock (_lock)
             {
-                if (_shown is { } shown && shown.Version == snapshot.Version && shown.Filter == filter && shown.Sort == sort)
+                if (_shown is { } shown && ReferenceEquals(shown.Of, snapshot) && shown.Filter == filter && shown.Sort == sort)
                 {
                     return shown.Statements;
                 }
@@ -116,14 +118,14 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
             IReadOnlyList<StatementTotals> ordered = [.. StatementSorting.Sorted(statements, sort)];
             lock (_lock)
             {
-                _shown = (snapshot.Version, filter, sort, ordered);
+                _shown = (snapshot, filter, sort, ordered);
             }
 
             return ordered;
         }
     }
 
-    private (long Version, IReadOnlySet<string> SqlIds, ILookup<string, StatementTotals> Statements)? _sqlIds;
+    private (RecordingSnapshot Of, IReadOnlySet<string> SqlIds, ILookup<string, StatementTotals> Statements)? _sqlIds;
 
     /// <summary>
     /// The SQL_IDs of the recorded statements if the app works on <paramref name="profileId"/>, else none: the server load
@@ -141,19 +143,19 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
     public IReadOnlyList<StatementCaller> CallersOn(Guid profileId, string sqlId) =>
         Match.Profile?.Id == profileId ? CallerRows.Merged(BySqlId().Statements[sqlId]) : [];
 
-    private (long Version, IReadOnlySet<string> SqlIds, ILookup<string, StatementTotals> Statements) BySqlId()
+    private (RecordingSnapshot Of, IReadOnlySet<string> SqlIds, ILookup<string, StatementTotals> Statements) BySqlId()
     {
         var snapshot = Snapshot;
         lock (_lock)
         {
-            if (_sqlIds is { } known && known.Version == snapshot.Version)
+            if (_sqlIds is { } known && ReferenceEquals(known.Of, snapshot))
             {
                 return known;
             }
         }
 
         var statements = snapshot.Statements.ToLookup(s => Core.Query.Plans.SqlId(s.Text), StringComparer.Ordinal);
-        var current = (snapshot.Version, (IReadOnlySet<string>)statements.Select(g => g.Key).ToHashSet(StringComparer.Ordinal), statements);
+        var current = (snapshot, (IReadOnlySet<string>)statements.Select(g => g.Key).ToHashSet(StringComparer.Ordinal), statements);
         lock (_lock)
         {
             _sqlIds = current;
@@ -405,6 +407,14 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
         {
             logger.LogError(ex, "Tracing process {ProcessId} failed", process.Id);
             SetStatus(cts, TraceStatus.Failed, TextFormat.Format(AppStatementsText.AppStatements_ReadFailed, ex.Message));
+        }
+        finally
+        {
+            // Detached or ended while the app's methods were read: the page would wait for the places for good (code review).
+            if (recording.End())
+            {
+                Raise();
+            }
         }
     }
 

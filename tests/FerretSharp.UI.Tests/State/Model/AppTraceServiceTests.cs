@@ -121,6 +121,44 @@ public sealed class AppTraceServiceTests : IAsyncDisposable
         Assert.Empty(_service.CallersOn(Guid.NewGuid(), sqlId));
     }
 
+    /// <summary>
+    /// Code review: every recording counts its versions from 0. One as long as the last showed the old one's places in the
+    /// server load.
+    /// </summary>
+    [Fact]
+    public async Task A_new_trace_does_not_show_the_statements_of_the_last_one()
+    {
+        var profile = Profile("ERP test", "erp-test");
+        await _connections.SaveAsync(profile, null, Ct);
+        await _service.AttachAsync(ErpApi);
+        await _source.Events.Writer.WriteAsync(Executed("SELECT 1 FROM DUAL"), Ct);
+        await Wait.UntilAsync(() => _service.Snapshot.Count == 1);
+        var version = _service.Snapshot.Version;
+        var old = Assert.Single(_service.SqlIdsOn(profile.Id));
+
+        await _service.AttachAsync(ErpApi);
+        await _source.Events.Writer.WriteAsync(Executed("SELECT 2 FROM DUAL"), Ct);
+        await Wait.UntilAsync(() => _service.Snapshot.Count == 1);
+
+        Assert.Equal(version, _service.Snapshot.Version);
+        Assert.NotEqual(old, Assert.Single(_service.SqlIdsOn(profile.Id)));
+        Assert.Equal("SELECT 2 FROM DUAL", Assert.Single(_service.ShownStatements).Text);
+    }
+
+    /// <summary>Code review: detached while the app's methods were read, the page said "follow in a moment" for good.</summary>
+    [Fact]
+    public async Task Detaching_while_the_methods_are_read_ends_the_reading()
+    {
+        await _service.AttachAsync(ErpApi);
+        await _source.Events.Writer.WriteAsync(Executed("SELECT 1 FROM DUAL"), Ct);
+        await Wait.UntilAsync(() => _service.Snapshot.Count == 1);
+        Assert.Equal(CallerReading.Reading, _service.Snapshot.CallerReading);
+
+        await _service.DetachAsync();
+
+        Assert.Equal(CallerReading.Partial, _service.Snapshot.CallerReading);
+    }
+
     /// <summary>R5b (review 3.31.0, B10): the list of the page is computed once per recording, filter and order – not on every render.</summary>
     [Fact]
     public async Task The_shown_statements_follow_filter_and_order_and_are_kept_until_they_change()

@@ -240,6 +240,9 @@
   <data name="AppStatements_LimitRelease" xml:space="preserve">
     <value>In einem Release-Build kann die Zeile der Anfang der Abfrage sein statt der Zeile, die sie ausführt.</value>
   </data>
+  <data name="AppStatements_LimitHotReload" xml:space="preserve">
+    <value>Nach Hot Reload oder „Bearbeiten und Fortfahren“ können die Zeilen der geänderten Methoden falsch sein, bis du die App neu startest: Sie kommen aus dem letzten Build.</value>
+  </data>
   <data name="AppStatements_CostTitle" xml:space="preserve">
     <value>Was es die App kostet</value>
   </data>
@@ -253,6 +256,6 @@
     <value>Beim Debuggen</value>
   </data>
   <data name="AppStatements_Debugger" xml:space="preserve">
-    <value>Eine App, die an einem Breakpoint hält, antwortet nicht. Hänge dich an, während sie läuft; hält sie direkt danach, bleiben Stellen in schon kompiliertem Code unbekannt – dann neu anhängen, sobald sie weiterläuft.</value>
+    <value>Eine App, die an einem Breakpoint hält, antwortet nicht. Hänge dich an, während sie läuft; hält sie direkt danach, bleiben die meisten Stellen unbekannt – dann neu anhängen, sobald sie weiterläuft.</value>
   </data>
 </root>

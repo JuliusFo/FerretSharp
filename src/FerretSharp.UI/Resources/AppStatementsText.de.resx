@@ -256,7 +256,7 @@
     <value>Die Methoden der App werden gelesen – die Stellen im Code folgen gleich.</value>
   </data>
   <data name="AppStatements_CallersPartial" xml:space="preserve">
-    <value>Die App hat die Methoden nicht genannt, die sie vor dem Anhängen kompiliert hatte: Stellen in diesem Code fehlen, oder statt ihnen steht die aufrufende Methode da. Zum Wiederholen neu anhängen.</value>
+    <value>Die App hat die Methoden nicht genannt, die sie vor dem Anhängen kompiliert hatte, deshalb sind die Stellen in deinem Code meist unbekannt. Hänge dich neu an, während sie läuft.</value>
   </data>
   <data name="AppStatements_CallersNone" xml:space="preserve">
     <value>Keine Stelle im eigenen Code der App bekannt: Eine Bibliothek oder das Framework hat es geschickt, oder es lief beim Anhängen schon.</value>
