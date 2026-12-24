@@ -56,7 +56,7 @@ internal sealed class CallerCounts
             return;
         }
 
-        var key = string.Join('\n', frames.Select(f => $"{f.Type}|{f.Method}|{f.Document}|{f.Line}"));
+        var key = StatementCaller.KeyOf(frames);
         if (_callers.TryGetValue(key, out var known))
         {
             _callers[key] = (known.Frames, known.Count + 1);

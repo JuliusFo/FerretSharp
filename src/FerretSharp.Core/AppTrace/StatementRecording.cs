@@ -239,6 +239,21 @@ public sealed class StatementRecording(RepeatRule? rule = null)
         sites[key] = site;
     }
 
+    /// <summary>The trace is over: methods still being read will not come any more. False if they were read before.</summary>
+    public bool End()
+    {
+        lock (_lock)
+        {
+            if (_callerReading != CallerReading.Reading)
+            {
+                return false;
+            }
+
+            _version++;
+            return CallersRead(CallerReading.Partial);
+        }
+    }
+
     private bool CallersRead(CallerReading reading)
     {
         _callerReading = reading;

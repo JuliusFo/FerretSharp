@@ -110,6 +110,45 @@ public sealed class StatementCallerTests
         Assert.Equal(CallerReading.Partial, _recording.Snapshot().CallerReading);
     }
 
+    /// <summary>Code review: from the ninth command waiting behind each other on, the place was lost – also after the methods were read.</summary>
+    [Fact]
+    public void Many_batches_of_one_save_keep_its_place_while_the_methods_are_read()
+    {
+        var waiting = new List<CallStack>();
+        CallStack Unresolved()
+        {
+            waiting.Add(new CallStack());
+            return waiting[^1];
+        }
+
+        Raise(EfEvents.SaveChangesStarting, Unresolved(), "a:0");
+        for (var i = 0; i < 20; i++)
+        {
+            Run(Orders, Unresolved(), "a:0");
+        }
+
+        waiting[0].Resolve(new StackCode([new CodeFrame("Shop.Orders", "Save", "Orders.cs", 7)], false));
+        waiting.Skip(1).ToList().ForEach(s => s.Resolve(StackCode.Continuation));
+        Raise(EfEvents.MethodsRead, null, "");
+        for (var i = 0; i < 20; i++)
+        {
+            Run(Orders, Stack(), "a:0");
+        }
+
+        Assert.Equal([("Save:7", 40)], Callers(Orders));
+    }
+
+    [Fact]
+    public void A_trace_that_ends_while_the_methods_are_read_does_not_go_on_reading()
+    {
+        Run(Orders, new CallStack(), "a:0");
+
+        Assert.True(_recording.End());
+
+        Assert.Equal(CallerReading.Partial, _recording.Snapshot().CallerReading);
+        Assert.False(_recording.End()); // nothing new
+    }
+
     [Fact]
     public void Callers_are_followed_through_a_pause_and_a_reset()
     {

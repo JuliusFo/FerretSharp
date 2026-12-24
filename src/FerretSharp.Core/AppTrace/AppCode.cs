@@ -60,13 +60,32 @@ public sealed class AppCode : IDisposable
     /// What the stack says about the caller. It ends where an async method was resumed: what is below only woke it up – read
     /// further, the chain would name the method just awaited as the caller.
     /// </summary>
-    /// <param name="stack">The known methods on it with the IL offset of their call, the innermost first.</param>
-    public StackCode Read(IEnumerable<(string ModulePath, JitMethod Method, int IlOffset)> stack)
+    /// <param name="stack">The methods on it with the IL offset of their call, the innermost first; null for an unknown one.</param>
+    /// <param name="complete">
+    /// Every method of the app is known, so an unknown one is .NET's (a few are listed nowhere, spike). If not, it may be the
+    /// app's or the point where an async method was resumed: nothing beyond it can be trusted.
+    /// </param>
+    public StackCode Read(IEnumerable<(string ModulePath, JitMethod Method, int IlOffset)?> stack, bool complete = true)
     {
         var frames = new List<(CodeFrame Frame, bool Saves)>();
         var (library, resumed) = (false, false);
-        foreach (var (path, method, ilOffset) in stack)
+        foreach (var entry in stack)
         {
+            if (entry is not var (path, method, ilOffset))
+            {
+                if (complete)
+                {
+                    continue;
+                }
+
+                if (frames.Count == 0)
+                {
+                    return StackCode.Unknown;
+                }
+
+                break;
+            }
+
             if (method.Resumes)
             {
                 resumed = true;
@@ -137,9 +156,14 @@ public sealed class AppCode : IDisposable
             }
 
             type = parent.Name;
-            if (parent.Assembly is { } assembly && !string.Equals(assembly, Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase))
+            if (parent.Assembly is { } assembly && assembly.IndexOfAny(['/', '\\', ':']) >= 0)
             {
-                path = Path.Combine(Path.GetDirectoryName(path) ?? "", assembly + ".dll");
+                return false; // a name, not a path that leads out of the app's folder (code review)
+            }
+
+            if (parent.Assembly is not null && !string.Equals(parent.Assembly, Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase))
+            {
+                path = Path.Combine(Path.GetDirectoryName(path) ?? "", parent.Assembly + ".dll");
             }
         }
 

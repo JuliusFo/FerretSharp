@@ -21,6 +21,12 @@ public sealed record StackCode(IReadOnlyList<CodeFrame> Frames, bool Continues)
     /// <summary>Sent by a library or the framework, not by the app's code.</summary>
     public static readonly StackCode Foreign = new([], false);
 
+    /// <summary>
+    /// Nobody can say: a method on the stack is not known, and it may be one of the app's. No place – never the last one of
+    /// the DbContext, which need not have to do with it (code review of WP-45).
+    /// </summary>
+    public static readonly StackCode Unknown = new([], false);
+
     /// <summary>The rest of something started earlier.</summary>
     public static readonly StackCode Continuation = new([], true);
 }
@@ -46,12 +52,10 @@ public sealed class CallStack
 /// </summary>
 internal sealed class CallSite
 {
-    /// <summary>Unresolved stacks waiting behind each other, at most; beyond that only the fallback of a fallback is lost.</summary>
-    private const int MaxDepth = 8;
-
     private readonly CallStack _stack;
+
+    /// <summary>What it falls back to. Unresolved stacks form a chain, only until the methods are read (seconds).</summary>
     private CallSite? _before;
-    private readonly int _depth;
 
     public CallSite(CallStack stack, CallSite? before)
     {
@@ -62,8 +66,7 @@ internal sealed class CallSite
             before = before._before;
         }
 
-        _before = before is null || before._depth >= MaxDepth || stack.Code is { Continues: false } ? null : before;
-        _depth = _before is null ? 0 : _before._depth + 1;
+        _before = stack.Code is { Continues: false } ? null : before;
     }
 
     /// <summary>The frames of the caller, empty if it is none of the app's code; null while a stack is not resolved yet.</summary>
@@ -81,6 +84,11 @@ internal sealed class CallSite
                 if (!code.Continues)
                 {
                     site._before = null;
+                    if (site != this)
+                    {
+                        _before = site; // the next one after this need not walk the chain again
+                    }
+
                     return code.Frames;
                 }
             }
@@ -92,7 +100,13 @@ internal sealed class CallSite
 
 /// <summary>A place in the app's code that sent a statement (WP-45), and how often.</summary>
 /// <param name="Frames">The innermost own method first, then up to two of its callers; never empty.</param>
-public sealed record StatementCaller(IReadOnlyList<CodeFrame> Frames, int Count);
+public sealed record StatementCaller(IReadOnlyList<CodeFrame> Frames, int Count)
+{
+    /// <summary>The whole chain as text: equal for the same place.</summary>
+    public string Key => KeyOf(Frames);
+
+    public static string KeyOf(IReadOnlyList<CodeFrame> frames) => string.Join('\n', frames.Select(f => $"{f.Type}|{f.Method}|{f.Document}|{f.Line}"));
+}
 
 /// <summary>Whether the places of the statements are complete.</summary>
 public enum CallerReading

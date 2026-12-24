@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using FerretSharp.Core.AppTrace;
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Testing;
 
 namespace FerretSharp.Core.Tests.AppTrace;
@@ -30,6 +31,8 @@ public sealed class AppCodeTests : IDisposable
             .Select(f => Frame(Tests, f.Item1!.MetadataToken, f.Item2))];
     }
 
+    private StackCode Read(IEnumerable<(string, JitMethod, int)> stack) => _code.Read(stack.Select(f => ((string, JitMethod, int)?)f));
+
     private static int Line([CallerLineNumber] int line = 0) => line;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -49,12 +52,19 @@ public sealed class AppCodeTests : IDisposable
         return new[] { 1 }.Select(_ => (Here(), Line())).Single();
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Task<(List<(string, JitMethod, int)> Stack, int Line)> AsyncLambda() => Task.Run(async () =>
+    {
+        await Task.Yield();
+        return (Here(), Line());
+    });
+
     [Fact]
     public async Task Methods_are_named_as_written_with_the_line_of_the_call_and_their_callers()
     {
         var (stack, line, caller) = Service();
 
-        var code = _code.Read(stack);
+        var code = Read(stack);
 
         Assert.False(code.Continues);
         Assert.Equal([(Type, "Repository", (int?)line), (Type, "Service", caller)], code.Frames.Take(2).Select(f => (f.Type, f.Method, f.Line)));
@@ -63,9 +73,13 @@ public sealed class AppCodeTests : IDisposable
 
         // A lambda in an async method: one place, not three (lambda, state machine, the method starting it).
         var (lambda, lambdaLine) = await LambdaInAsync();
-        var frame = _code.Read(lambda).Frames[0];
+        var frame = Read(lambda).Frames[0];
         Assert.Equal(("LambdaInAsync", (int?)lambdaLine), (frame.Method, frame.Line));
-        Assert.DoesNotContain(_code.Read(lambda).Frames.Skip(1), f => f.Method == "LambdaInAsync");
+        Assert.DoesNotContain(Read(lambda).Frames.Skip(1), f => f.Method == "LambdaInAsync");
+
+        // An async lambda (its state machine is named <<AsyncLambda>b__…>d).
+        var (nested, nestedLine) = await AsyncLambda();
+        Assert.Equal((Type, "AsyncLambda", (int?)nestedLine), Read(nested).Frames[0] is var f ? (f.Type, f.Method, f.Line) : default);
     }
 
     [Fact]
@@ -73,7 +87,7 @@ public sealed class AppCodeTests : IDisposable
     {
         var (stack, _, _) = Service();
 
-        var code = _code.Read([stack[0], Frame("", resumes: true), stack[1]]);
+        var code = Read([stack[0], Frame("", resumes: true), stack[1]]);
 
         Assert.Equal(["Repository"], code.Frames.Select(f => f.Method)); // "Service" only woke it up
     }
@@ -102,10 +116,26 @@ public sealed class AppCodeTests : IDisposable
             stack.Add(Service().Stack[0]);
         }
 
-        var code = _code.Read(stack);
+        var code = Read(stack);
 
         Assert.Empty(code.Frames);
         Assert.Equal(continues, code.Continues);
+    }
+
+    /// <summary>
+    /// Code review: the methods compiled before attaching did not come. An unknown one may be the app's or a resumption, so
+    /// nothing beyond it is said – the statement got the last place of its DbContext instead.
+    /// </summary>
+    [Fact]
+    public void An_unknown_method_ends_the_stack_unless_every_method_of_the_app_is_known()
+    {
+        var (stack, _, _) = Service();
+        (string, JitMethod, int)?[] hidden = [null, stack[0]];
+        (string, JitMethod, int)?[] cut = [stack[0], null, stack[1]];
+
+        Assert.Equal("Repository", _code.Read(hidden).Frames[0].Method); // one of .NET's own
+        Assert.Same(StackCode.Unknown, _code.Read(hidden, complete: false));
+        Assert.Equal(["Repository"], _code.Read(cut, complete: false).Frames.Select(f => f.Method));
     }
 
     [Fact]
@@ -132,9 +162,9 @@ public sealed class AppCodeTests : IDisposable
         var unrelated = typeof(Archive).GetMethod(nameof(Archive.SaveChanges))!.MetadataToken;
         var caller = Service().Stack[0];
 
-        Assert.Equal(["Repository"], _code.Read([Frame(Tests, saves), caller]).Frames.Select(f => f.Method));
-        Assert.Equal(["SaveChanges"], _code.Read([Frame(Tests, saves)]).Frames.Select(f => f.Method)); // better than nothing
-        Assert.Equal(["SaveChanges", "Repository"], _code.Read([Frame(Tests, unrelated), caller]).Frames.Select(f => f.Method)); // no DbContext
+        Assert.Equal(["Repository"], Read([Frame(Tests, saves), caller]).Frames.Select(f => f.Method));
+        Assert.Equal(["SaveChanges"], Read([Frame(Tests, saves)]).Frames.Select(f => f.Method)); // better than nothing
+        Assert.Equal(["SaveChanges", "Repository"], Read([Frame(Tests, unrelated), caller]).Frames.Select(f => f.Method)); // no DbContext
     }
 
     [Fact]
@@ -143,8 +173,8 @@ public sealed class AppCodeTests : IDisposable
         using var folder = new TestFolder();
         File.WriteAllText(Path.Combine(folder.Path, "Gone.pdb"), "");
 
-        Assert.Empty(_code.Read([Frame(Path.Combine(folder.Path, "Gone.dll"), 0x06000001)]).Frames);
-        Assert.Empty(_code.Read([Frame(Tests, 0x06FFFFFF), Frame(Tests, 0)]).Frames);
+        Assert.Empty(Read([Frame(Path.Combine(folder.Path, "Gone.dll"), 0x06000001)]).Frames);
+        Assert.Empty(Read([Frame(Tests, 0x06FFFFFF), Frame(Tests, 0)]).Frames);
     }
 
     private class CompanyDbContext
@@ -159,6 +189,78 @@ public sealed class AppCodeTests : IDisposable
     private sealed class Archive
     {
         public int SaveChanges() => 1;
+    }
+}
+
+/// <summary>WP-45: stacks as addresses, before and after the app has listed its methods, and after the end of the trace.</summary>
+public sealed class StackResolverTests
+{
+    private const int OwnMethod = 0x1000;
+    private static readonly string Tests = typeof(StackResolverTests).Assembly.Location;
+
+    private readonly List<Exception> _failed = [];
+    private readonly StackResolver _resolver;
+
+    public StackResolverTests()
+    {
+        _resolver = new StackResolver(_failed.Add);
+        _resolver.AddModule(1, Tests);
+    }
+
+    private static JitMethod Method(string name, ulong start = OwnMethod) =>
+        new(start, 0x40, 1, typeof(StackResolverTests).GetMethod(name)!.MetadataToken, false, null);
+
+    private static string? Place(CallStack stack) => stack.Code!.Frames.FirstOrDefault()?.Method;
+
+    [Fact]
+    public void A_stack_waits_for_the_listed_methods_and_later_ones_are_resolved_at_once()
+    {
+        var early = _resolver.Resolve([OwnMethod + 5]);
+        Assert.Null(early.Code);
+
+        _resolver.AddListed(Method(nameof(A_stack_waits_for_the_listed_methods_and_later_ones_are_resolved_at_once)));
+        _resolver.Ready(complete: true);
+
+        Assert.Equal(nameof(A_stack_waits_for_the_listed_methods_and_later_ones_are_resolved_at_once), Place(early));
+        Assert.Equal(Place(early), Place(_resolver.Resolve([0x9999, OwnMethod + 5]))); // an address of .NET itself is skipped
+        Assert.Empty(_failed);
+    }
+
+    [Fact]
+    public void A_method_compiled_since_stays_over_the_listed_one_at_its_address()
+    {
+        _resolver.Add(Method(nameof(A_method_compiled_since_stays_over_the_listed_one_at_its_address)));
+        _resolver.AddListed(Method(nameof(Without_the_listed_methods_an_unknown_address_leaves_no_place)));
+        _resolver.Ready(complete: true);
+
+        Assert.Equal(nameof(A_method_compiled_since_stays_over_the_listed_one_at_its_address), Place(_resolver.Resolve([OwnMethod + 5])));
+    }
+
+    [Fact]
+    public void Without_the_listed_methods_an_unknown_address_leaves_no_place()
+    {
+        _resolver.Add(Method(nameof(Without_the_listed_methods_an_unknown_address_leaves_no_place)));
+        var early = _resolver.Resolve([0x9999, OwnMethod + 5]);
+        _resolver.Ready(complete: false);
+
+        Assert.Same(StackCode.Unknown, early.Code);
+        Assert.NotNull(Place(_resolver.Resolve([OwnMethod + 5]))); // nothing unknown before it
+    }
+
+    /// <summary>Code review: read after the files were freed, the metadata ended the whole process.</summary>
+    [Fact]
+    public void After_the_end_of_the_trace_nothing_is_read_any_more()
+    {
+        _resolver.Add(Method(nameof(After_the_end_of_the_trace_nothing_is_read_any_more)));
+        _resolver.Ready(complete: true);
+        Assert.NotNull(Place(_resolver.Resolve([OwnMethod + 5]))); // the assembly is open now
+
+        _resolver.Dispose();
+
+        Assert.Same(StackCode.Unknown, _resolver.Resolve([OwnMethod + 5]).Code);
+        using var assembly = AssemblyMethods.TryOpen(Tests)!;
+        assembly.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => assembly.Find(0x06000001, 0));
     }
 }
 

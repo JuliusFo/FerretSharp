@@ -30,16 +30,37 @@ internal static class Callers
         return new Caller(names.Of(type).Name, written ?? method);
     }
 
-    /// <summary><c>&lt;GetOffene&gt;b__0_0</c>, <c>&lt;GetOffene&gt;g__Local|0_0</c>, <c>&lt;GetOffene&gt;d__5</c> → GetOffene.</summary>
+    /// <summary>
+    /// <c>&lt;GetOffene&gt;b__0_0</c>, <c>&lt;GetOffene&gt;g__Local|0_0</c>, <c>&lt;GetOffene&gt;d__5</c> → GetOffene. Nested for
+    /// an async lambda (<c>&lt;&lt;GetOffene&gt;b__0_0&gt;d</c>) and in top-level statements (<c>&lt;&lt;Main&gt;$&gt;b__0_0</c> → Main).
+    /// </summary>
     private static string? Written(string name)
     {
-        if (!name.StartsWith('<'))
+        while (name.StartsWith('<'))
         {
-            return null;
+            var (depth, end) = (0, 0);
+            for (; end < name.Length; end++)
+            {
+                depth += name[end] switch { '<' => 1, '>' => -1, _ => 0 };
+                if (depth == 0)
+                {
+                    break;
+                }
+            }
+
+            if (end <= 1 || end == name.Length)
+            {
+                return null; // <>c, <>n__0: no method in it
+            }
+
+            name = name[1..end];
+            if (!name.StartsWith('<'))
+            {
+                return name;
+            }
         }
 
-        var end = name.IndexOf('>', StringComparison.Ordinal);
-        return end > 1 ? name[1..end] : null;
+        return null;
     }
 }
 

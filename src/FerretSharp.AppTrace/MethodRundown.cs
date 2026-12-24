@@ -1,4 +1,5 @@
 using System.Diagnostics.Tracing;
+using FerretSharp.Core.AppTrace;
 using Microsoft.Diagnostics.NETCore.Client;
 using Microsoft.Diagnostics.Tracing;
 using Microsoft.Diagnostics.Tracing.Parsers.Clr;
@@ -15,8 +16,8 @@ internal static class MethodRundown
 {
     private const int BufferMegabytes = 256;
 
-    /// <summary>Reads them into the reader; false if it failed, was canceled or took longer than the limit (a halted app).</summary>
-    public static async Task<bool> ReadAsync(int processId, StackReader reader, TimeSpan limit, ILogger logger, CancellationToken ct)
+    /// <summary>Reads them into the resolver; false if it failed, was canceled or took longer than the limit (a halted app).</summary>
+    public static async Task<bool> ReadAsync(int processId, StackResolver resolver, TimeSpan limit, ILogger logger, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(limit);
@@ -34,7 +35,7 @@ internal static class MethodRundown
             }
 
             using var source = new EventPipeEventSource(started.EventStream);
-            Collect(source, reader);
+            Collect(source, resolver);
             // The rundown fills the stream during the stop: read at the same time.
             var stop = Task.Run(started.Stop, CancellationToken.None);
             source.Process();
@@ -69,15 +70,15 @@ internal static class MethodRundown
         }
     }
 
-    private static void Collect(EventPipeEventSource source, StackReader reader)
+    private static void Collect(EventPipeEventSource source, StackResolver resolver)
     {
         var rundown = new ClrRundownTraceEventParser(source);
         // Here the map comes before its method, on the same thread; live it is the other way round.
         var maps = new Dictionary<int, (long Id, (int Native, int Il)[] Map)>();
-        rundown.LoaderModuleDCStop += reader.AddModule;
+        rundown.LoaderModuleDCStop += m => resolver.AddModule(m.ModuleID, m.ModuleILPath);
         rundown.MethodILToNativeMapDCStop += m => maps[m.ThreadID] = (m.MethodID, StackReader.Map(m));
         rundown.MethodDCStopVerbose += m =>
-            reader.AddCompiled(m, maps.Remove(m.ThreadID, out var map) && map.Id == m.MethodID ? map.Map : null);
+            resolver.AddListed(StackReader.Method(m, maps.Remove(m.ThreadID, out var map) && map.Id == m.MethodID ? map.Map : null));
     }
 
     private static void Close(EventPipeSession? session)

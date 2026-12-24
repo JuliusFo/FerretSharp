@@ -19,6 +19,9 @@ public sealed class AssemblyMethods : IDisposable
     private readonly Dictionary<int, ImmutableArray<SequencePoint>> _points = [];
     private Dictionary<string, TypeName>? _bases;
 
+    /// <summary>The metadata is memory of <see cref="_pe"/>: read after it is freed, it would end the process, not throw.</summary>
+    private bool _disposed;
+
     private AssemblyMethods(PEReader pe, MetadataReader reader, MetadataReaderProvider? pdb)
     {
         _pe = pe;
@@ -84,6 +87,7 @@ public sealed class AssemblyMethods : IDisposable
     /// <param name="ilOffset">Offset of the instruction; negative if unknown, then without a line.</param>
     public (string Type, string Method, string? Document, int? Line)? Find(int token, int ilOffset)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var handle = MetadataTokens.EntityHandle(token);
         if (handle.Kind != HandleKind.MethodDefinition || MetadataTokens.GetRowNumber(handle) > _reader.MethodDefinitions.Count)
         {
@@ -112,6 +116,7 @@ public sealed class AssemblyMethods : IDisposable
     /// <summary>The base type of a type of this assembly and the assembly it is in; null for an unknown type.</summary>
     internal TypeName? BaseOf(string type)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_bases is null)
         {
             _bases = new Dictionary<string, TypeName>(StringComparer.Ordinal);
@@ -130,6 +135,7 @@ public sealed class AssemblyMethods : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _pdbProvider?.Dispose();
         _pe.Dispose();
     }
