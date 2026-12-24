@@ -936,10 +936,15 @@ public sealed partial class WorkspaceEditing(
     /// </summary>
     private void Finish(WorkspaceTabs workspace, bool reloadAll = false, bool committed = false)
     {
+        if (!committed)
+        {
+            History.RolledBack(workspace.WorkspaceId);
+        }
+
         var reloaded = new HashSet<TableTab>();
         foreach (var tab in workspace.TableTabs.Where(t => t.Changes is not null))
         {
-            tab.Changes!.Clear(committed);
+            tab.Changes!.Clear();
             reloaded.Add(tab);
             if (!tab.DropStaleStructure()) // DDL changed the table while the changes held the old structure: the grid rebuilds
             {

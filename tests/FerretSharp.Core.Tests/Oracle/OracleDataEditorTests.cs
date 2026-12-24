@@ -149,7 +149,7 @@ public sealed class OracleDataEditorTests
         _session.Lock = _ => new LockedRows([what switch
         {
             "changed since" => "Someone else's",
-            "changed by a trigger of the copy's own insert" when _session.Calls.Any(c => c.Contains("INSERT", StringComparison.Ordinal)) => "By the trigger",
+            "changed by a trigger of the copy's own insert" when _session.Calls.Contains("BATCH") => "By the trigger",
             _ => "Old",
         }], 1);
         _session.NonQuery = sql => what == "cancelled" && sql.StartsWith("UPDATE", StringComparison.Ordinal)

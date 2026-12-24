@@ -114,15 +114,15 @@ public sealed partial class DataDiffTests
             "INSERT INTO TT_STAFF (ID, STATUS) VALUES (10, 'active')",
             "INSERT INTO TT_STAFF (ID, STATUS, MANAGER_ID) VALUES (1, 'active', 10)",
             "INSERT INTO TT_STAFF (ID, STATUS, MANAGER_ID) VALUES (2, 'active', 10)",
-            "INSERT INTO TT_STAFF (ID, STATUS) VALUES (3, 'left')");
+            "INSERT INTO TT_STAFF (ID, STATUS) VALUES (3, 'left')", "INSERT INTO TT_STAFF (ID, STATUS) VALUES (4, 'active')");
         var table = await DetailsAsync("TT_STAFF");
         var scn = await StartAfterAsync("TT_STAFF");
         await RunAsync("UPDATE TT_STAFF SET MANAGER_ID = NULL WHERE ID = 1", "DELETE FROM TT_STAFF WHERE ID = 2", "DELETE FROM TT_STAFF WHERE ID = 10",
-            "UPDATE TT_STAFF SET STATUS = 'active' WHERE ID = 3",
+            "UPDATE TT_STAFF SET STATUS = 'active' WHERE ID = 3", "UPDATE TT_STAFF SET STATUS = 'left' WHERE ID = 4",
             "INSERT INTO TT_STAFF (ID, STATUS) VALUES (20, 'active')", "INSERT INTO TT_STAFF (ID, STATUS, MANAGER_ID) VALUES (21, 'active', 20)");
         IReadOnlyList<FilterCondition> active = [FilterCondition.Of("STATUS", FilterOperator.Equals, "active")];
         var diff = DataDiff.Pair(table, active, await _data.ReadDiffAsync(table, active, scn, Ct));
-        Assert.Equal([(1m, DiffStatus.Changed), (2m, DiffStatus.Deleted), (3m, DiffStatus.Added), (10m, DiffStatus.Deleted), (20m, DiffStatus.Added), (21m, DiffStatus.Added)],
+        Assert.Equal([(1m, DiffStatus.Changed), (2m, DiffStatus.Deleted), (3m, DiffStatus.Added), (4m, DiffStatus.Deleted), (10m, DiffStatus.Deleted), (20m, DiffStatus.Added), (21m, DiffStatus.Added)],
             diff.Rows.Select(r => (Id(r), r.Status)));
 
         var (profile, password) = oracle.RequireProfile();
@@ -130,7 +130,7 @@ public sealed partial class DataDiffTests
         var read = await DataRestore.ReadAsync(_data.AsOf(scn), workspace.Data, table, _data.AsOf((await _data.CurrentPointAsync(exact: false, Ct)).Scn), diff.Rows, Ct);
         var tracker = new ChangeTracker(table);
         tracker.UseSelfReferences([new ForeignKeyInfo("FK", table.Table.Ref, ["MANAGER_ID"], table.Table.Ref, ["ID"], FkSource.Declared)]);
-        Assert.Equal(6, tracker.Restore(read.Rows).Restored);
+        Assert.Equal(7, tracker.Restore(read.Rows).Restored);
         await workspace.Editor.FlushAsync(table, tracker.PendingOperations(), new FlushOptions(), Ct);
         await workspace.Editor.CommitAsync(Ct);
 

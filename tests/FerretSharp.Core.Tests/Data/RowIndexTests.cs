@@ -74,7 +74,7 @@ public class RowIndexTests
         Assert.Same(moved, tracker.Find(Key(1)));
         Step("revert the moved row", () => tracker.Revert([moved.Key]));
         Step("the transaction ended outside the grid", () => tracker.ForgetFlushed());
-        Step("commit", () => tracker.Clear(committed: true));
+        Step("commit", tracker.Clear);
 
         Assert.False(tracker.HasChanges);
     }

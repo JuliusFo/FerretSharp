@@ -195,14 +195,6 @@ public sealed partial class ChangeTracker
     private static bool HoldsRegion(ColumnInfo column) =>
         ColumnCategories.Of(column) == ColumnCategory.TimestampWithTimeZone && !OracleTypeMapper.IsLocalTimeZone(column);
 
-    private void NoteCommitted()
-    {
-        foreach (var change in _rows.All) // an inserted row is no longer among the new ones
-        {
-            change.NoteCommitted();
-        }
-    }
-
     /// <summary>
     /// A new row of the tab is <paramref name="row"/> brought back before – by ROWID a second one would simply be there twice
     /// (review 3.83.0 copy-export-restore, A18) –, or, not inserted yet, has its primary key already: it would collide (ORA-00001).

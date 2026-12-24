@@ -254,7 +254,7 @@ public sealed partial class WorkspaceLifecycle
 
         if (diff.RowKey == RowKeyKind.RowId)
         {
-            diffTab.NoteBroughtBack(diff, result.BroughtBack); // whether it stayed is known once committed
+            diffTab.NoteBroughtBack(diff, result.BroughtBack);
         }
 
         shell.NotifyChanged();

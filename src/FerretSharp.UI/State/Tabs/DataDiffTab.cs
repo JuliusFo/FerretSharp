@@ -18,13 +18,13 @@ public sealed record DataDiffResult(DataDiffEntry Entry, TableDiff? Diff, string
     public DateTimeOffset? At { get; init; }
 
     /// <summary>
-    /// The new rows that bring back deleted ones of a table compared by ROWID: once committed they have another ROWID, nothing in
-    /// the table tells they are here again (deep review 3.83.0 copy-export-restore, A18). A new comparison starts without.
+    /// The new rows that bring back deleted ones of a table compared by ROWID: written they have another ROWID, nothing in the
+    /// table tells they are here again, nor does the table's tab once it was closed (deep review 3.83.0 copy-export-restore, A18). A new comparison starts without.
     /// </summary>
     internal IReadOnlyList<RowChange> Bringing { get; init; } = [];
 
-    /// <summary>The rows at the start point that are here again. Taken back or rolled back they are not; until then the table's tab knows.</summary>
-    internal IReadOnlySet<RowKey> BroughtBack => Bringing.Where(c => c.IsCommitted).Select(c => c.BringsBack).OfType<RowKey>().ToHashSet();
+    /// <summary>The rows at the start point that are here again; not written yet, the table's tab knows them.</summary>
+    internal IReadOnlySet<RowKey> BroughtBack => Bringing.Where(c => c.IsThere).Select(c => c.BringsBack).OfType<RowKey>().ToHashSet();
 
     public static DataDiffResult Pending(DataDiffEntry entry) => new(entry, null, null, Reading: true);
 

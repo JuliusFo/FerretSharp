@@ -142,10 +142,12 @@ public sealed class RowChange
     /// </summary>
     public RowKey? BringsBack { get; init; }
 
-    /// <summary>Inserted, and its transaction was committed (or ended nobody knows how): the row is in the table for good.</summary>
-    public bool IsCommitted { get; private set; }
+    /// <summary>The row is in the table, for this workspace at least: inserted, neither undone nor deleted nor rolled back since.</summary>
+    public bool IsThere => IsInserted && Deleted != ChangeStage.Flushed && !_rolledBack;
 
-    internal void NoteCommitted() => IsCommitted = IsInserted && Deleted != ChangeStage.Flushed;
+    private bool _rolledBack;
+
+    internal void NoteRolledBack() => _rolledBack = true;
 
     // Columns whose NULL an INSERT writes, instead of leaving them out for the default (R11 A5): a deleted row set back to its
     // start point. A new row of the grid leaves NULLs out (decision of the user).
@@ -283,6 +285,15 @@ public sealed class FlushBatch
 
     /// <summary>The rows written, in the order written (jump to a row from the change overview, WP-30).</summary>
     public IReadOnlyList<RowChange> Rows => Items.Select(i => i.Change).ToList();
+
+    /// <summary>The transaction was rolled back and its changes dropped: a row it inserted is not there (<see cref="RowChange.IsThere"/>).</summary>
+    public void NoteRolledBack()
+    {
+        foreach (var item in Items)
+        {
+            item.Change.NoteRolledBack();
+        }
+    }
 }
 
 /// <summary>A pending change as it will be written: the input for the DML.</summary>
@@ -1022,14 +1033,8 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     }
 
     /// <summary>After commit or rollback: nothing is pending or flushed any more.</summary>
-    /// <param name="committed">The transaction was committed, not rolled back.</param>
-    public void Clear(bool committed = false)
+    public void Clear()
     {
-        if (committed)
-        {
-            NoteCommitted();
-        }
-
         _rows.Clear();
         ForgetEdits();
         _asUndone.Clear();
@@ -1045,7 +1050,6 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// <returns>Rows whose pending edits were dropped.</returns>
     public int ForgetFlushed()
     {
-        NoteCommitted(); // or not: a row brought back is not brought back twice on a guess
         var all = _rows.Loaded.ToList();
         // A written change of the primary key goes as well (review WP-94, second pass B): which key the row has now is not
         // known, and its pending edits would hang on a key the reloaded row may not have.

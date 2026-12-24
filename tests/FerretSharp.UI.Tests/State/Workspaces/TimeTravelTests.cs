@@ -330,6 +330,7 @@ public sealed class TimeTravelTests : IAsyncDisposable
         await Lifecycle.StartDataDiffAsync(id);
         await Lifecycle.CompareDataDiffAsync(id);
         var diff = _app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single().ResultOf(TestApp.Kunden.Ref)!.Diff!;
+        int Pending() => _app.WorkspaceOf(scope).TableTabs.Sum(t => t.Changes?.PendingCount ?? 0);
 
         await Lifecycle.RestoreAsync(id, diff, diff.Rows);
         Assert.Equal(1, tab.Changes!.PendingCount);
@@ -341,15 +342,49 @@ public sealed class TimeTravelTests : IAsyncDisposable
         Assert.Equal(1, tab.Changes.PendingCount);
 
         Assert.True(await _app.Editing.FlushAsync(_app.WorkspaceOf(scope)));
-        await Lifecycle.RestoreAsync(id, diff, diff.Rows); // written, not committed: the tab knows it
-        Assert.Equal(0, tab.Changes.PendingCount);
-        Assert.Equal([TextFormat.Plural(1, ShellText.Restore_AlreadyChangedOne, ShellText.Restore_AlreadyChangedOther)], _app.Shell.Notice!.Warnings);
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows); // written, not committed
+        Assert.Equal(0, Pending());
+
+        // The tab closed with its written rows: nothing there knows them any more (second pass of the code review R20, M1).
+        _app.Shell.CloseTab(tab);
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows);
+        Assert.Equal(0, Pending());
+        _app.Shell.CloseTab(_app.WorkspaceOf(scope).TableTabs.Single());
+        Assert.True(await _app.Editing.RollbackAsync(_app.WorkspaceOf(scope)));
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows); // it is gone again
+        Assert.Equal(1, Pending());
 
         Assert.True(await _app.Editing.CommitAsync(_app.WorkspaceOf(scope)));
+        _app.Shell.CloseTab(_app.WorkspaceOf(scope).TableTabs.Single());
         await Lifecycle.RestoreAsync(id, diff, diff.Rows);
 
-        Assert.Equal(0, tab.Changes.PendingCount);
+        Assert.Equal(0, Pending());
         Assert.Equal([TextFormat.Plural(1, ShellText.Restore_BroughtBackOne, ShellText.Restore_BroughtBackOther)], _app.Shell.Notice!.Warnings);
+    }
+
+    /// <summary>
+    /// Second pass of the code review R20, K1: a row that left the filter is read as of the comparison and set back – without that
+    /// point every one of them would count as changed since.
+    /// </summary>
+    [Fact]
+    public async Task A_row_that_left_the_filter_is_set_back_if_it_is_as_the_comparison_met_it()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var id = scope.Workspaces.Active!.Id;
+        var tab = ActiveKunden(scope);
+        _app.CurrentScn = 100;
+        await Lifecycle.StartDataDiffAsync(id);
+        _app.CurrentScn = 200;
+        _app.ReadDiff = (_, _, _, _) => Task.FromResult(new DiffRead([new DiffSideRow(false, Row(12, "then"))], false, new HashSet<int>(), RowKeyKind.PrimaryKey, false));
+        _app.ByKeys = (scn, _, _) => [Row(12, scn == 100 ? "then" : "now")];
+        await Lifecycle.AddToDataDiffAsync(id, TestApp.Kunden.Ref, [Open]);
+        var diff = _app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single().ResultOf(TestApp.Kunden.Ref)!.Diff!;
+
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows);
+
+        Assert.Equal(OperationKind.Update, Assert.Single(tab.Changes!.PendingOperations()).Kind);
+        Assert.Equal([100, 200], _app.AsOfReads);
     }
 
     /// <summary>

@@ -63,10 +63,15 @@ Auto-Modus: ein unabhängiger Reviewer über den ganzen Branch, jeder Befund am 
 - K1 behoben: CHAR-Schlüssel aus Leerzeichen bei abgewählten Eltern (`KeyGroups.WithoutPadding`).
 - K2 behoben: Der Stand des Ziels wird vor der Prüfung festgehalten.
 - K3 behoben: Alle Zielzeilen werden vor dem ersten Schreiben gesperrt und verglichen.
-- K4 behoben: Nach Ctrl+Z oder Rollback lässt sich eine ROWID-Zeile wieder zurückholen (`RowChange.IsCommitted`).
+- K4 behoben: Nach Ctrl+Z oder Rollback lässt sich eine ROWID-Zeile wieder zurückholen (`RowChange.IsThere`, siehe Durchgang 2).
 - K5 behoben: Eine nur in der Region geänderte Zeitzone zählt als nicht zurücksetzbar.
 - K6, K7 behoben: Excel-Maskierung vor einem Steuerzeichen; CRLF wird zum Zeilenumbruch von Excel und verbraucht keinen Platz mehr.
 - K8 nicht reproduziert: SQL*Plus 23.26 ersetzt `&` in Kommentarzeilen nicht (gemessen).
 - K9 behoben: Auch eine einzelne übrige Zelle sagt, dass Zeilen fehlen.
 - K10 behoben: `features.md` nennt, was vor dem Skript einzustellen ist.
 - Vorher schon da: Auswahl nach `reload` → Backlog `grid.md`.
+- Gegenproben: neun von zehn Tests rot ohne ihren Fix. Der zu K3 prüfte nichts (die Fake-Session nennt das Array-INSERT `BATCH`); berichtigt, jetzt rot.
+
+**Durchgang 2** (c9aa7215..90f8b131): kein S, 1 M, 1 K.
+- M1 behoben, durch den Fix zu K4 entstanden: Tab nach dem Schreiben geschlossen, und die Zeile kam doppelt zurück. Es zählt jetzt „eingefügt und nicht zurückgerollt“; der Rollback geht über `GridWriteHistory`, die auch geschlossene Tabs kennt.
+- K1 behoben: Test für `TableDiff.ComparedScn` von der Oberfläche bis zum Lesen, im Integrationstest verlässt eine Zeile den Filter.

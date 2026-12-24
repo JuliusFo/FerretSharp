@@ -31,5 +31,5 @@ Der Nutzer will sehen, was sich in der Datenbank seit einem Zeitpunkt geändert 
 
 ## Nachtrag (Tiefen-Review 3.83.0 Kopieren und Export, R20)
 
-- `MINUS` vergleicht TIMESTAMP WITH TIME ZONE als Zeitpunkt: `12:00 +02:00` und `10:00 +00:00` sind für Oracle gleich (gemessen). Die Zeitzone geht deshalb als eigene Spalte mit (A16). Eine geänderte Region mit gleichem Offset steht als „geändert“ ohne markierte Zelle da: .NET liest Regionen als Offset.
+- `MINUS` vergleicht TIMESTAMP WITH TIME ZONE als Zeitpunkt: `12:00 +02:00` und `10:00 +00:00` sind für Oracle gleich (gemessen). Die Zeitzone geht deshalb als eigene Spalte mit (A16). Eine geänderte Region mit gleichem Offset steht als „geändert“ ohne markierte Zelle da: .NET liest Regionen als Offset. Zurücksetzen lässt sich die Region deshalb nicht; ändert sich daneben eine andere Spalte, bleibt die neue Region ohne Hinweis stehen.
 - Jedes Ergebnis gehört zu seinem Filter und trägt seine eigene Zeit (A23).
