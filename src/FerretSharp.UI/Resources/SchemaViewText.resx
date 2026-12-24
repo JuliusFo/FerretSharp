@@ -2900,4 +2900,8 @@
     <value>in {0}</value>
     <comment>{0}: workspace the DDL runs in</comment>
   </data>
+  <data name="Ddl_HintInRun" xml:space="preserve">
+    <value>This statement is only a note and never runs: {0}</value>
+    <comment>{0} = the statement</comment>
+  </data>
 </root>

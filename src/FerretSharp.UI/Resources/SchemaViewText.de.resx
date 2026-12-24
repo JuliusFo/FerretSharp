@@ -2422,4 +2422,7 @@
   <data name="Rollout_ConfirmWorkspace" xml:space="preserve">
     <value>in {0}</value>
   </data>
+  <data name="Ddl_HintInRun" xml:space="preserve">
+    <value>Diese Anweisung ist nur ein Hinweis und läuft nie: {0}</value>
+  </data>
 </root>

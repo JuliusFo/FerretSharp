@@ -26,6 +26,27 @@ public sealed class SideState(CompareSide side)
     public DatabaseException? Error { get; set; }
 
     public bool NeedsPassword { get; set; }
+
+    /// <summary>The profile the snapshot was read with: a run must meet the same database (review 3.83.0 schema-compare-audit, A3).</summary>
+    public ConnectionProfile? ReadWith { get; set; }
+
+    /// <summary>
+    /// How the last run on this side ended, if not well: it stays with the side when the dialog goes – a connection lost during
+    /// the run took both the matrix and what had run with it (review 3.83.0 schema-compare-audit, A20).
+    /// </summary>
+    public DdlRunResult? LastRun { get; set; }
+}
+
+/// <summary>Why the proposal must not run on its target as it is (<see cref="SchemaCompareService.MismatchOf"/>).</summary>
+public enum CompareMismatch
+{
+    None,
+
+    /// <summary>The saved connection leads elsewhere than when the side was read: compare again.</summary>
+    ProfileChanged,
+
+    /// <summary>The open connection was made before the change and still leads elsewhere: connect it again.</summary>
+    OpenElsewhere,
 }
 
 /// <summary>The header's box of the matrix (<see cref="SchemaCompareService.Header"/>).</summary>
@@ -43,7 +64,8 @@ public sealed record HeaderChoice(IReadOnlyList<CompareRow> Matches, bool Checke
 /// </summary>
 /// <param name="Run">"Run" was asked for: the dialog shows the run panel once the target is connected (shown or in the background).</param>
 /// <param name="Failed">How the last run on the target failed; shown in the run panel until it runs again.</param>
-public sealed record DdlChoice(int Reference, int Target, bool Run = false, DdlRunResult? Failed = null);
+/// <param name="Window">The window that opened it; another one with the page open does not show it (review 3.83.0 schema-compare-audit, A56).</param>
+public sealed record DdlChoice(int Reference, int Target, bool Run = false, DdlRunResult? Failed = null, object? Window = null);
 
 /// <summary>
 /// The schema comparison page's state (WP-20), kept while the user visits other pages: the comparison being edited,
@@ -53,8 +75,15 @@ public sealed record DdlChoice(int Reference, int Target, bool Run = false, DdlR
 public sealed class SchemaCompareService(
     ComparisonStore store, SchemaCompareLoader loader, ConnectionManager connections, AppSettingsService settings, ILogger<SchemaCompareService> logger)
 {
-    private CancellationTokenSource? _cts;
+    /// <summary>The reads under way: a comparison of all sides, or single sides read again after a run, each on its own.</summary>
+    private readonly List<Reading> _readings = [];
+
+    private sealed record Reading(CancellationTokenSource Cancellation, IReadOnlyList<SideState> Sides);
+
     private bool _loaded;
+
+    /// <summary>All sides were read, but no matrix took the choice down to what still differs yet (<see cref="RecomputeAsync"/>).</summary>
+    private bool _trim;
 
     /// <summary>Counts matrix computations; a computation whose number is no longer the latest drops its result.</summary>
     private int _matrix;
@@ -74,7 +103,7 @@ public sealed class SchemaCompareService(
 
     public IReadOnlyList<SideState> Sides { get; private set; } = [];
 
-    public bool Loading => _cts is not null;
+    public bool Loading => _readings.Count > 0;
 
     /// <summary>The matrix over the loaded sides; null before comparing or while fewer than one side is loaded.</summary>
     public SchemaComparison? Result { get; private set; }
@@ -219,12 +248,52 @@ public sealed class SchemaCompareService(
     /// <summary>The DDL proposal dialog while it is open; closed when the matrix goes (other sides, comparing again).</summary>
     public DdlChoice? Ddl { get; private set; }
 
-    /// <summary>Opens the DDL dialog: the comparison's reference, aligning the first other side to it.</summary>
-    public void OpenDdl()
+    /// <summary>Opens the DDL dialog in <paramref name="window"/>: the comparison's reference, aligning the first other side to it.</summary>
+    public void OpenDdl(object? window = null)
     {
-        Ddl = DefaultDdl();
+        if (DdlRunning)
+        {
+            return;
+        }
+
+        Ddl = DefaultDdl() is { } ddl ? ddl with { Window = window } : null;
         Changed?.Invoke();
     }
+
+    /// <summary>The run on the target: its statement, how long, cancelling it. Outlives the panel, which is built anew with the page.</summary>
+    public DdlRunState Run { get; } = new();
+
+    /// <summary>The label of the side the run is on, as it was when it started.</summary>
+    public string? RunLabel { get; private set; }
+
+    /// <summary>The connection of the side the run is on.</summary>
+    public Guid RunConnection { get; private set; }
+
+    /// <summary>
+    /// Whether the proposal, made from what the side was read with, meets the same database on <paramref name="open"/> – the
+    /// connection as it is open (null: not connected, the saved profile will be used).
+    /// </summary>
+    public CompareMismatch MismatchOf(int side, ConnectionProfile? open)
+    {
+        if (side < 0 || side >= Sides.Count || Sides[side] is not { ReadWith: { } read } state)
+        {
+            return CompareMismatch.None;
+        }
+
+        var saved = connections.Profiles.FirstOrDefault(p => p.Id == state.Side.ConnectionId);
+        return saved is not null && (!read.SameDatabase(saved) || state.Side.OwnerFor(saved) != state.Side.OwnerFor(read)) ? CompareMismatch.ProfileChanged
+            : open is not null && !read.SameDatabase(open) ? CompareMismatch.OpenElsewhere
+            : CompareMismatch.None;
+    }
+
+    /// <summary>
+    /// What the confirmation repeats: every warning of a step that runs, each once with how often. Only the ones of risky steps
+    /// were there: that a replaced view loses its INSTEAD OF triggers stood in the script alone (review 3.83.0
+    /// schema-compare-audit, A9).
+    /// </summary>
+    public static IReadOnlyList<string> RunNotes(IEnumerable<FerretSharp.Core.Ddl.DdlStep> steps) =>
+        steps.Where(s => s.IsExecutable && s.Warning is not null).SelectMany(s => s.Warning!.Split('\n')).GroupBy(w => w, StringComparer.Ordinal)
+            .Select(g => g.Count() == 1 ? g.Key : TextFormat.Format(CompareViewText.CompareDdl_NoteTimes, g.Key, g.Count())).ToList();
 
     /// <summary>The comparison's reference (or the first side) and the first other side; null below two columns.</summary>
     private DdlChoice? DefaultDdl()
@@ -262,6 +331,8 @@ public sealed class SchemaCompareService(
         if (running && Ddl is { } ddl)
         {
             _runTarget = ddl.Target;
+            (RunLabel, RunConnection) = (LabelOf(ddl.Target), Sides[ddl.Target].Side.ConnectionId);
+            Sides[ddl.Target].LastRun = null;
         }
 
         DdlRunning = running && _runTarget is not null;
@@ -300,7 +371,7 @@ public sealed class SchemaCompareService(
             return;
         }
 
-        Ddl = new DdlChoice(ResultSides[reference], ResultSides[target]);
+        Ddl = new DdlChoice(ResultSides[reference], ResultSides[target], Window: Ddl.Window);
         Changed?.Invoke();
     }
 
@@ -315,8 +386,10 @@ public sealed class SchemaCompareService(
     }
 
     /// <summary>
-    /// A run on the target ended: if a statement ran, the target is read again – the matrix and the proposal show what
-    /// is left, objects now alike drop out of the choice. A failure keeps the run panel with it; success closes the panel.
+    /// A run on the target ended: if a statement ran, or may have run (cancelled or cut off on its way; review 3.83.0
+    /// schema-compare-audit, A21), the target is read again – the matrix and the proposal show what is left, objects now alike
+    /// drop out of the choice. So is every other side that shows the same schema. A failure keeps the run panel with it; success
+    /// closes the panel.
     /// </summary>
     public async Task RanAsync(DdlRunResult result)
     {
@@ -327,12 +400,21 @@ public sealed class SchemaCompareService(
             Ddl = ddl with { Run = !result.Succeeded, Failed = result.Succeeded ? null : result };
         }
 
-        Changed?.Invoke();
-        if (target is { } side && result.Ran.Count > 0)
+        if (target is { } ran && ran < Sides.Count)
         {
-            await CompareSideAsync(side);
+            Sides[ran].LastRun = result.Succeeded ? null : result;
+        }
+
+        Changed?.Invoke();
+        if (target is { } side && side < Sides.Count && (result.Ran.Count > 0 || result.Uncertain))
+        {
+            await Task.WhenAll(Enumerable.Range(0, Sides.Count).Where(other => other == side || SameSchema(Sides[other], Sides[side])).Select(CompareSideAsync).ToList());
         }
     }
+
+    /// <summary>Two connections may lead to the same schema: its owner and a user who reads it (A56).</summary>
+    private static bool SameSchema(SideState a, SideState b) =>
+        a is { Snapshot: { } one, ReadWith: { } with } && b is { Snapshot: { } other, ReadWith: { } otherWith } && one.Owner == other.Owner && with.Address == otherWith.Address;
 
     private static SavedComparison NewComparison() => new(Guid.NewGuid(), "", [new CompareSide(Guid.Empty), new CompareSide(Guid.Empty)]);
 
@@ -380,6 +462,12 @@ public sealed class SchemaCompareService(
             ? $"{ConnectionLabel.Of(profile, settings.Current)} · {side.OwnerFor(profile)}"
             : CompareViewText.Compare_MissingConnection;
 
+    /// <summary>The label of a side with the schema that was read: the profile's may have changed since (review 3.83.0 schema-compare-audit, A3).</summary>
+    public string LabelOf(int side) =>
+        Sides[side] is { Snapshot: { } snapshot } state && connections.Profiles.FirstOrDefault(p => p.Id == state.Side.ConnectionId) is { } profile
+            ? $"{ConnectionLabel.Of(profile, settings.Current)} · {snapshot.Owner}"
+            : Label(Sides[side].Side);
+
     /// <summary>
     /// The connections to choose a side from, in the order of the switcher: by group in the user's order (WP-66; none:
     /// alphabetical, no group last), kind, name.
@@ -413,6 +501,13 @@ public sealed class SchemaCompareService(
         ResetSides();
     }
 
+    /// <summary>Takes a side out; the reference stays with its side, whatever number that has then.</summary>
+    public void RemoveSide(int index)
+    {
+        var reference = Current.Reference is { } r ? r == index ? null : r > index ? r - 1 : r : (int?)null;
+        SetSides(Current.Sides.Where((_, i) => i != index).ToList(), reference);
+    }
+
     /// <summary>
     /// Reference, column order and filters. The first two recompute the matrix from the snapshots already read; the
     /// filters only change which rows the page shows.
@@ -444,25 +539,36 @@ public sealed class SchemaCompareService(
     /// </summary>
     public Task CompareSideAsync(int side) => ReadSidesAsync((_, index) => index == side, keepMatrix: true);
 
+    /// <remarks>
+    /// Sides read again after a run are read each on its own: a run on a second target cancelled the read of the first, which
+    /// then left the matrix without a word (review 3.83.0 schema-compare-audit, A22).
+    /// </remarks>
     private async Task ReadSidesAsync(Func<SideState, int, bool> read, bool keepMatrix)
     {
-        Cancel();
         var targets = Sides.Select((state, index) => (state, index))
             .Where(s => s.state.Side.ConnectionId != Guid.Empty && read(s.state, s.index))
             .ToList();
+        foreach (var other in _readings.Where(r => !keepMatrix || r.Sides.Any(s => targets.Any(t => ReferenceEquals(t.state, s)))).ToList())
+        {
+            // A comparison of all sides that is stopped for one of them would leave the others without a snapshot: read them too.
+            targets.AddRange(keepMatrix ? Sides.Select((state, index) => (state, index)).Where(s => other.Sides.Contains(s.state) && !targets.Contains(s)) : []);
+            Stop(other);
+        }
+
         if (targets.Count == 0)
         {
             return;
         }
 
         using var cts = new CancellationTokenSource();
-        _cts = cts;
+        var reading = new Reading(cts, targets.Select(t => t.state).ToList());
+        _readings.Add(reading);
         foreach (var (state, _) in targets)
         {
             (state.Loading, state.Step, state.Run) = (true, null, cts);
             if (!keepMatrix)
             {
-                (state.Snapshot, state.Error, state.NeedsPassword) = (null, null, false);
+                (state.Snapshot, state.Error, state.NeedsPassword, state.LastRun) = (null, null, false, null);
             }
         }
 
@@ -473,6 +579,33 @@ public sealed class SchemaCompareService(
         }
 
         Changed?.Invoke();
+        try
+        {
+            await LoadAsync(targets, keepMatrix, cts);
+            _readings.Remove(reading);
+            if (cts.IsCancellationRequested && _readings.Count > 0)
+            {
+                return; // a newer read builds the matrix when it ends
+            }
+
+            await RecomputeAsync(afterRead: true);
+        }
+        finally
+        {
+            _readings.Remove(reading);
+
+            // Only now: until the matrix is there, the proposal is the one of before the run (review 3.83.0 schema-compare-audit, A52).
+            foreach (var (state, _) in targets.Where(t => ReferenceEquals(t.state.Run, cts)))
+            {
+                (state.Loading, state.Step, state.Run) = (false, null, null);
+            }
+
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task LoadAsync(List<(SideState state, int index)> targets, bool keepMatrix, CancellationTokenSource cts)
+    {
         try
         {
             var results = await loader.LoadAsync(targets.Select(t => t.state.Side).ToList(),
@@ -492,47 +625,28 @@ public sealed class SchemaCompareService(
                     continue;
                 }
 
-                (state.Snapshot, state.Error, state.NeedsPassword) = (result.Snapshot, result.Error, result.NeedsPassword);
+                (state.Snapshot, state.Error, state.NeedsPassword, state.ReadWith) = (result.Snapshot, result.Error, result.NeedsPassword, result.ReadWith);
                 if (result.Error is { } error && !result.NeedsPassword)
                 {
                     logger.LogWarning("Schema comparison: {Side} failed: {Error}", Label(state.Side), error.LogText(MasksValues(state.Side)));
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (keepMatrix)
+            // Cancelled by the user or by changing the sides: the sides show nothing. Read again after a run, the old snapshot is
+            // from before the DDL – show nothing instead of a matrix that looks current (review WP-83), whatever stopped the read.
+            var cancelled = ex is OperationCanceledException;
+            foreach (var (state, _) in targets.Where(t => ReferenceEquals(t.state.Run, cts) && (keepMatrix || !cancelled)))
             {
-                // Read again after a run and cancelled: the old snapshot is from before the DDL – show nothing instead
-                // of a matrix that looks current (review WP-83).
-                foreach (var (state, _) in targets.Where(t => ReferenceEquals(t.state.Run, cts)))
-                {
-                    state.Snapshot = null;
-                }
+                (state.Snapshot, state.Error) = (null, cancelled ? state.Error : new DatabaseException(ex.Message));
             }
 
-            // cancelled by the user or by changing the sides: the sides show nothing
-        }
-        finally
-        {
-            foreach (var (state, _) in targets.Where(t => ReferenceEquals(t.state.Run, cts)))
+            if (!cancelled)
             {
-                (state.Loading, state.Step, state.Run) = (false, null, null);
-            }
-
-            if (ReferenceEquals(_cts, cts))
-            {
-                _cts = null;
+                logger.LogError("Schema comparison failed: {Type}", ex.GetType().Name); // no message: it may hold values
             }
         }
-
-        if (_cts is not null)
-        {
-            return; // cancelled by a newer comparison, which builds the matrix when it ends
-        }
-
-        await RecomputeAsync(afterRead: true);
-        Changed?.Invoke();
     }
 
     /// <summary>The log of a Prod side names only the error's code (R11 A17).</summary>
@@ -540,58 +654,57 @@ public sealed class SchemaCompareService(
 
     public void Cancel()
     {
-        _cts?.Cancel();
-        _cts = null;
+        foreach (var reading in _readings.ToList())
+        {
+            Stop(reading);
+        }
+    }
+
+    private void Stop(Reading reading)
+    {
+        _readings.Remove(reading);
+        reading.Cancellation.Cancel();
     }
 
     /// <summary>Saves the current comparison under <paramref name="name"/> (a new one if <paramref name="asNew"/>).</summary>
     public async Task SaveAsync(string name, bool asNew)
     {
         Current = Current with { Id = asNew || !IsSaved ? Guid.NewGuid() : Current.Id, Name = name.Trim() };
-        var saved = Saved.Where(s => s.Id != Current.Id).Append(Current).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        await WriteAsync(saved);
+        var current = Current;
+        await UpdateAsync(saved => saved.Where(s => s.Id != current.Id).Append(current));
     }
 
     public async Task DeleteAsync(Guid id)
     {
-        await WriteAsync(Saved.Where(s => s.Id != id).ToList());
-        if (Current.Id == id)
+        if (await UpdateAsync(saved => saved.Where(s => s.Id != id)) && Current.Id == id)
         {
-            Current = Current with { Id = Guid.NewGuid() }; // stays on the page, now unsaved
+            Current = Current with { Id = Guid.NewGuid() }; // stays on the page, now unsaved – only if it is gone from the file (A53)
+            Changed?.Invoke();
         }
-
-        Changed?.Invoke();
     }
 
-    private async Task WriteAsync(IReadOnlyList<SavedComparison> saved)
+    /// <summary>
+    /// Changes the saved comparisons as the file has them now – never a list from memory: what is in a file that could not be read
+    /// is not known, and writing would replace it (review 3.40.0, ST-8).
+    /// </summary>
+    private async Task<bool> UpdateAsync(Func<IEnumerable<SavedComparison>, IEnumerable<SavedComparison>> change)
     {
-        if (!_loaded)
-        {
-            // What is in the file is not known: writing would replace every saved comparison with this list (ST-8).
-            await ReadAsync();
-            if (!_loaded)
-            {
-                StoreError = TextFormat.Format(CompareViewText.Compare_NotSavedUnread, StoreError);
-                Changed?.Invoke();
-                return;
-            }
-
-            // Readable now: what the file holds stays, with this change on top.
-            saved = Saved.Where(s => saved.All(n => n.Id != s.Id)).Concat(saved).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        }
-
         try
         {
-            await store.SaveAsync(saved, CancellationToken.None);
-            Saved = saved;
-            StoreError = null;
+            Saved = await store.UpdateAsync(saved => change(saved).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList(), CancellationToken.None);
+            (_loaded, StoreError) = (true, null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            StoreError = TextFormat.Format(CommonText.SaveFailed, ex.Message);
+            StoreError = TextFormat.Format(_loaded ? CommonText.SaveFailed : CompareViewText.Compare_NotSavedUnread, ex.Message);
+            return false;
+        }
+        finally
+        {
+            Changed?.Invoke();
         }
 
-        Changed?.Invoke();
+        return true;
     }
 
     private void ResetSides()
@@ -601,6 +714,7 @@ public sealed class SchemaCompareService(
         (Result, ResultSides, Ddl) = (null, [], null);
         _chosen.Clear(); // other sides, other objects
         _open.Clear();
+        _trim = false;
         (_runTarget, DdlRunning) = (null, false); // a run still going belongs to sides that are gone
         Changed?.Invoke();
     }
@@ -616,6 +730,7 @@ public sealed class SchemaCompareService(
     /// </param>
     private async Task RecomputeAsync(bool afterRead = false)
     {
+        _trim |= afterRead; // kept over a computation another one overtakes (review 3.83.0 schema-compare-audit, A56)
         var version = Interlocked.Increment(ref _matrix);
         var loaded = Sides.Select((state, index) => (state, index)).Where(s => s.state.Snapshot is not null).ToList();
         if (loaded.Count == 0)
@@ -635,11 +750,12 @@ public sealed class SchemaCompareService(
             {
                 // A side of the dialog failed when read again: start over with the default pair – never let a run asked
                 // for on one target carry over to another one.
-                Ddl = DefaultDdl();
+                Ddl = DefaultDdl() is { } start ? start with { Window = ddl.Window } : null;
             }
 
-            if (afterRead && loaded.Count == Sides.Count)
+            if (_trim && loaded.Count == Sides.Count)
             {
+                _trim = false;
                 // e.g. compared again after running the script: aligned objects drop out
                 _chosen.IntersectWith(result.Objects.Where(CanChoose).Select(o => o.Key));
             }

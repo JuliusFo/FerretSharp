@@ -48,17 +48,7 @@ public sealed class ComparisonStore(string filePath)
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var read = await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken);
-            return read.State switch
-            {
-                JsonFileState.Missing or JsonFileState.Empty => [],
-                JsonFileState.Ok => (read.Document!.Comparisons ?? []).OfType<SavedComparison>() // null by hand
-                    .Select(c => c with { Kinds = WithViewRows(c.Kinds) })
-                    .ToList(),
-                JsonFileState.Newer => throw new IOException(TextFormat.Format(CoreText.FileFromNewerVersion, filePath, read.Version)),
-                JsonFileState.Broken => throw new IOException(TextFormat.Format(CompareText.InvalidFile, filePath, read.Error!.Message), read.Error),
-                _ => throw read.Error!, // unreadable: the page shows it
-            };
+            return await ReadAsync(cancellationToken);
         }
         finally
         {
@@ -66,23 +56,55 @@ public sealed class ComparisonStore(string filePath)
         }
     }
 
-    public async Task SaveAsync(IReadOnlyList<SavedComparison> comparisons, CancellationToken cancellationToken)
+    /// <summary>
+    /// Changes the list as the file has it now, in one go: two changes at the same time lost the first (two windows, a file
+    /// blocked for a while; review 3.83.0 schema-compare-audit, A53). A file that cannot be read is never overwritten.
+    /// </summary>
+    /// <returns>The list as written.</returns>
+    public async Task<IReadOnlyList<SavedComparison>> UpdateAsync(Func<IReadOnlyList<SavedComparison>, IReadOnlyList<SavedComparison>> change, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(change);
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            // A file of a newer FerretSharp (used again after a downgrade) would lose what this version does not know.
-            if (await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken) is { State: JsonFileState.Newer } newer)
-            {
-                throw new IOException(TextFormat.Format(CoreText.FileFromNewerVersionNotOverwritten, filePath, newer.Version));
-            }
-
-            await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, comparisons), JsonFiles.Options, cancellationToken);
+            var changed = change(await ReadAsync(cancellationToken, toWrite: true));
+            await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, changed), JsonFiles.Options, cancellationToken);
+            return changed;
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private async Task<IReadOnlyList<SavedComparison>> ReadAsync(CancellationToken cancellationToken, bool toWrite = false)
+    {
+        var read = await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken);
+        return read.State switch
+        {
+            JsonFileState.Missing or JsonFileState.Empty => [],
+            JsonFileState.Ok => (read.Document!.Comparisons ?? []).OfType<SavedComparison>().Select(Usable).ToList(), // null by hand
+            // A file of a newer FerretSharp (used again after a downgrade) would lose what this version does not know.
+            JsonFileState.Newer => throw new IOException(TextFormat.Format(toWrite ? CoreText.FileFromNewerVersionNotOverwritten : CoreText.FileFromNewerVersion, filePath, read.Version)),
+            JsonFileState.Broken => throw new IOException(TextFormat.Format(CompareText.InvalidFile, filePath, read.Error!.Message), read.Error),
+            _ => throw read.Error!, // unreadable: the page shows it
+        };
+    }
+
+    /// <summary>
+    /// Without what a file edited by hand may hold: no sides, a side that is null, a reference to none of them – the page threw on
+    /// every visit until the app was restarted (review 3.83.0 schema-compare-audit, A47).
+    /// </summary>
+    private static SavedComparison Usable(SavedComparison saved)
+    {
+        var sides = (saved.Sides ?? []).OfType<CompareSide>().ToList();
+        return saved with
+        {
+            Name = saved.Name ?? "",
+            Sides = sides,
+            Reference = saved.Reference is { } r && r >= 0 && r < sides.Count && sides.Count == saved.Sides?.Count ? r : null,
+            Kinds = WithViewRows(saved.Kinds),
+        };
     }
 
     /// <summary>

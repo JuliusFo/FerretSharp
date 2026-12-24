@@ -18,13 +18,14 @@
         <span class="spacer"></span>
         @if (_proposal is { Steps.Count: > 0 } runnable)
         {
+            var mismatch = Mismatch is not null;
             @if (!Choice.Run && !Compare.DdlRunning && TargetProfile is not null && _runnable.Count > 0)
             {
-                <button class="btn primary" disabled="@TargetReading" title="@TextFormat.Format(CompareViewText.CompareDdl_RunTitle, Labels[_target])"
+                <button class="btn primary" disabled="@(TargetReading || mismatch)" title="@TextFormat.Format(CompareViewText.CompareDdl_RunTitle, Labels[_target])"
                         @onclick="RunAsync">@CompareViewText.CompareDdl_RunEllipsis</button>
             }
             @* Not while the DDL runs or the target is read again: the script would hold statements that ran already. *@
-            <button class="btn" disabled="@(Compare.DdlRunning || TargetReading)" title="@TextFormat.Format(CompareViewText.CompareDdl_OpenInEditorTitle, Labels[_target])"
+            <button class="btn" disabled="@(Compare.DdlRunning || TargetReading || mismatch)" title="@TextFormat.Format(CompareViewText.CompareDdl_OpenInEditorTitle, Labels[_target])"
                     @onclick="() => OnOpenInEditor.InvokeAsync(runnable)">@CommonText.OpenInSqlEditor</button>
         }
         <button class="icon-btn ghost" title="@CommonText.Close" disabled="@Compare.DdlRunning" @onclick="CloseAsync">@Icons.Close</button>
@@ -57,6 +58,14 @@
         {
             @* With the run panel open it says so itself, as the reason Run is off. *@
             <div class="settings-note compare-ddl-note"><span class="spinner small"></span> @TextFormat.Format(CompareViewText.CompareDdl_Reading, Labels[_target])</div>
+        }
+        @if (Mismatch is { } wrongTarget && !Choice.Run)
+        {
+            <div class="test-result error"><span>@wrongTarget</span></div>
+            @if (Compare.MismatchOf(TargetSide, OpenProfile) == CompareMismatch.OpenElsewhere && TargetProfile is { } elsewhere && Hub.Find(elsewhere.Id) is { } stale)
+            {
+                <div class="ddl-actions"><button class="btn primary" @onclick="() => Lifecycle.ReconnectInPlaceAsync(stale)">@ConnectionViewText.Connection_Reconnect</button></div>
+            }
         }
         @if (_error is { } error)
         {
@@ -141,15 +150,33 @@
     private DdlChoice Choice => Compare.Ddl ?? new DdlChoice(0, 1);
 
     /// <summary>The side the proposal changes, as an index into the comparison's sides.</summary>
-    private int TargetSide => Compare.ResultSides[_target];
+    private int TargetSide => _target < Compare.ResultSides.Count ? Compare.ResultSides[_target] : Compare.ResultSides[Compare.DdlColumns().Target];
 
     private ConnectionProfile? TargetProfile =>
         Connections.Profiles.FirstOrDefault(p => p.Id == Compare.Sides[TargetSide].Side.ConnectionId);
 
+    /// <summary>The profile of the target's open session; null while it is not connected.</summary>
+    private ConnectionProfile? OpenProfile => TargetProfile is { } profile && Hub.Find(profile.Id) is { Active.IsConnected: true } scope ? scope.Active.Profile : null;
+
+    /// <summary>
+    /// Why the proposal would meet another database than the one it was made for: the connection was edited in between, or is still
+    /// open as it was before (review 3.83.0 schema-compare-audit, A3).
+    /// </summary>
+    private string? Mismatch => Compare.MismatchOf(TargetSide, OpenProfile) switch
+    {
+        CompareMismatch.ProfileChanged => TextFormat.Format(CompareViewText.CompareDdl_ProfileChanged, Labels[_target]),
+        CompareMismatch.OpenElsewhere => TextFormat.Format(CompareViewText.CompareDdl_OpenElsewhere, Labels[_target]),
+        _ => null,
+    };
+
     /// <summary>The target is being read again after a run: the proposal is about to change.</summary>
     private bool TargetReading => Compare.Sides[TargetSide].Loading;
 
-    protected override void OnInitialized() => Shell.Changed += OnChanged;
+    protected override void OnInitialized()
+    {
+        Shell.Changed += OnChanged;
+        Compare.Run.Changed += OnChanged; // a run another instance of this dialog started (A23)
+    }
 
     protected override void OnParametersSet()
     {
@@ -223,9 +250,27 @@
     /// </summary>
     private async Task RanAsync(DdlRunResult result)
     {
-        Shell.Notify(TextFormat.Plural(result.Ran.Count, CompareViewText.CompareDdl_RanOne, CompareViewText.CompareDdl_RanOther, Labels[_target]), on: new(Compare.Sides[TargetSide].Side.ConnectionId));
+        Shell.Notify(TextFormat.Plural(result.Ran.Count, CompareViewText.CompareDdl_RanOne, CompareViewText.CompareDdl_RanOther, Compare.RunLabel), on: RunSource);
         await Compare.RanAsync(result);
     }
+
+    /// <summary>
+    /// A run that stopped is said in the status bar too, with its target: a lost connection takes the target out of the matrix, and
+    /// with the dialog went what had run (review 3.83.0 schema-compare-audit, A20).
+    /// </summary>
+    private async Task FailedAsync(DdlRunResult result)
+    {
+        if (result.Ran.Count > 0 || result.Uncertain)
+        {
+            Shell.Notify(TextFormat.Format(CompareViewText.CompareDdl_Stopped, Compare.RunLabel, DdlDraftPanel.Failure(result)), level: NoticeLevel.Warning, on: RunSource,
+                error: result.Error);
+        }
+
+        await Compare.RanAsync(result);
+    }
+
+    /// <summary>The connection the run is on: known from its start, the dialog may show another pair by its end.</summary>
+    private NoticeSource RunSource => new(Compare.RunConnection);
 
     /// <summary>The run on the target: its panel once connected, otherwise how far connecting is.</summary>
     private RenderFragment RunArea(DdlProposal proposal) => __builder =>
@@ -243,6 +288,10 @@
             {
                 @* A lost session still says Connected: running on it would only fail. *@
                 <p class="error">@TextFormat.Format(CompareViewText.CompareDdl_Lost, label)</p>
+                @if (Choice.Failed is { } stopped)
+                {
+                    <p class="error">@TextFormat.Format(CompareViewText.Compare_LastRun, DdlDraftPanel.Failure(stopped))</p>
+                }
                 <div class="ddl-actions">
                     <button class="btn primary" @onclick="() => Lifecycle.ReconnectInPlaceAsync(scope)">@ConnectionViewText.Connection_Reconnect</button>
                     <span class="spacer"></span>
@@ -268,12 +317,12 @@
                     <p class="hint small">@Icons.Warning @TextFormat.Plural(proposal.Steps.Count - _runnable.Count, CompareViewText.CompareDdl_HintsNotRunOne, CompareViewText.CompareDdl_HintsNotRunOther)</p>
                 }
                 <ConnectionScopeView @key="scope" Scope="scope">
-                    <DdlDraftPanel @key="workspace.WorkspaceId" WorkspaceId="workspace.WorkspaceId" Steps="_runnable" ConfirmNotes="RiskNotes"
-                                   Problems="@(Compare.DdlRunning ? [TextFormat.Format(CompareViewText.CompareDdl_RunningOn, label)] : TargetReading ? [TextFormat.Format(CompareViewText.CompareDdl_Reading, label)] : [])"
-                                   Running="Compare.SetRunning" SaveText="@proposal.Script"
+                    <DdlDraftPanel @key="workspace.WorkspaceId" WorkspaceId="workspace.WorkspaceId" Steps="_runnable" ConfirmNotes="@SchemaCompareService.RunNotes(_runnable)"
+                                   Problems="@(Compare.DdlRunning ? [TextFormat.Format(CompareViewText.CompareDdl_RunningOn, label)] : TargetReading ? [TextFormat.Format(CompareViewText.CompareDdl_Reading, label)] : Mismatch is { } other ? [other] : [])"
+                                   State="Compare.Run" Running="Compare.SetRunning" SaveText="@proposal.Script"
                                    FileName="@($"{DateTime.Now:yyyy-MM-dd}_ALIGN_{proposal.TargetOwner ?? "TARGET"}.sql")"
                                    ConfirmAtOnce="@(Choice.Failed is null && !Compare.DdlRunning)" Earlier="Choice.Failed" OfferSqlEditor="false"
-                                   OnRan="RanAsync" OnFailed="Compare.RanAsync" OnClose="() => Compare.RequestRun(false)" />
+                                   OnRan="RanAsync" OnFailed="FailedAsync" OnClose="() => Compare.RequestRun(false)" />
                 </ConnectionScopeView>
             }
             else if (scope?.Active is { Status: ConnectionStatus.Connecting } || (scope is { Active.IsConnected: true }))
@@ -295,9 +344,6 @@
             }
         </div>
     };
-
-    /// <summary>What the confirmation repeats: the warnings of steps that may fail on values or take data away.</summary>
-    private IReadOnlyList<string> RiskNotes => _runnable.Where(s => s.Risk != DdlRisk.Safe && s.Warning is not null).Select(s => s.Warning!).Distinct().ToList();
 
     private void Watch(ActiveConnection? active)
     {
@@ -323,6 +369,7 @@
     public void Dispose()
     {
         Shell.Changed -= OnChanged;
+        Compare.Run.Changed -= OnChanged;
         Watch(null);
     }
 }

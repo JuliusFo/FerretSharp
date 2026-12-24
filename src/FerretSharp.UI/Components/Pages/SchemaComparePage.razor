@@ -7,6 +7,7 @@
 @inject ConnectionGroups Groups
 @inject SchemaCompareService Compare
 @inject ConnectionManager Connections
+@inject ConnectionHub Hub
 @inject IJSRuntime JS
 
 <div class="settings-page compare-page">
@@ -80,10 +81,22 @@
                             {
                                 <span class="warn" title="@CompareViewText.Compare_EmptyTitle">@CompareViewText.Compare_Empty</span>
                             }
+                            else if (snapshot.Partial)
+                            {
+                                <span class="warn" title="@CompareViewText.Compare_PartialTitle">@CompareViewText.Compare_Partial</span>
+                            }
+                        }
+                        @if (!state.Loading && Compare.MismatchOf(index, null) == CompareMismatch.ProfileChanged)
+                        {
+                            <span class="warn">@CompareViewText.Compare_ProfileChanged</span>
+                        }
+                        @if (!state.Loading && state.LastRun is { } stopped)
+                        {
+                            <span class="error">@TextFormat.Format(CompareViewText.Compare_LastRun, FerretSharp.UI.Components.Ddl.DdlDraftPanel.Failure(stopped))</span>
                         }
                     </span>
                     <button class="icon-btn ghost" title="@CompareViewText.Compare_RemoveSide" disabled="@(Compare.Sides.Count <= 1 || Compare.Loading)"
-                            @onclick="() => RemoveSide(index)">@Icons.Close</button>
+                            @onclick="() => Compare.RemoveSide(index)">@Icons.Close</button>
                 </div>
             }
             <div class="compare-actions">
@@ -134,7 +147,7 @@
                     <span class="muted">@TextFormat.Format(CompareViewText.Compare_ChosenHidden, chosen, hidden)</span>
                 }
                 <button class="btn" disabled="@(result.Sides.Count < 2 || chosen == 0)" title="@(chosen == 0 ? CompareViewText.Compare_DdlChooseFirstTitle : null)"
-                        @onclick="Compare.OpenDdl">@(chosen == 0 ? CompareViewText.Compare_DdlProposalEllipsis : TextFormat.Format(CompareViewText.Compare_DdlProposalChosenEllipsis, chosen))</button>
+                        @onclick="() => Compare.OpenDdl(Window)">@(chosen == 0 ? CompareViewText.Compare_DdlProposalEllipsis : TextFormat.Format(CompareViewText.Compare_DdlProposalChosenEllipsis, chosen))</button>
             </div>
             <div class="compare-matrix-wrap">
                 <table class="compare-matrix">
@@ -192,7 +205,7 @@
                                     {
                                         @* The query of a view is long: a few lines in the cells, all of it per variant in a dialog (WP-82).
                                            Only this row has a handler – a click on another child would render the whole matrix (review). *@
-                                        <tr class="child definition @(child.Differs ? "differs" : "")" @onclick="() => _definition = (child, row.Name)">
+                                        <tr class="child definition @(child.Differs ? "differs" : "")" @onclick="() => _definition = (child, row.Name, Labels)">
                                             <td class="choose off"></td>
                                             <td class="name mono" title="@KindText(child.Kind)"><span class="kind">@KindShort(child.Kind)</span>@child.Name</td>
                                             @foreach (var cell in child.Cells)
@@ -259,10 +272,10 @@
 
 @if (_definition is { } definition)
 {
-    <ViewDefinitionDialog Row="definition.Row" ObjectName="@definition.Object" Labels="Labels" OnClose="() => _definition = null" />
+    <ViewDefinitionDialog Row="definition.Row" ObjectName="@definition.Object" Labels="definition.Labels" OnClose="() => _definition = null" />
 }
 
-@if (Compare.Ddl is not null && Compare.Result is { } ddlResult)
+@if (ShowsDdl && Compare.Result is { } ddlResult)
 {
     <SchemaDdlDialog Comparison="ddlResult" Rows="Compare.ChosenRows" Labels="Labels" OnClose="Compare.CloseDdl" OnOpenInEditor="OpenInEditorAsync" />
 }
@@ -287,8 +300,18 @@
     private string _saveName = "";
     private bool _confirmDelete;
 
-    /// <summary>The definition row shown in <see cref="ViewDefinitionDialog"/> and the name of its object.</summary>
-    private (CompareRow Row, string Object)? _definition;
+    /// <summary>
+    /// The definition row shown in <see cref="ViewDefinitionDialog"/>, the name of its object and the columns it stands under: with
+    /// the page's own, which follow the matrix, a side that dropped out broke the dialog or put a text under another connection
+    /// (review 3.83.0 schema-compare-audit, A24).
+    /// </summary>
+    private (CompareRow Row, string Object, IReadOnlyList<string> Labels)? _definition;
+
+    /// <summary>The window this page is in: the DDL dialog shows where it was opened, unless that window is gone.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
+
+    private bool ShowsDdl => Compare.Ddl is { } ddl && (ddl.Window is not ShellWindow owner || ReferenceEquals(owner, Window) || !Hub.Windows.Contains(owner));
 
     /// <summary>The header's checkbox: partly checked while some, not all, of the shown objects are chosen.</summary>
     private ElementReference _chooseAll;
@@ -324,7 +347,7 @@
     private bool CanCompare => Compare.Sides.Count > 0 && Compare.Sides.All(s => s.Side.ConnectionId != Guid.Empty);
 
     /// <summary>Headers of the matrix columns (the sides that loaded).</summary>
-    private IReadOnlyList<string> Labels => Compare.ResultSides.Select(i => Compare.Label(Compare.Sides[i].Side)).ToList();
+    private IReadOnlyList<string> Labels => Compare.ResultSides.Select(Compare.LabelOf).ToList();
 
     protected override async Task OnInitializedAsync()
     {
@@ -376,12 +399,6 @@
     }
 
     private void AddSide() => Compare.SetSides([.. Compare.Current.Sides, new CompareSide(Guid.Empty)], Compare.Current.Reference);
-
-    private void RemoveSide(int index)
-    {
-        var reference = Compare.Current.Reference is { } r ? r == index ? null : r > index ? r - 1 : r : (int?)null;
-        Compare.SetSides(Compare.Current.Sides.Where((_, i) => i != index).ToList(), reference);
-    }
 
     private Task SetReference(int index, bool on) =>
         Compare.SetOptionsAsync(on ? index : null, Compare.Current.ColumnOrder, Compare.Current.OnlyDifferences, Compare.Current.Kinds);
