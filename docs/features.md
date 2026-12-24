@@ -349,7 +349,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       existing constraints (a key takes its index along), give a check a new condition – added before the old one goes –
       or a foreign key another delete rule. A new foreign key finds its table in a searchable list (also by C# name, each
       table with its primary key) and suggests it from the column's name or a relationship of your C# model. You see the DDL before it runs – and the property and configuration lines
-      for your entity – and what Oracle would refuse with the data at hand is reported up front. Run, Save and Close stay
+      for your entity – and what Oracle would refuse with the data at hand is reported up front. The confirmation names each
+      statement that deletes data. DDL cannot be rolled back: if a run stops halfway, the designer goes on with exactly
+      what did not run. Run, Save and Close stay
       in view at the top, and a locked workspace shows as a bar across the designer. <i>Without owner</i> beside
       <i>Save …</i> saves and copies the script without the table's schema, to run it on other databases with another
       owner (running it here keeps the owner).<br><br>
@@ -358,7 +360,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
       drops out and its own data, tablespaces and audit template count. A change that only extends (new column with NULL
       or a default, longer column, comment, new table) ticks the connections of its group, or the ones you picked last
       time; one that changes what is there ticks none. Connect in the background, see each one's DDL, run them one after
-      the other with one confirmation – a failure stops only its own connection. Or choose them before the first run:
+      the other with one confirmation – a failure stops only its own connection, and one that stopped halfway gets the
+      rest the next time. Or choose them before the first run:
       <i>Run on …</i> beside <i>Run</i> opens the same dialog with this connection as its first row – it runs first, and
       unless it runs through, no other connection starts. Afterwards FerretSharp goes back to the table, and what the
       dialog unlocked (Prod) is locked again. After a run that stopped halfway, the other connections still get the whole

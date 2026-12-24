@@ -1,0 +1,46 @@
+# R18 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von Tabellen-Designer und Rollout
+Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-table-design.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-24): „Nachdem du die Befunde geprüft hast, setze die beste Lösung direkt selbstständig um. Das ganze auch (iterativ) bei den anschließenden Code-Reviews.“ Branch `wp/r18-review-table-design` mit dem Review vorne. Entscheidungen, die Geschmackssache waren, stehen im Review unter „Ohne den Nutzer entschieden“.
+
+## Teil A und B
+**Was lief, sagen die Schritte (A1, A5, A30–A32, A34; B1)**
+- `DdlStep.Target` nennt Tabelle, Objekt und neuen Namen. `DesignProgress` führt die Namen durch die gelaufenen Schritte mit; `TableDesignerDraft.Rebase` legt den Entwurf danach um und übernimmt nur, was der Nutzer änderte.
+- Ein `DdlRunResult` trägt seine Schritte und liegt als `DesignerSession.ToLay` am Tab, bis die nächste Ansicht es genau einmal verarbeitet.
+- Übrige FK-Indizes sind ein eigenes Element des Entwurfs (`TableDraft.AddedIndexes`), gelaufene Umbenennungen `EarlierRenames` für die Audit-Tabelle.
+- **Unterwegs gefunden:** NOT NULL, das der Lauf mit dem PK oder `DEFAULT ON NULL` wegnahm, fehlte im Rest, wenn er vor dem `MODIFY … NOT NULL` stoppte.
+
+**Geprüft gegen den Zustand danach (A8–A10, A23–A29, A33, A40; B2)**
+- `TableDesign.Projection`: Constraints und Indizes mit den neuen Namen, ohne das, was mit Gelöschtem geht. `OracleTypes.Stored`: eine Spalte, wie das Dictionary sie zeigt.
+- Alle neuen Prüfungen sind gegen Oracle 23.26 gemessen, bevor sie gebaut wurden. Für A9 kam dabei heraus, dass Oracle NOT NULL auch bei ausgeschriebenem Constraint verliert, wenn `DEFAULT ON NULL` geht.
+
+**Was bestätigt ist, läuft (A2, A4, A11, A14–A17, A35; B3)**
+- `DdlDraftPanel` und `RolloutRun` halten beim Öffnen der Bestätigung Schritte, Workspace und Transaktion fest. Passt es beim Klick bzw. beim Start nicht mehr, läuft nichts und es steht da, warum.
+- **Abweichung vom Vorschlag:** kein eigenes Lauf-Objekt am Tab. Die Felder liegen in einem `fieldset`, das während des Laufs gesperrt ist; den Lauf hält weiter das Panel. Der Schema-Vergleich nutzt dasselbe Panel und darf beim Neuaufbau seiner Seite nicht abbrechen (`StopsWhenClosed`).
+
+**Rollout (A3, A6, A7, A20–A22, A37, A42)**
+- `TableRollout.IsRenamed` entscheidet zusammenhängende Umbenennungen als Ganzes; „löschen und neu“ erkennt es an der Definition.
+- Geprüft wird nach dem ganzen Lauf. Wiedergesperrt wird nacheinander und so lange, bis es gesperrt ist (`WorkspaceLifecycle.LockAgainAsync`).
+- **Vom Integrationstest gefunden:** Ein geänderter, von Oracle benannter Check, dessen Spalte dieselbe Änderung umbenennt, galt am Ziel als fehlend. Behoben.
+
+**Übrige:** A12 (`SchemaCache.RereadDetailsAsync`), A13 (`NewTableTab.Rest`), A18 (Zählung an die Transaktion gebunden), A19 (`TableTab.Rollouts`), A36 (`TableTab.IndexDraft`), A39, A41 (Typnamen gequotet; Spaltennamen mit Steuerzeichen sind ein Problem), A43.
+
+**Nicht umgesetzt:** A38 und der Rest von A41 (Backlog).
+
+## Teil C – Tests
+- `SimulatedTable` (`tests/Shared`) wendet DDL-Schritte auf eine Tabelle an wie Oracle. Damit prüfen zwei Eigenschaftstests: Der Rest nach jedem Statement ist genau das Übrige (9 Entwürfe, auch mit ungewissem letzten Statement), und nach einem Lauf auf einem Ziel bleibt nichts (13 Änderungen).
+- Erste Tests, die im Designer und im Panel „Ausführen“ klicken. `TestApp` liefert Constraints, Indizes, Namen und Tablespaces einstellbar.
+- Zwei Integrationstests: Eine Änderung aus vielen Teilen (Spalten gelöscht, ersetzt, umbenannt, Identity, Schlüssel, FK, Check) gilt nach dem Lauf im echten Dictionary als erledigt; was der Plan ablehnt, lehnt Oracle mit dem genannten Code ab.
+- Drei alte Tests hielten widerlegte Annahmen fest (FK auf einer temporären Tabelle, FK von `CHAR` auf `VARCHAR2`, `MODIFY … NULL` nach dem Löschen des PK) und sind berichtigt. Gestrichen: die zwei überflüssigen aus dem Review.
+
+@@GP@@
+
+## Teil D
+D1–D3 umgesetzt.
+
+## Prüfung
+@@CHECK@@
+- **E2E** (eigene Testinstanz, eigener Container mit zwei Schemas; Bedienung über CDP, nicht mit echter Maus; im Log nur der erwartete ORA-02299):
+  - `STATUS` löschen, `NAME` → `STATUS`, dazu ein `UNIQUE` auf doppelten Werten: Der Lauf stoppt nach zwei Statements, der Rest ist genau das `UNIQUE`.
+  - „Ausführen auf …“ mit `LAND_ID` löschen und als anderer Typ neu, zweites Ziel als Prod: gesperrt und nicht vorausgewählt, Freischalten mit Namen, die Bestätigung nennt beide `DROP COLUMN`; danach „schon da“, kein Haken, Prod wieder gesperrt.
+  - Eine mehrzeilige Check-Bedingung behält ihre Zeilen.
+  - **Dabei gefunden:** Die Warnung der Quelle stand nach ihrem Lauf weiter da. Behoben.
+  - Nicht im E2E: Verbindungsverlust während des DDL, zweites Fenster, neue Tabelle bei nicht lesbarem Schema, Audit-Rest, das Kunden-VPN (Unit-Tests).

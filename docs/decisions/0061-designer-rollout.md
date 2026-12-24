@@ -54,3 +54,14 @@ Der Nutzer pflegt dieselbe Tabelle auf vielen Systemen (DEV, TEST, Abnahme, Prod
 - **Die Quelle läuft nur mit dem Plan, den ihr Designer noch zeigt** (`RolloutSource.Valid`, sonst `RolloutBlock.Stale`): Über einem Tab in eigenem Fenster ist der Dialog nicht modal (Review WP-118).
 - **Dieselbe Tabelle wie die Quelle** (gleiche Adresse, gleiches gezeigtes Schema, auch über die Leiste) ist nie ein Ziel: vor dem Lauf geplant oder gegen Details aus dem Cache von vorher geprüft, liefe die Änderung dort zweimal (Review WP-118, Entscheidung des Nutzers).
 - **Erste Änderung nach einem Teil-Lauf:** `DesignerSession.First` (`FirstRun`) hält die Änderung des ersten Laufs und den Rest, wie er nach dem Lauf über die Tabelle gelegt wurde – einmal; `TableDraft.SameAs` vergleicht Stück für Stück. Ein bearbeiteter Rest ist weder die erste Änderung noch der Rest: Dann wird nichts angeboten (Vorschlag, nicht bestätigt).
+
+## Nachtrag R18 (2026-12-24, Tiefen-Review 3.83.0 Tabellen-Designer)
+
+Vom Nutzer vorab freigegeben („setze die beste Lösung direkt selbstständig um“), im Einzelnen nicht bestätigt:
+
+- **Die Bestätigung hält auch Workspace und Transaktion fest** (`RolloutRun`). Das Ziel läuft im bestätigten Workspace, auch wenn dort inzwischen ein anderer gezeigt wird. Kamen Schreibvorgänge dazu, läuft es nicht und sagt es.
+- **Ein Ziel, das durchlief, ist nicht mehr angehakt.** „Schon erledigt“ erkennt der Plan an der Definition; vertauschte Namen gleichen Typs lassen sich so nicht unterscheiden.
+- **Löschen und gleichnamig neu:** Entspricht die Spalte dort der neuen Definition, ist es erledigt, entspricht sie der alten, ist es zu tun, sonst ein Konflikt.
+- **Ein halb fertiges Ziel bekommt den Rest:** Schlüssel, FK-Indizes und Kommentare einer neuen Tabelle, der Audit-Teil nur, wenn ihm etwas von dieser Änderung fehlt.
+- **Dieselbe Tabelle** ist gleiche Adresse und gleiche Zieltabelle (nicht nur gleiches Schema), auch unter den Zielen: Sie läuft dort einmal.
+- **Mehrere Änderungen** einer Tabelle stehen als je eine Leiste da, bis sie auf einer Verbindung liefen oder ihr ✕ geklickt wird.
