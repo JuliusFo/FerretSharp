@@ -11,7 +11,7 @@ Zuerst entstand eine **Landkarte** (Anhang): 23 Eintrittspunkte, rund 8.600 Zeil
 
 Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Gemessen** = gegen Oracle 23 Free in einem eigenen Container (19c nicht geprüft). **Nachgestellt** = ein Test zeigt das falsche Verhalten; diese Tests werden Teil von R19 und sind vor dem Fix rot. **Nachgeprüft** = von Hand im Code bestätigt. Sonst gilt die Einschätzung des Agenten. In der laufenden App wurde für das Review nichts geprüft.
 
-**Stand:** wartet auf die Entscheidungen des Nutzers.
+**Stand:** Entscheidungen des Nutzers unten; umgesetzt als R19 (Branch `wp/r19-review-schema-compare-audit`, Protokoll `docs/work-packages/r19-review-schema-compare-audit.md`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
@@ -231,6 +231,16 @@ Mutations-Stichprobe (AT): 51 Brüche, je gegen Core.Tests (4881) und UI.Tests (
 4. **A42:** `TIMESTAMP` → `DATE` weiter ausführbar mit Warnung oder nur als Kommentar? Vorschlag: ausführbar lassen und die Invariante anpassen.
 5. **A45:** Eine Vorlage mit `ENABLE` im Kopf oder fester Tabelle hinter `ON` als Fehler melden? Vorschlag: ja.
 6. **Umfang und Reihenfolge:** Vorschlag: alles in einem Paket R19, erst B1 bis B4, dann Teil A nach Schwere mit Tests, dann C und D. Alternative: zuerst nur A1 bis A3 als kleiner Fix, der Rest danach.
+
+## Entscheidungen des Nutzers (2026-12-24)
+
+„Alles wie vorgeschlagen“: Teile A bis D in einem Paket (R19), die Fragen 1 bis 5 nach den Vorschlägen, nichts gepusht.
+
+1. **A10:** Constraints und Indizes mit gleichem Inhalt und anderem Namen stehen in einer Zeile und zählen nicht als Abweichung; im Skript nur ein Umbenennen-Hinweis.
+2. **A29:** Die eingebaute Vorlage wird geändert. Vorhandene Trigger bleiben, bis sie neu geschrieben werden, und gelten nicht als veraltet. Eigene Vorlagen ändert FerretSharp nicht.
+3. **A37:** Nach der Zeitgrenze oder einem Fehler bleibt die Hervorhebung für den Tab aus, bis sich Vorlage, Einstellung oder Schema ändert.
+4. **A42:** `TIMESTAMP` → `DATE` bleibt ausführbar, mit Warnung in der Bestätigung; Invariante 2 wird angepasst.
+5. **A45:** `ENABLE`/`DISABLE` im Kopf und eine andere Tabelle hinter `ON` sind Fehler der Vorlage.
 
 ## Anhang – Landkarte (Snapshot `9d0e2850`)
 
