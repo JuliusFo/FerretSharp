@@ -100,7 +100,7 @@
                         }
                     </ul>
                     <p class="hint">@Icons.Warning @SchemaViewText.Rollout_ConfirmNote</p>
-                    @if (session.Upfront is not null)
+                    @if (listed.Any(r => r.Target.IsSource)) @* not for the rest on a target once the source ran *@
                     {
                         <p class="hint">@Icons.Info @TextFormat.Format(SchemaViewText.Rollout_ConfirmSourceFirst, sourceLabel)</p>
                     }

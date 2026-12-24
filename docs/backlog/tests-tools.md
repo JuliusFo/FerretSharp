@@ -28,3 +28,4 @@
 - README-Bilder veraltet (Review 3.83.0, D11): `query-builder-light/dark.png` zeigt das Panel vor WP-97, dem Zellmenü in `grid-*.png` und `fk-navigation-*.png` fehlen „Filtern“ (WP-106) und Markdown (WP-107).
 - Testlücken (Review 3.83.0, C4): R12 A6 (Workspace beginnt zwischen Prüfung und Übernahme zu schreiben, gescheitertes Lesen: `WorkspaceLifecycle.PendingImport`), R11 A13 (Session während des Schreibens aufgegeben), `QueryNodeEditor` mit einer Bedingung in einer Gruppe.
 - Kleine Kopien ohne Abweichung (Review 3.83.0, B4 und B5): `AuditGroupTemplates` heißt nach einem von drei Nutzern, sein Block steht dreimal im Markup; `KindText(CompareKind)` zweimal; Adresse + „(TNS)“ fünfmal; Lade-Gerüst `GrantListView`/`SynonymListView`.
+- Flackernder Test (Tiefen-Review 3.83.0 Tabellen-Designer, DT17): `ServerLoadServiceTests.A_password_entered…` scheiterte in einem von vielen Läufen unter Last, einzeln nie. Auf eine feste Wartezeit prüfen (`tests.md`).

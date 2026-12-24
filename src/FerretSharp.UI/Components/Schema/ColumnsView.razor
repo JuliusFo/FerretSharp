@@ -408,6 +408,11 @@
 
     private async Task OnDesignRanAsync()
     {
+        if (_disposed)
+        {
+            return; // built anew with the changed structure: that view takes what was asked for meanwhile
+        }
+
         (_editing, _startWithAudit, _startAt) = (false, false, null);
         _designerRuns++;
         TakeDesignerRequest();
@@ -446,12 +451,14 @@
     /// <summary>
     /// The designer was asked for at a tab, maybe with a foreign key. While its DDL runs that waits in the tab: added to the
     /// draft now, it would count as run (code review) – and so while the schema is read after a run that went through, when
-    /// the draft is gone but the designer still shows; its end takes it (<see cref="OnDesignRanAsync"/>).
+    /// the draft is gone but the designer still shows; its end takes it (<see cref="OnDesignRanAsync"/>). After a run that
+    /// stopped halfway the draft is laid over the table first: added before, the foreign key passed for part of the rest.
     /// </summary>
     private void TakeDesignerRequest()
     {
         if (Tab?.OpenDesignerAt is { } at && Shell.Work.DdlIn(Tab.WorkspaceId) is null
-            && !(_editing && Tab.Designer is null && Shell.Work.HasRun(Tab.WorkspaceId)))
+            && Tab.Designer is not { ToLay: not null }
+            && !(_editing && Tab.Designer is null && (Shell.Work.HasRun(Tab.WorkspaceId) || Rollout.Current is { Running: true })))
         {
             Tab.OpenDesignerAt = null;
             if (Tab.Designer is { } open)

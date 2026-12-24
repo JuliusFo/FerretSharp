@@ -643,6 +643,10 @@ else
         if ((result.Ran.Count > 0 || result.Uncertain) && _designer is { } designer)
         {
             await LoadAsync(designer);
+            if (Tab?.OpenDesignerAt is not null)
+            {
+                Shell.NotifyChanged(); // a foreign key asked for during the run waits in the "Columns" view
+            }
         }
     }
 
@@ -1031,6 +1035,11 @@ else
         {
             OpenCreated(created, null);
             return;
+        }
+
+        if (_disposed)
+        {
+            return; // the view that replaced this one may have a draft of its own by now (Ended took this one from the tab)
         }
 
         if (Tab is not null)

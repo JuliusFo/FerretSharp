@@ -52,11 +52,14 @@ Zweiter Durchgang, derselbe Reviewer (14 Befunde behoben, 2 teilweise; dazu ein 
 - „Als Constraint anlegen“ ging verloren, wenn der Lauf währenddessen erfolgreich endete: Der Designer öffnet danach neu damit.
 - Der Zufallstest gehört in kleiner Form zur Suite (`RolloutStandTests`: feste Startwerte, vier Arten von Zielen).
 
+Dritter Durchgang: Der Zufallstest findet bei unterscheidbaren Typen kein falsches Ergebnis und an keinem Haltepunkt einen Konflikt mehr (165.000 Änderungen, 468.000 Haltepunkte). Ein mittlerer Befund, behoben: Der wartende Fremdschlüssel ging verloren, wenn der Lauf die Struktur änderte und die Ansicht neu entstand; der Test dazu rendert jetzt den ganzen Tab (`DesignerRequestTests`).
+
 ## Prüfung
-@@CHECK@@
+- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4877 bestanden, 4 übersprungen (Symlinks ohne Rechte; vorher 4794 insgesamt); UI.Tests 2157 (vorher 2084); Integration.Tests 498 gegen Oracle 23.26 (vorher 496). Unter Linux nur in der CI.
 - **E2E** (eigene Testinstanz, eigener Container mit zwei Schemas; Bedienung über CDP, nicht mit echter Maus; im Log nur der erwartete ORA-02299):
   - `STATUS` löschen, `NAME` → `STATUS`, dazu ein `UNIQUE` auf doppelten Werten: Der Lauf stoppt nach zwei Statements, der Rest ist genau das `UNIQUE`.
   - „Ausführen auf …“ mit `LAND_ID` löschen und als anderer Typ neu, zweites Ziel als Prod: gesperrt und nicht vorausgewählt, Freischalten mit Namen, die Bestätigung nennt beide `DROP COLUMN`; danach „schon da“, kein Haken, Prod wieder gesperrt.
   - Eine mehrzeilige Check-Bedingung behält ihre Zeilen.
-  - **Dabei gefunden:** Die Warnung der Quelle stand nach ihrem Lauf weiter da. Behoben.
+  - Nach dem Code-Review noch einmal: `WERT` löschen und gleichnamig, gleicher Typ, neu, dazu ein `UNIQUE`, das nur am Ziel (Prod) scheitert. Danach bleiben dort 2 von 4 Statements, ohne zweites `DROP COLUMN`; die zwischendurch gefüllten Werte stehen nach dem Rest noch da.
+  - **Dabei gefunden und behoben:** Die Warnung der Quelle stand nach ihrem Lauf weiter da; die Bestätigung des Rests sagte „läuft zuerst“ über die Quelle, die schon gelaufen war.
   - Nicht im E2E: Verbindungsverlust während des DDL, zweites Fenster, neue Tabelle bei nicht lesbarem Schema, Audit-Rest, das Kunden-VPN (Unit-Tests).
