@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -70,23 +71,29 @@ public static partial class TableRollout
             }
 
             return groups;
-
-            static IEnumerable<string> Names(ColumnDraft column) =>
-                new[] { column.Original, column.Dropped ? null : column.Column.Name }.OfType<string>().Distinct(StringComparer.Ordinal);
         }
+
+        private static IEnumerable<string> Names(ColumnDraft column) =>
+            new[] { column.Original, column.Dropped ? null : column.Column.Name }.OfType<string>().Distinct(StringComparer.Ordinal);
 
         private void Find(TableChange change, TableDetails target, List<ColumnDraft> group)
         {
-            var points = Points(change, group);
-            var names = points.SelectMany(p => p.Keys).ToHashSet(StringComparer.Ordinal);
-            var there = names.Where(n => target.IndexOf(n) >= 0).ToHashSet(StringComparer.Ordinal);
+            var own = group.SelectMany(Names).ToHashSet(StringComparer.Ordinal);
+            var swap = group.All(c => c is { IsNew: false, Dropped: false }) && group.All(c => group.Any(o => o.Column.Name == c.Original));
+            var aside = target.Columns.Select(c => c.Name).FirstOrDefault(n => StepsAside().IsMatch(n) && !own.Contains(n) && change.Before.IndexOf(n) < 0);
+            var points = Points(change, group, swap ? aside ?? "FS_RENAME_1" : null);
+            var there = own.Where(n => target.IndexOf(n) >= 0).ToHashSet(StringComparer.Ordinal);
+            if (swap && aside is not null && there.Count == own.Count - 1)
+            {
+                there.Add(aside); // stopped in the middle: one of them has the name in between
+            }
+
             var named = points.Where(p => there.SetEquals(p.Keys)).ToList();
             var possible = named.Where(p => !p.Any(c => IsAnother(c.Key, c.Value))).ToList();
 
             // Swapped names of columns alike look the same before and after: still to do – a target that ran through is not
             // ticked again. Anything else that cannot be told apart would drop or keep the wrong column.
-            var swap = group.All(c => c is { IsNew: false, Dropped: false }) && group.All(c => group.Any(o => o.Column.Name == c.Original));
-            if (possible.Count == 1 || (swap && possible.Count > 0))
+            if (possible.Count == 1 || (possible.Count > 0 && swap && ReferenceEquals(possible[0], points[0])))
             {
                 foreach (var (name, role) in possible[0])
                 {
@@ -106,13 +113,24 @@ public static partial class TableRollout
             _unknown.UnionWith(group.Select(c => c.Original ?? c.Column.Name));
             Conflicts.Add(Conflict());
 
-            // The definition says it is what another point of the run calls so.
-            bool IsAnother(string name, Role role) => !IsLike(name, role) && points.Any(p => p.TryGetValue(name, out var other) && other != role && IsLike(name, other));
+            // The definition says it is what another point of the run calls so – or its kind of type does, where a default or a
+            // length of its own there fits neither: a NUMBER is not the new VARCHAR2 (code review).
+            bool IsAnother(string name, Role role) => !IsLike(name, role) && points.Any(p => p.TryGetValue(name, out var other) && other != role
+                && (IsLike(name, other) || (IsOfFamily(name, other) && !IsOfFamily(name, role))));
 
-            bool IsLike(string name, Role role) => TableRollout.Find(target, name) is { } column && (role.Added is { } added
-                ? SameDefinition(column, group.First(c => c.IsNew && c.Column.Name == added).Column with { Comment = column.Comment }, target)
-                : TableRollout.Find(change.Before, role.Before!) is { } before
-                  && IsBetween(column, before, group.First(c => c.Original == role.Before) is { Dropped: false } kept ? kept.Column : before, target));
+            ColumnInfo Added(Role role) => group.First(c => c.IsNew && c.Column.Name == role.Added).Column;
+
+            (ColumnInfo Before, ColumnInfo After)? Kept(Role role) => TableRollout.Find(change.Before, role.Before!) is { } before
+                ? (before, group.First(c => c.Original == role.Before) is { Dropped: false } kept ? kept.Column : before)
+                : null;
+
+            bool IsLike(string name, Role role) => TableRollout.Find(target, name) is { } column && (role.Added is not null
+                ? SameDefinition(column, Added(role) with { Comment = column.Comment }, target)
+                : Kept(role) is var (before, after) && IsBetween(column, before, after, target));
+
+            bool IsOfFamily(string name, Role role) => TableRollout.Find(target, name) is { } column && OracleTypes.Family(column.DataType) is var family && (role.Added is not null
+                ? family == OracleTypes.Family(Added(role).DataType)
+                : Kept(role) is var (before, after) && (family == OracleTypes.Family(before.DataType) || family == OracleTypes.Family(after.DataType)));
 
             string Conflict()
             {
@@ -131,41 +149,75 @@ public static partial class TableRollout
                     }
                 }
 
-                var contested = names.Where(n => points.Select(p => p.TryGetValue(n, out var role) ? role : (Role?)null).OfType<Role>().Distinct().Count() > 1).ToList();
-                return TextFormat.Format(DesignText.RolloutColumnReplaced, contested.FirstOrDefault(there.Contains) ?? contested.FirstOrDefault() ?? names.First());
+                var contested = own.Where(n => points.Select(p => p.TryGetValue(n, out var role) ? role : (Role?)null).OfType<Role>().Distinct().Count() > 1).ToList();
+                return TextFormat.Format(DesignText.RolloutColumnReplaced, contested.FirstOrDefault(there.Contains) ?? contested.FirstOrDefault() ?? own.First());
             }
         }
 
         /// <summary>What each name of the group stands for: before the run, and after each of its drops, renames and adds.</summary>
-        private static List<Dictionary<string, Role>> Points(TableChange change, List<ColumnDraft> group)
+        /// <param name="aside">
+        /// Swapped names: the name in between (<c>FS_RENAME_n</c>, the n counts over the whole run). Which column takes it follows
+        /// the target's column order, so each of them may have.
+        /// </param>
+        private static List<Dictionary<string, Role>> Points(TableChange change, List<ColumnDraft> group, string? aside)
         {
-            var point = group.Where(c => !c.IsNew).ToDictionary(c => c.Original!, c => new Role(c.Original, null), StringComparer.Ordinal);
-            var points = new List<Dictionary<string, Role>> { new(point, StringComparer.Ordinal) };
-            void Next() => points.Add(new Dictionary<string, Role>(point, StringComparer.Ordinal));
+            var start = group.Where(c => !c.IsNew).ToDictionary(c => c.Original!, c => new Role(c.Original, null), StringComparer.Ordinal);
+            var points = new List<Dictionary<string, Role>> { start };
+            Dictionary<string, Role> Next(Action<Dictionary<string, Role>> step)
+            {
+                var point = new Dictionary<string, Role>(points[^1], StringComparer.Ordinal);
+                step(point);
+                points.Add(point);
+                return point;
+            }
 
             foreach (var dropped in group.Where(c => c is { IsNew: false, Dropped: true }))
             {
-                point.Remove(dropped.Original!);
-                Next();
+                Next(p => p.Remove(dropped.Original!));
             }
 
-            var renames = group.Where(c => c is { IsNew: false, Dropped: false }).Select(c => (c.Original!, c.Column.Name)).ToList();
-            foreach (var step in ColumnChange.Renames(change.Before.Table.Ref, renames, change.Before.Columns.Select(c => c.Name).Concat(change.Draft.Columns.Select(c => c.Column.Name))))
+            var renames = group.Where(c => c is { IsNew: false, Dropped: false }).Select(c => (From: c.Original!, To: c.Column.Name)).ToList();
+            if (aside is not null)
             {
-                point.Remove(step.Target!.Name, out var role);
-                point[step.Target.To!] = role;
-                Next();
+                foreach (var first in renames)
+                {
+                    points.Add(start); // each way begins anew …
+                    var from = points.Count;
+                    Rename([first, .. renames.Where(r => r != first)]);
+                    points.RemoveAt(from - 1);
+                    points.RemoveAt(points.Count - 1); // … and ends the same
+                }
+
+                points.Add(renames.ToDictionary(r => r.To, r => new Role(r.From, null), StringComparer.Ordinal));
+                return points;
             }
 
+            Rename(renames);
             foreach (var added in group.Where(c => c.IsNew))
             {
-                point[added.Column.Name] = new Role(null, added.Column.Name);
-                Next();
+                Next(p => p[added.Column.Name] = new Role(null, added.Column.Name));
             }
 
             return points;
+
+            void Rename(IReadOnlyList<(string From, string To)> order)
+            {
+                var names = renames.SelectMany(r => new[] { r.From, r.To }).ToHashSet(StringComparer.Ordinal);
+                string Name(string name) => names.Contains(name) ? name : aside!;
+                foreach (var step in ColumnChange.Renames(change.Before.Table.Ref, order, names))
+                {
+                    Next(p =>
+                    {
+                        p.Remove(Name(step.Target!.Name), out var role);
+                        p[Name(step.Target.To!)] = role;
+                    });
+                }
+            }
         }
     }
+
+    [GeneratedRegex(@"^FS_RENAME_\d+$")]
+    private static partial Regex StepsAside();
 
     /// <summary>
     /// The column there is the one of before, as it was, as the change wants it, or changed in part (a run stopped in between).

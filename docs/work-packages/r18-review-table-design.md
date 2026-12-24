@@ -46,6 +46,12 @@ Erster Durchgang durch einen eigenen Reviewer (16 Befunde, 12 davon mit Test nac
 - **6, 7, 8, 11, 12, 16:** frühere Umbenennungen einer Kette, eine inzwischen angelegte Referenztabelle, die Frage beim Schließen eines Index-Entwurfs, `EXTRACT(YEAR FROM …)`, ein ungewisser unbenannter Check, ein abgelehntes Entsperren. Dazu: Ein Objekttyp namens `TIMESTAMP_…` wird gequotet.
 - **Dabei gegen Oracle gefunden:** Stoppt ein Ziel nach dem Löschen des Primärschlüssels, fehlte im Rest das NOT NULL, das mit ihm ging. Der Integrationstest plant jetzt nach jedem Statement neu.
 
+Zweiter Durchgang, derselbe Reviewer (14 Befunde behoben, 2 teilweise; dazu ein Zufallstest mit rund 620.000 Haltepunkten: keine Spalte wurde ein zweites Mal gelöscht). Behoben:
+- **Abweichungen am Ziel** (anderer Default, andere Länge oder NULL) machten ein frisches Ziel zum Konflikt oder die alte Spalte zur umbenannten: Die Typfamilie entscheidet jetzt mit.
+- Tausch mitten im Lauf: Die Spaltenreihenfolge des Ziels und mehrere Tausche in einer Änderung (`FS_RENAME_2`) zählen.
+- „Als Constraint anlegen“ ging verloren, wenn der Lauf währenddessen erfolgreich endete: Der Designer öffnet danach neu damit.
+- Der Zufallstest gehört in kleiner Form zur Suite (`RolloutStandTests`: feste Startwerte, vier Arten von Zielen).
+
 ## Prüfung
 @@CHECK@@
 - **E2E** (eigene Testinstanz, eigener Container mit zwei Schemas; Bedienung über CDP, nicht mit echter Maus; im Log nur der erwartete ORA-02299):

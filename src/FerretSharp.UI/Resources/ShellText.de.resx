@@ -595,7 +595,7 @@
     <value>ein eingegebener, nicht bestätigter Wert</value>
   </data>
   <data name="Dialogs_CloseTabsTableDraft" xml:space="preserve">
-    <value>ein noch nicht ausgeführter Tabellenentwurf</value>
+    <value>ein noch nicht ausgeführter Entwurf</value>
   </data>
   <data name="Dialogs_CloseTabsEditorText" xml:space="preserve">
     <value>zuletzt Getipptes im Editor</value>

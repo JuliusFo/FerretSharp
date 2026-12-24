@@ -730,7 +730,7 @@
     <comment>Item of the list of tabs that would lose something</comment>
   </data>
   <data name="Dialogs_CloseTabsTableDraft" xml:space="preserve">
-    <value>a table draft that has not run</value>
+    <value>a draft that has not run</value>
     <comment>Item of the list of tabs that would lose something</comment>
   </data>
   <data name="Dialogs_CloseTabsEditorText" xml:space="preserve">

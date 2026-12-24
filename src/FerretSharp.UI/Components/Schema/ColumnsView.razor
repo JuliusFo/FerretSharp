@@ -70,7 +70,7 @@
     </div>
     @if (_editing)
     {
-        <TableDesigner Details="Details" WorkspaceId="WorkspaceId" Tab="Tab" StartWithAudit="_startWithAudit" StartAt="_startAt" OnRan="OnDesignRanAsync"
+        <TableDesigner @key="_designerRuns" Details="Details" WorkspaceId="WorkspaceId" Tab="Tab" StartWithAudit="_startWithAudit" StartAt="_startAt" OnRan="OnDesignRanAsync"
                        OnClose="() => (_editing, _startWithAudit, _startAt) = (false, false, null)" />
     }
     else
@@ -369,6 +369,9 @@
     /// <summary>The edit mode is open (WP-23, stage 2).</summary>
     private bool _editing;
 
+    /// <summary>Runs that went through: the designer opened again right after one is a new one, not the one with the draft that ran.</summary>
+    private int _designerRuns;
+
     /// <summary>The column without property whose C# is shown below the table.</summary>
     private string? _csharpFor;
 
@@ -406,6 +409,8 @@
     private async Task OnDesignRanAsync()
     {
         (_editing, _startWithAudit, _startAt) = (false, false, null);
+        _designerRuns++;
+        TakeDesignerRequest();
         await OnSchemaChanged.InvokeAsync();
     }
 
@@ -435,8 +440,18 @@
             _entityName ??= EntityCode.SuggestName(model.Model, Details.Table.Name);
         }
 
-        // While DDL of the designer runs the request waits in the tab: added to the draft now, it would count as run (code review).
-        if (Tab?.OpenDesignerAt is { } at && Shell.Work.DdlIn(Tab.WorkspaceId) is null)
+        TakeDesignerRequest();
+    }
+
+    /// <summary>
+    /// The designer was asked for at a tab, maybe with a foreign key. While its DDL runs that waits in the tab: added to the
+    /// draft now, it would count as run (code review) – and so while the schema is read after a run that went through, when
+    /// the draft is gone but the designer still shows; its end takes it (<see cref="OnDesignRanAsync"/>).
+    /// </summary>
+    private void TakeDesignerRequest()
+    {
+        if (Tab?.OpenDesignerAt is { } at && Shell.Work.DdlIn(Tab.WorkspaceId) is null
+            && !(_editing && Tab.Designer is null && Shell.Work.HasRun(Tab.WorkspaceId)))
         {
             Tab.OpenDesignerAt = null;
             if (Tab.Designer is { } open)

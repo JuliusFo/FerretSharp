@@ -796,6 +796,7 @@ else
         {
             Tab.Designer = null;
             Tab.TakeForeignKeys(); // asked for while it could not load: not for a later edit mode
+            Tab.OpenDesignerAt = null;
         }
 
         await OnClose.InvokeAsync();

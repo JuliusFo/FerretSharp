@@ -81,6 +81,54 @@ public sealed class ColumnsViewDriftTests : ComponentTest
         Assert.Single(tab.Designer.Draft.AddedConstraints);
     }
 
+    /// <summary>Asked for while the schema was read after the run: the request was taken by the designer about to close.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_foreign_key_asked_for_during_a_run_that_goes_through_opens_the_designer_again(bool renderWhileReading)
+    {
+        Services.AddSingleton(NSubstitute.Substitute.For<IFileSaveService>());
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenTable(TestApp.Kunden, TabMode.Structure)!;
+        var view = Render<ColumnsView>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Presentations).AddCascadingValue(scope.Usage)
+            .Add(v => v.Details, App.KundenDetails).Add(v => v.Tab, tab).Add(v => v.WorkspaceId, scope.Workspaces.Active!.Id).Add(v => v.Shown, true));
+        void RenderAgain() => view.Render(p => p.Add(v => v.Shown, true)); // as the shell does with every change of its state
+        await view.InvokeAsync(() => view.FindAll("button").First(b => b.TextContent.Trim() == FerretSharp.UI.Resources.SchemaViewText.Designer_Edit).ClickAsync());
+        await view.WaitForElementAsync("textarea[aria-label='Kommentar']");
+        await view.InvokeAsync(() => view.Find("textarea[aria-label='Kommentar']").InputAsync("neu"));
+        var (ddl, schema) = (new TaskCompletionSource(), new TaskCompletionSource());
+        App.OnDdl = () => ddl.Task;
+        var run = view.InvokeAsync(async () =>
+        {
+            await view.FindAll(".designer-head button").Single(b => b.TextContent.Trim() == "Ausführen").ClickAsync();
+            await view.Find(".modal .danger-solid").ClickAsync();
+        });
+        await view.WaitForElementAsync(".run-progress");
+        await view.InvokeAsync(() =>
+        {
+            tab.RequestForeignKey(new ForeignKeyInfo("FK", TestApp.Kunden.Ref, ["ID"], new TableRef("APP_USER", "LAND"), ["ID"], FkSource.ClrModel));
+            tab.OpenDesignerAt = DesignerSection.Constraints;
+        });
+        RenderAgain();
+        App.HoldTables = () => schema.Task;
+        ddl.SetResult();
+        await view.WaitForAssertionAsync(() => Assert.Contains("das Schema wird neu gelesen", view.Markup, StringComparison.Ordinal));
+        if (renderWhileReading)
+        {
+            RenderAgain();
+        }
+
+        schema.SetResult();
+        await run;
+        RenderAgain();
+
+        await view.WaitForAssertionAsync(() => Assert.Single(tab.Designer!.Draft.AddedConstraints));
+        Assert.Null(tab.OpenDesignerAt);
+        Assert.DoesNotContain(tab.Designer!.Draft.Columns, c => c.IsChanged); // a new draft, not the one that ran
+    }
+
     [Fact]
     public async Task With_a_linked_project_the_bar_names_the_differences_and_opens_the_preview()
     {

@@ -616,8 +616,7 @@ public static partial class OracleTypes
     /// (<c>"AdrTyp"</c> was read as ADRTYP, ORA-00902; review 3.83.0 table-design, A41) – its owner is not known here.
     /// </summary>
     private static bool IsBuiltIn(string dataType) => dataType.StartsWith("TIMESTAMP", StringComparison.Ordinal) || dataType.StartsWith("INTERVAL", StringComparison.Ordinal)
-        ? dataType is "TIMESTAMP" || dataType.StartsWith("TIMESTAMP(", StringComparison.Ordinal) || dataType.StartsWith("TIMESTAMP ", StringComparison.Ordinal)
-            || dataType.StartsWith("INTERVAL ", StringComparison.Ordinal) // TIMESTAMP_T is a type of the user (code review)
+        ? TimestampType().IsMatch(dataType) || IntervalType().IsMatch(dataType) // TIMESTAMP_T is a type of the user (code review)
         : IsComparable(dataType) || IsLobOrLong(dataType) || TryParse(dataType, out _);
 
     /// <summary>NUMBER and FLOAT with their facets; null for other types.</summary>
