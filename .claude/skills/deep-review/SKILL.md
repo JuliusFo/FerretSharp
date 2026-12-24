@@ -1,10 +1,12 @@
 ---
 name: deep-review
-description: Review one flow of FerretSharp completely, across all layers and regardless of when the code was written (e.g. the write path) – map it, fix its invariants, let parallel read-only agents read the same flow from different angles, write docs/reviews/review-X.Y.Z-<flow>.md and implement the approved findings as an R package.
+description: Review one flow of FerretSharp completely, across all layers and regardless of when the code was written (e.g. the write path) – map it, fix its invariants, let parallel read-only agents read the same flow from different angles, write docs/reviews/review-X.Y.Z-<flow>.md and implement the approved findings as an R package; with "auto" without asking, until the PR is open.
 disable-model-invocation: true
-argument-hint: "[flow]"
+argument-hint: "[auto] [flow]"
 ---
 Talk to the user in German. `complete-code-review` goes for breadth and mostly sees what is new; this skill goes for depth: **one** flow, read in full from its entry points to the database and back. The model is `docs/reviews/review-3.75.0-write-path.md` – read it first, also for format and wording.
+
+**Auto mode:** if the arguments begin with `auto`, read `.claude/skills/branch-code-review/auto.md` first. It replaces every place below, and in the steps taken from `complete-code-review`, that stops, asks or waits, and ends with the open PR. The flow is what follows `auto`.
 
 The flows are in `flows.md` (next to this file): bounds, where to start, invariants, angles.
 

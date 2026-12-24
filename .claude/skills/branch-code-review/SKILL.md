@@ -1,9 +1,11 @@
 ---
 name: branch-code-review
-description: Review the changes of the current feature branch with a separate reviewer agent, present the findings sorted by severity with proposed fixes, and fix the approved ones. Use when the user asks for a code review of the branch, the PR or "the changes".
-argument-hint: "[focus, e.g. security of the file import]"
+description: Review the changes of the current feature branch with a separate reviewer agent, present the findings sorted by severity with proposed fixes, and fix the approved ones; with "auto" without asking, until the PR is open. Use when the user asks for a code review of the branch, the PR or "the changes".
+argument-hint: "[auto] [focus, e.g. security of the file import]"
 ---
 Talk to the user in German. Do not run any of this on `main`.
+
+**Auto mode:** if the arguments begin with `auto`, read `auto.md` (next to this file) first. It replaces every place below that stops, asks or waits, repeats step 5 until a pass finds nothing serious, and ends with the open PR. The focus is what follows `auto`.
 
 ## 1. Check the branch
 

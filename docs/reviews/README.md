@@ -2,7 +2,7 @@
 
 Reviews über die ganze Solution oder einen Bereich: Befunde mit Nummer, Fragen und die Entscheidungen des Nutzers. Umgesetzt werden sie als R-Paket, dessen Protokoll unter `docs/work-packages/` liegt. Kommentare in Code und Tests nennen Befunde als „review 3.44.0, A1“; die Nummer führt in die Datei hier. Code-Reviews einzelner Branches stehen als Nachtrag im Protokoll des Pakets.
 
-Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews oder R-Pakets. Neues Gesamt-Review (Breite, vor allem Neues): Skill `complete-code-review`. Ein Ablauf vollständig, quer durch alle Schichten: Skill `deep-review`.
+Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews oder R-Pakets. Neues Gesamt-Review (Breite, vor allem Neues): Skill `complete-code-review`. Ein Ablauf vollständig, quer durch alle Schichten: Skill `deep-review`. Beide und `branch-code-review` laufen mit `auto` als erstem Argument ohne Rückfragen bis zum offenen PR (`.claude/skills/branch-code-review/auto.md`); was dabei Geschmackssache war, steht im Review unter „Ohne den Nutzer entschieden“.
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|

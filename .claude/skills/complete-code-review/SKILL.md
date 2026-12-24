@@ -1,10 +1,12 @@
 ---
 name: complete-code-review
-description: Review the whole FerretSharp solution with parallel read-only agents by topic, write docs/reviews/review-X.Y.Z.md, present the findings by severity with proposed fixes, and implement the approved ones as an R package.
+description: Review the whole FerretSharp solution with parallel read-only agents by topic, write docs/reviews/review-X.Y.Z.md, present the findings by severity with proposed fixes, and implement the approved ones as an R package; with "auto" without asking, until the PR is open.
 disable-model-invocation: true
-argument-hint: "[focus]"
+argument-hint: "[auto] [focus]"
 ---
 Talk to the user in German. Format and wording follow the earlier reviews: read `docs/reviews/review-3.44.0.md` first.
+
+**Auto mode:** if the arguments begin with `auto`, read `.claude/skills/branch-code-review/auto.md` first. It replaces every place below that stops, asks or waits, and ends with the open PR. The focus is what follows `auto`.
 
 ## 1. Prepare
 
@@ -48,5 +50,5 @@ As plain text in the chat (the wrap-up box is not visible on the phone): counts 
 - A **Verdacht** is reproduced or measured before any change; what does not reproduce goes into the protocol with the reason.
 - Trimming tests: before removing or merging, make sure the remaining test fails when the code under test is broken the same way (break it briefly, run, restore). Afterwards fold the learnings into the matching line of `.claude/rules/tests.md` › "Redundante Tests" (a new line only for a new rule): what made the tests redundant, as a rule for new tests. The example (test name, finding, counter-check) goes into the protocol, not into the rule. Note the test count before and after in the protocol.
 - Done as in `CLAUDE.md` §6: build `-warnaserror`, tests, en+de, ADRs, protocol `docs/work-packages/r<n>-review-X.Y.md` with index line, `CHANGELOG.md`, and the "Stand" line in the review document with its line in `docs/reviews/README.md` (the release skill adds the version). Kept-but-not-done items go to the file of their area in `docs/backlog/`, with the review's number (no section per review); entries the DO agent found done or outdated leave it, once checked.
-- Second pass: before pushing, run `/branch-code-review` on the package branch, so the fixes get their own independent review.
+- Second pass: before pushing, run `/branch-code-review` (in auto mode `/branch-code-review auto`) on the package branch, so the fixes get their own independent review.
 - Finish with a short German summary (done, open, to test). Ask before pushing; the release runs separately via `/release`.
