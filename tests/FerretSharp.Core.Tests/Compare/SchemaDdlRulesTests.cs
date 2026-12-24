@@ -219,6 +219,74 @@ public sealed class SchemaDdlRulesTests
         Assert.Equal(4, Runs(Align([partly], [])).Count);
     }
 
+    /// <summary>
+    /// Third code review of R19, 1: an object that is a hint from the start – not created, then refused – counted as there, and so did
+    /// one the target has in another letter case only.
+    /// </summary>
+    [Theory]
+    [InlineData("external")]
+    [InlineData("unread")]
+    [InlineData("case")]
+    public void An_object_that_is_only_a_hint_from_the_start_is_not_there(string how)
+    {
+        ObjectSnapshot Child(string parent) => Table("T", [Id("X")], [ForeignKey("FK_T", ["X"], new TableRef("ERP", parent), ["A"])]);
+        var q = Parent("Q", PrimaryKey("PK_Q", "A"));
+        var p = Parent("P", PrimaryKey("PK_P", "A"));
+        p = how switch
+        {
+            "external" => p with { External = true },
+            "unread" => p with { Columns = [.. p.Columns, Id("V") with { IsVirtual = true, DefaultNotRead = true }] },
+            _ => p,
+        };
+        ObjectSnapshot[] target = how == "case" ? [Parent("p", PrimaryKey("PK_P", "A")), q, Child("Q")] : [q, Child("Q")];
+        Assert.DoesNotContain(Runs(Align([p, q, Child("P")], target, targetOwner: "ERP")), s => s.Contains("FK_T", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_view_over_one_that_is_only_a_hint_waits(bool prebuilt)
+    {
+        var below = prebuilt
+            ? Table("V", [Id("A")], kind: TableKind.MaterializedView) with { Definition = "SELECT 1 A FROM DUAL", MView = new MViewOptions("FORCE", "DEMAND", QueryRewrite: false, Prebuilt: true) }
+            : Table("V", [Id("A")], kind: TableKind.View) with { Definition = "SELECT 4\n/\n2 A FROM DUAL" };
+        var above = Table("W", [Id("A")], kind: TableKind.View) with { Definition = "SELECT A FROM V", DependsOn = ["V"] };
+        Assert.Empty(Runs(Align([below, above], [])));
+        Assert.Single(Runs(Align([below, above], [below]))); // it is there
+    }
+
+    /// <summary>Third code review of R19, 2 and 6: columns an expression names, as the expression has them and not as the dictionary lists them.</summary>
+    [Fact]
+    public void An_expression_waits_for_its_columns()
+    {
+        var unread = Id("N") with { DefaultNotRead = true };
+        ObjectSnapshot Indexed(ColumnInfo[] columns, string expression) => Table("T", columns, [], [Index("ERP", "IX_T", Expression(expression))]);
+        Assert.Empty(Runs(Align([Indexed([Id("A"), unread], "UPPER(\"N\")")], [Indexed([Id("A")], "UPPER(\"A\")")], targetOwner: "ERP")));
+        Assert.Equal(2, Runs(Align([Indexed([Id("A"), unread], "UPPER(\"A\")||'N'")], [Indexed([Id("A")], "LOWER(\"A\")")], targetOwner: "ERP")).Count);
+
+        var virtualColumn = Id("V") with { IsVirtual = true, Default = "\"A\"+\"N\"" };
+        Assert.Empty(Runs(Align([Table("T", [Id("A"), unread, virtualColumn])], [Table("T", [Id("A")])])));
+        Assert.Equal(2, Runs(Align([Table("T", [Id("A"), Id("N"), virtualColumn])], [Table("T", [Id("A")])])).Count);
+
+        // ALL_CONS_COLUMNS has "ADR"."ORT" for an attribute of an object type (measured).
+        var check = Check("CK_T", "\"T\".\"ADR\".\"ORT\" IS NOT NULL AND A > 0") with { Columns = ["A", "\"ADR\".\"ORT\""] };
+        ColumnInfo[] columns = [Id("A"), Column("ADR", "ADR_T")];
+        Assert.Single(Runs(Align([Table("T", columns, [check])], [Table("T", columns)])));
+        Assert.Empty(Runs(Align([Table("T", [Id("A"), unread], [Check("CK_T", "N > 0")])], [Table("T", [Id("A")])])));
+    }
+
+    /// <summary>Third code review of R19, 4: Oracle takes a disabled foreign key to a disabled key, and refuses an enabled one (measured).</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void A_disabled_key_does_for_a_disabled_foreign_key(bool enabled, int runs)
+    {
+        ObjectSnapshot[] Side(params ConstraintInfo[] keys) => [Parent("P", PrimaryKey("PK_P", "A") with { Enabled = false }), Table("T", [Id("X")], keys)];
+        var foreignKey = ForeignKey("FK_T", ["X"], new TableRef("ERP", "P"), ["A"]) with { Enabled = enabled };
+        Assert.Equal(runs, Runs(Align(Side(foreignKey), Side(), targetOwner: "ERP")).Count);
+        Assert.Equal(runs, Runs(Align(Side(foreignKey), [], targetOwner: "ERP")).Count(s => s.Contains("FK_T", StringComparison.Ordinal)));
+    }
+
     /// <summary>Second code review of R19, 5: a UNIQUE renamed is no primary key.</summary>
     [Fact]
     public void A_unique_in_the_place_of_the_primary_key_is_not_just_renamed()

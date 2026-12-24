@@ -730,6 +730,30 @@ public sealed class SchemaCompareServiceTests : IDisposable
         Assert.Single(service.Sides);
     }
 
+    /// <summary>Third code review of R19, 5: a run that ended without a result left the matrix with the side that had dropped out.</summary>
+    [Fact]
+    public async Task The_matrix_that_waited_for_a_run_comes_however_it_ends()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev, ["A"]);
+        Opens(_test, []);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        service.OpenDdl();
+        service.SetRunning(true);
+        _connector.OpenAsync(_dev, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IDatabaseConnection>>(_ => throw new DatabaseException("ORA-12541: TNS:no listener", "ORA-12541"));
+        await service.CompareSideAsync(0);
+        Assert.Equal([0, 1], service.ResultSides);
+
+        service.SetRunning(false); // as the panel does after an unexpected exception
+
+        await Wait.UntilAsync(() => service.ResultSides is [1], "the new matrix");
+        Assert.Null(service.Ddl);
+    }
+
     [Fact]
     public async Task The_label_names_the_schema_that_was_read()
     {

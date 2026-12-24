@@ -69,6 +69,23 @@ internal static class ViewText
         return false;
     }
 
+    /// <summary>
+    /// Which of <paramref name="names"/> an expression names – not in a literal or comment. The dictionary's list does not do for
+    /// it: for a check on an attribute of an object type it has <c>"ADR"."ORT"</c> (measured), for an index expression nothing.
+    /// </summary>
+    public static IReadOnlyList<string> NamesIn(string? text, IEnumerable<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        if (string.IsNullOrEmpty(text))
+        {
+            return [];
+        }
+
+        var used = Significant(text).Where(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier)
+            .Select(t => t.Kind == SqlTokenKind.Word ? t.Value.ToUpperInvariant() : t.Value).ToHashSet(StringComparer.Ordinal);
+        return names.Where(used.Contains).ToList();
+    }
+
     /// <summary>Whether the last tokens of <paramref name="text"/> are <paramref name="words"/> (case-insensitive).</summary>
     public static bool EndsWith(string text, params string[] words)
     {

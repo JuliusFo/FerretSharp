@@ -33,12 +33,22 @@ internal sealed class DdlWriter(
     /// One of them that cannot run turns all into hints: a check whose new text the schema path refuses was dropped all the same,
     /// and nothing came in its place (code review of R19, 1).
     /// </summary>
-    private sealed record StepGroup(string Table, ConstraintInfo? Old = null, ConstraintInfo? New = null)
+    private sealed class StepGroup(string table, ConstraintInfo? old = null, ConstraintInfo? wanted = null)
     {
+        public string Table => table;
+
+        /// <summary>The target's constraint the steps drop.</summary>
+        public ConstraintInfo? Old => old;
+
+        /// <summary>The constraint they add.</summary>
+        public ConstraintInfo? New => wanted;
+
         public List<int> Steps { get; } = [];
 
         /// <summary>Columns of the table the steps name.</summary>
-        public IReadOnlyList<string> Columns { get; init; } = New?.Columns ?? [];
+        public IReadOnlyList<string> Columns { get; init; } = wanted?.Columns ?? [];
+
+        public bool Listed { get; set; }
 
         /// <summary>Objects of the reference a view selects from.</summary>
         public IReadOnlyList<string> Reads { get; init; } = [];
@@ -46,7 +56,18 @@ internal sealed class DdlWriter(
 
     private readonly List<StepGroup> _groups = [];
 
-    /// <summary>The step that creates an object the target lacks, by name; what belongs to the object runs only if it does.</summary>
+    /// <summary>The groups that drop or add a constraint, by table: looked up for each other group (code review of R19, third pass, 3).</summary>
+    private readonly Dictionary<string, List<StepGroup>> _constraintGroups = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, ObjectSnapshot> _there = targetObjects.GroupBy(o => o.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+    /// <summary>The target's names in any letter case: <c>p</c> is there and is not <c>P</c>.</summary>
+    private readonly HashSet<string> _thereInAnyCase = targetObjects.Select(o => o.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The step that creates an object the target lacks, by name – also where that is only a hint from the start; what belongs to the
+    /// object, reads it or points to it runs only if it does.
+    /// </summary>
     private readonly Dictionary<string, int> _creates = new(StringComparer.Ordinal);
 
     /// <summary>The steps that add a column, by table and name.</summary>
@@ -96,7 +117,7 @@ internal sealed class DdlWriter(
             return CompareText.BelongsToHint;
         }
 
-        var there = targetObjects.FirstOrDefault(o => o.Name == group.Table);
+        var there = _there.GetValueOrDefault(group.Table);
         if (there is not null && group.Columns.FirstOrDefault(c => there.Columns.All(t => t.Name != c)
             && !(_columns.TryGetValue((group.Table, c), out var added) && steps[added].IsExecutable)) is { } missing)
         {
@@ -104,7 +125,7 @@ internal sealed class DdlWriter(
         }
 
         // Constraints the target keeps: none of a running group replaces them.
-        bool Stays(string table, ConstraintInfo constraint) => !_groups.Any(g => g.Table == table && g.Old == constraint && g.Steps.All(i => steps[i].IsExecutable));
+        bool Stays(string table, ConstraintInfo constraint) => !GroupsOf(table).Any(g => g.Old == constraint && g.Steps.All(i => steps[i].IsExecutable));
         if (group.Old is { Type: ConstraintType.PrimaryKey or ConstraintType.Unique } key)
         {
             // Oracle drops no key a foreign key points to (ORA-02273).
@@ -129,7 +150,8 @@ internal sealed class DdlWriter(
 
         return wanted is { Type: ConstraintType.ForeignKey, References: { } parent } && parent.Owner == referenceOwner ? WhyNoParent(group, wanted, parent.Name, steps) : null;
 
-        // A foreign key needs an enabled key on the columns it points to (ORA-02270, measured), in whatever order.
+        // A foreign key needs a key on the columns it points to (ORA-02270, measured), in whatever order, and an enabled one an
+        // enabled key.
         string? WhyNoParent(StepGroup child, ConstraintInfo foreignKey, string table, List<DdlStep> all)
         {
             if (notCreated.Contains(table))
@@ -137,20 +159,25 @@ internal sealed class DdlWriter(
                 return child.Old is null ? null : TextFormat.Format(CompareText.ReferencedTableNotChosen, table); // a new one only warns
             }
 
-            var has = targetObjects.FirstOrDefault(o => o.Name == table);
-            if (has is null && !_creates.ContainsKey(table))
+            var has = _there.GetValueOrDefault(table);
+            if (has is null && !_creates.ContainsKey(table) && !_thereInAnyCase.Contains(table))
             {
                 return null; // neither side shows it: unknown
             }
 
-            var comes = _groups.Any(g => g.Table == table && g.New is { } k && PointsTo(foreignKey, referenceOwner, table, k) && g.Steps.All(i => all[i].IsExecutable));
-            var stays = has?.Constraints.Any(k => k.Enabled && PointsTo(foreignKey, referenceOwner, table, k) && Stays(table, k)) == true;
+            var comes = GroupsOf(table).Any(g => g.New is { } k && Holds(k) && PointsTo(foreignKey, referenceOwner, table, k) && g.Steps.All(i => all[i].IsExecutable));
+            var stays = has?.Constraints.Any(k => Holds(k) && PointsTo(foreignKey, referenceOwner, table, k) && Stays(table, k)) == true;
             return comes || stays ? null : TextFormat.Format(CompareText.ParentKeyMissing, table, Columns(foreignKey.ReferencedColumns));
+
+            bool Holds(ConstraintInfo k) => k.Enabled || !foreignKey.Enabled;
         }
     }
 
-    /// <summary>The object is there, or a running step creates it.</summary>
-    private bool Created(string name, List<DdlStep> steps) => !_creates.TryGetValue(name, out var create) || steps[create].IsExecutable;
+    private List<StepGroup> GroupsOf(string table) => _constraintGroups.GetValueOrDefault(table) ?? [];
+
+    /// <summary>The object is there, or a running step creates it; one neither side shows may be there.</summary>
+    private bool Created(string name, List<DdlStep> steps) =>
+        _creates.TryGetValue(name, out var create) ? steps[create].IsExecutable : _there.ContainsKey(name) || !_thereInAnyCase.Contains(name);
 
     /// <summary>The foreign key points to exactly the key's columns; their order does not matter (measured).</summary>
     private static bool PointsTo(ConstraintInfo foreignKey, string owner, string table, ConstraintInfo key) =>
@@ -167,12 +194,18 @@ internal sealed class DdlWriter(
 
     private void Together(StepGroup group, Action write, int from)
     {
+        if (!group.Listed)
+        {
+            group.Listed = true;
+            _groups.Add(group);
+            if (group.Old is not null || group.New is not null)
+            {
+                (_constraintGroups.TryGetValue(group.Table, out var others) ? others : _constraintGroups[group.Table] = []).Add(group);
+            }
+        }
+
         write();
         group.Steps.AddRange(Enumerable.Range(from, _steps.Count - from));
-        if (!_groups.Contains(group))
-        {
-            _groups.Add(group);
-        }
     }
 
     /// <summary>
@@ -245,12 +278,14 @@ internal sealed class DdlWriter(
 
         if (table.External)
         {
+            _creates[table.Name] = _steps.Count;
             Hint(table.Name, TextFormat.Format(CompareText.ObjectNotAligned, Qualified(table.Name)), CompareText.ExternalTable);
             return;
         }
 
         if (table.Columns.FirstOrDefault(c => c.IsVirtual && CompareDefinitions.IsUnknown(c)) is { } unread)
         {
+            _creates[table.Name] = _steps.Count;
             Hint(table.Name, TextFormat.Format(CompareText.ObjectNotAligned, Qualified(table.Name)), TextFormat.Format(CompareText.ExpressionNotRead, unread.Name));
             return;
         }
@@ -280,7 +315,7 @@ internal sealed class DdlWriter(
         }
 
         _creates[table.Name] = _steps.Count;
-        Together(new StepGroup(table.Name, New: table.IsIndexOrganized ? primaryKey : null),
+        Together(new StepGroup(table.Name, wanted: table.IsIndexOrganized ? primaryKey : null),
             () => Add(table.Name, DdlStepKind.CreateTable, CreateTable(Target(table.Name), entries, table.Temporary, table.IsIndexOrganized), Join(warnings)));
 
         if (table.Comment is not null)
@@ -341,7 +376,7 @@ internal sealed class DdlWriter(
         {
             foreach (var (_, referenceColumn, targetColumn) in ColumnChange.InAddOrder(columns, c => Present(c.Target) ? null : c.Reference.Column))
             {
-                AlignColumn(target, referenceColumn, targetColumn);
+                AlignColumn(reference, target, referenceColumn, targetColumn);
             }
 
             ColumnOrderHint(reference, target);
@@ -384,7 +419,7 @@ internal sealed class DdlWriter(
     /// <c>MODIFY</c> cannot make is a hint. The comparison adds what only it knows: identity options, schema names in
     /// expressions.
     /// </summary>
-    private void AlignColumn(ObjectSnapshot targetTable, CompareCell referenceCell, CompareCell targetCell)
+    private void AlignColumn(ObjectSnapshot referenceTable, ObjectSnapshot targetTable, CompareCell referenceCell, CompareCell targetCell)
     {
         var table = targetTable.Name;
         var reference = Present(referenceCell) ? referenceCell.Column : null;
@@ -430,7 +465,8 @@ internal sealed class DdlWriter(
 
         if (target is null)
         {
-            Together(new StepGroup(table), static () => { }, from); // the comment of a new column needs the column
+            var needs = after is { IsVirtual: true } ? NamesIn(after.Default, referenceTable) : [];
+            Together(new StepGroup(table) { Columns = needs }, static () => { }, from); // the comment of a new column needs the column
         }
 
         // The comparison saw a difference this writer has no statement for; the order of columns has its own hint.
@@ -518,11 +554,11 @@ internal sealed class DdlWriter(
         switch (reference.Type)
         {
             case ConstraintType.Check:
-                var check = new StepGroup(table, target, reference);
+                var check = new StepGroup(table, target, reference) { Columns = ColumnsOf(reference, referenceTable) };
                 Together(check, () => ReplaceCheck(referenceTable, table, reference, target, indexes, check));
                 break;
             case ConstraintType.ForeignKey:
-                var foreignKey = new StepGroup(table, target, reference);
+                var foreignKey = new StepGroup(table, target, reference) { Columns = ColumnsOf(reference, referenceTable) };
                 Together(foreignKey, () =>
                 {
                     Add(table, DdlStepKind.DropForeignKey, DropConstraint(Target(table), target.Name), CompareText.RecreateConstraint);
@@ -533,7 +569,7 @@ internal sealed class DdlWriter(
                 Hint(table, DropConstraint(Target(table), target.Name), CompareText.KeyOfIndexTable); // ORA-25188
                 break;
             default:
-                var group = new StepGroup(table, target, reference);
+                var group = new StepGroup(table, target, reference) { Columns = ColumnsOf(reference, referenceTable) };
                 Together(group, () =>
                 {
                     DropKey(targetTable, children, target, indexes, group);
@@ -632,7 +668,7 @@ internal sealed class DdlWriter(
     {
         if (group is null)
         {
-            var own = new StepGroup(table, New: constraint);
+            var own = new StepGroup(table, wanted: constraint) { Columns = ColumnsOf(constraint, referenceTable) };
             Together(own, () => AddConstraint(referenceTable, table, constraint, existingTable, indexes, own));
             return;
         }
@@ -768,7 +804,7 @@ internal sealed class DdlWriter(
         }
 
         var fails = reference.Unique && !target.Unique;
-        Together(new StepGroup(table) { Columns = PlainColumns(reference) }, () =>
+        Together(new StepGroup(table) { Columns = ColumnsOf(reference, referenceTable) }, () =>
         {
             Add(table, DdlStepKind.DropIndex, drop, CompareText.RebuildIndex);
             Add(table, DdlStepKind.CreateIndex, create, Join([.. IndexWarnings(reference), .. fails ? [CompareText.UniqueIndexFails] : Array.Empty<string>()]),
@@ -800,10 +836,17 @@ internal sealed class DdlWriter(
             return;
         }
 
-        Together(new StepGroup(table) { Columns = PlainColumns(index) }, () => Add(table, DdlStepKind.CreateIndex, create, Join(IndexWarnings(index))));
+        Together(new StepGroup(table) { Columns = ColumnsOf(index, referenceTable) }, () => Add(table, DdlStepKind.CreateIndex, create, Join(IndexWarnings(index))));
     }
 
-    private static List<string> PlainColumns(IndexInfo index) => index.Columns.Where(c => !c.IsExpression).Select(c => c.Name).ToList();
+    /// <summary>The columns of the reference's table an index, a constraint or an expression names.</summary>
+    private static List<string> ColumnsOf(IndexInfo index, ObjectSnapshot table) =>
+        index.Columns.SelectMany(c => c.IsExpression ? NamesIn(c.Name, table) : [c.Name]).ToList();
+
+    private static IReadOnlyList<string> ColumnsOf(ConstraintInfo constraint, ObjectSnapshot table) =>
+        constraint.Type == ConstraintType.Check ? NamesIn(constraint.Condition, table) : constraint.Columns;
+
+    private static IReadOnlyList<string> NamesIn(string? expression, ObjectSnapshot table) => ViewText.NamesIn(expression, table.Columns.Select(c => c.Name));
 
     /// <summary>A foreign key whose table or columns the reader may not see, or a check cut off where a LONG ends (review 3.83.0 schema-compare-audit, A12, A43).</summary>
     private void Unreadable(string table, ConstraintInfo constraint)
@@ -857,6 +900,7 @@ internal sealed class DdlWriter(
     {
         if (NotWritable(view) is { } reason)
         {
+            _creates[view.Name] = _steps.Count;
             Hint(view.Name, ViewPlaceholder(view.Kind, Target(view.Name), orReplace: false), reason);
             return;
         }
@@ -867,6 +911,7 @@ internal sealed class DdlWriter(
             var create = CreateMaterializedView(Target(view.Name), Names(view), view.Definition!, options);
             if (options.Prebuilt)
             {
+                _creates[view.Name] = _steps.Count;
                 Hint(view.Name, create, CompareText.MaterializedViewPrebuilt);
                 return;
             }

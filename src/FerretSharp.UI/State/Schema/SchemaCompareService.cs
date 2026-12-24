@@ -344,6 +344,17 @@ public sealed class SchemaCompareService(
 
         DdlRunning = running && _runTarget is not null;
         Changed?.Invoke();
+        if (!running && _held)
+        {
+            _ = ReleaseAsync(); // the run ended without a result: an unexpected error
+        }
+    }
+
+    /// <summary>The matrix that waited for the end of a run (<see cref="RecomputeAsync"/>).</summary>
+    private async Task ReleaseAsync()
+    {
+        await RecomputeAsync(afterRead: true);
+        Changed?.Invoke();
     }
 
     /// <summary>
@@ -420,8 +431,7 @@ public sealed class SchemaCompareService(
         }
         else if (_held)
         {
-            await RecomputeAsync(afterRead: true);
-            Changed?.Invoke();
+            await ReleaseAsync();
         }
     }
 
