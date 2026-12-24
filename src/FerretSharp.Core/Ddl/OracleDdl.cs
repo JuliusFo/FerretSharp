@@ -355,14 +355,16 @@ internal static class OracleDdl
 
     /// <summary>
     /// The expression can stand inside a single DDL statement (R4a): no <c>;</c>, no bind variable (Oracle allows none in
-    /// DDL, the schema path refuses them) and matching brackets. Everything else the database checks.
+    /// DDL, the schema path refuses them), matching brackets, and nothing that reaches into what is written behind it: a literal,
+    /// quoted name or comment left open, or a comma of its own (<c>0,5</c> as a default; <c>0, "Y" NUMBER</c> added a second
+    /// column nobody had drafted; review 3.83.0 table-design, A24). Everything else the database checks.
     /// </summary>
     public static bool FitsInStatement(string expression)
     {
         var depth = 0;
         foreach (var token in SqlTokenizer.Tokenize(expression))
         {
-            if (token.Kind == SqlTokenKind.Bind || token.IsSymbol(";") || (token.IsSymbol(")") && --depth < 0))
+            if (token.Kind == SqlTokenKind.Bind || token.IsSymbol(";") || (token.IsSymbol(")") && --depth < 0) || (depth == 0 && token.IsSymbol(",")))
             {
                 return false;
             }
@@ -373,7 +375,7 @@ internal static class OracleDdl
             }
         }
 
-        return depth == 0;
+        return depth == 0 && !SqlTokenizer.EndsOpen(expression);
     }
 
     /// <summary>A string literal for COMMENT ON.</summary>

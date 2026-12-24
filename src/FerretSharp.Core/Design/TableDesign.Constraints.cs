@@ -87,7 +87,7 @@ public static partial class TableDesign
         /// <summary>New and changed constraints check the rows – unless the table has none.</summary>
         private void WarnRowsChecked()
         {
-            if (facts.Of(new DataQuestion(DataQuestionKind.Rows)) is not 0)
+            if (Ask(DataQuestionKind.Rows) is not 0)
             {
                 Warnings.Add(DesignText.ConstraintChecksRows);
             }
@@ -137,19 +137,19 @@ public static partial class TableDesign
                     // The columns by the names they have when it is added again, after the renames.
                     string Drafted(string column) => columnNames.GetValueOrDefault(column, column);
                     var self = before.References == current.Table.Ref;
-                    Keep(DdlStepKind.DropConstraint, OracleDdl.DropConstraint(Table, before.Name));
+                    Keep(DdlStepKind.DropConstraint, OracleDdl.DropConstraint(Table, before.Name), new(Table, before.Name));
                     Keep(DdlStepKind.AddForeignKey, OracleDdl.AddConstraint(Table, OracleDdl.ConstraintClause(after with
                     {
                         Columns = before.Columns.Select(Drafted).ToList(),
                         ReferencedColumns = self ? before.ReferencedColumns.Select(Drafted).ToList() : before.ReferencedColumns,
                         DeleteRule = ConstraintInfo.RuleOf(edit.DeleteRule),
-                    }, table => table)));
+                    }, table => table)), new(Table, after.GeneratedName ? "" : after.Name) { Edited = before.Name });
                     Warnings.Add(TextFormat.Format(DesignText.ForeignKeyRecreated, before.Name));
                     WarnRowsChecked();
                 }
                 else if (renamed)
                 {
-                    Keep(DdlStepKind.RenameConstraint, OracleDdl.RenameConstraint(Table, before.Name, edit.Name));
+                    Keep(DdlStepKind.RenameConstraint, OracleDdl.RenameConstraint(Table, before.Name, edit.Name), new(Table, before.Name, edit.Name));
                     RenameIndex(before, edit);
                 }
 
@@ -211,7 +211,7 @@ public static partial class TableDesign
                 return;
             }
 
-            if (!CheckExpression(before.Name, after.Condition))
+            if (!CheckExpression(before.Name, after.Condition) || !CheckConditionColumns(before.Name, after.Condition))
             {
                 return;
             }
@@ -220,11 +220,12 @@ public static partial class TableDesign
             var taken = context.Constraints.Select(c => c.Name).Concat(_renamedTo).Concat(context.Elsewhere.Constraints).ToHashSet(StringComparer.Ordinal);
             var added = keepsName ? after with { Name = Enumerable.Range(1, int.MaxValue).Select(n => $"{ReplacementPrefix}{n}").First(taken.Add) } : after;
             _renamedTo.Add(added.Name);
-            Keep(DdlStepKind.AddCheck, OracleDdl.AddConstraint(Table, OracleDdl.ConstraintClause(added, table => table)));
-            Keep(DdlStepKind.ReplaceConstraint, OracleDdl.DropConstraint(Table, before.Name));
+            Keep(DdlStepKind.AddCheck, OracleDdl.AddConstraint(Table, OracleDdl.ConstraintClause(added, table => table)),
+                new(Table, added.GeneratedName ? "" : added.Name) { Edited = before.Name });
+            Keep(DdlStepKind.ReplaceConstraint, OracleDdl.DropConstraint(Table, before.Name), new(Table, before.Name));
             if (keepsName)
             {
-                Keep(DdlStepKind.ReplaceConstraint, OracleDdl.RenameConstraint(Table, added.Name, before.Name));
+                Keep(DdlStepKind.ReplaceConstraint, OracleDdl.RenameConstraint(Table, added.Name, before.Name), new(Table, added.Name, before.Name) { Edited = before.Name });
             }
 
             Warnings.Add(TextFormat.Format(DesignText.CheckReplaced, before.Name));
@@ -252,31 +253,37 @@ public static partial class TableDesign
         private void DropConstraints(IReadOnlyList<string> names)
         {
             _dropped = names.ToHashSet(StringComparer.Ordinal);
-            foreach (var constraint in context.Constraints.Where(c => _dropped.Contains(c.Name)))
+            // Foreign keys first: one of the table's own may reference the key that goes (ORA-02273, review 3.83.0 table-design, A27).
+            foreach (var constraint in context.Constraints.Where(c => _dropped.Contains(c.Name)).OrderBy(c => c.Type == ConstraintType.ForeignKey ? 0 : 1))
             {
+                if (constraint.Type == ConstraintType.PrimaryKey && current.IsIndexOrganized)
+                {
+                    Problems.Add(TextFormat.Format(DesignText.DropKeyOfIndexTable, constraint.Name)); // ORA-25188
+                }
+
                 if (constraint.Type is ConstraintType.PrimaryKey or ConstraintType.Unique)
                 {
-                    var referencing = context.Incoming.Where(fk => SameColumns(fk.ToColumns, constraint.Columns)).Select(fk => fk.Name).ToList();
+                    var referencing = Referencing().Where(fk => SameColumns(fk.ToColumns, constraint.Columns)).Select(fk => fk.Name).ToList();
                     if (referencing.Count > 0)
                     {
                         Problems.Add(TextFormat.Format(DesignText.DropReferencedKey, constraint.Name, string.Join(", ", referencing))); // ORA-02273
                     }
                 }
 
-                Keep(DdlStepKind.DropConstraint, OracleDdl.DropConstraint(Table, constraint.Name));
+                Keep(DdlStepKind.DropConstraint, OracleDdl.DropConstraint(Table, constraint.Name), new(Table, constraint.Name));
             }
         }
 
         private void AddConstraints(TableDraft draft, IReadOnlyList<ColumnDraft> kept)
         {
             var columns = kept.Select(c => c.Column).Where(c => !string.IsNullOrWhiteSpace(c.Name)).ToList();
-            var taken = context.Constraints.Where(c => !_dropped.Contains(c.Name)).Select(c => c.Name).Concat(_renamedTo).ToHashSet(StringComparer.Ordinal);
-            var keys = context.Constraints.Where(c => c.Type is ConstraintType.PrimaryKey or ConstraintType.Unique && !_dropped.Contains(c.Name)).ToList();
+            var taken = _constraints.Select(c => c.Name).Concat(_renamedTo).ToHashSet(StringComparer.Ordinal);
+            var keys = _constraints.Where(c => c.Type is ConstraintType.PrimaryKey or ConstraintType.Unique).ToList();
             var indexNames = context.Indexes.Select(i => i.Name).Concat(_renamedTo).Concat(context.Elsewhere.Indexes).ToList();
             _indexTablespace = context.Tablespaces.TemporaryTable ? null : Usable(draft.IndexTablespace);
 
             // Keys before foreign keys: a new foreign key may reference a new key of the same table.
-            foreach (var added in draft.AddedConstraints.OrderBy(c => c.Type switch
+            foreach (var (added, at) in draft.AddedConstraints.Select((c, i) => (c, i)).OrderBy(c => c.c.Type switch
                      {
                          ConstraintType.PrimaryKey => 0,
                          ConstraintType.Unique => 1,
@@ -295,14 +302,17 @@ public static partial class TableDesign
                 }
 
                 var info = new ConstraintInfo(added.Name, added.Type, added.Columns, added.Condition?.Trim(), added.References, added.ReferencedColumns ?? [],
-                    added.DeleteRule, Enabled: true, Validated: true, Deferrable: false, InitiallyDeferred: false, GeneratedName: added.Name.Length == 0);
+                    added.DeleteRule, Enabled: added.As?.Enabled ?? true, Validated: added.As?.Validated ?? true, Deferrable: added.As?.Deferrable ?? false,
+                    InitiallyDeferred: added.As?.InitiallyDeferred ?? false, GeneratedName: added.Name.Length == 0);
                 string? indexTablespace = null;
                 if (added.Type is ConstraintType.PrimaryKey or ConstraintType.Unique)
                 {
                     indexTablespace = KeyIndexTablespace(added);
                 }
 
-                Keep(OracleDdl.AddKind(added.Type), OracleDdl.AddConstraint(Table, OracleDdl.ConstraintClause(info, table => table, indexTablespace: indexTablespace)));
+                Keep(OracleDdl.AddKind(added.Type), OracleDdl.AddConstraint(Table, OracleDdl.ConstraintClause(info, table => table, indexTablespace: indexTablespace)),
+                    new(Table, added.Name) { Added = at });
+                _constraints.Add(info);
                 if (added.Type is ConstraintType.PrimaryKey or ConstraintType.Unique)
                 {
                     keys.Add(info);
@@ -311,15 +321,14 @@ public static partial class TableDesign
                 // Checked rows: the existing ones must fit the new constraint – a table without rows has nothing to break.
                 WarnRowsChecked();
 
-                if (added.Type == ConstraintType.ForeignKey && !context.Indexes.Any(i => IndexAdvice.Backs(i, added.Columns))
+                if (added.Type == ConstraintType.ForeignKey && !_indexes.Any(i => IndexAdvice.Backs(i, added.Columns))
                     && !keys.Any(k => StartsWith(k.Columns, added.Columns)))
                 {
                     if (added.WithIndex)
                     {
                         var name = IndexDesign.SuggestName(current.Table.Name, added.Columns, indexNames);
                         indexNames.Add(name);
-                        Created(new NewIndex(name, Label(added)));
-                        Keep(DdlStepKind.CreateIndex, IndexDesign.Ddl(new IndexDraft(name, added.Columns) { Tablespace = _indexTablespace }, current.Table.Ref));
+                        AddIndex(new IndexDraft(name, added.Columns), Label(added), at);
                     }
                     else
                     {
@@ -328,11 +337,46 @@ public static partial class TableDesign
                 }
             }
 
+            // What a run left over: the foreign key is in, its index not (review 3.83.0 table-design, A31).
+            foreach (var index in draft.AddedIndexes.Where(d => !_indexes.Any(i => IndexAdvice.Backs(i, d.Columns))))
+            {
+                if (index.Columns.FirstOrDefault(c => !columns.Any(column => column.Name == c)) is { } unknown)
+                {
+                    Problems.Add(TextFormat.Format(DesignText.IndexColumnUnknown, unknown));
+                    continue;
+                }
+
+                AddIndex(index with { Name = indexNames.Contains(index.Name) ? IndexDesign.SuggestName(current.Table.Name, index.Columns, indexNames) : index.Name }, null, null);
+            }
+
             if (_newIndexes.Count > 0)
             {
                 Warnings.AddRange(_keyNotes);
                 IndexDesign.CheckTablespace(_indexTablespace, Table.Owner, context.Tablespaces, Problems, Warnings);
             }
+        }
+
+        /// <summary>An index for a foreign key; the next one on the same columns finds it (two of them were ORA-01408).</summary>
+        private void AddIndex(IndexDraft index, string? foreignKey, int? constraint)
+        {
+            Created(new NewIndex(index.Name, foreignKey));
+            Keep(DdlStepKind.CreateIndex, IndexDesign.Ddl(index with { Tablespace = _indexTablespace }, Table), new(Table, index.Name) { Added = constraint });
+            _indexes.Add(new IndexInfo(Table.Owner, index.Name, "NORMAL", false, "VALID", index.IndexColumns, null, false, Visible: true));
+        }
+
+        /// <summary>
+        /// A check's condition names a column the draft renames or drops: it is written after that, when nothing is called so any
+        /// more (ORA-00904). Oracle follows a rename only in conditions it has already.
+        /// </summary>
+        private bool CheckConditionColumns(string label, string? condition)
+        {
+            if (ColumnReferences.In(condition, _formerNames).FirstOrDefault() is not { } former)
+            {
+                return true;
+            }
+
+            Problems.Add(TextFormat.Format(DesignText.CheckFormerColumn, label, former));
+            return false;
         }
 
         /// <summary>An index the plan creates – where the index tablespace applies; a temporary table's go elsewhere.</summary>
@@ -358,7 +402,7 @@ public static partial class TableDesign
             // (Oracle does not say which; an implicit one goes with the key). Any other backing index stays for sure.
             bool OfDroppedKey(IndexInfo index) => _dropped.Contains(index.Name)
                 && context.Constraints.Any(c => c.Name == index.Name && c.Type is ConstraintType.PrimaryKey or ConstraintType.Unique);
-            var backing = context.Indexes.Where(i => IndexAdvice.BacksKey(i, added.Columns)).OrderBy(OfDroppedKey).FirstOrDefault();
+            var backing = _indexes.Where(i => IndexAdvice.BacksKey(i, added.Columns)).OrderBy(OfDroppedKey).FirstOrDefault();
             if (backing is null)
             {
                 Created(new NewIndex(Label(added))); // Oracle names the key's index after it
@@ -399,11 +443,16 @@ public static partial class TableDesign
                 Problems.Add(TextFormat.Format(DesignText.ConstraintNameTakenInSchema, added.Name)); // ORA-02264 (review 3.54.0, A14)
             }
             else if (added.Type is ConstraintType.PrimaryKey or ConstraintType.Unique && context.Elsewhere.Indexes.Contains(added.Name)
-                     && !context.Indexes.Any(i => !_dropped.Contains(i.Name) && IndexAdvice.BacksKey(i, added.Columns)))
+                     && !_indexes.Any(i => !_dropped.Contains(i.Name) && IndexAdvice.BacksKey(i, added.Columns)))
             {
                 // The key creates an index of its name unless one of the table backs it (review of R8, WP-67) – here not the
                 // index of a key this plan drops, though one created before its key stays (backlog: then no name is needed).
                 Problems.Add(TextFormat.Format(DesignText.IndexNameTakenInSchema, added.Name)); // ORA-00955
+            }
+            else if (added.Type is ConstraintType.PrimaryKey or ConstraintType.Unique && added.Name.Length > 0 && !_dropped.Contains(added.Name)
+                     && _indexes.Any(i => i.Name == added.Name) && !_indexes.Any(i => !_dropped.Contains(i.Name) && IndexAdvice.BacksKey(i, added.Columns)))
+            {
+                Problems.Add(TextFormat.Format(DesignText.IndexNameTaken, added.Name)); // the table's own index on other columns, ORA-00955
             }
 
             if (added.Type != ConstraintType.Check && added.Columns.Count == 0)
@@ -421,6 +470,14 @@ public static partial class TableDesign
                 Problems.Add(TextFormat.Format(DesignText.ConstraintColumnTwice, label, twice.Key));
             }
 
+            if (added.Type is ConstraintType.PrimaryKey or ConstraintType.Unique)
+            {
+                foreach (var column in columns.Where(c => added.Columns.Contains(c.Name, StringComparer.Ordinal) && !OracleTypes.CanBeKey(c.DataType)))
+                {
+                    Problems.Add(TextFormat.Format(DesignText.KeyColumnType, label, column.Name, OracleTypes.DisplayType(column))); // ORA-02329
+                }
+            }
+
             switch (added.Type)
             {
                 case ConstraintType.PrimaryKey when keys.Any(k => k.Type == ConstraintType.PrimaryKey):
@@ -434,6 +491,7 @@ public static partial class TableDesign
                     break;
                 case ConstraintType.Check:
                     CheckExpression(label, added.Condition);
+                    CheckConditionColumns(label, added.Condition);
                     break;
                 case ConstraintType.ForeignKey:
                     CheckForeignKey(added, label, columns, keys);
@@ -458,6 +516,21 @@ public static partial class TableDesign
                 return;
             }
 
+            if (context.Tablespaces.TemporaryTable)
+            {
+                Problems.Add(TextFormat.Format(DesignText.ForeignKeyTemporary, label)); // ORA-14455
+                return;
+            }
+
+            // The same pairs of columns, in any order and whatever the delete rule: ORA-02275.
+            var pairs = added.Columns.Zip(referencedColumns).ToHashSet();
+            if (added.Columns.Count > 0 && _constraints.FirstOrDefault(c => c.Type == ConstraintType.ForeignKey && (c.References ?? Table) == references
+                    && c.Columns.Count == pairs.Count && pairs.SetEquals(c.Columns.Zip(c.ReferencedColumns))) is { } same)
+            {
+                Problems.Add(TextFormat.Format(DesignText.ForeignKeyExists, label, same.Name.Length > 0 ? same.Name : string.Join(", ", same.Columns)));
+                return;
+            }
+
             // The referenced table as it will be: this one with the draft's columns and keys, another as the schema has it.
             var self = references == current.Table.Ref;
             IReadOnlyList<ColumnInfo>? targetColumns;
@@ -470,9 +543,15 @@ public static partial class TableDesign
             {
                 (targetColumns, targetKeys) = (target.Columns, [target.PrimaryKey, .. target.UniqueKeys]);
             }
+            else if (context.Missing.Contains(references))
+            {
+                Problems.Add(TextFormat.Format(DesignText.ForeignKeyTableMissing, label, $"{references.Owner}.{references.Name}")); // ORA-00942
+                return;
+            }
             else
             {
-                return; // not loaded: Oracle checks it
+                Warnings.Add(TextFormat.Format(DesignText.ForeignKeyUnchecked, label, $"{references.Owner}.{references.Name}")); // not read: Oracle checks it
+                return;
             }
 
             if (!targetKeys.Any(k => SameColumns(k, referencedColumns)))
@@ -485,7 +564,7 @@ public static partial class TableDesign
             {
                 var from = columns.FirstOrDefault(c => c.Name == added.Columns[i]);
                 var to = targetColumns.FirstOrDefault(c => c.Name == referencedColumns[i]);
-                if (from is not null && to is not null && OracleTypes.Family(from.DataType) != OracleTypes.Family(to.DataType))
+                if (from is not null && to is not null && !OracleTypes.CanReference(from.DataType, to.DataType))
                 {
                     Problems.Add(TextFormat.Format(DesignText.ForeignKeyTypes, label, from.Name, OracleTypes.DisplayType(from), to.Name, OracleTypes.DisplayType(to))); // ORA-02267
                 }

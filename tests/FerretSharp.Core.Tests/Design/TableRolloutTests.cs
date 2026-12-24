@@ -1,5 +1,6 @@
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
 
 namespace FerretSharp.Core.Tests.Design;
 
@@ -265,10 +266,195 @@ public class TableRolloutTests
         var same = TableRollout.Onto(change, Table("TEST", Id, Name), []);
         var other = TableRollout.Onto(change, Table("TEST", Id), []);
 
-        Assert.Null(same.Draft);
+        Assert.Empty(PlanOn(Table("TEST", Id, Name), same).Steps); // nothing left to do
         Assert.Empty(same.Differences);
         Assert.Equal(["Die Tabelle gibt es dort schon mit anderen Spalten – angleichen im Schema-Vergleich."], other.Differences);
     }
+
+    // --- Done there already (review 3.83.0 table-design, A3, A7, A8) ----------------------------------------------------
+
+    private static readonly TableRef KundeRef = new("DEV", "KUNDE");
+
+    private static ConstraintInfo Info(string name, ConstraintType type, string[] columns, TableRef? references = null, bool generated = false, string? condition = null) =>
+        new(name, type, columns, condition, references, references is null ? [] : ["ID"], null, true, true, false, false, generated);
+
+    private static readonly ConstraintInfo[] DevConstraints =
+        [Info("PK_PROJEKT", ConstraintType.PrimaryKey, ["ID"]), Info("UK_PROJEKT", ConstraintType.Unique, ["NAME"]), Info("SYS_C1", ConstraintType.Check, ["KUNDE_ID"], generated: true, condition: "KUNDE_ID > 0")];
+
+    public static TheoryData<string> Kinds => ["replaced column", "drop and rename onto it", "swap", "chain", "identity", "default taken away", "float", "default on null",
+        "key moved", "generated check edited", "generated check edited, column renamed", "foreign key with index", "constraint and column renamed"];
+
+    private static TableChange Made(string kind)
+    {
+        var name = new ColumnDraft("NAME", Name);
+        ColumnDraft Renamed(ColumnInfo c, string to) => new(c.Name, c with { Name = to });
+        var draft = kind switch
+        {
+            "replaced column" => Draft(Dev, new ColumnDraft("NAME", Name, Dropped: true), new ColumnDraft(null, Name with { DataType = "NUMBER", Length = null, Precision = 5 })) with { DroppedConstraints = ["UK_PROJEKT"] },
+            "drop and rename onto it" => Draft(Dev, new ColumnDraft("KUNDE_ID", Kunde, Dropped: true), Renamed(Name, "KUNDE_ID")),
+            "swap" => Draft(Dev, Renamed(Name, "KUNDE_ID"), Renamed(Kunde, "NAME")),
+            "chain" => Draft(Dev, Renamed(Name, "KUNDE_ID"), Renamed(Kunde, "KUNDE_NR")),
+            "identity" => Draft(Dev, new ColumnDraft(null, new ColumnInfo("NR", "NUMBER", null, false, null, null, false, true, null, 0))),
+            "default taken away" => Draft(Dev, new ColumnDraft("NAME", Name with { Default = null })),
+            "float" => Draft(Dev, new ColumnDraft(null, new ColumnInfo("F", "FLOAT", null, false, null, null, true, false, null, 0))),
+            "default on null" => Draft(Dev, new ColumnDraft(null, Budget(@default: "0") with { DefaultOnNull = true })),
+            "key moved" => Draft(Dev) with { DroppedConstraints = ["UK_PROJEKT"], AddedConstraints = [new ConstraintDraft("UK_PROJEKT", ConstraintType.Unique, ["NAME", "KUNDE_ID"])] },
+            "generated check edited" => Draft(Dev) with { ChangedConstraints = [new ConstraintEdit("SYS_C1", "SYS_C1", "KUNDE_ID > 1")] },
+            "generated check edited, column renamed" => Draft(Dev, Renamed(Kunde, "KUNDE_NR")) with { ChangedConstraints = [new ConstraintEdit("SYS_C1", "SYS_C1", "KUNDE_NR > 1")] },
+            "foreign key with index" => Draft(Dev) with { AddedConstraints = [new ConstraintDraft("FK_K", ConstraintType.ForeignKey, ["KUNDE_ID"], References: KundeRef, ReferencedColumns: ["ID"])] },
+            _ => Draft(Dev, Renamed(Name, "TITEL")) with { ChangedConstraints = [new ConstraintEdit("UK_PROJEKT", "UK_TITEL")] },
+        };
+        var before = kind == "default taken away" ? Dev with { Columns = [Id, name.Column with { Default = "'x'" }, Kunde] } : Dev;
+        return new TableChange(before, DevConstraints, draft);
+    }
+
+    private static (DesignPlan Plan, TableDraft Draft) Laid(TableChange change, SimulatedTable there)
+    {
+        var laid = TableRollout.Onto(change, there.Table, there.Constraints, there.Indexes);
+        Assert.Empty(laid.Conflicts);
+        return (TableDesign.Plan(there.Context, laid.Draft!, DataFacts.None), laid.Draft!);
+    }
+
+    /// <summary>
+    /// The run there, then the check after it: nothing is left. "Drop and create anew" was planned a second time and dropped the
+    /// new column with the rows filled meanwhile; an identity or a default taken away was never done.
+    /// </summary>
+    [Theory, MemberData(nameof(Kinds))]
+    public void A_change_that_ran_there_leaves_nothing_to_run(string kind)
+    {
+        var change = Made(kind);
+        var test = new SimulatedTable(change.Before with { Table = change.Before.Table with { Owner = "TEST" } }, DevConstraints, []);
+        var (plan, draft) = Laid(change, test);
+        Assert.Empty(plan.Problems);
+        Assert.NotEmpty(plan.Steps);
+        foreach (var step in plan.Steps)
+        {
+            test.Run(step, draft);
+        }
+
+        Assert.Empty(Laid(change, test).Plan.Statements);
+    }
+
+    /// <summary>
+    /// Stopped after any step, the rest is worked out against what is there: it runs through, and the table is what the whole
+    /// change makes of it. Not for a circle of names stopped in its middle, which only the run itself can tell.
+    /// </summary>
+    [Theory]
+    [InlineData("replaced column")]
+    [InlineData("identity")]
+    [InlineData("default on null")]
+    [InlineData("key moved")]
+    [InlineData("generated check edited")]
+    [InlineData("foreign key with index")]
+    [InlineData("constraint and column renamed")]
+    public void A_change_that_stopped_there_goes_on_with_the_rest(string kind)
+    {
+        var change = Made(kind);
+        SimulatedTable There() => new(change.Before with { Table = change.Before.Table with { Owner = "TEST" } }, DevConstraints, []);
+        var (whole, draft) = Laid(change, There());
+        for (var stop = 1; stop < whole.Steps.Count; stop++)
+        {
+            var there = There();
+            foreach (var step in whole.Steps.Take(stop))
+            {
+                there.Run(step, draft);
+            }
+
+            var (rest, left) = Laid(change, there);
+            Assert.Empty(rest.Problems);
+            foreach (var step in rest.Steps)
+            {
+                there.Run(step, left);
+            }
+
+            Assert.Empty(Laid(change, there).Plan.Statements);
+        }
+    }
+
+    /// <summary>Review 3.83.0 table-design, C5: each was left out without a word when broken.</summary>
+    [Fact]
+    public void What_does_not_fit_there_is_a_conflict_and_owner_and_semantics_are_carried_over()
+    {
+        var renamed = new TableChange(Dev, [], Draft(Dev, new ColumnDraft("NAME", Name with { Name = "TITEL" })));
+        Assert.Contains("TITEL", Assert.Single(TableRollout.Onto(renamed, Table("TEST", Id, Name, Name with { Name = "TITEL" }), []).Conflicts), StringComparison.Ordinal);
+
+        var bytes = Dev with { Columns = [Id, Name with { CharSemantics = false }, Kunde] };
+        var chars = new TableChange(bytes, [], Draft(bytes, new ColumnDraft("NAME", Name)));
+        Assert.True(TableRollout.Onto(chars, bytes, []).Draft!.Columns[1].Column.CharSemantics);
+
+        var fk = new ConstraintDraft("FK_K", ConstraintType.ForeignKey, ["KUNDE_ID"], References: KundeRef, ReferencedColumns: ["ID"], DeleteRule: "CASCADE");
+        var there = Info("FK_K", ConstraintType.ForeignKey, ["KUNDE_ID"], new TableRef("TEST", "KUNDE"));
+        Assert.Single(TableRollout.Onto(new TableChange(Dev, [], Draft(Dev) with { AddedConstraints = [fk] }), Table("TEST", Id, Name, Kunde), [there]).Conflicts);
+
+        var created = new TableChange(Table("DEV"), [], new TableDraft([new ColumnDraft(null, Kunde)]) { AddedConstraints = [fk, fk with { Name = "FK_S", References = new TableRef("SHARED", "LAND") }] },
+            new NewTable("DEV", "PROJEKT"));
+        Assert.Equal([new TableRef("TEST", "KUNDE"), new TableRef("SHARED", "LAND")], TableRollout.NewOnto(created, "TEST", null, null).Draft.AddedConstraints.Select(c => c.References));
+    }
+
+    [Fact]
+    public void A_column_replaced_by_one_that_is_neither_there_is_a_conflict_not_a_drop()
+    {
+        var there = Table("TEST", Id, Name with { DataType = "DATE", Length = null }, Kunde);
+
+        var laid = TableRollout.Onto(Made("replaced column"), there, []);
+
+        Assert.StartsWith("NAME wird von der Änderung gelöscht und neu angelegt", Assert.Single(laid.Conflicts), StringComparison.Ordinal);
+        Assert.DoesNotContain(laid.Draft!.Columns, c => c.Dropped);
+    }
+
+    [Fact]
+    public void A_renamed_column_there_tells_its_audit_table_of_the_rename()
+    {
+        var there = Table("TEST", Id, Name with { Name = "TITEL" }, Kunde);
+
+        var laid = TableRollout.Onto(new TableChange(Dev, [], Draft(Dev, new ColumnDraft("NAME", Name with { Name = "TITEL" }))), there, []);
+
+        Assert.Equal("TITEL", laid.Draft!.EarlierRenames["NAME"]);
+        Assert.Equal("TITEL", FerretSharp.Core.Audit.AuditPlanner.After(laid.Draft!).Renamed["NAME"]);
+    }
+
+    /// <summary>A7: a run that stopped after CREATE TABLE counted as "there already", its keys and indexes never came.</summary>
+    [Fact]
+    public void A_new_table_there_without_its_key_and_foreign_key_gets_them()
+    {
+        var draft = new TableDraft([new ColumnDraft(null, Id with { Nullable = true }), new ColumnDraft(null, Kunde with { Comment = "Kunde" })])
+        {
+            AddedConstraints =
+            [
+                new ConstraintDraft("PK_PROJEKT", ConstraintType.PrimaryKey, ["ID"]),
+                new ConstraintDraft("FK_K", ConstraintType.ForeignKey, ["KUNDE_ID"], References: KundeRef, ReferencedColumns: ["ID"]),
+            ],
+        };
+        var change = new TableChange(Table("DEV"), [], draft, new NewTable("DEV", "PROJEKT"));
+        var there = new SimulatedTable(Table("TEST", Id with { Nullable = true }, Kunde) with { PrimaryKey = [] }, [], []);
+
+        var (rest, left) = Laid(change, there);
+
+        Assert.Equal(["ADD CONSTRAINT \"PK_PROJEKT\"", "ADD CONSTRAINT \"FK_K\"", "CREATE INDEX", "COMMENT ON COLUMN"],
+            rest.Statements.Zip(["ADD CONSTRAINT \"PK_PROJEKT\"", "ADD CONSTRAINT \"FK_K\"", "CREATE INDEX", "COMMENT ON COLUMN"]).Select(s => s.First.Contains(s.Second, StringComparison.Ordinal) ? s.Second : s.First));
+        Assert.Contains("REFERENCES \"TEST\".\"KUNDE\"", rest.Statements[1], StringComparison.Ordinal);
+        foreach (var step in rest.Steps)
+        {
+            there.Run(step, left);
+        }
+
+        Assert.Empty(Laid(change, there).Plan.Statements);
+    }
+
+    [Fact]
+    public void What_the_change_overwrites_there_is_named()
+    {
+        var change = new TableChange(Dev, [], Draft(Dev, new ColumnDraft("NAME", Name with { Default = "'neu'", Comment = "Neu" })));
+
+        var laid = TableRollout.Onto(change, Table("TEST", Id, Name with { Default = "'eigen'", Comment = "Eigener" }, Kunde), []);
+
+        Assert.Equal(2, laid.Differences.Count);
+        Assert.Contains("'eigen'", laid.Differences[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_mandatory_column_with_default_null_changes() => // every INSERT must fill it (A40)
+        Assert.Equal(ChangeReach.Changing, Change(new ColumnDraft(null, Budget(nullable: false, @default: "NULL"))).Reach);
 
     // --- SameAs (WP-118) -----------------------------------------------------------------------------------------------
 

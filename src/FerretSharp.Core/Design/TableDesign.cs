@@ -34,7 +34,14 @@ public sealed record ConstraintDraft(
     TableRef? References = null,
     IReadOnlyList<string>? ReferencedColumns = null,
     string? DeleteRule = null,
-    bool WithIndex = true);
+    bool WithIndex = true)
+{
+    /// <summary>
+    /// The state of a foreign key that was dropped to be added again with another delete rule and is not in again yet
+    /// (<c>DEFERRABLE</c>, <c>DISABLE</c>, <c>NOVALIDATE</c>); null for a new one: enabled, validated, checked at once.
+    /// </summary>
+    public ConstraintInfo? As { get; init; }
+}
 
 /// <summary>An existing constraint the designer renames or changes, as it should be.</summary>
 /// <param name="Original">Its name in the table.</param>
@@ -62,6 +69,18 @@ public sealed record TableDraft(IReadOnlyList<ColumnDraft> Columns)
     /// </summary>
     public string? IndexTablespace { get; init; }
 
+    /// <summary>
+    /// Indexes for foreign keys that are in already, left over from a run that stopped before them (review 3.83.0 table-design,
+    /// A31): with the foreign key done, nothing else of the draft asked for its index.
+    /// </summary>
+    public IReadOnlyList<IndexDraft> AddedIndexes { get; init; } = [];
+
+    /// <summary>
+    /// Renames of columns that ran already (name before → name now): the audit table follows them still (A30) – no change of
+    /// this draft, the table has them.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> EarlierRenames { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The table as it is: nothing changed yet.</summary>
     public static TableDraft Of(TableDetails table)
     {
@@ -81,6 +100,7 @@ public sealed record TableDraft(IReadOnlyList<ColumnDraft> Columns)
                && AddedConstraints.Count == other.AddedConstraints.Count
                && AddedConstraints.Zip(other.AddedConstraints).All(p => Same(p.First, p.Second))
                && ChangedConstraints.SequenceEqual(other.ChangedConstraints)
+               && AddedIndexes.Select(i => i.Name).SequenceEqual(other.AddedIndexes.Select(i => i.Name), StringComparer.Ordinal)
                && IndexTablespace == other.IndexTablespace;
     }
 
@@ -112,6 +132,12 @@ public sealed record DesignContext(TableDetails Table, IReadOnlyList<ConstraintI
     /// <summary>Names other tables of the owner hold (review 3.54.0, A14); none known by default.</summary>
     public SchemaNames Elsewhere { get; init; } = SchemaNames.None;
 
+    /// <summary>
+    /// Referenced tables the schema does not have (read, not there): a foreign key on one is a problem before anything ran
+    /// (review 3.83.0 table-design, A23). One neither here nor in <see cref="Referenced"/> was not read: a warning.
+    /// </summary>
+    public IReadOnlySet<TableRef> Missing { get; init; } = new HashSet<TableRef>();
+
     /// <summary>The owner's quotas for a chosen tablespace (WP-67); none known by default.</summary>
     public Tablespaces Tablespaces { get; init; } = Tablespaces.None;
 
@@ -139,6 +165,14 @@ public sealed record DataQuestion(DataQuestionKind Kind, string? Column = null);
 public sealed class DataFacts(IReadOnlyDictionary<DataQuestion, long> counts)
 {
     public static readonly DataFacts None = new(new Dictionary<DataQuestion, long>());
+
+    /// <summary>
+    /// Counted in a session with an open write transaction, which the run rolls back first: the counts may be wrong by then
+    /// (NULLs filled but not committed; review 3.83.0 table-design, A18).
+    /// </summary>
+    public bool CountedUncommitted { get; init; }
+
+    public DataFacts Uncommitted() => new(counts) { CountedUncommitted = true };
 
     public long? Of(DataQuestion question) => counts.TryGetValue(question, out var count) ? count : null;
 }
@@ -272,13 +306,18 @@ public static partial class TableDesign
     /// <param name="referenced">Tables the new foreign keys reference, for their keys and column types.</param>
     /// <param name="taken">Names of the schema's objects (tables, views, synonyms …): one of them cannot be the new table's (ORA-00955).</param>
     /// <param name="tablespaces">The owner's quotas for the chosen tablespaces (WP-67); null while not read.</param>
+    /// <param name="elsewhere">Names the schema's constraints and indexes have (review 3.83.0 table-design, A29); null while not read.</param>
+    /// <param name="missing">Referenced tables the schema does not have (<see cref="DesignContext.Missing"/>).</param>
     public static DesignPlan PlanNew(NewTable table, TableDraft draft, IReadOnlyDictionary<TableRef, TableDetails> referenced, IEnumerable<string> taken,
-        Tablespaces? tablespaces = null)
+        Tablespaces? tablespaces = null, SchemaNames? elsewhere = null, IReadOnlySet<TableRef>? missing = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(draft);
         var empty = new TableDetails(new TableSummary(table.Owner, table.Name, TableKind.Table), [], [], [], false);
-        var context = new DesignContext(empty, [], [], []) { Referenced = referenced, Tablespaces = tablespaces ?? Tablespaces.None };
+        var context = new DesignContext(empty, [], [], []) 
+        {
+            Referenced = referenced, Tablespaces = tablespaces ?? Tablespaces.None, Elsewhere = elsewhere ?? SchemaNames.None, Missing = missing ?? new HashSet<TableRef>(),
+        };
         var writer = new Writer(context, new DataFacts(new Dictionary<DataQuestion, long> { [new DataQuestion(DataQuestionKind.Rows)] = 0 }), table);
         writer.CheckTableName(taken);
         if (writer.Problems.Count == 0)
@@ -289,10 +328,16 @@ public static partial class TableDesign
         return writer.Result();
     }
 
+    /// <summary>The table's comment as a step of its own.</summary>
+    public static DdlStep TableComment(TableRef table, string comment)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return new(table.Name, DdlStepKind.Comment, OracleDdl.CommentOnTable(table, comment));
+    }
+
     private static ColumnInfo? Find(TableDetails table, string name) => table.IndexOf(name) is var i and >= 0 ? table.Columns[i] : null;
 
-    /// <summary>Dictionary defaults keep what was typed, often with a trailing blank or line break.</summary>
-    private static string? Default(ColumnInfo column) => string.IsNullOrWhiteSpace(column.Default) ? null : column.Default.Trim();
+    private static string? Default(ColumnInfo column) => OracleTypes.StoredDefault(column);
 
     /// <summary>Oracle stores an empty comment as none.</summary>
     private static string? Comment(string? comment) => string.IsNullOrEmpty(comment) ? null : comment;
@@ -324,13 +369,23 @@ public static partial class TableDesign
 
         private TableRef Table => current.Table.Ref;
 
+        /// <summary>A count was asked for: with an open transaction counted along, the plan says so (<see cref="DataFacts.CountedUncommitted"/>).</summary>
+        private bool _asked;
+
+        private long? Ask(DataQuestionKind kind, string? column = null)
+        {
+            var count = facts.Of(new DataQuestion(kind, column));
+            _asked |= count is not null && creating is null;
+            return count;
+        }
+
         private IReadOnlyList<DdlStep> Steps() =>
             DdlScript.Order([.. _steps, .. ColumnChange.Renames(Table, _renames, current.Columns.Select(c => c.Name))]);
 
         /// <summary>Takes steps over; the designer words its own warnings (with counted data), so theirs go.</summary>
         private void Keep(IEnumerable<DdlStep> steps) => _steps.AddRange(steps.Select(s => s with { Warning = null }));
 
-        private void Keep(DdlStepKind kind, string sql) => _steps.Add(new DdlStep(current.Table.Name, kind, sql));
+        private void Keep(DdlStepKind kind, string sql, DdlTarget? target = null) => _steps.Add(new DdlStep(current.Table.Name, kind, sql) { Target = target });
 
         public void Write(TableDraft draft)
         {
@@ -351,6 +406,7 @@ public static partial class TableDesign
             CheckNames(kept);
             var problems = Problems.Count;
             DropConstraints(draft.DroppedConstraints);
+            Project(draft);
             EditConstraints(draft);
             _constraintProblems.AddRange(Problems.Skip(problems));
             if (creating is not null && Comment(creating.Comment) is { } tableComment)
@@ -358,7 +414,9 @@ public static partial class TableDesign
                 Keep(DdlStepKind.Comment, OracleDdl.CommentOnTable(Table, tableComment));
             }
 
-            foreach (var column in draft.Columns)
+            // A virtual column goes before the ones it is computed from: Oracle refuses to drop those first (ORA-54031, also in one
+            // statement; review 3.83.0 table-design, A26).
+            foreach (var column in draft.Columns.OrderBy(c => c is { Dropped: true, Column.IsVirtual: true } ? 0 : 1))
             {
                 if (column.IsNew)
                 {
@@ -383,7 +441,7 @@ public static partial class TableDesign
             var tablespace = Usable(creating?.Tablespace);
             if (creating is not null && _definitions.Count > 0)
             {
-                Keep(DdlStepKind.CreateTable, OracleDdl.CreateTable(Table, _definitions, tablespace: tablespace));
+                Keep(DdlStepKind.CreateTable, OracleDdl.CreateTable(Table, _definitions, tablespace: tablespace), new(Table, Table.Name));
             }
 
             IndexDesign.CheckTablespace(tablespace, Table.Owner, context.Tablespaces, Problems, Warnings);
@@ -458,6 +516,11 @@ public static partial class TableDesign
         public DesignPlan Result()
         {
             var steps = Steps();
+            if (_asked && facts.CountedUncommitted)
+            {
+                Warnings.Add(DesignText.CountedUncommitted);
+            }
+
             if (Problems.Count == 0)
             {
                 Problems.AddRange(steps.Select(s => s.Sql).Where(s => !StatementGuard.IsDdl(s))
@@ -502,7 +565,8 @@ public static partial class TableDesign
             }
 
             // The size as the designer's field has it: a length, a NUMBER's or FLOAT's precision.
-            var size = OracleTypes.HasLength(column.DataType) ? column.Length : column.DataType is "NUMBER" or "FLOAT" ? column.Precision : null;
+            var size = OracleTypes.HasLength(column.DataType) ? column.Length : column.DataType is "NUMBER" or "FLOAT" ? column.Precision
+                : OracleTypes.FractionOf(column.DataType); // a VARCHAR2(50) made a TIMESTAMP kept the 50 (ORA-30088)
             if (size is { } s && OracleTypes.SizeRange(column.DataType) is { } range && !OracleTypes.Within(range, s))
             {
                 Problems.Add(TextFormat.Format(DesignText.ColumnSizeRange, column.Name, s, column.DataType, range.Min, range.Max));
@@ -530,9 +594,14 @@ public static partial class TableDesign
                 return;
             }
 
+            if (column.IsIdentity && !CheckIdentity(column))
+            {
+                return;
+            }
+
             if (ColumnChange.NeedsEmptyTable(column))
             {
-                switch (facts.Of(new DataQuestion(DataQuestionKind.Rows)))
+                switch (Ask(DataQuestionKind.Rows))
                 {
                     case > 0 and var rows:
                         Problems.Add(TextFormat.Format(DesignText.AddNotNullNeedsDefault, column.Name, rows)); // ORA-01758
@@ -562,6 +631,28 @@ public static partial class TableDesign
             }
         }
 
+        /// <summary>An identity column is a number (ORA-30675), and a table has one of them (ORA-30669; measured against Oracle 23).</summary>
+        private bool CheckIdentity(ColumnInfo column)
+        {
+            if (!OracleTypes.IsNumber(column.DataType))
+            {
+                Problems.Add(TextFormat.Format(DesignText.IdentityNeedsNumber, column.Name, OracleTypes.DisplayType(column)));
+                return false;
+            }
+
+            if (_identity is { } other)
+            {
+                Problems.Add(TextFormat.Format(DesignText.IdentityOnlyOne, column.Name, other));
+                return false;
+            }
+
+            _identity = column.Name;
+            return true;
+        }
+
+        /// <summary>The table's identity column once the draft's drops ran, or the first new one.</summary>
+        private string? _identity;
+
         /// <summary>A temporary table takes no invisible column (WP-119, ORA-54042).</summary>
         private void CheckInvisible(string column)
         {
@@ -575,10 +666,15 @@ public static partial class TableDesign
         {
             // Oracle drops single-column constraints with the column; a key others reference or a constraint over several
             // columns it refuses (WP-23 experiment).
-            var referencing = context.Incoming.Where(fk => fk.ToColumns.Contains(column.Name, StringComparer.Ordinal)).Select(fk => fk.Name).ToList();
+            var referencing = Referencing().Where(fk => fk.ToColumns.Contains(column.Name, StringComparer.Ordinal)).Select(fk => fk.Name).ToList();
             if (referencing.Count > 0)
             {
                 Problems.Add(TextFormat.Format(DesignText.DropReferencedColumn, column.Name, string.Join(", ", referencing))); // ORA-12992
+            }
+
+            if (_computed.FirstOrDefault(c => c.From.Contains(column.Name)) is { Column: { } computed })
+            {
+                Problems.Add(TextFormat.Format(DesignText.ColumnOfVirtual, column.Name, computed)); // ORA-54031
             }
 
             foreach (var constraint in context.Constraints.Where(c => c.Columns.Count > 1 && c.Columns.Contains(column.Name, StringComparer.Ordinal) && !_dropped.Contains(c.Name)))
@@ -612,6 +708,10 @@ public static partial class TableDesign
             {
                 _renames.Add((before.Name, name));
                 Warnings.Add(TextFormat.Format(DesignText.RenameKeepsReferences, before.Name, name));
+                if (_computed.FirstOrDefault(c => c.From.Contains(before.Name)) is { Column: { } computed })
+                {
+                    Warnings.Add(TextFormat.Format(DesignText.RenameOfVirtual, before.Name, computed)); // ORA-54032 before 23
+                }
             }
 
             var steps = ColumnChange.Steps(Table, Normalized(before), Normalized(after), ChangeIntent.Known).Where(s => s.Kind != DdlStepKind.RenameColumn).ToList();
@@ -646,6 +746,14 @@ public static partial class TableDesign
                 return;
             }
 
+            // NOT NULL that goes with a constraint this draft drops (review 3.83.0 table-design, A9): the column is nullable by
+            // then – taking NOT NULL away once more is ORA-01451, keeping it needs a statement.
+            var losesNotNull = LosesNotNull(before);
+            if (losesNotNull && !after.Nullable && !after.DefaultOnNull && !_newKeyColumns.Contains(name))
+            {
+                Keep(DdlStepKind.ModifyNull, OracleDdl.ModifyNull(Table, name, nullable: false));
+            }
+
             var defaultTaken = true;
             foreach (var step in steps)
             {
@@ -655,6 +763,7 @@ public static partial class TableDesign
                     DdlStepKind.ModifyDefault => defaultTaken = DefaultChange(before, after),
                     // After DEFAULT ON NULL was taken away: NOT NULL again, together with the default step.
                     DdlStepKind.ModifyNull when before.DefaultOnNull => defaultTaken,
+                    DdlStepKind.ModifyNull when losesNotNull => false,
                     DdlStepKind.ModifyNull => NullChange(before, after),
                     _ => false, // comment and visibility are kept already
                 };
@@ -669,6 +778,18 @@ public static partial class TableDesign
         {
             var from = OracleTypes.DisplayType(before);
             var to = OracleTypes.DisplayType(after);
+            if (_computed.FirstOrDefault(c => c.From.Contains(before.Name)) is { Column: { } computed })
+            {
+                Problems.Add(TextFormat.Format(DesignText.ColumnOfVirtual, after.Name, computed)); // ORA-54031
+                return false;
+            }
+
+            if (FunctionIndexOn(before.Name) is { } index)
+            {
+                Problems.Add(TextFormat.Format(DesignText.TypeChangeIndexed, after.Name, index.Name)); // ORA-30556, also to a longer type
+                return false;
+            }
+
             switch (OracleTypes.ChangeOf(before, after))
             {
                 case ColumnTypeChange.NotPossible:
@@ -691,7 +812,7 @@ public static partial class TableDesign
                     }, after.Name, from, to));
                     return true;
                 case ColumnTypeChange.NeedsEmptyColumn:
-                    switch (facts.Of(new DataQuestion(DataQuestionKind.Values, before.Name)))
+                    switch (Ask(DataQuestionKind.Values, before.Name))
                     {
                         case > 0 and var values:
                             Problems.Add(TextFormat.Format(DesignText.TypeChangeNeedsEmpty, after.Name, from, to, values));
@@ -739,7 +860,7 @@ public static partial class TableDesign
         /// <summary>NOT NULL and DEFAULT ON NULL need a column without NULLs (ORA-02296).</summary>
         private bool CheckNoNulls(ColumnInfo before, string name)
         {
-            switch (facts.Of(new DataQuestion(DataQuestionKind.Nulls, before.Name)))
+            switch (Ask(DataQuestionKind.Nulls, before.Name))
             {
                 case > 0 and var nulls:
                     Problems.Add(TextFormat.Format(DesignText.NotNullHasNulls, name, nulls));

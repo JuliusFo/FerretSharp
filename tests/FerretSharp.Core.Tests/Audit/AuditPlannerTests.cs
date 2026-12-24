@@ -384,7 +384,7 @@ public sealed class AuditPlannerTests
     }
 
     [Fact]
-    public void Combined_with_the_designer_the_table_changes_before_its_audit_table_and_the_trigger_comes_last()
+    public void Combined_with_the_designer_the_steps_go_by_kind_and_the_trigger_comes_last()
     {
         var current = Table("KUNDE", Columns);
         var draft = new TableDraft([.. TableDraft.Of(current).Columns, new ColumnDraft(null, Column("FAX", "VARCHAR2", length: 30, position: 4))]);
@@ -484,5 +484,15 @@ public sealed class AuditPlannerTests
         Assert.Empty(AuditStatus.Pairs(shared, tables));
         Assert.False(AuditStatus.IsAuditTable(shared, new TableRef("APP", "HISTORY"), tables));
         Assert.Equal(new Dictionary<TableRef, TableRef> { [new("APP", "AUDIT_KUNDE")] = Kunde }, AuditStatus.Pairs(Template, tables));
+    }
+
+    /// <summary>Review 3.83.0 table-design, C7: a problem of the audit part stops the designer's run too.</summary>
+    [Fact]
+    public void Combined_with_the_designer_the_problems_of_both_count()
+    {
+        var both = AuditPlanner.Combine(new DesignPlan([], ["table"], []), new DesignPlan([], ["audit", "table"], []));
+
+        Assert.Equal(["table", "audit"], both.Problems);
+        Assert.False(both.CanRun);
     }
 }

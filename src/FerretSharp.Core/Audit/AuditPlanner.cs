@@ -92,7 +92,8 @@ public static class AuditPlanner
 
     /// <summary>
     /// The base table's plan of the designer together with its audit plan: one script, ordered by <see cref="DdlScript.Order"/>
-    /// – the base table's new columns exist before the audit table gets them, the trigger comes last.
+    /// – by kind of step, then by table: which of the two goes first within a kind is their names' order, and does not matter;
+    /// the trigger comes last.
     /// </summary>
     public static DesignPlan Combine(DesignPlan table, DesignPlan audit)
     {
@@ -113,6 +114,18 @@ public static class AuditPlanner
         var columns = kept.Select((c, i) => c.Column with { Name = c.Column.Name.Trim(), Position = i + 1 }).ToList();
         var renamed = kept.Where(c => c.Original is { } original && original != c.Column.Name.Trim())
             .ToDictionary(c => c.Original!, c => c.Column.Name.Trim(), StringComparer.Ordinal);
+
+        // A rename the table has already, from a run that stopped before the audit table's (review 3.83.0 table-design, A30):
+        // forgotten, the audit table got a second column and the history was split between them.
+        var final = kept.Where(c => c.Original is not null).ToDictionary(c => c.Original!, c => c.Column.Name.Trim(), StringComparer.Ordinal);
+        foreach (var (before, now) in draft.EarlierRenames)
+        {
+            if (final.GetValueOrDefault(now) is { } name && name != before && !renamed.ContainsKey(before))
+            {
+                renamed[before] = name;
+            }
+        }
+
         return (columns, renamed);
     }
 

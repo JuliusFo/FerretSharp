@@ -207,4 +207,7 @@
   <data name="VersionOrderNullable" xml:space="preserve">
     <value>@version-order: {0} muss NOT NULL sein (oder eine Identity) – eine Version ohne Wert lässt sich nicht einordnen.</value>
   </data>
+  <data name="ColumnNameControl" xml:space="preserve">
+    <value>Der Name der Spalte {0} enthält einen Zeilenumbruch oder ein anderes Steuerzeichen; dafür wird kein Trigger geschrieben.</value>
+  </data>
 </root>

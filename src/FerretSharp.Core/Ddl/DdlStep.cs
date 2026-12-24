@@ -1,3 +1,5 @@
+using FerretSharp.Core.Schema;
+
 namespace FerretSharp.Core.Ddl;
 
 /// <summary>
@@ -89,6 +91,25 @@ public enum DdlRisk
     NotExecutable,
 }
 
+/// <summary>
+/// What a step does to which object, by name: a run that stopped halfway tells from it what is done
+/// (<see cref="Design.DesignProgress"/>) – guessed from the names in the table, a name given up and taken again in one draft was
+/// taken for the old one (review 3.83.0 table-design, A1).
+/// </summary>
+/// <param name="Table">The table the statement changes.</param>
+/// <param name="Name">
+/// The column, constraint or index as it is called before the step, a new one as it will be; empty for a constraint Oracle names.
+/// </param>
+/// <param name="To">The new name of a renamed one.</param>
+public sealed record DdlTarget(TableRef Table, string Name, string? To = null)
+{
+    /// <summary>The new constraint the step adds, or makes the index for: its place in the draft's list.</summary>
+    public int? Added { get; init; }
+
+    /// <summary>The existing constraint whose edit the step belongs to (a check or foreign key replaced), by its name before the run.</summary>
+    public string? Edited { get; init; }
+}
+
 /// <summary>One statement of a DDL script (schema comparison, designer), or a note in it.</summary>
 /// <param name="Object">The table, view or materialized view it is about (orders the steps of a script by object).</param>
 /// <param name="Sql">
@@ -98,6 +119,9 @@ public enum DdlRisk
 /// <param name="Warning">Why the step needs care (data loss, may fail on existing data …), as the user reads it in the script; null if none.</param>
 public sealed record DdlStep(string Object, DdlStepKind Kind, string Sql, DdlRisk Risk = DdlRisk.Safe, string? Warning = null)
 {
+    /// <summary>What it changes, for a step a run can be continued from; null where nothing follows up on it (a comment, a grant).</summary>
+    public DdlTarget? Target { get; init; }
+
     /// <summary>A statement to run: no hint and nothing the user has to decide (R4b: before, the SQL started with <c>--</c>).</summary>
     public bool IsExecutable => Kind != DdlStepKind.Hint && Risk != DdlRisk.NotExecutable;
 

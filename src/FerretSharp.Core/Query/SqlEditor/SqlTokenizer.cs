@@ -158,6 +158,24 @@ public static class SqlTokenizer
     internal static List<SqlToken> Significant(string text) =>
         Tokenize(text).Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
 
+    /// <summary>
+    /// The text ends inside a literal, a quoted name or a <c>/* … */</c> comment: that token runs to the end only because its end
+    /// is missing, and would swallow whatever is written behind the text (review 3.83.0 table-design, A24).
+    /// </summary>
+    internal static bool EndsOpen(string text)
+    {
+        if (Tokenize(text) is not [.., { } last])
+        {
+            return false;
+        }
+
+        // One more character behind it: a token that was closed stays as it is, an open one takes the character in.
+        return last.Kind is SqlTokenKind.Text or SqlTokenKind.QuotedIdentifier or SqlTokenKind.Comment or SqlTokenKind.Bind
+               && !(last.Kind == SqlTokenKind.Comment && last.Value.StartsWith("--", StringComparison.Ordinal))
+               && !(last.Kind == SqlTokenKind.Bind && text[last.Start + 1] != '"')
+               && Tokenize(text + "\n") is [.., { } longer] && longer.End > text.Length && longer.Start == last.Start;
+    }
+
     private static char? At(string text, int i) => i < text.Length ? text[i] : null;
 
     private static bool IsWordStart(char c) => char.IsLetter(c) || c == '_';

@@ -49,7 +49,7 @@ public static class ColumnChange
         {
             var drop = OracleDdl.DropColumn(table, before.Name);
             steps.Add(intent == ChangeIntent.Known
-                ? Step(table, DdlStepKind.DropColumn, drop, DdlRisk.DataLoss, CompareText.DropColumn)
+                ? Step(table, DdlStepKind.DropColumn, drop, DdlRisk.DataLoss, CompareText.DropColumn) with { Target = new(table, before.Name) }
                 : DdlStep.Hint(table.Name, drop, CompareText.DropColumn));
             return steps;
         }
@@ -60,7 +60,7 @@ public static class ColumnChange
         {
             var rename = OracleDdl.RenameColumn(table, before.Name, after.Name);
             steps.Add(intent == ChangeIntent.Known
-                ? Step(table, DdlStepKind.RenameColumn, rename)
+                ? Rename(table, before.Name, after.Name)
                 : DdlStep.Hint(table.Name, rename, TextFormat.Format(CompareText.RenameWarning, CompareText.RenameSubjectColumn)));
         }
 
@@ -123,12 +123,12 @@ public static class ColumnChange
             {
                 // Only cycles left: the first one steps aside.
                 var aside = Enumerable.Range(1, int.MaxValue).Select(n => $"FS_RENAME_{n}").First(taken.Add);
-                steps.Add(Step(table, DdlStepKind.RenameColumn, OracleDdl.RenameColumn(table, pending[0].From, aside)));
+                steps.Add(Rename(table, pending[0].From, aside));
                 pending[0] = (aside, pending[0].To);
                 continue;
             }
 
-            steps.Add(Step(table, DdlStepKind.RenameColumn, OracleDdl.RenameColumn(table, pending[index].From, pending[index].To)));
+            steps.Add(Rename(table, pending[index].From, pending[index].To));
             pending.RemoveAt(index);
         }
 
@@ -152,9 +152,9 @@ public static class ColumnChange
 
     private static void Add(List<DdlStep> steps, TableRef table, ColumnInfo column)
     {
-        steps.Add(NeedsEmptyTable(column)
+        steps.Add((NeedsEmptyTable(column)
             ? Step(table, DdlStepKind.AddColumn, OracleDdl.AddColumn(table, column), DdlRisk.MayFailOnValues, CompareText.AddNotNullColumnFails)
-            : Step(table, DdlStepKind.AddColumn, OracleDdl.AddColumn(table, column)));
+            : Step(table, DdlStepKind.AddColumn, OracleDdl.AddColumn(table, column))) with { Target = new(table, column.Name) });
         if (column.Comment is not null)
         {
             steps.Add(Step(table, DdlStepKind.Comment, OracleDdl.CommentOnColumn(table, column.Name, column.Comment)));
@@ -252,6 +252,9 @@ public static class ColumnChange
                 : Step(table, DdlStepKind.ModifyNull, OracleDdl.ModifyNull(table, column, nullable: false), DdlRisk.MayFailOnValues, CompareText.NotNullFails));
         }
     }
+
+    private static DdlStep Rename(TableRef table, string from, string to) =>
+        Step(table, DdlStepKind.RenameColumn, OracleDdl.RenameColumn(table, from, to)) with { Target = new(table, from, to) };
 
     private static DdlStep Step(TableRef table, DdlStepKind kind, string sql, DdlRisk risk = DdlRisk.Safe, string? warning = null) =>
         new(table.Name, kind, sql, risk, warning);

@@ -124,7 +124,7 @@ public static partial class IndexDesign
             {
                 problems.Add(TextFormat.Format(DesignText.IndexColumnUnknown, name));
             }
-            else if (OracleTypes.IsLobOrLong(table.Columns[index].DataType))
+            else if (!OracleTypes.IsComparable(table.Columns[index].DataType)) // LOBs, XMLTYPE, JSON, VECTOR, object types (ORA-02327)
             {
                 problems.Add(TextFormat.Format(DesignText.IndexColumnLob, name, table.Columns[index].DataType));
             }
@@ -193,7 +193,8 @@ public static partial class IndexDesign
     }
 
     /// <summary>The <see cref="Ddl"/> as a step of a DDL script.</summary>
-    public static DdlStep Step(IndexDraft draft, TableRef table) => new(table?.Name ?? throw new ArgumentNullException(nameof(table)), DdlStepKind.CreateIndex, Ddl(draft, table));
+    public static DdlStep Step(IndexDraft draft, TableRef table) =>
+        new(table?.Name ?? throw new ArgumentNullException(nameof(table)), DdlStepKind.CreateIndex, Ddl(draft, table)) { Target = new(table, draft.Name) };
 
     private static bool SameColumns(IndexInfo index, IReadOnlyList<IndexColumn> columns) =>
         index.Columns.Count == columns.Count && index.Columns.SequenceEqual(columns);

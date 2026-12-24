@@ -263,4 +263,8 @@
     <value>@version-order: {0} must be NOT NULL (or an identity) – a version without a value cannot be placed.</value>
     <comment>{0}: column name</comment>
   </data>
+  <data name="ColumnNameControl" xml:space="preserve">
+    <value>The name of the column {0} contains a line break or another control character; no trigger is written for it.</value>
+    <comment>{0}: column</comment>
+  </data>
 </root>
