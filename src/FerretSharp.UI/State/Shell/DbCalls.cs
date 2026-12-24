@@ -39,15 +39,19 @@ public static class DbCalls
     /// The connection the call goes to (the cascaded one): bind values of Prod connections are not logged, and a lost session
     /// is reported to it, so its banner shows – also for a connection in the background (WP-24).
     /// </param>
+    /// <param name="mask">
+    /// Values stay out of log and dialog also where the connection does not mask them: rows of Prod checked against or written into
+    /// another connection (deep review 3.83.0 copy-export-restore, A14).
+    /// </param>
     public static Task<DbResult<T>> RunDbAsync<T>(
-        this ShellState shell, ILogger logger, ActiveConnection? connection, Func<Task<T>> call, CancellationToken cancellationToken = default) =>
-        shell.CallDbAsync(logger, connection, () => Task.Run(call, cancellationToken));
+        this ShellState shell, ILogger logger, ActiveConnection? connection, Func<Task<T>> call, CancellationToken cancellationToken = default, bool mask = false) =>
+        shell.CallDbAsync(logger, connection, () => Task.Run(call, cancellationToken), mask);
 
     /// <summary>
     /// Like <see cref="RunDbAsync{T}"/>, but on the caller's thread: for a sequence that changes UI state between its database
     /// calls (writing, commit – <see cref="WorkspaceEditing"/>). The database calls themselves are asynchronous.
     /// </summary>
-    public static async Task<DbResult<T>> CallDbAsync<T>(this ShellState shell, ILogger logger, ActiveConnection? connection, Func<Task<T>> call)
+    public static async Task<DbResult<T>> CallDbAsync<T>(this ShellState shell, ILogger logger, ActiveConnection? connection, Func<Task<T>> call, bool mask = false)
     {
         try
         {
@@ -59,13 +63,13 @@ public static class DbCalls
         }
         catch (DatabaseException ex)
         {
-            QueryErrorLog.Log(logger, ex, connection?.Profile);
+            QueryErrorLog.Log(logger, ex, connection?.Profile, mask);
             if (connection?.ReportLost(ex) == true)
             {
                 shell.NotifyChanged();
             }
 
-            return new DbResult<T>(default, ex, false) { MaskValues = connection?.Profile?.MasksValues == true, Source = NoticeSource.Of(connection) };
+            return new DbResult<T>(default, ex, false) { MaskValues = mask || connection?.Profile?.MasksValues == true, Source = NoticeSource.Of(connection) };
         }
         catch (RefusedException ex)
         {
@@ -105,10 +109,10 @@ public static class DbCalls
 
     /// <inheritdoc cref="RunDbAsync{T}"/>
     public static Task<DbResult<bool>> RunDbAsync(
-        this ShellState shell, ILogger logger, ActiveConnection? connection, Func<Task> call, CancellationToken cancellationToken = default) =>
+        this ShellState shell, ILogger logger, ActiveConnection? connection, Func<Task> call, CancellationToken cancellationToken = default, bool mask = false) =>
         shell.RunDbAsync(logger, connection, async () =>
         {
             await call();
             return true;
-        }, cancellationToken);
+        }, cancellationToken, mask);
 }

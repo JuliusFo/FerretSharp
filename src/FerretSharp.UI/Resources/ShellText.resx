@@ -2161,4 +2161,8 @@
     <value>Not set back because the comparison cannot see them: {0}.</value>
     <comment>{0}: names of columns (LONG, XMLTYPE …)</comment>
   </data>
+  <data name="Status_Redoing" xml:space="preserve">
+    <value>Applying again: {0}</value>
+    <comment>Status bar while a write is redone; {0}: the write</comment>
+  </data>
 </root>

@@ -16,6 +16,13 @@ public sealed record CopyTarget(
     Guid ConnectionId, Guid WorkspaceId, string Label, Func<bool> CanWrite, Func<SchemaCache> SchemaNow,
     Func<CancellationToken, Task<IDataAccess>> Data, ActiveConnection? Connection = null)
 {
+    /// <summary>
+    /// What a plan checked against this target holds for: its schema, the session its workspace writes on and the last write there.
+    /// After a reconnect the session may be of another database, after a rollback the rows found are gone (deep review 3.83.0
+    /// copy-export-restore, A15).
+    /// </summary>
+    public Func<object?> StateNow { get; init; } = () => null;
+
     /// <summary>The workspace may write now; follows unlocking and locking while the dialog is open.</summary>
     public bool Writable => CanWrite();
 
@@ -69,7 +76,8 @@ public sealed class SubgraphCopyDraft
         _sourceData = sourceData;
         _sourceDetails = sourceDetails;
         Targets = targets;
-        Target = targets.FirstOrDefault(t => t.Writable) ?? targets.FirstOrDefault();
+        // Not Prod unasked: an unlocked one may stand in front of the others.
+        Target = targets.FirstOrDefault(t => t is { Writable: true, Connection.Profile.IsProduction: not true }) ?? targets.FirstOrDefault(t => t.Writable) ?? targets.FirstOrDefault();
         foreach (var relation in relations.ChildrenOf(start.Table.Ref).Where(r => !r.IsInferred))
         {
             _paths.Add(KeyOf([relation]));
@@ -79,6 +87,20 @@ public sealed class SubgraphCopyDraft
     }
 
     public string SourceName { get; }
+
+    /// <summary>The workspace whose session the rows are read on.</summary>
+    public Guid SourceWorkspaceId { get; init; }
+
+    /// <summary>The source masks its values (Prod): an error in the target is logged without them.</summary>
+    public bool MasksValues { get; init; }
+
+    /// <summary>Selected rows with changes not written yet: the copy has the values of the database.</summary>
+    public int PendingRows { get; init; }
+
+    private object? _plannedOn;
+
+    /// <summary>The target is no longer as the plan found it (another session, a write or rollback there): read again.</summary>
+    public bool TargetChanged => Stage == CopyStage.Planned && Target is { } target && !Equals(_plannedOn, target.StateNow());
 
     public RelationGraph Relations { get; }
 
@@ -186,7 +208,7 @@ public sealed class SubgraphCopyDraft
 
     public IReadOnlyList<CopyIssue> Issues => Plan?.IssuesWith(_modes) ?? [];
 
-    public bool CanCopy => Stage == CopyStage.Planned && Plan is { } plan && Target is { Writable: true } && plan.CanCopy(_modes);
+    public bool CanCopy => Stage == CopyStage.Planned && !TargetChanged && Plan is { } plan && Target is { Writable: true } && plan.CanCopy(_modes);
 
     /// <summary>The traversal plan of the current choice.</summary>
     public TraversalPlan Traversal =>
@@ -198,6 +220,19 @@ public sealed class SubgraphCopyDraft
         if (await CollectAsync(progress, cancellationToken))
         {
             await PlanAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Reading starts: called by the dialog on its own thread, the steps themselves run beside it.</summary>
+    public void BeginLoading() => (Stage, LoadError) = (CopyStage.Loading, null);
+
+    /// <summary>Reading ended: without a plan – cancelled between two steps – the choice is open again.</summary>
+    public void EndLoading()
+    {
+        if (Stage == CopyStage.Loading)
+        {
+            Stage = CopyStage.Choosing;
+            _collected = null;
         }
     }
 
@@ -220,8 +255,11 @@ public sealed class SubgraphCopyDraft
         _collected = null;
         return await LoadingAsync(async () =>
         {
-            var collector = new RowTraversal(await _sourceData(cancellationToken), Relations, _sourceDetails, wholeLobs: true);
-            _collected = await collector.CollectAsync(Start, _keys, Traversal, progress, cancellationToken);
+            // LOBs as preview and length first: how much they are is known before they come over the line.
+            var data = await _sourceData(cancellationToken);
+            var graph = await new RowTraversal(data, Relations, _sourceDetails, wholeLobs: false).CollectAsync(Start, _keys, Traversal, progress, cancellationToken);
+            await GraphLobs.LoadAsync(data, graph, cancellationToken);
+            _collected = graph;
         });
     }
 
@@ -242,6 +280,7 @@ public sealed class SubgraphCopyDraft
             Plan = await planner.PlanAsync(graph, [.. _skippedParents.Select(Relations.Find).OfType<ForeignKeyInfo>()], cancellationToken);
             Graph = graph;
             _collected = null;
+            _plannedOn = target.StateNow();
             Stage = CopyStage.Planned;
         });
     }
@@ -272,7 +311,7 @@ public sealed class SubgraphCopyDraft
 
     /// <summary>The writes for the target; only when <see cref="CanCopy"/>.</summary>
     public CopyWrite Write(int lockWaitSeconds) =>
-        CanCopy ? Plan!.ToWrite(_modes, SourceName, lockWaitSeconds) : throw new InvalidOperationException("The copy cannot run.");
+        CanCopy ? Plan!.ToWrite(_modes, SourceName, lockWaitSeconds) with { MasksValues = MasksValues } : throw new InvalidOperationException("The copy cannot run.");
 
     /// <summary>The choice changed: what was loaded no longer fits.</summary>
     private void Changed()

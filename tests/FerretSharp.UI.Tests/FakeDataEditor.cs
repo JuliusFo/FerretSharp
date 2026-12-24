@@ -133,11 +133,18 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         return _log.TakeBack(actionId);
     }));
 
-    public Task<WriteAction> RedoAsync(Guid actionId, CancellationToken cancellationToken) => Task.FromResult(Locked(() =>
+    public async Task<WriteAction> RedoAsync(Guid actionId, CancellationToken cancellationToken)
     {
-        var redone = _log.CheckRedo(actionId);
-        return redone.Copy is { } copy ? Copy(copy, redone) : Execute(redone.Statements.Single(), redone);
-    }));
+        await (HoldCopy?.Invoke(cancellationToken) ?? Task.CompletedTask);
+        return Locked(() =>
+        {
+            var redone = _log.CheckRedo(actionId);
+            return redone.Copy is { } copy ? Copy(copy, redone) : Execute(redone.Statements.Single(), redone);
+        });
+    }
+
+    /// <summary>A copy or redo waits for this (a key another session inserted and has not committed), until its token cancels it.</summary>
+    public Func<CancellationToken, Task>? HoldCopy { get; set; }
 
     /// <summary>The copies written, in order (WP-42).</summary>
     public IReadOnlyList<CopyWrite> Copies => Locked(() => (IReadOnlyList<CopyWrite>)[.. _copies]);
@@ -147,21 +154,16 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     /// <summary>A copy fails with this (a constraint in the target); null writes.</summary>
     public Func<CopyWrite, Exception?>? FailCopy { get; set; }
 
-    public Task<WriteAction> CopyAsync(CopyWrite copy, CancellationToken cancellationToken)
+    public async Task<WriteAction> CopyAsync(CopyWrite copy, CancellationToken cancellationToken)
     {
         if (ReadOnly)
         {
-            return Task.FromException<WriteAction>(new RefusedException(OracleText.WorkspaceReadOnly));
+            throw new RefusedException(OracleText.WorkspaceReadOnly);
         }
 
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Task.FromCanceled<WriteAction>(cancellationToken);
-        }
-
-        return FailCopy?.Invoke(copy) is { } failure
-            ? Task.FromException<WriteAction>(failure)
-            : Task.FromResult(Locked(() => Copy(copy, null)));
+        cancellationToken.ThrowIfCancellationRequested();
+        await (HoldCopy?.Invoke(cancellationToken) ?? Task.CompletedTask);
+        return FailCopy?.Invoke(copy) is { } failure ? throw failure : Locked(() => Copy(copy, null));
     }
 
     /// <summary>Under <see cref="_gate"/>.</summary>

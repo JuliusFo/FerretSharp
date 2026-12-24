@@ -70,7 +70,7 @@ internal sealed class TestApp : IAsyncDisposable
         Controller = new ShellController(
             Shell, Hub, Hub.MainWindow, Connections, Settings, History = new SqlHistoryStore(_folder.Combine("history")),
             new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
-            NullLoggerFactory.Instance, Time, schemaRunRunning: () => SchemaRunRunning);
+            new ListLoggerFactory(Log), Time, schemaRunRunning: () => SchemaRunRunning);
         Controller.Start();
     }
 
@@ -163,6 +163,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     public ConnectionHub Hub { get; }
 
+    /// <summary>What the classes of a window log (writes, queries of the lifecycle).</summary>
+    public ListLogger Log { get; } = new();
+
     public WorkspaceEditing Editing => Controller.Editing;
 
     public WorkspaceLifecycle Lifecycle => Controller.Lifecycle;
@@ -187,7 +190,7 @@ internal sealed class TestApp : IAsyncDisposable
         var controller = new ShellController(
             new ShellState(_services.GetRequiredService<AppWork>()), Hub, window ?? Hub.OpenWindow(), Connections, Settings, History,
             new ConditionHistoryStore(_folder.Combine("conditions")), new RecentObjectStore(_folder.Combine("recent-objects")), _ui,
-            NullLoggerFactory.Instance, Time, schemaRunRunning: () => SchemaRunRunning);
+            new ListLoggerFactory(Log), Time, schemaRunRunning: () => SchemaRunRunning);
         controller.Start();
         _otherWindows.Add(controller);
         return controller;

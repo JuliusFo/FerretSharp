@@ -137,6 +137,33 @@ public sealed class BackgroundReads(TimeProvider? time = null)
 
     public IReadOnlyList<BackgroundRead> Running => _running;
 
+    private readonly List<BackgroundRead> _writes = [];
+
+    /// <summary>
+    /// Writes that run on without a dialog (a redo) and can be cancelled in the status bar like an export. No reads: what refuses a
+    /// write, asks before quitting or keeps a connection in its window knows the write itself.
+    /// </summary>
+    public IReadOnlyList<BackgroundRead> Writes => _writes;
+
+    /// <summary>Shows a write in the status bar until it is disposed.</summary>
+    public (CancellationToken Token, IDisposable Shown) StartWrite(string label)
+    {
+        var write = new BackgroundRead(label, null, label, null, null, _time, () => Changed?.Invoke());
+        _writes.Add(write);
+        Changed?.Invoke();
+        return (write.Token, new Ending(() =>
+        {
+            _writes.Remove(write);
+            write.End();
+            Changed?.Invoke();
+        }));
+    }
+
+    private sealed class Ending(Action end) : IDisposable
+    {
+        public void Dispose() => end();
+    }
+
     /// <summary>
     /// A running export that reads through the workspace's session: a write there would wait for it; null if none. One of a time
     /// travel or watched tab reads on a session of its own and is not in the way (deep review 3.83.0 copy-export-restore, A25).

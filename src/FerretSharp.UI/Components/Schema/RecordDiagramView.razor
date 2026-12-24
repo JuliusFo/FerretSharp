@@ -529,7 +529,9 @@
     {
         if (State.MarkedTable is { } table && State.Diagram?.DetailsOf(table) is { } details)
         {
-            _copy = CopyTargets.Draft(Hub, Active, Settings.Current, Workspaces, Tab.WorkspaceId, details, [.. State.Marked.Select(n => n.Key)]);
+            List<RowKey> keys = [.. State.Marked.Select(n => n.Key)];
+            _copy = CopyTargets.Draft(Hub, Active, Settings.Current, Workspaces, Tab.WorkspaceId, details, keys,
+                CopyTargets.PendingOf(Shell.FindWorkspace(Tab.WorkspaceId), table, keys));
         }
 
         return Task.CompletedTask;

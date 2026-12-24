@@ -61,6 +61,11 @@ public sealed class RowTraversal(
     /// <summary>A new graph with the rows of <paramref name="table"/> that have these keys now (a deleted one is left out).</summary>
     public async Task<RowGraph> StartAsync(TableDetails table, IReadOnlyList<RowKey> keys, CancellationToken cancellationToken)
     {
+        if (keys.Count > maxRows)
+        {
+            throw new TooManyRowsException(maxRows);
+        }
+
         var graph = new RowGraph();
         var byKey = keys.OfType<RowKey.PrimaryKey>().Select(k => (IReadOnlyList<object>)[.. k.Values.Select(v => v!)])
             .Where(k => k.All(v => v is not null)).ToList();

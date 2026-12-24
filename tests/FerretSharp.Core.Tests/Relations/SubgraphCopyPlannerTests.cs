@@ -322,7 +322,7 @@ public class SubgraphCopyPlannerTests
     }
 
     [Fact]
-    public async Task Many_rows_go_in_blocks_and_a_copy_that_cannot_run_is_refused()
+    public async Task Many_rows_go_in_blocks()
     {
         _source.Add(_kunde, [1m, "Peters Pizza"]);
         _source.Add(_auftrag, [.. Enumerable.Range(0, SubgraphCopyPlan.MaxBatchRows + 1).Select(i => new object?[] { (decimal)(1000 + i), 1m, null })]);
@@ -456,6 +456,130 @@ public class SubgraphCopyPlannerTests
         var insert = Assert.IsType<CopyInsert>(Assert.Single((await PlanOf(1m)).ToWrite(Defaults, "DEV", 3).Steps));
         Assert.Equal(["12345"], insert.Batch.Parameters[1].Values);
         Assert.Equal([7m], insert.Batch.Parameters[2].Values);
+    }
+
+    /// <summary>The copy of rows of one table into a target table of another shape.</summary>
+    private async Task<SubgraphCopyPlan> PlanOneAsync(TableDetails source, object?[][] rows, TableDetails target, object?[][] existing, params ForeignKeyInfo[] relations)
+    {
+        _source.Add(source, rows);
+        _target.Add(In(Target, target), existing);
+        var graph = await new RowTraversal(_source.Data, new RelationGraph(relations), _source.DetailsOf, wholeLobs: false)
+            .CollectAsync(source, [.. rows.Select(r => KeyOf(source, r))], TraversalPlan.ParentsOnly, null, Ct);
+        return await new SubgraphCopyPlanner("APP", await _target.SchemaAsync(Target), _target.Data).PlanAsync(graph, Ct);
+    }
+
+    private static string? Error(SubgraphCopyPlan plan) => plan.Issues.FirstOrDefault(i => i.Severity == CopySeverity.Error)?.Message;
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A20 (measured): Oracle lets only an entirely empty key in twice. ('A', NULL) counted as
+    /// new and ended in ORA-00001.
+    /// </summary>
+    [Theory]
+    [InlineData("A", null, true)]
+    [InlineData("B", null, false)]
+    [InlineData(null, null, false)]
+    public async Task A_unique_key_that_is_partly_null_conflicts_with_its_like(string? code, string? closed, bool conflicts)
+    {
+        var table = Table("ORT", ["ID"], Col("ID", nullable: false), Col("CODE", "VARCHAR2"), Col("CLOSED", "VARCHAR2")) with { UniqueKeys = [["CODE", "CLOSED"]] };
+
+        var plan = await PlanOneAsync(table, [[1m, code, closed]], table, [[7m, "A", null], [8m, "B", "x"], [9m, null, null]]);
+
+        Assert.Equal(conflicts, Error(plan)?.StartsWith("ORT: 1 neue Zeile hat in CODE, CLOSED Werte", StringComparison.Ordinal) == true);
+        Assert.Equal(!conflicts, plan.CanCopy(Defaults));
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A21 (measured): Oracle rounds 1.2345 into NUMBER(12,2) without a word.</summary>
+    [Fact]
+    public async Task Values_the_target_rounds_are_counted_and_in_a_key_an_error()
+    {
+        ColumnInfo Number(string name, int? scale) => Col(name) with { Precision = 12, Scale = scale };
+        var at = new DateTime(2026, 1, 1, 10, 0, 0);
+        var source = Table("PREIS", ["ID"], Number("ID", 4), Number("BETRAG", 4), Col("AM", "TIMESTAMP(6)") with { Scale = 6 });
+        var target = Table("PREIS", ["ID"], Number("ID", 2), Number("BETRAG", 2), Col("AM", "DATE"));
+
+        var plan = await PlanOneAsync(source, [[1m, 1.2345m, at], [2m, 1.50m, at.AddMilliseconds(900)], [3m, 2.001m, null]], target, []);
+        Assert.Contains("PREIS: 2 Werte der Spalte BETRAG werden durch NUMBER(12,2) im Ziel gerundet oder gekürzt.", plan.Issues.Select(i => i.Message));
+        Assert.Contains("PREIS: 1 Wert der Spalte AM wird durch DATE im Ziel gerundet oder gekürzt.", plan.Issues.Select(i => i.Message));
+        Assert.True(plan.CanCopy(Defaults));
+
+        plan = await PlanOneAsync(source, [[1.005m, 1m, null]], target, []);
+        Assert.StartsWith("PREIS: 1 Wert der Schlüsselspalte ID würde", Error(plan), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A40 to A45 and C3: what the plan decided without a test, or wrongly – two rows of the
+    /// source for one of the target, a key of blanks, a disabled unique key, a virtual column that is a real one in the target.
+    /// </summary>
+    [Fact]
+    public async Task Rows_are_recognized_by_the_keys_the_target_enforces()
+    {
+        var source = Table("ORT", [], Col("ID"), Col("CODE", "CHAR", length: 3), Col("NAME", "VARCHAR2") with { IsVirtual = true }, Col("TEXT", "CLOB"));
+        var target = Table("ORT", ["CODE"], Col("ID"), Col("CODE", "VARCHAR2", length: 3), Col("NAME", "VARCHAR2"), Col("TEXT", "CLOB"));
+
+        var twice = await PlanOneAsync(source, [[1m, "A  ", "x", null], [2m, "A  ", "y", null]], target, []);
+        Assert.Equal("ORT: 2 Zeilen zum Kopieren haben gleiche Werte in CODE, im Ziel muss das eindeutig sein.", Error(twice));
+
+        // Found without its padding, the update takes the key the target has: with 'A  ' it found no row, and the whole copy failed.
+        var plan = await PlanOneAsync(source, [[1m, "A  ", "x", "lang"], [2m, "   ", null, null]], target, [[1m, "A", "x", "anders"], [2m, "   ", null, null]]);
+        Assert.Equal(2, plan.Tables[0].Existing.Count);
+        Assert.Empty(plan.Tables[0].Differing); // CHAR without its blanks, a LOB is not compared
+        var update = plan.ToWrite(new Dictionary<TableRef, ConflictMode> { [plan.Tables[0].Table] = ConflictMode.Update }, "DEV", 3).Steps.OfType<CopyUpdate>().First();
+        Assert.Equal(new RowKey.PrimaryKey(["A"]), update.Key);
+        Assert.Equal("x", update.Values[2]); // the virtual column's value
+        Assert.Equal(new Dictionary<int, object?> { [0] = 1m, [2] = "x" }, update.Expected); // compared again when locked; a LOB is not
+
+        // An existing row meets its own second key; a disabled one refuses nobody.
+        var unique = target with { UniqueKeys = [["ID"]] };
+        Assert.Null(Error(await PlanOneAsync(source, [[1m, "A  ", null, null]], unique, [[1m, "A", null, null]])));
+        Assert.NotNull(Error(await PlanOneAsync(source, [[1m, "B  ", null, null]], unique, [[1m, "A", null, null]])));
+        Assert.Null(Error(await PlanOneAsync(source, [[1m, "B  ", null, null]], unique with { EnabledUniqueKeys = [] }, [[1m, "A", null, null]])));
+
+        // A key the target does not enforce: found by the unique one, never overwritten by it.
+        var loose = await PlanOneAsync(source, [[1m, "A  ", null, null]], target with { PrimaryKeyEnforced = false, UniqueKeys = [["CODE"]] }, [[1m, "A", null, null]]);
+        Assert.False(loose.Tables[0].CanUpdate);
+    }
+
+    [Theory]
+    [InlineData("view in the source", "ORT ist eine View: Kopieren lassen sich nur Zeilen von Tabellen.")]
+    [InlineData("view in the target", "ORT lässt sich nicht kopieren: TEST.ORT ist im Ziel keine Tabelle.")]
+    [InlineData("circle", "Zeilen von ORT verweisen im Kreis aufeinander und lassen sich nicht nacheinander einfügen.")]
+    [InlineData("type", null)]
+    [InlineData("virtual", null)]
+    public async Task What_cannot_be_written_is_said_before(string what, string? error)
+    {
+        var table = Table("ORT", ["ID"], Col("ID", nullable: false), Col("VOR_ID"));
+        var view = table with { Table = table.Table with { Kind = TableKind.View } };
+        var other = table with { Columns = [table.Columns[0], what == "type" ? Col("VOR_ID", "INTERVAL DAY(2) TO SECOND(6)") : Col("VOR_ID") with { IsVirtual = true }] };
+        object?[][] rows = what == "circle" ? [[1m, 2m], [2m, 1m]] : [[1m, 5m]];
+        var vor = new ForeignKeyInfo("FK_VOR", table.Table.Ref, ["VOR_ID"], table.Table.Ref, ["ID"], FkSource.Declared);
+
+        var plan = await PlanOneAsync(what == "view in the source" ? view : table, rows, what switch
+        {
+            "view in the target" => view,
+            "type" or "virtual" => other,
+            _ => table,
+        }, [], what == "circle" ? [vor] : []);
+
+        Assert.Equal(error, Error(plan));
+        if (error is null)
+        {
+            Assert.Equal([new ColumnMapping(0, 0)], plan.Tables[0].Columns); // the other one is left out
+            Assert.Equal(what == "type", plan.Issues.Any(i => i.Severity == CopySeverity.Warning)); // a computed one goes without a word
+        }
+    }
+
+    [Fact]
+    public async Task Tables_that_reference_each_other_in_a_circle_are_an_error()
+    {
+        var a = Table("A", ["ID"], Col("ID"), Col("B_ID"));
+        var b = Table("B", ["ID"], Col("ID"), Col("A_ID"));
+        _source.Add(b, [1m, 1m]);
+        _target.Add(In(Target, b));
+
+        var plan = await PlanOneAsync(a, [[1m, 1m]], a, [],
+            new("FK_AB", a.Table.Ref, ["B_ID"], b.Table.Ref, ["ID"], FkSource.Declared), new("FK_BA", b.Table.Ref, ["A_ID"], a.Table.Ref, ["ID"], FkSource.Declared));
+
+        Assert.StartsWith("Diese Tabellen verweisen im Kreis aufeinander", Error(plan), StringComparison.Ordinal);
     }
 
     [Fact]

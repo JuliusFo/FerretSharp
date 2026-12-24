@@ -11,9 +11,10 @@ public static partial class QueryErrorLog
     /// the string literals of the text too (review 3.40.0, SE-6) – and of the error only its Oracle codes: Oracle 23 puts
     /// column values into the message (R11 A17).
     /// </summary>
-    public static void Log(ILogger logger, DatabaseException error, ConnectionProfile? profile)
+    /// <param name="mask">Masked whatever the connection is: the statement carries values of one that is (a copy out of Prod).</param>
+    public static void Log(ILogger logger, DatabaseException error, ConnectionProfile? profile, bool mask = false)
     {
-        var masks = profile?.MasksValues == true;
+        var masks = mask || profile?.MasksValues == true;
         // The text first: the masked binds follow it as comments, which would go with the statement's own.
         var statement = error.Statement is { } s
             ? BindValues.Describe(s with { Sql = masks ? SqlRedaction.WithoutLiterals(SqlRedaction.Redact(s.Sql)) : SqlRedaction.Redact(s.Sql) }, masks)

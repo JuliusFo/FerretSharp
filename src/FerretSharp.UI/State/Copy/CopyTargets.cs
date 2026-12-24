@@ -23,9 +23,12 @@ public static class CopyTargets
     {
         var atStart = scope.Active.Schema!;
         return new CopyTarget(
-            scope.Id, workspaceId, $"{ConnectionLabel.Of(scope.Profile!, settings)} · {workspaceName}",
+            scope.Id, workspaceId, $"{ConnectionKindInfo.Short(scope.Profile!)} · {ConnectionLabel.Of(scope.Profile!, settings)} · {workspaceName}",
             () => scope.Workspaces.IsWritable(workspaceId), () => scope.Active.Schema ?? atStart, ct => scope.Workspaces.GetDataAsync(workspaceId, ct),
-            scope.Active);
+            scope.Active)
+        {
+            StateNow = () => (scope.Active.Schema, scope.Workspaces.SessionTagOf(workspaceId), scope.Workspaces.ActionsOf(workspaceId).LastOrDefault()?.Id),
+        };
     }
 
     /// <summary>Why rows of <paramref name="table"/> cannot be copied to another connection (a view, none open); null if they can.</summary>
@@ -38,9 +41,10 @@ public static class CopyTargets
     /// The copy of rows of <paramref name="table"/> read on <paramref name="workspaceId"/>'s session into a workspace of another
     /// connection (WP-42): from the cell menu, or from rows marked in a record diagram (WP-60). Null without a schema.
     /// </summary>
+    /// <param name="pending">Of these rows, how many have changes in a tab that are not written yet: the copy reads the database's.</param>
     public static SubgraphCopyDraft? Draft(
         ConnectionHub hub, ActiveConnection source, AppSettings settings, WorkspaceManager workspaces, Guid workspaceId, TableDetails table,
-        IReadOnlyList<RowKey> keys)
+        IReadOnlyList<RowKey> keys, int pending = 0)
     {
         if (source.Schema is not { } schema || source.Profile is not { } profile)
         {
@@ -51,6 +55,18 @@ public static class CopyTargets
             ConnectionLabel.Of(profile, settings), schema.Owner, RelationGraph.Of(schema), table, keys,
             ct => workspaces.GetDataAsync(workspaceId, ct),
             async (other, ct) => schema.Find(other) is { } summary ? await schema.GetDetailsAsync(summary, ct) : null,
-            Targets(hub, source, settings));
+            Targets(hub, source, settings))
+        {
+            SourceWorkspaceId = workspaceId,
+            MasksValues = profile.MasksValues,
+            PendingRows = pending,
+        };
+    }
+
+    /// <summary>How many of the rows have changes not written yet in one of the workspace's tabs.</summary>
+    public static int PendingOf(WorkspaceTabs? workspace, TableRef table, IEnumerable<RowKey> keys)
+    {
+        var tabs = workspace?.TableTabs.Where(t => t.Table.Ref == table).Select(t => t.Changes).OfType<ChangeTracker>().ToList() ?? [];
+        return keys.Count(key => tabs.Any(t => t.Find(key) is { HasPending: true }));
     }
 }

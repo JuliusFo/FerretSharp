@@ -29,7 +29,9 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
 
     /// <summary>The source has customer 1 with order 10 and its position 100; the target has the same tables, empty.</summary>
     /// <param name="targetError">What reading in the target throws; null: nothing.</param>
-    private static async Task<SubgraphCopyDraft> DraftAsync(bool writable = true, Exception? targetError = null)
+    private IDataAccess _sourceOfDraft = null!;
+
+    private async Task<SubgraphCopyDraft> DraftAsync(bool writable = true, Exception? targetError = null)
     {
         var rows = new Dictionary<TableRef, RowData[]>
         {
@@ -45,6 +47,7 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
             var keys = call.ArgAt<IReadOnlyList<IReadOnlyList<object>>>(2).Select(k => k[0]).ToHashSet();
             return Task.FromResult<IReadOnlyList<RowData>>([.. rows[table.Table.Ref].Where(r => keys.Contains(r.Values[column]!))]);
         });
+        _sourceOfDraft = source;
         var target = Substitute.For<IDataAccess>();
         target.ReadByKeysAsync(default!, default, default!, default, default, default).ReturnsForAnyArgs(
             targetError is null ? Task.FromResult<IReadOnlyList<RowData>>([]) : Task.FromException<IReadOnlyList<RowData>>(targetError));
@@ -212,7 +215,7 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
 
         var targets = CopyTargets.Targets(_app.Hub, test.Active, _app.Settings.Current);
 
-        Assert.Equal(["Prod · Workspace 1", "Dev · Workspace 1"], targets.Select(t => t.Label));
+        Assert.Equal(["PROD · Prod · Workspace 1", "DEV · Dev · Workspace 1"], targets.Select(t => t.Label)); // Prod can be told by more than its name
         Assert.Equal([false, true], targets.Select(t => t.Writable));
         Assert.DoesNotContain(targets, t => t.ConnectionId == test.Id);
         Assert.All(targets, t => Assert.Same(_app.Hub.Open.Single(s => s.Id == t.ConnectionId).Active, t.Connection));
@@ -246,6 +249,169 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
         Assert.Equal([action], test.Workspaces.ActionsOf(test.Workspaces.Active!.Id));
         Assert.Null(await _app.Editing.CopyAsync(_app.WorkspaceOf(prod), copy, Ct));
         Assert.Equal(Core.Resources.OracleText.WorkspaceReadOnly, _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A15: the target connected again – maybe to another database –, or was rolled back: the rows
+    /// the plan found there are not the ones the copy would meet.
+    /// </summary>
+    [Theory]
+    [InlineData("written")]
+    [InlineData("reconnected")]
+    [InlineData("nothing")]
+    public async Task A_plan_holds_only_for_the_target_as_it_was_checked(string what)
+    {
+        var draft = await PlannedAsync();
+        Assert.True(draft.Draft.CanCopy);
+
+        if (what == "written")
+        {
+            await _app.WriteAsync(draft.Target);
+        }
+        else if (what == "reconnected")
+        {
+            await draft.Target.Workspaces.ResetSessionAsync(draft.Target.Workspaces.Active!.Id);
+        }
+
+        Assert.Equal(what != "nothing", draft.Draft.TargetChanged);
+        Assert.Equal(what == "nothing", draft.Draft.CanCopy);
+    }
+
+    /// <summary>A copy of customer 1 out of Prod into the workspace of a test connection, read and planned.</summary>
+    private async Task<(SubgraphCopyDraft Draft, ConnectionScope Source, ConnectionScope Target)> PlannedAsync()
+    {
+        var source = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        var target = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.ByKeys = (_, table, _) => _planned++ == 0 ? [new RowData(new RowKey.PrimaryKey([1m]), [.. table.Columns.Select((_, i) => i == 0 ? (object?)1m : null)])] : [];
+        var draft = CopyTargets.Draft(_app.Hub, source.Active, _app.Settings.Current, source.Workspaces, source.Workspaces.Active!.Id, _app.KundenDetails, [new RowKey.PrimaryKey([1m])])!;
+        await draft.LoadAsync(null, Ct);
+        return (draft, source, target);
+    }
+
+    private int _planned;
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A14: the target masks nothing, the values are Prod's – an update that failed there wrote the
+    /// whole row into the log. Also when the copy is applied again.
+    /// </summary>
+    [Fact]
+    public async Task A_copy_out_of_prod_that_fails_is_logged_without_its_values()
+    {
+        var (draft, _, target) = await PlannedAsync();
+        var write = draft.Write(3);
+        Assert.True(write.MasksValues);
+        var editor = (FakeDataEditor)await target.Workspaces.GetEditorAsync(target.Workspaces.Active!.Id, Ct);
+        editor.FailCopy = _ => new DatabaseException("connection lost", "ORA-03113")
+        {
+            Statement = new QuerySpec("UPDATE T SET A = :v1", [new QueryParameter("v1", "geheim", OracleTypeHint.Varchar2)]),
+        };
+
+        Assert.Null(await _app.Editing.CopyAsync(_app.WorkspaceOf(target), write, Ct));
+
+        var log = string.Join("\n", _app.Log.Lines);
+        Assert.Contains("ORA-03113", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("geheim", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A28: waiting for a key someone else inserted, a redo ended only with the session, and the transaction with it.</summary>
+    [Fact]
+    public async Task A_redo_that_waits_is_cancelled_in_the_status_bar()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(test);
+        var details = _app.KundenDetails;
+        var copied = (await _app.Editing.CopyAsync(workspace, new CopyWrite("Kopie", [new CopyInsert(details, DmlBuilder.InsertBatch(details, [0], [[1m]]))]), Ct))!;
+        await _app.Editing.UndoLastAsync(workspace);
+        var editor = (FakeDataEditor)await test.Workspaces.GetEditorAsync(workspace.WorkspaceId, Ct);
+        var waits = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        editor.HoldCopy = async ct =>
+        {
+            waits.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+        await _app.Lifecycle.RequestRedo(workspace, copied);
+
+        var redoing = _app.Lifecycle.RedoConfirmedAsync();
+        await waits.Task.WaitAsync(Wait.Limit, Ct);
+        Assert.Single(_app.Shell.BackgroundReads.Writes).Cancel();
+        await redoing.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Empty(_app.Shell.BackgroundReads.Writes);
+        Assert.Empty(test.Workspaces.ActionsOf(workspace.WorkspaceId));
+        Assert.Null(_app.Shell.ErrorDetails);
+    }
+
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A17, C2: a copy needs whole LOBs, but knows their size first; the conflict mode chosen for
+    /// one target is not the next one's; parents switched off are checked in the target.
+    /// </summary>
+    [Fact]
+    public async Task Lobs_are_read_whole_after_their_size_and_a_choice_belongs_to_its_target()
+    {
+        var note = new TableDetails(new TableSummary("APP", "KUNDE", TableKind.Table), [Col("ID"), Col("TEXT") with { DataType = "CLOB" }], ["ID"], [], false);
+        var length = 5L;
+        var data = Substitute.For<IDataAccess>();
+        var whole = 0;
+        data.ReadByKeysAsync(default!, default, default!, default, default, Ct).ReturnsForAnyArgs(call =>
+        {
+            whole += call.ArgAt<bool>(3) ? 1 : 0;
+            return Task.FromResult<IReadOnlyList<RowData>>([new RowData(new RowKey.PrimaryKey([1m]), [1m, call.ArgAt<bool>(3) ? "ganz!" : new LobValue("ga", length)])]);
+        });
+        var reader = Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync("TEST", Arg.Any<CancellationToken>()).Returns([note.Table with { Owner = "TEST" }]);
+        reader.GetSynonymTargetsAsync("TEST", Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
+        reader.GetPlSqlObjectsAsync("TEST", Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(note with { Table = note.Table with { Owner = "TEST" } });
+        reader.GetTableTriggersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns([]);
+        var schema = new SchemaCache(reader, "TEST");
+        await schema.LoadAsync(Ct);
+        var target = Substitute.For<IDataAccess>();
+        target.ReadByKeysAsync(default!, default, default!, default, default, Ct).ReturnsForAnyArgs([new RowData(new RowKey.PrimaryKey([1m]), [1m, null])]);
+        CopyTarget To(string name) => new(Guid.NewGuid(), Guid.NewGuid(), name, () => true, () => schema, _ => Task.FromResult(target));
+        var draft = new SubgraphCopyDraft("DEV", "APP", new RelationGraph([]), note, [new RowKey.PrimaryKey([1m])], _ => Task.FromResult(data),
+            (_, _) => Task.FromResult<TableDetails?>(note), [To("TEST"), To("INT")]);
+
+        await draft.LoadAsync(null, Ct);
+        draft.SetMode(note.Table.Ref, ConflictMode.Update);
+        Assert.Equal("ganz!", Assert.IsType<CopyUpdate>(Assert.Single(draft.Write(3).Steps)).Values[1]);
+
+        draft.ChooseTarget(draft.Targets[1]);
+        length = LobLimits.MaxLoadLength + 1;
+        await draft.LoadAsync(null, Ct);
+        Assert.StartsWith("KUNDE: Die Dokumente zum Kopieren sind zu groß", draft.LoadError, StringComparison.Ordinal);
+        Assert.Equal(1, whole); // the second time their size was enough
+        length = 5;
+        await draft.LoadAsync(null, Ct);
+        Assert.Equal(ConflictMode.Skip, draft.ModeOf(draft.Plan!.Tables[0]));
+    }
+
+    [Fact]
+    public async Task A_parent_switched_off_and_missing_in_the_target_is_said_in_the_preview()
+    {
+        var draft = await DraftAsync();
+        draft.Toggle([AuftragKunde]);
+        var positions = new SubgraphCopyDraft("DEV", "APP", Relations, Position, [new RowKey.PrimaryKey([100m])],
+            _ => Task.FromResult(_sourceOfDraft), (table, _) => Task.FromResult<TableDetails?>(new[] { Kunde, Auftrag, Position }.Single(t => t.Table.Ref == table)), draft.Targets);
+
+        positions.ToggleParent(PositionAuftrag);
+        await positions.LoadAsync(null, Ct);
+
+        Assert.Contains(positions.Issues, i => i.Message.Contains("AUFTRAG", StringComparison.Ordinal) && i.Severity == CopySeverity.Warning);
+    }
+
+    /// <summary>Deep review 3.83.0 copy-export-restore, A22: the copy reads the rows again and has none of what the tab shows in yellow.</summary>
+    [Fact]
+    public async Task Selected_rows_with_changes_not_written_are_counted()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var row = new RowData(new RowKey.PrimaryKey([1m]), [.. _app.KundenDetails.Columns.Select((_, i) => i == 0 ? (object?)1m : null)]);
+        tab.TrackerFor(_app.KundenDetails, _app.Editing.GateOf(tab.WorkspaceId))!.Delete(row);
+
+        Assert.Equal(1, CopyTargets.PendingOf(_app.WorkspaceOf(scope), TestApp.Kunden.Ref, [row.Key, new RowKey.PrimaryKey([2m])]));
+        Assert.Equal(0, CopyTargets.PendingOf(_app.WorkspaceOf(scope), new TableRef("APP", "ANDERE"), [row.Key]));
     }
 
     /// <summary>"Cancel" of the dialog reaches the write (review 3.54.0, A2): nothing written, no error shown.</summary>

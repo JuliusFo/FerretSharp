@@ -13,7 +13,7 @@ namespace FerretSharp.Core.Tests.Oracle;
 /// </summary>
 internal sealed class FakeWriteSession : IWriteSession
 {
-    public TransactionInfo Transaction { get; private set; } = TransactionInfo.None;
+    public TransactionInfo Transaction { get; set; } = TransactionInfo.None;
 
     /// <summary>"BEGIN", "SAVEPOINT FS_FLUSH_1", "ROLLBACK TO FS_FLUSH_1", "DML UPDATE", "LOCK", "PLSQL", "COMMIT" …</summary>
     public List<string> Calls { get; } = [];

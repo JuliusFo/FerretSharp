@@ -421,7 +421,14 @@ public sealed partial class WorkspaceLifecycle(
 
         ConfirmRedo = null;
         shell.NotifyChanged();
-        if (await editing.RedoStatementAsync(workspace, action.Id) is not { } again)
+        var (token, shown) = shell.BackgroundReads.StartWrite(TextFormat.Format(ShellText.Status_Redoing, action.Display));
+        WriteAction? redone;
+        using (shown)
+        {
+            redone = await editing.RedoStatementAsync(workspace, action.Id, token);
+        }
+
+        if (redone is not { } again)
         {
             return;
         }

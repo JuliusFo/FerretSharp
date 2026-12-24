@@ -385,7 +385,9 @@ else if (_dockShown == DockPanel.Inspector)
     {
         if (_details is not null)
         {
-            _copy = CopyTargets.Draft(Hub, Active, Settings.Current, Workspaces, Tab.WorkspaceId, _details, [.. menu.JumpRows.Select(r => r.Key)]);
+            List<RowKey> keys = [.. menu.JumpRows.Select(r => r.Key)];
+            _copy = CopyTargets.Draft(Hub, Active, Settings.Current, Workspaces, Tab.WorkspaceId, _details, keys,
+                CopyTargets.PendingOf(Shell.FindWorkspace(Tab.WorkspaceId), _details.Table.Ref, keys));
         }
     }
 

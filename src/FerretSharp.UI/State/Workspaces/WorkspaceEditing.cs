@@ -955,7 +955,8 @@ public sealed partial class WorkspaceEditing(
         Forget(workspace.WorkspaceId);
     }
 
-    private async Task<bool> RunAsync(WorkspaceTabs workspace, Func<WriteRun, Task<bool>> action)
+    /// <param name="mask">The write carries values of a connection that masks them (<see cref="CopyWrite.MasksValues"/>).</param>
+    private async Task<bool> RunAsync(WorkspaceTabs workspace, Func<WriteRun, Task<bool>> action, bool mask = false)
     {
         var (begun, refused) = TryBegin(workspace.WorkspaceId, WorkKind.Write);
         if (begun is not { } run)
@@ -967,7 +968,7 @@ public sealed partial class WorkspaceEditing(
 
         using (run)
         {
-            var result = await shell.CallDbAsync(logger, ScopeOf(workspace.WorkspaceId).Active, () => action(run));
+            var result = await shell.CallDbAsync(logger, ScopeOf(workspace.WorkspaceId).Active, () => action(run), mask);
             return shell.ShowFailure(result) && result.Value;
         }
     }

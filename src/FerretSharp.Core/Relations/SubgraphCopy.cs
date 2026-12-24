@@ -51,6 +51,41 @@ public sealed record ColumnMapping(int Source, int Target, bool Convert = false)
         : ColumnCategories.Of(target) == ColumnCategory.Clob ? ParsedValue.Ok(OracleTypeMapper.EditText(source, value))
         : OracleTypeMapper.Parse(target, OracleTypeMapper.EditText(source, value), typed: false);
 
+    /// <summary>
+    /// A value of the right type that Oracle stores as another one without a word (deep review 3.83.0 copy-export-restore, A21,
+    /// measured): a number with more decimals than the target has, a time with finer fractions.
+    /// </summary>
+    internal static bool IsCut(ColumnInfo target, object? value) => value switch
+    {
+        decimal number when target.Scale is { } scale => decimal.Round(Scaled(number, scale)) != Scaled(number, scale),
+        BigNumber big when target.Scale is { } scale && big.Invariant.IndexOf('.', StringComparison.Ordinal) is >= 0 and var point =>
+            big.Invariant.Length - point - 1 > Math.Max(scale, 0),
+        DateTime time => HasFinerTicks(time.Ticks, target),
+        DateTimeOffset time => HasFinerTicks(time.Ticks, target),
+        _ => false,
+    };
+
+    /// <summary>The number in units of the last decimal the scale keeps; as it is where that leaves decimal's range (it has no decimals then).</summary>
+    private static decimal Scaled(decimal number, int scale)
+    {
+        try
+        {
+            return scale >= 0 ? number * Power(Math.Min(scale, 28)) : number / Power(Math.Min(-scale, 28));
+        }
+        catch (OverflowException)
+        {
+            return 0;
+        }
+
+        static decimal Power(int exponent) => Enumerable.Range(0, exponent).Aggregate(1m, (p, _) => p * 10);
+    }
+
+    private static bool HasFinerTicks(long ticks, ColumnInfo target)
+    {
+        var digits = ColumnCategories.Of(target) == ColumnCategory.Date ? 0 : target.Scale ?? 6;
+        return digits < 7 && ticks % (long)Math.Pow(10, 7 - Math.Max(digits, 0)) != 0;
+    }
+
     /// <summary>The value has the type the session binds for the column (<see cref="OracleTypes.BindTypeOf"/>).</summary>
     internal static bool Fits(ColumnInfo target, object value) => (ColumnCategories.Of(target), value) switch
     {
@@ -69,19 +104,25 @@ public sealed class TableCopy
 {
     internal TableCopy(
         TableRows source, TableDetails? target, IReadOnlyList<ColumnMapping> columns, IReadOnlyList<RowData> rows,
-        IReadOnlySet<RowKey> existing, IReadOnlySet<RowKey> differing, IReadOnlyList<int>? conflictKey, IReadOnlyList<TableRef> triggers)
+        IReadOnlyDictionary<RowKey, RowData> matched, IReadOnlySet<RowKey> differing, IReadOnlyList<int>? conflictKey, IReadOnlyList<TableRef> triggers)
     {
         Source = source;
         Target = target;
         Columns = columns;
         Rows = rows;
-        Existing = existing;
+        _matched = matched;
+        Existing = matched.Keys.ToHashSet();
         Differing = differing;
         ConflictKey = conflictKey;
         Triggers = triggers;
     }
 
+    private readonly IReadOnlyDictionary<RowKey, RowData> _matched;
+
     public TableRows Source { get; }
+
+    /// <summary>The target's row an existing source row was recognized by, as the check read it.</summary>
+    internal RowData MatchOf(RowData row) => _matched[row.Key];
 
     public TableRef Table => Source.Table;
 
@@ -189,11 +230,17 @@ public sealed class SubgraphCopyPlan
                 var keyColumns = target.PrimaryKey.Select(target.IndexOf).ToHashSet();
                 foreach (var row in table.Rows.Where(r => table.Existing.Contains(r.Key)))
                 {
-                    var key = new RowKey.PrimaryKey([.. target.PrimaryKey.Select(name => table.ValueOf(row, table.Columns.First(c => c.Target == target.IndexOf(name))))]);
+                    // The target row's own key, not one made of the source's values: a CHAR key comes padded, a TIMESTAMP(9) cut, and
+                    // the update found no row (deep review 3.83.0 copy-export-restore, A41).
+                    var match = table.MatchOf(row);
                     var values = table.Columns.Where(c => !keyColumns.Contains(c.Target)).ToDictionary(c => c.Target, c => table.ValueOf(row, c));
                     if (values.Count > 0)
                     {
-                        steps.Add(new CopyUpdate(target, key, values));
+                        steps.Add(new CopyUpdate(target, match.Key, values)
+                        {
+                            Expected = values.Keys.Where(c => ChangeTracker.Comparable(target.Columns[c]) && OracleTypeMapper.IsEditableValue(match.Values[c]))
+                                .ToDictionary(c => c, c => match.Values[c]),
+                        });
                     }
                 }
             }

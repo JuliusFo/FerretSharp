@@ -1776,4 +1776,7 @@
   <data name="Restore_NotCompared" xml:space="preserve">
     <value>Nicht zurückgesetzt, weil der Vergleich sie nicht sieht: {0}.</value>
   </data>
+  <data name="Status_Redoing" xml:space="preserve">
+    <value>Wird wiederholt: {0}</value>
+  </data>
 </root>

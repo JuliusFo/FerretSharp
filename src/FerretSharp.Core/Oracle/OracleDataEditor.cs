@@ -165,8 +165,15 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
                         statements.AddRange(insert.Batch.Expand());
                         break;
                     case CopyUpdate update:
-                        var spec = DmlBuilder.Lock(update.Table, update.Key, [], copy.LockWaitSeconds);
-                        var found = (await session.LockAsync(spec, update.Table, [], cancellationToken)).Count > 0;
+                        var compared = update.Expected.Keys.Order().ToList();
+                        var spec = DmlBuilder.Lock(update.Table, update.Key, compared, copy.LockWaitSeconds);
+                        var (locked, lockedRows) = await session.LockAsync(spec, update.Table, compared, cancellationToken);
+                        var found = lockedRows > 0;
+                        if (locked is not null && compared.Where((c, i) => !OracleTypeMapper.ValuesEqual(update.Expected[c], locked[i])).Any())
+                        {
+                            throw new CopyFailedException(step, DataText.RowChangedByOthers); // not what the preview showed
+                        }
+
                         var statement = DmlBuilder.Update(update.Table, update.Key, update.Values);
                         if (!found || (await session.ExecuteNonQueryAsync(statement.Sql, statement.Parameters, cancellationToken)).Rows != 1)
                         {

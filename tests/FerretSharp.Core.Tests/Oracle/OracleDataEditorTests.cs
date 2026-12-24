@@ -134,6 +134,45 @@ public sealed class OracleDataEditorTests
     }
 
     /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, C1 and A45: a copy cancelled at its second step kept the rows of the first in the
+    /// transaction, in no list – the next commit would have taken them; a target row changed since the preview was overwritten.
+    /// </summary>
+    [Theory]
+    [InlineData("cancelled")]
+    [InlineData("changed since")]
+    [InlineData("locked session")]
+    [InlineData("as the preview showed")]
+    public async Task A_copy_writes_all_its_steps_or_none(string what)
+    {
+        var editor = Editor();
+        _session.Lock = _ => new LockedRows([what == "changed since" ? "Someone else's" : "Old"], 1);
+        _session.NonQuery = sql => what == "cancelled" && sql.StartsWith("UPDATE", StringComparison.Ordinal)
+            ? throw new OperationCanceledException()
+            : new NonQueryResult(1, new Dictionary<string, object?>());
+        var copy = new CopyWrite("Copy", [
+            new CopyInsert(Customers, new BatchSpec("INSERT INTO CUSTOMERS", [], 2)),
+            new CopyUpdate(Customers, Key, new Dictionary<int, object?> { [1] = "New" }) { Expected = new Dictionary<int, object?> { [1] = "Old" } },
+        ]);
+        if (what == "locked session")
+        {
+            _session.Transaction = new TransactionInfo(TransactionMode.ReadOnly, DateTimeOffset.Now);
+        }
+
+        var error = await Record.ExceptionAsync(() => editor.CopyAsync(copy, Ct));
+
+        if (what == "as the preview showed")
+        {
+            Assert.Null(error);
+            Assert.Equal(2, Assert.Single(editor.Actions).Rows); // the session counts one per statement here
+            return;
+        }
+
+        Assert.Equal(what switch { "cancelled" => typeof(OperationCanceledException), "changed since" => typeof(CopyFailedException), _ => typeof(RefusedException) }, error!.GetType());
+        Assert.Equal(what == "locked session" ? [] : ["ROLLBACK TO FS_COPY_1"], _session.Calls.TakeLast(1));
+        Assert.Empty(editor.Actions);
+    }
+
+    /// <summary>
     /// A PL/SQL block that failed goes back to its savepoint, the writes before it stay. One that ended the transaction –
     /// failing afterwards (M23) or not – took its savepoint and every write before it along: the list forgets them, also
     /// while the session goes on in the new transaction the block opened.

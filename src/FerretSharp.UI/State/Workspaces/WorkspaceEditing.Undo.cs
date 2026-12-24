@@ -153,9 +153,14 @@ public sealed partial class WorkspaceEditing
     /// the history changed, could ask to redo a PL/SQL block or a write that is no longer the next – refused with a notice,
     /// never an error from the editor.
     /// </remarks>
-    public async Task<WriteAction?> RedoStatementAsync(WorkspaceTabs workspace, Guid expected)
+    /// <param name="cancellationToken">
+    /// Ends it: a copy or statement waits without end for a key another session inserted and has not committed; without, only
+    /// giving up the session helped, and the transaction with it (deep review 3.83.0 copy-export-restore, A28).
+    /// </param>
+    public async Task<WriteAction?> RedoStatementAsync(WorkspaceTabs workspace, Guid expected, CancellationToken cancellationToken = default)
     {
         WriteAction? again = null;
+        var mask = WorkspacesOf(workspace.WorkspaceId).UndoneOf(workspace.WorkspaceId).FirstOrDefault()?.Copy?.MasksValues == true;
         await RunAsync(workspace, async _ =>
         {
             var id = workspace.WorkspaceId;
@@ -169,11 +174,11 @@ public sealed partial class WorkspaceEditing
                 throw new RefusedException(DataText.RedoNotPossible);
             }
 
-            var editor = await WorkspacesOf(id).GetEditorAsync(id, CancellationToken.None);
-            again = await editor.RedoAsync(expected, CancellationToken.None);
+            var editor = await WorkspacesOf(id).GetEditorAsync(id, cancellationToken);
+            again = await editor.RedoAsync(expected, cancellationToken);
             shell.ReloadTableTabs(id); // they may show the rows it changed
             return true;
-        });
+        }, mask);
         return again;
     }
 
@@ -194,7 +199,7 @@ public sealed partial class WorkspaceEditing
             KeepRedoable(id);
             shell.ReloadTableTabs(id);
             return true;
-        });
+        }, copy.MasksValues);
         return done;
     }
 

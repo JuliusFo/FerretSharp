@@ -21,6 +21,10 @@
         {
             <p class="copy-hint warn-text">@CopyViewText.SourceTransaction</p>
         }
+        @if (Draft.PendingRows > 0)
+        {
+            <p class="copy-hint warn-text">@TextFormat.Plural(Draft.PendingRows, CopyViewText.PendingRowsOne, CopyViewText.PendingRowsOther)</p>
+        }
 
         <h3>@CopyViewText.TargetHeading</h3>
         @if (Draft.Targets.Count == 0)
@@ -129,6 +133,17 @@
             }
         }
 
+        @if (_reading is { } reading && Hub.Find(reading.ConnectionId) is { } readScope)
+        {
+            @* On the session that reads, the source's or the target's: a cancel it does not answer over a silent VPN offers to
+               disconnect that one (deep review 3.83.0 copy-export-restore, A29). *@
+            <CascadingValue Value="readScope.Workspaces">
+                <CascadingValue Value="readScope.Active">
+                    <RunProgress @key="reading" WorkspaceId="reading.WorkspaceId" Title="@ReadingText" Started="reading.Started" OnCancel="CancelRead" />
+                </CascadingValue>
+            </CascadingValue>
+        }
+
         @if (_copying is { } copying && Hub.Find(copying.Target.ConnectionId) is { } targetScope)
         {
             @* The write runs on the target's session (review 3.54.0, A2): time, cancel and "Disconnect session" for that one –
@@ -145,9 +160,7 @@
         <div class="copy-read">
             @if (Draft.Stage == CopyStage.Loading)
             {
-                <span class="spinner"></span>
-                <span>@(_progress is { } p ? TextFormat.Format(CopyViewText.Reading, p.Table.Name, p.Rows) : "")</span>
-                <button class="btn" @onclick="CancelRead">@CommonText.Cancel</button>
+                <span class="copy-hint">@ReadingText</span>
             }
             else
             {
@@ -157,6 +170,10 @@
                 @if (_readOnce && Draft.Stage == CopyStage.Choosing && Draft.LoadError is null)
                 {
                     <span class="copy-hint">@CopyViewText.ChoiceChanged</span>
+                }
+                @if (Draft.TargetChanged)
+                {
+                    <span class="warn-text">@CopyViewText.TargetChanged</span>
                 }
                 @if (Draft.LoadError is { } error)
                 {
@@ -176,8 +193,14 @@
 
 @code {
     private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
-    private CancellationTokenSource? _reading;
+    /// <summary>A step of reading: on which workspace's session, since when. A new one per step, the source first.</summary>
+    private sealed record Reading(Guid ConnectionId, Guid WorkspaceId, DateTimeOffset Started);
+
+    private Reading? _reading;
+    private CancellationTokenSource? _readCancel;
     private TraversalProgress? _progress;
+
+    private string ReadingText => _progress is { } p ? TextFormat.Format(CopyViewText.Reading, p.Table.Name, p.Rows) : CopyViewText.ReadingStarts;
     private bool _readOnce;
 
     /// <summary>The write running into the target: where, since when, and how to cancel it.</summary>
@@ -396,18 +419,22 @@
     {
         // The read owns its token source and frees it once it ended: freed by the dialog's Dispose, a cancel still on its way
         // to the pool thread found it gone and the read went on (review 3.54.0, A3).
-        using var reading = new CancellationTokenSource();
-        _reading = reading;
+        if (Busy)
+        {
+            return; // a second click before the button was drawn off
+        }
+
+        using var cancel = new CancellationTokenSource();
+        _readCancel = cancel;
+        Draft.BeginLoading();
         try
         {
-            await ReadCoreAsync(reading.Token);
+            await ReadCoreAsync(cancel.Token);
         }
         finally
         {
-            if (_reading == reading)
-            {
-                _reading = null;
-            }
+            (_readCancel, _reading) = (null, null);
+            Draft.EndLoading();
         }
     }
 
@@ -422,15 +449,19 @@
         });
         // Reading the source and checking against the target each with its own connection: a failure is logged as that
         // connection masks values, and a lost session shows the banner of the connection it belongs to.
+        _reading = new Reading(Active.Profile?.Id ?? Guid.Empty, Draft.SourceWorkspaceId, DateTimeOffset.Now);
         var collecting = Shell.RunDbAsync(Logger, Active, () => Draft.CollectAsync(progress, token), token);
-        StateHasChanged(); // the stage is Loading now
+        StateHasChanged();
         var collected = await collecting;
         if (token.IsCancellationRequested || Failed(collected) || !collected.Value || Draft.Target is not { } target)
         {
             return;
         }
 
-        Failed(await Shell.RunDbAsync(Logger, target.Connection, () => Draft.PlanAsync(token), token));
+        _reading = new Reading(target.ConnectionId, target.WorkspaceId, DateTimeOffset.Now);
+        StateHasChanged();
+        // The keys of the source go into the target's statements: Prod's stay out of the log there too.
+        Failed(await Shell.RunDbAsync(Logger, target.Connection, () => Draft.PlanAsync(token), token, Draft.MasksValues));
     }
 
     /// <summary>Shows the error of a step of reading; true if there was one.</summary>
@@ -445,13 +476,13 @@
         return false;
     }
 
-    private void CancelRead() => CancelOffThread.Run(_reading);
+    private void CancelRead() => CancelOffThread.Run(_readCancel);
 
     private void CancelCopy() => CancelOffThread.Run(_copying?.Cancel);
 
     private async Task CopyAsync()
     {
-        if (!Draft.CanCopy || Draft.Target is not { } target)
+        if (_copying is not null || !Draft.CanCopy || Draft.Target is not { } target)
         {
             return;
         }
@@ -465,6 +496,7 @@
             if (await Lifecycle.Editing.CopyAsync(workspace, write, cancel.Token) is { } action)
             {
                 Shell.Notify(TextFormat.Format(CopyViewText.Copied, action.Display, target.Label), on: new(target.ConnectionId));
+                _copying = null; // written: closing cancels nothing any more
                 await CloseAsync();
             }
         }
@@ -474,8 +506,18 @@
         }
     }
 
+    /// <summary>
+    /// "Cancel", × and Esc: a copy that writes is cancelled and the dialog stays to show it – closed, the rows went in all the same,
+    /// and the only cancel was gone with the dialog (deep review 3.83.0 copy-export-restore, A27).
+    /// </summary>
     private Task CloseAsync()
     {
+        if (_copying is not null)
+        {
+            CancelCopy();
+            return Task.CompletedTask;
+        }
+
         CancelRead();
         return OnClose.InvokeAsync();
     }

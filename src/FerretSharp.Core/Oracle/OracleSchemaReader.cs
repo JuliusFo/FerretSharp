@@ -328,7 +328,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
         var rows = await session.ReadListAsync(KeysAndKindSql, parameters, reader => reader.GetString(0) switch
         {
             "K" => new KindRow(Key: (Type: reader.GetString(1), Name: reader.GetString(2), Column: reader.GetString(3),
-                Enforced: reader.GetString(4) == "ENABLED" && reader.GetString(5) == "VALIDATED")),
+                Enforced: reader.GetString(4) == "ENABLED" && reader.GetString(5) == "VALIDATED", Enabled: reader.GetString(4) == "ENABLED")),
             "I" => new KindRow(IotType: Text(reader, 1)),
             _ => new KindRow(ViewText: Text(reader, 1), ViewBytes: Long(reader, 6) ?? 0),
         }, cancellationToken);
@@ -362,12 +362,13 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
         return new TableDetails(table, columns, primaryKey, uniqueKeys, isIot, definition, truncated)
         {
             PrimaryKeyEnforced = keys.Where(k => k.Type == "P").All(k => k.Enforced),
+            EnabledUniqueKeys = [.. keys.Where(k => k.Type == "U" && k.Enabled).GroupBy(k => k.Name).Select(g => (IReadOnlyList<string>)[.. g.Select(k => k.Column)])],
         };
     }
 
     /// <summary>One row of <see cref="KeysAndKindSql"/>.</summary>
     private sealed record KindRow(
-        (string Type, string Name, string Column, bool Enforced)? Key = null, string? IotType = null, string? ViewText = null, long ViewBytes = 0);
+        (string Type, string Name, string Column, bool Enforced, bool Enabled)? Key = null, string? IotType = null, string? ViewText = null, long ViewBytes = 0);
 
     /// <summary>A view's or materialized view's text from its LONG column; truncated if it fills the fetch size.</summary>
     private Task<(string? Text, bool Truncated)> ReadLongDefinitionAsync(string sql, IReadOnlyList<QueryParameter> parameters, CancellationToken cancellationToken) =>
