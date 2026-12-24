@@ -15,10 +15,11 @@ namespace FerretSharp.Core.Query;
 [CollectionBuilder(typeof(RowFilter), nameof(Create))]
 public sealed class RowFilter : IEnumerable<FilterCondition>, IEquatable<RowFilter>
 {
-    private RowFilter(IReadOnlyList<FilterCondition> conditions, string? sql)
+    private RowFilter(IReadOnlyList<FilterCondition> conditions, string? sql, RelatedTables? related = null)
     {
         Conditions = conditions;
         Sql = sql;
+        Related = related ?? RelatedTables.None;
     }
 
     /// <summary>No filter: every row.</summary>
@@ -31,6 +32,12 @@ public sealed class RowFilter : IEnumerable<FilterCondition>, IEquatable<RowFilt
     public string? Sql { get; }
 
     public bool IsSql => Sql is not null;
+
+    /// <summary>The structure of the tables its relation filters go over (WP-80); not part of what the filter is (<see cref="Equals(RowFilter)"/>).</summary>
+    public RelatedTables Related { get; }
+
+    /// <summary>The filter with the tables its relation filters need; without them a statement refuses to be built.</summary>
+    public RowFilter With(RelatedTables related) => new(Conditions, Sql, related);
 
     public static RowFilter Create(ReadOnlySpan<FilterCondition> conditions) => conditions.IsEmpty ? None : new([.. conditions], null);
 

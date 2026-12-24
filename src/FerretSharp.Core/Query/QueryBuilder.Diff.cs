@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using FerretSharp.Core.Oracle;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Query;
@@ -54,6 +55,14 @@ public static partial class QueryBuilder
         if (table.Table.Kind == TableKind.View || rowKey == RowKeyKind.None)
         {
             throw new ArgumentException("Only tables and materialized views can be compared with an earlier state.", nameof(table));
+        }
+
+        // The rows of both points would differ where only a row of another table changed: "new" for a row nobody touched (WP-80,
+        // decision of the user). The view offers no comparison then; an entry edited into the file by hand ends here.
+        var relation = filters.ToList().FindIndex(f => f.Relation is not null);
+        if (relation >= 0)
+        {
+            throw new QueryValidationException(new Dictionary<int, string> { [relation] = QueryText.RelationNotInDiff });
         }
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);

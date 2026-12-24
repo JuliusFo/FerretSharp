@@ -12,7 +12,7 @@ namespace FerretSharp.Core.ClrModel;
 /// C# and EF do. Filters without a C# form (no property, no member for the value) stay out as comments – with a filter
 /// group (WP-50) the whole group, since without one of its rows it would find other rows.
 /// </summary>
-public static class LinqFilter
+public static partial class LinqFilter
 {
     private const string Parameter = "x";
 
@@ -36,7 +36,8 @@ public static class LinqFilter
     /// <c>.Where(x => …)</c> for the enabled filters, or – with <paramref name="source"/> – a whole query
     /// (<c>db.Kunden.Where(…)</c>). <see cref="ExportText.Rows"/> counts the filters taken over, the warnings name the others.
     /// </summary>
-    public static ExportText Build(TablePresentation presentation, IEnumerable<FilterCondition> filters, string? source = null)
+    /// <param name="relations">What relation filters (WP-80) need of the C# model; without it they stay out as a comment.</param>
+    public static ExportText Build(TablePresentation presentation, IEnumerable<FilterCondition> filters, string? source = null, LinqRelations? relations = null)
     {
         if (Unavailable(presentation) is { } reason)
         {
@@ -44,7 +45,7 @@ public static class LinqFilter
         }
 
         var list = filters as IReadOnlyList<FilterCondition> ?? filters.ToList();
-        var (conditions, skipped, taken, _) = Terms(presentation, list, property => Member(Parameter, property), optionalGuard: null, parameters: null);
+        var (conditions, skipped, taken, _) = Terms(presentation, list, property => Member(Parameter, property), optionalGuard: null, parameters: null, relations: relations);
 
         var text = new System.Text.StringBuilder();
         foreach (var line in skipped)
@@ -89,9 +90,11 @@ public static class LinqFilter
     /// Makes a parameter's name unique among the names of the code around it (two conditions on one column, review); the
     /// name as it is without.
     /// </param>
+    /// <param name="relations">For relation filters (WP-80), which start at the entity <see cref="Parameter"/>.</param>
+    /// <param name="negated">The caller negates the conditions: each is guarded against NULL like in a NOT group.</param>
     internal static LinqTerms Terms(
         TablePresentation presentation, IReadOnlyList<FilterCondition> filters, Func<PropertyExport, string> memberOf, string? optionalGuard,
-        IReadOnlyList<string?>? parameters, Func<string, string>? unique = null)
+        IReadOnlyList<string?>? parameters, Func<string, string>? unique = null, LinqRelations? relations = null, bool negated = false)
     {
         var conditions = new List<string>();
         var skipped = new List<string>();
@@ -100,11 +103,13 @@ public static class LinqFilter
         foreach (var term in FilterGroups.Terms(filters))
         {
             var members = term.Indexes.Select(i => filters[i]).ToList();
-            var notGroup = term.Group?.Kind == FilterGroupKind.None;
+            var guarded = negated || term.Group?.Kind == FilterGroupKind.None;
             var results = term.Indexes.Select(i =>
             {
                 var own = new List<LinqParameter>();
-                var result = Condition(presentation, filters[i], memberOf, optionalGuard, notGroup, parameters?[i], own, unique);
+                var result = filters[i].Relation is { } relation
+                    ? RelationCode(presentation, relation, relations)
+                    : Condition(presentation, filters[i], memberOf, optionalGuard, guarded, parameters?[i], own, unique);
                 return (Filter: filters[i], Result: result, Parameters: own);
             }).ToList();
             if (term.Group is not { } group)

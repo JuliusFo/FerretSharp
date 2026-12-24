@@ -582,4 +582,58 @@
     <value>A pasted value contains a line break, which the list cannot hold – nothing was pasted.</value>
     <comment>Why text pasted into a list filter was refused</comment>
   </data>
+  <data name="RelationHas" xml:space="preserve">
+    <value>has {0}</value>
+    <comment>A relation filter as text; {0} = the tables of its path, with its conditions in parentheses: has ORDERS (STATUS = OPEN)</comment>
+  </data>
+  <data name="RelationHasNone" xml:space="preserve">
+    <value>has no {0}</value>
+    <comment>As RelationHas, for no matching row</comment>
+  </data>
+  <data name="RelationMatchHas" xml:space="preserve">
+    <value>has</value>
+    <comment>Choice at a relation filter, in front of the tables of its path: has ORDERS</comment>
+  </data>
+  <data name="RelationMatchHasNone" xml:space="preserve">
+    <value>has no</value>
+    <comment>As RelationMatchHas: has no ORDERS</comment>
+  </data>
+  <data name="RelationNotInGroup" xml:space="preserve">
+    <value>A relationship filter cannot be part of a group.</value>
+    <comment>Error at a filter from a file edited by hand</comment>
+  </data>
+  <data name="RelationPathMissing" xml:space="preserve">
+    <value>No relationship chosen.</value>
+    <comment>Error at a relationship filter without a path</comment>
+  </data>
+  <data name="RelationTooManySteps" xml:space="preserve">
+    <value>A relationship filter goes over at most {0} tables.</value>
+    <comment>{0} = maximum</comment>
+  </data>
+  <data name="RelationNested" xml:space="preserve">
+    <value>A relationship filter cannot contain another one.</value>
+    <comment>Error at a filter from a file edited by hand</comment>
+  </data>
+  <data name="RelationTableNotLoaded" xml:space="preserve">
+    <value>The structure of {0} is not loaded.</value>
+    <comment>Error at a relationship filter; {0} = table</comment>
+  </data>
+  <data name="RelationColumnMissing" xml:space="preserve">
+    <value>{0} has no column {1}.</value>
+    <comment>Error at a relationship filter; {0} = table, {1} = column</comment>
+  </data>
+  <data name="RelationUnknown" xml:space="preserve">
+    <value>This connection knows no relationship to {0} over {1}. If it comes from the C# model, wait until the model is loaded.</value>
+    <comment>Error at a relationship filter from a preset or link; {0} = table, {1} = columns of that table</comment>
+  </data>
+  <data name="RelationNotInDiff" xml:space="preserve">
+    <value>The data diff does not take a relationship filter: a row would count as new or deleted because a row of another table changed.</value>
+    <comment>Why a tab cannot be compared</comment>
+  </data>
+  <data name="LinkRelationInvalid" xml:space="preserve">
+    <value>The link has an invalid relationship filter.</value>
+  </data>
+  <data name="LinkRelationNewer" xml:space="preserve">
+    <value>The link has a relationship filter this version of FerretSharp does not know.</value>
+  </data>
 </root>

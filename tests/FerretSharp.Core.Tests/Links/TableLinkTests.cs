@@ -119,7 +119,7 @@ public class TableLinkTests
     [InlineData("https://example.com/open?v=1&s=ERP&t=X", "kein FerretSharp-Link")]
     [InlineData("ferretsharp://delete?v=1&s=ERP&t=X", "kein FerretSharp-Link")]
     [InlineData("ferretsharp://open?s=ERP&t=X", "keine gültige Version")]
-    [InlineData("ferretsharp://open?v=3&s=ERP&t=X", "neueren FerretSharp-Version (Format 3)")]
+    [InlineData("ferretsharp://open?v=4&s=ERP&t=X", "neueren FerretSharp-Version (Format 4)")]
     [InlineData("ferretsharp://open?v=1&t=X", "nennt keine Tabelle")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%22B", "\"")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%E2%80%AEB", "unsichtbaren Zeichen")] // it would read as another table (A31)

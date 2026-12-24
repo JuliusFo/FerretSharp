@@ -19,7 +19,11 @@ public sealed record FilterPreset(Guid Id, string Name, string Table, IReadOnlyL
 /// <summary>A preset applied to a table: the filter rows and sort order for the tab, and what did not fit.</summary>
 /// <param name="Sorts">Null: keep the tab's sort order (the preset has none, or none of its columns can be sorted here).</param>
 /// <param name="MissingColumns">Columns of the preset the table does not have (another version of the schema); their rows come disabled.</param>
-public sealed record AppliedPreset(IReadOnlyList<FilterCondition> Filters, IReadOnlyList<SortSpec>? Sorts, IReadOnlyList<string> MissingColumns);
+public sealed record AppliedPreset(IReadOnlyList<FilterCondition> Filters, IReadOnlyList<SortSpec>? Sorts, IReadOnlyList<string> MissingColumns)
+{
+    /// <summary>Tables of relation filters (WP-80) the schema has no relationship to; those filters come disabled.</summary>
+    public IReadOnlyList<string> UnknownRelations { get; init; } = [];
+}
 
 /// <summary>Rules of filter presets (WP-37); the filter model itself stays as it is (LINQ-translatable).</summary>
 public static class FilterPresets
@@ -44,10 +48,11 @@ public static class FilterPresets
     /// <paramref name="preset"/> gives – "Open orders · changed" in the filter bar. A preset without a sort order (or none
     /// that fits the table) does not mind the tab's.
     /// </summary>
-    public static bool Differs(FilterPreset preset, TableDetails table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts)
+    public static bool Differs(
+        FilterPreset preset, TableDetails table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, RelationLookup? relations = null)
     {
         // Group ids only tell groups apart: the filter bar numbers them anew (FilterGroups.Normalize).
-        var applied = Apply(preset, table, [], append: false);
+        var applied = Apply(preset, table, [], append: false, relations);
         var wanted = FilterGroups.Normalize(applied.Filters);
         var current = FilterGroups.Normalize(filters);
         return !FilterCondition.Same(wanted, current)
@@ -59,23 +64,40 @@ public static class FilterPresets
     /// rows, or after them (<paramref name="append"/>; its groups get new ids). Rows on columns the table does not have come disabled (and are
     /// listed), so the user sees what the preset wanted; sorts on such columns, or on ones that cannot be sorted, are left out.
     /// </summary>
-    public static AppliedPreset Apply(FilterPreset preset, TableDetails table, IReadOnlyList<FilterCondition> current, bool append)
+    public static AppliedPreset Apply(
+        FilterPreset preset, TableDetails table, IReadOnlyList<FilterCondition> current, bool append, RelationLookup? relations = null)
     {
-        var fitted = Fit(table, preset.Filters, preset.Sorts);
+        var fitted = Fit(table, preset.Filters, preset.Sorts, relations);
         return append ? fitted with { Filters = FilterGroups.Normalize([.. current, .. FilterGroups.Renumber(current, fitted.Filters)]) } : fitted;
     }
 
     /// <summary>
     /// Filter rows and a sort order made for another version of <paramref name="table"/> (a preset, a link from another
     /// database – WP-37), fitted to this one: rows on columns it does not have come disabled (and are listed), sorts on
-    /// such columns or on ones that cannot be sorted are left out (null if none is left).
+    /// such columns or on ones that cannot be sorted are left out (null if none is left). A relation filter (WP-80) comes
+    /// disabled if the schema does not know its path: only known relationships are followed (decision of the user), also from outside.
     /// </summary>
-    public static AppliedPreset Fit(TableDetails table, IReadOnlyList<FilterCondition> wanted, IReadOnlyList<SortSpec> wantedSorts)
+    /// <param name="relations">The relationships of the connection; null knows none.</param>
+    public static AppliedPreset Fit(
+        TableDetails table, IReadOnlyList<FilterCondition> wanted, IReadOnlyList<SortSpec> wantedSorts, RelationLookup? relations = null)
     {
         var missing = new List<string>();
+        var unknown = new List<string>();
         var filters = new List<FilterCondition>();
         foreach (var filter in wanted)
         {
+            if (filter.Relation is { } relation)
+            {
+                var step = relations is null ? relation.Steps[0] : relations.Unknown(relation, table.Table.Ref);
+                if (step is not null && !unknown.Contains(step.Table))
+                {
+                    unknown.Add(step.Table);
+                }
+
+                filters.Add(step is null ? filter : filter with { Enabled = false });
+                continue;
+            }
+
             if (table.Columns.Any(c => c.Name == filter.Column))
             {
                 filters.Add(filter);
@@ -99,7 +121,7 @@ public static class FilterPresets
             missing.Add(sort.Column);
         }
 
-        return new(filters, sorts.Count == 0 ? null : sorts, missing);
+        return new(filters, sorts.Count == 0 ? null : sorts, missing) { UnknownRelations = unknown };
     }
 }
 

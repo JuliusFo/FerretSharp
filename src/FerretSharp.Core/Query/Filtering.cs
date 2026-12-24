@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
@@ -48,14 +49,26 @@ public sealed record FilterCondition(string Column, FilterOperator Op, IReadOnly
     /// </summary>
     public FilterGroup? Group { get; init; }
 
+    /// <summary>
+    /// The entry is a filter over a path of relationships instead of a column (WP-80): <see cref="Column"/> and
+    /// <see cref="Values"/> are empty then – a FerretSharp before WP-80 reads a row without a column and names the error, it never
+    /// filters by something else. Always combined by AND, never in a <see cref="Group"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RelationFilter? Relation { get; init; }
+
     public static FilterCondition Of(string column, FilterOperator op, params string[] values) => new(column, op, values);
+
+    /// <summary>The entry of a relation filter (WP-80).</summary>
+    public static FilterCondition Over(RelationFilter relation, bool enabled = true) => new("", FilterOperator.IsNotNull, [], enabled) { Relation = relation };
 
     /// <summary>The same row: column, operator, values, switch and group (the record compares its value list by reference).</summary>
     public bool SameAs(FilterCondition other)
     {
         ArgumentNullException.ThrowIfNull(other);
         return Column == other.Column && Op == other.Op && Enabled == other.Enabled && Group == other.Group
-               && Values.SequenceEqual(other.Values, StringComparer.Ordinal);
+               && Values.SequenceEqual(other.Values, StringComparer.Ordinal)
+               && (Relation is { } relation ? other.Relation is { } also && relation.SameAs(also) : other.Relation is null);
     }
 
     /// <summary>
@@ -70,6 +83,11 @@ public sealed record FilterCondition(string Column, FilterOperator Op, IReadOnly
 
     private static FilterCondition Repaired(FilterCondition row)
     {
+        if (row.Relation is { } relation)
+        {
+            return RelationFilter.FromFile(relation) is { } read ? Over(read, row.Enabled) : new("", FilterOperator.IsNotNull, [], Enabled: false);
+        }
+
         var knownOp = Enum.IsDefined(row.Op);
         var group = row.Group is { } g && !Enum.IsDefined(g.Kind) ? g with { Kind = FilterGroupKind.Any, Enabled = false } : row.Group;
         var valuesFit = row.Values is { } values && values.All(v => v is not null);

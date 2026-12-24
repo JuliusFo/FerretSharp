@@ -86,7 +86,8 @@ public static partial class QueryBuilder
     /// Validation errors keyed by filter index; empty if every filter that filters is usable. Rows of a disabled group are
     /// not checked, like disabled rows (WP-50).
     /// </summary>
-    public static IReadOnlyDictionary<int, string> Validate(TableDetails table, IReadOnlyList<FilterCondition> filters)
+    /// <param name="related">The tables of relation filters (WP-80); without them such a filter is an error.</param>
+    public static IReadOnlyDictionary<int, string> Validate(TableDetails table, IReadOnlyList<FilterCondition> filters, RelatedTables? related = null)
     {
         var errors = new Dictionary<int, string>();
         var groups = FilterGroups.Of(filters);
@@ -98,16 +99,24 @@ public static partial class QueryBuilder
                 continue;
             }
 
+            if (filters[i].Relation is { } relation)
+            {
+                values += relation.ActiveConditions.Sum(c => c.Values.Count);
+                var problem = filters[i].Group is not null ? QueryText.RelationNotInGroup : RelationProblem(table, relation, related)?.Text;
+                if ((problem ?? TooManyValues(values)) is { } text)
+                {
+                    errors[i] = text;
+                }
+
+                continue;
+            }
+
             var column = table.Columns.FirstOrDefault(c => c.Name == filters[i].Column);
             var error = column is not null ? FilterRules.Validate(column, filters[i])
                 : filters[i].Column.Length == 0 ? QueryText.FilterColumnMissing
                 : TextFormat.Format(QueryText.ColumnDoesNotExist, filters[i].Column);
             values += filters[i].Values.Count;
-            if (values > MaxFilterValues)
-            {
-                error ??= TextFormat.Format(QueryText.FilterTooManyValues, values, MaxFilterValues);
-            }
-
+            error ??= TooManyValues(values);
             if (error is not null)
             {
                 errors[i] = error;
@@ -115,6 +124,9 @@ public static partial class QueryBuilder
         }
 
         return errors;
+
+        static string? TooManyValues(int values) =>
+            values > MaxFilterValues ? TextFormat.Format(QueryText.FilterTooManyValues, values, MaxFilterValues) : null;
     }
 
     /// <param name="asOf">The SCN to read the table at (time travel, WP-78); null for now.</param>
@@ -151,7 +163,7 @@ public static partial class QueryBuilder
             .Append(string.Concat(table.Columns.Where(c => c.IsInvisible && (invisible || table.ShownByDefault(c)))
                 .Select(c => $", {Alias}.{OracleIdentifier.Quote(c.Name)}")))
             .Append("\n  FROM ").Append(OracleIdentifier.Qualify(table.Table.Owner, table.Table.Name)).Append(AsOfText(asOf)).Append(' ').Append(Alias)
-            .Append(builder.Where(filters));
+            .Append(builder.Where(filters, AsOfText(asOf)));
         var order = builder.OrderBy(sorts, keylessViewByAllColumns: false).ToList();
         if (order.Count > 0)
         {
@@ -208,7 +220,7 @@ public static partial class QueryBuilder
         var sql = new StringBuilder()
             .Append(distinct ? "SELECT DISTINCT " : "SELECT ").AppendJoin(", ", refs)
             .Append("\n  FROM ").Append(From(table, asOf, builder.Parameters))
-            .Append(builder.Where(filters))
+            .Append(builder.Where(filters, AsOfBound(asOf)))
             .Append("\n ORDER BY ").AppendJoin(", ", distinct ? refs : builder.OrderBy(sorts));
         return new SelectQuery(sql.ToString(), builder.Parameters, [.. infos.Select(i => new ResultColumn(i, Projection.Value))], RowKeyKind.None, HasRowId: false);
     }
@@ -224,7 +236,7 @@ public static partial class QueryBuilder
         var sql = new StringBuilder()
             .Append("SELECT ").AppendJoin(",\n       ", select)
             .Append("\n  FROM ").Append(From(table, asOf, builder.Parameters))
-            .Append(builder.Where(filters))
+            .Append(builder.Where(filters, AsOfBound(asOf)))
             .Append("\n ORDER BY ").AppendJoin(", ", builder.OrderBy(sorts));
         if (page is not null)
         {
@@ -456,18 +468,19 @@ public static partial class QueryBuilder
     {
         var builder = new Builder(table);
         var from = From(table, asOf, builder.Parameters);
-        var sql = $"SELECT COUNT(*)\n  FROM {from}{builder.Where(filters)}";
+        var sql = $"SELECT COUNT(*)\n  FROM {from}{builder.Where(filters, AsOfBound(asOf))}";
         return new QuerySpec(sql, builder.Parameters);
     }
 
     /// <summary>
     /// The filter rows as a condition to go on with in SQL (switching a tab's filter bar to a SQL condition, WP-79): what
     /// <see cref="BuildSelect"/> puts after WHERE, with the values as literals and the columns by their plain names – the user
-    /// reads and edits it. Empty if no row filters.
+    /// reads and edits it. Empty if no row filters. A relation filter (WP-80) is its subquery; there the columns of
+    /// the tab's table carry the alias the grid's statement gives it – a plain name would mean the subquery's own column.
     /// </summary>
     /// <exception cref="QueryValidationException">A filter row cannot be applied.</exception>
-    public static string ConditionText(TableDetails table, IReadOnlyList<FilterCondition> filters) =>
-        string.Join("\nAND ", new Builder(table, alias: null, literals: true).Conditions(filters));
+    public static string ConditionText(TableDetails table, RowFilter filters) =>
+        string.Join("\nAND ", new Builder(table, alias: null, literals: true).Conditions(filters.Conditions, filters.Related));
 
     /// <param name="alias">
     /// The table's alias in the statement; several builders of one statement (WP-69) each have their own. Null for a condition
@@ -475,16 +488,21 @@ public static partial class QueryBuilder
     /// </param>
     /// <param name="parameters">The binds of the statement, shared by its builders so the names stay unique.</param>
     /// <param name="literals">Values as literals instead of binds: a view has no binds (WP-69).</param>
-    private sealed class Builder(TableDetails table, string? alias = Alias, List<QueryParameter>? parameters = null, bool literals = false)
+    /// <param name="plainNames">Names quoted only where needed also behind an alias (a subquery inside <see cref="ConditionText"/>).</param>
+    private sealed partial class Builder(
+        TableDetails table, string? alias = Alias, List<QueryParameter>? parameters = null, bool literals = false, bool plainNames = false)
     {
         public List<QueryParameter> Parameters { get; } = parameters ?? [];
 
         public string Ref(ColumnInfo column) =>
-            alias is null ? OracleIdentifier.QuoteIfNeeded(column.Name) : $"{alias}.{OracleIdentifier.Quote(column.Name)}";
+            alias is null ? OracleIdentifier.QuoteIfNeeded(column.Name) : $"{alias}.{Named(column.Name)}";
+
+        private string Named(string name) => plainNames || alias is null ? OracleIdentifier.QuoteIfNeeded(name) : OracleIdentifier.Quote(name);
 
         /// <summary>The WHERE of the filter rows, or of a condition written in SQL (WP-79) in its own parentheses and lines.</summary>
         /// <exception cref="QueryValidationException">A filter row cannot be applied, or the condition cannot stand after WHERE.</exception>
-        public string Where(RowFilter filter)
+        /// <param name="asOf">Behind the name of each table of a relation filter: the same point as the statement's own table (WP-80).</param>
+        public string Where(RowFilter filter, string asOf = "")
         {
             if (filter.Sql is { } sql)
             {
@@ -493,14 +511,14 @@ public static partial class QueryBuilder
                     : "\n WHERE " + WhereCondition.Wrap(sql);
             }
 
-            var conditions = Conditions(filter.Conditions);
+            var conditions = Conditions(filter.Conditions, filter.Related, asOf);
             return conditions.Count == 0 ? "" : "\n WHERE " + string.Join("\n   AND ", conditions);
         }
 
         /// <summary>The terms of the filters (WP-50), each a condition of its own to join with AND.</summary>
-        public List<string> Conditions(IReadOnlyList<FilterCondition> filters)
+        public List<string> Conditions(IReadOnlyList<FilterCondition> filters, RelatedTables? related = null, string asOf = "")
         {
-            var errors = Validate(table, filters);
+            var errors = Validate(table, filters, related);
             if (errors.Count > 0)
             {
                 throw new QueryValidationException(errors);
@@ -509,6 +527,7 @@ public static partial class QueryBuilder
             return FilterGroups.Terms(filters)
                 .Select(term => term.Group is { } group
                     ? GroupCondition(group.Kind, term.Indexes.Select(i => filters[i]).ToList())
+                    : filters[term.Indexes[0]] is { Relation: { } relation } ? RelationCondition(relation, related!, asOf)
                     : Condition(filters[term.Indexes[0]]))
                 .ToList();
         }
