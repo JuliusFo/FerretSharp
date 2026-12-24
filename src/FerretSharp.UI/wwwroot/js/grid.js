@@ -1645,6 +1645,8 @@ export function refresh(elementId) {
   const api = grids.get(elementId);
   if (!api) return;
   focusControls.get(elementId)?.forgetSpan();
+  // AG Grid selects by row index: after a filter other rows stood there selected, and were copied or deleted (R20, A51).
+  if (api.getSelectedNodes().length > 0) api.deselectAll();
   api.ensureIndexVisible(0, 'top');
   api.purgeInfiniteCache();
   api.setRowCount(1, false); // purging keeps the old number: the scrollbar led behind the end of a shorter result (A2)

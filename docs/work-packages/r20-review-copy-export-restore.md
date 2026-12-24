@@ -26,6 +26,9 @@ Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-copy-export-restore
 **Datenvergleich (A16, A23, A31, A48; B3)**
 - Ein Ergebnis trägt seinen Eintrag und seine Zeit. Während verglichen oder zurückgesetzt wird, bleibt die Verbindung in ihrem Fenster.
 
+**Auswahl nach einem neuen Filter (A51, erst im E2E gefunden)**
+- `grid.js` `refresh` hebt die Auswahl auf (Filter, F5). `reload` nach dem Schreiben und „Beobachten“ behalten sie.
+
 **Nicht geändert**
 - A33, zweiter Teil: Ein fertiges Lesen überschreibt weiter die Zwischenablage; es meldet sich.
 - A39: widerlegt. Ein leerer LOB bleibt beim Zurücksetzen leer (gemessen, NOT NULL).
@@ -40,3 +43,12 @@ Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-copy-export-restore
 
 ## Teil D
 D1–D4 umgesetzt: Nachträge in ADR 0032, 0047, 0048, Regeln `flashback.md`, `oracle.md`, `ui-menus.md`.
+
+## Prüfung
+- Core, UI (Windows und Linux) und Integration grün; Zahlen im PR.
+- E2E in eigener Testinstanz gegen zwei Schemas im eigenen Container, 0 `[ERR]`/`[WRN]` im Log. Kontextmenü mit echtem Rechtsklick, der Rest per CDP-Eingabe:
+  - INSERT aus dem Menü kopiert und in SQL*Plus ausgeführt, der Wert mit `;` und Zeilenumbruch kam unverändert an.
+  - Kopie mit „Aktualisieren“: Zielzeile nach der Vorschau von außen geändert → abgelehnt, nichts geschrieben; nach „Neu lesen“ geschrieben, zurückgenommen, wiederholt (mit Rückfrage), committet.
+  - Vergleich mit Filter: hinein- und herausgewanderte, geänderte, gelöschte und neue Zeile zurückgesetzt und in der Datenbank geprüft; die nach dem Vergleich geänderte blieb liegen und wurde gemeldet.
+  - Auswahl nach Filter und nach „Leeren“ aufgehoben (A51).
+- Nicht geprüft: die Speichern-Dialoge (nativ), Einfügen in Excel, Word und Teams, Oracle 19c, ältere SQL*Plus-Clients.

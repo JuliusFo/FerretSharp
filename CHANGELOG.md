@@ -53,6 +53,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
 
 ### Fixed
+- After a new filter or F5 the grid had other rows selected – those at the same position – and copied, exported or deleted them. The selection is now dropped.
 - An `INSERT` script with a line break in a value ran parts of the value as commands in SQL*Plus. Line breaks are written as `CHR(10)`, long lines are wrapped (SQL*Plus left them out), text over 4,000 bytes as a CLOB, and a saved script says how to run it with letters beyond ASCII.
 - *Set back* in a data diff deleted a row that had only moved into the filter since the start. Now such rows get their old values, and those that left the filter can be set back too.
 - Rows of a table that references itself could not be set back in one write, and a deleted row of a table without primary key came back twice if set back twice.

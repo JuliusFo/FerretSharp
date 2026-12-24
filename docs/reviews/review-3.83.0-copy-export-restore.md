@@ -134,6 +134,7 @@ Pfade ab `src/`; `Core/` = `FerretSharp.Core/`, `UI/` = `FerretSharp.UI/`, `App/
 | A48 | ES-15, ES-21 | Der erste Eintrag kommt aus dem Tab nach dem Warten, nicht beim Klick; eine entfernte Tabelle wird trotzdem noch gelesen. |
 | A49 | ES-18, ES-19 | Verdacht: Eine hängende Freigabe hält den Workspace gesperrt; beim Beenden kann eine Temp-Datei liegen bleiben. |
 | A50 | ER20 | Verdacht: Zeichen, die der Zeichensatz des Ziels nicht kennt, kommen als `?` an. |
+| A51 | E2E (M) | Beim E2E gefunden, vorher schon so: **Nach einem neuen Filter sind andere Zeilen markiert.** AG Grid merkt sich die Auswahl nach dem Zeilenindex; aus Kunde 2 und 7 wurden 4 und 14, und Kopieren, Export und Löschen nahmen diese. → Auswahl beim Neuladen von vorn verwerfen, wie schon bei markierten Zellen. |
 
 ## Teil B – Struktur
 
