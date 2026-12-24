@@ -32,9 +32,12 @@
     [Parameter, EditorRequired]
     public Func<IReadOnlyList<FilterCondition>> Filters { get; set; } = null!;
 
-    /// <summary>The tables of the tab's relation filters (WP-80).</summary>
+    /// <summary>
+    /// The tables of the tab's relation filters (WP-80), asked with the filters: what the tab hands out stays as it is, and one loaded
+    /// since the bar was drawn was missing – the filter stayed out of the LINQ (third code review WP-80, D1).
+    /// </summary>
     [Parameter, EditorRequired]
-    public RelatedTables Related { get; set; } = null!;
+    public Func<RelatedTables> Related { get; set; } = null!;
 
     private IReadOnlyList<MoreMenuItem> Items =>
     [
@@ -50,7 +53,7 @@
     private ExportText Build(string? source = null)
     {
         var presentation = Presentations.For(Details);
-        return LinqFilter.Build(presentation, Filters(), source is null ? null : LinqFilter.Source(presentation), Presentations.LinqRelationsOf(Related));
+        return LinqFilter.Build(presentation, Filters(), source is null ? null : LinqFilter.Source(presentation), Presentations.LinqRelationsOf(Related()));
     }
 
     private async Task CopyAsync()

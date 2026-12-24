@@ -237,6 +237,13 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public bool FitRelated { get; set; }
 
     /// <summary>
+    /// The sort order a preset brought, until its rows are applied – with the tab's order then: one the user chose meanwhile wins.
+    /// Applying may wait for tables, be cancelled or done again; the order belongs to the rows, not to one click (third code review
+    /// WP-80, D2). Null for none.
+    /// </summary>
+    public (IReadOnlyList<SortSpec> Sorts, IReadOnlyList<SortSpec> Over)? PresetSorts { get; set; }
+
+    /// <summary>
     /// F5: what the boxes of the relation filters say beside them – a table that could not be read, a missing index – is asked anew.
     /// The user may have got the right or made the index meanwhile, also outside of FerretSharp.
     /// </summary>

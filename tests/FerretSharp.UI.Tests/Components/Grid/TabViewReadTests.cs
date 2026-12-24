@@ -351,6 +351,31 @@ public sealed class TabViewReadTests : ComponentTest
         Assert.True(FilterCondition.Same(tab.AppliedFilters, tab.EditedFilters()));
     }
 
+    /// <summary>Third review, D2: "Apply" pressed once more while a preset waits is the one that reads – with the preset's order all the same.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_preset_keeps_its_order_when_applied_again_while_it_waits(bool sortedMeanwhile)
+    {
+        var (view, tab, there) = await OpenWithOrdersAsync();
+        var preset = new FilterPreset(Guid.NewGuid(), "A", "KUNDEN", [HasOrders()], [new SortSpec("ID", true)]);
+        var first = view.InvokeAsync(() => view.FindComponent<Bunit.TestDoubles.Stub<PresetMenu>>().Instance.Parameters.Get(m => m.OnApply).InvokeAsync(new PresetChoice(preset, Append: false)));
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".related-loading")));
+
+        await CommandAsync(view, tab, TabCommand.ApplyFilters);
+        if (sortedMeanwhile)
+        {
+            tab.Sorts = [new SortSpec("ID", false)]; // a click on the header: newer than the preset
+        }
+
+        there.SetResult();
+        await first;
+
+        await Wait.UntilAsync(() => Calls(sortedMeanwhile ? "refresh" : "setSorts") == 1, "one read, in the right order");
+        Assert.Equal(0, Calls(sortedMeanwhile ? "setSorts" : "refresh"));
+        Assert.Null(tab.PresetSorts);
+    }
+
     /// <summary>A8: over a silent VPN the structure failed, and only closing the tab helped.</summary>
     [Fact]
     public async Task A_structure_that_failed_is_read_again_by_F5()

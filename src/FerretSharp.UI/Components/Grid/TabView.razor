@@ -103,12 +103,12 @@
             <div class="tab-data @(Tab.Mode == TabMode.Data ? "" : "hidden")">
                 @if (Tab.SqlMode)
                 {
-                    <ConditionBar @ref="_condition" Tab="Tab" OnApply="() => ApplyFiltersAsync()" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
+                    <ConditionBar @ref="_condition" Tab="Tab" OnApply="ApplyFiltersAsync" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
                                   OnBack="BackToFilterBarAsync" FocusOnCreate="_focusCondition" />
                 }
                 else
                 {
-                    <FilterBar Tab="Tab" Details="_details" OnApply="() => ApplyFiltersAsync()" OnApplyPreset="ApplyFiltersAsync" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
+                    <FilterBar Tab="Tab" Details="_details" OnApply="ApplyFiltersAsync" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
                                OnSwitchToCondition="StartCondition" />
                 }
                 @if (_relatedLoad is { Task.IsCompleted: false })
@@ -738,8 +738,8 @@ else if (_dockShown == DockPanel.Inspector)
         }
     }
 
-    /// <param name="sorts">A filter preset's sort order (WP-37); null keeps the grid's.</param>
-    private async Task ApplyFiltersAsync(IReadOnlyList<SortSpec>? sorts = null)
+    /// <summary>Applies the filter rows as edited, with the sort order of a preset they came from (WP-37, <see cref="TableTab.PresetSorts"/>).</summary>
+    private async Task ApplyFiltersAsync()
     {
         if (_details is null)
         {
@@ -765,6 +765,8 @@ else if (_dockShown == DockPanel.Inspector)
             return;
         }
 
+        var sorts = Tab.PresetSorts is { } preset && preset.Over.SequenceEqual(Tab.Sorts) ? preset.Sorts : null;
+        Tab.PresetSorts = null;
         Tab.AppliedFilters = conditions;
         Shell.NotifyChanged(); // filter count in the tab header
         await RefreshAsync(sorts is null || sorts.SequenceEqual(Tab.Sorts) ? null : sorts);

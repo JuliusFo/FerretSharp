@@ -93,12 +93,6 @@
     [Parameter]
     public bool InDetail { get; set; }
 
-    /// <summary>
-    /// The filter rows were set from a preset (WP-37): apply them with its sort order (null keeps the grid's).
-    /// </summary>
-    [Parameter]
-    public EventCallback<IReadOnlyList<SortSpec>?> OnApplyPreset { get; set; }
-
     [Parameter]
     public EventCallback OnShowSql { get; set; }
 
@@ -131,7 +125,7 @@
             <PresetMenu Tab="Tab" Details="Details" OnApply="ApplyPresetAsync" />
             @if (Presentations.For(Details).Entity is not null)
             {
-                <LinqMenu Details="Details" Filters="CurrentFilters" Related="Tab.Related" />
+                <LinqMenu Details="Details" Filters="CurrentFilters" Related="() => Tab.Related" />
             }
             <button class="btn ghost" @onclick="OnShowSql">@Icons.Code SQL</button>
             <button class="btn ghost" title="@GridText.Filter_PlanTitle" @onclick="OnShowPlan">@GridText.Filter_Plan</button>
@@ -224,13 +218,15 @@
             Shell.Notify(TextFormat.Format(GridText.Relation_UnknownInPreset, choice.Preset.Name, string.Join(", ", applied.UnknownRelations)));
         }
 
-        await OnApplyPreset.InvokeAsync(applied.Sorts);
+        Tab.PresetSorts = applied.Sorts is { } sorts ? (sorts, Tab.Sorts) : null; // null keeps the grid's
+        await OnApply.InvokeAsync();
     }
 
     private async Task ClearAsync()
     {
         Tab.ClearFilterRows();
         Tab.Preset = null;
+        Tab.PresetSorts = null;
         await OnApply.InvokeAsync();
     }
 
