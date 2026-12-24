@@ -1,6 +1,7 @@
 @* The details of a statement of the server load (WP-75) as a dialog, so a long list need not be scrolled to its end: the
    figures of its line, then folding parts – SQL text, origin in code (WP-76), plan and V$SQL figures. Which parts are open
    stays for the app's run (ServerLoadService.OpenParts, SQL at first); ↑ ↓ in the head step through the list as shown. *@
+@using FerretSharp.Core.AppTrace
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Data
 @using FerretSharp.Core.Query
@@ -87,7 +88,7 @@
         </FoldSection>
 
         @* WP-76: methods of the linked solution that may send it; a text cut short still names its leading tables. *@
-        <CodeOrigins Sql="@(whole ?? text)" Schema="@row?.Info?.Schema" Open="IsOpen(StatementPart.Origin)" OnToggle="() => Toggle(StatementPart.Origin)" />
+        <CodeOrigins Sql="@(whole ?? text)" Schema="@row?.Info?.Schema" Measured="Callers" Open="IsOpen(StatementPart.Origin)" OnToggle="() => Toggle(StatementPart.Origin)" />
 
         <FoldSection Title="@ServerLoadText.ServerLoad_PartPlan" Open="IsOpen(StatementPart.Plan)" OnToggle="() => Toggle(StatementPart.Plan)">
             <Summary>
@@ -138,6 +139,10 @@
     /// <summary>The statement was sent by the attached app (WP-33).</summary>
     [Parameter]
     public bool IsApp { get; set; }
+
+    /// <summary>The places in the attached app's code that sent it (WP-45).</summary>
+    [Parameter]
+    public IReadOnlyList<StatementCaller> Callers { get; set; } = [];
 
     [Parameter]
     public EventCallback OnClose { get; set; }

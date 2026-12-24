@@ -123,7 +123,7 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
         }
     }
 
-    private (long Version, IReadOnlySet<string> SqlIds)? _sqlIds;
+    private (long Version, IReadOnlySet<string> SqlIds, ILookup<string, StatementTotals> Statements)? _sqlIds;
 
     /// <summary>
     /// The SQL_IDs of the recorded statements if the app works on <paramref name="profileId"/>, else none: the server load
@@ -131,27 +131,35 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
     /// </summary>
     public IReadOnlySet<string> SqlIdsOn(Guid profileId)
     {
-        if (Match.Profile?.Id != profileId)
-        {
-            return new HashSet<string>();
-        }
+        return Match.Profile?.Id == profileId ? BySqlId().SqlIds : new HashSet<string>();
+    }
 
+    /// <summary>
+    /// The places in the app's code that sent the statement (WP-45), if the app works on <paramref name="profileId"/>: the
+    /// server load shows them before its estimated candidates. Of the current recording only.
+    /// </summary>
+    public IReadOnlyList<StatementCaller> CallersOn(Guid profileId, string sqlId) =>
+        Match.Profile?.Id == profileId ? CallerRows.Merged(BySqlId().Statements[sqlId]) : [];
+
+    private (long Version, IReadOnlySet<string> SqlIds, ILookup<string, StatementTotals> Statements) BySqlId()
+    {
         var snapshot = Snapshot;
         lock (_lock)
         {
             if (_sqlIds is { } known && known.Version == snapshot.Version)
             {
-                return known.SqlIds;
+                return known;
             }
         }
 
-        var ids = snapshot.Statements.Select(s => Core.Query.Plans.SqlId(s.Text)).ToHashSet(StringComparer.Ordinal);
+        var statements = snapshot.Statements.ToLookup(s => Core.Query.Plans.SqlId(s.Text), StringComparer.Ordinal);
+        var current = (snapshot.Version, (IReadOnlySet<string>)statements.Select(g => g.Key).ToHashSet(StringComparer.Ordinal), statements);
         lock (_lock)
         {
-            _sqlIds = (snapshot.Version, ids);
+            _sqlIds = current;
         }
 
-        return ids;
+        return current;
     }
 
     /// <summary>

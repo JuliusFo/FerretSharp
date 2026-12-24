@@ -1,3 +1,4 @@
+using FerretSharp.Core.AppTrace;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
@@ -330,6 +331,44 @@ public sealed class CodeUsageRowsTests : IDisposable
         Assert.Equal(ModelViewText.Usage_OpenedElsewhere, notice);
         await launcher.Received(1).OpenAsync(CodeEditor.VisualStudio, Path.Combine(work, "src", "Shop.Data", "Moved.cs"), null, null, Arg.Any<CancellationToken>());
     }
+
+    /// <summary>
+    /// WP-45: a place of a running app opens in the file it was built from, whatever clone is linked; only without that file
+    /// through the project linked to its connection.
+    /// </summary>
+    [Fact]
+    public async Task A_place_of_a_running_app_opens_in_the_file_it_was_built_from()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var linkedRoot = Clone("test-db");
+        var built = Path.Combine(Clone("dev"), "src", "Shop.Data", "Kunde.cs");
+        var launcher = Substitute.For<ICodeEditorLauncher>();
+        launcher.OpenAsync(Arg.Any<CodeEditor>(), Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(new CodeOpenResult(CodeOpenOutcome.Opened));
+        var opener = new CodeUsageOpener(launcher, new WorkClones(_folder.Combine("work-clones.json")), new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), new AppSettings()));
+        var profile = TestApp.Profile("Test") with { ClrProject = new ClrProjectLink(Path.Combine(linkedRoot, "src", "Shop.Data", "Shop.Data.csproj")) };
+        var frame = new CodeFrame("Shop.Kunde", "Get", built, 7);
+
+        Assert.Null(await opener.OpenBuiltAsync(frame, profile, ct));
+        await launcher.Received(1).OpenAsync(CodeEditor.VisualStudio, built, 7, null, Arg.Any<CancellationToken>());
+
+        // A deterministic build names no real path: the linked clone has the file.
+        Assert.Null(await opener.OpenBuiltAsync(frame with { Document = "/_/src/Shop.Data/Kunde.cs" }, profile, ct));
+        await launcher.Received(1).OpenAsync(CodeEditor.VisualStudio, Path.Combine(linkedRoot, "src", "Shop.Data", "Kunde.cs"), 7, Arg.Any<string?>(), Arg.Any<CancellationToken>());
+
+        launcher.ClearReceivedCalls();
+        Assert.Contains("/_/src", await opener.OpenBuiltAsync(frame with { Document = "/_/src/Shop.Data/Kunde.cs" }, null, ct));
+        Assert.Contains("host", await opener.OpenBuiltAsync(frame with { Document = @"\\host\share\Kunde.cs" }, null, ct)); // never asked for
+        Assert.Equal(ModelViewText.Usage_NoSourceFile, await opener.OpenBuiltAsync(frame with { Document = null }, profile, ct));
+        Assert.Empty(launcher.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData("Shop.Orders+Export", "RunAsync", "Export.RunAsync")]
+    [InlineData("Shop.Repository`1", "LoadAsync", "Repository.LoadAsync")]
+    [InlineData("Shop.Customer", "get_Orders", "Customer.Orders")]
+    [InlineData("Shop.Import", ".ctor", "new Import")]
+    public void A_place_reads_as_the_developer_wrote_it(string type, string method, string name) =>
+        Assert.Equal((name, "Orders.cs:5"), (CallerRows.Name(new CodeFrame(type, method, @"C:\src\Orders.cs", 5)), CallerRows.Location(new CodeFrame(type, method, "/src/Orders.cs", 5))));
 
     private string Clone(string name)
     {

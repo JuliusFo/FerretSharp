@@ -252,4 +252,34 @@
   <data name="AppStatements_OriginUnknown" xml:space="preserve">
     <value>Unbekannt</value>
   </data>
+  <data name="AppStatements_CallersReading" xml:space="preserve">
+    <value>Die Methoden der App werden gelesen – die Stellen im Code folgen gleich.</value>
+  </data>
+  <data name="AppStatements_CallersPartial" xml:space="preserve">
+    <value>Die App hat die Methoden nicht genannt, die sie vor dem Anhängen kompiliert hatte: Stellen in diesem Code fehlen, oder statt ihnen steht die aufrufende Methode da. Zum Wiederholen neu anhängen.</value>
+  </data>
+  <data name="AppStatements_CallersNone" xml:space="preserve">
+    <value>Keine Stelle im eigenen Code der App bekannt: Eine Bibliothek oder das Framework hat es geschickt, oder es lief beim Anhängen schon.</value>
+  </data>
+  <data name="AppStatements_CallersUnknownOne" xml:space="preserve">
+    <value>{0} Lauf ohne bekannte Stelle</value>
+  </data>
+  <data name="AppStatements_CallersUnknownOther" xml:space="preserve">
+    <value>{0} Läufe ohne bekannte Stelle</value>
+  </data>
+  <data name="AppStatements_CallersInfo" xml:space="preserve">
+    <value>Gemessen, nicht geschätzt: die Methoden deines Codes auf dem Aufrufstapel, als die App das Statement schickte, mit den Dateien, aus denen die laufende App gebaut ist. Nach einem echten await steht dort nur noch die Methode selbst, nicht mehr ihr Aufrufer.</value>
+  </data>
+  <data name="AppStatements_CallersExpand" xml:space="preserve">
+    <value>Aufrufende Methoden zeigen oder ausblenden</value>
+  </data>
+  <data name="AppStatements_CallersBy" xml:space="preserve">
+    <value>von</value>
+  </data>
+  <data name="AppStatements_CallersMeasured" xml:space="preserve">
+    <value>Gemessen: Von hier hat die angehängte App es geschickt</value>
+  </data>
+  <data name="AppStatements_CallersEstimated" xml:space="preserve">
+    <value>Aus dem Text des Statements geschätzt</value>
+  </data>
 </root>

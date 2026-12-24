@@ -114,7 +114,7 @@
 </div>
 @if (view.Selected is not null)
 {
-    <ServerLoadStatementDialog View="view" Rows="view.Top" IsApp="@Trace.SqlIdsOn(Profile.Id).Contains(view.Selected)"
+    <ServerLoadStatementDialog View="view" Rows="view.Top" IsApp="@Trace.SqlIdsOn(Profile.Id).Contains(view.Selected)" Callers="@Trace.CallersOn(Profile.Id, view.Selected)"
                                OnClose="() => SelectAsync(null)" OnSelect="SelectAsync" />
 }
 

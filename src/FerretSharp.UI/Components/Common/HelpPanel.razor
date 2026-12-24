@@ -22,6 +22,9 @@
             case HelpTopic.Agents:
                 <AgentHelp />
                 break;
+            case HelpTopic.AppStatements:
+                <AppStatementsHelp />
+                break;
         }
     </div>
 </aside>
@@ -38,6 +41,7 @@
         HelpTopic.Scripts => HelpText.Scripts_Title,
         HelpTopic.PlSql => HelpText.PlSql_Title,
         HelpTopic.Agents => HelpText.Agents_Title,
+        HelpTopic.AppStatements => HelpText.AppStatements_Title,
         _ => HelpText.Panel_Title,
     };
 }

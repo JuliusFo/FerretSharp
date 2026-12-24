@@ -89,6 +89,38 @@ public sealed class AppTraceServiceTests : IAsyncDisposable
         Assert.Equal(before + 1, _changed); // nothing new, nothing reported
     }
 
+    /// <summary>WP-45: the server load shows where the attached app sent a statement from – only for the app's own connection.</summary>
+    [Fact]
+    public async Task The_places_of_a_statement_are_found_by_its_sql_id_on_the_app_s_connection()
+    {
+        const string sql = "SELECT 1 FROM DUAL";
+        var profile = Profile("ERP test", "erp-test");
+        await _connections.SaveAsync(profile, null, Ct);
+        var sqlId = FerretSharp.Core.Query.Plans.SqlId(sql);
+        await _service.AttachAsync(ErpApi);
+        Assert.Empty(_service.CallersOn(profile.Id, sqlId));
+
+        async Task RunAsync(string id, string source, string method)
+        {
+            var stack = new CallStack();
+            stack.Resolve(new StackCode([new CodeFrame("Erp.Orders", method, "Orders.cs", 5)], false));
+            await _source.Events.Writer.WriteAsync(new EfEvent(EfEvents.CommandExecuting,
+                new Dictionary<string, string> { [EfEvents.Context] = "c:0", [EfEvents.CommandId] = id }, DateTimeOffset.UtcNow, stack), Ct);
+            var executed = Executed(sql, source);
+            await _source.Events.Writer.WriteAsync(executed with { Fields = new Dictionary<string, string>(executed.Fields) { [EfEvents.CommandId] = id } }, Ct);
+        }
+
+        await RunAsync("1", "FromSqlQuery", "Raw");
+        await RunAsync("2", "LinqQuery", "GetOpen");
+        await RunAsync("3", "LinqQuery", "GetOpen");
+        await Wait.UntilAsync(() => _service.Snapshot.Count == 3);
+
+        // The same text from two origins: together, the most frequent first.
+        Assert.Equal([("GetOpen", 2), ("Raw", 1)], _service.CallersOn(profile.Id, sqlId).Select(p => (p.Frames[0].Method, p.Count)));
+        Assert.Empty(_service.CallersOn(profile.Id, "another"));
+        Assert.Empty(_service.CallersOn(Guid.NewGuid(), sqlId));
+    }
+
     /// <summary>R5b (review 3.31.0, B10): the list of the page is computed once per recording, filter and order – not on every render.</summary>
     [Fact]
     public async Task The_shown_statements_follow_filter_and_order_and_are_kept_until_they_change()

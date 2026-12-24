@@ -295,4 +295,37 @@
     <value>Unknown</value>
     <comment>Origin: EF did not say (EF Core before 7)</comment>
   </data>
+  <data name="AppStatements_CallersReading" xml:space="preserve">
+    <value>Reading the app’s methods – the places in the code follow in a moment.</value>
+  </data>
+  <data name="AppStatements_CallersPartial" xml:space="preserve">
+    <value>The app did not list the methods it had compiled before you attached: places in that code are missing, or the method calling it is shown instead. Attach again to retry.</value>
+  </data>
+  <data name="AppStatements_CallersNone" xml:space="preserve">
+    <value>No place in the app’s own code is known: a library or the framework sent it, or it was running already when you attached.</value>
+  </data>
+  <data name="AppStatements_CallersUnknownOne" xml:space="preserve">
+    <value>{0} run without a known place</value>
+    <comment>{0}: number of runs, 1</comment>
+  </data>
+  <data name="AppStatements_CallersUnknownOther" xml:space="preserve">
+    <value>{0} runs without a known place</value>
+    <comment>{0}: number of runs</comment>
+  </data>
+  <data name="AppStatements_CallersInfo" xml:space="preserve">
+    <value>Measured, not guessed: the methods of your code on the call stack when the app sent the statement, with the files the running app was built from. After a real await only the method itself is left, not who called it.</value>
+  </data>
+  <data name="AppStatements_CallersExpand" xml:space="preserve">
+    <value>Show or hide the methods that called it</value>
+  </data>
+  <data name="AppStatements_CallersBy" xml:space="preserve">
+    <value>from</value>
+    <comment>Before a calling method, under the method it called: “from OrderController.Get”</comment>
+  </data>
+  <data name="AppStatements_CallersMeasured" xml:space="preserve">
+    <value>Measured: the attached app sent it from here</value>
+  </data>
+  <data name="AppStatements_CallersEstimated" xml:space="preserve">
+    <value>Estimated from the statement’s text</value>
+  </data>
 </root>
