@@ -16,6 +16,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An audit template can compare text byte by byte (`{each text}`) and write the table's name into a literal (`{table_name}`).
 
 ### Changed
+- Rows of a data diff that changed after the comparison are left alone when you set rows back, and counted; before, they were overwritten or deleted without a word. In a table with row movement and no primary key only changed rows can be set back.
+- *Cancel*, × and Esc in *Copy to another connection* cancel a copy that is writing; before, they closed the dialog and the rows went in all the same. Applying a copy or statement again can be cancelled in the status bar.
+- A copy to another connection counts values the target would round or cut, shows production as such among the targets, says when selected rows have changes not written yet, and asks to read again once the target connected again or was written to. Documents (LOBs) are limited to 200 MB per copy.
+- `INSERT` from a query result leaves out columns the table does not have (expressions, `ROWID`, a name that comes twice) and names them in the script.
+- An export into a file another export is writing is refused.
 - The schema comparison takes a constraint or index with the same content but another name as the same: one row, no difference, a note in the script. Before, the proposal created it a second time.
 - The built-in audit template also records a change of the time zone alone, and of letter case alone where the application sets `NLS_COMP=LINGUISTIC`. Triggers you have stay as they are until they are written anew and do not count as outdated; templates of your own are not changed.
 - An audit template with `ENABLE` or `DISABLE` in the head of its trigger, or with a fixed table behind `ON`, is reported as faulty; so is a file that is not UTF-8 or larger than 256 KB.
@@ -48,6 +53,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
 
 ### Fixed
+- An `INSERT` script with a line break in a value ran parts of the value as commands in SQL*Plus. Line breaks are written as `CHR(10)`, long lines are wrapped (SQL*Plus left them out), text over 4,000 bytes as a CLOB, and a saved script says how to run it with letters beyond ASCII.
+- *Set back* in a data diff deleted a row that had only moved into the filter since the start. Now such rows get their old values, and those that left the filter can be set back too.
+- Rows of a table that references itself could not be set back in one write, and a deleted row of a table without primary key came back twice if set back twice.
+- The data diff did not see a change of the time zone alone. A result stood under another filter or the time of another table's comparison.
+- A comparison or time travel from a chosen time started later than chosen, by as long as opening the session took.
+- Copying from production into another connection could write values into the log if the target failed.
+- *Copy to another connection* missed a conflict in a unique key that is partly empty, and failed for keys padded with blanks.
+- An export or copy from a time travel or watched tab blocked commit and rollback of the workspace.
+- Excel files: text like `_x0041_` and control characters arrive as they are; the characters U+FFFE and U+FFFF no longer break the file. *Copy as table* keeps several blanks in a row.
+- Saving an `INSERT` script, a LOB or an export of connections over an existing file replaces it only once the new one is complete.
+- *Save all rows* says when changes not written yet are missing in the file.
 - The schema comparison ran its DDL on another database than the one compared, if the address of a connection had been changed and *Later* chosen for reconnecting. Now nothing runs until you compare again or reconnect.
 - The DDL proposal of the schema comparison failed in Oracle, or left a table without its primary key, when a key had other columns or another index, a foreign key referred to it, or an index backed it that existed already. A replaced check goes only once the new one is in.
 - The confirmation of the proposal names what a statement brings along: `INSTEAD OF` triggers dropped with a view, a key dropped and created anew.

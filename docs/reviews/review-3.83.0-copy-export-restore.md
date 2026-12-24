@@ -116,13 +116,13 @@ Pfade ab `src/`; `Core/` = `FerretSharp.Core/`, `UI/` = `FerretSharp.UI/`, `App/
 | # | IDs | Befund und Vorschlag |
 |---|---|---|
 | A32 | ED11 | Markierter Bereich: Die Meldung nennt die markierte Größe, auch wenn weniger Zeilen kamen. → Abweichung nennen. |
-| A33 | ES-16, ES-17 | Nachlesen, das mit dem Tab endet, sagt nichts; ein spätes Ergebnis überschreibt, was inzwischen kopiert wurde. → melden; nicht überschreiben. |
+| A33 | ES-16, ES-17 | Nachlesen, das mit dem Tab endet, sagt nichts → melden. Ein spätes Ergebnis überschreibt, was inzwischen kopiert wurde – bleibt so: Es meldet sich, und Minuten des Lesens zu verwerfen wäre schlechter. |
 | A34 | ED12 | Ein nicht lesbarer Wert steht als `NULL /* … */` in der IN-Liste; `NOT IN` findet dann nichts. → weglassen. |
 | A35 | ED13 | Eine Zeit außerhalb von .NET geht als Platzhalter `‹TIMESTAMP›` ohne Warnung in CSV und Excel. → Warnung. |
 | A36 | EG7 | Köpfe von „Als Tabelle kopieren“ haben kein Text-Format: `1/2` wird in Excel ein Datum, `-BETRAG` eine Formel. → wie Textzellen. |
 | A37 | ED14, ED15 | `TIMESTAMP WITH LOCAL TIME ZONE` im INSERT hängt an der Zeitzone der Session; `&` in Namen löst den Hinweis nicht aus. → Kopfzeilen. |
 | A38 | ED15, EG9 | Schnitte trennen Surrogatpaare; das Blatt `History` ist in Excel reserviert. → Schnitt anpassen, `HISTORY_`. |
-| A39 | ER11 | Ein leerer LOB wird beim Kopieren und Zurückholen womöglich zu NULL (Verdacht). → messen. |
+| A39 | ER11 | **Widerlegt (gemessen):** Ein leerer LOB bleibt leer, auch in einer NOT-NULL-Spalte. |
 | A40 | ER12 | Virtuelle Quellspalte, die im Ziel eine echte ist, fehlt ohne Meldung. → Warnung, bei NOT NULL Fehler. |
 | A41 | ER13 | CHAR-Schlüssel gegen VARCHAR2: „Aktualisieren“ nimmt den aufgefüllten Wert und scheitert. → Schlüssel aus der gefundenen Zielzeile; behebt auch den Backlog-Punkt zu TIMESTAMP(9). |
 | A42 | ER14 | Ein CHAR-Schlüssel nur aus Leerzeichen wird als NULL gesucht. → Wert behalten. |
@@ -355,7 +355,6 @@ Der Auto-Modus fragt nicht nach. Das hier war Geschmackssache oder eine Festlegu
 6. **A26:** Ein zweiter Export auf eine Datei, die gerade geschrieben wird, wird abgelehnt. Alternative: hinten anstellen.
 7. **A27:** Während die Kopie schreibt, brechen „Abbrechen“, × und Esc sie ab und der Dialog bleibt offen. Alternative: Knöpfe sperren.
 8. **A7:** Spalten, die die Zieltabelle nicht hat, fehlen im INSERT und stehen im Kopf. Alternative: das Kopieren ablehnen.
-9. **A33:** Ein spät fertiges Lesen überschreibt die Zwischenablage nicht, wenn inzwischen in FerretSharp kopiert wurde. Alternative: wie bisher überschreiben.
 
 ## Anhang – Landkarte (Snapshot `33073a16`)
 ### Kern: Typen und Zustände

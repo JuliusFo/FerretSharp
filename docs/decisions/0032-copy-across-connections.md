@@ -34,3 +34,10 @@ Testdaten entstehen bisher von Hand: Zeilen in Prod oder Test suchen, als INSERT
 - Schlüssel werden 1:1 übernommen. Neue Schlüssel im Ziel (Sequenzen, FKs umschreiben) und das Maskieren von Spalten stehen im Backlog.
 - Beziehungen ohne Constraint (C#-Modell) zählen beim Lesen wie deklarierte. Ein Kreis über eine solche Beziehung blockiert die Kopie, obwohl das Ziel ihn nicht prüft; Abwählen der Beziehung hilft.
 - Die Lesesperre bleibt unverändert. `ReadOnlyTests` kennen die neuen Methoden `ReadByKeysAsync` und `GetTableTriggersAsync`, die Batch-Überladung ist wie der übrige Schreibweg `internal`.
+
+## Nachtrag (Tiefen-Review 3.83.0 Kopieren und Export, R20)
+
+- **Ein Plan gilt nur für das Ziel, gegen das er geprüft wurde:** Er merkt sich Schema, Session und letzten Schreibvorgang des Ziels (`CopyTarget.StateNow`). Nach Neuverbinden, Schreiben oder Rollback dort ist neu zu lesen (A15).
+- **Größengrenze für LOBs** – Vorschlag, nicht bestätigt: Die Traversierung liest Länge und Vorschau, danach liest `GraphLobs` ganze Werte, höchstens 200 MB je Kopie und 100 MB je Wert (A17).
+- **Maskierung:** Ist Quelle oder Ziel Prod, stehen keine Werte im Log, auch beim Redo (`CopyWrite.MasksValues`, A14).
+- **Prüfungen:** ein teilweise leerer Unique-Schlüssel (Oracle lehnt ihn beim zweiten Mal ab, gemessen), Werte, die das Ziel still rundet (Warnung, im Schlüssel Fehler), mehrere Quellzeilen für einen Schlüssel. „Aktualisieren“ nimmt den Schlüssel der gefundenen Zielzeile und vergleicht sie beim Sperren mit der Vorschau.

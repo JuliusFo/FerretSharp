@@ -225,7 +225,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - Copy rows as table, `INSERT` statements or C# object initializers; save as **Excel file**, CSV or SQL script. The Excel
   file has real numbers, dates and true/false (text stays text, nothing runs as a formula), a frozen header with a filter,
   and the labels and values of the grid – C# names, enum members, display columns. Save the selected rows or **all rows
-  of the filter**: those are read in the background, with a cancel button in the status bar.
+  of the filter**: those are read in the background, with a cancel button in the status bar. The `INSERT` script runs in
+  SQL*Plus as it stands – line breaks, long texts and special characters included – and its header names what it leaves out.
 - Copy the values of a column, one per line or as an `IN` list of Oracle literals – from the selected rows or from all
   rows of the filter.
 - **Mark cells and whole columns** – drag across the grid (it scrolls on at the edge), Shift+click, Ctrl+click a header –
@@ -322,14 +323,16 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   from the tab menu (*Compare this tab*). Reaches back as far as the database's undo does; tables of other owners need
   the right `FLASHBACK`. The start point can also lie at a time you choose (*Start comparison from…*), and ticked rows
   are set back to it as pending changes of the table's tab – a deleted row inserted again, a changed one with its old
-  values, a new one deleted – written the usual way, one <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes them back.
+  values, a new one deleted – written the usual way, one <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes them back. Rows changed since
+  the comparison are left alone and counted.
 - **Time travel**: *Time travel…* in a table tab's menu shows the table as it was at a time you choose (quick choices
   5, 15, 60 minutes ago), with the tab's filter, read only, in a tab of its own – filter, sort, export, the form and FK
   jumps stay at that point. Reads committed data on a session of its own; the dialog says how far the database's undo
   reaches where the right on `V$UNDOSTAT` is there.
 - **Copy rows to another connection**: the marked rows with their parents and the children you choose into a workspace
   of another connection – checked against its tables first, existing rows skipped, updated or the copy stopped, previewed
-  as a table or a diagram, written as one action of its transaction (undo, commit as usual). Inferred relationships are
+  as a table or a diagram, written as one action of its transaction (undo, commit as usual). Values the target would round
+  are counted before; documents (LOBs) up to 200 MB in all. Inferred relationships are
   off there until you switch them on.
 
 <table>

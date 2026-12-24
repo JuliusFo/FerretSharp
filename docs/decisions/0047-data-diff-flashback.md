@@ -28,3 +28,8 @@ Der Nutzer will sehen, was sich in der Datenbank seit einem Zeitpunkt geändert 
 - Entschieden (Nutzer, 2026-12-13): Ein beobachteter Tab liest auf einer **eigenen Lese-Session, einer je Verbindung** (`ActiveConnection.WatchReads`, ACTION `Watch`) – nicht auf der Session des Workspaces (sie bliebe alle paar Sekunden belegt, und man beobachtet, was andere schreiben) und nicht auf `Reads` (eine Runde stünde hinter einem Vergleich an). Sie öffnet beim ersten Lesen und schließt mit dem letzten beobachteten Tab der Verbindung (`ReadSession.Hold`), die Leerlaufgrenze bleibt als Netz.
 - Auf einem schreibgeschützten Profil läuft auch diese Session in Read-only-Snapshots; jede Runde beginnt deshalb einen neuen (`ReadInNewSnapshotAsync`, jetzt auch für das Profil, nicht nur für die Session der Agenten) – im Snapshot der ersten Runde sähe der Tab nie eine Änderung (`WatchReadsTests`).
 - Folge: Eine offene Verbindung hält bis zu vier Sessions mehr als ihre Workspaces (Explorer, Vergleich, Agenten, Beobachten), jede nur, solange sie gebraucht wird.
+
+## Nachtrag (Tiefen-Review 3.83.0 Kopieren und Export, R20)
+
+- `MINUS` vergleicht TIMESTAMP WITH TIME ZONE als Zeitpunkt: `12:00 +02:00` und `10:00 +00:00` sind für Oracle gleich (gemessen). Die Zeitzone geht deshalb als eigene Spalte mit (A16). Eine geänderte Region mit gleichem Offset steht als „geändert“ ohne markierte Zelle da: .NET liest Regionen als Offset.
+- Jedes Ergebnis gehört zu seinem Filter und trägt seine eigene Zeit (A23).

@@ -1,0 +1,42 @@
+# R20 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von Kopieren, Export, Datenvergleich und Wiederherstellen
+Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-copy-export-restore.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-24): `/deep-review Auto Thema "Kopieren, Export, Datenvergleich und Wiederherstellen"`, also ohne Rückfragen bis zum offenen PR. Branch `wp/r20-review-copy-export-restore` mit dem Review vorne. Was Geschmackssache war, steht im Review unter „Ohne den Nutzer entschieden“.
+
+## Teil A und B
+**Zurücksetzen ergibt den Stand von damals (A2–A4, A18, A19, A24, A46, A47; B1)**
+- `DataRestore` liest damals und jetzt für alle Schlüssel und entscheidet nach Vorhandensein. Weicht der jetzige Stand von dem ab, den der Vergleich zeigte, bleibt die Zeile liegen (`RestoreRead.Gone`).
+- `RowChange.BringsBack` und `DataDiffResult.BroughtBack`: Eine zurückgeholte Zeile einer ROWID-Tabelle kommt aus demselben Vergleich kein zweites Mal.
+- `SelfReferenceOrder` ordnet die Schreibvorgänge einer Tabelle mit Selbstbezug. Kreise bleiben in der gegebenen Reihenfolge, Oracle hat das letzte Wort.
+- Der Abstand eines gewählten Zeitpunkts entsteht bei offener Session (`WorkspaceLifecycle.PointBackAsync`).
+
+**Ein INSERT-Skript läuft, wie es dasteht (A1, A5–A8, A11, A34, A37; B2)**
+- `OracleLiteral.Script` schreibt Steuerzeichen als `CHR(n)`, teilt lange Texte und macht ab 4.000 Byte einen CLOB daraus. INSERT und IN-Liste nehmen denselben Weg.
+- `InsertTarget` nennt je Spalte eines Abfrageergebnisses, warum sie fehlt; der Kopf des Skripts sagt es.
+- Kommentare im C#-Code zeigen Text weiter als ein Literal (`CSharpCode.Shown`).
+
+**Exporte (A9, A10, A12, A13, A25, A26, A30, A32, A33, A35, A36, A38)**
+- `XlsxExport.Escaped` maskiert, was Excel anders läse; `CopiedTable` hält Leerzeichen fest, wie Office sie schreibt.
+- Jede Datei geht über `AtomicFile.WriteExportAsync`, das INSERT-Skript im Hintergrund. `RowExport` wartet auf das laufende Schreiben, bevor es die Datei schließt.
+- `BackgroundReads.ReadingIn` (belegt die Session des Workspaces) und `ReadingFor` (endet mit ihm) sind getrennt.
+
+**Kopie in eine andere Verbindung (A14, A15, A17, A20–A22, A27–A29, A40–A45)**
+- Der Plan gilt nur für das geprüfte Ziel (`CopyTarget.StateNow`), LOBs liest `GraphLobs` nach ihrer Größe, Werte von Prod bleiben auch beim Ziel aus dem Log.
+- Der Planer findet teilweise leere Unique-Schlüssel, zählt gerundete Werte und meldet doppelte Schlüssel; „Aktualisieren“ nimmt den Schlüssel der Zielzeile und vergleicht sie beim Sperren.
+- Im Dialog heißt Abbrechen abbrechen, auch beim Lesen (`RunProgress` auf der Session, die gerade liest). Ein Redo steht mit „Abbrechen“ in der Statusleiste (`BackgroundReads.Writes`).
+
+**Datenvergleich (A16, A23, A31, A48; B3)**
+- Ein Ergebnis trägt seinen Eintrag und seine Zeit. Während verglichen oder zurückgesetzt wird, bleibt die Verbindung in ihrem Fenster.
+
+**Nicht geändert**
+- A33, zweiter Teil: Ein fertiges Lesen überschreibt weiter die Zwischenablage; es meldet sich.
+- A39: widerlegt. Ein leerer LOB bleibt beim Zurücksetzen leer (gemessen, NOT NULL).
+- A49, A50: Verdacht, im Backlog (`export.md`).
+
+## Teil C – Tests
+- Erste Tests für `SubgraphCopyDialog`, `DataDiffView`, `ExportMatrix`, `TimePointDialog` und das Kopieren im Grid.
+- Neu gegen Oracle: das INSERT-Skript in echtem SQL*Plus (`OracleContainerFixture.RunSqlPlusAsync`), Zurücksetzen mit Filter und Selbstbezug, reine Änderung der Zeitzone.
+- `CellCopiesTests.A_read_that_failed_copies_nothing` erreichte das Lesen nicht mehr; jetzt schon.
+- `TestApp.Log` hält fest, was die Klassen eines Fensters loggen.
+- Offen aus C14: K17 (genaue Grenze bei schon bekannten Zeilen), E05 (zweiter hängender Export), D05 (Schnitt gegen Oracle, bräuchte 20.000 Zeilen).
+
+## Teil D
+D1–D4 umgesetzt: Nachträge in ADR 0032, 0047, 0048, Regeln `flashback.md`, `oracle.md`, `ui-menus.md`.
