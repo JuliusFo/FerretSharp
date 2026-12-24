@@ -2904,4 +2904,40 @@
     <value>This statement is only a note and never runs: {0}</value>
     <comment>{0} = the statement</comment>
   </data>
+  <data name="Audit_NotRead" xml:space="preserve">
+    <value>audit table and trigger could not be read: {0}</value>
+    <comment>After "Audit:"; {0} = reason</comment>
+  </data>
+  <data name="Audit_TriggerHidden" xml:space="preserve">
+    <value>state not visible</value>
+    <comment>Of the trigger, after its name</comment>
+  </data>
+  <data name="Audit_TriggerHiddenTitle" xml:space="preserve">
+    <value>Your user may not see whether the trigger is valid and which columns it writes (ALL_OBJECTS hides the triggers of other schemas).</value>
+  </data>
+  <data name="Audit_LossesOne" xml:space="preserve">
+    <value>{1} arrives cut</value>
+    <comment>{0} = 1, {1} = column</comment>
+  </data>
+  <data name="Audit_LossesOther" xml:space="preserve">
+    <value>{1} arrive cut</value>
+    <comment>{0} = number, {1} = columns</comment>
+  </data>
+  <data name="Audit_ChangesDefaultOne" xml:space="preserve">
+    <value>{0} audit column gets its default</value>
+    <comment>{0} = number</comment>
+  </data>
+  <data name="Audit_ChangesDefaultOther" xml:space="preserve">
+    <value>{0:N0} audit columns get their default</value>
+    <comment>{0} = number</comment>
+  </data>
+  <data name="Audit_ChangeDefault" xml:space="preserve">
+    <value>gets the default</value>
+  </data>
+  <data name="Audit_IssueNotFilled" xml:space="preserve">
+    <value>mandatory, but nobody fills it – the DML fails</value>
+  </data>
+  <data name="Audit_IssueNotWritable" xml:space="preserve">
+    <value>takes no values – the DML fails</value>
+  </data>
 </root>

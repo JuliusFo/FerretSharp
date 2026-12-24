@@ -7,8 +7,9 @@ public static class AuditLoader
 {
     /// <summary>
     /// The audit table (only a table counts – a view of that name is a name taken), its comment and the trigger with its
-    /// state and columns. Status and columns come fresh from the dictionary, not from the cached object list: a trigger
-    /// turns invalid without the list noticing (a dropped column, ADR 0021).
+    /// state and columns, all fresh from the dictionary, not from the cached lists: a trigger turns invalid without the list
+    /// noticing (a dropped column, ADR 0021), and a colleague may have added the column the plan wants to add (ORA-01430 after
+    /// the table itself had changed; review 3.83.0 schema-compare-audit, A35).
     /// </summary>
     public static async Task<AuditState> LoadAsync(SchemaCache schema, AuditNames names, CancellationToken cancellationToken)
     {
@@ -18,12 +19,22 @@ public static class AuditLoader
         string? comment = null;
         if (schema.Find(names.AuditTable) is { Kind: TableKind.Table, Synonym: null } table)
         {
-            audit = await schema.GetDetailsAsync(table, cancellationToken);
+            audit = await schema.RereadDetailsAsync(table, cancellationToken);
             comment = (await schema.GetObjectInfoAsync(table, cancellationToken)).Comment;
         }
 
         AuditTriggerState? trigger = null;
-        if (schema.FindPlSql(new PlSqlRef(names.AuditTable.Owner, names.Trigger, PlSqlKind.Trigger)) is { } unit)
+        var unit = schema.FindPlSql(new PlSqlRef(names.AuditTable.Owner, names.Trigger, PlSqlKind.Trigger));
+        if (unit is null && audit is not null)
+        {
+            // Not in the list: ALL_OBJECTS hides a trigger from a user with SELECT grants alone, ALL_TRIGGERS does not (measured, A30).
+            var hidden = new PlSqlObjectSummary(names.AuditTable.Owner, names.Trigger, PlSqlKind.Trigger, "", null);
+            if ((await schema.GetPlSqlInfoAsync(hidden, cancellationToken)).Trigger is { } seen)
+            {
+                trigger = new AuditTriggerState(seen.Table, Valid: true, seen.Enabled, []) { StateHidden = true };
+            }
+        }
+        else if (unit is not null)
         {
             var info = await schema.GetPlSqlInfoAsync(unit, cancellationToken);
             var columns = await schema.GetTriggerColumnsAsync(unit.Owner, unit.Name, cancellationToken);

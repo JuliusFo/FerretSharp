@@ -39,6 +39,25 @@ public sealed class AuditTemplateSourceTests : IDisposable
         Assert.Empty(load.Errors);
     }
 
+    /// <summary>A49: as written – replacing every kind of line end undid what the parser keeps in a literal (R12 review, 4).</summary>
+    [Fact]
+    public void A_file_keeps_odd_line_ends_in_a_literal_and_must_be_utf_8()
+    {
+        var path = _folder.Combine("audit.sql");
+        File.WriteAllText(path, AuditTemplates.DefaultText.Replace("BEGIN", "BEGIN\r\n  log('a\u2028b');", StringComparison.Ordinal));
+        Assert.Contains("log('a\u2028b')", Source(path).Load(path).Template!.TriggerFor(new("APP", "KUNDE"), []).Sql, StringComparison.Ordinal);
+
+        var ansi = _folder.Combine("ansi.sql");
+        File.WriteAllBytes(ansi, System.Text.Encoding.Latin1.GetBytes(AuditTemplates.DefaultText.Replace("Time of the change", "Zeit der \u00c4nderung", StringComparison.Ordinal)));
+        var load = Source(ansi).Load(ansi);
+        Assert.Null(load.Template);
+        Assert.Contains("nicht als UTF-8 gespeichert", Assert.Single(load.Errors), StringComparison.Ordinal);
+
+        var large = _folder.Combine("large.sql");
+        File.WriteAllText(large, new string('-', 300 * 1024));
+        Assert.Contains("größer als 256 KB", Assert.Single(Source(large).Load(large).Errors), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_file_is_read_and_read_again_when_it_changed()
     {

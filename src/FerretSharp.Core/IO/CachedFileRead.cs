@@ -13,12 +13,27 @@ public readonly record struct FileRead<T>(T Value, bool Reuse = true);
 /// before, a copy each, and the audit template kept a failed read until the file changed. Each path is kept on its own
 /// (WP-51: the audit templates of several groups are asked for in turn).
 /// </summary>
+/// <remarks>
+/// On the UI thread a look goes to the pool and is waited for no longer than <see cref="Patience"/>: behind a silent VPN
+/// <c>File.Exists</c> on a share answers after the SMB timeout, and every window stood still that long – again after each
+/// <see cref="Fresh"/>, for the audit template at every filter and sort of any table (review 3.83.0 schema-compare-audit, A36).
+/// Until the answer is there the last result counts, and <see cref="Changed"/> says when it came late.
+/// </remarks>
 /// <param name="read">Reads the file at the path as given, also when it does not exist (<see cref="FileInfo.Exists"/> false).</param>
 /// <param name="unreadable">The result when the file cannot even be looked at or read (I/O, access, an invalid path).</param>
 public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, Func<string, Exception, T> unreadable, TimeProvider? clock = null)
 {
     /// <summary>How long a look is used without looking at the file again.</summary>
     public static readonly TimeSpan Fresh = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long the UI thread waits for a look; a file on a disk answers in a millisecond.</summary>
+    public static readonly TimeSpan Patience = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>A look the UI thread did not wait for has ended: ask again. Raised on a pool thread.</summary>
+    public event Action? Changed;
+
+    /// <summary>Looks on the pool that have not ended, by path.</summary>
+    private readonly Dictionary<string, Task<T>> _looking = new(StringComparer.Ordinal);
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly Lock _lock = new();
@@ -48,6 +63,54 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
             }
         }
 
+        return SynchronizationContext.Current is null ? Look(path) : LookFromUi(path);
+    }
+
+    private T LookFromUi(string path)
+    {
+        Task<T>? look;
+        bool started;
+        lock (_lock)
+        {
+            started = !_looking.TryGetValue(path, out look);
+            look = _looking[path] = look ?? Task.Run(() => Look(path));
+        }
+
+        // Waited for once: while it hangs, the others take what is known.
+        if (look.IsCompleted || started && look.Wait(Patience))
+        {
+            Forget(look);
+            return look.Result;
+        }
+
+        if (started)
+        {
+            _ = look.ContinueWith(_ =>
+            {
+                Forget(look);
+                Changed?.Invoke();
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        }
+
+        lock (_lock)
+        {
+            return _cached.TryGetValue(path, out var last) ? last.Value : unreadable(path, new IOException(CoreText.FileNotAnswering));
+        }
+
+        void Forget(Task<T> ended)
+        {
+            lock (_lock)
+            {
+                if (_looking.TryGetValue(path, out var now) && ReferenceEquals(now, ended))
+                {
+                    _looking.Remove(path);
+                }
+            }
+        }
+    }
+
+    private T Look(string path)
+    {
         var (written, length) = (default(DateTime), -1L);
         FileRead<T> result;
         try

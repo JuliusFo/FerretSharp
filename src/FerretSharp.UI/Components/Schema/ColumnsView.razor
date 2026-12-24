@@ -77,7 +77,7 @@
     {
     @if (Details.Table.Kind == TableKind.Table && WorkspaceId != Guid.Empty)
     {
-        <AuditStatusLine Details="Details" OnOpen="() => (_editing, _startWithAudit) = (true, true)" />
+        <AuditStatusLine Details="Details" Version="Version" OnOpen="() => (_editing, _startWithAudit) = (true, true)" />
     }
     @if (Tab is not null && mapping is not null && entity is not null && Models.State.Link is not null
          && (Tab.CodeChange is not CodeChangeRequest.ForTable designed || !designed.ChangesColumns(Details.Columns)))
@@ -326,6 +326,10 @@
     /// <summary>The view is visible now (the tab's mode, the active tab): only then is the code usage index brought up to date.</summary>
     [Parameter]
     public bool Shown { get; set; }
+
+    /// <summary>Counted up by F5: the audit line reads its objects again (the columns come with <see cref="Details"/>).</summary>
+    [Parameter]
+    public int Version { get; set; }
 
     private bool _wasShown;
 

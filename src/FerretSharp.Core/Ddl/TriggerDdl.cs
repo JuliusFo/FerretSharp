@@ -110,30 +110,11 @@ public static class TriggerDdl
         }
 
         bool? stated = null;
-        var depth = 0;
-        for (var i = start; i < tokens.Count; i++)
+        foreach (var i in HeaderWords(tokens, start))
         {
-            var token = tokens[i];
-            if (token.IsSymbol("("))
+            if (tokens[i].IsWord("ENABLE") || tokens[i].IsWord("DISABLE"))
             {
-                depth++;
-                continue;
-            }
-
-            if (token.IsSymbol(")"))
-            {
-                depth = Math.Max(0, depth - 1);
-                continue;
-            }
-
-            if (depth > 0)
-            {
-                continue;
-            }
-
-            if (token.IsWord("ENABLE") || token.IsWord("DISABLE"))
-            {
-                stated = token.IsWord("ENABLE");
+                stated = tokens[i].IsWord("ENABLE");
             }
             else if (IsBodyStart(tokens, i))
             {
@@ -142,6 +123,126 @@ public static class TriggerDdl
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The tokens from <paramref name="start"/> on that are words of the header or start the body, without what stands in brackets
+    /// and without names: the columns behind <c>OF</c>, the table behind <c>ON</c>, the aliases of <c>REFERENCING</c>, the triggers
+    /// it follows. A table called ENABLE was taken for the word, and its trigger was created switched on (review 3.83.0
+    /// schema-compare-audit, A44; Oracle takes such names unquoted, measured).
+    /// </summary>
+    private static IEnumerable<int> HeaderWords(List<SqlToken> tokens, int start)
+    {
+        var depth = 0;
+        for (var i = start; i < tokens.Count; i++)
+        {
+            if (tokens[i].IsSymbol("("))
+            {
+                depth++;
+            }
+            else if (tokens[i].IsSymbol(")"))
+            {
+                depth = Math.Max(0, depth - 1);
+            }
+            else if (depth == 0)
+            {
+                yield return i;
+                if (tokens[i].IsWord("OF") || tokens[i].IsWord("ON") || tokens[i].IsWord("AS") || tokens[i].IsWord("FOLLOWS") || tokens[i].IsWord("PRECEDES"))
+                {
+                    i = AfterNames(tokens, i + 1) - 1;
+                }
+            }
+        }
+    }
+
+    /// <summary>The index behind a list of names (<c>A, B</c>, <c>OWNER.T</c>) at <paramref name="i"/>.</summary>
+    private static int AfterNames(List<SqlToken> tokens, int i)
+    {
+        while (NameOf(tokens, i) is not null)
+        {
+            i++;
+            if (i >= tokens.Count || !(tokens[i].IsSymbol(",") || tokens[i].IsSymbol(".")))
+            {
+                return i;
+            }
+
+            i++;
+        }
+
+        return i;
+    }
+
+    /// <summary>The table or view the trigger is on, as the statement names it; null if it is no such trigger.</summary>
+    public static (string? Owner, string Name)? TableOf(string createTrigger)
+    {
+        ArgumentNullException.ThrowIfNull(createTrigger);
+        var tokens = SqlTokenizer.Significant(createTrigger);
+        if (NameAt(tokens) is not { Next: var start })
+        {
+            return null;
+        }
+
+        var on = HeaderWords(tokens, start).TakeWhile(i => !IsBodyStart(tokens, i)).Where(i => tokens[i].IsWord("ON")).Select(i => i + 1).FirstOrDefault();
+        return on == 0 || NameOf(tokens, on) is not { } first ? null
+            : on + 2 < tokens.Count && tokens[on + 1].IsSymbol(".") && NameOf(tokens, on + 2) is { } second ? (first, second)
+            : (null, first);
+    }
+
+    /// <summary>
+    /// The columns the trigger reads as <c>:new</c>/<c>:old</c> – by whatever names <c>REFERENCING</c> gives them – or names in
+    /// <c>UPDATE OF</c>: what <c>ALL_TRIGGER_COLS</c> will list (measured, <c>.claude/rules/plsql-dictionary.md</c>).
+    /// </summary>
+    public static IReadOnlySet<string> ColumnsOf(string createTrigger)
+    {
+        ArgumentNullException.ThrowIfNull(createTrigger);
+        var columns = new HashSet<string>(StringComparer.Ordinal);
+        var tokens = SqlTokenizer.Significant(createTrigger);
+        if (NameAt(tokens) is not { Next: var start })
+        {
+            return columns;
+        }
+
+        var rows = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "NEW", "OLD" };
+        foreach (var i in HeaderWords(tokens, start).TakeWhile(i => !IsBodyStart(tokens, i)).ToList())
+        {
+            if (i > 0 && tokens[i].IsWord("OF") && tokens[i - 1].IsWord("UPDATE"))
+            {
+                for (var k = i + 1; k < AfterNames(tokens, i + 1); k++)
+                {
+                    if (NameOf(tokens, k) is { } name)
+                    {
+                        columns.Add(name);
+                    }
+                }
+            }
+            else if (tokens[i].IsWord("NEW") || tokens[i].IsWord("OLD"))
+            {
+                // REFERENCING NEW [AS] n OLD [AS] o
+                var alias = i + 1 < tokens.Count && tokens[i + 1].IsWord("AS") ? i + 2 : i + 1;
+                if (NameOf(tokens, alias) is { } row)
+                {
+                    rows.Add(row);
+                }
+            }
+        }
+
+        for (var i = start; i + 2 < tokens.Count; i++)
+        {
+            if (tokens[i].Kind == SqlTokenKind.Bind && rows.Contains(tokens[i].Value) && tokens[i + 1].IsSymbol(".") && NameOf(tokens, i + 2) is { } column)
+            {
+                columns.Add(column);
+            }
+        }
+
+        return columns;
+    }
+
+    /// <summary>The statement names <paramref name="column"/> somewhere outside literals and comments.</summary>
+    public static bool Names(string createTrigger, string column)
+    {
+        ArgumentNullException.ThrowIfNull(createTrigger);
+        var tokens = SqlTokenizer.Significant(createTrigger);
+        return Enumerable.Range(0, tokens.Count).Any(i => NameOf(tokens, i) == column);
     }
 
     /// <summary>
@@ -180,24 +281,7 @@ public static class TriggerDdl
             return null;
         }
 
-        var depth = 0;
-        for (var i = start; i < tokens.Count; i++)
-        {
-            if (tokens[i].IsSymbol("("))
-            {
-                depth++;
-            }
-            else if (tokens[i].IsSymbol(")"))
-            {
-                depth = Math.Max(0, depth - 1);
-            }
-            else if (depth == 0 && !tokens[i].IsWord("WHEN") && IsBodyStart(tokens, i))
-            {
-                return tokens[i].Start;
-            }
-        }
-
-        return null;
+        return HeaderWords(tokens, start).Where(i => !tokens[i].IsWord("WHEN") && IsBodyStart(tokens, i)).Select(i => (int?)tokens[i].Start).FirstOrDefault();
     }
 
     /// <summary>WHEN (condition) or the body: a PL/SQL block (optionally labelled), a compound trigger or a CALL.</summary>

@@ -30,6 +30,8 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private IReadOnlySet<TableRef> _auditSources = new HashSet<TableRef>();
     private Func<AuditTemplate?>? _auditTemplate;
     private AuditTemplate? _template;
+    private int _templateAsked;
+    private int _templateTaken;
     private AuditTables? _auditTables;
 
     public string Owner { get; } = owner;
@@ -204,9 +206,11 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
 
         all.AddRange(InferredRelations.Infer(Owner, Tables, _primaryKeys, _keyNamed, all, _auditSources));
-        ForeignKeys = all;
+        // The list last: who builds on it (AuditTablesNow) took the new list with the old lookup, and kept that until the next
+        // load (review 3.83.0 schema-compare-audit, A54).
         _outgoing = all.ToLookup(f => f.From);
         _incoming = all.ToLookup(f => f.To);
+        ForeignKeys = all;
     }
 
     /// <summary>A relationship by what it connects: both tables and the column pairs in a fixed order.</summary>
@@ -572,9 +576,17 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public void RefreshAuditTemplate()
     {
-        _template = _auditTemplate?.Invoke(); // outside the lock: the file may sit on a share over the VPN
+        var asked = Interlocked.Increment(ref _templateAsked);
+        var asNow = _auditTemplate?.Invoke(); // outside the lock: the file may sit on a share over the VPN
         lock (_foreignKeyLock)
         {
+            if (asked < _templateTaken)
+            {
+                return; // a later question was answered first (A54)
+            }
+
+            (_templateTaken, _template) = (asked, asNow);
+
             // From the tables under the lock: a load applying newer tables meanwhile is not undone with the old ones (review WP-87).
             IReadOnlySet<TableRef> audit = _template is { } template
                 ? AuditStatus.Pairs(template, Tables.Where(t => t.Kind == TableKind.Table && t.Synonym is null).Select(t => t.Ref)).Keys.ToHashSet()

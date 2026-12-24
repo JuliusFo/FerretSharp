@@ -341,6 +341,27 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         Assert.Null(_app.Hub.Find(gone.Id));
     }
 
+    /// <summary>C3 (review 3.83.0 schema-compare-audit): a target's audit follows the template of its own connection.</summary>
+    [Fact]
+    public async Task A_target_plans_its_audit_with_its_own_template()
+    {
+        using var folder = new FerretSharp.Testing.TestFolder();
+        var file = folder.Combine("test.sql");
+        await File.WriteAllTextAsync(file, FerretSharp.Core.Audit.AuditTemplates.DefaultText.Replace("AUDIT_{table}", "HISTO_{table}", StringComparison.Ordinal), Ct);
+        var source = await SaveAsync("Dev", "Kunde");
+        var target = await SaveAsync("Test", "Kunde");
+        await _app.Connections.SaveAsync(target = target with { AuditTemplatePath = file }, null, Ct);
+        await _app.OpenAsync(source);
+        await _app.OpenAsync(target);
+
+        _app.Rollout.Open(AddFax() with { Audit = true, AuditCreated = true }, source, "APP_USER");
+        await _app.Rollout.CheckAllAsync(_app.Shell);
+
+        var check = Assert.Single(_app.Rollout.Current!.Targets).Check!;
+        Assert.Contains(check.Steps, s => s.Sql.Contains("\"HISTO_KUNDEN\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(check.Steps, s => s.Sql.Contains("AUDIT_KUNDEN", StringComparison.Ordinal) && !s.Sql.Contains("HISTO_", StringComparison.Ordinal));
+    }
+
     // --- WP-118: before the first run, and what the dialog unlocked ---------------------------------------------------------
 
     /// <summary>The designer's own statement – unlike what the planner writes for a target, to tell them apart.</summary>

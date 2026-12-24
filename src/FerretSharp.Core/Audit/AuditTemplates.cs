@@ -48,6 +48,9 @@ public static class AuditTemplates
     private static readonly IReadOnlySet<AuditPlaceholder> AllNames =
         new HashSet<AuditPlaceholder> { AuditPlaceholder.Table, AuditPlaceholder.Owner, AuditPlaceholder.AuditTable, AuditPlaceholder.Trigger };
 
+    /// <summary>In the trigger source also the table's name for a literal.</summary>
+    private static readonly IReadOnlySet<AuditPlaceholder> InTriggerSource = new HashSet<AuditPlaceholder>(AllNames) { AuditPlaceholder.TableName };
+
     /// <summary>Parses a template; throws <see cref="AuditTemplateException"/> with all errors found.</summary>
     public static AuditTemplate Parse(string text)
     {
@@ -63,7 +66,7 @@ public static class AuditTemplates
         var after = new List<ColumnInfo>();
         var inColumns = false;
 
-        for (var n = 0; n < lines.Length && source is null; n++)
+        for (var n = 0; n < lines.Length && source is null && errors.Count < AuditPattern.MaxErrors; n++)
         {
             var line = lines[n];
             var number = n + 1;
@@ -212,14 +215,30 @@ public static class AuditTemplates
 
         if (errors.Count > 0)
         {
-            throw new AuditTemplateException(errors);
+            throw new AuditTemplateException(errors.Count > AuditPattern.MaxErrors ? errors[..AuditPattern.MaxErrors] : errors);
         }
 
-        return new AuditTemplate(text, auditTable!, trigger!, tableComment, before, baseColumns!.Value, after, source!)
+        var template = new AuditTemplate(text, auditTable!, trigger!, tableComment, before, baseColumns!.Value, after, source!)
         {
             VersionOrder = versionOrder?.Column,
             Action = action?.Action,
         };
+
+        // Of the whole template, whatever the table: a trigger that says ENABLE or DISABLE itself is not checked before it fires
+        // (or never fires), one on a fixed table lands there for every table (decision of the user, 2026-12-24).
+        var probe = new TableRef("FS_OWNER", "FS_TABLE");
+        var sql = template.TriggerFor(probe, [new ColumnInfo("FS_COLUMN", "NUMBER", null, false, null, null, true, false, null, 1)]).Sql;
+        if (TriggerDdl.StatedEnabled(sql) is { } stated)
+        {
+            errors.Add(new(0, TextFormat.Format(AuditText.TriggerStatesItself, stated ? "ENABLE" : "DISABLE")));
+        }
+
+        if (TriggerDdl.TableOf(sql) is { } on && ((on.Owner ?? probe.Owner) != probe.Owner || on.Name != probe.Name))
+        {
+            errors.Add(new(0, TextFormat.Format(AuditText.TriggerOnFixedTable, on.Owner is null ? on.Name : $"{on.Owner}.{on.Name}", AuditPattern.Written("table"))));
+        }
+
+        return errors.Count == 0 ? template : throw new AuditTemplateException(errors);
 
         // A directive naming a column: it must be one of the template's own columns (the base columns differ per table).
         ColumnInfo? OwnColumn(string column, int line, string directive)
@@ -271,7 +290,7 @@ public static class AuditTemplates
 
         var written = template[spans[start].Start..(spans[end - 1].Start + spans[end - 1].Length)];
         var text = string.Join("\n", written.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').Select(TrimSpaceEnd));
-        return [.. AuditPattern.Parse(text, start + 1, null, AllNames, errors)];
+        return [.. AuditPattern.Parse(text, start + 1, null, InTriggerSource, errors)];
     }
 
     /// <summary>

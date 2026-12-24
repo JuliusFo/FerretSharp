@@ -21,6 +21,9 @@ public interface IAuditChangesGrid
     void Fire(Func<Task> work);
 
     void Notify(string text, Exception? error = null);
+
+    /// <summary>The comparison was switched off for the tab: the grid plans it no more until something of it changes.</summary>
+    void SwitchedOff();
 }
 
 /// <summary>How a row of an audit table is drawn (WP-63): its cells changed against the version before, and its action.</summary>
@@ -59,7 +62,8 @@ public sealed class GridAuditChanges(
     private static readonly IReadOnlySet<int> None = new HashSet<int>();
 
     private readonly Dictionary<RowKey, IReadOnlySet<int>> _changed = [];
-    private readonly Queue<(IReadOnlyList<RowData> Rows, int Generation, bool Retried)> _blocks = new();
+    /// <summary>The newest last, and asked first: what was scrolled past waits, or is not asked at all (review 3.83.0 schema-compare-audit, A55).</summary>
+    private readonly List<(IReadOnlyList<RowData> Rows, int Generation, bool Retried)> _blocks = [];
     private readonly CancellationTokenSource _cancel = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private CancellationTokenSource? _running;
@@ -102,7 +106,7 @@ public sealed class GridAuditChanges(
             return;
         }
 
-        _blocks.Enqueue((rows, Generation, false));
+        _blocks.Add((rows, Generation, false));
         if (!_reading)
         {
             grid.Fire(RunAsync);
@@ -119,11 +123,13 @@ public sealed class GridAuditChanges(
         _reading = true;
         try
         {
-            while (!_disposed && grid.IsAlive && Compares && _blocks.TryDequeue(out var block))
+            while (!_disposed && grid.IsAlive && Compares && _blocks.Count > 0)
             {
-                if (block.Generation != Generation)
+                var block = _blocks[^1];
+                _blocks.RemoveAt(_blocks.Count - 1);
+                if (block.Generation != Generation || _blocks.Count > 0 && !Held(block.Rows))
                 {
-                    continue;
+                    continue; // a block the grid dropped meanwhile asks again when it is read again
                 }
 
                 // The limit counts from when the query has the session: waiting behind a long statement of the same
@@ -156,7 +162,7 @@ public sealed class GridAuditChanges(
                 {
                     if (!block.Retried)
                     {
-                        _blocks.Enqueue(block with { Retried = true }); // the session was reset: its rows are still shown
+                        _blocks.Add(block with { Retried = true }); // the session was reset: its rows are still shown
                     }
 
                     continue;
@@ -185,10 +191,17 @@ public sealed class GridAuditChanges(
         }
     }
 
+    private bool Held(IReadOnlyList<RowData> rows)
+    {
+        var held = grid.HeldKeys().ToHashSet();
+        return rows.Any(r => held.Contains(r.Key));
+    }
+
     private void SwitchOff(string why, Exception? error = null)
     {
         _off = true;
         _blocks.Clear();
+        grid.SwitchedOff();
         grid.Notify(TextFormat.Format(GridText.Grid_AuditChangesOff, why), error);
     }
 

@@ -40,6 +40,7 @@ public static class AuditStatusSummary
 
         Count(status.Changes.Count(c => c.Kind == AuditChangeKind.TypeGrows), SchemaViewText.Audit_ChangesTypeOne, SchemaViewText.Audit_ChangesTypeOther);
         Count(status.Changes.Count(c => c.Kind == AuditChangeKind.BecomesNullable), SchemaViewText.Audit_ChangesNullableOne, SchemaViewText.Audit_ChangesNullableOther);
+        Count(status.Changes.Count(c => c.Kind == AuditChangeKind.Default), SchemaViewText.Audit_ChangesDefaultOne, SchemaViewText.Audit_ChangesDefaultOther);
         Count(status.Changes.Count(c => c.Kind is AuditChangeKind.Comment or AuditChangeKind.TableComment), SchemaViewText.Audit_ChangesCommentOne,
             SchemaViewText.Audit_ChangesCommentOther);
         parts.AddRange(status.Reasons);
@@ -82,6 +83,7 @@ public static class AuditStatusSummary
         {
             AuditChangeKind.TypeGrows => SchemaViewText.Audit_ChangeType,
             AuditChangeKind.BecomesNullable => SchemaViewText.Audit_ChangeNullable,
+            AuditChangeKind.Default => SchemaViewText.Audit_ChangeDefault,
             AuditChangeKind.Comment => SchemaViewText.Audit_ChangeComment,
             _ => SchemaViewText.Audit_ChangeTableComment,
         };
@@ -91,6 +93,12 @@ public static class AuditStatusSummary
     public static string Consequence(AuditColumnIssue issue)
     {
         ArgumentNullException.ThrowIfNull(issue);
-        return issue.Fit == AuditColumnFit.TooShort ? SchemaViewText.Audit_IssueTooShort : SchemaViewText.Audit_IssueIncompatible;
+        return issue.Fit switch
+        {
+            AuditColumnFit.TooShort => SchemaViewText.Audit_IssueTooShort,
+            AuditColumnFit.NotFilled => SchemaViewText.Audit_IssueNotFilled,
+            AuditColumnFit.NotWritable => SchemaViewText.Audit_IssueNotWritable,
+            _ => SchemaViewText.Audit_IssueIncompatible,
+        };
     }
 }

@@ -67,6 +67,14 @@ public sealed class ActiveConnectionTests : IDisposable
 
         Assert.Same(Core.Audit.AuditTemplates.Default, active.Schema!.AuditTemplate);
         Assert.Equal(new TableRef("APP_USER", "KUNDEN"), active.Schema.AuditBaseOf(new TableRef("APP_USER", "AUDIT_KUNDEN")));
+
+        // Its own, not the global one (review 3.83.0 schema-compare-audit, C3): the group's, once it has one.
+        var file = _folder.Combine("werk.sql");
+        await File.WriteAllTextAsync(file, Core.Audit.AuditTemplates.DefaultText.Replace("AUDIT_{table}", "HISTO_{table}", StringComparison.Ordinal), Ct);
+        await settings.UpdateAsync(s => s with { AuditTemplateGroups = Core.Settings.SettingsMap.Empty.With("Werk", file) }, Ct);
+        active.UseSaved(_profile with { Group = "Werk" });
+        active.Schema.RefreshAuditTemplate();
+        Assert.Equal("HISTO_X", active.Schema.AuditTemplate!.NamesFor(new TableRef("APP_USER", "X")).AuditTable.Name);
     }
 
     /// <summary>A colleague's connect seemed to hang (2026-10-14): each step is shown while it runs and kept with its duration.</summary>

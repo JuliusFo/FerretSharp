@@ -320,6 +320,7 @@ public sealed class AuditTemplateTests
             CREATE TRIGGER {trigger} AFTER UPDATE ON {table} FOR EACH ROW
             BEGIN
               NULL; -- {each comparable sep=","}:new.{column}{end}
+              x := {each comparable sep=","}:new.{column}{end};
             END;
             """);
         ColumnInfo C(string name, string type) => new(name, type, null, false, null, null, true, false, null, 0);
@@ -334,7 +335,7 @@ public sealed class AuditTemplateTests
 
         Assert.Contains("NULL; -- :new.N,:new.D,:new.T,:new.I,:new.R,:new.BF,:new.BO,:new.NC\n", trigger.Sql, StringComparison.Ordinal);
         Assert.Equal(["N", "D", "T", "I", "R", "BF", "BO", "NC"], trigger.Columns);
-        Assert.Equal(["Die Spaltenschleife mit comparable in Zeile 7 lässt B, C, F, X, J, O aus: Diese Spalten lassen sich nicht mit <> vergleichen."], trigger.Warnings);
+        Assert.Equal("Die Spaltenschleife mit comparable in Zeile 7 lässt B, C, F, X, J, O aus: Diese Spalten lassen sich nicht mit <> vergleichen.", trigger.Warnings[0]);
     }
 
     [Fact]
@@ -490,9 +491,9 @@ public sealed class AuditTemplateTests
     [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @table-comment {each}{column}{end}\n-- @base-columns nullable\n-- @trigger-source\nX", 3, "{each} gibt es in @table-comment nicht.")]
     [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {column}\nEND;", 6, "{column} gibt es nur in einer Spaltenschleife ({each} … {end}).")]
     [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {table x}\nEND;", 6, "{table} nimmt keine Optionen.")]
-    [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {each sorted}{column}{end}\nEND;", 6, "Unbekannte Option „sorted“: Eine Spaltenschleife nimmt comparable oder incomparable und sep=\"…\".")]
+    [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {each sorted}{column}{end}\nEND;", 6, "Unbekannte Option „sorted“: Eine Spaltenschleife nimmt comparable, incomparable oder text und sep=\"…\".")]
     [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {each comparable comparable}{column}{end}\nEND;", 6, "Die Option comparable steht mehr als einmal da.")]
-    [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {each comparable incomparable}{column}{end}\nEND;", 6, "Eine Spaltenschleife nimmt entweder comparable oder incomparable.")]
+    [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {each comparable incomparable}{column}{end}\nEND;", 6, "Eine Spaltenschleife nimmt nur eines von comparable, incomparable und text.")]
     [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  UPDATING('{name}')\nEND;", 6, "{name} gibt es nur in einer Spaltenschleife ({each} … {end}).")]
     [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {each sep=\"\\r\"}{column}{end}\nEND;", 6, "Unbekannte Escape-Sequenz „\\r“ in sep: möglich sind \\n, \\t, \\\" und \\\\.")]
     [InlineData("-- @audit-table A_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nBEGIN\n  {each sep=\", }{column}{end}\nEND;", 6, "Die Anführungszeichen von sep=\"…\" sind in dieser Zeile nicht geschlossen.")]

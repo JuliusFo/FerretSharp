@@ -191,7 +191,9 @@ public sealed class OracleTypesTests
     [InlineData("VARCHAR2(40 BYTE)", "NVARCHAR2(10)", ValueFit.None)] // national into database characters: ? for what is missing
     [InlineData("RAW(8)", "RAW(16)", ValueFit.Partial)]
     [InlineData("NUMBER(12)", "NUMBER(10)", ValueFit.Full)]
-    [InlineData("NUMBER(10)", "NUMBER(12,2)", ValueFit.None)]
+    [InlineData("NUMBER(10)", "NUMBER(12,2)", ValueFit.Lossy)] // rounded (measured; review 3.83.0 schema-compare-audit, A48)
+    [InlineData("NUMBER(8)", "NUMBER(12,2)", ValueFit.Partial)] // ten digits before the point do not fit (ORA-01438)
+    [InlineData("NUMBER(10)", "NUMBER", ValueFit.Partial)]
     [InlineData("VARCHAR2(30 BYTE)", "NUMBER(10)", ValueFit.None)]
     [InlineData("DATE", "VARCHAR2(30 BYTE)", ValueFit.None)]
     public void Values_fit_a_column_as_an_insert_stores_them(string column, string value, ValueFit fit) =>
@@ -199,6 +201,10 @@ public sealed class OracleTypesTests
 
     /// <summary>Text taken only partly grows to a type that keeps its values and takes the others whole, by MODIFY with data.</summary>
     [Theory]
+    [InlineData("NUMBER(10)", "NUMBER(10,2)", "NUMBER(12,2)")]
+    [InlineData("NUMBER(8)", "NUMBER(12,2)", "NUMBER(12,2)")]
+    [InlineData("NUMBER(38)", "NUMBER(10,2)", "NUMBER")]
+    [InlineData("NUMBER(10)", "NUMBER", "NUMBER")]
     [InlineData("VARCHAR2(30 BYTE)", "VARCHAR2(10 CHAR)", "VARCHAR2(30 CHAR)")]
     [InlineData("VARCHAR2(30 CHAR)", "VARCHAR2(40 BYTE)", "VARCHAR2(40 CHAR)")]
     [InlineData("VARCHAR2(20 BYTE)", "VARCHAR2(50 BYTE)", "VARCHAR2(50 BYTE)")]

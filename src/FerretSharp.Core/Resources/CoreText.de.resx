@@ -51,4 +51,7 @@
   <data name="ListNameFilterPresets" xml:space="preserve">
     <value>Filter-Vorlagen</value>
   </data>
+  <data name="FileNotAnswering" xml:space="preserve">
+    <value>die Datei antwortet noch nicht (eine Freigabe über ein stilles VPN?)</value>
+  </data>
 </root>

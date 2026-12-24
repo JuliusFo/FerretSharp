@@ -2425,4 +2425,34 @@
   <data name="Ddl_HintInRun" xml:space="preserve">
     <value>Diese Anweisung ist nur ein Hinweis und läuft nie: {0}</value>
   </data>
+  <data name="Audit_NotRead" xml:space="preserve">
+    <value>Audit-Tabelle und Trigger konnten nicht gelesen werden: {0}</value>
+  </data>
+  <data name="Audit_TriggerHidden" xml:space="preserve">
+    <value>Zustand nicht sichtbar</value>
+  </data>
+  <data name="Audit_TriggerHiddenTitle" xml:space="preserve">
+    <value>Dein User darf nicht sehen, ob der Trigger gültig ist und welche Spalten er schreibt (ALL_OBJECTS verbirgt Trigger fremder Schemas).</value>
+  </data>
+  <data name="Audit_LossesOne" xml:space="preserve">
+    <value>{1} kommt gekürzt an</value>
+  </data>
+  <data name="Audit_LossesOther" xml:space="preserve">
+    <value>{1} kommen gekürzt an</value>
+  </data>
+  <data name="Audit_ChangesDefaultOne" xml:space="preserve">
+    <value>{0} Audit-Spalte bekommt ihren Default</value>
+  </data>
+  <data name="Audit_ChangesDefaultOther" xml:space="preserve">
+    <value>{0:N0} Audit-Spalten bekommen ihren Default</value>
+  </data>
+  <data name="Audit_ChangeDefault" xml:space="preserve">
+    <value>bekommt den Default</value>
+  </data>
+  <data name="Audit_IssueNotFilled" xml:space="preserve">
+    <value>Pflicht, aber niemand füllt sie – die DML scheitert</value>
+  </data>
+  <data name="Audit_IssueNotWritable" xml:space="preserve">
+    <value>nimmt keine Werte an – die DML scheitert</value>
+  </data>
 </root>

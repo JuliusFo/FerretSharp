@@ -117,6 +117,12 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public TimeTravelState? TimeTravel { get; init; }
 
+    /// <summary>
+    /// Comparing the versions of this audit table took too long or failed: off for the tab while template and schema are the ones it
+    /// failed with (<see cref="GridAuditChanges"/>); not saved.
+    /// </summary>
+    public (FerretSharp.Core.Audit.AuditTemplate? Template, DateTimeOffset? Schema)? AuditChangesOff { get; set; }
+
     /// <summary>The time travel point was checked against the database the connection reaches (<see cref="WorkspaceLifecycle.CheckTimeTravelAsync"/>); not saved.</summary>
     public bool PointChecked { get; set; }
 
