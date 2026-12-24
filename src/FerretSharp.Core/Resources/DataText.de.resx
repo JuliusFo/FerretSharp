@@ -195,4 +195,10 @@
   <data name="ExportWholeSeconds" xml:space="preserve">
     <value>{0} ({1}): Zeiten außerhalb der Jahre, die .NET kennt, stehen ohne Sekundenbruchteile.</value>
   </data>
+  <data name="TimeTravelNoFlashbackRightAmong" xml:space="preserve">
+    <value>Einen früheren Stand zu lesen braucht das Recht FLASHBACK auf jede Tabelle, die der Filter liest (oder FLASHBACK ANY TABLE). Es fehlt auf mindestens einer von: {0}</value>
+  </data>
+  <data name="TimeTravelTableChangedAmong" xml:space="preserve">
+    <value>Eine dieser Tabellen wurde seitdem per DDL geändert (ORA-01466) – ihren früheren Stand gibt es erst ab einem Zeitpunkt danach: {0}</value>
+  </data>
 </root>

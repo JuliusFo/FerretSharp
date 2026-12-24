@@ -153,6 +153,7 @@ public class RelationFilterTests
         Assert.Equal([1], QueryBuilder.Validate(Kunden, [filter, filter], Tables).Keys);
         Assert.Throws<QueryValidationException>(() => QueryBuilder.BuildCount(Kunden, RowFilter.Of([filter])));
         Assert.Throws<QueryValidationException>(() => QueryBuilder.BuildDiff(Kunden, [filter], 1, 10));
+        Assert.DoesNotContain("EXISTS", QueryBuilder.BuildDiff(Kunden, [filter with { Enabled = false }], 1, 10).Sql, StringComparison.Ordinal); // code review, 1
     }
 
     [Fact]
@@ -179,6 +180,33 @@ public class RelationFilterTests
         Assert.Equal(["POSITION"], fitted.UnknownRelations);
         Assert.Empty(fitted.MissingColumns);
         Assert.Equal([false, false], FilterPresets.Fit(Kunden, [known, unknown], []).Filters.Select(f => f.Enabled)); // no relationships given: none known
+    }
+
+    /// <summary>Code review, 5: a condition on a column the last table does not have here comes disabled and is named, like a row of the table itself.</summary>
+    [Fact]
+    public void Conditions_from_elsewhere_are_fitted_to_the_table_they_are_on()
+    {
+        var filter = Filter(RelationMatch.Has, [Orders], FilterCondition.Of("STATUS", FilterOperator.IsNull), FilterCondition.Of("WEG", FilterOperator.IsNull));
+
+        var fitted = FilterPresets.Fit(Kunden, [filter], [], Relations, Tables);
+
+        Assert.Equal(["AUFTRAG.WEG"], fitted.MissingColumns);
+        Assert.True(fitted.Filters[0].Enabled);
+        Assert.Equal([true, false], fitted.Filters[0].Relation!.Conditions.Select(c => c.Enabled));
+        Assert.Empty(QueryBuilder.Validate(Kunden, fitted.Filters, Tables));
+        Assert.Same(filter, FilterPresets.Fit(Kunden, [filter], [], Relations).Filters[0]); // not loaded yet: applying names the column
+    }
+
+    /// <summary>Code review, 10: taken apart, "A or has orders" would become "A and has orders" without a word.</summary>
+    [Fact]
+    public void A_file_with_one_in_a_group_or_inside_another_is_refused_not_read_otherwise()
+    {
+        var group = new FilterGroup(1, FilterGroupKind.Any);
+        var rows = FilterCondition.FromFile([FilterCondition.Of("NAME", FilterOperator.IsNull) with { Group = group }, Filter(RelationMatch.Has, [Orders]) with { Group = group }]);
+        Assert.Equal("Ein Beziehungsfilter kann nicht in einer Gruppe stehen.", Assert.Single(QueryBuilder.Validate(Kunden, rows, Tables)).Value);
+
+        var nested = FilterCondition.FromFile([Filter(RelationMatch.Has, [Orders], Filter(RelationMatch.Has, [Items]))]);
+        Assert.Equal("Ein Beziehungsfilter kann keinen weiteren enthalten.", Assert.Single(QueryBuilder.Validate(Kunden, nested, Tables)).Value);
     }
 
     private static readonly FilterCondition Whole = Filter(RelationMatch.HasNone, [Orders, Items with { Owner = "LAGER" }],

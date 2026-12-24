@@ -49,10 +49,11 @@ public static class FilterPresets
     /// that fits the table) does not mind the tab's.
     /// </summary>
     public static bool Differs(
-        FilterPreset preset, TableDetails table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, RelationLookup? relations = null)
+        FilterPreset preset, TableDetails table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, RelationLookup? relations = null,
+        RelatedTables? related = null)
     {
         // Group ids only tell groups apart: the filter bar numbers them anew (FilterGroups.Normalize).
-        var applied = Apply(preset, table, [], append: false, relations);
+        var applied = Apply(preset, table, [], append: false, relations, related);
         var wanted = FilterGroups.Normalize(applied.Filters);
         var current = FilterGroups.Normalize(filters);
         return !FilterCondition.Same(wanted, current)
@@ -65,9 +66,10 @@ public static class FilterPresets
     /// listed), so the user sees what the preset wanted; sorts on such columns, or on ones that cannot be sorted, are left out.
     /// </summary>
     public static AppliedPreset Apply(
-        FilterPreset preset, TableDetails table, IReadOnlyList<FilterCondition> current, bool append, RelationLookup? relations = null)
+        FilterPreset preset, TableDetails table, IReadOnlyList<FilterCondition> current, bool append, RelationLookup? relations = null,
+        RelatedTables? related = null)
     {
-        var fitted = Fit(table, preset.Filters, preset.Sorts, relations);
+        var fitted = Fit(table, preset.Filters, preset.Sorts, relations, related);
         return append ? fitted with { Filters = FilterGroups.Normalize([.. current, .. FilterGroups.Renumber(current, fitted.Filters)]) } : fitted;
     }
 
@@ -78,8 +80,13 @@ public static class FilterPresets
     /// disabled if the schema does not know its path: only known relationships are followed (decision of the user), also from outside.
     /// </summary>
     /// <param name="relations">The relationships of the connection; null knows none.</param>
+    /// <param name="related">
+    /// The tables relation filters lead to, as far as loaded: their conditions are fitted like the rows of the table itself, a
+    /// missing column named with its table (code review WP-80, 5).
+    /// </param>
     public static AppliedPreset Fit(
-        TableDetails table, IReadOnlyList<FilterCondition> wanted, IReadOnlyList<SortSpec> wantedSorts, RelationLookup? relations = null)
+        TableDetails table, IReadOnlyList<FilterCondition> wanted, IReadOnlyList<SortSpec> wantedSorts, RelationLookup? relations = null,
+        RelatedTables? related = null)
     {
         var missing = new List<string>();
         var unknown = new List<string>();
@@ -94,7 +101,7 @@ public static class FilterPresets
                     unknown.Add(step.Table);
                 }
 
-                filters.Add(step is null ? filter : filter with { Enabled = false });
+                filters.Add(step is null ? FitConditions(filter, relation) : filter with { Enabled = false });
                 continue;
             }
 
@@ -122,6 +129,24 @@ public static class FilterPresets
         }
 
         return new(filters, sorts.Count == 0 ? null : sorts, missing) { UnknownRelations = unknown };
+
+        FilterCondition FitConditions(FilterCondition filter, RelationFilter relation)
+        {
+            if (related?.DetailsOf(relation.Steps[^1].TableFor(table.Table.Ref)) is not { } end || relation.Conditions.All(c => end.IndexOf(c.Column) >= 0))
+            {
+                return filter; // not loaded: applying names it
+            }
+
+            foreach (var name in relation.Conditions.Where(c => c.Column.Length > 0 && end.IndexOf(c.Column) < 0).Select(c => $"{end.Table.Name}.{c.Column}"))
+            {
+                if (!missing.Contains(name))
+                {
+                    missing.Add(name);
+                }
+            }
+
+            return filter with { Relation = relation with { Conditions = [.. relation.Conditions.Select(c => end.IndexOf(c.Column) >= 0 ? c : c with { Enabled = false })] } };
+        }
     }
 }
 

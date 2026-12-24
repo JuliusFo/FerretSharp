@@ -86,6 +86,13 @@ public sealed class DataDiffTests
             Assert.Contains("undo", DataDiffErrors.Explain(new DatabaseException("x", "ORA-08181"), table, at), StringComparison.Ordinal);
             Assert.Contains("undo", DataDiffErrors.Explain(new DatabaseException("x", "ORA-22924"), table, at), StringComparison.Ordinal); // a LOB's version (review 3.70.0, A19)
             Assert.Contains("ORA-01466", DataDiffErrors.Explain(new DatabaseException("x", "ORA-01466"), table, at), StringComparison.Ordinal);
+
+            // Oracle does not say which table it means: with a relation filter all it read are named (code review WP-80, 9).
+            foreach (var code in new[] { "ORA-01031", "ORA-01466" })
+            {
+                Assert.Contains("\"OTHER\".\"ORDERS\", \"STOCK\".\"ITEMS\"",
+                    DataDiffErrors.Explain(new DatabaseException("x", code), table, at, timeTravel: true, [new("STOCK", "ITEMS"), table]), StringComparison.Ordinal);
+            }
         }
 
         Assert.Null(DataDiffErrors.Explain(new DatabaseException("x", "ORA-00942"), table, at));

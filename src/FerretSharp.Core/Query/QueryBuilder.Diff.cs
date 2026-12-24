@@ -58,8 +58,10 @@ public static partial class QueryBuilder
         }
 
         // The rows of both points would differ where only a row of another table changed: "new" for a row nobody touched (WP-80,
-        // decision of the user). The view offers no comparison then; an entry edited into the file by hand ends here.
-        var relation = filters.ToList().FindIndex(f => f.Relation is not null);
+        // decision of the user). The view offers no comparison then; an entry edited into the file by hand ends here. One switched
+        // off filters nothing and does not count (code review WP-80, 1).
+        var groups = FilterGroups.Of(filters);
+        var relation = filters.ToList().FindIndex(f => f.Relation is not null && FilterGroups.IsActive(f, groups));
         if (relation >= 0)
         {
             throw new QueryValidationException(new Dictionary<int, string> { [relation] = QueryText.RelationNotInDiff });

@@ -10,7 +10,8 @@ namespace FerretSharp.Core.ClrModel;
 public sealed record LinqRelations(ClrModelMapping Mapping, RelatedTables Tables, RelationLookup Lookup);
 
 // Relation filters as LINQ (WP-80): Any over a collection, member access over a reference. It finds the rows the grid's EXISTS
-// finds, or it stays out as a comment.
+// finds, or it stays out as a comment. Not seen here: a global query filter of the model (HasQueryFilter), which EF adds to every
+// entity – the model's export does not know it (ADR 0076).
 public static partial class LinqFilter
 {
     /// <param name="Collection">A step to children: a set to ask with <c>Any</c>. Otherwise one row or none.</param>
@@ -37,7 +38,10 @@ public static partial class LinqFilter
 
             if (NavigationOf(entity, details, step, target, relations, root.Details.Table.Ref) is not { } navigation)
             {
-                return CSharpValue.Fails(TextFormat.Format(ClrModelText.RelationNoNavigation, details.Table.Name, table.Name));
+                // EF reads only the rows of a derived type (its discriminator), the grid every row of the table (code review WP-80, 8).
+                return CSharpValue.Fails(relations.Mapping.EntitiesOf(table).FirstOrDefault(e => !e.Entity.IsOwned) is { Entity.BaseType: not null } derived
+                    ? TextFormat.Format(ClrModelText.RelationDerivedEntity, ClrModelMapping.ShortName(derived.Entity.ClrType), table.Name)
+                    : TextFormat.Format(ClrModelText.RelationNoNavigation, details.Table.Name, table.Name));
             }
 
             steps.Add(navigation);
@@ -59,7 +63,7 @@ public static partial class LinqFilter
         EntityMapping from, TableDetails details, RelationFilterStep step, TableDetails target, LinqRelations relations, TableRef root)
     {
         var pairs = step.FromColumns.Zip(step.ToColumns).ToHashSet();
-        foreach (var to in relations.Mapping.EntitiesOf(target.Table.Ref).Where(e => !e.Entity.IsOwned))
+        foreach (var to in relations.Mapping.EntitiesOf(target.Table.Ref).Where(e => e.Entity is { IsOwned: false, BaseType: null }))
         {
             var (dependent, principal) = step.ToChild ? (to, from) : (from, to);
             foreach (var key in dependent.Entity.ForeignKeys.Where(k => k.PrincipalEntity == principal.Entity.Name))

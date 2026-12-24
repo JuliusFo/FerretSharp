@@ -85,7 +85,9 @@ public sealed record FilterCondition(string Column, FilterOperator Op, IReadOnly
     {
         if (row.Relation is { } relation)
         {
-            return RelationFilter.FromFile(relation) is { } read ? Over(read, row.Enabled) : new("", FilterOperator.IsNotNull, [], Enabled: false);
+            // In a group, or with another one inside: kept, so applying it names the error – taken apart it would filter otherwise
+            // without a word (code review WP-80, 10).
+            return RelationFilter.FromFile(relation) is { } read ? Over(read, row.Enabled) with { Group = row.Group } : new("", FilterOperator.IsNotNull, [], Enabled: false);
         }
 
         var knownOp = Enum.IsDefined(row.Op);

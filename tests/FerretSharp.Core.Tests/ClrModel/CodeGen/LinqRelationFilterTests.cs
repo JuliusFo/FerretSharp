@@ -13,9 +13,10 @@ public class LinqRelationFilterTests
     private static readonly ForeignKeyInfo[] Known = [Model.AuftragKunde, Model.AuftragBearbeiter, Model.PositionAuftrag, Model.PositionArtikel, Model.NotizAuftrag];
 
     private static async Task<(string Text, IReadOnlyList<string> Warnings)> BuildAsync(
-        TableDetails table, RelationMatch match, (ForeignKeyInfo Relation, bool ToChild)[] path, FilterCondition[] conditions, IEnumerable<ForeignKeyInfo>? known = null)
+        TableDetails table, RelationMatch match, (ForeignKeyInfo Relation, bool ToChild)[] path, FilterCondition[] conditions, IEnumerable<ForeignKeyInfo>? known = null,
+        string? derived = null)
     {
-        var mapping = await Model.MappingAsync();
+        var mapping = await Model.MappingAsync(derived is null ? null : entities => [.. entities.Select(e => e.Table == derived ? e with { BaseType = "Shop.Basis" } : e)]);
         var graph = new RelationGraph(known ?? Known);
         var filter = FilterCondition.Over(new(match, [.. path.Select(p => RelationFilterStep.Of(p.Relation, p.ToChild, table.Table.Ref))], conditions));
         var linq = LinqFilter.Build(TablePresentation.Create(table, mapping, ClrNameDisplay.Beside), [filter], null,
@@ -72,6 +73,16 @@ public class LinqRelationFilterTests
 
         Assert.StartsWith("// ", text, StringComparison.Ordinal);
         Assert.Contains("hat NOTIZ: das C#-Modell hat keine Navigation von AUFTRAG zu NOTIZ", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    /// <summary>Code review, 8: EF adds the discriminator of a derived type, the grid reads every row of the table.</summary>
+    [Fact]
+    public async Task A_step_to_a_derived_type_stays_out()
+    {
+        var (text, warnings) = await BuildAsync(Model.Auftrag, RelationMatch.HasNone, [(Model.PositionAuftrag, true)], [], derived: "POSITION");
+
+        Assert.StartsWith("// ", text, StringComparison.Ordinal);
+        Assert.Contains("AuftragPosition ist im C#-Modell ein abgeleiteter Typ", Assert.Single(warnings), StringComparison.Ordinal);
     }
 
     /// <summary>EF joins a required parent INNER: "has no customer" would lose the orphan rows the grid shows, unless a constraint rules them out.</summary>

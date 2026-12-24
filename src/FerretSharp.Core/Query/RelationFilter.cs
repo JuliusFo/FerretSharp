@@ -100,7 +100,7 @@ public sealed record RelationFilter(RelationMatch Match, IReadOnlyList<RelationF
             return null;
         }
 
-        return filter with { Steps = steps, Conditions = FilterCondition.FromFile((filter.Conditions ?? []).OfType<FilterCondition>().Where(c => c.Relation is null)) };
+        return filter with { Steps = steps, Conditions = FilterCondition.FromFile(filter.Conditions) };
     }
 
     private static bool Readable(RelationFilterStep step) =>
