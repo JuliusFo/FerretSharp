@@ -107,16 +107,16 @@ public static class CellCopies
             return;
         }
 
+        // Marked down to the last row, and rows were deleted since: the notice named the marked cells, not the copied ones.
+        IReadOnlyList<string> fewer = rows.Count < marks.Rows ? [TextFormat.Format(GridText.Marks_FewerRows, rows.Count, marks.Rows)] : [];
         if (kind == MarksCopy.Cells && rows.Count == 1 && columns.Count == 1)
         {
-            await CopyOneAsync(shell, copy, grid.ColumnOf(columns[0]), rows[0], marks, NoticeSource.Of(connection));
+            await CopyOneAsync(shell, copy, grid.ColumnOf(columns[0]), rows[0], marks, fewer, NoticeSource.Of(connection));
             return;
         }
 
         var cells = new CellValues([.. columns.Select(grid.ColumnOf)], kind == MarksCopy.Table);
         cells.AddRows(rows.Select(r => r.Values));
-        // Marked down to the last row, and rows were deleted since: the notice named the marked cells, not the copied ones.
-        IReadOnlyList<string> fewer = rows.Count < marks.Rows ? [TextFormat.Format(GridText.Marks_FewerRows, rows.Count, marks.Rows)] : [];
         await FinishAsync(shell, copy, clipboard, cells, marks, kind, fewer, NoticeSource.Of(connection));
     }
 
@@ -166,7 +166,7 @@ public static class CellCopies
     /// One marked cell, copied like Ctrl+C on it (fix-grid-paste): its value, not as presented (an enum's member would be
     /// pasted back as text) and not quoted, and remembered – Ctrl+V gives it back whole, line breaks and NULL included.
     /// </summary>
-    private static async Task CopyOneAsync(ShellState shell, Func<string, Task<bool>> copy, ExportColumn column, RowData row, GridMarks marks, NoticeSource? on)
+    private static async Task CopyOneAsync(ShellState shell, Func<string, Task<bool>> copy, ExportColumn column, RowData row, GridMarks marks, IReadOnlyList<string> fewer, NoticeSource? on)
     {
         var cell = DelimitedExport.CellText(column.Column, row.Values[column.Source]);
         if (!await copy(cell.Text))
@@ -176,7 +176,7 @@ public static class CellCopies
         }
 
         shell.CellCopied(cell.Warnings.Count == 0 ? cell.Text : null);
-        shell.Notify(TextFormat.Format(GridText.Marks_Copied, marks.Text), cell.Warnings, on: on);
+        shell.Notify(TextFormat.Format(GridText.Marks_Copied, marks.Text), [.. fewer, .. cell.Warnings], on: on);
     }
 
     /// <summary>

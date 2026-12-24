@@ -202,7 +202,9 @@ public class XlsxExportTests
     [Theory]
     [InlineData("a_x0041_b", "a_x005F_x0041_b")]
     [InlineData("_x_x00G1_ a_b", "_x_x00G1_ a_b")]
-    [InlineData("a\r\nb\tc", "a_x000D_\nb\tc")]
+    [InlineData("a\r\nb\tc\r", "a\nb\tc_x000D_")] // a line break as Excel has it; one on its own by its code
+    [InlineData("_x0041\r", "_x005F_x0041_x000D_")] // the code after it closes _x0041_
+    [InlineData("_x0041\r\n", "_x0041\n")]
     [InlineData("a\u0001b\uFFFFc", "a_x0001_b_xFFFF_c")]
     [InlineData("a_x0041_ \U0001F600 b", "a_x005F_x0041_ \U0001F600 b")]
     [InlineData("  a ", "  a ")]

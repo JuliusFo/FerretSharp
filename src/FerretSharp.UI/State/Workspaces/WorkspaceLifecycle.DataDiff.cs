@@ -233,8 +233,10 @@ public sealed partial class WorkspaceLifecycle
         var read = await shell.RunDbAsync(logger, active, async () =>
         {
             var details = await schema.GetDetailsAsync(summary, token);
+            // Before the rows: what changes in between counts as changed since the comparison and is left alone, never overwritten.
+            long? comparedAt = FilterGroups.Active(entry.Filters).Any() ? (await active.Reads.CurrentPointAsync(token)).Scn : null;
             var rows = await active.Reads.ReadAsync((data, ct) => data.ReadDiffAsync(details, entry.Filters, state.Scn, ct), token);
-            return DataDiff.Pair(details, entry.Filters, rows);
+            return DataDiff.Pair(details, entry.Filters, rows) with { ComparedScn = comparedAt };
         }, token);
         if (read.Cancelled)
         {

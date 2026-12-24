@@ -18,10 +18,13 @@ public sealed record DataDiffResult(DataDiffEntry Entry, TableDiff? Diff, string
     public DateTimeOffset? At { get; init; }
 
     /// <summary>
-    /// Deleted rows of a table compared by ROWID that were brought back from this result: they got another ROWID, nothing in the
-    /// table tells they are here again (deep review 3.83.0 copy-export-restore, A18). A new comparison starts without.
+    /// The new rows that bring back deleted ones of a table compared by ROWID: once committed they have another ROWID, nothing in
+    /// the table tells they are here again (deep review 3.83.0 copy-export-restore, A18). A new comparison starts without.
     /// </summary>
-    internal IReadOnlySet<RowKey> BroughtBack { get; init; } = new HashSet<RowKey>();
+    internal IReadOnlyList<RowChange> Bringing { get; init; } = [];
+
+    /// <summary>The rows at the start point that are here again. Taken back or rolled back they are not; until then the table's tab knows.</summary>
+    internal IReadOnlySet<RowKey> BroughtBack => Bringing.Where(c => c.IsCommitted).Select(c => c.BringsBack).OfType<RowKey>().ToHashSet();
 
     public static DataDiffResult Pending(DataDiffEntry entry) => new(entry, null, null, Reading: true);
 
@@ -94,11 +97,11 @@ public sealed class DataDiffTab(Guid workspaceId) : WorkspaceTab(workspaceId, "d
     public DataDiffResult? ResultOf(DataDiffEntry entry) => ResultOf(entry.Table) is { } result && result.IsOf(entry) ? result : null;
 
     /// <summary>Rows of <paramref name="diff"/> were brought back (<see cref="DataDiffResult.BroughtBack"/>), if it is still the table's result.</summary>
-    internal void NoteBroughtBack(TableDiff diff, IEnumerable<RowKey> keys)
+    internal void NoteBroughtBack(TableDiff diff, IEnumerable<RowChange> changes)
     {
         if (ResultOf(diff.Table.Table.Ref) is { } result && ReferenceEquals(result.Diff, diff))
         {
-            _results[diff.Table.Table.Ref] = result with { BroughtBack = result.BroughtBack.Concat(keys).ToHashSet() };
+            _results[diff.Table.Table.Ref] = result with { Bringing = [.. result.Bringing, .. changes] };
         }
     }
 

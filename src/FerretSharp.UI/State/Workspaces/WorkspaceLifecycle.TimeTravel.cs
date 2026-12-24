@@ -215,7 +215,8 @@ public sealed partial class WorkspaceLifecycle
                     return await shell.RunDbAsync(logger, scope.Active, async () =>
                     {
                         var now = await scope.Workspaces.GetDataAsync(workspaceId, token);
-                        return await DataRestore.ReadAsync(scope.Active.Reads.AsOf(state.Scn), now, table, IsFiltered(diff), rows, token);
+                        var reads = scope.Active.Reads;
+                        return await DataRestore.ReadAsync(reads.AsOf(state.Scn), now, table, diff.ComparedScn is { } at ? reads.AsOf(at) : null, rows, token);
                     }, token);
                 }
                 finally
@@ -253,7 +254,7 @@ public sealed partial class WorkspaceLifecycle
 
         if (diff.RowKey == RowKeyKind.RowId)
         {
-            diffTab.NoteBroughtBack(diff, result.BroughtBack);
+            diffTab.NoteBroughtBack(diff, result.BroughtBack); // whether it stayed is known once committed
         }
 
         shell.NotifyChanged();
@@ -292,16 +293,13 @@ public sealed partial class WorkspaceLifecycle
         return true;
     }
 
-    /// <summary>The diff compared the rows of a filter: one that moved in or out of it counts as added or deleted.</summary>
-    private static bool IsFiltered(TableDiff diff) => FilterGroups.Active(diff.Filters).Any();
-
     /// <summary>Why the rows of <paramref name="diff"/> cannot be set back in the workspace; null if they can (the diff tab greys the button out).</summary>
     public string? RestoreUnavailable(Guid workspaceId, TableDiff diff, IReadOnlyList<DiffRow> rows)
     {
         ArgumentNullException.ThrowIfNull(diff);
         ArgumentNullException.ThrowIfNull(rows);
         // With a filter a "deleted" row may only have left it: whether one has to be inserted shows once the rows are read.
-        var deleted = !IsFiltered(diff) && rows.Any(r => r.Status == DiffStatus.Deleted);
+        var deleted = !FilterGroups.Active(diff.Filters).Any() && rows.Any(r => r.Status == DiffStatus.Deleted);
         return !ScopeOf(workspaceId).Workspaces.IsWritable(workspaceId) ? DataText.WorkspaceReadOnlyUnlockToEdit
             // Like the grid while it writes (review of WP-78): a commit now would clear the changes or take them along unseen.
             : Editing.GateOf(workspaceId).IsHeld ? DataText.WorkspaceWriting

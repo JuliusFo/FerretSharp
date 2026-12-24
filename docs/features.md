@@ -226,7 +226,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   file has real numbers, dates and true/false (text stays text, nothing runs as a formula), a frozen header with a filter,
   and the labels and values of the grid – C# names, enum members, display columns. Save the selected rows or **all rows
   of the filter**: those are read in the background, with a cancel button in the status bar. The `INSERT` script runs in
-  SQL*Plus as it stands – line breaks, long texts and special characters included – and its header names what it leaves out.
+  SQL*Plus as it stands, line breaks and long texts included; its header names what it leaves out and what to set first
+  (`SET DEFINE OFF` for `&`, the character set for letters beyond ASCII).
 - Copy the values of a column, one per line or as an `IN` list of Oracle literals – from the selected rows or from all
   rows of the filter.
 - **Mark cells and whole columns** – drag across the grid (it scrolls on at the edge), Shift+click, Ctrl+click a header –

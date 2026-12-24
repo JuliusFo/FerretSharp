@@ -19,7 +19,10 @@ internal sealed class KeyGroups(bool trim)
 
     /// <summary>A value as bound and compared.</summary>
     /// <remarks>Blanks alone stay: without them the value would be NULL to Oracle and match nothing.</remarks>
-    public object Bound(object value) => trim && value is string text && text.TrimEnd(' ') is { Length: > 0 } trimmed ? trimmed : value;
+    public object Bound(object value) => trim ? WithoutPadding(value) : value;
+
+    /// <inheritdoc cref="Bound"/>
+    public static object WithoutPadding(object value) => value is string text && text.TrimEnd(' ') is { Length: > 0 } trimmed ? trimmed : value;
 
     /// <summary>Adds <paramref name="row"/> under its key (no NULL in it).</summary>
     public void Add(IEnumerable<object> key, RowData row)

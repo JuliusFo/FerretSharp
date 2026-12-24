@@ -22,8 +22,8 @@ public sealed record RestoreResult(int Restored, int AlreadyChanged, int NotRest
     /// <summary>The rows that changed in the tab, to draw again: keys of existing rows, ids of new ones.</summary>
     public IReadOnlyList<RowChange> Changes { get; init; } = [];
 
-    /// <summary>Keys at the start point of the deleted rows that are new rows of the tab now.</summary>
-    public IReadOnlyList<RowKey> BroughtBack => [.. Changes.Select(c => c.BringsBack).OfType<RowKey>()];
+    /// <summary>The new rows of the tab that bring back deleted ones (<see cref="RowChange.BringsBack"/>).</summary>
+    public IReadOnlyList<RowChange> BroughtBack => [.. Changes.Where(c => c.BringsBack is not null)];
 }
 
 // Setting rows back to a start point (WP-78, ADR 0048): the data diff's rows become pending changes of the tab – a deleted row
@@ -107,9 +107,10 @@ public sealed partial class ChangeTracker
 
                     if (!change.HasPending)
                     {
-                        // As read, the row is as it was again. With fractions of a second beyond what .NET holds the diff may have
-                        // seen a difference the values no longer show: left alone and counted, not dropped silently (review of WP-78).
-                        if (Table.Columns.Any(ColumnCategories.LosesFractionsWhenRead))
+                        // As read, the row is as it was again. With fractions of a second beyond what .NET holds, or another time zone
+                        // region of the same offset (R20), the diff may have seen a difference the values no longer show: left alone
+                        // and counted, not dropped silently (review of WP-78).
+                        if (Table.Columns.Any(c => ColumnCategories.LosesFractionsWhenRead(c) || HoldsRegion(c)))
                         {
                             notRestorable++;
                         }
@@ -188,14 +189,26 @@ public sealed partial class ChangeTracker
     internal static bool ExactlyWritable(ColumnInfo column) =>
         (OracleTypeMapper.IsEditableType(column) || OracleTypeMapper.IsLob(column))
         && !ColumnCategories.LosesFractionsWhenRead(column)
-        && !(ColumnCategories.Of(column) == ColumnCategory.TimestampWithTimeZone && !OracleTypeMapper.IsLocalTimeZone(column));
+        && !HoldsRegion(column);
+
+    /// <summary>A time zone region is read as its offset only.</summary>
+    private static bool HoldsRegion(ColumnInfo column) =>
+        ColumnCategories.Of(column) == ColumnCategory.TimestampWithTimeZone && !OracleTypeMapper.IsLocalTimeZone(column);
+
+    private void NoteCommitted()
+    {
+        foreach (var change in _rows.All) // an inserted row is no longer among the new ones
+        {
+            change.NoteCommitted();
+        }
+    }
 
     /// <summary>
     /// A new row of the tab is <paramref name="row"/> brought back before – by ROWID a second one would simply be there twice
     /// (review 3.83.0 copy-export-restore, A18) –, or, not inserted yet, has its primary key already: it would collide (ORA-00001).
     /// </summary>
     private bool NewRowHas(RowData row) =>
-        _rows.NewRows.Any(n => n.Deleted is null && row.Key.Equals(n.BringsBack))
+        _rows.All.Any(n => n.Deleted is null && row.Key.Equals(n.BringsBack))
         || row.Key is RowKey.PrimaryKey key && _rows.NewRows.Any(n => !n.IsInserted
             && new RowKey.PrimaryKey([.. Table.PrimaryKey.Select(name => n.ValueOf(Table.IndexOf(name)))]).Equals(key));
 }

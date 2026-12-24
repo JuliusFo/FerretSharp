@@ -559,7 +559,7 @@ public sealed partial class WorkspaceEditing(
             }
         }
 
-        Finish(workspace);
+        Finish(workspace, committed: true);
         shell.Notify(GridText.Editing_Committed, on: shell.SourceOf(workspace.WorkspaceId));
         return true;
     });
@@ -934,12 +934,12 @@ public sealed partial class WorkspaceEditing(
     /// After commit or rollback: clears the trackers and reloads their tabs; <paramref name="reloadAll"/> (a rollback in the
     /// database) every other table tab of the workspace as well, each once.
     /// </summary>
-    private void Finish(WorkspaceTabs workspace, bool reloadAll = false)
+    private void Finish(WorkspaceTabs workspace, bool reloadAll = false, bool committed = false)
     {
         var reloaded = new HashSet<TableTab>();
         foreach (var tab in workspace.TableTabs.Where(t => t.Changes is not null))
         {
-            tab.Changes!.Clear();
+            tab.Changes!.Clear(committed);
             reloaded.Add(tab);
             if (!tab.DropStaleStructure()) // DDL changed the table while the changes held the old structure: the grid rebuilds
             {

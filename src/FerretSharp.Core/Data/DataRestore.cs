@@ -25,9 +25,12 @@ public sealed record RestoreRead(IReadOnlyList<RestoreRow> Rows, int Gone, int T
 /// </summary>
 public static class DataRestore
 {
-    /// <param name="filtered">The diff compared the rows of a filter: a "deleted" row may only have left it.</param>
+    /// <param name="compared">
+    /// The rows as of the comparison (<see cref="TableDiff.ComparedScn"/>) if the diff compared those of a filter: a "deleted" row may
+    /// only have left it, and what it held then the diff never showed. Null without a filter.
+    /// </param>
     public static async Task<RestoreRead> ReadAsync(
-        IDataAccess then, IDataAccess now, TableDetails table, bool filtered, IReadOnlyList<DiffRow> rows, CancellationToken cancellationToken)
+        IDataAccess then, IDataAccess now, TableDetails table, IDataAccess? compared, IReadOnlyList<DiffRow> rows, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(then);
         ArgumentNullException.ThrowIfNull(now);
@@ -42,6 +45,9 @@ public static class DataRestore
         var thenRows = await ByKeyAsync(then, table, keyColumns, keys, cancellationToken);
         var nowRows = await ByKeyAsync(now, table, keyColumns, keys, cancellationToken);
 
+        var left = compared is null ? [] : rows.Where(r => r.Status == DiffStatus.Deleted && nowRows.ContainsKey(r.Key)).Select(r => r.Key).ToList();
+        var leftRows = left.Count == 0 ? [] : await ByKeyAsync(compared!, table, keyColumns, left, cancellationToken);
+
         var result = new List<RestoreRow>();
         var gone = 0;
         foreach (var row in rows)
@@ -50,7 +56,9 @@ public static class DataRestore
             var current = nowRows.GetValueOrDefault(row.Key);
             var asSeen = row.Status switch
             {
-                DiffStatus.Deleted => before is not null && (current is null || filtered), // else inserted again since
+                // There now: it had only left the filter and is as it was then, or it was changed or inserted again since.
+                DiffStatus.Deleted => before is not null
+                    && (current is null || (leftRows.TryGetValue(row.Key, out var seen) && SameAsSeen(table, seen, current))),
                 DiffStatus.Changed => before is not null && current is not null && SameAsSeen(table, row.Now, current),
                 _ => current is not null && SameAsSeen(table, row.Now, current),
             };

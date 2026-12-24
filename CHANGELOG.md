@@ -62,6 +62,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Copying from production into another connection could write values into the log if the target failed.
 - *Copy to another connection* missed a conflict in a unique key that is partly empty, and failed for keys padded with blanks.
 - An export or copy from a time travel or watched tab blocked commit and rollback of the workspace.
+- A copied `IN` list with long values can be pasted into a list filter again.
 - Excel files: text like `_x0041_` and control characters arrive as they are; the characters U+FFFE and U+FFFF no longer break the file. *Copy as table* keeps several blanks in a row.
 - Saving an `INSERT` script, a LOB or an export of connections over an existing file replaces it only once the new one is complete.
 - *Save all rows* says when changes not written yet are missing in the file.

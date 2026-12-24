@@ -276,11 +276,13 @@ public sealed class SubgraphCopyDraft
 
         await LoadingAsync(async () =>
         {
-            var planner = new SubgraphCopyPlanner(_sourceOwner, target.Schema, await target.Data(cancellationToken));
+            var data = await target.Data(cancellationToken); // opens the session if needed
+            var on = target.StateNow(); // before the checks: a rollback in between makes the plan outdated
+            var planner = new SubgraphCopyPlanner(_sourceOwner, target.Schema, data);
             Plan = await planner.PlanAsync(graph, [.. _skippedParents.Select(Relations.Find).OfType<ForeignKeyInfo>()], cancellationToken);
             Graph = graph;
             _collected = null;
-            _plannedOn = target.StateNow();
+            _plannedOn = on;
             Stage = CopyStage.Planned;
         });
     }

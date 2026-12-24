@@ -123,6 +123,31 @@ public sealed class SubgraphCopyTests(OracleContainerFixture oracle) : IAsyncLif
         Assert.Equal(1, await CountAsync("CP_KUNDE"));
     }
 
+    /// <summary>
+    /// Deep review 3.83.0 copy-export-restore, A39: bound as an array an empty LOB could have become NULL. It stays empty, in a new row
+    /// and in an updated one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_empty_lob_stays_empty(bool existing)
+    {
+        await _source!.BeginTransactionAsync(Ct);
+        await _source.ExecuteNonQueryAsync("UPDATE CP_KUNDE SET NOTIZ = EMPTY_CLOB(), BILD = EMPTY_BLOB() WHERE ID = 1", [], Ct);
+        await _target!.BeginTransactionAsync(Ct);
+        if (!existing)
+        {
+            await _target.ExecuteNonQueryAsync("DELETE FROM CP_KUNDE WHERE ID = 1", [], Ct);
+        }
+
+        var (plan, _) = await PlanCustomerAsync();
+        var modes = new Dictionary<TableRef, ConflictMode> { [plan.Tables[0].Table] = ConflictMode.Update };
+        await new OracleDataEditor(_target).CopyAsync(plan.ToWrite(modes, "SOURCE", 3), Ct);
+
+        Assert.Equal("Peters Pizza|0|0", await ScalarAsync<string>(
+            "SELECT NAME || '|' || DBMS_LOB.GETLENGTH(NOTIZ) || '|' || DBMS_LOB.GETLENGTH(BILD) FROM CP_KUNDE WHERE ID = 1"));
+    }
+
     [Fact]
     public async Task A_switched_off_parent_the_target_lacks_is_found_before_writing()
     {

@@ -343,6 +343,10 @@ public sealed class CellCopiesTests
         await CopyAsync(grid, new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
 
         Assert.Equal([TextFormat.Format(GridText.Marks_FewerRows, 5, 10)], _shell.Notice!.Warnings);
+
+        // One cell left is copied as a cell, and says so too (code review R20, K9).
+        await CopyAsync(grid with { ReadRows = (_, _, _) => Task.FromResult<IReadOnlyList<RowData>?>([Row(2)]) }, new GridMarks(2, 9, ["c0"], false), MarksCopy.Cells);
+        Assert.Equal([TextFormat.Format(GridText.Marks_FewerRows, 1, 8)], _shell.Notice!.Warnings);
     }
 
     [Fact]

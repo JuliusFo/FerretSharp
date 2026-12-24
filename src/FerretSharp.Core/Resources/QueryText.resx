@@ -578,4 +578,8 @@
     <value>{0} is TIMESTAMP WITH LOCAL TIME ZONE: the times are those of the session that read them; run the script with the same time zone (ALTER SESSION SET TIME_ZONE).</value>
     <comment>Comment in an INSERT script. {0}: column</comment>
   </data>
+  <data name="PasteValueWithBreak" xml:space="preserve">
+    <value>A pasted value contains a line break, which the list cannot hold – nothing was pasted.</value>
+    <comment>Why text pasted into a list filter was refused</comment>
+  </data>
 </root>

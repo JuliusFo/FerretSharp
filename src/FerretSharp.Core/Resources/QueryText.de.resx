@@ -450,4 +450,7 @@
   <data name="InsertExportLocalTime" xml:space="preserve">
     <value>{0} ist TIMESTAMP WITH LOCAL TIME ZONE: Die Zeiten sind die der Session, die sie gelesen hat; das Skript in derselben Zeitzone ausführen (ALTER SESSION SET TIME_ZONE).</value>
   </data>
+  <data name="PasteValueWithBreak" xml:space="preserve">
+    <value>Ein eingefügter Wert enthält einen Zeilenumbruch, den die Liste nicht aufnehmen kann – nichts eingefügt.</value>
+  </data>
 </root>

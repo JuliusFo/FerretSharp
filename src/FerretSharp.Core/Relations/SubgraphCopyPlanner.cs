@@ -92,7 +92,7 @@ public sealed class SubgraphCopyPlanner(string sourceOwner, SchemaCache target, 
                 continue;
             }
 
-            object[] values = [.. from.Select(i => trim && row.Values[i] is string s ? s.TrimEnd(' ') : row.Values[i]!)];
+            object[] values = [.. from.Select(i => trim ? KeyGroups.WithoutPadding(row.Values[i]!) : row.Values[i]!)];
             var text = RowTraversal.KeyText(values, true);
             if (copied.Contains(text))
             {

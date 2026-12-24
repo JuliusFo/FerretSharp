@@ -333,7 +333,19 @@ public sealed class TimeTravelTests : IAsyncDisposable
 
         await Lifecycle.RestoreAsync(id, diff, diff.Rows);
         Assert.Equal(1, tab.Changes!.PendingCount);
-        tab.Changes.Clear(); // written and committed
+        tab.Changes.UndoEdit(); // taken back: it can come again (code review R20, K4)
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows);
+        Assert.Equal(1, tab.Changes.PendingCount);
+        tab.Changes.Clear(); // rolled back: so it can
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows);
+        Assert.Equal(1, tab.Changes.PendingCount);
+
+        Assert.True(await _app.Editing.FlushAsync(_app.WorkspaceOf(scope)));
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows); // written, not committed: the tab knows it
+        Assert.Equal(0, tab.Changes.PendingCount);
+        Assert.Equal([TextFormat.Plural(1, ShellText.Restore_AlreadyChangedOne, ShellText.Restore_AlreadyChangedOther)], _app.Shell.Notice!.Warnings);
+
+        Assert.True(await _app.Editing.CommitAsync(_app.WorkspaceOf(scope)));
         await Lifecycle.RestoreAsync(id, diff, diff.Rows);
 
         Assert.Equal(0, tab.Changes.PendingCount);

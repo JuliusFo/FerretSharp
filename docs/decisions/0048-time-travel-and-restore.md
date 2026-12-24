@@ -34,7 +34,7 @@ Mit WP-44 vergleicht FerretSharp den jetzigen Stand einer Tabelle mit einem Star
 ## Nachtrag (Tiefen-Review 3.83.0 Kopieren und Export, R20)
 
 - **Zurücksetzen entscheidet danach, was damals da war und was jetzt da ist,** nicht nach dem Status im Vergleich: Mit Filter steht eine Zeile, die nur hineinwanderte, als „neu“ da und wurde gelöscht (A2).
-- **Was sich seit dem Vergleich geändert hat, bleibt liegen** und wird gezählt (A4). Bis dahin wurde es still überschrieben; das Protokoll zu WP-78 behauptete das Gegenteil. Vorschlag, nicht bestätigt.
+- **Was sich seit dem Vergleich geändert hat, bleibt liegen** und wird gezählt (A4). Mit Filter gilt das auch für Zeilen, die den Filter verlassen haben: Ihren Stand hat der Vergleich nie gezeigt, deshalb merkt er sich seinen Zeitpunkt (`TableDiff.ComparedScn`), und das Zurücksetzen liest sie `AS OF` dort (Code-Review R20). Grenze: Ein BLOB gleicher Länge oder ein CLOB mit gleichem Anfang gilt als unverändert (ADR 0047). Bis dahin wurde es still überschrieben; das Protokoll zu WP-78 behauptete das Gegenteil. Vorschlag, nicht bestätigt.
 - **Row Movement:** Nur geänderte Zeilen lassen sich zurücksetzen. Eine verschobene steht als gelöscht und neu da; die neue zu löschen verlöre sie (A3). Vorschlag, nicht bestätigt.
 - **Tabelle mit Selbstbezug:** Geschrieben wird in der Reihenfolge der Verweise (`SelfReferenceOrder`, A19).
 - **Zeitpunkt:** Der Abstand zu jetzt entsteht erst, wenn die Session offen ist, und wird neu berechnet, wenn die Antwort länger als eine Sekunde brauchte (A24).

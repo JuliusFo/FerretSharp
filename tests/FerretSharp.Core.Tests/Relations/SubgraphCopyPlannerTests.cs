@@ -1,6 +1,7 @@
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Relations;
 using FerretSharp.Core.Schema;
+using NSubstitute;
 using static FerretSharp.Core.Tests.Relations.MemoryTables;
 
 namespace FerretSharp.Core.Tests.Relations;
@@ -380,6 +381,27 @@ public class SubgraphCopyPlannerTests
         {
             Assert.Empty(plan.Issues);
         }
+    }
+
+    /// <summary>Code review R20, K1: a CHAR key of blanks alone was looked up as '' – NULL to Oracle –, a parent the target has blocked the copy.</summary>
+    [Fact]
+    public async Task A_switched_off_parent_with_a_key_of_blanks_is_looked_up_as_it_is()
+    {
+        var kind = Table("ART", ["CODE"], Col("CODE", "CHAR", nullable: false, length: 1));
+        var item = _source.Add(Table("POSTEN", ["ID"], Col("ID", nullable: false), Col("ART", "CHAR", length: 1)), [1m, " "]);
+        var parent = new ForeignKeyInfo("FK_ART", item.Table.Ref, ["ART"], kind.Table.Ref, ["CODE"], FkSource.Declared);
+        _source.Add(kind, [" "]);
+        _target.Add(In(Target, item));
+        _target.Add(In(Target, kind), [" "]);
+        var relations = new RelationGraph([parent]);
+        var graph = await new RowTraversal(_source.Data, relations, _source.DetailsOf, wholeLobs: true).CollectAsync(item, [new RowKey.PrimaryKey([1m])],
+            TraversalPlan.Default(relations, item.Table.Ref) with { SkippedParents = new HashSet<string> { RelationGraph.KeyOf(parent) } }, null, Ct);
+
+        var plan = await new SubgraphCopyPlanner("APP", await _target.SchemaAsync(Target), _target.Data).PlanAsync(graph, [parent], Ct);
+
+        Assert.Empty(plan.Issues);
+        await _target.Data.Received(1).ReadByKeysAsync(Arg.Is<TableDetails>(t => t.Table.Name == "ART"), Arg.Any<IReadOnlyList<int>?>(),
+            Arg.Is<IReadOnlyList<IReadOnlyList<object>>>(k => k.Count == 1 && (string)k[0][0] == " "), Arg.Any<bool>(), Arg.Any<int?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

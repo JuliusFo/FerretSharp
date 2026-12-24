@@ -154,28 +154,35 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
 
         var statements = new List<QuerySpec>();
         var rows = 0;
-        foreach (var step in copy.Steps)
+        // Every row to update is locked and compared before anything is written: a trigger of the copy's own inserts may change it.
+        foreach (var (step, check) in copy.Steps.OfType<CopyUpdate>().Select(s => ((CopyStep)s, true)).Concat(copy.Steps.Select(s => (s, false))).ToList())
         {
             try
             {
                 switch (step)
                 {
-                    case CopyInsert insert:
-                        rows += await session.ExecuteNonQueryAsync(insert.Batch, cancellationToken);
-                        statements.AddRange(insert.Batch.Expand());
-                        break;
-                    case CopyUpdate update:
+                    case CopyUpdate update when check:
                         var compared = update.Expected.Keys.Order().ToList();
                         var spec = DmlBuilder.Lock(update.Table, update.Key, compared, copy.LockWaitSeconds);
                         var (locked, lockedRows) = await session.LockAsync(spec, update.Table, compared, cancellationToken);
-                        var found = lockedRows > 0;
+                        if (lockedRows == 0)
+                        {
+                            throw new CopyFailedException(step, DataText.RowGone);
+                        }
+
                         if (locked is not null && compared.Where((c, i) => !OracleTypeMapper.ValuesEqual(update.Expected[c], locked[i])).Any())
                         {
                             throw new CopyFailedException(step, DataText.RowChangedByOthers); // not what the preview showed
                         }
 
+                        break;
+                    case CopyInsert insert:
+                        rows += await session.ExecuteNonQueryAsync(insert.Batch, cancellationToken);
+                        statements.AddRange(insert.Batch.Expand());
+                        break;
+                    case CopyUpdate update:
                         var statement = DmlBuilder.Update(update.Table, update.Key, update.Values);
-                        if (!found || (await session.ExecuteNonQueryAsync(statement.Sql, statement.Parameters, cancellationToken)).Rows != 1)
+                        if ((await session.ExecuteNonQueryAsync(statement.Sql, statement.Parameters, cancellationToken)).Rows != 1)
                         {
                             throw new CopyFailedException(step, DataText.RowGone);
                         }

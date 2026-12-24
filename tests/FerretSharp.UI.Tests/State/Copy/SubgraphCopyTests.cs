@@ -259,12 +259,13 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
     /// </summary>
     [Theory]
     [InlineData("written")]
+    [InlineData("written while it was checked")] // code review R20, K2: the state was taken after the checks
     [InlineData("reconnected")]
     [InlineData("nothing")]
     public async Task A_plan_holds_only_for_the_target_as_it_was_checked(string what)
     {
-        var draft = await PlannedAsync();
-        Assert.True(draft.Draft.CanCopy);
+        var draft = await PlannedAsync(what == "written while it was checked" ? target => _app.WriteAsync(target).GetAwaiter().GetResult() : null);
+        Assert.Equal(what != "written while it was checked", draft.Draft.CanCopy);
 
         if (what == "written")
         {
@@ -280,11 +281,20 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
     }
 
     /// <summary>A copy of customer 1 out of Prod into the workspace of a test connection, read and planned.</summary>
-    private async Task<(SubgraphCopyDraft Draft, ConnectionScope Source, ConnectionScope Target)> PlannedAsync()
+    private async Task<(SubgraphCopyDraft Draft, ConnectionScope Source, ConnectionScope Target)> PlannedAsync(Action<ConnectionScope>? whileChecked = null)
     {
         var source = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
         var target = await _app.OpenAsync(TestApp.Profile("Test"));
-        _app.ByKeys = (_, table, _) => _planned++ == 0 ? [new RowData(new RowKey.PrimaryKey([1m]), [.. table.Columns.Select((_, i) => i == 0 ? (object?)1m : null)])] : [];
+        _app.ByKeys = (_, table, _) =>
+        {
+            if (_planned++ == 0)
+            {
+                return [new RowData(new RowKey.PrimaryKey([1m]), [.. table.Columns.Select((_, i) => i == 0 ? (object?)1m : null)])];
+            }
+
+            whileChecked?.Invoke(target);
+            return [];
+        };
         var draft = CopyTargets.Draft(_app.Hub, source.Active, _app.Settings.Current, source.Workspaces, source.Workspaces.Active!.Id, _app.KundenDetails, [new RowKey.PrimaryKey([1m])])!;
         await draft.LoadAsync(null, Ct);
         return (draft, source, target);

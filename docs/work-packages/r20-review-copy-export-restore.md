@@ -31,7 +31,7 @@ Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-copy-export-restore
 
 **Nicht geändert**
 - A33, zweiter Teil: Ein fertiges Lesen überschreibt weiter die Zwischenablage; es meldet sich.
-- A39: widerlegt. Ein leerer LOB bleibt beim Zurücksetzen leer (gemessen, NOT NULL).
+- A39: widerlegt. Ein leerer LOB bleibt leer, beim Zurücksetzen und in der Kopie (gemessen).
 - A49, A50: Verdacht, im Backlog (`export.md`).
 
 ## Teil C – Tests
@@ -39,6 +39,7 @@ Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-copy-export-restore
 - Neu gegen Oracle: das INSERT-Skript in echtem SQL*Plus (`OracleContainerFixture.RunSqlPlusAsync`), Zurücksetzen mit Filter und Selbstbezug, reine Änderung der Zeitzone.
 - `CellCopiesTests.A_read_that_failed_copies_nothing` erreichte das Lesen nicht mehr; jetzt schon.
 - `TestApp.Log` hält fest, was die Klassen eines Fensters loggen.
+- Gegenproben: Für alle Befunde mit „nachgestellt“ (A2–A4, A11, A14, A15, A18, A23–A25, A30) den Fix zurückgedreht, jeweils wurde ein Test rot.
 - Offen aus C14: K17 (genaue Grenze bei schon bekannten Zeilen), E05 (zweiter hängender Export), D05 (Schnitt gegen Oracle, bräuchte 20.000 Zeilen).
 
 ## Teil D
@@ -52,3 +53,20 @@ D1–D4 umgesetzt: Nachträge in ADR 0032, 0047, 0048, Regeln `flashback.md`, `o
   - Vergleich mit Filter: hinein- und herausgewanderte, geänderte, gelöschte und neue Zeile zurückgesetzt und in der Datenbank geprüft; die nach dem Vergleich geänderte blieb liegen und wurde gemeldet.
   - Auswahl nach Filter und nach „Leeren“ aufgehoben (A51).
 - Nicht geprüft: die Speichern-Dialoge (nativ), Einfügen in Excel, Word und Teams, Oracle 19c, ältere SQL*Plus-Clients.
+
+## Nachtrag: Code-Review (2026-12-24)
+Auto-Modus: ein unabhängiger Reviewer über den ganzen Branch, jeder Befund am Code nachgeprüft.
+
+**Durchgang 1** (569083dc..c9aa7215): kein S, 2 M, 10 K.
+- M1 behoben: Eine Zeile, die den Filter verlassen hatte und nach dem Vergleich geändert wurde, wurde still überschrieben. Der Vergleich merkt sich seinen Zeitpunkt.
+- M2 behoben: Eine kopierte IN-Liste mit langen Werten oder Zeilenumbruch wurde beim Einfügen in den Listenfilter ein einziger Wert. `PastedList` liest `||` und `CHR(n)`; einen Zeilenumbruch lehnt es ab.
+- K1 behoben: CHAR-Schlüssel aus Leerzeichen bei abgewählten Eltern (`KeyGroups.WithoutPadding`).
+- K2 behoben: Der Stand des Ziels wird vor der Prüfung festgehalten.
+- K3 behoben: Alle Zielzeilen werden vor dem ersten Schreiben gesperrt und verglichen.
+- K4 behoben: Nach Ctrl+Z oder Rollback lässt sich eine ROWID-Zeile wieder zurückholen (`RowChange.IsCommitted`).
+- K5 behoben: Eine nur in der Region geänderte Zeitzone zählt als nicht zurücksetzbar.
+- K6, K7 behoben: Excel-Maskierung vor einem Steuerzeichen; CRLF wird zum Zeilenumbruch von Excel und verbraucht keinen Platz mehr.
+- K8 nicht reproduziert: SQL*Plus 23.26 ersetzt `&` in Kommentarzeilen nicht (gemessen).
+- K9 behoben: Auch eine einzelne übrige Zelle sagt, dass Zeilen fehlen.
+- K10 behoben: `features.md` nennt, was vor dem Skript einzustellen ist.
+- Vorher schon da: Auswahl nach `reload` → Backlog `grid.md`.

@@ -130,8 +130,9 @@ public static class XlsxExport
     /// <summary>
     /// Text as Excel reads it back unchanged (deep review 3.83.0 copy-export-restore, A10): <c>_x0041_</c> in a file means a character
     /// by its code, so a value holding that text gets its underscore written that way; so are the characters XML does not take –
-    /// the library drops them without a word, and U+FFFF made the file unreadable – and the carriage return, which XML turns
-    /// into a line feed.
+    /// the library drops them without a word, and U+FFFF made the file unreadable – and a carriage return on its own, which XML
+    /// turns into a line feed. One before a line feed goes: Excel's line break is the line feed, and seven characters for each
+    /// cut long texts early.
     /// </summary>
     /// <remarks>SpreadCheetah after 1.29.0 escapes <c>_xHHHH_</c> itself: with an update this goes, or it is escaped twice (the test shows it).</remarks>
     internal static string Escaped(string text)
@@ -141,7 +142,13 @@ public static class XlsxExport
         {
             var c = text[i];
             var pair = char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]);
-            if ((c < ' ' && c is not ('\t' or '\n')) || c is '\uFFFE' or '\uFFFF' || (char.IsSurrogate(c) && !pair) || (c == '_' && IsCode(text.AsSpan(i))))
+            if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
+            {
+                escaped ??= new StringBuilder(text.Length + 16).Append(text, 0, i);
+                continue;
+            }
+
+            if (NeedsCode(text, i, pair) || (c == '_' && IsCode(text, i)))
             {
                 escaped ??= new StringBuilder(text.Length + 16).Append(text, 0, i);
                 escaped.Append(CultureInfo.InvariantCulture, $"_x{(int)c:X4}_");
@@ -158,8 +165,14 @@ public static class XlsxExport
 
         return escaped?.ToString() ?? text;
 
-        static bool IsCode(ReadOnlySpan<char> at) =>
-            at.Length >= 7 && at[1] == 'x' && at[6] == '_' && at[2..6].IndexOfAnyExcept(s_hex) < 0;
+        static bool NeedsCode(string text, int i, bool pair) =>
+            (text[i] < ' ' && text[i] is not ('\t' or '\n')) || text[i] is '\uFFFE' or '\uFFFF' || (char.IsSurrogate(text[i]) && !pair);
+
+        // The underscore at its end may be the first of a character written by its code.
+        static bool IsCode(string text, int i) =>
+            i + 6 < text.Length && text[i + 1] == 'x' && text.AsSpan(i + 2, 4).IndexOfAnyExcept(s_hex) < 0
+            && (text[i + 6] == '_' || (text[i + 6] == '\r' && i + 7 < text.Length && text[i + 7] == '\n' ? false
+                : NeedsCode(text, i + 6, i + 7 < text.Length && char.IsSurrogatePair(text[i + 6], text[i + 7]))));
     }
 
     private static readonly System.Buffers.SearchValues<char> s_hex = System.Buffers.SearchValues.Create("0123456789abcdefABCDEF");

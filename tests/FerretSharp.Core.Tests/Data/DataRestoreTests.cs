@@ -151,7 +151,7 @@ public sealed class DataRestoreTests
         var huge = new DiffRow(DiffStatus.Deleted, new RowKey.PrimaryKey([1m]),
             new RowData(new RowKey.PrimaryKey([1m]), [1m, "x", new LobValue("abc", LobLimits.MaxLoadLength + 1), 0m, null]), null, new HashSet<int>());
 
-        var read = await DataRestore.ReadAsync(then, now, Orders, filtered: false, [huge], TestContext.Current.CancellationToken);
+        var read = await DataRestore.ReadAsync(then, now, Orders, compared: null, [huge], TestContext.Current.CancellationToken);
 
         Assert.Equal((0, 1), (read.Rows.Count, read.TooLarge));
         foreach (var side in new[] { then, now })
@@ -196,7 +196,7 @@ public sealed class DataRestoreTests
         var now = Holding(Row(2, "done", "whole note", legacy: new NotNullMarker("LONG")), Row(3, "new"), Row(4, "changed again"), Row(6, "inserted again"),
             Row(7, "worked on"));
 
-        var read = await DataRestore.ReadAsync(then, now, Orders, filtered: false,
+        var read = await DataRestore.ReadAsync(then, now, Orders, compared: null,
             [
                 Seen(DiffStatus.Deleted, 1), Seen(DiffStatus.Changed, 2, "done", new LobValue("whole", 10)), Seen(DiffStatus.Added, 3, "new"),
                 Seen(DiffStatus.Changed, 4, "done"), Seen(DiffStatus.Added, 5, "new"), Seen(DiffStatus.Deleted, 6), Seen(DiffStatus.Added, 7, "new"),
@@ -223,7 +223,7 @@ public sealed class DataRestoreTests
         var then = Holding(Row(1, "open"), Row(2, "done"));
         var now = Holding(Row(1, "done"), Row(2, "open"), Row(3, "done"));
 
-        var read = await DataRestore.ReadAsync(then, now, Orders, filtered: true,
+        var read = await DataRestore.ReadAsync(then, now, Orders, compared: Holding(Row(2, "open")),
             [Seen(DiffStatus.Added, 1, "done"), Seen(DiffStatus.Deleted, 2), Seen(DiffStatus.Added, 3, "done")], TestContext.Current.CancellationToken);
         var tracker = new ChangeTracker(Orders);
         tracker.Restore(read.Rows);
@@ -234,6 +234,33 @@ public sealed class DataRestoreTests
         Assert.Equal(new RowKey.PrimaryKey([3m]), operations.Single(o => o.Kind == OperationKind.Delete).Key); // really new since
     }
 
+    /// <summary>Code review R20, M1: what a row that left the filter holds now the diff never showed – a change of it after the comparison was overwritten.</summary>
+    [Fact]
+    public async Task A_row_that_left_the_filter_and_changed_after_the_comparison_is_left_alone()
+    {
+        var then = Holding(Row(2, "done", "a"), Row(4, "done", "a"), Row(5, "done", "a"));
+        var now = Holding(Row(2, "open", "a"), Row(4, "open", "a colleague's"), Row(5, "done", "a new row of this key"));
+        var compared = Holding(Row(2, "open", "a"), Row(4, "open", "a"));
+
+        var read = await DataRestore.ReadAsync(then, now, Orders, compared,
+            [Seen(DiffStatus.Deleted, 2), Seen(DiffStatus.Deleted, 4), Seen(DiffStatus.Deleted, 5)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(new RowKey.PrimaryKey([2m]), Assert.Single(read.Rows).Now!.Key);
+        Assert.Equal(2, read.Gone);
+    }
+
+    /// <summary>Code review R20, K5: another time zone region of the same offset is a difference the values do not show.</summary>
+    [Fact]
+    public void A_change_of_the_time_zone_region_alone_is_counted_not_dropped()
+    {
+        var table = Orders with { Columns = [Orders.Columns[0], Col("AT", "TIMESTAMP(6) WITH TIME ZONE")] };
+        var row = new RowData(new RowKey.PrimaryKey([1m]), [1m, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(1))]);
+
+        var result = new ChangeTracker(table).Restore([new RestoreRow(DiffStatus.Changed, row, row)]);
+
+        Assert.Equal((0, 1), (result.Restored, result.NotRestorable));
+    }
+
     /// <summary>Review 3.83.0 copy-export-restore, A18: by ROWID a row brought back gets another one; set back again, it was there twice.</summary>
     [Fact]
     public void A_deleted_row_without_a_primary_key_comes_back_only_once()
@@ -242,7 +269,7 @@ public sealed class DataRestoreTests
         var gone = new RestoreRow(DiffStatus.Deleted, new RowData(new RowKey.RowId("AAA"), Row(1, "open").Values), null);
         var tracker = new ChangeTracker(table);
 
-        Assert.Equal([new RowKey.RowId("AAA")], tracker.Restore([gone]).BroughtBack);
+        Assert.Equal([new RowKey.RowId("AAA")], tracker.Restore([gone]).BroughtBack.Select(c => c.BringsBack));
         var again = tracker.Restore([gone]);
 
         Assert.Equal((0, 1), (again.Restored, again.AlreadyChanged));

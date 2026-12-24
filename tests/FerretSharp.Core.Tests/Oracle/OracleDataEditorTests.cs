@@ -142,10 +142,16 @@ public sealed class OracleDataEditorTests
     [InlineData("changed since")]
     [InlineData("locked session")]
     [InlineData("as the preview showed")]
+    [InlineData("changed by a trigger of the copy's own insert")] // code review R20, K3: refused for good, reading again did not help
     public async Task A_copy_writes_all_its_steps_or_none(string what)
     {
         var editor = Editor();
-        _session.Lock = _ => new LockedRows([what == "changed since" ? "Someone else's" : "Old"], 1);
+        _session.Lock = _ => new LockedRows([what switch
+        {
+            "changed since" => "Someone else's",
+            "changed by a trigger of the copy's own insert" when _session.Calls.Any(c => c.Contains("INSERT", StringComparison.Ordinal)) => "By the trigger",
+            _ => "Old",
+        }], 1);
         _session.NonQuery = sql => what == "cancelled" && sql.StartsWith("UPDATE", StringComparison.Ordinal)
             ? throw new OperationCanceledException()
             : new NonQueryResult(1, new Dictionary<string, object?>());
@@ -160,7 +166,7 @@ public sealed class OracleDataEditorTests
 
         var error = await Record.ExceptionAsync(() => editor.CopyAsync(copy, Ct));
 
-        if (what == "as the preview showed")
+        if (what is "as the preview showed" or "changed by a trigger of the copy's own insert")
         {
             Assert.Null(error);
             Assert.Equal(2, Assert.Single(editor.Actions).Rows); // the session counts one per statement here

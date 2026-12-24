@@ -140,7 +140,12 @@ public sealed class RowChange
     /// The row of a data diff a new row brings back (<see cref="ChangeTracker.Restore"/>): by ROWID nothing else tells that it is
     /// here again – it gets another one.
     /// </summary>
-    internal RowKey? BringsBack { get; init; }
+    public RowKey? BringsBack { get; init; }
+
+    /// <summary>Inserted, and its transaction was committed (or ended nobody knows how): the row is in the table for good.</summary>
+    public bool IsCommitted { get; private set; }
+
+    internal void NoteCommitted() => IsCommitted = IsInserted && Deleted != ChangeStage.Flushed;
 
     // Columns whose NULL an INSERT writes, instead of leaving them out for the default (R11 A5): a deleted row set back to its
     // start point. A new row of the grid leaves NULLs out (decision of the user).
@@ -1017,8 +1022,14 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     }
 
     /// <summary>After commit or rollback: nothing is pending or flushed any more.</summary>
-    public void Clear()
+    /// <param name="committed">The transaction was committed, not rolled back.</param>
+    public void Clear(bool committed = false)
     {
+        if (committed)
+        {
+            NoteCommitted();
+        }
+
         _rows.Clear();
         ForgetEdits();
         _asUndone.Clear();
@@ -1034,6 +1045,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// <returns>Rows whose pending edits were dropped.</returns>
     public int ForgetFlushed()
     {
+        NoteCommitted(); // or not: a row brought back is not brought back twice on a guess
         var all = _rows.Loaded.ToList();
         // A written change of the primary key goes as well (review WP-94, second pass B): which key the row has now is not
         // known, and its pending edits would hang on a key the reloaded row may not have.
