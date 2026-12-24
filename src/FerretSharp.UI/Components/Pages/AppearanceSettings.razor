@@ -27,6 +27,8 @@
                     Value="Settings.Current.ShowConnectionGroup" OnChange="on => UpdateAsync(s => s with { ShowConnectionGroup = on })">
         <Hint><Fmt Text="@SettingsViewText.Settings_ConnectionGroupHint"><Arg0><code>@SettingsCatalog.ConnectionGroupExample</code></Arg0></Fmt></Hint>
     </SettingsChoice>
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.ConnectionsInBar" Options="SettingsOptions.OnOff"
+                    Value="Settings.Current.ConnectionsInBar" OnChange="on => UpdateAsync(s => s with { ConnectionsInBar = on })" />
     <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.ExplorerViews" Options="SettingsOptions.OnOff"
                     Value="Settings.Current.ViewsInOwnSection" OnChange="on => UpdateAsync(s => s with { ViewsInOwnSection = on })" />
     <SettingsChoice TValue="TabBarLayout" Filter="Filter" Key="SettingKey.TabBar" Options="SettingsOptions.TabBars"

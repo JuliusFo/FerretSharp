@@ -151,7 +151,12 @@ button:disabled { cursor: default; opacity: .5; }
 .brand { font-weight: 600; font-size: 14px; letter-spacing: .01em; white-space: nowrap; }
 .brand span { color: var(--accent); }
 
-.workspaces { display: flex; gap: 4px; align-items: center; min-width: 0; }
+/* Takes the room between the switcher and the buttons at the right; what does not fit scrolls with the wheel
+   (dom.js workspaceBar), and "+" stays beside them. Their menus are position: fixed, so nothing cuts them off – as long
+   as nothing here makes a stacking context (sticky did: the tab bar lay over the menu). */
+.workspaces { display: flex; gap: 4px; align-items: center; flex: 1 1 0; min-width: 0; }
+.ws-scroll { display: flex; gap: 4px; align-items: center; min-width: 0; height: 36px; overflow: auto hidden; scrollbar-width: none; }
+.ws-group { display: contents; }
 .ws {
   display: flex; align-items: center; gap: 6px; flex: none;
   height: 30px; padding: 0 6px 0 10px; max-width: 240px;
@@ -170,10 +175,36 @@ button:disabled { cursor: default; opacity: .5; }
 .ws-more-anchor { display: contents; white-space: normal; cursor: auto; }
 .ws-close:hover { background: var(--hover); color: var(--text); }
 .title-edit.ws-rename { width: 150px; height: 22px; }
+/* The open connections side by side (WP-121): one frame per connection, its name in front. Too narrow (dom.js workspaceBar), the
+   connection's group is cut short, then the connections in the background fold up to their name; after that the bar scrolls.
+   Nothing is squeezed on the way: "Workspa…" twice would not tell two workspaces apart (E2E). */
+.ws-scroll.among { gap: 8px; }
+.among .ws-group {
+  display: flex; align-items: center; gap: 2px; flex: none; height: 34px; padding: 0 2px;
+  border: 1px solid var(--border); border-radius: 9px;
+}
+.among .ws-group.shown { border-color: var(--border-strong); }
+.ws-head {
+  display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 8px;
+  border: 0; border-radius: 7px; background: transparent; color: var(--muted); white-space: nowrap; cursor: pointer;
+}
+.ws-head:hover { background: var(--hover); color: var(--text); }
+.ws-group.shown .ws-head { color: var(--text); }
+.ws-head-name { display: flex; min-width: 0; max-width: 260px; font-weight: 600; }
+/* The group gives way before the name: with equal factors the name lost its end while the group stood in full. */
+.ws-head-group, .ws-head-own { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.ws-head-group { flex: 0 1000000 auto; font-weight: 400; color: var(--muted); }
+.ws-head-own { flex: 0 1 auto; }
+.ws-head .connected-tag { flex: none; }
+.ws-head .ws-tx { display: none; } /* stands on the chips; here only while they are folded up */
+.ws-scroll[data-fit="short"] .ws-head-group { max-width: 44px; }
+.ws-scroll[data-fit="fold"] .ws-group:not(.shown) { flex: 0 1 auto; min-width: 104px; }
+.ws-scroll[data-fit="fold"] .ws-group:not(.shown) > .ws { display: none; }
+.ws-scroll[data-fit="fold"] .ws-group:not(.shown) .ws-head .ws-tx { display: inline-flex; }
 .ws-menu-anchor { position: relative; flex: none; }
 .ws-add { width: 30px; height: 30px; border: 1px dashed var(--border-strong); border-radius: 7px; background: transparent; color: var(--muted); }
 .ws-add:hover:not(:disabled), .ws-add.open { color: var(--text); border-color: var(--muted); }
-.ws-pop { width: 320px; max-height: min(420px, 70vh); padding: 4px 0; }
+.ws-pop { max-height: min(420px, 70vh); padding: 4px 0; }
 .ws-pop .menu-item { display: flex; align-items: center; gap: 8px; }
 .ws-closed { display: flex; align-items: center; gap: 2px; }
 .ws-closed .menu-item { flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; gap: 0; }
@@ -182,7 +213,7 @@ button:disabled { cursor: default; opacity: .5; }
 .ws-delete { flex: none; color: var(--faint); font-size: 11px; }
 .ws-delete:hover { color: var(--danger); }
 
-.topbar-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.topbar-right { margin-left: auto; flex: none; display: flex; gap: 8px; align-items: center; }
 
 .body { flex: 1; display: flex; min-height: 0; }
 

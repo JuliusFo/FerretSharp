@@ -4,6 +4,7 @@
 @using FerretSharp.Core.Workspaces
 @implements IAsyncDisposable
 @inject ShortcutService Shortcuts
+@inject AppSettingsService Settings
 
 <aside class="dock-panel workspace-overview" aria-label="@ShellText.WorkspaceOverview_Title">
     <DockResizeHandle />
@@ -15,10 +16,15 @@
     </header>
 
     <div class="changes-body">
-        @{ var open = Workspaces.Open; var activeId = Workspaces.Active?.Id; }
+        @{
+            var open = Workspaces.Open;
+            var activeId = Workspaces.Active?.Id;
+            // With the open connections side by side in the bar (WP-121), the places before this one's are theirs.
+            var before = WorkspacePlaces.Of(Window, Settings.Current).TakeWhile(p => p.Connection.Workspaces != Workspaces).Count();
+        }
         @for (var i = 0; i < open.Count; i++)
         {
-            @Card(open[i], i + 1, open[i].Id == activeId, open.Count)
+            @Card(open[i], before + i + 1, open[i].Id == activeId, open.Count)
         }
 
         @{ var closed = Workspaces.Closed; }
@@ -39,6 +45,10 @@
 
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
+
+    /// <summary>The window the overview is in: which places its workspaces have in the bar.</summary>
+    [CascadingParameter]
+    public ShellWindow Window { get; set; } = null!;
 
     /// <summary>A parameter (not only cascaded), so the overview renders again whenever the shell does (counts, transactions).</summary>
     [Parameter, EditorRequired]
@@ -82,7 +92,7 @@
                 }
                 else
                 {
-                    <button class="icon-btn ghost" disabled="@(openCount <= 1)" title="@(openCount <= 1 ? ShellText.Workspaces_LastStaysOpen : ShellText.Workspaces_CloseTitle)"
+                    <button class="icon-btn ghost" @onmousedown:preventDefault="true" disabled="@(openCount <= 1)" title="@(openCount <= 1 ? ShellText.Workspaces_LastStaysOpen : ShellText.Workspaces_CloseTitle)"
                             @onclick="() => Lifecycle.RequestCloseWorkspaceAsync(w.Id)">@Icons.Close</button>
                 }
             </div>

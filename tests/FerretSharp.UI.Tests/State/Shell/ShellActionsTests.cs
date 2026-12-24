@@ -73,7 +73,7 @@ public sealed class ShellActionsTests
     {
         var action = ShortcutMap.SwitchWorkspace(position)!.Value;
 
-        Assert.Equal(reason, ShellActions.Unavailable(action, Ready with { InExplorer = false, ActiveTab = null, OpenWorkspaces = open }));
+        Assert.Equal(reason, ShellActions.Unavailable(action, Ready with { InExplorer = false, ActiveTab = null, WorkspacePlaces = open }));
         Assert.Equal("Keine Verbindung aktiv.", ShellActions.Unavailable(action, Disconnected));
         Assert.DoesNotContain(ShellActions.InPalette, d => d.Action == action);
     }

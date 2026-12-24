@@ -90,6 +90,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   switch to the first to ninth workspace in the bar's order – unless you gave one of these keys to something else. A dot
   on a chip shows uncommitted work, with the age of the open transaction ("● 12 min", in warning color after ten
   minutes); the connection switcher shows the oldest per connection.
+- **Open connections in the bar** (*Settings › Appearance*, off by default): with several connections open, the bar shows
+  all of them side by side, each with its environment and its workspaces – one click switches to a workspace of another
+  connection, and <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>9</kbd> count over the whole bar. The × of a connection's last
+  workspace disconnects it, asking about uncommitted work first. When it gets narrow, the connections in the background
+  fold up to their name and the age of their open transaction.
 - **Workspace overview** in the dock: every workspace of the connection with its tabs, open transaction, last use and
   notes of your own – click a tab to go there, and switch, reopen, pin, close or delete from the same place.
 - **Dock on the right**: a bar at the right edge opens one side panel at a time – the column inspector, the form, the

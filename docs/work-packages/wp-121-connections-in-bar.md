@@ -1,4 +1,4 @@
-# WP-121 Offene Verbindungen nebeneinander in der Workspace-Leiste (geplant)
+# WP-121 Offene Verbindungen nebeneinander in der Workspace-Leiste
 
 Branch `wp/121-connections-in-bar`. Größe: klein bis mittel (Schätzung von Claude). Baut auf WP-24 (mehrere offene Verbindungen), WP-39 (Workspace-Leiste, ADR 0056) und WP-112 (Fenster, ADR 0065) auf.
 
@@ -52,3 +52,43 @@ Alles Weitere ist Vorschlag (nicht bestätigt).
 ### Abgrenzung
 - **Geteilte Ansicht im selben Fenster** (zwei Verbindungen links und rechts, `docs/backlog/connections.md`) bleibt eine eigene Idee: Hier ist weiter immer nur eine Verbindung zu sehen.
 - **Workspaces über Verbindungen hinweg** (derselbe Workspace auf Test und Prod) ebenso.
+
+## Entschieden mit dem Plan (Nutzer, 2026-12-24)
+Plan über `/ship-wp wp-121`, freigegeben mit „Ja, umsetzen“, dabei die fünf Vorschläge:
+- Verbindungsname **einmal je Gruppe**, nicht an jedem Chip (weicht von der Skizze ab).
+- Mit **nur einer offenen Verbindung** bleibt die Leiste wie heute, der letzte Workspace hat dann kein ×.
+- Das × an einem **angehefteten** letzten Workspace trennt ohne die Anheft-Rückfrage: Er bleibt offen und angeheftet gespeichert. Bei offener Arbeit wird immer gefragt.
+- Wird es eng, **klappen die Gruppen im Hintergrund ein** (Name und Transaktion); ihre Ctrl-Nummern bleiben.
+- Der **Umschalter** links bleibt, auch wenn er die angezeigte Verbindung ein zweites Mal nennt.
+
+## Gebaut
+- **Einstellung** `AppSettings.ConnectionsInBar` (*Darstellung › Offene Verbindungen in der Leiste*, aus), `SettingKey.ConnectionsInBar`.
+- **`WorkspacePlaces`** (State/Workspaces): welche Verbindungen und Workspaces in welcher Reihenfolge in der Leiste stehen. Leiste, `ShellActions` (Ctrl+1 … 9 über `ShellController.Places`) und Workspace-Übersicht fragen nur sie. Workspaces einer Verbindung, die gerade verbindet oder gescheitert ist, haben keinen Platz; die Taste zu einer anderen geht trotzdem.
+- **`WorkspaceBar`** liegt in `Shell.razor` jetzt zwischen zwei `ConnectionScopeView` statt darin: Sie bleibt beim Wechsel der Verbindung stehen, der zweite Klick eines Doppelklicks trifft denselben Chip. Eine Komponente für beide Ansichten; Chip samt Menü, Punkt und Umbenennen in `WorkspaceChip`, der Kopf einer Gruppe in `WorkspaceBarHead` (Umgebung, „verbindet“, „verloren“ über `ConnectionStateTag.OnlyTrouble`; Klick zeigt die Verbindung, Rechtsklick öffnet `ConnectionMenuBody`).
+- **Schließen** (`WorkspaceLifecycle.RequestCloseWorkspaceAsync`, Parameter `lastDisconnects`): am letzten Workspace trennen über `DisconnectAsync`. Vorher fragt es die Seite nach einer offenen Zelleingabe – nur wenn sie in dem Workspace (bzw. beim Trennen in der Verbindung) liegt, auch in einem Tab-Fenster.
+- **Dialoge**, die nur die angezeigte Verbindung bedienen (angehefteten schließen, Startpunkt des Datenvergleichs, Übersicht), zeigen den Workspace vorher. Der Verlassen-Dialog nennt die Verbindung selbst und braucht das nicht.
+- **`dom.js workspaceBar`**: passt die Leiste stufenweise ein (`data-fit`; das Attribut kennt Blazor nicht, ein Rendern lässt es stehen): erst kürzt sich der Name der Verbindungsgruppe, dann klappen die Verbindungen im Hintergrund ein, danach scrollt das Mausrad; „+“ steht daneben, außerhalb des scrollenden Teils (`position: sticky` darin legte sein Menü unter die Tab-Leiste, E2E). Workspace-Namen werden dabei nie gequetscht. Die Leiste einer einzelnen Verbindung hat keine Stufen, sie scrollt gleich.
+
+### Unterwegs gefunden
+- **Getippter Zellwert ging verloren** (vorher schon so): Das ✕ eines Workspaces fragte nicht nach einer offenen Zelleingabe. Behoben für Leiste, Menü, Mittelklick und Übersicht.
+- **Doppelklick auf ✕:** Nach dem ersten Klick rückt der nächste Chip unter die Maus; der zweite hätte eine Verbindung getrennt. Der zweite Klick (`Detail >= 2`) trennt nie (nach dem Review weiter gefasst, siehe Nachtrag).
+- **Überlauf** (vorher schon so): Viele Workspaces liefen im schmalen Fenster über die Knöpfe rechts. Die Leiste scrollt jetzt mit dem Mausrad und hält den aktiven Chip im Blick.
+- **Menü des „+“** hatte unten eine Scrollleiste (vorher schon so): `.ws-pop` war so breit wie das Menü samt Rand. Behoben.
+
+## E2E (2026-12-24)
+Testinstanz mit eigener Test-DB (`ferret-wp121`), drei Verbindungen darauf, Mausaktionen mit echter Windows-Eingabe, Tasten per CDP.
+- **Gefunden und behoben:** „+“ mit `position: sticky` legte sein Menü unter die Tab-Leiste; mit gleichmäßig schrumpfenden Namen stand mehrfach „Workspa…“ in der Leiste; nach dem Verkleinern des Fensters lag der aktive Chip außerhalb des Sichtbaren.
+- Drei Verbindungen mit Gruppennamen und je einem Workspace passen ab etwa 1650 px Fensterbreite ganz, darunter klappen die im Hintergrund ein.
+- Nicht geprüft: Anzeige über das Kunden-VPN (Neuverbinden mit Wartezeit am Gruppenkopf) und mehrere Monitore mit verschiedener Skalierung.
+
+## Nachtrag: Code-Review (2026-12-24)
+Unabhängiger Reviewer über den Branch, nichts Schweres. Entscheidung des Nutzers: „Alle sechs“, der letzte Punkt nur, wenn er sich mit echtem Mittelklick zeigt.
+1. M – Klick oder Ctrl+Ziffer auf einen Workspace im Hintergrund zählte auch den aktiven Tab des dort zuletzt aktiven Workspaces als gezeigt, er wurde aufgebaut und las: **behoben**, `ShellWindow.ShowWorkspace` aktiviert erst den Workspace und zeigt dann die Verbindung (gilt auch für die übrigen Aufrufer).
+2. M – Doppelklick auf einen eingeklappten Verbindungsnamen: Der zweite Klick konnte ein ✕ treffen und einen Workspace schließen, oder das Umbenennen starten: **behoben**, `WorkspaceBarClicks` merkt sich, was der erste Klick traf. Bei mehreren Verbindungen schließt der zweite Klick nie, auch nicht direkt nach dem Trennen in der nächsten Verbindung; umbenannt wird nur, wenn beide Klicks denselben Chip treffen. In der Testinstanz mit echtem Doppelklick geprüft.
+3. K – „Umbenennen“ im Menü eines Chips im Hintergrund konnte die Gruppe samt Eingabefeld einklappen: **behoben**, die Verbindung wird vorher gezeigt.
+4. K – `workspaceBar` wurde bei einem Wettlauf mit dem Verbinden nie installiert: **behoben**, am Element festgemacht statt am aktuellen Zustand.
+5. K – Offene Eingabe in einem Tab mit eigenem Fenster ohne Test: **Test ergänzt**.
+6. K – Mittelklick in der überlaufenden Leiste startete zusätzlich Chromiums Autoscroll, die Leiste lief der Maus nach: **nachgestellt** (echte Windows-Eingabe) **und behoben**, `mousedown` der mittleren Taste mit `preventDefault`.
+- Die Tests zu 1, 2, 3 und 5 scheitern ohne ihren Fix (Gegenprobe). Zu 4 hält der Test nur „einmal je Element“ fest: Den Wettlauf zeigt bUnit nicht, weil `OnAfterRenderAsync` dort sofort läuft. Punkt 6 hat keinen Test, das zeigt nur der Browser.
+- Zweiter Durchgang über die Fixes: alle sechs abgedeckt, dazu zwei kleine Funde, beide behoben – der Satz zur Gegenprobe war für Punkt 4 falsch, und der Test zu Punkt 5 prüfte nicht, dass eine andere Verbindung sich weiter trennen lässt.
+- Vorher schon da, in den Backlog (`docs/backlog/bugs.md`): Trennen im Umschalter, in der Statusleiste und im Verbindungsmenü fragt nicht nach einer offenen Zelleingabe; die Tab-Leiste hat vermutlich denselben Autoscroll wie Punkt 6.

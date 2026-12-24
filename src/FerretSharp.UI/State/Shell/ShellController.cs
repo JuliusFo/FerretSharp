@@ -37,6 +37,7 @@ public sealed class ShellController : IDisposable
     private readonly ConnectionHub _hub;
     private readonly ShellWindow _window;
     private readonly ConnectionManager _connections;
+    private readonly AppSettingsService _settings;
     private readonly IShellHost _host;
     private readonly ExitGuard? _exitGuard;
     private readonly SchemaAfterConnect? _afterConnect;
@@ -73,6 +74,7 @@ public sealed class ShellController : IDisposable
         _hub = hub;
         _window = window;
         _connections = connections;
+        _settings = settings;
         _host = host;
         _exitGuard = exitGuard;
         _logger = loggers.CreateLogger<ShellController>();
@@ -100,6 +102,9 @@ public sealed class ShellController : IDisposable
     /// <summary>The window this shell is the controller of (WP-112).</summary>
     public ShellWindow Window => _window;
 
+    /// <summary>The workspaces in the bar, in the order of Ctrl+1 … 9.</summary>
+    internal IReadOnlyList<WorkspacePlace> Places => WorkspacePlaces.Of(_window, _settings.Current);
+
     /// <inheritdoc cref="IShellHost.Run"/>
     internal void Run(Func<Task> work) => _host.Run(work);
 
@@ -116,7 +121,7 @@ public sealed class ShellController : IDisposable
             CanGoBack: _state.BackTarget() is not null,
             CanGoForward: _state.ForwardTarget() is not null,
             PreviousConnection: _window.Previous is { } previous && _window.Owns(previous),
-            OpenWorkspaces: shown.Active.IsConnected ? shown.Workspaces.Open.Count : 0,
+            WorkspacePlaces: Places.Count,
             CanReopenClosedTab: _state.CanReopenClosedTab);
     }
 

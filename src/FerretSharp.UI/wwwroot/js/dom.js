@@ -680,6 +680,55 @@ export function scrollableTabs(element) {
   reveal();
 }
 
+/**
+ * The chips of the workspace bar (WP-121). With several connections in it (.among) that do not fit, their group names are cut short, then the
+ * connections in the background fold up to their name (data-fit; not Blazor's, so a render leaves it alone). What still does not fit
+ * scrolls with the wheel; the shown chip comes into view.
+ */
+export function workspaceBar(element) {
+  if (!element || element._workspaceBar) {
+    return;
+  }
+
+  element.addEventListener('wheel', e => {
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (e.ctrlKey || delta === 0 || element.scrollWidth <= element.clientWidth) {
+      return;
+    }
+    e.preventDefault();
+    element.scrollLeft += delta;
+  }, { passive: false });
+  // The middle button closes a chip: Chromium would also start its autoscroll, and the bar ran after the mouse (review WP-121).
+  element.addEventListener('mousedown', e => {
+    if (e.button === 1) e.preventDefault();
+  });
+
+  let shown = null;
+  const fit = resized => {
+    // Step by step until it fits; all before the next paint.
+    const scrolled = element.scrollLeft;
+    element.removeAttribute('data-fit');
+    if (element.classList.contains('among')) {
+      for (const step of ['short', 'fold']) {
+        if (element.scrollWidth <= element.clientWidth) break;
+        element.setAttribute('data-fit', step);
+      }
+    }
+    element.scrollLeft = scrolled;
+
+    const chip = element.querySelector('.ws.active');
+    if (chip && (resized || chip !== shown)) { // not on every render: it would undo the wheel
+      chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    shown = chip;
+  };
+  new MutationObserver(() => fit(false)).observe(element, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  // The room is the parent's: folded up, the element itself is no wider than its content, whatever the window does.
+  new ResizeObserver(() => fit(true)).observe(element.parentElement);
+  element._workspaceBar = true;
+  fit(true);
+}
+
 /** Returns false if the clipboard refused the write. */
 export async function copyText(text) {
   try {

@@ -14,7 +14,7 @@ else if (Scope.Lost is { } lost)
 {
     <span class="@Lost" title="@lost.Message">@ConnectionViewText.Connection_Lost</span>
 }
-else if (Scope.Active.IsConnected)
+else if (Scope.Active.IsConnected && !OnlyTrouble)
 {
     <span class="@(AsFact ? "ctx-fact fk" : "connected-tag")" title="@(IsShown ? ConnectionViewText.Switcher_ShownTitle : ConnectionViewText.Switcher_BackgroundTitle)">@(IsShown ? ConnectionViewText.Connection_TagShown : ConnectionViewText.Connection_TagConnected)</span>
 }
@@ -37,6 +37,10 @@ else if (Scope.Active.IsConnected)
     /// <summary>Drawn as one of the facts in a menu's head instead of a tag behind the name.</summary>
     [Parameter]
     public bool AsFact { get; set; }
+
+    /// <summary>Only "lost" and "reconnecting" (the workspace bar, WP-121: that a connection stands there says it is open).</summary>
+    [Parameter]
+    public bool OnlyTrouble { get; set; }
 
     private string Lost => AsFact ? "ctx-fact bad" : "connected-tag lost";
 

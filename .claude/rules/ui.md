@@ -45,8 +45,8 @@ UI-Konzept und Tastenkürzel: `docs/architecture.md` 2–3. Eigene Regeln: Zusta
 - **Knöpfe außerhalb des Grids, die sofort etwas tun** (auch jedes Schließen, das eine Ansicht abbaut), nehmen den Fokus nicht (`@onmousedown:preventDefault`) und fragen `typing()` aus `shortcuts.js` (offene Zelleingabe oder noch nicht gemeldete Tasten eines Editors): AG Grid beendet eine Zelleingabe erst **nach** dem Klick, das Getippte ginge verloren. Alt+F4 fragt auch die Tab-Fenster der Verbindungen (`ShellWindow.Typing`, `CloseRefusedAsync`).
 
 ## Blazor im WPF-Host (WebView2)
-- Kein `auxclick`: Mittelklick über `@onmouseup` mit `e.Button == 1`.
-- Doppelklick über `@onclick` mit `e.Detail >= 2`, wie im bestehenden Code. `dblclick` feuert seit dem HWND-Control auch (ADR 0054); Vorschlag (nicht bestätigt): beim `Detail`-Weg bleiben, er ginge auch nach einem Revert auf Microsofts Paket.
+- Kein `auxclick`: Mittelklick über `@onmouseup` mit `e.Button == 1`. In einem Bereich, der scrollen kann, dazu in JS das `mousedown` der mittleren Taste mit `preventDefault` abfangen, sonst startet Chromiums Autoscroll (Review WP-121).
+- Doppelklick über `@onclick` mit `e.Detail >= 2`, wie im bestehenden Code. Verschiebt der erste Klick das Layout, trifft der zweite ein anderes Element, das `Detail == 2` als eigenen Doppelklick sieht: merken, was der erste traf (`WorkspaceBarClicks`, Review WP-121). `dblclick` feuert seit dem HWND-Control auch (ADR 0054); Vorschlag (nicht bestätigt): beim `Detail`-Weg bleiben, er ginge auch nach einem Revert auf Microsofts Paket.
 - Ziehen über das Fenster hinaus hält das HWND-Control selbst – kein eigenes Festhalten bauen.
 - Ziehen mit Timer (Auto-Scroll) prüft im Timer `isConnected`: Fällt das Element aus dem DOM, kommt `lostpointercapture` dort nicht an (`dom.js dragTab`).
 - Native `<select>`:

@@ -252,6 +252,17 @@
     <value>Double-click or ⋯: rename · Middle-click: close</value>
     <comment>Tooltip of a workspace chip</comment>
   </data>
+  <data name="Workspaces_DisconnectTitle" xml:space="preserve">
+    <value>Disconnect: this is the connection’s last open workspace. It opens again the next time you connect.</value>
+  </data>
+  <data name="Workspaces_ChipTitleDisconnects" xml:space="preserve">
+    <value>Double-click or ⋯: rename · Middle-click: disconnect</value>
+    <comment>Tooltip of the chip of a connection’s last open workspace</comment>
+  </data>
+  <data name="Workspaces_ConnectionTitle" xml:space="preserve">
+    <value>Show this connection · Right-click: more actions</value>
+    <comment>Tooltip of a connection’s name in the workspace bar</comment>
+  </data>
   <data name="Workspaces_CloseTitle" xml:space="preserve">
     <value>Close workspace (its state stays saved)</value>
   </data>

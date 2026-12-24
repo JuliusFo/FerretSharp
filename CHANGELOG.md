@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- *Settings › Appearance › Open connections in the bar* shows every open connection of the window side by side in the workspace bar, each with its environment and its workspaces; one click switches to a workspace of another connection. Ctrl+1 … 9 count over the whole bar, the × of a connection's last workspace disconnects it (asking about uncommitted work first), and a right-click on a connection's name opens its menu. Off by default. (WP-121)
+
+### Fixed
+- Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
+- In a narrow window, many workspaces ran over the buttons at the right of the top bar. The bar now scrolls with the mouse wheel, and the chip in view stays in sight. (WP-121)
+
 ## [3.84.0] - 2026-12-24
 
 ### Security

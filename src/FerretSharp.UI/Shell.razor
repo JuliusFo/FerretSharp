@@ -48,10 +48,10 @@
                         @onclick="_state.ToggleHome">@Icons.Home</button>
             }
             <ConnectionSwitcher />
-            @if (Active.IsConnected)
-            {
-                <WorkspaceBar Lifecycle="Lifecycle" />
-            }
+            </ConnectionScopeView>
+            @* Not under the shown connection's scope: it may hold the workspaces of several, and stays when another is shown (WP-121). *@
+            <WorkspaceBar Lifecycle="Lifecycle" />
+            <ConnectionScopeView @key='(Shown, "header-right")' Scope="Shown">
             <div class="topbar-right">
                 <button class="icon-btn ghost @(_state.Palette is not null ? "active" : "")" title="@QuickOpenTitle"
                         disabled="@(QuickOpenUnavailable is not null)" @onclick="() => RunAction(ShortcutAction.QuickOpen)">@Icons.Search</button>
