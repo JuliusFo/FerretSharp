@@ -89,5 +89,6 @@ Unabhängiger Reviewer über den Branch, nichts Schweres. Entscheidung des Nutze
 4. K – `workspaceBar` wurde bei einem Wettlauf mit dem Verbinden nie installiert: **behoben**, am Element festgemacht statt am aktuellen Zustand.
 5. K – Offene Eingabe in einem Tab mit eigenem Fenster ohne Test: **Test ergänzt**.
 6. K – Mittelklick in der überlaufenden Leiste startete zusätzlich Chromiums Autoscroll, die Leiste lief der Maus nach: **nachgestellt** (echte Windows-Eingabe) **und behoben**, `mousedown` der mittleren Taste mit `preventDefault`.
-- Alle Tests scheitern ohne ihren Fix (Gegenprobe); Punkt 6 hat keinen, das zeigt nur der Browser.
+- Die Tests zu 1, 2, 3 und 5 scheitern ohne ihren Fix (Gegenprobe). Zu 4 hält der Test nur „einmal je Element“ fest: Den Wettlauf zeigt bUnit nicht, weil `OnAfterRenderAsync` dort sofort läuft. Punkt 6 hat keinen Test, das zeigt nur der Browser.
+- Zweiter Durchgang über die Fixes: alle sechs abgedeckt, dazu zwei kleine Funde, beide behoben – der Satz zur Gegenprobe war für Punkt 4 falsch, und der Test zu Punkt 5 prüfte nicht, dass eine andere Verbindung sich weiter trennen lässt.
 - Vorher schon da, in den Backlog (`docs/backlog/bugs.md`): Trennen im Umschalter, in der Statusleiste und im Verbindungsmenü fragt nicht nach einer offenen Zelleingabe; die Tab-Leiste hat vermutlich denselben Autoscroll wie Punkt 6.

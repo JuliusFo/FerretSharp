@@ -135,6 +135,10 @@ public sealed class WorkspacePlacesTests : IAsyncDisposable
 
         await _app.Lifecycle.RequestCloseWorkspaceAsync(second.Id, lastDisconnects: true);
         Assert.Equal([a], _app.Window.Open);
+
+        var b = await _app.OpenAsync(TestApp.Profile("B"));
+        await _app.Lifecycle.RequestCloseWorkspaceAsync(b.Workspaces.Open[0].Id, lastDisconnects: true);
+        Assert.Equal([a], _app.Window.Open); // the value is typed in A: B goes
     }
 
     /// <summary>Review WP-121: over a VPN that was a read nobody asked for, on a session of its own.</summary>
