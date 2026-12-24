@@ -15,24 +15,26 @@
 }
 @if (connections.Count > 0)
 {
-    <div class="workspaces @(among ? "among" : "")" @ref="_bar">
-        @foreach (var connection in connections)
-        {
-            var scope = connection;
-            var shown = scope == Window.Current;
-            <div class="ws-group @(shown ? "shown" : "")" @key="scope">
-                @if (among)
-                {
-                    <WorkspaceBarHead Connection="scope" Lifecycle="Lifecycle" OnMenu="e => OpenMenuAsync(e, scope)" />
-                }
-                @foreach (var workspace in WorkspacePlaces.WorkspacesOf(scope))
-                {
-                    <WorkspaceChip @key="workspace.Id" Lifecycle="Lifecycle" Connection="scope" Workspace="workspace" Position="@(++position)"
-                                   Active="@(shown && workspace.Id == scope.Workspaces.Active?.Id)" AmongConnections="among"
-                                   Renaming="@(_renaming == workspace.Id)" OnRename="id => _renaming = id" OnCreate="() => CreateAsync(scope)" />
-                }
-            </div>
-        }
+    <div class="workspaces">
+        <div class="ws-scroll @(among ? "among" : "")" @ref="_chips">
+            @foreach (var connection in connections)
+            {
+                var scope = connection;
+                var shown = scope == Window.Current;
+                <div class="ws-group @(shown ? "shown" : "")" @key="scope">
+                    @if (among)
+                    {
+                        <WorkspaceBarHead Connection="scope" Lifecycle="Lifecycle" OnMenu="e => OpenMenuAsync(e, scope)" />
+                    }
+                    @foreach (var workspace in WorkspacePlaces.WorkspacesOf(scope))
+                    {
+                        <WorkspaceChip @key="workspace.Id" Lifecycle="Lifecycle" Connection="scope" Workspace="workspace" Position="@(++position)"
+                                       Active="@(shown && workspace.Id == scope.Workspaces.Active?.Id)" AmongConnections="among"
+                                       Renaming="@(_renaming == workspace.Id)" OnRename="id => _renaming = id" OnCreate="() => CreateAsync(scope)" />
+                    }
+                </div>
+            }
+        </div>
 
         @if (Window.Shown is { Active.IsConnected: true } target)
         {
@@ -90,7 +92,7 @@
 
     private Guid? _renaming;
     private ContextMenuHost<ConnectionProfile>? _menu;
-    private ElementReference _bar;
+    private ElementReference _chips;
     private bool _installed;
     private DomModule? _dom;
     private Timer? _ticker;
@@ -126,7 +128,7 @@
         _installed = there;
         if (there)
         {
-            await Dom.InvokeVoidAsync("workspaceBar", _bar);
+            await Dom.InvokeVoidAsync("workspaceBar", _chips);
         }
     }
 

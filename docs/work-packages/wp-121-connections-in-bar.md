@@ -67,9 +67,16 @@ Plan über `/ship-wp wp-121`, freigegeben mit „Ja, umsetzen“, dabei die fün
 - **`WorkspaceBar`** liegt in `Shell.razor` jetzt zwischen zwei `ConnectionScopeView` statt darin: Sie bleibt beim Wechsel der Verbindung stehen, der zweite Klick eines Doppelklicks trifft denselben Chip. Eine Komponente für beide Ansichten; Chip samt Menü, Punkt und Umbenennen in `WorkspaceChip`, der Kopf einer Gruppe in `WorkspaceBarHead` (Umgebung, „verbindet“, „verloren“ über `ConnectionStateTag.OnlyTrouble`; Klick zeigt die Verbindung, Rechtsklick öffnet `ConnectionMenuBody`).
 - **Schließen** (`WorkspaceLifecycle.RequestCloseWorkspaceAsync`, Parameter `lastDisconnects`): am letzten Workspace trennen über `DisconnectAsync`. Vorher fragt es die Seite nach einer offenen Zelleingabe – nur wenn sie in dem Workspace (bzw. beim Trennen in der Verbindung) liegt, auch in einem Tab-Fenster.
 - **Dialoge**, die nur die angezeigte Verbindung bedienen (angehefteten schließen, Startpunkt des Datenvergleichs, Übersicht), zeigen den Workspace vorher. Der Verlassen-Dialog nennt die Verbindung selbst und braucht das nicht.
-- **`dom.js workspaceBar`**: misst die Leiste ausgeklappt und setzt `data-tight`; das Attribut kennt Blazor nicht, ein Rendern lässt es stehen. Das Mausrad scrollt, was auch eingeklappt nicht passt; „+“ bleibt am rechten Rand stehen. Gilt (ohne Einklappen) auch für die Leiste einer Verbindung.
+- **`dom.js workspaceBar`**: passt die Leiste stufenweise ein (`data-fit`; das Attribut kennt Blazor nicht, ein Rendern lässt es stehen): erst kürzt sich der Name der Verbindungsgruppe, dann klappen die Verbindungen im Hintergrund ein, danach scrollt das Mausrad; „+“ steht daneben, außerhalb des scrollenden Teils (`position: sticky` darin legte sein Menü unter die Tab-Leiste, E2E). Workspace-Namen werden dabei nie gequetscht. Die Leiste einer einzelnen Verbindung hat keine Stufen, sie scrollt gleich.
 
 ### Unterwegs gefunden
 - **Getippter Zellwert ging verloren** (vorher schon so): Das ✕ eines Workspaces fragte nicht nach einer offenen Zelleingabe. Behoben für Leiste, Menü, Mittelklick und Übersicht.
 - **Doppelklick auf ✕:** Nach dem ersten Klick rückt der nächste Chip unter die Maus; der zweite hätte eine Verbindung getrennt. Der zweite Klick (`Detail >= 2`) trennt nie.
-- **Überlauf** (vorher schon so): Viele Workspaces liefen im schmalen Fenster über die Knöpfe rechts. Die Namen geben jetzt nach (mindestens 76 px je Chip), dann scrollt die Leiste.
+- **Überlauf** (vorher schon so): Viele Workspaces liefen im schmalen Fenster über die Knöpfe rechts. Die Leiste scrollt jetzt mit dem Mausrad und hält den aktiven Chip im Blick.
+- **Menü des „+“** hatte unten eine Scrollleiste (vorher schon so): `.ws-pop` war so breit wie das Menü samt Rand. Behoben.
+
+## E2E (2026-12-24)
+Testinstanz mit eigener Test-DB (`ferret-wp121`), drei Verbindungen darauf, Mausaktionen mit echter Windows-Eingabe, Tasten per CDP.
+- **Gefunden und behoben:** „+“ mit `position: sticky` legte sein Menü unter die Tab-Leiste; mit gleichmäßig schrumpfenden Namen stand mehrfach „Workspa…“ in der Leiste; nach dem Verkleinern des Fensters lag der aktive Chip außerhalb des Sichtbaren.
+- Drei Verbindungen mit Gruppennamen und je einem Workspace passen ab etwa 1650 px Fensterbreite ganz, darunter klappen die im Hintergrund ein.
+- Nicht geprüft: Anzeige über das Kunden-VPN (Neuverbinden mit Wartezeit am Gruppenkopf) und mehrere Monitore mit verschiedener Skalierung.

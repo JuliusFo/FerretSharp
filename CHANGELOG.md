@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
-- In a narrow window, many workspaces ran over the buttons at the right of the top bar. The names now give way, then the bar scrolls with the mouse wheel. (WP-121)
+- In a narrow window, many workspaces ran over the buttons at the right of the top bar. The bar now scrolls with the mouse wheel, and the chip in view stays in sight. (WP-121)
 
 ## [3.84.0] - 2026-12-24
 

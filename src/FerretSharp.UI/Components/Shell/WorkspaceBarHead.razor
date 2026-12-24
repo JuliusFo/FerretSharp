@@ -19,9 +19,9 @@
         <span class="ws-head-name">
             @if (ConnectionLabel.GroupOf(profile, Settings.Current) is { } group)
             {
-                <span class="ws-head-group">@group@(ConnectionLabel.Separator)</span>
+                <span class="ws-head-group">@(group + ConnectionLabel.Separator)</span>
             }
-            @profile.Name
+            <span class="ws-head-own">@profile.Name</span>
         </span>
         <span class="kind-badge">@ConnectionKindInfo.Short(profile)</span>
         <ConnectionStateTag Scope="Connection" OnlyTrouble="true" />
@@ -60,6 +60,7 @@
     private string Title => string.Join(
         Environment.NewLine,
         [
+            ConnectionLabel.Of(Connection.Profile!, Settings.Current),
             ShellText.Workspaces_ConnectionTitle,
             .. WorkspacePlaces.WorkspacesOf(Connection) is { Count: > 0 } open ? [string.Join(" · ", open.Select(w => w.Name))] : Array.Empty<string>(),
             .. Connection.Active is { Status: ConnectionStatus.Failed, Error.Message: { } error } ? [error] : Array.Empty<string>(),

@@ -681,8 +681,8 @@ export function scrollableTabs(element) {
 }
 
 /**
- * The workspace bar (WP-121). With several connections in it (.among), the groups in the background fold up to their name when
- * the bar gets too narrow (data-tight; the attribute is not Blazor's, so a render leaves it alone). What still does not fit
+ * The chips of the workspace bar (WP-121). With several connections in it (.among) that do not fit, their group names are cut short, then the
+ * connections in the background fold up to their name (data-fit; not Blazor's, so a render leaves it alone). What still does not fit
  * scrolls with the wheel; the shown chip comes into view.
  */
 export function workspaceBar(element) {
@@ -700,28 +700,29 @@ export function workspaceBar(element) {
   }, { passive: false });
 
   let shown = null;
-  const fit = () => {
-    // Measured unfolded and with the names at full length; all before the next paint.
+  const fit = resized => {
+    // Step by step until it fits; all before the next paint.
     const scrolled = element.scrollLeft;
-    element.removeAttribute('data-tight');
+    element.removeAttribute('data-fit');
     if (element.classList.contains('among')) {
-      element.setAttribute('data-measure', '');
-      const tight = element.scrollWidth > element.clientWidth;
-      element.removeAttribute('data-measure');
-      element.toggleAttribute('data-tight', tight);
+      for (const step of ['short', 'fold']) {
+        if (element.scrollWidth <= element.clientWidth) break;
+        element.setAttribute('data-fit', step);
+      }
     }
     element.scrollLeft = scrolled;
 
     const chip = element.querySelector('.ws.active');
-    if (chip && chip !== shown) {
+    if (chip && (resized || chip !== shown)) { // not on every render: it would undo the wheel
       chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     shown = chip;
   };
-  new MutationObserver(fit).observe(element, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
-  new ResizeObserver(fit).observe(element);
+  new MutationObserver(() => fit(false)).observe(element, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  // The room is the parent's: folded up, the element itself is no wider than its content, whatever the window does.
+  new ResizeObserver(() => fit(true)).observe(element.parentElement);
   element._workspaceBar = true;
-  fit();
+  fit(true);
 }
 
 /** Returns false if the clipboard refused the write. */
