@@ -12,7 +12,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-119 |
-| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R18 beides in einem Release) | R1 … R18 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R19 beides in einem Release) | R1 … R19 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -250,6 +250,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R16](r16-review-read-path.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review des Lesewegs | Core `ExactNumber`, `PastedList.Read`, `PageSpec.NewSnapshot`; UI `LoadedRows`, `HeldPlaces`, `gridBlocks.js` | – | 0074 |
 | [R17](r17-review-sql-run.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review von SQL-Editor und LINQ-Konsole | Core `SqlAnalysis`, `SqlSplitter`, `SqlRedaction`, `TriggerNotCheckedException`; UI `RunSlot`, `SqlStart`, `ResultRows` | – | 0075 |
 | [R18](r18-review-table-design.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review von Tabellen-Designer und Rollout | Core `DesignProgress`, `DdlTarget`, `TableDesign.Projection`; UI `RolloutRun`, `DdlLosses` | – | 0020, 0061 |
+| [R19](r19-review-schema-compare-audit.md) | Fehler, Struktur, Tests, Doku nach dem Tiefen-Review von Schema-Vergleich und Audit | Core `DdlWriter`, `SchemaDiff`, `AuditPlanner`, `TriggerDdl`, `CachedFileRead`; UI `DdlRunState`, `SchemaCompareService` | – | 0019, 0036 |
 
 ## Neues Protokoll
 

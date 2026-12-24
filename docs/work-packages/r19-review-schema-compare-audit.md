@@ -1,0 +1,53 @@
+# R19 Fehler, Struktur, Tests und Doku nach dem Tiefen-Review von Schema-Vergleich und Audit
+Teil A bis D des Tiefen-Reviews (`docs/reviews/review-3.83.0-schema-compare-audit.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-24): „Alles wie vorgeschlagen — Teile A bis D in einem Paket, Fragen 1 bis 5 nach meinen Vorschlägen; nichts gepusht“. Branch `wp/r19-review-schema-compare-audit` mit dem Review vorne. Die Entscheidungen zu den Fragen stehen im Review.
+
+## Teil A und B
+**Der Vorschlag läuft so, wie Oracle ihn nimmt (A4–A9, A12, A16, A18, A19, A38, A41–A43, A57; B1)**
+- `DdlWriter` neu aufgebaut: Er führt den Zustand der Indizes mit, nutzt einen vorhandenen Index für einen Schlüssel (`IndexAdvice.BacksKey`) und schreibt `KEEP INDEX`/`DROP INDEX` ausdrücklich. Fremdschlüssel fallen in einer eigenen ersten Stufe (`DdlStepKind.DropForeignKey`).
+- Ein geänderter Check kommt erst unter vorläufigem Namen dazu; der alte geht erst danach, dann wird umbenannt. Verletzt eine Zeile den neuen, bleibt der alte.
+- Jedes fertige Statement fragt vorab die Schranke des Schemaweges. Was sie ablehnt, ist ein Hinweis mit Grund und hält den Rest nicht auf.
+- Für vorhandene Spalten schreibt der Vorschlag keine Kommentare mehr: Die Matrix zeigt sie nicht, und einer nur im Ziel ging still verloren.
+
+**Die Matrix sagt nicht mehr „gleich“, wo sie es nicht weiß (A10, A11, A13–A15, A17, A39, A40; B3)**
+- `SchemaDiff` paart Constraints und Indizes nach Namen, dann nach Inhalt. Ausdrücke normalisiert nur noch `ViewText.Normalize` über den `SqlTokenizer`, ohne den eigenen Owner.
+- `SchemaSnapshot.Partial`, `ObjectSnapshot.External`, `ConstraintInfo.IsUnresolved`: Was der User nicht sehen darf, ist „nicht verglichen“.
+- **Folge:** Der gemerkte Stand für „Seit deinem letzten Besuch“ beginnt nach dem Update einmal neu (`CurrentSeenVersion` 3), und ein nur umbenannter Constraint erscheint dort nicht mehr.
+
+**Der Lauf gehört zur gelesenen Datenbank und zum Dienst (A3, A20–A24, A47, A52, A53, A56; B2)**
+- `DdlRunState` hält Fortschritt, Abbruch und Ergebnis; `SideResult.ReadWith` hält Adresse und User des Lesens. Passt beides nicht zusammen, läuft nichts (ADR 0019, Nachtrag).
+- Jede Seite wird unabhängig gelesen; ein Lauf auf einem zweiten Ziel wirft das erste nicht mehr hinaus.
+- `ComparisonStore.UpdateAsync` ändert statt zu überschreiben und räumt beschädigte Seiten aus.
+
+**Audit: „aktuell“ stimmt, und nichts scheitert erst im Trigger (A1, A2, A25–A35, A44–A46, A48–A51)**
+- `AuditPlanner.ProblemsOf` steht vor allem, was Spalten nach Namen nachschlägt: Ein doppelter Name im Designer ist ein Problem, keine Ausnahme.
+- Neue Probleme des Plans: eine Pflichtspalte, die niemand füllt, und eine Spalte, die keine Werte annimmt.
+- `TriggerDdl` liest Spalten, Tabelle und Kopf aus dem fertigen Trigger-Text statt aus der Vorlage.
+- Neu in der Vorlagensprache: `{table_name}` und `{each text}`. Die eingebaute Vorlage erkennt damit auch reine Änderungen der Zeitzone und, unter `NLS_COMP=LINGUISTIC`, der Schreibweise.
+- Die Audit-Zeile liest neu bei F5, neuem Schemastand und neuer Vorlage. Sie sagt, was sie nicht lesen konnte.
+
+**Vorlagendatei und Hervorhebung (A36, A37, A54, A55; B4)**
+- `CachedFileRead` wartet im UI-Thread höchstens 100 ms, zeigt sonst den letzten Stand und meldet eine Änderung über `Changed`. Das gilt für alle seine Nutzer, auch die Anzeigespalten.
+- Die Hervorhebung bleibt nach einem Fehler für den Tab aus (`TableTab.AuditChangesOff`) und fragt den zuletzt gelesenen Block zuerst.
+
+## Teil C – Tests
+- `TestComparison` läuft über das echte `SchemaDiff` statt über einen Nachbau.
+- Erste Tests, die die Vergleichsseite, den DDL-Dialog und die Audit-Zeile rendern; dazu Tests für `AuditLoader`, für die Vorlage je Verbindung (Rollout, Schema-Cache, Zeile) und für die Wettläufe im Vergleich.
+- Neu gegen Oracle (`SchemaCompareRulesTests`): zwei Schemas, die sich in Schlüsseln, Indizes, Checks und Fremdschlüsseln unterscheiden – Matrix, Vorschlag, Lauf, und danach bleibt nichts übrig. Dazu ein User nur mit SELECT-Rechten und eine View über 32 767 Zeichen. `AuditTests` prüft den neuen Trigger auf Zeitzone und Schreibweise.
+- Gestrichen: zwei doppelte Tests in `SchemaCacheAuditTests` und eine doppelte Prüfung in `AuditDesignRulesTests`.
+- Die sechs unter Last wackligen Tests (C12) stehen im Backlog.
+
+## Teil D
+D1–D5 umgesetzt. Invariante 2 des Ablaufs in `flows.md` nennt jetzt die Ausnahme `TIMESTAMP` → `DATE` (Frage 4).
+
+## Offen
+- Alles gemessen gegen Oracle 23 Free, nichts gegen 19c.
+- A50: Dass `AUDIT_ID` auf RAC gegen die Zeit laufen kann, bleibt ein Verdacht und steht so in `docs/audit-templates.md`.
+
+## Prüfung
+- `dotnet build -warnaserror` ohne Warnung. Core.Tests 4957, UI.Tests 2185, Integration.Tests 502 gegen Oracle 23.26, alle grün. Unter Linux nur in der CI.
+- **E2E** (eigene Testinstanz, eigener Container mit zwei Schemas, echte Windows-Klicks; das Log ohne Warnung und Fehler):
+  - Schlüssel um eine Spalte erweitert, FK darauf, geänderter Check, andere Länge, andere View: neun Statements laufen durch, danach bleibt nur das auskommentierte `DROP TABLE`. Die Bestätigung nennt alle Folgen.
+  - Audit angelegt; eine Änderung nur der Zeitzone schreibt eine Zeile, ein Update ohne Änderung keine. `ALTER TRIGGER … DISABLE` von außen steht nach F5 in der Audit-Zeile.
+  - Im Designer `STATUS`, dann `STATUS_ALT` getippt: Zwischendurch stehen Probleme da, der Tab bleibt.
+  - Adresse der Zielverbindung geändert und „Später“ gewählt: Matrix und Dialog sagen es, „Ausführen“ und „Im SQL-Editor öffnen“ sind aus.
+  - Nicht im E2E: Verbindungsverlust während des Laufs, drei Seiten, zweites Fenster, Vorlage auf einer stillen Freigabe, Hervorhebung nach der Zeitgrenze (Unit-Tests).

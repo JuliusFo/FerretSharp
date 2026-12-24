@@ -66,3 +66,10 @@ Entscheidung des Nutzers: Der DDL-Vorschlag des Schema-Vergleichs lässt sich **
 
 ## Nachtrag (2026-12-23, Tiefen-Review 3.83.0 SQL-Lauf, A21)
 Entscheidung des Nutzers: Auch `ALTER TABLE … NO FLASHBACK ARCHIVE` wird nie ausgeführt. Gemessen (Oracle 23.26): Die Historientabellen (`SYS_FBA_HIST_…`) sind sofort weg, wie bei `ALTER FLASHBACK ARCHIVE … PURGE`.
+
+## Nachtrag (2026-12-24, Tiefen-Review 3.83.0 Schema-Vergleich und Audit, A3, A20–A23)
+
+Der Lauf aus dem Schema-Vergleich gehört zur gelesenen Datenbank und zum Dienst, nicht zum Dialog:
+- Jede Seite merkt sich, mit welcher Adresse und welchem User sie gelesen wurde (`SideResult.ReadWith`). Passt das gespeicherte Profil oder die offene Session nicht mehr dazu, läuft nichts, und der Dialog sagt, was zu tun ist.
+- Fortschritt, Abbruch und Ergebnis hält `DdlRunState` im `SchemaCompareService`. Sie überstehen den Neuaufbau der Seite; nach Erfolg, Fehler, Abbruch und ungewissem Ende wird das Ziel neu gelesen.
+- `StatementRunner.RunDdlAsync` lehnt einen Schritt ab, der nur ein Hinweis ist. Bis dahin hing das allein am Filter des Dialogs.

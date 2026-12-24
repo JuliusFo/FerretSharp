@@ -80,7 +80,7 @@ public sealed class SchemaDdlTests(OracleContainerFixture oracle) : IAsyncLifeti
 
         // A few things the comparison helper does not look at.
         var kunde = await Reader.GetDetailsAsync(new TableSummary(_owner, "DA_KUNDE", TableKind.Table), Ct);
-        Assert.Equal("Anzeigename", kunde.Columns.Single(c => c.Name == "NAME").Comment);
+        Assert.Null(kunde.Columns.Single(c => c.Name == "NAME").Comment); // the matrix shows no comments, so none is written (A16)
         Assert.Contains(kunde.Columns, c => c.Name == "ALT"); // drops stay comments
         var land = kunde.Columns.Single(c => c.Name == "LAND");
         Assert.False(land.DefaultOnNull);

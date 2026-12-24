@@ -13,7 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Signing out of Windows, shutting down or a restart for Windows updates no longer drops open work: FerretSharp holds it up and asks as when you close it. If Windows ends it all the same, the next start says what is gone.
 - *Try again* beside a table whose structure could not be read, and F5 there; before, only closing the tab helped.
 
+- An audit template can compare text byte by byte (`{each text}`) and write the table's name into a literal (`{table_name}`).
+
 ### Changed
+- The schema comparison takes a constraint or index with the same content but another name as the same: one row, no difference, a note in the script. Before, the proposal created it a second time.
+- The built-in audit template also records a change of the time zone alone, and of letter case alone where the application sets `NLS_COMP=LINGUISTIC`. Triggers you have stay as they are until they are written anew and do not count as outdated; templates of your own are not changed.
+- An audit template with `ENABLE` or `DISABLE` in the head of its trigger, or with a fixed table behind `ON`, is reported as faulty; so is a file that is not UTF-8 or larger than 256 KB.
+- The highlighting of an audit table stays off for the tab once it failed or took too long, until the template, the setting or the schema changes. Before, every filter tried again and held the session for up to 10 s.
+- The audit table is changed before its table, so a run that stops in between leaves nothing that fails in the trigger.
 - The table designer names what Oracle would refuse before the first statement runs, not after half of them were committed: a second identity column or one that is no number, a foreign key that exists already or connects different types (`VARCHAR2` and `CHAR`, `DATE` and `TIMESTAMP`), a key on a LOB, JSON or `TIMESTAMP WITH TIME ZONE`, the base of a virtual column, a type change under a function-based index, a check that names a renamed column, names another table of the schema has, a default with an open quote or a comma.
 - The confirmations of the designer and of *Run on …* name every statement that deletes data; *Run on …* also names the workspace, shows the DDL and lists the changes it rolls back. A connection that did not start says why.
 - Conditions, defaults and comments of several lines keep their lines in the table designer.
@@ -41,6 +48,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On production, the log leaves out comments and names in double quotes that stand for a value in a statement that failed.
 
 ### Fixed
+- The schema comparison ran its DDL on another database than the one compared, if the address of a connection had been changed and *Later* chosen for reconnecting. Now nothing runs until you compare again or reconnect.
+- The DDL proposal of the schema comparison failed in Oracle, or left a table without its primary key, when a key had other columns or another index, a foreign key referred to it, or an index backed it that existed already. A replaced check goes only once the new one is in.
+- The confirmation of the proposal names what a statement brings along: `INSTEAD OF` triggers dropped with a view, a key dropped and created anew.
+- The schema comparison compared a default with a sequence of the own schema as different, and its DDL then drew numbers from the sequence of the other schema.
+- The schema comparison said *the same* for `NOT NULL … NOVALIDATE`, for quoted texts and names that differ only in case, and for foreign keys to tables you may not see; it took tables you may not read as missing, logs of materialized views and external tables as ordinary tables, and deleted column comments without showing them. What it cannot compare it now says.
+- One foreign key, view or statement FerretSharp does not run no longer stops the whole DDL proposal: it is a note with the reason, the rest runs.
+- A line break other than LF in a comment of a view could turn the rest of the comment into a statement in the proposed script.
+- What ran on the target of a comparison stays readable when the connection breaks off, the target is read again also after a cancelled first statement, a run on a second target no longer drops the first from the matrix, and a run can be cancelled after the page was built anew.
+- A saved comparison with damaged sides no longer blocks the comparison page, and saving twice at once no longer loses one of them.
+- Typing a column name another column has took the table designer down for a table with an audit table; a column named like one of the audit template took down its columns view.
+- *Audit up to date* where the trigger would have failed: an audit table made by another template whose number nobody fills, or an audit column that takes no values. Both now are a problem of the plan, before anything runs.
+- The audit line above the columns kept its first answer after `ALTER TRIGGER … DISABLE`, F5 or a new template, vanished when reading failed, said *trigger missing* to a user who may not see it, and hid that values arrive cut.
+- Renaming a column of a table could rename a column of the audit template itself.
+- A trigger of a template with `REFERENCING NEW AS …` was always outdated; a table name with a line break or an apostrophe could end up as code in the trigger.
+- With the audit template on a network share and the VPN silent, opening, filtering or sorting any table froze FerretSharp.
 - After a run of the table designer that stopped halfway, what was left could delete data. With *drop B, rename A to B*, the rest dropped B – by then the data of A. A key dropped and added anew was dropped again, swapped names stayed half swapped, and a column someone else had made longer was cut back.
 - *Run on …* a second time dropped a column the change had replaced – with the rows filled since. A change is now recognised as done there; one that went through is no longer ticked.
 - *Run on …* rolled back the open transaction of another workspace if you had switched to it in a second window meanwhile, and ran there. It now runs in the workspace the confirmation named, or not at all.

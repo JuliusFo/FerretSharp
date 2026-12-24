@@ -453,7 +453,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 
 - Compare any number of connections or schemas – Dev, Test, Prod, customer databases – in one matrix: tables, views,
   columns (type, length, NULL, default, identity, invisible), keys, foreign keys, checks and indexes. Sides with the same definition
-  share a colour; names Oracle generated (`SYS_C…`) are matched by content.
+  share a colour; keys, checks and indexes with the same content but another name are the same. What a user with few rights
+  cannot see is marked as not compared, never as missing.
 - Views and materialized views compare by their query – spaces, comments, letter case and the own schema do not count –
   with `WITH READ ONLY`/`CHECK OPTION` or their refresh options, and by status (an invalid view is a difference). A click
   on the definition shows the text of each variant.
